@@ -1724,7 +1724,9 @@ function govFx(f, gate, p) {
 function mayEdit(msg, f) {
   if (msg.v) return !!f.v && f.s === msg.s;
   if (f.sec) return false;
-  return f.s === msg.s || (!!f.lme && f.lme === (msg.ls || msg.s));
+  // msg.ls = the message's original sender id: govMsg swaps my own old messages over to my new uid,
+  // so edits/deletes I made before signing (f.s = that old id) must still match it
+  return f.s === msg.s || (!!msg.ls && f.s === msg.ls) || (!!f.lme && f.lme === (msg.ls || msg.s));
 }
 const mayDelete = (msg, f) => mayEdit(msg, f) || (!!f.sec && !!f.v && !!f.mm);
 // role mentions: "@Role" pings its members when the role is mentionable or the sender may ping everyone
