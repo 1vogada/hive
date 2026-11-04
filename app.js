@@ -3574,17 +3574,28 @@ function profileCardEl(s, info) {
 
 // --- Edit profile: name, pronouns, about me, picture, banner or accent color, with a live preview.
 // Saving posts a profile event to every server you're in (rosterSync).
+// The form itself is profileEditor, shared by this dialog and Settings → Profile (inline).
 function editProfileDialog() {
   closeMenu();
-  // start from what the server shows (another device of mine may have changed it), else this device's copy
-  const s0 = cur(), r0 = s0 && rosterOf(s0, s0.me), p = r0 && !r0.left ? normProf(r0, {}) : profileLocal();
-  const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac };
   const dlg = cfDialog("dlgProfileEdit");
   dlg.classList.add("pe-dlg");
+  const ed = profileEditor({ onCancel: () => dlg.close(), onSaved: () => dlg.close() });
+  dlg.append(mkEl("h3", { text: "Edit profile" }), mkEl("p", { class: "muted", text: "Everyone in your servers sees this (encrypted like your messages)." }), ed.el);
+  dlg.showModal();
+  ed.focus();
+}
+// opts: srv (the server for the "only in this server" part; default the open one), pickServer (a
+// drop-down to switch that server, for the settings page), onSaved, onCancel, cancelText.
+// Returns {el, focus}.
+function profileEditor({ srv, pickServer = false, onSaved = null, onCancel = null, cancelText = "Cancel" } = {}) {
+  // start from what the server shows (another device of mine may have changed it), else this device's copy
+  const s0 = srv !== undefined ? srv : cur(), r0 = s0 && rosterOf(s0, s0.me), p = r0 && !r0.left ? normProf(r0, {}) : profileLocal();
+  const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac };
   const preview = mkEl("div", { class: "pe-preview" });
   const draw = () => {
+    const sv = d.srv || s0;
     preview.textContent = "";
-    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(s0, { uid: s0 ? s0.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
+    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
   };
   const name = mkEl("input", { value: d.name, maxLength: 30, placeholder: "Your name", "aria-label": "Display name", oninput: () => { d.name = clean(name.value, 30); draw(); } });
   const pr = mkEl("input", { value: d.pr, maxLength: PRONOUNS_MAX, placeholder: "they/them", "aria-label": "Pronouns", oninput: () => { d.pr = clean(pr.value, PRONOUNS_MAX); draw(); } });
@@ -3596,6 +3607,23 @@ function editProfileDialog() {
   const noCol = mkEl("input", { type: "checkbox", checked: !d.ac, onchange: () => { d.ac = noCol.checked ? null : col.value; col.disabled = noCol.checked; draw(); } });
   const err = mkEl("p", { class: "acc-err", hidden: true });
   const save = mkEl("button", { type: "submit", class: "primary", text: "Save" });
+  // the "only in this server" part; the settings page can switch the server it is for
+  const extrasBox = mkEl("div", { class: "pe-extras" });
+  const fillExtras = (s) => {
+    for (const k of ["srv", "sav", "savBlob"]) delete d[k];
+    d.nick = "";
+    extrasBox.textContent = "";
+    const x = editProfileExtras(s, d, draw);
+    if (x) extrasBox.append(x);
+  };
+  fillExtras(s0);
+  let pickRow = null;
+  if (pickServer && s0 && S.servers.size > 1) {
+    const sel = mkEl("select", { onchange: () => { fillExtras(S.servers.get(sel.value)); draw(); } });
+    for (const id of railOrder()) { const sv = S.servers.get(id); if (sv && sv.g) sel.append(mkEl("option", { value: id, text: sv.name })); }
+    sel.value = s0.id;
+    pickRow = mkEl("label", { class: "srv-field pe-pick" }, mkEl("span", { text: "Server nickname and picture: which server" }), sel);
+  }
   const form = mkEl("form", { class: "pe-form", noValidate: true },
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Display name" }), name),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Pronouns" }), pr),
@@ -3603,24 +3631,23 @@ function editProfileDialog() {
     imgRow("Banner", "bn", { w: 600, h: 240, title: "Crop your banner" }),
     mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Banner color (without a banner image)" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " Default"))),
     mkEl("label", { class: "srv-field" }, mkEl("span", {}, "About me ", count), about),
-    editProfileExtras(s0, d, draw),
+    pickRow,
+    extrasBox,
     err,
-    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), save));
+    mkEl("div", { class: "row end" }, onCancel && mkEl("button", { type: "button", class: "ghost", text: cancelText, onclick: onCancel }), save));
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!d.name) { err.textContent = "Your name can't be empty."; err.hidden = false; return; }
     save.disabled = true; save.textContent = "Saving…"; err.hidden = true;
     try {
       await saveProfile(d);
-      dlg.close();
       toast(S.servers.size ? "Profile saved in all your servers" : "Profile saved");
+      if (onSaved) onSaved();
     } catch (x) { console.error(x); err.textContent = String(x.message || x); err.hidden = false; }
     finally { save.disabled = false; save.textContent = "Save"; }
   };
-  dlg.append(mkEl("h3", { text: "Edit profile" }), mkEl("p", { class: "muted", text: "Everyone in your servers sees this (encrypted like your messages)." }), mkEl("div", { class: "pe-grid" }, form, preview));
   draw();
-  dlg.showModal();
-  name.focus();
+  return { el: mkEl("div", { class: "pe-grid" }, form, preview), focus: () => name.focus() };
 }
 // Upload… / Remove for one picture of a draft: d[key] becomes a blob: url (new), null (removed) or stays a ref
 function imgPicker(d, key, label, crop, draw) {
