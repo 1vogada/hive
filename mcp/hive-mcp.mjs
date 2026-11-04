@@ -1,0 +1,865 @@
+#!/usr/bin/env node
+// Hive MCP server: lets Claude (Claude Code / Claude Desktop) read and post in Hive chat servers.
+//
+// Speaks MCP over stdio (newline-delimited JSON-RPC 2.0) with no dependencies; needs Node 20+ (WebCrypto + fetch).
+// stdout carries only the protocol; diagnostics go to stderr. Server secrets never leave this machine:
+// they are used here to derive keys and room ids, exactly like the browser app (app.js) does.
+//
+// Config: ~/.hive-mcp.json (or env HIVE_MCP_CONFIG)
+//   { "name": "Claude", "servers": ["https://…/hive/#<secret>", "<bare secret>"] }
+// Supabase URL + publishable key: env HIVE_SUPABASE_URL / HIVE_SUPABASE_KEY, else "supabaseUrl" /
+// "supabaseKey" in the config file, else ../config.js next to this script.
+
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, isAbsolute } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const VERSION = "1.0.0";
+const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+const here = dirname(fileURLToPath(import.meta.url));
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+const subtle = globalThis.crypto.subtle;
+
+// same limits and constants as app.js
+const PLAIN_IV = "plaintext";
+const MAX_LEN = 2000;
+const MAX_FILES = 10;
+const MAX_FILE = 10 * 1024 * 1024;
+const BUCKET = "hive";
+const MAX_IMAGE = 5 * 1024 * 1024;
+const MAX_TEXT = 256 * 1024;
+const POLL_MS = Math.max(200, Number(process.env.HIVE_MCP_POLL_MS) || 3000);
+const FETCH_TIMEOUT = 20000;
+
+const log = (...a) => console.error("[hive-mcp]", ...a);
+class UserError extends Error {}
+const fail = (msg) => { throw new UserError(msg); };
+
+// ---------- helpers (same behaviour as app.js) ----------
+export const b64u = (bytes) => Buffer.from(bytes).toString("base64url");
+export function unb64u(str) {
+  if (typeof str !== "string" || !/^[A-Za-z0-9_-]*={0,2}$/.test(str)) throw new Error("bad base64url");
+  return new Uint8Array(Buffer.from(str.replace(/=+$/, ""), "base64url"));
+}
+const hex = (buf) => Buffer.from(buf instanceof ArrayBuffer ? new Uint8Array(buf) : buf).toString("hex");
+const clean = (s, max) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
+const channelSlug = (s) => clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel";
+
+// "https://…/#secret" or a bare secret -> canonical base64url secret, or null
+export function secretFrom(text) {
+  const s = String(text || "").trim();
+  const frag = (s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s).replace(/=+$/, "");
+  try { return unb64u(frag).length === 32 ? frag : null; } catch { return null; }
+}
+
+// ---------- crypto (mirrors deriveServer / seal / unseal in app.js) ----------
+export async function deriveServer(secret) {
+  const raw = unb64u(secret);
+  if (raw.length !== 32) throw new Error("bad secret");
+  const ikm = await subtle.importKey("raw", raw, "HKDF", false, ["deriveKey", "deriveBits"]);
+  const hk = (info) => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode(info) });
+  const bits = async (info) => hex(await subtle.deriveBits(hk(info), ikm, 256));
+  return {
+    key: await subtle.deriveKey(hk("hive/aes-gcm/v1"), ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+    id: await bits("hive/server/v1"),
+    metaRoom: await bits("hive/meta/v1"),
+    roomFor: (channelId) => bits("hive/channel/v1/" + channelId),
+  };
+}
+export async function seal(key, aad, obj) {
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const ct = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, enc.encode(JSON.stringify(obj)));
+  return { iv: b64u(iv), ct: b64u(new Uint8Array(ct)) };
+}
+export async function unseal(key, aad, iv, ct) {
+  const pt = await subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: enc.encode(aad) }, key, unb64u(ct));
+  return JSON.parse(dec.decode(pt));
+}
+export async function decryptFile(key, path, iv, bytes) {
+  return new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: enc.encode("file:" + path) }, key, bytes));
+}
+// stable per server, so edits/deletes of our own messages keep working across restarts
+export async function senderId(secret) {
+  return "claude-" + hex(await subtle.digest("SHA-256", enc.encode(secret + "mcp"))).slice(0, 12);
+}
+
+// ---------- emoji (same checks as oneEmoji in app.js) ----------
+const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
+const ONE_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component})+$/u;
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+function normEmoji(e) {
+  const cps = [...e];
+  return cps.length === 2 && cps[1] === "️" && /\p{Emoji_Presentation}/u.test(cps[0]) ? cps[0] : e;
+}
+export function oneEmoji(e) {
+  if (typeof e !== "string" || !e || e.length > 32 || !ONE_EMOJI.test(e) || !EMOJI_TEST.test(e)) return null;
+  let n = 0;
+  for (const _ of graphemes.segment(e)) if (++n > 1) return null;
+  return normEmoji(e);
+}
+
+// ---------- files ----------
+export function cleanFiles(list, plain, serverId) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const f of list.slice(0, MAX_FILES)) {
+    if (!f || typeof f.p !== "string" || !f.p.startsWith(serverId + "/") || !/^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/.test(f.p)) continue;
+    if (!plain && (typeof f.iv !== "string" || f.iv.length > 32)) continue;
+    out.push({
+      p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
+      type: typeof f.type === "string" ? f.type.slice(0, 100).toLowerCase() : "application/octet-stream",
+      size: Number.isFinite(f.size) ? f.size : 0,
+      w: Number.isFinite(f.w) && f.w > 0 ? Math.min(f.w, 20000) : 0, h: Number.isFinite(f.h) && f.h > 0 ? Math.min(f.h, 20000) : 0,
+    });
+  }
+  return out;
+}
+// what the bytes really are (the type in a message is whatever the sender claimed)
+function sniffImage(b) {
+  if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
+  if (b.length > 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (b.length > 6 && dec.decode(b.subarray(0, 4)) === "GIF8") return "image/gif";
+  if (b.length > 12 && dec.decode(b.subarray(0, 4)) === "RIFF" && dec.decode(b.subarray(8, 12)) === "WEBP") return "image/webp";
+  return null;
+}
+const TEXT_EXT = /\.(txt|md|markdown|csv|tsv|json|jsonl|xml|html?|css|js|mjs|cjs|ts|tsx|jsx|py|rb|php|java|kt|c|h|cpp|hpp|cs|go|rs|sh|ps1|bat|sql|ya?ml|toml|ini|cfg|conf|log|env|svg)$/i;
+function looksText(f, bytes) {
+  const typed = /^text\//.test(f.type) || /(json|xml|javascript|csv|yaml|sql|x-sh)/.test(f.type) || TEXT_EXT.test(f.name);
+  if (!typed && f.type && f.type !== "application/octet-stream") return false;
+  const head = bytes.subarray(0, 4096);
+  if (head.includes(0)) return false;
+  try { new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, Math.min(bytes.length, MAX_TEXT))); } catch (e) {
+    // a multi-byte character cut at the boundary is fine
+    if (bytes.length <= MAX_TEXT) return false;
+  }
+  return true;
+}
+
+// ---------- config ----------
+const configPath = () => process.env.HIVE_MCP_CONFIG || join(homedir(), ".hive-mcp.json");
+function readConfig() {
+  const path = configPath();
+  if (!existsSync(path)) return { path, conf: {}, missing: true };
+  let conf;
+  try { conf = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, "")); }
+  catch (e) { fail(`The config file ${path} is not valid JSON (${e.message}). Fix it or delete it.`); }
+  if (!conf || typeof conf !== "object" || Array.isArray(conf)) fail(`The config file ${path} must hold a JSON object.`);
+  return { path, conf };
+}
+function writeConfig(path, conf) {
+  mkdirSync(dirname(path), { recursive: true });
+  const tmp = path + ".tmp-" + process.pid;
+  writeFileSync(tmp, JSON.stringify(conf, null, 2) + "\n", { mode: 0o600 });
+  renameSync(tmp, path);
+}
+function supabaseSettings(conf) {
+  let url = process.env.HIVE_SUPABASE_URL || conf.supabaseUrl;
+  let key = process.env.HIVE_SUPABASE_KEY || conf.supabaseKey || conf.supabaseAnonKey;
+  if (!url || !key) {
+    try {
+      const js = readFileSync(join(here, "..", "config.js"), "utf8");
+      url ||= js.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1];
+      key ||= js.match(/supabaseAnonKey:\s*["']([^"']+)["']/)?.[1];
+    } catch {}
+  }
+  if (!url || !key) fail("No Supabase URL/key found. Set HIVE_SUPABASE_URL and HIVE_SUPABASE_KEY, or put supabaseUrl/supabaseKey in " + configPath() + ".");
+  return { url: String(url).replace(/\/+$/, ""), key: String(key) };
+}
+function serverEntries(conf) {
+  const list = Array.isArray(conf.servers) ? conf.servers : [];
+  const out = [], bad = [];
+  list.forEach((e, i) => {
+    const text = typeof e === "string" ? e : e && (e.invite || e.secret || e.link);
+    const secret = secretFrom(text);
+    if (secret) { if (!out.includes(secret)) out.push(secret); } else bad.push(i + 1);
+  });
+  return { secrets: out, bad };
+}
+function context() {
+  const { path, conf } = readConfig();
+  return { path, conf, sb: supabaseSettings(conf), name: clean(conf.name, 30) || "Claude", ...serverEntries(conf) };
+}
+
+// ---------- Supabase REST ----------
+function withTimeout(signal) {
+  const t = AbortSignal.timeout(FETCH_TIMEOUT);
+  return signal ? AbortSignal.any([signal, t]) : t;
+}
+async function rest(ctx, query, { body, signal } = {}) {
+  const headers = { apikey: ctx.sb.key, "Content-Type": "application/json" };
+  if (body) headers.Prefer = "return=representation";
+  let r;
+  try {
+    r = await fetch(`${ctx.sb.url}/rest/v1/messages${body ? "" : "?" + query}`, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, signal: withTimeout(signal) });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    fail(`Couldn't reach the Hive database (${e.name === "TimeoutError" ? "timeout" : e.cause?.code || e.message}).`);
+  }
+  if (!r.ok) fail(`The Hive database said HTTP ${r.status}: ${(await r.text().catch(() => "")).slice(0, 300)}`);
+  return r.json();
+}
+const ROW = "select=id,room,iv,ct,created_at";
+const ts = (t) => encodeURIComponent(t);
+
+// ---------- server state ----------
+const servers = new Map(); // url|secret -> Promise<state>
+function serverState(ctx, secret) {
+  const k = ctx.sb.url + "|" + secret;
+  if (!servers.has(k)) {
+    const p = (async () => {
+      const d = await deriveServer(secret);
+      return {
+        secret, ...d, me: await senderId(secret), name: null,
+        channels: new Map(), chOrder: [], rooms: new Map(),
+        metaSeen: new Set(), metaLast: null, metaAt: 0, cursors: new Map(), cursorAll: null,
+      };
+    })();
+    p.catch(() => servers.delete(k));
+    servers.set(k, p);
+  }
+  return servers.get(k);
+}
+
+async function applyMeta(srv, m) {
+  if (!m || typeof m !== "object") return;
+  if (m.k === "server" || m.k === "rename-server") {
+    const n = clean(m.name, 60);
+    if (n) srv.name = n;
+  } else if (m.k === "channel") {
+    if (typeof m.id !== "string" || srv.channels.has(m.id)) return;
+    const room = await srv.roomFor(m.id);
+    srv.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true, topic: "" });
+    srv.chOrder.push(m.id);
+    srv.rooms.set(room, m.id);
+  } else if (m.k === "rename-channel") {
+    const c = srv.channels.get(m.id);
+    if (c) c.name = channelSlug(m.name);
+  } else if (m.k === "topic") {
+    const c = srv.channels.get(m.id);
+    if (c) c.topic = clean(m.topic, 200);
+  } else if (m.k === "delete-channel") {
+    const c = srv.channels.get(m.id);
+    if (!c) return;
+    srv.channels.delete(m.id);
+    srv.chOrder = srv.chOrder.filter((x) => x !== m.id);
+    srv.rooms.delete(c.room);
+  } else if (m.k === "order" && Array.isArray(m.ids)) {
+    const want = m.ids.filter((id) => srv.chOrder.includes(id));
+    srv.chOrder = [...new Set([...want, ...srv.chOrder])];
+  } // unknown kinds: ignore
+}
+
+// meta log (server name + channel list), loaded incrementally
+async function refreshMeta(ctx, srv, { force = false, signal } = {}) {
+  if (!force && Date.now() - srv.metaAt < 2000) return srv;
+  for (let page = 0; page < 50; page++) {
+    let q = `room=eq.${srv.metaRoom}&${ROW}&order=created_at.asc,id.asc&limit=1000`;
+    if (srv.metaLast) q += `&created_at=gte.${ts(srv.metaLast)}`;
+    const rows = await rest(ctx, q, { signal });
+    let fresh = 0;
+    for (const r of rows) {
+      const id = String(r.id);
+      if (srv.metaSeen.has(id)) continue;
+      fresh++;
+      srv.metaSeen.add(id);
+      if (!srv.metaLast || r.created_at > srv.metaLast) srv.metaLast = r.created_at;
+      let m;
+      try { m = await unseal(srv.key, srv.metaRoom, r.iv, r.ct); } catch { continue; }
+      await applyMeta(srv, m);
+    }
+    if (rows.length < 1000 || !fresh) break;
+  }
+  srv.metaAt = Date.now();
+  return srv;
+}
+
+async function allServers(ctx, signal) {
+  const list = await Promise.all(ctx.secrets.map((s) => serverState(ctx, s)));
+  await Promise.all(list.map((srv) => refreshMeta(ctx, srv, { signal })));
+  return list;
+}
+const shortId = (srv) => srv.id.slice(0, 12);
+const label = (srv) => srv.name || "(unnamed server " + shortId(srv) + ")";
+
+async function findServer(ctx, spec, signal) {
+  if (!ctx.secrets.length) fail(`No Hive servers are configured. Add one with hive_add_server (an invite link like https://…/hive/#<secret>), or list invite links under "servers" in ${ctx.path}.`);
+  const list = await allServers(ctx, signal);
+  const names = () => list.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ");
+  if (spec == null || String(spec).trim() === "") {
+    if (list.length === 1) return list[0];
+    fail("Say which server. Configured: " + names());
+  }
+  const want = String(spec).trim().toLowerCase();
+  let hits = list.filter((s) => (s.name || "").toLowerCase() === want);
+  if (!hits.length && /^[0-9a-f]{6,64}$/.test(want)) hits = list.filter((s) => s.id.startsWith(want));
+  if (!hits.length) hits = list.filter((s) => (s.name || "").toLowerCase().startsWith(want));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) fail(`"${spec}" matches more than one server: ${hits.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ")}. Use the id.`);
+  fail(`No server "${spec}". Configured: ${names()}`);
+}
+
+function findChannel(srv, spec) {
+  const chans = srv.chOrder.map((id) => srv.channels.get(id));
+  if (!chans.length) fail(`Server "${label(srv)}" has no channels (yet).`);
+  if (spec == null || String(spec).trim() === "") fail(`Say which channel. "${label(srv)}" has: ${chans.map((c) => "#" + c.name).join(", ")}`);
+  const raw = String(spec).trim().replace(/^#/, "");
+  const want = raw.toLowerCase();
+  let hits = chans.filter((c) => c.id === raw);
+  if (!hits.length) hits = chans.filter((c) => c.name === want || c.id.toLowerCase() === want);
+  if (!hits.length && /^[0-9a-f]{8,64}$/.test(want)) hits = chans.filter((c) => c.room.startsWith(want));
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) fail(`More than one channel is called #${want} in "${label(srv)}": ids ${hits.map((c) => c.id).join(", ")}. Use the id.`);
+  fail(`No channel "${spec}" in "${label(srv)}". It has: ${chans.map((c) => "#" + c.name).join(", ")}`);
+}
+
+async function resolve(ctx, args, signal, { channel = true } = {}) {
+  const srv = await findServer(ctx, args.server, signal);
+  const ch = channel ? findChannel(srv, args.channel) : null;
+  return { srv, ch };
+}
+
+// ---------- channel events ----------
+async function decodeRow(srv, ch, row) {
+  let p;
+  if (ch.plain) {
+    if (row.iv !== PLAIN_IV) return null;
+    try { p = JSON.parse(row.ct); } catch { return null; }
+  } else {
+    if (row.iv === PLAIN_IV) return null;
+    try { p = await unseal(srv.key, row.room, row.iv, row.ct); } catch { return null; }
+  }
+  if (!p || typeof p !== "object" || Array.isArray(p)) return null;
+  return { id: String(row.id), at: row.created_at, p, kind: p.k || "msg" };
+}
+function toMsg(srv, ch, ev) {
+  const p = ev.p;
+  const files = cleanFiles(p.f, ch.plain, srv.id);
+  const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
+  if (!t.trim() && !files.length) return null;
+  return { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map() };
+}
+function applyFx(msg, f) {
+  if (f.k === "edit") {
+    if (f.s !== msg.s || f.t == null) return;
+    if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.edited = true; msg.editAt = f.at; }
+  } else if (f.k === "del") {
+    if (f.s === msg.s) msg.deleted = true;
+  } else if (f.k === "react") {
+    if (!f.e) return;
+    const who = msg.reacts.get(f.e) || new Map();
+    if (f.on) who.set(f.s, f.n); else who.delete(f.s);
+    if (who.size) msg.reacts.set(f.e, who); else msg.reacts.delete(f.e);
+  }
+}
+// events (oldest first) -> visible chat, the way handleRow in app.js builds it
+export function buildChannel(srv, ch, events) {
+  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map();
+  for (const ev of events) {
+    const p = ev.p;
+    if (ev.kind === "msg") {
+      const m = toMsg(srv, ch, ev);
+      if (!m) continue;
+      let i = msgs.length;
+      while (i > 0 && msgs[i - 1].at > m.at) i--;
+      msgs.splice(i, 0, m);
+      byId.set(m.id, m);
+      const fx = pendingFx.get(m.id);
+      if (fx) { pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
+    } else if (ev.kind === "pin") {
+      const ref = String(p.ref || "");
+      if (!ref) continue;
+      if (p.on === false) pins.delete(ref); else pins.set(ref, true);
+    } else if (ev.kind === "edit" || ev.kind === "del" || ev.kind === "react") {
+      const f = {
+        k: ev.kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: ev.at,
+        t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
+        e: oneEmoji(p.e), on: p.on !== false,
+      };
+      const ref = String(p.ref || "");
+      const target = byId.get(ref);
+      if (target) applyFx(target, f);
+      else { const list = pendingFx.get(ref) || []; if (list.length < 100) list.push(f); pendingFx.set(ref, list); }
+    }
+  }
+  return { msgs, byId, pins };
+}
+
+function snippet(m, max) {
+  let t = (m.t || "").replace(/\s+/g, " ").trim();
+  if (!t && m.files.length) t = m.files.length === 1 ? "[attachment: " + m.files[0].name + "]" : `[${m.files.length} attachments]`;
+  return t.length > max ? t.slice(0, max) + "…" : t;
+}
+function fmtMsg(srv, m, { byId, pins, channel } = {}) {
+  const o = { id: m.id, time: m.at };
+  if (channel) o.channel = "#" + channel.name;
+  o.author = m.n;
+  o.author_id = m.s;
+  if (m.s === srv.me) o.mine = true;
+  o.text = m.t;
+  if (m.re) {
+    const r = byId && byId.get(m.re);
+    o.reply_to = r && !r.deleted ? { id: m.re, author: r.n, text: snippet(r, 120) } : { id: m.re, text: "(original not loaded or deleted)" };
+  }
+  if (m.edited) o.edited = true;
+  if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who.values()], ...(who.has(srv.me) ? { mine: true } : {}) }));
+  if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
+  if (pins && pins.has(m.id)) o.pinned = true;
+  return o;
+}
+
+// newest rows backwards until enough messages (older than `before`) are in, or maxRows
+async function loadHistory(ctx, srv, ch, { before = null, need = 30, maxRows = 3000, signal } = {}) {
+  const rows = new Map(), events = new Map();
+  let oldest = null, more = false, latest = null, pageSize = Math.min(1000, Math.max(200, need * 4)), counted = 0;
+  while (rows.size < maxRows) {
+    let q = `room=eq.${ch.room}&${ROW}&order=created_at.desc,id.desc&limit=${pageSize}`;
+    if (oldest) q += `&created_at=lte.${ts(oldest)}`;
+    const page = await rest(ctx, q, { signal });
+    let fresh = 0;
+    for (const r of page) {
+      const id = String(r.id);
+      if (rows.has(id)) continue;
+      rows.set(id, r); fresh++;
+      if (!oldest || r.created_at < oldest) oldest = r.created_at;
+      if (!latest || r.created_at > latest) latest = r.created_at;
+      const ev = await decodeRow(srv, ch, r);
+      if (!ev) continue;
+      events.set(id, ev);
+      if (ev.kind === "msg" && (!before || ev.at < before)) counted++;
+    }
+    more = page.length >= pageSize;
+    if (!more || !fresh || counted >= need) break;
+    pageSize = 1000;
+  }
+  const list = [...events.values()].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(a.id) - Number(b.id)));
+  return { events: list, more, latest };
+}
+
+async function fetchMessage(ctx, srv, ch, id, signal) {
+  if (!/^\d+$/.test(String(id ?? "").trim())) fail(`"${id}" is not a message id. Ids are numbers, as returned by hive_read.`);
+  const rows = await rest(ctx, `id=eq.${String(id).trim()}&room=eq.${ch.room}&${ROW}`, { signal });
+  const ev = rows[0] && (await decodeRow(srv, ch, rows[0]));
+  if (!ev || ev.kind !== "msg") fail(`No message ${id} in #${ch.name}.`);
+  const m = toMsg(srv, ch, ev);
+  if (!m) fail(`Message ${id} in #${ch.name} is empty.`);
+  return m;
+}
+
+async function insert(ctx, srv, ch, payload, signal) {
+  const body = { ...payload, n: ctx.name, s: srv.me };
+  if ((body.k || "msg") === "msg") body.es = "native";
+  let iv, ct;
+  if (ch.plain) {
+    if ((body.k || "msg") === "msg") { body.srv = srv.name || ""; body.ch = ch.name; }
+    iv = PLAIN_IV; ct = JSON.stringify(body);
+  } else {
+    ({ iv, ct } = await seal(srv.key, ch.room, body));
+  }
+  if (ct.length > 12000) fail("That is too long to store in one Hive row. Send a shorter text.");
+  const rows = await rest(ctx, null, { body: { server: srv.id, room: ch.room, iv, ct }, signal });
+  return Array.isArray(rows) ? rows[0] : rows;
+}
+
+function checkText(text) {
+  if (typeof text !== "string" || !text.trim()) fail("text is empty.");
+  if (text.length > MAX_LEN) fail(`text is ${text.length} characters; Hive allows ${MAX_LEN} per message. Split it into several messages.`);
+  return text;
+}
+const intArg = (v, def, min, max) => { const n = v == null || v === "" ? def : Math.floor(Number(v)); if (!Number.isFinite(n)) return def; return Math.min(max, Math.max(min, n)); };
+
+// message id or ISO time -> created_at to compare against
+async function timeArg(ctx, srv, ch, v, what, signal) {
+  if (v == null || v === "") return null;
+  const s = String(v).trim();
+  if (/^\d+$/.test(s)) {
+    const q = ch ? `id=eq.${s}&room=eq.${ch.room}&select=created_at` : `id=eq.${s}&server=eq.${srv.id}&select=created_at`;
+    const rows = await rest(ctx, q, { signal });
+    if (!rows.length) fail(`${what}: no message ${s}${ch ? " in #" + ch.name : ""}.`);
+    return rows[0].created_at;
+  }
+  const d = new Date(s);
+  if (isNaN(d)) fail(`${what} must be a message id or an ISO time like 2026-11-04T10:00:00Z.`);
+  return d.toISOString();
+}
+const sleep = (ms, signal) => new Promise((ok, no) => {
+  const t = setTimeout(ok, ms);
+  signal?.addEventListener("abort", () => { clearTimeout(t); no(new Error("cancelled")); }, { once: true });
+});
+
+// ---------- tools ----------
+const SERVER = { type: "string", description: "Server name (case-insensitive) or id from hive_list_servers. May be omitted when only one server is configured." };
+const CHANNEL = { type: "string", description: "Channel name with or without '#', e.g. \"general\" or \"#general\" (case-insensitive), or its id from hive_list_channels." };
+const MSG_ID = { type: "string", description: "Message id (a number, as returned by hive_read / hive_wait_for_messages)." };
+const RO = { readOnlyHint: true, openWorldHint: true };
+
+const TOOLS = [
+  {
+    name: "hive_list_servers", title: "List Hive servers",
+    description: "List the Hive chat servers this MCP server can access (from its config file), with their channels. Start here to learn the server and channel names to use in the other hive_* tools.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: RO,
+    async run(ctx, a, { signal }) {
+      const list = ctx.secrets.length ? await allServers(ctx, signal) : [];
+      const out = {
+        posting_as: ctx.name,
+        servers: list.map((s) => ({ name: label(s), id: shortId(s), channels: s.chOrder.map((id) => "#" + s.channels.get(id).name) })),
+      };
+      if (!list.length) out.note = `No servers configured. Use hive_add_server with an invite link, or edit ${ctx.path}.`;
+      if (ctx.bad.length) out.warning = `Config entries ${ctx.bad.join(", ")} under "servers" are not valid invite links and were skipped.`;
+      for (const s of out.servers) if (!s.channels.length) s.note = "No channels found. A brand-new or wrong invite link looks like this.";
+      return out;
+    },
+  },
+  {
+    name: "hive_list_channels", title: "List channels",
+    description: "List the channels of one Hive server: name, id, topic, and whether it is end-to-end encrypted (normal channels) or a plaintext \"Claude channel\".",
+    inputSchema: { type: "object", properties: { server: SERVER }, additionalProperties: false }, annotations: RO,
+    async run(ctx, a, { signal }) {
+      const { srv } = await resolve(ctx, a, signal, { channel: false });
+      return {
+        server: label(srv),
+        channels: srv.chOrder.map((id) => { const c = srv.channels.get(id); return { name: "#" + c.name, id: c.id, encrypted: !c.plain, ...(c.topic ? { topic: c.topic } : {}) }; }),
+      };
+    },
+  },
+  {
+    name: "hive_read", title: "Read channel",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment). Messages you sent through this tool have mine: true. To page back, pass the id of the oldest message you have as `before`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        server: SERVER, channel: CHANNEL,
+        limit: { type: "integer", minimum: 1, maximum: 200, default: 30, description: "How many messages to return (the most recent ones before `before`)." },
+        before: { type: "string", description: "Only messages older than this: a message id or an ISO time. Omit for the latest messages." },
+      },
+      required: ["channel"], additionalProperties: false,
+    },
+    annotations: RO,
+    async run(ctx, a, { signal }) {
+      const { srv, ch } = await resolve(ctx, a, signal);
+      const limit = intArg(a.limit, 30, 1, 200);
+      const before = await timeArg(ctx, srv, ch, a.before, "before", signal);
+      const h = await loadHistory(ctx, srv, ch, { before, need: limit + 1, signal });
+      const b = buildChannel(srv, ch, h.events);
+      const visible = b.msgs.filter((m) => !m.deleted && (!before || m.at < before));
+      const shown = visible.slice(-limit);
+      if (!before && h.latest) srv.cursors.set(ch.room, h.latest);
+      return {
+        server: label(srv), channel: "#" + ch.name, encrypted: !ch.plain, ...(ch.topic ? { topic: ch.topic } : {}),
+        messages: shown.map((m) => fmtMsg(srv, m, b)),
+        has_older: visible.length > limit || h.more,
+        ...(shown.length ? { oldest_id: shown[0].id } : {}),
+      };
+    },
+  },
+  {
+    name: "hive_send", title: "Send message",
+    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Text up to 2000 characters; Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id.",
+    inputSchema: {
+      type: "object",
+      properties: { server: SERVER, channel: CHANNEL, text: { type: "string", minLength: 1, maxLength: MAX_LEN, description: "The message text." }, reply_to: { ...MSG_ID, description: "Optional: id of the message this replies to." } },
+      required: ["channel", "text"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const { srv, ch } = await resolve(ctx, a, signal);
+      const text = checkText(a.text);
+      const payload = { k: "msg", t: text };
+      if (a.reply_to != null && a.reply_to !== "") payload.re = (await fetchMessage(ctx, srv, ch, a.reply_to, signal)).id;
+      const row = await insert(ctx, srv, ch, payload, signal);
+      return { sent: true, id: String(row.id), time: row.created_at, server: label(srv), channel: "#" + ch.name, as: ctx.name };
+    },
+  },
+  {
+    name: "hive_react", title: "React to message",
+    description: "Add (on=true, default) or remove (on=false) an emoji reaction on a message.",
+    inputSchema: {
+      type: "object",
+      properties: { server: SERVER, channel: CHANNEL, message_id: MSG_ID, emoji: { type: "string", description: "Exactly one Unicode emoji, e.g. \"👍\" or \"🎉\" (not a :shortcode:)." }, on: { type: "boolean", default: true, description: "true adds the reaction, false removes yours." } },
+      required: ["channel", "message_id", "emoji"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const { srv, ch } = await resolve(ctx, a, signal);
+      const e = oneEmoji(typeof a.emoji === "string" ? a.emoji.trim() : a.emoji);
+      if (!e) fail(`"${a.emoji}" is not a single emoji. Pass one Unicode emoji such as 👍.`);
+      const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      const on = a.on !== false;
+      await insert(ctx, srv, ch, { k: "react", ref: m.id, e, on }, signal);
+      return { ok: true, message_id: m.id, emoji: e, on };
+    },
+  },
+  {
+    name: "hive_edit", title: "Edit own message",
+    description: "Change the text of a message you (this MCP server) sent earlier. Others' messages can't be edited.",
+    inputSchema: {
+      type: "object",
+      properties: { server: SERVER, channel: CHANNEL, message_id: MSG_ID, text: { type: "string", minLength: 1, maxLength: MAX_LEN, description: "The new full text." } },
+      required: ["channel", "message_id", "text"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const { srv, ch } = await resolve(ctx, a, signal);
+      const text = checkText(a.text);
+      const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      if (m.s !== srv.me) fail(`Message ${m.id} was sent by ${m.n}, not by you; only your own messages can be edited.`);
+      await insert(ctx, srv, ch, { k: "edit", ref: m.id, t: text }, signal);
+      return { ok: true, edited: m.id };
+    },
+  },
+  {
+    name: "hive_delete", title: "Delete own message",
+    description: "Delete a message you (this MCP server) sent earlier. Others' messages can't be deleted.",
+    inputSchema: { type: "object", properties: { server: SERVER, channel: CHANNEL, message_id: MSG_ID }, required: ["channel", "message_id"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const { srv, ch } = await resolve(ctx, a, signal);
+      const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      if (m.s !== srv.me) fail(`Message ${m.id} was sent by ${m.n}, not by you; only your own messages can be deleted.`);
+      await insert(ctx, srv, ch, { k: "del", ref: m.id }, signal);
+      return { ok: true, deleted: m.id };
+    },
+  },
+  {
+    name: "hive_search", title: "Search channel",
+    description: "Search the latest few hundred messages of a channel (messages are encrypted, so this searches locally) for a word or phrase in the text, author name or attachment names. Case-insensitive. Returns matches newest first.",
+    inputSchema: {
+      type: "object",
+      properties: { server: SERVER, channel: CHANNEL, query: { type: "string", minLength: 1, description: "Text to look for." }, limit: { type: "integer", minimum: 1, maximum: 100, default: 20, description: "Max matches to return." } },
+      required: ["channel", "query"], additionalProperties: false,
+    },
+    annotations: RO,
+    async run(ctx, a, { signal }) {
+      const { srv, ch } = await resolve(ctx, a, signal);
+      const needle = String(a.query || "").trim().toLowerCase();
+      if (!needle) fail("query is empty.");
+      const limit = intArg(a.limit, 20, 1, 100);
+      const h = await loadHistory(ctx, srv, ch, { need: 500, maxRows: 2000, signal });
+      const b = buildChannel(srv, ch, h.events);
+      const live = b.msgs.filter((m) => !m.deleted);
+      const hits = live.filter((m) => m.t.toLowerCase().includes(needle) || m.n.toLowerCase().includes(needle) || m.files.some((f) => f.name.toLowerCase().includes(needle)));
+      return { server: label(srv), channel: "#" + ch.name, searched_messages: live.length, total_matches: hits.length, matches: hits.slice(-limit).reverse().map((m) => fmtMsg(srv, m, b)) };
+    },
+  },
+  {
+    name: "hive_wait_for_messages", title: "Wait for new messages",
+    description: "Wait (long-poll) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first). Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        server: SERVER, channel: { ...CHANNEL, description: CHANNEL.description + " Omit to watch every channel of the server." },
+        timeout_seconds: { type: "integer", minimum: 1, maximum: 120, default: 60, description: "Give up after this many seconds (max 120)." },
+        since: { type: "string", description: "Return messages newer than this: a message id, an ISO time, or a cursor returned earlier." },
+      },
+      additionalProperties: false,
+    },
+    annotations: RO,
+    async run(ctx, a, { signal, progress }) {
+      const { srv } = await resolve(ctx, a, signal, { channel: false });
+      const ch = a.channel != null && a.channel !== "" ? findChannel(srv, a.channel) : null;
+      const timeout = intArg(a.timeout_seconds, 60, 1, 120);
+      const scope = ch ? `room=eq.${ch.room}` : `server=eq.${srv.id}`;
+      let since = await timeArg(ctx, srv, ch, a.since, "since", signal) || (ch ? srv.cursors.get(ch.room) : srv.cursorAll);
+      if (!since) {
+        const last = await rest(ctx, `${scope}&select=created_at&order=created_at.desc&limit=1`, { signal });
+        since = last[0]?.created_at || new Date(Date.now() - 5000).toISOString();
+      }
+      const deadline = Date.now() + timeout * 1000;
+      const seen = new Set();
+      for (let n = 0; ; n++) {
+        const rows = await rest(ctx, `${scope}&${ROW}&created_at=gt.${ts(since)}&order=created_at.asc,id.asc&limit=500`, { signal });
+        const found = [];
+        let metaChanged = false;
+        for (const r of rows) {
+          const id = String(r.id);
+          if (seen.has(id)) continue;
+          seen.add(id);
+          if (r.created_at > since) since = r.created_at;
+          if (r.room === srv.metaRoom) { metaChanged = true; continue; }
+          found.push(r);
+        }
+        if (metaChanged || found.some((r) => !srv.rooms.has(r.room))) await refreshMeta(ctx, srv, { force: true, signal });
+        const out = [];
+        for (const r of found) {
+          const c = srv.channels.get(srv.rooms.get(r.room));
+          if (!c) continue;
+          const ev = await decodeRow(srv, c, r);
+          if (!ev || ev.kind !== "msg") continue;
+          const m = toMsg(srv, c, ev);
+          if (!m || m.s === srv.me) continue;
+          let byId = null;
+          if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
+          out.push(fmtMsg(srv, m, { byId, channel: c }));
+        }
+        if (ch) srv.cursors.set(ch.room, since); else { srv.cursorAll = since; }
+        if (out.length) return { server: label(srv), messages: out, cursor: since };
+        if (Date.now() + POLL_MS > deadline) return { server: label(srv), messages: [], timed_out: true, cursor: since };
+        progress?.(n + 1, `waiting for messages (${Math.round((deadline - Date.now()) / 1000)} s left)`);
+        await sleep(POLL_MS, signal);
+      }
+    },
+  },
+  {
+    name: "hive_get_attachment", title: "Get attachment",
+    description: "Download and decrypt one attachment of a message. Images (PNG/JPEG/GIF/WebP up to 5 MB) come back as an image you can look at; text files (code, logs, CSV, JSON…) as text. Other files can be written to disk with save_to.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        server: SERVER, channel: CHANNEL, message_id: MSG_ID,
+        index: { type: "integer", minimum: 0, maximum: MAX_FILES - 1, default: 0, description: "Which attachment of the message (the `index` from hive_read)." },
+        save_to: { type: "string", description: "Optional absolute file path to also save the decrypted file to." },
+      },
+      required: ["channel", "message_id"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const { srv, ch } = await resolve(ctx, a, signal);
+      const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      if (!m.files.length) fail(`Message ${m.id} has no attachments.`);
+      const i = intArg(a.index, 0, 0, MAX_FILES - 1);
+      const f = m.files[i];
+      if (!f) fail(`Message ${m.id} has ${m.files.length} attachment(s); index ${i} doesn't exist.`);
+      let r;
+      try { r = await fetch(`${ctx.sb.url}/storage/v1/object/public/${BUCKET}/${f.p}`, { signal: withTimeout(signal) }); }
+      catch (e) { if (signal?.aborted) throw e; fail("Couldn't download the file: " + e.message); }
+      if (!r.ok) fail(`Couldn't download the file (HTTP ${r.status}).`);
+      if (Number(r.headers.get("content-length")) > MAX_FILE + 64) fail("The file is larger than Hive's 10 MB limit; not downloading it.");
+      let bytes = new Uint8Array(await r.arrayBuffer());
+      if (f.iv) {
+        try { bytes = await decryptFile(srv.key, f.p, f.iv, bytes); } catch { fail("The file couldn't be decrypted (damaged or not from this server)."); }
+      }
+      const about = `${f.name} (${f.type || "unknown type"}, ${bytes.length} bytes) from ${m.n}, message ${m.id}`;
+      let saved = "";
+      if (a.save_to) {
+        if (!isAbsolute(a.save_to)) fail("save_to must be an absolute path.");
+        mkdirSync(dirname(a.save_to), { recursive: true });
+        writeFileSync(a.save_to, bytes);
+        saved = `\nSaved to ${a.save_to}`;
+      }
+      const img = sniffImage(bytes);
+      if (img && bytes.length <= MAX_IMAGE) return [{ type: "text", text: about + saved }, { type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: img }];
+      if (img) return [{ type: "text", text: `${about}: image too large to show (over 5 MB).${saved || " Use save_to to write it to disk."}` }];
+      if (looksText(f, bytes)) {
+        const cut = bytes.length > MAX_TEXT;
+        const text = dec.decode(cut ? bytes.subarray(0, MAX_TEXT) : bytes);
+        return [{ type: "text", text: `${about}${saved}${cut ? " (first 256 KB shown)" : ""}:\n\n${text}` }];
+      }
+      return [{ type: "text", text: `${about}: binary file, not shown.${saved || " Use save_to to write it to disk."}` }];
+    },
+  },
+  {
+    name: "hive_add_server", title: "Add server",
+    description: "Join a Hive server from its invite link (https://…/hive/#<secret>) and save it to this MCP server's config file, so the other hive_* tools can use it. The secret stays on this machine.",
+    inputSchema: { type: "object", properties: { invite_link: { type: "string", description: "The invite link, or just the part after '#'." } }, required: ["invite_link"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    async run(ctx, a, { signal }) {
+      const secret = secretFrom(a.invite_link);
+      if (!secret) fail("That is not a Hive invite link. It should end in # followed by 43 characters.");
+      const srv = await refreshMeta(ctx, await serverState(ctx, secret), { force: true, signal });
+      const { path, conf } = readConfig();
+      const list = Array.isArray(conf.servers) ? conf.servers : [];
+      const already = serverEntries(conf).secrets.includes(secret);
+      if (!already) {
+        writeConfig(path, { ...(conf.name ? {} : { name: ctx.name }), ...conf, servers: [...list, a.invite_link.trim()] });
+        log("added a server to", path);
+      }
+      const out = { added: !already, already_configured: already, server: label(srv), id: shortId(srv), channels: srv.chOrder.map((id) => "#" + srv.channels.get(id).name), config: path };
+      if (!srv.chOrder.length) out.warning = "No channels found for this link. If the server is new that's expected; otherwise check the link.";
+      return out;
+    },
+  },
+];
+const byName = new Map(TOOLS.map((t) => [t.name, t]));
+
+async function callTool(name, args, extra) {
+  const tool = byName.get(name);
+  try {
+    const ctx = context();
+    const res = await tool.run(ctx, args && typeof args === "object" ? args : {}, extra);
+    return { content: Array.isArray(res) ? res : [{ type: "text", text: JSON.stringify(res, null, 2) }] };
+  } catch (e) {
+    if (extra.signal?.aborted) throw e;
+    if (!(e instanceof UserError)) log(`${name} failed:`, e && e.stack || e);
+    return { content: [{ type: "text", text: e instanceof UserError ? e.message : "Hive error: " + (e && e.message || e) }], isError: true };
+  }
+}
+
+// ---------- MCP over stdio ----------
+const INSTRUCTIONS = "Hive is a Discord-like chat. Use hive_list_servers first to see servers and channels, hive_read to catch up on a channel, hive_send to post (as the configured name), hive_wait_for_messages to wait for replies. Message ids are numbers; server/channel can be names.";
+const inflight = new Map();
+let out = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
+
+async function handle(msg) {
+  if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0") return { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32600, message: "Invalid Request" } };
+  const { id, method, params = {} } = msg;
+  const isReq = id !== undefined && id !== null;
+  if (!method) return null; // a response from the client (we never ask for anything)
+  const reply = (result) => (isReq ? { jsonrpc: "2.0", id, result } : null);
+  const error = (code, message) => (isReq ? { jsonrpc: "2.0", id, error: { code, message } } : null);
+  switch (method) {
+    case "initialize": {
+      const want = params.protocolVersion;
+      return reply({
+        protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: "hive", title: "Hive chat", version: VERSION },
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case "notifications/initialized": return null;
+    case "notifications/cancelled": { inflight.get(params.requestId)?.abort(); return null; }
+    case "ping": return reply({});
+    case "tools/list": return reply({ tools: TOOLS.map(({ run, ...t }) => t) });
+    case "tools/call": {
+      if (!byName.has(params.name)) return error(-32602, `Unknown tool: ${params.name}`);
+      const ac = new AbortController();
+      if (isReq) inflight.set(id, ac);
+      const token = params._meta?.progressToken;
+      const progress = token != null ? (n, message) => out({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: n, message } }) : null;
+      try { return reply(await callTool(params.name, params.arguments, { signal: ac.signal, progress })); }
+      catch (e) { if (ac.signal.aborted) return null; throw e; }
+      finally { inflight.delete(id); }
+    }
+    case "resources/list": return reply({ resources: [] });
+    case "prompts/list": return reply({ prompts: [] });
+    default: return method.startsWith("notifications/") ? null : error(-32601, `Method not found: ${method}`);
+  }
+}
+async function dispatch(msg) {
+  try { return await handle(msg); }
+  catch (e) { log("internal error:", e && e.stack || e); return msg && msg.id != null ? { jsonrpc: "2.0", id: msg.id, error: { code: -32603, message: "Internal error: " + (e && e.message) } } : null; }
+}
+async function onLine(line) {
+  line = line.trim();
+  if (!line) return;
+  let msg;
+  try { msg = JSON.parse(line); } catch { return out({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); }
+  if (Array.isArray(msg)) {
+    const res = (await Promise.all(msg.map(dispatch))).filter(Boolean);
+    if (res.length) out(res);
+  } else {
+    const res = await dispatch(msg);
+    if (res) out(res);
+  }
+}
+
+export function startStdio() {
+  process.on("uncaughtException", (e) => log("uncaught:", e && e.stack || e));
+  process.on("unhandledRejection", (e) => log("unhandled rejection:", e && e.stack || e));
+  process.stdout.on("error", () => process.exit(0)); // client went away
+  let buf = "";
+  process.stdin.setEncoding("utf8");
+  process.stdin.on("data", (chunk) => {
+    buf += chunk;
+    let i;
+    while ((i = buf.indexOf("\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); onLine(line); }
+  });
+  process.stdin.on("end", () => { if (buf.trim()) onLine(buf); setTimeout(() => process.exit(0), 50); });
+  log(`v${VERSION} ready; config ${configPath()}`);
+}
+
+const isMain = (() => {
+  try { return realpathSync(process.argv[1] || "").toLowerCase() === realpathSync(fileURLToPath(import.meta.url)).toLowerCase(); } catch { return false; }
+})();
+if (isMain) startStdio();
