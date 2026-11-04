@@ -4767,7 +4767,7 @@ async function jumpToMessage(svId, ch, id, th) {
     const m = t.box.byId.get(id);
     if (!m) return toast("Couldn't find that message");
     if (m.deleted) return toast("That message was deleted");
-    setTimeout(() => jumpTo(id, $("threadLog")), 60);
+    setTimeout(() => flashTo(id, $("threadLog")), 60);
     return;
   }
   for (let i = 0; i < 25 && !box.byId.has(id) && box.more && box.firstId != null && Number(id) < box.firstId; i++) {
@@ -4778,7 +4778,15 @@ async function jumpToMessage(svId, ch, id, th) {
   if (!m) return toast("Couldn't find that message");
   if (m.deleted) return toast("That message was deleted");
   if (phoneLayout() && curThread()) closeThread();
-  setTimeout(() => jumpTo(id), 60);
+  setTimeout(() => flashTo(id, $("log")), 60);
+}
+// like jumpTo, but scrolls at once: a link can point thousands of messages up
+function flashTo(id, log) {
+  const el = log.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
+  if (!el) return toast("That message isn't loaded");
+  el.scrollIntoView({ block: "center" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  jumpState();
 }
 function jumpToLink(l) { return jumpToMessage(l.sv, l.ch, l.id, l.th); }
 // boot / hashchange: a message link opened in the address bar
@@ -5107,7 +5115,7 @@ function ytEmbed(key, vid, start, url) {
   const box = mfEl("div", { className: "yt" });
   const play = (auto) => {
     box.textContent = "";
-    const f = mfEl("iframe", { title: "YouTube video", allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin" });
+    const f = mfEl("iframe", { title: "YouTube video", referrerPolicy: "strict-origin-when-cross-origin" });
     f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     f.src = `https://www.youtube-nocookie.com/embed/${vid}?rel=0${auto ? "&autoplay=1" : ""}${start ? "&start=" + start : ""}`;
     box.append(f);
@@ -5295,7 +5303,7 @@ function inboxItems() {
     for (const m of box.rows) {
       if (m.deleted || m.local || m.s === s.me) continue;
       let kind = null;
-      if (m.t && mentionsMe(m.t)) kind = EVERYONE_RE.test(m.t) && !mentionsMe(m.t.replace(EVERYONE_RE, "$1")) ? "@everyone" : "mention";
+      if (m.t && mentionsMe(m.t)) { const ev = m.t.match(EVERYONE_RE); kind = ev && !mentionsMe(m.t.replace(EVERYONE_RE, "$1")) ? "@" + ev[2].toLowerCase() : "mention"; }
       if (!kind && m.re) { const o = box.byId.get(m.re); if (o && o.s === s.me) kind = "reply"; }
       if (kind) out.push({ s, chId, m, kind, t });
     }
