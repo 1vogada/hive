@@ -325,27 +325,52 @@ function openGifs() {
   const input = document.createElement("input"); input.placeholder = "Search GIFs"; input.type = "search";
   const grid = document.createElement("div"); grid.className = "gif-grid";
   const foot = document.createElement("div"); foot.className = "gif-foot";
-  let provider = store.get("hive-gif") && providers.includes(store.get("hive-gif")) ? store.get("hive-gif") : providers[0];
+  // every provider with a key has an on/off switch; results from the ones that are on take turns
+  const saved = store.json("hive-gif-off", []);
+  const on = new Set(providers.filter((p) => !saved.includes(p)));
   const tabs = document.createElement("div"); tabs.className = "gif-tabs";
   const x = document.createElement("button"); x.type = "button"; x.className = "icon-btn"; x.textContent = "✕"; x.onclick = closeGifs; x.setAttribute("aria-label", "Close");
   const drawTabs = () => {
-    foot.textContent = provider ? "Powered by " + GIF_NAMES[provider] : "";
+    const active = providers.filter((p) => on.has(p));
+    foot.textContent = active.length ? "Powered by " + active.map((p) => GIF_NAMES[p]).join(" + ") : "";
     tabs.textContent = "";
     for (const p of providers) {
-      const b = document.createElement("button"); b.type = "button"; b.textContent = GIF_NAMES[p];
-      b.className = p === provider ? "on" : "";
-      b.onclick = () => { provider = p; store.set("hive-gif", p); drawTabs(); run(); };
+      const b = document.createElement("label"); b.className = "gif-switch" + (on.has(p) ? " on" : "");
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = on.has(p);
+      const knob = document.createElement("span"); knob.className = "knob";
+      const name = document.createElement("span"); name.textContent = GIF_NAMES[p];
+      cb.onchange = () => {
+        if (cb.checked) on.add(p); else on.delete(p);
+        store.set("hive-gif-off", JSON.stringify(providers.filter((q) => !on.has(q))));
+        drawTabs(); run();
+      };
+      b.append(cb, knob, name);
       tabs.append(b);
     }
   };
+  const chickens = () => {
+    grid.textContent = "";
+    const box = document.createElement("div"); box.className = "chickens";
+    const big = document.createElement("div"); big.className = "chickens-ico"; big.textContent = "🐔🐔🐔";
+    const txt = document.createElement("div"); txt.textContent = "Nobody here but us chickens!";
+    box.append(big, txt);
+    emojify(box);
+    grid.append(box);
+  };
   let seq = 0;
   const run = async () => {
-    if (!provider) return;
     const my = ++seq;
+    const active = providers.filter((p) => on.has(p));
+    if (!active.length) return chickens();
     grid.textContent = "Loading…";
     try {
-      const list = await gifSearch(provider, input.value.trim());
+      const q = input.value.trim();
+      const res = await Promise.allSettled(active.map((p) => gifSearch(p, q)));
       if (my !== seq) return;
+      const lists = res.map((r) => (r.status === "fulfilled" ? r.value : []));
+      if (res.every((r) => r.status === "rejected")) throw res[0].reason;
+      const list = [];
+      for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) list.push(l[i]);
       grid.textContent = list.length ? "" : "No GIFs found";
       for (const g of list) {
         const b = document.createElement("button"); b.type = "button"; b.title = g.title;
@@ -371,7 +396,7 @@ function openGifs() {
     run();
   }
   $("composer").append(panel);
-  if (providers.length) input.focus();
+  if (providers.length && on.size) input.focus();
 }
 async function sendGif(url) {
   const s = cur();
