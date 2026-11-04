@@ -1301,7 +1301,7 @@ async function toggleGifFav(g) {
 // favorites stay in sync when the tab is closed or hidden soon after a change
 addEventListener("pagehide", () => gifFavs.flush());
 document.addEventListener("visibilitychange", () => { if (document.hidden) gifFavs.flush(); });
-function closeGifs() { const p = $("gifPanel"); if (p) p.remove(); }
+function closeGifs() { const p = $("gifPanel"); if (p) motion.out(p); }
 function openGifs() {
   if ($("gifPanel")) return closeGifs();
   const providers = gifProviders();
@@ -4174,7 +4174,7 @@ function openViewer(s, f) {
   document.body.append(box);
   fileUrl(s, f).then((u) => { img.src = u; }).catch(() => { name.textContent = "Couldn't load image"; });
 }
-function closeViewer() { const v = $("viewer"); if (v) v.remove(); }
+function closeViewer() { const v = $("viewer"); if (v) motion.out(v); }
 
 // ---------- composer attachments ----------
 async function shrinkImage(file) {
@@ -5321,7 +5321,7 @@ function confirmBox({ title, text = "", ok = "OK" }) {
 // ---------- right-click menus ----------
 let menuEl = null, menuOpenedAt = 0, menuOwner = null;
 function closeMenu() {
-  if (menuEl) { menuEl.remove(); menuEl = null; }
+  if (menuEl) { motion.out(menuEl); menuEl = null; }
   if (menuOwner) { menuOwner.classList.remove("menu-open"); menuOwner = null; }
 }
 // items: {label, icon, run, danger} | "-" | {title} | {emojis: [...], pick(e), grid}
@@ -9337,7 +9337,7 @@ function msgMenuExtras(s, m) {
 }
 
 // ---- side panels (saved, inbox, search) over the top right of the chat
-function closePanel() { const p = $("mfPanel"); if (p) p.remove(); }
+function closePanel() { const p = $("mfPanel"); if (p) motion.out(p); }
 function openPanel(kind, title, btn) {
   const old = $("mfPanel");
   if (old && old.dataset.kind === kind) { closePanel(); return null; }
