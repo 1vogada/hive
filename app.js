@@ -1053,7 +1053,9 @@ async function addServer(secret, cachedName) {
   if (!me) { me = rand(9); store.set("hive-me-" + d.id, me); }
   const s = {
     secret, ...d, me, name: cachedName || "Server",
-    channels: new Map(), chOrder: [], rooms: new Map(), msgs: new Map(),
+    // chOrder: channel ids in display order (built by sortChannels from created + orderPref)
+    channels: new Map(), chOrder: [], created: [], orderPref: null, rooms: new Map(), msgs: new Map(),
+    cats: new Map(), catOrder: [], catCreated: [], catPref: null, chCat: new Map(),
     status: "connecting", members: [], typing: new Map(), unread: new Map(),
     current: store.get("hive-chan-" + d.id), queue: Promise.resolve(), pending: new Map(),
     metaSeen: new Set(), metaLast: null, ready: false,
@@ -1100,6 +1102,7 @@ function leaveServer(s) {
   S.order = S.order.filter((id) => id !== s.id);
   saveServers();
   store.del("hive-chan-" + s.id);
+  store.del(closedKey(s));
   if (S.current === s.id) {
     S.current = null;
     history.replaceState(null, "", location.pathname);
@@ -1122,7 +1125,9 @@ async function applyMeta(s, m) {
     if (typeof m.id !== "string" || s.channels.has(m.id)) return;
     const room = await s.roomFor(m.id);
     s.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true });
-    s.chOrder.push(m.id);
+    s.created.push(m.id);
+    if (typeof m.cat === "string") s.chCat.set(m.id, m.cat);
+    sortChannels(s);
     s.rooms.set(room, m.id);
     const waiting = s.pending.get(room);
     if (waiting) { s.pending.delete(room); for (const r of waiting) await handleRow(s, r, true); }
@@ -1136,11 +1141,53 @@ async function applyMeta(s, m) {
     const c = s.channels.get(m.id);
     if (!c) return;
     s.channels.delete(m.id);
-    s.chOrder = s.chOrder.filter((x) => x !== m.id);
+    s.created = s.created.filter((x) => x !== m.id);
+    sortChannels(s);
     s.rooms.delete(c.room);
     s.unread.delete(m.id);
     if (s.current === m.id) s.current = null;
+  } else if (m.k === "order") { // {k:"order", ids:[channel ids]}: the latest one wins
+    if (!Array.isArray(m.ids)) return;
+    s.orderPref = m.ids.filter((x) => typeof x === "string").slice(0, 2000);
+    sortChannels(s);
+  } else if (m.k === "category") { // {k:"category", id, name}
+    if (typeof m.id !== "string" || s.cats.has(m.id)) return;
+    s.cats.set(m.id, { id: m.id, name: catName(m.name) });
+    s.catCreated.push(m.id);
+    sortCats(s);
+  } else if (m.k === "rename-category") {
+    const c = s.cats.get(m.id);
+    if (c) c.name = catName(m.name);
+  } else if (m.k === "delete-category") { // its channels fall back to "no category"
+    if (!s.cats.delete(m.id)) return;
+    s.catCreated = s.catCreated.filter((x) => x !== m.id);
+    sortCats(s);
+  } else if (m.k === "category-order") { // {k:"category-order", ids:[category ids]}
+    if (!Array.isArray(m.ids)) return;
+    s.catPref = m.ids.filter((x) => typeof x === "string").slice(0, 500);
+    sortCats(s);
+  } else if (m.k === "channel-category") { // {k:"channel-category", id, cat: category id | null}
+    if (typeof m.id !== "string") return;
+    if (typeof m.cat === "string") s.chCat.set(m.id, m.cat); else s.chCat.delete(m.id);
   }
+}
+
+// Preferred order first (existing ids only, no doubles), then everything else in creation order.
+function orderIds(pref, created, exists) {
+  const seen = new Set(), out = [];
+  for (const id of [...(pref || []), ...created]) if (exists(id) && !seen.has(id)) { seen.add(id); out.push(id); }
+  return out;
+}
+function sortChannels(s) { s.chOrder = orderIds(s.orderPref, s.created, (id) => s.channels.has(id)); }
+function sortCats(s) { s.catOrder = orderIds(s.catPref, s.catCreated, (id) => s.cats.has(id)); }
+function catName(n) { return clean(n, 40) || "category"; }
+const catOf = (s, chId) => { const c = s.chCat.get(chId); return c && s.cats.has(c) ? c : null; };
+// What the sidebar shows: channels without a category first, then each category with its channels.
+function sideGroups(s) {
+  const groups = [{ cat: null, chs: [] }], byCat = new Map();
+  for (const id of s.catOrder) { const g = { cat: id, chs: [] }; groups.push(g); byCat.set(id, g); }
+  for (const chId of s.chOrder) (byCat.get(catOf(s, chId)) || groups[0]).chs.push(chId);
+  return groups;
 }
 
 // ---------- incoming rows ----------
@@ -1784,25 +1831,319 @@ function renderSide() {
   $("serverMenu").disabled = !s;
   $("addChannel").hidden = !s;
   const ul = $("channelList");
+  if (sideDrag) { sideDrag.dirty = true; return; } // redraw once the drag is over
   ul.textContent = "";
   if (!s) return;
-  for (const chId of s.chOrder) {
-    const c = s.channels.get(chId);
-    const li = document.createElement("li");
-    li.dataset.channel = chId;
-    const unread = s.unread.get(chId) || 0;
-    li.className = [chId === s.current ? "active" : "", unread ? "unread" : "", muted.channel(chId) ? "muted-ch" : ""].join(" ").trim();
-    const h = document.createElement("span"); h.className = "hash"; h.textContent = c.plain ? "🔓" : "#";
-    const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
-    li.append(h, n);
-    if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
-    const g = document.createElement("button");
-    g.className = "icon-btn gear"; g.textContent = "⚙"; g.title = "Channel options"; g.setAttribute("aria-label", "Channel options");
-    g.onclick = (e) => { e.stopPropagation(); const r = g.getBoundingClientRect(); channelMenu(s, chId, r.left, r.bottom + 4); };
-    li.append(g);
-    li.onclick = () => { openChannel(s, chId); $("app").classList.remove("show-side"); };
-    ul.append(li);
+  const closed = closedCats(s);
+  for (const g of sideGroups(s)) {
+    if (g.cat) ul.append(catRow(s, g.cat, closed.has(g.cat)));
+    for (const chId of g.chs) {
+      // a collapsed category still shows the open channel and unread ones, like Discord
+      if (g.cat && closed.has(g.cat) && chId !== s.current && !s.unread.get(chId)) continue;
+      ul.append(channelRow(s, chId));
+    }
   }
+}
+
+function catRow(s, catId, isClosed) {
+  const li = document.createElement("li");
+  li.className = "cat" + (isClosed ? " closed" : "");
+  li.dataset.cat = catId;
+  li.tabIndex = 0;
+  li.setAttribute("role", "button");
+  li.setAttribute("aria-expanded", String(!isClosed));
+  const caret = document.createElement("span"); caret.className = "caret"; caret.textContent = "▾";
+  const n = document.createElement("span"); n.className = "name"; n.textContent = s.cats.get(catId).name;
+  const add = document.createElement("button");
+  add.className = "icon-btn add"; add.textContent = "+"; add.title = "New channel here"; add.setAttribute("aria-label", "New channel in " + s.cats.get(catId).name);
+  add.onclick = (e) => { e.stopPropagation(); const r = add.getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4, catId); };
+  li.append(caret, n, add);
+  li.onclick = () => { if (Date.now() - dragEndedAt > 300) toggleCat(s, catId); };
+  li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === li) { e.preventDefault(); toggleCat(s, catId); } };
+  return li;
+}
+
+function channelRow(s, chId) {
+  const c = s.channels.get(chId);
+  const li = document.createElement("li");
+  li.dataset.channel = chId;
+  const unread = s.unread.get(chId) || 0;
+  li.className = [chId === s.current ? "active" : "", unread ? "unread" : "", muted.channel(chId) ? "muted-ch" : ""].join(" ").trim();
+  const h = document.createElement("span"); h.className = "hash"; h.textContent = c.plain ? "🔓" : "#";
+  const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
+  li.append(h, n);
+  if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
+  const g = document.createElement("button");
+  g.className = "icon-btn gear"; g.textContent = "⚙"; g.title = "Channel options"; g.setAttribute("aria-label", "Channel options");
+  g.onclick = (e) => { e.stopPropagation(); const r = g.getBoundingClientRect(); channelMenu(s, chId, r.left, r.bottom + 4); };
+  li.append(g);
+  li.onclick = () => { if (Date.now() - dragEndedAt < 300) return; openChannel(s, chId); $("app").classList.remove("show-side"); };
+  return li;
+}
+
+// ---------- channel sidebar: order, categories, drag and drop ----------
+const closedKey = (s) => "hive-cats-closed-" + s.id;
+const closedCats = (s) => new Set(store.json(closedKey(s), []));
+function toggleCat(s, catId) {
+  const set = closedCats(s);
+  if (set.has(catId)) set.delete(catId); else set.add(catId);
+  if (set.size) store.set(closedKey(s), JSON.stringify([...set])); else store.del(closedKey(s));
+  renderSide();
+}
+
+// Move a channel to a spot: t = {cat, before: id} | {cat, after: id} | {cat, start: true} | {cat, end: true}
+// (cat null = no category). Sends a "channel-category" event when the category changes and an
+// "order" event with the full new order when the order changes. Shown right away, undone if sending fails.
+async function placeChannel(s, chId, t) {
+  if (!s.channels.has(chId)) return;
+  const groups = sideGroups(s);
+  const before = groups.flatMap((g) => g.chs).join();
+  const from = catOf(s, chId);
+  for (const g of groups) g.chs = g.chs.filter((x) => x !== chId);
+  const g = groups.find((x) => x.cat === (t.cat || null)) || groups[0];
+  let i = t.start ? 0 : t.end ? -1 : g.chs.indexOf(t.before || t.after);
+  if (i < 0) i = g.chs.length; else if (t.after) i++;
+  g.chs.splice(i, 0, chId);
+  const ids = groups.flatMap((x) => x.chs);
+  const to = g.cat;
+  const orderChanged = from !== to ? ids.join() !== s.chOrder.join() : ids.join() !== before;
+  if (from === to && !orderChanged) return;
+  const prev = { pref: s.orderPref, cat: s.chCat.get(chId) };
+  if (from !== to) { if (to) s.chCat.set(chId, to); else s.chCat.delete(chId); }
+  if (orderChanged) { s.orderPref = ids; sortChannels(s); }
+  renderSide();
+  try {
+    if (from !== to) await sendMeta(s, { k: "channel-category", id: chId, cat: to });
+    if (orderChanged) await sendMeta(s, { k: "order", ids });
+  } catch (e) {
+    console.error(e);
+    toast("Couldn't move the channel");
+    s.orderPref = prev.pref; sortChannels(s);
+    if (prev.cat) s.chCat.set(chId, prev.cat); else s.chCat.delete(chId);
+    if (S.current === s.id) renderSide();
+  }
+}
+// one step up or down in the sidebar; at the edge of a category it hops into the next one
+function channelSteps(s, chId) {
+  const groups = sideGroups(s);
+  const gi = groups.findIndex((g) => g.chs.includes(chId));
+  if (gi < 0) return {};
+  const g = groups[gi], i = g.chs.indexOf(chId);
+  return {
+    up: i > 0 ? { cat: g.cat, before: g.chs[i - 1] } : gi > 0 ? { cat: groups[gi - 1].cat, end: true } : null,
+    down: i < g.chs.length - 1 ? { cat: g.cat, after: g.chs[i + 1] } : gi < groups.length - 1 ? { cat: groups[gi + 1].cat, start: true } : null,
+  };
+}
+
+async function placeCategory(s, catId, beforeId) {
+  const ids = s.catOrder.filter((x) => x !== catId);
+  let i = beforeId ? ids.indexOf(beforeId) : -1;
+  if (i < 0) i = ids.length;
+  ids.splice(i, 0, catId);
+  if (ids.join() === s.catOrder.join()) return;
+  const prev = s.catPref;
+  s.catPref = ids; sortCats(s); renderSide();
+  try { await sendMeta(s, { k: "category-order", ids }); }
+  catch (e) { console.error(e); toast("Couldn't move the category"); s.catPref = prev; sortCats(s); if (S.current === s.id) renderSide(); }
+}
+function moveCategory(s, catId, dir) {
+  const i = s.catOrder.indexOf(catId);
+  if (i < 0) return;
+  placeCategory(s, catId, dir < 0 ? s.catOrder[i - 1] : s.catOrder[i + 2] || null);
+}
+
+// Drag and drop in the channel list. Mouse/pen: press and move. Touch: long-press (opens the menu
+// as before), then move the finger without lifting it. A line shows where the item will land.
+let sideDrag = null, dragEndedAt = 0;
+function dragStart(li, s) {
+  const ul = $("channelList");
+  const kind = li.dataset.channel ? "ch" : "cat";
+  const line = document.createElement("li");
+  line.className = "drop-line"; line.setAttribute("aria-hidden", "true"); line.hidden = true;
+  ul.append(line);
+  li.classList.add("dragging");
+  ul.classList.add("drag-on");
+  sideDrag = { s, kind, id: kind === "ch" ? li.dataset.channel : li.dataset.cat, li, line, target: null, dirty: false };
+}
+function dragMove(x, y) {
+  const d = sideDrag, ul = $("channelList"), s = d.s;
+  const box = ul.getBoundingClientRect();
+  if (y < box.top + 28) ul.scrollTop -= 10; else if (y > box.bottom - 28) ul.scrollTop += 10;
+  const rows = [...ul.querySelectorAll("li[data-channel], li[data-cat]")];
+  if (!rows.length) return;
+  let lineAt = null; // element and edge the line sits on
+  if (d.kind === "cat") {
+    const heads = rows.filter((el) => el.dataset.cat);
+    const h = heads.find((el) => { const b = el.getBoundingClientRect(); return y < b.top + b.height / 2; });
+    d.target = { before: h ? h.dataset.cat : null };
+    lineAt = h ? [h, "top"] : [rows[rows.length - 1], "bottom"];
+  } else {
+    let row = rows.find((el) => y < el.getBoundingClientRect().bottom) || rows[rows.length - 1];
+    const b = row.getBoundingClientRect();
+    const upper = y < b.top + b.height / 2;
+    if (row.dataset.channel) {
+      const cat = catOf(s, row.dataset.channel);
+      d.target = upper ? { cat, before: row.dataset.channel } : { cat, after: row.dataset.channel };
+      lineAt = [row, upper ? "top" : "bottom"];
+    } else if (upper) { // top half of a category header: end of the group above it
+      const groups = sideGroups(s);
+      const gi = groups.findIndex((g) => g.cat === row.dataset.cat);
+      d.target = { cat: groups[Math.max(0, gi - 1)].cat, end: true };
+      lineAt = [row, "top"];
+    } else { // bottom half of a header (or below the last one): start of that category
+      d.target = { cat: row.dataset.cat, start: true };
+      lineAt = [row, "bottom"];
+    }
+  }
+  const [el, edge] = lineAt;
+  d.line.hidden = false;
+  d.line.style.top = (el.offsetTop + (edge === "bottom" ? el.offsetHeight : 0)) + "px";
+}
+function dragEnd(commit) {
+  const d = sideDrag;
+  if (!d) return;
+  sideDrag = null;
+  dragEndedAt = Date.now();
+  d.line.remove();
+  d.li.classList.remove("dragging");
+  $("channelList").classList.remove("drag-on");
+  if (commit && d.target && S.servers.get(d.s.id) === d.s) {
+    if (d.kind === "ch") placeChannel(d.s, d.id, d.target); else placeCategory(d.s, d.id, d.target.before);
+  }
+  if (d.dirty || !commit) renderSide();
+}
+function wireSideDrag() {
+  const ul = $("channelList");
+  let pend = null;
+  ul.addEventListener("pointerdown", (e) => {
+    pend = null;
+    if (e.pointerType === "touch" || e.button !== 0 || sideDrag) return;
+    const li = e.target.closest("li[data-channel], li[data-cat]");
+    if (!li || e.target.closest("button") || !cur()) return;
+    pend = { id: e.pointerId, x: e.clientX, y: e.clientY, li };
+  });
+  ul.addEventListener("pointermove", (e) => {
+    if (sideDrag && sideDrag.pointer === e.pointerId) { dragMove(e.clientX, e.clientY); return; }
+    if (!pend || pend.id !== e.pointerId || Math.hypot(e.clientX - pend.x, e.clientY - pend.y) < 5) return;
+    closeMenu();
+    dragStart(pend.li, cur());
+    sideDrag.pointer = e.pointerId;
+    pend = null;
+    try { ul.setPointerCapture(e.pointerId); } catch {}
+    dragMove(e.clientX, e.clientY);
+  });
+  const up = (commit) => (e) => {
+    if (pend && pend.id === e.pointerId) pend = null;
+    if (sideDrag && sideDrag.pointer === e.pointerId) dragEnd(commit);
+  };
+  ul.addEventListener("pointerup", up(true));
+  ul.addEventListener("pointercancel", up(false));
+  ul.addEventListener("lostpointercapture", up(true));
+  // touch: only after the long-press menu opened for this row
+  let touch = null;
+  ul.addEventListener("touchstart", (e) => {
+    const li = e.touches.length === 1 && e.target.closest("li[data-channel], li[data-cat]");
+    touch = li && !e.target.closest("button") ? { x: e.touches[0].clientX, y: e.touches[0].clientY, li } : null;
+  }, { passive: true });
+  ul.addEventListener("touchmove", (e) => {
+    if (!touch) return;
+    const t = e.touches[0];
+    if (sideDrag) { if (e.cancelable) e.preventDefault(); dragMove(t.clientX, t.clientY); return; }
+    if (!menuEl || menuOwner !== touch.li || Math.hypot(t.clientX - touch.x, t.clientY - touch.y) < 10) return;
+    if (!e.cancelable) return; // the page is already scrolling
+    e.preventDefault();
+    closeMenu();
+    dragStart(touch.li, cur());
+    sideDrag.touch = true;
+    if (navigator.vibrate) navigator.vibrate(10);
+    dragMove(t.clientX, t.clientY);
+  }, { passive: false });
+  const tend = (commit) => () => { touch = null; if (sideDrag && sideDrag.touch) dragEnd(commit); };
+  ul.addEventListener("touchend", tend(true));
+  ul.addEventListener("touchcancel", tend(false));
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && sideDrag) { e.preventDefault(); dragEnd(false); } });
+}
+
+// ---------- channel sidebar: collapse and resize ----------
+const PANES = {
+  side: { min: 180, max: 420, def: 240, key: "hive-side-w", css: "--side-w", el: "side", grip: "sideGrip", sign: 1 },
+  mem: { min: 180, max: 420, def: 220, key: "hive-mem-w", css: "--mem-w", el: "members", grip: "memGrip", sign: -1 },
+};
+const MIN_MAIN = 360;
+const phoneLayout = () => matchMedia("(max-width: 680px)").matches;
+const sideShown = () => !phoneLayout() && !$("app").classList.contains("side-collapsed");
+const membersShown = () => !matchMedia("(max-width: 1000px)").matches && !$("app").classList.contains("no-members");
+function setPaneWidth(kind, w, save) {
+  const p = PANES[kind];
+  const other = kind === "side" ? (membersShown() ? $("members").getBoundingClientRect().width : 0) : (sideShown() ? $("side").getBoundingClientRect().width : 0);
+  // keep the chat at least MIN_MAIN wide; the min width wins on small windows
+  w = Math.round(Math.max(p.min, Math.min(p.max, innerWidth - 72 - other - MIN_MAIN, w)));
+  $("app").style.setProperty(p.css, w + "px");
+  $(p.grip).setAttribute("aria-valuenow", String(w));
+  if (save) store.set(p.key, String(w));
+  return w;
+}
+function applyPaneWidths() {
+  for (const k of ["side", "mem"]) setPaneWidth(k, Number(store.get(PANES[k].key)) || PANES[k].def, false);
+}
+function updateSideBtn() {
+  const b = $("openSide");
+  const phone = phoneLayout(), hidden = $("app").classList.contains("side-collapsed");
+  b.title = phone ? "Show channels" : (hidden ? "Show channels" : "Hide channels") + " (Ctrl+\\)";
+  b.setAttribute("aria-label", phone || hidden ? "Show channels" : "Hide channels");
+  b.setAttribute("aria-expanded", String(phone ? $("app").classList.contains("show-side") : !hidden));
+}
+function toggleSide() {
+  const app = $("app");
+  if (phoneLayout()) app.classList.toggle("show-side");
+  else {
+    const now = app.classList.toggle("side-collapsed");
+    if (now) store.set("hive-side-collapsed", "1"); else store.del("hive-side-collapsed");
+    applyPaneWidths();
+  }
+  updateSideBtn();
+}
+function wireGrip(kind) {
+  const p = PANES[kind], grip = $(p.grip), pane = $(p.el);
+  grip.setAttribute("aria-valuemin", String(p.min));
+  grip.setAttribute("aria-valuemax", String(p.max));
+  grip.addEventListener("pointerdown", (e) => {
+    if (e.button) return;
+    e.preventDefault();
+    try { grip.setPointerCapture(e.pointerId); } catch {}
+    const x0 = e.clientX, w0 = pane.getBoundingClientRect().width;
+    grip.classList.add("active");
+    document.body.classList.add("resizing");
+    const move = (ev) => setPaneWidth(kind, w0 + p.sign * (ev.clientX - x0), false);
+    const up = () => {
+      grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up);
+      grip.classList.remove("active");
+      document.body.classList.remove("resizing");
+      setPaneWidth(kind, pane.getBoundingClientRect().width, true);
+    };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+  });
+  grip.addEventListener("dblclick", () => { store.del(p.key); setPaneWidth(kind, p.def, false); });
+  grip.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowRight" ? 16 : e.key === "ArrowLeft" ? -16 : 0;
+    if (step) { e.preventDefault(); setPaneWidth(kind, pane.getBoundingClientRect().width + p.sign * step, true); }
+    else if (e.key === "Enter" || e.key === "Home") { e.preventDefault(); store.del(p.key); setPaneWidth(kind, p.def, false); }
+  });
+}
+function wireSideLayout() {
+  const app = $("app");
+  if (store.get("hive-side-collapsed") === "1") app.classList.add("side-collapsed");
+  wireGrip("side"); wireGrip("mem");
+  applyPaneWidths();
+  updateSideBtn();
+  addEventListener("resize", () => { applyPaneWidths(); updateSideBtn(); });
+  // Ctrl+\ (Cmd+\ on a Mac). Ctrl+Shift+B is taken: bookmarks bar in Chrome/Edge, Library in Firefox.
+  document.addEventListener("keydown", (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.code !== "Backslash" && e.key !== "\\")) return;
+    if (document.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    toggleSide();
+  });
 }
 
 function renderHead() {
@@ -2097,7 +2438,7 @@ function renderMe() {
 // ---------- navigation ----------
 function pickChannel(s) {
   if (s.current && s.channels.has(s.current)) return;
-  s.current = s.chOrder[0] || null;
+  s.current = sideGroups(s).flatMap((g) => g.chs)[0] || null; // the top one in the sidebar
 }
 
 async function openServer(id, chId) {
@@ -2627,6 +2968,7 @@ function channelMenu(s, chId, x, y) {
   const c = s.channels.get(chId);
   if (!c) return;
   const isMuted = muted.channel(chId);
+  const steps = channelSteps(s, chId);
   openMenu(x, y, [
     { title: (c.plain ? "🔓 " : "#") + c.name },
     s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
@@ -2634,10 +2976,52 @@ function channelMenu(s, chId, x, y) {
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
     c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
     "-",
+    steps.up && { label: "Move up", icon: "↑", run: () => placeChannel(s, chId, steps.up) },
+    steps.down && { label: "Move down", icon: "↓", run: () => placeChannel(s, chId, steps.down) },
+    s.cats.size && { label: "Move to category…", icon: "▤", run: () => moveToCategoryMenu(s, chId, x, y) },
     { label: c.topic ? "Change topic" : "Set topic", icon: "💬", run: () => setTopic(s, chId) },
     { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
     { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
   ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
+}
+
+function moveToCategoryMenu(s, chId, x, y) {
+  const c = s.channels.get(chId);
+  const now = catOf(s, chId);
+  if (!c) return;
+  openMenu(x, y, [
+    { title: `Move #${c.name} to` },
+    { label: "No category", icon: now === null ? "✓" : "", run: () => placeChannel(s, chId, { cat: null, end: true }) },
+    ...s.catOrder.map((id) => ({ label: s.cats.get(id).name, icon: now === id ? "✓" : "", run: () => placeChannel(s, chId, { cat: id, end: true }) })),
+    "-",
+    { label: "New category…", icon: "+", run: () => addCategoryFlow(s, chId) },
+  ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
+}
+
+function categoryMenu(s, catId, x, y) {
+  const c = s.cats.get(catId);
+  if (!c) return;
+  const isClosed = closedCats(s).has(catId);
+  const i = s.catOrder.indexOf(catId);
+  openMenu(x, y, [
+    { title: c.name },
+    { label: isClosed ? "Expand category" : "Collapse category", icon: isClosed ? "▸" : "▾", run: () => toggleCat(s, catId) },
+    { label: "New channel here", icon: "+", run: () => addChannelFlow(s, false, catId) },
+    { label: "New Claude channel here", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
+    "-",
+    i > 0 && { label: "Move category up", icon: "↑", run: () => moveCategory(s, catId, -1) },
+    i < s.catOrder.length - 1 && { label: "Move category down", icon: "↓", run: () => moveCategory(s, catId, 1) },
+    { label: "Rename category", icon: "✎", run: () => renameCategory(s, catId) },
+    { label: "Delete category", icon: "🗑", danger: true, run: () => deleteCategory(s, catId) },
+  ], $("channelList").querySelector(`li[data-cat="${CSS.escape(catId)}"]`));
+}
+
+function newChannelMenu(s, x, y, catId = null) {
+  openMenu(x, y, [
+    { label: "New channel", icon: "+", run: () => addChannelFlow(s, false, catId) },
+    { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
+    !catId && { label: "New category", icon: "▤", run: () => addCategoryFlow(s) },
+  ]);
 }
 
 function serverMenuAt(s, x, y) {
@@ -2647,6 +3031,7 @@ function serverMenuAt(s, x, y) {
     unreadOf(s) && { label: "Mark all as read", icon: "✓", run: () => markRead(s) },
     { label: "Copy invite link", icon: "🔗", run: () => copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately") },
     { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
+    { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
     { label: isMuted ? "Unmute server" : "Mute server", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("s", s.id); toast(now ? `${s.name} muted (mentions still notify)` : `${s.name} unmuted`); renderRail(); } },
     { label: "Rename server", icon: "✎", run: () => renameServer(s) },
     "-",
@@ -2680,11 +3065,9 @@ function contextAt(target, x, y) {
     if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; menuGif = target.closest(".files .gif img"); messageMenu(s, m, x, y); return true; }
   }
   const li = target.closest(".channel-list li");
-  if (li && s) { channelMenu(s, li.dataset.channel, x, y); return true; }
-  if (target.closest(".channel-list") && s) {
-    openMenu(x, y, [{ label: "New channel", icon: "+", run: () => addChannelFlow(s) }, { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(s, true) }]);
-    return true;
-  }
+  if (li && s && li.dataset.channel) { channelMenu(s, li.dataset.channel, x, y); return true; }
+  if (li && s && li.dataset.cat) { categoryMenu(s, li.dataset.cat, x, y); return true; }
+  if (target.closest(".channel-list") && s) { newChannelMenu(s, x, y); return true; }
   const rb = target.closest(".rail-btn");
   if (rb && rb.dataset.server) { serverMenuAt(S.servers.get(rb.dataset.server), x, y); return true; }
   if (rb && rb.id === "addServer") { addMenu(x, y); return true; }
@@ -2705,6 +3088,7 @@ function wireMenus() {
   // long-press for phones (iOS never fires contextmenu)
   let pressTimer = 0, pressStart = null;
   app.addEventListener("touchstart", (e) => {
+    suppressClick = false; // a long-press that turned into a drag never gets its click; don't eat this tap's
     if (e.touches.length !== 1 || e.target.closest("textarea, input, .actions, .ctx")) return;
     const t = e.touches[0];
     pressStart = { x: t.clientX, y: t.clientY, target: e.target };
@@ -2884,7 +3268,28 @@ async function deleteChannel(s, chId) {
     sendMeta(s, { k: "delete-channel", id: chId }).catch(() => toast("Couldn't delete"));
 }
 
-async function addChannelFlow(s = cur(), plain = false) {
+async function addCategoryFlow(s = cur(), chId = null) {
+  if (!s) return;
+  const n = await ask({ title: "New category", hint: chId ? "" : "Drag channels into it, or use Move to category on a channel.", placeholder: "Category name", ok: "Create", max: 40 });
+  if (!n || !clean(n, 40)) return;
+  const id = rand(12);
+  try {
+    await sendMeta(s, { k: "category", id, name: clean(n, 40) });
+    if (chId) await placeChannel(s, chId, { cat: id, end: true });
+  } catch (e) { console.error(e); toast("Couldn't make the category"); }
+}
+async function renameCategory(s, catId) {
+  const c = s.cats.get(catId);
+  const n = await ask({ title: "Rename category", value: c.name, ok: "Save", max: 40 });
+  if (n && clean(n, 40) && clean(n, 40) !== c.name) sendMeta(s, { k: "rename-category", id: catId, name: clean(n, 40) }).catch(() => toast("Couldn't rename"));
+}
+async function deleteCategory(s, catId) {
+  const c = s.cats.get(catId);
+  if (await confirmBox({ title: `Delete category ${c.name}?`, text: "Only the category goes. Its channels stay, without a category.", ok: "Delete" }))
+    sendMeta(s, { k: "delete-category", id: catId }).catch(() => toast("Couldn't delete"));
+}
+
+async function addChannelFlow(s = cur(), plain = false, cat = null) {
   if (!s) return;
   const r = await ask({
     title: plain ? "New Claude channel" : "New channel",
@@ -2900,6 +3305,7 @@ async function addChannelFlow(s = cur(), plain = false) {
   try {
     const meta = { k: "channel", id, name: channelSlug(name) };
     if (isPlain) meta.plain = true;
+    if (cat && s.cats.has(cat)) meta.cat = cat; // older clients ignore this and list it without a category
     await sendMeta(s, meta);
     if (S.current !== s.id) await openServer(s.id, id); else await openChannel(s, id);
   } catch (e) { console.error(e); toast("Couldn't make the channel"); }
@@ -2963,7 +3369,8 @@ async function main() {
   $("welcomeCreate").onclick = createFlow;
   $("welcomeJoin").onclick = joinFlow;
   $("serverMenu").onclick = () => { const s = cur(); if (!s) return; const r = $("serverMenu").getBoundingClientRect(); serverMenuAt(s, r.left + 8, r.bottom); };
-  $("addChannel").onclick = () => { const r = $("addChannel").getBoundingClientRect(); openMenu(r.left, r.bottom + 4, [{ label: "New channel", icon: "+", run: () => addChannelFlow() }, { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(cur(), true) }]); };
+  $("addChannel").onclick = () => { const s = cur(); if (!s) return; const r = $("addChannel").getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4); };
+  wireSideDrag();
   $("invite").onclick = () => { const s = cur(); if (s) copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately"); };
   $("bell").onclick = askNotify;
   $("editMe").onclick = () => { const r = $("editMe").getBoundingClientRect(); settingsMenu(r.left, r.top - 8); };
@@ -3011,12 +3418,13 @@ async function main() {
   });
   const app = $("app");
   if (store.get("hive-members") === "0") app.classList.add("no-members");
+  wireSideLayout();
   $("toggleMembers").onclick = () => {
     if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");
-    else { app.classList.toggle("no-members"); store.set("hive-members", app.classList.contains("no-members") ? "0" : "1"); }
+    else { app.classList.toggle("no-members"); store.set("hive-members", app.classList.contains("no-members") ? "0" : "1"); applyPaneWidths(); }
   };
-  $("openSide").onclick = () => app.classList.add("show-side");
-  $("scrim").onclick = () => app.classList.remove("show-side", "show-members");
+  $("openSide").onclick = toggleSide; // desktop: collapse/expand the channel list; phone: the drawer
+  $("scrim").onclick = () => { app.classList.remove("show-side", "show-members"); updateSideBtn(); };
 
   const ta = $("text");
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };

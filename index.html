@@ -46,12 +46,13 @@
       <button class="icon-btn" id="bell" title="Notifications" aria-label="Notifications">🔔</button>
       <button class="icon-btn" id="editMe" title="Settings" aria-label="Settings">⚙</button>
     </div>
+    <div class="grip side-grip" id="sideGrip" role="separator" aria-orientation="vertical" aria-label="Channel list width" title="Drag to resize, double-click to reset" tabindex="0"></div>
   </aside>
 
   <!-- main chat -->
   <main class="main" id="main">
     <header class="chan-head">
-      <button class="icon-btn only-sm" id="openSide" aria-label="Show channels">☰</button>
+      <button class="icon-btn side-toggle" id="openSide" aria-label="Show channels">☰</button>
       <span class="hash" id="chanIcon">#</span><h1 id="chanName">welcome</h1>
       <span class="topic hide-sm" id="chanTopic"></span>
       <span class="spacer"></span>
@@ -101,6 +102,7 @@
   <aside class="members" id="members">
     <div class="side-section"><span>Online — <span id="onlineCount2">0</span></span></div>
     <ul id="memberList" class="member-list"></ul>
+    <div class="grip mem-grip" id="memGrip" role="separator" aria-orientation="vertical" aria-label="Member list width" title="Drag to resize, double-click to reset" tabindex="0"></div>
   </aside>
   <div class="scrim" id="scrim"></div>
 </div>
