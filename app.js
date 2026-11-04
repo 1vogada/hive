@@ -942,10 +942,12 @@ async function identitySync() {
   if (acc === undefined) {
     if (!local || !local.priv || !local.pub) return false;
     await accountRpc("hive_set", { p_token: token, p_key: "identity", p_value: await idVault.seal("identity", { v: 1, priv: local.priv, pub: local.pub, epriv: local.epriv, epub: local.epub }) });
+    store.set("hive-identity", JSON.stringify({ ...local, acct: account.user })); // whose it is now, see below
     return false;
   }
   if (!acc || !acc.priv || !acc.pub) throw new Error("The identity saved in your account can't be read.");
   if (local && sameJwk(acc.pub, local.pub)) {
+    if (local.acct !== account.user) store.set("hive-identity", JSON.stringify({ ...local, acct: account.user }));
     // the same identity: its ECDH key pair (protected servers) is the account's. An account identity
     // from before ECDH keys gets this device's; one that has a pair replaces this device's.
     if (!acc.epub && local.epub) await accountRpc("hive_set", { p_token: token, p_key: "identity", p_value: await idVault.seal("identity", { ...acc, epriv: local.epriv, epub: local.epub }) });
@@ -958,7 +960,11 @@ async function identitySync() {
   }
   await crypto.subtle.importKey("jwk", acc.priv, ECDSA, true, ["sign"]); // throws on junk, before anything changes
   await crypto.subtle.importKey("jwk", acc.pub, ECDSA, true, ["verify"]);
-  if (local && local.priv && local.pub) {
+  // This device's identity becomes a previous one (its roles, and ownership, move to the account's
+  // identity on the next start, see rekeySync) only when it was this device's own or this account's.
+  // One that belongs to ANOTHER account (someone signed out here, then someone else signed in) is
+  // just replaced: it stays in its own account, and nothing of theirs moves to the new person.
+  if (local && local.priv && local.pub && (!local.acct || local.acct === account.user)) {
     const prev = store.json("hive-identity-prev", []).filter((p) => p && !sameJwk(p.pub, local.pub) && !sameJwk(p.pub, acc.pub));
     prev.unshift({ at: Date.now(), priv: local.priv, pub: local.pub });
     store.set("hive-identity-prev", JSON.stringify(prev.slice(0, 5)));
@@ -966,7 +972,7 @@ async function identitySync() {
   // the account's ECDH pair comes along when it has one; otherwise the next start makes one, and the
   // sync after it puts it in the account
   const ecdh = acc.epriv && acc.epub ? { epriv: acc.epriv, epub: acc.epub } : {};
-  store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub, ...ecdh }));
+  store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub, ...ecdh, acct: account.user }));
   await serverSync.sync({ join: false }).catch((e) => console.error(e)); // the account's servers: joined after the reload
   await Promise.allSettled([gifFavs.flush(), settingsSync.flush()]);
   try { sessionStorage.setItem("hive-switched", "1"); } catch {}
@@ -2387,7 +2393,18 @@ async function rekeySync(s) {
       const g = s.g;
       if (p.uid === ID.uid || g.moved.has(p.uid)) continue;
       const there = g.roster.has(p.uid) || g.memberRoles.has(p.uid) || g.owner === p.uid;
-      if (!there || uidKnown(g, ID.uid)) continue; // nothing to move, or it can't move (my new uid is already here)
+      if (!there) continue; // nothing to move
+      if (uidKnown(g, ID.uid)) {
+        // my current key is already somebody here, so the old key's place can't move over with a rekey.
+        // If the old key owns the server, it hands ownership to my current key instead (signed by the
+        // old key, like any transfer), as long as my current key is a member in good standing.
+        const me = g.roster.get(ID.uid);
+        if (g.secured && g.owner === p.uid && me && !me.left && !(g.bans && (g.bans.has(ID.uid) || g.bans.has(p.uid))) && !g.moved.has(ID.uid)) {
+          await sendMeta(s, { k: "owner", uid: ID.uid }, p);
+          break;
+        }
+        continue;
+      }
       const nsig = b64u(new Uint8Array(await crypto.subtle.sign(ECDSA_SIG, ID.priv, enc.encode(rekeyText(s, p.uid, ID.pk)))));
       await sendMeta(s, { k: "rekey", newPk: ID.pk, nsig }, p);
       break; // one old key per server: after that my new uid exists here
