@@ -5,13 +5,18 @@
 //   node mcp/test.mjs --offline  skip the real-database part
 //
 // 1. Crypto: the browser app's own functions (sliced out of ../app.js, not re-implemented) against this module's.
+// 1b. Signatures: app.js's canon / signEvent / verifyRow, sliced out the same way, against this module's
+//    identity file, signing and verification (both directions, plus tampered / stale / replayed events).
 // 2. Protocol + tools: spawns hive-mcp.mjs and drives it over stdio against an in-process fake Supabase
-//    (REST + storage) that records every insert, then decrypts those inserts with app.js's unseal.
+//    (REST + storage, its clock 25 minutes ahead) that records every insert, then decrypts those inserts
+//    with app.js's unseal and checks their signatures with app.js's verifyRow. Includes an owned server
+//    (signed genesis by the app's identity) with forged, replayed, stale and unsigned events, and
+//    tools/claude-channel.mjs pointed at the same fake.
 // 3. Real endpoint, read-only: a freshly generated secret (a server nobody has used) -> no rows, no writes.
 
-import { spawn } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, existsSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -40,12 +45,17 @@ function loadAppFunctions() {
   };
   const body = [
     "const enc = new TextEncoder(); const dec = new TextDecoder(); const MAX_FILES = 10;",
+    // the app keeps its identity in localStorage; here it lives in memory only
+    "const store = { json: () => null, set() {} };",
     between("function b64u(bytes)", "const rand ="),
+    between("const rand =", "// ?demo="),
     between("function clean(s, max)", "function channelSlug"),
     between("function secretFrom(text)", "async function copy("),
-    between("async function deriveServer(secret)", "// ---------- transport"),
+    between("async function deriveServer(secret)", "// ---------- identity and signatures"),
+    // identity and signatures: canon, signEvent, verifyRow / verifyEvent, uidOf, CLOCK, loadIdentity
+    between("// ---------- identity and signatures", "// ---------- transport"),
     between("function cleanFiles(list, plain, serverId)", "const fileCache"),
-    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, cleanFiles, encryptFile };",
+    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA };",
   ].join("\n");
   return new Function(body)();
 }
@@ -81,12 +91,81 @@ section("1. crypto vs app.js");
   check("oneEmoji", mine.oneEmoji("👍") === "👍" && mine.oneEmoji("👍🏽") === "👍🏽" && mine.oneEmoji("👍👍") === null && mine.oneEmoji("ok") === null);
 }
 
+// ---------- 1b. signatures: this module's signing against app.js's verification (and back) ----------
+section("1b. signatures vs app.js");
+// what the app's verifyRow needs to know about a server
+const verState = (id) => ({ id, verCache: new Map(), nonces: new Map() });
+// the uid the app computes for a JWK public key
+async function uidOfJwk(jwk) {
+  const k = await crypto.subtle.importKey("jwk", jwk, app.ECDSA, true, ["verify"]);
+  return app.uidOf(new Uint8Array(await crypto.subtle.exportKey("raw", k)));
+}
+// a second person for the tests (the app's own identity is "Ivo")
+async function newPerson() {
+  const kp = await crypto.subtle.generateKey(app.ECDSA, true, ["sign", "verify"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+  return { uid: await app.uidOf(raw), pk: app.b64u(raw), priv: kp.privateKey };
+}
+const isoAt = (ms) => new Date(ms).toISOString().replace("Z", "123+00:00"); // Supabase-style created_at
+{
+  const tricky = { z: 1, a: [3, { y: undefined, b: "é🐝\"\\", a: null }, undefined], m: { k: { c: true, b: -0.5 } }, u: undefined, s: "</script>" };
+  check("canon same as app (nested, undefined, unicode)", mine.canon(tricky) === app.canon(tricky), mine.canon(tricky));
+  const raw = crypto.getRandomValues(new Uint8Array(65));
+  check("uidOf same as app", (await mine.uidOf(raw)) === (await app.uidOf(raw)));
+
+  const idPath = join(tmp, "identity-test.json");
+  writeFileSync(idPath, JSON.stringify({ name: "Claude", servers: [] }));
+  check("loadIdentity(create: false) on a file without one -> null", (await mine.loadIdentity(idPath, { create: false })) === null);
+  const who = await mine.loadIdentity(idPath);
+  const saved = JSON.parse(readFileSync(idPath, "utf8"));
+  check("identity is written to the config file as JWK, other keys kept", saved.name === "Claude" && Array.isArray(saved.servers) && saved.identity?.priv?.d && saved.identity.pub?.x && !saved.identity.pub.d);
+  check("uid = app's hash of the public key", who.uid === (await uidOfJwk(saved.identity.pub)) && /^[A-Za-z0-9_-]{22}$/.test(who.uid));
+  check("loading again gives the same identity", (await mine.loadIdentity(idPath)).uid === who.uid);
+  if (process.platform !== "win32") check("config file is owner-only (0600)", (statSync(idPath).mode & 0o777) === 0o600);
+  writeFileSync(idPath, JSON.stringify({ identity: { priv: { kty: "EC" }, pub: {} } }));
+  let broken = "";
+  try { await mine.loadIdentity(idPath); } catch (e) { broken = e.message; }
+  check("a broken identity is an error, not silently replaced", /unreadable/.test(broken) && JSON.parse(readFileSync(idPath, "utf8")).identity.priv.kty === "EC", broken);
+
+  const sid = "ab".repeat(32), room = "cd".repeat(32), now = Date.now();
+  const row = (id, p, at = now) => ({ id, room, created_at: isoAt(at), p });
+  const ev = await mine.signEvent({ id: sid, lme: "claude-0123456789ab" }, room, { k: "msg", t: "héllo 🐝", n: "Claude", f: [{ p: "x", w: 1 }], u: undefined }, who);
+  check("signed event shape {s: uid, v: 2, nc, ts, pk, sig}", ev.s === who.uid && ev.v === 2 && ev.nc.length === 16 && Math.abs(ev.ts - now) < 5000 && ev.pk && ev.sig && !("u" in ev) && !("lme" in ev), ev);
+  let v = await app.verifyEvent(verState(sid), row(1, ev), ev);
+  check("module-signed msg verifies with app.js", v.ok === true && v.uid === who.uid, v);
+  const fx = await mine.signEvent({ id: sid, lme: "claude-0123456789ab" }, room, { k: "edit", ref: "1", t: "x", n: "Claude" }, who);
+  v = await app.verifyEvent(verState(sid), row(2, fx), fx);
+  check("module-signed edit carries lme and verifies with app.js", fx.lme === "claude-0123456789ab" && v.ok === true, v);
+  const tampered = { ...ev, t: "changed" };
+  check("tampered text -> app says bad", (await app.verifyEvent(verState(sid), row(3, tampered), tampered)).why === "bad");
+  check("other room -> app says bad", (await app.verifyEvent(verState(sid), { ...row(3, ev), room: "ef".repeat(32) }, ev)).why === "bad");
+  check("other server -> app says bad", (await app.verifyEvent(verState("12".repeat(32)), row(3, ev), ev)).why === "bad");
+  check("created_at 11 min away -> app says stale", (await app.verifyEvent(verState(sid), row(3, ev, now + 11 * 60e3), ev)).why === "stale");
+  const st = verState(sid);
+  await app.verifyRow(st, row(10, ev), ev);
+  check("same event in a later row -> app says replay", (await app.verifyRow(st, row(11, ev), ev)).why === "replay");
+  const forgedPk = { ...ev, s: (await newPerson()).uid };
+  check("uid that isn't hash(pk) -> app says bad", (await app.verifyEvent(verState(sid), row(3, forgedPk), forgedPk)).why === "bad");
+
+  await app.loadIdentity();
+  const theirs = await app.signEvent({ id: sid, lme: null }, room, { k: "msg", t: "from the app", n: "Ivo" });
+  const st2 = verState(sid);
+  v = await mine.verifyRow(st2, row(20, theirs), theirs);
+  check("app-signed msg verifies with this module", v.ok === true && v.uid === app.ID.uid, v);
+  check("module: replay / stale / unsigned like the app", (await mine.verifyRow(st2, row(21, theirs), theirs)).why === "replay"
+    && (await mine.verifyEvent(verState(sid), row(22, theirs, now - 11 * 60e3), theirs)).why === "stale"
+    && (await mine.verifyEvent(verState(sid), row(23, { k: "msg" }), { k: "msg" })).why === "unsigned");
+}
+
 // ---------- fake Supabase ----------
 const KEY = "test-publishable-key";
-const db = { rows: [], files: new Map(), inserts: [], gets: 0, nextId: 1000, lastMs: 0 };
+// skew: the fake database's clock runs 25 minutes ahead of this machine (in created_at and the Date
+// header), so signed events only land inside the app's 10-minute window when the clock correction works
+const SKEW = 25 * 60e3;
+const db = { rows: [], files: new Map(), inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW };
 function stamp() {
-  db.lastMs = Math.max(Date.now(), db.lastMs + 1);
-  return new Date(db.lastMs).toISOString().replace("Z", "123+00:00");
+  db.lastMs = Math.max(Date.now() + db.skew, db.lastMs + 1);
+  return isoAt(db.lastMs);
 }
 function addRow({ server, room, iv, ct }) {
   const row = { id: db.nextId++, server, room, iv, ct, created_at: stamp() };
@@ -96,7 +175,7 @@ function addRow({ server, room, iv, ct }) {
 function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
 const mock = createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
-  const send = (code, body, type = "application/json") => { res.writeHead(code, { "Content-Type": type }); res.end(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body)); };
+  const send = (code, body, type = "application/json") => { res.writeHead(code, { "Content-Type": type, Date: new Date(Date.now() + db.skew).toUTCString() }); res.end(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body)); };
   if (u.pathname.startsWith("/storage/v1/object/public/hive/")) {
     const f = db.files.get(u.pathname.slice("/storage/v1/object/public/hive/".length));
     return f ? send(200, f, "application/octet-stream") : send(404, { error: "not found" });
@@ -112,6 +191,7 @@ const mock = createServer(async (req, res) => {
       return send(400, { message: "check constraint" });
     db.inserts.push(b);
     const row = addRow(b);
+    db.insertRows.push(row);
     return send(201, req.headers.prefer === "return=representation" ? [row] : "");
   }
   db.gets++;
@@ -180,7 +260,9 @@ function startMcp(env) {
 section("2. MCP over stdio against a fake Supabase");
 const SECRET = newSecret();
 const D = await app.deriveServer(SECRET); // "the other user": everything they post is made with app.js code
-const ME = "claude-" + createHash("sha256").update(SECRET + "mcp").digest("hex").slice(0, 12);
+const OLD_ME = "claude-" + createHash("sha256").update(SECRET + "mcp").digest("hex").slice(0, 12); // its id before signing
+let ME = null; // the MCP's uid, once it has made its identity
+app.CLOCK.off = SKEW; // the app's own signing (Ivo, below) runs on the corrected clock too
 const IVO = "ivoSenderId1";
 const GEN = "genChannel01", PLAIN = "plainChan001", GONE = "goneChannel1";
 const meta = async (obj) => addRow({ server: D.id, room: D.metaRoom, ...(await app.seal(D.key, D.metaRoom, { ...obj, by: IVO, n: "Ivo" })) });
@@ -208,12 +290,15 @@ for (const [name, type, bytes] of [["shot.png", "image/png", PNG], ["notes.txt",
   fileMeta.push({ p, iv, name, type, size: bytes.length, ...(type === "image/png" ? { w: 1, h: 1 } : {}) });
 }
 const withFiles = await post(genRoom, { k: "msg", t: "two files", f: fileMeta, n: "Ivo", s: IVO });
+// what the MCP server posted before it signed: unsigned, under its old per-server sender id
+const oldMine = addRow({ server: D.id, room: plainRoom, iv: "plaintext", ct: JSON.stringify({ k: "msg", t: "from before signing", n: "Claude", s: OLD_ME, ch: "claude" }) });
 
 const cfgPath = join(tmp, "hive-mcp.json");
 writeFileSync(cfgPath, JSON.stringify({ name: "Claude", servers: ["https://1vogada.github.io/hive/#" + SECRET, "not a link"] }));
 const mcp = startMcp({ HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_POLL_MS: "250" });
 const lastInsert = () => db.inserts[db.inserts.length - 1];
-const openInsert = async (ins) => (ins.iv === "plaintext" ? JSON.parse(ins.ct) : app.unseal(D.key, ins.room, ins.iv, ins.ct));
+const keyOf = new Map([[D.id, D.key]]); // server id -> key, for every server the MCP may write to
+const openInsert = async (ins) => (ins.iv === "plaintext" ? JSON.parse(ins.ct) : app.unseal(keyOf.get(ins.server), ins.room, ins.iv, ins.ct));
 try {
   const init = await mcp.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } });
   check("initialize echoes 2025-06-18", init.result?.protocolVersion === "2025-06-18" && init.result.capabilities.tools && init.result.serverInfo.name === "hive", init);
@@ -232,6 +317,9 @@ try {
   let r = await mcp.call("hive_list_servers");
   check("hive_list_servers", r.data?.servers?.[0]?.name === "Test Hive" && r.data.servers[0].channels.join() === "#claude,#general" && /entries 2/.test(r.data.warning || ""), r.text);
   check("no secret in output", !r.text.includes(SECRET));
+  const ident = JSON.parse(readFileSync(cfgPath, "utf8")).identity;
+  ME = ident && (await uidOfJwk(ident.pub));
+  check("first use made an identity in the config file; my_id = its uid", !!ME && r.data.my_id === ME && r.data.servers[0].owned === false, r.text);
 
   r = await mcp.call("hive_list_channels", { server: "test hive" });
   const chs = r.data?.channels || [];
@@ -247,12 +335,25 @@ try {
   check("hive_send ok", r.data?.sent === true && !r.isError, r.text);
   const sentId = r.data?.id;
   let ins = lastInsert(), body = await openInsert(ins);
-  check("send payload: right server/room, encrypted with app format", db.inserts.length === before + 1 && ins.server === D.id && ins.room === genRoom && ins.iv !== "plaintext");
-  check("send payload: {k,t,re,n,s,es}", body.k === "msg" && body.t === "Hi Ivo, yes I can. **bold** 🐝" && body.re === String(hello.id) && body.n === "Claude" && body.s === ME && body.es === "native" && !("srv" in body), body);
+  check("send payload: right server/room, encrypted with app format", db.inserts.length === before + 2 && ins.server === D.id && ins.room === genRoom && ins.iv !== "plaintext");
+  check("send payload: {k,t,re,n,s,es} + signature fields", body.k === "msg" && body.t === "Hi Ivo, yes I can. **bold** 🐝" && body.re === String(hello.id) && body.n === "Claude" && body.s === ME && body.es === "native" && body.v === 2 && body.sig && !("srv" in body) && !("lme" in body), body);
+  const joinIns = db.inserts[before], joinBody = await openInsert(joinIns);
+  check("first message in a server is preceded by a signed roster entry {k:member, name, bot:true}", joinIns.room === D.metaRoom && joinBody.k === "member" && joinBody.name === "Claude" && joinBody.bot === true && joinBody.s === ME && joinBody.by === OLD_ME, joinBody);
+  const sv = verState(D.id);
+  check("app.js verifies the roster entry and the message", (await app.verifyRow(sv, db.insertRows[before], joinBody)).ok === true && (await app.verifyRow(sv, db.insertRows[before + 1], body)).uid === ME);
 
   r = await mcp.call("hive_send", { channel: "claude", text: "plain hello" });
   ins = lastInsert(); body = await openInsert(ins);
   check("send to Claude channel: plaintext row with ch, no srv (server name stays secret)", ins.iv === "plaintext" && ins.room === plainRoom && !("srv" in body) && body.ch === "claude" && body.s === ME, ins);
+  check("plaintext message verifies with app.js; no second roster entry", (await app.verifyRow(sv, db.insertRows.at(-1), body)).ok === true && db.inserts.filter((x) => x.room === D.metaRoom).length === 1);
+  r = await mcp.call("hive_read", { channel: "claude" });
+  let old = r.data?.messages?.find((m) => m.id === String(oldMine.id));
+  check("unowned server: my unsigned pre-signing message is still mine (unverified)", old?.mine === true && old.verified === false && !old.unverified && r.data.messages.at(-1).verified === true, r.text);
+  r = await mcp.call("hive_edit", { channel: "claude", message_id: String(oldMine.id), text: "edited after signing" });
+  body = await openInsert(lastInsert());
+  r = await mcp.call("hive_read", { channel: "claude" });
+  old = r.data?.messages?.find((m) => m.id === String(oldMine.id));
+  check("...and its signed edit (lme) applies", body.lme === OLD_ME && old?.text === "edited after signing" && old.edited === true, r.text);
 
   r = await mcp.call("hive_react", { channel: "general", message_id: String(hello.id), emoji: "👍" });
   body = await openInsert(lastInsert());
@@ -262,7 +363,7 @@ try {
 
   r = await mcp.call("hive_edit", { channel: "general", message_id: sentId, text: "Hi Ivo, edited" });
   body = await openInsert(lastInsert());
-  check("hive_edit own message payload", !r.isError && body.k === "edit" && body.ref === sentId && body.t === "Hi Ivo, edited" && body.s === ME && !("es" in body), body);
+  check("hive_edit own message payload (signed, lme = old sender id)", !r.isError && body.k === "edit" && body.ref === sentId && body.t === "Hi Ivo, edited" && body.s === ME && body.lme === OLD_ME && !("es" in body), body);
   const n0 = db.inserts.length;
   r = await mcp.call("hive_edit", { channel: "general", message_id: String(hello.id), text: "hacked" });
   check("hive_edit refuses someone else's message (nothing written)", r.isError === true && db.inserts.length === n0, r.text);
@@ -311,7 +412,7 @@ try {
   r = await mcp.call("hive_wait_for_messages", { channel: "general", timeout_seconds: 1 });
   check("hive_wait_for_messages times out empty (no repeats)", r.data?.timed_out === true && r.data.messages.length === 0 && Date.now() - t0 < 3000, r.text);
   setTimeout(() => post(plainRoom, { k: "msg", t: "wrong: encrypted row in a plain channel", n: "Ivo", s: IVO }).then(() =>
-    addRow({ server: D.id, room: plainRoom, iv: "plaintext", ct: JSON.stringify({ k: "msg", t: "plain ping", n: "Ivo", s: IVO }) })), 500);
+    addRow({ server: D.id, room: plainRoom, iv: "plaintext", ct: JSON.stringify({ k: "msg", t: "plain ping", n: "Ivo", s: IVO, ch: "claude" }) })), 500);
   r = await mcp.call("hive_wait_for_messages", { server: "Test Hive", timeout_seconds: 10 });
   check("hive_wait_for_messages server-wide (filters bad rows, names channel)", r.data?.messages?.length === 1 && r.data.messages[0].channel === "#claude" && r.data.messages[0].text === "plain ping", r.text);
 
@@ -353,11 +454,114 @@ try {
   check("server required when 2 configured", r.isError === true && /Say which server/.test(r.text), r.text);
   r = await mcp.call("hive_add_server", { invite_link: "https://example.com/#short" });
   check("hive_add_server rejects a bad link", r.isError === true, r.text);
+  check("identity survives the config rewrites", JSON.parse(readFileSync(cfgPath, "utf8")).identity?.priv?.d === ident.priv.d);
+
+  // ---- an owned server: Ivo (the app's own identity and signEvent) made it with a signed genesis ----
+  const OSECRET = newSecret(), O = await app.deriveServer(OSECRET);
+  keyOf.set(O.id, O.key);
+  const ivoS = { id: O.id, lme: "ivoOldSender" };
+  const mallory = await newPerson();
+  const lobby = await O.roomFor("lobbyChan001"), bots = await O.roomFor("botsChan0001");
+  const ometa = async (obj, { who = null, signed = true } = {}) => {
+    const body = { ...obj, by: "ivoOldSender", n: who ? "Mallory" : "Ivo" };
+    const p = signed ? await app.signEvent(ivoS, O.metaRoom, body, who) : body;
+    return addRow({ server: O.id, room: O.metaRoom, ...(await app.seal(O.key, O.metaRoom, p)) });
+  };
+  const seal = async (room, p) => addRow({ server: O.id, room, ...(await app.seal(O.key, room, p)) });
+  const ivoSays = (room, body, who = null) => app.signEvent(ivoS, room, { n: who ? "Mallory" : "Ivo", ...body }, who);
+  await ometa({ k: "genesis", name: "Owned Hive" });
+  await ometa({ k: "channel", id: "lobbyChan001", name: "lobby" });
+  await ometa({ k: "channel", id: "botsChan0001", name: "bots", plain: true });
+  await ometa({ k: "channel", id: "evilChan0001", name: "evil" }, { signed: false }); // unsigned: ignored once owned
+  await ometa({ k: "member", name: "Mallory" }, { who: mallory });
+  const signedHello = await ivoSays(lobby, { k: "msg", t: "signed hello" });
+  const a = await seal(lobby, signedHello);
+  const oldApp = await seal(lobby, { k: "msg", t: "from an old app", n: "Old", s: "oldSender01" });
+  const ivoUid = app.ID.uid;
+  await seal(lobby, { k: "edit", ref: String(a.id), t: "FORGED unsigned edit", n: "Ivo", s: ivoUid });
+  await seal(lobby, await ivoSays(lobby, { k: "edit", ref: String(a.id), t: "FORGED by Mallory" }, mallory));
+  await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(a.id) }, mallory));
+  await seal(lobby, { k: "react", ref: String(a.id), e: "🔥", on: true, n: "Ivo", s: ivoUid });
+  await seal(lobby, await ivoSays(lobby, { k: "react", ref: String(a.id), e: "👀", on: true }));
+  await seal(lobby, { ...(await ivoSays(lobby, { k: "msg", t: "original" })), t: "TAMPERED" });
+  await seal(lobby, signedHello); // the same signed event again: a replay
+  app.CLOCK.off = SKEW - 20 * 60e3;
+  await seal(lobby, await ivoSays(lobby, { k: "msg", t: "STALE" }));
+  app.CLOCK.off = SKEW;
+  await seal(lobby, await ivoSays(lobby, { k: "edit", ref: String(a.id), t: "signed hello (edited)" }));
+  await seal(lobby, { k: "del", ref: String(oldApp.id), n: "Old", s: "oldSender01" }); // unsigned delete: ignored
+  const oldClaude = await seal(lobby, { k: "msg", t: "old claude msg", n: "Claude", s: await mine.senderId(OSECRET) });
+
+  r = await mcp.call("hive_add_server", { invite_link: OSECRET });
+  check("owned server: unsigned channel event ignored", r.data?.channels?.join() === "#lobby,#bots", r.text);
+  r = await mcp.call("hive_list_servers");
+  check("owned server listed as owned, same my_id", r.data?.servers?.find((s) => s.name === "Owned Hive")?.owned === true && r.data.my_id === ME, r.text);
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
+  msgs = r.data?.messages || [];
+  const am = msgs.find((m) => m.id === String(a.id)), om = msgs.find((m) => m.id === String(oldApp.id)), cm = msgs.find((m) => m.id === String(oldClaude.id));
+  check("owned hive_read: 3 messages; tampered, replayed and stale ones dropped", r.data?.owned === true && msgs.length === 3 && !/TAMPERED|STALE|original/.test(r.text) && msgs.filter((m) => /signed hello/.test(m.text)).length === 1, r.text);
+  check("owned hive_read: signed message verified, signed edit applied, forged edits/deletes ignored", am?.verified === true && am.author_id === ivoUid && am.text === "signed hello (edited)" && am.edited === true, am);
+  check("owned hive_read: unsigned reaction ignored, signed one kept", am?.reactions?.length === 1 && am.reactions[0].emoji === "👀", am);
+  check("owned hive_read: unsigned message shown as unverified, its unsigned delete ignored", om?.verified === false && /old app/.test(om.unverified || ""), om);
+  check("owned hive_read: my old unsigned message isn't mine anymore", cm && !cm.mine && cm.verified === false, cm);
+  let n1 = db.inserts.length;
+  r = await mcp.call("hive_edit", { server: "Owned Hive", channel: "lobby", message_id: String(oldClaude.id), text: "x" });
+  check("owned: editing a pre-signing message is refused (nothing written)", r.isError === true && /before this MCP server signed/.test(r.text) && db.inserts.length === n1, r.text);
+
+  const ov = verState(O.id);
+  n1 = db.inserts.length;
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "hello owned hive", reply_to: String(a.id) });
+  const oSent = r.data?.id;
+  const [oJoin, oMsg] = await Promise.all(db.inserts.slice(n1).map(openInsert));
+  check("owned send: roster entry + message, both verified by app.js as my uid", db.inserts.length === n1 + 2 && oJoin.k === "member" && oJoin.bot === true
+    && (await app.verifyRow(ov, db.insertRows[n1], oJoin)).uid === ME && (await app.verifyRow(ov, db.insertRows[n1 + 1], oMsg)).uid === ME, [oJoin, oMsg]);
+  r = await mcp.call("hive_edit", { server: "Owned Hive", channel: "lobby", message_id: oSent, text: "hello owned hive (edited)" });
+  body = await openInsert(lastInsert());
+  check("owned edit verified by app.js", !r.isError && body.k === "edit" && (await app.verifyRow(ov, db.insertRows.at(-1), body)).ok === true, r.text);
+  r = await mcp.call("hive_react", { server: "Owned Hive", channel: "lobby", message_id: String(a.id), emoji: "🐝" });
+  body = await openInsert(lastInsert());
+  check("owned react verified by app.js", !r.isError && (await app.verifyRow(ov, db.insertRows.at(-1), body)).ok === true, r.text);
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "plain and signed" });
+  body = await openInsert(lastInsert());
+  check("owned plaintext channel: signed row verified by app.js", lastInsert().iv === "plaintext" && lastInsert().room === bots && (await app.verifyRow(ov, db.insertRows.at(-1), body)).ok === true, lastInsert());
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
+  const me2 = r.data?.messages?.find((m) => m.id === oSent), a2 = r.data?.messages?.find((m) => m.id === String(a.id));
+  check("owned hive_read after: my message mine + verified + edited, my reaction counted", me2?.mine === true && me2.verified === true && me2.text === "hello owned hive (edited)" && me2.reply_to?.author === "Ivo" && a2?.reactions?.some((x) => x.emoji === "🐝" && x.mine), r.text);
+  r = await mcp.call("hive_delete", { server: "Owned Hive", channel: "lobby", message_id: oSent });
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
+  check("owned delete applies", !r.data?.messages?.some((m) => m.id === oSent) && r.data?.messages?.length === 3, r.text);
+  check("one roster entry per server", db.inserts.filter((x) => x.room === O.metaRoom).length === 1);
 
   check("stdout carried only JSON-RPC", mcp.badStdout.length === 0, mcp.badStdout);
-  check("secrets never logged to stderr", !mcp.stderr.includes(SECRET) && !mcp.stderr.includes(other), mcp.stderr);
+  check("secrets and the private key never logged to stderr", !mcp.stderr.includes(SECRET) && !mcp.stderr.includes(other) && !mcp.stderr.includes(OSECRET) && !mcp.stderr.includes(ident.priv.d), mcp.stderr);
   check("every insert passes the table's checks and decrypts", (await Promise.all(db.inserts.map(openInsert))).every((b) => b && b.s === ME));
+  // every insert, run through app.js's verifyRow (per server), lands inside the 10-minute window
+  const states = new Map(), skews = [];
+  let allOk = true;
+  for (let i = 0; i < db.inserts.length; i++) {
+    const ins = db.inserts[i], row = db.insertRows[i];
+    const p = await openInsert(ins);
+    if (!states.has(ins.server)) states.set(ins.server, verState(ins.server));
+    const v = await app.verifyRow(states.get(ins.server), row, p);
+    if (!v.ok || v.uid !== ME) allOk = false;
+    skews.push(Math.abs(p.ts - Date.parse(row.created_at)));
+  }
+  check(`every insert verifies with app.js (db clock +25 min; worst |ts - created_at| ${Math.max(...skews)} ms)`, allOk && Math.max(...skews) < 5000, skews);
   console.log(`       fake db: ${db.inserts.length} inserts recorded, ${db.gets} GETs`);
+
+  // ---- tools/claude-channel.mjs against the same fake: signs with the MCP's identity, else its own ----
+  const cli = (args, env) => new Promise((ok) => execFile(process.execPath, [join(here, "..", "tools", "claude-channel.mjs"), ...args],
+    { env: { ...process.env, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, ...env }, timeout: 20000 }, (err, stdout, stderr) => ok({ code: err ? err.code ?? 1 : 0, out: stdout + stderr })));
+  const chanCfg = join(tmp, "channel-id.json"), noMcp = join(tmp, "no-mcp.json");
+  let c = await cli(["send", "claude", "hello from the cli"], { HIVE_MCP_CONFIG: cfgPath, HIVE_CHANNEL_CONFIG: chanCfg });
+  let cp = JSON.parse(lastInsert().ct), cv = await app.verifyRow(verState(D.id), db.insertRows.at(-1), cp);
+  check("claude-channel send: signed with the MCP's identity, verified by app.js", c.code === 0 && lastInsert().room === plainRoom && cp.t === "hello from the cli" && cp.ch === "claude" && cv.ok && cv.uid === ME && Math.abs(cp.ts - Date.parse(db.insertRows.at(-1).created_at)) < 5000 && !existsSync(chanCfg), [c.out, cv]);
+  c = await cli(["read", "claude", "50"], { HIVE_MCP_CONFIG: cfgPath, HIVE_CHANNEL_CONFIG: chanCfg });
+  check("claude-channel read: marks verified (✓) and own messages", c.code === 0 && /Claude ✓ \(you\): hello from the cli/.test(c.out) && /plain hello/.test(c.out) && !existsSync(chanCfg), c.out);
+  c = await cli(["send", "claude", "own identity"], { HIVE_MCP_CONFIG: noMcp, HIVE_CHANNEL_CONFIG: chanCfg });
+  cp = JSON.parse(lastInsert().ct); cv = await app.verifyRow(verState(D.id), db.insertRows.at(-1), cp);
+  const chanId = existsSync(chanCfg) && JSON.parse(readFileSync(chanCfg, "utf8")).identity;
+  check("claude-channel without an MCP identity: makes its own file, signs with it", c.code === 0 && cv.ok && chanId && cv.uid === (await uidOfJwk(chanId.pub)) && cv.uid !== ME && !existsSync(noMcp), [c.out, cv]);
 } catch (e) {
   check("protocol test crashed", false, e.stack);
 } finally {

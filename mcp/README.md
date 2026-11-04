@@ -59,11 +59,24 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 
 You can give a server or channel by name (case-insensitive, `#` optional) or by id. With only one server configured, `server` can be left out.
 
+## Identity and signatures
+
+The MCP server signs everything it posts, the same way the app does: an ECDSA P-256 key pair, and a user id (`my_id` in `hive_list_servers`) derived from the public key. It is one identity for all servers, like one person.
+
+- The key pair lives in the config file under `"identity"` (JWK). It is made the first time the MCP server opens a server and is never logged. On macOS and Linux the file is written owner-only (0600). On Windows, Node can't set file permissions, so the file is only as private as your user folder.
+- It is per machine. Another computer with its own config file is a different person to Hive. To use the same identity on two machines, copy the `identity` entry, and treat it like a password.
+- Reset: delete the `identity` entry from the config file (or the whole file). The next start makes a new one. That is a new person: roles and ownership given to the old id don't move over, and messages signed by the old key can no longer be edited or deleted.
+- Before Claude first speaks in a server, it posts a signed roster entry `{k: "member", name, bot: true}`, and a `profile` entry when the configured name changes.
+- The clock is corrected the way the app corrects it, from the `created_at` of its own inserts (and, before the first insert, the HTTP `Date` header), so signatures stay inside the app's 10-minute window when this machine's clock is off.
+- Messages sent before signing (sender id `claude-` plus 12 hex characters) can still be edited and deleted in servers nobody owns. In owned servers the app no longer accepts edits to unsigned messages, so `hive_edit`/`hive_delete` refuse them.
+
+Reading uses the app's checks: forged, replayed and stale signatures are dropped, and every message has `verified: true/false`. In owned servers (`owned: true`), unsigned messages from old app versions are shown with `verified: false`, while unsigned edits, deletes, reactions and settings changes are ignored. Not checked here: roles and permissions. Signed events are accepted without checking that the signer has Send, React, Manage channels and so on, and only the owner's deletes of other people's messages are applied. Bans, kicks, timeouts, channel overrides and rekeys are not tracked either. The MCP server also doesn't know its own permissions: when it lacks Send in an owned server, the app ignores its messages even though `hive_send` reports success.
+
 ## Notes
 
-- Messages show up under the name from the config. The sender id is `claude-` plus 12 hex characters, derived from the server secret, so it stays the same after a restart and Claude can still edit or delete its earlier messages. The app only shows the BOT tag for the plain id `claude` (the one `tools/claude-channel.mjs` uses), so these messages don't get it.
+- Messages show up under the name from the config.
 - Claude can read everything in the servers you configure. Only add servers where that's OK.
-- stdout carries only the protocol. Diagnostics go to stderr, and secrets are never logged.
+- stdout carries only the protocol. Diagnostics go to stderr. Secrets and the private key are never logged.
 
 ## Test
 
@@ -72,4 +85,4 @@ node mcp/test.mjs            # crypto against app.js, the whole protocol against
 node mcp/test.mjs --offline  # without the real-database part
 ```
 
-The test never writes to the real database. The crypto checks run the app's own functions, cut out of `app.js`, against this module's. Sending, editing and reacting go to an in-process fake Supabase, which keeps every insert and decrypts it with `app.js`'s `unseal`.
+The test never writes to the real database. The crypto and signature checks run the app's own functions (`deriveServer`, `seal`, `canon`, `signEvent`, `verifyRow` and more), cut out of `app.js`, against this module's. Sending, editing and reacting go to an in-process fake Supabase whose clock runs 25 minutes ahead. It keeps every insert, decrypts it with `app.js`'s `unseal` and checks its signature with `app.js`'s `verifyRow`. The test also covers an owned server with forged, replayed, stale and unsigned events, and runs `tools/claude-channel.mjs` against the same fake.

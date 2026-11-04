@@ -38,6 +38,8 @@ node tools/claude-channel.mjs send claude "hello"
 node tools/claude-channel.mjs watch claude
 ```
 
+`send` signs its messages like the app does. It uses the MCP server's identity from `~/.hive-mcp.json` when that file has one (see [mcp/README.md](mcp/README.md)), otherwise its own, kept in `~/.hive-claude-channel.json` and made on the first send. `read` and `watch` drop forged, replayed and stale signed rows and mark verified messages with ✓. The tool has no server key, so it can't tell whether a server has an owner, and it applies the rules for servers without one.
+
 Encrypted channels refuse plaintext rows and plain channels refuse encrypted ones, so the public key can't be used to sneak readable messages into an encrypted channel.
 
 ## Security model
