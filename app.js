@@ -4395,8 +4395,11 @@ async function uploadAttachments(s, c, list = S.attach) {
 // ---------- pins, read markers, jump, search ----------
 async function togglePin(s, m) {
   const on = !boxFor(s, s.current).pins.has(m.id);
-  try { await sendEvent(s, s.current, { k: "pin", ref: m.id, on, pn: m.n, pt: snippet(m, 300), pat: m.at }); toast(on ? "Pinned" : "Unpinned"); }
-  catch (e) { console.error(e); toast("Couldn't pin"); }
+  const chId = s.current;
+  await withFeedback(null, async () => {
+    await sendEvent(s, chId, { k: "pin", ref: m.id, on, pn: m.n, pt: snippet(m, 300), pat: m.at });
+    if (boxFor(s, chId).pins.has(m.id) !== on) throw quietError("you need Manage messages here");
+  }, { done: on ? "Pinned" : "Unpinned", fail: on ? "Not pinned" : "Not unpinned" });
 }
 function pinsMenu() {
   const s = cur(), c = curChannel();
@@ -4770,11 +4773,11 @@ async function placeChannel(s, chId, t) {
   if (orderChanged) { s.orderPref = ids; sortChannels(s); }
   renderSide();
   try {
-    if (from !== to) await sendMeta(s, { k: "channel-category", id: chId, cat: to });
-    if (orderChanged) await sendMeta(s, { k: "order", ids });
+    if (from !== to) await sendGov(s, { k: "channel-category", id: chId, cat: to });
+    if (orderChanged) await sendGov(s, { k: "order", ids });
   } catch (e) {
-    console.error(e);
-    toast("Couldn't move the channel");
+    if (!e.quiet) console.error(e);
+    toast(fbText(e, "Not moved"));
     s.orderPref = prev.pref; sortChannels(s);
     if (prev.cat) s.chCat.set(chId, prev.cat); else s.chCat.delete(chId);
     if (S.current === s.id) renderSide();
@@ -4800,8 +4803,8 @@ async function placeCategory(s, catId, beforeId) {
   if (ids.join() === s.catOrder.join()) return;
   const prev = s.catPref;
   s.catPref = ids; sortCats(s); renderSide();
-  try { await sendMeta(s, { k: "category-order", ids }); }
-  catch (e) { console.error(e); toast("Couldn't move the category"); s.catPref = prev; sortCats(s); if (S.current === s.id) renderSide(); }
+  try { await sendGov(s, { k: "category-order", ids }); }
+  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not moved")); s.catPref = prev; sortCats(s); if (S.current === s.id) renderSide(); }
 }
 function moveCategory(s, catId, dir) {
   const i = s.catOrder.indexOf(catId);
@@ -6247,8 +6250,9 @@ async function joinSecret(secret) {
 }
 
 async function renameServer(s) {
-  const n = await ask({ title: "Rename server", value: s.name, ok: "Save" });
-  if (n && clean(n, 60) && clean(n, 60) !== s.name) sendMeta(s, { k: "rename-server", name: clean(n, 60) }).catch(() => toast("Couldn't rename"));
+  await ask({ title: "Rename server", value: s.name, ok: "Save", run: async (n) => {
+    if (clean(n, 60) && clean(n, 60) !== s.name) await sendGov(s, { k: "rename-server", name: clean(n, 60) });
+  }, fb: { done: "Renamed", fail: "Not renamed" } });
 }
 async function leaveFlow(s) {
   if (!(await confirmBox({ title: `Leave ${s.name}?`, text: "You can only get back in with the invite link.", ok: "Leave" }))) return;
@@ -6257,44 +6261,57 @@ async function leaveFlow(s) {
 }
 async function renameChannel(s, chId) {
   const ch = s.channels.get(chId);
-  const n = await ask({ title: "Rename channel", value: ch.name, ok: "Save", max: 40 });
-  if (n && channelSlug(n) !== ch.name) sendMeta(s, { k: "rename-channel", id: chId, name: channelSlug(n) }).catch(() => toast("Couldn't rename"));
+  await ask({ title: "Rename channel", value: ch.name, ok: "Save", max: 40, run: async (n) => {
+    if (n && channelSlug(n) !== ch.name) await sendGov(s, { k: "rename-channel", id: chId, name: channelSlug(n) });
+  }, fb: { done: "Renamed", fail: "Not renamed" } });
 }
 async function setTopic(s, chId) {
   const ch = s.channels.get(chId);
-  const t = await ask({ title: `Topic for #${ch.name}`, hint: "Shows next to the channel name. Leave empty to clear it.", value: ch.topic || "", ok: "Save", max: 200 });
-  if (t === null || clean(t, 200) === (ch.topic || "")) return;
-  sendMeta(s, { k: "topic", id: chId, topic: clean(t, 200) }).catch(() => toast("Couldn't set the topic"));
+  await ask({ title: `Topic for #${ch.name}`, hint: "Shows next to the channel name. Leave empty to clear it.", value: ch.topic || "", ok: "Save", max: 200, run: async (t) => {
+    if (clean(t, 200) !== (ch.topic || "")) await sendGov(s, { k: "topic", id: chId, topic: clean(t, 200) });
+  }, fb: { done: "Saved", fail: "Topic not set" } });
 }
 async function deleteChannel(s, chId) {
   const ch = s.channels.get(chId);
-  if (await confirmBox({ title: `Delete #${ch.name}?`, text: `It disappears for everyone in ${s.name}.`, ok: "Delete" }))
-    sendMeta(s, { k: "delete-channel", id: chId }).catch(() => toast("Couldn't delete"));
+  await confirmBox({ title: `Delete #${ch.name}?`, text: `It disappears for everyone in ${s.name}.`, ok: "Delete",
+    run: () => sendGov(s, { k: "delete-channel", id: chId }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } });
 }
 
 async function addCategoryFlow(s = cur(), chId = null) {
   if (!s) return;
-  const n = await ask({ title: "New category", hint: chId ? "" : "Drag channels into it, or use Move to category on a channel.", placeholder: "Category name", ok: "Create", max: 40 });
-  if (!n || !clean(n, 40)) return;
   const id = rand(12);
-  try {
-    await sendMeta(s, { k: "category", id, name: clean(n, 40) });
-    if (chId) await placeChannel(s, chId, { cat: id, end: true });
-  } catch (e) { console.error(e); toast("Couldn't make the category"); }
+  const n = await ask({ title: "New category", hint: chId ? "" : "Drag channels into it, or use Move to category on a channel.", placeholder: "Category name", ok: "Create", max: 40, run: async (v) => {
+    if (!clean(v, 40)) throw quietError("give it a name");
+    await sendGov(s, { k: "category", id, name: clean(v, 40) });
+  }, fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
+  if (n && chId) await placeChannel(s, chId, { cat: id, end: true });
 }
 async function renameCategory(s, catId) {
   const c = s.cats.get(catId);
-  const n = await ask({ title: "Rename category", value: c.name, ok: "Save", max: 40 });
-  if (n && clean(n, 40) && clean(n, 40) !== c.name) sendMeta(s, { k: "rename-category", id: catId, name: clean(n, 40) }).catch(() => toast("Couldn't rename"));
+  await ask({ title: "Rename category", value: c.name, ok: "Save", max: 40, run: async (n) => {
+    if (clean(n, 40) && clean(n, 40) !== c.name) await sendGov(s, { k: "rename-category", id: catId, name: clean(n, 40) });
+  }, fb: { done: "Renamed", fail: "Not renamed" } });
 }
 async function deleteCategory(s, catId) {
   const c = s.cats.get(catId);
-  if (await confirmBox({ title: `Delete category ${c.name}?`, text: "Only the category goes. Its channels stay, without a category.", ok: "Delete" }))
-    sendMeta(s, { k: "delete-category", id: catId }).catch(() => toast("Couldn't delete"));
+  await confirmBox({ title: `Delete category ${c.name}?`, text: "Only the category goes. Its channels stay, without a category.", ok: "Delete",
+    run: () => sendGov(s, { k: "delete-category", id: catId }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } });
 }
 
 async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false) {
   if (!s) return;
+  const id = rand(12);
+  const make = async (r) => {
+    const name = typeof r === "string" ? r : r.value;
+    const isPlain = plain || (typeof r === "object" && r.checked);
+    if (!clean(name, 40)) throw quietError("give it a name");
+    const meta = { k: "channel", id, name: channelSlug(name) };
+    if (isPlain) meta.plain = true;
+    if (ann && !isPlain) meta.ann = true; // announcement channel (older clients see a normal one)
+    if (typeof r === "object" && r.choice && r.choice !== "normal" && CH_MODES.includes(r.choice)) meta.mode = r.choice;
+    if (cat && s.cats.has(cat)) meta.cat = cat; // older clients ignore this and list it without a category
+    await sendGov(s, meta);
+  };
   const r = await ask({
     title: plain ? "New Claude channel" : ann ? "New announcement channel" : "New channel",
     hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page."
@@ -6302,21 +6319,10 @@ async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false)
     placeholder: plain ? "claude" : "new-channel", value: plain ? "claude" : "", ok: "Create", max: 40,
     check: plain || ann ? null : "Not encrypted, so Claude can read it",
     select: { label: "Notifications", value: "normal", options: CH_MODES.map((k) => [k, MODE_INFO[k].choice]) },
+    run: make, fb: { busy: "Creating…", done: "Created", fail: "Not created" },
   });
-  if (r === null) return;
-  const name = typeof r === "string" ? r : r.value;
-  const isPlain = plain || (typeof r === "object" && r.checked);
-  if (!clean(name, 40)) return;
-  const id = rand(12);
-  try {
-    const meta = { k: "channel", id, name: channelSlug(name) };
-    if (isPlain) meta.plain = true;
-    if (ann && !isPlain) meta.ann = true; // announcement channel (older clients see a normal one)
-    if (typeof r === "object" && r.choice && r.choice !== "normal" && CH_MODES.includes(r.choice)) meta.mode = r.choice;
-    if (cat && s.cats.has(cat)) meta.cat = cat; // older clients ignore this and list it without a category
-    await sendMeta(s, meta);
-    if (S.current !== s.id) await openServer(s.id, id); else await openChannel(s, id);
-  } catch (e) { console.error(e); toast("Couldn't make the channel"); }
+  if (r === null || !s.channels.has(id)) return;
+  if (S.current !== s.id) await openServer(s.id, id); else await openChannel(s, id);
 }
 
 // ---------- sending ----------
@@ -6399,9 +6405,7 @@ function channelModeMenu(s, chId, x, y) {
 function setChannelModeFlow(s, chId, mode) {
   const c = s.channels.get(chId);
   if (!c || channelMode(s, chId) === mode || !canManageChannel(s, s.me)) return;
-  sendMeta(s, { k: "channel-mode", id: chId, mode })
-    .then(() => toast(`#${c.name}: ${MODE_INFO[mode].choice}`))
-    .catch(() => toast("Couldn't change the notification type"));
+  withFeedback(null, () => sendGov(s, { k: "channel-mode", id: chId, mode }), { done: `#${c.name}: ${MODE_INFO[mode].choice}`, fail: "Notification type not changed" });
 }
 // bits of a sidebar channel row: the notification type icon, and a dot for new messages in its threads
 function channelRowExtras(s, chId, li, unread) {
@@ -6777,27 +6781,31 @@ async function startThreadFlow(s, m) {
   if (!chId || !canStartThread(s, chId, s.me)) return;
   if (!(await ensureName())) return;
   const def = defaultThreadName(m);
-  const name = await ask({ title: "Start a thread", hint: `On ${m.n}'s message. Its replies go in a side panel.`, value: def, placeholder: "Thread name", ok: "Start thread", max: THREAD_NAME_MAX });
+  const name = await ask({ title: "Start a thread", hint: `On ${m.n}'s message. Its replies go in a side panel.`, value: def, placeholder: "Thread name", ok: "Start thread", max: THREAD_NAME_MAX,
+    run: async (n) => {
+      if (threadOf(s, m.id)) return; // someone was quicker: open theirs
+      await sendEvent(s, chId, { k: "thread", id: rand(12), ref: m.id, name: clean(n, THREAD_NAME_MAX) || def });
+      if (!threadOf(s, m.id)) throw quietError("you can't start threads here");
+    }, fb: { busy: "Starting…", done: "Started", fail: "Thread not started" } });
   if (name === null) return;
-  if (threadOf(s, m.id)) return openThread(s, threadOf(s, m.id).id); // someone was quicker
-  try {
-    await sendEvent(s, chId, { k: "thread", id: rand(12), ref: m.id, name: clean(name, THREAD_NAME_MAX) || def });
-    const t = threadOf(s, m.id);
-    if (t) await openThread(s, t.id);
-  } catch (e) { console.error(e); toast("Couldn't start the thread"); }
+  const t = threadOf(s, m.id);
+  if (t) await openThread(s, t.id);
 }
 async function renameThreadFlow(s, t) {
   if (!t || !canRenameThread(s, t, s.me)) return;
-  const n = await ask({ title: "Rename thread", value: t.name, ok: "Save", max: THREAD_NAME_MAX });
-  const name = clean(n, THREAD_NAME_MAX);
-  if (!name || name === t.name) return;
-  sendEvent(s, t.chId, { k: "thread-name", id: t.id, name }).catch(() => toast("Couldn't rename"));
+  await ask({ title: "Rename thread", value: t.name, ok: "Save", max: THREAD_NAME_MAX, run: async (n) => {
+    const name = clean(n, THREAD_NAME_MAX);
+    if (!name || name === t.name) return;
+    await sendEvent(s, t.chId, { k: "thread-name", id: t.id, name });
+    if (t.name !== name) throw quietError("you can't rename this thread");
+  }, fb: { done: "Renamed", fail: "Not renamed" } });
 }
 function setThreadClosed(s, t, closed) {
   if (!t || !canCloseThread(s, t, s.me) || t.closed === closed) return;
-  sendEvent(s, t.chId, { k: "thread-state", id: t.id, closed })
-    .then(() => toast(closed ? "Thread closed. People can still read it" : "Thread reopened"))
-    .catch(() => toast("Couldn't change the thread"));
+  withFeedback(null, async () => {
+    await sendEvent(s, t.chId, { k: "thread-state", id: t.id, closed });
+    if (t.closed !== closed) throw quietError("you can't " + (closed ? "close" : "reopen") + " this thread");
+  }, { done: closed ? "Thread closed. People can still read it" : "Thread reopened", fail: closed ? "Not closed" : "Not reopened" });
 }
 
 // ---- panel
@@ -7125,9 +7133,7 @@ function receiptsMenu(s, x, y) {
   const now = receiptsMode(s);
   const pick = (k) => {
     if (k === now || !canManageServer(s, s.me)) return;
-    sendMeta(s, { k: "server-setting", key: "receipts", value: k })
-      .then(() => toast("Message receipts: " + RECEIPTS[k]))
-      .catch(() => toast("Couldn't change the setting"));
+    withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" });
   };
   openMenu(x, y, [
     { title: "Message receipts" },
