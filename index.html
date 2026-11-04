@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://api.klipy.com https://api.giphy.com; img-src 'self' data: blob: https://cdn.jsdelivr.net https://static.klipy.com https://media.tenor.com https://*.giphy.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://cdn.jsdelivr.net https://api.klipy.com https://api.giphy.com; img-src 'self' data: blob: https://cdn.jsdelivr.net https://i.ytimg.com https://static.klipy.com https://media.tenor.com https://*.giphy.com; media-src blob: https:; frame-src https://www.youtube-nocookie.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#17150f">
 <title>Hive</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -58,8 +58,10 @@
       <span class="topic hide-sm" id="chanTopic"></span>
       <span class="spacer"></span>
       <button class="icon-btn" id="threadsBtn" title="Threads in this channel" aria-label="Threads in this channel" hidden>🧵</button>
-      <button class="icon-btn" id="searchBtn" title="Search this channel" aria-label="Search this channel" hidden>🔎</button>
+      <button class="icon-btn" id="searchBtn" title="Search this server" aria-label="Search this server" hidden>🔎</button>
       <button class="icon-btn" id="pinsBtn" title="Pinned messages" aria-label="Pinned messages" hidden>📌</button>
+      <button class="icon-btn" id="savedBtn" title="Saved messages" aria-label="Saved messages">🔖</button>
+      <button class="icon-btn inbox-btn" id="inboxBtn" title="Inbox: mentions and replies" aria-label="Inbox">📥<span class="mf-badge" id="inboxBadge" hidden></span></button>
       <button class="icon-btn" id="invite" title="Copy invite link" aria-label="Copy invite link">🔗<span class="hide-sm"> Invite</span></button>
       <button class="icon-btn" id="toggleMembers" title="Members" aria-label="Members">👥 <span id="onlineCount">0</span></button>
     </header>
@@ -80,6 +82,7 @@
       <button id="jump" class="jump" hidden>Jump to present ↓</button>
     </div>
     <div id="typing" class="typing"></div>
+    <div id="mdPreview" class="md-preview" hidden></div>
     <div id="composeBar" class="compose-bar" hidden>
       <span id="composeBarText"></span>
       <button class="icon-btn" id="composeBarCancel" title="Cancel (Esc)" aria-label="Cancel">✕</button>
@@ -88,11 +91,14 @@
     <form id="composer" class="composer" hidden>
       <div id="mentionPop" class="mention-pop" hidden></div>
       <div id="emojiPop" class="mention-pop emoji-pop" hidden></div>
+      <div id="slashPop" class="mention-pop slash-pop" hidden></div>
       <div class="input-box">
         <button type="button" class="icon-btn" id="attachBtn" title="Add files or screenshots (you can also paste or drop them)" aria-label="Add files">📎</button>
         <textarea id="text" rows="1" maxlength="2000" placeholder="Message"></textarea>
         <button type="button" class="icon-btn gif-btn" id="gifBtn" title="GIFs" aria-label="GIFs">GIF</button>
         <button type="button" class="icon-btn" id="emojiBtn" title="Emoji" aria-label="Emoji">😀</button>
+        <button type="button" class="icon-btn hide-sm" id="pollBtn" title="Create a poll (or type /poll)" aria-label="Create a poll">📊</button>
+        <button type="button" class="icon-btn hide-sm preview-btn" id="previewBtn" title="Show a formatting preview" aria-label="Formatting preview" aria-pressed="false">👁</button>
       </div>
       <input type="file" id="fileInput" multiple hidden>
       <button class="primary send" type="submit" aria-label="Send"><span class="send-txt">Send</span><span class="send-ico">➤</span></button>
@@ -119,6 +125,7 @@
     <div class="log-wrap">
       <div id="threadLog" class="log"></div>
     </div>
+    <div id="tMdPreview" class="md-preview" hidden></div>
     <div id="tComposeBar" class="compose-bar" hidden>
       <span id="tComposeBarText"></span>
       <button class="icon-btn" id="tComposeBarCancel" title="Cancel (Esc)" aria-label="Cancel">✕</button>
@@ -126,11 +133,14 @@
     <div id="tTray" class="tray" hidden></div>
     <div id="tClosed" class="thread-closed" hidden><span>🔒 This thread is closed</span><button id="tReopen" hidden>Reopen</button></div>
     <form id="tComposer" class="composer">
+      <div id="tSlashPop" class="mention-pop slash-pop" hidden></div>
       <div class="input-box">
         <button type="button" class="icon-btn" id="tAttachBtn" title="Add files" aria-label="Add files">📎</button>
         <textarea id="tText" rows="1" maxlength="2000" placeholder="Message the thread"></textarea>
         <button type="button" class="icon-btn gif-btn" id="tGifBtn" title="GIFs" aria-label="GIFs">GIF</button>
         <button type="button" class="icon-btn" id="tEmojiBtn" title="Emoji" aria-label="Emoji">😀</button>
+        <button type="button" class="icon-btn hide-sm" id="tPollBtn" title="Create a poll (or type /poll)" aria-label="Create a poll">📊</button>
+        <button type="button" class="icon-btn hide-sm preview-btn" id="tPreviewBtn" title="Show a formatting preview" aria-label="Formatting preview" aria-pressed="false">👁</button>
       </div>
       <input type="file" id="tFileInput" multiple hidden>
       <button class="primary send" type="submit" aria-label="Send"><span class="send-txt">Send</span><span class="send-ico">➤</span></button>
