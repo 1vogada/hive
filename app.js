@@ -26,6 +26,8 @@ const cfg = window.CHAT_CONFIG || {};
 // ?demo in the address forces demo mode (handy for testing without touching the real database)
 const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 const MAX_LEN = 2000;
+const LONG_MAX = 10000;     // with Send long messages (see long messages)
+const CT_MAX = 12000;       // the database's limit on a row's ct (setup.sql); longer rows are compressed first
 const HISTORY = 200;
 const PAGE = 1000;          // rows per request when reading forward by id (Supabase's own max is 1000)
 const MAX_PAGES = 30;       // per full read of one room: anyone with the public key can flood a room with junk rows
@@ -1912,8 +1914,9 @@ const P = {
   ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
   MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
   MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
+  LONG_MESSAGES: 1 << 16, // messages up to LONG_MAX instead of MAX_LEN (see long messages)
 };
-const P_ALL = (1 << 16) - 1;
+const P_ALL = (1 << 17) - 1;
 const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE;
 const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
   ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
@@ -1928,6 +1931,7 @@ const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists th
   ["SEND", "Send messages", "Post in channels and start threads."],
   ["REACT", "Add reactions", "React to messages."],
   ["ATTACH", "Attach files", "Send images and files."],
+  ["LONG_MESSAGES", "Send long messages", "Messages up to 10,000 characters instead of 2,000. Older versions of Hive can't read the longest ones."],
   ["KICK", "Kick members", "Remove members below their own top role (they can come back with the invite link)."],
   ["BAN", "Ban members", "Ban and unban members below their own top role: what they send afterwards is hidden, and they can't rejoin."],
   ["TIMEOUT", "Timeout members", "Stop members below their own top role from chatting, reacting and starting threads for a while."],
@@ -2533,20 +2537,23 @@ function selfRemoved(s) {
 
 // --- channel and thread rows: one gate before anything is applied.
 // null: drop it. Else {ok: signed and valid, sec: the server had an owner at that row, ev: may ping
-// everyone, mm: may manage messages}. Unsigned messages after an owner exists still show (marked).
+// everyone, mm: may manage messages, lm: may send long messages (textLimit)}. Unsigned messages after an owner exists still show (marked).
 async function gateEvent(s, row, p, chId = null) {
   const ver = await verifyRow(s, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
   const a = authAt(s, Number(row.id)), kind = p.k || "msg";
-  if (!a.secured) return { ok: ver.ok, sec: false, ev: true, mm: false };
-  if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false } : null;
+  if (!a.secured) return { ok: ver.ok, sec: false, ev: true, mm: false, lm: false };
+  if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false, lm: false } : null;
   if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
-  return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE), mm: !!(perms & P.MANAGE_MESSAGES) };
+  return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE), mm: !!(perms & P.MANAGE_MESSAGES), lm: !!(perms & P.LONG_MESSAGES) };
 }
+// how much text a message (or edit) may carry: LONG_MAX when its signed sender had Send long messages at
+// that row (owned servers only), else MAX_LEN; longer text is cut, not dropped
+const textLimit = (gate) => (gate && gate.lm ? LONG_MAX : MAX_LEN);
 function govMsg(s, msg, gate) {
   msg.v = gate.ok; msg.ev = gate.ev; msg.sec = gate.sec;
   if (!gate.ok) { msg.ls = msg.s; if (msg.s === s.lme && !gate.sec) msg.s = s.me; } // my own pre-signing messages
@@ -4975,7 +4982,7 @@ async function handleRowInner(s, row, live) {
 
   if (kind === "msg") {
     const files = cleanFiles(p.f, c.plain, s.id);
-    const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
+    const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
     if (!t.trim() && !files.length) return;
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
@@ -5030,7 +5037,7 @@ async function handleRowInner(s, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
+      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, textLimit(gate)) : null, // an edit: the editor's limit at the edit's row
       e: oneEmoji(p.e), on: p.on !== false,
     };
     govFx(f, gate, p);
@@ -7614,7 +7621,7 @@ async function handleThreadRow(s, t, row, live) {
 
   if (kind === "msg") {
     const files = cleanFiles(p.f, c.plain, s.id);
-    const text = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
+    const text = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
     if (!text.trim() && !files.length) return;
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
@@ -7649,7 +7656,7 @@ async function handleThreadRow(s, t, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
+      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, textLimit(gate)) : null, // an edit: the editor's limit at the edit's row
       e: oneEmoji(p.e), on: p.on !== false,
     };
     govFx(f, gate, p);
