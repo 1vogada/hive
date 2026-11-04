@@ -9,6 +9,6 @@ window.CHAT_CONFIG = {
   // KLIPY: make a developer account on klipy.com > create an app > copy its API (app) key.
   // Giphy: developers.giphy.com > Create an App > API key.
   // Without keys, pasting a GIF link from klipy.com or giphy.com still shows the GIF.
-  klipyKey: "",
+  klipyKey: "E8xdYdOFq8ukE5bxTN5IKaTLGb0bgsPEjTI4nk9CyfdjrPhzC9kgXLDJgwfCVEfl",
   giphyKey: "wGeYR1KAyn4hoSWmu9c9D5uyboMG2pCv"
 };
