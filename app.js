@@ -3992,8 +3992,12 @@ function fillText(el, text) {
   });
 }
 
-const fmtTime = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-const fmtShort = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+// prefs.clock: "auto" (the browser's own format), "24" or "12"
+const fmtTime = (d) => d.toLocaleTimeString([], prefs.clock === "12" ? { hour: "numeric", minute: "2-digit", hour12: true }
+  : { hour: "2-digit", minute: "2-digit", ...(prefs.clock === "24" ? { hour12: false } : {}) });
+// the narrow one next to grouped messages: no AM/PM (the group's first message has it)
+const fmtShort = (d) => (prefs.clock === "12" ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s*[ap]\.?\s?m\.?$/i, "")
+  : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }));
 function fmtDay(d) {
   const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
   if (d.toDateString() === t.toDateString()) return "Today";
@@ -5018,8 +5022,11 @@ async function joinFlow() {
 async function joinSecret(secret) {
   if (!(await ensureName())) return;
   try {
+    const known = new Set(S.servers.keys());
     const s = await addServer(secret);
     if (s.gone) { clearHash(); return; }
+    // a server new to me starts at my default level (Settings → Notifications)
+    if (!known.has(s.id) && prefs.notif.d !== "all" && !prefs.notif.s[s.id]) setLevel("s", s.id, prefs.notif.d);
     await openServer(s.id);
     if (!s.chOrder.length && s.name === "Server") toast("Joined, but this server looks empty. Is the link right?");
   } catch (e) { console.error(e); toast("Couldn't join that server"); }
@@ -6165,7 +6172,9 @@ async function legacyServer(name) {
 //   status: "online" | "idle" | "dnd" | "invisible"  (what you picked; "online" goes idle by itself)
 //   dndImportant: bool          /important (and important channels) still notify during DND
 //   custom: {t, e, until} | null custom status text, emoji, and when it clears (ms, 0 = never)
-//   notif: {s: {serverId: level}, c: {channelId: level}}   level: "all" | "mentions" | "none"
+//   notif: {s: {serverId: level}, c: {channelId: level}, d: level for servers you join}
+//                               level: "all" | "mentions" | "none"
+//   clock: "auto" | "24" | "12" message times
 //   keywords: [string]          words that notify you like a mention
 //   look: {compact, font, spacing, motion}
 //   folders: [{id, name, color, open, ids: [serverId]}]
@@ -6202,13 +6211,14 @@ function normPrefs(o) {
     status: STATUSES[o.status] ? o.status : "online",
     dndImportant: o.dndImportant === true,
     custom: normCustom(o.custom),
-    notif: { s: levels(o.notif && o.notif.s), c: levels(o.notif && o.notif.c) },
+    notif: { s: levels(o.notif && o.notif.s), c: levels(o.notif && o.notif.c), d: o.notif && LEVELS[o.notif.d] ? o.notif.d : "all" },
     keywords: Array.isArray(o.keywords) ? [...new Set(o.keywords.map((k) => clean(k, 60)).filter(Boolean))].slice(0, 50) : [],
     look: {
       compact: look.compact === true, font: clampNum(look.font, 12, 20, 15), spacing: clampNum(look.spacing, 0, 24, 10),
       motion: ["system", "reduce", "full"].includes(look.motion) ? look.motion : "system",
     },
     folders: normFolders(o.folders),
+    clock: o.clock === "24" || o.clock === "12" ? o.clock : "auto",
   };
 }
 const prefs = normPrefs(store.json(PREFS_KEY, {}));
@@ -6377,6 +6387,9 @@ function setLevel(kind, id, level) {
   savePrefs();
   renderRail(); if (cur()) renderSide();
 }
+// the level a server I join starts at (servers I already have keep theirs)
+function setDefaultLevel(level) { if (!LEVELS[level]) return; prefs.notif.d = level; savePrefs(); }
+function setClock(v) { prefs.clock = v === "24" || v === "12" ? v : "auto"; savePrefs(); renderLog({ keep: true }); }
 const LEVEL_ICON = { all: "🔔", mentions: "@", none: "🔕" };
 function levelMenuItem(kind, s, id, x, y) {
   const lvl = kind === "s" ? serverLevel(id) : notifLevel(s, id);
