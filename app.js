@@ -426,11 +426,13 @@ const account = {
     this.token = token; this.user = user;
     store.set("hive-session", token); store.set("hive-session-user", user);
     gifFavs.reset(); gifFavs.load();
+    settingsSync.reset(); settingsSync.load();
   },
   clear() {
     this.token = ""; this.user = "";
     store.del("hive-session"); store.del("hive-session-user");
     gifFavs.reset();
+    settingsSync.reset();
   },
 };
 async function accountRpc(fn, args) {
@@ -555,11 +557,13 @@ async function accountBoot() {
     if (!me) { account.clear(); toast("You were signed out of your Hive account"); return; }
     if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
     gifFavs.load();
+    settingsSync.load();
   } catch (e) { console.error(e); } // offline: keep the session, try again later
 }
 async function signOut() {
   const t = account.token;
   await gifFavs.flush();
+  await settingsSync.flush();
   account.clear();
   toast("Signed out");
   try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
@@ -604,7 +608,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       const ok = el("button", { className: "primary", type: "submit" });
       const cancel = el("button", { type: "button", className: "ghost", textContent: "Cancel" }); cancel.onclick = () => finish(false);
       const T = {
-        signin: ["Sign in", reason || "Your Hive account keeps your GIF favorites on all your devices. It's separate from your chat name.", [user, pw], "Sign in"],
+        signin: ["Sign in", reason || "Your Hive account keeps your GIF favorites and settings on all your devices. It's separate from your chat name.", [user, pw], "Sign in"],
         signup: ["Create an account", "Just a username and a password, no email. You'll get a recovery code to keep.", [user, pwNew, pw2], "Create account"],
         recover: ["Reset your password", "Use the recovery code you saved when you made the account. You'll get a new code afterwards.", [user, code, pwNew, pw2], "Reset password"],
         change: ["Change password", "Signed in as " + account.user + ". Your other devices will be signed out.", [pw, pwNew, pw2], "Change password"],
@@ -5305,6 +5309,103 @@ function appearanceDialog() {
   done.focus();
 }
 
+// ---------- settings synced to your account ----------
+// Account key "settings" (hive_set / hive_get, like gif_favs):
+//   {v: 1, at, theme, emoji, emojiMine, sound, prefs}   prefs = hive-prefs above (status choice,
+//   custom status, DND option, notification levels incl. mutes, keywords, appearance, folders).
+// Never any server secret: levels and folders only hold the public server id (a hash) and channel ids.
+// Signed out, localStorage is all there is. Signing in loads the account's settings over the local
+// ones (or uploads the local ones when the account has none yet). Changes save 1.5 s later.
+const SETTINGS_KEY = "settings";
+const settingsSync = {
+  timer: 0, dirty: false, gen: 0, quiet: 0, loading: null, saving: Promise.resolve(),
+  touch() {
+    if (this.quiet || !account.token) return;
+    this.dirty = true;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), 1500);
+  },
+  reset() { clearTimeout(this.timer); this.timer = 0; this.dirty = false; this.loading = null; this.gen++; },
+  snapshot() {
+    this.quiet++;
+    try { collectMutes(); } finally { this.quiet--; }
+    return { v: 1, at: Date.now(), theme: S.theme, emoji: S.emoji, emojiMine: S.emojiMine, sound: S.sound, prefs: JSON.parse(JSON.stringify(prefs)) };
+  },
+  flush() {
+    clearTimeout(this.timer); this.timer = 0;
+    if (!this.dirty || !account.token) return this.saving;
+    this.dirty = false;
+    const g = this.gen, token = account.token, value = this.snapshot();
+    this.saving = this.saving.then(async () => {
+      try { await accountRpc("hive_set", { p_token: token, p_key: SETTINGS_KEY, p_value: value }); }
+      catch (e) { console.error(e); if (g === this.gen && account.token) this.dirty = true; }
+    });
+    return this.saving;
+  },
+  load() {
+    if (!account.token) return Promise.resolve();
+    if (this.dirty) return this.flush(); // local changes made meanwhile win
+    if (this.loading) return this.loading;
+    const g = this.gen, token = account.token;
+    const p = this.loading = (async () => {
+      try {
+        await this.saving;
+        const v = await accountRpc("hive_get", { p_token: token, p_key: SETTINGS_KEY });
+        if (g !== this.gen || this.dirty) return;
+        if (v && typeof v === "object" && v.v === 1) applySynced(v);
+        else { this.dirty = true; await this.flush(); } // nothing saved yet: this device's settings become the account's
+      } catch (e) { console.error(e); }
+      finally { if (this.loading === p) this.loading = null; }
+    })();
+    return p;
+  },
+};
+// any write to a synced key schedules a save (also the older code paths: theme, emoji, sound, mute flags)
+const SYNCED_KEYS = new Set(["hive-theme", "hive-emoji", "hive-emoji-mode", "hive-sound", PREFS_KEY]);
+for (const fn of ["set", "del"]) {
+  const orig = store[fn];
+  store[fn] = function (k, ...rest) {
+    const r = orig.call(this, k, ...rest);
+    if (SYNCED_KEYS.has(k) || String(k).startsWith("hive-mute-")) settingsSync.touch();
+    return r;
+  };
+}
+// "s-<id>" / "c-<id>" for every mute flag of this user
+function muteKeys() {
+  const pre = userKey("hive-mute-"), out = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) out.push(k.slice(pre.length)); } } catch {}
+  return out;
+}
+// mute flags written by anything else (older code) → level Nothing, and the other way round
+function collectMutes() {
+  const flags = new Set(muteKeys().filter((k) => /^[sc]-/.test(k) && store.get("hive-mute-" + k) === "1"));
+  for (const kind of ["s", "c"]) {
+    const map = prefs.notif[kind];
+    for (const [id, l] of Object.entries(map)) if (l === "none" && !flags.has(kind + "-" + id)) delete map[id];
+  }
+  for (const k of flags) prefs.notif[k[0]][k.slice(2)] = "none";
+}
+function applySynced(v) {
+  settingsSync.quiet++;
+  try {
+    if (["system", "dark", "light"].includes(v.theme)) { S.theme = v.theme; store.set("hive-theme", v.theme); }
+    if (PACK_KEYS.has(v.emoji)) { S.emoji = v.emoji; store.set("hive-emoji", v.emoji); }
+    if (typeof v.emojiMine === "boolean") { S.emojiMine = v.emojiMine; store.set("hive-emoji-mode", v.emojiMine ? "mine" : "sender"); }
+    if (typeof v.sound === "boolean") { S.sound = v.sound; store.set("hive-sound", v.sound ? "1" : "0"); }
+    if (v.prefs && typeof v.prefs === "object") {
+      Object.assign(prefs, normPrefs(v.prefs));
+      savePrefs();
+      for (const k of muteKeys()) store.del("hive-mute-" + k); // the mute flags follow the synced levels
+      for (const kind of ["s", "c"]) for (const [id, l] of Object.entries(prefs.notif[kind])) if (l === "none") store.set(`hive-mute-${kind}-${id}`, "1");
+    }
+  } finally { settingsSync.quiet--; }
+  applyTheme();
+  applyLook();
+  refreshStatus(true);
+  renderRail();
+  if (cur()) { renderSide(); renderLog({ keep: true }); }
+}
+
 // extra items for the ⚙ settings menu
 function comfortMenuItems() {
   return [
@@ -5334,7 +5435,12 @@ function wireComfort() {
   wireShortcuts();
   applyLook();
   wireRailDrag();
-  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout });
+  addEventListener("pagehide", () => settingsSync.flush());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) settingsSync.flush(); });
+  // older mute flags become levels, quietly (not a change to upload over the account's settings)
+  settingsSync.quiet++;
+  try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account });
 }
 
 // ---------- boot ----------
