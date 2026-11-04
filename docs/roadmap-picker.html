@@ -1,0 +1,366 @@
+<title>Hive Roadmap Picker</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap">
+<style>
+/* Layout: a catalogue of feature cards on the left, a sticky "build order" rail on the right that turns picks into a dependency-sorted plan. Palette follows Hive itself (honey amber on warm dark/cream). */
+:root {
+  --bg: #f6f4ef;
+  --panel: #fffdf8;
+  --line: #e2dccf;
+  --fg: #1c1a16;
+  --muted: #6c665b;
+  --accent: #a86a12;
+  --accent-soft: rgba(168,106,18,.12);
+  --on-accent: #fff;
+  --done: #2f8a55;
+  --done-soft: rgba(47,138,85,.12);
+  --wip: #2f6fb0;
+  --wip-soft: rgba(47,111,176,.12);
+  --warn: #b5402a;
+  --f-display: "Bricolage Grotesque", "Segoe UI", system-ui, sans-serif;
+  --f-body: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+  --f-mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #15130e; --panel: #1f1c15; --line: #322e24; --fg: #ece7dc; --muted: #a39b8c;
+    --accent: #e3a92b; --accent-soft: rgba(227,169,43,.14); --on-accent: #1a1408;
+    --done: #5cc48a; --done-soft: rgba(92,196,138,.13); --wip: #6aa8e8; --wip-soft: rgba(106,168,232,.14); --warn: #ef7a62;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #15130e; --panel: #1f1c15; --line: #322e24; --fg: #ece7dc; --muted: #a39b8c;
+  --accent: #e3a92b; --accent-soft: rgba(227,169,43,.14); --on-accent: #1a1408;
+  --done: #5cc48a; --done-soft: rgba(92,196,138,.13); --wip: #6aa8e8; --wip-soft: rgba(106,168,232,.14); --warn: #ef7a62;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font: 15px/1.5 var(--f-body); }
+.wrap { max-width: 1240px; margin: 0 auto; padding-block: 28px 64px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header h1 { font: 800 clamp(28px, 4.2vw, 44px)/1.05 var(--f-display); margin: 0 0 8px; letter-spacing: -.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); max-width: 68ch; }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 16px 0 0; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 28px; margin-top: 24px; align-items: start; }
+@media (max-width: 960px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+
+.filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.filters button, .chip-btn {
+  font: 500 13px var(--f-body); color: var(--fg); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 999px; padding: 6px 12px; cursor: pointer;
+}
+.filters button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.filters button:focus-visible, .chip-btn:focus-visible, .card:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+section.group { margin-bottom: 28px; }
+section.group h2 { font: 700 13px/1 var(--f-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 0 0 10px; display: flex; gap: 10px; align-items: baseline; }
+section.group h2 small { font-weight: 500; text-transform: none; letter-spacing: 0; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+
+.card { position: relative; display: flex; gap: 12px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; min-width: 0; }
+.card:hover { border-color: var(--muted); }
+.card.picked { border-color: var(--accent); background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--panel); }
+.card.auto { border-style: dashed; border-color: var(--accent); }
+.card.status-done, .card.status-wip { cursor: default; }
+.card.status-done { opacity: .78; }
+.card input { margin: 3px 0 0; width: 17px; height: 17px; accent-color: var(--accent); flex: none; }
+.card .body { min-width: 0; flex: 1; }
+.card .name { font-weight: 600; line-height: 1.3; }
+.card .desc { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.tag { font: 500 11px/1 var(--f-body); padding: 4px 7px; border-radius: 5px; background: var(--bg); color: var(--muted); border: 1px solid var(--line); white-space: nowrap; }
+.tag.done { background: var(--done-soft); color: var(--done); border-color: transparent; }
+.tag.wip { background: var(--wip-soft); color: var(--wip); border-color: transparent; }
+.tag.needs { background: transparent; }
+.tag.effort { font-family: var(--f-mono); }
+.tag.infra { color: var(--warn); border-color: currentColor; background: transparent; }
+
+aside.plan { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; max-height: calc(100dvh - 32px); display: flex; flex-direction: column; }
+@media (max-width: 960px) { aside.plan { position: static; max-height: none; } }
+aside.plan h2 { font: 800 22px/1.1 var(--f-display); margin: 0 0 4px; }
+aside.plan .sub { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
+.counts { display: flex; gap: 14px; font-size: 13px; color: var(--muted); margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+.counts b { color: var(--fg); }
+ol.order { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+ol.order li { display: grid; grid-template-columns: 28px minmax(0,1fr); gap: 8px; padding: 7px 4px; border-bottom: 1px solid var(--line); }
+ol.order li:last-child { border-bottom: 0; }
+ol.order .n { font: 500 12px/1.6 var(--f-mono); color: var(--muted); text-align: right; font-variant-numeric: tabular-nums; }
+ol.order .t { font-weight: 600; font-size: 14px; }
+ol.order .why { font-size: 12px; color: var(--muted); }
+ol.order li.req .t::after { content: "needed first"; margin-left: 6px; font: 500 10px var(--f-body); color: var(--accent); text-transform: uppercase; letter-spacing: .06em; }
+ol.order .phase { grid-column: 1 / -1; font: 700 11px/1 var(--f-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); padding: 12px 0 2px; border: 0; }
+.empty { color: var(--muted); font-size: 14px; padding: 18px 0; }
+.actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+.actions button { font: 600 14px var(--f-body); padding: 9px 14px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--fg); cursor: pointer; }
+.actions button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.actions button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.copied { font-size: 13px; color: var(--done); align-self: center; }
+textarea#fallback { width: 100%; min-height: 120px; margin-top: 10px; font: 12px var(--f-mono); background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+@media (prefers-reduced-motion: no-preference) { .card { transition: border-color .12s, background-color .12s; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Hive Roadmap Picker</h1>
+    <p>Everything Discord has, sorted by what Hive already does and what it could do next. Tick what you want; the build order on the right adds anything your picks depend on and sorts it so foundations come first. Then copy the plan and paste it back to Claude.</p>
+    <div class="legend">
+      <span><span class="tag done">in Hive</span> already live</span>
+      <span><span class="tag wip">being built</span> an agent is on it now</span>
+      <span><span class="tag effort">S · M · L · XL</span> rough size</span>
+      <span><span class="tag infra">needs a server</span> can't be done with GitHub Pages + Supabase alone</span>
+    </div>
+  </header>
+
+  <div class="layout">
+    <main>
+      <div class="filters" role="group" aria-label="Show">
+        <button type="button" data-f="open" aria-pressed="true">Still to build</button>
+        <button type="button" data-f="all" aria-pressed="false">Everything</button>
+        <button type="button" data-f="picked" aria-pressed="false">My picks</button>
+      </div>
+      <div id="groups"></div>
+    </main>
+
+    <aside class="plan" aria-labelledby="planTitle">
+      <h2 id="planTitle">Build order</h2>
+      <p class="sub">Picks plus what they need, in an order that works.</p>
+      <div class="counts"><span><b id="cPicked">0</b> picked</span><span><b id="cReq">0</b> needed first</span><span><b id="cSize">0</b> size points</span></div>
+      <ol class="order" id="order"></ol>
+      <div class="actions">
+        <button type="button" class="primary" id="copy">Copy plan for Claude</button>
+        <button type="button" id="clear">Clear picks</button>
+        <span class="copied" id="copied" hidden>Copied</span>
+      </div>
+      <textarea id="fallback" readonly hidden aria-label="Plan text to copy"></textarea>
+    </aside>
+  </div>
+</div>
+
+<script>
+// status: done | wip | open.  effort: S M L XL.  needs: ids that must be built first.
+const GROUPS = [
+  ["found", "Foundations", "unlock most of what follows"],
+  ["profile", "Profiles & presence", "what you asked for"],
+  ["msg", "Messaging"],
+  ["chan", "Channels"],
+  ["server", "Server management"],
+  ["notif", "Notifications"],
+  ["voice", "Voice & video"],
+  ["app", "App & comfort"],
+];
+const F = [
+  // Foundations
+  { id:"ident", g:"found", n:"Signed identities", d:"Every person gets their own signing key, so nobody can fake your name, edit your messages or act as an admin.", e:"L", s:"open" },
+  { id:"owner", g:"found", n:"Server owner + claim", d:"The creator owns a server; existing servers get a one-time 'claim ownership'.", e:"M", s:"open", needs:["ident"] },
+  { id:"roles", g:"found", n:"Roles & permissions", d:"Named roles with colors and permissions (manage channels, kick, ban, mention everyone…).", e:"L", s:"open", needs:["owner"] },
+  { id:"acctid", g:"found", n:"Your identity on every device", d:"Your keys and server list live encrypted in your account, so a new device is just a login.", e:"L", s:"open", needs:["ident"] },
+  { id:"protect", g:"found", n:"Protected servers", d:"Real kick/ban: new keys after a kick, the database refuses posts from outsiders.", e:"XL", s:"open", needs:["roles","acctid"] },
+
+  // Profiles
+  { id:"avatar", g:"profile", n:"Profile picture", d:"Upload an avatar (encrypted like files), shown on messages and in the member list.", e:"M", s:"open", needs:["ident"] },
+  { id:"banner", g:"profile", n:"Profile banner + accent color", d:"A banner image or color on your profile card.", e:"S", s:"open", needs:["avatar"] },
+  { id:"bio", g:"profile", n:"About me + pronouns", d:"Short bio and pronouns on your profile card.", e:"S", s:"open", needs:["ident"] },
+  { id:"card", g:"profile", n:"Profile card popup", d:"Click a name or avatar to see their card: avatar, banner, bio, roles, mutual servers.", e:"M", s:"open", needs:["bio"] },
+  { id:"status", g:"profile", n:"Status: online / idle / do not disturb / invisible", d:"Pick your status; do not disturb silences notifications, invisible hides you from the list.", e:"S", s:"open" },
+  { id:"customstatus", g:"profile", n:"Custom status text + emoji", d:"\"🐝 packing orders\" under your name, with an optional expiry.", e:"S", s:"open", needs:["status"] },
+  { id:"nick", g:"profile", n:"Per-server nicknames", d:"A different name per server, changeable by mods with permission.", e:"S", s:"open", needs:["roles"] },
+  { id:"srvavatar", g:"profile", n:"Per-server avatar", d:"A different picture per server.", e:"S", s:"open", needs:["avatar"] },
+  { id:"offline", g:"profile", n:"Offline members in the list", d:"Everyone who ever joined, not just who's online, grouped by role.", e:"M", s:"open", needs:["ident"] },
+
+  // Messaging
+  { id:"basics", g:"msg", n:"Reply, edit, delete, react, pin, search", d:"The everyday message actions.", e:"M", s:"done" },
+  { id:"files", g:"msg", n:"Screenshots, files, GIFs, emoji, shortcodes", d:"Paste images, KLIPY/GIPHY, full emoji picker, :sob:.", e:"L", s:"done" },
+  { id:"silentimp", g:"msg", n:"/silent and /important", d:"Send without pinging, or ping through mute.", e:"S", s:"done" },
+  { id:"threads", g:"msg", n:"Threads", d:"Start a thread from a message, close and reopen it.", e:"L", s:"wip" },
+  { id:"receipts", g:"msg", n:"Sending / delivered / read", d:"Greyed out while sending, then delivered, optional read receipts per server.", e:"M", s:"wip" },
+  { id:"mdplus", g:"msg", n:"More markdown", d:"# headers, - lists, [masked links](url), subtext.", e:"S", s:"open" },
+  { id:"msglink", g:"msg", n:"Message links", d:"Copy a link to a message; clicking it jumps there.", e:"S", s:"open" },
+  { id:"forward", g:"msg", n:"Forward a message", d:"Send a message on to another channel or server.", e:"S", s:"open" },
+  { id:"polls", g:"msg", n:"Polls", d:"Ask a question with answers people vote on, with an end time.", e:"M", s:"open" },
+  { id:"voicemsg", g:"msg", n:"Voice messages", d:"Hold to record a short audio clip, sent encrypted.", e:"M", s:"open" },
+  { id:"embeds", g:"msg", n:"YouTube and video embeds", d:"Play YouTube links and video files inline.", e:"S", s:"open" },
+  { id:"linkprev", g:"msg", n:"Link previews for any site", d:"Title, image and description under links.", e:"M", s:"open", infra:"a small fetch proxy (Supabase Edge Function)" },
+  { id:"customemoji", g:"msg", n:"Custom server emoji", d:"Upload your own :emoji: per server.", e:"M", s:"open", needs:["roles"] },
+  { id:"stickers", g:"msg", n:"Stickers", d:"Bigger custom images sent as stickers.", e:"S", s:"open", needs:["customemoji"] },
+  { id:"slash", g:"msg", n:"Slash command menu", d:"Type / to see commands: /silent, /important, /shrug, /poll, /me…", e:"S", s:"open" },
+  { id:"saved", g:"msg", n:"Saved messages / bookmarks", d:"Save a message for later, synced through your account.", e:"S", s:"open" },
+  { id:"inbox", g:"msg", n:"Inbox of mentions", d:"All your @mentions and replies across servers in one place.", e:"M", s:"open" },
+  { id:"globalsearch", g:"msg", n:"Search with filters", d:"from:, in:, has:image, before: across a whole server.", e:"M", s:"open" },
+  { id:"dms", g:"msg", n:"Direct messages", d:"Private 1-on-1 chats with anyone you share a server with.", e:"L", s:"open", needs:["ident","acctid"] },
+  { id:"groupdm", g:"msg", n:"Group DMs", d:"Small private group chats outside servers.", e:"M", s:"open", needs:["dms"] },
+  { id:"drafts", g:"msg", n:"Drafts per channel", d:"Unsent text stays in each channel when you switch.", e:"S", s:"open" },
+
+  // Channels
+  { id:"cats", g:"chan", n:"Categories, reorder, collapsible sidebar", d:"Drag channels, group them, resize the sidebar.", e:"M", s:"done" },
+  { id:"modes", g:"chan", n:"Silent and important channels", d:"Channels that never ping, or always ping through mute.", e:"S", s:"wip" },
+  { id:"readonly", g:"chan", n:"Read-only channels + slowmode", d:"Only some roles can post; or one message per N seconds.", e:"S", s:"open", needs:["roles"] },
+  { id:"announce", g:"chan", n:"Announcement channels", d:"Admins post, others read; other servers can follow it.", e:"M", s:"open", needs:["readonly"] },
+  { id:"forum", g:"chan", n:"Forum channels", d:"Every post is a thread, with tags and sorting.", e:"L", s:"open", needs:["threads"] },
+  { id:"private", g:"chan", n:"Private channels", d:"Only chosen roles can see and read a channel (its own key).", e:"XL", s:"open", needs:["protect"] },
+  { id:"perms", g:"chan", n:"Channel permission overrides", d:"Per-channel rules for who can send, react or attach.", e:"M", s:"open", needs:["roles"] },
+  { id:"events", g:"chan", n:"Scheduled events", d:"Create an event with a time; people can say they're going and get reminded.", e:"M", s:"open" },
+
+  // Server
+  { id:"settings", g:"server", n:"Server settings screen", d:"One place for overview, roles, members, invites, bans.", e:"M", s:"open", needs:["owner"] },
+  { id:"icon", g:"server", n:"Server icon, banner, description", d:"A picture instead of initials on the rail.", e:"S", s:"open", needs:["settings"] },
+  { id:"kickban", g:"server", n:"Kick, ban, timeout", d:"Remove or silence people (hidden for everyone; truly locked out after protected servers).", e:"M", s:"open", needs:["roles"] },
+  { id:"audit", g:"server", n:"Audit log", d:"Who changed what and when.", e:"S", s:"open", needs:["ident"] },
+  { id:"invites", g:"server", n:"Expiring and revocable invites", d:"Invites with a time limit or a max number of uses, and approval for joins.", e:"L", s:"open", needs:["protect"] },
+  { id:"automod", g:"server", n:"AutoMod", d:"Block words or spam links, done by everyone's app.", e:"M", s:"open", needs:["roles"] },
+  { id:"welcome", g:"server", n:"Welcome screen + rules", d:"New members see rules and pick roles before chatting.", e:"M", s:"open", needs:["roles"] },
+  { id:"folders", g:"server", n:"Server folders", d:"Group servers into folders on the rail.", e:"S", s:"open" },
+  { id:"bots", g:"server", n:"Bots and webhooks", d:"Verified bots (like Claude via MCP) with their own badge.", e:"M", s:"open", needs:["ident"] },
+  { id:"delete", g:"server", n:"Transfer ownership + delete server", d:"Hand a server over, or delete it for everyone.", e:"S", s:"open", needs:["owner"] },
+
+  // Notifications
+  { id:"mute", g:"notif", n:"Mute, unread badges, desktop notifications", d:"Per server and channel, while a tab is open.", e:"M", s:"done" },
+  { id:"notiflevel", g:"notif", n:"Notification levels per channel", d:"All messages / only mentions / nothing, like Discord.", e:"S", s:"open" },
+  { id:"push", g:"notif", n:"Notifications with the browser closed", d:"Real push to phone and desktop even when Hive isn't open.", e:"L", s:"open", infra:"Web Push sender (Supabase Edge Function + VAPID keys)" },
+  { id:"keywords", g:"notif", n:"Keyword alerts", d:"Get pinged when a word you choose shows up.", e:"S", s:"open" },
+
+  // Voice
+  { id:"voice", g:"voice", n:"Voice channels", d:"Join a channel and talk, with mute/deafen and who's speaking.", e:"XL", s:"open", infra:"TURN relay for people behind strict networks (e.g. Cloudflare Calls free tier)" },
+  { id:"video", g:"voice", n:"Video calls", d:"Cameras on in a voice channel or DM.", e:"L", s:"open", needs:["voice"] },
+  { id:"screenshare", g:"voice", n:"Screen sharing", d:"Share a window or screen in a call.", e:"M", s:"open", needs:["voice"] },
+  { id:"stage", g:"voice", n:"Stage channels", d:"A few speakers, many listeners, hand-raise to speak.", e:"L", s:"open", needs:["voice","roles"] },
+
+  // App
+  { id:"pwa", g:"app", n:"Install as an app, themes, emoji styles", d:"Light/dark, iOS/Twemoji/system emoji, installable.", e:"M", s:"done" },
+  { id:"quick", g:"app", n:"Quick switcher (Ctrl+K)", d:"Jump to any server or channel by typing its name.", e:"S", s:"open" },
+  { id:"shortcuts", g:"app", n:"Keyboard shortcuts", d:"Alt+↑/↓ channels, Esc mark read, a shortcut list with Ctrl+/.", e:"S", s:"open" },
+  { id:"appearance", g:"app", n:"Appearance settings", d:"Compact mode, font size, chat spacing, reduced motion.", e:"S", s:"open" },
+  { id:"syncsettings", g:"app", n:"Settings synced to your account", d:"Theme, emoji style, mutes follow you to every device.", e:"S", s:"open" },
+];
+const byId = Object.fromEntries(F.map((f) => [f.id, f]));
+const GROUP_RANK = Object.fromEntries(GROUPS.map(([id], i) => [id, i]));
+const SIZE = { S: 1, M: 2, L: 4, XL: 8 };
+
+let picked = new Set();
+try { picked = new Set(JSON.parse(localStorage.getItem("hive-roadmap-picks") || "[]").filter((id) => byId[id] && byId[id].s === "open")); } catch {}
+let filter = "open";
+const save = () => { try { localStorage.setItem("hive-roadmap-picks", JSON.stringify([...picked])); } catch {} };
+
+// all open prerequisites of the picks, recursively
+function required() {
+  const req = new Set();
+  const visit = (id) => { for (const d of byId[id].needs || []) { if (byId[d].s !== "open") continue; if (!picked.has(d) && !req.has(d)) req.add(d); visit(d); } };
+  picked.forEach(visit);
+  return req;
+}
+// dependency order; ties broken by group (foundations first) then catalogue order
+function buildOrder(ids) {
+  const set = new Set(ids), out = [], done = new Set();
+  const rank = (id) => GROUP_RANK[byId[id].g] * 1000 + F.indexOf(byId[id]);
+  const ready = () => [...set].filter((id) => !done.has(id) && (byId[id].needs || []).every((d) => !set.has(d) || done.has(d))).sort((a, b) => rank(a) - rank(b));
+  while (done.size < set.size) { const next = ready()[0]; if (!next) break; done.add(next); out.push(next); }
+  return out;
+}
+// phase = how many open prerequisites deep a feature sits
+function depth(id, memo = {}) {
+  if (id in memo) return memo[id];
+  const ds = (byId[id].needs || []).filter((d) => byId[d].s === "open");
+  return (memo[id] = ds.length ? 1 + Math.max(...ds.map((d) => depth(d, memo))) : 0);
+}
+
+function render() {
+  const req = required();
+  const groupsEl = document.getElementById("groups");
+  groupsEl.textContent = "";
+  for (const [gid, gname, gnote] of GROUPS) {
+    const items = F.filter((f) => f.g === gid && (filter === "all" || (filter === "open" && f.s !== "done") || (filter === "picked" && (picked.has(f.id) || req.has(f.id)))));
+    if (!items.length) continue;
+    const sec = document.createElement("section"); sec.className = "group";
+    const h = document.createElement("h2"); h.textContent = gname;
+    if (gnote) { const sm = document.createElement("small"); sm.textContent = gnote; h.append(sm); }
+    const grid = document.createElement("div"); grid.className = "cards";
+    for (const f of items) {
+      const card = document.createElement("label");
+      card.className = "card status-" + f.s + (picked.has(f.id) ? " picked" : "") + (req.has(f.id) ? " auto" : "");
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.id = "f-" + f.id;
+      cb.checked = picked.has(f.id) || f.s !== "open"; cb.disabled = f.s !== "open";
+      cb.addEventListener("change", () => { cb.checked ? picked.add(f.id) : picked.delete(f.id); save(); render(); });
+      const body = document.createElement("div"); body.className = "body";
+      const name = document.createElement("div"); name.className = "name"; name.textContent = f.n;
+      const desc = document.createElement("div"); desc.className = "desc"; desc.textContent = f.d;
+      const meta = document.createElement("div"); meta.className = "meta";
+      const tag = (cls, text, title) => { const t = document.createElement("span"); t.className = "tag " + cls; t.textContent = text; if (title) t.title = title; meta.append(t); };
+      if (f.s === "done") tag("done", "in Hive");
+      if (f.s === "wip") tag("wip", "being built");
+      if (f.s === "open") tag("effort", f.e, "rough size");
+      if (req.has(f.id)) tag("needs", "added: needed by your picks");
+      for (const d of f.needs || []) if (byId[d].s === "open") tag("needs", "needs " + byId[d].n);
+      if (f.infra) tag("infra", "needs a server", f.infra);
+      body.append(name, desc, meta);
+      card.append(cb, body);
+      grid.append(card);
+    }
+    sec.append(h, grid);
+    groupsEl.append(sec);
+  }
+
+  const all = [...picked, ...req];
+  const order = buildOrder(all);
+  const ol = document.getElementById("order");
+  ol.textContent = "";
+  if (!order.length) {
+    const li = document.createElement("li"); li.className = "empty"; li.style.display = "block";
+    li.textContent = "Nothing picked yet. Tick features on the left and the plan builds itself here.";
+    ol.append(li);
+  }
+  let lastPhase = -1, n = 0;
+  const memo = {};
+  for (const id of order) {
+    const p = depth(id, memo);
+    if (p !== lastPhase) {
+      const ph = document.createElement("li"); ph.className = "phase";
+      ph.textContent = p === 0 ? "Step 1 · can start right away" : `Step ${p + 1} · after step ${p}`;
+      ol.append(ph); lastPhase = p;
+    }
+    const f = byId[id];
+    const li = document.createElement("li"); if (req.has(id)) li.className = "req";
+    const num = document.createElement("span"); num.className = "n"; num.textContent = ++n;
+    const box = document.createElement("div");
+    const t = document.createElement("div"); t.className = "t"; t.textContent = f.n;
+    const why = document.createElement("div"); why.className = "why";
+    const users = order.filter((o) => (byId[o].needs || []).includes(id)).map((o) => byId[o].n);
+    why.textContent = `${f.e}${f.infra ? " · needs a server" : ""}${users.length ? " · unlocks " + users.join(", ") : ""}`;
+    box.append(t, why);
+    li.append(num, box);
+    ol.append(li);
+  }
+  document.getElementById("cPicked").textContent = picked.size;
+  document.getElementById("cReq").textContent = req.size;
+  document.getElementById("cSize").textContent = all.reduce((a, id) => a + SIZE[byId[id].e], 0);
+}
+
+function planText() {
+  const req = required();
+  const order = buildOrder([...picked, ...req]);
+  if (!order.length) return "Hive roadmap picks: none yet.";
+  const memo = {};
+  const lines = ["Hive roadmap picks (build order):"];
+  order.forEach((id, i) => {
+    const f = byId[id];
+    lines.push(`${i + 1}. [step ${depth(id, memo) + 1}] ${f.n} (${f.e})${req.has(id) ? " — needed first" : ""}${f.infra ? " — needs: " + f.infra : ""}`);
+  });
+  return lines.join("\n");
+}
+
+document.querySelectorAll(".filters button").forEach((b) => b.addEventListener("click", () => {
+  filter = b.dataset.f;
+  document.querySelectorAll(".filters button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+  render();
+}));
+document.getElementById("clear").addEventListener("click", () => { picked.clear(); save(); render(); });
+document.getElementById("copy").addEventListener("click", () => {
+  const text = planText();
+  const ok = () => { const c = document.getElementById("copied"); c.hidden = false; setTimeout(() => (c.hidden = true), 1800); };
+  const fallback = () => { const ta = document.getElementById("fallback"); ta.hidden = false; ta.value = text; ta.focus(); ta.select(); };
+  try { navigator.clipboard.writeText(text).then(ok, fallback); } catch { fallback(); }
+});
+render();
+</script>
