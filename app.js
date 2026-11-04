@@ -1671,6 +1671,7 @@ function govChanged(s) {
   if (s.g.deleted) return serverGone(s);
   if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); }
   if (SD.s === s) refreshServerSettings();
+  rosterSync(s); // e.g. a server that got an owner before I had a roster entry
 }
 function serverGone(s) {
   if (s.gone || !S.servers.has(s.id)) return;
@@ -4392,7 +4393,7 @@ async function joinSecret(secret) {
   if (!(await ensureName())) return;
   try {
     const s = await addServer(secret);
-    if (s.gone) return;
+    if (s.gone) { clearHash(); return; }
     await openServer(s.id);
     if (!s.chOrder.length && s.name === "Server") toast("Joined, but this server looks empty. Is the link right?");
   } catch (e) { console.error(e); toast("Couldn't join that server"); }
