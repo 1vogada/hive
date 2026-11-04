@@ -2313,8 +2313,9 @@ function renderLog({ keep = false } = {}) {
   else log.scrollTop = prevTop;
 }
 
-// --- tiny safe formatter: **bold** *italic* ~~strike~~ ||spoiler|| `code` ```blocks``` > quotes, links, @mentions
-const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
+// --- tiny safe formatter: **bold** *italic* ~~strike~~ ||spoiler|| `code` ```blocks``` > quotes, links, @mentions,
+// [masked links](https://…); line blocks (fillLines): # / ## / ### headers, -# subtext, - * 1. lists
+const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})|(\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s<>"'()]{1,2000})\))/g;
 function fillInline(el, text) {
   let i = 0;
   for (const m of text.matchAll(INLINE_RE)) {
@@ -2331,23 +2332,57 @@ function fillInline(el, text) {
     }
     else if (m[5]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
     else if (m[6]) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
-    else { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
+    else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
+    else node = maskedLink(m[9], m[10]) || tok;
     el.append(node);
     i = m.index + tok.length;
   }
   if (i < text.length) el.append(text.slice(i));
 }
+// [label](https://…): only http(s); the real address shows on hover, and a label that looks like a
+// different address gets the real host next to it, so "[bank.com](https://evil.example)" can't fool anyone
+function maskedLink(label, href) {
+  let u;
+  try { u = new URL(href); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const a = document.createElement("a");
+  a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.className = "masked";
+  a.textContent = label; a.title = u.href;
+  const looks = label.match(/(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[\/:?#]|$)/i);
+  if (looks && looks[1].toLowerCase().replace(/^www\./, "") !== u.hostname.toLowerCase().replace(/^www\./, "")) {
+    const h = document.createElement("span"); h.className = "masked-host"; h.textContent = " (" + u.hostname + ")";
+    a.append(h);
+  }
+  return a;
+}
+const MD_HEAD = /^(#{1,3})\s+(\S.*)$/;
+const MD_SUB = /^-#\s+(\S.*)$/;
+const MD_UL = /^(\s*)[-*]\s+(\S.*)$/;
+const MD_OL = /^(\s*)(\d{1,9})[.)]\s+(\S.*)$/;
 function fillLines(el, text) {
   const lines = text.split("\n");
-  let buf = "";
+  let buf = "", list = null; // list: {el, ordered} while consecutive list lines come in
   const flush = () => { if (buf) { fillInline(el, buf); buf = ""; } };
+  const block = (tag, cls, content) => { flush(); list = null; const d = document.createElement(tag); d.className = cls; fillInline(d, content); el.append(d); };
   lines.forEach((line, i) => {
-    if (/^>\s?/.test(line)) {
+    let m;
+    if (/^>\s?/.test(line)) block("div", "quote", line.replace(/^>\s?/, ""));
+    else if ((m = line.match(MD_SUB))) block("div", "md-sub", m[1]);
+    else if ((m = line.match(MD_HEAD))) block("div", "md-h md-h" + m[1].length, m[2]);
+    else if ((m = line.match(MD_UL) || line.match(MD_OL))) {
       flush();
-      const q = document.createElement("div"); q.className = "quote";
-      fillInline(q, line.replace(/^>\s?/, ""));
-      el.append(q);
-    } else buf += line + (i < lines.length - 1 ? "\n" : "");
+      const ordered = m.length === 4;
+      if (!list || list.ordered !== ordered) {
+        list = { el: document.createElement(ordered ? "ol" : "ul"), ordered };
+        list.el.className = "md-list";
+        if (ordered && Number(m[2]) !== 1) list.el.start = Math.min(Number(m[2]), 1e9);
+        el.append(list.el);
+      }
+      const li = document.createElement("li");
+      if (m[1].replace(/\t/g, "  ").length >= 2) li.className = "md-in"; // indented: one level deeper
+      fillInline(li, ordered ? m[3] : m[2]);
+      list.el.append(li);
+    } else { list = null; buf += line + (i < lines.length - 1 ? "\n" : ""); }
   });
   flush();
 }
