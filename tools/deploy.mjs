@@ -10,7 +10,9 @@
 // Exit code 0 only when the site serves the pushed app.js.
 
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import os from 'node:os';
 import path from 'node:path';
 
 const REPO = '1vogada/hive';
@@ -44,7 +46,19 @@ Times out ${TIMEOUT_MS / 60000} minutes after the push. Exit code 0 only on succ
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// gh is not always on PATH (e.g. installed in ~/bin but only added to Git Bash's PATH).
+// Use GH_PATH if set, else gh from PATH, else ~/bin/gh(.exe) when it exists.
+function ghPath() {
+  if (process.env.GH_PATH) return process.env.GH_PATH;
+  const local = path.join(os.homedir(), 'bin', process.platform === 'win32' ? 'gh.exe' : 'gh');
+  const onPath = (process.env.PATH || '').split(path.delimiter).some((d) =>
+    d && (existsSync(path.join(d, 'gh.exe')) || existsSync(path.join(d, 'gh'))));
+  return !onPath && existsSync(local) ? local : 'gh';
+}
+const GH = ghPath();
+
 function run(cmd, args) {
+  if (cmd === 'gh') cmd = GH;
   return new Promise((resolve, reject) => {
     execFile(cmd, args, { cwd: ROOT, maxBuffer: 16 * 1024 * 1024, windowsHide: true },
       (err, stdout, stderr) => {
@@ -244,7 +258,10 @@ async function main() {
         + (lastError ? ` (last error: ${lastError})` : ''));
     }
     let build = null;
-    try { build = await findBuild(sha); lastError = ''; } catch (e) { lastError = errText(e); }
+    try { build = await findBuild(sha); lastError = ''; } catch (e) {
+      if (e && e.code === 'ENOENT') return fail('the gh CLI was not found. Put it on PATH or set GH_PATH to gh.exe');
+      lastError = errText(e);
+    }
     if (build) {
       if (build.status === 'built') break;
       if (build.status === 'errored') {
