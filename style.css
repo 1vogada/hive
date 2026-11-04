@@ -661,3 +661,9 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .cf-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; margin: 0 0 12px; }
 .cf-field > span { font-weight: 600; }
 .cf-select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+
+/* ===== comfort: keyword alerts, notification dialog ===== */
+mark.kw { background: var(--accent-soft); color: var(--accent); border-radius: 3px; padding: 0 2px; font-weight: 600; }
+.msg.keyword:not(.mention) { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.cf-text { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; margin: 0 0 12px; }
+.cf-dlg .acc-field p.muted { font-size: 13px; margin: 0 0 6px; }
