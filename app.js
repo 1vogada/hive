@@ -3398,7 +3398,17 @@ function normImg(x) {
   if (typeof x.k === "string" && /^[A-Za-z0-9_-]{43}$/.test(x.k)) o.k = x.k;
   return o;
 }
-const normAbout = (t) => (typeof t === "string" ? t.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, ABOUT_MAX) : "");
+// About me: at most ABOUT_LINES lines (the rest is joined with spaces), no runs of blank lines,
+// no lines of only dots/spaces padding the card out. Applied to what others send too.
+const ABOUT_LINES = 6;
+const normAbout = (t) => {
+  if (typeof t !== "string") return "";
+  const lines = t.replace(/\r/g, "").split("\n").map((l) => l.replace(/\s+$/, ""))
+    .filter((l, i, a) => !(/^[\s.·•\-_~*]*$/.test(l) && (i === 0 || /^[\s.·•\-_~*]*$/.test(a[i - 1]))));
+  const keep = lines.slice(0, ABOUT_LINES - 1), rest = lines.slice(ABOUT_LINES - 1).filter((l) => l.trim());
+  if (rest.length) keep.push(rest.map((l) => l.trim()).join(" "));
+  return keep.join("\n").trim().slice(0, ABOUT_MAX);
+};
 const normColor = (c) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null);
 function normProf(m, old) {
   const has = (k) => Object.prototype.hasOwnProperty.call(m, k);
@@ -3592,7 +3602,9 @@ function editProfileDialog() {
 // Returns {el, focus}.
 function profileEditor({ srv, pickServer = false, onSaved = null, onCancel = null, cancelText = "Cancel" } = {}) {
   // start from what the server shows (another device of mine may have changed it), else this device's copy
-  const s0 = srv !== undefined ? srv : cur(), r0 = s0 && rosterOf(s0, s0.me), p = r0 && !r0.left ? normProf(r0, {}) : profileLocal();
+  // ...but right after I saved, the server's copy lags until my profile event comes back: use what I just saved
+  const s0 = srv !== undefined ? srv : cur(), r0 = s0 && rosterOf(s0, s0.me);
+  const p = justSavedProfile && Date.now() - justSavedProfile.at < 5 * 60e3 ? profileLocal() : r0 && !r0.left ? normProf(r0, {}) : profileLocal();
   const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac };
   const preview = mkEl("div", { class: "pe-preview" });
   const draw = () => {
@@ -3677,6 +3689,7 @@ function editProfileExtras(s, d, draw) {
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Nickname" }), nick),
     imgPicker(d, "sav", "Server picture", { w: 256, h: 256, round: true, title: "Crop your picture for " + s.name }, draw));
 }
+let justSavedProfile = null; // {at}: the editor shows this device's saved copy for a while after Save
 // uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server
 async function saveProfile(d) {
   const s = cur() || [...S.servers.values()][0] || null;
@@ -3687,6 +3700,7 @@ async function saveProfile(d) {
   };
   const av = await up("av"), bn = await up("bn");
   store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac) }));
+  justSavedProfile = { at: Date.now() };
   await saveProfileExtras(d);
   if (d.name && d.name !== S.name) setName(d.name); // re-syncs every server too
   else for (const sv of S.servers.values()) { sv.rosterTry = null; rosterSync(sv); }

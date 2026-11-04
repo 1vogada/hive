@@ -1316,3 +1316,8 @@ html.m-ready .thread-pane:not([hidden]) { transition: opacity var(--m-in-big) va
 }
 html.m-ready .app.show-side .scrim, html.m-ready .app.show-members .scrim { transition: opacity var(--m-in-big) var(--m-ease); }
 @starting-style { html.m-ready .app.show-side .scrim, html.m-ready .app.show-members .scrim { opacity: 0; } }
+
+/* profile card fixes: a see-through picture shows the card behind it, not the banner;
+   about me can't stretch the card (also caps cards from old clients) */
+.pc-av.has-img { background: var(--panel) !important; }
+.pc-about { max-height: 9.5em; overflow-y: auto; }
