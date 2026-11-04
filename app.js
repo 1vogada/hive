@@ -317,6 +317,7 @@ function openGifs() {
   const tabs = document.createElement("div"); tabs.className = "gif-tabs";
   const x = document.createElement("button"); x.type = "button"; x.className = "icon-btn"; x.textContent = "✕"; x.onclick = closeGifs; x.setAttribute("aria-label", "Close");
   const drawTabs = () => {
+    foot.textContent = provider === "tenor" ? "Powered by Tenor" : provider === "giphy" ? "Powered by GIPHY" : "";
     tabs.textContent = "";
     for (const p of providers) {
       const b = document.createElement("button"); b.type = "button"; b.textContent = p === "tenor" ? "Tenor" : "Giphy";
@@ -352,7 +353,6 @@ function openGifs() {
     grid.textContent = "GIF search needs a free Tenor or Giphy API key in config.js. Until then you can paste a GIF link from tenor.com or giphy.com and it shows up as a GIF.";
   } else {
     drawTabs();
-    foot.textContent = provider === "tenor" ? "Powered by Tenor" : "Powered by GIPHY";
     let t = 0;
     input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(run, 350); });
     input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeGifs(); $("text").focus(); } });

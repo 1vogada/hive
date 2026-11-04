@@ -10,5 +10,5 @@ window.CHAT_CONFIG = {
   // Giphy: developers.giphy.com > Create an App > API key.
   // Without keys, pasting a GIF link from tenor.com or giphy.com still shows the GIF.
   tenorKey: "",
-  giphyKey: ""
+  giphyKey: "wGeYR1KAyn4hoSWmu9c9D5uyboMG2pCv"
 };
