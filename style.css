@@ -690,3 +690,31 @@ table.keys td.k { white-space: nowrap; padding-right: 14px; color: var(--muted);
 kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--bg); color: var(--text); font: 600 12px/1.5 ui-monospace, Consolas, monospace; text-align: center; }
 dialog#dlgKeys { width: min(520px, calc(100vw - 24px)); }
 table.keys .k-note { font-size: 12px; }
+
+/* ===== comfort: appearance ===== */
+.log { font-size: var(--chat-font, 15px); }
+.log .text { line-height: calc(var(--chat-font, 15px) + 7px); min-height: calc(var(--chat-font, 15px) + 7px); }
+.log .msg.first { margin-top: var(--group-gap, 10px); }
+html.compact .log .msg { padding-top: 0; padding-bottom: 0; gap: 8px; }
+html.compact .log .msg.first { margin-top: calc(var(--group-gap, 10px) / 2); }
+html.compact .log .msg .avatar { display: none; }
+html.compact .log .msg .gutter { width: 40px; }
+html.compact .log .msg .meta { display: inline-flex; margin-right: 6px; vertical-align: baseline; max-width: 40%; }
+html.compact .log .msg .meta + .text { display: inline; }
+html.compact .log .msg .meta .time { order: -1; }
+html.compact .log .side-time { height: calc(var(--chat-font, 15px) + 7px); line-height: calc(var(--chat-font, 15px) + 7px); }
+html.reduce-motion *, html.reduce-motion *::before, html.reduce-motion *::after {
+  animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html:not(.full-motion) *, html:not(.full-motion) *::before, html:not(.full-motion) *::after {
+    animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important;
+  }
+}
+dialog#dlgLook { width: min(460px, calc(100vw - 24px)); }
+.cf-dlg .sep { height: 1px; background: var(--line); margin: 4px 0 12px; }
+.cf-field .cf-ctl { display: flex; align-items: center; gap: 8px; flex: none; }
+.cf-field > span:first-child { font-weight: 500; }
+.cf-dlg input.cf-range { width: 130px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); }
+.cf-out { font-size: 12px; color: var(--muted); width: 34px; text-align: right; }
+.cf-dlg input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); }
