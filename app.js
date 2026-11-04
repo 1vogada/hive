@@ -1,6 +1,22 @@
 (() => {
 "use strict";
 
+// A cached index.html from before theme.js existed can load this newer app.js (GitHub Pages caches
+// for a while, file by file). Without theme.js nothing below works, so load the page once more
+// past the cache (?fresh=...), and drop that marker again once everything is there.
+{
+  const u = new URL(location.href);
+  if (!window.HiveTheme) {
+    let again = false;
+    try { again = sessionStorage.getItem("hive-fresh") === "1"; sessionStorage.setItem("hive-fresh", "1"); } catch {}
+    if (!again) { u.searchParams.set("fresh", Date.now()); location.replace(u.href); }
+    else document.body.textContent = "Hive was just updated. Please reload this page.";
+    throw new Error("theme.js missing: an old cached page");
+  }
+  try { sessionStorage.removeItem("hive-fresh"); } catch {}
+  if (u.searchParams.has("fresh")) { u.searchParams.delete("fresh"); history.replaceState(history.state, "", u.href); }
+}
+
 // =====================================================================
 // Hive: end-to-end encrypted servers and channels on a static page.
 //
@@ -64,11 +80,34 @@ const rand = (n) => b64u(crypto.getRandomValues(new Uint8Array(n)));
 // Plain ?demo (or a real setup) uses the keys as they are.
 const DEMO_USER = DEMO ? (new URLSearchParams(location.search).get("demo") || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) : "";
 const userKey = (k) => (DEMO_USER && !k.startsWith("hive-demo-") ? "hive-as-" + DEMO_USER + ":" + k : k);
+// Guest mode (see "guest mode and the setup wizard"): a throwaway person that lives in this tab's
+// sessionStorage only, under GUEST_PRE, marked by GUEST_PRE + "on". Every per-user key goes there
+// instead of localStorage, so a guest never reads or writes the device's own identity, servers or
+// settings. The demo's shared "database" (hive-demo-*) stays in localStorage, like for everyone.
+const GUEST_PRE = "hive-guest" + (DEMO_USER ? "-as-" + DEMO_USER : "") + ":";
+const GUEST = (() => { try { return sessionStorage.getItem(GUEST_PRE + "on") === "1"; } catch { return false; } })();
+const guestKey = (k) => GUEST && !k.startsWith("hive-demo-");
 const store = {
-  get(k) { try { return localStorage.getItem(userKey(k)); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(userKey(k), v); } catch {} },
-  del(k) { try { localStorage.removeItem(userKey(k)); } catch {} },
-  json(k, d) { try { return JSON.parse(localStorage.getItem(userKey(k))) ?? d; } catch { return d; } },
+  frozen: false, // true once a guest tab has been wiped or moved out: the page is reloading, write nothing more
+  get(k) { try { return guestKey(k) ? sessionStorage.getItem(GUEST_PRE + k) : localStorage.getItem(userKey(k)); } catch { return null; } },
+  set(k, v) { if (store.frozen) return; try { if (guestKey(k)) sessionStorage.setItem(GUEST_PRE + k, v); else localStorage.setItem(userKey(k), v); } catch {} },
+  del(k) { if (store.frozen) return; try { if (guestKey(k)) sessionStorage.removeItem(GUEST_PRE + k); else localStorage.removeItem(userKey(k)); } catch {} },
+  json(k, d) { try { return JSON.parse(store.get(k)) ?? d; } catch { return d; } },
+  // this person's keys that start with pre (as store keys, without any prefix); never the demo's
+  // shared "database", and in a plain ?demo / real tab never a ?demo=<name> person's or a guest's
+  keys(pre) {
+    const out = [];
+    try {
+      const st = GUEST ? sessionStorage : localStorage, base = GUEST ? GUEST_PRE : userKey("");
+      for (let i = 0; i < st.length; i++) {
+        const k = st.key(i);
+        if (!k || !k.startsWith(base)) continue;
+        const sk = k.slice(base.length);
+        if (sk.startsWith(pre) && !sk.startsWith("hive-demo-") && !sk.startsWith("hive-as-") && !sk.startsWith("hive-guest")) out.push(sk);
+      }
+    } catch {}
+    return out;
+  },
 };
 function toast(text) {
   // kept by reference: a dialog that redraws (textContent = "") may have taken it out of the page
@@ -960,11 +999,15 @@ async function identitySync() {
   }
   await crypto.subtle.importKey("jwk", acc.priv, ECDSA, true, ["sign"]); // throws on junk, before anything changes
   await crypto.subtle.importKey("jwk", acc.pub, ECDSA, true, ["verify"]);
+  // a guest's automatic "Guest-1234" isn't a name the account's identity should take into its
+  // servers (rosterSync posts nothing until a name is set)
+  if (GUEST && /^Guest-\d{4}$/.test(store.get("hive-name") || "")) store.del("hive-name");
   // This device's identity becomes a previous one (its roles, and ownership, move to the account's
   // identity on the next start, see rekeySync) only when it was this device's own or this account's.
   // One that belongs to ANOTHER account (someone signed out here, then someone else signed in) is
   // just replaced: it stays in its own account, and nothing of theirs moves to the new person.
-  if (local && local.priv && local.pub && (!local.acct || local.acct === account.user)) {
+  // A guest that never joined anything has nothing to hand over: its throwaway identity is just dropped.
+  if (local && local.priv && local.pub && (!local.acct || local.acct === account.user) && !(GUEST && !S.order.length)) {
     const prev = store.json("hive-identity-prev", []).filter((p) => p && !sameJwk(p.pub, local.pub) && !sameJwk(p.pub, acc.pub));
     prev.unshift({ at: Date.now(), priv: local.priv, pub: local.pub });
     store.set("hive-identity-prev", JSON.stringify(prev.slice(0, 5)));
@@ -979,13 +1022,18 @@ async function identitySync() {
   location.reload();
   return true;
 }
-// After a sign-in: identity first (it may reload the page), then the server list
+// After a sign-in: identity first (it may reload the page), then the server list.
+// afterSignIn.last: the latest run (a guest's "Keep it" waits for its upload before moving in)
 async function afterSignIn() {
   if (!account.token || !idVault.key || !S.serversLoaded) return;
-  try {
-    if (await identitySync()) return;
-    await serverSync.sync();
-  } catch (e) { console.error(e); toast("Couldn't sync your identity and servers: " + e.message); }
+  const run = (async () => {
+    try {
+      if (await identitySync()) return;
+      await serverSync.sync();
+    } catch (e) { console.error(e); toast("Couldn't sync your identity and servers: " + e.message); }
+  })();
+  afterSignIn.last = run;
+  return run;
 }
 
 // ---- server list on the account (key "servers", sealed with VK)
@@ -1077,7 +1125,7 @@ async function accountAfterServers() {
   S.serversLoaded = true;
   let switched = false;
   try { switched = sessionStorage.getItem("hive-switched") === "1"; sessionStorage.removeItem("hive-switched"); } catch {}
-  if (switched) toast("This device now uses the identity of your Hive account");
+  if (switched) toast(GUEST ? "This tab now uses the identity of your Hive account" : "This device now uses the identity of your Hive account");
   await afterSignIn();
 }
 async function signOut() {
@@ -1091,6 +1139,7 @@ async function signOut() {
 }
 // for settingsMenu: spread into its items
 function accountMenuItems() {
+  if (GUEST && !account.token) return ["-", { title: "Guest: only in this tab" }, { label: "Keep it: make an account", icon: "👤", run: guestKeep }, { label: "Sign in (this tab only)", icon: "🔑", run: () => accountDialog("signin") }, { label: "Leave guest mode", icon: "⎋", run: guestLeave }];
   if (!account.token) return ["-", { label: "Sign in or create account", icon: "👤", run: () => accountDialog("signin") }];
   return [
     "-",
@@ -1128,7 +1177,24 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
     const field = (label, props) => {
       const input = el("input", { spellcheck: false, ...props });
       input.setAttribute("autocapitalize", "none");
-      return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), input), input };
+      if (props.type !== "password") return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), input), input };
+      // password fields get an eye button that shows or hides what was typed
+      const eye = el("button", { type: "button", className: "acc-eye" });
+      const eyeSet = (shown) => {
+        input.type = shown ? "text" : "password";
+        eye.title = shown ? "Hide password" : "Show password";
+        eye.setAttribute("aria-label", eye.title);
+        eye.setAttribute("aria-pressed", String(shown));
+        eye.innerHTML = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>' + (shown ? '<path d="M4 4l16 16"/>' : "") + "</svg>";
+      };
+      eyeSet(false);
+      eye.onclick = () => {
+        const at = [input.selectionStart, input.selectionEnd];
+        eyeSet(input.type === "password");
+        input.focus();
+        try { input.setSelectionRange(at[0], at[1]); } catch {}
+      };
+      return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), el("div", { className: "acc-pw" }, input, eye)), input };
     };
     const link = (text, to) => { const b = el("button", { type: "button", className: "link-btn", textContent: text }); b.onclick = () => show(to); return b; };
     // signed in: the session, and the vault key when there is one
@@ -1138,6 +1204,10 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       if (old && old !== token) accountRpc("hive_logout", { p_token: old }).catch(() => {});
       if (raw) { await idVault.open(raw); sync = true; } else idVault.close();
     };
+    // A guest tab may sign in: the account's identity replaces the throwaway guest one inside this
+    // tab (sessionStorage), and this browser's own Hive is never touched. Sending the guest back to
+    // the device's Hive to sign in would merge whoever's Hive that is into the account (identitySync
+    // makes it a previous identity, rekeySync hands its roles over), on a shared computer someone else's.
     const show = (m) => {
       mode = m;
       dlg.textContent = "";
@@ -1153,7 +1223,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       const cancel = el("button", { type: "button", className: "ghost", textContent: "Cancel" }); cancel.onclick = () => finish(false);
       const T = {
         signin: ["Sign in", reason || "Your Hive account keeps your identity, servers, GIF favorites and settings on all your devices.", [user, pw], "Sign in"],
-        signup: ["Create an account", "Just a username and a password, no email. You'll get a recovery code to keep. Your password never leaves this device.", [user, pwNew, pw2], "Create account"],
+        signup: ["Create an account", (GUEST ? "Your guest identity, servers and settings move into it, so they outlive this tab. " : "") + "Just a username and a password, no email. You'll get a recovery code to keep. Your password never leaves this device.", [user, pwNew, pw2], "Create account"],
         recover: ["Reset your password", "Use the recovery code you saved when you made the account. You'll get a new code afterwards.", [user, code, pwNew, pw2], "Reset password"],
         change: ["Change password", "Signed in as " + account.user + ". Your other devices will be signed out.", [pw, pwNew, pw2], "Change password"],
       }[m];
@@ -3168,6 +3238,45 @@ async function copyInvite(s) {
   try { copy(await createInvite(s, 604800, 0), "Invite link copied: it works for 7 days (more options in Server settings → Invites)"); }
   catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
 }
+// the same, as a QR code to scan
+async function showInviteQr(s) {
+  if (!gated(s)) return qrDialog(s, inviteUrl(s.secret), "Anyone who scans this can join and read everything in the server. Only show it to people you trust.");
+  try { qrDialog(s, await createInvite(s, 604800, 0), "Anyone who scans this can ask to join. This invite works for 7 days (more options in Server settings → Invites)."); }
+  catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
+}
+// an invite link as a QR code. qr.js draws it in the page: the link is the key, so no QR service ever sees it
+function qrDialog(s, link, note) {
+  let m;
+  try { m = window.HiveQR.matrix(link); } catch (e) { console.error(e); toast("Couldn't make a QR code of that link"); return; }
+  let dlg = $("dlgQr");
+  if (!dlg) { dlg = mkEl("dialog", { id: "dlgQr", class: "qr-dlg", "aria-labelledby": "qrTitle" }); document.body.append(dlg); }
+  const name = s.name || "Hive server";
+  dlg.textContent = "";
+  dlg.append(mkEl("h3", { id: "qrTitle", text: name }),
+    mkEl("div", { class: "qr-box" }, window.HiveQR.toSvg(m, { label: "QR code of an invite to " + name })),
+    mkEl("p", { class: "muted", text: note }),
+    mkEl("div", { class: "row end" },
+      mkEl("button", { type: "button", text: "Download PNG", onclick: () => saveQr(m, name) }),
+      mkEl("button", { type: "button", text: "Copy link", onclick: () => copy(link, "Invite link copied") }),
+      mkEl("button", { type: "button", class: "primary", text: "Done", onclick: () => dlg.close() })));
+  if (!dlg.open) dlg.showModal();
+}
+// whole pixels per module and about 1000px across: sharp when printed or shown on another screen
+function saveQr(m, name) {
+  const c = window.HiveQR.toCanvas(m, { scale: Math.max(4, Math.floor(1000 / (m.length + 8))) });
+  c.toBlob((b) => {
+    if (!b) { toast("Couldn't make the picture"); return; }
+    const url = URL.createObjectURL(b), a = document.createElement("a");
+    a.href = url; a.download = "hive-invite-" + (name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "server") + ".png";
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }, "image/png");
+}
+// what the QR dialog says about one invite from Server settings → Invites
+function invQrNote(inv) {
+  const until = inv.exp ? `It works until ${new Date(inv.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : "It doesn't expire";
+  return `Anyone who scans this can ask to join. ${until}${inv.max ? `, for up to ${inv.max} ${inv.max === 1 ? "person" : "people"}` : ""}, unless it's revoked.`;
+}
 // a lobby per invite: rows there are join requests and grants
 async function deriveLobbies(s) {
   for (const inv of s.g.invites.values()) {
@@ -3999,13 +4108,15 @@ function protCard(s) {
   return card;
 }
 
+const invJustMade = new Map(); // server id -> {link, exp, max, at}: the invite this tab made last (srvInvites)
 function srvInvites(s, el) {
   const g = s.g;
   if (!g.prot) {
     el.append(srvCard("Invite link",
       mkEl("p", { text: "This server has one invite link. Anyone who has it can read everything and join, and that can't be taken back: there's no way to revoke it or to remove someone for real." }),
       mkEl("p", { class: "muted", text: isOwner(s) ? "Protect the server (Overview) to get invites that expire or can be revoked, and kicks and bans that lock people out for real." : "Once the server is protected (by its owner, in Overview) there are invites that expire, and kicks and bans that lock people out for real. Until then, only share the link with people you trust." }),
-      iCan(s, P.CREATE_INVITE) ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Copy invite link", onclick: () => copyInvite(s) }))
+      iCan(s, P.CREATE_INVITE) ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Copy invite link", onclick: () => copyInvite(s) }),
+        mkEl("button", { type: "button", text: "Show QR code", onclick: () => showInviteQr(s) }))
         : mkEl("p", { class: "muted", text: "You don't have Create invite." })));
     return;
   }
@@ -4016,21 +4127,33 @@ function srvInvites(s, el) {
     const opt = (list, v) => list.map(([x, l]) => mkEl("option", { value: String(x), text: l, selected: x === v }));
     const exp = mkEl("select", { "aria-label": "Expire after" }, opt(INV_EXP, 604800));
     const max = mkEl("select", { "aria-label": "Max uses" }, opt(INV_MAX, 0));
-    const out = mkEl("div", { class: "inv-out", hidden: true });
+    const outEl = mkEl("div", { class: "inv-out", hidden: true });
+    // the link just made, shown under the button. createInvite's settings event redraws this page
+    // (maybe a moment later), so it's remembered per server and every redraw shows it again.
+    const fill = (out, f) => {
+      out.hidden = false; out.textContent = "";
+      const box = mkEl("input", { readOnly: true, value: f.link, "aria-label": "Invite link", onclick: () => box.select() });
+      out.append(box, mkEl("button", { type: "button", text: "Copy", onclick: () => copy(f.link, "Invite link copied") }),
+        mkEl("button", { type: "button", text: "QR code", title: "Show a QR code of this invite", onclick: () => qrDialog(s, f.link, invQrNote({ exp: f.exp, max: f.max })) }));
+    };
+    const fresh = invJustMade.get(s.id);
+    if (fresh && Date.now() - fresh.at < 10 * 60 * 1000) fill(outEl, fresh);
     const make = mkEl("button", { type: "button", class: "primary", text: "Create invite link", onclick: async () => {
       make.disabled = true;
       try {
-        const link = await createInvite(s, Number(exp.value), Number(max.value));
-        out.hidden = false; out.textContent = "";
-        const box = mkEl("input", { readOnly: true, value: link, "aria-label": "Invite link", onclick: () => box.select() });
-        out.append(box, mkEl("button", { type: "button", text: "Copy", onclick: () => copy(link, "Invite link copied") }));
+        const e = Number(exp.value), n = Number(max.value);
+        const link = await createInvite(s, e, n);
+        const f = { link, exp: e ? Date.now() + e * 1000 : null, max: n, at: Date.now() };
+        invJustMade.set(s.id, f);
+        const out = document.querySelector(".inv-out") || outEl; // this page's box, or the redrawn one
+        fill(out, f);
         copy(link, "Invite link copied");
       } catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
       make.disabled = false;
     } });
     el.append(srvCard("Create an invite", mkEl("p", { class: "muted", text: "Whoever opens the link asks to join; a member's Hive lets them in (or a moderator, with manual approval). The link only works until it expires, is used up or revoked." }),
       mkEl("div", { class: "inv-opts" }, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Expire after" }), exp), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Max uses" }), max)),
-      mkEl("div", { class: "row" }, make), out));
+      mkEl("div", { class: "row" }, make), outEl));
   }
   // join requests
   const manual = g.approval === "manual", reqs = openJoins(s);
@@ -4075,6 +4198,7 @@ function srvInvites(s, el) {
       mkEl("div", {}),
       mkEl("div", { class: "row" },
         !state && mkEl("button", { type: "button", text: "Copy", onclick: () => copy(inviteLink(inv.i), "Invite link copied") }),
+        !state && mkEl("button", { type: "button", text: "QR", title: "Show a QR code of this invite", "aria-label": "Show a QR code of this invite", onclick: () => qrDialog(s, inviteLink(inv.i), invQrNote(inv)) }),
         mayRevoke && mkEl("button", { type: "button", class: "danger", text: "Revoke", onclick: async () => {
           if (!(await confirmBox({ title: "Revoke this invite?", text: "The link stops working right away. People it already let in stay.", ok: "Revoke" }))) return;
           try { await revokeInvite(s, inv); SD.invStats = null; toast("Invite revoked"); } catch (e) { console.error(e); toast("Couldn't revoke: " + e.message); }
@@ -5622,16 +5746,14 @@ function uploadSound(after) {
 function unlockAudio() {
   try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch {}
 }
-function applyTheme() {
-  const root = document.documentElement;
-  if (S.theme === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", S.theme);
-  const dark = S.theme === "dark" || (S.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#17150f" : "#f6f4ef";
-}
+// themes and backgrounds live in theme.js (HiveTheme), which already applied them before first paint
+function applyTheme() { HiveTheme.apply(S.theme, prefs.themes, prefs.bg); }
+// v: "system", a preset key or "c:" + a custom theme's id
 function setTheme(v) {
-  if (!["system", "dark", "light"].includes(v)) return;
+  if (!HiveTheme.known(v, prefs.themes)) return;
   S.theme = v; store.set("hive-theme", v); applyTheme();
 }
+const themeName = (id) => HiveTheme.resolve(id, prefs.themes).name;
 function setEmojiStyle(k) {
   if (!PACK_KEYS.has(k)) return;
   S.emoji = k; store.set("hive-emoji", k); renderLog({ keep: true });
@@ -5653,6 +5775,8 @@ function settingsMenu(x, y) {
     "-",
     { title: "Theme" },
     th("system", "Match my system"), th("dark", "Dark"), th("light", "Light"),
+    !["system", "dark", "light"].includes(S.theme) && { label: "✓ " + themeName(S.theme), icon: "🎨", run: () => openUserSettings("appearance") },
+    { label: "   More themes and backgrounds…", icon: "🖼", run: () => openUserSettings("appearance") },
     "-",
     { title: "Emoji style" },
     ...Object.entries(EMOJI_PACKS).map(([k, p]) => ({
@@ -6548,9 +6672,14 @@ function confirmBox({ title, text = "", ok = "OK" }) {
 
 // ---------- right-click menus ----------
 let menuEl = null, menuOpenedAt = 0, menuOwner = null;
+// A second click on the button that opened a menu only closes it. The outside-click close runs on pointerdown,
+// before the button's click, so wireMenus remembers that button (menuShutBy) and eats its click.
+// clickBtn: the button whose click is being handled right now (set in wireMenus, before its onclick runs)
+let menuOpener = null, menuShutBy = null, clickBtn = null;
 function closeMenu() {
   if (menuEl) { motion.out(menuEl); menuEl = null; }
   if (menuOwner) { menuOwner.classList.remove("menu-open"); menuOwner = null; }
+  menuOpener = null;
 }
 // items: {label, icon, run, danger} | "-" | {title} | {emojis: [...], pick(e), grid}
 function openMenu(x, y, items, owner) {
@@ -6591,6 +6720,7 @@ function openMenu(x, y, items, owner) {
   m.style.top = top + "px";
   menuEl = m;
   menuOpenedAt = Date.now();
+  menuOpener = clickBtn;
   if (owner) { menuOwner = owner; owner.classList.add("menu-open"); }
   const first = m.querySelector("button");
   if (first && !isTouch) first.focus({ preventScroll: true });
@@ -6983,6 +7113,7 @@ function openEmojiPicker(x, y, { title, pick, keep = false }) {
   m._place();
   menuEl = m;
   menuOpenedAt = Date.now();
+  menuOpener = clickBtn;
   if (!isTouch) search.focus({ preventScroll: true });
   if (shortcodesWanted()) loadShortcodes().catch(() => {}); // also loads the emoji data; adds :codes: to search
   if (!emojiGroups) {
@@ -7068,6 +7199,7 @@ function serverMenuAt(s, x, y) {
     { label: "Server settings", icon: "⚙", run: () => openServerSettings(s) },
     mayClaim(s) && { label: "Claim ownership…", icon: "👑", run: () => claimFlow(s) },
     iCan(s, P.CREATE_INVITE) && !locked(s) && { label: gated(s) ? "Invite people (copy a 7-day link)" : "Copy invite link", icon: "🔗", run: () => copyInvite(s) },
+    iCan(s, P.CREATE_INVITE) && !locked(s) && { label: "Show invite QR code", icon: "▦", run: () => showInviteQr(s) },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
     levelMenuItem("s", s, s.id, x, y),
@@ -7160,8 +7292,23 @@ function wireMenus() {
   let suppressClick = false;
   app.addEventListener("click", (e) => { if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
 
-  document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && menuEl) { e.preventDefault(); closeMenu(); } });
+  document.addEventListener("pointerdown", (e) => {
+    menuShutBy = null;
+    if (!menuEl || menuEl.contains(e.target)) return;
+    if (menuOpener && menuOpener.contains(e.target)) menuShutBy = menuOpener;
+    closeMenu();
+  }, true);
+  // before any button's own onclick: a click (mouse, touch, Enter, Space) on the button that opened the menu
+  // closes it and goes no further; any other button is noted so the menu it opens knows its opener
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest ? e.target.closest("button, [role=button]") : null;
+    const shut = b && (b === menuShutBy || (menuEl && b === menuOpener));
+    menuShutBy = null;
+    if (shut) { e.preventDefault(); e.stopPropagation(); closeMenu(); return; }
+    clickBtn = b;
+    setTimeout(() => { if (clickBtn === b) clickBtn = null; }); // only menus opened by this click itself
+  }, true);
+  document.addEventListener("keydown", (e) => { menuShutBy = null; if (e.key === "Escape" && menuEl) { e.preventDefault(); closeMenu(); } });
   addEventListener("resize", () => { if (menuEl && menuEl._place) menuEl._place(); else closeMenu(); }); // the picker survives the phone keyboard
   addEventListener("blur", closeMenu);
   document.addEventListener("scroll", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
@@ -8482,6 +8629,8 @@ async function legacyServer(name) {
 //   keywords: [string]          words that notify you like a mention
 //   look: {compact, font, spacing, motion}
 //   folders: [{id, name, color, open, ids: [serverId]}]
+//   themes: [{id, name, c: {bg, panel, text, accent, on}}]  custom themes, colours only (theme.js)
+//   bg: {k, c, g, img, dim, blur, op, all}  the background; an image itself stays in this browser
 // Theme, emoji style and sound keep their own older keys (hive-theme...). Mute data stays in
 // hive-mute-s-/hive-mute-c- too: "none" and a mute flag are the same thing.
 const PREFS_KEY = "hive-prefs";
@@ -8523,6 +8672,8 @@ function normPrefs(o) {
     },
     folders: normFolders(o.folders),
     clock: o.clock === "24" || o.clock === "12" ? o.clock : "auto",
+    themes: HiveTheme.normThemes(o.themes),
+    bg: HiveTheme.normWall(o.bg),
   };
 }
 const prefs = normPrefs(store.json(PREFS_KEY, {}));
@@ -9273,7 +9424,7 @@ function appearanceDialog() {
     return [r, out];
   };
   const look = setLook;
-  const theme = select([["system", "Match my system"], ["dark", "Dark"], ["light", "Light"]], S.theme, setTheme);
+  const theme = select(themeChoices(), HiveTheme.known(S.theme, prefs.themes) ? S.theme : "system", setTheme);
   const emoji = select(Object.entries(EMOJI_PACKS).map(([k, p]) => [k, p.label]), S.emoji, setEmojiStyle);
   const mine = check(S.emojiMine, (on) => setEmojiMine(on));
   const compact = check(prefs.look.compact, (on) => look("compact", on));
@@ -9284,9 +9435,11 @@ function appearanceDialog() {
   const reset = elt("button", { className: "ghost", type: "button", textContent: "Reset layout" });
   done.onclick = () => dlg.close();
   reset.onclick = () => { resetLook(); appearanceDialog(); };
+  const more = elt("button", { className: "link-btn", type: "button", textContent: "Custom themes and backgrounds…", onclick: () => { dlg.close(); openUserSettings("appearance"); } });
   dlg.append(
     elt("h3", { textContent: "Appearance" }),
     field("Theme", theme),
+    more,
     field("Emoji style", emoji),
     field("Use my emoji style for everyone's messages", mine),
     elt("div", { className: "sep" }),
@@ -9363,11 +9516,7 @@ for (const fn of ["set", "del"]) {
   };
 }
 // "s-<id>" / "c-<id>" for every mute flag of this user
-function muteKeys() {
-  const pre = userKey("hive-mute-"), out = [];
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) out.push(k.slice(pre.length)); } } catch {}
-  return out;
-}
+function muteKeys() { return store.keys("hive-mute-").map((k) => k.slice(10)); }
 // mute flags written by anything else (older code) → level Nothing, and the other way round
 function collectMutes() {
   const flags = new Set(muteKeys().filter((k) => /^[sc]-/.test(k) && store.get("hive-mute-" + k) === "1"));
@@ -9380,7 +9529,11 @@ function collectMutes() {
 function applySynced(v) {
   settingsSync.quiet++;
   try {
-    if (["system", "dark", "light"].includes(v.theme)) { S.theme = v.theme; store.set("hive-theme", v.theme); }
+    // settings saved by an older Hive (an open tab, another device) have no themes/bg at all: keep
+    // this device's, or one old tab would wipe everyone's custom themes and background
+    const old = v.prefs && typeof v.prefs === "object" && !("themes" in v.prefs) && !("bg" in v.prefs);
+    if (old) v = { ...v, prefs: { ...v.prefs, themes: prefs.themes, bg: prefs.bg } };
+    if (HiveTheme.known(v.theme, HiveTheme.normThemes(v.prefs && v.prefs.themes))) { S.theme = v.theme; store.set("hive-theme", v.theme); }
     if (PACK_KEYS.has(v.emoji)) { S.emoji = v.emoji; store.set("hive-emoji", v.emoji); }
     if (typeof v.emojiMine === "boolean") { S.emojiMine = v.emojiMine; store.set("hive-emoji-mode", v.emojiMine ? "mine" : "sender"); }
     if (typeof v.sound === "boolean") { S.sound = v.sound; store.set("hive-sound", v.sound ? "1" : "0"); }
@@ -9417,7 +9570,7 @@ function wireComfort() {
   av.setAttribute("role", "button");
   const openStatus = () => { const r = av.getBoundingClientRect(); statusMenu(r.left, r.top - 8); };
   av.onclick = openStatus;
-  av.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openStatus(); } };
+  av.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); av.click(); } }; // a click, so a second press closes the menu (wireMenus)
   for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) document.addEventListener(ev, bumpActivity, { capture: true, passive: true });
   let lastMove = 0;
   document.addEventListener("pointermove", () => { const n = Date.now(); if (n - lastMove > 5000) { lastMove = n; bumpActivity(); } }, { passive: true });
@@ -9639,13 +9792,19 @@ function usMeCard(extra) {
   return mkEl("div", { class: "us-card us-me" }, av,
     mkEl("div", { class: "us-me-text" },
       mkEl("div", { class: "us-me-name", text: S.name || "No name yet" }),
-      mkEl("div", { class: "us-desc", text: account.token ? "Hive account: " + account.user : "Not signed in: everything stays in this browser" })),
+      mkEl("div", { class: "us-desc", text: account.token ? "Hive account: " + account.user + (GUEST ? " (in a guest tab)" : "") : GUEST ? "Guest: everything is gone when you close this tab" : "Not signed in: everything stays in this browser" })),
     extra);
 }
 function usAccount(el) {
   el.append(usMeCard(usBtn("Edit profile", () => usGo("profile"), "primary")));
   el.append(usH("Hive account"));
-  if (!account.token) {
+  if (GUEST && !account.token) {
+    el.append(usP("You're a guest: your identity, servers and settings live only in this browser tab, and are gone when you close it. Make an account to keep them, or sign in to one you have: it stays in this tab only too."),
+      mkEl("div", { class: "us-btns" },
+        usBtn("Keep it: make an account", () => guestKeep().then(() => usRefresh({ nav: true })), "primary"),
+        usBtn("Sign in", () => usAccountDialog("signin")),
+        usBtn("Leave guest mode", guestLeave)));
+  } else if (!account.token) {
     el.append(usP("An account keeps your identity, server list, GIF favorites and settings on all your devices. Just a username and a password, no email. Your password never leaves this device."),
       mkEl("div", { class: "us-btns" },
         usBtn("Sign in", () => usAccountDialog("signin"), "primary"),
@@ -9666,6 +9825,9 @@ function usAccount(el) {
     usP("Messages, reactions and changes you make are signed with a key that lives in this browser" + (account.token && idVault.key ? " (and, encrypted, in your account)" : "") + "."),
     usRow({ title: "User ID", desc: "A hash of your public key: the same in every server.", ctl: usCopyVal(ID.uid, "User ID copied") }),
     usRow({ title: "Safety number", desc: "Compare it with what a friend sees on your profile, in person or on a call. When it matches, messages from you really are from you.", ctl: usCopyVal(safetyNumber(ID.uid), "Safety number copied", "us-safety") }));
+  // the setup wizard again (its own spot, away from Appearance)
+  el.append(usHr(), usH("Setup"),
+    usRow({ title: "Setup wizard", desc: "The first-run steps again: account, name, light or dark, and joining a server.", ctl: usBtn("Run setup again", () => { closeUserSettings(); setupWizard({ again: true }); }) }));
 }
 
 // --- Profile: the Edit profile form itself, inline
@@ -9698,15 +9860,11 @@ function usPrivacy(el) {
     plain.length ? mkEl("ul", { class: "us-list" }, plain.slice(0, 30).map((t) => mkEl("li", { text: t }))) : usP("None in your servers.", "us-desc us-empty"));
   el.append(usHr(), usH("Danger zone"),
     usRow({ title: "Clear local data", cls: "us-danger-row",
-      desc: "Removes everything Hive keeps in this browser for you: identity key, server list, settings, drafts, saved messages, your own sound. Other people and your other devices are not affected.",
+      desc: "Removes everything Hive keeps in this browser for you: identity key, server list, settings, drafts, saved messages, your own sound and background pictures. Other people and your other devices are not affected.",
       ctl: usBtn("Clear local data…", usClearLocal, "us-danger") }));
 }
-// all of this person's hive-* keys in localStorage (the demo's shared "database" excluded)
-function usLocalKeys() {
-  const pre = userKey("hive-"), out = [];
-  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre) && !k.startsWith("hive-demo-")) out.push(k); } } catch {}
-  return out;
-}
+// all of this person's hive-* keys (store keys; the demo's shared "database" excluded)
+function usLocalKeys() { return store.keys("hive-"); }
 async function usClearLocal() {
   const synced = !!(account.token && idVault.key);
   const ok = await confirmBox({
@@ -9718,16 +9876,18 @@ async function usClearLocal() {
   });
   if (!ok) return;
   if (account.token) { try { await signOut(); } catch (e) { console.error(e); } }
-  for (const k of usLocalKeys()) { try { localStorage.removeItem(k); } catch {} }
+  if (GUEST) return guestWipe(); // a guest's data is all in this tab: same as leaving guest mode
+  await HiveTheme.dropAllImgs(); // background images (IndexedDB)
+  for (const k of usLocalKeys()) store.del(k);
   try { sessionStorage.clear(); } catch {}
   location.reload();
 }
 
 // --- Devices & Data
 function usData(el) {
-  const bytes = usLocalKeys().reduce((n, k) => { try { return n + k.length + (localStorage.getItem(k) || "").length; } catch { return n; } }, 0);
+  const bytes = usLocalKeys().reduce((n, k) => n + k.length + (store.get(k) || "").length, 0);
   el.append(usH("This device"),
-    usRow({ title: "Identity", desc: account.token && idVault.key ? "Kept in this browser and, encrypted, in your Hive account." : "Kept only in this browser. A Hive account keeps it safe on your other devices too.", ctl: usPill(account.token && idVault.key ? "Synced" : "This browser", account.token && idVault.key ? "ok" : "") }),
+    usRow({ title: "Identity", desc: account.token && idVault.key ? "Kept in this browser and, encrypted, in your Hive account." : GUEST ? "Kept only in this tab: closing it ends this guest. A Hive account keeps it." : "Kept only in this browser. A Hive account keeps it safe on your other devices too.", ctl: usPill(account.token && idVault.key ? "Synced" : GUEST ? "This tab" : "This browser", account.token && idVault.key ? "ok" : "") }),
     usRow({ title: "Servers", desc: account.token && idVault.key ? "Your server list syncs with your account." : "Your server list is kept in this browser.", ctl: mkEl("span", { class: "us-value", text: String(S.servers.size) }) }),
     usRow({ title: "Storage used", desc: "What Hive keeps in this browser for you (messages are not stored here, they're read from the database).", ctl: mkEl("span", { class: "us-value", text: (bytes * 2 / 1024).toFixed(bytes > 5000 ? 0 : 1) + " KB" }) }));
   if (S.installPrompt) el.append(usRow({ title: "Install Hive as an app", desc: "Its own window and icon, and notifications on more phones.", ctl: usBtn("Install", () => { $("install").click(); setTimeout(() => usRefresh(), 1500); }, "primary") }));
@@ -9785,16 +9945,165 @@ function usPreview() {
   }
   return box;
 }
+// A small Hive (rail, channels, chat, composer) in token set t (theme.js) over background w (a
+// prefs.bg, or null), for the preview at the top and the theme editor. The messages are usPreview's.
+function usMini(t, w) {
+  const box = mkEl("div", { class: "us-mini", "aria-hidden": "true" });
+  HiveTheme.setVars(box, t);
+  const main = mkEl("div", { class: "us-mini-main" });
+  const css = w ? HiveTheme.wallCss(w) : "";
+  if (css) {
+    const wall = mkEl("div", { class: "us-mini-wall" });
+    wall.style.background = css;
+    if (w.blur) wall.style.filter = `blur(${Math.ceil(w.blur / 2)}px)`; // the preview is about half size
+    const shade = mkEl("div", { class: "us-mini-shade" });
+    shade.style.opacity = Math.max(w.dim, HiveTheme.dimFloor(HiveTheme.wallSamples(w), t)) / 100;
+    (w.all ? box : main).append(wall, shade);
+    box.classList.add(w.all ? "wall-all" : "wall-chat");
+    if (w.all) box.style.setProperty("--mini-op", w.op + "%");
+  }
+  main.append(mkEl("div", { class: "us-mini-head", text: "# hive-talk" }), usPreview(),
+    mkEl("div", { class: "us-mini-cmp" }, mkEl("span", { text: "Message #hive-talk" }), mkEl("span", { class: "us-mini-send", text: "➤" })));
+  box.append(mkEl("div", { class: "us-mini-rail" }, mkEl("i", { class: "on" }), mkEl("i"), mkEl("i")),
+    mkEl("div", { class: "us-mini-side" }, mkEl("b", { text: "The Apiary" }), ["general", "hive-talk", "honey"].map((n) => mkEl("span", { class: n === "hive-talk" ? "on" : "", text: "# " + n }))),
+    main);
+  return box;
+}
+// a theme card's swatch: background, a panel, two lines of text, the accent
+function usThemeSwatch(t) {
+  const sw = mkEl("span", { class: "us-tsw", "aria-hidden": "true" }, mkEl("span", { class: "us-tsw-side" }),
+    mkEl("span", { class: "us-tsw-body" }, mkEl("i", { class: "l1" }), mkEl("i", { class: "l2" }), mkEl("i", { class: "acc" })));
+  HiveTheme.setVars(sw, t);
+  return sw;
+}
+const usThemeId = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
+// a name not already used by another of your themes ("Ocean", "Ocean 2"...)
+function usThemeName(name, skipId = "") {
+  const base = HiveTheme.cleanName(name) || "My theme", used = new Set(prefs.themes.filter((x) => x.id !== skipId).map((x) => x.name.toLowerCase()));
+  if (!used.has(base.toLowerCase())) return base;
+  for (let i = 2; ; i++) { const n = HiveTheme.cleanName(base.slice(0, 26) + " " + i); if (!used.has(n.toLowerCase())) return n; }
+}
+// th: {id, name, c}; id "" adds a new one. Returns the saved id, or "" when the list is full.
+function saveCustomTheme(th) {
+  const list = prefs.themes.slice(), i = th.id ? list.findIndex((x) => x.id === th.id) : -1;
+  if (i < 0 && list.length >= HiveTheme.MAX_THEMES) return "";
+  const id = i < 0 ? usThemeId() : th.id;
+  const item = { id, name: usThemeName(th.name, id), c: th.c };
+  if (i < 0) list.push(item); else list[i] = item;
+  prefs.themes = HiveTheme.normThemes(list);
+  savePrefs();
+  setTheme("c:" + id);
+  return id;
+}
+function deleteCustomTheme(id) {
+  prefs.themes = prefs.themes.filter((x) => x.id !== id);
+  savePrefs();
+  if (S.theme === "c:" + id) setTheme("system"); else applyTheme();
+}
+// prefs.bg + patch; save: false while a slider is still moving (the change event saves)
+function setWall(patch, save = true) {
+  prefs.bg = HiveTheme.normWall({ ...prefs.bg, ...patch });
+  if (save) savePrefs();
+  applyTheme();
+}
+// [value, label] for the theme pickers outside the settings page
+function themeChoices() {
+  return [...HiveTheme.PRESET_ORDER.map((k) => [k, k === "system" ? "Match my system" : HiveTheme.PRESETS[k].name]),
+    ...prefs.themes.map((x) => ["c:" + x.id, x.name + " (yours)"])];
+}
+const WALL_ERRORS = {
+  type: "That isn't a picture Hive can use: PNG, JPEG, WebP, GIF or AVIF.",
+  read: "That picture couldn't be opened.",
+  big: "That picture is too big, even made smaller.",
+  full: `You have ${HiveTheme.MAX_IMGS} pictures already: remove one first.`,
+  store: "This browser won't store pictures for Hive (a private window?).",
+};
+async function usAddWall(file) {
+  try {
+    const id = await HiveTheme.addImg(file);
+    setWall({ k: "img", img: id });
+    toast("Background set. The picture stays on this device.");
+  } catch (e) { toast(WALL_ERRORS[e && e.message] || WALL_ERRORS.read); }
+  if (US.tab === "appearance") usRenderSection({ keepScroll: true });
+}
+// Ctrl+V of a picture anywhere in Appearance makes it the background (and never reaches the composer)
+function usWallPaste(e) {
+  if (US.tab !== "appearance") return;
+  const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => x.type.startsWith("image/"));
+  if (!f) return;
+  e.preventDefault(); e.stopPropagation();
+  usAddWall(f);
+}
+async function usPasteWall() {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find((x) => x.startsWith("image/"));
+      if (type) return usAddWall(new File([await item.getType(type)], "pasted", { type }));
+    }
+    toast("There's no picture on the clipboard");
+  } catch { toast("Press Ctrl+V (⌘V on a Mac) here to paste a picture"); }
+}
+
 function usAppearance(el) {
-  const pv = mkEl("div", { class: "us-preview-wrap" }, usPreview());
-  const redraw = () => { pv.textContent = ""; pv.append(usPreview()); };
+  const d = $("dlgUser");
+  if (d && !d.dataset.wallPaste) { d.dataset.wallPaste = "1"; d.addEventListener("paste", usWallPaste); }
+  const curT = () => HiveTheme.resolve(S.theme, prefs.themes).t;
+  const pv = mkEl("div", { class: "us-preview-wrap" });
+  const redraw = () => { pv.textContent = ""; pv.append(usMini(curT(), prefs.bg)); };
+  redraw();
+  if (prefs.bg.k === "img" && prefs.bg.img) HiveTheme.loadImg(prefs.bg.img).then(() => { if (pv.isConnected) redraw(); });
   el.append(pv);
-  const swatch = (k) => mkEl("span", { class: "us-swatch us-sw-" + k, "aria-hidden": "true" });
-  el.append(usRadios("Theme", [
-    ["system", "Match my system", "Light or dark, following your device", swatch("system")],
-    ["dark", "Dark", "", swatch("dark")],
-    ["light", "Light", "", swatch("light")],
-  ], S.theme, (v) => { setTheme(v); redraw(); }, "us-themes"));
+  const wallBox = mkEl("div", { class: "us-wall" });
+  const ed = mkEl("div", { class: "us-card us-ted", hidden: true });
+  const pick = (id) => { setTheme(id); redraw(); usWallBlock(wallBox, redraw); };
+
+  // theme cards: a radio group (arrow keys move between them)
+  const cur = HiveTheme.known(S.theme, prefs.themes) ? S.theme : "system";
+  const name = usId();
+  const grid = mkEl("div", { class: "us-tgrid" });
+  const card = (id, label, title, sw, extra) => {
+    const rid = usId();
+    const r = mkEl("input", { type: "radio", name, id: rid, value: id, class: "us-tcard-in" });
+    r.checked = id === cur;
+    r.onchange = () => { if (r.checked) pick(id); };
+    grid.append(mkEl("div", { class: "us-tcard" + (id === cur ? " on" : "") + (extra ? " has-edit" : "") }, r,
+      mkEl("label", { for: rid, title }, sw, mkEl("span", { class: "us-tcard-name", text: label })), extra));
+  };
+  for (const k of HiveTheme.PRESET_ORDER) {
+    if (k === "system") card(k, "Match my system", "Light or dark, following your device", mkEl("span", { class: "us-tsw-split" }, usThemeSwatch(HiveTheme.presetTokens("light")), usThemeSwatch(HiveTheme.presetTokens("dark"))));
+    else { const p = HiveTheme.PRESETS[k]; card(k, p.name, p.desc || p.name, usThemeSwatch(HiveTheme.presetTokens(k))); }
+  }
+  for (const th of prefs.themes) {
+    card("c:" + th.id, th.name, "Your theme", usThemeSwatch(HiveTheme.derive(th.c)),
+      mkEl("button", { type: "button", class: "icon-btn us-tcard-edit", title: "Edit " + th.name, "aria-label": "Edit " + th.name, text: "✎", onclick: () => usThemeEditor(ed, th) }));
+  }
+  grid.append(mkEl("button", { type: "button", class: "us-tcard us-tnew", onclick: () => {
+    if (prefs.themes.length >= HiveTheme.MAX_THEMES) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
+    usThemeEditor(ed, { id: "", name: usThemeName("My theme"), c: HiveTheme.baseOf(S.theme, prefs.themes) });
+  } }, mkEl("span", { class: "us-tnew-plus", "aria-hidden": "true", text: "+" }), mkEl("span", { class: "us-tcard-name", text: "New theme" })));
+  const fs = mkEl("fieldset", { class: "us-radios" }, mkEl("legend", { class: "us-h", text: "Theme" }), grid);
+  fs.addEventListener("change", () => { for (const c of grid.querySelectorAll(".us-tcard")) { const i = c.querySelector("input"); c.classList.toggle("on", !!(i && i.checked)); } });
+  el.append(fs, ed);
+
+  // import a shared theme
+  const iid = usId();
+  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 200 });
+  const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
+  el.append(mkEl("form", { class: "us-form us-import", onsubmit: (e) => {
+    e.preventDefault();
+    const th = HiveTheme.decode(code.value);
+    if (!th) { err.textContent = "That isn't a Hive theme code. Codes start with hive-theme: and hold only colours and a name."; err.hidden = false; return; }
+    const id = saveCustomTheme({ id: "", name: th.name, c: th.c });
+    if (!id) { err.textContent = `You have ${HiveTheme.MAX_THEMES} themes: delete one first.`; err.hidden = false; return; }
+    toast(`Theme "${themeName("c:" + id)}" added`);
+    usRenderSection({ keepScroll: true });
+  } },
+    mkEl("label", { class: "us-row-title", for: iid, text: "Add a theme someone shared" }),
+    usP("Paste a theme code. Make your own with New theme, then Copy code to share it."),
+    mkEl("div", { class: "us-cs-row" }, code, mkEl("button", { type: "submit", text: "Add" })), err));
+
+  el.append(usHr(), wallBox);
+  usWallBlock(wallBox, redraw);
   el.append(usHr(), usH("Message display"));
   const cid = usId(), fid = usId(), sid = usId(), mid = usId();
   el.append(
@@ -9810,6 +10119,176 @@ function usAppearance(el) {
   el.append(usRow({ title: "Use my emoji style for everyone's messages", id: eid, desc: "Off: each message shows emoji in the style its sender picked (like Maya's in the preview).",
     ctl: usSwitch(eid, S.emojiMine, (on) => { setEmojiMine(on); redraw(); }) }));
   el.append(usHr(), mkEl("div", { class: "us-btns" }, usBtn("Reset message display", () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Message display reset"); })));
+}
+
+// The custom theme editor, in box: a few base colours, everything else derived (theme.js), with a
+// live preview and the contrast checks. th: {id ("" = new), name, c: {bg, panel, text, accent, on}}
+function usThemeEditor(box, th) {
+  const st = { name: th.name, c: { ...th.c } };
+  box.textContent = "";
+  box.hidden = false;
+  const nid = usId();
+  const nameIn = mkEl("input", { id: nid, class: "us-input", maxLength: 30, autocomplete: "off", value: st.name });
+  nameIn.oninput = () => { st.name = nameIn.value; };
+  const pv = mkEl("div", { class: "us-ted-pv" });
+  const report = mkEl("div", { class: "us-ted-checks" });
+  const rows = mkEl("div", { class: "us-ted-cols" });
+  let onRow = null;
+  const draw = () => {
+    const t = HiveTheme.derive(st.c);
+    pv.textContent = ""; pv.append(usMini(t, null));
+    if (onRow && !st.c.on) onRow.set(t.onAccent);
+    report.textContent = "";
+    const list = HiveTheme.checks(t);
+    const low = list.filter(([, r, min]) => r < min);
+    // WCAG AA for normal text: 4.5:1. Text on the background or panels is what the warning is about
+    const hard = list.slice(0, 2).filter(([, r, min]) => r < min);
+    if (hard.length) report.append(mkEl("p", { class: "us-warn", role: "alert", text: "⚠ " + hard.map(([l, r]) => `${l}: ${r.toFixed(1)}:1`).join(", ") + ". That's below 4.5:1 (WCAG AA), so messages will be hard to read. Make the text and background colours further apart." }));
+    else if (low.length) report.append(mkEl("p", { class: "us-warn soft", text: "Readable, but: " + low.map(([l, r, min]) => `${l.toLowerCase()} ${r.toFixed(1)}:1 (aim for ${min}:1)`).join(", ") + "." }));
+    report.append(mkEl("ul", { class: "us-kv us-ratios" }, list.map(([l, r, min]) => mkEl("li", {}, mkEl("span", { class: "us-kv-k", text: l }),
+      usPill(r.toFixed(1) + ":1 " + (r >= min ? "✓" : "✗"), r >= min ? "ok" : "bad")))));
+  };
+  // one colour: the picker plus its #hex, kept in step
+  const colorRow = (k, label, auto) => {
+    const id = usId();
+    const pick = mkEl("input", { type: "color", id, class: "us-color", value: st.c[k] || "#000000" });
+    const hex = mkEl("input", { class: "us-hex", maxLength: 7, value: st.c[k] || "", autocomplete: "off", spellcheck: false, "aria-label": label + " as a hex code" });
+    const set = (v) => { pick.value = v; hex.value = v; hex.classList.remove("bad"); };
+    pick.oninput = () => { st.c[k] = pick.value; hex.value = pick.value; hex.classList.remove("bad"); draw(); };
+    hex.oninput = () => {
+      const v = hex.value.trim().toLowerCase(), m = /^#?([0-9a-f]{6})$/.exec(v);
+      hex.classList.toggle("bad", !m);
+      if (m) { st.c[k] = "#" + m[1]; pick.value = st.c[k]; draw(); }
+    };
+    const kids = [mkEl("label", { class: "us-row-title", for: id, text: label }), mkEl("div", { class: "us-ted-ctl" }, pick, hex)];
+    if (auto) {
+      const aid = usId();
+      const a = mkEl("input", { type: "checkbox", id: aid });
+      a.checked = !st.c.on;
+      const sync = () => { pick.disabled = hex.disabled = a.checked; };
+      a.onchange = () => { st.c.on = a.checked ? "" : pick.value; sync(); draw(); };
+      sync();
+      kids.push(mkEl("label", { class: "check us-ted-auto", for: aid }, a, mkEl("span", { text: "Pick automatically" })));
+      onRow = { set };
+    }
+    return mkEl("div", { class: "us-ted-row" }, ...kids);
+  };
+  rows.append(colorRow("bg", "Background"), colorRow("panel", "Panels and messages box"), colorRow("text", "Text"), colorRow("accent", "Accent"), colorRow("on", "Text on the accent", true));
+  const close = () => { box.hidden = true; box.textContent = ""; };
+  const btns = mkEl("div", { class: "us-btns" },
+    usBtn(th.id ? "Save and use" : "Create and use", () => {
+      const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c });
+      if (!id) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
+      toast(`Theme "${themeName("c:" + id)}" saved`);
+      usRenderSection({ keepScroll: true });
+    }, "primary"),
+    usBtn("Cancel", close, "ghost"),
+    usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c }), "Theme code copied: paste it to a friend")),
+    th.id && usBtn("Delete", async () => {
+      if (!(await confirmBox({ title: `Delete "${th.name}"?`, text: "It goes on all your devices. Anyone you shared its code with keeps their copy.", ok: "Delete" }))) return;
+      deleteCustomTheme(th.id);
+      toast("Theme deleted");
+      usRenderSection({ keepScroll: true });
+    }, "us-danger"));
+  box.append(mkEl("h3", { class: "us-h", text: th.id ? "Edit theme" : "New theme" }),
+    mkEl("div", { class: "us-ted-grid" },
+      mkEl("div", {}, mkEl("label", { class: "us-row-title", for: nid, text: "Name" }), nameIn, rows,
+        usP("Muted text, lines, hover and the red and green are worked out from these, so they stay readable.")),
+      mkEl("div", {}, pv, report)),
+    btns);
+  draw();
+  nameIn.focus({ preventScroll: true }); // first: a focus() stops a smooth scroll that is under way
+  box.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
+// Background: none, a colour, a gradient or one of your pictures (this device only), with dim,
+// blur and (whole app) panel opacity. redraw: the preview at the top of Appearance.
+function usWallBlock(box, redraw) {
+  box.textContent = "";
+  const w = prefs.bg, t = HiveTheme.resolve(S.theme, prefs.themes).t;
+  const again = () => { redraw(); usWallBlock(box, redraw); };
+  // redraws the block, keeping the focus on the same control (values are fixed keys or [a-z0-9] ids)
+  const change = (patch) => {
+    const a = document.activeElement;
+    const sel = a && box.contains(a) ? (a.type === "radio" ? `input[type=radio][value="${a.value}"]` : a.classList.contains("us-switch") ? "input.us-switch" : a.type === "color" ? "input[type=color]" : "") : "";
+    setWall(patch); again();
+    const f = sel && box.querySelector(sel);
+    if (f) f.focus({ preventScroll: true });
+  };
+  box.append(usH("Background"), usP("Behind your messages. A layer of the theme's background colour goes over it, so text stays readable."));
+  const kind = mkEl("div", { class: "us-seg", role: "radiogroup", "aria-label": "Background" });
+  const gname = usId();
+  for (const [k, label] of [["none", "None"], ["solid", "Colour"], ["grad", "Gradient"], ["img", "Picture"]]) {
+    const id = usId();
+    const r = mkEl("input", { type: "radio", name: gname, id, value: k });
+    r.checked = w.k === k;
+    r.onchange = () => {
+      if (!r.checked) return;
+      if (k !== "img" || prefs.bg.img) return change({ k });
+      HiveTheme.listImgs().then((l) => change({ k, img: l.length ? l[l.length - 1].id : "" })); // the newest picture
+    };
+    kind.append(r, mkEl("label", { for: id, text: label }));
+  }
+  box.append(kind);
+  if (w.k === "solid") {
+    const id = usId();
+    const c = mkEl("input", { type: "color", id, class: "us-color", value: w.c });
+    c.oninput = () => { setWall({ c: c.value }, false); redraw(); };
+    c.onchange = () => change({ c: c.value });
+    box.append(usRow({ title: "Colour", id, ctl: c }));
+  }
+  if (w.k === "grad") {
+    const g = mkEl("div", { class: "us-wgrid", role: "radiogroup", "aria-label": "Gradient" });
+    const gn = usId();
+    for (const [k, v] of Object.entries(HiveTheme.GRADS)) {
+      const id = usId();
+      const r = mkEl("input", { type: "radio", name: gn, id, value: k, class: "us-tcard-in" });
+      r.checked = w.g === k;
+      r.onchange = () => { if (r.checked) change({ g: k }); };
+      const sw = mkEl("span", { class: "us-wsw", "aria-hidden": "true" });
+      sw.style.background = HiveTheme.gradCss(k);
+      g.append(mkEl("div", { class: "us-wcard" + (w.g === k ? " on" : "") }, r, mkEl("label", { for: id }, sw, mkEl("span", { text: v.name }))));
+    }
+    box.append(g);
+  }
+  if (w.k === "img") {
+    const g = mkEl("div", { class: "us-wgrid", role: "radiogroup", "aria-label": "Your pictures" });
+    const file = mkEl("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/avif", hidden: true,
+      onchange: () => { const f = file.files && file.files[0]; file.value = ""; if (f) usAddWall(f); } });
+    box.append(g, mkEl("div", { class: "us-btns" }, usBtn("Add a picture…", () => file.click()), usBtn("Paste", usPasteWall), file),
+      usP(HiveTheme.guest ? "Pictures stay in this tab only: they're gone when you close or reload it." : `Pictures stay on this device: never uploaded, never synced. Your other devices show no background for them. Up to ${HiveTheme.MAX_IMGS}; you can also paste one with Ctrl+V.`));
+    HiveTheme.listImgs().then((list) => {
+      if (!g.isConnected) return;
+      if (!list.length) { g.append(usP("No pictures yet.", "us-desc us-empty")); return; }
+      const gn = usId();
+      for (const im of list) {
+        const id = usId();
+        const r = mkEl("input", { type: "radio", name: gn, id, value: im.id, class: "us-tcard-in" });
+        r.checked = w.img === im.id;
+        r.onchange = () => { if (r.checked) change({ img: im.id }); };
+        const sw = mkEl("span", { class: "us-wsw", "aria-hidden": "true" });
+        sw.style.background = `url("${im.url}") center / cover`; // an object URL from theme.js
+        const del = mkEl("button", { type: "button", class: "us-wdel", title: "Remove this picture", "aria-label": "Remove this picture", text: "✕", onclick: async () => {
+          await HiveTheme.delImg(im.id).catch(() => {});
+          if (prefs.bg.img === im.id) setWall({ img: "" });
+          again();
+        } });
+        g.append(mkEl("div", { class: "us-wcard" + (w.img === im.id ? " on" : "") }, r, mkEl("label", { for: id }, sw, mkEl("span", { text: im.w && im.h ? `${im.w}×${im.h}` : "Picture" })), del));
+      }
+    });
+  }
+  if (w.k === "none") return;
+  const floor = HiveTheme.dimFloor(HiveTheme.wallSamples(w), t);
+  const aid = usId(), did = usId(), bid = usId(), oid = usId();
+  box.append(
+    usRow({ title: "Behind the whole app", id: aid, desc: "Off: only behind the chat. On: the channel list and member list let it show through too.",
+      ctl: usSwitch(aid, w.all, (on) => change({ all: on })) }),
+    usRow({ title: "Dim", id: did, desc: floor ? `At least ${floor}% with this theme and background, so text stays readable.` : "How much of the theme's background colour goes over it.",
+      ctl: usRange(did, floor, 95, Math.max(w.dim, floor), "%", (v) => { setWall({ dim: v }, false); redraw(); }, (v) => setWall({ dim: v })) }),
+    usRow({ title: "Blur", id: bid, desc: "Softens a busy picture behind the text.",
+      ctl: usRange(bid, 0, 24, w.blur, "px", (v) => { setWall({ blur: v }, false); redraw(); }, (v) => setWall({ blur: v })) }));
+  if (w.all) box.append(usRow({ title: "Panel opacity", id: oid, desc: "100%: the channel and member lists stay solid.",
+    ctl: usRange(oid, 60, 100, w.op, "%", (v) => { setWall({ op: v }, false); redraw(); }, (v) => setWall({ op: v })) }));
 }
 
 // --- Notifications
@@ -10931,6 +11410,293 @@ function wireMsgExtras() {
 }
 // ---------- end of messaging extras ----------
 
+// ---------- guest mode and the setup wizard ----------
+// Guest mode (storage: GUEST_PRE near the top). Entering it marks this tab and reloads, so S, the
+// account and the identity all start again from the guest's empty storage: a fresh identity and a
+// "Guest-1234" name. A reload keeps the guest; closing the tab ends it.
+// "Keep it" makes an account: signing up uploads the guest's identity, servers and settings (the
+// usual identitySync / serverSync / settingsSync path, which reads the guest's storage). Then:
+// - this browser has no Hive of its own (no identity, session or servers): the guest's keys move
+//   into localStorage and the tab stops being a guest. This browser now is that account.
+// - it has one: it's left exactly as it is. It may be someone else's (a guest on a shared computer),
+//   so it neither becomes the guest's previous identity (rekeySync would hand its roles over) nor
+//   gets replaced. The guest lives on in the account; signing in outside guest mode brings it here.
+const SETUP_DONE = "hive-setup-done"; // the wizard ran (or was skipped) for this person
+const SETUP_STEP = "hive-setup-step"; // a new guest tab picks the wizard up at this step after its reload
+const THEN_KEY = "hive-then" + (DEMO_USER ? "-as-" + DEMO_USER : ""); // sessionStorage: what a guest's last reload was for
+let bootDone = null;
+const booted = new Promise((r) => { bootDone = r; });
+function guestEnter() {
+  try {
+    sessionStorage.setItem(GUEST_PRE + "on", "1");
+    sessionStorage.setItem(GUEST_PRE + "hive-name", "Guest-" + (1000 + (crypto.getRandomValues(new Uint16Array(1))[0] % 9000)));
+    sessionStorage.setItem(GUEST_PRE + SETUP_STEP, "name");
+  } catch { toast("This browser doesn't allow guest mode here"); return; }
+  store.frozen = true;
+  location.reload(); // keeps an invite link in the address: the guest tab gets it
+}
+// then: "signin" opens Sign in after the reload
+async function guestWipe(then = "") {
+  if (account.token) {
+    await Promise.allSettled([settingsSync.flush(), serverSync.flush(), gifFavs.flush()]);
+    try { await accountRpc("hive_logout", { p_token: account.token }); } catch (e) { console.error(e); }
+  }
+  store.frozen = true; // nothing (drafts on pagehide...) writes guest keys back
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) { const k = sessionStorage.key(i); if (k && k.startsWith(GUEST_PRE)) sessionStorage.removeItem(k); }
+    if (then) sessionStorage.setItem(THEN_KEY, then);
+  } catch {}
+  location.reload();
+}
+async function guestLeave() {
+  const kept = account.token && idVault.key;
+  const ok = await confirmBox({ title: "Leave guest mode?",
+    text: (kept ? `This guest is saved in your account ${account.user}: sign in to it to get its identity and servers back. `
+      : "This guest's identity, servers and settings are deleted for good. To keep them, make an account first. ")
+      + "The tab goes back to this browser's own Hive.",
+    ok: "Leave guest mode" });
+  if (ok) await guestWipe();
+}
+// this browser's own Hive (outside guest mode): only whether there is one, nothing of it is used
+function deviceHasHive() {
+  try {
+    const get = (k) => localStorage.getItem(userKey(k));
+    let list = [];
+    try { list = JSON.parse(get("hive-servers")) || []; } catch {}
+    return !!(get("hive-identity") || get("hive-session") || (Array.isArray(list) && list.length));
+  } catch { return true; } // can't tell: leave it alone
+}
+// resolves true when the guest is saved in an account (the page may be reloading into it)
+async function guestKeep() {
+  if (!GUEST) return false;
+  if (!account.token && !(await accountDialog("signup"))) return false;
+  if (!account.token || !idVault.key) { toast("Couldn't open your account's vault. Sign in again in this tab."); return false; }
+  // the upload after signing up; on a retry (that one failed, e.g. offline) run it again
+  await (store.json("hive-identity", {}).acct === account.user ? afterSignIn.last : afterSignIn());
+  await Promise.allSettled([settingsSync.flush(), serverSync.flush(), gifFavs.flush()]);
+  const me = store.json("hive-identity", null);
+  if (!me || me.acct !== account.user) { toast("Couldn't save the guest to your account yet. Try again in a moment."); return false; }
+  if (deviceHasHive()) {
+    renderGuestBar();
+    await confirmBox({ title: "Saved to " + account.user, ok: "OK",
+      text: `Your guest identity, servers and settings are in the account ${account.user} now. This browser already has its own Hive, so that was left as it is. On another device (or a guest tab), just sign in. Only on your own device: leave guest mode and sign in to make ${account.user} this browser's Hive.` });
+    return true;
+  }
+  // move in: every guest key to localStorage, then out of guest mode
+  const keys = store.keys("hive-").filter((k) => k !== SETUP_STEP), wrote = [];
+  try {
+    for (const k of keys) { localStorage.setItem(userKey(k), sessionStorage.getItem(GUEST_PRE + k)); wrote.push(k); }
+    localStorage.setItem(userKey(SETUP_DONE), "1");
+  } catch (e) { // storage full: undo, stay a guest (the account has it all anyway)
+    console.error(e);
+    for (const k of wrote) { try { localStorage.removeItem(userKey(k)); } catch {} }
+    toast("Saved to your account, but this browser's storage is full. It stays a guest tab: sign in on your other devices.");
+    renderGuestBar();
+    return true;
+  }
+  store.frozen = true;
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) { const k = sessionStorage.key(i); if (k && k.startsWith(GUEST_PRE)) sessionStorage.removeItem(k); }
+    sessionStorage.setItem(THEN_KEY, "kept");
+  } catch {}
+  location.reload();
+  return true;
+}
+// the strip under the header in a guest tab
+function renderGuestBar() {
+  let bar = $("guestBar");
+  if (!GUEST) { if (bar) bar.hidden = true; return; }
+  if (!bar) {
+    bar = mkEl("div", { id: "guestBar", class: "banner guest", role: "status" });
+    $("demo").after(bar);
+  }
+  const kept = !!(account.token && idVault.key);
+  bar.textContent = "";
+  bar.append(...[mkEl("span", { text: kept ? `Guest tab, signed in as ${account.user}. Gone from this browser when you close the tab.` : "Guest: everything here is gone when you close this tab" }),
+    kept ? null : mkEl("button", { type: "button", class: "primary", text: "Keep it: make an account", onclick: () => guestKeep() }),
+    // signed in, and this browser has no Hive of its own: it can become this account's for good
+    kept && !deviceHasHive() ? mkEl("button", { type: "button", class: "primary", text: "Keep in this browser", onclick: () => guestKeep() }) : null,
+    mkEl("button", { type: "button", class: "ghost", text: "Leave guest mode", onclick: guestLeave })].filter(Boolean));
+  bar.hidden = false;
+}
+
+// The setup wizard, for new people: how to use Hive (account, sign in, this device, guest), a name,
+// light or dark, then a first server. main() opens it on a true first visit BEFORE the identity
+// exists, and waits only for step 1 (setup.chosen): picking Guest reloads into a guest tab before
+// anything lands in localStorage. The rest of the boot runs under steps 2 to 4.
+// An invite link opened on a first visit becomes step 4's "Join this server" (main hands it over).
+const SETUP = { dlg: null, invite: "" };
+function firstVisit() {
+  return !GUEST && !store.get("hive-identity") && !store.json("hive-servers", []).length && !account.token && !store.get(SETUP_DONE);
+}
+const setupOpen = () => !!(SETUP.dlg && SETUP.dlg.open);
+function setupInvite(text) { SETUP.invite = text; if (setupOpen() && SETUP.redraw) SETUP.redraw(); }
+// again: from Settings (an existing person); step: "how" | "name" | "look" | "start"
+// signin: open Sign in straight away (they left guest mode to sign in)
+function setupWizard({ again = false, step = "how", signin = false } = {}) {
+  let chose = null;
+  const chosen = new Promise((r) => { chose = r; });
+  let dlg = $("dlgSetup");
+  if (!dlg) { dlg = mkEl("dialog", { id: "dlgSetup", class: "setup-dlg", "aria-labelledby": "setupTitle" }); document.body.append(dlg); }
+  SETUP.dlg = dlg;
+  const STEPS = ["how", "name", "look", "start"];
+  const first = !again && step === "how"; // nothing exists yet: boot is waiting on step 1
+  let at = STEPS.includes(step) ? step : "how";
+  if (at !== "how") chose("resume");
+  const finish = async (then = null) => {
+    store.set(SETUP_DONE, "1");
+    store.del(SETUP_STEP);
+    chose("device");
+    SETUP.redraw = null;
+    if (dlg.open) dlg.close();
+    const inv = SETUP.invite; SETUP.invite = "";
+    if (!then) return;
+    await booted; // step 4's actions need the saved servers loaded
+    if (then === "join" || then === "skip-join") return joinFromText(inv);
+    if (then === "create") return createFlow();
+  };
+  const joinFromText = (t) => {
+    const inv = inviteFrom(t);
+    if (inv) return joinInvite(inv);
+    const sec = secretFrom(t);
+    if (!sec) return toast("That doesn't look like a full invite link");
+    const known = [...S.servers.values()].find((x) => x.secret === sec);
+    return known ? openServer(known.id) : joinSecret(sec);
+  };
+  // Skip setup / Esc: done; an invite link that brought them here still opens
+  const skip = () => finish(SETUP.invite ? "skip-join" : null);
+  dlg.oncancel = (e) => { e.preventDefault(); skip(); };
+  // past step 1 the boot can go on; the step is kept so a reload (a new guest tab) picks it up again
+  // the step is kept for a reload only on a first run: "Run setup again" doesn't come back on every start
+  const go = (s) => { at = s; if (s !== "how") chose("device"); if (!again) store.set(SETUP_STEP, s); draw(); };
+  const btn = (text, onclick, cls = "") => mkEl("button", { type: "button", class: cls, text, onclick });
+  // signed in: the account brings the rest (name, settings, servers), so setup ends here
+  const signIn = async () => {
+    if (!(await accountDialog("signin"))) return;
+    finish(SETUP.invite ? "skip-join" : null);
+    toast("Signed in. Your servers and settings come from your account");
+  };
+  const draw = () => {
+    const i = STEPS.indexOf(at);
+    dlg.textContent = "";
+    const head = mkEl("div", { class: "setup-top" },
+      mkEl("span", { class: "setup-count", text: `Step ${i + 1} of ${STEPS.length}` }),
+      mkEl("div", { class: "setup-dots", "aria-hidden": "true" }, STEPS.map((s, j) => mkEl("span", { class: j <= i ? "on" : "" }))),
+      btn("Skip setup", skip, "link-btn setup-skip"));
+    const body = mkEl("div", { class: "setup-body" });
+    const foot = mkEl("div", { class: "setup-foot" });
+    const back = i > 0 ? btn("Back", () => go(STEPS[i - 1]), "ghost") : null;
+    let focus = null;
+    if (at === "how") {
+      body.append(mkEl("h2", { id: "setupTitle", text: "Welcome to Hive" }),
+        mkEl("p", { class: "setup-lead", text: "Chat that's end-to-end encrypted in your browser. A server is just an invite link: whoever has the link can join." }));
+      const choice = (title, desc, run, tag = "") => mkEl("button", { type: "button", class: "setup-choice", onclick: run },
+        mkEl("span", { class: "setup-choice-title" }, title, tag && mkEl("span", { class: "us-pill ok", text: tag })), mkEl("span", { class: "setup-choice-desc", text: desc }));
+      const list = mkEl("div", { class: "setup-choices", role: "group", "aria-label": "How do you want to use Hive?" });
+      const signup = async () => {
+        if (GUEST) { if (await guestKeep()) { if (!store.frozen) go("name"); } return; }
+        if (await accountDialog("signup")) go("name");
+      };
+      if (account.token) {
+        body.append(mkEl("p", { class: "setup-note", text: `You're signed in as ${account.user}${GUEST ? " in this guest tab" : ""}. Your identity, servers and settings sync with your account.` }));
+        const next = btn("Next", () => go("name"), "primary");
+        foot.append(mkEl("span"), next);
+        focus = next;
+      } else if (GUEST) {
+        list.append(choice("Keep it: make an account", "Your guest identity, servers and settings move into the account and sync across devices.", signup, "Recommended"),
+          choice("Stay a guest", "Only this tab: it's all gone when you close it. Links opened in another tab don't share this guest.", () => go("name")));
+      } else {
+        list.append(choice("Create an account", "Your identity, servers and settings sync across your devices. Just a username and a password.", signup, "Recommended"),
+          choice("Sign in", "You already have a Hive account.", signIn),
+          choice(first ? "Use on this device only" : "Keep using this device only", "No account. Everything stays in this browser, the way Hive always worked.", () => { chose("device"); go("name"); }),
+          choice("Continue as guest", "Only this tab: it's all gone when you close it. Links opened in another tab start their own setup.", async () => {
+            // back on step 1 of a first visit: the boot already made an identity here. Nothing uses it
+            // yet, so it goes, and this browser stays a first visit (as if Guest was picked at once).
+            const unused = first && !account.token && !S.servers.size && !store.json("hive-servers", []).length;
+            if (!unused && !(await confirmBox({ title: "Switch this tab to a guest?", text: "This tab gets a new, empty guest identity. Your own Hive in this browser stays as it is: leave guest mode to get back to it.", ok: "Continue as guest" }))) return;
+            if (unused) { store.del("hive-identity"); store.del("hive-name"); store.del(SETUP_STEP); }
+            guestEnter();
+          }));
+      }
+      if (list.childElementCount) {
+        body.append(list);
+        // ↑ ↓ move between the choices
+        list.onkeydown = (e) => {
+          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          const all = [...list.children], j = all.indexOf(document.activeElement);
+          if (j < 0) return;
+          e.preventDefault();
+          all[(j + (e.key === "ArrowDown" ? 1 : -1) + all.length) % all.length].focus();
+        };
+        focus = list.firstChild;
+      }
+    } else if (at === "name") {
+      const input = mkEl("input", { id: "setupName", value: S.name, maxLength: 30, placeholder: "Your name", autocomplete: "nickname" });
+      const form = mkEl("form", { class: "setup-form", noValidate: true },
+        mkEl("h2", { id: "setupTitle", text: "What should people call you?" }),
+        mkEl("p", { class: "setup-lead", text: "Your name is encrypted too: only people in your servers see it. You can change it any time." }),
+        mkEl("label", { class: "acc-field", for: "setupName" }, mkEl("span", { text: "Display name" })), input,
+        // the profile editor needs a server to store a picture with, so the picture waits until then
+        mkEl("p", { class: "setup-note", text: "A profile picture, pronouns and an about me can wait: Settings → Profile, once you're in a server." }));
+      form.onsubmit = (e) => {
+        e.preventDefault();
+        const n = clean(input.value, 30);
+        if (n && n !== S.name) setName(n);
+        go("look");
+      };
+      body.append(form);
+      foot.append(back, mkEl("button", { type: "button", class: "primary", text: "Next", onclick: () => form.requestSubmit() }));
+      focus = input;
+    } else if (at === "look") {
+      body.append(mkEl("h2", { id: "setupTitle", text: "Light or dark?" }),
+        mkEl("p", { class: "setup-lead", text: "More looks are in Settings → Appearance." }));
+      // wizard: theme picker goes here (swap this fieldset for the themes feature's picker; it only needs to call setTheme)
+      const fs = mkEl("fieldset", { class: "setup-theme", "aria-label": "Theme" });
+      for (const [v, label] of [["system", "Same as my device"], ["light", "Light"], ["dark", "Dark"]]) {
+        const r = mkEl("input", { type: "radio", name: "setupTheme", value: v, id: "setupTheme-" + v });
+        r.checked = S.theme === v;
+        r.onchange = () => { if (r.checked) setTheme(v); };
+        fs.append(mkEl("label", { class: "setup-radio", for: "setupTheme-" + v }, r, mkEl("span", { text: label })));
+      }
+      body.append(fs);
+      foot.append(back, btn("Next", () => go("start"), "primary"));
+      focus = fs.querySelector("input:checked") || fs.querySelector("input");
+    } else {
+      body.append(mkEl("h2", { id: "setupTitle", text: "Get started" }));
+      if (SETUP.invite) {
+        body.append(mkEl("p", { class: "setup-lead", text: "You opened an invite link. Join that server now?" }));
+        const join = btn("Join this server", () => finish("join"), "primary");
+        foot.append(back, mkEl("div", { class: "row" }, btn("Not now", () => finish(null), "ghost"), join));
+        focus = join;
+      } else {
+        body.append(mkEl("p", { class: "setup-lead", text: "Got an invite link from a friend? Paste it here. Or make a server of your own and invite people to it." }));
+        const link = mkEl("input", { id: "setupLink", placeholder: "https://…#…", maxLength: 500, autocomplete: "off", spellcheck: "false" });
+        const err = mkEl("p", { class: "acc-err", role: "alert", hidden: true });
+        const form = mkEl("form", { class: "setup-form", noValidate: true },
+          mkEl("label", { class: "acc-field", for: "setupLink" }, mkEl("span", { text: "Invite link" })),
+          mkEl("div", { class: "setup-join" }, link, mkEl("button", { type: "submit", class: "primary", text: "Join" })), err);
+        form.onsubmit = (e) => {
+          e.preventDefault();
+          const t = link.value.trim();
+          if (!inviteFrom(t) && !secretFrom(t)) { err.textContent = t ? "That doesn't look like a full invite link." : "Paste an invite link first."; err.hidden = false; link.focus(); return; }
+          SETUP.invite = t;
+          finish("join");
+        };
+        body.append(form, mkEl("div", { class: "setup-or", text: "or" }), btn("Create a server", () => finish("create")));
+        foot.append(back, btn("Skip for now", () => finish(null), "ghost"));
+        focus = link;
+      }
+    }
+    dlg.append(mkEl("div", { class: "setup-card" }, head, body, foot.childElementCount ? foot : null));
+    if (!dlg.open) dlg.showModal();
+    if (focus) focus.focus();
+  };
+  SETUP.redraw = () => { if (at === "start") draw(); };
+  draw();
+  if (signin && at === "how" && !account.token && !GUEST) signIn();
+  return { chosen };
+}
+
 // ---------- boot ----------
 async function main() {
   renderMe();
@@ -10939,6 +11705,19 @@ async function main() {
     $("welcome").querySelector("p").textContent = "This browser can't do the encryption. Open the page over https in a recent browser.";
     $("welcome").querySelector(".row").hidden = true;
     return;
+  }
+  renderGuestBar();
+  // a true first visit (or a setup that a reload interrupted, like entering guest mode): the setup
+  // wizard, and its step 1 before the identity exists (picking Guest must leave nothing behind here)
+  // what the last reload was for: a guest moved in ("kept"), or left guest mode to sign in ("signin")
+  let then = "";
+  try { then = sessionStorage.getItem(THEN_KEY) || ""; sessionStorage.removeItem(THEN_KEY); } catch {}
+  const setupAt = store.get(SETUP_STEP);
+  if (firstVisit() || (setupAt && !store.get(SETUP_DONE))) {
+    applyTheme();
+    const wiz = setupWizard({ step: setupAt || "how", signin: then === "signin" });
+    if (then === "signin") then = "";
+    await wiz.chosen;
   }
   await loadIdentity(); // my signing key: servers need it
 
@@ -10967,6 +11746,13 @@ async function main() {
   $("addChannel").onclick = () => { const s = cur(); if (!s) return; const r = $("addChannel").getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4); };
   wireSideDrag();
   $("invite").onclick = () => { const s = cur(); if (s) copyInvite(s); };
+  // right-click (a long press on phones): copy or show it as a QR code
+  $("invite").oncontextmenu = (e) => {
+    e.preventDefault();
+    const s = cur(); if (!s) return;
+    const r = $("invite").getBoundingClientRect();
+    openMenu(r.left, r.bottom + 4, [{ label: "Copy invite link", icon: "🔗", run: () => copyInvite(s) }, { label: "Show QR code", icon: "▦", run: () => showInviteQr(s) }]);
+  };
   $("bell").onclick = askNotify;
   // ⚙ and your name open Settings; right-click ⚙ for the quick menu (the avatar keeps the status menu)
   $("editMe").onclick = () => openUserSettings();
@@ -11112,6 +11898,7 @@ async function main() {
   });
 
   account.booted = accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
+  if (GUEST) account.booted.then(renderGuestBar); // "saved to your account" needs the vault key, restored just now
 
   // load saved servers
   const saved = store.json("hive-servers", []);
@@ -11126,7 +11913,9 @@ async function main() {
   const hashInvite = inviteFrom(location.hash); // a protected server's invite (#i.…)
   if (location.hash.length > 1 && !hashSecret && !hashMsg && !hashInvite) toast("That invite link is incomplete");
   for (const j of pendingJoins()) startJoin(j).catch((e) => console.error(e)); // still waiting to be let in
-  if (hashInvite) {
+  // the setup wizard is still open: the invite link becomes its last step ("Join this server")
+  if ((hashInvite || hashSecret) && setupOpen()) { setupInvite(location.hash); clearHash(); renderAll(); }
+  else if (hashInvite) {
     const last = store.get("hive-last");
     if (last && S.servers.has(last)) await openServer(last); else if (S.order.length) await openServer(S.order[0]); else renderAll();
     joinInvite(hashInvite);
@@ -11142,6 +11931,9 @@ async function main() {
   }
   if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
   accountAfterServers(); // identity and server list from my account (may switch identity and reload)
+  bootDone();
+  if (then === "kept") toast(account.user ? "This browser now uses your account " + account.user : "Your guest is now this browser's own");
+  else if (then === "signin" && !setupOpen() && !account.token) accountDialog("signin");
 }
 
 // ---------- motion: small enter / exit animations ----------

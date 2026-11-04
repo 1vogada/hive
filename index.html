@@ -12,6 +12,8 @@
 <link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
+<script src="theme.js"></script>
+<script src="qr.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"
         integrity="sha384-UagCvVPT5XXA0Hx+nJYUAGBFseHT9zBgpJMSebsAxl9lciTwbT+39j5VfRjdP5Tp"
         crossorigin="anonymous"></script>
@@ -62,7 +64,7 @@
       <button class="icon-btn" id="pinsBtn" title="Pinned messages" aria-label="Pinned messages" hidden>📌</button>
       <button class="icon-btn" id="savedBtn" title="Saved messages" aria-label="Saved messages">🔖</button>
       <button class="icon-btn inbox-btn" id="inboxBtn" title="Inbox: mentions and replies" aria-label="Inbox">📥<span class="mf-badge" id="inboxBadge" hidden></span></button>
-      <button class="icon-btn" id="invite" title="Copy invite link" aria-label="Copy invite link">🔗<span class="hide-sm"> Invite</span></button>
+      <button class="icon-btn" id="invite" title="Copy invite link (right-click: QR code)" aria-label="Copy invite link">🔗<span class="hide-sm"> Invite</span></button>
       <button class="icon-btn" id="toggleMembers" title="Members" aria-label="Members">👥 <span id="onlineCount">0</span></button>
     </header>
     <div id="demo" class="banner warn" hidden>Demo mode: no Supabase set up in config.js, so this only works between tabs in this browser.</div>
