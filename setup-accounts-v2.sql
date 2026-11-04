@@ -260,3 +260,28 @@ grant execute on function
   public.hive_recover_vault(text, text), public.hive_recover_v2(text, text, text, text, jsonb),
   public.hive_change_auth(text, text, text, jsonb)
 to anon;
+
+-- ---------- guard: the vault only changes together with a password check ----------
+-- hive_set (setup-accounts.sql) only needs a session token. Without this guard, someone who stole
+-- a token could overwrite or wipe the wrapped vault key and lock the owner out of their synced
+-- identity. Same function as before, plus one rule: the key "vault" is refused here; it is only
+-- written by hive_signup_v2 / hive_upgrade_kdf / hive_recover_v2 / hive_change_auth above.
+create or replace function public.hive_set(p_token text, p_key text, p_value jsonb) returns void
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_id uuid := public.hive__need_user(p_token);
+begin
+  if p_key is null or p_key !~ '^[a-z0-9_-]{1,40}$' then raise exception 'Bad key.'; end if;
+  if p_key = 'vault' then raise exception 'The vault can only change together with your password.'; end if;
+  if p_value is null then raise exception 'No value.'; end if;
+  if octet_length(p_value::text) > 262144 then raise exception 'That is too much data to save (256 KB at most).'; end if;
+  if not exists (select 1 from public.hive_user_data where user_id = v_id and key = p_key)
+     and (select count(*) from public.hive_user_data where user_id = v_id) >= 20 then
+    raise exception 'Too many saved settings for this account.';
+  end if;
+  insert into public.hive_user_data (user_id, key, value, updated_at)
+    values (v_id, p_key, p_value, now())
+    on conflict (user_id, key) do update set value = excluded.value, updated_at = excluded.updated_at;
+end $$;
+revoke all on function public.hive_set(text, text, jsonb) from public, anon, authenticated;
+grant execute on function public.hive_set(text, text, jsonb) to anon;
