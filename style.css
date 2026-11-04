@@ -1065,3 +1065,24 @@ dialog.pcard-dlg .pcard { box-shadow: var(--menu-shadow); max-height: calc(100dv
 .tri-group .tri.on.inherit { background: var(--active); color: var(--text); }
 .tri-group .tri:disabled { opacity: .45; cursor: not-allowed; }
 .role-list li .avatar.xs { margin-left: -2px; }
+
+/* server icon, banner, invite cards */
+.rail-btn > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; transition: border-radius .15s; }
+.rail-btn.has-img { background: transparent; }
+.rail-btn .pip, .rail-btn .badge { z-index: 1; }
+.server-banner { height: 84px; overflow: hidden; flex: none; background: var(--rail); }
+.server-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.srv-look { position: relative; height: 150px; border-radius: 10px; overflow: hidden; background: var(--code); flex: none; }
+.srv-look-banner { position: absolute; inset: 0 0 40px; background: var(--accent-soft); }
+.srv-look-banner > img, .srv-look-icon > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.srv-look-icon { position: absolute; left: 14px; bottom: 8px; width: 72px; height: 72px; border-radius: 20px; overflow: hidden; display: grid; place-items: center; background: var(--panel); border: 4px solid var(--panel); font-weight: 700; font-size: 22px; }
+.invite-card { display: flex; flex-direction: column; max-width: 400px; margin: 6px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); white-space: normal; }
+.inv-banner { display: block; height: 70px; overflow: hidden; }
+.inv-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.inv-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-width: 0; }
+.inv-icon { width: 44px; height: 44px; border-radius: 14px; overflow: hidden; flex: none; display: grid; place-items: center; background: var(--accent-soft); font-weight: 700; }
+.inv-icon > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.inv-text { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.3; }
+.inv-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.inv-text small { font-size: 12px; overflow-wrap: anywhere; }
+.inv-row button { flex: none; }

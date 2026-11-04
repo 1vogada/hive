@@ -1766,7 +1766,8 @@ function sideGroups(s) {
 //   from then on, no second rekey). Ignored when the new uid already exists in the server (roster,
 //   roles, owner, ban, or any earlier rekey), so nobody can push roles onto someone else or merge
 //   two identities' roles.
-// Server profile: {k:"server-profile", desc}
+// Server profile: {k:"server-profile", desc, icon, banner} (Manage server; fields left out stay as they were,
+//   older clients only send desc). icon/banner: image refs encrypted with the server key, see profiles.
 // Messages in channels and threads are checked against the state as of their row id (authAt).
 const P = {
   ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
@@ -2095,7 +2096,11 @@ function applyGov(s, e, actor) {
     case "claim": g.secured = true; g.owner = actor; g.securedAt = e.id; break;
     case "owner": g.owner = m.uid; break;
     case "delete-server": g.deleted = true; break;
-    case "server-profile": g.profile = { desc: String(m.desc ?? "").slice(0, 1000) }; break;
+    case "server-profile": {
+      const old = g.profile, has = (k) => Object.prototype.hasOwnProperty.call(m, k);
+      g.profile = { desc: has("desc") ? String(m.desc ?? "").slice(0, 1000) : old.desc || "", icon: has("icon") ? normImg(m.icon) : old.icon || null, banner: has("banner") ? normImg(m.banner) : old.banner || null };
+      break;
+    }
     case "nick": { const n = clean(m.nick, NICK_MAX); if (n) g.nicks.set(m.uid, n); else g.nicks.delete(m.uid); break; }
     case "kick": case "ban": {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: nameOf(s, m.uid), joined: null };
@@ -2228,7 +2233,10 @@ function describeMeta(s, m) {
     case "genesis": return `created the server "${clean(m.name, 60)}"`;
     case "server": return `named the server "${clean(m.name, 60)}"`;
     case "rename-server": return `renamed the server from "${s.name}" to "${clean(m.name, 60)}"`;
-    case "server-profile": return "changed the server description";
+    case "server-profile": {
+      const what = ["desc", "icon", "banner"].filter((k) => Object.prototype.hasOwnProperty.call(m, k)).map((k) => ({ desc: "description", icon: "icon", banner: "banner" })[k]);
+      return `changed the server ${what.join(", ") || "profile"}`;
+    }
     case "server-setting": return `set ${clean(m.key, 30)} to ${clean(String(m.value), 30)}`;
     case "channel": return `created ${m.plain ? "the not-encrypted channel" : "channel"} #${channelSlug(m.name)}`;
     case "rename-channel": return `renamed ${ch(m.id)} to #${channelSlug(m.name)}`;
@@ -2511,7 +2519,7 @@ function openServerSettings(s, tab = "overview") {
     dlg.addEventListener("focusout", () => setTimeout(() => { if (SD.dirty && !dlg.contains(document.activeElement)) refreshServerSettings(); }, 0));
     document.body.append(dlg);
   }
-  Object.assign(SD, { s, tab, role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false });
+  Object.assign(SD, { s, tab, role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, pic: null });
   renderServerSettings();
   if (!dlg.open) dlg.showModal();
 }
@@ -2564,12 +2572,31 @@ function srvOverview(s, el) {
     const n = clean(name.value, 60), dsc = desc.value.trim().slice(0, 1000);
     try {
       if (n && n !== s.name) await sendMeta(s, { k: "rename-server", name: n });
-      if (dsc !== (g.profile.desc || "")) await sendMeta(s, { k: "server-profile", desc: dsc });
+      const ev = {};
+      if (dsc !== (g.profile.desc || "")) ev.desc = dsc;
+      for (const k of ["icon", "banner"]) {
+        let v = pic[k];
+        if (typeof v === "string") v = await uploadImage(s, new Uint8Array(await pic[k + "Blob"].arrayBuffer()), false);
+        if (canon(v || null) !== canon(g.profile[k] || null)) ev[k] = v || null;
+      }
+      if (Object.keys(ev).length) await sendMeta(s, { k: "server-profile", ...ev });
+      SD.pic = null;
       toast("Saved");
     } catch (e) { console.error(e); toast("Couldn't save"); }
     renderServerSettings();
   } });
-  el.append(srvCard("Server", mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
+  // icon / banner: picked and cropped right away, uploaded (encrypted with the server key) on Save
+  const pic = SD.pic && SD.pic.s === s ? SD.pic : (SD.pic = { s, icon: g.profile.icon || null, banner: g.profile.banner || null });
+  const look = mkEl("div", { class: "srv-look" });
+  const drawLook = () => {
+    look.textContent = "";
+    const ban = mkEl("div", { class: "srv-look-banner" }); paintImg(ban, s, pic.banner);
+    const ic = mkEl("div", { class: "srv-look-icon", text: initials(name.value || s.name) }); paintImg(ic, s, pic.icon);
+    look.append(ban, ic);
+  };
+  drawLook();
+  const pickers = manage ? mkEl("div", { class: "row" }, imgPicker(pic, "icon", "Icon", { w: 256, h: 256, title: "Crop the server icon" }, drawLook), imgPicker(pic, "banner", "Banner", { w: 600, h: 240, title: "Crop the server banner" }, drawLook)) : null;
+  el.append(srvCard("Server", look, pickers, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
     manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
 
@@ -2589,6 +2616,40 @@ function srvOverview(s, el) {
   el.append(srvCard("Your identity", mkEl("p", { class: "muted", text: "Everything you send is signed with a key that lives in this browser. Others see you as:" }),
     mkEl("div", { class: "srv-owner" }, memberAvatar(S.name || "?", s.me), mkEl("b", { text: S.name || "you" }), mkEl("span", { class: "uid", text: uidTag(s.me) })),
     mkEl("p", { class: "muted", text: "Safety number: " + safetyNumber(s.me) })));
+}
+
+// the server's banner over the channel list (Discord-style), when it has one
+function renderServerBanner(s) {
+  let el = $("serverBanner");
+  if (!el) { el = mkEl("div", { id: "serverBanner", class: "server-banner", hidden: true }); document.querySelector(".side-head").before(el); }
+  const ref = s && s.g && s.g.profile.banner;
+  if (!ref) { el.hidden = true; el.textContent = ""; el.dataset.p = ""; return; }
+  el.hidden = false;
+  if (el.dataset.p === ref.p) return;
+  el.dataset.p = ref.p; el.textContent = "";
+  paintImg(el, s, ref);
+}
+// an invite link to this Hive in a message: a card with the server's icon, name and description when
+// I'm in it (Open), else a Join button (what's inside a server can only be read after joining)
+function inviteCard(href) {
+  let u;
+  try { u = new URL(href); } catch { return null; }
+  if (u.origin + u.pathname !== pageBase()) return null;
+  const secret = u.hash.length > 1 ? secretFrom(u.hash) : null;
+  if (!secret) return null;
+  const s = [...S.servers.values()].find((x) => x.secret === secret);
+  const ic = mkEl("div", { class: "inv-icon", text: s ? initials(s.name) : "🐝" });
+  if (s && s.g.profile.icon) paintImg(ic, s, s.g.profile.icon);
+  const n = s ? rosterAll(s).length : 0;
+  const card = mkEl("span", { class: "invite-card", title: s ? "" : "An invite to a Hive server" },
+    s && s.g.profile.banner ? (() => { const b = mkEl("span", { class: "inv-banner" }); paintImg(b, s, s.g.profile.banner); return b; })() : null,
+    mkEl("span", { class: "inv-row" }, ic, mkEl("span", { class: "inv-text" },
+      mkEl("small", { text: s ? "Hive server" : "You've been invited to a Hive server" }),
+      mkEl("b", { text: s ? s.name : "Encrypted server" }),
+      mkEl("small", { class: "muted", text: s ? (s.g.profile.desc ? clean(s.g.profile.desc, 100) + " · " : "") + `${n} member${n === 1 ? "" : "s"}` : "Its name and members show once you join." })),
+      mkEl("button", { type: "button", class: s ? "" : "primary", text: s ? (S.current === s.id ? "Joined" : "Open") : "Join",
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); if (s) openServer(s.id); else joinSecret(secret); } })));
+  return card;
 }
 
 // ---------- channel settings: overview (name, topic, slowmode, type) and permissions ----------
@@ -4285,6 +4346,7 @@ function renderRail() {
     b.dataset.server = id;
     b.setAttribute("aria-label", s.name);
     b.textContent = initials(s.name);
+    if (s.g && s.g.profile.icon) paintImg(b, s, s.g.profile.icon);
     const unread = unreadOf(s);
     if (id === S.current || unread) { const pip = document.createElement("span"); pip.className = "pip"; b.prepend(pip); }
     if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; b.append(bd); }
@@ -4297,6 +4359,7 @@ function renderRail() {
 function renderSide() {
   const s = cur();
   $("serverName").textContent = s ? s.name : "No server";
+  renderServerBanner(s);
   $("serverMenu").disabled = !s;
   $("addChannel").hidden = !s || !iCan(s, P.MANAGE_CHANNELS);
   const ul = $("channelList");
@@ -4705,7 +4768,7 @@ function fillInline(el, text) {
     }
     else if (m[5]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
     else if (m[6]) {
-      node = msgChip(tok); // a Hive message link: "jump to message" chip
+      node = msgChip(tok) || inviteCard(tok); // a Hive message link: "jump to message" chip; an invite: a card
       if (!node) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
     }
     else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
@@ -6948,7 +7011,7 @@ function wireReceipts() {
 
 // demo mode only: a handle for poking at the state from the console / tests
 if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, sendMeta, canon, openServerSettings, enqueue, handleRow, seal, rawMeta, legacyServer };
-if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, dispName, sendEvent, inviteUrl });
+if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads };
 
 // demo only: what an old client sends (unsigned), to test legacy servers and claims
