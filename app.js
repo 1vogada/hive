@@ -2410,7 +2410,7 @@ function composerBlock(s, c) {
     composerBlock.timer = setTimeout(() => { if (cur() === s) renderHead(); }, Math.min(2 ** 31 - 1, to.until - Date.now() + 300));
     return `You're timed out until ${fmtUntilShort(to.until)}`;
   }
-  if (!iCan(s, P.SEND, c.id)) return "You don't have permission to send messages in this channel";
+  if (!iCan(s, P.SEND, c.id)) return (chanOf(s.g, c.id) || {}).ann ? "📢 Only moderators can post in this announcement channel" : "You don't have permission to send messages in this channel";
   return null;
 }
 // slowmode: one message per N seconds per person in the channel (Manage messages / Manage channels
@@ -2671,7 +2671,11 @@ function chOverview(s, el, c) {
     !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels and permissions need a server owner: claim the server first." }) : null,
     manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
 }
-function chOverviewType() { return null; }
+function chOverviewType(s, c, ann) {
+  if (c.plain) return null;
+  return mkEl("label", { class: "check" }, ann, mkEl("span", {}, mkEl("b", { text: "📢 Announcement channel" }), mkEl("br"),
+    mkEl("small", { class: "muted", text: "Only people with Manage server or Manage channels (or a channel override that allows Send messages) can post. Everyone can still read and react." })));
+}
 function chPermsTab(s, el, c) {
   const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() };
   const manage = iCan(s, P.MANAGE_CHANNELS), owner = isOwner(s), mine = permsIn(g, s.me), top = topPos(g, s.me);
@@ -4334,7 +4338,7 @@ function channelRow(s, chId) {
   li.dataset.channel = chId;
   const unread = s.unread.get(chId) || 0;
   li.className = [chId === s.current ? "active" : "", unread ? "unread" : "", muted.channel(chId) ? "muted-ch" : ""].join(" ").trim();
-  const h = document.createElement("span"); h.className = "hash"; h.textContent = c.plain ? "🔓" : "#";
+  const h = document.createElement("span"); h.className = "hash"; h.textContent = chanIcon(s, c);
   const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
   li.append(h, n);
   channelRowExtras(s, chId, li, unread); // notification type icon, new-in-a-thread dot
@@ -4616,7 +4620,7 @@ function renderHead() {
   const s = cur();
   const c = curChannel();
   $("chanName").textContent = c ? c.name : s ? "no channels" : "welcome";
-  $("chanIcon").textContent = c && c.plain ? "🔓" : "#";
+  $("chanIcon").textContent = c ? chanIcon(s, c) : "#";
   $("chanTopic").textContent = c && c.topic ? c.topic : "";
   $("chanTopic").title = c && c.topic ? c.topic : "";
   $("searchBtn").hidden = !c;
@@ -4631,7 +4635,7 @@ function renderHead() {
   $("log").hidden = !s;
   $("composer").hidden = !c;
   if (!c) setCompose(null);
-  if (c) $("text").placeholder = `Message ${c.plain ? "🔓" : "#"}${c.name}${c.plain ? " (not encrypted)" : ""}`;
+  if (c) $("text").placeholder = `Message ${chanIcon(s, c)}${c.name}${c.plain ? " (not encrypted)" : ""}`;
   renderHeadExtras(s, c);
   renderGovHead(s, c);
   updateTitle();
@@ -4665,7 +4669,7 @@ function renderLog({ keep = false } = {}) {
     const h = document.createElement("h2");
     const p = document.createElement("p");
     if (c) {
-      h.textContent = `Welcome to ${c.plain ? "🔓" : "#"}${c.name}`;
+      h.textContent = `Welcome to ${chanIcon(s, c)}${c.name}`;
       p.textContent = c.plain
         ? "This channel is NOT encrypted. Anyone with the site's public key can read it, which is how Claude can read along."
         : "This is the start of the channel. Only people with the invite link can read it.";
@@ -5520,7 +5524,7 @@ function channelMenu(s, chId, x, y) {
   const steps = channelSteps(s, chId);
   const mc = iCan(s, P.MANAGE_CHANNELS);
   openMenu(x, y, [
-    { title: (c.plain ? "🔓 " : "#") + c.name },
+    { title: chanIcon(s, c) + (chanIcon(s, c) === "#" ? "" : " ") + c.name },
     s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
     levelMenuItem("c", s, chId, x, y),
     canManageChannel(s, s.me) && { label: `Notification type: ${MODE_INFO[channelMode(s, chId)].label}…`, icon: MODE_INFO[channelMode(s, chId)].icon || "🔔", run: () => channelModeMenu(s, chId, x, y) },
@@ -5561,6 +5565,7 @@ function categoryMenu(s, catId, x, y) {
     { label: isClosed ? "Expand category" : "Collapse category", icon: isClosed ? "▸" : "▾", run: () => toggleCat(s, catId) },
     mc && { label: "New channel here", icon: "+", run: () => addChannelFlow(s, false, catId) },
     mc && { label: "New Claude channel here", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
+    mc && s.g.secured && { label: "New announcement channel here", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     mc && "-",
     mc && i > 0 && { label: "Move category up", icon: "↑", run: () => moveCategory(s, catId, -1) },
     mc && i < s.catOrder.length - 1 && { label: "Move category down", icon: "↓", run: () => moveCategory(s, catId, 1) },
@@ -5574,6 +5579,7 @@ function newChannelMenu(s, x, y, catId = null) {
   openMenu(x, y, [
     { label: "New channel", icon: "+", run: () => addChannelFlow(s, false, catId) },
     { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
+    s.g && s.g.secured && { label: "New announcement channel", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     !catId && { label: "New category", icon: "▤", run: () => addCategoryFlow(s) },
   ]);
 }
@@ -5869,13 +5875,14 @@ async function deleteCategory(s, catId) {
     sendMeta(s, { k: "delete-category", id: catId }).catch(() => toast("Couldn't delete"));
 }
 
-async function addChannelFlow(s = cur(), plain = false, cat = null) {
+async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false) {
   if (!s) return;
   const r = await ask({
-    title: plain ? "New Claude channel" : "New channel",
-    hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page." : "",
+    title: plain ? "New Claude channel" : ann ? "New announcement channel" : "New channel",
+    hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page."
+      : ann ? "Only people with Manage server or Manage channels can post in it. Everyone else reads and reacts." : "",
     placeholder: plain ? "claude" : "new-channel", value: plain ? "claude" : "", ok: "Create", max: 40,
-    check: plain ? null : "Not encrypted, so Claude can read it",
+    check: plain || ann ? null : "Not encrypted, so Claude can read it",
     select: { label: "Notifications", value: "normal", options: CH_MODES.map((k) => [k, MODE_INFO[k].choice]) },
   });
   if (r === null) return;
@@ -5886,6 +5893,7 @@ async function addChannelFlow(s = cur(), plain = false, cat = null) {
   try {
     const meta = { k: "channel", id, name: channelSlug(name) };
     if (isPlain) meta.plain = true;
+    if (ann && !isPlain) meta.ann = true; // announcement channel (older clients see a normal one)
     if (typeof r === "object" && r.choice && r.choice !== "normal" && CH_MODES.includes(r.choice)) meta.mode = r.choice;
     if (cat && s.cats.has(cat)) meta.cat = cat; // older clients ignore this and list it without a category
     await sendMeta(s, meta);
@@ -7524,7 +7532,7 @@ function quickItems() {
     out.push({ kind: "server", key: "s:" + id, name: s.name, sub: "server", icon: initials(s.name), unread: unreadOf(s), ment: chs.reduce((n, c) => n + mentionsOf(s, c), 0), go: () => openServer(s.id) });
     for (const chId of chs) {
       const c = s.channels.get(chId);
-      out.push({ kind: "channel", key: "c:" + chId, name: c.name, sub: s.name, icon: c.plain ? "🔓" : "#", unread: s.unread.get(chId) || 0, ment: mentionsOf(s, chId), here: S.current === s.id && s.current === chId, go: () => openServer(s.id, chId) });
+      out.push({ kind: "channel", key: "c:" + chId, name: c.name, sub: s.name, icon: chanIcon(s, c), unread: s.unread.get(chId) || 0, ment: mentionsOf(s, chId), here: S.current === s.id && s.current === chId, go: () => openServer(s.id, chId) });
       for (const t of threadsIn(s, chId)) {
         out.push({ kind: "thread", key: "t:" + t.id, name: t.name, sub: `#${c.name} · ${s.name}${t.closed ? " · closed" : ""}`, icon: "🧵", unread: t.unread || 0, ment: 0, go: () => openThread(s, t.id) });
       }
