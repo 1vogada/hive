@@ -1326,6 +1326,7 @@ async function handleRow(s, row, live) {
       sl: p.sl === true, // sent with /silent: no notification or sound for anyone
       im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
     };
+    msgExtras(s, msg, p, live); // poll, forwarded-from
     if (adoptLocal(s, box, msg, p.cn)) return; // my own message that was already showing as "sending"
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
@@ -1355,6 +1356,8 @@ async function handleRow(s, row, live) {
     await threadEvent(s, chId, p, row, viewing && !box.batch);
     return;
   }
+
+  if (kind === "vote") { if (onVote(box, row, p) && viewing && !box.batch) scheduleRender(); return; } // poll votes
 
   if (kind === "pin") {
     const ref = String(p.ref || "");
@@ -1596,7 +1599,7 @@ function fileUrl(s, f) {
       const plain = f.iv
         ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("file:" + f.p) }, s.key, bytes))
         : bytes;
-      return URL.createObjectURL(new Blob([plain], { type: isImage(f) ? f.type : "application/octet-stream" }));
+      return URL.createObjectURL(new Blob([plain], { type: isImage(f) || isVideo(f) ? f.type : "application/octet-stream" }));
     })();
     job.catch(() => fileCache.delete(f.p));
     fileCache.set(f.p, job);
@@ -1631,6 +1634,8 @@ function renderFiles(s, m, body) {
         .catch(() => { b.classList.add("err"); b.textContent = "⚠ couldn't load image"; });
       b.onclick = (e) => { e.stopPropagation(); openViewer(s, f); };
       wrap.append(b);
+    } else if (isVideo(f)) {
+      wrap.append(videoFile(s, f)); // click to decrypt and play
     } else {
       const b = document.createElement("button");
       b.className = "file";
@@ -1771,19 +1776,9 @@ function bumpJump() {
   if (log.scrollHeight - log.scrollTop - log.clientHeight > 400) { S.jumpNew = (S.jumpNew || 0) + 1; jumpState(); }
 }
 
+// the 🔎 button: server-wide search with filters (openSearchPanel, messaging extras)
 async function searchFlow() {
-  const s = cur(), c = curChannel();
-  if (!s || !c) return;
-  const q = await ask({ title: `Search #${c.name}`, hint: "Searches the messages loaded in this channel (they're encrypted, so the server can't search for you).", placeholder: "Search", ok: "Search", max: 100, value: S.lastSearch || "" });
-  if (!q) return;
-  S.lastSearch = q;
-  const needle = q.toLowerCase();
-  const hits = boxFor(s, s.current).rows.filter((m) => !m.deleted && ((m.t || "").toLowerCase().includes(needle) || m.n.toLowerCase().includes(needle) || (m.files || []).some((f) => f.name.toLowerCase().includes(needle))));
-  const r = $("searchBtn").getBoundingClientRect();
-  if (!hits.length) return toast(`Nothing found for "${q}"`);
-  openMenu(r.left, r.bottom + 4, [{ title: `${hits.length} result${hits.length > 1 ? "s" : ""}` }, ...hits.slice(-30).reverse().map((m) => ({
-    label: `${m.n} · ${new Date(m.at).toLocaleDateString()}: ${snippet(m, 70)}`, icon: "🔎", run: () => jumpTo(m.id),
-  }))]);
+  openSearchPanel();
 }
 
 // ---------- sound, theme, settings ----------
@@ -2331,7 +2326,10 @@ function fillInline(el, text) {
       node.onclick = (e) => { e.stopPropagation(); node.classList.toggle("shown"); };
     }
     else if (m[5]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
-    else if (m[6]) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    else if (m[6]) {
+      node = msgChip(tok); // a Hive message link: "jump to message" chip
+      if (!node) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    }
     else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
     else node = maskedLink(m[9], m[10]) || tok;
     el.append(node);
@@ -2488,6 +2486,7 @@ function appendMessage(s, box, m, logEl) {
   }
   if (m.t) renderGifs(m, body, text);
   if (m.files && m.files.length) renderFiles(s, m, body);
+  renderMsgExtras(s, box, m, body, text, log); // forwarded header, poll, video embeds
 
   if (m.reacts && m.reacts.size) {
     const rx = document.createElement("div"); rx.className = "reacts";
@@ -2593,6 +2592,7 @@ function pickChannel(s) {
 async function openServer(id, chId) {
   const s = S.servers.get(id);
   if (!s) return;
+  stashDraft("main");
   if (S.current !== id) setCompose(null);
   S.current = id;
   store.set("hive-last", id); // reload reopens it from here, not from the address bar
@@ -2604,10 +2604,12 @@ async function openServer(id, chId) {
 }
 
 async function openChannel(s, chId) {
+  stashDraft("main");
   const t = curThread();
   if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
   if (s.current !== chId) setCompose(null);
   s.current = chId;
+  restoreDraft("main"); // this channel's unsent text and reply
   store.set("hive-chan-" + s.id, chId);
   s.unread.delete(chId);
   S.marker = { chId, at: store.get("hive-read-" + chId) };
@@ -2769,6 +2771,7 @@ function messageMenu(s, m, x, y) {
     !m.th && !thread && canStartThread(s, s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
     mine && m.t && { label: "Edit message", icon: "✎", run: () => startEdit(m) },
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
+    ...msgMenuExtras(s, m), // copy message link, forward, save
     !m.th && { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
     ...(m.files || []).map((f) => ({ label: `Save ${f.name}`, icon: "⤓", run: () => downloadFile(s, f) })),
     ...favItems,
@@ -3711,6 +3714,7 @@ async function handleThreadRow(s, t, row, live) {
       es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true,
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
     };
+    msgExtras(s, msg, p, live); // poll, forwarded-from
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
     // my own optimistic copy gets swapped in place; the bar under the parent still needs the new count
     if (adoptLocal(s, box, msg, p.cn)) { if (!box.batch) refreshThreadBar(s, t); return; }
@@ -3730,6 +3734,8 @@ async function handleThreadRow(s, t, row, live) {
     if (!box.batch) refreshThreadBar(s, t);
     return;
   }
+
+  if (kind === "vote") { if (onVote(box, row, p) && draw) scheduleThreadRender(); return; } // poll votes
 
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
@@ -3955,6 +3961,7 @@ async function openThread(s, id) {
   else if (s.current !== t.chId) await openChannel(s, t.chId);
   if (curThread() !== t) { closeThread(); $("tText").value = ""; }
   T.s = s; T.id = id;
+  restoreDraft("thread");
   t.unread = 0;
   $("app").classList.add("thread-open");
   $("app").classList.remove("show-members");
@@ -3966,6 +3973,7 @@ async function openThread(s, id) {
 }
 async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
 function closeThread() {
+  stashDraft("thread"); draftCtx.thread = null;
   const g = $("gifPanel"); if (g && g.closest("#threadPane")) closeGifs();
   T.s = null; T.id = null;
   setThreadCompose(null);
@@ -4512,6 +4520,992 @@ function wireReceipts() {
 // demo mode only: a handle for poking at the state from the console / tests
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads };
 
+// ---------- messaging extras ----------
+// Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
+// video embeds, saved messages, the inbox and server-wide search. Hooks into the rest of the app:
+//   handleRow / handleThreadRow  msgExtras(...) on every msg, onVote(...) for {k:"vote"}
+//   appendMessage                renderMsgExtras(...)
+//   messageMenu                  msgMenuExtras(...)
+//   fillInline                   msgChip(...) for message links
+//   openServer/openChannel/openThread/closeThread   stashDraft / restoreDraft
+//   main                         wireMsgExtras() after the composers are wired, msgLinkFromHash() at boot
+const mfEl = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of kids) if (k != null && k !== false) n.append(k);
+  return n;
+};
+// the two composers: the channel's and the thread panel's
+const CMP = {
+  main: { ta: "text", form: "composer", pop: "slashPop", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn" },
+  thread: { ta: "tText", form: "tComposer", pop: "tSlashPop", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn" },
+};
+const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
+const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
+function growTa(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; }
+// after the text changed without an input event (draft restored, sent): height, tags, preview, popups
+function refreshComposer(k) {
+  const ta = $(CMP[k].ta);
+  growTa(ta);
+  const box = ta.closest(".input-box");
+  box.classList.toggle("silent", SILENT_RE.test(ta.value));
+  box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
+  updatePreview(k);
+  hideSlash(k);
+}
+
+// ---- 2. formatting preview: the same renderer as messages, under the typing line. Off by default.
+const mdPreview = { on: store.get("hive-md-preview") === "1", raf: 0 };
+function updatePreview(k) {
+  const c = CMP[k], ta = $(c.ta), box = $(c.prev), btn = $(c.btn);
+  btn.classList.toggle("on", mdPreview.on);
+  btn.setAttribute("aria-pressed", String(mdPreview.on));
+  btn.title = mdPreview.on ? "Hide the formatting preview" : "Show a formatting preview";
+  let text = ta.value.trim();
+  if (!editingIn(k)) { const r = slashCommand(text); if (r && r.text != null) text = r.text; else if (r) text = ""; }
+  text = text.replace(SILENT_RE, "").replace(IMPORTANT_RE, "");
+  if (!mdPreview.on || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
+  const t = mfEl("div", { className: "text" });
+  fillText(t, replaceShortcodes(text));
+  t.dataset.es = S.emoji;
+  emojify(t);
+  box.textContent = "";
+  box.append(mfEl("div", { className: "md-preview-label", textContent: "Preview" }), t);
+  box.hidden = false;
+}
+function togglePreview() {
+  mdPreview.on = !mdPreview.on;
+  store.set("hive-md-preview", mdPreview.on ? "1" : "0");
+  updatePreview("main"); updatePreview("thread");
+}
+
+// ---- 7. slash commands: "/" at the start opens a list; Tab/Enter picks, the command runs on send
+const SLASH = [
+  { c: "poll", a: "[question]", d: "Create a poll", run: (k, arg) => openPollDialog(k, arg) },
+  { c: "gif", a: "<search>", d: "Search for a GIF", run: (k, arg) => openGifSearch(k, arg) },
+  { c: "giphy", a: "<search>", d: "Search for a GIF", run: (k, arg) => openGifSearch(k, arg) },
+  { c: "me", a: "<action>", d: "Say what you're doing, in italics", tf: (x) => perLine(x, (l) => "*" + l.replace(/\*/g, "") + "*") },
+  { c: "spoiler", a: "<text>", d: "Hide the message behind a spoiler", tf: (x) => perLine(x, (l) => "||" + l.replace(/\|/g, "") + "||") },
+  { c: "shrug", a: "[text]", d: "Adds ¯\\_(ツ)_/¯", tf: (x) => (x ? x + " " : "") + "¯\\_(ツ)_/¯", empty: true },
+  { c: "tableflip", a: "[text]", d: "Adds (╯°□°)╯︵ ┻━┻", tf: (x) => (x ? x + " " : "") + "(╯°□°)╯︵ ┻━┻", empty: true },
+  { c: "unflip", a: "[text]", d: "Adds ┬─┬ノ( º _ ºノ)", tf: (x) => (x ? x + " " : "") + "┬─┬ノ( º _ ºノ)", empty: true },
+  { c: "silent", a: "<message>", d: "Send without notifying anyone", keep: true },
+  { c: "important", a: "<message>", d: "Notify everyone, even if they muted this", keep: true },
+];
+function perLine(x, f) { return x.split("\n").map((l) => (l.trim() ? f(l.trim()) : l)).join("\n"); }
+// what a typed command does: {run} | {text, usage} | null (not a command: send as typed)
+function slashCommand(text) {
+  const m = String(text || "").trim().match(/^\/([a-z]+)(?:\s+([\s\S]*))?$/i);
+  const cmd = m && SLASH.find((x) => x.c === m[1].toLowerCase());
+  if (!cmd || cmd.keep) return null;
+  const arg = (m[2] || "").trim();
+  if (cmd.run) return { run: (k) => cmd.run(k, arg) };
+  return { text: arg || cmd.empty ? cmd.tf(arg) : "", usage: `Usage: /${cmd.c} ${cmd.a}` };
+}
+const slash = { k: null, list: [], sel: 0, dismissed: "" };
+function hideSlash(k) { const p = $(CMP[k].pop); if (p) p.hidden = true; if (slash.k === k) slash.list = []; }
+function updateSlash(k) {
+  const c = CMP[k], ta = $(c.ta), pop = $(c.pop);
+  const before = ta.value.slice(0, ta.selectionStart);
+  const m = ta.selectionStart === ta.selectionEnd && !editingIn(k) && ta.value.indexOf("\n") < 0 ? before.match(/^\/([a-z]{0,12})$/i) : null;
+  if (!m) slash.dismissed = "";
+  if (!m || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
+  const q = m[1].toLowerCase();
+  const list = SLASH.filter((x) => x.c.startsWith(q));
+  if (!list.length) return hideSlash(k);
+  if (slash.k !== k || slash.list.map((x) => x.c).join() !== list.map((x) => x.c).join()) slash.sel = 0;
+  slash.k = k; slash.list = list;
+  pop.textContent = "";
+  pop.append(mfEl("div", { className: "slash-title", textContent: "Commands" }));
+  list.forEach((x, i) => {
+    const b = mfEl("button", { type: "button", className: i === slash.sel ? "sel" : "" },
+      mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }), mfEl("span", { className: "slash-arg", textContent: x.a }),
+      mfEl("span", { className: "slash-desc", textContent: x.d }));
+    b.onmousedown = (e) => { e.preventDefault(); slash.sel = i; acceptSlash(k); };
+    pop.append(b);
+  });
+  pop.hidden = false;
+}
+function acceptSlash(k) {
+  const ta = $(CMP[k].ta), x = slash.list[slash.sel];
+  if (!x) return;
+  const rest = ta.value.slice(ta.selectionStart).replace(/^\s+/, "");
+  ta.value = "/" + x.c + " " + rest;
+  const pos = x.c.length + 2;
+  ta.setSelectionRange(pos, pos);
+  hideSlash(k);
+  ta.dispatchEvent(new Event("input"));
+}
+function openGifSearch(k, q) {
+  S.gifThread = k === "thread";
+  closeGifs();
+  openGifs();
+  const inp = $("gifPanel") && $("gifPanel").querySelector("input");
+  if (inp && q) { inp.value = q; inp.dispatchEvent(new Event("input")); }
+}
+
+// ---- 11. drafts: unsent text (and who you're replying to) per channel and per thread, kept in
+// localStorage ("hive-draft-<server>-<channel>", "hive-draft-t-<server>-<thread>"), cleared on send
+const draftCtx = { main: null, thread: null };
+const draftKey = (k, ctx) => (k === "thread" ? "hive-draft-t-" : "hive-draft-") + ctx;
+function draftHere(k) {
+  if (k === "thread") { const t = curThread(); return t ? T.s.id + "-" + t.id : null; }
+  const s = cur();
+  return s && s.current ? s.id + "-" + s.current : null;
+}
+function stashDraft(k) {
+  const ctx = draftCtx[k];
+  if (!ctx) return;
+  const st = composeOf(k), ta = $(CMP[k].ta);
+  const t = st && st.mode === "edit" ? st.prev || "" : ta.value;
+  const re = st && st.mode === "reply" ? { id: st.id, n: st.n } : null;
+  if (!t.trim() && !re) store.del(draftKey(k, ctx));
+  else store.set(draftKey(k, ctx), JSON.stringify({ t: t.slice(0, MAX_LEN), re, at: Date.now() }));
+}
+function restoreDraft(k) {
+  const here = draftHere(k);
+  if (here === draftCtx[k]) return;
+  draftCtx[k] = here;
+  if (!here) return;
+  const d = store.json(draftKey(k, here), null);
+  const ta = $(CMP[k].ta);
+  ta.value = d && typeof d.t === "string" ? d.t.slice(0, MAX_LEN) : "";
+  const re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone" } : null;
+  if (k === "thread") setThreadCompose(re); else setCompose(re);
+  refreshComposer(k);
+}
+
+// wraps a composer's submit: slash commands first, then the normal send; afterwards preview/draft
+function wrapComposer(k) {
+  const c = CMP[k], form = $(c.form), ta = $(c.ta), orig = form.onsubmit;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!editingIn(k)) {
+      const r = slashCommand(ta.value);
+      if (r && r.run) { ta.value = ""; ta.dispatchEvent(new Event("input")); stashDraft(k); r.run(k); return; }
+      if (r) { if (!r.text.trim()) return toast(r.usage); ta.value = r.text; }
+    }
+    await orig.call(form, e);
+    refreshComposer(k);
+    stashDraft(k);
+  };
+  let saveT = 0;
+  ta.addEventListener("input", () => {
+    updateSlash(k);
+    cancelAnimationFrame(mdPreview.raf);
+    mdPreview.raf = requestAnimationFrame(() => updatePreview(k));
+    clearTimeout(saveT); saveT = setTimeout(() => stashDraft(k), 300);
+  });
+  ta.addEventListener("click", () => updateSlash(k));
+  ta.addEventListener("blur", () => setTimeout(() => hideSlash(k), 150));
+  // capture on the form: runs before the textarea's own Enter/Tab/Escape handling
+  form.addEventListener("keydown", (e) => {
+    if (e.target !== ta || $(c.pop).hidden || slash.k !== k || !slash.list.length) return;
+    const n = slash.list.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { slash.sel = (slash.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n; updateSlash(k); }
+    else if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.isComposing)) acceptSlash(k);
+    else if (e.key === "Escape") { slash.dismissed = k + ":" + ta.value; hideSlash(k); }
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+  $(c.btn).onclick = togglePreview;
+  $(c.poll).onclick = () => openPollDialog(k, "");
+}
+
+// ---- 3. message links: <page>#msg=<first 16 hex of the server id>.<channel id>.<message id>[.<thread id>]
+// The server id is the public hash the database already sees; never the secret, so a link only works
+// for people who are already in that server. "msg=" can't be read as an invite (those are 43 base64 chars).
+const MSG_HASH = /^#msg=([0-9a-f]{16})\.([A-Za-z0-9_-]{8,40})\.(\d{1,18})(?:\.([A-Za-z0-9_-]{8,40}))?$/;
+const pageBase = () => location.origin + location.pathname;
+function msgLinkUrl(svId, ch, id, th) { return pageBase() + "#msg=" + svId.slice(0, 16) + "." + ch + "." + id + (th ? "." + th : ""); }
+function parseMsgLink(href) {
+  let u;
+  try { u = new URL(href, location.href); } catch { return null; }
+  if (u.origin + u.pathname !== pageBase()) return null;
+  const m = u.hash.match(MSG_HASH);
+  return m ? { sv: m[1], ch: m[2], id: m[3], th: m[4] || null } : null;
+}
+const serverByPrefix = (p) => [...S.servers.values()].find((s) => s.id.startsWith(p)) || null;
+// where message m (from the channel on screen or the open thread) lives
+function whereOf(s, m) {
+  if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return { ch: t ? t.chId : s.current, th: m.th, tn: t ? t.name : "" }; }
+  return { ch: s.current, th: null, tn: "" };
+}
+// fillInline's hook: a message link becomes a "jump to message" chip (clicks: see wireMsgExtras)
+function msgChip(href) {
+  const l = parseMsgLink(href);
+  if (!l) return null;
+  const s = serverByPrefix(l.sv), c = s && s.channels.get(l.ch);
+  const a = mfEl("a", { className: "msg-chip", href });
+  let label;
+  if (!s) label = "Message in a server you're not in";
+  else {
+    const t = l.th && s.thr && s.thr.byId.get(l.th);
+    label = (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? t.name : "thread") : "") + " › message";
+  }
+  a.title = s ? "Jump to this message" : "You can only open links to servers you're in";
+  a.append(mfEl("span", { className: "msg-chip-ico", textContent: "💬" }), mfEl("span", { textContent: label }));
+  return a;
+}
+// Opens the channel (or thread), loads older history until the message is there, then flashes it.
+async function jumpToMessage(svId, ch, id, th) {
+  const s = S.servers.get(svId) || serverByPrefix(svId);
+  if (!s) return toast("You're not in that server");
+  if (!s.channels.has(ch)) return toast("That channel doesn't exist anymore");
+  if (S.current !== s.id) await openServer(s.id, ch);
+  else if (s.current !== ch) await openChannel(s, ch);
+  else await loadChannel(s, ch);
+  if (S.current !== s.id || s.current !== ch) return;
+  const box = boxFor(s, ch);
+  if (th) {
+    await initThreads(s);
+    const known = () => { const t = s.thr && s.thr.byId.get(th); return t && !t.stub && !t.lost ? t : null; };
+    for (let i = 0; i < 10 && !known() && box.more; i++) await loadOlder(s, ch); // its start event is further back
+    const t = known();
+    if (!t) return toast("Couldn't find that thread");
+    await openThread(s, th);
+    for (let i = 0; i < 25 && !t.box.byId.has(id) && t.box.more && t.box.tFirstId != null && Number(id) < t.box.tFirstId; i++) await loadOlderThread(s, t);
+    const m = t.box.byId.get(id);
+    if (!m) return toast("Couldn't find that message");
+    if (m.deleted) return toast("That message was deleted");
+    setTimeout(() => jumpTo(id, $("threadLog")), 60);
+    return;
+  }
+  for (let i = 0; i < 25 && !box.byId.has(id) && box.more && box.firstId != null && Number(id) < box.firstId; i++) {
+    await loadOlder(s, ch);
+    if (S.current !== s.id || s.current !== ch) return;
+  }
+  const m = box.byId.get(id);
+  if (!m) return toast("Couldn't find that message");
+  if (m.deleted) return toast("That message was deleted");
+  if (phoneLayout() && curThread()) closeThread();
+  setTimeout(() => jumpTo(id), 60);
+}
+function jumpToLink(l) { return jumpToMessage(l.sv, l.ch, l.id, l.th); }
+// boot / hashchange: a message link opened in the address bar
+function msgLinkFromHash() {
+  const m = location.hash.match(MSG_HASH);
+  return m ? { sv: m[1], ch: m[2], id: m[3], th: m[4] || null } : null;
+}
+
+// ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, forwarded-from)
+function msgExtras(s, msg, p, live) {
+  const poll = cleanPoll(p.poll);
+  if (poll) msg.poll = poll;
+  const fw = cleanFw(p.fw);
+  if (fw) msg.fw = fw;
+  inboxSoon(); // debounced badge recount (history loads count too: older than "read" just isn't new)
+}
+const ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
+function cleanFw(f) {
+  if (!f || typeof f !== "object") return null;
+  return {
+    ch: channelSlug(f.ch), n: clean(f.n, 30) || "someone", at: typeof f.at === "string" ? f.at.slice(0, 40) : "",
+    tn: clean(f.tn, 100), cid: typeof f.cid === "string" && ID_RE.test(f.cid) ? f.cid : null,
+    id: typeof f.id === "string" && /^\d{1,18}$/.test(f.id) ? f.id : null,
+    tid: typeof f.tid === "string" && ID_RE.test(f.tid) ? f.tid : null,
+    lost: Number.isInteger(f.lost) && f.lost > 0 ? Math.min(f.lost, MAX_FILES) : 0,
+  };
+}
+
+// ---- appendMessage hook: forwarded header, poll card, video embeds
+function renderMsgExtras(s, box, m, body, text, log) {
+  if (m.fw) renderFwHead(s, m, body, text);
+  const poll = m.poll || (m.local && m.send && cleanPoll(m.send.payload.poll));
+  if (poll) renderPoll(s, box, m, poll, body, text, log);
+  if (m.t) renderEmbeds(m, body);
+}
+
+// ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?}}. Attachments are
+// downloaded, decrypted and uploaded again for the target (encrypted with its key, or plain for a
+// not-encrypted channel); cid/id/tid (to jump to the original) only when it stays in the same server.
+function renderFwHead(s, m, body, text) {
+  const f = m.fw;
+  const head = mfEl("div", { className: "fwd-head" }, mfEl("span", { className: "fwd-ico", textContent: "↪" }), "Forwarded from ",
+    mfEl("b", { textContent: "#" + f.ch + (f.tn ? " › " + f.tn : "") }), " · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : ""));
+  if (f.cid && f.id) { head.classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
+  if (f.lost) head.append(mfEl("span", { className: "fwd-lost", textContent: ` · ${f.lost} attachment${f.lost > 1 ? "s" : ""} couldn't be forwarded` }));
+  const meta = body.querySelector(":scope > .meta");
+  body.insertBefore(head, meta ? meta.nextSibling : body.firstChild);
+  if (text) text.classList.add("fwd-text");
+}
+async function fileBytes(s, f) {
+  const bytes = await s.conn.download(f.p);
+  return f.iv ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("file:" + f.p) }, s.key, bytes)) : bytes;
+}
+async function reuploadFiles(src, files, dst, dstChan) {
+  const out = [];
+  let lost = 0;
+  for (const f of files.slice(0, MAX_FILES)) {
+    try {
+      const bytes = await fileBytes(src, f);
+      if (bytes.length > MAX_FILE) throw new Error("too big");
+      const path = `${dst.id}/${rand(18)}`;
+      const meta = { p: path, name: f.name, type: f.type, size: bytes.length };
+      if (f.w) { meta.w = f.w; meta.h = f.h; }
+      if (dstChan.plain) await dst.conn.upload(path, bytes, f.type);
+      else { const { iv, data } = await encryptFile(dst, path, bytes); meta.iv = iv; await dst.conn.upload(path, data, "application/octet-stream"); }
+      out.push(meta);
+    } catch (e) { console.error(e); lost++; }
+  }
+  return { files: out, lost };
+}
+// a modal list of every channel in every server: resolves {s, chId} or null
+function pickChannelDialog(title, hint) {
+  return new Promise((resolve) => {
+    const dlg = mfEl("dialog", { className: "mf-dlg pick-dlg" });
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
+    dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
+    const filter = mfEl("input", { type: "search", placeholder: "Find a channel or server", autocomplete: "off" });
+    const list = mfEl("div", { className: "pick-list" });
+    const draw = () => {
+      const q = filter.value.trim().toLowerCase().replace(/^#/, "");
+      list.textContent = "";
+      for (const id of S.order) {
+        const s = S.servers.get(id);
+        const chs = s.chOrder.filter((ch) => !q || s.channels.get(ch).name.includes(q) || s.name.toLowerCase().includes(q));
+        if (!chs.length) continue;
+        list.append(mfEl("div", { className: "pick-server", textContent: s.name }));
+        for (const ch of chs) {
+          const c = s.channels.get(ch);
+          const b = mfEl("button", { type: "button", className: "pick-ch" }, mfEl("span", { className: "hash", textContent: c.plain ? "🔓" : "#" }), mfEl("span", { textContent: c.name }));
+          if (S.current === s.id && s.current === ch) b.append(mfEl("small", { textContent: " (here)" }));
+          b.onclick = () => finish({ s, chId: ch });
+          list.append(b);
+        }
+      }
+      if (!list.childElementCount) list.append(mfEl("p", { className: "muted", textContent: "No channels match." }));
+      emojify(list);
+    };
+    filter.oninput = draw;
+    filter.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); const b = list.querySelector("button"); if (b) b.click(); } };
+    const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
+    cancel.onclick = () => finish(null);
+    dlg.append(mfEl("h3", { textContent: title }), hint ? mfEl("p", { className: "muted", textContent: hint }) : null, filter, list, mfEl("div", { className: "row end" }, cancel));
+    document.body.append(dlg);
+    draw();
+    dlg.showModal();
+    filter.focus();
+  });
+}
+async function forwardFlow(s, m) {
+  if (m.local) return;
+  const src = whereOf(s, m), srcChan = s.channels.get(src.ch);
+  if (!srcChan) return;
+  const pick = await pickChannelDialog("Forward message", `${m.n}: ${snippet(m, 80)}`);
+  if (!pick) return;
+  const dst = pick.s, dstChan = dst.channels.get(pick.chId);
+  if (!dstChan) return;
+  if (!srcChan.plain && dstChan.plain && !(await confirmBox({ title: `Forward into #${dstChan.name}?`, text: "That channel is NOT encrypted: anyone with the site's public key can read what you forward there.", ok: "Forward anyway" }))) return;
+  if (!(await ensureName())) return;
+  if (m.files.length) toast("Forwarding…");
+  try {
+    let files = [], lost = 0;
+    if (m.files.length) ({ files, lost } = await reuploadFiles(s, m.files, dst, dstChan));
+    const fw = { ch: srcChan.name, n: m.n, at: m.at };
+    if (src.tn) fw.tn = src.tn;
+    if (dst === s) { fw.cid = src.ch; fw.id = m.id; if (src.th) fw.tid = src.th; }
+    if (lost) fw.lost = lost;
+    let t = m.t || "";
+    if (m.poll) t = "📊 " + m.poll.q + "\n" + m.poll.a.map((x) => "- " + x).join("\n"); // a poll goes as text, without the voting
+    const payload = { k: "msg", t: t.slice(0, MAX_LEN), fw };
+    if (files.length) payload.f = files;
+    if (!payload.t.trim() && !files.length) payload.t = "(the attachments couldn't be forwarded)";
+    await sendEvent(dst, pick.chId, payload);
+    toast(`Forwarded to ${dst !== s ? dst.name + " › " : ""}#${dstChan.name}` + (lost ? ` (${lost} attachment${lost > 1 ? "s" : ""} couldn't be copied)` : ""));
+  } catch (e) { console.error(e); toast("Couldn't forward: " + (e && e.message || e)); }
+}
+
+// ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null}}
+// Votes: {k:"vote", ref: poll message id, answers:[answer indexes]} in the same room; per sender the
+// latest vote (highest row id) from before the end counts; [] takes the vote back.
+const POLL_MAX = 10, POLL_GRACE = 5000; // a vote clicked just before the end may get its row a moment later
+function cleanPoll(p) {
+  if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
+  const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));
+  if (a.length < 2 || a.some((x) => !x)) return null;
+  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null };
+}
+// handleRow / handleThreadRow hook for {k:"vote"}: true when it changed something
+function onVote(box, row, p) {
+  const ref = String(p.ref || ""), sender = String(p.s || "");
+  if (!/^\d{1,18}$/.test(ref) || !sender) return false;
+  const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [];
+  if (!box.votes) box.votes = new Map();
+  let per = box.votes.get(ref);
+  if (!per) { if (box.votes.size > 5000) return false; per = new Map(); box.votes.set(ref, per); }
+  const list = per.get(sender) || [];
+  if (list.length >= 50) list.shift();
+  list.push({ a: answers, rid: Number(row.id), at: row.created_at, n: clean(p.n, 30) || "someone" });
+  list.sort((x, y) => x.rid - y.rid);
+  per.set(sender, list);
+  return true;
+}
+const pollEnded = (poll) => !!poll.end && Date.now() >= poll.end;
+function pollTally(s, box, m, poll) {
+  const counts = poll.a.map(() => 0), voters = poll.a.map(() => []);
+  let total = 0, mine = [];
+  const per = box.votes && box.votes.get(m.id);
+  if (per) for (const [sender, list] of per) {
+    let v = null;
+    for (let i = list.length - 1; i >= 0 && !v; i--) if (!poll.end || new Date(list[i].at).getTime() <= poll.end + POLL_GRACE) v = list[i];
+    if (!v) continue;
+    let a = v.a.filter((i) => i < poll.a.length);
+    if (!poll.multi) a = a.slice(0, 1);
+    if (!a.length) continue;
+    total++;
+    for (const i of a) { counts[i]++; voters[i].push(v.n); }
+    if (sender === s.me) mine = a;
+  }
+  return { counts, voters, total, mine };
+}
+function fmtUntil(ms) {
+  const d = Math.max(0, ms - Date.now()), m = Math.ceil(d / 60000);
+  if (m < 60) return m + "m";
+  if (m < 48 * 60) return Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  return Math.round(m / 1440) + "d";
+}
+const pollTimers = new Map();
+function renderPoll(s, box, m, poll, body, text, log) {
+  const ended = pollEnded(poll);
+  const { counts, voters, total, mine } = pollTally(s, box, m, poll);
+  const card = mfEl("div", { className: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") });
+  const q = mfEl("div", { className: "poll-q" });
+  fillInline(q, poll.q);
+  card.append(mfEl("div", { className: "poll-tag", textContent: "📊 Poll" }), q,
+    mfEl("div", { className: "poll-sub", textContent: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
+  poll.a.forEach((ans, i) => {
+    const pct = total ? Math.round((counts[i] * 100) / total) : 0;
+    const chosen = mine.includes(i);
+    const b = mfEl("button", { type: "button", className: "poll-opt" + (chosen ? " mine" : ""), disabled: ended });
+    const bar = mfEl("span", { className: "poll-bar" });
+    bar.style.width = pct + "%";
+    const lab = mfEl("span", { className: "poll-label" });
+    fillInline(lab, ans);
+    b.append(bar, mfEl("span", { className: "poll-check", textContent: chosen ? "✓" : "" }), lab, mfEl("span", { className: "poll-num", textContent: `${counts[i]} · ${pct}%` }));
+    b.title = voters[i].length ? voters[i].join(", ") : "No votes yet";
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (m.local) return toast("The poll is still being sent"); // the local copy turns into the real one in place, same object
+      const next = poll.multi ? (chosen ? mine.filter((x) => x !== i) : [...mine, i].sort((x, y) => x - y)) : chosen ? [] : [i];
+      castVote(s, m, next);
+    };
+    card.append(b);
+  });
+  const foot = mfEl("div", { className: "poll-foot", textContent: `${total} vote${total === 1 ? "" : "s"}` + (ended ? " · Poll ended" : poll.end ? " · ends in " + fmtUntil(poll.end) : "") });
+  if (mine.length && !ended) {
+    const undo = mfEl("button", { type: "button", className: "link-btn", textContent: "Remove vote" });
+    undo.onclick = (e) => { e.stopPropagation(); castVote(s, m, []); };
+    foot.append(" · ", undo);
+  }
+  card.append(foot);
+  if (text && text.parentNode) { for (const tag of text.querySelectorAll(":scope > .edited")) foot.append(tag); text.replaceWith(card); }
+  else body.append(card);
+  // redraw when it ends (timers past ~24 days would overflow)
+  if (!ended && poll.end && poll.end - Date.now() < 2e9 && !pollTimers.has(m.id)) {
+    pollTimers.set(m.id, setTimeout(() => { pollTimers.delete(m.id); if (m.th) scheduleThreadRender(); else scheduleRender(); }, poll.end - Date.now() + 500));
+  }
+}
+async function castVote(s, m, answers) {
+  try { await sendFor(s, m, { k: "vote", ref: m.id, answers }); }
+  catch (e) { console.error(e); toast("Couldn't vote"); }
+}
+function openPollDialog(k, question) {
+  const thread = k === "thread";
+  const s = thread ? T.s : cur();
+  const t = thread ? curThread() : null;
+  if (!s || (thread ? !t : !s.current)) return;
+  if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
+  const dlg = mfEl("dialog", { className: "mf-dlg poll-dlg" });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  dlg.oncancel = (e) => { e.preventDefault(); close(); };
+  const form = mfEl("form", { noValidate: true });
+  const qIn = mfEl("input", { placeholder: "Ask a question", maxLength: 300, value: question || "", autocomplete: "off" });
+  const answers = mfEl("div", { className: "poll-answers" });
+  const addBtn = mfEl("button", { type: "button", className: "link-btn", textContent: "+ Add an answer" });
+  const err = mfEl("p", { className: "acc-err", hidden: true });
+  const row = (v = "") => {
+    const inp = mfEl("input", { placeholder: "Answer", maxLength: 100, value: v, autocomplete: "off" });
+    const x = mfEl("button", { type: "button", className: "icon-btn", textContent: "✕", title: "Remove this answer" });
+    x.onclick = () => { if (answers.children.length > 2) { x.parentElement.remove(); sync(); } };
+    inp.onkeydown = (e) => { if (e.key === "Enter" && inp.value.trim() && inp.parentElement === answers.lastElementChild && answers.children.length < POLL_MAX) { e.preventDefault(); addBtn.click(); } };
+    answers.append(mfEl("div", { className: "poll-answer" }, inp, x));
+    return inp;
+  };
+  const sync = () => {
+    addBtn.hidden = answers.children.length >= POLL_MAX;
+    for (const b of answers.querySelectorAll(".icon-btn")) b.disabled = answers.children.length <= 2;
+  };
+  addBtn.onclick = () => { row().focus(); sync(); };
+  row(); row(); sync();
+  const dur = mfEl("select", { className: "mf-select" });
+  for (const [v, label] of [[0, "Never ends"], [1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "24 hours"], [72, "3 days"], [168, "1 week"]]) dur.append(mfEl("option", { value: String(v), textContent: label }));
+  dur.value = "24";
+  const multi = mfEl("input", { type: "checkbox" });
+  const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
+  cancel.onclick = close;
+  form.append(
+    mfEl("h3", { textContent: "Create a poll" }),
+    mfEl("label", { className: "acc-field" }, mfEl("span", { textContent: "Question" }), qIn),
+    mfEl("div", { className: "acc-field" }, mfEl("span", { textContent: "Answers (2 to 10)" }), answers, addBtn),
+    mfEl("label", { className: "acc-field poll-dur" }, mfEl("span", { textContent: "Ends after" }), dur),
+    mfEl("label", { className: "check" }, multi, mfEl("span", { textContent: "Allow more than one answer" })),
+    err,
+    mfEl("div", { className: "row end" }, cancel, mfEl("button", { className: "primary", type: "submit", textContent: "Post poll" })),
+  );
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const q = clean(qIn.value, 300);
+    const a = [...answers.querySelectorAll("input")].map((i) => clean(i.value, 100)).filter(Boolean);
+    const say = (msg) => { err.textContent = msg; err.hidden = false; };
+    if (!q) return say("Write a question.");
+    if (a.length < 2) return say("A poll needs at least two answers.");
+    if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) return say("Two answers are the same.");
+    if (!(await ensureName())) return;
+    const hours = Number(dur.value);
+    const poll = { q, a, multi: multi.checked, end: hours ? Date.now() + hours * 3600e3 : null };
+    close();
+    const t2 = thread ? curThread() : null;
+    if (thread ? t2 !== t : (cur() !== s || !s.current)) return toast("The channel changed, poll not sent");
+    sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: "📊 " + q, poll });
+  };
+  dlg.append(form);
+  document.body.append(dlg);
+  dlg.showModal();
+  (qIn.value ? answers.querySelector("input") : qIn).focus();
+}
+
+// ---- 6. YouTube and video embeds (click to play; nothing loads from YouTube or a video host before that)
+const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/ogg", "video/quicktime"]);
+const isVideo = (f) => VIDEO_TYPES.has(f.type);
+const YT_RE = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i;
+const VIDEO_URL = /\.(mp4|webm|m4v|mov|ogv)$/i;
+const urlsIn = (t) => String(t || "").match(/https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g) || [];
+function ytStart(url) {
+  const m = url.match(/[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?/);
+  return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+}
+const ytPlaying = new Set();  // msg id + video: clicked; after a redraw it stays a player (paused at the start)
+const videoEls = new Map();   // key -> wrapper with a <video>: re-used on redraw, so playback goes on
+function keepVideo(key, el) {
+  videoEls.set(key, el);
+  if (videoEls.size > 40) for (const [k, v] of videoEls) { if (videoEls.size <= 40) break; if (!v.isConnected) videoEls.delete(k); }
+}
+function renderEmbeds(m, body) {
+  const seen = new Set(), wrap = mfEl("div", { className: "embeds" }), key = m.cn || m.id; // cn: same key before and after the local copy turns real
+  for (const u of urlsIn(m.t)) {
+    if (seen.size >= 4 || seen.has(u)) continue;
+    const yt = u.match(YT_RE);
+    if (yt) { seen.add(u); wrap.append(ytEmbed(key + "|" + yt[1], yt[1], ytStart(u), u)); continue; }
+    let p;
+    try { p = new URL(u); } catch { continue; }
+    if (VIDEO_URL.test(p.pathname)) { seen.add(u); wrap.append(linkVideo(key + "|" + u, u, p)); }
+  }
+  if (wrap.childElementCount) body.append(wrap);
+}
+function ytEmbed(key, vid, start, url) {
+  const box = mfEl("div", { className: "yt" });
+  const play = (auto) => {
+    box.textContent = "";
+    const f = mfEl("iframe", { title: "YouTube video", allowFullscreen: true, referrerPolicy: "strict-origin-when-cross-origin" });
+    f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.src = `https://www.youtube-nocookie.com/embed/${vid}?rel=0${auto ? "&autoplay=1" : ""}${start ? "&start=" + start : ""}`;
+    box.append(f);
+  };
+  if (ytPlaying.has(key)) { play(false); return box; }
+  const b = mfEl("button", { type: "button", className: "yt-thumb", title: "Play here (loads the video from youtube-nocookie.com)" });
+  const img = mfEl("img", { alt: "YouTube video", loading: "lazy", referrerPolicy: "no-referrer", src: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` });
+  img.onerror = () => img.remove();
+  b.append(img, mfEl("span", { className: "yt-play", textContent: "▶" }), mfEl("span", { className: "yt-label", textContent: "YouTube" }));
+  b.onclick = (e) => { e.stopPropagation(); ytPlaying.add(key); play(true); };
+  box.append(b);
+  return box;
+}
+function videoBox(key, label, getSrc) {
+  if (videoEls.has(key)) return videoEls.get(key);
+  const box = mfEl("div", { className: "vid" });
+  const b = mfEl("button", { type: "button", className: "vid-start" }, mfEl("span", { className: "yt-play", textContent: "▶" }), mfEl("span", { className: "vid-name", textContent: label }));
+  b.onclick = async (e) => {
+    e.stopPropagation();
+    b.disabled = true; b.classList.add("busy");
+    try {
+      const v = mfEl("video", { controls: true, autoplay: true, playsInline: true, preload: "metadata" });
+      v.src = await getSrc();
+      box.textContent = "";
+      box.append(v);
+      keepVideo(key, box);
+    } catch (err) { console.error(err); b.disabled = false; b.classList.remove("busy"); b.lastChild.textContent = "⚠ couldn't load " + label; }
+  };
+  box.append(b);
+  return box;
+}
+function linkVideo(key, url, p) {
+  const name = decodeURIComponent(p.pathname.split("/").pop() || "video");
+  return videoBox("u:" + key, `${name} · ${p.hostname}`, async () => url);
+}
+// renderFiles hook: an uploaded video (decrypted to a blob: URL like images)
+function videoFile(s, f) { return videoBox("f:" + f.p, `${f.name} · ${fmtSize(f.size)}`, () => fileUrl(s, f)); }
+
+// ---- messageMenu hook
+function msgMenuExtras(s, m) {
+  if (m.local || /^local:/.test(m.id)) return [];
+  const w = whereOf(s, m);
+  const isSaved = savedMsgs.has(s.id, m.id);
+  return [
+    { label: "Copy message link", icon: "🔗", run: () => copy(msgLinkUrl(s.id, w.ch, m.id, w.th), "Message link copied. It only works for people in this server") },
+    { label: "Forward", icon: "↪", run: () => forwardFlow(s, m) },
+    { label: isSaved ? "Remove from saved" : "Save message", icon: "🔖", run: () => toggleSaved(s, m) },
+  ];
+}
+
+// ---- side panels (saved, inbox, search) over the top right of the chat
+function closePanel() { const p = $("mfPanel"); if (p) p.remove(); }
+function openPanel(kind, title, btn) {
+  const old = $("mfPanel");
+  if (old && old.dataset.kind === kind) { closePanel(); return null; }
+  closePanel();
+  const x = mfEl("button", { type: "button", className: "icon-btn", textContent: "✕", title: "Close" });
+  x.setAttribute("aria-label", "Close");
+  x.onclick = closePanel;
+  const head = mfEl("div", { className: "mf-head" }, mfEl("b", { textContent: title }), mfEl("span", { className: "spacer" }));
+  const body = mfEl("div", { className: "mf-body" });
+  const p = mfEl("div", { className: "mf-panel", id: "mfPanel" }, head, body);
+  p.dataset.kind = kind;
+  p._btn = btn;
+  p._head = head; p._body = body;
+  $("log").parentElement.append(p);
+  head.append(x);
+  return p;
+}
+function fmtWhen(at) { const d = new Date(at); return isNaN(d) ? "" : d.toDateString() === new Date().toDateString() ? fmtTime(d) : d.toLocaleDateString() + " " + fmtTime(d); }
+// one row in a panel: where · who · when, the snippet; click → jump
+function panelItem({ where, who, when, text, tag, unread, onJump, onRemove }) {
+  const it = mfEl("div", { className: "mf-item" + (unread ? " unread" : "") });
+  const top = mfEl("div", { className: "mf-where" }, mfEl("span", { textContent: where }), tag ? mfEl("span", { className: "mf-tag", textContent: tag }) : null, mfEl("span", { className: "spacer" }), mfEl("span", { className: "mf-when", textContent: when }));
+  const txt = mfEl("div", { className: "mf-text" }, who ? mfEl("b", { textContent: who + " " }) : null, text);
+  it.append(top, txt);
+  if (onJump) { it.classList.add("link"); it.tabIndex = 0; it.onclick = onJump; it.onkeydown = (e) => { if (e.key === "Enter") onJump(); }; }
+  if (onRemove) {
+    const x = mfEl("button", { type: "button", className: "icon-btn mf-x", textContent: "✕", title: "Remove" });
+    x.onclick = (e) => { e.stopPropagation(); onRemove(); };
+    it.append(x);
+  }
+  emojify(it);
+  return it;
+}
+
+// ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.
+// An entry is {sv: server id, ch, id, th?, at, ts, iv, ct}: ids in the clear (they mean nothing without
+// the secret), and who/what/where sealed with that server's key, so the account database never sees
+// the text. Signing in moves the browser's list into the account.
+const SAVED_KEY = "saved", SAVED_LOCAL = "hive-saved", SAVED_MAX = 300;
+const savedMsgs = {
+  items: [], src: "", gen: 0, timer: 0, saving: Promise.resolve(), loading: null,
+  clean(l) {
+    if (!Array.isArray(l)) return [];
+    const seen = new Set();
+    return l.filter((x) => x && /^[0-9a-f]{64}$/.test(x.sv) && ID_RE.test(x.ch) && /^\d{1,18}$/.test(x.id) && (!x.th || ID_RE.test(x.th))
+      && typeof x.iv === "string" && typeof x.ct === "string" && x.ct.length < 4000 && !seen.has(x.sv + x.id) && seen.add(x.sv + x.id)).slice(0, SAVED_MAX);
+  },
+  has(sv, id) { return this.items.some((x) => x.sv === sv && x.id === id); },
+  load() {
+    if (this.loading) return this.loading;
+    const g = ++this.gen;
+    const p = this.loading = (async () => {
+      const local = this.clean(store.json(SAVED_LOCAL, []));
+      if (!account.token) { this.items = local; this.src = "local"; return; }
+      try {
+        const v = await accountRpc("hive_get", { p_token: account.token, p_key: SAVED_KEY });
+        if (g !== this.gen) return;
+        const remote = this.clean(v);
+        this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
+        this.src = "account";
+        if (local.length) { store.del(SAVED_LOCAL); this.save(); }
+      } catch (e) { console.error(e); if (g === this.gen) { this.items = local; this.src = "local"; } }
+    })().finally(() => { if (this.loading === p) this.loading = null; savedChanged(); });
+    return p;
+  },
+  reload() { clearTimeout(this.timer); this.loading = null; this.items = []; this.src = ""; this.load(); },
+  save() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      const l = this.items.slice(0, SAVED_MAX);
+      if (this.src !== "account" || !account.token) { store.set(SAVED_LOCAL, JSON.stringify(l)); return; }
+      const token = account.token;
+      this.saving = this.saving.then(() => accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: l })).catch((e) => {
+        console.error(e);
+        toast("Couldn't save to your account, kept in this browser: " + e.message);
+        store.set(SAVED_LOCAL, JSON.stringify(l));
+      });
+    }, 300);
+  },
+};
+function savedChanged() { const p = $("mfPanel"); if (p && p.dataset.kind === "saved") drawSaved(p); }
+async function toggleSaved(s, m) {
+  if (!savedMsgs.src) await savedMsgs.load();
+  const i = savedMsgs.items.findIndex((x) => x.sv === s.id && x.id === m.id);
+  if (i >= 0) { savedMsgs.items.splice(i, 1); toast("Removed from saved"); }
+  else {
+    const w = whereOf(s, m), c = s.channels.get(w.ch);
+    const sealed = await seal(s.key, "hive/saved/" + s.id, { n: m.n, t: snippet(m, 200), cn: c ? c.name : "", tn: w.tn || "" });
+    savedMsgs.items.unshift({ sv: s.id, ch: w.ch, id: m.id, th: w.th || undefined, at: m.at, ts: Date.now(), ...sealed });
+    if (savedMsgs.items.length > SAVED_MAX) savedMsgs.items.length = SAVED_MAX;
+    toast(account.token ? "Saved. Find it under 🔖" : "Saved in this browser. Sign in to keep saved messages on all your devices");
+  }
+  savedMsgs.save();
+  savedChanged();
+}
+function openSaved() {
+  const p = openPanel("saved", "Saved messages", $("savedBtn"));
+  if (!p) return;
+  drawSaved(p);
+  savedMsgs.load();
+}
+async function drawSaved(p) {
+  const body = p._body, gen = (p._gen = (p._gen || 0) + 1);
+  const items = savedMsgs.items.slice();
+  const out = [];
+  for (const x of items) {
+    const s = S.servers.get(x.sv);
+    let d = null;
+    if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
+    const remove = () => { const i = savedMsgs.items.indexOf(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); };
+    if (!s || !d) { out.push(panelItem({ where: s ? s.name : "A server you're not in (any more)", text: "", when: fmtWhen(x.at), onRemove: remove })); continue; }
+    const c = s.channels.get(x.ch);
+    out.push(panelItem({
+      where: `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}${d.tn ? " › " + clean(d.tn, 100) : ""}`, who: clean(d.n, 30), text: clean(d.t, 200), when: fmtWhen(x.at),
+      onJump: () => jumpToMessage(x.sv, x.ch, x.id, x.th), onRemove: remove,
+    }));
+  }
+  if (gen !== p._gen) return;
+  body.textContent = "";
+  const note = !savedMsgs.src ? "Loading…" : !account.token ? "Saved in this browser only. Sign in (⚙ → Sign in) to keep them on all your devices." : "";
+  if (note) body.append(mfEl("p", { className: "mf-note", textContent: note }));
+  if (!out.length && savedMsgs.src) body.append(mfEl("p", { className: "mf-empty", textContent: "Nothing saved yet. Right-click a message → Save message." }));
+  body.append(...out);
+}
+
+// ---- 9. inbox: @mentions of you, @everyone/@here and replies to your messages, from everything
+// loaded in this session; opening it also loads the newest ~200 messages of every channel
+const INBOX_READ = "hive-inbox-read";
+if (!store.get(INBOX_READ)) store.set(INBOX_READ, new Date().toISOString()); // first run: start from now
+function inboxItems() {
+  const out = [];
+  const scan = (s, chId, box, t) => {
+    for (const m of box.rows) {
+      if (m.deleted || m.local || m.s === s.me) continue;
+      let kind = null;
+      if (m.t && mentionsMe(m.t)) kind = EVERYONE_RE.test(m.t) && !mentionsMe(m.t.replace(EVERYONE_RE, "$1")) ? "@everyone" : "mention";
+      if (!kind && m.re) { const o = box.byId.get(m.re); if (o && o.s === s.me) kind = "reply"; }
+      if (kind) out.push({ s, chId, m, kind, t });
+    }
+  };
+  for (const s of S.servers.values()) {
+    for (const [chId, box] of s.msgs) if (s.channels.has(chId)) scan(s, chId, box, null);
+    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && s.channels.has(t.chId)) scan(s, t.chId, t.box, t);
+  }
+  return out.sort((a, b) => (a.m.at < b.m.at ? 1 : -1)).slice(0, 150);
+}
+let inboxTimer = 0;
+function inboxSoon() { clearTimeout(inboxTimer); inboxTimer = setTimeout(renderInboxBadge, 600); }
+function renderInboxBadge() {
+  const read = store.get(INBOX_READ) || "";
+  const n = inboxItems().filter((x) => x.m.at > read).length;
+  const b = $("inboxBadge");
+  b.hidden = !n;
+  b.textContent = n > 99 ? "99+" : String(n);
+  $("inboxBtn").title = n ? `Inbox: ${n} new mention${n > 1 ? "s" : ""} or repl${n > 1 ? "ies" : "y"}` : "Inbox: mentions and replies";
+  const p = $("mfPanel");
+  if (p && p.dataset.kind === "inbox") drawInbox(p);
+}
+function openInbox() {
+  const p = openPanel("inbox", "Inbox", $("inboxBtn"));
+  if (!p) return;
+  const mark = mfEl("button", { type: "button", className: "link-btn", textContent: "Mark all read" });
+  mark.onclick = () => { store.set(INBOX_READ, new Date().toISOString()); renderInboxBadge(); };
+  p._head.insertBefore(mark, p._head.lastChild);
+  drawInbox(p);
+  scanAllChannels(p);
+}
+async function scanAllChannels(p) {
+  p._scanning = true;
+  drawInbox(p);
+  await Promise.all([...S.servers.values()].map(async (s) => {
+    for (const ch of s.chOrder.slice()) {
+      if (!$("mfPanel")) return;
+      if (!boxFor(s, ch).loaded && s.channels.has(ch)) { await loadChannel(s, ch); inboxSoon(); }
+    }
+  }));
+  p._scanning = false;
+  renderInboxBadge();
+}
+function drawInbox(p) {
+  const body = p._body, read = store.get(INBOX_READ) || "";
+  body.textContent = "";
+  if (p._scanning) body.append(mfEl("p", { className: "mf-note", textContent: "Checking all your channels…" }));
+  const items = inboxItems();
+  if (!items.length && !p._scanning) body.append(mfEl("p", { className: "mf-empty", textContent: "No mentions or replies yet." }));
+  for (const x of items) {
+    const c = x.s.channels.get(x.chId);
+    body.append(panelItem({
+      where: `${x.s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`, who: x.m.n, text: snippet(x.m, 160), when: fmtWhen(x.m.at),
+      tag: x.kind, unread: x.m.at > read, onJump: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null),
+    }));
+  }
+}
+
+// ---- 10. search: the whole server (every channel, plus open threads), loaded + fetched history.
+// Filters: from:<name> in:#channel has:image|file|link|gif|poll|video|embed before:/after:/during:YYYY-MM-DD
+// mentions:<name>, and free text (every word must match). "quotes" keep spaces: from:"Ivo P"
+const SEARCH_HAS = ["image", "file", "link", "gif", "poll", "video", "embed"];
+function parseSearch(q) {
+  const f = { from: [], in: [], has: [], mentions: [], before: null, after: null, words: [] };
+  const day = (v) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v); if (!m) return null; const d = new Date(+m[1], +m[2] - 1, +m[3]); return isNaN(d) ? null : d; };
+  for (const m of q.matchAll(/(\w+):(?:"([^"]*)"|(\S+))|"([^"]*)"|(\S+)/g)) {
+    const key = (m[1] || "").toLowerCase(), val = (m[2] ?? m[3] ?? "").trim();
+    if (key === "from" && val) f.from.push(val.replace(/^@/, "").toLowerCase());
+    else if (key === "in" && val) f.in.push(val.replace(/^#/, "").toLowerCase());
+    else if (key === "has" && SEARCH_HAS.includes(val.toLowerCase())) f.has.push(val.toLowerCase());
+    else if (key === "mentions" && val) f.mentions.push(val.replace(/^@/, "").toLowerCase());
+    else if ((key === "before" || key === "after" || key === "during" || key === "on") && day(val)) {
+      const d = day(val), next = new Date(d); next.setDate(d.getDate() + 1);
+      if (key === "before") f.before = d;
+      else if (key === "after") f.after = next;
+      else { f.after = d; f.before = next; }
+    } else { const w = (m[4] ?? m[0]).trim().toLowerCase(); if (w) f.words.push(w); }
+  }
+  return f;
+}
+function msgHas(m, what) {
+  const urls = urlsIn(m.t), files = m.files || [];
+  if (what === "image") return files.some(isImage) || gifUrlsIn(m.t).length > 0;
+  if (what === "file") return files.some((x) => !isImage(x));
+  if (what === "link") return urls.length > 0;
+  if (what === "gif") return gifUrlsIn(m.t).length > 0 || files.some((x) => x.type === "image/gif");
+  if (what === "poll") return !!m.poll;
+  if (what === "video") return files.some(isVideo) || urls.some((u) => YT_RE.test(u) || VIDEO_URL.test(u.split(/[?#]/)[0]));
+  if (what === "embed") return urls.some((u) => YT_RE.test(u));
+  return false;
+}
+function searchMatch(f, m, chName) {
+  if (m.deleted || m.local) return false;
+  const name = m.n.toLowerCase(), text = (m.t || "").toLowerCase();
+  if (f.from.length && !f.from.some((x) => name.includes(x))) return false;
+  if (f.in.length && !f.in.some((x) => chName === x || chName.startsWith(x))) return false;
+  if (f.has.some((h) => !msgHas(m, h))) return false;
+  if (f.mentions.length && !f.mentions.some((x) => text.includes("@" + x))) return false;
+  const at = new Date(m.at);
+  if (f.before && !(at < f.before)) return false;
+  if (f.after && !(at >= f.after)) return false;
+  const hay = text + " " + name + " " + (m.files || []).map((x) => x.name.toLowerCase()).join(" ") + (m.poll ? " " + m.poll.a.join(" ").toLowerCase() : "");
+  return f.words.every((w) => hay.includes(w));
+}
+function openSearchPanel(prefill) {
+  const s = cur();
+  if (!s) return;
+  const p = openPanel("search", "Search " + s.name, $("searchBtn"));
+  if (!p) return;
+  p._server = s.id;
+  const input = mfEl("input", { type: "search", className: "mf-search", placeholder: "Search  (from: in:#channel has:image before:2026-01-31 …)", value: prefill ?? S.lastSearch ?? "", autocomplete: "off" });
+  const help = mfEl("div", { className: "mf-help" });
+  for (const tip of ["from:", "in:#", "has:image", "has:file", "has:link", "has:gif", "has:poll", "has:video", "mentions:", "before:", "after:", "during:"]) {
+    const b = mfEl("button", { type: "button", className: "mf-chip", textContent: tip });
+    b.onclick = () => {
+      const v = input.value;
+      input.value = v + (v && !/\s$/.test(v) ? " " : "") + (/^(before|after|during):$/.test(tip) ? tip + new Date().toISOString().slice(0, 10) + " " : tip);
+      input.focus(); run();
+    };
+    help.append(b);
+  }
+  const status = mfEl("div", { className: "mf-note" });
+  const results = mfEl("div", { className: "mf-results" });
+  const more = mfEl("button", { type: "button", className: "link-btn", textContent: "Search older messages too" });
+  p._body.append(input, help, status, results, more);
+  let timer = 0;
+  const run = () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    S.lastSearch = q;
+    results.textContent = "";
+    const pending = s.chOrder.some((ch) => !boxFor(s, ch).loaded);
+    more.hidden = !s.chOrder.some((ch) => boxFor(s, ch).more);
+    if (!q) { status.textContent = pending ? "Loading channels…" : "Type to search every channel in this server."; return; }
+    const f = parseSearch(q), hits = [];
+    for (const ch of s.chOrder) {
+      const c = s.channels.get(ch), box = boxFor(s, ch);
+      for (const m of box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch, c, t: null });
+    }
+    if (s.thr) for (const t of s.thr.byId.values()) {
+      const c = s.channels.get(t.chId);
+      if (t.stub || t.lost || !c) continue;
+      for (const m of t.box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch: t.chId, c, t });
+    }
+    hits.sort((a, b) => (a.m.at < b.m.at ? 1 : -1));
+    status.textContent = `${hits.length} result${hits.length === 1 ? "" : "s"}` + (hits.length > 100 ? " (newest 100 shown)" : "") + (pending ? " · still loading channels…" : "");
+    for (const h of hits.slice(0, 100)) {
+      results.append(panelItem({
+        where: "#" + h.c.name + (h.t ? " › " + h.t.name : ""), who: h.m.n, text: snippet(h.m, 160), when: fmtWhen(h.m.at),
+        onJump: () => jumpToMessage(s.id, h.ch, h.m.id, h.t ? h.t.id : null),
+      }));
+    }
+  };
+  p._run = run;
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(run, 200); };
+  input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } };
+  more.onclick = async () => {
+    more.disabled = true; more.textContent = "Loading older messages…";
+    for (const ch of s.chOrder) if (boxFor(s, ch).more) await loadOlder(s, ch);
+    more.disabled = false; more.textContent = "Search older messages too";
+    run();
+  };
+  run();
+  input.focus();
+  (async () => {
+    for (const ch of s.chOrder.slice()) if (!boxFor(s, ch).loaded && s.channels.has(ch)) await loadChannel(s, ch);
+    if ($("mfPanel") === p) run();
+  })();
+}
+
+// ---- wiring (called from main once both composers are set up)
+function wireMsgExtras() {
+  wrapComposer("main");
+  wrapComposer("thread");
+  $("savedBtn").onclick = openSaved;
+  $("inboxBtn").onclick = openInbox;
+  // message links: jump inside the app instead of navigating
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    const l = a && parseMsgLink(a.href);
+    if (!l) return;
+    e.preventDefault();
+    jumpToLink(l);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !$("mfPanel") || menuEl || document.querySelector("dialog[open]")) return;
+    if (e.target.closest && e.target.closest("textarea") && !e.target.closest("#mfPanel")) return;
+    e.preventDefault(); closePanel();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const p = $("mfPanel");
+    if (!p || p.contains(e.target) || (p._btn && p._btn.contains(e.target)) || (e.target.closest && e.target.closest(".ctx, dialog"))) return;
+    closePanel();
+  }, true);
+  // a search panel belongs to its server
+  setInterval(() => { const p = $("mfPanel"); if (p && p.dataset.kind === "search" && p._server !== S.current) closePanel(); }, 1000);
+  // sign in / out: the saved list follows the account
+  const aSet = account.set, aClear = account.clear;
+  account.set = function (...a) { aSet.apply(this, a); savedMsgs.reload(); };
+  account.clear = function (...a) { aClear.apply(this, a); savedMsgs.reload(); };
+  savedMsgs.load();
+  const keep = () => { stashDraft("main"); stashDraft("thread"); };
+  addEventListener("pagehide", keep);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
+  updatePreview("main"); updatePreview("thread");
+  renderInboxBadge();
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { parseMsgLink, msgLinkUrl, jumpToMessage, savedMsgs, inboxItems, parseSearch, slashCommand, cleanPoll, pollTally, sendEvent, boxFor });
+}
+// ---------- end of messaging extras ----------
+
 // ---------- boot ----------
 async function main() {
   renderMe();
@@ -4653,6 +5647,7 @@ async function main() {
     catch (err) { console.error(err); toast(/upload|set up|too many messages/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
+  wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
 
   const back = () => {
     if (document.hidden) return;
@@ -4669,6 +5664,8 @@ async function main() {
   window.addEventListener("focus", back);
   window.addEventListener("online", back);
   window.addEventListener("hashchange", () => {
+    const ml = msgLinkFromHash();
+    if (ml) { clearHash(); jumpToLink(ml); return; }
     const sec = secretFrom(location.hash);
     const s = cur();
     if (!sec) return;
@@ -4687,7 +5684,8 @@ async function main() {
   saveServers();
 
   const hashSecret = location.hash.length > 1 ? secretFrom(location.hash) : null;
-  if (location.hash.length > 1 && !hashSecret) toast("That invite link is incomplete");
+  const hashMsg = msgLinkFromHash(); // a message link (#msg=…), not an invite
+  if (location.hash.length > 1 && !hashSecret && !hashMsg) toast("That invite link is incomplete");
   if (hashSecret) {
     const known = [...S.servers.values()].find((s) => s.secret === hashSecret);
     if (known) await openServer(known.id);
@@ -4698,6 +5696,7 @@ async function main() {
     else if (S.order.length) await openServer(S.order[0]);
     else renderAll();
   }
+  if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
 }
 
 main();
