@@ -331,6 +331,29 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .ctx .emojis button:hover { background: var(--hover); color: inherit; }
 .ctx .emojis.grid { max-width: 260px; }
 
+/* full emoji picker (composer + reactions) */
+.ctx.picker { width: min(360px, calc(100vw - 16px)); height: min(430px, calc(100dvh - 16px)); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.ctx.picker button { width: auto; padding: 0; justify-content: center; gap: 0; border-radius: 6px; }
+.ctx.picker button:hover, .ctx.picker button:focus-visible { background: var(--hover); color: inherit; }
+.ctx.picker button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.picker .pk-top { display: flex; gap: 6px; align-items: center; padding: 8px 8px 6px; }
+.picker .pk-search { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 10px; font-size: 14px; }
+.picker .pk-skin, .picker .pk-tones button { width: 32px; height: 32px; flex: none; font-size: 20px; line-height: 1; }
+.picker .pk-tones { display: flex; gap: 2px; justify-content: flex-end; padding: 0 8px 6px; }
+.picker .pk-tabs { display: flex; padding: 0 6px 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.picker .pk-tab { flex: 1 0 auto; min-width: 30px; height: 30px; font-size: 18px; line-height: 1; opacity: .5; filter: grayscale(.7); }
+.picker .pk-tab.on { opacity: 1; filter: none; background: var(--active); }
+.picker .pk-body { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 0 6px 6px; overscroll-behavior: contain; }
+.picker .pk-h { position: sticky; top: 0; z-index: 1; background: var(--panel); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 8px 4px 4px; }
+.picker .pk-grid { display: grid; grid-template-columns: repeat(auto-fill, 36px); justify-content: space-between; }
+.picker .pk-e { width: 36px; height: 36px; font-size: 24px; line-height: 1; }
+.picker img.emoji { width: 24px; height: 24px; margin: 0; vertical-align: middle; }
+.picker .pk-tab img.emoji, .picker .pk-skin img.emoji, .picker .pk-tones img.emoji { width: 20px; height: 20px; }
+.picker .pk-foot { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker .pk-foot img.emoji { flex: none; }
+.picker .pk-loading { padding: 32px 12px; text-align: center; color: var(--muted); }
+@media (hover: none) { .picker .pk-foot { display: none; } }
+
 /* dialogs */
 dialog {
   border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);

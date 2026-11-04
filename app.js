@@ -30,15 +30,14 @@ const HISTORY = 200;
 const GROUP_MS = 5 * 60 * 1000;
 const PLAIN_IV = "plaintext";
 const QUICK = ["👍", "❤️", "😂", "😭", "🔥", "💀"];
-const EMOJI = ["👍", "👎", "❤️", "😂", "😭", "🔥", "💀", "🥀", "🙏", "✌️", "😮", "😡", "🤔", "👀", "✅", "❌", "🎉", "💯", "🐝", "🍯", "😔", "🫩", "🧠", "🤫"];
-const EMOJI_SET = new Set(EMOJI);
-// bigger set for the composer's emoji button (inserting text, so anything goes)
-const PICKER = [
+// only used when the full emoji list (emojibase-data, loaded from jsDelivr) can't be fetched
+const FALLBACK_EMOJI = [
   "😀", "😁", "😂", "🤣", "😭", "🥲", "😅", "😊", "😍", "🥰", "😘", "😎", "🤓", "🤔", "🤨", "😐", "🙄", "😏", "😬", "😮",
   "😱", "😳", "🥺", "😢", "😤", "😡", "🤬", "🤯", "😴", "🤤", "🤢", "🤮", "🥵", "🥶", "😈", "💀", "☠️", "👻", "🤡", "💩",
   "👍", "👎", "👌", "✌️", "🤞", "🤙", "👋", "👏", "🙌", "🙏", "💪", "🫡", "🫶", "👀", "🧠", "🫩", "🤫", "🤧", "🥀", "💔",
   "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "💯", "🔥", "✨", "⭐", "🎉", "🎊", "✅", "❌", "⚠️", "❓", "❗", "💤",
   "🐝", "🍯", "🌻", "🐶", "🐱", "🐸", "🦆", "🍕", "🍔", "🍟", "🌮", "🍺", "☕", "🎮", "💻", "📱", "🖨️", "📦", "🚀", "🏆",
+  "😔", "😮", "✌️", "💯",
 ];
 const MAX_FILE = 10 * 1024 * 1024;
 const MAX_FILES = 10;
@@ -241,6 +240,7 @@ const S = {
   sound: store.get("hive-sound") !== "0",
   theme: store.get("hive-theme") || "system",
   emoji: store.get("hive-emoji") || "native",   // native | apple | twitter
+  emojiMine: store.get("hive-emoji-mode") === "mine", // true: ignore each sender's style, use S.emoji everywhere
 };
 
 // ---------- emoji packs ----------
@@ -249,40 +249,125 @@ const EMOJI_PACKS = {
   apple: { label: "iOS", base: "https://cdn.jsdelivr.net/npm/emoji-datasource-apple@16.0.0/img/apple/64/" },
   twitter: { label: "Discord (Twemoji)", base: "https://cdn.jsdelivr.net/npm/emoji-datasource-twitter@16.0.0/img/twitter/64/" },
 };
-const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
-const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|️|‍|\s)+$/u;
+const PACK_KEYS = new Set(Object.keys(EMOJI_PACKS));
+const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
+const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
+const ONE_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component})+$/u;
 const graphemes = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
-function emojiImg(ch, base) {
-  const cps = [...ch].map((c) => c.codePointAt(0).toString(16));
+// The style a message's own text is drawn in: the sender's (payload `es`), unless the viewer picked
+// "always use my emoji style" or the message is older than `es` (then the viewer's style).
+function msgPack(m) { return !S.emojiMine && m && m.es ? m.es : S.emoji; }
+// "👍️" and "👍" are the same emoji: drop a trailing VS16 after characters that are emoji by default
+function normEmoji(e) {
+  const cps = [...e];
+  return cps.length === 2 && cps[1] === "\uFE0F" && /\p{Emoji_Presentation}/u.test(cps[0]) ? cps[0] : e;
+}
+// exactly one emoji (incl. ZWJ sequences, flags, keycaps, skin tones), normalized, or null
+function oneEmoji(e) {
+  if (typeof e !== "string" || !e || e.length > 32 || !ONE_EMOJI.test(e) || !EMOJI_TEST.test(e)) return null;
+  if (graphemes) { let n = 0; for (const _ of graphemes.segment(e)) if (++n > 1) return null; }
+  return normEmoji(e);
+}
+// Can this system's fonts draw emoji e? Windows 10's Segoe UI Emoji, for one, stops at Unicode 12 and has no
+// flags, so newer emoji come out as empty boxes or as their pieces side by side. Checked with canvas
+// measureText (cheap): a drawable emoji is about as wide as 😀; a box (.notdef) or a split ZWJ sequence /
+// flag isn't. Only when the width matches the box's do we compare pixels. Cached per emoji, and in
+// sessionStorage (the first measurement of an emoji costs ~0.4 ms of font fallback lookup).
+const FALLBACK_BASE = EMOJI_PACKS.twitter.base; // images for emoji the system can't draw (Twemoji: the most neutral)
+const PACK_BASES = Object.values(EMOJI_PACKS).map((p) => p.base).filter(Boolean);
+let drawable = null, drawableSave = 0, probe = null;
+function canDraw(e) {
+  if (!drawable) {
+    drawable = new Map();
+    try { for (const [k, v] of Object.entries(JSON.parse(sessionStorage.getItem("hive-emoji-drawable")) || {})) drawable.set(k, v === 1); } catch {}
+  }
+  let ok = drawable.get(e);
+  if (ok !== undefined) return ok;
+  try {
+    if (!probe) {
+      const c = document.createElement("canvas"); c.width = c.height = 32;
+      const ctx = c.getContext("2d", { willReadFrequently: true });
+      ctx.font = "20px " + getComputedStyle(document.body).fontFamily;
+      ctx.textBaseline = "top";
+      const pixels = (s) => { ctx.clearRect(0, 0, 32, 32); ctx.fillText(s, 0, 4); return ctx.getImageData(0, 0, 32, 32).data.join(); };
+      const box = "\u0378"; // unassigned forever, so it's always the "missing glyph" box
+      probe = { ctx, pixels, box, ref: ctx.measureText("😀").width, boxW: ctx.measureText(box).width, boxPx: null, blank: null };
+    }
+    const w = probe.ctx.measureText(e).width;
+    ok = w >= probe.ref * 0.75 && w <= probe.ref * 1.3;
+    if (ok && Math.abs(w - probe.boxW) < 0.5) {
+      if (probe.boxPx == null) { probe.boxPx = probe.pixels(probe.box); probe.blank = probe.pixels(""); }
+      const px = probe.pixels(e);
+      ok = px !== probe.boxPx && px !== probe.blank;
+    }
+  } catch { ok = true; }
+  drawable.set(e, ok);
+  clearTimeout(drawableSave);
+  drawableSave = setTimeout(() => {
+    try { sessionStorage.setItem("hive-emoji-drawable", JSON.stringify(Object.fromEntries([...drawable].map(([k, v]) => [k, v ? 1 : 0])))); } catch {}
+  }, 1000);
+  return ok;
+}
+// <img> for emoji ch from the pack at `base`. If that pack lacks it: the system's own glyph when it can draw
+// it, else the other packs' image, and only then the bare character.
+function emojiImg(ch, base, lazy) {
+  const cps = [...ch].map((c) => c.codePointAt(0).toString(16).padStart(4, "0"));
   const noVs = cps.filter((c) => c !== "fe0f").join("-");
-  const tries = [...new Set([cps.join("-"), noVs, cps.length === 1 ? noVs + "-fe0f" : null].filter(Boolean))];
+  const names = [...new Set([cps.join("-"), noVs, cps.length === 1 ? noVs + "-fe0f" : null].filter(Boolean))];
+  const own = names.map((n) => base + n + ".png");
+  const others = PACK_BASES.filter((b) => b !== base).flatMap((b) => names.map((n) => b + n + ".png"));
+  let tries = own;
   const img = document.createElement("img");
   img.className = "emoji"; img.alt = ch; img.draggable = false;
+  if (lazy) img.loading = "lazy";
   let i = 0;
-  img.onerror = () => { i++; if (i < tries.length) img.src = base + tries[i] + ".png"; else img.replaceWith(document.createTextNode(ch)); };
-  img.src = base + tries[0] + ".png";
+  img.onerror = () => {
+    i++;
+    if (i >= tries.length && tries === own) {
+      if (canDraw(ch)) { img.replaceWith(document.createTextNode(ch)); return; }
+      tries = others; i = 0;
+    }
+    if (i < tries.length) img.src = tries[i]; else img.replaceWith(document.createTextNode(ch));
+  };
+  img.src = own[0];
   return img;
 }
-// swap emoji characters inside root for images of the chosen pack (skips code)
-function emojify(root) {
-  const base = (EMOJI_PACKS[S.emoji] || {}).base;
-  if (!base || !graphemes || !root) return;
+// how emoji u looks in `pack` (native: the system's glyph, or a fallback image if the system can't draw it)
+function emojiGlyph(u, pack, lazy) {
+  const base = PACK_KEYS.has(pack) ? EMOJI_PACKS[pack].base : null;
+  if (base) return emojiImg(u, base, lazy);
+  return canDraw(u) ? document.createTextNode(u) : emojiImg(u, FALLBACK_BASE, lazy);
+}
+// Swap emoji characters inside root for images of `pack` (skips code). With the native pack only the emoji
+// the system can't draw become (fallback) images. Elements marked data-es inside root have their own
+// style and are emojified separately.
+function emojify(root, pack = S.emoji) {
+  if (!graphemes || !root) return;
+  const base = PACK_KEYS.has(pack) ? EMOJI_PACKS[pack].base : null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement && n.parentElement.closest("code, pre, textarea, input") ? NodeFilter.FILTER_REJECT : EMOJI_TEST.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+    acceptNode: (n) => {
+      const p = n.parentElement;
+      if (p && p.closest("code, pre, textarea, input")) return NodeFilter.FILTER_REJECT;
+      const own = p && p.closest("[data-es]");
+      if (own && own !== root && root.contains(own)) return NodeFilter.FILTER_REJECT;
+      return EMOJI_TEST.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+    },
   });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
   for (const node of nodes) {
     const frag = document.createDocumentFragment();
-    let buf = "";
+    let buf = "", changed = false;
     for (const { segment } of graphemes.segment(node.nodeValue)) {
       const cp = segment.codePointAt(0);
       const textStyle = [...segment].length === 1 && cp < 0x2600; // ©, ®, ™, arrows etc. stay text
-      if (EMOJI_TEST.test(segment) && !textStyle) {
+      if (EMOJI_TEST.test(segment) && !textStyle && (base || !canDraw(segment))) {
         if (buf) { frag.append(buf); buf = ""; }
-        frag.append(emojiImg(segment, base));
+        frag.append(emojiImg(segment, base || FALLBACK_BASE));
+        changed = true;
       } else buf += segment;
     }
+    if (!changed) continue;
     if (buf) frag.append(buf);
     node.replaceWith(frag);
   }
@@ -627,6 +712,7 @@ async function handleRow(s, row, live) {
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
+      es: PACK_KEYS.has(p.es) ? p.es : null, // sender's emoji style; edits keep it
     };
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
@@ -663,7 +749,7 @@ async function handleRow(s, row, live) {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at,
       t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
-      e: EMOJI_SET.has(p.e) ? p.e : null, on: p.on !== false,
+      e: oneEmoji(p.e), on: p.on !== false,
     };
     const ref = String(p.ref || "");
     const target = box.byId.get(ref);
@@ -1063,6 +1149,12 @@ function applyTheme() {
   const dark = S.theme === "dark" || (S.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.querySelector('meta[name="theme-color"]').content = dark ? "#17150f" : "#f6f4ef";
 }
+function setEmojiMine(on) {
+  S.emojiMine = on;
+  store.set("hive-emoji-mode", on ? "mine" : "sender");
+  renderLog({ keep: true });
+  toast(on ? "Showing all emoji in your style" : "Showing emoji as each sender chose");
+}
 function settingsMenu(x, y) {
   const notif = "Notification" in window ? Notification.permission : "none";
   const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => { S.theme = v; store.set("hive-theme", v); applyTheme(); } });
@@ -1078,6 +1170,9 @@ function settingsMenu(x, y) {
       label: (S.emoji === k ? "✓ " : "   ") + p.label, icon: k === "apple" ? "🍏" : k === "twitter" ? "🎮" : "🙂",
       run: () => { S.emoji = k; store.set("hive-emoji", k); renderLog({ keep: true }); toast("Emoji style: " + p.label); },
     })),
+    { title: "Other people's emoji" },
+    { label: (S.emojiMine ? "   " : "✓ ") + "Show emoji as each sender chose", icon: "👥", run: () => setEmojiMine(false) },
+    { label: (S.emojiMine ? "✓ " : "   ") + "Always use my emoji style", icon: "🙋", run: () => setEmojiMine(true) },
     "-",
     { label: S.sound ? "Sound: on" : "Sound: off", icon: S.sound ? "🔊" : "🔈", run: () => { S.sound = !S.sound; store.set("hive-sound", S.sound ? "1" : "0"); unlockAudio(); if (S.sound) setTimeout(ding, 50); toast(S.sound ? "Sound on" : "Sound off"); } },
     { label: notif === "granted" ? "Notifications: on" : notif === "denied" ? "Notifications: blocked" : "Turn on notifications", icon: notif === "granted" ? "🔔" : "🔕", run: askNotify },
@@ -1359,6 +1454,7 @@ function appendMessage(s, box, m) {
     const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? orig.n : "";
     const sp = document.createElement("span");
     sp.textContent = !orig ? "an older message" : orig.deleted ? "deleted message" : snippet(orig, 120);
+    if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
     rl.append(b, sp);
     rl.onclick = () => jumpTo(m.re);
     body.append(rl);
@@ -1378,9 +1474,11 @@ function appendMessage(s, box, m) {
   if (m.t || m.edited || pinned) {
     text = document.createElement("div"); text.className = "text";
     fillText(text, m.t);
-    if (m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t)) text.classList.add("jumbo");
+    text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
+    emojify(text, text.dataset.es);
+    if (m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
     if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
-    if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "📌"; e.title = "Pinned"; text.append(e); }
+    if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "📌"; e.title = "Pinned"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     body.append(text);
   }
   if (m.t) renderGifs(m, body, text);
@@ -1409,7 +1507,7 @@ function appendMessage(s, box, m) {
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
 
   row.append(gutter, body, acts);
-  emojify(body);
+  emojify(body); // names, reactions etc.: my style (parts with data-es are already done)
   log.append(row);
   log._last = m;
 }
@@ -1643,7 +1741,217 @@ function messageMenu(s, m, x, y) {
 }
 
 function emojiMenu(s, m, x, y) {
-  openMenu(x, y, [{ title: "React" }, { emojis: EMOJI, grid: true, pick: (e) => { react(s, m, e); } }]);
+  openEmojiPicker(x, y, { title: "React", pick: (e) => react(s, m, e) });
+}
+
+// ---------- full emoji picker ----------
+// Every Unicode emoji from emojibase-data (pinned version, checked with SRI), fetched the first time the picker opens.
+const EMOJI_DATA = {
+  url: "https://cdn.jsdelivr.net/npm/emojibase-data@16.0.3/en/compact.json",
+  integrity: "sha384-H804zLYY1lvVk+UrOESN3ciovOecnk153QA/ycXujGbxvb6ohcSglh3GYaQNt3o2",
+};
+const EMOJI_GROUPS = [ // [emojibase group, heading, tab icon]; group 2 (bare skin tones / hair parts) is left out
+  [0, "Smileys & emotion", "😀"], [1, "People & body", "👋"], [3, "Animals & nature", "🐻"], [4, "Food & drink", "🍔"],
+  [5, "Travel & places", "✈️"], [6, "Activities", "⚽"], [7, "Objects", "💡"], [8, "Symbols", "🔣"], [9, "Flags", "🏁"],
+];
+const SKIN_MODS = ["", "1F3FB", "1F3FC", "1F3FD", "1F3FE", "1F3FF"];
+const SKIN_NAMES = ["Default", "Light", "Medium-light", "Medium", "Medium-dark", "Dark"];
+const RECENT_MAX = 27;
+let emojiGroups = null, emojiLoading = null;
+const emojiNames = new Map();
+function loadEmojiData() {
+  if (emojiGroups) return Promise.resolve(emojiGroups);
+  if (!emojiLoading) emojiLoading = (async () => {
+    const res = await fetch(EMOJI_DATA.url, { integrity: EMOJI_DATA.integrity, credentials: "omit" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const list = await res.json();
+    const groups = EMOJI_GROUPS.map(([, label, icon], i) => ({ key: "g" + i, label, icon, items: [] }));
+    const byGroup = new Map(EMOJI_GROUPS.map(([g], i) => [g, groups[i]]));
+    list.sort((a, b) => (a.order ?? 1e9) - (b.order ?? 1e9));
+    for (const e of list) {
+      const grp = byGroup.get(e.group);
+      if (!grp || typeof e.unicode !== "string") continue;
+      const u = normEmoji(e.unicode);
+      let skins = null;
+      if (Array.isArray(e.skins)) {
+        // per tone, the variant where every person has that tone
+        skins = SKIN_MODS.map((mod, i) => {
+          if (!i) return null;
+          const sk = e.skins.find((x) => { const mods = String(x.hexcode).split("-").filter((h) => SKIN_MODS.includes(h)); return mods.length && mods.every((h) => h === mod); });
+          if (sk) emojiNames.set(sk.unicode, sk.label);
+          return sk ? sk.unicode : null;
+        });
+      }
+      const emoticons = e.emoticon ? [].concat(e.emoticon).join(" ") : "";
+      grp.items.push({ u, name: e.label, find: (e.label + " " + (e.tags || []).join(" ") + " " + emoticons).toLowerCase(), skins });
+      emojiNames.set(u, e.label);
+    }
+    emojiGroups = groups;
+    return groups;
+  })().finally(() => { emojiLoading = null; });
+  return emojiLoading;
+}
+const recentEmoji = () => { const r = store.json("hive-emoji-recent", []); return Array.isArray(r) ? r.filter((e) => oneEmoji(e)).slice(0, RECENT_MAX) : []; };
+function rememberEmoji(e) { store.set("hive-emoji-recent", JSON.stringify([e, ...recentEmoji().filter((x) => x !== e)].slice(0, RECENT_MAX))); }
+
+// Opens the picker as the current menu (so outside clicks / Escape close it). keep: stay open after a pick.
+// The picker itself is drawn in the viewer's emoji style.
+function openEmojiPicker(x, y, { title, pick, keep = false }) {
+  closeMenu();
+  let tone = Math.min(5, Math.max(0, parseInt(store.get("hive-skin"), 10) || 0));
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+  const glyph = (u) => emojiGlyph(u, S.emoji, true); // never a box: see canDraw
+  const hand = (i) => "✋" + (i ? String.fromCodePoint(0x1F3FA + i) : "");
+
+  const m = el("div", "ctx picker");
+  m.setAttribute("role", "dialog"); m.setAttribute("aria-label", title || "Emoji");
+  const top = el("div", "pk-top");
+  const search = el("input", "pk-search");
+  search.type = "search"; search.placeholder = title === "React" ? "Search emoji to react with" : "Search emoji";
+  search.setAttribute("aria-label", "Search emoji"); search.autocomplete = "off"; search.spellcheck = false;
+  const skinBtn = el("button", "pk-skin"); skinBtn.type = "button";
+  const tones = el("div", "pk-tones"); tones.hidden = true;
+  const tabs = el("div", "pk-tabs");
+  const list = el("div", "pk-body");
+  const foot = el("div", "pk-foot");
+  top.append(search, skinBtn);
+  m.append(top, tones, tabs, list, foot);
+
+  const drawSkinBtn = () => { skinBtn.textContent = ""; skinBtn.append(glyph(hand(tone))); skinBtn.title = "Skin tone: " + SKIN_NAMES[tone]; skinBtn.setAttribute("aria-label", skinBtn.title); };
+  drawSkinBtn();
+  SKIN_NAMES.forEach((name, i) => {
+    const b = el("button"); b.type = "button"; b.title = name; b.setAttribute("aria-label", name); b.append(glyph(hand(i)));
+    b.onclick = () => { tone = i; store.set("hive-skin", String(i)); tones.hidden = true; drawSkinBtn(); render(); };
+    tones.append(b);
+  });
+  skinBtn.onclick = () => { tones.hidden = !tones.hidden; };
+
+  const hint = () => { foot.textContent = ""; foot.append(el("span", "pk-hint", title || "Emoji")); };
+  const shown = (it) => (tone && it.skins && it.skins[tone]) || it.u;
+  const secs = [];
+  let seq = 0;
+  // adds up to `max` more buttons to a section; returns true once it is complete
+  const fill = (sec, max = Infinity) => {
+    if (sec.filled) return true;
+    const frag = document.createDocumentFragment();
+    const end = Math.min(sec.items.length, sec.done + max);
+    for (; sec.done < end; sec.done++) {
+      const it = sec.items[sec.done];
+      const u = shown(it);
+      const b = el("button", "pk-e"); b.type = "button"; b.dataset.e = u;
+      const name = (u !== it.u && emojiNames.get(u)) || it.name || emojiNames.get(u) || "";
+      if (name) { b.dataset.n = name; b.title = name; }
+      b.setAttribute("aria-label", name || u);
+      b.append(glyph(u));
+      frag.append(b);
+    }
+    sec.grid.append(frag);
+    if (sec.done < sec.items.length) return false;
+    sec.filled = true;
+    sec.grid.style.minHeight = "";
+    return true;
+  };
+  const addSection = (key, label, icon, items) => {
+    const box = el("div", "pk-sec");
+    const grid = el("div", "pk-grid");
+    grid.style.minHeight = Math.ceil(items.length / 9) * 36 + "px"; // rough, until it's filled
+    box.append(el("div", "pk-h", label), grid);
+    list.append(box);
+    const sec = { key, items, box, grid, done: 0, filled: false, tab: null };
+    if (icon) {
+      const t = el("button", "pk-tab"); t.type = "button"; t.title = label; t.setAttribute("aria-label", label);
+      t.append(glyph(icon));
+      t.onclick = () => {
+        for (const o of secs) { fill(o); if (o === sec) break; }
+        list.scrollTop = box.offsetTop;
+        spy();
+      };
+      tabs.append(t);
+      sec.tab = t;
+    }
+    secs.push(sec);
+    return sec;
+  };
+  const spy = () => {
+    let at = secs[0];
+    for (const o of secs) if (o.box.offsetTop <= list.scrollTop + 8) at = o;
+    for (const o of secs) if (o.tab) o.tab.classList.toggle("on", o === at);
+  };
+  const render = () => {
+    const my = ++seq;
+    list.textContent = ""; tabs.textContent = ""; secs.length = 0;
+    list.scrollTop = 0;
+    const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    tabs.hidden = words.length > 0;
+    if (words.length) {
+      const hits = [];
+      for (const g of emojiGroups || []) for (const it of g.items) if (words.every((w) => it.find.includes(w))) hits.push(it);
+      const q = words.join(" ");
+      const score = (it) => { const n = it.name.toLowerCase(); return n === q ? 0 : n.startsWith(q) ? 1 : (" " + it.find).includes(" " + words[0]) ? 2 : 3; };
+      hits.sort((a, b) => score(a) - score(b));
+      const label = hits.length ? "Results" : emojiGroups ? "No emoji found" : "Loading emoji…";
+      fill(addSection("search", label, null, hits.slice(0, 300)));
+      return;
+    }
+    const rec = recentEmoji();
+    addSection("recent", rec.length ? "Recently used" : "Frequently used", "🕘", (rec.length ? rec : QUICK).map((u) => ({ u })));
+    if (emojiGroups) for (const g of emojiGroups) addSection(g.key, g.label, g.icon, g.items);
+    else list.append(el("div", "pk-loading", "Loading emoji…"));
+    fill(secs[0]);
+    spy();
+    // the rest in small chunks, so opening stays instant even when canDraw has to measure every emoji
+    let i = 1;
+    const step = () => {
+      if (my !== seq || !m.isConnected || i >= secs.length) return;
+      if (fill(secs[i], 80)) i++;
+      setTimeout(step, 0);
+    };
+    step();
+  };
+  const fallback = () => {
+    list.textContent = ""; tabs.textContent = ""; secs.length = 0;
+    fill(addSection("fallback", "Emoji", "😀", FALLBACK_EMOJI.map((u) => ({ u }))));
+  };
+
+  const choose = (u) => {
+    rememberEmoji(u);
+    if (!keep) closeMenu();
+    pick(u);
+  };
+  list.onclick = (e) => { const b = e.target.closest("button.pk-e"); if (b) choose(b.dataset.e); };
+  list.addEventListener("scroll", spy, { passive: true });
+  list.onpointerover = (e) => {
+    const b = e.target.closest("button.pk-e");
+    if (!b) return;
+    foot.textContent = "";
+    foot.append(glyph(b.dataset.e), el("span", "", b.dataset.n || ""));
+  };
+  m.onpointerleave = hint;
+  search.oninput = render;
+  search.onkeydown = (e) => {
+    if (e.key === "Enter") { e.preventDefault(); const b = list.querySelector("button.pk-e"); if (b) choose(b.dataset.e); }
+  };
+
+  document.body.append(m); // before render(): its background filling stops once the picker is gone
+  hint();
+  render();
+  m._place = () => {
+    const r = m.getBoundingClientRect();
+    m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
+    m.style.top = Math.max(8, y + r.height > innerHeight - 8 ? y - r.height : y) + "px";
+  };
+  m._place();
+  menuEl = m;
+  menuOpenedAt = Date.now();
+  if (!isTouch) search.focus({ preventScroll: true });
+  if (!emojiGroups) {
+    loadEmojiData().then(() => { if (m.isConnected) render(); }).catch((err) => {
+      console.error(err);
+      if (!m.isConnected) return;
+      toast("Couldn't load the full emoji list");
+      fallback();
+    });
+  }
 }
 
 function channelMenu(s, chId, x, y) {
@@ -1755,7 +2063,7 @@ function wireMenus() {
 
   document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && menuEl) { e.preventDefault(); closeMenu(); } });
-  addEventListener("resize", closeMenu);
+  addEventListener("resize", () => { if (menuEl && menuEl._place) menuEl._place(); else closeMenu(); }); // the picker survives the phone keyboard
   addEventListener("blur", closeMenu);
   document.addEventListener("scroll", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
 }
@@ -1765,6 +2073,8 @@ async function sendEvent(s, chId, payload) {
   const c = s.channels.get(chId);
   if (!c) throw new Error("no channel");
   const body = { ...payload, n: S.name, s: s.me };
+  // others draw this message's emoji in my style (unless they chose "always use my emoji style")
+  if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
   let iv, ct;
   if (c.plain) {
     if ((body.k || "msg") === "msg") { body.srv = s.name; body.ch = c.name; }
@@ -2000,7 +2310,7 @@ async function main() {
   document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn")) closeGifs(); }, true);
   $("emojiBtn").onclick = () => {
     const r = $("emojiBtn").getBoundingClientRect();
-    openMenu(r.left, r.top - 8, [{ title: "Emoji" }, { emojis: PICKER, grid: true, pick: (e) => { insertAtCaret(e); return true; } }]);
+    openEmojiPicker(r.left, r.top - 8, { title: "Emoji", keep: true, pick: (e) => insertAtCaret(e) });
   };
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
