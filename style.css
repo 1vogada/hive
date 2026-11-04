@@ -243,6 +243,9 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 }
 .mention-pop button { border: 0; background: transparent; text-align: left; padding: 6px 10px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mention-pop button.sel, .mention-pop button:hover { background: var(--accent); color: var(--on-accent); }
+.emoji-pop button { display: flex; align-items: center; gap: 8px; }
+.emoji-pop .sug-emoji { width: 22px; flex: none; text-align: center; font-size: 18px; line-height: 1; }
+.emoji-pop .sug-emoji img.emoji { width: 20px; height: 20px; margin: 0; vertical-align: middle; }
 
 /* drag and drop */
 .main { position: relative; }
@@ -351,6 +354,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
 .picker .pk-tab img.emoji, .picker .pk-skin img.emoji, .picker .pk-tones img.emoji { width: 20px; height: 20px; }
 .picker .pk-foot { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .picker .pk-foot img.emoji { flex: none; }
+.picker .pk-code { margin-left: auto; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
 .picker .pk-loading { padding: 32px 12px; text-align: center; color: var(--muted); }
 @media (hover: none) { .picker .pk-foot { display: none; } }
 
