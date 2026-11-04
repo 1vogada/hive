@@ -11,6 +11,12 @@
 //   metaRoom  hash of the server's settings log (name, channels)
 //   room(ch)  hash for each channel
 // The database only sees those hashes and ciphertext.
+//
+// Exception: a channel created as "not encrypted" stores its rows as plain
+// JSON (iv = "plaintext") so tools like Claude can read it with the public key.
+//
+// Rows in a channel are events: msg, edit, del, react. Edits/deletes only
+// count when they come from the same sender id as the original message.
 // =====================================================================
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +27,10 @@ const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey;
 const MAX_LEN = 2000;
 const HISTORY = 200;
 const GROUP_MS = 5 * 60 * 1000;
+const PLAIN_IV = "plaintext";
+const QUICK = ["👍", "❤️", "😂", "😭", "🔥", "💀"];
+const EMOJI = ["👍", "👎", "❤️", "😂", "😭", "🔥", "💀", "🥀", "🙏", "✌️", "😮", "😡", "🤔", "👀", "✅", "❌", "🎉", "💯", "🐝", "🍯", "😔", "🫩", "🧠", "🤫"];
+const EMOJI_SET = new Set(EMOJI);
 
 // ---------- helpers ----------
 function b64u(bytes) {
@@ -46,7 +56,7 @@ function toast(text) {
   t.textContent = text;
   t.classList.add("show");
   clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => t.classList.remove("show"), 2000);
+  toast.timer = setTimeout(() => t.classList.remove("show"), 2200);
 }
 function clean(s, max) { return String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max); }
 function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
@@ -58,7 +68,7 @@ function colorFor(id) {
 function initials(name) {
   const parts = clean(name, 40).split(" ").filter(Boolean);
   if (!parts.length) return "?";
-  return (parts[0][0] + (parts[1] ? parts[1][0] : "")).toUpperCase();
+  return ([...parts[0]][0] + (parts[1] ? [...parts[1]][0] : "")).toUpperCase();
 }
 function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
 function secretFrom(text) {
@@ -66,6 +76,11 @@ function secretFrom(text) {
   const frag = s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s;
   try { return unb64u(frag).length === 32 ? frag : null; } catch { return null; }
 }
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg || "Copied"); }
+  catch { ask({ title: "Copy this", value: text, max: 4000 }); }
+}
+const isTouch = matchMedia("(hover: none)").matches;
 
 // ---------- crypto ----------
 async function deriveServer(secret) {
@@ -93,6 +108,7 @@ async function unseal(key, aad, iv, ct) {
 
 // ---------- transport ----------
 // One connection per server. Handlers: row(row), presence([{key,iv,ct}]), typing({iv,ct}), status(s)
+// history(room, {since, before}) returns rows oldest first.
 let sbClient = null;
 function supabaseConn(serverId, me, h) {
   if (!sbClient) {
@@ -121,10 +137,11 @@ function supabaseConn(serverId, me, h) {
     });
 
   return {
-    async history(room, since) {
+    async history(room, { since, before } = {}) {
       let q = sb.from("messages").select("id,room,iv,ct,created_at").eq("room", room)
         .order("created_at", { ascending: false }).limit(since ? 1000 : HISTORY);
       if (since) q = q.gt("created_at", since);
+      if (before) q = q.lt("created_at", before);
       const { data, error } = await q;
       if (error) throw error;
       return data.reverse();
@@ -145,7 +162,7 @@ function supabaseConn(serverId, me, h) {
 function demoConn(serverId, me, h) {
   const rowsKey = "hive-demo-rows-" + serverId;
   const bc = new BroadcastChannel("hive-demo-" + serverId);
-  const peers = new Map(); // key -> {iv, ct, at}
+  const peers = new Map();
   let tracked = null;
   const load = () => store.json(rowsKey, []);
   const emitPresence = () => {
@@ -167,11 +184,13 @@ function demoConn(serverId, me, h) {
   addEventListener("pagehide", () => bc.postMessage({ type: "bye", key: me }));
   setTimeout(() => h.status("SUBSCRIBED"), 30);
   return {
-    async history(room, since) { return load().filter((r) => r.room === room && (!since || r.created_at > since)).slice(-HISTORY); },
+    async history(room, { since, before } = {}) {
+      return load().filter((r) => r.room === room && (!since || r.created_at > since) && (!before || r.created_at < before)).slice(-HISTORY);
+    },
     async send(room, iv, ct) {
       const row = { id: "d" + Date.now() + rand(4), room, iv, ct, created_at: new Date().toISOString() };
       const all = load(); all.push(row);
-      store.set(rowsKey, JSON.stringify(all.slice(-2000)));
+      store.set(rowsKey, JSON.stringify(all.slice(-3000)));
       bc.postMessage({ type: "row", row });
       return row;
     },
@@ -188,12 +207,19 @@ const S = {
   order: [],                   // server ids in rail order
   current: null,               // server id
   swReg: null,
-  online: false,
+  compose: null,               // {mode: "reply"|"edit", id, n, t}
+  installPrompt: null,
 };
-// server = { secret, id, key, metaRoom, roomFor, me, name, channels: Map(chId -> {id,name,room}),
-//            chOrder: [], rooms: Map(room -> chId), conn, status, members: [], typing: Map,
-//            unread: Map(chId -> n), current: chId, queue, pending: Map(room -> rows),
-//            msgs: Map(chId -> {rows: [], seen: Set, last, loaded}) }
+
+const muted = {
+  server: (id) => store.get("hive-mute-s-" + id) === "1",
+  channel: (id) => store.get("hive-mute-c-" + id) === "1",
+  toggle(kind, id) {
+    const k = `hive-mute-${kind}-${id}`;
+    if (store.get(k) === "1") { store.del(k); return false; }
+    store.set(k, "1"); return true;
+  },
+};
 
 function saveServers() {
   store.set("hive-servers", JSON.stringify(S.order.map((id) => {
@@ -228,9 +254,8 @@ async function addServer(secret, cachedName) {
   s.conn = DEMO ? demoConn(s.id, me, handlers) : supabaseConn(s.id, me, handlers);
   trackMe(s);
 
-  // replay the settings log (name + channels)
   try {
-    const rows = await s.conn.history(s.metaRoom, null);
+    const rows = await s.conn.history(s.metaRoom, {});
     for (const r of rows) await enqueue(s, () => handleRow(s, r, false));
   } catch (e) { console.error(e); toast("Couldn't load server " + s.name); }
   s.ready = true;
@@ -249,7 +274,7 @@ async function createServer(name) {
   await sendMeta(s, { k: "server", name });
   await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
   await openServer(s.id);
-  copyInvite(s, "Server made. Invite link copied, send it to your friends");
+  copy(inviteUrl(s.secret), "Server made. Invite link copied, send it to your friends");
 }
 
 function leaveServer(s) {
@@ -279,7 +304,7 @@ async function applyMeta(s, m) {
   } else if (m.k === "channel") {
     if (typeof m.id !== "string" || s.channels.has(m.id)) return;
     const room = await s.roomFor(m.id);
-    s.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room });
+    s.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true });
     s.chOrder.push(m.id);
     s.rooms.set(room, m.id);
     const waiting = s.pending.get(room);
@@ -299,6 +324,35 @@ async function applyMeta(s, m) {
 }
 
 // ---------- incoming rows ----------
+function boxFor(s, chId) {
+  let b = s.msgs.get(chId);
+  if (!b) {
+    b = { rows: [], byId: new Map(), seen: new Set(), pendingFx: new Map(), last: null, first: null, loaded: false, more: false, batch: false };
+    s.msgs.set(chId, b);
+  }
+  return b;
+}
+function insertSorted(arr, msg) {
+  let i = arr.length;
+  while (i > 0 && arr[i - 1].at > msg.at) i--;
+  arr.splice(i, 0, msg);
+  return i;
+}
+function applyFx(msg, f) {
+  if (f.k === "edit") {
+    if (f.s !== msg.s || f.t == null) return;
+    if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.edited = true; msg.editAt = f.at; }
+  } else if (f.k === "del") {
+    if (f.s === msg.s) msg.deleted = true;
+  } else if (f.k === "react") {
+    if (!f.e) return;
+    if (!msg.reacts) msg.reacts = new Map();
+    const who = msg.reacts.get(f.e) || new Map();
+    if (f.on) who.set(f.s, f.n); else who.delete(f.s);
+    if (who.size) msg.reacts.set(f.e, who); else msg.reacts.delete(f.e);
+  }
+}
+
 async function handleRow(s, row, live) {
   if (row.room === s.metaRoom) {
     const id = String(row.id);
@@ -323,46 +377,81 @@ async function handleRow(s, row, live) {
   const chId = s.rooms.get(row.room);
   if (!chId) { // channel not known yet, keep it for when it shows up
     const list = s.pending.get(row.room) || [];
-    if (list.length < 200) list.push(row);
+    if (list.length < 300) list.push(row);
     s.pending.set(row.room, list);
     return;
   }
+  const c = s.channels.get(chId);
   const box = boxFor(s, chId);
   const id = String(row.id);
   if (box.seen.has(id)) return;
   box.seen.add(id);
   if (!box.last || row.created_at > box.last) box.last = row.created_at;
+  if (!box.first || row.created_at < box.first) box.first = row.created_at;
 
-  let m;
-  try { m = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
-  if (!m || typeof m.t !== "string") return;
-  const msg = { id, at: row.created_at, s: String(m.s || ""), n: clean(m.n, 30) || "someone", t: m.t.slice(0, MAX_LEN) };
-  insertSorted(box.rows, msg);
-
-  const mine = msg.s === s.me;
+  // plain channels only accept plain rows and encrypted channels only encrypted ones,
+  // so nobody can slip readable junk into an encrypted channel with just the public key
+  let p;
+  if (c.plain) {
+    if (row.iv !== PLAIN_IV) return;
+    try { p = JSON.parse(row.ct); } catch { return; }
+  } else {
+    if (row.iv === PLAIN_IV) return;
+    try { p = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
+  }
+  if (!p || typeof p !== "object") return;
+  const kind = p.k || "msg";
   const viewing = S.current === s.id && s.current === chId;
-  if (viewing) renderMessage(s, chId, msg);
-  if (live && !mine) {
-    s.typing.delete(msg.s);
-    renderTyping();
-    if (!viewing || away()) {
-      s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
-      renderRail(); if (S.current === s.id) renderSide();
-      updateTitle();
-      notify(s, chId, msg);
+
+  if (kind === "msg") {
+    if (typeof p.t !== "string" || !p.t.trim()) return;
+    const msg = {
+      id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
+      t: p.t.slice(0, MAX_LEN), re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
+    };
+    insertSorted(box.rows, msg);
+    box.byId.set(id, msg);
+    const fx = box.pendingFx.get(id);
+    if (fx) { box.pendingFx.delete(id); for (const f of fx) applyFx(msg, f); }
+
+    const mine = msg.s === s.me;
+    if (viewing && !box.batch) renderMessage(s, chId, msg);
+    if (live && !mine) {
+      s.typing.delete(msg.s);
+      renderTyping();
+      if (!viewing || away()) {
+        s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
+        renderRail(); if (S.current === s.id) renderSide();
+        updateTitle();
+        const mention = mentionsMe(msg.t);
+        if (mention || (!muted.server(s.id) && !muted.channel(chId))) notify(s, chId, msg);
+      }
+    }
+    return;
+  }
+
+  if (kind === "edit" || kind === "del" || kind === "react") {
+    const f = {
+      k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at,
+      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
+      e: EMOJI_SET.has(p.e) ? p.e : null, on: p.on !== false,
+    };
+    const ref = String(p.ref || "");
+    const target = box.byId.get(ref);
+    if (target) {
+      applyFx(target, f);
+      if (viewing && !box.batch) scheduleRender();
+    } else {
+      const list = box.pendingFx.get(ref) || [];
+      if (list.length < 100) list.push(f);
+      box.pendingFx.set(ref, list);
     }
   }
 }
-function boxFor(s, chId) {
-  let b = s.msgs.get(chId);
-  if (!b) { b = { rows: [], seen: new Set(), last: null, loaded: false }; s.msgs.set(chId, b); }
-  return b;
-}
-function insertSorted(arr, msg) {
-  let i = arr.length;
-  while (i > 0 && arr[i - 1].at > msg.at) i--;
-  arr.splice(i, 0, msg);
-  return i;
+
+function mentionsMe(text) {
+  if (!S.name) return false;
+  return text.toLowerCase().includes("@" + S.name.toLowerCase());
 }
 
 async function loadChannel(s, chId) {
@@ -371,9 +460,27 @@ async function loadChannel(s, chId) {
   box.loaded = true;
   const c = s.channels.get(chId);
   try {
-    const rows = await s.conn.history(c.room, null);
-    for (const r of rows) await enqueue(s, () => handleRow(s, r, false));
-  } catch (e) { console.error(e); box.loaded = false; toast("Couldn't load messages"); }
+    const rows = await s.conn.history(c.room, {});
+    box.more = rows.length >= HISTORY;
+    await enqueue(s, async () => { box.batch = true; for (const r of rows) await handleRow(s, r, false); box.batch = false; });
+  } catch (e) { console.error(e); box.loaded = false; box.batch = false; toast("Couldn't load messages"); }
+}
+
+async function loadOlder(s, chId) {
+  const box = boxFor(s, chId);
+  const c = s.channels.get(chId);
+  if (!c || !box.first) return;
+  const log = $("log");
+  const fromBottom = log.scrollHeight - log.scrollTop;
+  try {
+    const rows = await s.conn.history(c.room, { before: box.first });
+    box.more = rows.length >= HISTORY;
+    await enqueue(s, async () => { box.batch = true; for (const r of rows) await handleRow(s, r, false); box.batch = false; });
+  } catch (e) { console.error(e); box.batch = false; toast("Couldn't load older messages"); return; }
+  if (S.current === s.id && s.current === chId) {
+    renderLog({ keep: false });
+    log.scrollTop = log.scrollHeight - fromBottom;
+  }
 }
 
 // Picks up anything missed while the socket was down (phones sleep a lot).
@@ -381,10 +488,10 @@ async function catchUp(s) {
   if (!s.ready || s.catching) return;
   s.catching = true;
   try {
-    for (const r of await s.conn.history(s.metaRoom, s.metaLast)) await enqueue(s, () => handleRow(s, r, true));
+    for (const r of await s.conn.history(s.metaRoom, { since: s.metaLast })) await enqueue(s, () => handleRow(s, r, true));
     for (const [chId, box] of s.msgs) {
       if (!box.loaded || !s.channels.has(chId)) continue;
-      for (const r of await s.conn.history(s.channels.get(chId).room, box.last)) await enqueue(s, () => handleRow(s, r, true));
+      for (const r of await s.conn.history(s.channels.get(chId).room, { since: box.last })) await enqueue(s, () => handleRow(s, r, true));
     }
   } catch (e) { console.error(e); }
   finally { s.catching = false; }
@@ -446,7 +553,7 @@ async function notify(s, chId, msg) {
   const title = `${msg.n} · #${c ? c.name : "?"} (${s.name})`;
   const opts = {
     body: msg.t.length > 180 ? msg.t.slice(0, 180) + "…" : msg.t,
-    tag: "hive-" + chId, renotify: true,
+    tag: "hive-" + chId, renotify: true, icon: "icon-192.png",
     data: { server: s.id, channel: chId },
   };
   try { if (S.swReg) { await S.swReg.showNotification(title, opts); return; } } catch {}
@@ -464,7 +571,7 @@ function renderBell() {
 }
 async function askNotify() {
   if (!("Notification" in window)) return toast("This browser can't show notifications");
-  if (Notification.permission === "granted") return toast("Notifications are on");
+  if (Notification.permission === "granted") return toast("Notifications are on. Mute servers or channels with right-click");
   if (Notification.permission === "denied") return toast("Blocked: allow notifications in this site's settings");
   await Notification.requestPermission();
   renderBell();
@@ -473,8 +580,11 @@ async function askNotify() {
 
 // ---------- rendering ----------
 const cur = () => S.servers.get(S.current) || null;
+const curChannel = () => { const s = cur(); return s && s.current ? s.channels.get(s.current) : null; };
 
 function renderAll() { renderRail(); renderSide(); renderHead(); renderLog(); renderMembers(); renderTyping(); renderStatus(); renderMe(); updateTitle(); }
+
+function unreadOf(s) { let n = 0; for (const v of s.unread.values()) n += v; return n; }
 
 function renderRail() {
   const list = $("serverList");
@@ -482,15 +592,15 @@ function renderRail() {
   for (const id of S.order) {
     const s = S.servers.get(id);
     const b = document.createElement("button");
-    b.className = "rail-btn" + (id === S.current ? " active" : "");
+    b.className = "rail-btn" + (id === S.current ? " active" : "") + (muted.server(id) ? " muted-srv" : "");
     b.title = s.name;
+    b.dataset.server = id;
     b.setAttribute("aria-label", s.name);
     b.textContent = initials(s.name);
-    const pip = document.createElement("span"); pip.className = "pip";
-    const unread = [...s.unread.values()].reduce((a, v) => a + v, 0);
-    if (id === S.current || unread) b.prepend(pip);
+    const unread = unreadOf(s);
+    if (id === S.current || unread) { const pip = document.createElement("span"); pip.className = "pip"; b.prepend(pip); }
     if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; b.append(bd); }
-    b.onclick = () => openServer(id);
+    b.onclick = () => { openServer(id); };
     list.append(b);
   }
 }
@@ -506,15 +616,16 @@ function renderSide() {
   for (const chId of s.chOrder) {
     const c = s.channels.get(chId);
     const li = document.createElement("li");
+    li.dataset.channel = chId;
     const unread = s.unread.get(chId) || 0;
-    li.className = (chId === s.current ? "active" : "") + (unread ? " unread" : "");
-    const h = document.createElement("span"); h.className = "hash"; h.textContent = "#";
+    li.className = [chId === s.current ? "active" : "", unread ? "unread" : "", muted.channel(chId) ? "muted-ch" : ""].join(" ").trim();
+    const h = document.createElement("span"); h.className = "hash"; h.textContent = c.plain ? "🔓" : "#";
     const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
     li.append(h, n);
     if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
     const g = document.createElement("button");
-    g.className = "icon-btn gear"; g.textContent = "⚙"; g.title = "Channel settings"; g.setAttribute("aria-label", "Channel settings");
-    g.onclick = (e) => { e.stopPropagation(); channelMenu(s, chId); };
+    g.className = "icon-btn gear"; g.textContent = "⚙"; g.title = "Channel options"; g.setAttribute("aria-label", "Channel options");
+    g.onclick = (e) => { e.stopPropagation(); const r = g.getBoundingClientRect(); channelMenu(s, chId, r.left, r.bottom + 4); };
     li.append(g);
     li.onclick = () => { openChannel(s, chId); $("app").classList.remove("show-side"); };
     ul.append(li);
@@ -523,56 +634,101 @@ function renderSide() {
 
 function renderHead() {
   const s = cur();
-  const c = s && s.current ? s.channels.get(s.current) : null;
+  const c = curChannel();
   $("chanName").textContent = c ? c.name : s ? "no channels" : "welcome";
+  $("chanIcon").textContent = c && c.plain ? "🔓" : "#";
   $("invite").hidden = !s;
   $("toggleMembers").hidden = !s;
   $("demo").hidden = !DEMO;
+  $("plainBanner").hidden = !(c && c.plain);
   $("welcome").hidden = !!s;
   $("log").hidden = !s;
   $("composer").hidden = !c;
-  if (c) $("text").placeholder = `Message #${c.name}`;
+  if (!c) setCompose(null);
+  if (c) $("text").placeholder = `Message ${c.plain ? "🔓" : "#"}${c.name}${c.plain ? " (not encrypted)" : ""}`;
   updateTitle();
 }
 
-function renderLog() {
-  const log = $("log");
-  log.textContent = "";
-  const s = cur();
-  if (!s) return;
-  const c = s.current ? s.channels.get(s.current) : null;
-  const intro = document.createElement("div");
-  intro.className = "intro";
-  const h = document.createElement("h2");
-  const p = document.createElement("p");
-  if (c) {
-    h.textContent = `Welcome to #${c.name}`;
-    p.textContent = "This is the start of the channel. Only people with the invite link can read it.";
-  } else {
-    h.textContent = "No channels yet";
-    p.textContent = "Make one with the + next to Channels.";
-  }
-  intro.append(h, p);
-  log.append(intro);
-  if (!c) return;
-  log._last = null;
-  for (const m of boxFor(s, s.current).rows) appendMessage(s, m);
-  log.scrollTop = log.scrollHeight;
+let renderTimer = 0;
+function scheduleRender() {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => renderLog({ keep: true }), 16);
 }
 
-const URL_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])/g;
-function fillText(el, text) {
+function renderLog({ keep = false } = {}) {
+  const log = $("log");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
+  const prevTop = log.scrollTop;
+  log.textContent = "";
+  log._last = null;
+  const s = cur();
+  if (!s) return;
+  const c = curChannel();
+  const box = c ? boxFor(s, s.current) : null;
+  if (box && box.more) {
+    const b = document.createElement("button");
+    b.className = "older"; b.textContent = "Load older messages";
+    b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; loadOlder(s, s.current); };
+    log.append(b);
+  } else {
+    const intro = document.createElement("div");
+    intro.className = "intro";
+    const h = document.createElement("h2");
+    const p = document.createElement("p");
+    if (c) {
+      h.textContent = `Welcome to ${c.plain ? "🔓" : "#"}${c.name}`;
+      p.textContent = c.plain
+        ? "This channel is NOT encrypted. Anyone with the site's public key can read it, which is how Claude can read along."
+        : "This is the start of the channel. Only people with the invite link can read it.";
+    } else {
+      h.textContent = "No channels yet";
+      p.textContent = "Make one with the + next to Channels.";
+    }
+    intro.append(h, p);
+    log.append(intro);
+  }
+  if (!c) return;
+  for (const m of box.rows) appendMessage(s, box, m);
+  if (!keep || atBottom) log.scrollTop = log.scrollHeight;
+  else log.scrollTop = prevTop;
+}
+
+// --- tiny safe formatter: **bold** *italic* ~~strike~~ `code` ```blocks``` links @mentions
+const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
+function fillInline(el, text) {
   let i = 0;
-  for (const m of text.matchAll(URL_RE)) {
+  for (const m of text.matchAll(INLINE_RE)) {
     if (m.index > i) el.append(text.slice(i, m.index));
-    const a = document.createElement("a");
-    a.href = m[0]; a.textContent = m[0]; a.target = "_blank"; a.rel = "noopener noreferrer";
-    el.append(a);
-    i = m.index + m[0].length;
+    const tok = m[0];
+    let node;
+    if (m[1]) { node = document.createElement("code"); node.textContent = tok.slice(1, -1); }
+    else if (m[2]) { node = document.createElement("b"); node.textContent = tok.slice(2, -2); }
+    else if (m[3]) { node = document.createElement("s"); node.textContent = tok.slice(2, -2); }
+    else if (m[4]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
+    else if (m[5]) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    else { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
+    el.append(node);
+    i = m.index + tok.length;
   }
   if (i < text.length) el.append(text.slice(i));
 }
+function fillText(el, text) {
+  const parts = text.split(/```/);
+  parts.forEach((part, idx) => {
+    if (idx % 2 === 1 && idx < parts.length - 1) {
+      const pre = document.createElement("pre");
+      const code = document.createElement("code");
+      code.textContent = part.replace(/^[a-z0-9+-]*\n/i, "").replace(/\n$/, "");
+      pre.append(code);
+      el.append(pre);
+    } else {
+      fillInline(el, idx % 2 === 1 ? "```" + part : part);
+    }
+  });
+}
+
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const fmtShort = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 function fmtDay(d) {
   const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
   if (d.toDateString() === t.toDateString()) return "Today";
@@ -580,7 +736,8 @@ function fmtDay(d) {
   return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() === t.getFullYear() ? undefined : "numeric" });
 }
 
-function appendMessage(s, m) {
+function appendMessage(s, box, m) {
+  if (m.deleted) return;
   const log = $("log");
   const when = new Date(m.at);
   const prev = log._last;
@@ -589,24 +746,69 @@ function appendMessage(s, m) {
     log.append(d);
     log._last = null;
   }
-  const cont = log._last && log._last.s === m.s && when - new Date(log._last.at) < GROUP_MS;
+  const cont = !m.re && log._last && log._last.s === m.s && log._last.n === m.n && when - new Date(log._last.at) < GROUP_MS;
+  const mine = m.s === s.me;
   const row = document.createElement("div");
-  row.className = "msg" + (cont ? " cont" : " first") + (m.s === s.me ? " mine" : "");
-  row.dataset.at = m.at;
+  row.className = "msg" + (cont ? " cont" : " first") + (mine ? " mine" : "") + (!mine && mentionsMe(m.t) ? " mention" : "");
+  row.dataset.id = m.id;
+
+  const gutter = document.createElement("div"); gutter.className = "gutter";
+  const body = document.createElement("div"); body.className = "body";
   if (cont) {
-    const st = document.createElement("div"); st.className = "side-time"; st.textContent = fmtTime(when);
-    row.append(st);
+    const st = document.createElement("span"); st.className = "side-time"; st.textContent = fmtShort(when); st.title = when.toLocaleString();
+    gutter.append(st);
   } else {
     const av = document.createElement("div"); av.className = "avatar"; av.textContent = initials(m.n); av.style.background = colorFor(m.s);
+    gutter.append(av);
+  }
+  if (m.re) {
+    const orig = box.byId.get(m.re);
+    const rl = document.createElement("div"); rl.className = "reply-line";
+    const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? orig.n : "";
+    const sp = document.createElement("span");
+    sp.textContent = !orig ? "an older message" : orig.deleted ? "deleted message" : orig.t.replace(/\s+/g, " ").slice(0, 120);
+    rl.append(b, sp);
+    rl.onclick = () => jumpTo(m.re);
+    body.append(rl);
+  }
+  if (!cont) {
     const meta = document.createElement("div"); meta.className = "meta";
     const who = document.createElement("span"); who.className = "who"; who.textContent = m.n;
+    who.onclick = () => insertMention(m.n);
+    meta.append(who);
+    if (m.s === "claude") { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
     const t = document.createElement("span"); t.className = "time"; t.textContent = fmtTime(when); t.title = when.toLocaleString();
-    meta.append(who, t);
-    row.append(av, meta);
+    meta.append(t);
+    body.append(meta);
   }
   const text = document.createElement("div"); text.className = "text";
   fillText(text, m.t);
-  row.append(text);
+  if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
+  body.append(text);
+
+  if (m.reacts && m.reacts.size) {
+    const rx = document.createElement("div"); rx.className = "reacts";
+    for (const [e, who] of m.reacts) {
+      const b = document.createElement("button");
+      b.className = "react" + (who.has(s.me) ? " on" : "");
+      b.title = [...who.values()].join(", ");
+      const em = document.createElement("span"); em.textContent = e;
+      const n = document.createElement("span"); n.className = "n"; n.textContent = who.size;
+      b.append(em, n);
+      b.onclick = () => react(s, m, e);
+      rx.append(b);
+    }
+    body.append(rx);
+  }
+
+  const acts = document.createElement("div"); acts.className = "actions";
+  const mk = (label, title, fn) => { const b = document.createElement("button"); b.textContent = label; b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); };
+  mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
+  mk("↩", "Reply", () => startReply(m));
+  if (mine) mk("✎", "Edit", () => startEdit(m));
+  mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
+
+  row.append(gutter, body, acts);
   log.append(row);
   log._last = m;
 }
@@ -614,11 +816,17 @@ function appendMessage(s, m) {
 function renderMessage(s, chId, m) {
   const log = $("log");
   const rows = boxFor(s, chId).rows;
-  // out of order (rare): just redraw the channel
-  if (rows[rows.length - 1] !== m) { renderLog(); return; }
+  if (rows[rows.length - 1] !== m || m.re) { scheduleRender(); return; }
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
-  appendMessage(s, m);
+  appendMessage(s, boxFor(s, chId), m);
   if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
+}
+
+function jumpTo(id) {
+  const el = $("log").querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
+  if (!el) return toast("That message isn't loaded");
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
 }
 
 function renderMembers() {
@@ -630,6 +838,8 @@ function renderMembers() {
   $("onlineCount2").textContent = list.length;
   for (const m of list) {
     const li = document.createElement("li");
+    li.dataset.member = m.s;
+    li.dataset.name = m.n;
     const av = document.createElement("div"); av.className = "avatar sm"; av.textContent = initials(m.n); av.style.background = colorFor(m.s);
     const n = document.createElement("span"); n.className = "name"; n.textContent = m.n;
     li.append(av, n);
@@ -674,6 +884,7 @@ function pickChannel(s) {
 async function openServer(id, chId) {
   const s = S.servers.get(id);
   if (!s) return;
+  if (S.current !== id) setCompose(null);
   S.current = id;
   store.set("hive-last", id);
   history.replaceState(null, "", "#" + s.secret);
@@ -684,6 +895,7 @@ async function openServer(id, chId) {
 }
 
 async function openChannel(s, chId) {
+  if (s.current !== chId) setCompose(null);
   s.current = chId;
   store.set("hive-chan-" + s.id, chId);
   s.unread.delete(chId);
@@ -692,21 +904,32 @@ async function openChannel(s, chId) {
   await loadChannel(s, chId);
   if (S.current === s.id && s.current === chId) renderLog();
   updateTitle();
-  if (matchMedia("(min-width: 681px)").matches) $("text").focus();
+  if (!isTouch) $("text").focus();
+}
+
+function markRead(s, chId) {
+  if (chId) s.unread.delete(chId); else s.unread.clear();
+  renderRail(); if (S.current === s.id) renderSide(); updateTitle();
 }
 
 // ---------- dialogs ----------
-function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60 }) {
+function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null }) {
   return new Promise((resolve) => {
     const dlg = $("dlgInput"), f = $("dlgInputField");
     $("dlgInputTitle").textContent = title;
     $("dlgInputHint").textContent = hint;
     $("dlgInputHint").hidden = !hint;
     $("dlgInputOk").textContent = ok;
+    $("dlgInputCheckRow").hidden = !check;
+    $("dlgInputCheck").checked = false;
+    if (check) $("dlgInputCheckText").textContent = check;
     f.value = value; f.placeholder = placeholder; f.maxLength = max;
     // Resolve straight from the buttons: the dialog's own close event can lag behind.
     let done = false;
-    const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
+    const finish = (v) => {
+      if (done) return; done = true; if (dlg.open) dlg.close();
+      resolve(v === null ? null : check ? { value: v, checked: $("dlgInputCheck").checked } : v);
+    };
     $("dlgInputCancel").onclick = () => finish(null);
     $("dlgInputForm").onsubmit = (e) => { e.preventDefault(); finish(f.value.trim()); };
     dlg.oncancel = () => finish(null);
@@ -714,16 +937,295 @@ function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 
     f.focus(); f.select();
   });
 }
-function menu(dlg) {
+function confirmBox({ title, text = "", ok = "OK" }) {
   return new Promise((resolve) => {
+    const dlg = $("dlgConfirm");
+    $("dlgConfirmTitle").textContent = title;
+    $("dlgConfirmText").textContent = text;
+    $("dlgConfirmText").hidden = !text;
+    $("dlgConfirmOk").textContent = ok;
     let done = false;
     const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
-    for (const b of dlg.querySelectorAll("button")) b.onclick = (e) => { e.preventDefault(); finish(b.value); };
-    dlg.oncancel = () => finish("cancel");
+    $("dlgConfirmCancel").onclick = () => finish(false);
+    $("dlgConfirmForm").onsubmit = (e) => { e.preventDefault(); finish(true); };
+    dlg.oncancel = () => finish(false);
     dlg.showModal();
+    $("dlgConfirmOk").focus();
   });
 }
 
+// ---------- right-click menus ----------
+let menuEl = null, menuOpenedAt = 0, menuOwner = null;
+function closeMenu() {
+  if (menuEl) { menuEl.remove(); menuEl = null; }
+  if (menuOwner) { menuOwner.classList.remove("menu-open"); menuOwner = null; }
+}
+// items: {label, icon, run, danger} | "-" | {title} | {emojis: [...], pick(e), grid}
+function openMenu(x, y, items, owner) {
+  closeMenu();
+  const m = document.createElement("div");
+  m.className = "ctx";
+  m.setAttribute("role", "menu");
+  for (const it of items) {
+    if (!it) continue;
+    if (it === "-") { const d = document.createElement("div"); d.className = "sep"; m.append(d); continue; }
+    if (it.title) { const d = document.createElement("div"); d.className = "label"; d.textContent = it.title; m.append(d); continue; }
+    if (it.emojis) {
+      const row = document.createElement("div"); row.className = "emojis" + (it.grid ? " grid" : "");
+      for (const e of it.emojis) {
+        const b = document.createElement("button"); b.textContent = e; b.title = e;
+        if (e === "…") b.title = "More emoji";
+        b.onclick = () => { const keep = it.pick(e); if (!keep) closeMenu(); };
+        row.append(b);
+      }
+      m.append(row);
+      continue;
+    }
+    const b = document.createElement("button");
+    b.setAttribute("role", "menuitem");
+    if (it.danger) b.className = "danger";
+    const ico = document.createElement("span"); ico.className = "ico"; ico.textContent = it.icon || "";
+    const lab = document.createElement("span"); lab.textContent = it.label;
+    b.append(ico, lab);
+    b.onclick = () => { closeMenu(); it.run(); };
+    m.append(b);
+  }
+  document.body.append(m);
+  const r = m.getBoundingClientRect();
+  const left = Math.max(8, Math.min(x, innerWidth - r.width - 8));
+  const top = y + r.height > innerHeight - 8 ? Math.max(8, y - r.height) : y;
+  m.style.left = left + "px";
+  m.style.top = top + "px";
+  menuEl = m;
+  menuOpenedAt = Date.now();
+  if (owner) { menuOwner = owner; owner.classList.add("menu-open"); }
+  const first = m.querySelector("button");
+  if (first && !isTouch) first.focus({ preventScroll: true });
+  m.addEventListener("keydown", (e) => {
+    const btns = [...m.querySelectorAll("button")];
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
+  });
+}
+
+function messageMenu(s, m, x, y) {
+  const mine = m.s === s.me;
+  const owner = $("log").querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`);
+  const link = menuLink;
+  menuLink = null;
+  openMenu(x, y, [
+    { emojis: [...QUICK, "…"], pick: (e) => { if (e === "…") { const r = menuEl.getBoundingClientRect(); emojiMenu(s, m, r.left, r.top); return true; } react(s, m, e); } },
+    "-",
+    { label: "Reply", icon: "↩", run: () => startReply(m) },
+    mine && { label: "Edit message", icon: "✎", run: () => startEdit(m) },
+    { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
+    link && { label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
+    link && { label: "Open link", icon: "↗", run: () => window.open(link, "_blank", "noopener,noreferrer") },
+    !mine && { label: `Mention ${m.n}`, icon: "@", run: () => insertMention(m.n) },
+    { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
+    mine && "-",
+    mine && { label: "Delete message", icon: "🗑", danger: true, run: () => deleteMessage(s, m) },
+  ], owner);
+}
+
+function emojiMenu(s, m, x, y) {
+  openMenu(x, y, [{ title: "React" }, { emojis: EMOJI, grid: true, pick: (e) => { react(s, m, e); } }]);
+}
+
+function channelMenu(s, chId, x, y) {
+  const c = s.channels.get(chId);
+  if (!c) return;
+  const isMuted = muted.channel(chId);
+  openMenu(x, y, [
+    { title: (c.plain ? "🔓 " : "#") + c.name },
+    s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
+    { label: isMuted ? "Unmute channel" : "Mute channel", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("c", chId); toast(now ? `#${c.name} muted (mentions still notify)` : `#${c.name} unmuted`); renderSide(); } },
+    { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
+    c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
+    "-",
+    { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
+    { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
+  ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
+}
+
+function serverMenuAt(s, x, y) {
+  const isMuted = muted.server(s.id);
+  openMenu(x, y, [
+    { title: s.name },
+    unreadOf(s) && { label: "Mark all as read", icon: "✓", run: () => markRead(s) },
+    { label: "Copy invite link", icon: "🔗", run: () => copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately") },
+    { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
+    { label: isMuted ? "Unmute server" : "Mute server", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("s", s.id); toast(now ? `${s.name} muted (mentions still notify)` : `${s.name} unmuted`); renderRail(); } },
+    { label: "Rename server", icon: "✎", run: () => renameServer(s) },
+    "-",
+    { label: "Leave server", icon: "⎋", danger: true, run: () => leaveFlow(s) },
+  ]);
+}
+
+function memberMenu(s, member, x, y) {
+  openMenu(x, y, [
+    { title: member.n },
+    member.s !== s.me && { label: `Mention ${member.n}`, icon: "@", run: () => insertMention(member.n) },
+    { label: "Copy name", icon: "⧉", run: () => copy(member.n, "Copied") },
+    member.s === s.me && { label: "Change my name", icon: "✎", run: editName },
+  ]);
+}
+
+function addMenu(x, y) {
+  openMenu(x, y, [
+    { label: "Create a server", icon: "+", run: createFlow },
+    { label: "Join with an invite link", icon: "🔗", run: joinFlow },
+  ]);
+}
+
+// one place that decides what a right-click (or long-press) means
+let menuLink = null;
+function contextAt(target, x, y) {
+  const s = cur();
+  const msgEl = target.closest(".msg");
+  if (msgEl && s && s.current) {
+    const m = boxFor(s, s.current).byId.get(msgEl.dataset.id);
+    if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; messageMenu(s, m, x, y); return true; }
+  }
+  const li = target.closest(".channel-list li");
+  if (li && s) { channelMenu(s, li.dataset.channel, x, y); return true; }
+  if (target.closest(".channel-list") && s) {
+    openMenu(x, y, [{ label: "New channel", icon: "+", run: () => addChannelFlow(s) }, { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(s, true) }]);
+    return true;
+  }
+  const rb = target.closest(".rail-btn");
+  if (rb && rb.dataset.server) { serverMenuAt(S.servers.get(rb.dataset.server), x, y); return true; }
+  if (rb && rb.id === "addServer") { addMenu(x, y); return true; }
+  const mem = target.closest(".member-list li");
+  if (mem && s) { memberMenu(s, { s: mem.dataset.member, n: mem.dataset.name }, x, y); return true; }
+  if (target.closest(".server-title") && s) { serverMenuAt(s, x, y); return true; }
+  return false;
+}
+
+function wireMenus() {
+  const app = $("app");
+  app.addEventListener("contextmenu", (e) => {
+    if (e.shiftKey) return; // shift + right-click keeps the browser's own menu
+    if (e.target.closest("textarea, input")) return;
+    if (Date.now() - menuOpenedAt < 600 && menuEl) { e.preventDefault(); return; } // long-press already opened one
+    if (contextAt(e.target, e.clientX, e.clientY)) e.preventDefault();
+  });
+  // long-press for phones (iOS never fires contextmenu)
+  let pressTimer = 0, pressStart = null;
+  app.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1 || e.target.closest("textarea, input, .actions, .ctx")) return;
+    const t = e.touches[0];
+    pressStart = { x: t.clientX, y: t.clientY, target: e.target };
+    pressTimer = setTimeout(() => {
+      if (pressStart && contextAt(pressStart.target, pressStart.x, pressStart.y)) {
+        if (navigator.vibrate) navigator.vibrate(10);
+        suppressClick = true;
+      }
+      pressStart = null;
+    }, 480);
+  }, { passive: true });
+  const cancelPress = (e) => {
+    if (!pressStart) return;
+    if (e.type === "touchmove") {
+      const t = e.touches[0];
+      if (Math.abs(t.clientX - pressStart.x) < 10 && Math.abs(t.clientY - pressStart.y) < 10) return;
+    }
+    clearTimeout(pressTimer); pressStart = null;
+  };
+  app.addEventListener("touchmove", cancelPress, { passive: true });
+  app.addEventListener("touchend", cancelPress);
+  app.addEventListener("touchcancel", cancelPress);
+  let suppressClick = false;
+  app.addEventListener("click", (e) => { if (suppressClick) { suppressClick = false; e.preventDefault(); e.stopPropagation(); } }, true);
+
+  document.addEventListener("pointerdown", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && menuEl) { e.preventDefault(); closeMenu(); } });
+  addEventListener("resize", closeMenu);
+  addEventListener("blur", closeMenu);
+  document.addEventListener("scroll", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
+}
+
+// ---------- message actions ----------
+async function sendEvent(s, chId, payload) {
+  const c = s.channels.get(chId);
+  if (!c) throw new Error("no channel");
+  const body = { ...payload, n: S.name, s: s.me };
+  let iv, ct;
+  if (c.plain) {
+    if ((body.k || "msg") === "msg") { body.srv = s.name; body.ch = c.name; }
+    iv = PLAIN_IV; ct = JSON.stringify(body);
+  } else {
+    ({ iv, ct } = await seal(s.key, c.room, body));
+  }
+  const row = await s.conn.send(c.room, iv, ct);
+  await enqueue(s, () => handleRow(s, row, false));
+}
+
+async function react(s, m, e) {
+  const who = m.reacts && m.reacts.get(e);
+  const on = !(who && who.has(s.me));
+  try { await sendEvent(s, s.current, { k: "react", ref: m.id, e, on }); }
+  catch (err) { console.error(err); toast("Couldn't react"); }
+}
+
+async function deleteMessage(s, m) {
+  if (!(await confirmBox({ title: "Delete message?", text: m.t.length > 140 ? m.t.slice(0, 140) + "…" : m.t, ok: "Delete" }))) return;
+  try { await sendEvent(s, s.current, { k: "del", ref: m.id }); if (S.compose && S.compose.id === m.id) setCompose(null); }
+  catch (err) { console.error(err); toast("Couldn't delete"); }
+}
+
+function markUnreadFrom(s, m) {
+  const box = boxFor(s, s.current);
+  const n = box.rows.filter((r) => !r.deleted && r.at >= m.at && r.s !== s.me).length;
+  if (!n) return toast("Nothing from others after this");
+  s.unread.set(s.current, n);
+  renderRail(); renderSide(); updateTitle();
+  toast(`Marked ${n} as unread`);
+}
+
+function insertMention(name) {
+  const ta = $("text");
+  if ($("composer").hidden) return;
+  const add = "@" + name + " ";
+  const at = ta.selectionStart ?? ta.value.length;
+  const before = ta.value.slice(0, at);
+  ta.value = before + (before && !/\s$/.test(before) ? " " : "") + add + ta.value.slice(ta.selectionEnd ?? at);
+  ta.focus();
+  ta.dispatchEvent(new Event("input"));
+}
+
+function setCompose(state) {
+  S.compose = state;
+  const bar = $("composeBar"), txt = $("composeBarText");
+  if (!state) { bar.hidden = true; return; }
+  bar.hidden = false;
+  txt.textContent = "";
+  const b = document.createElement("b");
+  if (state.mode === "reply") { txt.append("Replying to "); b.textContent = state.n; txt.append(b); }
+  else { b.textContent = "Editing message"; txt.append(b, " · Esc to cancel"); }
+}
+function startReply(m) {
+  setCompose({ mode: "reply", id: m.id, n: m.n });
+  $("text").focus();
+}
+function startEdit(m) {
+  setCompose({ mode: "edit", id: m.id, n: m.n, prev: $("text").value });
+  const ta = $("text");
+  ta.value = m.t;
+  ta.dispatchEvent(new Event("input"));
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function cancelCompose() {
+  if (!S.compose) return false;
+  const ta = $("text");
+  if (S.compose.mode === "edit") { ta.value = S.compose.prev || ""; ta.dispatchEvent(new Event("input")); }
+  setCompose(null);
+  return true;
+}
+
+// ---------- flows ----------
 async function ensureName() {
   while (!S.name) {
     const n = await ask({ title: "What should people call you?", hint: "Your name is encrypted too, only people in your servers see it.", placeholder: "Your name", ok: "Save", max: 30 });
@@ -738,12 +1240,11 @@ function setName(n) {
   renderMe();
   for (const s of S.servers.values()) trackMe(s);
 }
-
-async function addServerFlow() {
-  const choice = await menu($("dlgAdd"));
-  if (choice === "create") return createFlow();
-  if (choice === "join") return joinFlow();
+async function editName() {
+  const n = await ask({ title: "Your name", value: S.name, ok: "Save", max: 30 });
+  if (n && clean(n, 30)) setName(clean(n, 30));
 }
+
 async function createFlow() {
   if (!(await ensureName())) return;
   const n = await ask({ title: "Name your server", value: `${S.name}'s server`, ok: "Create" });
@@ -766,58 +1267,60 @@ async function joinSecret(secret) {
   } catch (e) { console.error(e); toast("Couldn't join that server"); }
 }
 
-function copyInvite(s, msg) {
-  const url = inviteUrl(s.secret);
-  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
-    .then(() => toast(msg || "Invite link copied. Anyone with it can join, so share it privately"))
-    .catch(() => ask({ title: "Invite link", hint: "Copy this and send it privately.", value: url, max: 500 }));
+async function renameServer(s) {
+  const n = await ask({ title: "Rename server", value: s.name, ok: "Save" });
+  if (n && clean(n, 60) && clean(n, 60) !== s.name) sendMeta(s, { k: "rename-server", name: clean(n, 60) }).catch(() => toast("Couldn't rename"));
 }
-
-async function serverMenu() {
-  const s = cur();
-  if (!s) return;
-  $("dlgServerTitle").textContent = s.name;
-  const c = await menu($("dlgServer"));
-  if (c === "invite") copyInvite(s);
-  else if (c === "rename") {
-    const n = await ask({ title: "Rename server", value: s.name, ok: "Save" });
-    if (n && clean(n, 60) && clean(n, 60) !== s.name) sendMeta(s, { k: "rename-server", name: clean(n, 60) }).catch(() => toast("Couldn't rename"));
-  } else if (c === "leave") {
-    if (confirm(`Leave ${s.name}? You can only get back in with the invite link.`)) leaveServer(s);
-  }
+async function leaveFlow(s) {
+  if (await confirmBox({ title: `Leave ${s.name}?`, text: "You can only get back in with the invite link.", ok: "Leave" })) leaveServer(s);
 }
-
-async function channelMenu(s, chId) {
+async function renameChannel(s, chId) {
   const ch = s.channels.get(chId);
-  if (!ch) return;
-  $("dlgChannelTitle").textContent = "#" + ch.name;
-  const c = await menu($("dlgChannel"));
-  if (c === "rename") {
-    const n = await ask({ title: "Rename channel", value: ch.name, ok: "Save", max: 40 });
-    if (n && channelSlug(n) !== ch.name) sendMeta(s, { k: "rename-channel", id: chId, name: channelSlug(n) }).catch(() => toast("Couldn't rename"));
-  } else if (c === "delete") {
-    if (confirm(`Delete #${ch.name} for everyone in ${s.name}?`)) sendMeta(s, { k: "delete-channel", id: chId }).catch(() => toast("Couldn't delete"));
-  }
+  const n = await ask({ title: "Rename channel", value: ch.name, ok: "Save", max: 40 });
+  if (n && channelSlug(n) !== ch.name) sendMeta(s, { k: "rename-channel", id: chId, name: channelSlug(n) }).catch(() => toast("Couldn't rename"));
+}
+async function deleteChannel(s, chId) {
+  const ch = s.channels.get(chId);
+  if (await confirmBox({ title: `Delete #${ch.name}?`, text: `It disappears for everyone in ${s.name}.`, ok: "Delete" }))
+    sendMeta(s, { k: "delete-channel", id: chId }).catch(() => toast("Couldn't delete"));
 }
 
-async function addChannelFlow() {
-  const s = cur();
+async function addChannelFlow(s = cur(), plain = false) {
   if (!s) return;
-  const n = await ask({ title: "New channel", placeholder: "new-channel", ok: "Create", max: 40 });
-  if (!n) return;
+  const r = await ask({
+    title: plain ? "New Claude channel" : "New channel",
+    hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page." : "",
+    placeholder: plain ? "claude" : "new-channel", value: plain ? "claude" : "", ok: "Create", max: 40,
+    check: plain ? null : "Not encrypted, so Claude can read it",
+  });
+  if (r === null) return;
+  const name = typeof r === "string" ? r : r.value;
+  const isPlain = plain || (typeof r === "object" && r.checked);
+  if (!clean(name, 40)) return;
   const id = rand(12);
-  try { await sendMeta(s, { k: "channel", id, name: channelSlug(n) }); await openChannel(s, id); }
-  catch (e) { console.error(e); toast("Couldn't make the channel"); }
+  try {
+    const meta = { k: "channel", id, name: channelSlug(name) };
+    if (isPlain) meta.plain = true;
+    await sendMeta(s, meta);
+    if (S.current !== s.id) await openServer(s.id, id); else await openChannel(s, id);
+  } catch (e) { console.error(e); toast("Couldn't make the channel"); }
 }
 
 // ---------- sending ----------
-async function sendMessage(text) {
+async function submitComposer(text) {
   const s = cur();
   if (!s || !s.current) return;
-  const c = s.channels.get(s.current);
-  const { iv, ct } = await seal(s.key, c.room, { n: S.name, s: s.me, t: text });
-  const row = await s.conn.send(c.room, iv, ct);
-  await enqueue(s, () => handleRow(s, row, false));
+  const c = S.compose;
+  if (c && c.mode === "edit") {
+    const m = boxFor(s, s.current).byId.get(c.id);
+    if (m && text !== m.t) await sendEvent(s, s.current, { k: "edit", ref: c.id, t: text });
+    setCompose(null);
+    return;
+  }
+  const payload = { k: "msg", t: text };
+  if (c && c.mode === "reply") payload.re = c.id;
+  await sendEvent(s, s.current, payload);
+  setCompose(null);
 }
 
 // ---------- boot ----------
@@ -837,19 +1340,25 @@ async function main() {
       if (d.open && d.open.server) openServer(d.open.server, d.open.channel);
     });
   }
+  addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); S.installPrompt = e; $("install").hidden = false; });
+  $("install").onclick = async () => {
+    if (!S.installPrompt) return;
+    S.installPrompt.prompt();
+    await S.installPrompt.userChoice.catch(() => {});
+    S.installPrompt = null; $("install").hidden = true;
+  };
 
   // wire up UI
-  $("addServer").onclick = addServerFlow;
+  wireMenus();
+  $("addServer").onclick = () => { const r = $("addServer").getBoundingClientRect(); addMenu(r.right + 8, r.top); };
   $("welcomeCreate").onclick = createFlow;
   $("welcomeJoin").onclick = joinFlow;
-  $("serverMenu").onclick = serverMenu;
-  $("addChannel").onclick = addChannelFlow;
-  $("invite").onclick = () => cur() && copyInvite(cur());
+  $("serverMenu").onclick = () => { const s = cur(); if (!s) return; const r = $("serverMenu").getBoundingClientRect(); serverMenuAt(s, r.left + 8, r.bottom); };
+  $("addChannel").onclick = () => { const r = $("addChannel").getBoundingClientRect(); openMenu(r.left, r.bottom + 4, [{ label: "New channel", icon: "+", run: () => addChannelFlow() }, { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(cur(), true) }]); };
+  $("invite").onclick = () => { const s = cur(); if (s) copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately"); };
   $("bell").onclick = askNotify;
-  $("editMe").onclick = async () => {
-    const n = await ask({ title: "Your name", value: S.name, ok: "Save", max: 30 });
-    if (n && clean(n, 30)) setName(clean(n, 30));
-  };
+  $("editMe").onclick = editName;
+  $("composeBarCancel").onclick = () => { cancelCompose(); $("text").focus(); };
   const app = $("app");
   if (store.get("hive-members") === "0") app.classList.add("no-members");
   $("toggleMembers").onclick = () => {
@@ -861,9 +1370,16 @@ async function main() {
 
   const ta = $("text");
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
-  ta.addEventListener("input", () => { grow(); if (ta.value.trim()) sendTyping(); });
+  ta.addEventListener("input", () => { grow(); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); }
+    else if (e.key === "Escape") { if (cancelCompose()) e.preventDefault(); }
+    else if (e.key === "ArrowUp" && !ta.value) {
+      const s = cur();
+      if (!s || !s.current) return;
+      const rows = boxFor(s, s.current).rows;
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted) { e.preventDefault(); startEdit(rows[i]); break; }
+    }
   });
   let sending = false;
   $("composer").onsubmit = async (e) => {
@@ -873,7 +1389,7 @@ async function main() {
     if (text.length > MAX_LEN) return toast(`Max ${MAX_LEN} characters`);
     if (!(await ensureName())) return;
     sending = true;
-    try { await sendMessage(text); ta.value = ""; grow(); lastTyping = 0; }
+    try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; }
     catch (err) { console.error(err); toast("Couldn't send, check your connection"); }
     finally { sending = false; ta.focus(); }
   };
@@ -902,7 +1418,6 @@ async function main() {
   S.order.sort((a, b) => want.indexOf(S.servers.get(a).secret) - want.indexOf(S.servers.get(b).secret));
   saveServers();
 
-  // invite link in the address bar?
   const hashSecret = location.hash.length > 1 ? secretFrom(location.hash) : null;
   if (location.hash.length > 1 && !hashSecret) toast("That invite link is incomplete");
   if (hashSecret) {

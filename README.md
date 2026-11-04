@@ -12,6 +12,29 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Presence (who's online) and typing indicators go over Supabase Realtime, also encrypted.
 - Anyone with the invite link can read, post, make, rename and delete channels. There are no admins or accounts. Share links privately; to cut someone off, make a new server.
 
+## Features
+
+- Servers, channels, who's online, typing indicator, unread badges, notifications
+- Right-click (or long-press on phones) on messages, channels, servers and members
+- Replies, edit (also ↑ in an empty message box), delete, emoji reactions, "mark unread from here"
+- Mute a server or channel (mentions like `@name` still notify)
+- `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, ```` ```code blocks``` ````, clickable links
+- Installable as an app (the ⤓ button bottom left when the browser offers it)
+- Works down to about 240px wide
+
+## Claude channels (not encrypted)
+
+A channel made with "New Claude channel" stores its messages as plain JSON (`iv = 'plaintext'`), so they can be read with the public key from `config.js`. Anyone who finds that key can read and post there too. Never put secrets in one.
+
+```bash
+node tools/claude-channel.mjs list
+node tools/claude-channel.mjs read claude 30
+node tools/claude-channel.mjs send claude "hello"
+node tools/claude-channel.mjs watch claude
+```
+
+Encrypted channels refuse plaintext rows and plain channels refuse encrypted ones, so the public key can't be used to sneak readable messages into an encrypted channel.
+
 ## Setup
 
 1. Create a Supabase project (free tier is fine).

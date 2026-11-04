@@ -4,9 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#17150f">
 <title>Hive</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2l12 7v14l-12 7-12-7V9z' fill='%23e3a92b'/%3E%3Cpath d='M10 13h12v7h-7l-4 3v-3h-1z' fill='%231a1408'/%3E%3C/svg%3E">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.json">
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"
@@ -39,6 +42,7 @@
         <div id="meName" class="me-name">you</div>
         <div class="me-status"><span class="dot" id="dot"></span><span id="statusText">offline</span></div>
       </div>
+      <button class="icon-btn" id="install" title="Install as an app" aria-label="Install as an app" hidden>⤓</button>
       <button class="icon-btn" id="bell" title="Notifications" aria-label="Notifications">🔔</button>
       <button class="icon-btn" id="editMe" title="Change your name" aria-label="Change your name">✎</button>
     </div>
@@ -48,12 +52,13 @@
   <main class="main" id="main">
     <header class="chan-head">
       <button class="icon-btn only-sm" id="openSide" aria-label="Show channels">☰</button>
-      <span class="hash">#</span><h1 id="chanName">welcome</h1>
+      <span class="hash" id="chanIcon">#</span><h1 id="chanName">welcome</h1>
       <span class="spacer"></span>
-      <button class="icon-btn" id="invite" title="Copy invite link">🔗 <span class="hide-sm">Invite</span></button>
+      <button class="icon-btn" id="invite" title="Copy invite link" aria-label="Copy invite link">🔗<span class="hide-sm"> Invite</span></button>
       <button class="icon-btn" id="toggleMembers" title="Members" aria-label="Members">👥 <span id="onlineCount">0</span></button>
     </header>
     <div id="demo" class="banner warn" hidden>Demo mode: no Supabase set up in config.js, so this only works between tabs in this browser.</div>
+    <div id="plainBanner" class="banner warn" hidden>🔓 Not encrypted. Anyone who has this site's public key can read and post here, Claude included. Don't put secrets in this channel.</div>
 
     <section id="welcome" class="welcome" hidden>
       <h2>Welcome to Hive</h2>
@@ -66,9 +71,13 @@
 
     <div id="log" class="log" hidden></div>
     <div id="typing" class="typing"></div>
+    <div id="composeBar" class="compose-bar" hidden>
+      <span id="composeBarText"></span>
+      <button class="icon-btn" id="composeBarCancel" title="Cancel (Esc)" aria-label="Cancel">✕</button>
+    </div>
     <form id="composer" class="composer" hidden>
       <textarea id="text" rows="1" maxlength="2000" placeholder="Message"></textarea>
-      <button class="primary" type="submit">Send</button>
+      <button class="primary send" type="submit" aria-label="Send"><span class="send-txt">Send</span><span class="send-ico">➤</span></button>
     </form>
   </main>
 
@@ -81,49 +90,26 @@
 </div>
 
 <!-- dialogs -->
-<dialog id="dlgAdd">
-  <form method="dialog">
-    <h3>Add a server</h3>
-    <p class="muted">Make your own or join one with an invite link.</p>
-    <div class="col">
-      <button value="create" class="primary">Create my own</button>
-      <button value="join">Join with an invite link</button>
-      <button value="cancel" class="ghost">Cancel</button>
-    </div>
-  </form>
-</dialog>
-
 <dialog id="dlgInput">
   <form method="dialog" id="dlgInputForm">
     <h3 id="dlgInputTitle"></h3>
     <p class="muted" id="dlgInputHint"></p>
     <input id="dlgInputField" autocomplete="off">
+    <label class="check" id="dlgInputCheckRow" hidden><input type="checkbox" id="dlgInputCheck"> <span id="dlgInputCheckText"></span></label>
     <div class="row end">
       <button type="button" class="ghost" id="dlgInputCancel">Cancel</button>
-      <button value="ok" class="primary" id="dlgInputOk">OK</button>
+      <button class="primary" id="dlgInputOk">OK</button>
     </div>
   </form>
 </dialog>
 
-<dialog id="dlgServer">
-  <form method="dialog">
-    <h3 id="dlgServerTitle">Server</h3>
-    <div class="col">
-      <button value="invite">🔗 Copy invite link</button>
-      <button value="rename">✎ Rename server</button>
-      <button value="leave" class="danger">Leave server</button>
-      <button value="cancel" class="ghost">Close</button>
-    </div>
-  </form>
-</dialog>
-
-<dialog id="dlgChannel">
-  <form method="dialog">
-    <h3 id="dlgChannelTitle">Channel</h3>
-    <div class="col">
-      <button value="rename">✎ Rename channel</button>
-      <button value="delete" class="danger">Delete channel</button>
-      <button value="cancel" class="ghost">Close</button>
+<dialog id="dlgConfirm">
+  <form method="dialog" id="dlgConfirmForm">
+    <h3 id="dlgConfirmTitle"></h3>
+    <p class="muted" id="dlgConfirmText"></p>
+    <div class="row end">
+      <button type="button" class="ghost" id="dlgConfirmCancel">Cancel</button>
+      <button class="primary danger-fill" id="dlgConfirmOk">OK</button>
     </div>
   </form>
 </dialog>
