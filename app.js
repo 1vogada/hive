@@ -1291,6 +1291,7 @@ async function applyMeta(s, m) {
     setChannelMode(s.channels.get(m.id), m.mode);
     s.created.push(m.id);
     if (typeof m.cat === "string") s.chCat.set(m.id, m.cat);
+    if (m.ann === true && s.g) setChan(s.g, m.id, { ann: true }); // announcement channel
     sortChannels(s);
     s.rooms.set(room, m.id);
     const waiting = s.pending.get(room);
@@ -1380,6 +1381,9 @@ function sideGroups(s) {
 //   and the target below the actor's top role (never the owner). Banned: everything they send after the
 //   ban row is dropped and their joins are refused. Timed out (until > the row's time): no permissions.
 // Nicknames: {k:"nick", uid, nick}
+// Channels (Manage channels): {k:"channel-settings", id, slow: seconds (SLOW_STEPS), ann: bool} (fields left out
+//   stay), and {k:"channel", ..., ann: true} at creation. Kept in g.chans (id -> {slow, ann, ow}), so the
+//   permission history (authAt) has them too.
 // Server profile: {k:"server-profile", desc}
 // Messages in channels and threads are checked against the state as of their row id (authAt).
 const P = {
@@ -1416,9 +1420,10 @@ const META_NEED = {
 };
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout"]);
-const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS]); // need an owner first
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", ...SELF_KINDS, ...LOCKED_KINDS]);
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "ban", "unban", "timeout"]); // change who may do what
+const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
+const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS]); // need an owner first
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "ban", "unban", "timeout", "channel", ...CHAN_KINDS]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -1427,7 +1432,7 @@ function govDefaults() {
   return {
     seen: 0, v2: false, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
-    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, nicks: new Map(), timeouts: new Map(),
+    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, nicks: new Map(), timeouts: new Map(), chans: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
   };
 }
@@ -1551,7 +1556,7 @@ async function applyEntry(s, e) {
   if (AUTH_KINDS.has(m.k)) s.authHist.push(authSnap(g, e.id));
 }
 function authSnap(g, id) {
-  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts) };
+  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans) };
 }
 // null when the event may happen, else why not
 function authorize(s, e, actor) {
@@ -1572,6 +1577,7 @@ function authorize(s, e, actor) {
   if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
+  if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
   return (permsIn(g, actor) & (META_NEED[k] ?? P.MANAGE_SERVER)) ? null : "missing permission";
 }
@@ -1589,6 +1595,21 @@ function checkMod(g, actor, m, at) {
   return null;
 }
 const modReason = (m) => clean(m.reason, 200);
+const SLOW_STEPS = [0, 5, 10, 30, 60, 300, 900, 3600];
+function checkChan(s, g, actor, m) {
+  if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
+  if (!(permsIn(g, actor) & P.MANAGE_CHANNELS)) return "missing Manage channels";
+  if (m.k === "channel-settings") {
+    if ("slow" in m && !SLOW_STEPS.includes(m.slow)) return "bad slowmode";
+    if ("ann" in m && typeof m.ann !== "boolean") return "bad channel type";
+    return null;
+  }
+  return checkOverride(g, actor, m);
+}
+function checkOverride() { return "unknown"; }
+// g.chans entries are replaced, never changed in place (snapshots in authHist share them)
+function setChan(g, id, patch) { g.chans.set(id, { slow: 0, ann: false, ow: { r: new Map(), m: new Map() }, ...g.chans.get(id), ...patch }); }
+const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;
 // {k:"nick", uid, nick}: your own any time (signed); someone else's with Manage nicknames, below you
 function checkNick(g, actor, m) {
   if (!actor) return "unsigned";
@@ -1671,6 +1692,13 @@ function applyGov(s, e, actor) {
       break;
     }
     case "unban": g.bans.delete(m.uid); break;
+    case "channel-settings": {
+      const patch = {};
+      if ("slow" in m) patch.slow = m.slow;
+      if ("ann" in m) patch.ann = m.ann;
+      setChan(g, m.id, patch);
+      break;
+    }
     case "timeout":
       if (m.until > Date.parse(e.at)) g.timeouts.set(m.uid, { until: m.until, by: actor, reason: modReason(m), at: e.at });
       else g.timeouts.delete(m.uid);
@@ -1731,6 +1759,12 @@ function describeMeta(s, m) {
     case "channel-category": return `moved ${ch(m.id)} ${typeof m.cat === "string" ? "to " + cat(m.cat) : "out of its category"}`;
     case "channel-mode": return `made ${ch(m.id)} ${(MODE_INFO[m.mode] || MODE_INFO.normal).label.toLowerCase()}`;
     case "claim": return "claimed ownership of the server";
+    case "channel-settings": {
+      const parts = [];
+      if ("slow" in m) parts.push(m.slow ? `slowmode ${fmtSlow(m.slow)}` : "slowmode off");
+      if ("ann" in m) parts.push(m.ann ? "an announcement channel" : "a normal text channel");
+      return `set ${ch(m.id)}: ${parts.join(", ") || "no change"}`;
+    }
     case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
     case "ban": return `banned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
     case "unban": return `unbanned ${nameOf(s, m.uid)}`;
@@ -1760,6 +1794,7 @@ function govChanged(s) {
   if (selfRemoved(s)) return;
   if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); }
   if (SD.s === s) refreshServerSettings();
+  if (CS.s === s) refreshChannelSettings();
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry
 }
 function serverGone(s) {
@@ -1885,7 +1920,38 @@ function composerBlock(s, c) {
   if (!iCan(s, P.SEND, c.id)) return "You don't have permission to send messages in this channel";
   return null;
 }
-function composerExtras() {}
+// slowmode: one message per N seconds per person in the channel (Manage messages / Manage channels
+// are exempt). Kept by honest clients only: the composer counts down and won't send before.
+const fmtSlow = (sec) => (sec >= 3600 ? sec / 3600 + "h" : sec >= 60 ? sec / 60 + "m" : sec + "s");
+const slowExempt = (s, chId) => !s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId) || iCan(s, P.MANAGE_CHANNELS, chId);
+const lastSent = new Map(); // channel id -> when I last sent there (this tab)
+function slowLeft(s, chId) {
+  const c = chanOf(s.g, chId);
+  if (!c || !c.slow || slowExempt(s, chId)) return 0;
+  let last = lastSent.get(chId) || 0;
+  const box = s.msgs.get(chId);
+  if (box) for (let i = box.rows.length - 1; i >= 0; i--) { const m = box.rows[i]; if (m.s === s.me) { last = Math.max(last, m.local ? Date.parse(m.at) : Date.parse(m.at) - CLOCK.off); break; } }
+  return Math.max(0, last + c.slow * 1000 - Date.now());
+}
+function composerExtras(s, c) {
+  let el = $("slowInfo");
+  if (!el) { el = mkEl("div", { id: "slowInfo", class: "slow-info", hidden: true }); $("composer").before(el); }
+  clearInterval(composerExtras.timer);
+  const ch = c && s && s.g ? chanOf(s.g, c.id) : null;
+  if (!ch || !ch.slow || !s.g.secured) { el.hidden = true; return; }
+  const draw = () => {
+    if (cur() !== s || !curChannel() || curChannel().id !== c.id) { clearInterval(composerExtras.timer); return; }
+    const left = slowLeft(s, c.id);
+    el.hidden = false;
+    el.classList.toggle("waiting", left > 0);
+    el.textContent = slowExempt(s, c.id) ? `🐢 Slowmode ${fmtSlow(ch.slow)} · you're exempt`
+      : left > 0 ? `🐢 Slowmode: you can send again in ${fmtLeft(left)}` : `🐢 Slowmode is on: one message every ${fmtSlow(ch.slow)}`;
+    if (!left) clearInterval(composerExtras.timer);
+  };
+  draw();
+  if (slowLeft(s, c.id)) composerExtras.timer = setInterval(draw, 1000);
+}
+function fmtLeft(ms) { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`; }
 
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
@@ -2031,6 +2097,89 @@ function srvOverview(s, el) {
     mkEl("div", { class: "srv-owner" }, memberAvatar(S.name || "?", s.me), mkEl("b", { text: S.name || "you" }), mkEl("span", { class: "uid", text: uidTag(s.me) })),
     mkEl("p", { class: "muted", text: "Safety number: " + safetyNumber(s.me) })));
 }
+
+// ---------- channel settings: overview (name, topic, slowmode, type) and permissions ----------
+const CS = { s: null, chId: null, tab: "overview", target: null, draft: null };
+const CH_TABS = [
+  { id: "overview", label: "Overview", render: chOverview },
+  { id: "perms", label: "Permissions", render: (s, el) => chPermsTab(s, el), show: (s) => s.g.secured },
+];
+function openChannelSettings(s, chId, tab = "overview") {
+  if (!s || !s.g || !s.channels.has(chId)) return;
+  closeMenu();
+  let dlg = $("dlgChannel");
+  if (!dlg) {
+    dlg = mkEl("dialog", { id: "dlgChannel", class: "srv-dlg", "aria-label": "Channel settings" });
+    dlg.addEventListener("close", () => { CS.s = null; });
+    document.body.append(dlg);
+  }
+  Object.assign(CS, { s, chId, tab, target: null, draft: null });
+  renderChannelSettings();
+  if (!dlg.open) dlg.showModal();
+}
+function closeChannelSettings() { const d = $("dlgChannel"); CS.s = null; if (d && d.open) d.close(); }
+function renderChannelSettings() {
+  const d = $("dlgChannel"), s = CS.s;
+  if (!d || !s) return;
+  const c = s.channels.get(CS.chId);
+  if (!c) return closeChannelSettings();
+  const tabs = CH_TABS.filter((t) => !t.show || t.show(s));
+  if (!tabs.some((t) => t.id === CS.tab)) CS.tab = "overview";
+  const tab = tabs.find((t) => t.id === CS.tab);
+  const keep = d.querySelector(".srv-content"), scroll = keep ? keep.scrollTop : 0;
+  d.textContent = "";
+  const nav = mkEl("nav", { class: "srv-nav" }, mkEl("div", { class: "srv-nav-title", text: chanIcon(s, c) + " " + c.name }),
+    tabs.map((t) => mkEl("button", { type: "button", class: t.id === CS.tab ? "on" : "", text: t.label, onclick: () => { CS.tab = t.id; renderChannelSettings(); } })));
+  const content = mkEl("div", { class: "srv-content" });
+  tab.render(s, content, c);
+  d.append(mkEl("div", { class: "srv-wrap" }, nav, mkEl("section", { class: "srv-body" },
+    mkEl("header", {}, mkEl("h2", { text: tab.label }), mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", text: "✕", onclick: closeChannelSettings })), content)));
+  emojify(d);
+  content.scrollTop = scroll;
+}
+function refreshChannelSettings() {
+  const d = $("dlgChannel");
+  if (!d || !CS.s || !d.open) return;
+  const a = document.activeElement;
+  if (a && d.contains(a) && a.matches("input:not([type=checkbox]), textarea, select")) return;
+  renderChannelSettings();
+}
+const chanIcon = (s, c) => (c.plain ? "🔓" : chanOf(s.g, c.id) && chanOf(s.g, c.id).ann ? "📢" : "#");
+function chOverview(s, el, c) {
+  const g = s.g, manage = g.secured ? iCan(s, P.MANAGE_CHANNELS) : true, cs = chanOf(g, c.id) || { slow: 0, ann: false };
+  const name = mkEl("input", { value: c.name, maxLength: 40, disabled: !manage, "aria-label": "Channel name" });
+  const topic = mkEl("input", { value: c.topic || "", maxLength: 200, disabled: !manage, placeholder: manage ? "What's this channel for?" : "", "aria-label": "Topic" });
+  const slow = mkEl("select", { disabled: !manage || !g.secured, "aria-label": "Slowmode" }, SLOW_STEPS.map((v) => mkEl("option", { value: String(v), text: v ? fmtSlow(v) : "Off" })));
+  slow.value = String(cs.slow || 0);
+  const ann = mkEl("input", { type: "checkbox", checked: !!cs.ann, disabled: !manage || !g.secured });
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", onclick: async () => {
+    try {
+      const n = channelSlug(name.value), t = clean(topic.value, 200);
+      if (n !== c.name) await sendMeta(s, { k: "rename-channel", id: c.id, name: n });
+      if (t !== (c.topic || "")) await sendMeta(s, { k: "topic", id: c.id, topic: t });
+      const patch = {};
+      if (Number(slow.value) !== (cs.slow || 0)) patch.slow = Number(slow.value);
+      if (ann.checked !== !!cs.ann) patch.ann = ann.checked;
+      if (Object.keys(patch).length) {
+        await sendMeta(s, { k: "channel-settings", id: c.id, ...patch });
+        const now = chanOf(s.g, c.id) || {};
+        if (("slow" in patch && now.slow !== patch.slow) || ("ann" in patch && !!now.ann !== patch.ann)) { toast("Not allowed: that change was ignored"); return renderChannelSettings(); }
+      }
+      toast("Saved");
+    } catch (e) { console.error(e); toast("Couldn't save"); }
+    renderChannelSettings();
+  } });
+  el.append(srvCard("Channel",
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Topic" }), topic),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Slowmode" }), slow),
+    mkEl("p", { class: "muted small", text: "How long people wait between their messages. People with Manage messages or Manage channels are exempt." }),
+    chOverviewType(s, c, ann),
+    !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels and permissions need a server owner: claim the server first." }) : null,
+    manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
+}
+function chOverviewType() { return null; }
+function chPermsTab(s, el) { el.append(mkEl("p", { class: "muted", text: "…" })); }
 
 function srvInvites(s, el) {
   el.append(srvCard("Invite link",
@@ -4831,6 +4980,7 @@ function channelMenu(s, chId, x, y) {
     mc && steps.up && { label: "Move up", icon: "↑", run: () => placeChannel(s, chId, steps.up) },
     mc && steps.down && { label: "Move down", icon: "↓", run: () => placeChannel(s, chId, steps.down) },
     mc && s.cats.size && { label: "Move to category…", icon: "▤", run: () => moveToCategoryMenu(s, chId, x, y) },
+    { label: "Channel settings", icon: "⚙", run: () => openChannelSettings(s, chId) },
     mc && { label: c.topic ? "Change topic" : "Set topic", icon: "💬", run: () => setTopic(s, chId) },
     mc && { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
     mc && { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
@@ -5206,6 +5356,9 @@ async function submitComposer(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !S.attach.length) return;
+  const wait = slowLeft(s, s.current);
+  if (wait) throw new Error(`Slowmode: you can send again in ${fmtLeft(wait)}`);
+  lastSent.set(s.current, Date.now());
   if (c && c.mode === "reply") payload.re = c.id;
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
   const files = S.attach.splice(0);
@@ -5215,6 +5368,7 @@ async function submitComposer(text) {
   S.marker = null;
   sendOptimistic(s, { chId: s.current }, payload, files);
   markSeen(s, s.current);
+  composerExtras(s, curChannel());
 }
 
 // ---------- channel notification types ----------
@@ -8331,7 +8485,7 @@ async function main() {
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { console.error(err); toast(/upload|set up|too many messages/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { console.error(err); toast(/upload|set up|too many messages|slowmode/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links

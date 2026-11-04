@@ -1046,3 +1046,7 @@ dialog.pcard-dlg .pcard { box-shadow: var(--menu-shadow); max-height: calc(100dv
 
 /* moderation */
 .mem-row.ban-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+
+/* slowmode line over the composer */
+.slow-info { padding: 2px 16px 4px; font-size: 12px; color: var(--muted); }
+.slow-info.waiting { color: var(--warn); font-weight: 600; }
