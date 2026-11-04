@@ -2577,6 +2577,8 @@ function srvWelcome(s, el) {
     srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Members can pick these on the welcome screen and later from the server menu." }), list),
     manage ? mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
 }
+// an expected refusal (slowmode, no permission): a toast, not a console error
+const quietError = (msg) => Object.assign(new Error(msg), { quiet: true });
 function fmtLeft(ms) { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`; }
 
 // ---------- server settings dialog, member list, profiles ----------
@@ -6106,9 +6108,9 @@ async function submitComposer(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !S.attach.length) return;
-  if (S.attach.length && s.g.secured && !iCan(s, P.ATTACH, s.current)) throw new Error("You don't have permission to attach files in this channel");
+  if (S.attach.length && s.g.secured && !iCan(s, P.ATTACH, s.current)) throw quietError("You don't have permission to attach files in this channel");
   const wait = slowLeft(s, s.current);
-  if (wait) throw new Error(`Slowmode: you can send again in ${fmtLeft(wait)}`);
+  if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   lastSent.set(s.current, Date.now());
   if (c && c.mode === "reply") payload.re = c.id;
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
@@ -9236,7 +9238,7 @@ async function main() {
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { console.error(err); toast(/upload|set up|too many messages|slowmode|permission/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
