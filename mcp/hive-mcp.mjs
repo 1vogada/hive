@@ -6,11 +6,13 @@
 // they are used here to derive keys and room ids, exactly like the browser app (app.js) does.
 //
 // Config: ~/.hive-mcp.json (or env HIVE_MCP_CONFIG)
-//   { "name": "Claude", "servers": ["https://…/hive/#<secret>", "<bare secret>"] }
+//   { "name": "Claude", "servers": ["https://…/hive/#<secret>", "<bare secret>"], "identity": {priv, pub} }
 // Supabase URL + publishable key: env HIVE_SUPABASE_URL / HIVE_SUPABASE_KEY, else "supabaseUrl" /
 // "supabaseKey" in the config file, else ../config.js next to this script.
+// "identity" is this machine's ECDSA P-256 signing key (JWK), made on first use and written back to the
+// config file; every event it posts is signed with it exactly like app.js signs (see signEvent).
 
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, realpathSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, realpathSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,9 +82,148 @@ export async function unseal(key, aad, iv, ct) {
 export async function decryptFile(key, path, iv, bytes) {
   return new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: enc.encode("file:" + path) }, key, bytes));
 }
-// stable per server, so edits/deletes of our own messages keep working across restarts
+// the sender id this MCP server used before it signed (stable per server): still sent as "lme" with
+// edits/deletes/reactions, so messages from before signing can be edited where the app allows it
 export async function senderId(secret) {
   return "claude-" + hex(await subtle.digest("SHA-256", enc.encode(secret + "mcp"))).slice(0, 12);
+}
+
+// ---------- identity and signatures (mirrors the same section of app.js) ----------
+// Signed event: {k, ...fields, n, s: uid, v: 2, nc: 12-byte nonce, ts: ms, pk: raw public key, sig}
+//   sig = ECDSA-SHA256 over canon(event without sig) + "|" + server id + "|" + room
+//   uid = b64u(sha256(raw public key)).slice(0, 22)
+// It counts when the signature checks out, uid == hash(pk), no earlier row used the same nonce, and
+// ts is within 10 minutes of the row's created_at.
+const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
+const ECDSA_SIG = { name: "ECDSA", hash: "SHA-256" };
+const TS_SKEW = 10 * 60 * 1000;
+const UID_RE = /^[A-Za-z0-9_-]{22}$/;
+const FX_KINDS = new Set(["edit", "del", "react"]);
+// the database's clock minus ours. from: "insert" once measured from the created_at of one of our own
+// inserts (like app.js), "date" while only an HTTP Date header has been seen (before the first insert)
+export const CLOCK = { off: 0, from: null };
+export const rand = (n) => b64u(globalThis.crypto.getRandomValues(new Uint8Array(n)));
+export async function uidOf(raw) { return b64u(new Uint8Array(await subtle.digest("SHA-256", raw))).slice(0, 22); }
+// canonical JSON: keys sorted at every level, undefined left out (what JSON.parse gives back)
+export function canon(v) {
+  if (Array.isArray(v)) return "[" + v.map((x) => canon(x === undefined ? null : x)).join(",") + "]";
+  if (v && typeof v === "object") return "{" + Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+  return JSON.stringify(v === undefined ? null : v);
+}
+// s: {id: server id, lme: old sender id or null}; who: {uid, pk, priv}
+export async function signEvent(s, room, body, who) {
+  const o = JSON.parse(JSON.stringify({ ...body, s: who.uid, v: 2, nc: rand(12), ts: Math.round(Date.now() + CLOCK.off), pk: who.pk }));
+  delete o.sig;
+  if (FX_KINDS.has(o.k) && s.lme && s.lme !== who.uid) o.lme = s.lme;
+  const sig = await subtle.sign(ECDSA_SIG, who.priv, enc.encode(canon(o) + "|" + s.id + "|" + room));
+  o.sig = b64u(new Uint8Array(sig));
+  return o;
+}
+const clampOff = (off) => (Math.abs(off) < 2000 || Math.abs(off) > 7 * 86400e3 ? 0 : off);
+// t0: Date.now() just before the insert request
+export function noteClock(row, t0) {
+  const at = row && Date.parse(row.created_at);
+  if (!at) return;
+  CLOCK.off = clampOff(at - (t0 + Date.now()) / 2);
+  CLOCK.from = "insert";
+}
+// a first guess before our first insert: the response's Date header (whole seconds, so +500 ms)
+export function noteDateHeader(res, t0) {
+  if (CLOCK.from === "insert") return;
+  const at = Date.parse(res.headers.get("date") || "");
+  if (!at) return;
+  CLOCK.off = clampOff(at + 500 - (t0 + Date.now()) / 2);
+  CLOCK.from = "date";
+}
+const pkCache = new Map(); // pk -> Promise<{key, uid} | null>
+function importPk(pk) {
+  let p = pkCache.get(pk);
+  if (!p) {
+    p = (async () => {
+      try {
+        const raw = unb64u(pk);
+        if (raw.length !== 65) return null;
+        return { key: await subtle.importKey("raw", raw, ECDSA, false, ["verify"]), uid: await uidOf(raw) };
+      } catch { return null; }
+    })();
+    if (pkCache.size > 5000) pkCache.clear();
+    pkCache.set(pk, p);
+  }
+  return p;
+}
+// s: {id, verCache: Map, nonces: Map}. {ok: true, uid} or {ok: false, why: "unsigned" | "bad" | "stale" | "replay"}
+export async function verifyRow(s, row, p) {
+  const key = String(row.id);
+  const hit = s.verCache.get(key);
+  if (hit) return hit;
+  const r = await verifyEvent(s, row, p);
+  if (!s.verCache.has(key)) s.verCache.set(key, r);
+  return s.verCache.get(key);
+}
+export async function verifyEvent(s, row, p) {
+  if (!p || typeof p !== "object" || p.v !== 2 || typeof p.sig !== "string") return { ok: false, why: "unsigned" };
+  if (typeof p.pk !== "string" || typeof p.s !== "string" || !UID_RE.test(p.s) || typeof p.nc !== "string" || p.nc.length < 8 || p.nc.length > 40 || typeof p.ts !== "number") return { ok: false, why: "bad" };
+  if (!(Math.abs(p.ts - Date.parse(row.created_at)) <= TS_SKEW)) return { ok: false, why: "stale" };
+  const k = await importPk(p.pk);
+  if (!k || k.uid !== p.s) return { ok: false, why: "bad" };
+  const { sig, ...rest } = p;
+  let good = false;
+  try { good = await subtle.verify(ECDSA_SIG, k.key, unb64u(sig), enc.encode(canon(rest) + "|" + s.id + "|" + row.room)); } catch {}
+  if (!good) return { ok: false, why: "bad" };
+  // the same signed event copied into another row is a replay; the lowest row id keeps it
+  const id = Number(row.id), prev = s.nonces.get(p.nc);
+  if (prev != null && prev !== id) {
+    if (prev < id) return { ok: false, why: "replay" };
+    s.verCache.set(String(prev), { ok: false, why: "replay" });
+  }
+  s.nonces.set(p.nc, id);
+  return { ok: true, uid: p.s };
+}
+
+// The signing identity lives in a JSON config file as identity: {v, at, priv: JWK, pub: JWK}.
+// create: make one (and write it to the file) when the file has none. Never logged.
+function readJsonFile(path) {
+  if (!existsSync(path)) return null;
+  let conf;
+  // no e.message: newer Node quotes part of the file in it, and the file holds the private key
+  try { conf = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, "")); }
+  catch { fail(`The config file ${path} is not valid JSON. Fix it or delete it.`); }
+  if (!conf || typeof conf !== "object" || Array.isArray(conf)) fail(`The config file ${path} must hold a JSON object.`);
+  return conf;
+}
+async function importIdentity(path, saved) {
+  try {
+    const priv = await subtle.importKey("jwk", saved.priv, ECDSA, true, ["sign"]);
+    const pub = await subtle.importKey("jwk", saved.pub, ECDSA, true, ["verify"]);
+    const probe = enc.encode("hive-identity-check");
+    if (!(await subtle.verify(ECDSA_SIG, pub, await subtle.sign(ECDSA_SIG, priv, probe), probe))) throw new Error("pair");
+    const raw = new Uint8Array(await subtle.exportKey("raw", pub));
+    return { uid: await uidOf(raw), pk: b64u(raw), priv };
+  } catch {
+    fail(`The signing identity in ${path} is unreadable. Remove its "identity" entry to make a new one (that is a new person to Hive: roles given to the old one don't carry over).`);
+  }
+}
+export async function loadIdentity(path, { create = true } = {}) {
+  const conf = readJsonFile(path);
+  if (conf && conf.identity) return importIdentity(path, conf.identity);
+  if (!create) return null;
+  const kp = await subtle.generateKey(ECDSA, true, ["sign", "verify"]);
+  const identity = { v: 1, at: Date.now(), priv: await subtle.exportKey("jwk", kp.privateKey), pub: await subtle.exportKey("jwk", kp.publicKey) };
+  // read again right before writing: another process may have made one meanwhile (then that one wins)
+  const now = readJsonFile(path) || {};
+  if (now.identity) return importIdentity(path, now.identity);
+  writeConfig(path, { ...now, identity });
+  return importIdentity(path, identity);
+}
+const identities = new Map(); // config path -> Promise<identity>
+function myIdentity() {
+  const path = configPath();
+  if (!identities.has(path)) {
+    const p = loadIdentity(path);
+    p.catch(() => identities.delete(path));
+    identities.set(path, p);
+  }
+  return identities.get(path);
 }
 
 // ---------- emoji (same checks as oneEmoji in app.js) ----------
@@ -141,18 +282,17 @@ function looksText(f, bytes) {
 const configPath = () => process.env.HIVE_MCP_CONFIG || join(homedir(), ".hive-mcp.json");
 function readConfig() {
   const path = configPath();
-  if (!existsSync(path)) return { path, conf: {}, missing: true };
-  let conf;
-  try { conf = JSON.parse(readFileSync(path, "utf8").replace(/^﻿/, "")); }
-  catch (e) { fail(`The config file ${path} is not valid JSON (${e.message}). Fix it or delete it.`); }
-  if (!conf || typeof conf !== "object" || Array.isArray(conf)) fail(`The config file ${path} must hold a JSON object.`);
-  return { path, conf };
+  const conf = readJsonFile(path);
+  return conf ? { path, conf } : { path, conf: {}, missing: true };
 }
+// owner-only (0600) on Unix; on Windows Node can only set the read-only bit, so the file is as private
+// as the folder it is in (the user profile, which only the user and administrators can read)
 function writeConfig(path, conf) {
   mkdirSync(dirname(path), { recursive: true });
   const tmp = path + ".tmp-" + process.pid;
   writeFileSync(tmp, JSON.stringify(conf, null, 2) + "\n", { mode: 0o600 });
   renameSync(tmp, path);
+  try { chmodSync(path, 0o600); } catch {}
 }
 function supabaseSettings(conf) {
   let url = process.env.HIVE_SUPABASE_URL || conf.supabaseUrl;
@@ -191,6 +331,7 @@ async function rest(ctx, query, { body, signal } = {}) {
   const headers = { apikey: ctx.sb.key, "Content-Type": "application/json" };
   if (body) headers.Prefer = "return=representation";
   let r;
+  const t0 = Date.now();
   try {
     r = await fetch(`${ctx.sb.url}/rest/v1/messages${body ? "" : "?" + query}`, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, signal: withTimeout(signal) });
   } catch (e) {
@@ -198,7 +339,10 @@ async function rest(ctx, query, { body, signal } = {}) {
     fail(`Couldn't reach the Hive database (${e.name === "TimeoutError" ? "timeout" : e.cause?.code || e.message}).`);
   }
   if (!r.ok) fail(`The Hive database said HTTP ${r.status}: ${(await r.text().catch(() => "")).slice(0, 300)}`);
-  return r.json();
+  noteDateHeader(r, t0);
+  const data = await r.json();
+  if (body) noteClock(Array.isArray(data) ? data[0] : data, t0);
+  return data;
 }
 const ROW = "select=id,room,iv,ct,created_at";
 const ts = (t) => encodeURIComponent(t);
@@ -210,10 +354,15 @@ function serverState(ctx, secret) {
   if (!servers.has(k)) {
     const p = (async () => {
       const d = await deriveServer(secret);
+      const who = await myIdentity();
       return {
-        secret, ...d, me: await senderId(secret), name: null,
+        secret, ...d, who, me: who.uid, lme: await senderId(secret), name: null,
         channels: new Map(), chOrder: [], rooms: new Map(),
         metaSeen: new Set(), metaLastId: 0, metaAt: 0, cursors: new Map(), cursorAll: null,
+        // governance, a light version of app.js's: who owns the server since which meta row, the
+        // self-signed roster, and the signature checks (cache by row id, nonces seen)
+        metaCount: 0, securedAt: 0, owner: null, deleted: false, roster: new Map(), rosterTry: null,
+        verCache: new Map(), nonces: new Map(),
       };
     })();
     p.catch(() => servers.delete(k));
@@ -251,6 +400,40 @@ async function applyMeta(srv, m) {
   } // unknown kinds: ignore
 }
 
+// One settings-log row, in id order. Like authorize/applyGov in app.js, minus roles and permissions:
+// - forged, replayed or stale signatures never count;
+// - "genesis" (signed, the very first event) or "claim" (signed, while nobody owns it) make the server
+//   owned from that row on; "owner" (signed by the owner) transfers it; "delete-server" ends it;
+// - roster events (member/profile/leave) count only when signed, by their signer;
+// - once owned, unsigned events are ignored. Signed channel/server changes are applied WITHOUT checking
+//   the signer's permissions (no role replay here), and kicks, bans, timeouts and rekeys are not tracked.
+const SELF_KINDS = new Set(["member", "profile", "leave"]);
+async function metaRow(srv, row, m) {
+  if (!m || typeof m !== "object" || typeof m.k !== "string") return;
+  srv.metaCount++;
+  const ver = await verifyRow(srv, row, m);
+  if (srv.deleted || (ver.why && ver.why !== "unsigned")) return;
+  const actor = ver.ok ? ver.uid : null, k = m.k, id = Number(row.id);
+  if (k === "genesis") {
+    if (actor && srv.metaCount === 1) { srv.securedAt = id; srv.owner = actor; const n = clean(m.name, 60); if (n) srv.name = n; }
+    return;
+  }
+  if (k === "claim") { if (actor && !srv.securedAt) { srv.securedAt = id; srv.owner = actor; } return; }
+  if (SELF_KINDS.has(k)) {
+    if (!actor) return;
+    const old = srv.roster.get(actor);
+    if (k === "leave") { if (old) srv.roster.set(actor, { ...old, left: true }); return; }
+    const has = (x) => Object.prototype.hasOwnProperty.call(m, x);
+    srv.roster.set(actor, { name: clean(m.name, 30) || clean(m.n, 30) || "someone", left: false, bot: has("bot") ? m.bot === true : !!(old && old.bot) });
+    return;
+  }
+  if (!srv.securedAt) return applyMeta(srv, m); // nobody owns it: old rules, anyone may change anything
+  if (!actor) return;
+  if (k === "owner") { if (actor === srv.owner && typeof m.uid === "string" && UID_RE.test(m.uid)) srv.owner = m.uid; return; }
+  if (k === "delete-server") { if (actor === srv.owner) srv.deleted = true; return; }
+  return applyMeta(srv, m);
+}
+
 // meta log (server name + channel list), loaded incrementally by row id (like app.js):
 // the whole log, oldest id first, so junk rows can't push the real events out of a window,
 // and a forward-dated created_at can't hide the rows after it. At most 50 pages per call.
@@ -266,7 +449,7 @@ async function refreshMeta(ctx, srv, { force = false, signal } = {}) {
       srv.metaSeen.add(id);
       let m;
       try { m = await unseal(srv.key, srv.metaRoom, r.iv, r.ct); } catch { continue; }
-      await applyMeta(srv, m);
+      await metaRow(srv, r, m);
     }
     if (rows.length < 1000) break;
   }
@@ -330,29 +513,72 @@ async function decodeRow(srv, ch, row) {
     try { p = await unseal(srv.key, row.room, row.iv, row.ct); } catch { return null; }
   }
   if (!p || typeof p !== "object" || Array.isArray(p)) return null;
-  return { id: String(row.id), at: row.created_at, p, kind: p.k || "msg" };
+  return { id: String(row.id), at: row.created_at, row, p, kind: p.k || "msg" };
 }
+
+// The gate every channel row passes (gateEvent in app.js, without the permission part).
+// null: drop it. Else {ok: signed and valid, sec: the server was owned at that row, mm: may delete others'
+// messages}. Not checked here: SEND/REACT/ATTACH/MANAGE_MESSAGES of non-owners, channel overrides, bans
+// and timeouts. mm is only true for the owner.
+async function gateRow(srv, row, p) {
+  const ver = await verifyRow(srv, row, p);
+  if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
+  const sec = !!srv.securedAt && Number(row.id) > srv.securedAt;
+  if (!sec) return { ok: ver.ok, sec: false, mm: false };
+  if (!ver.ok) return (p.k || "msg") === "msg" ? { ok: false, sec: true, mm: false } : null; // shown, marked unverified
+  return { ok: true, sec: true, mm: ver.uid === srv.owner };
+}
+// gate a batch, lowest row id first (the lowest id keeps a nonce); drops what fails
+async function gateEvents(srv, events) {
+  for (const ev of [...events].sort((a, b) => Number(a.id) - Number(b.id))) ev.gate = await gateRow(srv, ev.row, ev.p);
+  return events.filter((ev) => ev.gate);
+}
+const LEGACY_GATE = { ok: false, sec: false, mm: false };
 function toMsg(srv, ch, ev) {
   const p = ev.p;
   const files = cleanFiles(p.f, ch.plain, srv.id);
   const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
   if (!t.trim() && !files.length) return null;
-  return { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map() };
+  const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map() };
+  govMsg(srv, m, ev.gate || LEGACY_GATE);
+  return m;
 }
+// govMsg / govFx / mayEdit / mayDelete / applyFx: as in app.js (srv.me = my uid, srv.lme = my old sender id)
+function govMsg(srv, msg, gate) {
+  msg.v = gate.ok; msg.sec = gate.sec;
+  if (!gate.ok) { msg.ls = msg.s; if (msg.s === srv.lme && !gate.sec) msg.s = srv.me; } // my own pre-signing messages
+}
+function govFx(f, gate, p) {
+  f.v = gate.ok; f.sec = gate.sec; f.mm = gate.mm;
+  f.lme = gate.ok && typeof p.lme === "string" ? p.lme : null;
+}
+// a signed message only by its signer; an unsigned one by the same sender id while nobody owns the server
+function mayEdit(msg, f) {
+  if (msg.v) return !!f.v && f.s === msg.s;
+  if (f.sec) return false;
+  return f.s === msg.s || (!!msg.ls && f.s === msg.ls) || (!!f.lme && f.lme === (msg.ls || msg.s));
+}
+const mayDelete = (msg, f) => mayEdit(msg, f) || (!!f.sec && !!f.v && !!f.mm);
 function applyFx(msg, f) {
   if (f.k === "edit") {
-    if (f.s !== msg.s || f.t == null) return;
+    if (f.t == null || !mayEdit(msg, f)) return;
     if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.edited = true; msg.editAt = f.at; }
   } else if (f.k === "del") {
-    if (f.s === msg.s) msg.deleted = true;
+    if (mayDelete(msg, f)) msg.deleted = true;
   } else if (f.k === "react") {
     if (!f.e) return;
     const who = msg.reacts.get(f.e) || new Map();
-    if (f.on) who.set(f.s, f.n); else who.delete(f.s);
+    if (f.on) who.set(f.s, f.n); else { who.delete(f.s); if (f.lme && !f.sec) who.delete(f.lme); }
     if (who.size) msg.reacts.set(f.e, who); else msg.reacts.delete(f.e);
   }
 }
-// events (oldest first) -> visible chat, the way handleRow in app.js builds it
+// may this MCP server edit / delete m? (what the app will accept from its next, signed, edit)
+function ownMsg(srv, m) {
+  if (m.v) return m.s === srv.me;
+  if (srv.securedAt) return false; // owned server: unsigned messages can't be edited by anyone anymore
+  return m.s === srv.me || m.s === srv.lme || m.ls === srv.lme;
+}
+// events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
   const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map();
   for (const ev of events) {
@@ -376,6 +602,7 @@ export function buildChannel(srv, ch, events) {
         t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
         e: oneEmoji(p.e), on: p.on !== false,
       };
+      govFx(f, ev.gate || LEGACY_GATE, p);
       const ref = String(p.ref || "");
       const target = byId.get(ref);
       if (target) applyFx(target, f);
@@ -396,6 +623,8 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   o.author = m.n;
   o.author_id = m.s;
   if (m.s === srv.me) o.mine = true;
+  o.verified = !!m.v; // signed, and the signature checks out: author_id is really who sent it
+  if (!m.v && m.sec) o.unverified = "unsigned (old app): in this owned server it can't be proven who sent it";
   o.text = m.t;
   if (m.re) {
     const r = byId && byId.get(m.re);
@@ -432,7 +661,7 @@ async function loadHistory(ctx, srv, ch, { before = null, need = 30, maxRows = 3
     if (!more || !fresh || counted >= need) break;
     pageSize = 1000;
   }
-  const list = [...events.values()].sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(a.id) - Number(b.id)));
+  const list = (await gateEvents(srv, [...events.values()])).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(a.id) - Number(b.id)));
   return { events: list, more, latest };
 }
 
@@ -440,23 +669,54 @@ async function fetchMessage(ctx, srv, ch, id, signal) {
   if (!/^\d+$/.test(String(id ?? "").trim())) fail(`"${id}" is not a message id. Ids are numbers, as returned by hive_read.`);
   const rows = await rest(ctx, `id=eq.${String(id).trim()}&room=eq.${ch.room}&${ROW}`, { signal });
   const ev = rows[0] && (await decodeRow(srv, ch, rows[0]));
-  if (!ev || ev.kind !== "msg") fail(`No message ${id} in #${ch.name}.`);
+  if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p))) fail(`No message ${id} in #${ch.name}.`);
   const m = toMsg(srv, ch, ev);
   if (!m) fail(`Message ${id} in #${ch.name} is empty.`);
   return m;
 }
+function checkOwn(srv, m, what) {
+  if (ownMsg(srv, m)) return;
+  if (!m.v && srv.securedAt && (m.s === srv.lme || m.ls === srv.lme || m.s === srv.me))
+    fail(`Message ${m.id} was sent before this MCP server signed its messages. The server has an owner now, so unsigned messages can't be ${what} anymore.`);
+  fail(`Message ${m.id} was sent by ${m.n}, not by you; only your own messages can be ${what}.`);
+}
+
+// a signed, sealed settings event (sendMeta in app.js)
+async function insertMeta(ctx, srv, obj, signal) {
+  const payload = await signEvent(srv, srv.metaRoom, { ...obj, by: srv.lme, n: ctx.name }, srv.who);
+  const { iv, ct } = await seal(srv.key, srv.metaRoom, payload);
+  const rows = await rest(ctx, null, { body: { server: srv.id, room: srv.metaRoom, iv, ct }, signal });
+  return Array.isArray(rows) ? rows[0] : rows;
+}
+// Before speaking in a server: join its roster as a bot (signed {k:"member", name, bot: true}), or update
+// the entry when the name changed. At most one try a minute per change, like rosterSync in app.js.
+async function ensureMember(ctx, srv, signal) {
+  const r = srv.roster.get(srv.me);
+  const k = !r || r.left ? "member" : r.name !== ctx.name || !r.bot ? "profile" : null;
+  if (!k) return;
+  const key = k + "|" + ctx.name;
+  if (srv.rosterTry && srv.rosterTry.key === key && Date.now() - srv.rosterTry.at < 60000) return;
+  srv.rosterTry = { key, at: Date.now() };
+  try {
+    await insertMeta(ctx, srv, { k, name: ctx.name, bot: true }, signal);
+    await refreshMeta(ctx, srv, { force: true, signal });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    log("couldn't post the roster entry:", e && e.message || e); // the message itself still goes out
+  }
+}
 
 async function insert(ctx, srv, ch, payload, signal) {
-  const body = { ...payload, n: ctx.name, s: srv.me };
+  if (srv.deleted) fail(`The owner deleted "${label(srv)}".`);
+  await ensureMember(ctx, srv, signal);
+  const body = { ...payload, n: ctx.name };
   if ((body.k || "msg") === "msg") body.es = "native";
+  // ch only: the server's name must not appear in public plaintext
+  if (ch.plain && (body.k || "msg") === "msg") body.ch = ch.name;
+  const signed = await signEvent(srv, ch.room, body, srv.who);
   let iv, ct;
-  if (ch.plain) {
-    // ch only: the server's name must not appear in public plaintext
-    if ((body.k || "msg") === "msg") body.ch = ch.name;
-    iv = PLAIN_IV; ct = JSON.stringify(body);
-  } else {
-    ({ iv, ct } = await seal(srv.key, ch.room, body));
-  }
+  if (ch.plain) { iv = PLAIN_IV; ct = JSON.stringify(signed); }
+  else ({ iv, ct } = await seal(srv.key, ch.room, signed));
   if (ct.length > 12000) fail("That is too long to store in one Hive row. Send a shorter text.");
   const rows = await rest(ctx, null, { body: { server: srv.id, room: ch.room, iv, ct }, signal });
   return Array.isArray(rows) ? rows[0] : rows;
@@ -503,7 +763,8 @@ const TOOLS = [
       const list = ctx.secrets.length ? await allServers(ctx, signal) : [];
       const out = {
         posting_as: ctx.name,
-        servers: list.map((s) => ({ name: label(s), id: shortId(s), channels: s.chOrder.map((id) => "#" + s.channels.get(id).name) })),
+        ...(list.length ? { my_id: list[0].me } : {}),
+        servers: list.map((s) => ({ name: label(s), id: shortId(s), owned: !!s.securedAt, ...(s.deleted ? { deleted: true } : {}), channels: s.chOrder.map((id) => "#" + s.channels.get(id).name) })),
       };
       if (!list.length) out.note = `No servers configured. Use hive_add_server with an invite link, or edit ${ctx.path}.`;
       if (ctx.bad.length) out.warning = `Config entries ${ctx.bad.join(", ")} under "servers" are not valid invite links and were skipped.`;
@@ -525,7 +786,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment). Messages you sent through this tool have mine: true. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment). Messages you sent through this tool have mine: true. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -546,7 +807,7 @@ const TOOLS = [
       const shown = visible.slice(-limit);
       if (!before && h.latest) srv.cursors.set(ch.room, h.latest);
       return {
-        server: label(srv), channel: "#" + ch.name, encrypted: !ch.plain, ...(ch.topic ? { topic: ch.topic } : {}),
+        server: label(srv), channel: "#" + ch.name, encrypted: !ch.plain, owned: !!srv.securedAt, ...(ch.topic ? { topic: ch.topic } : {}),
         messages: shown.map((m) => fmtMsg(srv, m, b)),
         has_older: visible.length > limit || h.more,
         ...(shown.length ? { oldest_id: shown[0].id } : {}),
@@ -603,7 +864,7 @@ const TOOLS = [
       const { srv, ch } = await resolve(ctx, a, signal);
       const text = checkText(a.text);
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
-      if (m.s !== srv.me) fail(`Message ${m.id} was sent by ${m.n}, not by you; only your own messages can be edited.`);
+      checkOwn(srv, m, "edited");
       await insert(ctx, srv, ch, { k: "edit", ref: m.id, t: text }, signal);
       return { ok: true, edited: m.id };
     },
@@ -616,7 +877,7 @@ const TOOLS = [
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
-      if (m.s !== srv.me) fail(`Message ${m.id} was sent by ${m.n}, not by you; only your own messages can be deleted.`);
+      checkOwn(srv, m, "deleted");
       await insert(ctx, srv, ch, { k: "del", ref: m.id }, signal);
       return { ok: true, deleted: m.id };
     },
@@ -685,7 +946,7 @@ const TOOLS = [
           const c = srv.channels.get(srv.rooms.get(r.room));
           if (!c) continue;
           const ev = await decodeRow(srv, c, r);
-          if (!ev || ev.kind !== "msg") continue;
+          if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p))) continue;
           const m = toMsg(srv, c, ev);
           if (!m || m.s === srv.me) continue;
           let byId = null;
