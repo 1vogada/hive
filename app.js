@@ -369,9 +369,19 @@ function demoConn(serverId, me, h) {
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
     ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); },
-    async upload(path, bytes) { files.set(path, bytes); bc.postMessage({ type: "file", path, bytes }); },
+    // small files (profile pictures, server icons) also go to localStorage, so every demo tab and
+    // server finds them after a reload; bigger ones only live in the open tabs
+    async upload(path, bytes) {
+      files.set(path, bytes); bc.postMessage({ type: "file", path, bytes });
+      if (bytes.length < 200000) try { store.set("hive-demo-file-" + path, b64u(bytes)); } catch {}
+    },
     fileUrl() { return null; },
-    async download(path) { if (!files.has(path)) throw new Error("not in this tab"); return files.get(path); },
+    async download(path) {
+      if (files.has(path)) return files.get(path);
+      const kept = store.get("hive-demo-file-" + path);
+      if (kept) return unb64u(kept);
+      throw new Error("not in this tab");
+    },
     close() { clearInterval(timer); bc.postMessage({ type: "bye", key: me }); bc.close(); },
   };
 }
@@ -1653,6 +1663,7 @@ async function applyMeta(s, m) {
     setChannelMode(s.channels.get(m.id), m.mode);
     s.created.push(m.id);
     if (typeof m.cat === "string") s.chCat.set(m.id, m.cat);
+    if (m.ann === true && s.g) setChan(s.g, m.id, { ann: true }); // announcement channel
     sortChannels(s);
     s.rooms.set(room, m.id);
     const waiting = s.pending.get(room);
@@ -1736,7 +1747,25 @@ function sideGroups(s) {
 //   {k:"role", rid, name, color:"#rrggbb"|null, perms, hoist, mentionable}  create or update
 //   {k:"role-delete", rid}   {k:"role-order", ids:[rid, top first]}
 //   {k:"member-roles", uid, roles:[rid]}  the member's full role list
-// Roster, self-signed: {k:"member", name} (join), {k:"profile", name}, {k:"leave"}
+// Roster, self-signed: {k:"member", name} (join), {k:"profile", name}, {k:"leave"} (+ profile fields, see profiles)
+// Moderation (honest clients; the invite link still works): {k:"kick", uid, reason}, {k:"ban", uid, reason},
+//   {k:"unban", uid}, {k:"timeout", uid, until: ms (in the past = lifted), reason}. Need KICK / BAN / TIMEOUT
+//   and the target below the actor's top role (never the owner). Banned: everything they send after the
+//   ban row is dropped and their joins are refused. Timed out (until > the row's time): no permissions.
+// Nicknames: {k:"nick", uid, nick}
+// Welcome screen (Manage server): {k:"welcome", on, rules (2000 chars), roles: [self-assignable rid]}; a role
+//   only qualifies when it's below the actor and carries nothing beyond Send/React/Attach/Create invite.
+//   {k:"self-roles", roles} (signed by the member): their self-assignable roles become exactly these.
+//   Members who joined after it was turned on must accept the rules before their composer unlocks
+//   (honest clients, accepted per browser).
+// Channels (Manage channels): {k:"channel-settings", id, slow: seconds (SLOW_STEPS), ann: bool} (fields left out
+//   stay), and {k:"channel", ..., ann: true} at creation. Kept in g.chans (id -> {slow, ann, ow}), so the
+//   permission history (authAt) has them too.
+// Channel permission overrides (Manage channels): {k:"channel-perms", id, t: "r" (role, "everyone" too) | "m"
+//   (member), tid, a: allowed bits, d: denied bits} (both 0 removes it). Only OW_BITS; nobody but the owner
+//   sets bits they don't have themselves, or touches roles/members at or above their own top role.
+//   Applied in permsIn (chanPerms) in Discord's order: @everyone's override, then all of the member's
+//   role overrides together (deny, then allow), then the member's own override.
 // New key for the same person (signed in to their Hive account on a device that had its own key):
 //   {k:"rekey", newPk, nsig}  signed by the OLD key; nsig = the NEW key's ECDSA signature over
 //   "hive-rekey|" + server id + "|" + old uid + "|" + newPk (the new key agrees). Moves the old uid's
@@ -1744,14 +1773,15 @@ function sideGroups(s) {
 //   from then on, no second rekey). Ignored when the new uid already exists in the server (roster,
 //   roles, owner, ban, or any earlier rekey), so nobody can push roles onto someone else or merge
 //   two identities' roles.
-// Server profile: {k:"server-profile", desc}
+// Server profile: {k:"server-profile", desc, icon, banner} (Manage server; fields left out stay as they were,
+//   older clients only send desc). icon/banner: image refs encrypted with the server key, see profiles.
 // Messages in channels and threads are checked against the state as of their row id (authAt).
 const P = {
   ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
   MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
-  MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14,
+  MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
 };
-const P_ALL = (1 << 15) - 1;
+const P_ALL = (1 << 16) - 1;
 const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE;
 const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
   ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
@@ -1766,9 +1796,10 @@ const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists th
   ["SEND", "Send messages", "Post in channels and start threads."],
   ["REACT", "Add reactions", "React to messages."],
   ["ATTACH", "Attach files", "Send images and files."],
-  ["KICK", "Kick members", "Coming in the next update."],
-  ["BAN", "Ban members", "Coming in the next update."],
-  ["MANAGE_NICKNAMES", "Manage nicknames", "Coming in the next update."],
+  ["KICK", "Kick members", "Remove members below their own top role (they can come back with the invite link)."],
+  ["BAN", "Ban members", "Ban and unban members below their own top role: what they send afterwards is hidden, and they can't rejoin."],
+  ["TIMEOUT", "Timeout members", "Stop members below their own top role from chatting, reacting and starting threads for a while."],
+  ["MANAGE_NICKNAMES", "Manage nicknames", "Change other members' nicknames (below their own top role). Everyone can set their own."],
 ];
 // which permission each settings event needs (unknown kinds: MANAGE_SERVER)
 const META_NEED = {
@@ -1778,9 +1809,11 @@ const META_NEED = {
   "category-order": P.MANAGE_CHANNELS, "channel-category": P.MANAGE_CHANNELS, "channel-mode": P.MANAGE_CHANNELS,
 };
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
-const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles"]); // need an owner first
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "rekey", ...SELF_KINDS, ...LOCKED_KINDS]);
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey"]); // change who may do what
+const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
+const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
+const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS]); // need an owner first
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -1789,7 +1822,7 @@ function govDefaults() {
   return {
     seen: 0, v2: false, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
-    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" },
+    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, nicks: new Map(), timeouts: new Map(), chans: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
     moved: new Map(), // old uid -> new uid, from rekeys
   };
@@ -1802,6 +1835,7 @@ function govInit(s) {
   s.g = govDefaults();
   s.metaLog = []; s.metaApplied = 0; s.metaHeld = []; s.authHist = [];
   s.verCache = new Map(); s.nonces = new Map();
+  s.joining = joiningNow.has(s.secret); // came in through an invite link just now
   const rf = s.roomFor, rooms = new Map(); // rebuilds re-derive every channel's room: remember them
   s.roomFor = (id) => { if (!rooms.has(id)) rooms.set(id, rf(id)); return rooms.get(id); };
 }
@@ -1811,27 +1845,47 @@ async function govAfterLoad(s) {
   s.conn.send = async (...a) => { const t0 = Date.now(); const row = await send(...a); noteClock(row, t0); return row; };
   for (const r of s.metaHeld.splice(0)) await enqueue(s, () => handleRow(s, r, true));
   if (s.g.deleted) return serverGone(s);
+  if (selfRemoved(s)) return;
   rekeySync(s).finally(() => rosterSync(s)); // my old key's rekey first: a roster entry for my new uid would block it
 }
 // every row goes through here: s.evalAt is the row being handled, so permission checks made while
 // handling it (threads, messages) use the server's state as of that row
 async function handleRow(s, row, live) {
-  const prev = s.evalAt;
-  s.evalAt = Number(row.id);
-  try { return await handleRowInner(s, row, live); } finally { s.evalAt = prev; }
+  const prev = s.evalAt, prevTs = s.evalTs;
+  s.evalAt = Number(row.id); s.evalTs = Date.parse(row.created_at) || Date.now();
+  try { return await handleRowInner(s, row, live); } finally { s.evalAt = prev; s.evalTs = prevTs; }
 }
 
 // --- permissions
-function permsIn(a, uid) {
+// ch: a channel id (its overrides apply), at: the time to judge timeouts by (ms; default: the
+// settings event being applied, else now)
+function permsIn(a, uid, ch = null, at = a.now ?? Date.now()) {
   if (!a.secured) return P_ALL; // legacy server nobody owns: old rules
   if (!uid) return 0;
   if (a.moved && a.moved.has(uid)) return 0; // a key replaced by a rekey
   if (uid === a.owner) return P_ALL;
-  if (a.bans && a.bans.has(uid)) return 0; // next update: bans
+  if (a.bans && a.bans.has(uid)) return 0;
   let p = a.roles.get("everyone").perms;
   for (const rid of a.memberRoles.get(uid) || []) { const r = a.roles.get(rid); if (r) p |= r.perms; }
-  // next update: channel overrides (allow/deny per role and member) and timeouts slot in here
-  return p & P.ADMIN ? P_ALL : p;
+  if (p & P.ADMIN) return P_ALL;
+  if (ch) p = chanPerms(a, uid, ch, p);
+  const to = a.timeouts && a.timeouts.get(uid);
+  if (to && at < to.until) return 0; // timed out: read only
+  return p;
+}
+// a channel's type and overrides on top of the server-wide permissions (see channel-perms)
+function chanPerms(a, uid, ch, p) {
+  const c = a.chans && a.chans.get(ch);
+  if (!c) return p;
+  if (c.ann && !(p & (P.MANAGE_SERVER | P.MANAGE_CHANNELS))) p &= ~P.SEND; // announcement: only managers post (unless an override allows)
+  const ev = c.ow.r.get("everyone");
+  if (ev) p = (p & ~ev[1]) | ev[0];
+  let A = 0, D = 0;
+  for (const rid of a.memberRoles.get(uid) || []) { const o = c.ow.r.get(rid); if (o) { A |= o[0]; D |= o[1]; } }
+  p = (p & ~D) | A;
+  const mo = c.ow.m.get(uid);
+  if (mo) p = (p & ~mo[1]) | mo[0];
+  return p;
 }
 function authAt(s, rowId) {
   const h = s.authHist;
@@ -1842,8 +1896,8 @@ function authAt(s, rowId) {
   return best < 0 ? LEGACY_AUTH : h[best];
 }
 // may uid do perm? While a row is being handled: as of that row; otherwise now
-function can(s, uid, perm) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt), uid) & perm) === perm; }
-const iCan = (s, perm) => !!s && !!s.g && (permsIn(s.g, s.me) & perm) === perm; // me, now (for the UI)
+function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt), uid, ch, s.evalTs ?? Date.now()) & perm) === perm; }
+const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, Date.now()) & perm) === perm; // me, now (for the UI)
 const securedAt = (s) => !!s.g && authAt(s, s.evalAt).secured;
 const isOwner = (s, uid = s.me) => !!s.g && s.g.secured && s.g.owner === uid;
 function rolePos(a, rid) {
@@ -1892,17 +1946,23 @@ async function applyEntry(s, e) {
   if (g.createdAt == null) g.createdAt = e.at;
   if (m.k === "server" && g.creatorBy == null) g.creatorBy = typeof m.by === "string" ? m.by : "";
   const actor = e.ver.ok ? e.ver.uid : null;
+  g.now = Date.parse(e.at) || 0; // timeouts are judged by the row's time, so a replay gives the same state
   const why = authorize(s, e, actor);
   if (why) {
     g.ignored++;
     g.ignoredList.push({ id: e.id, at: e.at, k: clean(m.k, 30), actor, n: clean(m.n, 30) || "someone", why });
     if (g.ignoredList.length > 200) g.ignoredList.shift();
+    delete g.now;
     return;
   }
   const desc = describeMeta(s, m);
   if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
+  delete g.now;
   g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
-  if (AUTH_KINDS.has(m.k)) s.authHist.push({ id: e.id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), moved: new Map(g.moved) });
+  if (AUTH_KINDS.has(m.k)) s.authHist.push(authSnap(g, e.id));
+}
+function authSnap(g, id) {
+  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved) };
 }
 // null when the event may happen, else why not
 function authorize(s, e, actor) {
@@ -1912,18 +1972,88 @@ function authorize(s, e, actor) {
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
   if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
   if (k === "rekey") return rekeyWhy(g, e, actor);
+  if (k === "nick") return checkNick(g, actor, m);
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
     return null; // old rules: anyone may change anything
   }
   if (!actor) return "unsigned";
+  if (g.bans.has(actor)) return "banned";
   if (k === "claim") return "the server already has an owner";
   if (SELF_KINDS.has(k)) return null;
   if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
+  if (k === "welcome") return checkWelcome(g, actor, m);
+  if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
+  if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
+  if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
   return (permsIn(g, actor) & (META_NEED[k] ?? P.MANAGE_SERVER)) ? null : "missing permission";
+}
+// kick / ban / unban / timeout: the permission, and (but unban) a target below the actor
+const MOD_NEED = { kick: P.KICK, ban: P.BAN, unban: P.BAN, timeout: P.TIMEOUT };
+const TIMEOUT_MAX = 8 * 86400e3;
+function checkMod(g, actor, m, at) {
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
+  if (!(permsIn(g, actor) & MOD_NEED[m.k])) return "missing permission";
+  if (m.k === "unban") return g.bans.has(m.uid) ? null : "not banned";
+  if (m.uid === actor) return "can't do that to themselves";
+  if (m.uid === g.owner) return "can't do that to the owner";
+  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  if (m.k === "timeout" && (typeof m.until !== "number" || !(m.until <= at + TIMEOUT_MAX))) return "bad timeout";
+  return null;
+}
+const modReason = (m) => clean(m.reason, 200);
+const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE; // what a self-assignable role may carry
+const selfable = (g, rid) => g.welcome.roles.includes(rid) && g.roles.has(rid) && !(g.roles.get(rid).perms & ~SELF_SAFE);
+function checkWelcome(g, actor, m) {
+  if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
+  if (typeof m.on !== "boolean" || (m.rules != null && typeof m.rules !== "string") || !Array.isArray(m.roles) || m.roles.length > 25) return "bad welcome screen";
+  for (const rid of m.roles) {
+    const r = g.roles.get(rid);
+    if (!r || rid === "everyone" || (r.perms & ~SELF_SAFE)) return "a role can't be self-assignable";
+    if (actor !== g.owner && rolePos(g, rid) >= topPos(g, actor)) return "role isn't below theirs";
+  }
+  return null;
+}
+const SLOW_STEPS = [0, 5, 10, 30, 60, 300, 900, 3600];
+function checkChan(s, g, actor, m) {
+  if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
+  if (!(permsIn(g, actor) & P.MANAGE_CHANNELS)) return "missing Manage channels";
+  if (m.k === "channel-settings") {
+    if ("slow" in m && !SLOW_STEPS.includes(m.slow)) return "bad slowmode";
+    if ("ann" in m && typeof m.ann !== "boolean") return "bad channel type";
+    return null;
+  }
+  return checkOverride(g, actor, m);
+}
+const OW_BITS = P.SEND | P.REACT | P.ATTACH | P.MANAGE_MESSAGES | P.MANAGE_THREADS;
+const OW_INFO = [[P.SEND, "Send messages", "Post in the channel and start threads."], [P.REACT, "Add reactions", ""], [P.ATTACH, "Attach files", ""],
+  [P.MANAGE_MESSAGES, "Manage messages", "Delete others' messages, pin."], [P.MANAGE_THREADS, "Manage threads", "Rename, close and reopen threads."]];
+function checkOverride(g, actor, m) {
+  if (m.t !== "r" && m.t !== "m") return "bad target";
+  if (m.t === "r" ? m.tid !== "everyone" && !g.roles.has(m.tid) : typeof m.tid !== "string" || !UID_RE.test(m.tid)) return "bad target";
+  if (!Number.isInteger(m.a) || !Number.isInteger(m.d) || ((m.a | m.d) & ~OW_BITS) || (m.a & m.d)) return "bad permissions";
+  if (actor === g.owner) return null;
+  if ((m.a | m.d) & ~permsIn(g, actor)) return "can't set permissions they don't have";
+  const top = topPos(g, actor);
+  if (m.t === "r" && m.tid !== "everyone" && rolePos(g, m.tid) >= top) return "role isn't below theirs";
+  if (m.t === "m" && m.tid !== actor && (m.tid === g.owner || topPos(g, m.tid) >= top)) return "member isn't below them";
+  return null;
+}
+// g.chans entries are replaced, never changed in place (snapshots in authHist share them)
+function setChan(g, id, patch) { g.chans.set(id, { slow: 0, ann: false, ow: { r: new Map(), m: new Map() }, ...g.chans.get(id), ...patch }); }
+const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;
+// {k:"nick", uid, nick}: your own any time (signed); someone else's with Manage nicknames, below you
+function checkNick(g, actor, m) {
+  if (!actor) return "unsigned";
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || (m.nick != null && typeof m.nick !== "string")) return "bad nickname";
+  if (m.uid === actor) return null;
+  if (!g.secured) return "nobody owns the server yet";
+  if (actor === g.owner) return null;
+  if (!(permsIn(g, actor) & P.MANAGE_NICKNAMES)) return "missing Manage nicknames";
+  return m.uid !== g.owner && topPos(g, m.uid) < topPos(g, actor) ? null : "member isn't below them";
 }
 function checkRoles(g, actor, m) {
   const owner = actor === g.owner, mine = permsIn(g, actor), top = topPos(g, actor);
@@ -1987,7 +2117,46 @@ function applyGov(s, e, actor) {
     case "claim": g.secured = true; g.owner = actor; g.securedAt = e.id; break;
     case "owner": g.owner = m.uid; break;
     case "delete-server": g.deleted = true; break;
-    case "server-profile": g.profile = { desc: String(m.desc ?? "").slice(0, 1000) }; break;
+    case "server-profile": {
+      const old = g.profile, has = (k) => Object.prototype.hasOwnProperty.call(m, k);
+      g.profile = { desc: has("desc") ? String(m.desc ?? "").slice(0, 1000) : old.desc || "", icon: has("icon") ? normImg(m.icon) : old.icon || null, banner: has("banner") ? normImg(m.banner) : old.banner || null };
+      break;
+    }
+    case "nick": { const n = clean(m.nick, NICK_MAX); if (n) g.nicks.set(m.uid, n); else g.nicks.delete(m.uid); break; }
+    case "kick": case "ban": {
+      const old = g.roster.get(m.uid) || { uid: m.uid, name: nameOf(s, m.uid), joined: null };
+      const why = { id: e.id, at: e.at, by: actor, reason: modReason(m) };
+      g.roster.set(m.uid, { ...old, left: true, kicked: m.k === "kick" ? why : old.kicked || null });
+      if (m.k === "ban") g.bans.set(m.uid, { ...why, name: old.name });
+      break;
+    }
+    case "unban": g.bans.delete(m.uid); break;
+    case "welcome":
+      g.welcome = { on: m.on, rules: String(m.rules ?? "").replace(/\r/g, "").trim().slice(0, 2000), roles: [...new Set(m.roles)], since: m.on ? (g.welcome.on ? g.welcome.since : e.id) : 0 };
+      break;
+    case "self-roles": {
+      const want = new Set(m.roles.filter((rid) => typeof rid === "string" && selfable(g, rid)));
+      const keep = (g.memberRoles.get(actor) || []).filter((rid) => !g.welcome.roles.includes(rid));
+      g.memberRoles.set(actor, normRoleList(g, [...keep, ...want]));
+      break;
+    }
+    case "channel-perms": {
+      const old = chanOf(g, m.id), ow = { r: new Map(old ? old.ow.r : []), m: new Map(old ? old.ow.m : []) }, map = m.t === "r" ? ow.r : ow.m;
+      if (m.a || m.d) map.set(m.tid, [m.a, m.d]); else map.delete(m.tid);
+      setChan(g, m.id, { ow });
+      break;
+    }
+    case "channel-settings": {
+      const patch = {};
+      if ("slow" in m) patch.slow = m.slow;
+      if ("ann" in m) patch.ann = m.ann;
+      setChan(g, m.id, patch);
+      break;
+    }
+    case "timeout":
+      if (m.until > Date.parse(e.at)) g.timeouts.set(m.uid, { until: m.until, by: actor, reason: modReason(m), at: e.at });
+      else g.timeouts.delete(m.uid);
+      break;
     case "role": {
       const old = g.roles.get(m.rid);
       g.roles.set(m.rid, normRole(m.rid, m, old));
@@ -2002,8 +2171,12 @@ function applyGov(s, e, actor) {
     case "role-order": g.roleOrder = normOrder(g, m.ids); break;
     case "member-roles": g.memberRoles.set(m.uid, normRoleList(g, m.roles)); break;
     case "member": case "profile": {
-      const old = g.roster.get(actor);
-      g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old ? old.joined : e.at, left: false });
+      // (a rejoin after a kick clears the kick: kicked isn't carried over)
+      // profile fields (av, bn, ac, about, pr, sav) a row leaves out stay as they were: older clients
+      // only send the name. joinedId: the row of the latest (re)join (welcome screen, kicks)
+      const old = g.roster.get(actor), back = !old || old.left;
+      g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old && old.joined ? old.joined : e.at,
+        joinedId: back ? e.id : old.joinedId, left: false, kicked: null, ...normProf(m, old || {}) });
       break;
     }
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
@@ -2023,7 +2196,7 @@ async function rekeyTarget(s, m, ver) {
 const rekeyText = (s, oldUid, newPk) => "hive-rekey|" + s.id + "|" + oldUid + "|" + newPk;
 // is uid already somebody in this server? (then a rekey may not take it over)
 function uidKnown(g, uid) {
-  if (g.roster.has(uid) || g.memberRoles.has(uid) || g.owner === uid || g.moved.has(uid) || (g.bans && g.bans.has(uid))) return true;
+  if (g.roster.has(uid) || g.memberRoles.has(uid) || g.owner === uid || g.moved.has(uid) || (g.bans && g.bans.has(uid)) || g.nicks.has(uid) || g.timeouts.has(uid)) return true;
   for (const to of g.moved.values()) if (to === uid) return true;
   return false;
 }
@@ -2046,6 +2219,14 @@ function rekeyState(g, from, rk) {
   if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
   if (g.owner === from) g.owner = to;
   if (g.bans && g.bans.has(from)) g.bans.set(to, g.bans.get(from)); // the old uid stays banned too
+  // profile fields ride on the roster entry (moved above); nickname, timeout, member overrides:
+  if (g.nicks.has(from)) { g.nicks.set(to, g.nicks.get(from)); g.nicks.delete(from); }
+  if (g.timeouts.has(from)) g.timeouts.set(to, g.timeouts.get(from)); // the old uid has no permissions anyway
+  for (const [id, c] of g.chans) if (c.ow.m.has(from)) {
+    const m = new Map(c.ow.m);
+    m.set(to, m.get(from)); m.delete(from);
+    setChan(g, id, { ow: { r: c.ow.r, m } });
+  }
 }
 // boot hook (govAfterLoad): keys this device used before it took over my account's identity
 // (hive-identity-prev) post a rekey to my current key in every server where they are somebody.
@@ -2082,7 +2263,10 @@ function describeMeta(s, m) {
     case "genesis": return `created the server "${clean(m.name, 60)}"`;
     case "server": return `named the server "${clean(m.name, 60)}"`;
     case "rename-server": return `renamed the server from "${s.name}" to "${clean(m.name, 60)}"`;
-    case "server-profile": return "changed the server description";
+    case "server-profile": {
+      const what = ["desc", "icon", "banner"].filter((k) => Object.prototype.hasOwnProperty.call(m, k)).map((k) => ({ desc: "description", icon: "icon", banner: "banner" })[k]);
+      return `changed the server ${what.join(", ") || "profile"}`;
+    }
     case "server-setting": return `set ${clean(m.key, 30)} to ${clean(String(m.value), 30)}`;
     case "channel": return `created ${m.plain ? "the not-encrypted channel" : "channel"} #${channelSlug(m.name)}`;
     case "rename-channel": return `renamed ${ch(m.id)} to #${channelSlug(m.name)}`;
@@ -2096,6 +2280,26 @@ function describeMeta(s, m) {
     case "channel-category": return `moved ${ch(m.id)} ${typeof m.cat === "string" ? "to " + cat(m.cat) : "out of its category"}`;
     case "channel-mode": return `made ${ch(m.id)} ${(MODE_INFO[m.mode] || MODE_INFO.normal).label.toLowerCase()}`;
     case "claim": return "claimed ownership of the server";
+    case "channel-perms": {
+      const who = m.t === "r" ? (m.tid === "everyone" ? "@everyone" : role(m.tid)) : nameOf(s, m.tid);
+      const bits = (x) => OW_INFO.filter(([b]) => x & b).map(([, l]) => l.toLowerCase()).join(", ");
+      return `changed ${who}'s permissions in ${ch(m.id)}` + (m.a ? `: allowed ${bits(m.a)}` : "") + (m.d ? `${m.a ? "," : ":"} denied ${bits(m.d)}` : "") + (!m.a && !m.d ? " back to the default" : "");
+    }
+    case "channel-settings": {
+      const parts = [];
+      if ("slow" in m) parts.push(m.slow ? `slowmode ${fmtSlow(m.slow)}` : "slowmode off");
+      if ("ann" in m) parts.push(m.ann ? "an announcement channel" : "a normal text channel");
+      return `set ${ch(m.id)}: ${parts.join(", ") || "no change"}`;
+    }
+    case "welcome": return m.on ? "updated the welcome screen and rules" : "turned the welcome screen off";
+    case "self-roles": { const l = (Array.isArray(m.roles) ? m.roles : []).filter((rid) => selfable(g, rid)).map(role); return l.length ? `picked their roles: ${l.join(", ")}` : "cleared their self-assigned roles"; }
+    case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
+    case "ban": return `banned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
+    case "unban": return `unbanned ${nameOf(s, m.uid)}`;
+    case "timeout": return typeof m.until === "number" && m.until > (m.ts || 0)
+      ? `timed out ${nameOf(s, m.uid)} until ${new Date(m.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` + (modReason(m) ? `: ${modReason(m)}` : "")
+      : `removed ${nameOf(s, m.uid)}'s timeout`;
+    case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "removed their nickname" : `removed ${nameOf(s, m.uid)}'s nickname`; }
     case "owner": return `transferred ownership to ${nameOf(s, m.uid)}`;
     case "delete-server": return "deleted the server";
     case "role": return g.roles.has(m.rid) ? `updated the role ${role(m.rid)}` : `created the role ${clean(m.name, 40) || "new role"}`;
@@ -2107,7 +2311,7 @@ function describeMeta(s, m) {
       return `changed ${nameOf(s, m.uid)}'s roles` + (add.length ? `: added ${add.join(", ")}` : "") + (del.length ? `${add.length ? "," : ":"} removed ${del.join(", ")}` : "");
     }
     case "member": return "joined the server";
-    case "profile": return `changed their name to ${clean(m.name, 30)}`;
+    case "profile": { const r = g.roster.get(m.s); return r && r.name === clean(m.name, 30) ? "updated their profile" : `changed their name to ${clean(m.name, 30)}`; }
     case "leave": return "left the server";
     case "rekey": return "moved to a new key (signed in to their Hive account)";
     default: return `${clean(m.k, 30)}`;
@@ -2116,8 +2320,10 @@ function describeMeta(s, m) {
 // after a settings event while the server is up: redraw what depends on it
 function govChanged(s) {
   if (s.g.deleted) return serverGone(s);
-  if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); }
+  if (selfRemoved(s)) return;
+  if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); }
   if (SD.s === s) refreshServerSettings();
+  if (CS.s === s) refreshChannelSettings();
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry
 }
 function serverGone(s) {
@@ -2127,28 +2333,54 @@ function serverGone(s) {
   leaveServer(s);
   toast(`"${s.name}" was deleted by its owner`);
 }
-// my own roster entry: join once, then whenever my name changes ON THIS DEVICE. Several devices
-// share one identity (account sync), each with its own name: answering every other device's
-// profile event with mine would ping-pong forever, so the last one posted wins.
+// my own roster entry: join once, then post a profile event when my name or profile changed ON THIS
+// DEVICE since it last posted here (see myProfile). Several devices share one identity (account sync),
+// each with its own name and maybe its own local profile: answering every other device's profile
+// event with mine would ping-pong forever, so the last one posted wins. The same unchanged profile
+// isn't re-sent within a minute either (a refused one would otherwise go out on every settings event).
 async function rosterSync(s) {
   if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rosterBusy || s.rekeyBusy || !S.name) return;
-  const r = s.g.roster.get(s.me), postedKey = "hive-roster-name-" + s.id + "-" + s.me;
-  const k = !r || r.left ? "member" : r.name !== S.name && store.get(postedKey) !== S.name ? "profile" : null;
+  if (selfRemoved(s)) return; // kicked or banned: leaves instead
+  const r = s.g.roster.get(s.me), want = myProfile(s), mine = canon(want);
+  const nameKey = "hive-roster-name-" + s.id + "-" + s.me, profKey = "hive-roster-prof-" + s.id + "-" + s.me;
+  const k = !r || r.left ? "member"
+    : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine) ? "profile" : null;
   if (!k) return;
+  const sig = k + canon(want);
+  if (s.rosterTry && s.rosterTry.sig === sig && Date.now() - s.rosterTry.at < 60000) return;
+  s.rosterTry = { sig, at: Date.now() };
   s.rosterBusy = true;
-  try { await sendMeta(s, { k, name: S.name }); store.set(postedKey, S.name); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
+  try { await sendMeta(s, { k, name: S.name, ...want }); store.set(nameKey, S.name); store.set(profKey, mine); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
+}
+// kicked or banned: an honest client leaves the server here (a kick only counts if it came after my
+// latest join: joining again with the invite link is allowed after a kick, not after a ban)
+const joiningNow = new Set(); // secrets being joined right now from an invite link
+function selfRemoved(s) {
+  const g = s.g;
+  if (!g || !g.secured || s.gone || !s.ready) return false;
+  const ban = g.bans.get(s.me), r = g.roster.get(s.me);
+  if (r && !r.left) s.joining = false;
+  const kick = r && r.left && r.kicked;
+  if (!ban && (!kick || s.joining)) return false;
+  const why = (ban || kick).reason;
+  s.gone = true;
+  if (SD.s === s) closeServerSettings();
+  leaveServer(s);
+  toast(`You were ${ban ? "banned" : "kicked"} from "${s.name}"` + (why ? `: ${why}` : ""));
+  return true;
 }
 
 // --- channel and thread rows: one gate before anything is applied.
 // null: drop it. Else {ok: signed and valid, sec: the server had an owner at that row, ev: may ping
 // everyone, mm: may manage messages}. Unsigned messages after an owner exists still show (marked).
-async function gateEvent(s, row, p) {
+async function gateEvent(s, row, p, chId = null) {
   const ver = await verifyRow(s, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
   const a = authAt(s, Number(row.id)), kind = p.k || "msg";
   if (!a.secured) return { ok: ver.ok, sec: false, ev: true, mm: false };
   if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false } : null;
-  const perms = permsIn(a, ver.uid);
+  if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
+  const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
@@ -2202,10 +2434,154 @@ function renderGovHead(s, c) {
   const b = $("claimBanner");
   if (b) b.hidden = !(s && s.ready && claimable(s) && isCreator(s) && !store.get("hive-claim-later-" + s.id));
   const ta = $("text");
-  const mute = !!(s && c && s.g && s.g.secured && !iCan(s, P.SEND));
-  if (ta.disabled !== mute) ta.disabled = mute;
-  if (mute) ta.placeholder = "You don't have permission to send messages in this server";
+  const why = composerBlock(s, c);
+  if (ta.disabled !== !!why) ta.disabled = !!why;
+  if (why) ta.placeholder = why;
+  composerExtras(s, c);
 }
+const fmtUntilShort = (ms) => new Date(ms).toLocaleString([], new Date(ms).toDateString() === new Date().toDateString() ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > Date.now() ? t : null; }
+// why I can't post in channel c right now (the placeholder), or null
+function composerBlock(s, c) {
+  if (!s || !c || !s.g || !s.g.secured) return null;
+  const to = myTimeout(s);
+  if (to) {
+    clearTimeout(composerBlock.timer); // unlocks by itself when it runs out
+    composerBlock.timer = setTimeout(() => { if (cur() === s) renderHead(); }, Math.min(2 ** 31 - 1, to.until - Date.now() + 300));
+    return `You're timed out until ${fmtUntilShort(to.until)}`;
+  }
+  if (needsWelcome(s)) return "Accept the server rules to start chatting";
+  if (!iCan(s, P.SEND, c.id)) return (chanOf(s.g, c.id) || {}).ann ? "📢 Only moderators can post in this announcement channel" : "You don't have permission to send messages in this channel";
+  return null;
+}
+// slowmode: one message per N seconds per person in the channel (Manage messages / Manage channels
+// are exempt). Kept by honest clients only: the composer counts down and won't send before.
+const fmtSlow = (sec) => (sec >= 3600 ? sec / 3600 + "h" : sec >= 60 ? sec / 60 + "m" : sec + "s");
+const slowExempt = (s, chId) => !s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId) || iCan(s, P.MANAGE_CHANNELS, chId);
+const lastSent = new Map(); // channel id -> when I last sent there (this tab)
+function slowLeft(s, chId) {
+  const c = chanOf(s.g, chId);
+  if (!c || !c.slow || slowExempt(s, chId)) return 0;
+  let last = lastSent.get(chId) || 0;
+  const box = s.msgs.get(chId);
+  if (box) for (let i = box.rows.length - 1; i >= 0; i--) { const m = box.rows[i]; if (m.s === s.me) { last = Math.max(last, m.local ? Date.parse(m.at) : Date.parse(m.at) - CLOCK.off); break; } }
+  return Math.max(0, last + c.slow * 1000 - Date.now());
+}
+function composerExtras(s, c) {
+  let el = $("slowInfo");
+  if (!el) { el = mkEl("div", { id: "slowInfo", class: "slow-info", hidden: true }); $("composer").before(el); }
+  clearInterval(composerExtras.timer);
+  el.classList.remove("waiting");
+  if (c && needsWelcome(s)) { // the rules first: a button here, and the screen opens by itself once per visit
+    el.hidden = false; el.textContent = "";
+    el.append("📜 This server has rules. ", mkEl("button", { type: "button", class: "link-btn", text: "Read and accept them", onclick: () => openWelcome(s) }));
+    if (!s.welcomeShown) { s.welcomeShown = true; setTimeout(() => { if (cur() === s && needsWelcome(s)) openWelcome(s); }, 50); }
+    return;
+  }
+  const ch = c && s && s.g ? chanOf(s.g, c.id) : null;
+  if (!ch || !ch.slow || !s.g.secured) { el.hidden = true; return; }
+  const draw = () => {
+    if (cur() !== s || !curChannel() || curChannel().id !== c.id) { clearInterval(composerExtras.timer); return; }
+    const left = slowLeft(s, c.id);
+    el.hidden = false;
+    el.classList.toggle("waiting", left > 0);
+    el.textContent = slowExempt(s, c.id) ? `🐢 Slowmode ${fmtSlow(ch.slow)} · you're exempt`
+      : left > 0 ? `🐢 Slowmode: you can send again in ${fmtLeft(left)}` : `🐢 Slowmode is on: one message every ${fmtSlow(ch.slow)}`;
+    if (!left) clearInterval(composerExtras.timer);
+  };
+  draw();
+  if (slowLeft(s, c.id)) composerExtras.timer = setInterval(draw, 1000);
+}
+// ---------- welcome screen, rules, self-assignable roles ----------
+const rulesOkKey = (s) => "hive-rules-ok-" + s.id;
+function needsWelcome(s) {
+  const g = s && s.g;
+  if (!g || !g.secured || !g.welcome.on || isOwner(s) || iCan(s, P.MANAGE_SERVER) || store.get(rulesOkKey(s))) return false;
+  const r = g.roster.get(s.me);
+  return !r || r.left || !(r.joinedId < g.welcome.since); // joined after it was turned on (or not yet)
+}
+function openWelcome(s) {
+  if (!s || !s.g) return;
+  const g = s.g, w = g.welcome, gated = needsWelcome(s);
+  const dlg = cfDialog("dlgWelcome");
+  dlg.classList.add("welcome-dlg");
+  const mine = new Set(g.memberRoles.get(s.me) || []), pick = new Set([...mine].filter((rid) => selfable(g, rid)));
+  const head = mkEl("div", { class: "wel-head" });
+  if (g.profile.banner) { const b = mkEl("div", { class: "wel-banner" }); paintImg(b, s, g.profile.banner); head.append(b); }
+  const ic = mkEl("div", { class: "inv-icon", text: initials(s.name) }); paintImg(ic, s, g.profile.icon);
+  head.append(mkEl("div", { class: "inv-row" }, ic, mkEl("span", { class: "inv-text" }, mkEl("small", { text: "Welcome to" }), mkEl("b", { text: s.name }), g.profile.desc ? mkEl("small", { class: "muted", text: clean(g.profile.desc, 200) }) : null)));
+  const roles = w.roles.filter((rid) => selfable(g, rid));
+  const chips = mkEl("div", { class: "chips wel-roles" });
+  const drawChips = () => {
+    chips.textContent = "";
+    for (const rid of roles) {
+      const r = g.roles.get(rid), on = pick.has(rid);
+      chips.append(mkEl("button", { type: "button", class: "role-chip pick" + (on ? " on" : ""), "aria-pressed": String(on), onclick: () => { if (on) pick.delete(rid); else pick.add(rid); drawChips(); } },
+        mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), (on ? "✓ " : "") + r.name));
+    }
+  };
+  drawChips();
+  const agree = mkEl("input", { type: "checkbox", checked: !gated });
+  const go = mkEl("button", { type: "submit", class: "primary", text: gated ? "Accept and start chatting" : "Save" });
+  const sync = () => { go.disabled = !agree.checked; };
+  agree.onchange = sync; sync();
+  const form = mkEl("form", { noValidate: true },
+    head,
+    w.rules ? mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: "Rules" }), mkEl("div", { class: "wel-rules", text: w.rules })) : null,
+    roles.length ? mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: "Pick your roles" }), mkEl("p", { class: "muted small", text: "Optional. You can change them later from the server menu." }), chips) : null,
+    w.rules ? mkEl("label", { class: "check" }, agree, mkEl("span", { text: "I've read the rules and agree to them" })) : null,
+    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: gated ? "Later" : "Cancel", onclick: () => dlg.close() }), go));
+  if (!w.rules) agree.checked = true, sync();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!agree.checked) return;
+    store.set(rulesOkKey(s), "1");
+    const before = [...mine].filter((rid) => selfable(g, rid)).sort().join(), after = [...pick].sort().join();
+    dlg.close();
+    if (before !== after) {
+      try { await sendMeta(s, { k: "self-roles", roles: [...pick] }); } catch (x) { console.error(x); toast("Couldn't change your roles"); }
+    }
+    if (cur() === s) renderHead();
+    if (gated) toast("Welcome! You can chat now");
+  };
+  dlg.append(form);
+  emojify(dlg);
+  dlg.showModal();
+  go.focus();
+}
+// Settings → Welcome: on/off, the rules, which roles people can pick themselves
+function srvWelcome(s, el) {
+  const g = s.g, w = g.welcome, manage = iCan(s, P.MANAGE_SERVER), owner = isOwner(s), top = topPos(g, s.me);
+  const on = mkEl("input", { type: "checkbox", checked: w.on, disabled: !manage });
+  const rules = mkEl("textarea", { rows: 8, maxLength: 2000, disabled: !manage, placeholder: "1. Be kind.\n2. No spam.", "aria-label": "Rules" });
+  rules.value = w.rules;
+  const picked = new Set(w.roles);
+  const list = mkEl("div", { class: "perm-list" });
+  for (const rid of g.roleOrder) {
+    const r = g.roles.get(rid), safe = !(r.perms & ~SELF_SAFE), mayPick = manage && safe && (owner || rolePos(g, rid) < top);
+    const cb = mkEl("input", { type: "checkbox", checked: picked.has(rid), disabled: !mayPick, onchange: () => { if (cb.checked) picked.add(rid); else picked.delete(rid); } });
+    list.append(mkEl("label", { class: "perm" }, mkEl("span", {}, mkEl("b", {}, mkEl("i", { class: "dot", style: `display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${r.color || "var(--muted)"}` }), r.name),
+      mkEl("small", { class: "muted", text: safe ? "" : "Has permissions beyond sending, reacting, attaching and inviting, so it can't be self-assignable." })), cb));
+  }
+  if (!g.roleOrder.length) list.append(mkEl("p", { class: "muted", text: "No roles yet. Make some in Roles first." }));
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, onclick: async () => {
+    const ev = { k: "welcome", on: on.checked, rules: rules.value.trim().slice(0, 2000), roles: g.roleOrder.filter((rid) => picked.has(rid)) };
+    try {
+      await sendMeta(s, ev);
+      toast(g.welcome.on === ev.on && g.welcome.rules === ev.rules ? "Saved" : "Not allowed: that change was ignored");
+    } catch (e) { console.error(e); toast("Couldn't save"); }
+    renderServerSettings();
+  } });
+  el.append(
+    srvCard("Welcome screen", mkEl("label", { class: "check" }, on, mkEl("span", { text: "Show new members a welcome screen with the rules. They accept the rules before they can chat." })),
+      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Rules" }), rules),
+      mkEl("p", { class: "muted small", text: "Kept by up-to-date Hive apps: someone on an old version, or a modified one, can still post without accepting." })),
+    srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Members can pick these on the welcome screen and later from the server menu." }), list),
+    manage ? mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
+}
+// an expected refusal (slowmode, no permission): a toast, not a console error
+const quietError = (msg) => Object.assign(new Error(msg), { quiet: true });
+function fmtLeft(ms) { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`; }
 
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
@@ -2215,6 +2591,8 @@ const SRV_TABS = [
   { id: "overview", label: "Overview", render: srvOverview },
   { id: "roles", label: "Roles", render: srvRoles },
   { id: "members", label: "Members", render: srvMembers },
+  { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER) },
+  { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN) },
   { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG) },
   { id: "invites", label: "Invites", render: srvInvites },
 ];
@@ -2242,9 +2620,11 @@ function safetyNumber(uid) {
   for (let i = 0; i + 1 < b.length && out.length < 8; i += 2) out.push(String(((b[i] << 8) | b[i + 1]) % 100000).padStart(5, "0"));
   return out.join(" ");
 }
-function memberAvatar(name, uid, cls = "avatar sm") {
+// initials on the uid's color, then the member's picture in that server once it's decrypted
+function memberAvatar(name, uid, cls = "avatar sm", s = SD.s || cur()) {
   const av = mkEl("div", { class: cls, text: initials(name) });
   av.style.background = colorFor(uid);
+  if (s && UID_RE.test(uid || "")) paintImg(av, s, avatarRef(s, uid));
   return av;
 }
 function roleChip(r, onRemove) {
@@ -2269,7 +2649,7 @@ function openServerSettings(s, tab = "overview") {
     dlg.addEventListener("focusout", () => setTimeout(() => { if (SD.dirty && !dlg.contains(document.activeElement)) refreshServerSettings(); }, 0));
     document.body.append(dlg);
   }
-  Object.assign(SD, { s, tab, role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false });
+  Object.assign(SD, { s, tab, role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, pic: null });
   renderServerSettings();
   if (!dlg.open) dlg.showModal();
 }
@@ -2322,12 +2702,31 @@ function srvOverview(s, el) {
     const n = clean(name.value, 60), dsc = desc.value.trim().slice(0, 1000);
     try {
       if (n && n !== s.name) await sendMeta(s, { k: "rename-server", name: n });
-      if (dsc !== (g.profile.desc || "")) await sendMeta(s, { k: "server-profile", desc: dsc });
+      const ev = {};
+      if (dsc !== (g.profile.desc || "")) ev.desc = dsc;
+      for (const k of ["icon", "banner"]) {
+        let v = pic[k];
+        if (typeof v === "string") v = await uploadImage(s, new Uint8Array(await pic[k + "Blob"].arrayBuffer()), false);
+        if (canon(v || null) !== canon(g.profile[k] || null)) ev[k] = v || null;
+      }
+      if (Object.keys(ev).length) await sendMeta(s, { k: "server-profile", ...ev });
+      SD.pic = null;
       toast("Saved");
     } catch (e) { console.error(e); toast("Couldn't save"); }
     renderServerSettings();
   } });
-  el.append(srvCard("Server", mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
+  // icon / banner: picked and cropped right away, uploaded (encrypted with the server key) on Save
+  const pic = SD.pic && SD.pic.s === s ? SD.pic : (SD.pic = { s, icon: g.profile.icon || null, banner: g.profile.banner || null });
+  const look = mkEl("div", { class: "srv-look" });
+  const drawLook = () => {
+    look.textContent = "";
+    const ban = mkEl("div", { class: "srv-look-banner" }); paintImg(ban, s, pic.banner);
+    const ic = mkEl("div", { class: "srv-look-icon", text: initials(name.value || s.name) }); paintImg(ic, s, pic.icon);
+    look.append(ban, ic);
+  };
+  drawLook();
+  const pickers = manage ? mkEl("div", { class: "row" }, imgPicker(pic, "icon", "Icon", { w: 256, h: 256, title: "Crop the server icon" }, drawLook), imgPicker(pic, "banner", "Banner", { w: 600, h: 240, title: "Crop the server banner" }, drawLook)) : null;
+  el.append(srvCard("Server", look, pickers, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
     manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
 
@@ -2347,6 +2746,183 @@ function srvOverview(s, el) {
   el.append(srvCard("Your identity", mkEl("p", { class: "muted", text: "Everything you send is signed with a key that lives in this browser. Others see you as:" }),
     mkEl("div", { class: "srv-owner" }, memberAvatar(S.name || "?", s.me), mkEl("b", { text: S.name || "you" }), mkEl("span", { class: "uid", text: uidTag(s.me) })),
     mkEl("p", { class: "muted", text: "Safety number: " + safetyNumber(s.me) })));
+}
+
+// the server's banner over the channel list (Discord-style), when it has one
+function renderServerBanner(s) {
+  let el = $("serverBanner");
+  if (!el) { el = mkEl("div", { id: "serverBanner", class: "server-banner", hidden: true }); document.querySelector(".side-head").before(el); }
+  const ref = s && s.g && s.g.profile.banner;
+  if (!ref) { el.hidden = true; el.textContent = ""; el.dataset.p = ""; return; }
+  el.hidden = false;
+  if (el.dataset.p === ref.p) return;
+  el.dataset.p = ref.p; el.textContent = "";
+  paintImg(el, s, ref);
+}
+// an invite link to this Hive in a message: a card with the server's icon, name and description when
+// I'm in it (Open), else a Join button (what's inside a server can only be read after joining)
+function inviteCard(href) {
+  let u;
+  try { u = new URL(href); } catch { return null; }
+  if (u.origin + u.pathname !== pageBase()) return null;
+  const secret = u.hash.length > 1 ? secretFrom(u.hash) : null;
+  if (!secret) return null;
+  const s = [...S.servers.values()].find((x) => x.secret === secret);
+  const ic = mkEl("div", { class: "inv-icon", text: s ? initials(s.name) : "🐝" });
+  if (s && s.g.profile.icon) paintImg(ic, s, s.g.profile.icon);
+  const n = s ? rosterAll(s).length : 0;
+  const card = mkEl("span", { class: "invite-card", title: s ? "" : "An invite to a Hive server" },
+    s && s.g.profile.banner ? (() => { const b = mkEl("span", { class: "inv-banner" }); paintImg(b, s, s.g.profile.banner); return b; })() : null,
+    mkEl("span", { class: "inv-row" }, ic, mkEl("span", { class: "inv-text" },
+      mkEl("small", { text: s ? "Hive server" : "You've been invited to a Hive server" }),
+      mkEl("b", { text: s ? s.name : "Encrypted server" }),
+      mkEl("small", { class: "muted", text: s ? (s.g.profile.desc ? clean(s.g.profile.desc, 100) + " · " : "") + `${n} member${n === 1 ? "" : "s"}` : "Its name and members show once you join." })),
+      mkEl("button", { type: "button", class: s ? "" : "primary", text: s ? (S.current === s.id ? "Joined" : "Open") : "Join",
+        onclick: (e) => { e.preventDefault(); e.stopPropagation(); if (s) openServer(s.id); else joinSecret(secret); } })));
+  return card;
+}
+
+// ---------- channel settings: overview (name, topic, slowmode, type) and permissions ----------
+const CS = { s: null, chId: null, tab: "overview", target: null, draft: null };
+const CH_TABS = [
+  { id: "overview", label: "Overview", render: chOverview },
+  { id: "perms", label: "Permissions", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured },
+];
+function openChannelSettings(s, chId, tab = "overview") {
+  if (!s || !s.g || !s.channels.has(chId)) return;
+  closeMenu();
+  let dlg = $("dlgChannel");
+  if (!dlg) {
+    dlg = mkEl("dialog", { id: "dlgChannel", class: "srv-dlg", "aria-label": "Channel settings" });
+    dlg.addEventListener("close", () => { CS.s = null; });
+    document.body.append(dlg);
+  }
+  Object.assign(CS, { s, chId, tab, target: null, draft: null });
+  renderChannelSettings();
+  if (!dlg.open) dlg.showModal();
+}
+function closeChannelSettings() { const d = $("dlgChannel"); CS.s = null; if (d && d.open) d.close(); }
+function renderChannelSettings() {
+  const d = $("dlgChannel"), s = CS.s;
+  if (!d || !s) return;
+  const c = s.channels.get(CS.chId);
+  if (!c) return closeChannelSettings();
+  const tabs = CH_TABS.filter((t) => !t.show || t.show(s));
+  if (!tabs.some((t) => t.id === CS.tab)) CS.tab = "overview";
+  const tab = tabs.find((t) => t.id === CS.tab);
+  const keep = d.querySelector(".srv-content"), scroll = keep ? keep.scrollTop : 0;
+  d.textContent = "";
+  const nav = mkEl("nav", { class: "srv-nav" }, mkEl("div", { class: "srv-nav-title", text: chanIcon(s, c) + " " + c.name }),
+    tabs.map((t) => mkEl("button", { type: "button", class: t.id === CS.tab ? "on" : "", text: t.label, onclick: () => { CS.tab = t.id; renderChannelSettings(); } })));
+  const content = mkEl("div", { class: "srv-content" });
+  tab.render(s, content, c);
+  d.append(mkEl("div", { class: "srv-wrap" }, nav, mkEl("section", { class: "srv-body" },
+    mkEl("header", {}, mkEl("h2", { text: tab.label }), mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", text: "✕", onclick: closeChannelSettings })), content)));
+  emojify(d);
+  content.scrollTop = scroll;
+}
+function refreshChannelSettings() {
+  const d = $("dlgChannel");
+  if (!d || !CS.s || !d.open) return;
+  const a = document.activeElement;
+  if (a && d.contains(a) && a.matches("input:not([type=checkbox]), textarea, select")) return;
+  renderChannelSettings();
+}
+const chanIcon = (s, c) => (c.plain ? "🔓" : chanOf(s.g, c.id) && chanOf(s.g, c.id).ann ? "📢" : "#");
+function chOverview(s, el, c) {
+  const g = s.g, manage = g.secured ? iCan(s, P.MANAGE_CHANNELS) : true, cs = chanOf(g, c.id) || { slow: 0, ann: false };
+  const name = mkEl("input", { value: c.name, maxLength: 40, disabled: !manage, "aria-label": "Channel name" });
+  const topic = mkEl("input", { value: c.topic || "", maxLength: 200, disabled: !manage, placeholder: manage ? "What's this channel for?" : "", "aria-label": "Topic" });
+  const slow = mkEl("select", { disabled: !manage || !g.secured, "aria-label": "Slowmode" }, SLOW_STEPS.map((v) => mkEl("option", { value: String(v), text: v ? fmtSlow(v) : "Off" })));
+  slow.value = String(cs.slow || 0);
+  const ann = mkEl("input", { type: "checkbox", checked: !!cs.ann, disabled: !manage || !g.secured });
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", onclick: async () => {
+    try {
+      const n = channelSlug(name.value), t = clean(topic.value, 200);
+      if (n !== c.name) await sendMeta(s, { k: "rename-channel", id: c.id, name: n });
+      if (t !== (c.topic || "")) await sendMeta(s, { k: "topic", id: c.id, topic: t });
+      const patch = {};
+      if (Number(slow.value) !== (cs.slow || 0)) patch.slow = Number(slow.value);
+      if (ann.checked !== !!cs.ann) patch.ann = ann.checked;
+      if (Object.keys(patch).length) {
+        await sendMeta(s, { k: "channel-settings", id: c.id, ...patch });
+        const now = chanOf(s.g, c.id) || {};
+        if (("slow" in patch && now.slow !== patch.slow) || ("ann" in patch && !!now.ann !== patch.ann)) { toast("Not allowed: that change was ignored"); return renderChannelSettings(); }
+      }
+      toast("Saved");
+    } catch (e) { console.error(e); toast("Couldn't save"); }
+    renderChannelSettings();
+  } });
+  el.append(srvCard("Channel",
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Topic" }), topic),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Slowmode" }), slow),
+    mkEl("p", { class: "muted small", text: "How long people wait between their messages. People with Manage messages or Manage channels are exempt." }),
+    chOverviewType(s, c, ann),
+    !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels and permissions need a server owner: claim the server first." }) : null,
+    manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
+}
+function chOverviewType(s, c, ann) {
+  if (c.plain) return null;
+  return mkEl("label", { class: "check" }, ann, mkEl("span", {}, mkEl("b", { text: "📢 Announcement channel" }), mkEl("br"),
+    mkEl("small", { class: "muted", text: "Only people with Manage server or Manage channels (or a channel override that allows Send messages) can post. Everyone can still read and react." })));
+}
+function chPermsTab(s, el, c) {
+  const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() };
+  const manage = iCan(s, P.MANAGE_CHANNELS), owner = isOwner(s), mine = permsIn(g, s.me), top = topPos(g, s.me);
+  const canTarget = (t, tid) => manage && (owner || (t === "r" ? tid === "everyone" || rolePos(g, tid) < top : tid === s.me || (tid !== g.owner && topPos(g, tid) < top)));
+  if (!CS.target) CS.target = { t: "r", tid: "everyone" };
+  const T = CS.target;
+  const label = (t, tid) => (t === "r" ? (tid === "everyone" ? "@everyone" : (g.roles.get(tid) || {}).name || "role") : dispName(s, tid, nameOf(s, tid)));
+  // left: @everyone, then roles and members that have an override
+  const list = mkEl("ul", { class: "role-list" });
+  const item = (t, tid) => {
+    const on = T.t === t && T.tid === tid, r = t === "r" ? g.roles.get(tid) : null;
+    list.append(mkEl("li", { class: on ? "on" : "", tabindex: 0, onclick: () => { CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); }, onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); } },
+      t === "r" ? mkEl("i", { class: "dot", style: `background:${(r && r.color) || "var(--muted)"}` }) : memberAvatar(label(t, tid), tid, "avatar xs", s), mkEl("span", { class: "nm", text: label(t, tid) })));
+  };
+  item("r", "everyone");
+  for (const rid of g.roleOrder) if (ow.r.has(rid) || (T.t === "r" && T.tid === rid)) item("r", rid);
+  for (const uid of new Set([...ow.m.keys(), ...(T.t === "m" ? [T.tid] : [])])) item("m", uid);
+  const add = mkEl("select", { "aria-label": "Add a role or member", disabled: !manage },
+    mkEl("option", { value: "", text: "+ Add a role or member…" }),
+    mkEl("optgroup", { label: "Roles" }, g.roleOrder.filter((rid) => !ow.r.has(rid) && canTarget("r", rid)).map((rid) => mkEl("option", { value: "r:" + rid, text: g.roles.get(rid).name }))),
+    mkEl("optgroup", { label: "Members" }, rosterAll(s).filter((m) => !ow.m.has(m.uid) && canTarget("m", m.uid)).map((m) => mkEl("option", { value: "m:" + m.uid, text: `${dispName(s, m.uid, m.name)} ${uidTag(m.uid)}` }))));
+  add.onchange = () => { if (!add.value) return; const [t, tid] = [add.value.slice(0, 1), add.value.slice(2)]; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); };
+  const left = mkEl("div", { class: "role-col" }, list, add,
+    mkEl("button", { type: "button", text: "🔒 Make read-only", disabled: !manage, title: "@everyone: deny Send messages", onclick: () => setOverride(s, c, "r", "everyone", ((ow.r.get("everyone") || [0, 0])[0]) & ~P.SEND, ((ow.r.get("everyone") || [0, 0])[1]) | P.SEND) }));
+  // right: the target's override, three states per permission
+  const cur0 = (T.t === "r" ? ow.r : ow.m).get(T.tid) || [0, 0];
+  if (!CS.draft || CS.draft.key !== T.t + T.tid) CS.draft = { key: T.t + T.tid, a: cur0[0], d: cur0[1] };
+  const d = CS.draft, editable = canTarget(T.t, T.tid);
+  const rows = mkEl("div", { class: "perm-list" });
+  for (const [bit, name, hint] of OW_INFO) {
+    const state = d.a & bit ? "allow" : d.d & bit ? "deny" : "inherit";
+    const settable = editable && (owner || (mine & bit));
+    const btn = (st, txt, title) => mkEl("button", { type: "button", class: "tri " + st + (state === st ? " on" : ""), text: txt, title, "aria-label": title + ": " + name, "aria-pressed": String(state === st), disabled: !settable,
+      onclick: () => { d.a &= ~bit; d.d &= ~bit; if (st === "allow") d.a |= bit; if (st === "deny") d.d |= bit; renderChannelSettings(); } });
+    rows.append(mkEl("div", { class: "perm" }, mkEl("span", {}, mkEl("b", { text: name }), hint ? mkEl("small", { class: "muted", text: hint }) : null),
+      mkEl("span", { class: "tri-group", role: "group" }, btn("deny", "✕", "Deny"), btn("inherit", "/", "Default"), btn("allow", "✓", "Allow"))));
+  }
+  const box = mkEl("div", { class: "role-edit" },
+    mkEl("h3", { text: label(T.t, T.tid) + " in #" + c.name }),
+    mkEl("p", { class: "muted", text: T.t === "r" && T.tid === "everyone" ? "Changes everybody's permissions in this channel. Role and member overrides below win over this." : "Wins over @everyone here. A member's own override wins over their roles'." }),
+    !editable ? mkEl("p", { class: "muted", text: manage ? "That role or member isn't below your top role." : "You need Manage channels to change permissions." }) : null,
+    rows,
+    editable && mkEl("div", { class: "row end sticky" },
+      !(T.t === "r" && T.tid === "everyone") && (cur0[0] || cur0[1]) && mkEl("button", { type: "button", class: "ghost danger-text", text: "Remove override", onclick: () => setOverride(s, c, T.t, T.tid, 0, 0) }),
+      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { CS.draft = null; renderChannelSettings(); } }),
+      mkEl("button", { type: "button", class: "primary", text: "Save changes", onclick: () => setOverride(s, c, T.t, T.tid, d.a, d.d) })));
+  el.append(mkEl("p", { class: "muted", text: "Per-channel exceptions to the server's roles. Owners and Administrators aren't affected." }), mkEl("div", { class: "roles-grid" }, left, box));
+}
+async function setOverride(s, c, t, tid, a, d) {
+  try {
+    await sendMeta(s, { k: "channel-perms", id: c.id, t, tid, a, d });
+    const now = ((chanOf(s.g, c.id) || { ow: { r: new Map(), m: new Map() } }).ow[t].get(tid)) || [0, 0];
+    toast(now[0] === a && now[1] === d ? "Permissions saved" : "Not allowed: that change was ignored");
+  } catch (e) { console.error(e); toast("Couldn't save"); }
+  CS.draft = null;
+  renderChannelSettings();
 }
 
 function srvInvites(s, el) {
@@ -2556,10 +3132,12 @@ function memberActions(s, m, x, y) {
   openMenu(x, y, [
     { title: m.name },
     { label: "View profile", icon: "👤", run: () => openProfile(s, m.uid, m.name) },
+    mayNick(s, m.uid) && { label: m.uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, m.uid) },
     roleItems.length && { title: "Roles" },
     ...roleItems,
     "-",
     { label: "Copy user id", icon: "⧉", run: () => copy(m.uid, "User id copied") },
+    ...modItems(s, m.uid, m.name),
     owner && m.uid !== s.me && { label: "Transfer ownership to " + m.name, icon: "👑", danger: true, run: () => transferTo(s, m.uid) },
   ]);
 }
@@ -2583,6 +3161,23 @@ async function deleteServerFlow(s) {
   if (typed === null) return;
   if (clean(typed, 60) !== s.name) return toast("The name didn't match, nothing deleted");
   try { await sendMeta(s, { k: "delete-server" }); } catch (e) { console.error(e); toast("Couldn't delete the server"); }
+}
+
+// --- bans
+function srvBans(s, el) {
+  const g = s.g, list = mkEl("div", { class: "mem-table" });
+  for (const [uid, b] of [...g.bans].reverse()) {
+    list.append(mkEl("div", { class: "mem-row ban-row" }, memberAvatar(b.name || nameOf(s, uid), uid, "avatar sm", s),
+      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: b.name || nameOf(s, uid) }), " ", mkEl("span", { class: "uid", text: uidTag(uid) })),
+        mkEl("div", { class: "muted small", text: `banned ${fmtDate(b.at)} by ${nameOf(s, b.by)}` + (b.reason ? ` · ${b.reason}` : "") })),
+      mkEl("button", { type: "button", text: "Unban", onclick: async () => {
+        if (!(await confirmBox({ title: `Unban ${b.name || nameOf(s, uid)}?`, text: "They can join again with the invite link, and what they send counts again.", ok: "Unban" }))) return;
+        try { await sendMeta(s, { k: "unban", uid }); toast(g.bans.has(uid) ? "Not allowed: that was ignored" : "Unbanned"); } catch (e) { console.error(e); toast("Couldn't unban"); }
+        renderServerSettings();
+      } })));
+  }
+  if (!g.bans.size) list.append(mkEl("p", { class: "muted", text: "Nobody is banned." }));
+  el.append(mkEl("p", { class: "muted", text: "Banned people can't rejoin, and everything they send after the ban is hidden on up-to-date Hive apps. Someone who still has the invite link can technically read along: real, cryptographic bans come with protected servers." }), list);
 }
 
 // --- audit log
@@ -2621,7 +3216,7 @@ function srvAudit(s, el) {
 // --- member list (right side): hoisted roles, then Online, then Offline (the roster minus who's here)
 function memberGroups(s) {
   const g = s.g, online = new Map();
-  for (const m of s.members) if (!online.has(m.s)) online.set(m.s, m);
+  for (const m of s.members) if (!online.has(m.s) && !(g && g.bans.has(m.s))) online.set(m.s, m);
   const groups = [], used = new Set();
   if (g && g.secured) for (const rid of g.roleOrder) {
     const r = g.roles.get(rid);
@@ -2639,41 +3234,441 @@ function memberGroups(s) {
 function memberRow(s, m) {
   const li = mkEl("li", {});
   li.dataset.member = m.s;
-  li.dataset.name = m.n;
+  const shown = UID_RE.test(m.s) ? dispName(s, m.s, m.n) : m.n;
+  li.dataset.name = shown;
   if (m.offline) { li.className = "offline"; li.title = "Offline"; } else memberStatusClass(li, m); // online / idle / dnd / invisible
-  const n = mkEl("span", { class: "name", text: m.n });
+  const n = mkEl("span", { class: "name", text: shown });
   const c = s.g && roleColor(s.g, m.s);
   if (c) n.style.color = c;
-  li.append(memberAvatar(m.n, m.s), m.offline ? n : memberText(m, n));
+  li.append(memberAvatar(shown, m.s, "avatar sm", s), m.offline ? n : memberText(m, n));
   if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", text: "👑" }));
+  const to = s.g && s.g.secured && s.g.timeouts.get(m.s);
+  if (to && to.until > Date.now()) li.append(mkEl("span", { class: "crown", title: "Timed out until " + fmtUntilShort(to.until), text: "⏱" }));
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
-  li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n); };
+  li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n, li); };
   return li;
 }
 
-// --- profile popup: name, roles, and the safety number to compare in person
-function openProfile(s, uid, name) {
+// --- the profile card: click a name or picture anywhere. A <dialog> (Esc and a click outside close
+// it), next to what was clicked on wide screens, a bottom sheet on phones.
+function openProfile(s, uid, name, anchor) {
+  if (!s || !s.g || !UID_RE.test(uid || "")) return;
   closeMenu();
   let dlg = $("dlgProfile");
   if (!dlg) {
-    dlg = mkEl("dialog", { id: "dlgProfile", class: "profile-dlg" });
+    dlg = mkEl("dialog", { id: "dlgProfile", class: "pcard-dlg", "aria-label": "Profile" });
     dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
     document.body.append(dlg);
   }
-  const g = s.g, r = g.roster.get(uid), n = (r && r.name) || name || nameOf(s, uid);
+  const g = s.g, r = g.roster.get(uid) || null, n = (r && r.name) || name || nameOf(s, uid);
+  const nick = nickOf(s, uid), shown = nick || n;
+  const pres = s.members.find((x) => x.s === uid);
+  const mod = profileModItems(s, uid, shown);
+  const info = {
+    uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null,
+    cs: pres ? pres.cs : uid === s.me ? prefs.custom : null, st: pres ? pres.st : "offline",
+    roles: g.secured ? rolesOf(g, uid).map((rid) => g.roles.get(rid)) : [], joined: r && r.joined, owner: g.secured && uid === g.owner, you: uid === s.me,
+  };
+  const card = profileCardEl(s, info);
+  const body = card.querySelector(".pc-body");
+  body.append(
+    mkEl("details", { class: "pc-sec pc-safety" }, mkEl("summary", { text: "Safety number" }),
+      mkEl("div", { class: "safety", text: safetyNumber(uid) }),
+      mkEl("p", { class: "muted small", text: uid === s.me ? "Others see this number for you. If it matches on their screen, they're talking to this browser." : `Compare this with what ${shown} sees on their own profile (in person or on a call). If it matches, their messages really come from them.` })),
+    mkEl("div", { class: "row pc-actions" },
+      uid === s.me ? mkEl("button", { type: "button", class: "primary", text: "Edit profile", onclick: () => { dlg.close(); editProfileDialog(); } })
+        : mkEl("button", { type: "button", class: "primary", text: "Mention", onclick: () => { dlg.close(); insertMention(shown, !!(anchor && anchor.closest && anchor.closest("#threadPane"))); } }),
+      uid !== s.me && mkEl("button", { type: "button", text: "Message", disabled: true, title: "Direct messages are coming later" }),
+      mod.length && mkEl("button", { type: "button", class: "icon-btn", text: "⋯", title: "More", "aria-label": "More options", onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: shown }, ...mod]); } })));
+  card.querySelector(".pc-banner").append(mkEl("button", { type: "button", class: "pc-x", text: "✕", title: "Close (Esc)", "aria-label": "Close", onclick: () => dlg.close() }));
   dlg.textContent = "";
-  dlg.append(mkEl("div", { class: "profile-top" }, memberAvatar(n, uid, "avatar lg"), mkEl("div", {},
-      mkEl("h3", { text: n }), mkEl("div", { class: "muted small" }, mkEl("span", { class: "uid", text: uidTag(uid) }), g.secured && uid === g.owner ? " · 👑 owner" : "", uid === s.me ? " · you" : ""))),
-    rolesOf(g, uid).length ? mkEl("div", { class: "chips" }, rolesOf(g, uid).map((rid) => roleChip(g.roles.get(rid)))) : null,
-    r && r.joined ? mkEl("p", { class: "muted small", text: "Joined " + fmtDate(r.joined) }) : null,
-    mkEl("h4", { text: "Safety number" }),
-    mkEl("div", { class: "safety", text: safetyNumber(uid) }),
-    mkEl("p", { class: "muted small", text: uid === s.me ? "Others see this number for you. If it matches on their screen, they're talking to this browser." : `Compare this with what ${n} sees on their own profile (in person or on a call). If it matches, their messages really come from them.` }),
-    mkEl("div", { class: "row end" },
-      uid !== s.me && mkEl("button", { type: "button", text: "Mention", onclick: () => { dlg.close(); insertMention(n); } }),
-      mkEl("button", { type: "button", class: "primary", text: "Close", onclick: () => dlg.close() })));
-  emojify(dlg);
+  dlg.append(card);
+  dlg.style.left = dlg.style.top = "";
+  dlg.classList.remove("anchored");
   if (!dlg.open) dlg.showModal();
+  if (anchor && anchor.getBoundingClientRect && !phoneLayout()) {
+    const a = anchor.getBoundingClientRect(), w = dlg.offsetWidth, h = dlg.offsetHeight;
+    let x = a.right + 10;
+    if (x + w > innerWidth - 8) x = a.left - w - 10;
+    if (x < 8) x = Math.max(8, Math.min(innerWidth - w - 8, a.left));
+    dlg.classList.add("anchored");
+    dlg.style.left = x + "px";
+    dlg.style.top = Math.max(8, Math.min(innerHeight - h - 8, a.top - 20)) + "px";
+  }
+  const first = dlg.querySelector(".pc-actions button:not([disabled])");
+  if (first) first.focus({ preventScroll: true });
+}
+function wireProfiles() {
+  for (const id of ["log", "threadLog"]) $(id).addEventListener("click", (e) => {
+    const at = e.target.closest && e.target.closest(".text .at");
+    if (!at) return;
+    const s = id === "threadLog" ? T.s : cur(), uid = memberByName(s, at.textContent.slice(1));
+    if (uid) { e.stopPropagation(); openProfile(s, uid, at.textContent.slice(1), at); }
+  });
+}
+// the card's ⋯ menu: what I may do to this member (moderation slots in here)
+function profileModItems(s, uid, shown) {
+  return [
+    mayNick(s, uid) && { label: uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, uid) },
+    { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
+    ...modItems(s, uid, shown),
+  ].filter(Boolean);
+}
+// timeout / kick / ban for a member, when I may (the same rules as checkMod)
+function mayMod(s, uid, perm) {
+  const g = s.g;
+  return !!g && g.secured && uid !== s.me && uid !== g.owner && iCan(s, perm) && (isOwner(s) || topPos(g, uid) < topPos(g, s.me));
+}
+function modItems(s, uid, name) {
+  const to = s.g && s.g.timeouts.get(uid), timedOut = to && to.until > Date.now();
+  const items = [
+    mayMod(s, uid, P.TIMEOUT) && (timedOut ? { label: "Remove timeout", icon: "⏱", run: () => modFlow(s, uid, name, "untimeout") } : { label: `Timeout ${name}…`, icon: "⏱", danger: true, run: () => modFlow(s, uid, name, "timeout") }),
+    mayMod(s, uid, P.KICK) && { label: `Kick ${name}…`, icon: "👢", danger: true, run: () => modFlow(s, uid, name, "kick") },
+    mayMod(s, uid, P.BAN) && { label: `Ban ${name}…`, icon: "🔨", danger: true, run: () => modFlow(s, uid, name, "ban") },
+  ].filter(Boolean);
+  return items.length ? ["-", ...items] : [];
+}
+const TIMEOUTS = [["60s", "60 seconds", 6e4], ["5m", "5 minutes", 3e5], ["10m", "10 minutes", 6e5], ["1h", "1 hour", 36e5], ["1d", "1 day", 864e5], ["1w", "1 week", 6048e5]];
+async function modFlow(s, uid, name, kind) {
+  const pc = $("dlgProfile");
+  if (pc && pc.open) pc.close();
+  let ev;
+  if (kind === "untimeout") ev = { k: "timeout", uid, until: 0 };
+  else {
+    const res = await ask({
+      title: kind === "timeout" ? `Timeout ${name}` : kind === "kick" ? `Kick ${name}` : `Ban ${name}`,
+      hint: kind === "timeout" ? "They can still read, but can't send, react or start threads until it runs out."
+        : kind === "kick" ? "They leave the server. They can come back with the invite link."
+        : "They leave the server, can't come back, and whatever they send from now on is hidden. Their earlier messages stay.",
+      placeholder: "Reason (optional, shows in the audit log)", ok: kind === "timeout" ? "Timeout" : kind === "kick" ? "Kick" : "Ban", max: 200,
+      select: kind === "timeout" ? { label: "Duration", value: "10m", options: TIMEOUTS.map(([v, l]) => [v, l]) } : null,
+    });
+    if (res === null) return;
+    const reason = clean(typeof res === "string" ? res : res.value, 200);
+    ev = { k: kind, uid };
+    if (reason) ev.reason = reason;
+    if (kind === "timeout") ev.until = Date.now() + (TIMEOUTS.find((t) => t[0] === res.choice) || TIMEOUTS[2])[2];
+  }
+  const before = s.g.audit.length;
+  try {
+    await sendMeta(s, ev);
+    toast(s.g.audit.length > before ? (kind === "untimeout" ? `${name}'s timeout is lifted` : kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`) : "Not allowed: that was ignored");
+  } catch (e) { console.error(e); toast("That didn't go through"); }
+  if (SD.s === s) renderServerSettings();
+}
+const mayNick = (s, uid) => !!s.g && (uid === s.me || (s.g.secured && (isOwner(s) || (iCan(s, P.MANAGE_NICKNAMES) && uid !== s.g.owner && topPos(s.g, uid) < topPos(s.g, s.me)))));
+async function nickFlow(s, uid) {
+  const now = nickOf(s, uid), who = uid === s.me ? "your" : nameOf(s, uid) + "'s";
+  const n = await ask({ title: `Change ${who} nickname`, hint: `Only in ${s.name}. Leave it empty to remove it.`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX });
+  if (n === null || clean(n, NICK_MAX) === now) return;
+  try {
+    await sendMeta(s, { k: "nick", uid, nick: clean(n, NICK_MAX) });
+    if (nickOf(s, uid) !== clean(n, NICK_MAX)) toast("Not allowed: that change was ignored");
+  } catch (e) { console.error(e); toast("Couldn't change the nickname"); }
+}
+// @name in a message opens that member's card (nickname or name, as typed)
+function memberByName(s, name) {
+  const want = String(name || "").toLowerCase();
+  if (!s || !s.g || !want) return null;
+  for (const r of s.g.roster.values()) if (!r.left && (dispName(s, r.uid, r.name).toLowerCase() === want || r.name.toLowerCase() === want)) return r.uid;
+  const p = s.members.find((m) => UID_RE.test(m.s) && (dispName(s, m.s, m.n).toLowerCase() === want || m.n.toLowerCase() === want));
+  return p ? p.s : null;
+}
+
+// ---------- profiles: picture, banner, about me, pronouns ----------
+// Your profile rides on your signed roster event, one per server you're in:
+//   {k:"member"|"profile", name, about, pr, av, bn, ac, sav}
+//     about: "About me" (190 chars)   pr: pronouns (40)   ac: accent color "#rrggbb" (shown without a banner)
+//     av: profile picture   bn: banner image   sav: picture for this server only (wins over av there)
+//   A field the row leaves out stays as it was (older clients only send the name); null clears it.
+// Pictures are cropped and resized in the browser (256×256 webp, banners 600×240), encrypted with a
+// random AES-GCM key made for that one file and uploaded ONCE to the bucket under a random folder:
+//   image ref {p: "<64 hex>/<random>", iv, k: the file's key}
+// The ref (key included) only travels inside profile events, which are encrypted with each server's
+// key, so only people who share a server with you can open the picture, and one upload serves every
+// server (a copy per server would cost an upload per server per change and hide nothing: the same uid
+// already links you across servers). Server icons and banners use the server key instead (ref without k).
+const IMG_PATH = /^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/;
+const ABOUT_MAX = 190, PRONOUNS_MAX = 40;
+function normImg(x) {
+  if (!x || typeof x !== "object" || typeof x.p !== "string" || !IMG_PATH.test(x.p) || typeof x.iv !== "string" || !/^[A-Za-z0-9_-]{8,32}$/.test(x.iv)) return null;
+  const o = { p: x.p, iv: x.iv };
+  if (typeof x.k === "string" && /^[A-Za-z0-9_-]{43}$/.test(x.k)) o.k = x.k;
+  return o;
+}
+const normAbout = (t) => (typeof t === "string" ? t.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, ABOUT_MAX) : "");
+const normColor = (c) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null);
+function normProf(m, old) {
+  const has = (k) => Object.prototype.hasOwnProperty.call(m, k);
+  return {
+    about: has("about") ? normAbout(m.about) : old.about || "",
+    pr: has("pr") ? clean(m.pr, PRONOUNS_MAX) : old.pr || "",
+    av: has("av") ? normImg(m.av) : old.av || null,
+    bn: has("bn") ? normImg(m.bn) : old.bn || null,
+    ac: has("ac") ? normColor(m.ac) : old.ac || null,
+    sav: has("sav") ? normImg(m.sav) : old.sav || null,
+  };
+}
+const PROF_KEYS = ["about", "pr", "av", "bn", "ac", "sav"];
+const sameProf = (r, want) => PROF_KEYS.every((k) => canon(r[k] ?? null) === canon(want[k] ?? null));
+// what I want my servers to show: hive-profile (every server) + hive-sav-<server id> (that one only)
+const PROFILE_KEY = "hive-profile";
+function profileLocal() { const p = store.json(PROFILE_KEY, {}); return normProf(p && typeof p === "object" ? p : {}, {}); }
+function myProfile(s) { const p = profileLocal(); return { ...p, sav: normImg(store.json("hive-sav-" + s.id, null)) }; }
+const rosterOf = (s, uid) => (s && s.g && uid ? s.g.roster.get(uid) || null : null);
+function avatarRef(s, uid) { const r = rosterOf(s, uid); return r ? r.sav || r.av || null : null; }
+// nickname > display name (roster) > what the presence or the message said
+function dispName(s, uid, fb) {
+  const r = rosterOf(s, uid);
+  return nickOf(s, uid) || (r && r.name) || fb || (s && s.members && (s.members.find((x) => x.s === uid) || {}).n) || "#" + String(uid || "").slice(0, 6);
+}
+const NICK_MAX = 32;
+function nickOf(s, uid) { return (s && s.g && s.g.nicks && s.g.nicks.get(uid)) || ""; }
+
+// --- encrypted pictures
+const imgJobs = new Map(), imgReady = new Map(); // "path|key" -> Promise<blob url> / the blob url once there
+const imgKey = (s, ref) => ref.p + "|" + (ref.k || (s ? s.id : ""));
+function sniffType(b) { return b[0] === 0x89 ? "image/png" : b[0] === 0xff ? "image/jpeg" : b[0] === 0x47 ? "image/gif" : "image/webp"; }
+const anyConn = (s) => (s && s.conn) || ([...S.servers.values()][0] || {}).conn || null;
+function imgUrl(s, ref) {
+  const key = imgKey(s, ref);
+  let job = imgJobs.get(key);
+  if (!job && (!anyConn(s) || (!ref.k && !s))) return Promise.reject(new Error("no server yet")); // not cached: try again later
+  if (!job) {
+    job = (async () => {
+      const conn = anyConn(s);
+      if (!conn || (!ref.k && !s)) throw new Error("no server");
+      const bytes = await conn.download(ref.p);
+      const k = ref.k ? await crypto.subtle.importKey("raw", unb64u(ref.k), "AES-GCM", false, ["decrypt"]) : s.key;
+      const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(ref.iv), additionalData: enc.encode("file:" + ref.p) }, k, bytes));
+      const url = URL.createObjectURL(new Blob([plain], { type: sniffType(plain) }));
+      imgReady.set(key, url);
+      return url;
+    })();
+    job.catch(() => setTimeout(() => { if (imgJobs.get(key) === job) imgJobs.delete(key); }, 20000)); // try again later
+    imgJobs.set(key, job);
+  }
+  return job;
+}
+// el: an avatar, banner or icon box. src: an image ref, or a blob: url (previews). Keeps the
+// initials/color when there's nothing or it can't be loaded.
+function paintImg(el, s, src) {
+  if (!src) return;
+  // only the initials (text) and an older picture go; buttons inside (the card's ✕) stay
+  const put = (u) => { for (const c of [...el.childNodes]) if (c.nodeType === 3 || c.tagName === "IMG") c.remove(); el.classList.add("has-img"); el.prepend(mkEl("img", { src: u, alt: "", draggable: "false" })); };
+  if (typeof src === "string") return put(src);
+  const ready = imgReady.get(imgKey(s, src));
+  if (ready) return put(ready);
+  imgUrl(s, src).then(put).catch(() => {});
+}
+// own: a random key for this one file (profile pictures), else the server's key (server icon/banner)
+async function uploadImage(s, bytes, own) {
+  const conn = anyConn(s);
+  if (!conn) throw new Error("Join a server first");
+  let ref, data;
+  if (own) {
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+    const p = hex(crypto.getRandomValues(new Uint8Array(32))) + "/" + rand(18);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + p) }, key, bytes));
+    ref = { p, iv: b64u(iv), k: b64u(raw) };
+  } else {
+    const p = `${s.id}/${rand(18)}`;
+    const r = await encryptFile(s, p, bytes);
+    data = r.data; ref = { p, iv: r.iv };
+  }
+  try { await conn.upload(ref.p, data, "application/octet-stream"); }
+  catch (e) { const m = String(e && (e.message || e.error) || e); throw new Error(/bucket/i.test(m) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + m); }
+  const url = URL.createObjectURL(new Blob([bytes], { type: sniffType(bytes) })); // shows right away, no download
+  imgReady.set(imgKey(s, ref), url); imgJobs.set(imgKey(s, ref), Promise.resolve(url));
+  return ref;
+}
+
+// --- cropping: pan (drag, arrow keys) and zoom (wheel, slider, +/-) inside a w:h frame, then w×h webp
+function cropImage(file, { w, h, round = false, title = "Crop the picture" }) {
+  return new Promise((resolve) => {
+    createImageBitmap(file).then((bmp) => {
+      const dlg = cfDialog("dlgCrop");
+      dlg.classList.add("crop-dlg");
+      const VW = Math.max(200, Math.min(360, innerWidth - 72)), VH = Math.round(VW * h / w), dpr = Math.min(2, devicePixelRatio || 1);
+      const cv = mkEl("canvas", { class: "crop-cv", width: Math.round(VW * dpr), height: Math.round(VH * dpr), tabindex: 0, "aria-label": "Picture: drag or use the arrow keys to move it, + and - to zoom" });
+      cv.style.width = VW + "px"; cv.style.height = VH + "px";
+      const base = Math.max(VW / bmp.width, VH / bmp.height);
+      let zoom = 1, ox = (VW - bmp.width * base) / 2, oy = (VH - bmp.height * base) / 2;
+      const sc = () => base * zoom;
+      const draw = () => {
+        ox = Math.min(0, Math.max(VW - bmp.width * sc(), ox)); oy = Math.min(0, Math.max(VH - bmp.height * sc(), oy));
+        const c = cv.getContext("2d");
+        c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, VW, VH);
+        c.drawImage(bmp, ox, oy, bmp.width * sc(), bmp.height * sc());
+      };
+      const slider = mkEl("input", { type: "range", min: "1", max: "5", step: "0.01", value: "1", "aria-label": "Zoom" });
+      const zoomTo = (z, cx = VW / 2, cy = VH / 2) => { z = Math.min(5, Math.max(1, z)); const k = z / zoom; ox = cx - (cx - ox) * k; oy = cy - (cy - oy) * k; zoom = z; slider.value = String(z); draw(); };
+      slider.oninput = () => zoomTo(Number(slider.value));
+      let drag = null;
+      cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, ox, oy }; };
+      cv.onpointermove = (e) => { if (!drag) return; ox = drag.ox + e.clientX - drag.x; oy = drag.oy + e.clientY - drag.y; draw(); };
+      cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+      cv.onwheel = (e) => { e.preventDefault(); zoomTo(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.offsetX, e.offsetY); };
+      cv.onkeydown = (e) => {
+        const step = e.shiftKey ? 40 : 10, mv = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+        if (mv) { e.preventDefault(); ox += mv[0]; oy += mv[1]; draw(); }
+        else if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomTo(zoom * 1.1); }
+        else if (e.key === "-") { e.preventDefault(); zoomTo(zoom / 1.1); }
+      };
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; bmp.close(); if (dlg.open) dlg.close(); resolve(v); };
+      const ok = mkEl("button", { type: "button", class: "primary", text: "Apply", onclick: () => {
+        const out = mkEl("canvas", { width: w, height: h }), f = w / VW;
+        const c = out.getContext("2d");
+        c.imageSmoothingQuality = "high";
+        c.drawImage(bmp, ox * f, oy * f, bmp.width * sc() * f, bmp.height * sc() * f);
+        out.toBlob((b) => finish(b), "image/webp", 0.86);
+      } });
+      dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
+      dlg.append(mkEl("h3", { text: title }),
+        mkEl("div", { class: "crop-frame" + (round ? " round" : "") }, cv),
+        mkEl("label", { class: "crop-zoom" }, mkEl("span", { text: "Zoom" }), slider),
+        mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => finish(null) }), ok));
+      dlg.showModal();
+      draw();
+      cv.focus();
+    }).catch(() => { toast("That picture can't be read"); resolve(null); });
+  });
+}
+function pickImage() {
+  return new Promise((resolve) => {
+    const inp = mkEl("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" });
+    inp.onchange = () => resolve(inp.files[0] || null);
+    inp.click();
+  });
+}
+
+// --- the profile card (the popup, and the live preview in Edit profile)
+// info: {uid, name, nick, pr, about, av, bn, ac, cs, roles: [role], joined, owner, you}; av/bn: ref or blob: url
+function profileCardEl(s, info) {
+  const banner = mkEl("div", { class: "pc-banner" + (info.bn ? " has-banner" : "") });
+  banner.style.background = info.ac || colorFor(info.uid || info.name || "?");
+  paintImg(banner, s, info.bn);
+  const av = mkEl("div", { class: "avatar pc-av", text: initials(info.nick || info.name || "?") });
+  av.style.background = colorFor(info.uid || info.name || "?");
+  paintImg(av, s, info.av);
+  if (info.st) av.dataset.st = info.st;
+  const sec = (title, ...kids) => mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: title }), ...kids);
+  const about = info.about ? mkEl("div", { class: "pc-about", text: info.about }) : null;
+  const body = mkEl("div", { class: "pc-body" },
+    mkEl("div", { class: "pc-names" },
+      mkEl("h3", { class: "pc-name", text: info.nick || info.name || "someone" }),
+      mkEl("div", { class: "pc-sub" }, info.nick ? mkEl("span", { text: info.name + " " }) : null, info.uid ? mkEl("span", { class: "uid", text: uidTag(info.uid) }) : null,
+        info.pr ? mkEl("span", { class: "pc-pr", text: " · " + info.pr }) : null,
+        info.owner ? mkEl("span", { text: " · 👑 owner" }) : null, info.you ? mkEl("span", { class: "muted", text: " · you" }) : null)),
+    info.cs ? mkEl("div", { class: "pc-cs" }, customLine(info.cs)) : null,
+    about && sec("About me", about),
+    info.joined ? sec("Member since", mkEl("div", { text: fmtDate(info.joined) })) : null,
+    info.roles && info.roles.length ? sec("Roles", mkEl("div", { class: "chips" }, info.roles.map((r) => roleChip(r)))) : null);
+  const card = mkEl("div", { class: "pcard" }, banner, mkEl("div", { class: "pc-head" }, av), body);
+  emojify(card);
+  return card;
+}
+
+// --- Edit profile: name, pronouns, about me, picture, banner or accent color, with a live preview.
+// Saving posts a profile event to every server you're in (rosterSync).
+function editProfileDialog() {
+  closeMenu();
+  // start from what the server shows (another device of mine may have changed it), else this device's copy
+  const s0 = cur(), r0 = s0 && rosterOf(s0, s0.me), p = r0 && !r0.left ? normProf(r0, {}) : profileLocal();
+  const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac };
+  const dlg = cfDialog("dlgProfileEdit");
+  dlg.classList.add("pe-dlg");
+  const preview = mkEl("div", { class: "pe-preview" });
+  const draw = () => {
+    preview.textContent = "";
+    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(s0, { uid: s0 ? s0.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
+  };
+  const name = mkEl("input", { value: d.name, maxLength: 30, placeholder: "Your name", "aria-label": "Display name", oninput: () => { d.name = clean(name.value, 30); draw(); } });
+  const pr = mkEl("input", { value: d.pr, maxLength: PRONOUNS_MAX, placeholder: "they/them", "aria-label": "Pronouns", oninput: () => { d.pr = clean(pr.value, PRONOUNS_MAX); draw(); } });
+  const count = mkEl("span", { class: "pe-count" });
+  const about = mkEl("textarea", { rows: 4, maxLength: ABOUT_MAX, placeholder: "A little about you", "aria-label": "About me", oninput: () => { d.about = normAbout(about.value); count.textContent = `${about.value.length}/${ABOUT_MAX}`; draw(); } });
+  about.value = d.about; count.textContent = `${d.about.length}/${ABOUT_MAX}`;
+  const imgRow = (label, key, crop) => imgPicker(d, key, label, crop, draw);
+  const col = mkEl("input", { type: "color", value: d.ac || "#b7791f", disabled: !d.ac, "aria-label": "Accent color", oninput: () => { d.ac = col.value; draw(); } });
+  const noCol = mkEl("input", { type: "checkbox", checked: !d.ac, onchange: () => { d.ac = noCol.checked ? null : col.value; col.disabled = noCol.checked; draw(); } });
+  const err = mkEl("p", { class: "acc-err", hidden: true });
+  const save = mkEl("button", { type: "submit", class: "primary", text: "Save" });
+  const form = mkEl("form", { class: "pe-form", noValidate: true },
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Display name" }), name),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Pronouns" }), pr),
+    imgRow("Profile picture", "av", { w: 256, h: 256, round: true, title: "Crop your profile picture" }),
+    imgRow("Banner", "bn", { w: 600, h: 240, title: "Crop your banner" }),
+    mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Banner color (without a banner image)" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " Default"))),
+    mkEl("label", { class: "srv-field" }, mkEl("span", {}, "About me ", count), about),
+    editProfileExtras(s0, d, draw),
+    err,
+    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), save));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!d.name) { err.textContent = "Your name can't be empty."; err.hidden = false; return; }
+    save.disabled = true; save.textContent = "Saving…"; err.hidden = true;
+    try {
+      await saveProfile(d);
+      dlg.close();
+      toast(S.servers.size ? "Profile saved in all your servers" : "Profile saved");
+    } catch (x) { console.error(x); err.textContent = String(x.message || x); err.hidden = false; }
+    finally { save.disabled = false; save.textContent = "Save"; }
+  };
+  dlg.append(mkEl("h3", { text: "Edit profile" }), mkEl("p", { class: "muted", text: "Everyone in your servers sees this (encrypted like your messages)." }), mkEl("div", { class: "pe-grid" }, form, preview));
+  draw();
+  dlg.showModal();
+  name.focus();
+}
+// Upload… / Remove for one picture of a draft: d[key] becomes a blob: url (new), null (removed) or stays a ref
+function imgPicker(d, key, label, crop, draw) {
+  const rm = mkEl("button", { type: "button", class: "ghost", text: "Remove", hidden: !d[key], onclick: () => { d[key] = null; rm.hidden = true; draw(); } });
+  const up = mkEl("button", { type: "button", text: "Upload…", onclick: async () => {
+    const f = await pickImage();
+    if (!f) return;
+    up.disabled = true;
+    const blob = await cropImage(f, crop);
+    up.disabled = false;
+    if (!blob) return;
+    d[key] = URL.createObjectURL(blob); d[key + "Blob"] = blob; rm.hidden = false; draw();
+  } });
+  return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
+}
+// the "only in this server" part of Edit profile: a picture of its own and a nickname
+function editProfileExtras(s, d, draw) {
+  if (!s || !s.g) return null;
+  d.srv = s; d.sav = normImg(store.json("hive-sav-" + s.id, null)); d.nick = nickOf(s, s.me);
+  const nick = mkEl("input", { value: d.nick, maxLength: NICK_MAX, placeholder: d.name || "nickname", "aria-label": "Nickname in " + s.name, oninput: () => { d.nick = clean(nick.value, NICK_MAX); draw(); } });
+  return mkEl("div", { class: "pe-server" },
+    mkEl("h4", { text: "Only in " + s.name }),
+    mkEl("p", { class: "muted small", text: "Shown instead of your name and picture in this server." }),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Nickname" }), nick),
+    imgPicker(d, "sav", "Server picture", { w: 256, h: 256, round: true, title: "Crop your picture for " + s.name }, draw));
+}
+// uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server
+async function saveProfile(d) {
+  const s = cur() || [...S.servers.values()][0] || null;
+  const up = async (key) => {
+    if (typeof d[key] !== "string") return d[key] || null;
+    if (!s) throw new Error("Join or create a server first: pictures are stored with your servers.");
+    return uploadImage(s, new Uint8Array(await d[key + "Blob"].arrayBuffer()), true);
+  };
+  const av = await up("av"), bn = await up("bn");
+  store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac) }));
+  await saveProfileExtras(d);
+  if (d.name && d.name !== S.name) setName(d.name); // re-syncs every server too
+  else for (const sv of S.servers.values()) { sv.rosterTry = null; rosterSync(sv); }
+  renderMe();
+}
+async function saveProfileExtras(d) {
+  const s = d.srv;
+  if (!s || !S.servers.has(s.id)) return;
+  let sav = d.sav || null;
+  if (typeof sav === "string") sav = await uploadImage(s, new Uint8Array(await d.savBlob.arrayBuffer()), true);
+  if (sav) store.set("hive-sav-" + s.id, JSON.stringify(sav)); else store.del("hive-sav-" + s.id);
+  if ((d.nick || "") !== nickOf(s, s.me)) await sendMeta(s, { k: "nick", uid: s.me, nick: d.nick || "" });
 }
 
 // appendMessage's hook: role color on the name, and the "unverified" mark once the server has an owner
@@ -2767,7 +3762,7 @@ async function handleRowInner(s, row, live) {
     try { p = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
   }
   if (!p || typeof p !== "object") return;
-  const gate = await gateEvent(s, row, p); // signature + permission as of this row; null: ignore it
+  const gate = await gateEvent(s, row, p, chId); // signature + permission as of this row; null: ignore it
   if (!gate) return;
   const kind = p.k || "msg";
   const viewing = S.current === s.id && s.current === chId;
@@ -2854,9 +3849,8 @@ function mentionsMe(text, ev = true, s = null) {
   const t = String(text || "");
   if (ev !== false && EVERYONE_RE.test(t)) return true;
   if (mentionsMyRole(s, t, ev !== false)) return true;
-  if (!S.name) return false;
-  const name = S.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp("(^|[^\\w@])@" + name + "(?![\\w])", "iu").test(t);
+  const nick = nickOf(s, s && s.me);
+  return [S.name, nick].some((n) => n && new RegExp("(^|[^\\w@])@" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])", "iu").test(t));
 }
 // "/silent hi" or "@silent hi" sends "hi" without notifying anyone
 const SILENT_RE = /^\s*[\/@]silent(\s+|$)/i;
@@ -3407,6 +4401,7 @@ function settingsMenu(x, y) {
   const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => setTheme(v) });
   openMenu(x, y, [
     { title: S.name || "You" },
+    { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     { label: "Change my name", icon: "✎", run: editName },
     "-",
     { title: "Theme" },
@@ -3434,13 +4429,16 @@ const mention = { list: [], sel: 0, start: -1 };
 function mentionCandidates(q) {
   const s = cur();
   if (!s) return [];
+  // {n: what gets typed (nickname, else name), uid} from who's online, the roster and recent authors
   const names = new Map();
-  for (const m of s.members) names.set(m.n.toLowerCase(), m.n);
+  const add = (n, uid) => { if (n && !names.has(n.toLowerCase()) && uid !== s.me) names.set(n.toLowerCase(), { n, uid: UID_RE.test(uid || "") ? uid : null }); };
+  for (const m of s.members) add(dispName(s, m.s, m.n), m.s);
+  for (const r of s.g ? s.g.roster.values() : []) if (!r.left) add(dispName(s, r.uid, r.name), r.uid);
   const box = s.current ? boxFor(s, s.current) : null;
-  if (box) for (let i = box.rows.length - 1; i >= 0 && names.size < 50; i--) { const n = box.rows[i].n; if (!names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); }
+  if (box) for (let i = box.rows.length - 1; i >= 0 && names.size < 80; i--) { const m = box.rows[i]; add(m.v ? dispName(s, m.s, m.n) : m.n, m.v ? m.s : null); }
   names.delete((S.name || "").toLowerCase());
   const ql = q.toLowerCase();
-  return [...names.values()].filter((n) => n.toLowerCase().startsWith(ql)).slice(0, 8);
+  return [...names.values()].filter((x) => x.n.toLowerCase().startsWith(ql)).slice(0, 8);
 }
 function updateMention() {
   const ta = $("text"), pop = $("mentionPop");
@@ -3451,11 +4449,11 @@ function updateMention() {
   mention.start = before.length - m[2].length - 1;
   mention.sel = Math.min(mention.sel, mention.list.length - 1);
   pop.textContent = "";
-  mention.list.forEach((n, i) => {
+  mention.list.forEach(({ n, uid }, i) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = i === mention.sel ? "sel" : "";
-    b.textContent = "@" + n;
+    b.className = "mention-item" + (i === mention.sel ? " sel" : "");
+    b.append(memberAvatar(n, uid || n, "avatar xs", cur()), mkEl("span", { text: "@" + n }));
     b.onmousedown = (e) => { e.preventDefault(); mention.sel = i; acceptMention(); };
     pop.append(b);
   });
@@ -3463,7 +4461,7 @@ function updateMention() {
 }
 function acceptMention() {
   const ta = $("text");
-  const n = mention.list[mention.sel];
+  const n = (mention.list[mention.sel] || {}).n;
   if (!n) return;
   const end = ta.selectionStart;
   ta.value = ta.value.slice(0, mention.start) + "@" + n + " " + ta.value.slice(end);
@@ -3500,6 +4498,7 @@ function renderRail() {
     b.dataset.server = id;
     b.setAttribute("aria-label", s.name);
     b.textContent = initials(s.name);
+    if (s.g && s.g.profile.icon) paintImg(b, s, s.g.profile.icon);
     const unread = unreadOf(s);
     if (id === S.current || unread) { const pip = document.createElement("span"); pip.className = "pip"; b.prepend(pip); }
     if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; b.append(bd); }
@@ -3512,6 +4511,7 @@ function renderRail() {
 function renderSide() {
   const s = cur();
   $("serverName").textContent = s ? s.name : "No server";
+  renderServerBanner(s);
   $("serverMenu").disabled = !s;
   $("addChannel").hidden = !s || !iCan(s, P.MANAGE_CHANNELS);
   const ul = $("channelList");
@@ -3553,7 +4553,7 @@ function channelRow(s, chId) {
   li.dataset.channel = chId;
   const unread = s.unread.get(chId) || 0;
   li.className = [chId === s.current ? "active" : "", unread ? "unread" : "", muted.channel(chId) ? "muted-ch" : ""].join(" ").trim();
-  const h = document.createElement("span"); h.className = "hash"; h.textContent = c.plain ? "🔓" : "#";
+  const h = document.createElement("span"); h.className = "hash"; h.textContent = chanIcon(s, c);
   const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
   li.append(h, n);
   channelRowExtras(s, chId, li, unread); // notification type icon, new-in-a-thread dot
@@ -3835,7 +4835,7 @@ function renderHead() {
   const s = cur();
   const c = curChannel();
   $("chanName").textContent = c ? c.name : s ? "no channels" : "welcome";
-  $("chanIcon").textContent = c && c.plain ? "🔓" : "#";
+  $("chanIcon").textContent = c ? chanIcon(s, c) : "#";
   $("chanTopic").textContent = c && c.topic ? c.topic : "";
   $("chanTopic").title = c && c.topic ? c.topic : "";
   $("searchBtn").hidden = !c;
@@ -3850,7 +4850,7 @@ function renderHead() {
   $("log").hidden = !s;
   $("composer").hidden = !c;
   if (!c) setCompose(null);
-  if (c) $("text").placeholder = `Message ${c.plain ? "🔓" : "#"}${c.name}${c.plain ? " (not encrypted)" : ""}`;
+  if (c) $("text").placeholder = `Message ${chanIcon(s, c)}${c.name}${c.plain ? " (not encrypted)" : ""}`;
   renderHeadExtras(s, c);
   renderGovHead(s, c);
   updateTitle();
@@ -3884,7 +4884,7 @@ function renderLog({ keep = false } = {}) {
     const h = document.createElement("h2");
     const p = document.createElement("p");
     if (c) {
-      h.textContent = `Welcome to ${c.plain ? "🔓" : "#"}${c.name}`;
+      h.textContent = `Welcome to ${chanIcon(s, c)}${c.name}`;
       p.textContent = c.plain
         ? "This channel is NOT encrypted. Anyone with the site's public key can read it, which is how Claude can read along."
         : "This is the start of the channel. Only people with the invite link can read it.";
@@ -3920,7 +4920,7 @@ function fillInline(el, text) {
     }
     else if (m[5]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
     else if (m[6]) {
-      node = msgChip(tok); // a Hive message link: "jump to message" chip
+      node = msgChip(tok) || inviteCard(tok); // a Hive message link: "jump to message" chip; an invite: a card
       if (!node) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
     }
     else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
@@ -4043,7 +5043,11 @@ function appendMessage(s, box, m, logEl) {
     const st = document.createElement("span"); st.className = "side-time"; st.textContent = fmtShort(when); st.title = when.toLocaleString();
     gutter.append(st);
   } else {
-    const av = document.createElement("div"); av.className = "avatar"; av.textContent = initials(m.n); av.style.background = colorFor(m.s);
+    // signed: the sender's picture and nickname/name in this server; unsigned: only what the row says
+    const signed = m.v || m.local;
+    const av = signed ? memberAvatar(dispName(s, m.s, m.n), m.s, "avatar", s) : mkEl("div", { class: "avatar", text: initials(m.n) });
+    if (!signed) av.style.background = colorFor(m.s);
+    if (m.v) { av.classList.add("clickable"); av.onclick = (e) => { e.stopPropagation(); openProfile(s, m.s, m.n, av); }; }
     gutter.append(av);
   }
   if (m.re) {
@@ -4059,8 +5063,8 @@ function appendMessage(s, box, m, logEl) {
   }
   if (!cont) {
     const meta = document.createElement("div"); meta.className = "meta";
-    const who = document.createElement("span"); who.className = "who"; who.textContent = m.n;
-    who.onclick = () => insertMention(m.n);
+    const who = document.createElement("span"); who.className = "who"; who.textContent = m.v || m.local ? dispName(s, m.s, m.n) : m.n;
+    who.onclick = (e) => { if (m.v && UID_RE.test(m.s)) openProfile(s, m.s, m.n, who); else insertMention(m.n, !!m.th); e.stopPropagation(); };
     meta.append(who);
     decorateAuthor(s, m, who, meta);
     if (isBot(s, m)) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
@@ -4175,6 +5179,9 @@ function renderMe() {
   const av = $("meAvatar");
   av.textContent = initials(S.name || "?");
   av.style.background = colorFor(S.name || "?");
+  av.classList.remove("has-img");
+  const s = cur();
+  paintImg(av, s || [...S.servers.values()][0] || null, (s && avatarRef(s, s.me)) || profileLocal().av);
   renderBell();
   renderMyStatus();
 }
@@ -4340,7 +5347,7 @@ function openMenu(x, y, items, owner) {
 function messageMenu(s, m, x, y) {
   if (m.local) return localMenu(s, m, x, y);
   const mine = m.s === s.me;
-  const mod = !!s.g && s.g.secured && iCan(s, P.MANAGE_MESSAGES);
+  const mod = !!s.g && s.g.secured && iCan(s, P.MANAGE_MESSAGES, m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : s.current);
   const owner = (m.th ? $("threadLog") : $("log")).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`);
   const thread = m.th ? null : threadOf(s, m.id);
   const link = menuLink, gifImg = menuGif;
@@ -4374,7 +5381,7 @@ function messageMenu(s, m, x, y) {
     ...favItems,
     link &&{ label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
     link && { label: "Open link", icon: "↗", run: () => window.open(link, "_blank", "noopener,noreferrer") },
-    !mine && { label: `Mention ${m.n}`, icon: "@", run: () => insertMention(m.n, !!m.th) },
+    !mine && { label: `Mention ${m.v ? dispName(s, m.s, m.n) : m.n}`, icon: "@", run: () => insertMention(m.v ? dispName(s, m.s, m.n) : m.n, !!m.th) },
     !m.th && { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
     UID_RE.test(m.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, m.s, m.n) },
     (mine || mod) && "-",
@@ -4736,7 +5743,7 @@ function channelMenu(s, chId, x, y) {
   const steps = channelSteps(s, chId);
   const mc = iCan(s, P.MANAGE_CHANNELS);
   openMenu(x, y, [
-    { title: (c.plain ? "🔓 " : "#") + c.name },
+    { title: chanIcon(s, c) + (chanIcon(s, c) === "#" ? "" : " ") + c.name },
     s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
     levelMenuItem("c", s, chId, x, y),
     canManageChannel(s, s.me) && { label: `Notification type: ${MODE_INFO[channelMode(s, chId)].label}…`, icon: MODE_INFO[channelMode(s, chId)].icon || "🔔", run: () => channelModeMenu(s, chId, x, y) },
@@ -4746,6 +5753,7 @@ function channelMenu(s, chId, x, y) {
     mc && steps.up && { label: "Move up", icon: "↑", run: () => placeChannel(s, chId, steps.up) },
     mc && steps.down && { label: "Move down", icon: "↓", run: () => placeChannel(s, chId, steps.down) },
     mc && s.cats.size && { label: "Move to category…", icon: "▤", run: () => moveToCategoryMenu(s, chId, x, y) },
+    { label: "Channel settings", icon: "⚙", run: () => openChannelSettings(s, chId) },
     mc && { label: c.topic ? "Change topic" : "Set topic", icon: "💬", run: () => setTopic(s, chId) },
     mc && { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
     mc && { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
@@ -4776,6 +5784,7 @@ function categoryMenu(s, catId, x, y) {
     { label: isClosed ? "Expand category" : "Collapse category", icon: isClosed ? "▸" : "▾", run: () => toggleCat(s, catId) },
     mc && { label: "New channel here", icon: "+", run: () => addChannelFlow(s, false, catId) },
     mc && { label: "New Claude channel here", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
+    mc && s.g.secured && { label: "New announcement channel here", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     mc && "-",
     mc && i > 0 && { label: "Move category up", icon: "↑", run: () => moveCategory(s, catId, -1) },
     mc && i < s.catOrder.length - 1 && { label: "Move category down", icon: "↓", run: () => moveCategory(s, catId, 1) },
@@ -4789,6 +5798,7 @@ function newChannelMenu(s, x, y, catId = null) {
   openMenu(x, y, [
     { label: "New channel", icon: "+", run: () => addChannelFlow(s, false, catId) },
     { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
+    s.g && s.g.secured && { label: "New announcement channel", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     !catId && { label: "New category", icon: "▤", run: () => addCategoryFlow(s) },
   ]);
 }
@@ -4804,6 +5814,7 @@ function serverMenuAt(s, x, y) {
     iCan(s, P.MANAGE_CHANNELS) && { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
     levelMenuItem("s", s, s.id, x, y),
     folderMenuItem(s, x, y),
+    s.g && s.g.secured && s.g.welcome.on && (needsWelcome(s) || s.g.welcome.roles.some((rid) => selfable(s.g, rid))) && { label: needsWelcome(s) ? "Read the rules…" : "Pick your roles…", icon: "📜", run: () => openWelcome(s) },
     canManageServer(s, s.me) && { label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}…`, icon: "✓", run: () => receiptsMenu(s, x, y) },
     iCan(s, P.MANAGE_SERVER) && { label: "Rename server", icon: "✎", run: () => renameServer(s) },
     "-",
@@ -4817,7 +5828,9 @@ function memberMenu(s, member, x, y) {
     UID_RE.test(member.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, member.s, member.n) },
     member.s !== s.me && { label: `Mention ${member.n}`, icon: "@", run: () => insertMention(member.n) },
     { label: "Copy name", icon: "⧉", run: () => copy(member.n, "Copied") },
-    member.s === s.me && { label: "Change my name", icon: "✎", run: editName },
+    UID_RE.test(member.s) && mayNick(s, member.s) && { label: member.s === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, member.s) },
+    member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
+    ...(UID_RE.test(member.s) ? modItems(s, member.s, member.n) : []),
   ]);
 }
 
@@ -4916,6 +5929,9 @@ async function sendEvent(s, chId, payload) {
 }
 
 async function react(s, m, e) {
+  if (myTimeout(s)) return toast(`You're timed out until ${fmtUntilShort(myTimeout(s).until)}`);
+  const rch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : s.current;
+  if (s.g && s.g.secured && !iCan(s, P.REACT, rch)) return toast("You can't add reactions in this channel");
   const who = m.reacts && m.reacts.get(e);
   const on = !(who && (who.has(s.me) || who.has(s.lme)));
   try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); }
@@ -5021,15 +6037,18 @@ async function joinFlow() {
 }
 async function joinSecret(secret) {
   if (!(await ensureName())) return;
+  joiningNow.add(secret);
   try {
     const known = new Set(S.servers.keys());
     const s = await addServer(secret);
+    joiningNow.delete(secret);
     if (s.gone) { clearHash(); return; }
     // a server new to me starts at my default level (Settings → Notifications)
     if (!known.has(s.id) && prefs.notif.d !== "all" && !prefs.notif.s[s.id]) setLevel("s", s.id, prefs.notif.d);
     await openServer(s.id);
     if (!s.chOrder.length && s.name === "Server") toast("Joined, but this server looks empty. Is the link right?");
   } catch (e) { console.error(e); toast("Couldn't join that server"); }
+  finally { joiningNow.delete(secret); }
 }
 
 async function renameServer(s) {
@@ -5079,13 +6098,14 @@ async function deleteCategory(s, catId) {
     sendMeta(s, { k: "delete-category", id: catId }).catch(() => toast("Couldn't delete"));
 }
 
-async function addChannelFlow(s = cur(), plain = false, cat = null) {
+async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false) {
   if (!s) return;
   const r = await ask({
-    title: plain ? "New Claude channel" : "New channel",
-    hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page." : "",
+    title: plain ? "New Claude channel" : ann ? "New announcement channel" : "New channel",
+    hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page."
+      : ann ? "Only people with Manage server or Manage channels can post in it. Everyone else reads and reacts." : "",
     placeholder: plain ? "claude" : "new-channel", value: plain ? "claude" : "", ok: "Create", max: 40,
-    check: plain ? null : "Not encrypted, so Claude can read it",
+    check: plain || ann ? null : "Not encrypted, so Claude can read it",
     select: { label: "Notifications", value: "normal", options: CH_MODES.map((k) => [k, MODE_INFO[k].choice]) },
   });
   if (r === null) return;
@@ -5096,6 +6116,7 @@ async function addChannelFlow(s = cur(), plain = false, cat = null) {
   try {
     const meta = { k: "channel", id, name: channelSlug(name) };
     if (isPlain) meta.plain = true;
+    if (ann && !isPlain) meta.ann = true; // announcement channel (older clients see a normal one)
     if (typeof r === "object" && r.choice && r.choice !== "normal" && CH_MODES.includes(r.choice)) meta.mode = r.choice;
     if (cat && s.cats.has(cat)) meta.cat = cat; // older clients ignore this and list it without a category
     await sendMeta(s, meta);
@@ -5118,6 +6139,10 @@ async function submitComposer(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !S.attach.length) return;
+  if (S.attach.length && s.g.secured && !iCan(s, P.ATTACH, s.current)) throw quietError("You don't have permission to attach files in this channel");
+  const wait = slowLeft(s, s.current);
+  if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
+  lastSent.set(s.current, Date.now());
   if (c && c.mode === "reply") payload.re = c.id;
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
   const files = S.attach.splice(0);
@@ -5127,6 +6152,7 @@ async function submitComposer(text) {
   S.marker = null;
   sendOptimistic(s, { chId: s.current }, payload, files);
   markSeen(s, s.current);
+  composerExtras(s, curChannel());
 }
 
 // ---------- channel notification types ----------
@@ -5228,12 +6254,12 @@ const rememberKey = (s) => "hive-threads-" + s.id;
 // in closed threads. While a row is being handled, can() answers as of that row.
 // THREADS_OPEN_TO_ALL = true lets anyone rename/close instead.
 const THREADS_OPEN_TO_ALL = false;
-function canStartThread(s, chId, senderId) { return can(s, senderId, P.SEND); }
+function canStartThread(s, chId, senderId) { return can(s, senderId, P.SEND, chId); }
 function canRenameThread(s, t, senderId) { return THREADS_OPEN_TO_ALL || (!!t && !!senderId && (t.starter === senderId || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS)))); }
 function canCloseThread(s, t, senderId) { return canRenameThread(s, t, senderId); }
 // closed threads: only for Manage threads (blocked in the UI; not enforced on receive, a later close
 // would hide messages written while it was open)
-function canPostInThread(s, t, senderId) { return !!t && (!t.closed || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS))) && can(s, senderId, P.SEND); }
+function canPostInThread(s, t, senderId) { return !!t && (!t.closed || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS))) && can(s, senderId, P.SEND, t.chId); }
 
 function thr(s) {
   if (!s.thr) s.thr = { byId: new Map(), byRef: new Map(), rooms: new Map(), early: new Map(), init: null, catching: false };
@@ -5322,7 +6348,7 @@ async function handleThreadRow(s, t, row, live) {
     try { p = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
   }
   if (!p || typeof p !== "object") return;
-  const gate = await gateEvent(s, row, p);
+  const gate = await gateEvent(s, row, p, t.chId);
   if (!gate) return;
   const kind = p.k || "msg";
   const open = curThread() === t;
@@ -6145,6 +7171,7 @@ function wireReceipts() {
 
 // demo mode only: a handle for poking at the state from the console / tests
 if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, sendMeta, canon, openServerSettings, enqueue, handleRow, seal, rawMeta, legacyServer };
+if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads };
 
 // demo only: what an old client sends (unsigned), to test legacy servers and claims
@@ -6270,6 +7297,8 @@ function setStatus(st) {
 function statusMenu(x, y) {
   const it = (k, icon, hint) => ({ label: (prefs.status === k ? "✓ " : "   ") + STATUSES[k] + (hint ? " · " + hint : ""), icon, run: () => setStatus(k) });
   openMenu(x, y, [
+    { label: "Edit profile…", icon: "👤", run: editProfileDialog },
+    "-",
     { title: "Status" },
     it("online", "🟢", "idle when away 10 min"), it("idle", "🌙"), it("dnd", "⛔", "no popups or sounds"), it("invisible", "⚪", "appear offline"),
     "-",
@@ -6738,7 +7767,7 @@ function quickItems() {
     out.push({ kind: "server", key: "s:" + id, name: s.name, sub: "server", icon: initials(s.name), unread: unreadOf(s), ment: chs.reduce((n, c) => n + mentionsOf(s, c), 0), go: () => openServer(s.id) });
     for (const chId of chs) {
       const c = s.channels.get(chId);
-      out.push({ kind: "channel", key: "c:" + chId, name: c.name, sub: s.name, icon: c.plain ? "🔓" : "#", unread: s.unread.get(chId) || 0, ment: mentionsOf(s, chId), here: S.current === s.id && s.current === chId, go: () => openServer(s.id, chId) });
+      out.push({ kind: "channel", key: "c:" + chId, name: c.name, sub: s.name, icon: chanIcon(s, c), unread: s.unread.get(chId) || 0, ment: mentionsOf(s, chId), here: S.current === s.id && s.current === chId, go: () => openServer(s.id, chId) });
       for (const t of threadsIn(s, chId)) {
         out.push({ kind: "thread", key: "t:" + t.id, name: t.name, sub: `#${c.name} · ${s.name}${t.closed ? " · closed" : ""}`, icon: "🧵", unread: t.unread || 0, ment: 0, go: () => openThread(s, t.id) });
       }
@@ -8203,6 +9232,7 @@ async function main() {
   wireSideLayout();
   wireThreads();
   wireReceipts();
+  wireProfiles();
   $("toggleMembers").onclick = () => {
     if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");
     else { app.classList.toggle("no-members"); store.set("hive-members", app.classList.contains("no-members") ? "0" : "1"); applyPaneWidths(); }
@@ -8257,7 +9287,7 @@ async function main() {
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { console.error(err); toast(/upload|set up|too many messages/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
