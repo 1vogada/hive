@@ -290,6 +290,7 @@ function supabaseConn(serverId, me, h) {
       return data;
     },
     track(iv, ct) { tracked = { iv, ct }; if (live) ch.track(tracked).catch(() => {}); },
+    untrack() { const was = tracked; tracked = null; if (was && live) ch.untrack().catch(() => {}); },
     typing(iv, ct) { if (live) ch.send({ type: "broadcast", event: "typing", payload: { iv, ct } }).catch(() => {}); },
     ack(iv, ct) { if (live) ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); },
     async upload(path, bytes, type) {
@@ -361,6 +362,7 @@ function demoConn(serverId, me, h) {
       return row;
     },
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
+    untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
     ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); },
     async upload(path, bytes) { files.set(path, bytes); bc.postMessage({ type: "file", path, bytes }); },
@@ -528,11 +530,13 @@ const account = {
     this.token = token; this.user = user;
     store.set("hive-session", token); store.set("hive-session-user", user);
     gifFavs.reset(); gifFavs.load();
+    settingsSync.reset(); settingsSync.load();
   },
   clear() {
     this.token = ""; this.user = "";
     store.del("hive-session"); store.del("hive-session-user");
     gifFavs.reset();
+    settingsSync.reset();
   },
 };
 async function accountRpc(fn, args) {
@@ -657,11 +661,13 @@ async function accountBoot() {
     if (!me) { account.clear(); toast("You were signed out of your Hive account"); return; }
     if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
     gifFavs.load();
+    settingsSync.load();
   } catch (e) { console.error(e); } // offline: keep the session, try again later
 }
 async function signOut() {
   const t = account.token;
   await gifFavs.flush();
+  await settingsSync.flush();
   account.clear();
   toast("Signed out");
   try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
@@ -706,7 +712,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       const ok = el("button", { className: "primary", type: "submit" });
       const cancel = el("button", { type: "button", className: "ghost", textContent: "Cancel" }); cancel.onclick = () => finish(false);
       const T = {
-        signin: ["Sign in", reason || "Your Hive account keeps your GIF favorites on all your devices. It's separate from your chat name.", [user, pw], "Sign in"],
+        signin: ["Sign in", reason || "Your Hive account keeps your GIF favorites and settings on all your devices. It's separate from your chat name.", [user, pw], "Sign in"],
         signup: ["Create an account", "Just a username and a password, no email. You'll get a recovery code to keep.", [user, pwNew, pw2], "Create account"],
         recover: ["Reset your password", "Use the recovery code you saved when you made the account. You'll get a new code afterwards.", [user, code, pwNew, pw2], "Reset password"],
         change: ["Change password", "Signed in as " + account.user + ". Your other devices will be signed out.", [pw, pwNew, pw2], "Change password"],
@@ -1701,7 +1707,7 @@ async function gateEvent(s, row, p) {
   if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false } : null;
   const perms = permsIn(a, ver.uid);
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
-    : kind === "react" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
+    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
   return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE), mm: !!(perms & P.MANAGE_MESSAGES) };
 }
@@ -2186,13 +2192,14 @@ function memberGroups(s) {
   return groups;
 }
 function memberRow(s, m) {
-  const li = mkEl("li", { class: (m.idle ? "idle" : "") + (m.offline ? " offline" : ""), title: m.offline ? "Offline" : m.idle ? "Away" : null });
+  const li = mkEl("li", {});
   li.dataset.member = m.s;
   li.dataset.name = m.n;
+  if (m.offline) { li.className = "offline"; li.title = "Offline"; } else memberStatusClass(li, m); // online / idle / dnd / invisible
   const n = mkEl("span", { class: "name", text: m.n });
   const c = s.g && roleColor(s.g, m.s);
   if (c) n.style.color = c;
-  li.append(memberAvatar(m.n, m.s), n);
+  li.append(memberAvatar(m.n, m.s), m.offline ? n : memberText(m, n));
   if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", text: "👑" }));
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
   li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n); };
@@ -2332,6 +2339,7 @@ async function handleRowInner(s, row, live) {
       im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
     };
     govMsg(s, msg, gate);
+    msgExtras(s, msg, p, live); // poll, forwarded-from
     if (adoptLocal(s, box, msg, p.cn)) return; // my own message that was already showing as "sending"
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
@@ -2348,6 +2356,7 @@ async function handleRowInner(s, row, live) {
         s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
         renderRail(); if (S.current === s.id) renderSide();
         updateTitle();
+        if (mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t)) countMention(s, chId); // for the quick switcher's @ marker
         // /silent or a silent channel: never; /important or an important channel: always; else unless muted
         if (shouldNotify(s, chId, msg)) { notify(s, chId, msg); ding(); }
       } else if (viewing) markSeen(s, chId);
@@ -2360,6 +2369,8 @@ async function handleRowInner(s, row, live) {
     await threadEvent(s, chId, p, row, viewing && !box.batch);
     return;
   }
+
+  if (kind === "vote") { if (onVote(box, row, p) && viewing && !box.batch) scheduleRender(); return; } // poll votes
 
   if (kind === "pin") {
     const ref = String(p.ref || "");
@@ -2482,20 +2493,24 @@ async function catchUp(s) {
 
 // ---------- presence + typing ----------
 async function trackMe(s) {
-  const { iv, ct } = await seal(s.key, "presence:" + s.id, { n: S.name || "someone", s: s.me, idle: document.hidden });
+  if (myStatus() === "invisible") { if (s.conn.untrack) s.conn.untrack(); return; } // not in presence at all
+  const { iv, ct } = await seal(s.key, "presence:" + s.id, { n: S.name || "someone", s: s.me, ...presenceExtra() });
   s.conn.track(iv, ct);
 }
 async function onPresence(s, list) {
+  s.lastPresence = list; // to redraw after my own status changes
   const out = [], seen = new Set();
+  const invisible = myStatus() === "invisible";
   for (const p of list) {
     try {
       const m = await unseal(s.key, "presence:" + s.id, p.iv, p.ct);
-      if (seen.has(m.s)) continue;
+      if (seen.has(m.s) || (invisible && m.s === s.me)) continue;
       seen.add(m.s);
-      out.push({ s: m.s, n: clean(m.n, 30) || "someone", idle: m.idle === true });
+      out.push({ s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) });
     } catch {}
   }
   out.sort((a, b) => (a.idle - b.idle) || a.n.localeCompare(b.n));
+  if (invisible) out.push({ s: s.me, n: S.name || "someone", st: "invisible", idle: false, cs: prefs.custom }); // only I see me
   s.members = out;
   if (S.current === s.id) renderMembers();
 }
@@ -2604,7 +2619,7 @@ function fileUrl(s, f) {
       const plain = f.iv
         ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("file:" + f.p) }, s.key, bytes))
         : bytes;
-      return URL.createObjectURL(new Blob([plain], { type: isImage(f) ? f.type : "application/octet-stream" }));
+      return URL.createObjectURL(new Blob([plain], { type: isImage(f) || isVideo(f) ? f.type : "application/octet-stream" }));
     })();
     job.catch(() => fileCache.delete(f.p));
     fileCache.set(f.p, job);
@@ -2639,6 +2654,8 @@ function renderFiles(s, m, body) {
         .catch(() => { b.classList.add("err"); b.textContent = "⚠ couldn't load image"; });
       b.onclick = (e) => { e.stopPropagation(); openViewer(s, f); };
       wrap.append(b);
+    } else if (isVideo(f)) {
+      wrap.append(videoFile(s, f)); // click to decrypt and play
     } else {
       const b = document.createElement("button");
       b.className = "file";
@@ -2779,19 +2796,9 @@ function bumpJump() {
   if (log.scrollHeight - log.scrollTop - log.clientHeight > 400) { S.jumpNew = (S.jumpNew || 0) + 1; jumpState(); }
 }
 
+// the 🔎 button: server-wide search with filters (openSearchPanel, messaging extras)
 async function searchFlow() {
-  const s = cur(), c = curChannel();
-  if (!s || !c) return;
-  const q = await ask({ title: `Search #${c.name}`, hint: "Searches the messages loaded in this channel (they're encrypted, so the server can't search for you).", placeholder: "Search", ok: "Search", max: 100, value: S.lastSearch || "" });
-  if (!q) return;
-  S.lastSearch = q;
-  const needle = q.toLowerCase();
-  const hits = boxFor(s, s.current).rows.filter((m) => !m.deleted && ((m.t || "").toLowerCase().includes(needle) || m.n.toLowerCase().includes(needle) || (m.files || []).some((f) => f.name.toLowerCase().includes(needle))));
-  const r = $("searchBtn").getBoundingClientRect();
-  if (!hits.length) return toast(`Nothing found for "${q}"`);
-  openMenu(r.left, r.bottom + 4, [{ title: `${hits.length} result${hits.length > 1 ? "s" : ""}` }, ...hits.slice(-30).reverse().map((m) => ({
-    label: `${m.n} · ${new Date(m.at).toLocaleDateString()}: ${snippet(m, 70)}`, icon: "🔎", run: () => jumpTo(m.id),
-  }))]);
+  openSearchPanel();
 }
 
 // ---------- sound, theme, settings ----------
@@ -2847,6 +2854,7 @@ function settingsMenu(x, y) {
     "-",
     { label: S.sound ? "Sound: on" : "Sound: off", icon: S.sound ? "🔊" : "🔈", run: () => { S.sound = !S.sound; store.set("hive-sound", S.sound ? "1" : "0"); unlockAudio(); if (S.sound) setTimeout(ding, 50); toast(S.sound ? "Sound on" : "Sound off"); } },
     { label: notif === "granted" ? "Notifications: on" : notif === "denied" ? "Notifications: blocked" : "Turn on notifications", icon: notif === "granted" ? "🔔" : "🔕", run: askNotify },
+    ...comfortMenuItems(),
     S.installPrompt && { label: "Install as an app", icon: "⤓", run: () => $("install").click() },
     ...accountMenuItems(),
   ]);
@@ -2914,7 +2922,8 @@ function unreadOf(s) { let n = 0; for (const v of s.unread.values()) n += v; ret
 function renderRail() {
   const list = $("serverList");
   list.textContent = "";
-  for (const id of S.order) {
+  // servers in folders are drawn by folderEl (comfort section); railLayout keeps S.order's order
+  const button = (id) => {
     const s = S.servers.get(id);
     const b = document.createElement("button");
     b.className = "rail-btn" + (id === S.current ? " active" : "") + (muted.server(id) ? " muted-srv" : "");
@@ -2925,9 +2934,10 @@ function renderRail() {
     const unread = unreadOf(s);
     if (id === S.current || unread) { const pip = document.createElement("span"); pip.className = "pip"; b.prepend(pip); }
     if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; b.append(bd); }
-    b.onclick = () => { openServer(id); };
-    list.append(b);
-  }
+    b.onclick = () => { if (Date.now() - railDragEndedAt > 300) openServer(id); };
+    return b;
+  };
+  for (const it of railLayout()) list.append(it.f ? folderEl(it.f, it.ids, button) : button(it.id));
 }
 
 function renderSide() {
@@ -3322,8 +3332,9 @@ function renderLog({ keep = false } = {}) {
   else log.scrollTop = prevTop;
 }
 
-// --- tiny safe formatter: **bold** *italic* ~~strike~~ ||spoiler|| `code` ```blocks``` > quotes, links, @mentions
-const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
+// --- tiny safe formatter: **bold** *italic* ~~strike~~ ||spoiler|| `code` ```blocks``` > quotes, links, @mentions,
+// [masked links](https://…); line blocks (fillLines): # / ## / ### headers, -# subtext, - * 1. lists
+const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})|(\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s<>"'()]{1,2000})\))/g;
 function fillInline(el, text) {
   let i = 0;
   for (const m of text.matchAll(INLINE_RE)) {
@@ -3339,24 +3350,61 @@ function fillInline(el, text) {
       node.onclick = (e) => { e.stopPropagation(); node.classList.toggle("shown"); };
     }
     else if (m[5]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
-    else if (m[6]) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
-    else { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
+    else if (m[6]) {
+      node = msgChip(tok); // a Hive message link: "jump to message" chip
+      if (!node) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    }
+    else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
+    else node = maskedLink(m[9], m[10]) || tok;
     el.append(node);
     i = m.index + tok.length;
   }
   if (i < text.length) el.append(text.slice(i));
 }
+// [label](https://…): only http(s); the real address shows on hover, and a label that looks like a
+// different address gets the real host next to it, so "[bank.com](https://evil.example)" can't fool anyone
+function maskedLink(label, href) {
+  let u;
+  try { u = new URL(href); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const a = document.createElement("a");
+  a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.className = "masked";
+  a.textContent = label; a.title = u.href;
+  const looks = label.match(/(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[\/:?#]|$)/i);
+  if (looks && looks[1].toLowerCase().replace(/^www\./, "") !== u.hostname.toLowerCase().replace(/^www\./, "")) {
+    const h = document.createElement("span"); h.className = "masked-host"; h.textContent = " (" + u.hostname + ")";
+    a.append(h);
+  }
+  return a;
+}
+const MD_HEAD = /^(#{1,3})\s+(\S.*)$/;
+const MD_SUB = /^-#\s+(\S.*)$/;
+const MD_UL = /^(\s*)[-*]\s+(\S.*)$/;
+const MD_OL = /^(\s*)(\d{1,9})[.)]\s+(\S.*)$/;
 function fillLines(el, text) {
   const lines = text.split("\n");
-  let buf = "";
+  let buf = "", list = null; // list: {el, ordered} while consecutive list lines come in
   const flush = () => { if (buf) { fillInline(el, buf); buf = ""; } };
+  const block = (tag, cls, content) => { flush(); list = null; const d = document.createElement(tag); d.className = cls; fillInline(d, content); el.append(d); };
   lines.forEach((line, i) => {
-    if (/^>\s?/.test(line)) {
+    let m;
+    if (/^>\s?/.test(line)) block("div", "quote", line.replace(/^>\s?/, ""));
+    else if ((m = line.match(MD_SUB))) block("div", "md-sub", m[1]);
+    else if ((m = line.match(MD_HEAD))) block("div", "md-h md-h" + m[1].length, m[2]);
+    else if ((m = line.match(MD_UL) || line.match(MD_OL))) {
       flush();
-      const q = document.createElement("div"); q.className = "quote";
-      fillInline(q, line.replace(/^>\s?/, ""));
-      el.append(q);
-    } else buf += line + (i < lines.length - 1 ? "\n" : "");
+      const ordered = m.length === 4;
+      if (!list || list.ordered !== ordered) {
+        list = { el: document.createElement(ordered ? "ol" : "ul"), ordered };
+        list.el.className = "md-list";
+        if (ordered && Number(m[2]) !== 1) list.el.start = Math.min(Number(m[2]), 1e9);
+        el.append(list.el);
+      }
+      const li = document.createElement("li");
+      if (m[1].replace(/\t/g, "  ").length >= 2) li.className = "md-in"; // indented: one level deeper
+      fillInline(li, ordered ? m[3] : m[2]);
+      list.el.append(li);
+    } else { list = null; buf += line + (i < lines.length - 1 ? "\n" : ""); }
   });
   flush();
 }
@@ -3452,6 +3500,7 @@ function appendMessage(s, box, m, logEl) {
   if (m.t || m.edited || pinned) {
     text = document.createElement("div"); text.className = "text";
     fillText(text, m.t);
+    if (!mine && highlightKeywords(text)) row.classList.add("keyword");
     text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
     emojify(text, text.dataset.es);
     if (m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
@@ -3463,6 +3512,7 @@ function appendMessage(s, box, m, logEl) {
   }
   if (m.t) renderGifs(m, body, text);
   if (m.files && m.files.length) renderFiles(s, m, body);
+  renderMsgExtras(s, box, m, body, text, log); // forwarded header, poll, video embeds
 
   if (m.reacts && m.reacts.size) {
     const rx = document.createElement("div"); rx.className = "reacts";
@@ -3517,8 +3567,9 @@ function renderMembers() {
   const ul = $("memberList");
   ul.textContent = "";
   const list = s ? s.members : [];
-  $("onlineCount").textContent = list.length;
-  $("onlineCount2").textContent = list.length;
+  const online = list.filter((m) => m.st !== "invisible").length;
+  $("onlineCount").textContent = online;
+  $("onlineCount2").textContent = online;
   if (!s) return;
   const groups = memberGroups(s); // hoisted roles, Online, Offline
   for (const g of groups) {
@@ -3552,6 +3603,7 @@ function renderMe() {
   av.textContent = initials(S.name || "?");
   av.style.background = colorFor(S.name || "?");
   renderBell();
+  renderMyStatus();
 }
 
 // ---------- navigation ----------
@@ -3563,6 +3615,7 @@ function pickChannel(s) {
 async function openServer(id, chId) {
   const s = S.servers.get(id);
   if (!s) return;
+  stashDraft("main");
   if (S.current !== id) setCompose(null);
   S.current = id;
   store.set("hive-last", id); // reload reopens it from here, not from the address bar
@@ -3574,10 +3627,12 @@ async function openServer(id, chId) {
 }
 
 async function openChannel(s, chId) {
+  stashDraft("main");
   const t = curThread();
   if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
   if (s.current !== chId) setCompose(null);
   s.current = chId;
+  restoreDraft("main"); // this channel's unsent text and reply
   store.set("hive-chan-" + s.id, chId);
   s.unread.delete(chId);
   S.marker = { chId, at: store.get("hive-read-" + chId) };
@@ -3740,6 +3795,7 @@ function messageMenu(s, m, x, y) {
     !m.th && !thread && canStartThread(s, s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
     mine && m.t && { label: "Edit message", icon: "✎", run: () => startEdit(m) },
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
+    ...msgMenuExtras(s, m), // copy message link, forward, save
     !m.th && (mod || !s.g.secured) && { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
     ...(m.files || []).map((f) => ({ label: `Save ${f.name}`, icon: "⤓", run: () => downloadFile(s, f) })),
     ...favItems,
@@ -4104,13 +4160,12 @@ function openEmojiPicker(x, y, { title, pick, keep = false }) {
 function channelMenu(s, chId, x, y) {
   const c = s.channels.get(chId);
   if (!c) return;
-  const isMuted = muted.channel(chId);
   const steps = channelSteps(s, chId);
   const mc = iCan(s, P.MANAGE_CHANNELS);
   openMenu(x, y, [
     { title: (c.plain ? "🔓 " : "#") + c.name },
     s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
-    { label: isMuted ? "Unmute channel" : "Mute channel", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("c", chId); toast(now ? `#${c.name} muted (only /important messages still notify)` : `#${c.name} unmuted`); renderSide(); } },
+    levelMenuItem("c", s, chId, x, y),
     canManageChannel(s, s.me) && { label: `Notification type: ${MODE_INFO[channelMode(s, chId)].label}…`, icon: MODE_INFO[channelMode(s, chId)].icon || "🔔", run: () => channelModeMenu(s, chId, x, y) },
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
     c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
@@ -4166,7 +4221,6 @@ function newChannelMenu(s, x, y, catId = null) {
 }
 
 function serverMenuAt(s, x, y) {
-  const isMuted = muted.server(s.id);
   openMenu(x, y, [
     { title: s.name },
     unreadOf(s) && { label: "Mark all as read", icon: "✓", run: () => markRead(s) },
@@ -4175,7 +4229,8 @@ function serverMenuAt(s, x, y) {
     iCan(s, P.CREATE_INVITE) && { label: "Copy invite link", icon: "🔗", run: () => copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately") },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
-    { label: isMuted ? "Unmute server" : "Mute server", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("s", s.id); toast(now ? `${s.name} muted (only /important messages still notify)` : `${s.name} unmuted`); renderRail(); } },
+    levelMenuItem("s", s, s.id, x, y),
+    folderMenuItem(s, x, y),
     canManageServer(s, s.me) && { label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}…`, icon: "✓", run: () => receiptsMenu(s, x, y) },
     iCan(s, P.MANAGE_SERVER) && { label: "Rename server", icon: "✎", run: () => renameServer(s) },
     "-",
@@ -4213,6 +4268,8 @@ function contextAt(target, x, y) {
   if (li && s && li.dataset.channel) { channelMenu(s, li.dataset.channel, x, y); return true; }
   if (li && s && li.dataset.cat) { categoryMenu(s, li.dataset.cat, x, y); return true; }
   if (target.closest(".channel-list") && s) { newChannelMenu(s, x, y); return true; }
+  const fb = target.closest(".folder-btn");
+  if (fb) { folderMenu(fb.dataset.folder, x, y); return true; }
   const rb = target.closest(".rail-btn");
   if (rb && rb.dataset.server) { serverMenuAt(S.servers.get(rb.dataset.server), x, y); return true; }
   if (rb && rb.id === "addServer") { addMenu(x, y); return true; }
@@ -4514,15 +4571,24 @@ function canManageChannel(s, senderId) { return can(s, senderId, P.MANAGE_CHANNE
 function setChannelMode(c, mode) { if (c) c.mode = CH_MODES.includes(mode) ? mode : "normal"; }
 function channelMode(s, chId) { const c = s.channels.get(chId); return c && CH_MODES.includes(c.mode) ? c.mode : "normal"; }
 // Does an incoming message from someone else notify me (notification + sound)? The one place for it:
-//   /silent or a silent channel → never; else /important or an important channel → always, even when
-//   muted; else only when neither the server nor the channel is muted. A thread message also needs me
-//   to be in the thread (participant: started it, posted in it, or @mentioned) unless it's important.
+//   /silent or a silent channel → never;
+//   do not disturb → never, except /important or an important channel when "let /important
+//     through DND" is on (off by default, like Discord's DND);
+//   /important or an important channel → always, even when muted / level Nothing;
+//   a thread message needs me in the thread (participant: started it, posted in it, @mentioned)
+//     or a keyword alert;
+//   else the notification level (channel override, else the server's; a mute flag = Nothing):
+//     All → yes, Only @mentions → when it @mentions me or has one of my keywords, Nothing → no.
 function shouldNotify(s, chId, msg, { participant = true } = {}) {
   const mode = channelMode(s, chId);
   if (msg.sl || mode === "silent") return false;
-  if (msg.im || mode === "important") return true;
-  if (!participant) return false;
-  return !muted.server(s.id) && !muted.channel(chId);
+  const loud = msg.im || mode === "important";
+  if (inDnd() && !(loud && prefs.dndImportant)) return false;
+  if (loud) return true;
+  const ping = mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t);
+  if (!participant && !ping) return false;
+  const level = notifLevel(s, chId);
+  return level === "all" || (level === "mentions" && ping);
 }
 function channelModeMenu(s, chId, x, y) {
   const c = s.channels.get(chId);
@@ -4697,6 +4763,7 @@ async function handleThreadRow(s, t, row, live) {
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
     };
     govMsg(s, msg, gate);
+    msgExtras(s, msg, p, live); // poll, forwarded-from
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
     // my own optimistic copy gets swapped in place; the bar under the parent still needs the new count
     if (adoptLocal(s, box, msg, p.cn)) { if (!box.batch) refreshThreadBar(s, t); return; }
@@ -4716,6 +4783,8 @@ async function handleThreadRow(s, t, row, live) {
     if (!box.batch) refreshThreadBar(s, t);
     return;
   }
+
+  if (kind === "vote") { if (onVote(box, row, p) && draw) scheduleThreadRender(); return; } // poll votes
 
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
@@ -4942,6 +5011,7 @@ async function openThread(s, id) {
   else if (s.current !== t.chId) await openChannel(s, t.chId);
   if (curThread() !== t) { closeThread(); $("tText").value = ""; }
   T.s = s; T.id = id;
+  restoreDraft("thread");
   t.unread = 0;
   $("app").classList.add("thread-open");
   $("app").classList.remove("show-members");
@@ -4953,6 +5023,7 @@ async function openThread(s, id) {
 }
 async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
 function closeThread() {
+  stashDraft("thread"); draftCtx.thread = null;
   const g = $("gifPanel"); if (g && g.closest("#threadPane")) closeGifs();
   T.s = null; T.id = null;
   setThreadCompose(null);
@@ -5515,6 +5586,1941 @@ async function legacyServer(name) {
   return inviteUrl(s.secret);
 }
 
+// =====================================================================
+// Comfort: your status, custom status, notification levels, keyword alerts, quick switcher,
+// keyboard shortcuts, appearance, server folders, and settings synced to your account.
+// =====================================================================
+
+// ---------- prefs ----------
+// Per-user settings in localStorage key hive-prefs (synced to the account, see settingsSync):
+//   status: "online" | "idle" | "dnd" | "invisible"  (what you picked; "online" goes idle by itself)
+//   dndImportant: bool          /important (and important channels) still notify during DND
+//   custom: {t, e, until} | null custom status text, emoji, and when it clears (ms, 0 = never)
+//   notif: {s: {serverId: level}, c: {channelId: level}}   level: "all" | "mentions" | "none"
+//   keywords: [string]          words that notify you like a mention
+//   look: {compact, font, spacing, motion}
+//   folders: [{id, name, color, open, ids: [serverId]}]
+// Theme, emoji style and sound keep their own older keys (hive-theme...). Mute data stays in
+// hive-mute-s-/hive-mute-c- too: "none" and a mute flag are the same thing.
+const PREFS_KEY = "hive-prefs";
+const STATUSES = { online: "Online", idle: "Idle", dnd: "Do not disturb", invisible: "Invisible" };
+const LEVELS = { all: "All messages", mentions: "Only @mentions", none: "Nothing" };
+const clampNum = (v, lo, hi, d) => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
+function normCustom(c) {
+  if (!c || typeof c !== "object") return null;
+  const t = clean(c.t, 80), e = oneEmoji(c.e) || "";
+  const until = Number(c.until) > 0 ? Number(c.until) : 0;
+  if ((!t && !e) || (until && until <= Date.now())) return null;
+  return { t, e, until };
+}
+function normFolders(l) {
+  if (!Array.isArray(l)) return [];
+  const seen = new Set();
+  return l.filter((f) => f && typeof f.id === "string" && !seen.has(f.id) && seen.add(f.id)).slice(0, 100).map((f) => ({
+    id: f.id.slice(0, 40), name: clean(f.name, 40), color: /^#[0-9a-f]{6}$/i.test(f.color) ? f.color : "#5865f2", open: f.open === true,
+    ids: [...new Set((Array.isArray(f.ids) ? f.ids : []).filter((x) => typeof x === "string" && x.length < 100))].slice(0, 200),
+  })).filter((f) => f.ids.length);
+}
+function normPrefs(o) {
+  o = o && typeof o === "object" ? o : {};
+  const levels = (m) => {
+    const r = {};
+    if (m && typeof m === "object") for (const [k, v] of Object.entries(m)) if (LEVELS[v] && k.length < 100 && k !== "__proto__") r[k] = v;
+    return r;
+  };
+  const look = o.look && typeof o.look === "object" ? o.look : {};
+  return {
+    status: STATUSES[o.status] ? o.status : "online",
+    dndImportant: o.dndImportant === true,
+    custom: normCustom(o.custom),
+    notif: { s: levels(o.notif && o.notif.s), c: levels(o.notif && o.notif.c) },
+    keywords: Array.isArray(o.keywords) ? [...new Set(o.keywords.map((k) => clean(k, 60)).filter(Boolean))].slice(0, 50) : [],
+    look: {
+      compact: look.compact === true, font: clampNum(look.font, 12, 20, 15), spacing: clampNum(look.spacing, 0, 24, 10),
+      motion: ["system", "reduce", "full"].includes(look.motion) ? look.motion : "system",
+    },
+    folders: normFolders(o.folders),
+  };
+}
+const prefs = normPrefs(store.json(PREFS_KEY, {}));
+function savePrefs() { store.set(PREFS_KEY, JSON.stringify(prefs)); }
+// the dialogs of this section: <dialog class="acc-dlg cf-dlg">, made on first use
+function cfDialog(id) {
+  let dlg = $(id);
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = id; dlg.className = "acc-dlg cf-dlg"; document.body.append(dlg); }
+  if (dlg.open) dlg.close();
+  dlg.textContent = "";
+  return dlg;
+}
+const elt = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
+
+// ---------- your status: online / idle / do not disturb / invisible ----------
+// "online" turns into idle by itself after IDLE_MS without input (also while the tab is hidden).
+// Sent in the encrypted presence payload: {n, s, idle, st, cs: {t, e, until}}. idle stays for older
+// clients; invisible means not tracking presence at all (you can still read and send).
+const IDLE_MS = 10 * 60 * 1000;
+const activity = { last: Date.now(), auto: false };
+function myStatus() { return prefs.status !== "online" ? prefs.status : activity.auto ? "idle" : "online"; }
+const inDnd = () => myStatus() === "dnd";
+function presenceExtra() {
+  const st = myStatus();
+  const out = { idle: st === "idle", st };
+  if (prefs.custom) out.cs = prefs.custom;
+  return out;
+}
+function retrackAll() { for (const s of S.servers.values()) trackMe(s).catch((e) => console.error(e)); }
+// rechecks auto-idle and the custom status expiry; republishes presence when something changed
+function refreshStatus(force) {
+  const auto = Date.now() - activity.last >= IDLE_MS;
+  let changed = auto !== activity.auto;
+  activity.auto = auto;
+  if (prefs.custom && prefs.custom.until && prefs.custom.until <= Date.now()) { prefs.custom = null; savePrefs(); changed = true; }
+  if (changed || force) { retrackAll(); renderMe(); }
+}
+function bumpActivity() {
+  activity.last = Date.now();
+  if (activity.auto) refreshStatus();
+}
+function setStatus(st) {
+  if (!STATUSES[st]) return;
+  prefs.status = st;
+  savePrefs();
+  refreshStatus(true);
+  toast(st === "dnd" ? "Do not disturb: no notification popups or sounds" : st === "invisible" ? "Invisible: you show as offline, but can still read and send" : "Status: " + STATUSES[st]);
+}
+function statusMenu(x, y) {
+  const it = (k, icon, hint) => ({ label: (prefs.status === k ? "✓ " : "   ") + STATUSES[k] + (hint ? " · " + hint : ""), icon, run: () => setStatus(k) });
+  openMenu(x, y, [
+    { title: "Status" },
+    it("online", "🟢", "idle when away 10 min"), it("idle", "🌙"), it("dnd", "⛔", "no popups or sounds"), it("invisible", "⚪", "appear offline"),
+    "-",
+    { label: prefs.custom ? "Edit custom status" : "Set a custom status", icon: "💬", run: customStatusDialog },
+    prefs.custom && { label: "Clear custom status", icon: "✕", run: () => setCustom(null) },
+  ]);
+}
+// for the user area (bottom left): a status dot on the avatar and the custom status under the name
+function renderMyStatus() {
+  const av = $("meAvatar"), st = myStatus();
+  av.dataset.st = st;
+  av.title = "Status: " + STATUSES[st] + " (click to change)";
+  av.setAttribute("aria-label", av.title);
+  const el = $("meCustom");
+  if (!el) return;
+  el.textContent = "";
+  el.hidden = !prefs.custom;
+  if (prefs.custom) { el.append(customLine(prefs.custom)); el.title = (prefs.custom.e ? prefs.custom.e + " " : "") + prefs.custom.t; }
+}
+function customLine(cs) {
+  const sp = elt("span", { className: "cstatus" });
+  if (cs.e) sp.append(elt("span", { className: "cs-emoji", textContent: cs.e }));
+  if (cs.t) sp.append(elt("span", { className: "cs-text", textContent: cs.t }));
+  emojify(sp);
+  return sp;
+}
+// member list bits: status class + name with the custom status under it
+function memberStatusClass(li, m) {
+  const st = m.st || (m.idle ? "idle" : "online");
+  if (st !== "online") li.classList.add(st === "invisible" ? "offline" : st);
+  li.title = st === "invisible" ? "Invisible (only you see yourself)" : STATUSES[st];
+}
+function memberText(m, nameEl) {
+  const box = elt("div", { className: "mtext" }, nameEl);
+  if (m.cs) box.append(customLine(m.cs));
+  return box;
+}
+// what onPresence makes of one decrypted payload (older clients only send idle)
+function presenceOf(m) {
+  const st = STATUSES[m.st] && m.st !== "invisible" ? m.st : m.idle === true ? "idle" : "online";
+  return { st, idle: st === "idle", cs: normCustom(m.cs) };
+}
+
+// ---------- custom status ----------
+const CS_EXPIRY = [["30m", "30 minutes", 30 * 6e4], ["1h", "1 hour", 36e5], ["4h", "4 hours", 4 * 36e5], ["today", "Today", 0], ["never", "Don't clear", 0]];
+const CS_EMOJI = ["🙂", "💻", "🎮", "🍕", "☕", "😴", "🏖️", "🤒", "📚", "🎧", "🚗", "🐝"];
+function setCustom(cs) {
+  prefs.custom = normCustom(cs);
+  savePrefs();
+  refreshStatus(true);
+}
+function customStatusDialog() {
+  const dlg = cfDialog("dlgStatus");
+  const c = prefs.custom || { t: "", e: "", until: 0 };
+  const emoji = elt("input", { className: "cs-emoji-in", value: c.e, maxLength: 16, placeholder: "🙂", autocomplete: "off" });
+  emoji.setAttribute("aria-label", "Status emoji");
+  const text = elt("input", { value: c.t, maxLength: 80, placeholder: "What's up?", autocomplete: "off" });
+  text.setAttribute("aria-label", "Status text");
+  const quick = elt("div", { className: "cs-quick" });
+  for (const e of CS_EMOJI) { const b = elt("button", { type: "button", textContent: e, title: e }); b.onclick = () => { emoji.value = e; text.focus(); }; quick.append(b); }
+  emojify(quick);
+  const sel = elt("select", { className: "cf-select" });
+  for (const [v, label] of CS_EXPIRY) sel.append(elt("option", { value: v, textContent: label }));
+  sel.value = prefs.custom && !c.until ? "never" : "today";
+  const err = elt("p", { className: "acc-err", hidden: true });
+  const save = elt("button", { className: "primary", type: "submit", textContent: "Save" });
+  const cancel = elt("button", { type: "button", className: "ghost", textContent: "Cancel" });
+  const clear = elt("button", { type: "button", className: "ghost", textContent: "Clear status" });
+  const form = elt("form", { noValidate: true },
+    elt("h3", { textContent: "Set a custom status" }),
+    elt("p", { className: "muted", textContent: "Shows under your name in the member list, for everyone in your servers (encrypted, like your name)." }),
+    elt("div", { className: "cs-row" }, emoji, text), quick,
+    elt("label", { className: "cf-field" }, elt("span", { textContent: "Clear after" }), sel),
+    err,
+    elt("div", { className: "row end" }, prefs.custom ? clear : null, cancel, save));
+  cancel.onclick = () => dlg.close();
+  clear.onclick = () => { setCustom(null); dlg.close(); };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const ev = emoji.value.trim();
+    const em = ev ? oneEmoji(ev) : "";
+    if (ev && !em) { err.textContent = "Use a single emoji (or leave it empty)."; err.hidden = false; return; }
+    if (!em && !clean(text.value, 80)) { setCustom(null); dlg.close(); return; }
+    const opt = CS_EXPIRY.find((o) => o[0] === sel.value);
+    let until = 0;
+    if (opt[0] === "today") { const d = new Date(); d.setHours(24, 0, 0, 0); until = d.getTime(); }
+    else if (opt[2]) until = Date.now() + opt[2];
+    setCustom({ t: text.value, e: em || "", until });
+    dlg.close();
+    toast("Custom status set");
+  };
+  dlg.append(form);
+  dlg.showModal();
+  text.focus();
+}
+
+// ---------- notification levels: All messages / Only @mentions / Nothing ----------
+// Server default + per-channel override. A mute flag (hive-mute-s-/c-, also what older versions
+// wrote) means Nothing; choosing Nothing sets it, anything else clears it.
+function serverLevel(sid) { return muted.server(sid) ? "none" : prefs.notif.s[sid] === "mentions" ? "mentions" : "all"; }
+function channelOverride(chId) {
+  if (muted.channel(chId)) return "none";
+  const l = prefs.notif.c[chId];
+  return l === "all" || l === "mentions" ? l : null; // a stored "none" without the flag was unmuted elsewhere
+}
+function notifLevel(s, chId) { return channelOverride(chId) || serverLevel(s.id); }
+// level null (channels only): follow the server's default
+function setLevel(kind, id, level) {
+  const map = kind === "s" ? prefs.notif.s : prefs.notif.c;
+  if (!level || (kind === "s" && level === "all")) delete map[id]; else map[id] = level;
+  const k = `hive-mute-${kind}-${id}`;
+  if (level === "none") store.set(k, "1"); else store.del(k);
+  savePrefs();
+  renderRail(); if (cur()) renderSide();
+}
+const LEVEL_ICON = { all: "🔔", mentions: "@", none: "🔕" };
+function levelMenuItem(kind, s, id, x, y) {
+  const lvl = kind === "s" ? serverLevel(id) : notifLevel(s, id);
+  const own = kind === "c" && !channelOverride(id) ? " (server default)" : "";
+  return { label: `Notify me: ${LEVELS[lvl]}${own}…`, icon: LEVEL_ICON[lvl], run: () => levelMenu(kind, s, id, x, y) };
+}
+function levelMenu(kind, s, id, x, y) {
+  const c = kind === "c" ? s.channels.get(id) : null;
+  if (kind === "c" && !c) return;
+  const now = kind === "s" ? serverLevel(id) : channelOverride(id);
+  const where = c ? "#" + c.name : s.name;
+  const pick = (l) => {
+    setLevel(kind, id, l);
+    toast(l ? `${where}: ${LEVELS[l]}` + (l === "none" ? " (only /important still gets through)" : "") : `${where}: follows the server (${LEVELS[serverLevel(s.id)]})`);
+  };
+  openMenu(x, y, [
+    { title: `Notify me in ${where}` },
+    c && { label: `${now === null ? "✓ " : "   "}Use server default (${LEVELS[serverLevel(s.id)]})`, icon: "↺", run: () => pick(null) },
+    ...Object.keys(LEVELS).map((l) => ({ label: (now === l ? "✓ " : "   ") + LEVELS[l], icon: LEVEL_ICON[l], run: () => pick(l) })),
+  ], c ? $("channelList").querySelector(`li[data-channel="${CSS.escape(id)}"]`) : null);
+}
+// mentions (and keyword alerts) since the channel was last read, for the quick switcher
+function countMention(s, chId) {
+  const m = s.mentions || (s.mentions = new Map());
+  m.set(chId, (s.unread.get(chId) || 0) <= 1 ? 1 : (m.get(chId) || 0) + 1); // unread just started: start over
+}
+function mentionsOf(s, chId) { return s.unread.get(chId) && s.mentions ? s.mentions.get(chId) || 0 : 0; }
+
+// ---------- keyword alerts ----------
+// prefs.keywords: whole words or phrases, any case. A message with one notifies like a mention
+// (see shouldNotify) and the word is highlighted.
+let kwCache = { key: null, re: null };
+function keywordRe() {
+  const key = prefs.keywords.join("\n");
+  if (kwCache.key !== key) {
+    const alts = prefs.keywords.slice().sort((a, b) => b.length - a.length).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+    kwCache = { key, re: alts ? new RegExp("(?<![\\p{L}\\p{N}_])(?:" + alts + ")(?![\\p{L}\\p{N}_])", "giu") : null };
+  }
+  return kwCache.re;
+}
+function keywordHit(text) {
+  const re = keywordRe();
+  if (!re || !text) return false;
+  re.lastIndex = 0;
+  return re.test(text);
+}
+// wraps keywords in <mark class="kw"> (not in code or links); true when there was one
+function highlightKeywords(el) {
+  const re = keywordRe();
+  if (!re) return false;
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement && n.parentElement.closest("code, pre, a, mark") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+  });
+  const nodes = [];
+  while (walk.nextNode()) nodes.push(walk.currentNode);
+  let hit = false;
+  for (const n of nodes) {
+    const t = n.nodeValue;
+    re.lastIndex = 0;
+    if (!re.test(t)) continue;
+    const frag = document.createDocumentFragment();
+    let i = 0;
+    re.lastIndex = 0;
+    for (const m of t.matchAll(re)) {
+      if (m.index > i) frag.append(t.slice(i, m.index));
+      frag.append(elt("mark", { className: "kw", textContent: m[0] }));
+      i = m.index + m[0].length;
+    }
+    if (i < t.length) frag.append(t.slice(i));
+    n.replaceWith(frag);
+    hit = true;
+  }
+  return hit;
+}
+function notifDialog() {
+  const dlg = cfDialog("dlgNotif");
+  const kw = elt("textarea", { className: "cf-text", rows: 5, value: prefs.keywords.join("\n"), placeholder: "release\nbeekeeping\nmy nickname" });
+  kw.setAttribute("aria-label", "Keyword alerts, one per line");
+  const imp = elt("input", { type: "checkbox", checked: prefs.dndImportant });
+  const save = elt("button", { className: "primary", type: "submit", textContent: "Save" });
+  const cancel = elt("button", { type: "button", className: "ghost", textContent: "Cancel" });
+  cancel.onclick = () => dlg.close();
+  const form = elt("form", { noValidate: true },
+    elt("h3", { textContent: "Notifications" }),
+    elt("div", { className: "acc-field" }, elt("span", { textContent: "Keyword alerts" }),
+      elt("p", { className: "muted", textContent: "One word or phrase per line. A message with one of them notifies you like an @mention (unless the channel is set to Nothing) and the word is highlighted." }), kw),
+    elt("label", { className: "check" }, imp, elt("span", { textContent: "Let /important messages and important channels through Do not disturb" })),
+    elt("p", { className: "muted", textContent: "Per server or channel: right-click it → Notifications (All messages, Only @mentions, Nothing)." }),
+    elt("div", { className: "row end" }, cancel, save));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    prefs.keywords = normPrefs({ keywords: kw.value.split(/\n|,/) }).keywords;
+    prefs.dndImportant = imp.checked;
+    savePrefs();
+    dlg.close();
+    renderLog({ keep: true });
+    toast(prefs.keywords.length ? `${prefs.keywords.length} keyword alert${prefs.keywords.length > 1 ? "s" : ""} saved` : "Notification settings saved");
+  };
+  dlg.append(form);
+  dlg.showModal();
+  kw.focus();
+}
+// ---------- server folders ----------
+// prefs.folders: [{id, name, color, open, ids}]. A folder sits in the rail where its first server
+// is in S.order, and moving servers keeps S.order matching what the rail shows (railLayout).
+// Drag a server onto the middle of another to make a folder, onto a folder to add it, onto the
+// top/bottom edge of anything to put it before/after (outside a folder = out of the folder).
+// Folders that only hold servers this browser doesn't know are kept for the other devices.
+const FOLDER_COLORS = ["#5865f2", "#3ba55d", "#faa61a", "#ed4245", "#eb459e", "#9b59b6", "#1abc9c", "#b7791f"];
+let railDrag = null, railDragEndedAt = 0;
+const folderById = (fid) => prefs.folders.find((f) => f.id === fid) || null;
+function folderOf(id) { return prefs.folders.find((f) => f.ids.includes(id)) || null; }
+// [{id} | {f, ids}] in rail order
+function railLayout() {
+  const owner = new Map();
+  for (const f of prefs.folders) for (const id of f.ids) if (S.servers.has(id) && !owner.has(id)) owner.set(id, f);
+  const out = [], done = new Set();
+  for (const id of S.order) {
+    if (!S.servers.has(id)) continue;
+    const f = owner.get(id);
+    if (!f) { out.push({ id }); continue; }
+    if (done.has(f)) continue;
+    done.add(f);
+    out.push({ f, ids: f.ids.filter((x) => owner.get(x) === f) });
+  }
+  return out;
+}
+function railOrder() { return railLayout().flatMap((it) => (it.f ? it.ids : [it.id])); }
+function commitLayout(model) {
+  const flat = [], keep = new Set();
+  for (const it of model) {
+    if (!it.f) { flat.push(it.id); continue; }
+    it.f.ids = [...it.ids, ...it.f.ids.filter((x) => !S.servers.has(x))];
+    if (it.f.ids.length) keep.add(it.f);
+    flat.push(...it.ids);
+  }
+  prefs.folders = prefs.folders.filter((f) => keep.has(f) || (f.ids.length && f.ids.every((x) => !S.servers.has(x))));
+  S.order = [...flat, ...S.order.filter((id) => !flat.includes(id))];
+  saveServers();
+  savePrefs();
+  renderRail();
+}
+function newFolder(ids) {
+  const f = { id: rand(8), name: "", color: FOLDER_COLORS[prefs.folders.length % FOLDER_COLORS.length], open: true, ids };
+  prefs.folders.push(f);
+  return f;
+}
+// target: {kind: "server", id, zone: before|after|merge} | {kind: "folder", fid, zone: before|after|into} | {kind: "end"}
+function dropServer(id, tg) {
+  if (!tg || tg.id === id) return;
+  const model = railLayout().map((it) => (it.f ? { f: it.f, ids: it.ids.slice() } : { id: it.id }));
+  let from = model.length; // where it was (after its folder, if it was in one)
+  for (let i = 0; i < model.length; i++) {
+    const it = model[i];
+    if (it.id === id) { model.splice(i, 1); from = i; break; }
+    if (it.f && it.ids.includes(id)) { it.ids.splice(it.ids.indexOf(id), 1); from = i + 1; break; }
+  }
+  let made = false;
+  if (tg.kind === "end") model.push({ id });
+  else if (tg.kind === "new") { model.splice(from, 0, { f: newFolder([]), ids: [id] }); made = true; }
+  else if (tg.kind === "folder") {
+    const i = model.findIndex((it) => it.f && it.f.id === tg.fid);
+    if (i < 0) return;
+    if (tg.zone === "into") model[i].ids.push(id);
+    else model.splice(tg.zone === "after" ? i + 1 : i, 0, { id });
+  } else {
+    let i = model.findIndex((it) => it.id === tg.id), j = -1;
+    if (i < 0) { i = model.findIndex((it) => it.f && (j = it.ids.indexOf(tg.id)) >= 0); }
+    if (i < 0) return;
+    if (j >= 0) model[i].ids.splice(j + (tg.zone === "before" ? 0 : 1), 0, id); // inside a folder: stays in it
+    else if (tg.zone === "merge") { model[i] = { f: newFolder([]), ids: [tg.id, id] }; made = true; }
+    else model.splice(i + (tg.zone === "after" ? 1 : 0), 0, { id });
+  }
+  commitLayout(model);
+  if (made) toast("Folder made. Right-click it to name it or pick a color");
+}
+function folderEl(f, ids, button) {
+  const servers = ids.map((id) => S.servers.get(id));
+  const unread = servers.reduce((n, s) => n + unreadOf(s), 0);
+  const hasCur = ids.includes(S.current);
+  const label = f.name || servers.map((s) => s.name).join(", ");
+  const wrap = elt("div", { className: "rail-folder" + (f.open ? " open" : "") });
+  wrap.dataset.folder = f.id;
+  wrap.style.setProperty("--fc", f.color);
+  const b = elt("button", { className: "rail-btn folder-btn" + (hasCur && !f.open ? " active" : ""), title: label });
+  b.dataset.folder = f.id;
+  b.setAttribute("aria-label", "Folder " + label);
+  b.setAttribute("aria-expanded", String(f.open));
+  if (f.open) b.append(elt("span", { className: "folder-ico" }));
+  else b.append(elt("span", { className: "folder-grid" }, ...servers.slice(0, 4).map((s) => elt("span", { textContent: initials(s.name) }))));
+  if (!f.open && (unread || hasCur)) b.prepend(elt("span", { className: "pip" }));
+  if (!f.open && unread) b.append(elt("span", { className: "badge", textContent: unread > 99 ? "99+" : unread }));
+  b.onclick = () => { if (Date.now() - railDragEndedAt < 300) return; f.open = !f.open; savePrefs(); renderRail(); };
+  wrap.append(b);
+  if (f.open) for (const id of ids) wrap.append(button(id));
+  return wrap;
+}
+function folderMenu(fid, x, y) {
+  const f = folderById(fid);
+  if (!f) return;
+  const servers = f.ids.map((id) => S.servers.get(id)).filter(Boolean);
+  openMenu(x, y, [
+    { title: f.name || "Folder" },
+    { label: f.open ? "Collapse folder" : "Expand folder", icon: f.open ? "▾" : "▸", run: () => { f.open = !f.open; savePrefs(); renderRail(); } },
+    servers.some((s) => unreadOf(s)) && { label: "Mark all as read", icon: "✓", run: () => servers.forEach((s) => markRead(s)) },
+    { label: "Folder name and color…", icon: "🎨", run: () => folderDialog(f) },
+    "-",
+    { label: "Ungroup folder", icon: "⇱", run: () => { prefs.folders = prefs.folders.filter((x) => x !== f); savePrefs(); renderRail(); } },
+  ], $("serverList").querySelector(`.folder-btn[data-folder="${CSS.escape(fid)}"]`));
+}
+// in the server menu: folders without dragging (touch, keyboard)
+function folderMenuItem(s, x, y) {
+  const inF = folderOf(s.id);
+  return { label: inF ? "Folder…" : "Add to folder…", icon: "🗂", run: () => openMenu(x, y, [
+    { title: `Folder for ${s.name}` },
+    inF && { label: "Remove from folder", icon: "⇱", run: () => dropServer(s.id, { kind: "folder", fid: inF.id, zone: "after" }) },
+    ...prefs.folders.filter((f) => f !== inF && f.ids.some((id) => S.servers.has(id))).map((f) => ({
+      label: f.name || f.ids.map((id) => (S.servers.get(id) || {}).name).filter(Boolean).join(", "), icon: "🗂",
+      run: () => dropServer(s.id, { kind: "folder", fid: f.id, zone: "into" }),
+    })),
+    !inF && { label: "New folder", icon: "+", run: () => { dropServer(s.id, { kind: "new" }); const f = folderOf(s.id); if (f) folderDialog(f); } },
+  ]) };
+}
+function folderDialog(f) {
+  const dlg = cfDialog("dlgFolder");
+  const name = elt("input", { value: f.name, maxLength: 40, placeholder: "Folder name", autocomplete: "off" });
+  name.setAttribute("aria-label", "Folder name");
+  let color = f.color;
+  const sw = elt("div", { className: "swatches" });
+  const custom = elt("input", { type: "color", value: color, title: "Any color", className: "sw-custom" });
+  const mark = () => { [...sw.querySelectorAll("button")].forEach((b) => b.classList.toggle("on", b.dataset.c === color)); custom.value = color; };
+  for (const c of FOLDER_COLORS) {
+    const b = elt("button", { type: "button", className: "sw", title: c });
+    b.dataset.c = c; b.style.background = c;
+    b.onclick = () => { color = c; mark(); };
+    sw.append(b);
+  }
+  custom.oninput = () => { color = custom.value; mark(); };
+  sw.append(custom);
+  mark();
+  const save = elt("button", { className: "primary", type: "submit", textContent: "Save" });
+  const cancel = elt("button", { type: "button", className: "ghost", textContent: "Cancel" });
+  cancel.onclick = () => dlg.close();
+  const form = elt("form", { noValidate: true }, elt("h3", { textContent: "Folder" }), name, sw, elt("div", { className: "row end" }, cancel, save));
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    f.name = clean(name.value, 40);
+    if (/^#[0-9a-f]{6}$/i.test(color)) f.color = color;
+    savePrefs(); renderRail(); dlg.close();
+  };
+  dlg.append(form);
+  dlg.showModal();
+  name.focus();
+}
+// what's under the pointer while dragging a server
+function railTargetAt(x, y) {
+  const rail = $("rail").getBoundingClientRect();
+  if (x < rail.left - 60 || x > rail.right + 60) return null; // dragged far off the rail: cancel
+  const el = document.elementFromPoint(Math.min(Math.max(x, rail.left + 2), rail.right - 2), y);
+  if (!el || !el.closest("#rail")) return null;
+  const b = el.closest(".rail-btn[data-server], .folder-btn");
+  if (b) {
+    const r = b.getBoundingClientRect(), rel = (y - r.top) / r.height;
+    const zone = rel < 0.25 ? "before" : rel > 0.75 ? "after" : "mid";
+    if (b.dataset.folder) {
+      const f = folderById(b.dataset.folder);
+      return { kind: "folder", fid: b.dataset.folder, zone: zone === "mid" || (zone === "after" && f && f.open) ? "into" : zone, el: b };
+    }
+    if (b.dataset.server === railDrag.id) return { kind: "none" };
+    return { kind: "server", id: b.dataset.server, zone: zone === "mid" ? "merge" : zone, el: b };
+  }
+  const fold = el.closest(".rail-folder");
+  if (fold) return { kind: "folder", fid: fold.dataset.folder, zone: "into", el: fold.querySelector(".folder-btn") };
+  const last = $("serverList").lastElementChild;
+  if (!last || y > last.getBoundingClientRect().bottom) return { kind: "end", zone: "end", el: $("serverList") };
+  return null;
+}
+function clearDropMarks() {
+  for (const n of document.querySelectorAll("#rail .drop-before, #rail .drop-after, #rail .drop-merge, #rail .drop-into, #rail .drop-end")) n.classList.remove("drop-before", "drop-after", "drop-merge", "drop-into", "drop-end");
+}
+function railDragMove(x, y) {
+  const d = railDrag;
+  d.ghost.style.left = x - 24 + "px";
+  d.ghost.style.top = y - 24 + "px";
+  clearDropMarks();
+  d.target = railTargetAt(x, y);
+  if (d.target && d.target.el) d.target.el.classList.add("drop-" + d.target.zone);
+}
+function railDragEnd(commit) {
+  const d = railDrag;
+  railDrag = null;
+  d.ghost.remove();
+  d.el.classList.remove("dragging");
+  clearDropMarks();
+  document.body.classList.remove("rail-dragging");
+  railDragEndedAt = Date.now();
+  if (commit && d.target && d.target.kind !== "none") dropServer(d.id, d.target);
+}
+function wireRailDrag() {
+  const list = $("serverList");
+  let pend = null;
+  list.addEventListener("pointerdown", (e) => {
+    pend = null;
+    if (e.pointerType === "touch" || e.button !== 0 || railDrag) return;
+    const b = e.target.closest(".rail-btn[data-server]");
+    if (b) pend = { id: e.pointerId, x: e.clientX, y: e.clientY, b };
+  });
+  // move / up on the document: pointer capture doesn't always hold (and the drop can be off the list)
+  document.addEventListener("pointermove", (e) => {
+    if (railDrag && railDrag.pointer === e.pointerId) { railDragMove(e.clientX, e.clientY); return; }
+    if (!pend || pend.id !== e.pointerId || Math.hypot(e.clientX - pend.x, e.clientY - pend.y) < 6) return;
+    closeMenu();
+    const b = pend.b;
+    pend = null;
+    const ghost = b.cloneNode(true);
+    ghost.classList.add("rail-ghost");
+    ghost.classList.remove("active");
+    document.body.append(ghost);
+    railDrag = { id: b.dataset.server, pointer: e.pointerId, ghost, el: b, target: null };
+    b.classList.add("dragging");
+    document.body.classList.add("rail-dragging");
+    try { list.setPointerCapture(e.pointerId); } catch {}
+    railDragMove(e.clientX, e.clientY);
+  });
+  const up = (commit) => (e) => {
+    if (pend && pend.id === e.pointerId) pend = null;
+    if (railDrag && railDrag.pointer === e.pointerId) railDragEnd(commit);
+  };
+  document.addEventListener("pointerup", up(true), true);
+  document.addEventListener("pointercancel", up(false), true);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && railDrag) { e.preventDefault(); railDragEnd(false); } });
+  addEventListener("blur", () => { if (railDrag) railDragEnd(false); });
+}
+
+// ---------- quick switcher (Ctrl+K) ----------
+// Servers in rail order (folders included), each followed by its channels (sidebar order) and their threads.
+function quickItems() {
+  const out = [];
+  for (const id of railOrder()) {
+    const s = S.servers.get(id);
+    const chs = sideGroups(s).flatMap((g) => g.chs);
+    out.push({ kind: "server", key: "s:" + id, name: s.name, sub: "server", icon: initials(s.name), unread: unreadOf(s), ment: chs.reduce((n, c) => n + mentionsOf(s, c), 0), go: () => openServer(s.id) });
+    for (const chId of chs) {
+      const c = s.channels.get(chId);
+      out.push({ kind: "channel", key: "c:" + chId, name: c.name, sub: s.name, icon: c.plain ? "🔓" : "#", unread: s.unread.get(chId) || 0, ment: mentionsOf(s, chId), here: S.current === s.id && s.current === chId, go: () => openServer(s.id, chId) });
+      for (const t of threadsIn(s, chId)) {
+        out.push({ kind: "thread", key: "t:" + t.id, name: t.name, sub: `#${c.name} · ${s.name}${t.closed ? " · closed" : ""}`, icon: "🧵", unread: t.unread || 0, ment: 0, go: () => openThread(s, t.id) });
+      }
+    }
+  }
+  return out;
+}
+// higher is better, -1 = no match: substring first (word starts best), else the letters in order
+function fuzzyScore(q, text) {
+  const t = text.toLowerCase();
+  const i = t.indexOf(q);
+  if (i >= 0) return 1000 - i * 5 - (t.length - q.length) + (i === 0 || /[\s\-_.]/.test(t[i - 1]) ? 300 : 0);
+  let score = 0, from = 0, prev = -2;
+  for (const ch of q) {
+    const j = t.indexOf(ch, from);
+    if (j < 0) return -1;
+    score += j === prev + 1 ? 15 : 1;
+    if (j === 0 || /[\s\-_.]/.test(t[j - 1])) score += 10;
+    prev = j; from = j + 1;
+  }
+  return score - t.length * 0.5;
+}
+function quickResults(query) {
+  let q = query.trim().toLowerCase(), only = null;
+  if (q.startsWith("#")) { only = "channel"; q = q.slice(1).trim(); }
+  else if (q.startsWith("*")) { only = "server"; q = q.slice(1).trim(); }
+  else if (q.startsWith("~")) { only = "thread"; q = q.slice(1).trim(); }
+  let items = quickItems().filter((it) => !only || it.kind === only);
+  if (!q) {
+    // nothing typed: mentions, then unread, then the current server's channels, then everything else
+    const rank = (it) => (it.ment ? 0 : it.unread && it.kind !== "server" ? 1 : it.kind === "channel" && S.current && it.sub === (cur() || {}).name ? 2 : 3);
+    return items.map((it, i) => ({ it, r: rank(it), i })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, 60).map((x) => x.it);
+  }
+  return items.map((it) => ({ it, sc: Math.max(fuzzyScore(q, it.name), fuzzyScore(q, it.name + " " + it.sub) - 200) + (it.unread ? 5 : 0) }))
+    .filter((x) => x.sc >= 0).sort((a, b) => b.sc - a.sc).slice(0, 60).map((x) => x.it);
+}
+function quickSwitcher() {
+  closeMenu();
+  const dlg = cfDialog("dlgQuick");
+  dlg.classList.add("qs-dlg");
+  const input = elt("input", { className: "qs-input", placeholder: "Where to? Type a server, #channel or ~thread", autocomplete: "off", spellcheck: false });
+  input.setAttribute("aria-label", "Quick switcher");
+  const list = elt("ul", { className: "qs-list" });
+  list.setAttribute("role", "listbox");
+  const hint = elt("div", { className: "qs-hint", textContent: "↑↓ to choose · Enter to go · Esc to close · # channels · * servers · ~ threads" });
+  let results = [], sel = 0;
+  const go = (it) => { if (!it) return; dlg.close(); it.go(); $("app").classList.remove("show-side"); };
+  const draw = () => {
+    results = quickResults(input.value);
+    sel = Math.min(sel, Math.max(0, results.length - 1));
+    list.textContent = "";
+    if (!results.length) list.append(elt("li", { className: "qs-empty", textContent: "Nothing found" }));
+    results.forEach((it, i) => {
+      const li = elt("li", { className: "qs-item" + (i === sel ? " sel" : "") + (it.unread ? " unread" : "") + (it.here ? " here" : "") });
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", String(i === sel));
+      const ico = elt("span", { className: "qs-ico qs-" + it.kind, textContent: it.icon });
+      const name = elt("span", { className: "qs-name", textContent: it.name });
+      const sub = elt("span", { className: "qs-sub", textContent: it.sub });
+      li.append(ico, name, sub);
+      if (it.ment) li.append(elt("span", { className: "badge qs-ment", textContent: "@" + (it.ment > 1 ? it.ment : ""), title: "Mentions you" }));
+      else if (it.unread) li.append(elt("span", { className: "qs-dot", title: it.unread + " unread" }));
+      li.onmousemove = () => { if (sel !== i) { sel = i; mark(); } };
+      li.onclick = () => go(it);
+      list.append(li);
+    });
+    emojify(list);
+  };
+  const mark = () => [...list.children].forEach((li, i) => { li.classList.toggle("sel", i === sel); li.setAttribute("aria-selected", String(i === sel)); });
+  input.oninput = () => { sel = 0; draw(); };
+  input.onkeydown = (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || (e.key === "Tab" && results.length)) {
+      e.preventDefault();
+      const d = e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey) ? -1 : 1;
+      sel = (sel + d + results.length) % Math.max(1, results.length);
+      mark();
+      const li = list.children[sel]; if (li) li.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") { e.preventDefault(); go(results[sel]); }
+  };
+  dlg.append(input, list, hint);
+  draw();
+  dlg.showModal();
+  input.focus();
+}
+
+// ---------- keyboard shortcuts ----------
+function stepChannel(dir) {
+  const s = cur();
+  if (!s) return;
+  const list = sideGroups(s).flatMap((g) => g.chs);
+  const j = list.indexOf(s.current) + dir;
+  if (j >= 0 && j < list.length) openChannel(s, list[j]);
+}
+function stepServer(dir) {
+  const order = railOrder();
+  if (!order.length) return;
+  const i = order.indexOf(S.current);
+  openServer(order[i < 0 ? 0 : (i + dir + order.length) % order.length]);
+}
+// next/previous channel with unread messages, over all servers, wrapping around
+function stepUnread(dir) {
+  const all = [];
+  for (const id of railOrder()) { const s = S.servers.get(id); for (const chId of sideGroups(s).flatMap((g) => g.chs)) all.push([s, chId]); }
+  if (!all.length) return;
+  const s0 = cur();
+  const i = all.findIndex(([s, c]) => s === s0 && c === s0.current);
+  for (let k = 1; k <= all.length; k++) {
+    const [s, chId] = all[((i < 0 ? (dir > 0 ? -1 : 0) : i) + dir * k + all.length * k) % all.length];
+    if (s.unread.get(chId)) { openServer(s.id, chId); return; }
+  }
+  toast("No unread channels");
+}
+// Esc in the chat with nothing else to close: mark the channel read
+function escMarkRead(e) {
+  const s = cur();
+  if (!s || !s.current || menuEl || $("viewer") || $("gifPanel") || sideDrag) return;
+  const t = e.target;
+  if (t && t.closest && t.closest("input, select, [contenteditable], textarea:not(#text)")) return;
+  if ($("text").value.trim() || S.compose || S.attach.length || !$("mentionPop").hidden || !$("emojiPop").hidden) return;
+  const marker = !!(S.marker && S.marker.chId === s.current && $("log").querySelector(".new-line"));
+  if (!s.unread.get(s.current) && !marker) return;
+  markRead(s, s.current);
+  markSeen(s, s.current);
+  if (marker) { S.marker = null; renderLog({ keep: true }); }
+}
+const SHORTCUTS = [
+  ["Ctrl + K", "Quick switcher: jump to a server, channel or thread"],
+  ["Alt + ↑ / ↓", "Previous / next channel"],
+  ["Alt + Shift + ↑ / ↓", "Previous / next unread channel"],
+  ["Ctrl + Alt + ↑ / ↓", "Previous / next server"],
+  ["Esc", "Mark the channel as read (empty message box), or cancel a reply / edit / popup"],
+  ["Ctrl + \\", "Show / hide the channel list"],
+  ["Enter / Shift + Enter", "Send / new line"],
+  ["↑ (empty message box)", "Edit your last message"],
+  ["Tab or Enter", "Pick the highlighted @mention or :emoji:"],
+  ["Ctrl + /", "This list"],
+];
+function shortcutSheet() {
+  closeMenu();
+  const dlg = cfDialog("dlgKeys");
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
+  const tbl = elt("table", { className: "keys" });
+  for (const [k, what] of SHORTCUTS) {
+    const kbd = elt("td", { className: "k" });
+    const [, keys, note] = /^(.*?)(\s*\(.*\))?$/.exec(k);
+    keys.split(/\s+([+/]|or)\s+/).forEach((part, i) => kbd.append(i % 2 ? " " + part + " " : elt("kbd", { textContent: mac ? part.replace(/^Ctrl$/, "⌘").replace(/^Alt$/, "⌥") : part })));
+    if (note) kbd.append(elt("span", { className: "k-note", textContent: note }));
+    tbl.append(elt("tr", {}, kbd, elt("td", { textContent: what })));
+  }
+  const ok = elt("button", { className: "primary", type: "button", textContent: "Close" });
+  ok.onclick = () => dlg.close();
+  dlg.append(elt("h3", { textContent: "Keyboard shortcuts" }), tbl, elt("div", { className: "row end" }, ok));
+  dlg.showModal();
+  ok.focus();
+}
+function wireShortcuts() {
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.isComposing) return;
+    const open = document.querySelector("dialog[open]");
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      if (open && open.id !== "dlgQuick") return;
+      e.preventDefault();
+      if (open) open.close(); else quickSwitcher();
+      return;
+    }
+    if (mod && !e.altKey && (e.key === "/" || e.code === "Slash")) {
+      if (open) return;
+      e.preventDefault();
+      shortcutSheet();
+      return;
+    }
+    if (open) return;
+    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+      const dir = e.key === "ArrowUp" ? -1 : 1;
+      if (e.ctrlKey && !e.shiftKey && !e.metaKey) { e.preventDefault(); stepServer(dir); }
+      else if (e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); stepUnread(dir); }
+      else if (!e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); stepChannel(dir); }
+      return;
+    }
+    if (e.key === "Escape" && !e.altKey && !mod && !e.shiftKey) escMarkRead(e);
+  });
+}
+
+// ---------- appearance ----------
+// prefs.look: compact (no avatars, tighter rows), font (chat text, 12-20 px), spacing (px between
+// message groups, 0-24), motion: "system" (follow the OS reduced-motion setting) | "reduce" | "full"
+const LOOK_DEFAULT = { compact: false, font: 15, spacing: 10, motion: "system" };
+function applyLook() {
+  const root = document.documentElement, L = prefs.look;
+  root.style.setProperty("--chat-font", L.font + "px");
+  root.style.setProperty("--group-gap", L.spacing + "px");
+  root.classList.toggle("compact", L.compact);
+  root.classList.toggle("reduce-motion", L.motion === "reduce");
+  root.classList.toggle("full-motion", L.motion === "full");
+}
+function appearanceDialog() {
+  const dlg = cfDialog("dlgLook");
+  const field = (label, ctl, extra) => elt("label", { className: "cf-field" }, elt("span", { textContent: label }), elt("span", { className: "cf-ctl" }, ctl, extra));
+  const select = (opts, value, onchange) => {
+    const s = elt("select", { className: "cf-select" });
+    for (const [v, label] of opts) s.append(elt("option", { value: v, textContent: label }));
+    s.value = value;
+    s.onchange = () => onchange(s.value);
+    return s;
+  };
+  const check = (on, onchange) => { const c = elt("input", { type: "checkbox", checked: on }); c.onchange = () => onchange(c.checked); return c; };
+  const range = (min, max, value, onchange) => {
+    const out = elt("output", { className: "cf-out", textContent: value + "px" });
+    const r = elt("input", { type: "range", min, max, step: 1, value, className: "cf-range" });
+    r.oninput = () => { out.textContent = r.value + "px"; onchange(+r.value); };
+    return [r, out];
+  };
+  const look = (k, v) => { prefs.look[k] = v; savePrefs(); applyLook(); };
+  const theme = select([["system", "Match my system"], ["dark", "Dark"], ["light", "Light"]], S.theme, (v) => { S.theme = v; store.set("hive-theme", v); applyTheme(); });
+  const emoji = select(Object.entries(EMOJI_PACKS).map(([k, p]) => [k, p.label]), S.emoji, (v) => { S.emoji = v; store.set("hive-emoji", v); renderLog({ keep: true }); });
+  const mine = check(S.emojiMine, (on) => setEmojiMine(on));
+  const compact = check(prefs.look.compact, (on) => look("compact", on));
+  const [font, fontOut] = range(12, 20, prefs.look.font, (v) => look("font", v));
+  const [gap, gapOut] = range(0, 24, prefs.look.spacing, (v) => look("spacing", v));
+  const motion = select([["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => look("motion", v));
+  const done = elt("button", { className: "primary", type: "button", textContent: "Done" });
+  const reset = elt("button", { className: "ghost", type: "button", textContent: "Reset layout" });
+  done.onclick = () => dlg.close();
+  reset.onclick = () => { prefs.look = { ...LOOK_DEFAULT }; savePrefs(); applyLook(); appearanceDialog(); };
+  dlg.append(
+    elt("h3", { textContent: "Appearance" }),
+    field("Theme", theme),
+    field("Emoji style", emoji),
+    field("Use my emoji style for everyone's messages", mine),
+    elt("div", { className: "sep" }),
+    field("Compact mode (no avatars, tighter rows)", compact),
+    field("Chat font size", font, fontOut),
+    field("Space between message groups", gap, gapOut),
+    field("Animations", motion),
+    elt("div", { className: "row end" }, reset, done),
+  );
+  dlg.showModal();
+  done.focus();
+}
+
+// ---------- settings synced to your account ----------
+// Account key "settings" (hive_set / hive_get, like gif_favs):
+//   {v: 1, at, theme, emoji, emojiMine, sound, prefs}   prefs = hive-prefs above (status choice,
+//   custom status, DND option, notification levels incl. mutes, keywords, appearance, folders).
+// Never any server secret: levels and folders only hold the public server id (a hash) and channel ids.
+// Signed out, localStorage is all there is. Signing in loads the account's settings over the local
+// ones (or uploads the local ones when the account has none yet). Changes save 1.5 s later.
+const SETTINGS_KEY = "settings";
+const settingsSync = {
+  timer: 0, dirty: false, gen: 0, quiet: 0, loading: null, saving: Promise.resolve(),
+  touch() {
+    if (this.quiet || !account.token) return;
+    this.dirty = true;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.flush(), 1500);
+  },
+  reset() { clearTimeout(this.timer); this.timer = 0; this.dirty = false; this.loading = null; this.gen++; },
+  snapshot() {
+    this.quiet++;
+    try { collectMutes(); } finally { this.quiet--; }
+    return { v: 1, at: Date.now(), theme: S.theme, emoji: S.emoji, emojiMine: S.emojiMine, sound: S.sound, prefs: JSON.parse(JSON.stringify(prefs)) };
+  },
+  flush() {
+    clearTimeout(this.timer); this.timer = 0;
+    if (!this.dirty || !account.token) return this.saving;
+    this.dirty = false;
+    const g = this.gen, token = account.token, value = this.snapshot();
+    this.saving = this.saving.then(async () => {
+      try { await accountRpc("hive_set", { p_token: token, p_key: SETTINGS_KEY, p_value: value }); }
+      catch (e) { console.error(e); if (g === this.gen && account.token) this.dirty = true; }
+    });
+    return this.saving;
+  },
+  load() {
+    if (!account.token) return Promise.resolve();
+    if (this.dirty) return this.flush(); // local changes made meanwhile win
+    if (this.loading) return this.loading;
+    const g = this.gen, token = account.token;
+    const p = this.loading = (async () => {
+      try {
+        await this.saving;
+        const v = await accountRpc("hive_get", { p_token: token, p_key: SETTINGS_KEY });
+        if (g !== this.gen || this.dirty) return;
+        if (v && typeof v === "object" && v.v === 1) applySynced(v);
+        else { this.dirty = true; await this.flush(); } // nothing saved yet: this device's settings become the account's
+      } catch (e) { console.error(e); }
+      finally { if (this.loading === p) this.loading = null; }
+    })();
+    return p;
+  },
+};
+// any write to a synced key schedules a save (also the older code paths: theme, emoji, sound, mute flags)
+// never "hive-identity" (the private signing key) or anything else per server: only these
+const SYNCED_KEYS = new Set(["hive-theme", "hive-emoji", "hive-emoji-mode", "hive-sound", PREFS_KEY]);
+for (const fn of ["set", "del"]) {
+  const orig = store[fn];
+  store[fn] = function (k, ...rest) {
+    const r = orig.call(this, k, ...rest);
+    if (SYNCED_KEYS.has(k) || String(k).startsWith("hive-mute-")) settingsSync.touch();
+    return r;
+  };
+}
+// "s-<id>" / "c-<id>" for every mute flag of this user
+function muteKeys() {
+  const pre = userKey("hive-mute-"), out = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) out.push(k.slice(pre.length)); } } catch {}
+  return out;
+}
+// mute flags written by anything else (older code) → level Nothing, and the other way round
+function collectMutes() {
+  const flags = new Set(muteKeys().filter((k) => /^[sc]-/.test(k) && store.get("hive-mute-" + k) === "1"));
+  for (const kind of ["s", "c"]) {
+    const map = prefs.notif[kind];
+    for (const [id, l] of Object.entries(map)) if (l === "none" && !flags.has(kind + "-" + id)) delete map[id];
+  }
+  for (const k of flags) prefs.notif[k[0]][k.slice(2)] = "none";
+}
+function applySynced(v) {
+  settingsSync.quiet++;
+  try {
+    if (["system", "dark", "light"].includes(v.theme)) { S.theme = v.theme; store.set("hive-theme", v.theme); }
+    if (PACK_KEYS.has(v.emoji)) { S.emoji = v.emoji; store.set("hive-emoji", v.emoji); }
+    if (typeof v.emojiMine === "boolean") { S.emojiMine = v.emojiMine; store.set("hive-emoji-mode", v.emojiMine ? "mine" : "sender"); }
+    if (typeof v.sound === "boolean") { S.sound = v.sound; store.set("hive-sound", v.sound ? "1" : "0"); }
+    if (v.prefs && typeof v.prefs === "object") {
+      Object.assign(prefs, normPrefs(v.prefs));
+      savePrefs();
+      for (const k of muteKeys()) store.del("hive-mute-" + k); // the mute flags follow the synced levels
+      for (const kind of ["s", "c"]) for (const [id, l] of Object.entries(prefs.notif[kind])) if (l === "none") store.set(`hive-mute-${kind}-${id}`, "1");
+    }
+  } finally { settingsSync.quiet--; }
+  applyTheme();
+  applyLook();
+  refreshStatus(true);
+  renderRail();
+  if (cur()) { renderSide(); renderLog({ keep: true }); }
+}
+
+// extra items for the ⚙ settings menu
+function comfortMenuItems() {
+  return [
+    { label: "Status: " + STATUSES[myStatus()] + "…", icon: "🟢", run: () => { const r = $("meAvatar").getBoundingClientRect(); statusMenu(r.left, r.top - 8); } },
+    { label: "Notification settings & keyword alerts…", icon: "🔔", run: notifDialog },
+    { label: "Appearance…", icon: "🎨", run: appearanceDialog },
+    { label: "Quick switcher (Ctrl+K)", icon: "🔎", run: quickSwitcher },
+    { label: "Keyboard shortcuts (Ctrl+/)", icon: "⌨", run: shortcutSheet },
+  ];
+}
+
+// wires everything in this section; called once from main()
+function wireComfort() {
+  const av = $("meAvatar");
+  av.tabIndex = 0;
+  av.setAttribute("role", "button");
+  const openStatus = () => { const r = av.getBoundingClientRect(); statusMenu(r.left, r.top - 8); };
+  av.onclick = openStatus;
+  av.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openStatus(); } };
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) document.addEventListener(ev, bumpActivity, { capture: true, passive: true });
+  let lastMove = 0;
+  document.addEventListener("pointermove", () => { const n = Date.now(); if (n - lastMove > 5000) { lastMove = n; bumpActivity(); } }, { passive: true });
+  window.addEventListener("focus", bumpActivity);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) bumpActivity(); });
+  setInterval(() => refreshStatus(), 30000);
+  renderMyStatus();
+  wireShortcuts();
+  applyLook();
+  wireRailDrag();
+  addEventListener("pagehide", () => settingsSync.flush());
+  document.addEventListener("visibilitychange", () => { if (document.hidden) settingsSync.flush(); });
+  // older mute flags become levels, quietly (not a change to upload over the account's settings)
+  settingsSync.quiet++;
+  try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account });
+}
+
+// ---------- messaging extras ----------
+// Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
+// video embeds, saved messages, the inbox and server-wide search. Hooks into the rest of the app:
+//   handleRow / handleThreadRow  msgExtras(...) on every msg, onVote(...) for {k:"vote"}
+//   appendMessage                renderMsgExtras(...)
+//   messageMenu                  msgMenuExtras(...)
+//   fillInline                   msgChip(...) for message links
+//   openServer/openChannel/openThread/closeThread   stashDraft / restoreDraft
+//   main                         wireMsgExtras() after the composers are wired, msgLinkFromHash() at boot
+const mfEl = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of kids) if (k != null && k !== false) n.append(k);
+  return n;
+};
+// the two composers: the channel's and the thread panel's
+const CMP = {
+  main: { ta: "text", form: "composer", pop: "slashPop", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn" },
+  thread: { ta: "tText", form: "tComposer", pop: "tSlashPop", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn" },
+};
+const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
+const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
+function growTa(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; }
+// after the text changed without an input event (draft restored, sent): height, tags, preview, popups
+function refreshComposer(k) {
+  const ta = $(CMP[k].ta);
+  growTa(ta);
+  const box = ta.closest(".input-box");
+  box.classList.toggle("silent", SILENT_RE.test(ta.value));
+  box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
+  updatePreview(k);
+  hideSlash(k);
+}
+
+// ---- 2. formatting preview: the same renderer as messages, under the typing line. Off by default.
+const mdPreview = { on: store.get("hive-md-preview") === "1", raf: 0 };
+function updatePreview(k) {
+  const c = CMP[k], ta = $(c.ta), box = $(c.prev), btn = $(c.btn);
+  btn.classList.toggle("on", mdPreview.on);
+  btn.setAttribute("aria-pressed", String(mdPreview.on));
+  btn.title = mdPreview.on ? "Hide the formatting preview" : "Show a formatting preview";
+  let text = ta.value.trim();
+  if (!editingIn(k)) { const r = slashCommand(text); if (r && r.text != null) text = r.text; else if (r) text = ""; }
+  text = text.replace(SILENT_RE, "").replace(IMPORTANT_RE, "");
+  if (!mdPreview.on || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
+  const t = mfEl("div", { className: "text" });
+  fillText(t, replaceShortcodes(text));
+  t.dataset.es = S.emoji;
+  emojify(t);
+  box.textContent = "";
+  box.append(mfEl("div", { className: "md-preview-label", textContent: "Preview" }), t);
+  box.hidden = false;
+}
+function togglePreview() {
+  mdPreview.on = !mdPreview.on;
+  store.set("hive-md-preview", mdPreview.on ? "1" : "0");
+  updatePreview("main"); updatePreview("thread");
+}
+
+// ---- 7. slash commands: "/" at the start opens a list; Tab/Enter picks, the command runs on send
+const SLASH = [
+  { c: "poll", a: "[question]", d: "Create a poll", run: (k, arg) => openPollDialog(k, arg) },
+  { c: "gif", a: "<search>", d: "Search for a GIF", run: (k, arg) => openGifSearch(k, arg) },
+  { c: "giphy", a: "<search>", d: "Search for a GIF", run: (k, arg) => openGifSearch(k, arg) },
+  { c: "me", a: "<action>", d: "Say what you're doing, in italics", tf: (x) => perLine(x, (l) => "*" + l.replace(/\*/g, "") + "*") },
+  { c: "spoiler", a: "<text>", d: "Hide the message behind a spoiler", tf: (x) => perLine(x, (l) => "||" + l.replace(/\|/g, "") + "||") },
+  { c: "shrug", a: "[text]", d: "Adds ¯\\_(ツ)_/¯", tf: (x) => (x ? x + " " : "") + "¯\\_(ツ)_/¯", empty: true },
+  { c: "tableflip", a: "[text]", d: "Adds (╯°□°)╯︵ ┻━┻", tf: (x) => (x ? x + " " : "") + "(╯°□°)╯︵ ┻━┻", empty: true },
+  { c: "unflip", a: "[text]", d: "Adds ┬─┬ノ( º _ ºノ)", tf: (x) => (x ? x + " " : "") + "┬─┬ノ( º _ ºノ)", empty: true },
+  { c: "silent", a: "<message>", d: "Send without notifying anyone", keep: true },
+  { c: "important", a: "<message>", d: "Notify everyone, even if they muted this", keep: true },
+];
+function perLine(x, f) { return x.split("\n").map((l) => (l.trim() ? f(l.trim()) : l)).join("\n"); }
+// what a typed command does: {run} | {text, usage} | null (not a command: send as typed)
+function slashCommand(text) {
+  const m = String(text || "").trim().match(/^\/([a-z]+)(?:\s+([\s\S]*))?$/i);
+  const cmd = m && SLASH.find((x) => x.c === m[1].toLowerCase());
+  if (!cmd || cmd.keep) return null;
+  const arg = (m[2] || "").trim();
+  if (cmd.run) return { run: (k) => cmd.run(k, arg) };
+  return { text: arg || cmd.empty ? cmd.tf(arg) : "", usage: `Usage: /${cmd.c} ${cmd.a}` };
+}
+const slash = { k: null, list: [], sel: 0, dismissed: "" };
+function hideSlash(k) { const p = $(CMP[k].pop); if (p) p.hidden = true; if (slash.k === k) slash.list = []; }
+function updateSlash(k) {
+  const c = CMP[k], ta = $(c.ta), pop = $(c.pop);
+  const before = ta.value.slice(0, ta.selectionStart);
+  const m = ta.selectionStart === ta.selectionEnd && !editingIn(k) && ta.value.indexOf("\n") < 0 ? before.match(/^\/([a-z]{0,12})$/i) : null;
+  if (!m) slash.dismissed = "";
+  if (!m || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
+  const q = m[1].toLowerCase();
+  const list = SLASH.filter((x) => x.c.startsWith(q));
+  if (!list.length) return hideSlash(k);
+  if (slash.k !== k || slash.list.map((x) => x.c).join() !== list.map((x) => x.c).join()) slash.sel = 0;
+  slash.k = k; slash.list = list;
+  pop.textContent = "";
+  pop.append(mfEl("div", { className: "slash-title", textContent: "Commands" }));
+  list.forEach((x, i) => {
+    const b = mfEl("button", { type: "button", className: i === slash.sel ? "sel" : "" },
+      mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }), mfEl("span", { className: "slash-arg", textContent: x.a }),
+      mfEl("span", { className: "slash-desc", textContent: x.d }));
+    b.onmousedown = (e) => { e.preventDefault(); slash.sel = i; acceptSlash(k); };
+    pop.append(b);
+  });
+  pop.hidden = false;
+}
+function acceptSlash(k) {
+  const ta = $(CMP[k].ta), x = slash.list[slash.sel];
+  if (!x) return;
+  const rest = ta.value.slice(ta.selectionStart).replace(/^\s+/, "");
+  ta.value = "/" + x.c + " " + rest;
+  const pos = x.c.length + 2;
+  ta.setSelectionRange(pos, pos);
+  hideSlash(k);
+  ta.dispatchEvent(new Event("input"));
+}
+function openGifSearch(k, q) {
+  S.gifThread = k === "thread";
+  closeGifs();
+  openGifs();
+  const inp = $("gifPanel") && $("gifPanel").querySelector("input");
+  if (inp && q) { inp.value = q; inp.dispatchEvent(new Event("input")); }
+}
+
+// ---- 11. drafts: unsent text (and who you're replying to) per channel and per thread, kept in
+// localStorage ("hive-draft-<server>-<channel>", "hive-draft-t-<server>-<thread>"), cleared on send
+const draftCtx = { main: null, thread: null };
+const draftKey = (k, ctx) => (k === "thread" ? "hive-draft-t-" : "hive-draft-") + ctx;
+function draftHere(k) {
+  if (k === "thread") { const t = curThread(); return t ? T.s.id + "-" + t.id : null; }
+  const s = cur();
+  return s && s.current ? s.id + "-" + s.current : null;
+}
+function stashDraft(k) {
+  const ctx = draftCtx[k];
+  if (!ctx) return;
+  const st = composeOf(k), ta = $(CMP[k].ta);
+  const t = st && st.mode === "edit" ? st.prev || "" : ta.value;
+  const re = st && st.mode === "reply" ? { id: st.id, n: st.n } : null;
+  if (!t.trim() && !re) store.del(draftKey(k, ctx));
+  else store.set(draftKey(k, ctx), JSON.stringify({ t: t.slice(0, MAX_LEN), re, at: Date.now() }));
+}
+function restoreDraft(k) {
+  const here = draftHere(k);
+  if (here === draftCtx[k]) return;
+  draftCtx[k] = here;
+  if (!here) return;
+  const d = store.json(draftKey(k, here), null);
+  const ta = $(CMP[k].ta);
+  ta.value = d && typeof d.t === "string" ? d.t.slice(0, MAX_LEN) : "";
+  const re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone" } : null;
+  if (k === "thread") setThreadCompose(re); else setCompose(re);
+  refreshComposer(k);
+}
+
+// wraps a composer's submit: slash commands first, then the normal send; afterwards preview/draft
+function wrapComposer(k) {
+  const c = CMP[k], form = $(c.form), ta = $(c.ta), orig = form.onsubmit;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!editingIn(k)) {
+      const r = slashCommand(ta.value);
+      if (r && r.run) { ta.value = ""; ta.dispatchEvent(new Event("input")); stashDraft(k); r.run(k); return; }
+      if (r) { if (!r.text.trim()) return toast(r.usage); ta.value = r.text; }
+    }
+    await orig.call(form, e);
+    refreshComposer(k);
+    stashDraft(k);
+  };
+  let saveT = 0;
+  ta.addEventListener("input", () => {
+    updateSlash(k);
+    cancelAnimationFrame(mdPreview.raf);
+    mdPreview.raf = requestAnimationFrame(() => updatePreview(k));
+    clearTimeout(saveT); saveT = setTimeout(() => stashDraft(k), 300);
+  });
+  ta.addEventListener("click", () => updateSlash(k));
+  ta.addEventListener("blur", () => setTimeout(() => hideSlash(k), 150));
+  // capture on the form: runs before the textarea's own Enter/Tab/Escape handling
+  form.addEventListener("keydown", (e) => {
+    if (e.target !== ta || $(c.pop).hidden || slash.k !== k || !slash.list.length) return;
+    const n = slash.list.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { slash.sel = (slash.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n; updateSlash(k); }
+    else if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.isComposing)) acceptSlash(k);
+    else if (e.key === "Escape") { slash.dismissed = k + ":" + ta.value; hideSlash(k); }
+    else return;
+    e.preventDefault(); e.stopPropagation();
+  }, true);
+  $(c.btn).onclick = togglePreview;
+  $(c.poll).onclick = () => openPollDialog(k, "");
+}
+
+// ---- 3. message links: <page>#msg=<first 16 hex of the server id>.<channel id>.<message id>[.<thread id>]
+// The server id is the public hash the database already sees; never the secret, so a link only works
+// for people who are already in that server. "msg=" can't be read as an invite (those are 43 base64 chars).
+const MSG_HASH = /^#msg=([0-9a-f]{16})\.([A-Za-z0-9_-]{8,40})\.(\d{1,18})(?:\.([A-Za-z0-9_-]{8,40}))?$/;
+const pageBase = () => location.origin + location.pathname;
+function msgLinkUrl(svId, ch, id, th) { return pageBase() + "#msg=" + svId.slice(0, 16) + "." + ch + "." + id + (th ? "." + th : ""); }
+function parseMsgLink(href) {
+  let u;
+  try { u = new URL(href, location.href); } catch { return null; }
+  if (u.origin + u.pathname !== pageBase()) return null;
+  const m = u.hash.match(MSG_HASH);
+  return m ? { sv: m[1], ch: m[2], id: m[3], th: m[4] || null } : null;
+}
+const serverByPrefix = (p) => [...S.servers.values()].find((s) => s.id.startsWith(p)) || null;
+// where message m (from the channel on screen or the open thread) lives
+function whereOf(s, m) {
+  if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return { ch: t ? t.chId : s.current, th: m.th, tn: t ? t.name : "" }; }
+  return { ch: s.current, th: null, tn: "" };
+}
+// fillInline's hook: a message link becomes a "jump to message" chip (clicks: see wireMsgExtras)
+function msgChip(href) {
+  const l = parseMsgLink(href);
+  if (!l) return null;
+  const s = serverByPrefix(l.sv), c = s && s.channels.get(l.ch);
+  const a = mfEl("a", { className: "msg-chip", href });
+  let label;
+  if (!s) label = "Message in a server you're not in";
+  else {
+    const t = l.th && s.thr && s.thr.byId.get(l.th);
+    label = (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? t.name : "thread") : "") + " › message";
+  }
+  a.title = s ? "Jump to this message" : "You can only open links to servers you're in";
+  a.append(mfEl("span", { className: "msg-chip-ico", textContent: "💬" }), mfEl("span", { textContent: label }));
+  return a;
+}
+// Opens the channel (or thread), loads older history until the message is there, then flashes it.
+async function jumpToMessage(svId, ch, id, th) {
+  const s = S.servers.get(svId) || serverByPrefix(svId);
+  if (!s) return toast("You're not in that server");
+  if (!s.channels.has(ch)) return toast("That channel doesn't exist anymore");
+  if (S.current !== s.id) await openServer(s.id, ch);
+  else if (s.current !== ch) await openChannel(s, ch);
+  else await loadChannel(s, ch);
+  if (S.current !== s.id || s.current !== ch) return;
+  const box = boxFor(s, ch);
+  if (th) {
+    await initThreads(s);
+    const known = () => { const t = s.thr && s.thr.byId.get(th); return t && !t.stub && !t.lost ? t : null; };
+    for (let i = 0; i < 10 && !known() && box.more; i++) await loadOlder(s, ch); // its start event is further back
+    const t = known();
+    if (!t) return toast("Couldn't find that thread");
+    await openThread(s, th);
+    for (let i = 0; i < 25 && !t.box.byId.has(id) && t.box.more && t.box.tFirstId != null && Number(id) < t.box.tFirstId; i++) await loadOlderThread(s, t);
+    const m = t.box.byId.get(id);
+    if (!m) return toast("Couldn't find that message");
+    if (m.deleted) return toast("That message was deleted");
+    setTimeout(() => flashTo(id, $("threadLog")), 60);
+    return;
+  }
+  for (let i = 0; i < 25 && !box.byId.has(id) && box.more && box.firstId != null && Number(id) < box.firstId; i++) {
+    await loadOlder(s, ch);
+    if (S.current !== s.id || s.current !== ch) return;
+  }
+  const m = box.byId.get(id);
+  if (!m) return toast("Couldn't find that message");
+  if (m.deleted) return toast("That message was deleted");
+  if (phoneLayout() && curThread()) closeThread();
+  setTimeout(() => flashTo(id, $("log")), 60);
+}
+// like jumpTo, but scrolls at once: a link can point thousands of messages up
+function flashTo(id, log) {
+  const el = log.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
+  if (!el) return toast("That message isn't loaded");
+  el.scrollIntoView({ block: "center" });
+  el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
+  jumpState();
+}
+function jumpToLink(l) { return jumpToMessage(l.sv, l.ch, l.id, l.th); }
+// boot / hashchange: a message link opened in the address bar
+function msgLinkFromHash() {
+  const m = location.hash.match(MSG_HASH);
+  return m ? { sv: m[1], ch: m[2], id: m[3], th: m[4] || null } : null;
+}
+
+// ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, forwarded-from)
+function msgExtras(s, msg, p, live) {
+  const poll = cleanPoll(p.poll);
+  if (poll) msg.poll = poll;
+  const fw = cleanFw(p.fw);
+  if (fw) msg.fw = fw;
+  inboxSoon(); // debounced badge recount (history loads count too: older than "read" just isn't new)
+}
+const ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
+function cleanFw(f) {
+  if (!f || typeof f !== "object") return null;
+  return {
+    ch: channelSlug(f.ch), n: clean(f.n, 30) || "someone", at: typeof f.at === "string" ? f.at.slice(0, 40) : "",
+    tn: clean(f.tn, 100), cid: typeof f.cid === "string" && ID_RE.test(f.cid) ? f.cid : null,
+    id: typeof f.id === "string" && /^\d{1,18}$/.test(f.id) ? f.id : null,
+    tid: typeof f.tid === "string" && ID_RE.test(f.tid) ? f.tid : null,
+    lost: Number.isInteger(f.lost) && f.lost > 0 ? Math.min(f.lost, MAX_FILES) : 0,
+  };
+}
+
+// ---- appendMessage hook: forwarded header, poll card, video embeds
+function renderMsgExtras(s, box, m, body, text, log) {
+  if (m.fw) renderFwHead(s, m, body, text);
+  const poll = m.poll || (m.local && m.send && cleanPoll(m.send.payload.poll));
+  if (poll) renderPoll(s, box, m, poll, body, text, log);
+  if (m.t) renderEmbeds(m, body);
+}
+
+// ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?}}. Attachments are
+// downloaded, decrypted and uploaded again for the target (encrypted with its key, or plain for a
+// not-encrypted channel); cid/id/tid (to jump to the original) only when it stays in the same server.
+function renderFwHead(s, m, body, text) {
+  const f = m.fw;
+  const head = mfEl("div", { className: "fwd-head" }, mfEl("span", { className: "fwd-ico", textContent: "↪" }), "Forwarded from ",
+    mfEl("b", { textContent: "#" + f.ch + (f.tn ? " › " + f.tn : "") }), " · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : ""));
+  if (f.cid && f.id) { head.classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
+  if (f.lost) head.append(mfEl("span", { className: "fwd-lost", textContent: ` · ${f.lost} attachment${f.lost > 1 ? "s" : ""} couldn't be forwarded` }));
+  const meta = body.querySelector(":scope > .meta");
+  body.insertBefore(head, meta ? meta.nextSibling : body.firstChild);
+  if (text) text.classList.add("fwd-text");
+}
+async function fileBytes(s, f) {
+  const bytes = await s.conn.download(f.p);
+  return f.iv ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("file:" + f.p) }, s.key, bytes)) : bytes;
+}
+async function reuploadFiles(src, files, dst, dstChan) {
+  const out = [];
+  let lost = 0;
+  for (const f of files.slice(0, MAX_FILES)) {
+    try {
+      const bytes = await fileBytes(src, f);
+      if (bytes.length > MAX_FILE) throw new Error("too big");
+      const path = `${dst.id}/${rand(18)}`;
+      const meta = { p: path, name: f.name, type: f.type, size: bytes.length };
+      if (f.w) { meta.w = f.w; meta.h = f.h; }
+      if (dstChan.plain) await dst.conn.upload(path, bytes, f.type);
+      else { const { iv, data } = await encryptFile(dst, path, bytes); meta.iv = iv; await dst.conn.upload(path, data, "application/octet-stream"); }
+      out.push(meta);
+    } catch (e) { console.error(e); lost++; }
+  }
+  return { files: out, lost };
+}
+// a modal list of every channel in every server: resolves {s, chId} or null
+function pickChannelDialog(title, hint) {
+  return new Promise((resolve) => {
+    const dlg = mfEl("dialog", { className: "mf-dlg pick-dlg" });
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
+    dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
+    const filter = mfEl("input", { type: "search", placeholder: "Find a channel or server", autocomplete: "off" });
+    const list = mfEl("div", { className: "pick-list" });
+    const draw = () => {
+      const q = filter.value.trim().toLowerCase().replace(/^#/, "");
+      list.textContent = "";
+      for (const id of S.order) {
+        const s = S.servers.get(id);
+        const chs = s.chOrder.filter((ch) => !q || s.channels.get(ch).name.includes(q) || s.name.toLowerCase().includes(q));
+        if (!chs.length) continue;
+        list.append(mfEl("div", { className: "pick-server", textContent: s.name }));
+        for (const ch of chs) {
+          const c = s.channels.get(ch);
+          const b = mfEl("button", { type: "button", className: "pick-ch" }, mfEl("span", { className: "hash", textContent: c.plain ? "🔓" : "#" }), mfEl("span", { textContent: c.name }));
+          if (S.current === s.id && s.current === ch) b.append(mfEl("small", { textContent: " (here)" }));
+          b.onclick = () => finish({ s, chId: ch });
+          list.append(b);
+        }
+      }
+      if (!list.childElementCount) list.append(mfEl("p", { className: "muted", textContent: "No channels match." }));
+      emojify(list);
+    };
+    filter.oninput = draw;
+    filter.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); const b = list.querySelector("button"); if (b) b.click(); } };
+    const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
+    cancel.onclick = () => finish(null);
+    dlg.append(mfEl("h3", { textContent: title }), hint ? mfEl("p", { className: "muted", textContent: hint }) : null, filter, list, mfEl("div", { className: "row end" }, cancel));
+    document.body.append(dlg);
+    draw();
+    dlg.showModal();
+    filter.focus();
+  });
+}
+async function forwardFlow(s, m) {
+  if (m.local) return;
+  const src = whereOf(s, m), srcChan = s.channels.get(src.ch);
+  if (!srcChan) return;
+  const pick = await pickChannelDialog("Forward message", `${m.n}: ${snippet(m, 80)}`);
+  if (!pick) return;
+  const dst = pick.s, dstChan = dst.channels.get(pick.chId);
+  if (!dstChan) return;
+  if (!srcChan.plain && dstChan.plain && !(await confirmBox({ title: `Forward into #${dstChan.name}?`, text: "That channel is NOT encrypted: anyone with the site's public key can read what you forward there.", ok: "Forward anyway" }))) return;
+  if (!(await ensureName())) return;
+  if (m.files.length) toast("Forwarding…");
+  try {
+    let files = [], lost = 0;
+    if (m.files.length) ({ files, lost } = await reuploadFiles(s, m.files, dst, dstChan));
+    const fw = { ch: srcChan.name, n: m.n, at: m.at };
+    if (src.tn) fw.tn = src.tn;
+    if (dst === s) { fw.cid = src.ch; fw.id = m.id; if (src.th) fw.tid = src.th; }
+    if (lost) fw.lost = lost;
+    let t = m.t || "";
+    if (m.poll) t = "📊 " + m.poll.q + "\n" + m.poll.a.map((x) => "- " + x).join("\n"); // a poll goes as text, without the voting
+    const payload = { k: "msg", t: t.slice(0, MAX_LEN), fw };
+    if (files.length) payload.f = files;
+    if (!payload.t.trim() && !files.length) payload.t = "(the attachments couldn't be forwarded)";
+    await sendEvent(dst, pick.chId, payload);
+    toast(`Forwarded to ${dst !== s ? dst.name + " › " : ""}#${dstChan.name}` + (lost ? ` (${lost} attachment${lost > 1 ? "s" : ""} couldn't be copied)` : ""));
+  } catch (e) { console.error(e); toast("Couldn't forward: " + (e && e.message || e)); }
+}
+
+// ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null}}
+// Votes: {k:"vote", ref: poll message id, answers:[answer indexes]} in the same room; per sender the
+// latest vote (highest row id) from before the end counts; [] takes the vote back.
+const POLL_MAX = 10, POLL_GRACE = 5000; // a vote clicked just before the end may get its row a moment later
+function cleanPoll(p) {
+  if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
+  const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));
+  if (a.length < 2 || a.some((x) => !x)) return null;
+  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null };
+}
+// handleRow / handleThreadRow hook for {k:"vote"}: true when it changed something
+function onVote(box, row, p) {
+  const ref = String(p.ref || ""), sender = String(p.s || "");
+  if (!/^\d{1,18}$/.test(ref) || !sender) return false;
+  const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [];
+  if (!box.votes) box.votes = new Map();
+  let per = box.votes.get(ref);
+  if (!per) { if (box.votes.size > 5000) return false; per = new Map(); box.votes.set(ref, per); }
+  const list = per.get(sender) || [];
+  if (list.length >= 50) list.shift();
+  list.push({ a: answers, rid: Number(row.id), at: row.created_at, n: clean(p.n, 30) || "someone" });
+  list.sort((x, y) => x.rid - y.rid);
+  per.set(sender, list);
+  return true;
+}
+const pollEnded = (poll) => !!poll.end && Date.now() >= poll.end;
+function pollTally(s, box, m, poll) {
+  const counts = poll.a.map(() => 0), voters = poll.a.map(() => []);
+  let total = 0, mine = [];
+  const per = box.votes && box.votes.get(m.id);
+  if (per) for (const [sender, list] of per) {
+    let v = null;
+    for (let i = list.length - 1; i >= 0 && !v; i--) if (!poll.end || new Date(list[i].at).getTime() <= poll.end + POLL_GRACE) v = list[i];
+    if (!v) continue;
+    let a = v.a.filter((i) => i < poll.a.length);
+    if (!poll.multi) a = a.slice(0, 1);
+    if (!a.length) continue;
+    total++;
+    for (const i of a) { counts[i]++; voters[i].push(v.n); }
+    if (sender === s.me) mine = a;
+  }
+  return { counts, voters, total, mine };
+}
+function fmtUntil(ms) {
+  const d = Math.max(0, ms - Date.now()), m = Math.ceil(d / 60000);
+  if (m < 60) return m + "m";
+  if (m < 48 * 60) return Math.floor(m / 60) + "h" + (m % 60 ? " " + (m % 60) + "m" : "");
+  return Math.round(m / 1440) + "d";
+}
+const pollTimers = new Map();
+function renderPoll(s, box, m, poll, body, text, log) {
+  const ended = pollEnded(poll);
+  const { counts, voters, total, mine } = pollTally(s, box, m, poll);
+  const card = mfEl("div", { className: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") });
+  const q = mfEl("div", { className: "poll-q" });
+  fillInline(q, poll.q);
+  card.append(mfEl("div", { className: "poll-tag", textContent: "📊 Poll" }), q,
+    mfEl("div", { className: "poll-sub", textContent: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
+  poll.a.forEach((ans, i) => {
+    const pct = total ? Math.round((counts[i] * 100) / total) : 0;
+    const chosen = mine.includes(i);
+    const b = mfEl("button", { type: "button", className: "poll-opt" + (chosen ? " mine" : ""), disabled: ended });
+    const bar = mfEl("span", { className: "poll-bar" });
+    bar.style.width = pct + "%";
+    const lab = mfEl("span", { className: "poll-label" });
+    fillInline(lab, ans);
+    b.append(bar, mfEl("span", { className: "poll-check", textContent: chosen ? "✓" : "" }), lab, mfEl("span", { className: "poll-num", textContent: `${counts[i]} · ${pct}%` }));
+    b.title = voters[i].length ? voters[i].join(", ") : "No votes yet";
+    b.onclick = (e) => {
+      e.stopPropagation();
+      if (m.local) return toast("The poll is still being sent"); // the local copy turns into the real one in place, same object
+      const next = poll.multi ? (chosen ? mine.filter((x) => x !== i) : [...mine, i].sort((x, y) => x - y)) : chosen ? [] : [i];
+      castVote(s, m, next);
+    };
+    card.append(b);
+  });
+  const foot = mfEl("div", { className: "poll-foot", textContent: `${total} vote${total === 1 ? "" : "s"}` + (ended ? " · Poll ended" : poll.end ? " · ends in " + fmtUntil(poll.end) : "") });
+  if (mine.length && !ended) {
+    const undo = mfEl("button", { type: "button", className: "link-btn", textContent: "Remove vote" });
+    undo.onclick = (e) => { e.stopPropagation(); castVote(s, m, []); };
+    foot.append(" · ", undo);
+  }
+  card.append(foot);
+  if (text && text.parentNode) { for (const tag of text.querySelectorAll(":scope > .edited")) foot.append(tag); text.replaceWith(card); }
+  else body.append(card);
+  // redraw when it ends (timers past ~24 days would overflow)
+  if (!ended && poll.end && poll.end - Date.now() < 2e9 && !pollTimers.has(m.id)) {
+    pollTimers.set(m.id, setTimeout(() => { pollTimers.delete(m.id); if (m.th) scheduleThreadRender(); else scheduleRender(); }, poll.end - Date.now() + 500));
+  }
+}
+async function castVote(s, m, answers) {
+  try { await sendFor(s, m, { k: "vote", ref: m.id, answers }); }
+  catch (e) { console.error(e); toast("Couldn't vote"); }
+}
+function openPollDialog(k, question) {
+  const thread = k === "thread";
+  const s = thread ? T.s : cur();
+  const t = thread ? curThread() : null;
+  if (!s || (thread ? !t : !s.current)) return;
+  if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
+  const dlg = mfEl("dialog", { className: "mf-dlg poll-dlg" });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  dlg.oncancel = (e) => { e.preventDefault(); close(); };
+  const form = mfEl("form", { noValidate: true });
+  const qIn = mfEl("input", { placeholder: "Ask a question", maxLength: 300, value: question || "", autocomplete: "off" });
+  const answers = mfEl("div", { className: "poll-answers" });
+  const addBtn = mfEl("button", { type: "button", className: "link-btn", textContent: "+ Add an answer" });
+  const err = mfEl("p", { className: "acc-err", hidden: true });
+  const row = (v = "") => {
+    const inp = mfEl("input", { placeholder: "Answer", maxLength: 100, value: v, autocomplete: "off" });
+    const x = mfEl("button", { type: "button", className: "icon-btn", textContent: "✕", title: "Remove this answer" });
+    x.onclick = () => { if (answers.children.length > 2) { x.parentElement.remove(); sync(); } };
+    inp.onkeydown = (e) => { if (e.key === "Enter" && inp.value.trim() && inp.parentElement === answers.lastElementChild && answers.children.length < POLL_MAX) { e.preventDefault(); addBtn.click(); } };
+    answers.append(mfEl("div", { className: "poll-answer" }, inp, x));
+    return inp;
+  };
+  const sync = () => {
+    addBtn.hidden = answers.children.length >= POLL_MAX;
+    for (const b of answers.querySelectorAll(".icon-btn")) b.disabled = answers.children.length <= 2;
+  };
+  addBtn.onclick = () => { row().focus(); sync(); };
+  row(); row(); sync();
+  const dur = mfEl("select", { className: "mf-select" });
+  for (const [v, label] of [[0, "Never ends"], [1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "24 hours"], [72, "3 days"], [168, "1 week"]]) dur.append(mfEl("option", { value: String(v), textContent: label }));
+  dur.value = "24";
+  const multi = mfEl("input", { type: "checkbox" });
+  const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
+  cancel.onclick = close;
+  form.append(
+    mfEl("h3", { textContent: "Create a poll" }),
+    mfEl("label", { className: "acc-field" }, mfEl("span", { textContent: "Question" }), qIn),
+    mfEl("div", { className: "acc-field" }, mfEl("span", { textContent: "Answers (2 to 10)" }), answers, addBtn),
+    mfEl("label", { className: "acc-field poll-dur" }, mfEl("span", { textContent: "Ends after" }), dur),
+    mfEl("label", { className: "check" }, multi, mfEl("span", { textContent: "Allow more than one answer" })),
+    err,
+    mfEl("div", { className: "row end" }, cancel, mfEl("button", { className: "primary", type: "submit", textContent: "Post poll" })),
+  );
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const q = clean(qIn.value, 300);
+    const a = [...answers.querySelectorAll("input")].map((i) => clean(i.value, 100)).filter(Boolean);
+    const say = (msg) => { err.textContent = msg; err.hidden = false; };
+    if (!q) return say("Write a question.");
+    if (a.length < 2) return say("A poll needs at least two answers.");
+    if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) return say("Two answers are the same.");
+    if (!(await ensureName())) return;
+    const hours = Number(dur.value);
+    const poll = { q, a, multi: multi.checked, end: hours ? Date.now() + hours * 3600e3 : null };
+    close();
+    const t2 = thread ? curThread() : null;
+    if (thread ? t2 !== t : (cur() !== s || !s.current)) return toast("The channel changed, poll not sent");
+    sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: "📊 " + q, poll });
+  };
+  dlg.append(form);
+  document.body.append(dlg);
+  dlg.showModal();
+  (qIn.value ? answers.querySelector("input") : qIn).focus();
+}
+
+// ---- 6. YouTube and video embeds (click to play; nothing loads from YouTube or a video host before that)
+const VIDEO_TYPES = new Set(["video/mp4", "video/webm", "video/ogg", "video/quicktime"]);
+const isVideo = (f) => VIDEO_TYPES.has(f.type);
+const YT_RE = /^https?:\/\/(?:www\.|m\.|music\.)?(?:youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/i;
+const VIDEO_URL = /\.(mp4|webm|m4v|mov|ogv)$/i;
+const urlsIn = (t) => String(t || "").match(/https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]]/g) || [];
+function ytStart(url) {
+  const m = url.match(/[?&#](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?/);
+  return m ? (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0) : 0;
+}
+const ytPlaying = new Set();  // msg id + video: clicked; after a redraw it stays a player (paused at the start)
+const videoEls = new Map();   // key -> wrapper with a <video>: re-used on redraw, so playback goes on
+function keepVideo(key, el) {
+  videoEls.set(key, el);
+  if (videoEls.size > 40) for (const [k, v] of videoEls) { if (videoEls.size <= 40) break; if (!v.isConnected) videoEls.delete(k); }
+}
+function renderEmbeds(m, body) {
+  const seen = new Set(), wrap = mfEl("div", { className: "embeds" }), key = m.cn || m.id; // cn: same key before and after the local copy turns real
+  for (const u of urlsIn(m.t)) {
+    if (seen.size >= 4 || seen.has(u)) continue;
+    const yt = u.match(YT_RE);
+    if (yt) { seen.add(u); wrap.append(ytEmbed(key + "|" + yt[1], yt[1], ytStart(u), u)); continue; }
+    let p;
+    try { p = new URL(u); } catch { continue; }
+    if (VIDEO_URL.test(p.pathname)) { seen.add(u); wrap.append(linkVideo(key + "|" + u, u, p)); }
+  }
+  if (wrap.childElementCount) body.append(wrap);
+}
+function ytEmbed(key, vid, start, url) {
+  const box = mfEl("div", { className: "yt" });
+  const play = (auto) => {
+    box.textContent = "";
+    const f = mfEl("iframe", { title: "YouTube video", referrerPolicy: "strict-origin-when-cross-origin" });
+    f.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
+    f.src = `https://www.youtube-nocookie.com/embed/${vid}?rel=0${auto ? "&autoplay=1" : ""}${start ? "&start=" + start : ""}`;
+    box.append(f);
+  };
+  if (ytPlaying.has(key)) { play(false); return box; }
+  const b = mfEl("button", { type: "button", className: "yt-thumb", title: "Play here (loads the video from youtube-nocookie.com)" });
+  const img = mfEl("img", { alt: "YouTube video", loading: "lazy", referrerPolicy: "no-referrer", src: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg` });
+  img.onerror = () => img.remove();
+  b.append(img, mfEl("span", { className: "yt-play", textContent: "▶" }), mfEl("span", { className: "yt-label", textContent: "YouTube" }));
+  b.onclick = (e) => { e.stopPropagation(); ytPlaying.add(key); play(true); };
+  box.append(b);
+  return box;
+}
+function videoBox(key, label, getSrc) {
+  if (videoEls.has(key)) return videoEls.get(key);
+  const box = mfEl("div", { className: "vid" });
+  const b = mfEl("button", { type: "button", className: "vid-start" }, mfEl("span", { className: "yt-play", textContent: "▶" }), mfEl("span", { className: "vid-name", textContent: label }));
+  b.onclick = async (e) => {
+    e.stopPropagation();
+    b.disabled = true; b.classList.add("busy");
+    try {
+      const v = mfEl("video", { controls: true, autoplay: true, playsInline: true, preload: "metadata" });
+      v.src = await getSrc();
+      box.textContent = "";
+      box.append(v);
+      keepVideo(key, box);
+    } catch (err) { console.error(err); b.disabled = false; b.classList.remove("busy"); b.lastChild.textContent = "⚠ couldn't load " + label; }
+  };
+  box.append(b);
+  return box;
+}
+function linkVideo(key, url, p) {
+  const name = decodeURIComponent(p.pathname.split("/").pop() || "video");
+  return videoBox("u:" + key, `${name} · ${p.hostname}`, async () => url);
+}
+// renderFiles hook: an uploaded video (decrypted to a blob: URL like images)
+function videoFile(s, f) { return videoBox("f:" + f.p, `${f.name} · ${fmtSize(f.size)}`, () => fileUrl(s, f)); }
+
+// ---- messageMenu hook
+function msgMenuExtras(s, m) {
+  if (m.local || /^local:/.test(m.id)) return [];
+  const w = whereOf(s, m);
+  const isSaved = savedMsgs.has(s.id, m.id);
+  return [
+    { label: "Copy message link", icon: "🔗", run: () => copy(msgLinkUrl(s.id, w.ch, m.id, w.th), "Message link copied. It only works for people in this server") },
+    { label: "Forward", icon: "↪", run: () => forwardFlow(s, m) },
+    { label: isSaved ? "Remove from saved" : "Save message", icon: "🔖", run: () => toggleSaved(s, m) },
+  ];
+}
+
+// ---- side panels (saved, inbox, search) over the top right of the chat
+function closePanel() { const p = $("mfPanel"); if (p) p.remove(); }
+function openPanel(kind, title, btn) {
+  const old = $("mfPanel");
+  if (old && old.dataset.kind === kind) { closePanel(); return null; }
+  closePanel();
+  const x = mfEl("button", { type: "button", className: "icon-btn", textContent: "✕", title: "Close" });
+  x.setAttribute("aria-label", "Close");
+  x.onclick = closePanel;
+  const head = mfEl("div", { className: "mf-head" }, mfEl("b", { textContent: title }), mfEl("span", { className: "spacer" }));
+  const body = mfEl("div", { className: "mf-body" });
+  const p = mfEl("div", { className: "mf-panel", id: "mfPanel" }, head, body);
+  p.dataset.kind = kind;
+  p._btn = btn;
+  p._head = head; p._body = body;
+  $("log").parentElement.append(p);
+  head.append(x);
+  return p;
+}
+function fmtWhen(at) { const d = new Date(at); return isNaN(d) ? "" : d.toDateString() === new Date().toDateString() ? fmtTime(d) : d.toLocaleDateString() + " " + fmtTime(d); }
+// one row in a panel: where · who · when, the snippet; click → jump
+function panelItem({ where, who, when, text, tag, unread, onJump, onRemove }) {
+  const it = mfEl("div", { className: "mf-item" + (unread ? " unread" : "") });
+  const top = mfEl("div", { className: "mf-where" }, mfEl("span", { textContent: where }), tag ? mfEl("span", { className: "mf-tag", textContent: tag }) : null, mfEl("span", { className: "spacer" }), mfEl("span", { className: "mf-when", textContent: when }));
+  const txt = mfEl("div", { className: "mf-text" }, who ? mfEl("b", { textContent: who + " " }) : null, text);
+  it.append(top, txt);
+  if (onJump) { it.classList.add("link"); it.tabIndex = 0; it.onclick = onJump; it.onkeydown = (e) => { if (e.key === "Enter") onJump(); }; }
+  if (onRemove) {
+    const x = mfEl("button", { type: "button", className: "icon-btn mf-x", textContent: "✕", title: "Remove" });
+    x.onclick = (e) => { e.stopPropagation(); onRemove(); };
+    it.append(x);
+  }
+  emojify(it);
+  return it;
+}
+
+// ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.
+// An entry is {sv: server id, ch, id, th?, at, ts, iv, ct}: ids in the clear (they mean nothing without
+// the secret), and who/what/where sealed with that server's key, so the account database never sees
+// the text. Signing in moves the browser's list into the account.
+const SAVED_KEY = "saved", SAVED_LOCAL = "hive-saved", SAVED_MAX = 300;
+const savedMsgs = {
+  items: [], src: "", gen: 0, timer: 0, saving: Promise.resolve(), loading: null,
+  clean(l) {
+    if (!Array.isArray(l)) return [];
+    const seen = new Set();
+    return l.filter((x) => x && /^[0-9a-f]{64}$/.test(x.sv) && ID_RE.test(x.ch) && /^\d{1,18}$/.test(x.id) && (!x.th || ID_RE.test(x.th))
+      && typeof x.iv === "string" && typeof x.ct === "string" && x.ct.length < 4000 && !seen.has(x.sv + x.id) && seen.add(x.sv + x.id)).slice(0, SAVED_MAX);
+  },
+  has(sv, id) { return this.items.some((x) => x.sv === sv && x.id === id); },
+  load() {
+    if (this.loading) return this.loading;
+    const g = ++this.gen;
+    const p = this.loading = (async () => {
+      const local = this.clean(store.json(SAVED_LOCAL, []));
+      if (!account.token) { this.items = local; this.src = "local"; return; }
+      try {
+        const v = await accountRpc("hive_get", { p_token: account.token, p_key: SAVED_KEY });
+        if (g !== this.gen) return;
+        const remote = this.clean(v);
+        this.items = this.clean([...local, ...remote].sort((a, b) => b.ts - a.ts));
+        this.src = "account";
+        if (local.length) { store.del(SAVED_LOCAL); this.save(); }
+      } catch (e) { console.error(e); if (g === this.gen) { this.items = local; this.src = "local"; } }
+    })().finally(() => { if (this.loading === p) this.loading = null; savedChanged(); });
+    return p;
+  },
+  reload() { clearTimeout(this.timer); this.loading = null; this.items = []; this.src = ""; this.load(); },
+  save() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      const l = this.items.slice(0, SAVED_MAX);
+      if (this.src !== "account" || !account.token) { store.set(SAVED_LOCAL, JSON.stringify(l)); return; }
+      const token = account.token;
+      this.saving = this.saving.then(() => accountRpc("hive_set", { p_token: token, p_key: SAVED_KEY, p_value: l })).catch((e) => {
+        console.error(e);
+        toast("Couldn't save to your account, kept in this browser: " + e.message);
+        store.set(SAVED_LOCAL, JSON.stringify(l));
+      });
+    }, 300);
+  },
+};
+function savedChanged() { const p = $("mfPanel"); if (p && p.dataset.kind === "saved") drawSaved(p); }
+async function toggleSaved(s, m) {
+  if (!savedMsgs.src) await savedMsgs.load();
+  const i = savedMsgs.items.findIndex((x) => x.sv === s.id && x.id === m.id);
+  if (i >= 0) { savedMsgs.items.splice(i, 1); toast("Removed from saved"); }
+  else {
+    const w = whereOf(s, m), c = s.channels.get(w.ch);
+    const sealed = await seal(s.key, "hive/saved/" + s.id, { n: m.n, t: snippet(m, 200), cn: c ? c.name : "", tn: w.tn || "" });
+    savedMsgs.items.unshift({ sv: s.id, ch: w.ch, id: m.id, th: w.th || undefined, at: m.at, ts: Date.now(), ...sealed });
+    if (savedMsgs.items.length > SAVED_MAX) savedMsgs.items.length = SAVED_MAX;
+    toast(account.token ? "Saved. Find it under 🔖" : "Saved in this browser. Sign in to keep saved messages on all your devices");
+  }
+  savedMsgs.save();
+  savedChanged();
+}
+function openSaved() {
+  const p = openPanel("saved", "Saved messages", $("savedBtn"));
+  if (!p) return;
+  drawSaved(p);
+  savedMsgs.load();
+}
+async function drawSaved(p) {
+  const body = p._body, gen = (p._gen = (p._gen || 0) + 1);
+  const items = savedMsgs.items.slice();
+  const out = [];
+  for (const x of items) {
+    const s = S.servers.get(x.sv);
+    let d = null;
+    if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
+    const remove = () => { const i = savedMsgs.items.indexOf(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); };
+    if (!s || !d) { out.push(panelItem({ where: s ? s.name : "A server you're not in (any more)", text: "", when: fmtWhen(x.at), onRemove: remove })); continue; }
+    const c = s.channels.get(x.ch);
+    out.push(panelItem({
+      where: `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}${d.tn ? " › " + clean(d.tn, 100) : ""}`, who: clean(d.n, 30), text: clean(d.t, 200), when: fmtWhen(x.at),
+      onJump: () => jumpToMessage(x.sv, x.ch, x.id, x.th), onRemove: remove,
+    }));
+  }
+  if (gen !== p._gen) return;
+  body.textContent = "";
+  const note = !savedMsgs.src ? "Loading…" : !account.token ? "Saved in this browser only. Sign in (⚙ → Sign in) to keep them on all your devices." : "";
+  if (note) body.append(mfEl("p", { className: "mf-note", textContent: note }));
+  if (!out.length && savedMsgs.src) body.append(mfEl("p", { className: "mf-empty", textContent: "Nothing saved yet. Right-click a message → Save message." }));
+  body.append(...out);
+}
+
+// ---- 9. inbox: @mentions of you, @everyone/@here and replies to your messages, from everything
+// loaded in this session; opening it also loads the newest ~200 messages of every channel
+const INBOX_READ = "hive-inbox-read";
+if (!store.get(INBOX_READ)) store.set(INBOX_READ, new Date().toISOString()); // first run: start from now
+function inboxItems() {
+  const out = [];
+  const scan = (s, chId, box, t) => {
+    for (const m of box.rows) {
+      if (m.deleted || m.local || m.s === s.me) continue;
+      let kind = null;
+      if (m.t && mentionsMe(m.t, m.ev, s)) { const ev = m.t.match(EVERYONE_RE); kind = ev && !mentionsMe(m.t.replace(EVERYONE_RE, "$1"), m.ev, s) ? "@" + ev[2].toLowerCase() : "mention"; }
+      if (!kind && m.re) { const o = box.byId.get(m.re); if (o && o.s === s.me) kind = "reply"; }
+      if (kind) out.push({ s, chId, m, kind, t });
+    }
+  };
+  for (const s of S.servers.values()) {
+    for (const [chId, box] of s.msgs) if (s.channels.has(chId)) scan(s, chId, box, null);
+    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && s.channels.has(t.chId)) scan(s, t.chId, t.box, t);
+  }
+  return out.sort((a, b) => (a.m.at < b.m.at ? 1 : -1)).slice(0, 150);
+}
+let inboxTimer = 0;
+function inboxSoon() { clearTimeout(inboxTimer); inboxTimer = setTimeout(renderInboxBadge, 600); }
+function renderInboxBadge() {
+  const read = store.get(INBOX_READ) || "";
+  const n = inboxItems().filter((x) => x.m.at > read).length;
+  const b = $("inboxBadge");
+  b.hidden = !n;
+  b.textContent = n > 99 ? "99+" : String(n);
+  $("inboxBtn").title = n ? `Inbox: ${n} new mention${n > 1 ? "s" : ""} or repl${n > 1 ? "ies" : "y"}` : "Inbox: mentions and replies";
+  const p = $("mfPanel");
+  if (p && p.dataset.kind === "inbox") drawInbox(p);
+}
+function openInbox() {
+  const p = openPanel("inbox", "Inbox", $("inboxBtn"));
+  if (!p) return;
+  const mark = mfEl("button", { type: "button", className: "link-btn", textContent: "Mark all read" });
+  mark.onclick = () => { store.set(INBOX_READ, new Date().toISOString()); renderInboxBadge(); };
+  p._head.insertBefore(mark, p._head.lastChild);
+  drawInbox(p);
+  scanAllChannels(p);
+}
+async function scanAllChannels(p) {
+  p._scanning = true;
+  drawInbox(p);
+  await Promise.all([...S.servers.values()].map(async (s) => {
+    for (const ch of s.chOrder.slice()) {
+      if (!$("mfPanel")) return;
+      if (!boxFor(s, ch).loaded && s.channels.has(ch)) { await loadChannel(s, ch); inboxSoon(); }
+    }
+  }));
+  p._scanning = false;
+  renderInboxBadge();
+}
+function drawInbox(p) {
+  const body = p._body, read = store.get(INBOX_READ) || "";
+  body.textContent = "";
+  if (p._scanning) body.append(mfEl("p", { className: "mf-note", textContent: "Checking all your channels…" }));
+  const items = inboxItems();
+  if (!items.length && !p._scanning) body.append(mfEl("p", { className: "mf-empty", textContent: "No mentions or replies yet." }));
+  for (const x of items) {
+    const c = x.s.channels.get(x.chId);
+    body.append(panelItem({
+      where: `${x.s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`, who: x.m.n, text: snippet(x.m, 160), when: fmtWhen(x.m.at),
+      tag: x.kind, unread: x.m.at > read, onJump: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null),
+    }));
+  }
+}
+
+// ---- 10. search: the whole server (every channel, plus open threads), loaded + fetched history.
+// Filters: from:<name> in:#channel has:image|file|link|gif|poll|video|embed before:/after:/during:YYYY-MM-DD
+// mentions:<name>, and free text (every word must match). "quotes" keep spaces: from:"Ivo P"
+const SEARCH_HAS = ["image", "file", "link", "gif", "poll", "video", "embed"];
+function parseSearch(q) {
+  const f = { from: [], in: [], has: [], mentions: [], before: null, after: null, words: [] };
+  const day = (v) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v); if (!m) return null; const d = new Date(+m[1], +m[2] - 1, +m[3]); return isNaN(d) ? null : d; };
+  for (const m of q.matchAll(/(\w+):(?:"([^"]*)"|(\S+))|"([^"]*)"|(\S+)/g)) {
+    const key = (m[1] || "").toLowerCase(), val = (m[2] ?? m[3] ?? "").trim();
+    if (key === "from" && val) f.from.push(val.replace(/^@/, "").toLowerCase());
+    else if (key === "in" && val) f.in.push(val.replace(/^#/, "").toLowerCase());
+    else if (key === "has" && SEARCH_HAS.includes(val.toLowerCase())) f.has.push(val.toLowerCase());
+    else if (key === "mentions" && val) f.mentions.push(val.replace(/^@/, "").toLowerCase());
+    else if ((key === "before" || key === "after" || key === "during" || key === "on") && day(val)) {
+      const d = day(val), next = new Date(d); next.setDate(d.getDate() + 1);
+      if (key === "before") f.before = d;
+      else if (key === "after") f.after = next;
+      else { f.after = d; f.before = next; }
+    } else { const w = (m[4] ?? m[0]).trim().toLowerCase(); if (w) f.words.push(w); }
+  }
+  return f;
+}
+function msgHas(m, what) {
+  const urls = urlsIn(m.t), files = m.files || [];
+  if (what === "image") return files.some(isImage) || gifUrlsIn(m.t).length > 0;
+  if (what === "file") return files.some((x) => !isImage(x));
+  if (what === "link") return urls.length > 0;
+  if (what === "gif") return gifUrlsIn(m.t).length > 0 || files.some((x) => x.type === "image/gif");
+  if (what === "poll") return !!m.poll;
+  if (what === "video") return files.some(isVideo) || urls.some((u) => YT_RE.test(u) || VIDEO_URL.test(u.split(/[?#]/)[0]));
+  if (what === "embed") return urls.some((u) => YT_RE.test(u));
+  return false;
+}
+function searchMatch(f, m, chName) {
+  if (m.deleted || m.local) return false;
+  const name = m.n.toLowerCase(), text = (m.t || "").toLowerCase();
+  if (f.from.length && !f.from.some((x) => name.includes(x))) return false;
+  if (f.in.length && !f.in.some((x) => chName === x || chName.startsWith(x))) return false;
+  if (f.has.some((h) => !msgHas(m, h))) return false;
+  if (f.mentions.length && !f.mentions.some((x) => text.includes("@" + x))) return false;
+  const at = new Date(m.at);
+  if (f.before && !(at < f.before)) return false;
+  if (f.after && !(at >= f.after)) return false;
+  const hay = text + " " + name + " " + (m.files || []).map((x) => x.name.toLowerCase()).join(" ") + (m.poll ? " " + m.poll.a.join(" ").toLowerCase() : "");
+  return f.words.every((w) => hay.includes(w));
+}
+function openSearchPanel(prefill) {
+  const s = cur();
+  if (!s) return;
+  const p = openPanel("search", "Search " + s.name, $("searchBtn"));
+  if (!p) return;
+  p._server = s.id;
+  const input = mfEl("input", { type: "search", className: "mf-search", placeholder: "Search  (from: in:#channel has:image before:2026-01-31 …)", value: prefill ?? S.lastSearch ?? "", autocomplete: "off" });
+  const help = mfEl("div", { className: "mf-help" });
+  for (const tip of ["from:", "in:#", "has:image", "has:file", "has:link", "has:gif", "has:poll", "has:video", "mentions:", "before:", "after:", "during:"]) {
+    const b = mfEl("button", { type: "button", className: "mf-chip", textContent: tip });
+    b.onclick = () => {
+      const v = input.value;
+      input.value = v + (v && !/\s$/.test(v) ? " " : "") + (/^(before|after|during):$/.test(tip) ? tip + new Date().toISOString().slice(0, 10) + " " : tip);
+      input.focus(); run();
+    };
+    help.append(b);
+  }
+  const status = mfEl("div", { className: "mf-note" });
+  const results = mfEl("div", { className: "mf-results" });
+  const more = mfEl("button", { type: "button", className: "link-btn", textContent: "Search older messages too" });
+  p._body.append(input, help, status, results, more);
+  let timer = 0;
+  const run = () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    S.lastSearch = q;
+    results.textContent = "";
+    const pending = s.chOrder.some((ch) => !boxFor(s, ch).loaded);
+    more.hidden = !s.chOrder.some((ch) => boxFor(s, ch).more);
+    if (!q) { status.textContent = pending ? "Loading channels…" : "Type to search every channel in this server."; return; }
+    const f = parseSearch(q), hits = [];
+    for (const ch of s.chOrder) {
+      const c = s.channels.get(ch), box = boxFor(s, ch);
+      for (const m of box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch, c, t: null });
+    }
+    if (s.thr) for (const t of s.thr.byId.values()) {
+      const c = s.channels.get(t.chId);
+      if (t.stub || t.lost || !c) continue;
+      for (const m of t.box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch: t.chId, c, t });
+    }
+    hits.sort((a, b) => (a.m.at < b.m.at ? 1 : -1));
+    status.textContent = `${hits.length} result${hits.length === 1 ? "" : "s"}` + (hits.length > 100 ? " (newest 100 shown)" : "") + (pending ? " · still loading channels…" : "");
+    for (const h of hits.slice(0, 100)) {
+      results.append(panelItem({
+        where: "#" + h.c.name + (h.t ? " › " + h.t.name : ""), who: h.m.n, text: snippet(h.m, 160), when: fmtWhen(h.m.at),
+        onJump: () => jumpToMessage(s.id, h.ch, h.m.id, h.t ? h.t.id : null),
+      }));
+    }
+  };
+  p._run = run;
+  input.oninput = () => { clearTimeout(timer); timer = setTimeout(run, 200); };
+  input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } };
+  more.onclick = async () => {
+    more.disabled = true; more.textContent = "Loading older messages…";
+    for (const ch of s.chOrder) if (boxFor(s, ch).more) await loadOlder(s, ch);
+    more.disabled = false; more.textContent = "Search older messages too";
+    run();
+  };
+  run();
+  input.focus();
+  (async () => {
+    for (const ch of s.chOrder.slice()) if (!boxFor(s, ch).loaded && s.channels.has(ch)) await loadChannel(s, ch);
+    if ($("mfPanel") === p) run();
+  })();
+}
+
+// ---- wiring (called from main once both composers are set up)
+function wireMsgExtras() {
+  wrapComposer("main");
+  wrapComposer("thread");
+  $("savedBtn").onclick = openSaved;
+  $("inboxBtn").onclick = openInbox;
+  // message links: jump inside the app instead of navigating
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest && e.target.closest("a[href]");
+    const l = a && parseMsgLink(a.href);
+    if (!l) return;
+    e.preventDefault();
+    jumpToLink(l);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !$("mfPanel") || menuEl || document.querySelector("dialog[open]")) return;
+    if (e.target.closest && e.target.closest("textarea") && !e.target.closest("#mfPanel")) return;
+    e.preventDefault(); closePanel();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const p = $("mfPanel");
+    if (!p || p.contains(e.target) || (p._btn && p._btn.contains(e.target)) || (e.target.closest && e.target.closest(".ctx, dialog"))) return;
+    closePanel();
+  }, true);
+  // a search panel belongs to its server
+  setInterval(() => { const p = $("mfPanel"); if (p && p.dataset.kind === "search" && p._server !== S.current) closePanel(); }, 1000);
+  // sign in / out: the saved list follows the account
+  const aSet = account.set, aClear = account.clear;
+  account.set = function (...a) { aSet.apply(this, a); savedMsgs.reload(); };
+  account.clear = function (...a) { aClear.apply(this, a); savedMsgs.reload(); };
+  savedMsgs.load();
+  const keep = () => { stashDraft("main"); stashDraft("thread"); };
+  addEventListener("pagehide", keep);
+  document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
+  updatePreview("main"); updatePreview("thread");
+  renderInboxBadge();
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { parseMsgLink, msgLinkUrl, jumpToMessage, savedMsgs, inboxItems, parseSearch, slashCommand, cleanPoll, pollTally, sendEvent, boxFor });
+}
+// ---------- end of messaging extras ----------
+
 // ---------- boot ----------
 async function main() {
   renderMe();
@@ -5543,6 +7549,7 @@ async function main() {
 
   // wire up UI
   wireMenus();
+  wireComfort();
   $("addServer").onclick = () => { const r = $("addServer").getBoundingClientRect(); addMenu(r.right + 8, r.top); };
   $("welcomeCreate").onclick = createFlow;
   $("welcomeJoin").onclick = joinFlow;
@@ -5659,6 +7666,7 @@ async function main() {
     catch (err) { console.error(err); toast(/upload|set up|too many messages/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
+  wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
 
   const back = () => {
     if (document.hidden) return;
@@ -5675,6 +7683,8 @@ async function main() {
   window.addEventListener("focus", back);
   window.addEventListener("online", back);
   window.addEventListener("hashchange", () => {
+    const ml = msgLinkFromHash();
+    if (ml) { clearHash(); jumpToLink(ml); return; }
     const sec = secretFrom(location.hash);
     const s = cur();
     if (!sec) return;
@@ -5693,7 +7703,8 @@ async function main() {
   saveServers();
 
   const hashSecret = location.hash.length > 1 ? secretFrom(location.hash) : null;
-  if (location.hash.length > 1 && !hashSecret) toast("That invite link is incomplete");
+  const hashMsg = msgLinkFromHash(); // a message link (#msg=…), not an invite
+  if (location.hash.length > 1 && !hashSecret && !hashMsg) toast("That invite link is incomplete");
   if (hashSecret) {
     const known = [...S.servers.values()].find((s) => s.secret === hashSecret);
     if (known) await openServer(known.id);
@@ -5704,6 +7715,7 @@ async function main() {
     else if (S.order.length) await openServer(S.order[0]);
     else renderAll();
   }
+  if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
 }
 
 main();
