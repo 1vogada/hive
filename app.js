@@ -1232,6 +1232,7 @@ async function handleRow(s, row, live) {
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
       es: PACK_KEYS.has(p.es) ? p.es : null, // sender's emoji style; edits keep it
       sl: p.sl === true, // sent with /silent: no notification or sound for anyone
+      im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
     };
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
@@ -1248,7 +1249,8 @@ async function handleRow(s, row, live) {
         renderRail(); if (S.current === s.id) renderSide();
         updateTitle();
         const mention = mentionsMe(msg.t);
-        if (!msg.sl && (mention || (!muted.server(s.id) && !muted.channel(chId)))) { notify(s, chId, msg); ding(); }
+        // mute silences everything (mentions too) except /important; /silent never notifies
+        if (!msg.sl && (msg.im || (!muted.server(s.id) && !muted.channel(chId)))) { notify(s, chId, msg); ding(); }
       } else if (viewing) markSeen(s, chId);
       if (viewing && !box.batch) bumpJump();
     }
@@ -1295,6 +1297,8 @@ function mentionsMe(text) {
 }
 // "/silent hi" or "@silent hi" sends "hi" without notifying anyone
 const SILENT_RE = /^\s*[\/@]silent(\s+|$)/i;
+// "/important hi" or "@important hi" notifies even people who muted the server or channel
+const IMPORTANT_RE = /^\s*[\/@]important(\s+|$)/i;
 
 async function loadChannel(s, chId) {
   const box = boxFor(s, chId);
@@ -2008,6 +2012,7 @@ function appendMessage(s, box, m) {
     if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
     if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "📌"; e.title = "Pinned"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     if (m.sl) { const e = document.createElement("span"); e.className = "edited silent-tag"; e.textContent = "🔕 silent"; e.title = "Sent silently: nobody got a notification"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
+    if (m.im) { const e = document.createElement("span"); e.className = "edited important-tag"; e.textContent = "❗ important"; e.title = "Important: notifies everyone, even if they muted this"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     body.append(text);
   }
   if (m.t) renderGifs(m, body, text);
@@ -2640,7 +2645,7 @@ function channelMenu(s, chId, x, y) {
   openMenu(x, y, [
     { title: (c.plain ? "🔓 " : "#") + c.name },
     s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
-    { label: isMuted ? "Unmute channel" : "Mute channel", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("c", chId); toast(now ? `#${c.name} muted (mentions still notify)` : `#${c.name} unmuted`); renderSide(); } },
+    { label: isMuted ? "Unmute channel" : "Mute channel", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("c", chId); toast(now ? `#${c.name} muted (only /important messages still notify)` : `#${c.name} unmuted`); renderSide(); } },
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
     c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
     "-",
@@ -2657,7 +2662,7 @@ function serverMenuAt(s, x, y) {
     unreadOf(s) && { label: "Mark all as read", icon: "✓", run: () => markRead(s) },
     { label: "Copy invite link", icon: "🔗", run: () => copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately") },
     { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
-    { label: isMuted ? "Unmute server" : "Mute server", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("s", s.id); toast(now ? `${s.name} muted (mentions still notify)` : `${s.name} unmuted`); renderRail(); } },
+    { label: isMuted ? "Unmute server" : "Mute server", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("s", s.id); toast(now ? `${s.name} muted (only /important messages still notify)` : `${s.name} unmuted`); renderRail(); } },
     { label: "Rename server", icon: "✎", run: () => renameServer(s) },
     "-",
     { label: "Leave server", icon: "⎋", danger: true, run: () => leaveFlow(s) },
@@ -2928,6 +2933,7 @@ async function submitComposer(text) {
   }
   const payload = { k: "msg", t: text };
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
+  else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !S.attach.length) return;
   if (c && c.mode === "reply") payload.re = c.id;
   if (S.attach.length) {
@@ -3032,7 +3038,7 @@ async function main() {
 
   const ta = $("text");
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
-  ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
+  ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
   ta.addEventListener("click", () => { updateMention(); updateEmojiSug(); });
   ta.addEventListener("blur", () => setTimeout(() => { $("mentionPop").hidden = true; $("emojiPop").hidden = true; }, 150));
   ta.addEventListener("keydown", (e) => {
@@ -3076,7 +3082,7 @@ async function main() {
     const btn = $("composer").querySelector(".send");
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
-    try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent"); }
+    try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
     catch (err) { console.error(err); toast(/upload|set up/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
