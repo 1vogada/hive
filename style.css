@@ -527,6 +527,15 @@ textarea:disabled { cursor: not-allowed; }
 button.busy { opacity: .7; cursor: progress; }
 button.busy::after { content: "…"; }
 .gif-status .link-btn { display: block; margin: 6px auto 0; font-size: inherit; text-align: center; }
+/* feedback on save buttons (withFeedback in app.js): busy → "✓ Saved" or a red reason next to the button */
+button.fb-busy { opacity: .75; cursor: progress; }
+button.fb-done, button.fb-done:disabled { color: var(--ok); border-color: var(--ok); opacity: 1; }
+button.primary.fb-done { background: var(--ok); border-color: var(--ok); color: #fff; }
+html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-ease), color var(--m-in) var(--m-ease), border-color var(--m-in) var(--m-ease); }
+.fb-status { display: block; font-size: 13px; line-height: 1.35; margin: 4px 0; }
+.fb-status[hidden] { display: none; }
+.fb-status.err { color: var(--bad); font-weight: 600; }
+.row > .fb-status { flex: 1 1 100%; margin: 0; text-align: right; }
 
 .toast {
   position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 150;
