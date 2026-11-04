@@ -1240,3 +1240,79 @@ label.us-row-title { cursor: pointer; }
   .us-dlg input.us-range { width: 130px; }
   .us-copy { flex-wrap: wrap; }
 }
+
+/* ===== motion: enter / exit animations (the "motion" section at the end of app.js does the rest) ===== */
+:root {
+  --m-in: 180ms; --m-in-big: 220ms; --m-out: 130ms; --m-out-big: 160ms; --m-quick: 110ms; --m-move: 1;
+  --m-ease: cubic-bezier(.2, .8, .2, 1); --m-ease-in: cubic-bezier(.4, 0, 1, 1);
+}
+/* reduce motion (Appearance > Animations, or the system setting): nothing moves or scales, only a short fade */
+html.reduce-motion { --m-in: 90ms; --m-in-big: 90ms; --m-out: 80ms; --m-out-big: 80ms; --m-quick: 0ms; --m-move: 0; }
+@media (prefers-reduced-motion: reduce) {
+  html:not(.full-motion) { --m-in: 90ms; --m-in-big: 90ms; --m-out: 80ms; --m-out-big: 80ms; --m-quick: 0ms; --m-move: 0; }
+}
+
+/* a dialog that has just closed, fading out where it was: already closed for the app, inert, clicks go through */
+dialog[data-m-ghost]:not([open]) {
+  display: var(--mg-d, block) !important; position: fixed !important; inset: auto !important;
+  left: var(--mg-l) !important; top: var(--mg-t) !important; width: var(--mg-w) !important; height: var(--mg-h) !important;
+  min-width: 0 !important; min-height: 0 !important; max-width: none !important; max-height: none !important; margin: 0 !important;
+  box-sizing: border-box !important; overflow-x: var(--mg-ox, hidden) !important; overflow-y: var(--mg-oy, hidden) !important;
+  z-index: 2147483646; pointer-events: none !important;
+}
+.m-bd-ghost { position: fixed; inset: 0; z-index: 2147483645; pointer-events: none; }
+@keyframes m-fade-in { from { opacity: 0; } }
+dialog[data-m-in]::backdrop { animation: m-fade-in var(--m-in) var(--m-ease); }
+
+/* the image viewer: its dark background on a layer of its own, so it can fade while the picture zooms */
+.viewer { background: none; }
+.viewer::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(0,0,0,.85); }
+
+/* the toast is animated from app.js (a CSS transition would win over it) */
+.toast { transition: none; }
+
+/* things that toggle `hidden`: in with @starting-style, out by keeping display a moment (allow-discrete).
+   Only after the first screen is up (html.m-ready), so nothing animates on page load. */
+.mention-pop { transform-origin: 0 100%; }
+html.m-ready .mention-pop:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), scale var(--m-in) var(--m-ease); }
+html.m-ready .mention-pop[hidden] {
+  opacity: 0; scale: .96; pointer-events: none; interactivity: inert;
+  transition: opacity var(--m-out) var(--m-ease-in), scale var(--m-out) var(--m-ease-in), display var(--m-out) allow-discrete;
+}
+@starting-style { html.m-ready .mention-pop:not([hidden]) { opacity: 0; scale: .96; } }
+
+html.m-ready .jump:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), translate var(--m-in) var(--m-ease); }
+html.m-ready .jump[hidden] {
+  opacity: 0; translate: 0 8px; pointer-events: none; interactivity: inert;
+  transition: opacity var(--m-out) var(--m-ease-in), translate var(--m-out) var(--m-ease-in), display var(--m-out) allow-discrete;
+}
+@starting-style { html.m-ready .jump:not([hidden]) { opacity: 0; translate: 0 8px; } }
+
+/* side panels slide in from their edge */
+html.m-ready .thread-pane:not([hidden]) { transition: opacity var(--m-in-big) var(--m-ease), translate var(--m-in-big) var(--m-ease); }
+@starting-style { html.m-ready .thread-pane:not([hidden]) { opacity: 0; translate: 12px 0; } }
+@media (max-width: 1000px) { /* over the chat: it can also slide out (on a desktop its grid column goes at once) */
+  html.m-ready .thread-pane[hidden] {
+    opacity: 0; translate: 12px 0; pointer-events: none; interactivity: inert;
+    transition: opacity var(--m-out-big) var(--m-ease-in), translate var(--m-out-big) var(--m-ease-in), display var(--m-out-big) allow-discrete;
+  }
+}
+@media (min-width: 1001px) {
+  html.m-ready .members { transition: opacity var(--m-in-big) var(--m-ease), translate var(--m-in-big) var(--m-ease); }
+  @starting-style { html.m-ready .members { opacity: 0; translate: 12px 0; } }
+}
+@media (min-width: 681px) {
+  html.m-ready .side { transition: opacity var(--m-in-big) var(--m-ease), translate var(--m-in-big) var(--m-ease); }
+  @starting-style { html.m-ready .side { opacity: 0; translate: -12px 0; } }
+}
+/* the drawers (members on tablets and phones, channels on phones): same slide, eased in and out */
+@media (max-width: 1000px) {
+  .members { transition: transform var(--m-out-big) var(--m-ease-in); }
+  .app.show-members .members { transition: transform var(--m-in-big) var(--m-ease); }
+}
+@media (max-width: 680px) {
+  .rail, .side { transition: transform var(--m-out-big) var(--m-ease-in); }
+  .app.show-side .rail, .app.show-side .side { transition: transform var(--m-in-big) var(--m-ease); }
+}
+html.m-ready .app.show-side .scrim, html.m-ready .app.show-members .scrim { transition: opacity var(--m-in-big) var(--m-ease); }
+@starting-style { html.m-ready .app.show-side .scrim, html.m-ready .app.show-members .scrim { opacity: 0; } }
