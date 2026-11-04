@@ -1384,6 +1384,11 @@ function sideGroups(s) {
 // Channels (Manage channels): {k:"channel-settings", id, slow: seconds (SLOW_STEPS), ann: bool} (fields left out
 //   stay), and {k:"channel", ..., ann: true} at creation. Kept in g.chans (id -> {slow, ann, ow}), so the
 //   permission history (authAt) has them too.
+// Channel permission overrides (Manage channels): {k:"channel-perms", id, t: "r" (role, "everyone" too) | "m"
+//   (member), tid, a: allowed bits, d: denied bits} (both 0 removes it). Only OW_BITS; nobody but the owner
+//   sets bits they don't have themselves, or touches roles/members at or above their own top role.
+//   Applied in permsIn (chanPerms) in Discord's order: @everyone's override, then all of the member's
+//   role overrides together (deny, then allow), then the member's own override.
 // Server profile: {k:"server-profile", desc}
 // Messages in channels and threads are checked against the state as of their row id (authAt).
 const P = {
@@ -1481,7 +1486,20 @@ function permsIn(a, uid, ch = null, at = a.now ?? Date.now()) {
   if (to && at < to.until) return 0; // timed out: read only
   return p;
 }
-function chanPerms(a, uid, ch, p) { return p; }
+// a channel's type and overrides on top of the server-wide permissions (see channel-perms)
+function chanPerms(a, uid, ch, p) {
+  const c = a.chans && a.chans.get(ch);
+  if (!c) return p;
+  if (c.ann && !(p & (P.MANAGE_SERVER | P.MANAGE_CHANNELS))) p &= ~P.SEND; // announcement: only managers post (unless an override allows)
+  const ev = c.ow.r.get("everyone");
+  if (ev) p = (p & ~ev[1]) | ev[0];
+  let A = 0, D = 0;
+  for (const rid of a.memberRoles.get(uid) || []) { const o = c.ow.r.get(rid); if (o) { A |= o[0]; D |= o[1]; } }
+  p = (p & ~D) | A;
+  const mo = c.ow.m.get(uid);
+  if (mo) p = (p & ~mo[1]) | mo[0];
+  return p;
+}
 function authAt(s, rowId) {
   const h = s.authHist;
   if (!s.g) return LEGACY_AUTH;
@@ -1606,7 +1624,20 @@ function checkChan(s, g, actor, m) {
   }
   return checkOverride(g, actor, m);
 }
-function checkOverride() { return "unknown"; }
+const OW_BITS = P.SEND | P.REACT | P.ATTACH | P.MANAGE_MESSAGES | P.MANAGE_THREADS;
+const OW_INFO = [[P.SEND, "Send messages", "Post in the channel and start threads."], [P.REACT, "Add reactions", ""], [P.ATTACH, "Attach files", ""],
+  [P.MANAGE_MESSAGES, "Manage messages", "Delete others' messages, pin."], [P.MANAGE_THREADS, "Manage threads", "Rename, close and reopen threads."]];
+function checkOverride(g, actor, m) {
+  if (m.t !== "r" && m.t !== "m") return "bad target";
+  if (m.t === "r" ? m.tid !== "everyone" && !g.roles.has(m.tid) : typeof m.tid !== "string" || !UID_RE.test(m.tid)) return "bad target";
+  if (!Number.isInteger(m.a) || !Number.isInteger(m.d) || ((m.a | m.d) & ~OW_BITS) || (m.a & m.d)) return "bad permissions";
+  if (actor === g.owner) return null;
+  if ((m.a | m.d) & ~permsIn(g, actor)) return "can't set permissions they don't have";
+  const top = topPos(g, actor);
+  if (m.t === "r" && m.tid !== "everyone" && rolePos(g, m.tid) >= top) return "role isn't below theirs";
+  if (m.t === "m" && m.tid !== actor && (m.tid === g.owner || topPos(g, m.tid) >= top)) return "member isn't below them";
+  return null;
+}
 // g.chans entries are replaced, never changed in place (snapshots in authHist share them)
 function setChan(g, id, patch) { g.chans.set(id, { slow: 0, ann: false, ow: { r: new Map(), m: new Map() }, ...g.chans.get(id), ...patch }); }
 const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;
@@ -1692,6 +1723,12 @@ function applyGov(s, e, actor) {
       break;
     }
     case "unban": g.bans.delete(m.uid); break;
+    case "channel-perms": {
+      const old = chanOf(g, m.id), ow = { r: new Map(old ? old.ow.r : []), m: new Map(old ? old.ow.m : []) }, map = m.t === "r" ? ow.r : ow.m;
+      if (m.a || m.d) map.set(m.tid, [m.a, m.d]); else map.delete(m.tid);
+      setChan(g, m.id, { ow });
+      break;
+    }
     case "channel-settings": {
       const patch = {};
       if ("slow" in m) patch.slow = m.slow;
@@ -1759,6 +1796,11 @@ function describeMeta(s, m) {
     case "channel-category": return `moved ${ch(m.id)} ${typeof m.cat === "string" ? "to " + cat(m.cat) : "out of its category"}`;
     case "channel-mode": return `made ${ch(m.id)} ${(MODE_INFO[m.mode] || MODE_INFO.normal).label.toLowerCase()}`;
     case "claim": return "claimed ownership of the server";
+    case "channel-perms": {
+      const who = m.t === "r" ? (m.tid === "everyone" ? "@everyone" : role(m.tid)) : nameOf(s, m.tid);
+      const bits = (x) => OW_INFO.filter(([b]) => x & b).map(([, l]) => l.toLowerCase()).join(", ");
+      return `changed ${who}'s permissions in ${ch(m.id)}` + (m.a ? `: allowed ${bits(m.a)}` : "") + (m.d ? `${m.a ? "," : ":"} denied ${bits(m.d)}` : "") + (!m.a && !m.d ? " back to the default" : "");
+    }
     case "channel-settings": {
       const parts = [];
       if ("slow" in m) parts.push(m.slow ? `slowmode ${fmtSlow(m.slow)}` : "slowmode off");
@@ -2102,7 +2144,7 @@ function srvOverview(s, el) {
 const CS = { s: null, chId: null, tab: "overview", target: null, draft: null };
 const CH_TABS = [
   { id: "overview", label: "Overview", render: chOverview },
-  { id: "perms", label: "Permissions", render: (s, el) => chPermsTab(s, el), show: (s) => s.g.secured },
+  { id: "perms", label: "Permissions", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured },
 ];
 function openChannelSettings(s, chId, tab = "overview") {
   if (!s || !s.g || !s.channels.has(chId)) return;
@@ -2179,7 +2221,63 @@ function chOverview(s, el, c) {
     manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
 }
 function chOverviewType() { return null; }
-function chPermsTab(s, el) { el.append(mkEl("p", { class: "muted", text: "…" })); }
+function chPermsTab(s, el, c) {
+  const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() };
+  const manage = iCan(s, P.MANAGE_CHANNELS), owner = isOwner(s), mine = permsIn(g, s.me), top = topPos(g, s.me);
+  const canTarget = (t, tid) => manage && (owner || (t === "r" ? tid === "everyone" || rolePos(g, tid) < top : tid === s.me || (tid !== g.owner && topPos(g, tid) < top)));
+  if (!CS.target) CS.target = { t: "r", tid: "everyone" };
+  const T = CS.target;
+  const label = (t, tid) => (t === "r" ? (tid === "everyone" ? "@everyone" : (g.roles.get(tid) || {}).name || "role") : dispName(s, tid, nameOf(s, tid)));
+  // left: @everyone, then roles and members that have an override
+  const list = mkEl("ul", { class: "role-list" });
+  const item = (t, tid) => {
+    const on = T.t === t && T.tid === tid, r = t === "r" ? g.roles.get(tid) : null;
+    list.append(mkEl("li", { class: on ? "on" : "", tabindex: 0, onclick: () => { CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); }, onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); } },
+      t === "r" ? mkEl("i", { class: "dot", style: `background:${(r && r.color) || "var(--muted)"}` }) : memberAvatar(label(t, tid), tid, "avatar xs", s), mkEl("span", { class: "nm", text: label(t, tid) })));
+  };
+  item("r", "everyone");
+  for (const rid of g.roleOrder) if (ow.r.has(rid) || (T.t === "r" && T.tid === rid)) item("r", rid);
+  for (const uid of new Set([...ow.m.keys(), ...(T.t === "m" ? [T.tid] : [])])) item("m", uid);
+  const add = mkEl("select", { "aria-label": "Add a role or member", disabled: !manage },
+    mkEl("option", { value: "", text: "+ Add a role or member…" }),
+    mkEl("optgroup", { label: "Roles" }, g.roleOrder.filter((rid) => !ow.r.has(rid) && canTarget("r", rid)).map((rid) => mkEl("option", { value: "r:" + rid, text: g.roles.get(rid).name }))),
+    mkEl("optgroup", { label: "Members" }, rosterAll(s).filter((m) => !ow.m.has(m.uid) && canTarget("m", m.uid)).map((m) => mkEl("option", { value: "m:" + m.uid, text: `${dispName(s, m.uid, m.name)} ${uidTag(m.uid)}` }))));
+  add.onchange = () => { if (!add.value) return; const [t, tid] = [add.value.slice(0, 1), add.value.slice(2)]; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); };
+  const left = mkEl("div", { class: "role-col" }, list, add,
+    mkEl("button", { type: "button", text: "🔒 Make read-only", disabled: !manage, title: "@everyone: deny Send messages", onclick: () => setOverride(s, c, "r", "everyone", ((ow.r.get("everyone") || [0, 0])[0]) & ~P.SEND, ((ow.r.get("everyone") || [0, 0])[1]) | P.SEND) }));
+  // right: the target's override, three states per permission
+  const cur0 = (T.t === "r" ? ow.r : ow.m).get(T.tid) || [0, 0];
+  if (!CS.draft || CS.draft.key !== T.t + T.tid) CS.draft = { key: T.t + T.tid, a: cur0[0], d: cur0[1] };
+  const d = CS.draft, editable = canTarget(T.t, T.tid);
+  const rows = mkEl("div", { class: "perm-list" });
+  for (const [bit, name, hint] of OW_INFO) {
+    const state = d.a & bit ? "allow" : d.d & bit ? "deny" : "inherit";
+    const settable = editable && (owner || (mine & bit));
+    const btn = (st, txt, title) => mkEl("button", { type: "button", class: "tri " + st + (state === st ? " on" : ""), text: txt, title, "aria-label": title + ": " + name, "aria-pressed": String(state === st), disabled: !settable,
+      onclick: () => { d.a &= ~bit; d.d &= ~bit; if (st === "allow") d.a |= bit; if (st === "deny") d.d |= bit; renderChannelSettings(); } });
+    rows.append(mkEl("div", { class: "perm" }, mkEl("span", {}, mkEl("b", { text: name }), hint ? mkEl("small", { class: "muted", text: hint }) : null),
+      mkEl("span", { class: "tri-group", role: "group" }, btn("deny", "✕", "Deny"), btn("inherit", "/", "Default"), btn("allow", "✓", "Allow"))));
+  }
+  const box = mkEl("div", { class: "role-edit" },
+    mkEl("h3", { text: label(T.t, T.tid) + " in #" + c.name }),
+    mkEl("p", { class: "muted", text: T.t === "r" && T.tid === "everyone" ? "Changes everybody's permissions in this channel. Role and member overrides below win over this." : "Wins over @everyone here. A member's own override wins over their roles'." }),
+    !editable ? mkEl("p", { class: "muted", text: manage ? "That role or member isn't below your top role." : "You need Manage channels to change permissions." }) : null,
+    rows,
+    editable && mkEl("div", { class: "row end sticky" },
+      !(T.t === "r" && T.tid === "everyone") && (cur0[0] || cur0[1]) && mkEl("button", { type: "button", class: "ghost danger-text", text: "Remove override", onclick: () => setOverride(s, c, T.t, T.tid, 0, 0) }),
+      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { CS.draft = null; renderChannelSettings(); } }),
+      mkEl("button", { type: "button", class: "primary", text: "Save changes", onclick: () => setOverride(s, c, T.t, T.tid, d.a, d.d) })));
+  el.append(mkEl("p", { class: "muted", text: "Per-channel exceptions to the server's roles. Owners and Administrators aren't affected." }), mkEl("div", { class: "roles-grid" }, left, box));
+}
+async function setOverride(s, c, t, tid, a, d) {
+  try {
+    await sendMeta(s, { k: "channel-perms", id: c.id, t, tid, a, d });
+    const now = ((chanOf(s.g, c.id) || { ow: { r: new Map(), m: new Map() } }).ow[t].get(tid)) || [0, 0];
+    toast(now[0] === a && now[1] === d ? "Permissions saved" : "Not allowed: that change was ignored");
+  } catch (e) { console.error(e); toast("Couldn't save"); }
+  CS.draft = null;
+  renderChannelSettings();
+}
 
 function srvInvites(s, el) {
   el.append(srvCard("Invite link",
@@ -4574,7 +4672,7 @@ function openMenu(x, y, items, owner) {
 function messageMenu(s, m, x, y) {
   if (m.local) return localMenu(s, m, x, y);
   const mine = m.s === s.me;
-  const mod = !!s.g && s.g.secured && iCan(s, P.MANAGE_MESSAGES);
+  const mod = !!s.g && s.g.secured && iCan(s, P.MANAGE_MESSAGES, m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : s.current);
   const owner = (m.th ? $("threadLog") : $("log")).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`);
   const thread = m.th ? null : threadOf(s, m.id);
   const link = menuLink, gifImg = menuGif;
@@ -5154,6 +5252,8 @@ async function sendEvent(s, chId, payload) {
 
 async function react(s, m, e) {
   if (myTimeout(s)) return toast(`You're timed out until ${fmtUntilShort(myTimeout(s).until)}`);
+  const rch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : s.current;
+  if (s.g && s.g.secured && !iCan(s, P.REACT, rch)) return toast("You can't add reactions in this channel");
   const who = m.reacts && m.reacts.get(e);
   const on = !(who && (who.has(s.me) || who.has(s.lme)));
   try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); }
@@ -5356,6 +5456,7 @@ async function submitComposer(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !S.attach.length) return;
+  if (S.attach.length && s.g.secured && !iCan(s, P.ATTACH, s.current)) throw new Error("You don't have permission to attach files in this channel");
   const wait = slowLeft(s, s.current);
   if (wait) throw new Error(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   lastSent.set(s.current, Date.now());
@@ -8485,7 +8586,7 @@ async function main() {
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { console.error(err); toast(/upload|set up|too many messages|slowmode/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { console.error(err); toast(/upload|set up|too many messages|slowmode|permission/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
