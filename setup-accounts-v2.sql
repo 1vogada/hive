@@ -146,7 +146,36 @@ begin
   return json_build_object('ok', true);
 end $$;
 
--- Forgot the password (version 2 accounts): the browser derives rc auth from the recovery code,
+-- Recovery, step 1 (version 2 accounts): the wrapped vault for someone who knows the recovery code.
+-- Recovering needs the vault key BEFORE the new secrets can be set: the browser unwraps it with the
+-- code's rc vault key and wraps it again under the new password and new code (step 2 below).
+-- Checks rc auth like a password (failed tries count, lockout). Changes nothing else.
+-- Returns {vault} (null when the account has none) or {error}.
+create or replace function public.hive_recover_vault(p_username text, p_rc_auth text) returns json
+language plpgsql volatile security definer set search_path = '' as $$
+declare
+  v_name text := lower(btrim(coalesce(p_username, '')));
+  u public.hive_users;
+begin
+  select * into u from public.hive_users where username = v_name for update;
+  if not found then
+    perform extensions.crypt(coalesce(p_rc_auth, ''), extensions.gen_salt('bf', 10)); -- same time as a real check
+    return json_build_object('error', 'Wrong username or recovery code.');
+  end if;
+  if u.kdf <> 2 then
+    raise exception 'This account still uses the old sign-in. Please reload the page and try again.';
+  end if;
+  if u.locked_until > now() then
+    return json_build_object('error', public.hive__locked_msg(u.locked_until));
+  end if;
+  if u.recovery_hash <> extensions.crypt(coalesce(p_rc_auth, ''), u.recovery_hash) then
+    return json_build_object('error', public.hive__fail(u.id, 'Wrong username or recovery code.'));
+  end if;
+  update public.hive_users set failed_count = 0, locked_until = null where id = u.id;
+  return json_build_object('vault', (select value from public.hive_user_data where user_id = u.id and key = 'vault'));
+end $$;
+
+-- Recovery, step 2 / forgot the password (version 2 accounts): the browser derives rc auth from the recovery code,
 -- and sends auth for the new password plus rc auth of a NEW recovery code it made (the old code
 -- stops working). p_vault is the vault key wrapped again under both new secrets; it is stored in
 -- the same transaction, so the vault and the hashes can't get out of step.
@@ -221,11 +250,13 @@ revoke all on function
   public.hive__check_auth(text), public.hive__check_vault(jsonb), public.hive__put(uuid, text, jsonb),
   public.hive_kdf(text), public.hive_signup_v2(text, text, text, jsonb),
   public.hive_upgrade_kdf(text, text, text, text, jsonb),
-  public.hive_recover_v2(text, text, text, text, jsonb), public.hive_change_auth(text, text, text, jsonb)
+  public.hive_recover_vault(text, text), public.hive_recover_v2(text, text, text, text, jsonb),
+  public.hive_change_auth(text, text, text, jsonb)
 from public, anon, authenticated;
 
 grant execute on function
   public.hive_kdf(text), public.hive_signup_v2(text, text, text, jsonb),
   public.hive_upgrade_kdf(text, text, text, text, jsonb),
-  public.hive_recover_v2(text, text, text, text, jsonb), public.hive_change_auth(text, text, text, jsonb)
+  public.hive_recover_vault(text, text), public.hive_recover_v2(text, text, text, text, jsonb),
+  public.hive_change_auth(text, text, text, jsonb)
 to anon;
