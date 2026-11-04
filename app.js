@@ -72,6 +72,8 @@ const store = {
 };
 function toast(text) {
   const t = $("toast");
+  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+  if (t.parentNode !== host) host.append(t);
   t.textContent = text;
   t.classList.add("show");
   clearTimeout(toast.timer);
@@ -3288,9 +3290,10 @@ async function customBuffer() {
   customBufSrc = src;
   return customBuf;
 }
-async function ding(force) {
+// which: play this sound instead of the chosen one (the ▶ previews in settings)
+async function ding(force, which) {
   if ((!S.sound && !force) || !audio || audio.state !== "running") return;
-  const name = soundPref.name, vol = soundPref.vol;
+  const name = SOUNDS[which] ? which : soundPref.name, vol = soundPref.vol;
   try {
     const out = audio.createGain();
     out.gain.value = vol;
@@ -3318,27 +3321,39 @@ async function ding(force) {
     }
   } catch (e) { console.error(e); }
 }
+// the setters behind the sound menu and Settings → Sounds
+function previewSound(k) { unlockAudio(); setTimeout(() => ding(true, k), 50); }
+function setSoundOn(on) {
+  S.sound = on; store.set("hive-sound", on ? "1" : "0"); unlockAudio();
+  if (on) setTimeout(() => ding(), 50);
+  toast(on ? "Sound on" : "Sound off");
+}
+// false when it's "custom" without an uploaded sound (then upload one first)
+function setSoundName(k) {
+  if (!SOUNDS[k] || (k === "custom" && !store.get("hive-sound-custom"))) return false;
+  store.set("hive-sound-name", k); previewSound(k);
+  toast("Notification sound: " + SOUNDS[k].label.replace("…", ""));
+  return true;
+}
+function setSoundVol(v) { store.set("hive-sound-vol", String(Math.min(1, Math.max(0, v)))); previewSound(); }
 function soundMenu(x, y) {
   const name = soundPref.name, vol = Math.round(soundPref.vol * 100);
-  const pick = (k) => () => {
-    if (k === "custom" && !store.get("hive-sound-custom")) return uploadSound();
-    store.set("hive-sound-name", k); unlockAudio(); setTimeout(() => ding(true), 50);
-    toast("Notification sound: " + SOUNDS[k].label.replace("…", ""));
-  };
+  const pick = (k) => () => { if (!setSoundName(k)) uploadSound(); };
   openMenu(x, y, [
     { title: "Notification sound" },
-    { label: S.sound ? "Sounds on" : "Sounds off", icon: S.sound ? "🔊" : "🔈", run: () => { S.sound = !S.sound; store.set("hive-sound", S.sound ? "1" : "0"); unlockAudio(); if (S.sound) setTimeout(() => ding(), 50); toast(S.sound ? "Sound on" : "Sound off"); } },
+    { label: S.sound ? "Sounds on" : "Sounds off", icon: S.sound ? "🔊" : "🔈", run: () => setSoundOn(!S.sound) },
     "-",
     ...Object.entries(SOUNDS).map(([k, d]) => ({ label: (name === k ? "✓ " : "   ") + d.label, icon: k === "custom" ? "📁" : "♪", run: pick(k) })),
     store.get("hive-sound-custom") && { label: "Upload a different sound…", icon: "⤒", run: uploadSound },
     "-",
     { title: `Volume ${vol}%` },
-    ...[25, 50, 75, 100].map((v) => ({ label: (vol === v ? "✓ " : "   ") + v + "%", icon: "", run: () => { store.set("hive-sound-vol", String(v / 100)); unlockAudio(); setTimeout(() => ding(true), 50); } })),
-    { label: "Play it", icon: "▶", run: () => { unlockAudio(); setTimeout(() => ding(true), 50); } },
+    ...[25, 50, 75, 100].map((v) => ({ label: (vol === v ? "✓ " : "   ") + v + "%", icon: "", run: () => setSoundVol(v / 100) })),
+    { label: "Play it", icon: "▶", run: () => previewSound() },
   ]);
 }
-// your own sound: a short audio file (mp3/ogg/wav, max 400 KB), kept in this browser only
-function uploadSound() {
+// your own sound: a short audio file (mp3/ogg/wav, max 400 KB), kept in this browser only.
+// after: called once it is set
+function uploadSound(after) {
   const inp = document.createElement("input");
   inp.type = "file"; inp.accept = "audio/*";
   inp.onchange = () => {
@@ -3356,6 +3371,7 @@ function uploadSound() {
         customBuf = null;
         toast("Your sound is set (kept in this browser only)");
         setTimeout(() => ding(true), 50);
+        if (after) after();
       } catch { toast("That file isn't a sound this browser can play"); }
     };
     rd.readAsDataURL(f);
@@ -3372,6 +3388,14 @@ function applyTheme() {
   const dark = S.theme === "dark" || (S.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.querySelector('meta[name="theme-color"]').content = dark ? "#17150f" : "#f6f4ef";
 }
+function setTheme(v) {
+  if (!["system", "dark", "light"].includes(v)) return;
+  S.theme = v; store.set("hive-theme", v); applyTheme();
+}
+function setEmojiStyle(k) {
+  if (!PACK_KEYS.has(k)) return;
+  S.emoji = k; store.set("hive-emoji", k); renderLog({ keep: true });
+}
 function setEmojiMine(on) {
   S.emojiMine = on;
   store.set("hive-emoji-mode", on ? "mine" : "sender");
@@ -3380,7 +3404,7 @@ function setEmojiMine(on) {
 }
 function settingsMenu(x, y) {
   const notif = "Notification" in window ? Notification.permission : "none";
-  const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => { S.theme = v; store.set("hive-theme", v); applyTheme(); } });
+  const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => setTheme(v) });
   openMenu(x, y, [
     { title: S.name || "You" },
     { label: "Change my name", icon: "✎", run: editName },
@@ -3391,7 +3415,7 @@ function settingsMenu(x, y) {
     { title: "Emoji style" },
     ...Object.entries(EMOJI_PACKS).map(([k, p]) => ({
       label: (S.emoji === k ? "✓ " : "   ") + p.label, icon: k === "apple" ? "🍏" : k === "twitter" ? "🎮" : "🙂",
-      run: () => { S.emoji = k; store.set("hive-emoji", k); renderLog({ keep: true }); toast("Emoji style: " + p.label); },
+      run: () => { setEmojiStyle(k); toast("Emoji style: " + p.label); },
     })),
     { title: "Other people's emoji" },
     { label: (S.emojiMine ? "   " : "✓ ") + "Show emoji as each sender chose", icon: "👥", run: () => setEmojiMine(false) },
@@ -6287,6 +6311,12 @@ function setCustom(cs) {
   savePrefs();
   refreshStatus(true);
 }
+// "Clear after" choice (CS_EXPIRY key) → until (ms, 0 = never)
+function csUntil(key) {
+  const opt = CS_EXPIRY.find((o) => o[0] === key) || CS_EXPIRY[0];
+  if (opt[0] === "today") { const d = new Date(); d.setHours(24, 0, 0, 0); return d.getTime(); }
+  return opt[2] ? Date.now() + opt[2] : 0;
+}
 function customStatusDialog() {
   const dlg = cfDialog("dlgStatus");
   const c = prefs.custom || { t: "", e: "", until: 0 };
@@ -6319,11 +6349,7 @@ function customStatusDialog() {
     const em = ev ? oneEmoji(ev) : "";
     if (ev && !em) { err.textContent = "Use a single emoji (or leave it empty)."; err.hidden = false; return; }
     if (!em && !clean(text.value, 80)) { setCustom(null); dlg.close(); return; }
-    const opt = CS_EXPIRY.find((o) => o[0] === sel.value);
-    let until = 0;
-    if (opt[0] === "today") { const d = new Date(); d.setHours(24, 0, 0, 0); until = d.getTime(); }
-    else if (opt[2]) until = Date.now() + opt[2];
-    setCustom({ t: text.value, e: em || "", until });
+    setCustom({ t: text.value, e: em || "", until: csUntil(sel.value) });
     dlg.close();
     toast("Custom status set");
   };
@@ -6425,6 +6451,13 @@ function highlightKeywords(el) {
   }
   return hit;
 }
+// text: words or phrases, one per line (or comma separated); saves prefs and redraws the highlights
+function setKeywords(text) {
+  prefs.keywords = normPrefs({ keywords: String(text).split(/\n|,/) }).keywords;
+  savePrefs();
+  renderLog({ keep: true });
+  toast(prefs.keywords.length ? `${prefs.keywords.length} keyword alert${prefs.keywords.length > 1 ? "s" : ""} saved` : "Notification settings saved");
+}
 function notifDialog() {
   const dlg = cfDialog("dlgNotif");
   const kw = elt("textarea", { className: "cf-text", rows: 5, value: prefs.keywords.join("\n"), placeholder: "release\nbeekeeping\nmy nickname" });
@@ -6442,12 +6475,9 @@ function notifDialog() {
     elt("div", { className: "row end" }, cancel, save));
   form.onsubmit = (e) => {
     e.preventDefault();
-    prefs.keywords = normPrefs({ keywords: kw.value.split(/\n|,/) }).keywords;
     prefs.dndImportant = imp.checked;
-    savePrefs();
+    setKeywords(kw.value);
     dlg.close();
-    renderLog({ keep: true });
-    toast(prefs.keywords.length ? `${prefs.keywords.length} keyword alert${prefs.keywords.length > 1 ? "s" : ""} saved` : "Notification settings saved");
   };
   dlg.append(form);
   dlg.showModal();
@@ -6833,9 +6863,7 @@ const SHORTCUTS = [
   ["Tab or Enter", "Pick the highlighted @mention or :emoji:"],
   ["Ctrl + /", "This list"],
 ];
-function shortcutSheet() {
-  closeMenu();
-  const dlg = cfDialog("dlgKeys");
+function shortcutTable() {
   const mac = /Mac|iPhone|iPad/.test(navigator.platform || "");
   const tbl = elt("table", { className: "keys" });
   for (const [k, what] of SHORTCUTS) {
@@ -6845,6 +6873,12 @@ function shortcutSheet() {
     if (note) kbd.append(elt("span", { className: "k-note", textContent: note }));
     tbl.append(elt("tr", {}, kbd, elt("td", { textContent: what })));
   }
+  return tbl;
+}
+function shortcutSheet() {
+  closeMenu();
+  const dlg = cfDialog("dlgKeys");
+  const tbl = shortcutTable();
   const ok = elt("button", { className: "primary", type: "button", textContent: "Close" });
   ok.onclick = () => dlg.close();
   dlg.append(elt("h3", { textContent: "Keyboard shortcuts" }), tbl, elt("div", { className: "row end" }, ok));
@@ -6892,6 +6926,8 @@ function applyLook() {
   root.classList.toggle("reduce-motion", L.motion === "reduce");
   root.classList.toggle("full-motion", L.motion === "full");
 }
+function setLook(k, v) { prefs.look[k] = v; savePrefs(); applyLook(); }
+function resetLook() { prefs.look = { ...LOOK_DEFAULT }; savePrefs(); applyLook(); }
 function appearanceDialog() {
   const dlg = cfDialog("dlgLook");
   const field = (label, ctl, extra) => elt("label", { className: "cf-field" }, elt("span", { textContent: label }), elt("span", { className: "cf-ctl" }, ctl, extra));
@@ -6909,9 +6945,9 @@ function appearanceDialog() {
     r.oninput = () => { out.textContent = r.value + "px"; onchange(+r.value); };
     return [r, out];
   };
-  const look = (k, v) => { prefs.look[k] = v; savePrefs(); applyLook(); };
-  const theme = select([["system", "Match my system"], ["dark", "Dark"], ["light", "Light"]], S.theme, (v) => { S.theme = v; store.set("hive-theme", v); applyTheme(); });
-  const emoji = select(Object.entries(EMOJI_PACKS).map(([k, p]) => [k, p.label]), S.emoji, (v) => { S.emoji = v; store.set("hive-emoji", v); renderLog({ keep: true }); });
+  const look = setLook;
+  const theme = select([["system", "Match my system"], ["dark", "Dark"], ["light", "Light"]], S.theme, setTheme);
+  const emoji = select(Object.entries(EMOJI_PACKS).map(([k, p]) => [k, p.label]), S.emoji, setEmojiStyle);
   const mine = check(S.emojiMine, (on) => setEmojiMine(on));
   const compact = check(prefs.look.compact, (on) => look("compact", on));
   const [font, fontOut] = range(12, 20, prefs.look.font, (v) => look("font", v));
@@ -6920,7 +6956,7 @@ function appearanceDialog() {
   const done = elt("button", { className: "primary", type: "button", textContent: "Done" });
   const reset = elt("button", { className: "ghost", type: "button", textContent: "Reset layout" });
   done.onclick = () => dlg.close();
-  reset.onclick = () => { prefs.look = { ...LOOK_DEFAULT }; savePrefs(); applyLook(); appearanceDialog(); };
+  reset.onclick = () => { resetLook(); appearanceDialog(); };
   dlg.append(
     elt("h3", { textContent: "Appearance" }),
     field("Theme", theme),
