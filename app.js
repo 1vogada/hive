@@ -157,6 +157,7 @@ function supabaseConn(serverId, me, h) {
       h.presence(list);
     })
     .on("broadcast", { event: "typing" }, ({ payload }) => h.typing(payload))
+    .on("broadcast", { event: "ack" }, ({ payload }) => h.ack && h.ack(payload))
     .subscribe((status) => {
       live = status === "SUBSCRIBED";
       h.status(status);
@@ -186,6 +187,7 @@ function supabaseConn(serverId, me, h) {
     },
     track(iv, ct) { tracked = { iv, ct }; if (live) ch.track(tracked).catch(() => {}); },
     typing(iv, ct) { if (live) ch.send({ type: "broadcast", event: "typing", payload: { iv, ct } }).catch(() => {}); },
+    ack(iv, ct) { if (live) ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); },
     async upload(path, bytes, type) {
       const { error } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type, upsert: false });
       if (error) throw error;
@@ -231,6 +233,7 @@ function demoConn(serverId, me, h) {
     if (m.type === "file") files.set(m.path, m.bytes);
     else if (m.type === "row") h.row(m.row);
     else if (m.type === "typing") h.typing(m.payload);
+    else if (m.type === "ack") { if (h.ack) h.ack(m.payload); }
     else if (m.type === "here") { const fresh = !peers.has(m.key); peers.set(m.key, { iv: m.iv, ct: m.ct, at: Date.now() }); emitPresence(); if (fresh) announce(); }
     else if (m.type === "bye") { peers.delete(m.key); emitPresence(); }
   };
@@ -255,6 +258,7 @@ function demoConn(serverId, me, h) {
     },
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
+    ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); },
     async upload(path, bytes) { files.set(path, bytes); bc.postMessage({ type: "file", path, bytes }); },
     fileUrl() { return null; },
     async download(path) { if (!files.has(path)) throw new Error("not in this tab"); return files.get(path); },
@@ -1028,20 +1032,21 @@ function openGifs() {
     input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeGifs(); $("text").focus(); } });
     run();
   }
-  $("composer").append(panel);
+  (S.gifThread && curThread() ? $("tComposer") : $("composer")).append(panel);
   applySize();
   if (providers.length && on.size) input.focus();
   gifFavs.load(); // pick up favorites added on another device
 }
 async function sendGif(url) {
+  if (S.gifThread && curThread()) return sendThreadGif(url);
   const s = cur();
   if (!s || !s.current || !GIF_HOST.test(url)) return;
   if (!(await ensureName())) return;
   try {
     const payload = { k: "msg", t: url };
     if (S.compose && S.compose.mode === "reply") payload.re = S.compose.id;
-    await sendEvent(s, s.current, payload);
     setCompose(null);
+    sendOptimistic(s, { chId: s.current }, payload);
   } catch (e) { console.error(e); toast("Couldn't send the GIF"); }
 }
 // GIF links in a message become inline GIFs; a message that is only a GIF link hides the link
@@ -1100,7 +1105,8 @@ async function addServer(secret, cachedName) {
     row: (row) => enqueue(s, () => handleRow(s, row, true)),
     presence: (list) => onPresence(s, list),
     typing: (p) => onTyping(s, p),
-    status: (st) => { s.status = st; if (st === "SUBSCRIBED") catchUp(s); renderStatus(); },
+    ack: (p) => onAck(s, p),
+    status: (st) => { s.status = st; if (st === "SUBSCRIBED") { catchUp(s); catchUpThreads(s); } renderStatus(); },
   };
   s.conn = DEMO ? demoConn(s.id, me, handlers) : supabaseConn(s.id, me, handlers);
   trackMe(s);
@@ -1128,6 +1134,8 @@ async function createServer(name) {
 }
 
 function leaveServer(s) {
+  if (T.s === s) closeThread();
+  store.del(rememberKey(s));
   s.conn.close();
   S.servers.delete(s.id);
   S.order = S.order.filter((id) => id !== s.id);
@@ -1156,6 +1164,7 @@ async function applyMeta(s, m) {
     if (typeof m.id !== "string" || s.channels.has(m.id)) return;
     const room = await s.roomFor(m.id);
     s.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true });
+    setChannelMode(s.channels.get(m.id), m.mode);
     s.created.push(m.id);
     if (typeof m.cat === "string") s.chCat.set(m.id, m.cat);
     sortChannels(s);
@@ -1200,6 +1209,10 @@ async function applyMeta(s, m) {
   } else if (m.k === "channel-category") { // {k:"channel-category", id, cat: category id | null}
     if (typeof m.id !== "string") return;
     if (typeof m.cat === "string") s.chCat.set(m.id, m.cat); else s.chCat.delete(m.id);
+  } else if (m.k === "channel-mode") { // {k:"channel-mode", id, mode: "normal"|"silent"|"important"}: the latest one wins
+    if (canManageChannel(s, m.by)) setChannelMode(s.channels.get(m.id), m.mode);
+  } else if (m.k === "server-setting") { // {k:"server-setting", key, value}: latest wins, unknown keys ignored
+    if (canManageServer(s, m.by)) applyServerSetting(s, m.key, m.value);
   }
 }
 
@@ -1271,8 +1284,10 @@ async function handleRow(s, row, live) {
     return;
   }
 
+  if (await threadRow(s, row, live)) return; // a thread's own room
+
   const chId = s.rooms.get(row.room);
-  if (!chId) { // channel not known yet, keep it for when it shows up
+  if (!chId) { // channel (or thread) not known yet, keep it for when it shows up
     const list = s.pending.get(row.room) || [];
     if (list.length < 300) list.push(row);
     s.pending.set(row.room, list);
@@ -1311,6 +1326,7 @@ async function handleRow(s, row, live) {
       sl: p.sl === true, // sent with /silent: no notification or sound for anyone
       im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
     };
+    if (adoptLocal(s, box, msg, p.cn)) return; // my own message that was already showing as "sending"
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
     const fx = box.pendingFx.get(id);
@@ -1319,6 +1335,7 @@ async function handleRow(s, row, live) {
     const mine = msg.s === s.me;
     if (viewing && !box.batch) renderMessage(s, chId, msg);
     if (live && !mine) {
+      queueAck(s, msg.id, "delivered");
       s.typing.delete(msg.s);
       renderTyping();
       if (!viewing || away()) {
@@ -1326,11 +1343,16 @@ async function handleRow(s, row, live) {
         renderRail(); if (S.current === s.id) renderSide();
         updateTitle();
         const mention = mentionsMe(msg.t);
-        // mute silences everything (mentions too) except /important; /silent never notifies
-        if (!msg.sl && (msg.im || (!muted.server(s.id) && !muted.channel(chId)))) { notify(s, chId, msg); ding(); }
+        // /silent or a silent channel: never; /important or an important channel: always; else unless muted
+        if (shouldNotify(s, chId, msg)) { notify(s, chId, msg); ding(); }
       } else if (viewing) markSeen(s, chId);
       if (viewing && !box.batch) bumpJump();
     }
+    return;
+  }
+
+  if (kind === "thread" || kind === "thread-name" || kind === "thread-state") {
+    await threadEvent(s, chId, p, row, viewing && !box.batch);
     return;
   }
 
@@ -1500,19 +1522,20 @@ function updateTitle() {
   const base = s && s.current && s.channels.get(s.current) ? `#${s.channels.get(s.current).name} · ${s.name}` : "Hive";
   document.title = (n ? `(${n}) ` : "") + base;
 }
-async function notify(s, chId, msg) {
+// t: the thread the message is in (null for a channel message)
+async function notify(s, chId, msg, t = null) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const c = s.channels.get(chId);
-  const title = `${msg.n} · #${c ? c.name : "?"} (${s.name})`;
+  const title = t ? `${msg.n} · 🧵 ${t.name} in #${c ? c.name : "?"} (${s.name})` : `${msg.n} · #${c ? c.name : "?"} (${s.name})`;
   const opts = {
     body: snippet(msg, 180),
-    tag: "hive-" + chId, renotify: true, icon: "icon-192.png",
-    data: { server: s.id, channel: chId },
+    tag: t ? "hive-t-" + t.id : "hive-" + chId, renotify: true, icon: "icon-192.png",
+    data: t ? { server: s.id, channel: chId, thread: t.id } : { server: s.id, channel: chId },
   };
   try { if (S.swReg) { await S.swReg.showNotification(title, opts); return; } } catch {}
   try {
     const n = new Notification(title, opts);
-    n.onclick = () => { window.focus(); openServer(s.id, chId); n.close(); };
+    n.onclick = () => { window.focus(); openServer(s.id, chId).then(() => { if (t) openThread(s, t.id); }); n.close(); };
   } catch {}
 }
 function renderBell() {
@@ -1658,10 +1681,12 @@ async function shrinkImage(file) {
   return new File([blob], (file.name || "image").replace(/\.\w+$/, "") + ".webp", { type: "image/webp" });
 }
 
-async function addFiles(list) {
-  if (!curChannel()) return;
+// toThread: add them to the open thread's composer instead of the channel's
+async function addFiles(list, toThread = false) {
+  if (toThread ? !curThread() : !curChannel()) return;
+  const into = toThread ? T.attach : S.attach;
   for (const original of list) {
-    if (S.attach.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
+    if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
     let f = original;
     try { f = await shrinkImage(original); } catch {}
     if (f.size > MAX_FILE) { toast(`${original.name || "That file"} is over 10 MB`); continue; }
@@ -1671,8 +1696,9 @@ async function addFiles(list) {
       a.url = URL.createObjectURL(f);
       try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
     }
-    S.attach.push(a);
+    into.push(a);
   }
+  if (toThread) { renderTray($("tTray"), T.attach); $("tText").focus(); return; }
   renderTray();
   $("text").focus();
 }
@@ -1681,24 +1707,23 @@ function clearAttach() {
   S.attach = [];
   renderTray();
 }
-function renderTray() {
-  const tray = $("tray");
+function renderTray(tray = $("tray"), list = S.attach) {
   tray.textContent = "";
-  tray.hidden = !S.attach.length;
-  S.attach.forEach((a, i) => {
+  tray.hidden = !list.length;
+  list.forEach((a, i) => {
     const item = document.createElement("div"); item.className = "tray-item";
     if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; item.append(img); }
     else { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.textContent = "📄"; item.append(ico); }
     const nm = document.createElement("div"); nm.className = "tray-name"; nm.textContent = a.name; nm.title = `${a.name} · ${fmtSize(a.size)}`;
     const x = document.createElement("button"); x.className = "tray-x"; x.textContent = "✕"; x.title = "Remove"; x.setAttribute("aria-label", "Remove " + a.name);
-    x.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); S.attach.splice(i, 1); renderTray(); };
+    x.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); list.splice(i, 1); renderTray(tray, list); };
     item.append(nm, x);
     tray.append(item);
   });
 }
-async function uploadAttachments(s, c) {
+async function uploadAttachments(s, c, list = S.attach) {
   const out = [];
-  for (const a of S.attach) {
+  for (const a of list) {
     const path = `${s.id}/${rand(18)}`;
     const bytes = new Uint8Array(await a.file.arrayBuffer());
     const meta = { p: path, name: a.name, type: a.type, size: a.size };
@@ -1863,8 +1888,7 @@ function acceptMention() {
   mention.list = [];
   ta.dispatchEvent(new Event("input"));
 }
-function insertAtCaret(text) {
-  const ta = $("text");
+function insertAtCaret(text, ta = $("text")) {
   const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
   ta.value = ta.value.slice(0, a) + text + ta.value.slice(b);
   ta.setSelectionRange(a + text.length, a + text.length);
@@ -1945,6 +1969,7 @@ function channelRow(s, chId) {
   const h = document.createElement("span"); h.className = "hash"; h.textContent = c.plain ? "🔓" : "#";
   const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
   li.append(h, n);
+  channelRowExtras(s, chId, li, unread); // notification type icon, new-in-a-thread dot
   if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
   const g = document.createElement("button");
   g.className = "icon-btn gear"; g.textContent = "⚙"; g.title = "Channel options"; g.setAttribute("aria-label", "Channel options");
@@ -2239,6 +2264,7 @@ function renderHead() {
   $("composer").hidden = !c;
   if (!c) setCompose(null);
   if (c) $("text").placeholder = `Message ${c.plain ? "🔓" : "#"}${c.name}${c.plain ? " (not encrypted)" : ""}`;
+  renderHeadExtras(s, c);
   updateTitle();
 }
 
@@ -2357,9 +2383,10 @@ function isBot(s, m) {
   return !!(c && c.plain) && (m.s === "claude" || m.s.startsWith("claude-"));
 }
 
-function appendMessage(s, box, m) {
+// logEl: the thread panel's log for thread messages (m.th set), else the channel log
+function appendMessage(s, box, m, logEl) {
   if (m.deleted) return;
-  const log = $("log");
+  const log = logEl || $("log");
   const when = new Date(m.at);
   const prev = log._last;
   if (!prev || new Date(prev.at).toDateString() !== when.toDateString()) {
@@ -2369,7 +2396,7 @@ function appendMessage(s, box, m) {
   }
   const mine = m.s === s.me;
   let newLine = false;
-  if (!log._markerDone && S.marker && S.marker.chId === s.current && S.marker.at && m.at > S.marker.at && !mine) {
+  if (!m.th && !log._markerDone && S.marker && S.marker.chId === s.current && S.marker.at && m.at > S.marker.at && !mine) {
     const nl = document.createElement("div"); nl.className = "new-line"; nl.innerHTML = "<span>new</span>";
     log.append(nl);
     log._markerDone = true;
@@ -2397,7 +2424,7 @@ function appendMessage(s, box, m) {
     sp.textContent = !orig ? "an older message" : orig.deleted ? "deleted message" : snippet(orig, 120);
     if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
     rl.append(b, sp);
-    rl.onclick = () => jumpTo(m.re);
+    rl.onclick = () => jumpTo(m.re, log);
     body.append(rl);
   }
   if (!cont) {
@@ -2441,18 +2468,22 @@ function appendMessage(s, box, m) {
     }
     body.append(rx);
   }
+  if (!m.th) { const t = threadOf(s, m.id); if (t) body.append(threadBar(s, t)); }
 
   const acts = document.createElement("div"); acts.className = "actions";
   const mk = (label, title, fn) => { const b = document.createElement("button"); b.textContent = label; b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); };
   mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
   mk("↩", "Reply", () => startReply(m));
   if (mine && m.t) mk("✎", "Edit", () => startEdit(m));
+  if (!m.th && !threadOf(s, m.id) && canStartThread(s, s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
 
+  if (m.local) localDecorate(s, m, row, body, acts);
   row.append(gutter, body, acts);
   emojify(body); // names, reactions etc.: my style (parts with data-es are already done)
   log.append(row);
   log._last = m;
+  if (mine && !m.local) markDelivery(s, box, log, m);
 }
 
 function renderMessage(s, chId, m) {
@@ -2464,8 +2495,8 @@ function renderMessage(s, chId, m) {
   if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
 }
 
-function jumpTo(id) {
-  const el = $("log").querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
+function jumpTo(id, log = $("log")) {
+  const el = log.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
   if (!el) return toast("That message isn't loaded");
   el.scrollIntoView({ block: "center", behavior: "smooth" });
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
@@ -2538,6 +2569,8 @@ async function openServer(id, chId) {
 }
 
 async function openChannel(s, chId) {
+  const t = curThread();
+  if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
   if (s.current !== chId) setCompose(null);
   s.current = chId;
   store.set("hive-chan-" + s.id, chId);
@@ -2564,7 +2597,9 @@ function markRead(s, chId) {
 }
 
 // ---------- dialogs ----------
-function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null }) {
+// check: label of an optional checkbox; select: {label, options: [[value, label]], value} for an optional
+// drop-down. With either, it resolves to {value, checked, choice} instead of the text.
+function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, select = null }) {
   return new Promise((resolve) => {
     const dlg = $("dlgInput"), f = $("dlgInputField");
     $("dlgInputTitle").textContent = title;
@@ -2574,12 +2609,20 @@ function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 
     $("dlgInputCheckRow").hidden = !check;
     $("dlgInputCheck").checked = false;
     if (check) $("dlgInputCheckText").textContent = check;
+    const sel = $("dlgInputSelect");
+    $("dlgInputSelectRow").hidden = !select;
+    sel.textContent = "";
+    if (select) {
+      $("dlgInputSelectText").textContent = select.label;
+      for (const [v, l] of select.options) { const o = document.createElement("option"); o.value = v; o.textContent = l; sel.append(o); }
+      sel.value = select.value;
+    }
     f.value = value; f.placeholder = placeholder; f.maxLength = max;
     // Resolve straight from the buttons: the dialog's own close event can lag behind.
     let done = false;
     const finish = (v) => {
       if (done) return; done = true; if (dlg.open) dlg.close();
-      resolve(v === null ? null : check ? { value: v, checked: $("dlgInputCheck").checked } : v);
+      resolve(v === null ? null : check || select ? { value: v, checked: $("dlgInputCheck").checked, choice: select ? sel.value : null } : v);
     };
     $("dlgInputCancel").onclick = () => finish(null);
     $("dlgInputForm").onsubmit = (e) => { e.preventDefault(); finish(f.value.trim()); };
@@ -2662,8 +2705,10 @@ function openMenu(x, y, items, owner) {
 }
 
 function messageMenu(s, m, x, y) {
+  if (m.local) return localMenu(s, m, x, y);
   const mine = m.s === s.me;
-  const owner = $("log").querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`);
+  const owner = (m.th ? $("threadLog") : $("log")).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`);
+  const thread = m.th ? null : threadOf(s, m.id);
   const link = menuLink, gifImg = menuGif;
   menuLink = null; menuGif = null;
   // GIF favorites: the GIF that was right-clicked, else every GIF in the message
@@ -2685,15 +2730,17 @@ function messageMenu(s, m, x, y) {
     { emojis: [...QUICK, "…"], pick: (e) => { if (e === "…") { const r = menuEl.getBoundingClientRect(); emojiMenu(s, m, r.left, r.top); return true; } react(s, m, e); } },
     "-",
     { label: "Reply", icon: "↩", run: () => startReply(m) },
+    thread && { label: `Open thread: ${thread.name}`, icon: "🧵", run: () => openThread(s, thread.id) },
+    !m.th && !thread && canStartThread(s, s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
     mine && m.t && { label: "Edit message", icon: "✎", run: () => startEdit(m) },
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
-    { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
+    !m.th && { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
     ...(m.files || []).map((f) => ({ label: `Save ${f.name}`, icon: "⤓", run: () => downloadFile(s, f) })),
     ...favItems,
     link &&{ label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
     link && { label: "Open link", icon: "↗", run: () => window.open(link, "_blank", "noopener,noreferrer") },
-    !mine && { label: `Mention ${m.n}`, icon: "@", run: () => insertMention(m.n) },
-    { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
+    !mine && { label: `Mention ${m.n}`, icon: "@", run: () => insertMention(m.n, !!m.th) },
+    !m.th && { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
     mine && "-",
     mine && { label: "Delete message", icon: "🗑", danger: true, run: () => deleteMessage(s, m) },
   ], owner);
@@ -3056,6 +3103,7 @@ function channelMenu(s, chId, x, y) {
     { title: (c.plain ? "🔓 " : "#") + c.name },
     s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
     { label: isMuted ? "Unmute channel" : "Mute channel", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("c", chId); toast(now ? `#${c.name} muted (only /important messages still notify)` : `#${c.name} unmuted`); renderSide(); } },
+    canManageChannel(s, s.me) && { label: `Notification type: ${MODE_INFO[channelMode(s, chId)].label}…`, icon: MODE_INFO[channelMode(s, chId)].icon || "🔔", run: () => channelModeMenu(s, chId, x, y) },
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
     c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
     "-",
@@ -3116,6 +3164,7 @@ function serverMenuAt(s, x, y) {
     { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
     { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
     { label: isMuted ? "Unmute server" : "Mute server", icon: isMuted ? "🔔" : "🔕", run: () => { const now = muted.toggle("s", s.id); toast(now ? `${s.name} muted (only /important messages still notify)` : `${s.name} unmuted`); renderRail(); } },
+    canManageServer(s, s.me) && { label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}…`, icon: "✓", run: () => receiptsMenu(s, x, y) },
     { label: "Rename server", icon: "✎", run: () => renameServer(s) },
     "-",
     { label: "Leave server", icon: "⎋", danger: true, run: () => leaveFlow(s) },
@@ -3144,7 +3193,7 @@ function contextAt(target, x, y) {
   const s = cur();
   const msgEl = target.closest(".msg");
   if (msgEl && s && s.current) {
-    const m = boxFor(s, s.current).byId.get(msgEl.dataset.id);
+    const m = msgEl.closest("#threadLog") ? threadMsg(msgEl.dataset.id) : boxFor(s, s.current).byId.get(msgEl.dataset.id);
     if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; menuGif = target.closest(".files .gif img"); messageMenu(s, m, x, y); return true; }
   }
   const li = target.closest(".channel-list li");
@@ -3226,13 +3275,17 @@ async function sendEvent(s, chId, payload) {
 async function react(s, m, e) {
   const who = m.reacts && m.reacts.get(e);
   const on = !(who && who.has(s.me));
-  try { await sendEvent(s, s.current, { k: "react", ref: m.id, e, on }); }
+  try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); }
   catch (err) { console.error(err); toast("Couldn't react"); }
 }
 
 async function deleteMessage(s, m) {
   if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete" }))) return;
-  try { await sendEvent(s, s.current, { k: "del", ref: m.id }); if (S.compose && S.compose.id === m.id) setCompose(null); }
+  try {
+    await sendFor(s, m, { k: "del", ref: m.id });
+    if (S.compose && S.compose.id === m.id) setCompose(null);
+    if (T.compose && T.compose.id === m.id) setThreadCompose(null);
+  }
   catch (err) { console.error(err); toast("Couldn't delete"); }
 }
 
@@ -3245,9 +3298,9 @@ function markUnreadFrom(s, m) {
   toast(`Marked ${n} as unread`);
 }
 
-function insertMention(name) {
-  const ta = $("text");
-  if ($("composer").hidden) return;
+function insertMention(name, intoThread = false) {
+  const ta = intoThread ? $("tText") : $("text");
+  if ((intoThread ? $("tComposer") : $("composer")).hidden) return;
   const add = "@" + name + " ";
   const at = ta.selectionStart ?? ta.value.length;
   const before = ta.value.slice(0, at);
@@ -3267,10 +3320,14 @@ function setCompose(state) {
   else { b.textContent = "Editing message"; txt.append(b, " · Esc to cancel"); }
 }
 function startReply(m) {
+  if (m.local) return;
+  if (m.th) return threadStartReply(m);
   setCompose({ mode: "reply", id: m.id, n: m.n });
   $("text").focus();
 }
 function startEdit(m) {
+  if (m.local) return;
+  if (m.th) return threadStartEdit(m);
   setCompose({ mode: "edit", id: m.id, n: m.n, prev: $("text").value });
   const ta = $("text");
   ta.value = m.t;
@@ -3380,6 +3437,7 @@ async function addChannelFlow(s = cur(), plain = false, cat = null) {
     hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page." : "",
     placeholder: plain ? "claude" : "new-channel", value: plain ? "claude" : "", ok: "Create", max: 40,
     check: plain ? null : "Not encrypted, so Claude can read it",
+    select: { label: "Notifications", value: "normal", options: CH_MODES.map((k) => [k, MODE_INFO[k].choice]) },
   });
   if (r === null) return;
   const name = typeof r === "string" ? r : r.value;
@@ -3389,6 +3447,7 @@ async function addChannelFlow(s = cur(), plain = false, cat = null) {
   try {
     const meta = { k: "channel", id, name: channelSlug(name) };
     if (isPlain) meta.plain = true;
+    if (typeof r === "object" && r.choice && r.choice !== "normal" && CH_MODES.includes(r.choice)) meta.mode = r.choice;
     if (cat && s.cats.has(cat)) meta.cat = cat; // older clients ignore this and list it without a category
     await sendMeta(s, meta);
     if (S.current !== s.id) await openServer(s.id, id); else await openChannel(s, id);
@@ -3411,19 +3470,1012 @@ async function submitComposer(text) {
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !S.attach.length) return;
   if (c && c.mode === "reply") payload.re = c.id;
-  if (S.attach.length) {
-    try { payload.f = await uploadAttachments(s, s.channels.get(s.current)); }
-    catch (e) {
-      const msg = String(e && (e.message || e.error) || e);
-      throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
-    }
-  }
-  await sendEvent(s, s.current, payload);
+  // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
+  const files = S.attach.splice(0);
+  for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
+  renderTray();
   setCompose(null);
-  clearAttach();
   S.marker = null;
+  sendOptimistic(s, { chId: s.current }, payload, files);
   markSeen(s, s.current);
 }
+
+// ---------- channel notification types ----------
+// Meta event {k:"channel-mode", id: channel id, mode: "normal"|"silent"|"important"} (the latest one
+// wins); the {k:"channel"} create event may carry `mode` too.
+//   silent:    nothing in the channel notifies or plays a sound (as if every message were /silent);
+//              unread counts still show
+//   important: every message notifies, even when the server or channel is muted (as if every message
+//              were /important); a /silent message in it still stays silent
+const CH_MODES = ["normal", "silent", "important"];
+const MODE_INFO = {
+  normal: { icon: "", label: "Normal", choice: "Normal (mute works as usual)", hint: "" },
+  silent: { icon: "🔕", label: "Silent", choice: "🔕 Silent: never notifies", hint: "Silent channel: messages never notify or play a sound" },
+  important: { icon: "❗", label: "Important", choice: "❗ Important: always notifies, even if muted", hint: "Important channel: every message notifies, even if muted" },
+};
+// Who may change a channel's notification type: everyone for now. Phase 1 checks MANAGE_CHANNELS here.
+function canManageChannel(s, senderId) { return true; }
+function setChannelMode(c, mode) { if (c) c.mode = CH_MODES.includes(mode) ? mode : "normal"; }
+function channelMode(s, chId) { const c = s.channels.get(chId); return c && CH_MODES.includes(c.mode) ? c.mode : "normal"; }
+// Does an incoming message from someone else notify me (notification + sound)? The one place for it:
+//   /silent or a silent channel → never; else /important or an important channel → always, even when
+//   muted; else only when neither the server nor the channel is muted. A thread message also needs me
+//   to be in the thread (participant: started it, posted in it, or @mentioned) unless it's important.
+function shouldNotify(s, chId, msg, { participant = true } = {}) {
+  const mode = channelMode(s, chId);
+  if (msg.sl || mode === "silent") return false;
+  if (msg.im || mode === "important") return true;
+  if (!participant) return false;
+  return !muted.server(s.id) && !muted.channel(chId);
+}
+function channelModeMenu(s, chId, x, y) {
+  const c = s.channels.get(chId);
+  if (!c) return;
+  const now = channelMode(s, chId);
+  openMenu(x, y, [
+    { title: `Notification type for #${c.name}` },
+    ...CH_MODES.map((k) => ({ label: MODE_INFO[k].choice, icon: now === k ? "✓" : "", run: () => setChannelModeFlow(s, chId, k) })),
+  ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
+}
+function setChannelModeFlow(s, chId, mode) {
+  const c = s.channels.get(chId);
+  if (!c || channelMode(s, chId) === mode || !canManageChannel(s, s.me)) return;
+  sendMeta(s, { k: "channel-mode", id: chId, mode })
+    .then(() => toast(`#${c.name}: ${MODE_INFO[mode].choice}`))
+    .catch(() => toast("Couldn't change the notification type"));
+}
+// bits of a sidebar channel row: the notification type icon, and a dot for new messages in its threads
+function channelRowExtras(s, chId, li, unread) {
+  const mode = channelMode(s, chId);
+  if (mode !== "normal") {
+    const i = document.createElement("span"); i.className = "chan-mode"; i.textContent = MODE_INFO[mode].icon; i.title = MODE_INFO[mode].hint;
+    li.append(i);
+  }
+  if (!unread && threadUnreadIn(s, chId)) {
+    const d = document.createElement("span"); d.className = "thread-dot"; d.title = "New messages in a thread";
+    li.append(d);
+  }
+}
+function renderHeadExtras(s, c) {
+  const mode = c ? channelMode(s, c.id) : "normal";
+  const el = $("chanMode");
+  el.hidden = mode === "normal";
+  el.textContent = MODE_INFO[mode].icon;
+  el.title = MODE_INFO[mode].hint;
+  $("threadsBtn").hidden = !c;
+  renderThreadsBtn(s);
+  const t = curThread();
+  if (t && (T.s !== s || !c || t.chId !== c.id || !s.channels.has(t.chId))) closeThread();
+  else if (t) renderThreadHead();
+}
+
+// ---------- threads ----------
+// A thread hangs off one message. Its lifecycle events go in the parent channel's room:
+//   {k:"thread", id, ref: parent message id, name}   start; one thread per message (the earliest wins)
+//   {k:"thread-name", id, name}                       rename (latest wins)
+//   {k:"thread-state", id, closed: true|false}        close / reopen (latest wins)
+// Its messages (msg/edit/del/react, same payloads as in a channel) live in a room of their own, derived
+// from the secret like a channel's: roomFor("thread/" + id), sealed with the server key. Threads of a
+// not-encrypted channel are not encrypted either. Their rows come in over the server's one realtime
+// subscription; handleRow hands them to threadRow by room.
+const T = { s: null, id: null, compose: null, attach: [] }; // the thread open in the side panel
+const THREAD_ID = /^[A-Za-z0-9_-]{8,40}$/;
+const THREAD_NAME_MAX = 100;
+const threadRoom = (s, id) => s.roomFor("thread/" + id);
+const rememberKey = (s) => "hive-threads-" + s.id;
+
+// ---- who may do what with a thread: one function per action, so phase 1 (signed identities, owner,
+// roles) only has to swap the rule. Phase 1 adds MANAGE_THREADS: rename/close/reopen any thread and
+// post in closed ones. Until then it's the person who started the thread (sender id `s` of the
+// {k:"thread"} event). THREADS_OPEN_TO_ALL = true lets anyone do it instead.
+const THREADS_OPEN_TO_ALL = false;
+function canStartThread(s, chId, senderId) { return true; } // phase 1: SEND_MESSAGES / CREATE_THREADS
+function canRenameThread(s, t, senderId) { return THREADS_OPEN_TO_ALL || (!!t && !!senderId && t.starter === senderId); }
+function canCloseThread(s, t, senderId) { return THREADS_OPEN_TO_ALL || (!!t && !!senderId && t.starter === senderId); }
+// Posting in a closed thread is only blocked in the UI for now; phase 1 can enforce it on receive.
+function canPostInThread(s, t, senderId) { return !!t && !t.closed; }
+
+function thr(s) {
+  if (!s.thr) s.thr = { byId: new Map(), byRef: new Map(), rooms: new Map(), early: new Map(), init: null, catching: false };
+  return s.thr;
+}
+function makeThread(s, id, room, chId) {
+  const t = {
+    id, room, chId, ref: null, name: "thread", nameAt: "", closed: false, stateAt: "", starter: null, starterN: "", at: "",
+    stub: true,   // only known from this browser's memory (a thread I'm in), its start event not seen yet
+    lost: false,  // another thread was started on the same message first
+    mine: false,  // I started it or posted in it: its messages notify me
+    unread: 0,
+    box: { rows: [], byId: new Map(), seen: new Set(), pendingFx: new Map(), pins: new Map(), last: null, first: null, loaded: false, more: false, batch: false },
+  };
+  thr(s).byId.set(id, t);
+  thr(s).rooms.set(room, id);
+  return t;
+}
+const threadOf = (s, msgId) => { const t = s.thr && s.thr.byRef.get(msgId); return t && !t.lost && !t.stub ? t : null; };
+const curThread = () => (T.s && T.id && T.s.thr ? T.s.thr.byId.get(T.id) || null : null);
+const threadMsg = (id) => { const t = curThread(); return t ? t.box.byId.get(id) : null; };
+function threadsIn(s, chId) { return s.thr ? [...s.thr.byId.values()].filter((t) => !t.stub && !t.lost && t.chId === chId) : []; }
+function threadUnreadIn(s, chId) { if (s.thr) for (const t of s.thr.byId.values()) if (t.unread && !t.lost && t.chId === chId) return true; return false; }
+function threadCount(t) { let n = 0; for (const m of t.box.rows) if (!m.deleted) n++; return n; }
+function threadLastAt(t) { const r = t.box.rows; for (let i = r.length - 1; i >= 0; i--) if (!r[i].deleted) return r[i].at; return t.at; }
+function fmtAgo(at) {
+  if (!at) return "";
+  const d = Date.now() - new Date(at).getTime();
+  if (d < 60e3) return "just now";
+  if (d < 3600e3) return Math.floor(d / 60e3) + "m ago";
+  if (d < 86400e3) return Math.floor(d / 3600e3) + "h ago";
+  if (d < 7 * 86400e3) return Math.floor(d / 86400e3) + "d ago";
+  return new Date(at).toLocaleDateString();
+}
+
+// Threads I'm in are remembered per server, so their messages can notify me before their channel
+// has been opened in this session (we only learn about threads from the parent channel's history).
+function rememberThread(s, t) {
+  let all = store.json(rememberKey(s), {});
+  if (!all || typeof all !== "object" || Array.isArray(all)) all = {};
+  delete all[t.id];
+  all[t.id] = { c: t.chId, n: t.name };
+  const ids = Object.keys(all);
+  for (const id of ids.slice(0, Math.max(0, ids.length - 300))) delete all[id];
+  store.set(rememberKey(s), JSON.stringify(all));
+}
+function joinThread(s, t) { if (!t.mine) { t.mine = true; rememberThread(s, t); } }
+function initThreads(s) {
+  const st = thr(s);
+  if (!st.init) st.init = (async () => {
+    const all = store.json(rememberKey(s), {});
+    for (const [id, v] of Object.entries(all && typeof all === "object" ? all : {})) {
+      if (!THREAD_ID.test(id) || !v || typeof v.c !== "string" || st.byId.has(id)) continue;
+      const t = makeThread(s, id, await threadRoom(s, id), v.c);
+      t.name = clean(v.n, THREAD_NAME_MAX) || "thread";
+      t.mine = true;
+    }
+  })().catch((e) => console.error(e));
+  return st.init;
+}
+
+// handleRow's hook: true when the row belongs to a thread's room (and was handled)
+async function threadRow(s, row, live) {
+  await initThreads(s);
+  const id = s.thr.rooms.get(row.room);
+  if (!id) return false;
+  await handleThreadRow(s, s.thr.byId.get(id), row, live);
+  return true;
+}
+
+async function handleThreadRow(s, t, row, live) {
+  const c = s.channels.get(t.chId);
+  if (!c) return; // its channel isn't known (yet): not marked seen, so a later load still picks it up
+  const box = t.box, id = String(row.id);
+  if (box.seen.has(id)) return;
+  box.seen.add(id);
+  if (!box.last || row.created_at > box.last) box.last = row.created_at;
+  if (!box.first || row.created_at < box.first) box.first = row.created_at;
+  // same rule as channels: a plain channel's threads take plain rows only, an encrypted one's sealed ones only
+  let p;
+  if (c.plain) {
+    if (row.iv !== PLAIN_IV) return;
+    try { p = JSON.parse(row.ct); } catch { return; }
+  } else {
+    if (row.iv === PLAIN_IV) return;
+    try { p = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
+  }
+  if (!p || typeof p !== "object") return;
+  const kind = p.k || "msg";
+  const open = curThread() === t;
+  const draw = open && !box.batch;
+
+  if (kind === "msg") {
+    const files = cleanFiles(p.f, c.plain, s.id);
+    const text = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
+    if (!text.trim() && !files.length) return;
+    const msg = {
+      id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
+      t: text, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
+      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true,
+      th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
+    };
+    if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
+    // my own optimistic copy gets swapped in place; the bar under the parent still needs the new count
+    if (adoptLocal(s, box, msg, p.cn)) { if (!box.batch) refreshThreadBar(s, t); return; }
+    insertSorted(box.rows, msg);
+    box.byId.set(id, msg);
+    const fx = box.pendingFx.get(id);
+    if (fx) { box.pendingFx.delete(id); for (const f of fx) applyFx(msg, f); }
+    const mine = msg.s === s.me;
+    if (mine) joinThread(s, t);
+    if (draw) renderThreadMessage(s, t, msg);
+    if (live && !mine) queueAck(s, msg.id, "delivered");
+    if (live && !mine && (!open || away())) {
+      t.unread++; // on the thread bar; the channel's own badge doesn't count it (only a dot in the sidebar)
+      if (shouldNotify(s, t.chId, msg, { participant: t.mine || mentionsMe(msg.t) })) { notify(s, t.chId, msg, t); ding(); }
+      if (S.current === s.id) { renderSide(); renderThreadsBtn(s); }
+    }
+    if (!box.batch) refreshThreadBar(s, t);
+    return;
+  }
+
+  if (kind === "edit" || kind === "del" || kind === "react") {
+    const f = {
+      k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at,
+      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
+      e: oneEmoji(p.e), on: p.on !== false,
+    };
+    const ref = String(p.ref || "");
+    const target = box.byId.get(ref);
+    if (target) {
+      applyFx(target, f);
+      if (draw) scheduleThreadRender();
+      if (!box.batch && kind === "del") refreshThreadBar(s, t);
+    } else {
+      const list = box.pendingFx.get(ref) || [];
+      if (list.length < 100) list.push(f);
+      box.pendingFx.set(ref, list);
+    }
+  }
+}
+
+// thread / thread-name / thread-state events from a channel's room
+async function threadEvent(s, chId, p, row, draw) {
+  await initThreads(s);
+  const st = thr(s);
+  const id = typeof p.id === "string" && THREAD_ID.test(p.id) ? p.id : null;
+  if (!id) return;
+  const sender = String(p.s || "");
+  if (p.k === "thread") {
+    const ref = String(p.ref || "");
+    if (!ref || ref.length > 64 || !canStartThread(s, chId, sender)) return;
+    let t = st.byId.get(id);
+    if (t && !t.stub) return; // seen it already
+    if (!t) t = makeThread(s, id, await threadRoom(s, id), chId);
+    Object.assign(t, {
+      chId, ref, starter: sender, starterN: clean(p.n, 30) || "someone", at: row.created_at, stub: false,
+      name: clean(p.name, THREAD_NAME_MAX) || "thread", nameAt: row.created_at,
+    });
+    // one thread per message: the earliest start wins (then the smaller id), in whatever order they arrive
+    const other = st.byRef.get(ref);
+    if (other && other !== t && (other.at < t.at || (other.at === t.at && other.id < t.id))) t.lost = true;
+    else { if (other && other !== t) other.lost = true; st.byRef.set(ref, t); t.lost = false; }
+    if (sender === s.me) joinThread(s, t); else if (t.mine) rememberThread(s, t);
+    const early = st.early.get(id); // renames / closes that came before the start
+    if (early) { st.early.delete(id); for (const f of early) applyThreadFx(s, t, f); }
+    const waiting = s.pending.get(t.room); // its messages that came before we knew the thread
+    if (waiting) { s.pending.delete(t.room); for (const r of waiting) await handleRow(s, r, true); }
+    if (draw) scheduleRender();
+    if (curThread() === t) renderThread({ keep: true });
+    return;
+  }
+  const f = { k: p.k, s: sender, at: row.created_at, chId, name: clean(p.name, THREAD_NAME_MAX), closed: p.closed === true };
+  const t = st.byId.get(id);
+  if (!t || t.stub) {
+    const list = st.early.get(id) || [];
+    if (list.length < 50) list.push(f);
+    st.early.set(id, list);
+    return;
+  }
+  applyThreadFx(s, t, f);
+  if (draw) refreshThreadBar(s, t);
+  if (curThread() === t) renderThreadHead();
+}
+function applyThreadFx(s, t, f) {
+  if (f.chId !== t.chId) return;
+  if (f.k === "thread-name") {
+    if (!f.name || f.at < t.nameAt || !canRenameThread(s, t, f.s)) return;
+    t.name = f.name; t.nameAt = f.at;
+    if (t.mine) rememberThread(s, t);
+  } else if (f.k === "thread-state") {
+    if (f.at < t.stateAt || !canCloseThread(s, t, f.s)) return;
+    t.closed = f.closed; t.stateAt = f.at;
+  }
+}
+
+// History of a thread, loaded once: when its panel opens, or when its bar is on screen (for the count).
+function loadThread(s, t) {
+  const box = t.box;
+  if (box.loaded) return box.loading || Promise.resolve();
+  box.loaded = true;
+  box.loading = (async () => {
+    try {
+      const rows = await s.conn.history(t.room, {});
+      box.more = rows.length >= HISTORY;
+      trackThreadIds(box, rows);
+      await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
+    } catch (e) { console.error(e); box.loaded = false; if (curThread() === t) toast("Couldn't load the thread"); }
+    refreshThreadBar(s, t);
+    if (curThread() === t) renderThread();
+  })();
+  return box.loading;
+}
+async function loadOlderThread(s, t) {
+  const box = t.box;
+  if (box.tFirstId == null) return;
+  const log = $("threadLog"), fromBottom = log.scrollHeight - log.scrollTop;
+  try {
+    const rows = await s.conn.history(t.room, { beforeId: box.tFirstId });
+    box.more = rows.length >= HISTORY;
+    trackThreadIds(box, rows);
+    await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
+  } catch (e) { console.error(e); toast("Couldn't load older messages"); return; }
+  refreshThreadBar(s, t);
+  if (curThread() === t) { renderThread({ keep: true }); log.scrollTop = log.scrollHeight - fromBottom; }
+}
+// Thread history paging by row id, like channels (catch-up after, "load older" before).
+function trackThreadIds(box, rows) {
+  for (const r of rows) {
+    const id = Number(r.id);
+    if (box.tFirstId == null || id < box.tFirstId) box.tFirstId = id;
+    if (box.tLastId == null || id > box.tLastId) box.tLastId = id;
+  }
+  if (box.tLastId == null) box.tLastId = 0; // loaded but empty: catch up from the start
+}
+// Like catchUp, for threads whose history is loaded.
+async function catchUpThreads(s) {
+  if (!s.ready || !s.thr || s.thr.catching) return;
+  s.thr.catching = true;
+  try {
+    for (const t of [...s.thr.byId.values()]) {
+      if (!t.box.loaded || t.box.tLastId == null) continue;
+      t.box.tLastId = (await readForward(s, t.room, t.box.tLastId, true)).last;
+    }
+  } catch (e) { console.error(e); }
+  finally { s.thr.catching = false; }
+}
+
+// ---- sending
+async function sendThreadEvent(s, t, payload) {
+  const c = s.channels.get(t.chId);
+  if (!c) throw new Error("no channel");
+  const body = { ...payload, n: S.name, s: s.me };
+  if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
+  let iv, ct;
+  if (c.plain) { iv = PLAIN_IV; ct = JSON.stringify(body); }
+  else ({ iv, ct } = await seal(s.key, t.room, body));
+  const row = await s.conn.send(t.room, iv, ct);
+  await enqueue(s, () => handleRow(s, row, false));
+}
+// an event about message m goes where m lives: its thread's room, or the open channel's
+function sendFor(s, m, payload) {
+  if (!m.th) return sendEvent(s, s.current, payload);
+  const t = s.thr && s.thr.byId.get(m.th);
+  return t ? sendThreadEvent(s, t, payload) : Promise.reject(new Error("no thread"));
+}
+async function submitThread(text) {
+  const t = curThread(), s = T.s;
+  if (!t) return;
+  if (!canPostInThread(s, t, s.me)) throw new Error("closed");
+  const st = T.compose;
+  if (st && st.mode === "edit") {
+    const m = t.box.byId.get(st.id);
+    if (m && text !== m.t) await sendThreadEvent(s, t, { k: "edit", ref: st.id, t: text });
+    setThreadCompose(null);
+    return;
+  }
+  const payload = { k: "msg", t: text };
+  if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
+  else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
+  if (!payload.t && !T.attach.length) return;
+  if (st && st.mode === "reply") payload.re = st.id;
+  const files = T.attach.splice(0);
+  for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
+  renderTray($("tTray"), T.attach);
+  setThreadCompose(null);
+  sendOptimistic(s, { t }, payload, files);
+}
+async function sendThreadGif(url) {
+  const t = curThread(), s = T.s;
+  if (!t || !GIF_HOST.test(url) || !canPostInThread(s, t, s.me)) return;
+  if (!(await ensureName())) return;
+  try {
+    const payload = { k: "msg", t: url };
+    if (T.compose && T.compose.mode === "reply") payload.re = T.compose.id;
+    setThreadCompose(null);
+    sendOptimistic(s, { t }, payload);
+  } catch (e) { console.error(e); toast("Couldn't send the GIF"); }
+}
+
+// ---- flows
+function defaultThreadName(m) {
+  let out = "";
+  for (const w of (m.t || "").replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim().split(" ")) {
+    if (!w || (out + " " + w).trim().length > 40) break;
+    out = (out + " " + w).trim();
+  }
+  return out || clean(snippet(m, 40), THREAD_NAME_MAX) || "Thread";
+}
+async function startThreadFlow(s, m) {
+  if (threadOf(s, m.id)) return openThread(s, threadOf(s, m.id).id);
+  const chId = s.current;
+  if (!chId || !canStartThread(s, chId, s.me)) return;
+  if (!(await ensureName())) return;
+  const def = defaultThreadName(m);
+  const name = await ask({ title: "Start a thread", hint: `On ${m.n}'s message. Its replies go in a side panel.`, value: def, placeholder: "Thread name", ok: "Start thread", max: THREAD_NAME_MAX });
+  if (name === null) return;
+  if (threadOf(s, m.id)) return openThread(s, threadOf(s, m.id).id); // someone was quicker
+  try {
+    await sendEvent(s, chId, { k: "thread", id: rand(12), ref: m.id, name: clean(name, THREAD_NAME_MAX) || def });
+    const t = threadOf(s, m.id);
+    if (t) await openThread(s, t.id);
+  } catch (e) { console.error(e); toast("Couldn't start the thread"); }
+}
+async function renameThreadFlow(s, t) {
+  if (!t || !canRenameThread(s, t, s.me)) return;
+  const n = await ask({ title: "Rename thread", value: t.name, ok: "Save", max: THREAD_NAME_MAX });
+  const name = clean(n, THREAD_NAME_MAX);
+  if (!name || name === t.name) return;
+  sendEvent(s, t.chId, { k: "thread-name", id: t.id, name }).catch(() => toast("Couldn't rename"));
+}
+function setThreadClosed(s, t, closed) {
+  if (!t || !canCloseThread(s, t, s.me) || t.closed === closed) return;
+  sendEvent(s, t.chId, { k: "thread-state", id: t.id, closed })
+    .then(() => toast(closed ? "Thread closed. People can still read it" : "Thread reopened"))
+    .catch(() => toast("Couldn't change the thread"));
+}
+
+// ---- panel
+async function openThread(s, id) {
+  const t = s.thr && s.thr.byId.get(id);
+  if (!t || t.stub || t.lost || !s.channels.has(t.chId)) return toast("That thread isn't loaded");
+  if (S.current !== s.id) await openServer(s.id, t.chId);
+  else if (s.current !== t.chId) await openChannel(s, t.chId);
+  if (curThread() !== t) { closeThread(); $("tText").value = ""; }
+  T.s = s; T.id = id;
+  t.unread = 0;
+  $("app").classList.add("thread-open");
+  $("app").classList.remove("show-members");
+  $("threadPane").hidden = false;
+  renderThread();
+  renderSide(); renderThreadsBtn(s); refreshThreadBar(s, t);
+  await loadThread(s, t);
+  if (curThread() === t && !isTouch && !$("tComposer").hidden) $("tText").focus();
+}
+async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
+function closeThread() {
+  const g = $("gifPanel"); if (g && g.closest("#threadPane")) closeGifs();
+  T.s = null; T.id = null;
+  setThreadCompose(null);
+  clearThreadAttach();
+  $("threadPane").hidden = true;
+  $("app").classList.remove("thread-open");
+}
+
+// the "🧵 name · N messages · last activity" bar under a message that has a thread
+function threadBar(s, t) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "thread-bar" + (t.closed ? " closed" : "") + (t.unread ? " unread" : "");
+  b.dataset.thread = t.id;
+  const ico = document.createElement("span"); ico.className = "tb-ico"; ico.textContent = t.closed ? "🔒" : "🧵";
+  const nm = document.createElement("b"); nm.textContent = t.name;
+  const info = document.createElement("span"); info.className = "tb-info";
+  const n = threadCount(t), parts = [];
+  if (t.box.loaded) parts.push(`${n}${t.box.more ? "+" : ""} message${n === 1 && !t.box.more ? "" : "s"}`);
+  parts.push(fmtAgo(threadLastAt(t)));
+  if (t.closed) parts.push("closed");
+  info.textContent = parts.filter(Boolean).join(" · ");
+  b.append(ico, nm, info);
+  if (t.unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = t.unread > 99 ? "99+" : t.unread; b.append(bd); }
+  b.title = "Open thread: " + t.name;
+  b.onclick = (e) => { e.stopPropagation(); openThread(s, t.id); };
+  emojify(b);
+  if (!t.box.loaded) loadThread(s, t); // for the count; only threads under messages on screen
+  return b;
+}
+function refreshThreadBar(s, t) {
+  if (S.current !== s.id || s.current !== t.chId) return;
+  const old = $("log").querySelector(`.thread-bar[data-thread="${CSS.escape(t.id)}"]`);
+  if (old) old.replaceWith(threadBar(s, t));
+}
+function renderThreadsBtn(s) {
+  const c = cur() === s ? curChannel() : null;
+  $("threadsBtn").classList.toggle("has-new", !!(c && threadUnreadIn(s, c.id)));
+}
+// the 🧵 button in the channel header: the channel's threads, open ones first, then closed
+function threadsMenu() {
+  const s = cur(), c = curChannel();
+  if (!s || !c) return;
+  const r = $("threadsBtn").getBoundingClientRect();
+  const list = threadsIn(s, c.id);
+  if (!list.length) return openMenu(r.left, r.bottom + 4, [{ title: `Threads in #${c.name}` }, { label: "No threads yet. Hover a message → 🧵 to start one", icon: "🧵", run: () => {} }]);
+  const recent = (a, b) => (threadLastAt(a) < threadLastAt(b) ? 1 : -1);
+  const open = list.filter((t) => !t.closed).sort(recent), closed = list.filter((t) => t.closed).sort(recent);
+  const item = (t) => {
+    if (!t.box.loaded) loadThread(s, t);
+    const n = threadCount(t);
+    const bits = [t.name, t.box.loaded ? `${n}${t.box.more ? "+" : ""} msg` : "", fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""];
+    return { label: bits.filter(Boolean).join(" · "), icon: t.closed ? "🔒" : "🧵", run: () => openThread(s, t.id) };
+  };
+  openMenu(r.left, r.bottom + 4, [
+    { title: `Threads in #${c.name}` },
+    ...open.map(item),
+    closed.length && "-",
+    closed.length && { title: "Closed" },
+    ...closed.map(item),
+  ]);
+}
+
+let threadRenderTimer = 0;
+function scheduleThreadRender() {
+  clearTimeout(threadRenderTimer);
+  threadRenderTimer = setTimeout(() => renderThread({ keep: true }), 16);
+}
+function renderThreadHead() {
+  const t = curThread();
+  if (!t) return;
+  const s = T.s, c = s.channels.get(t.chId);
+  const nm = $("threadName");
+  nm.textContent = t.name; nm.title = t.name;
+  emojify(nm);
+  $("threadChan").textContent = c ? (c.plain ? "🔓" : "#") + c.name : "";
+  $("threadClosedTag").hidden = !t.closed;
+  const mayClose = canCloseThread(s, t, s.me);
+  const cb = $("threadCloseBtn");
+  cb.hidden = !mayClose;
+  cb.textContent = t.closed ? "↺ Reopen" : "🔒 Close";
+  cb.title = t.closed ? "Reopen this thread" : "Close this thread (people can still read it)";
+  $("threadRename").hidden = !canRenameThread(s, t, s.me);
+  const canPost = canPostInThread(s, t, s.me);
+  if (!canPost) setThreadCompose(null);
+  $("tComposer").hidden = !canPost;
+  $("tTray").hidden = !canPost || !T.attach.length;
+  $("tClosed").hidden = canPost;
+  $("tReopen").hidden = !(t.closed && mayClose);
+  $("threadPlain").hidden = !(c && c.plain);
+  $("tText").placeholder = "Message this thread";
+}
+function renderThread({ keep = false } = {}) {
+  const t = curThread();
+  if (!t) return;
+  const s = T.s, c = s.channels.get(t.chId);
+  if (!c) return closeThread();
+  renderThreadHead();
+  const log = $("threadLog");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = log.scrollTop;
+  log.textContent = "";
+  log._last = null;
+  log._markerDone = true;
+  if (t.box.more) {
+    const b = document.createElement("button");
+    b.className = "older"; b.textContent = "Load older messages";
+    b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; loadOlderThread(s, t); };
+    log.append(b);
+  } else log.append(threadIntro(s, t, c));
+  for (const m of t.box.rows) appendMessage(s, t.box, m, log);
+  if (!keep || atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
+}
+function threadIntro(s, t, c) {
+  const intro = document.createElement("div"); intro.className = "intro thread-intro";
+  const h = document.createElement("h2"); h.textContent = "🧵 " + t.name;
+  const p = document.createElement("p");
+  p.textContent = `${t.starterN} started this thread in ${c.plain ? "🔓" : "#"}${c.name}.` + (t.box.loaded ? "" : " Loading…");
+  intro.append(h, p);
+  const parent = boxFor(s, t.chId).byId.get(t.ref);
+  if (parent && !parent.deleted) {
+    const rl = document.createElement("div"); rl.className = "reply-line thread-parent";
+    const b = document.createElement("b"); b.textContent = parent.n;
+    const sp = document.createElement("span"); sp.textContent = snippet(parent, 200);
+    sp.dataset.es = msgPack(parent); emojify(sp, sp.dataset.es);
+    rl.append(b, sp);
+    rl.title = "Show it in the channel";
+    rl.onclick = () => { if (phoneLayout()) closeThread(); jumpTo(parent.id); };
+    intro.append(rl);
+  }
+  emojify(intro);
+  return intro;
+}
+function renderThreadMessage(s, t, m) {
+  const log = $("threadLog");
+  if (t.box.rows[t.box.rows.length - 1] !== m || m.re) return scheduleThreadRender();
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
+  appendMessage(s, t.box, m, log);
+  if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
+}
+
+// ---- the panel's composer
+function setThreadCompose(state) {
+  T.compose = state;
+  const bar = $("tComposeBar"), txt = $("tComposeBarText");
+  if (!state) { bar.hidden = true; return; }
+  bar.hidden = false;
+  txt.textContent = "";
+  const b = document.createElement("b");
+  if (state.mode === "reply") { txt.append("Replying to "); b.textContent = state.n; txt.append(b); }
+  else { b.textContent = "Editing message"; txt.append(b, " · Esc to cancel"); }
+}
+function threadStartReply(m) {
+  if ($("tComposer").hidden) return;
+  setThreadCompose({ mode: "reply", id: m.id, n: m.n });
+  $("tText").focus();
+}
+function threadStartEdit(m) {
+  if ($("tComposer").hidden) return;
+  const ta = $("tText");
+  setThreadCompose({ mode: "edit", id: m.id, n: m.n, prev: ta.value });
+  ta.value = m.t;
+  ta.dispatchEvent(new Event("input"));
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function cancelThreadCompose() {
+  if (!T.compose) return false;
+  const ta = $("tText");
+  if (T.compose.mode === "edit") { ta.value = T.compose.prev || ""; ta.dispatchEvent(new Event("input")); }
+  setThreadCompose(null);
+  return true;
+}
+function clearThreadAttach() {
+  for (const a of T.attach) if (a.url) URL.revokeObjectURL(a.url);
+  T.attach = [];
+  renderTray($("tTray"), T.attach);
+}
+
+function wireThreads() {
+  $("threadsBtn").onclick = threadsMenu;
+  $("threadX").onclick = closeThread;
+  $("threadBack").onclick = closeThread;
+  $("threadCloseBtn").onclick = () => { const t = curThread(); if (t) setThreadClosed(T.s, t, !t.closed); };
+  $("tReopen").onclick = () => { const t = curThread(); if (t) setThreadClosed(T.s, t, false); };
+  $("threadRename").onclick = () => renameThreadFlow(T.s, curThread());
+  $("tComposeBarCancel").onclick = () => { cancelThreadCompose(); $("tText").focus(); };
+  $("tAttachBtn").onclick = () => $("tFileInput").click();
+  $("tFileInput").onchange = () => { addFiles([...$("tFileInput").files], true); $("tFileInput").value = ""; };
+  $("tGifBtn").onclick = () => { S.gifThread = true; openGifs(); };
+  $("tEmojiBtn").onclick = () => {
+    const r = $("tEmojiBtn").getBoundingClientRect();
+    openEmojiPicker(r.left, r.top - 8, { title: "Emoji", keep: true, pick: (e) => insertAtCaret(e, $("tText")) });
+  };
+  // a name clicked in the thread gets mentioned in the thread's composer, not the channel's
+  $("threadLog").addEventListener("click", (e) => {
+    const w = e.target.closest(".who");
+    const m = w && threadMsg(w.closest(".msg").dataset.id);
+    if (!m) return;
+    e.stopPropagation();
+    insertMention(m.n, true);
+  }, true);
+
+  const ta = $("tText");
+  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
+  ta.addEventListener("input", () => {
+    grow();
+    const box = ta.closest(".input-box");
+    box.classList.toggle("silent", SILENT_RE.test(ta.value));
+    box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
+  });
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("tComposer").requestSubmit(); }
+    else if (e.key === "Escape") {
+      e.preventDefault();
+      if (cancelThreadCompose()) return;
+      if (T.attach.length) clearThreadAttach(); else { closeThread(); $("text").focus(); }
+    } else if (e.key === "ArrowUp" && !ta.value) {
+      const t = curThread();
+      if (!t) return;
+      const rows = t.box.rows;
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === T.s.me && !rows[i].deleted && !rows[i].local && rows[i].t) { e.preventDefault(); threadStartEdit(rows[i]); break; }
+    }
+  });
+  let sending = false;
+  $("tComposer").onsubmit = async (e) => {
+    e.preventDefault();
+    if (sending) return;
+    if (!shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
+    const text = replaceShortcodes(ta.value).trim();
+    const editing = T.compose && T.compose.mode === "edit";
+    if (!text && (editing || !T.attach.length)) return;
+    if (text.length > MAX_LEN) return toast(`Max ${MAX_LEN} characters`);
+    if (!(await ensureName())) return;
+    sending = true;
+    const btn = $("tComposer").querySelector(".send");
+    btn.disabled = true;
+    if (T.attach.length && !editing) btn.classList.add("busy");
+    try { await submitThread(text); ta.value = ""; grow(); ta.closest(".input-box").classList.remove("silent", "important"); }
+    catch (err) {
+      console.error(err);
+      toast(err.message === "closed" ? "This thread is closed" : /upload|set up/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
+    }
+    finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); if (!$("tComposer").hidden) ta.focus(); }
+  };
+
+  // files dropped on the panel go into the thread's composer
+  const pane = $("threadPane");
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  pane.addEventListener("dragover", (e) => { if (hasFiles(e)) e.preventDefault(); });
+  pane.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    if (curThread() && !$("tComposer").hidden) addFiles([...e.dataTransfer.files], true);
+  });
+
+  const back = () => {
+    if (document.hidden) return;
+    const t = curThread();
+    if (t && !away() && t.unread) { t.unread = 0; refreshThreadBar(T.s, t); renderSide(); renderThreadsBtn(T.s); }
+    for (const sv of S.servers.values()) catchUpThreads(sv);
+  };
+  document.addEventListener("visibilitychange", back);
+  window.addEventListener("focus", back);
+  window.addEventListener("online", back);
+  // "5m ago" on the bars goes stale: redraw them now and then
+  setInterval(() => {
+    const s = cur();
+    if (!s || !s.thr || document.hidden) return;
+    for (const el of $("log").querySelectorAll(".thread-bar")) { const t = s.thr.byId.get(el.dataset.thread); if (t) el.replaceWith(threadBar(s, t)); }
+  }, 60000);
+}
+
+// ---------- delivery status: sending → sent → delivered (→ read) ----------
+// A message I send shows up at once, greyed out ("sending"). Its payload carries a random client nonce
+// `cn` (inside the encrypted payload); when the row comes back (insert response or realtime echo,
+// whichever comes first) that local copy turns into the real message in place. If the insert fails it
+// turns red with Retry (same payload, same nonce) and Delete (drops it locally).
+// Acks go over the realtime channel like typing, sealed with the server key (aad "ack:" + server id):
+//   {k:"delivered", s, n, ids: [message ids]}   sent by every client for new messages from others
+//   {k:"read", s, n, ids}                        only when the server's receipts setting is "read":
+//                                                messages that were on screen in a focused tab
+// batched per server (one broadcast per kind every 1.5 s at most). Only my own last message shows it.
+// Demo test hook: localStorage "hive-demo-fail-once" = "1" makes the next send fail (then it's removed).
+const receipts = new Map(); // message id -> Map(sender id -> {n, read}) from acks
+const readSent = new Set();  // message ids I already sent a read ack for
+const ackQ = new Map();      // server id -> {delivered: Set, read: Set, timer}
+
+// ---- server setting: message receipts. Meta event {k:"server-setting", key:"receipts", value:
+// "delivered"|"read"} (latest wins). "delivered" (default): received ✓✓ only, and clients never send
+// read acks. "read": also "read by …".
+const RECEIPTS = { delivered: "Received only", read: "Received + read" };
+// Who may change server settings: everyone for now; phase 1 checks MANAGE_SERVER here.
+function canManageServer(s, senderId) { return true; }
+function applyServerSetting(s, key, value) {
+  if (key === "receipts" && Object.prototype.hasOwnProperty.call(RECEIPTS, value)) {
+    s.receipts = value;
+    if (s.ready) refreshDelivery();
+  }
+}
+const receiptsMode = (s) => (s.receipts === "read" ? "read" : "delivered");
+function receiptsMenu(s, x, y) {
+  const now = receiptsMode(s);
+  const pick = (k) => {
+    if (k === now || !canManageServer(s, s.me)) return;
+    sendMeta(s, { k: "server-setting", key: "receipts", value: k })
+      .then(() => toast("Message receipts: " + RECEIPTS[k]))
+      .catch(() => toast("Couldn't change the setting"));
+  };
+  openMenu(x, y, [
+    { title: "Message receipts" },
+    { label: RECEIPTS.delivered + ": ✓✓ when it reached someone", icon: now === "delivered" ? "✓" : "", run: () => pick("delivered") },
+    { label: RECEIPTS.read + ": also who read it", icon: now === "read" ? "✓" : "", run: () => pick("read") },
+  ]);
+}
+
+// ---- optimistic sending
+// where: {chId} for a channel or {t: thread}; attach: files from the composer (uploaded here)
+function sendOptimistic(s, where, payload, attach = []) {
+  const t = where.t || null;
+  const box = t ? t.box : boxFor(s, where.chId);
+  const cn = rand(9);
+  payload.cn = cn;
+  const m = {
+    id: "local:" + cn, local: true, cn, state: "sending", error: "", at: new Date().toISOString(),
+    s: s.me, n: S.name || "someone", t: payload.t || "", files: [], re: payload.re || null,
+    edited: false, deleted: false, reacts: null, es: PACK_KEYS.has(S.emoji) ? S.emoji : "native",
+    sl: payload.sl === true, im: payload.im === true, th: t ? t.id : undefined,
+    upNames: attach.map((a) => a.name), send: { where, payload, attach },
+  };
+  if (!box.local) box.local = new Map();
+  box.local.set(cn, m);
+  box.rows.push(m); // at the bottom, whatever the clocks say; it's re-sorted when the real row arrives
+  box.byId.set(m.id, m);
+  drawLocal(s, m, true);
+  return deliverLocal(s, m);
+}
+async function deliverLocal(s, m) {
+  const { where, payload, attach } = m.send;
+  try {
+    if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
+    if (attach.length && !payload.f) {
+      try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); }
+      catch (e) {
+        const msg = String(e && (e.message || e.error) || e);
+        throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
+      }
+    }
+    if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
+  } catch (e) {
+    console.error(e);
+    if (!m.local) return; // the row got in after all
+    m.state = "failed";
+    m.error = String(e && (e.message || e.error) || e || "error").slice(0, 300);
+    drawLocal(s, m, false);
+    if (/upload|set up/i.test(m.error)) toast(m.error);
+  }
+}
+function localBox(s, m) {
+  if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return t ? t.box : null; }
+  return m.send ? boxFor(s, m.send.where.chId) : null;
+}
+function drawLocal(s, m, fresh) {
+  if (m.th) {
+    const t = curThread();
+    if (t && t.id === m.th && T.s === s) { if (fresh) renderThreadMessage(s, t, m); else scheduleThreadRender(); }
+  } else if (S.current === s.id && m.send && s.current === m.send.where.chId) {
+    if (fresh) renderMessage(s, s.current, m); else scheduleRender();
+  }
+}
+function retryLocal(s, m) {
+  if (!m.local || m.state !== "failed") return;
+  m.state = "sending"; m.error = "";
+  drawLocal(s, m, false);
+  deliverLocal(s, m);
+}
+function dropLocal(s, m) {
+  const box = localBox(s, m);
+  if (!box || !m.local) return;
+  if (box.local) box.local.delete(m.cn);
+  const i = box.rows.indexOf(m);
+  if (i >= 0) box.rows.splice(i, 1);
+  box.byId.delete(m.id);
+  drawLocal(s, m, false);
+}
+// handleRow's hook: the row is my message that is already showing locally → swap it in place
+function adoptLocal(s, box, msg, cn) {
+  const m = typeof cn === "string" && box.local ? box.local.get(cn) : null;
+  if (!m || msg.s !== s.me) return false;
+  box.local.delete(cn);
+  const oldId = m.id, hadFiles = m.upNames.length > 0 || msg.files.length > 0;
+  box.byId.delete(oldId);
+  const i = box.rows.indexOf(m);
+  if (i >= 0) box.rows.splice(i, 1);
+  Object.assign(m, msg, { local: false, state: "", error: "", upNames: null, send: null });
+  insertSorted(box.rows, m);
+  box.byId.set(m.id, m);
+  const fx = box.pendingFx.get(m.id);
+  if (fx) { box.pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
+  const log = m.th ? $("threadLog") : $("log");
+  const el = log.querySelector(`.msg[data-id="${CSS.escape(oldId)}"]`);
+  if (!el) return true;
+  if (hadFiles || fx || box.rows[box.rows.length - 1] !== m) { if (m.th) scheduleThreadRender(); else scheduleRender(); return true; }
+  // text only and still the last one: same element, no redraw
+  el.dataset.id = m.id;
+  el.classList.remove("pending", "failed");
+  for (const x of el.querySelectorAll(".local-status, .local-files")) x.remove();
+  const acts = el.querySelector(".actions");
+  if (acts) acts.hidden = false;
+  markDelivery(s, box, log);
+  return true;
+}
+// appendMessage's hook for a local message
+function localDecorate(s, m, row, body, acts) {
+  row.classList.add(m.state === "failed" ? "failed" : "pending");
+  acts.hidden = true;
+  if (m.upNames && m.upNames.length) {
+    const u = document.createElement("div"); u.className = "local-files";
+    u.textContent = (m.state === "failed" ? "📎 " : "⏫ Uploading… ") + m.upNames.join(", ");
+    body.append(u);
+  }
+  if (m.state !== "failed") return;
+  const st = document.createElement("div"); st.className = "local-status";
+  const why = document.createElement("span"); why.textContent = "Couldn't send"; why.title = m.error || "";
+  const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
+  st.append(why, " · ", btn("Retry", () => retryLocal(s, m)), " · ", btn("Delete", () => dropLocal(s, m)));
+  body.append(st);
+}
+function localMenu(s, m, x, y) {
+  openMenu(x, y, [
+    { title: m.state === "failed" ? "Couldn't send" : "Sending…" },
+    m.state === "failed" && { label: "Retry", icon: "↻", run: () => retryLocal(s, m) },
+    m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
+    m.state === "failed" && { label: "Delete", icon: "🗑", danger: true, run: () => dropLocal(s, m) },
+  ]);
+}
+
+// ---- the status line on my own last message
+function lastMine(s, box) {
+  for (let i = box.rows.length - 1; i >= 0; i--) { const r = box.rows[i]; if (r.s === s.me && !r.local && !r.deleted) return r; }
+  return null;
+}
+function deliveryOf(s, box, m) {
+  const got = receipts.get(m.id);
+  if (got && receiptsMode(s) === "read") {
+    const readers = [...got.values()].filter((r) => r.read).map((r) => r.n);
+    if (readers.length) return { kind: "read", text: readers.length === 1 ? "✓✓ Read by " + readers[0] : `✓✓ Read by ${readers.length}`, title: "Read by " + readers.join(", ") };
+  }
+  if (got && got.size) return { kind: "delivered", text: "✓✓ Delivered", title: "Received by " + [...got.values()].map((r) => r.n).join(", ") };
+  // after a reload the acks are gone; someone answering after it means it reached them
+  for (let j = box.rows.indexOf(m) + 1; j > 0 && j < box.rows.length; j++) if (box.rows[j].s !== s.me && !box.rows[j].local) return { kind: "delivered", text: "✓✓ Delivered", title: "Someone has posted since" };
+  return { kind: "sent", text: "✓ Sent", title: "Saved on the server. Nobody else's app has picked it up yet" };
+}
+// only: called from appendMessage for message `only`; does nothing unless that's my last one
+function markDelivery(s, box, log, only) {
+  const m = lastMine(s, box);
+  if (only && only !== m) return;
+  for (const el of log.querySelectorAll(".dstat")) el.remove();
+  if (!m) return;
+  const body = log.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] > .body`);
+  if (!body) return;
+  const st = deliveryOf(s, box, m);
+  const d = document.createElement("div");
+  d.className = "dstat " + st.kind; d.textContent = st.text; d.title = st.title;
+  body.append(d);
+}
+function refreshDelivery() {
+  const s = cur();
+  if (!s) return;
+  if (s.current) markDelivery(s, boxFor(s, s.current), $("log"));
+  const t = curThread();
+  if (t && T.s === s) markDelivery(s, t.box, $("threadLog"));
+}
+
+// ---- acks
+function queueAck(s, id, kind) {
+  if (!s.conn || !s.conn.ack) return;
+  if (kind === "read" && receiptsMode(s) !== "read") return; // privacy: no read acks unless the server is set to it
+  let q = ackQ.get(s.id);
+  if (!q) { q = { delivered: new Set(), read: new Set(), timer: 0 }; ackQ.set(s.id, q); }
+  q[kind].add(String(id));
+  if (!q.timer) q.timer = setTimeout(() => flushAcks(s), 1500);
+}
+async function flushAcks(s) {
+  const q = ackQ.get(s.id);
+  ackQ.delete(s.id);
+  if (!q || S.servers.get(s.id) !== s) return;
+  for (const k of ["delivered", "read"]) {
+    if (!q[k].size || (k === "read" && receiptsMode(s) !== "read")) continue;
+    try {
+      const { iv, ct } = await seal(s.key, "ack:" + s.id, { k, s: s.me, n: S.name || "someone", ids: [...q[k]].slice(-200) });
+      s.conn.ack(iv, ct);
+    } catch (e) { console.error(e); }
+  }
+}
+async function onAck(s, p) {
+  let a;
+  try { a = await unseal(s.key, "ack:" + s.id, p.iv, p.ct); } catch { return; }
+  if (!a || typeof a.s !== "string" || a.s === s.me || !Array.isArray(a.ids)) return;
+  const read = a.k === "read";
+  for (const raw of a.ids.slice(0, 200)) {
+    if (typeof raw !== "string" && typeof raw !== "number") continue;
+    const id = String(raw);
+    let got = receipts.get(id);
+    if (!got) { got = new Map(); receipts.set(id, got); }
+    const prev = got.get(a.s);
+    got.set(a.s, { n: clean(a.n, 30) || "someone", read: read || !!(prev && prev.read) });
+  }
+  while (receipts.size > 5000) receipts.delete(receipts.keys().next().value);
+  refreshDelivery();
+}
+// Read acks ("read" servers only): messages from others that are on screen in a visible, focused tab.
+function scanReads() {
+  if (document.hidden || !document.hasFocus()) return;
+  const s = cur();
+  if (!s || receiptsMode(s) !== "read") return;
+  const scan = (log, box) => {
+    const r = log.getBoundingClientRect();
+    if (log.hidden || !r.height) return;
+    for (const el of log.querySelectorAll(".msg")) {
+      const e = el.getBoundingClientRect();
+      if (e.bottom < r.top || e.top > r.bottom) continue;
+      const m = box.byId.get(el.dataset.id);
+      if (!m || m.local || m.s === s.me || readSent.has(m.id)) continue;
+      readSent.add(m.id);
+      queueAck(s, m.id, "read");
+    }
+  };
+  const t = curThread();
+  const paneOpen = t && T.s === s && !$("threadPane").hidden;
+  if (s.current && !(paneOpen && phoneLayout())) scan($("log"), boxFor(s, s.current)); // on a phone the panel covers the chat
+  if (paneOpen) scan($("threadLog"), t.box);
+  if (readSent.size > 10000) readSent.clear();
+}
+function wireReceipts() {
+  let timer = 0;
+  const soon = () => { clearTimeout(timer); timer = setTimeout(scanReads, 400); };
+  $("log").addEventListener("scroll", soon, { passive: true });
+  $("threadLog").addEventListener("scroll", soon, { passive: true });
+  window.addEventListener("focus", soon);
+  document.addEventListener("visibilitychange", soon);
+  setInterval(scanReads, 2000); // picks up new messages and channel switches
+}
+
+// demo mode only: a handle for poking at the state from the console / tests
+if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads };
 
 // ---------- boot ----------
 async function main() {
@@ -3439,7 +4491,7 @@ async function main() {
     navigator.serviceWorker.register("sw.js").then((r) => { S.swReg = r; }).catch(() => {});
     navigator.serviceWorker.addEventListener("message", (e) => {
       const d = e.data || {};
-      if (d.open && d.open.server) openServer(d.open.server, d.open.channel);
+      if (d.open && d.open.server) openServer(d.open.server, d.open.channel).then(() => { if (d.open.thread) openThreadIn(d.open.server, d.open.thread); });
     });
   }
   addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); S.installPrompt = e; $("install").hidden = false; });
@@ -3469,9 +4521,9 @@ async function main() {
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
   $("attachBtn").onclick = () => $("fileInput").click();
   $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
-  $("gifBtn").onclick = openGifs;
+  $("gifBtn").onclick = () => { S.gifThread = false; openGifs(); };
   // clicks outside close the GIF panel, but not clicks in a dialog it opened (sign in)
-  document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn") && !(e.target.closest && e.target.closest("dialog"))) closeGifs(); }, true);
+  document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn") && e.target !== $("tGifBtn") && !(e.target.closest && e.target.closest("dialog"))) closeGifs(); }, true);
   $("emojiBtn").onclick = () => {
     const r = $("emojiBtn").getBoundingClientRect();
     openEmojiPicker(r.left, r.top - 8, { title: "Emoji", keep: true, pick: (e) => insertAtCaret(e) });
@@ -3487,6 +4539,7 @@ async function main() {
     const files = [...(e.clipboardData ? e.clipboardData.files : [])];
     if (!files.length || !curChannel() || $("composer").hidden) return;
     const t = e.target;
+    if (t && t.closest && t.closest("#threadPane")) { if (curThread() && !$("tComposer").hidden) { e.preventDefault(); addFiles(files, true); } return; }
     if (t && t.closest && t.closest("input, dialog")) return;
     e.preventDefault();
     addFiles(files);
@@ -3506,6 +4559,8 @@ async function main() {
   const app = $("app");
   if (store.get("hive-members") === "0") app.classList.add("no-members");
   wireSideLayout();
+  wireThreads();
+  wireReceipts();
   $("toggleMembers").onclick = () => {
     if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");
     else { app.classList.toggle("no-members"); store.set("hive-members", app.classList.contains("no-members") ? "0" : "1"); applyPaneWidths(); }
@@ -3541,7 +4596,7 @@ async function main() {
       const s = cur();
       if (!s || !s.current) return;
       const rows = boxFor(s, s.current).rows;
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted) { e.preventDefault(); startEdit(rows[i]); break; }
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local) { e.preventDefault(); startEdit(rows[i]); break; }
     }
   });
   let sending = false;
