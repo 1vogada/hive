@@ -521,11 +521,18 @@ function emojify(root, pack = S.emoji) {
 
 // ---------- accounts ----------
 // Username + password + one recovery code, for things that follow you to other devices (GIF
-// favorites). Nothing to do with your chat name. The database side is setup-accounts.sql: plain
-// Postgres functions called with rpc. In demo mode a fake backend in localStorage stands in for it.
+// favorites, settings, and your identity and server list). Nothing to do with your chat name.
+// The database side is setup-accounts.sql + setup-accounts-v2.sql: plain Postgres functions
+// called with rpc. In demo mode a fake backend in localStorage stands in for it.
+//
+// Version 2 accounts (all new ones; old ones move over when they sign in) never send the password
+// or the recovery code. The browser stretches each one (accountKeys) into "auth", which the
+// database stores as a bcrypt hash like a password, and a "vault" AES key that never leaves the
+// browser. The browser makes the recovery code itself. See "Your identity on every device" below.
 const account = {
   token: store.get("hive-session") || "",
   user: store.get("hive-session-user") || "",
+  booted: Promise.resolve(),
   set(token, user) {
     this.token = token; this.user = user;
     store.set("hive-session", token); store.set("hive-session-user", user);
@@ -537,6 +544,8 @@ const account = {
     store.del("hive-session"); store.del("hive-session-user");
     gifFavs.reset();
     settingsSync.reset();
+    serverSync.reset();
+    idVault.close();
   },
 };
 async function accountRpc(fn, args) {
@@ -556,8 +565,8 @@ async function accountRpc(fn, args) {
   if (data && typeof data === "object" && typeof data.error === "string") throw new Error(data.error);
   return data;
 }
-// Demo stand-in for setup-accounts.sql with the same functions, messages and lockout rules.
-// SHA-256 instead of bcrypt: only for trying the app out, never for real accounts.
+// Demo stand-in for setup-accounts.sql + setup-accounts-v2.sql with the same functions, messages
+// and lockout rules. SHA-256 instead of bcrypt: only for trying the app out, never for real accounts.
 async function demoAccountRpc(fn, a) {
   await new Promise((r) => setTimeout(r, 120));
   const KEY = "hive-demo-accounts";
@@ -568,11 +577,16 @@ async function demoAccountRpc(fn, a) {
   const norm = (c) => String(c ?? "").replace(/[\s-]/g, "").toUpperCase();
   const pwHash = (n, p) => sha("pw:" + n + ":" + p);
   const codeHash = (n, c) => sha("rc:" + n + ":" + norm(c));
+  const rcAuthHash = (n, x) => sha("rc2:" + n + ":" + String(x ?? "")); // v2: rc auth from the browser, as is
   const raise = (msg, code) => { const e = new Error(msg); if (code) e.code = code; throw e; };
   const checkPw = (p) => {
     if (typeof p !== "string" || [...p].length < 8) raise("The password needs at least 8 characters.");
     if (enc.encode(p).length > 72) raise("The password is too long (at most 72 bytes).");
   };
+  const checkAuth = (x) => { if (typeof x !== "string" || !/^[0-9a-f]{64}$/.test(x)) raise("This needs the newest version of Hive. Please reload the page."); };
+  const checkVault = (v) => { if (v != null && (typeof v !== "object" || Array.isArray(v) || JSON.stringify(v).length > 8192)) raise("Bad vault."); };
+  const put = (n, k, v) => { if (v != null) (db.data[n] ||= {})[k] = v; };
+  const kdfOf = (u) => u.kdf || 1;
   const newCode = () => {
     const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     return [...crypto.getRandomValues(new Uint8Array(16))].map((x, i) => (i && i % 4 === 0 ? "-" : "") + A[x % 32]).join("");
@@ -596,14 +610,15 @@ async function demoAccountRpc(fn, a) {
     save(); return { error: msg };
   };
   const checkKey = (k) => { if (typeof k !== "string" || !/^[a-z0-9_-]{1,40}$/.test(k)) raise("Bad key."); };
+  const checkName = (n) => { if (!/^[a-z0-9_.-]{3,24}$/.test(n)) raise("Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore."); };
   const name = String(a.p_username ?? "").trim().toLowerCase();
   switch (fn) {
     case "hive_signup": {
-      if (!/^[a-z0-9_.-]{3,24}$/.test(name)) raise("Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore.");
+      checkName(name);
       checkPw(a.p_password);
       if (db.users[name]) raise("That username is taken.");
       const code = newCode();
-      db.users[name] = { pass: await pwHash(name, a.p_password), rec: await codeHash(name, code), failed: 0, locked_until: 0, at: Date.now() };
+      db.users[name] = { pass: await pwHash(name, a.p_password), rec: await codeHash(name, code), kdf: 1, failed: 0, locked_until: 0, at: Date.now() };
       const token = await newToken(name); save();
       return { token, recovery_code: code, username: name };
     }
@@ -639,6 +654,64 @@ async function demoAccountRpc(fn, a) {
       for (const [k, s] of Object.entries(db.sessions)) if (s.u === n && k !== mine) delete db.sessions[k];
       save(); return { ok: true };
     }
+    // ---- setup-accounts-v2.sql
+    case "hive_kdf": return db.users[name] ? kdfOf(db.users[name]) : 2;
+    case "hive_signup_v2": {
+      checkName(name);
+      checkAuth(a.p_auth); checkAuth(a.p_rc_auth); checkVault(a.p_vault);
+      if (db.users[name]) raise("That username is taken.");
+      db.users[name] = { pass: await pwHash(name, a.p_auth), rec: await rcAuthHash(name, a.p_rc_auth), kdf: 2, failed: 0, locked_until: 0, at: Date.now() };
+      put(name, "vault", a.p_vault);
+      const token = await newToken(name); save();
+      return { token, username: name };
+    }
+    case "hive_upgrade_kdf": {
+      const n = await needUser(a.p_token);
+      checkAuth(a.p_auth); checkAuth(a.p_rc_auth); checkVault(a.p_vault);
+      const u = db.users[n];
+      if (kdfOf(u) !== 1) raise("This account already uses the new sign-in.");
+      const l = lockedMsg(u); if (l) return { error: l };
+      if (u.pass !== await pwHash(n, String(a.p_old_password ?? ""))) return fail(u, "The current password is wrong.");
+      Object.assign(u, { pass: await pwHash(n, a.p_auth), rec: await rcAuthHash(n, a.p_rc_auth), kdf: 2, failed: 0, locked_until: 0 });
+      put(n, "vault", a.p_vault);
+      save(); return { ok: true };
+    }
+    case "hive_recover_vault": {
+      const u = db.users[name];
+      if (!u) return { error: "Wrong username or recovery code." };
+      if (kdfOf(u) !== 2) raise("This account still uses the old sign-in. Please reload the page and try again.");
+      const l = lockedMsg(u); if (l) return { error: l };
+      if (u.rec !== await rcAuthHash(name, a.p_rc_auth)) return fail(u, "Wrong username or recovery code.");
+      u.failed = 0; u.locked_until = 0; save();
+      return { vault: db.data[name]?.vault ?? null };
+    }
+    case "hive_recover_v2": {
+      checkAuth(a.p_new_auth); checkAuth(a.p_new_rc_auth); checkVault(a.p_vault);
+      const u = db.users[name];
+      if (!u) return { error: "Wrong username or recovery code." };
+      if (kdfOf(u) !== 2) raise("This account still uses the old sign-in. Please reload the page and try again.");
+      const l = lockedMsg(u); if (l) return { error: l };
+      if (u.rec !== await rcAuthHash(name, a.p_rc_auth)) return fail(u, "Wrong username or recovery code.");
+      Object.assign(u, { pass: await pwHash(name, a.p_new_auth), rec: await rcAuthHash(name, a.p_new_rc_auth), failed: 0, locked_until: 0 });
+      for (const [k, s] of Object.entries(db.sessions)) if (s.u === name) delete db.sessions[k];
+      put(name, "vault", a.p_vault);
+      const token = await newToken(name); save();
+      return { token, username: name };
+    }
+    case "hive_change_auth": {
+      const n = await needUser(a.p_token);
+      checkAuth(a.p_new_auth); checkVault(a.p_vault);
+      const u = db.users[n];
+      if (kdfOf(u) !== 2) raise("This account still uses the old sign-in. Please sign in again first.");
+      const l = lockedMsg(u); if (l) return { error: l };
+      if (u.pass !== await pwHash(n, String(a.p_old_auth ?? ""))) return fail(u, "The current password is wrong.");
+      Object.assign(u, { pass: await pwHash(n, a.p_new_auth), failed: 0, locked_until: 0 });
+      const mine = await sha(a.p_token);
+      for (const [k, s] of Object.entries(db.sessions)) if (s.u === n && k !== mine) delete db.sessions[k];
+      put(n, "vault", a.p_vault);
+      save(); return { ok: true };
+    }
+    // ----
     case "hive_logout":
       if (typeof a.p_token === "string" && /^[0-9a-f]{64}$/.test(a.p_token)) { delete db.sessions[await sha(a.p_token)]; save(); }
       return null;
@@ -654,7 +727,210 @@ async function demoAccountRpc(fn, a) {
   }
   raise("Unknown function " + fn);
 }
+
+// ---------- Your identity on every device: account keys and the vault ----------
+// accountKeys(secret, salt): master = PBKDF2-SHA256(secret, salt, 600 000 rounds), then
+//   auth  = HKDF(master, "hive/auth")  as 64 hex chars: what the database gets instead of the secret
+//   vault = HKDF(master, "hive/vault") as an AES-GCM key: never leaves the browser
+// password: salt "hive/v2/" + username; recovery code (normalized: no dashes or spaces, upper case):
+// salt "hive/v2-rc/" + username. WebCrypto runs PBKDF2 off the main thread, so the page stays usable.
+//
+// The vault key VK (32 random bytes) encrypts what the account keeps for you. Account data:
+//   vault    {v:1, id, pw:{iv,ct}, rc:{iv,ct}}  VK sealed with the password's and the recovery
+//            code's vault key (AES-GCM, AAD "hive/vault/pw" / "hive/vault/rc", content {k: b64u(VK)});
+//            id = b64u(sha256("hive/vault-id|" + VK))[:16], to notice a VK that was replaced
+//   identity {v:1, vid, iv, ct}  {v:1, priv, pub} (my signing key as JWK), AAD "hive/identity/v1"
+//   servers  {v:1, vid, iv, ct}  {v:1, list:[{id, secret, name, at}], gone:{id: ms}}, AAD "hive/servers/v1"
+// vid = the vault id it was sealed under. VK is kept in this browser while signed in
+// ("hive-vault-key", next to the identity and server secrets it protects), never in the account.
+// Password change: VK sealed again under the new password (the code's wrap stays). Recovery: VK
+// unsealed with the code, sealed again under the new password and a NEW code the browser makes.
+const KDF_ROUNDS = 600000;
+const CODE_ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 characters without 0/O/1/I: byte % 32 is unbiased
+function newRecoveryCode() { // XXXX-XXXX-XXXX-XXXX, 80 bits
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((x, i) => (i && i % 4 === 0 ? "-" : "") + CODE_ABC[x % 32]).join("");
+}
+const normCode = (c) => String(c ?? "").replace(/[\s-]/g, "").toUpperCase();
+async function accountKeys(secret, salt) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(secret), "PBKDF2", false, ["deriveBits"]);
+  const master = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc.encode(salt), iterations: KDF_ROUNDS }, base, 256);
+  const hk = await crypto.subtle.importKey("raw", master, "HKDF", false, ["deriveBits", "deriveKey"]);
+  const info = (s) => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode(s) });
+  return {
+    auth: hex(await crypto.subtle.deriveBits(info("hive/auth"), hk, 256)),
+    vault: await crypto.subtle.deriveKey(info("hive/vault"), hk, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+  };
+}
+const pwKeys = (user, pw) => accountKeys(String(pw).normalize("NFC"), "hive/v2/" + user);
+const rcKeys = (user, code) => accountKeys(normCode(code), "hive/v2-rc/" + user);
+async function vaultIdOf(raw) {
+  const b = new Uint8Array([...enc.encode("hive/vault-id|"), ...raw]);
+  return b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", b))).slice(0, 16);
+}
+// the vault record: VK sealed under the password's vault key and the code's (or a kept rc wrap)
+async function wrapVault(raw, pwVault, rcVault, rcWrap = null) {
+  return { v: 1, id: await vaultIdOf(raw), pw: await seal(pwVault, "hive/vault/pw", { k: b64u(raw) }), rc: rcWrap || await seal(rcVault, "hive/vault/rc", { k: b64u(raw) }) };
+}
+// VK from a vault record with the password's ("pw") or the code's ("rc") vault key, or null
+async function unwrapVault(v, key, which) {
+  if (!v || typeof v !== "object" || !v[which]) return null;
+  try {
+    const raw = unb64u((await unseal(key, "hive/vault/" + which, v[which].iv, v[which].ct)).k);
+    return raw.length === 32 ? raw : null;
+  } catch { return null; }
+}
+const idVault = {
+  raw: null, key: null, id: "",
+  async open(raw) {
+    this.key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+    this.raw = raw; this.id = await vaultIdOf(raw);
+    store.set("hive-vault-key", b64u(raw));
+  },
+  async restore() {
+    const r = store.get("hive-vault-key");
+    if (!r || !account.token) return this.close();
+    try { await this.open(unb64u(r)); } catch (e) { console.error(e); this.close(); }
+  },
+  close() { this.raw = this.key = null; this.id = ""; store.del("hive-vault-key"); },
+  async seal(name, obj) { return { v: 1, vid: this.id, ...(await seal(this.key, "hive/" + name + "/v1", obj)) }; },
+  // undefined: nothing there (or sealed under an older vault key); throws when it doesn't open
+  async unseal(name, blob) {
+    if (!blob || typeof blob !== "object" || blob.vid !== this.id || !this.key) return undefined;
+    return unseal(this.key, "hive/" + name + "/v1", blob.iv, blob.ct);
+  },
+};
+
+// keys this device used before it took over my account's identity (newest first, "hive-identity-prev"):
+// rekeySync moves my roles from them to my current key, server by server
+let prevIdsP = null;
+function prevIdentities() {
+  if (!prevIdsP) prevIdsP = (async () => {
+    const out = [];
+    for (const p of store.json("hive-identity-prev", [])) {
+      try {
+        const priv = await crypto.subtle.importKey("jwk", p.priv, ECDSA, false, ["sign"]);
+        const pub = await crypto.subtle.importKey("jwk", p.pub, ECDSA, true, ["verify"]);
+        const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pub));
+        out.push({ uid: await uidOf(raw), pk: b64u(raw), priv });
+      } catch (e) { console.error(e); }
+    }
+    return out;
+  })();
+  return prevIdsP;
+}
+const sameJwk = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y;
+// After signing in (and on every start while signed in): the account's identity becomes this
+// device's. None in the account yet: this device's is uploaded. A different one here: it's kept in
+// hive-identity-prev (so its roles can move over with a rekey), the account's takes its place, the
+// account's servers go into the saved list, and the page reloads. Resolves true when reloading.
+async function identitySync() {
+  const token = account.token;
+  if (!token || !idVault.key) return false;
+  await loadIdentity();
+  const local = store.json("hive-identity", null);
+  const blob = await accountRpc("hive_get", { p_token: token, p_key: "identity" });
+  const acc = await idVault.unseal("identity", blob);
+  if (token !== account.token) return false;
+  if (acc === undefined) {
+    if (!local || !local.priv || !local.pub) return false;
+    await accountRpc("hive_set", { p_token: token, p_key: "identity", p_value: await idVault.seal("identity", { v: 1, priv: local.priv, pub: local.pub }) });
+    return false;
+  }
+  if (!acc || !acc.priv || !acc.pub) throw new Error("The identity saved in your account can't be read.");
+  if (local && sameJwk(acc.pub, local.pub)) return false;
+  await crypto.subtle.importKey("jwk", acc.priv, ECDSA, true, ["sign"]); // throws on junk, before anything changes
+  await crypto.subtle.importKey("jwk", acc.pub, ECDSA, true, ["verify"]);
+  if (local && local.priv && local.pub) {
+    const prev = store.json("hive-identity-prev", []).filter((p) => p && !sameJwk(p.pub, local.pub) && !sameJwk(p.pub, acc.pub));
+    prev.unshift({ at: Date.now(), priv: local.priv, pub: local.pub });
+    store.set("hive-identity-prev", JSON.stringify(prev.slice(0, 5)));
+  }
+  store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub }));
+  await serverSync.sync({ join: false }).catch((e) => console.error(e)); // the account's servers: joined after the reload
+  await Promise.allSettled([gifFavs.flush(), settingsSync.flush()]);
+  try { sessionStorage.setItem("hive-switched", "1"); } catch {}
+  location.reload();
+  return true;
+}
+// After a sign-in: identity first (it may reload the page), then the server list
+async function afterSignIn() {
+  if (!account.token || !idVault.key || !S.serversLoaded) return;
+  try {
+    if (await identitySync()) return;
+    await serverSync.sync();
+  } catch (e) { console.error(e); toast("Couldn't sync your identity and servers: " + e.message); }
+}
+
+// ---- server list on the account (key "servers", sealed with VK)
+// One entry per server {id, secret, name, at: when I joined}, and gone {id: when I left}. Merging is
+// last-writer-wins per server: an entry counts while it is newer than its "gone" time. So joining
+// (anywhere) adds a server, leaving (anywhere) removes it, and two devices never undo each other.
+// A server I left elsewhere stays on a device that still has it, it just isn't re-added to the account.
+// Each sync reads the account's list, joins what this device is missing, and writes the union back
+// when it changed. saveServers() calls touch(): writes are 2 s apart at most once.
+const SERVERS_GONE = "hive-servers-gone"; // this device's leaves {server id: ms}
+function noteLeft(id) {
+  const gone = store.json(SERVERS_GONE, {});
+  gone[id] = Date.now();
+  store.set(SERVERS_GONE, JSON.stringify(Object.fromEntries(Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 500))));
+}
+const serverSync = {
+  timer: 0, gen: 0, busy: Promise.resolve(),
+  touch() {
+    if (!account.token || !idVault.key || !S.serversLoaded) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.sync(), 2000);
+  },
+  reset() { clearTimeout(this.timer); this.timer = 0; this.gen++; },
+  flush() { return this.timer ? this.sync() : this.busy; },
+  sync(opts) {
+    clearTimeout(this.timer); this.timer = 0;
+    const g = this.gen;
+    this.busy = this.busy.then(() => (g === this.gen ? this.run(opts) : null)).catch((e) => console.error(e));
+    return this.busy;
+  },
+  async run({ join = true } = {}) {
+    const token = account.token, g = this.gen;
+    if (!token || !idVault.key) return;
+    const blob = await accountRpc("hive_get", { p_token: token, p_key: "servers" });
+    const acc = (await idVault.unseal("servers", blob)) || { list: [], gone: {} }; // throws (and writes nothing) when it doesn't open
+    if (g !== this.gen) return;
+    const entry = (e) => ({ id: e.id, secret: e.secret, name: clean(e.name, 60) || "Server", at: Number(e.at) || 1 });
+    const accList = (Array.isArray(acc.list) ? acc.list : []).filter((e) => e && typeof e.id === "string" && secretFrom(e.secret)).map(entry);
+    const accGone = acc.gone && typeof acc.gone === "object" ? acc.gone : {};
+    const gone = { ...accGone };
+    for (const [id, t] of Object.entries(store.json(SERVERS_GONE, {}))) if (!(gone[id] >= t)) gone[id] = t;
+    const byId = new Map(accList.map((e) => [e.id, e]));
+    for (const id of S.order) {
+      const s = S.servers.get(id), old = byId.get(id);
+      byId.set(id, entry({ id, secret: s.secret, name: s.name, at: Math.max(s.joinedAt || 1, old ? old.at : 0) }));
+    }
+    const live = [...byId.values()].filter((e) => !(gone[e.id] >= e.at));
+    const missing = live.filter((e) => !S.servers.has(e.id));
+    if (missing.length && !join) { // before a reload: into the saved list, the next start joins them
+      const saved = store.json("hive-servers", []);
+      store.set("hive-servers", JSON.stringify([...saved, ...missing.map((e) => ({ secret: e.secret, name: e.name, at: e.at }))]));
+    } else if (missing.length) {
+      let n = 0;
+      for (const e of missing) {
+        if (g !== this.gen) return;
+        try { await addServer(e.secret, e.name, e.at); n++; } catch (err) { console.error(err); }
+      }
+      if (n) {
+        toast(n === 1 ? "Joined 1 server from your account" : `Joined ${n} servers from your account`);
+        if (!S.current && S.order.length) openServer(S.order[0]); else renderRail();
+      }
+    }
+    if (g !== this.gen || token !== account.token) return;
+    const goneOut = Object.fromEntries(Object.entries(gone).filter(([, t]) => Number.isFinite(t)).sort((a, b) => b[1] - a[1]).slice(0, 500));
+    const value = { v: 1, list: live, gone: goneOut };
+    if (blob && canon(value) === canon({ v: 1, list: accList, gone: accGone })) return; // nothing new
+    await accountRpc("hive_set", { p_token: token, p_key: "servers", p_value: await idVault.seal("servers", value) });
+  },
+};
+
 async function accountBoot() {
+  await idVault.restore();
   if (!account.token) return;
   try {
     const me = await accountRpc("hive_whoami", { p_token: account.token });
@@ -662,13 +938,27 @@ async function accountBoot() {
     if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
     gifFavs.load();
     settingsSync.load();
+    if (idVault.key) { // the vault key may have been replaced on another device (recovery without a readable vault)
+      const v = await accountRpc("hive_get", { p_token: account.token, p_key: "vault" });
+      if (!v || v.id !== idVault.id) { idVault.close(); toast("Sign in again on this device to keep your identity and servers in sync"); }
+    }
   } catch (e) { console.error(e); } // offline: keep the session, try again later
+}
+// boot hook, once the saved servers are loaded
+async function accountAfterServers() {
+  await account.booted;
+  S.serversLoaded = true;
+  let switched = false;
+  try { switched = sessionStorage.getItem("hive-switched") === "1"; sessionStorage.removeItem("hive-switched"); } catch {}
+  if (switched) toast("This device now uses the identity of your Hive account");
+  await afterSignIn();
 }
 async function signOut() {
   const t = account.token;
   await gifFavs.flush();
   await settingsSync.flush();
-  account.clear();
+  await serverSync.flush();
+  account.clear(); // keeps this device's identity and servers
   toast("Signed out");
   try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
 }
@@ -678,9 +968,21 @@ function accountMenuItems() {
   return [
     "-",
     { title: "Signed in as " + account.user },
+    ...(idVault.key ? [] : [{ label: "Sync identity and servers…", icon: "🔐", run: () => accountDialog("signin", { reason: "Enter your password once on this device to keep your identity and server list in sync." }) }]),
     { label: "Change password", icon: "🔑", run: () => accountDialog("change") },
     { label: "Sign out", icon: "⎋", run: signOut },
   ];
+}
+// v1 account -> v2, right after a v1 sign-in or recovery with the real password: a new recovery
+// code (made here), auth for both, and a new vault. Returns {code, raw} or null when it didn't work.
+async function upgradeAccount(token, user, password) {
+  try {
+    const code = newRecoveryCode();
+    const [pk, rk] = await Promise.all([pwKeys(user, password), rcKeys(user, code)]);
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    await accountRpc("hive_upgrade_kdf", { p_token: token, p_old_password: password, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+    return { code, raw };
+  } catch (e) { console.error(e); return null; }
 }
 // Sign in / create account / recovery code / change password, all in one dialog.
 // Resolves true once signed in (after the recovery code has been saved, for new codes).
@@ -689,8 +991,11 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
   if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlgAccount"; dlg.className = "acc-dlg"; document.body.append(dlg); }
   if (dlg.open) dlg.close();
   return new Promise((resolve) => {
-    let done = false, lockClose = false;
-    const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
+    let done = false, lockClose = false, sync = false; // sync: signed in with a vault key, sync the identity when done
+    const finish = (v) => {
+      if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v);
+      if (v && sync) afterSignIn();
+    };
     dlg.oncancel = (e) => { if (lockClose) e.preventDefault(); else finish(false); };
     const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
     const field = (label, props) => {
@@ -699,11 +1004,19 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), input), input };
     };
     const link = (text, to) => { const b = el("button", { type: "button", className: "link-btn", textContent: text }); b.onclick = () => show(to); return b; };
+    // signed in: the session, and the vault key when there is one
+    const signedIn = async (token, user, raw) => {
+      const old = account.token;
+      account.set(token, user);
+      if (old && old !== token) accountRpc("hive_logout", { p_token: old }).catch(() => {});
+      if (raw) { await idVault.open(raw); sync = true; } else idVault.close();
+    };
     const show = (m) => {
       mode = m;
       dlg.textContent = "";
       const form = el("form", { noValidate: true });
       const err = el("p", { className: "acc-err" }); err.setAttribute("role", "alert"); err.hidden = true;
+      const wait = el("p", { className: "acc-wait", textContent: "Securing your password on this device…" }); wait.hidden = true;
       const user = field("Username", { autocomplete: "username", maxLength: 24, value: account.user || "" });
       const pw = field(m === "change" ? "Current password" : "Password", { type: "password", autocomplete: m === "signin" || m === "change" ? "current-password" : "new-password", maxLength: 200 });
       const pwNew = field(m === "signup" ? "Password" : "New password", { type: "password", autocomplete: "new-password", maxLength: 200 });
@@ -712,58 +1025,108 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       const ok = el("button", { className: "primary", type: "submit" });
       const cancel = el("button", { type: "button", className: "ghost", textContent: "Cancel" }); cancel.onclick = () => finish(false);
       const T = {
-        signin: ["Sign in", reason || "Your Hive account keeps your GIF favorites and settings on all your devices. It's separate from your chat name.", [user, pw], "Sign in"],
-        signup: ["Create an account", "Just a username and a password, no email. You'll get a recovery code to keep.", [user, pwNew, pw2], "Create account"],
+        signin: ["Sign in", reason || "Your Hive account keeps your identity, servers, GIF favorites and settings on all your devices.", [user, pw], "Sign in"],
+        signup: ["Create an account", "Just a username and a password, no email. You'll get a recovery code to keep. Your password never leaves this device.", [user, pwNew, pw2], "Create account"],
         recover: ["Reset your password", "Use the recovery code you saved when you made the account. You'll get a new code afterwards.", [user, code, pwNew, pw2], "Reset password"],
         change: ["Change password", "Signed in as " + account.user + ". Your other devices will be signed out.", [pw, pwNew, pw2], "Change password"],
       }[m];
       ok.textContent = T[3];
-      form.append(el("h3", { textContent: T[0] }), el("p", { className: "muted", textContent: T[1] }), ...T[2].map((f) => f.row), err);
+      form.append(el("h3", { textContent: T[0] }), el("p", { className: "muted", textContent: T[1] }), ...T[2].map((f) => f.row), err, wait);
       const links = el("div", { className: "acc-links" });
       if (m === "signin") links.append(link("Create an account", "signup"), link("Forgot password? Use your recovery code", "recover"));
       if (m === "signup" || m === "recover") links.append(link("I have an account, sign in", "signin"));
       if (links.childElementCount) form.append(links);
       form.append(el("div", { className: "row end" }, cancel, ok));
       const say = (msg) => { err.textContent = msg; err.hidden = !msg; };
+      const upgraded = "Hive accounts got safer: your password and recovery code now never leave your devices. So your account has a NEW recovery code, and the old one no longer works.";
       form.onsubmit = async (e) => {
         e.preventDefault();
         say("");
-        const u = user.input.value.trim().toLowerCase();
+        const u = m === "change" ? account.user : user.input.value.trim().toLowerCase();
         if (m !== "change" && !/^[a-z0-9_.-]{3,24}$/.test(u)) return say(m === "signup" ? "Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore." : "Enter your username.");
         if (m === "signin" && !pw.input.value) return say("Enter your password.");
         if (m === "change" && !pw.input.value) return say("Enter your current password.");
-        if (m === "recover" && norm(code.input.value).length !== 16) return say("The recovery code has 16 letters and numbers, like ABCD-EFGH-JKLM-NPQR.");
+        if (m === "recover" && normCode(code.input.value).length !== 16) return say("The recovery code has 16 letters and numbers, like ABCD-EFGH-JKLM-NPQR.");
         if (m !== "signin") {
           if ([...pwNew.input.value].length < 8) return say("The password needs at least 8 characters.");
           if (pwNew.input.value !== pw2.input.value) return say("The two passwords don't match.");
         }
-        ok.disabled = true; ok.classList.add("busy");
+        ok.disabled = true; ok.classList.add("busy"); wait.hidden = false;
         try {
           if (m === "signin") {
-            const r = await accountRpc("hive_login", { p_username: u, p_password: pw.input.value });
-            account.set(r.token, r.username); toast("Signed in as " + r.username); finish(true);
-          } else if (m === "signup" || m === "recover") {
-            const r = m === "signup"
-              ? await accountRpc("hive_signup", { p_username: u, p_password: pwNew.input.value })
-              : await accountRpc("hive_recover", { p_username: u, p_code: code.input.value, p_new_password: pwNew.input.value });
-            account.set(r.token, r.username);
-            showCode(r.recovery_code, m === "signup" ? "Account created" : "Password changed");
+            const password = pw.input.value;
+            const kdf = await accountRpc("hive_kdf", { p_username: u });
+            if (kdf === 1) { // an old account: this sign-in sends the password one last time, then it moves to v2
+              const r = await accountRpc("hive_login", { p_username: u, p_password: password });
+              const up = await upgradeAccount(r.token, r.username, password);
+              await signedIn(r.token, r.username, up && up.raw);
+              if (up) showCode(up.code, "Signed in", upgraded); else { toast("Signed in as " + r.username); finish(true); }
+            } else {
+              const pk = await pwKeys(u, password);
+              const r = await accountRpc("hive_login", { p_username: u, p_password: pk.auth });
+              const v = await accountRpc("hive_get", { p_token: r.token, p_key: "vault" });
+              const raw = await unwrapVault(v, pk.vault, "pw");
+              await signedIn(r.token, r.username, raw);
+              if (!raw) toast("Signed in, but your identity vault couldn't be opened"); else toast("Signed in as " + r.username);
+              finish(true);
+            }
+          } else if (m === "signup") {
+            const rc = newRecoveryCode();
+            const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
+            const raw = crypto.getRandomValues(new Uint8Array(32));
+            const r = await accountRpc("hive_signup_v2", { p_username: u, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+            await signedIn(r.token, r.username, raw);
+            showCode(rc, "Account created");
+          } else if (m === "recover") {
+            const kdf = await accountRpc("hive_kdf", { p_username: u });
+            if (kdf === 1) { // an old account: recover the old way (code and password go to the database one last time), then v2
+              const r = await accountRpc("hive_recover", { p_username: u, p_code: code.input.value, p_new_password: pwNew.input.value });
+              const up = await upgradeAccount(r.token, r.username, pwNew.input.value);
+              await signedIn(r.token, r.username, up && up.raw);
+              showCode(up ? up.code : r.recovery_code, "Password changed", up ? upgraded : "");
+            } else {
+              const old = await rcKeys(u, code.input.value);
+              const { vault: v } = await accountRpc("hive_recover_vault", { p_username: u, p_rc_auth: old.auth });
+              // no readable vault: a new, empty one (this device's identity and servers fill it)
+              const raw = (await unwrapVault(v, old.vault, "rc")) || crypto.getRandomValues(new Uint8Array(32));
+              const rc = newRecoveryCode();
+              const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
+              const r = await accountRpc("hive_recover_v2", { p_username: u, p_rc_auth: old.auth, p_new_auth: pk.auth, p_new_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+              await signedIn(r.token, r.username, raw);
+              showCode(rc, "Password changed", "Your old recovery code no longer works.");
+            }
           } else {
-            await accountRpc("hive_change_password", { p_token: account.token, p_old: pw.input.value, p_new: pwNew.input.value });
-            toast("Password changed"); finish(true);
+            const token = account.token;
+            const kdf = await accountRpc("hive_kdf", { p_username: u });
+            if (kdf === 1) { // an old account: the new password moves it to v2 at the same time
+              const rc = newRecoveryCode();
+              const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
+              const raw = crypto.getRandomValues(new Uint8Array(32));
+              await accountRpc("hive_upgrade_kdf", { p_token: token, p_old_password: pw.input.value, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+              await idVault.open(raw); sync = true;
+              showCode(rc, "Password changed", upgraded);
+            } else {
+              const [ok0, nk] = await Promise.all([pwKeys(u, pw.input.value), pwKeys(u, pwNew.input.value)]);
+              const v = await accountRpc("hive_get", { p_token: token, p_key: "vault" });
+              let raw = await unwrapVault(v, ok0.vault, "pw");
+              if (!raw && v && idVault.raw && v.id === idVault.id) raw = idVault.raw;
+              const nv = raw && v && v.rc ? await wrapVault(raw, nk.vault, null, v.rc) : null; // the code's wrap stays
+              await accountRpc("hive_change_auth", { p_token: token, p_old_auth: ok0.auth, p_new_auth: nk.auth, p_vault: nv });
+              if (raw && !idVault.key) { await idVault.open(raw); sync = true; }
+              toast("Password changed"); finish(true);
+            }
           }
         } catch (e2) {
           say(e2.message);
           if (!account.token && m === "change") { finish(false); toast(e2.message); }
-        } finally { ok.disabled = false; ok.classList.remove("busy"); }
+        } finally { ok.disabled = false; ok.classList.remove("busy"); wait.hidden = true; }
       };
       dlg.append(form);
       if (!dlg.open) dlg.showModal();
       (m === "change" ? pw.input : m === "signin" && user.input.value ? pw.input : user.input).focus();
     };
-    const norm = (c) => String(c || "").replace(/[\s-]/g, "");
     // the new recovery code; can't be closed until "I saved it" is ticked
-    const showCode = (codeText, title) => {
+    const showCode = (codeText, title, note = "") => {
       lockClose = true;
       dlg.textContent = "";
       const box = el("div", { className: "acc-code", textContent: codeText });
@@ -774,7 +1137,8 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       doneBtn.onclick = () => { if (!cb.checked) return; lockClose = false; toast("Signed in as " + account.user); finish(true); };
       dlg.append(
         el("h3", { textContent: title + ": save your recovery code" }),
-        el("p", { textContent: "This code is the ONLY way back into your account if you forget your password. Nobody can reset it for you. Keep it somewhere safe, like a password manager. You won't see it again." }),
+        ...(note ? [el("p", { className: "acc-note", textContent: note })] : []),
+        el("p", { textContent: "This code is the ONLY way back into your account if you forget your password. Nobody can reset it for you, and without it your identity and synced server list are gone. Keep it somewhere safe, like a password manager. You won't see it again." }),
         el("div", { className: "acc-code-row" }, box, copyBtn),
         el("label", { className: "check" }, cb, el("span", { textContent: "I saved my recovery code" })),
         el("div", { className: "row end" }, doneBtn),
@@ -1188,12 +1552,14 @@ const muted = {
 function saveServers() {
   store.set("hive-servers", JSON.stringify(S.order.map((id) => {
     const s = S.servers.get(id);
-    return { secret: s.secret, name: s.name };
+    return { secret: s.secret, name: s.name, at: s.joinedAt };
   })));
+  serverSync.touch(); // the server list on my account
 }
 
 // ---------- server lifecycle ----------
-async function addServer(secret, cachedName) {
+// at: when I joined (for the server list on my account); saved servers keep theirs
+async function addServer(secret, cachedName, at = Date.now()) {
   const d = await deriveServer(secret);
   if (S.servers.has(d.id)) return S.servers.get(d.id);
   let me = store.get("hive-me-" + d.id);
@@ -1206,6 +1572,7 @@ async function addServer(secret, cachedName) {
     status: "connecting", members: [], typing: new Map(), unread: new Map(),
     current: store.get("hive-chan-" + d.id), queue: Promise.resolve(), pending: new Map(),
     metaSeen: new Set(), metaLastId: 0, ready: false, // metaLastId: highest settings-log row id read so far
+    joinedAt: at,
   };
   govInit(s); // s.me becomes my signing uid; the old random id stays as s.lme
   S.servers.set(s.id, s);
@@ -1253,6 +1620,7 @@ function leaveServer(s) {
   s.conn.close();
   S.servers.delete(s.id);
   S.order = S.order.filter((id) => id !== s.id);
+  noteLeft(s.id); // off my account's server list too
   saveServers();
   store.del("hive-chan-" + s.id);
   store.del(closedKey(s));
@@ -6628,7 +6996,7 @@ function wireComfort() {
   // older mute flags become levels, quietly (not a change to upload over the account's settings)
   settingsSync.quiet++;
   try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
-  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account });
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn });
 }
 
 // ---------- messaging extras ----------
@@ -7796,12 +8164,12 @@ async function main() {
     else { const known = [...S.servers.values()].find((x) => x.secret === sec); if (known) openServer(known.id); else joinSecret(sec); }
   });
 
-  accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
+  account.booted = accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
 
   // load saved servers
   const saved = store.json("hive-servers", []);
   renderAll();
-  await Promise.all(saved.map((x) => addServer(x.secret, x.name).catch((e) => console.error(e))));
+  await Promise.all(saved.map((x) => addServer(x.secret, x.name, x.at || 1).catch((e) => console.error(e))));
   const want = saved.map((x) => x.secret);
   S.order.sort((a, b) => want.indexOf(S.servers.get(a).secret) - want.indexOf(S.servers.get(b).secret));
   saveServers();
@@ -7820,6 +8188,7 @@ async function main() {
     else renderAll();
   }
   if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
+  accountAfterServers(); // identity and server list from my account (may switch identity and reload)
 }
 
 main();
