@@ -53,9 +53,10 @@
   <main class="main" id="main">
     <header class="chan-head">
       <button class="icon-btn side-toggle" id="openSide" aria-label="Show channels">☰</button>
-      <span class="hash" id="chanIcon">#</span><h1 id="chanName">welcome</h1>
+      <span class="hash" id="chanIcon">#</span><h1 id="chanName">welcome</h1><span class="chan-mode" id="chanMode" hidden></span>
       <span class="topic hide-sm" id="chanTopic"></span>
       <span class="spacer"></span>
+      <button class="icon-btn" id="threadsBtn" title="Threads in this channel" aria-label="Threads in this channel" hidden>🧵</button>
       <button class="icon-btn" id="searchBtn" title="Search this channel" aria-label="Search this channel" hidden>🔎</button>
       <button class="icon-btn" id="pinsBtn" title="Pinned messages" aria-label="Pinned messages" hidden>📌</button>
       <button class="icon-btn" id="invite" title="Copy invite link" aria-label="Copy invite link">🔗<span class="hide-sm"> Invite</span></button>
@@ -98,6 +99,43 @@
     <div id="drop" class="drop" hidden><div>Drop to add to your message</div></div>
   </main>
 
+  <!-- thread panel (right side; covers the chat on narrow screens) -->
+  <aside class="thread-pane" id="threadPane" aria-label="Thread" hidden>
+    <header class="chan-head thread-head">
+      <button class="icon-btn only-sm" id="threadBack" title="Back to the channel" aria-label="Back to the channel">←</button>
+      <span class="hash">🧵</span>
+      <div class="thread-title">
+        <h2 id="threadName">thread</h2>
+        <span class="thread-chan" id="threadChan"></span>
+      </div>
+      <span class="thread-closed-tag" id="threadClosedTag" hidden>closed</span>
+      <span class="spacer"></span>
+      <button class="icon-btn" id="threadRename" title="Rename thread" aria-label="Rename thread" hidden>✎</button>
+      <button class="icon-btn thread-close-btn" id="threadCloseBtn" hidden>🔒 Close</button>
+      <button class="icon-btn hide-sm" id="threadX" title="Close the panel" aria-label="Close the panel">✕</button>
+    </header>
+    <div id="threadPlain" class="banner warn" hidden>🔓 Not encrypted, like its channel.</div>
+    <div class="log-wrap">
+      <div id="threadLog" class="log"></div>
+    </div>
+    <div id="tComposeBar" class="compose-bar" hidden>
+      <span id="tComposeBarText"></span>
+      <button class="icon-btn" id="tComposeBarCancel" title="Cancel (Esc)" aria-label="Cancel">✕</button>
+    </div>
+    <div id="tTray" class="tray" hidden></div>
+    <div id="tClosed" class="thread-closed" hidden><span>🔒 This thread is closed</span><button id="tReopen" hidden>Reopen</button></div>
+    <form id="tComposer" class="composer">
+      <div class="input-box">
+        <button type="button" class="icon-btn" id="tAttachBtn" title="Add files" aria-label="Add files">📎</button>
+        <textarea id="tText" rows="1" maxlength="2000" placeholder="Message the thread"></textarea>
+        <button type="button" class="icon-btn gif-btn" id="tGifBtn" title="GIFs" aria-label="GIFs">GIF</button>
+        <button type="button" class="icon-btn" id="tEmojiBtn" title="Emoji" aria-label="Emoji">😀</button>
+      </div>
+      <input type="file" id="tFileInput" multiple hidden>
+      <button class="primary send" type="submit" aria-label="Send"><span class="send-txt">Send</span><span class="send-ico">➤</span></button>
+    </form>
+  </aside>
+
   <!-- members -->
   <aside class="members" id="members">
     <div class="side-section"><span>Online — <span id="onlineCount2">0</span></span></div>
@@ -113,6 +151,7 @@
     <h3 id="dlgInputTitle"></h3>
     <p class="muted" id="dlgInputHint"></p>
     <input id="dlgInputField" autocomplete="off">
+    <label class="select-row" id="dlgInputSelectRow" hidden><span id="dlgInputSelectText"></span><select id="dlgInputSelect"></select></label>
     <label class="check" id="dlgInputCheckRow" hidden><input type="checkbox" id="dlgInputCheck"> <span id="dlgInputCheckText"></span></label>
     <div class="row end">
       <button type="button" class="ghost" id="dlgInputCancel">Cancel</button>
