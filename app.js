@@ -71,7 +71,9 @@ const store = {
   json(k, d) { try { return JSON.parse(localStorage.getItem(userKey(k))) ?? d; } catch { return d; } },
 };
 function toast(text) {
-  const t = $("toast");
+  // kept by reference: a dialog that redraws (textContent = "") may have taken it out of the page
+  const t = toast.el || (toast.el = $("toast"));
+  // inside the top open dialog (the top layer), so it also shows over full-screen dialogs
   const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
   if (t.parentNode !== host) host.append(t);
   t.textContent = text;
@@ -4428,6 +4430,7 @@ function settingsMenu(x, y) {
   const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => setTheme(v) });
   openMenu(x, y, [
     { title: S.name || "You" },
+    { label: "All settings… (Ctrl+,)", icon: "⚙", run: () => openUserSettings() },
     { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     { label: "Change my name", icon: "✎", run: editName },
     "-",
@@ -7930,6 +7933,7 @@ const SHORTCUTS = [
   ["Enter / Shift + Enter", "Send / new line"],
   ["↑ (empty message box)", "Edit your last message"],
   ["Tab or Enter", "Pick the highlighted @mention or :emoji:"],
+  ["Ctrl + ,", "User settings"],
   ["Ctrl + /", "This list"],
 ];
 function shortcutTable() {
@@ -7966,9 +7970,16 @@ function wireShortcuts() {
       return;
     }
     if (mod && !e.altKey && (e.key === "/" || e.code === "Slash")) {
+      if (open && open.id === "dlgUser") { e.preventDefault(); usGo("keybinds"); return; } // the list is a section there
       if (open) return;
       e.preventDefault();
       shortcutSheet();
+      return;
+    }
+    if (mod && !e.altKey && !e.shiftKey && (e.key === "," || e.code === "Comma")) {
+      if (open && open.id !== "dlgUser") return;
+      e.preventDefault();
+      if (open) closeUserSettings(); else openUserSettings();
       return;
     }
     if (open) return;
@@ -8138,6 +8149,7 @@ function applySynced(v) {
   refreshStatus(true);
   renderRail();
   if (cur()) { renderSide(); renderLog({ keep: true }); }
+  usRefresh();
 }
 
 // extra items for the ⚙ settings menu
@@ -8174,7 +8186,508 @@ function wireComfort() {
   // older mute flags become levels, quietly (not a change to upload over the account's settings)
   settingsSync.quiet++;
   try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
-  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn });
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn, openUserSettings, closeUserSettings, US, settingsMenu });
+}
+
+// ---------- user settings page ----------
+// Full screen like Server settings (a modal <dialog>: Esc closes it, focus stays inside), with a
+// nav grouped like Discord's: User settings, App settings, then Log out and the version.
+// Every control calls the same setters as the quick menus and the small dialogs (setName via the
+// profile editor, setTheme, setEmojiStyle, setEmojiMine, setLook, setStatus, setCustom, setSound*,
+// setKeywords, setLevel, setDefaultLevel, setClock, accountDialog, signOut...), so localStorage and
+// the account's settings sync see exactly the same changes as before.
+// Phones (≤ 680 px): the nav is the first screen and a section opens over it with a back button.
+const US_TAB_KEY = "hive-us-tab"; // the last section, this browser only
+const US = { tab: store.get(US_TAB_KEY) || "account", inSection: true, seq: 0, ver: null };
+const US_TABS = [
+  { group: "User settings" },
+  { id: "account", label: "My Account", render: usAccount },
+  { id: "profile", label: "Profile", render: usProfile },
+  { id: "privacy", label: "Privacy & Safety", render: usPrivacy },
+  { id: "data", label: "Devices & Data", render: usData },
+  { group: "App settings" },
+  { id: "appearance", label: "Appearance", render: usAppearance },
+  { id: "notifications", label: "Notifications", render: usNotifications },
+  { id: "sounds", label: "Sounds", render: usSounds },
+  { id: "status", label: "Status", render: usStatus },
+  { id: "keybinds", label: "Keybinds", render: usKeybinds },
+  { id: "language", label: "Language & Time", render: usLanguage },
+];
+const usTabOf = (id) => US_TABS.find((t) => t.id && t.id === id);
+const usNarrow = () => matchMedia("(max-width: 680px)").matches;
+const usIsOpen = () => { const d = $("dlgUser"); return !!(d && d.open); };
+// tab: open that section; without it the last one (on a phone: the section list)
+function openUserSettings(tab) {
+  closeMenu();
+  let dlg = $("dlgUser");
+  if (!dlg) {
+    dlg = mkEl("dialog", { id: "dlgUser", class: "srv-dlg us-dlg", "aria-label": "User settings" });
+    document.body.append(dlg);
+  }
+  if (usTabOf(tab)) US.tab = tab;
+  if (!usTabOf(US.tab)) US.tab = "account";
+  US.inSection = !!usTabOf(tab) || !usNarrow();
+  renderUserSettings();
+  if (!dlg.open) dlg.showModal();
+  usFocus();
+}
+function closeUserSettings() { const d = $("dlgUser"); if (d && d.open) d.close(); }
+function usGo(id) {
+  if (!usTabOf(id)) return;
+  US.tab = id; US.inSection = true;
+  store.set(US_TAB_KEY, id);
+  usRenderSection();
+  if (usNarrow()) usFocus();
+}
+// focus: the open section's back button on a phone, else its nav entry
+function usFocus() {
+  const d = $("dlgUser");
+  if (!d) return;
+  const el = usNarrow() && US.inSection ? d.querySelector(".us-back") : d.querySelector(`.us-tab[data-tab="${US.tab}"]`);
+  if (el) el.focus();
+}
+// redraw after a change made elsewhere (sign in, synced settings...), but not under someone's
+// fingers (a focused text box) and not over a half-edited profile
+function usRefresh({ nav = false } = {}) {
+  const d = $("dlgUser");
+  if (!d || !d.open) return;
+  const a = document.activeElement;
+  if (a && d.contains(a) && a.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select")) return;
+  if (US.tab === "profile" && !nav) return;
+  if (nav) { const t = a && d.contains(a) && a.dataset ? a.dataset.tab : null; renderUserSettings(); if (t) { const b = d.querySelector(`.us-tab[data-tab="${t}"]`); if (b) b.focus(); } }
+  else usRenderSection({ keepScroll: true });
+}
+function usCloseBtn() {
+  return mkEl("button", { type: "button", class: "icon-btn us-close", title: "Close (Esc)", "aria-label": "Close settings", onclick: closeUserSettings },
+    mkEl("span", { class: "us-x", text: "✕" }), mkEl("span", { class: "us-esc", text: "ESC" }));
+}
+function renderUserSettings() {
+  const d = $("dlgUser");
+  if (!d) return;
+  d.textContent = "";
+  const navIn = mkEl("div", { class: "us-nav-in" },
+    mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: "Settings" }), usCloseBtn()));
+  for (const t of US_TABS) {
+    if (t.group) navIn.append(mkEl("div", { class: "us-nav-title", text: t.group }));
+    else navIn.append(mkEl("button", { type: "button", class: "us-tab", "data-tab": t.id, text: t.label, onclick: () => usGo(t.id) }));
+  }
+  navIn.append(mkEl("div", { class: "us-nav-sep", role: "separator" }));
+  if (account.token) navIn.append(mkEl("button", { type: "button", class: "us-tab us-logout", text: "Log out", onclick: usLogout }));
+  const ver = mkEl("div", { class: "us-ver" });
+  usVersion(ver);
+  navIn.append(ver);
+  const nav = mkEl("nav", { class: "us-nav", "aria-label": "Settings sections" }, navIn);
+  // ↑ ↓ Home End move between the entries
+  nav.onkeydown = (e) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    const list = [...nav.querySelectorAll(".us-tab")];
+    const i = list.indexOf(document.activeElement);
+    if (i < 0 && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const j = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
+    list[j].focus();
+  };
+  const body = mkEl("section", { class: "us-body", "aria-labelledby": "usTitle" });
+  d.append(mkEl("div", { class: "us-wrap" }, nav, body));
+  usRenderSection();
+}
+function usRenderSection({ keepScroll = false } = {}) {
+  const d = $("dlgUser");
+  if (!d || !d.querySelector(".us-body")) return;
+  const t = usTabOf(US.tab) || usTabOf("account");
+  for (const b of d.querySelectorAll(".us-tab[data-tab]")) {
+    const on = b.dataset.tab === t.id;
+    b.classList.toggle("on", on);
+    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+  d.querySelector(".us-wrap").classList.toggle("in-section", US.inSection);
+  const body = d.querySelector(".us-body");
+  const old = body.querySelector(".us-scroll");
+  const scroll = keepScroll && old ? old.scrollTop : 0;
+  body.textContent = "";
+  const back = mkEl("button", { type: "button", class: "icon-btn us-back", title: "Back", "aria-label": "Back to all settings", text: "←", onclick: () => {
+    US.inSection = false; usRenderSection();
+    const b = d.querySelector(`.us-tab[data-tab="${US.tab}"]`); if (b) b.focus();
+  } });
+  const content = mkEl("div", { class: "us-content" });
+  t.render(content);
+  const scroller = mkEl("div", { class: "us-scroll" },
+    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, mkEl("h2", { id: "usTitle", text: t.label })), content),
+    mkEl("div", { class: "us-tools" }, usCloseBtn()));
+  body.append(scroller);
+  scroller.scrollTop = scroll;
+}
+
+// --- building blocks: a section heading, a divider, a setting row, switches, radios, sliders
+const usId = () => "us" + ++US.seq;
+const usH = (text) => mkEl("h3", { class: "us-h", text });
+const usHr = () => mkEl("hr", { class: "us-hr" });
+const usP = (text, cls = "us-desc") => mkEl("p", { class: cls, text });
+// title + description on the left, the control on the right; id: the control's id (label + describedby)
+function usRow({ title, desc = "", ctl = null, id = "", cls = "" }) {
+  const did = id && desc ? id + "-d" : null;
+  const text = mkEl("div", { class: "us-row-text" },
+    id ? mkEl("label", { class: "us-row-title", for: id, text: title }) : mkEl("div", { class: "us-row-title", text: title }),
+    desc && mkEl("p", { class: "us-desc", id: did, text: desc }));
+  const row = mkEl("div", { class: "us-row" + (cls ? " " + cls : "") }, text, ctl && mkEl("div", { class: "us-row-ctl" }, ctl));
+  if (did) { const c = row.querySelector("#" + id); if (c) c.setAttribute("aria-describedby", did); }
+  return row;
+}
+function usSwitch(id, on, onchange) {
+  const c = mkEl("input", { type: "checkbox", id, class: "us-switch", role: "switch" });
+  c.checked = !!on;
+  c.onchange = () => onchange(c.checked);
+  return c;
+}
+// opts: [[value, label, desc?, extra?]]; extra: a node after the label (a ▶ button, a swatch...)
+function usRadios(legend, opts, value, onpick, cls = "") {
+  const name = usId();
+  const fs = mkEl("fieldset", { class: "us-radios" + (cls ? " " + cls : "") }, mkEl("legend", { class: "us-h", text: legend }));
+  for (const [v, label, desc, extra] of opts) {
+    const id = usId();
+    const r = mkEl("input", { type: "radio", name, id, value: v });
+    r.checked = v === value;
+    r.onchange = () => { if (r.checked) onpick(v); };
+    fs.append(mkEl("div", { class: "us-radio" + (v === value ? " on" : "") }, r,
+      mkEl("label", { for: id }, mkEl("span", { class: "us-radio-label", text: label }), desc && mkEl("span", { class: "us-desc", text: desc })), extra));
+  }
+  fs.addEventListener("change", () => { for (const el of fs.querySelectorAll(".us-radio")) el.classList.toggle("on", el.querySelector("input").checked); });
+  return fs;
+}
+function usRange(id, min, max, value, unit, oninput, onchange) {
+  const out = mkEl("output", { class: "us-out", for: id, text: value + unit });
+  const r = mkEl("input", { type: "range", id, min, max, step: 1, class: "us-range" });
+  r.value = value;
+  r.setAttribute("aria-valuetext", value + unit);
+  r.oninput = () => { out.textContent = r.value + unit; r.setAttribute("aria-valuetext", r.value + unit); if (oninput) oninput(+r.value); };
+  if (onchange) r.onchange = () => onchange(+r.value);
+  return mkEl("div", { class: "us-range-wrap" }, r, out);
+}
+function usSelect(id, opts, value, onchange) {
+  const s = mkEl("select", { id, class: "us-select" });
+  for (const [v, label] of opts) s.append(mkEl("option", { value: v, text: label }));
+  s.value = value;
+  s.onchange = () => onchange(s.value);
+  return s;
+}
+const usBtn = (text, onclick, cls = "") => mkEl("button", { type: "button", class: cls, text, onclick });
+function usCopyVal(value, msg, cls = "") {
+  return mkEl("div", { class: "us-copy" }, mkEl("code", { class: cls, text: value || "…" }), usBtn("Copy", () => copy(value, msg)));
+}
+function usPill(text, kind = "") { return mkEl("span", { class: "us-pill" + (kind ? " " + kind : ""), text }); }
+
+// --- My Account
+// mode/opts: accountDialog's; the page redraws once the dialog is done (signed in or not)
+function usAccountDialog(mode, opts) { return accountDialog(mode, opts).then(() => usRefresh({ nav: true })); }
+async function usLogout() {
+  if (!(await confirmBox({ title: "Log out?", text: "Your identity, servers and settings stay on this device. Sign in again to keep them in sync.", ok: "Log out" }))) return;
+  await signOut();
+  usRefresh({ nav: true });
+}
+function usMeCard(extra) {
+  const av = mkEl("div", { class: "avatar lg", text: initials(S.name || "?") });
+  av.style.background = colorFor(S.name || "?");
+  const s = cur();
+  paintImg(av, s || [...S.servers.values()][0] || null, (s && avatarRef(s, s.me)) || profileLocal().av); // like renderMe
+  return mkEl("div", { class: "us-card us-me" }, av,
+    mkEl("div", { class: "us-me-text" },
+      mkEl("div", { class: "us-me-name", text: S.name || "No name yet" }),
+      mkEl("div", { class: "us-desc", text: account.token ? "Hive account: " + account.user : "Not signed in: everything stays in this browser" })),
+    extra);
+}
+function usAccount(el) {
+  el.append(usMeCard(usBtn("Edit profile", () => usGo("profile"), "primary")));
+  el.append(usH("Hive account"));
+  if (!account.token) {
+    el.append(usP("An account keeps your identity, server list, GIF favorites and settings on all your devices. Just a username and a password, no email. Your password never leaves this device."),
+      mkEl("div", { class: "us-btns" },
+        usBtn("Sign in", () => usAccountDialog("signin"), "primary"),
+        usBtn("Create an account", () => usAccountDialog("signup"))),
+      mkEl("div", { class: "us-btns" }, usBtn("Forgot your password? Use your recovery code", () => usAccountDialog("recover"), "link-btn")));
+  } else {
+    el.append(
+      usRow({ title: "Username", desc: "For signing in. People in your servers see your display name, not this.", ctl: mkEl("span", { class: "us-value", text: account.user }) }),
+      usRow({ title: "Password", desc: "Changing it signs your other devices out.", ctl: usBtn("Change password", () => usAccountDialog("change")) }),
+      idVault.key
+        ? usRow({ title: "Identity and server sync", desc: "This device uses your account's identity, and your server list follows you to every device you sign in on.", ctl: usPill("On", "ok") })
+        : usRow({ title: "Identity and server sync", desc: "Off on this device. Enter your password once here to keep your identity and server list in sync.",
+          ctl: usBtn("Sync identity and servers…", () => usAccountDialog("signin", { reason: "Enter your password once on this device to keep your identity and server list in sync." }), "primary") }),
+      usRow({ title: "Recovery code", desc: "You saw it once: when you made the account or last reset your password. It's the only way back in if you forget your password, and nobody can reset it for you. Keep it in a password manager. Resetting your password with it gives you a new one." }),
+      mkEl("div", { class: "us-btns" }, usBtn("Sign out", usLogout, "us-danger")));
+  }
+  el.append(usHr(), usH("Your identity"),
+    usP("Messages, reactions and changes you make are signed with a key that lives in this browser" + (account.token && idVault.key ? " (and, encrypted, in your account)" : "") + "."),
+    usRow({ title: "User ID", desc: "A hash of your public key: the same in every server.", ctl: usCopyVal(ID.uid, "User ID copied") }),
+    usRow({ title: "Safety number", desc: "Compare it with what a friend sees on your profile, in person or on a call. When it matches, messages from you really are from you.", ctl: usCopyVal(safetyNumber(ID.uid), "Safety number copied", "us-safety") }));
+}
+
+// --- Profile: the Edit profile form itself, inline
+function usProfile(el) {
+  const s = cur() || railOrder().map((id) => S.servers.get(id)).find((x) => x && x.g) || null;
+  el.append(usP("Everyone in your servers sees your profile, encrypted like your messages. Your name, pronouns, about me, picture and banner are the same everywhere; a nickname and picture can also be set for one server."));
+  const ed = profileEditor({ srv: s, pickServer: true, cancelText: "Reset", onSaved: () => usRenderSection({ keepScroll: true }), onCancel: () => usRenderSection({ keepScroll: true }) });
+  el.append(mkEl("div", { class: "us-profile" }, ed.el));
+}
+
+// --- Privacy & Safety
+function usPrivacy(el) {
+  el.append(usH("Who sees what"),
+    mkEl("ul", { class: "us-list" },
+      mkEl("li", { text: "Your name, profile, status and messages are encrypted in your browser. Only people with a server's invite link can read them; the database only stores ciphertext and hashes." }),
+      mkEl("li", { text: "Your Hive account (if you make one) never sees your password or recovery code, only a stretched form of them." })));
+  const inv = usId();
+  el.append(usRow({ title: "Appear offline (Invisible)", id: inv,
+    desc: "You show as offline to everyone, but can still read and send. Same as picking Invisible under Status.",
+    ctl: usSwitch(inv, prefs.status === "invisible", (on) => { setStatus(on ? "invisible" : "online"); }) }));
+  el.append(usHr(), usH("Read receipts"),
+    usP(`Set per server by people who can manage it. "${RECEIPTS.delivered}": others only see that a message reached someone. "${RECEIPTS.read}": your app also tells the sender when you've read it.`));
+  const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
+  if (!servers.length) el.append(usP("You're not in any servers yet.", "us-desc us-empty"));
+  else el.append(mkEl("ul", { class: "us-kv" }, servers.map((s) => mkEl("li", {}, mkEl("span", { class: "us-kv-k", text: s.name }), usPill(RECEIPTS[receiptsMode(s)], receiptsMode(s) === "read" ? "warn" : "")))));
+  const plain = [];
+  for (const s of servers) for (const c of s.channels.values()) if (c.plain) plain.push(`🔓 #${c.name} in ${s.name}`);
+  el.append(usHr(), usH("Channels that aren't encrypted"),
+    usP("Channels marked 🔓 are stored as plain text so tools like Claude can read and post there with the site's public key. Anyone who has that key can read them, so don't put secrets there."),
+    plain.length ? mkEl("ul", { class: "us-list" }, plain.slice(0, 30).map((t) => mkEl("li", { text: t }))) : usP("None in your servers.", "us-desc us-empty"));
+  el.append(usHr(), usH("Danger zone"),
+    usRow({ title: "Clear local data", cls: "us-danger-row",
+      desc: "Removes everything Hive keeps in this browser for you: identity key, server list, settings, drafts, saved messages, your own sound. Other people and your other devices are not affected.",
+      ctl: usBtn("Clear local data…", usClearLocal, "us-danger") }));
+}
+// all of this person's hive-* keys in localStorage (the demo's shared "database" excluded)
+function usLocalKeys() {
+  const pre = userKey("hive-"), out = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre) && !k.startsWith("hive-demo-")) out.push(k); } } catch {}
+  return out;
+}
+async function usClearLocal() {
+  const synced = !!(account.token && idVault.key);
+  const ok = await confirmBox({
+    title: "Clear local data?",
+    text: (synced ? "You're signed in with sync on: sign in again afterwards to get your identity, servers and settings back. "
+      : "You're not syncing with a Hive account, so your identity is gone for good and you'll need the invite links to get back into your servers. ")
+      + (account.token ? "This signs you out and reloads the page." : "The page reloads afterwards."),
+    ok: "Clear and reload",
+  });
+  if (!ok) return;
+  if (account.token) { try { await signOut(); } catch (e) { console.error(e); } }
+  for (const k of usLocalKeys()) { try { localStorage.removeItem(k); } catch {} }
+  try { sessionStorage.clear(); } catch {}
+  location.reload();
+}
+
+// --- Devices & Data
+function usData(el) {
+  const bytes = usLocalKeys().reduce((n, k) => { try { return n + k.length + (localStorage.getItem(k) || "").length; } catch { return n; } }, 0);
+  el.append(usH("This device"),
+    usRow({ title: "Identity", desc: account.token && idVault.key ? "Kept in this browser and, encrypted, in your Hive account." : "Kept only in this browser. A Hive account keeps it safe on your other devices too.", ctl: usPill(account.token && idVault.key ? "Synced" : "This browser", account.token && idVault.key ? "ok" : "") }),
+    usRow({ title: "Servers", desc: account.token && idVault.key ? "Your server list syncs with your account." : "Your server list is kept in this browser.", ctl: mkEl("span", { class: "us-value", text: String(S.servers.size) }) }),
+    usRow({ title: "Storage used", desc: "What Hive keeps in this browser for you (messages are not stored here, they're read from the database).", ctl: mkEl("span", { class: "us-value", text: (bytes * 2 / 1024).toFixed(bytes > 5000 ? 0 : 1) + " KB" }) }));
+  if (S.installPrompt) el.append(usRow({ title: "Install Hive as an app", desc: "Its own window and icon, and notifications on more phones.", ctl: usBtn("Install", () => { $("install").click(); setTimeout(() => usRefresh(), 1500); }, "primary") }));
+  const file = mkEl("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: () => { const f = file.files && file.files[0]; file.value = ""; if (f) usImport(f); } });
+  el.append(usHr(), usH("Export and import settings"),
+    usP("A JSON file with your settings: theme, emoji, sounds, status, notification levels, keywords, appearance and folders. No keys, no invite links."),
+    mkEl("div", { class: "us-btns" }, usBtn("Export settings", usExport), usBtn("Import settings…", () => file.click()), file));
+}
+function usSettingsFile() {
+  return { kind: "hive-settings", ...settingsSync.snapshot(), sound: S.sound, soundName: soundPref.name === "custom" ? undefined : soundPref.name, soundVol: soundPref.vol };
+}
+function usExport() {
+  const blob = new Blob([JSON.stringify(usSettingsFile(), null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = mkEl("a", { href: url, download: `hive-settings-${new Date().toISOString().slice(0, 10)}.json` });
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  toast("Settings exported");
+}
+async function usImport(f) {
+  let v = null;
+  try { if (f.size < 300000) v = JSON.parse(await f.text()); } catch {}
+  if (!v || typeof v !== "object" || v.v !== 1 || (v.kind && v.kind !== "hive-settings")) return toast("That isn't a Hive settings file");
+  applySynced(v); // the same path as settings loaded from the account
+  if (SOUNDS[v.soundName] && v.soundName !== "custom") store.set("hive-sound-name", v.soundName);
+  if (typeof v.soundVol === "number" && v.soundVol >= 0 && v.soundVol <= 1) store.set("hive-sound-vol", String(v.soundVol));
+  settingsSync.touch(); // and on to the account, when signed in
+  toast("Settings imported");
+  usRenderSection({ keepScroll: true });
+}
+
+// --- Appearance
+function usPreview() {
+  const box = mkEl("div", { class: "log us-preview", "aria-label": "Preview of messages with these settings" });
+  const other = S.emoji === "twitter" ? "apple" : "twitter"; // someone with another emoji style
+  const t0 = new Date(Date.now() - 4 * 6e4);
+  const msgs = [
+    { n: "Maya", id: "maya", at: t0, t: "Has anyone checked the hives today? 🐝", es: other },
+    { n: "Maya", id: "maya", at: new Date(t0.getTime() + 3e4), t: "The new frames came in 🎉", es: other, cont: true },
+    { n: S.name || "You", id: S.name || "you", at: new Date(), t: "On my way, bringing the smoker 🍯🔥", mine: true },
+  ];
+  for (const m of msgs) {
+    const gutter = mkEl("div", { class: "gutter" });
+    const body = mkEl("div", { class: "body" });
+    if (m.cont) gutter.append(mkEl("span", { class: "side-time", text: fmtShort(m.at) }));
+    else {
+      const av = mkEl("div", { class: "avatar", text: initials(m.n) }); av.style.background = colorFor(m.id); gutter.append(av);
+      body.append(mkEl("div", { class: "meta" }, mkEl("span", { class: "who", text: m.n }), mkEl("span", { class: "time", text: fmtTime(m.at) })));
+    }
+    const text = mkEl("div", { class: "text", text: m.t });
+    text.dataset.es = !S.emojiMine && m.es ? m.es : S.emoji;
+    emojify(text, text.dataset.es);
+    body.append(text);
+    box.append(mkEl("div", { class: "msg" + (m.cont ? " cont" : " first") + (m.mine ? " mine" : "") }, gutter, body));
+  }
+  return box;
+}
+function usAppearance(el) {
+  const pv = mkEl("div", { class: "us-preview-wrap" }, usPreview());
+  const redraw = () => { pv.textContent = ""; pv.append(usPreview()); };
+  el.append(pv);
+  const swatch = (k) => mkEl("span", { class: "us-swatch us-sw-" + k, "aria-hidden": "true" });
+  el.append(usRadios("Theme", [
+    ["system", "Match my system", "Light or dark, following your device", swatch("system")],
+    ["dark", "Dark", "", swatch("dark")],
+    ["light", "Light", "", swatch("light")],
+  ], S.theme, (v) => { setTheme(v); redraw(); }, "us-themes"));
+  el.append(usHr(), usH("Message display"));
+  const cid = usId(), fid = usId(), sid = usId(), mid = usId();
+  el.append(
+    usRow({ title: "Compact mode", id: cid, desc: "No avatars, tighter rows: more messages on screen.", ctl: usSwitch(cid, prefs.look.compact, (on) => { setLook("compact", on); redraw(); }) }),
+    usRow({ title: "Chat font size", id: fid, desc: "The text of messages (the rest of Hive stays the same).", ctl: usRange(fid, 12, 20, prefs.look.font, "px", (v) => setLook("font", v)) }),
+    usRow({ title: "Space between message groups", id: sid, desc: "Extra room above each new sender.", ctl: usRange(sid, 0, 24, prefs.look.spacing, "px", (v) => setLook("spacing", v)) }),
+    usRow({ title: "Animations", id: mid, desc: "\"Match my system\" follows your device's reduced-motion setting.",
+      ctl: usSelect(mid, [["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => setLook("motion", v)) }));
+  el.append(usHr());
+  el.append(usRadios("Emoji style", Object.entries(EMOJI_PACKS).map(([k, p]) => [k, p.label, k === "native" ? "Whatever your device draws" : "Loaded from a CDN, the same on every device"]),
+    S.emoji, (k) => { setEmojiStyle(k); redraw(); }));
+  const eid = usId();
+  el.append(usRow({ title: "Use my emoji style for everyone's messages", id: eid, desc: "Off: each message shows emoji in the style its sender picked (like Maya's in the preview).",
+    ctl: usSwitch(eid, S.emojiMine, (on) => { setEmojiMine(on); redraw(); }) }));
+  el.append(usHr(), mkEl("div", { class: "us-btns" }, usBtn("Reset message display", () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Message display reset"); })));
+}
+
+// --- Notifications
+function usNotifications(el) {
+  const p = "Notification" in window ? Notification.permission : "unsupported";
+  const notifCtl = p === "granted" ? usPill("On", "ok") : p === "denied" ? usPill("Blocked", "bad") : p === "unsupported" ? usPill("Not available")
+    : usBtn("Turn on", async () => { await askNotify(); usRenderSection({ keepScroll: true }); }, "primary");
+  el.append(usH("Desktop notifications"),
+    usRow({ title: "Popups for new messages", ctl: notifCtl,
+      desc: p === "granted" ? "You get a popup for new messages while Hive isn't in front."
+        : p === "denied" ? "Your browser blocks them for this site. Allow notifications in the site settings (the icon left of the address), then reload."
+          : p === "unsupported" ? "This browser can't show notifications." : "Get a popup for new messages while Hive isn't in front. Your browser will ask first." }));
+  const lid = usId(), did = usId();
+  el.append(
+    usRow({ title: "Default for servers you join", id: lid, desc: "Servers you're already in keep their own setting.",
+      ctl: usSelect(lid, Object.entries(LEVELS), prefs.notif.d, (v) => { setDefaultLevel(v); toast("Servers you join: " + LEVELS[v]); }) }),
+    usRow({ title: "Let /important through Do not disturb", id: did, desc: "Messages sent with /important (and important channels) still notify you while you're on Do not disturb.",
+      ctl: usSwitch(did, prefs.dndImportant, (on) => { prefs.dndImportant = on; savePrefs(); }) }));
+  // keywords
+  const kid = usId();
+  const kw = mkEl("textarea", { id: kid, class: "us-text", rows: 4, placeholder: "release\nbeekeeping\nmy nickname" });
+  kw.value = prefs.keywords.join("\n");
+  const save = mkEl("button", { type: "submit", class: "primary", text: "Save keywords", disabled: true });
+  kw.oninput = () => { save.disabled = kw.value === prefs.keywords.join("\n"); };
+  el.append(usHr(), usH("Keyword alerts"),
+    mkEl("form", { class: "us-form", onsubmit: (e) => { e.preventDefault(); setKeywords(kw.value); kw.value = prefs.keywords.join("\n"); save.disabled = true; } },
+      mkEl("label", { class: "us-row-title", for: kid, text: "Words that notify you like an @mention" }),
+      usP("One word or phrase per line, any case. Matching words are highlighted, and notify you unless the channel is set to Nothing."),
+      kw, mkEl("div", { class: "us-btns" }, save)));
+  // per server
+  const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
+  el.append(usHr(), usH("Servers"),
+    usP("Per channel: right-click it → Notify me. Nothing still lets /important messages through."));
+  if (!servers.length) el.append(usP("You're not in any servers yet.", "us-desc us-empty"));
+  for (const s of servers) {
+    const id = usId();
+    el.append(usRow({ title: s.name, id, cls: "us-row-tight", ctl: usSelect(id, Object.entries(LEVELS), serverLevel(s.id), (v) => { setLevel("s", s.id, v); toast(`${s.name}: ${LEVELS[v]}`); }) }));
+  }
+  el.append(usHr(), usP(`To keep it calm, Hive alerts you (popup and sound) at most once per channel or thread every ${ALERT_COOLDOWN / 1000} seconds: a burst of messages gives one ding.`, "us-desc us-note"));
+}
+
+// --- Sounds
+function usSounds(el) {
+  const oid = usId(), vid = usId();
+  el.append(usRow({ title: "Notification sounds", id: oid, desc: "Hive plays its own sound (never the system one). Do not disturb silences it.",
+    ctl: usSwitch(oid, S.sound, (on) => setSoundOn(on)) }));
+  const hasCustom = !!store.get("hive-sound-custom");
+  const play = (k, label) => mkEl("button", { type: "button", class: "icon-btn us-play", title: "Play " + label, "aria-label": "Play " + label, text: "▶", onclick: () => previewSound(k) });
+  const opts = Object.entries(SOUNDS).filter(([k]) => k !== "custom" || hasCustom)
+    .map(([k, d]) => { const label = k === "custom" ? "My own sound" : d.label; return [k, label, "", play(k, label)]; });
+  el.append(usHr(), usRadios("Sound", opts, soundPref.name, (k) => setSoundName(k)));
+  el.append(mkEl("div", { class: "us-btns" }, usBtn(hasCustom ? "Upload a different sound…" : "Upload my own sound…", () => uploadSound(() => usRenderSection({ keepScroll: true })))),
+    usP("A short mp3, ogg or wav up to 400 KB. It stays in this browser."));
+  el.append(usHr(), usRow({ title: "Volume", id: vid, desc: "Plays the sound when you let go.",
+    ctl: usRange(vid, 0, 100, Math.round(soundPref.vol * 100), "%", null, (v) => setSoundVol(v / 100)) }));
+  el.append(usP("On/off syncs with your Hive account; the chosen sound and the volume stay in this browser.", "us-desc us-note"));
+}
+
+// --- Status
+function usStatus(el) {
+  const dot = (k) => mkEl("span", { class: "us-st us-st-" + k, "aria-hidden": "true" });
+  el.append(usRadios("Status", [
+    ["online", STATUSES.online, "Turns Idle by itself after 10 minutes away.", dot("online")],
+    ["idle", STATUSES.idle, "", dot("idle")],
+    ["dnd", STATUSES.dnd, "No notification popups or sounds.", dot("dnd")],
+    ["invisible", STATUSES.invisible, "You show as offline, but can still read and send.", dot("invisible")],
+  ], prefs.status, (k) => setStatus(k), "us-status"));
+  // custom status, inline
+  const c = prefs.custom || { t: "", e: "", until: 0 };
+  const eid = usId(), tid = usId(), xid = usId();
+  const emoji = mkEl("input", { id: eid, class: "us-cs-emoji", maxLength: 16, placeholder: "🙂", autocomplete: "off", "aria-label": "Status emoji" });
+  emoji.value = c.e;
+  const text = mkEl("input", { id: tid, class: "us-cs-text", maxLength: 80, placeholder: "What's up?", autocomplete: "off" });
+  text.value = c.t;
+  const quick = mkEl("div", { class: "cs-quick us-cs-quick" });
+  for (const e of CS_EMOJI) quick.append(mkEl("button", { type: "button", text: e, title: e, "aria-label": "Use " + e, onclick: () => { emoji.value = e; text.focus(); } }));
+  emojify(quick);
+  const sel = usSelect(xid, CS_EXPIRY.map(([v, label]) => [v, label]), prefs.custom && !c.until ? "never" : "today", () => {});
+  const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
+  const now = prefs.custom ? mkEl("div", { class: "us-card us-cs-now" }, mkEl("span", { class: "us-desc", text: "Now: " }), customLine(prefs.custom),
+    prefs.custom.until ? mkEl("span", { class: "us-desc", text: " · clears " + (new Date(prefs.custom.until).toDateString() === new Date().toDateString() ? "at " + fmtTime(new Date(prefs.custom.until)) : fmtWhen(prefs.custom.until)) }) : null) : null;
+  const form = mkEl("form", { class: "us-form", noValidate: true, onsubmit: (e) => {
+    e.preventDefault();
+    const ev = emoji.value.trim(), em = ev ? oneEmoji(ev) : "";
+    if (ev && !em) { err.textContent = "Use a single emoji (or leave it empty)."; err.hidden = false; return; }
+    err.hidden = true;
+    if (!em && !clean(text.value, 80)) { setCustom(null); toast("Custom status cleared"); }
+    else { setCustom({ t: text.value, e: em || "", until: csUntil(sel.value) }); toast("Custom status set"); }
+    usRenderSection({ keepScroll: true });
+  } },
+    mkEl("label", { class: "us-row-title", for: tid, text: "Custom status" }),
+    usP("Shows under your name in the member list, for everyone in your servers (encrypted, like your name)."),
+    now,
+    mkEl("div", { class: "us-cs-row" }, emoji, text), quick,
+    mkEl("div", { class: "us-cs-row us-cs-after" }, mkEl("label", { for: xid, class: "us-row-title", text: "Clear after" }), sel),
+    err,
+    mkEl("div", { class: "us-btns" }, mkEl("button", { type: "submit", class: "primary", text: "Save status" }),
+      prefs.custom && usBtn("Clear status", () => { setCustom(null); toast("Custom status cleared"); usRenderSection({ keepScroll: true }); }, "ghost")));
+  el.append(usHr(), form);
+}
+
+// --- Keybinds (read-only) and Language & time
+function usKeybinds(el) {
+  el.append(usP("Keyboard shortcuts in Hive. They can't be changed (yet)."), shortcutTable());
+}
+function usLanguage(el) {
+  el.append(usH("Language"), usP(`Hive is in English for now. Dates follow your browser's language (${navigator.language || "default"}).`));
+  const d = new Date(); d.setHours(14, 5, 0, 0);
+  const sample = (o) => d.toLocaleTimeString([], o);
+  el.append(usHr(), usRadios("Time format", [
+    ["auto", "Automatic", "Your browser's format: " + sample({ hour: "2-digit", minute: "2-digit" })],
+    ["24", "24-hour", sample({ hour: "2-digit", minute: "2-digit", hour12: false })],
+    ["12", "12-hour", sample({ hour: "numeric", minute: "2-digit", hour12: true })],
+  ], prefs.clock, (v) => { setClock(v); toast("Time format saved"); }));
+}
+
+// --- bottom of the nav: which Hive this is (app.js's Last-Modified, when the server sends one)
+function usVersion(box) {
+  box.textContent = "";
+  box.append(mkEl("div", { text: "Hive" + (DEMO ? " · demo mode" : "") }));
+  if (!US.ver) US.ver = fetch("app.js", { method: "HEAD", cache: "no-cache" }).then((r) => r.headers.get("last-modified")).catch(() => null);
+  US.ver.then((lm) => {
+    const t = lm ? new Date(lm) : null;
+    if (t && !isNaN(t) && box.isConnected) box.append(mkEl("div", { text: "Updated " + t.toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) + " " + fmtTime(t) }));
+  });
 }
 
 // ---------- messaging extras ----------
@@ -9208,8 +9721,14 @@ async function main() {
   wireSideDrag();
   $("invite").onclick = () => { const s = cur(); if (s) copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately"); };
   $("bell").onclick = askNotify;
-  $("editMe").onclick = () => { const r = $("editMe").getBoundingClientRect(); settingsMenu(r.left, r.top - 8); };
-  $("meText").onclick = () => { const r = $("meText").getBoundingClientRect(); settingsMenu(r.left, r.top - 8); };
+  // ⚙ and your name open Settings; right-click ⚙ for the quick menu (the avatar keeps the status menu)
+  $("editMe").onclick = () => openUserSettings();
+  $("editMe").oncontextmenu = (e) => { e.preventDefault(); const r = $("editMe").getBoundingClientRect(); settingsMenu(r.left, r.top - 8); };
+  $("meText").onclick = () => openUserSettings();
+  $("meText").tabIndex = 0;
+  $("meText").setAttribute("role", "button");
+  $("meText").setAttribute("aria-label", "User settings");
+  $("meText").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openUserSettings(); } };
   $("composeBarCancel").onclick = () => { cancelCompose(); $("text").focus(); };
   $("searchBtn").onclick = searchFlow;
   $("pinsBtn").onclick = pinsMenu;
