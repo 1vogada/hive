@@ -213,7 +213,7 @@ function serverState(ctx, secret) {
       return {
         secret, ...d, me: await senderId(secret), name: null,
         channels: new Map(), chOrder: [], rooms: new Map(),
-        metaSeen: new Set(), metaLast: null, metaAt: 0, cursors: new Map(), cursorAll: null,
+        metaSeen: new Set(), metaLastId: 0, metaAt: 0, cursors: new Map(), cursorAll: null,
       };
     })();
     p.catch(() => servers.delete(k));
@@ -251,25 +251,24 @@ async function applyMeta(srv, m) {
   } // unknown kinds: ignore
 }
 
-// meta log (server name + channel list), loaded incrementally
+// meta log (server name + channel list), loaded incrementally by row id (like app.js):
+// the whole log, oldest id first, so junk rows can't push the real events out of a window,
+// and a forward-dated created_at can't hide the rows after it. At most 50 pages per call.
 async function refreshMeta(ctx, srv, { force = false, signal } = {}) {
   if (!force && Date.now() - srv.metaAt < 2000) return srv;
   for (let page = 0; page < 50; page++) {
-    let q = `room=eq.${srv.metaRoom}&${ROW}&order=created_at.asc,id.asc&limit=1000`;
-    if (srv.metaLast) q += `&created_at=gte.${ts(srv.metaLast)}`;
+    const q = `room=eq.${srv.metaRoom}&${ROW}&id=gt.${srv.metaLastId}&order=id.asc&limit=1000`;
     const rows = await rest(ctx, q, { signal });
-    let fresh = 0;
     for (const r of rows) {
       const id = String(r.id);
+      if (Number(r.id) > srv.metaLastId) srv.metaLastId = Number(r.id);
       if (srv.metaSeen.has(id)) continue;
-      fresh++;
       srv.metaSeen.add(id);
-      if (!srv.metaLast || r.created_at > srv.metaLast) srv.metaLast = r.created_at;
       let m;
       try { m = await unseal(srv.key, srv.metaRoom, r.iv, r.ct); } catch { continue; }
       await applyMeta(srv, m);
     }
-    if (rows.length < 1000 || !fresh) break;
+    if (rows.length < 1000) break;
   }
   srv.metaAt = Date.now();
   return srv;
@@ -452,7 +451,8 @@ async function insert(ctx, srv, ch, payload, signal) {
   if ((body.k || "msg") === "msg") body.es = "native";
   let iv, ct;
   if (ch.plain) {
-    if ((body.k || "msg") === "msg") { body.srv = srv.name || ""; body.ch = ch.name; }
+    // ch only: the server's name must not appear in public plaintext
+    if ((body.k || "msg") === "msg") body.ch = ch.name;
     iv = PLAIN_IV; ct = JSON.stringify(body);
   } else {
     ({ iv, ct } = await seal(srv.key, ch.room, body));

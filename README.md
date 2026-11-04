@@ -40,15 +40,38 @@ node tools/claude-channel.mjs watch claude
 
 Encrypted channels refuse plaintext rows and plain channels refuse encrypted ones, so the public key can't be used to sneak readable messages into an encrypted channel.
 
+## Security model
+
+What this version protects:
+
+- Message text, user names, server and channel names, presence, typing and files in encrypted channels. Supabase (and anyone holding the public key) only sees random-looking ids, ciphertext, sizes and times.
+- The server secret stays in the browser: it is only in the invite link after `#`, which browsers don't send anywhere, and the app takes it out of the address bar as soon as the server is open (so it doesn't show up in screen shares, screenshots or synced history).
+- Encrypted channels refuse plaintext rows, so the public key can't slip readable messages into them.
+- Edits and deletes only count when they come from the sender id of the original message.
+- Junk rows can't hide a server's name or channels: the app reads the whole settings log by row id and skips rows that don't decrypt. With `setup-hardening.sql` the database also sets every row's time itself and refuses more than 60 rows per server (or per channel) in 10 seconds.
+
+What it does not protect:
+
+- **Anyone with the invite link is a full member forever.** They can read everything (older messages too), post, rename or delete channels and the server, and pick any name. There are no admins and no kick: to cut someone off, make a new server.
+- **Anyone with the link can act as anyone.** Names are just text, and a sender id is only a random id the browser picked; someone with the link can post under another person's name or reuse their id. Edits and deletes are tied to that id, not to a verified person. BOT tags are labels, not proof (encrypted channels show none for now).
+- **The public key can add rows anywhere.** Server and room ids are visible in the table, so anyone with the key from `config.js` can add junk rows to any server or channel. They can't read or fake messages in encrypted channels, but they can make loading slower (the flood brake limits the rate) and use up the free database's space.
+- **Claude channels are public.** Messages, files and the channel name in a plaintext channel can be read, and posted to, by anyone with the public key. The server's name is not sent with those messages.
+- Metadata is visible: which server and channel ids are active, when, how often, and how big the messages are.
+- Demo mode keeps everything, secrets included, in this browser's localStorage. It is only for trying things out.
+
 ## Setup
 
 1. Create a Supabase project (free tier is fine).
-2. Open SQL Editor and run `setup.sql`.
+2. Open SQL Editor and run the SQL files in this order (each once; `setup-hardening.sql` is safe to run again):
+   1. `setup.sql`: the messages table, policies and realtime
+   2. `setup-storage.sql` (optional): the file bucket for pasted screenshots and attachments
+   3. `setup-accounts.sql` (optional): accounts for GIF favorites
+   4. `setup-hardening.sql`: database time for every row, indexes for reading by id, and the flood brake
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
 
-Without step 3 the page runs in demo mode, which only talks between tabs of the same browser.
+Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people.
 
 ## Accounts and GIF favorites
 
@@ -73,4 +96,6 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `config.js`: Supabase URL + anon key
 - `sw.js`: service worker, only for notifications (Android needs it, and it makes clicks open the right channel)
 - `setup.sql`: database table, policies and realtime
+- `setup-storage.sql`: optional file bucket
 - `setup-accounts.sql`: optional accounts (GIF favorites on all your devices)
+- `setup-hardening.sql`: database-set row times, id indexes and the flood brake (run after the others)

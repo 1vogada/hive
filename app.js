@@ -27,6 +27,8 @@ const cfg = window.CHAT_CONFIG || {};
 const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 const MAX_LEN = 2000;
 const HISTORY = 200;
+const PAGE = 1000;          // rows per request when reading forward by id (Supabase's own max is 1000)
+const MAX_PAGES = 30;       // per full read of one room: anyone with the public key can flood a room with junk rows
 const GROUP_MS = 5 * 60 * 1000;
 const PLAIN_IV = "plaintext";
 const QUICK = ["👍", "❤️", "😂", "😭", "🔥", "💀"];
@@ -56,11 +58,17 @@ function unb64u(str) {
 }
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const rand = (n) => b64u(crypto.getRandomValues(new Uint8Array(n)));
+// ?demo=alice / ?demo=bob: a test identity per tab. It gets its own copy of every per-user key
+// (name, sender ids, saved servers, settings...), while the shared demo "database"
+// (hive-demo-*) stays common, so two tabs act as two different people in the same servers.
+// Plain ?demo (or a real setup) uses the keys as they are.
+const DEMO_USER = DEMO ? (new URLSearchParams(location.search).get("demo") || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) : "";
+const userKey = (k) => (DEMO_USER && !k.startsWith("hive-demo-") ? "hive-as-" + DEMO_USER + ":" + k : k);
 const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
-  del(k) { try { localStorage.removeItem(k); } catch {} },
-  json(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  get(k) { try { return localStorage.getItem(userKey(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(userKey(k), v); } catch {} },
+  del(k) { try { localStorage.removeItem(userKey(k)); } catch {} },
+  json(k, d) { try { return JSON.parse(localStorage.getItem(userKey(k))) ?? d; } catch { return d; } },
 };
 function toast(text) {
   const t = $("toast");
@@ -82,6 +90,9 @@ function initials(name) {
   return ([...parts[0]][0] + (parts[1] ? [...parts[1]][0] : "")).toUpperCase();
 }
 function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
+// The secret never stays in the address bar (screen sharing, screenshots, synced history).
+// Keeps ?demo=... so a demo tab stays a demo tab.
+function clearHash() { if (location.hash) history.replaceState(null, "", location.pathname + location.search); }
 function secretFrom(text) {
   const s = String(text || "").trim();
   const frag = s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s;
@@ -119,7 +130,8 @@ async function unseal(key, aad, iv, ct) {
 
 // ---------- transport ----------
 // One connection per server. Handlers: row(row), presence([{key,iv,ct}]), typing({iv,ct}), status(s)
-// history(room, {since, before}) returns rows oldest first.
+// history(room, {afterId}) returns up to PAGE rows with a higher id, oldest id first;
+// history(room, {beforeId}) / history(room) the newest HISTORY rows (below beforeId), oldest id first.
 let sbClient = null;
 // one Supabase client for everything (chat and accounts), made on first use
 function getSb() {
@@ -152,12 +164,17 @@ function supabaseConn(serverId, me, h) {
     });
 
   return {
-    async history(room, { since, before } = {}) {
-      let q = sb.from("messages").select("id,room,iv,ct,created_at").eq("room", room)
-        .order("created_at", { ascending: false }).limit(since ? 1000 : HISTORY);
-      if (since) q = q.gt("created_at", since);
-      if (before) q = q.lt("created_at", before);
-      const { data, error } = await q;
+    // Paging goes by row id (bigint, given out by the database in insert order), never by
+    // created_at: a row can carry a created_at up to a minute ahead, which would hide rows after it.
+    async history(room, { afterId = null, beforeId = null } = {}) {
+      let q = sb.from("messages").select("id,room,iv,ct,created_at").eq("room", room);
+      if (afterId != null) {
+        const { data, error } = await q.gt("id", afterId).order("id", { ascending: true }).limit(PAGE);
+        if (error) throw error;
+        return data;
+      }
+      if (beforeId != null) q = q.lt("id", beforeId);
+      const { data, error } = await q.order("id", { ascending: false }).limit(HISTORY);
       if (error) throw error;
       return data.reverse();
     },
@@ -186,10 +203,20 @@ function supabaseConn(serverId, me, h) {
 // Demo: same interface, but over BroadcastChannel + localStorage (tabs of one browser only).
 function demoConn(serverId, me, h) {
   const rowsKey = "hive-demo-rows-" + serverId;
+  const seqKey = "hive-demo-seq-" + serverId; // last row id handed out, like the database's id sequence
   const bc = new BroadcastChannel("hive-demo-" + serverId);
   const peers = new Map();
   let tracked = null;
-  const load = () => store.json(rowsKey, []);
+  const load = () => {
+    const all = store.json(rowsKey, []);
+    if (all.some((r) => typeof r.id !== "number")) { // rows saved before demo ids were numbers
+      all.forEach((r, i) => { r.id = i + 1; });
+      store.set(rowsKey, JSON.stringify(all));
+      store.set(seqKey, String(Math.max(Number(store.get(seqKey)) || 0, all.length)));
+    }
+    return all;
+  };
+  const byId = (a, b) => a.id - b.id;
   const emitPresence = () => {
     const now = Date.now();
     for (const [k, p] of peers) if (now - p.at > 20000) peers.delete(k);
@@ -211,12 +238,17 @@ function demoConn(serverId, me, h) {
   addEventListener("pagehide", () => bc.postMessage({ type: "bye", key: me }));
   setTimeout(() => h.status("SUBSCRIBED"), 30);
   return {
-    async history(room, { since, before } = {}) {
-      return load().filter((r) => r.room === room && (!since || r.created_at > since) && (!before || r.created_at < before)).slice(-HISTORY);
+    async history(room, { afterId = null, beforeId = null } = {}) {
+      const mine = load().filter((r) => r.room === room).sort(byId);
+      if (afterId != null) return mine.filter((r) => r.id > afterId).slice(0, PAGE);
+      return mine.filter((r) => beforeId == null || r.id < beforeId).slice(-HISTORY);
     },
     async send(room, iv, ct) {
-      const row = { id: "d" + Date.now() + rand(4), room, iv, ct, created_at: new Date().toISOString() };
-      const all = load(); all.push(row);
+      const all = load();
+      const id = Math.max(Number(store.get(seqKey)) || 0, ...all.map((r) => r.id)) + 1;
+      store.set(seqKey, String(id));
+      const row = { id, room, iv, ct, created_at: new Date().toISOString() };
+      all.push(row);
       store.set(rowsKey, JSON.stringify(all.slice(-3000)));
       bc.postMessage({ type: "row", row });
       return row;
@@ -1058,7 +1090,7 @@ async function addServer(secret, cachedName) {
     cats: new Map(), catOrder: [], catCreated: [], catPref: null, chCat: new Map(),
     status: "connecting", members: [], typing: new Map(), unread: new Map(),
     current: store.get("hive-chan-" + d.id), queue: Promise.resolve(), pending: new Map(),
-    metaSeen: new Set(), metaLast: null, ready: false,
+    metaSeen: new Set(), metaLastId: 0, ready: false, // metaLastId: highest settings-log row id read so far
   };
   S.servers.set(s.id, s);
   S.order.push(s.id);
@@ -1073,10 +1105,9 @@ async function addServer(secret, cachedName) {
   s.conn = DEMO ? demoConn(s.id, me, handlers) : supabaseConn(s.id, me, handlers);
   trackMe(s);
 
-  try {
-    const rows = await s.conn.history(s.metaRoom, {});
-    for (const r of rows) await enqueue(s, () => handleRow(s, r, false));
-  } catch (e) { console.error(e); toast("Couldn't load server " + s.name); }
+  // the WHOLE settings log, oldest id first: a window of the newest rows could be pushed out by junk
+  try { await readMeta(s, false); }
+  catch (e) { console.error(e); toast("Couldn't load server " + s.name); }
   s.ready = true;
   renderRail();
   return s;
@@ -1105,7 +1136,7 @@ function leaveServer(s) {
   store.del(closedKey(s));
   if (S.current === s.id) {
     S.current = null;
-    history.replaceState(null, "", location.pathname);
+    clearHash();
     if (S.order.length) openServer(S.order[0]); else renderAll();
   } else renderRail();
 }
@@ -1194,7 +1225,7 @@ function sideGroups(s) {
 function boxFor(s, chId) {
   let b = s.msgs.get(chId);
   if (!b) {
-    b = { rows: [], byId: new Map(), seen: new Set(), pendingFx: new Map(), pins: new Map(), last: null, first: null, loaded: false, more: false, batch: false };
+    b = { rows: [], byId: new Map(), seen: new Set(), pendingFx: new Map(), pins: new Map(), last: null, firstId: null, lastId: null, loaded: false, more: false, batch: false };
     s.msgs.set(chId, b);
   }
   return b;
@@ -1225,7 +1256,6 @@ async function handleRow(s, row, live) {
     const id = String(row.id);
     if (s.metaSeen.has(id)) return;
     s.metaSeen.add(id);
-    if (!s.metaLast || row.created_at > s.metaLast) s.metaLast = row.created_at;
     let m;
     try { m = await unseal(s.key, s.metaRoom, row.iv, row.ct); } catch { return; }
     await applyMeta(s, m);
@@ -1253,8 +1283,8 @@ async function handleRow(s, row, live) {
   const id = String(row.id);
   if (box.seen.has(id)) return;
   box.seen.add(id);
-  if (!box.last || row.created_at > box.last) box.last = row.created_at;
-  if (!box.first || row.created_at < box.first) box.first = row.created_at;
+  if (!box.last || row.created_at > box.last) box.last = row.created_at; // for the "read up to" marker
+  if (box.firstId == null || Number(row.id) < box.firstId) box.firstId = Number(row.id); // "load older" goes below this id
 
   // plain channels only accept plain rows and encrypted channels only encrypted ones,
   // so nobody can slip readable junk into an encrypted channel with just the public key
@@ -1355,6 +1385,7 @@ async function loadChannel(s, chId) {
   try {
     const rows = await s.conn.history(c.room, {});
     box.more = rows.length >= HISTORY;
+    box.lastId = rows.reduce((m, r) => Math.max(m, Number(r.id)), box.lastId || 0); // catchUp goes on from here
     await enqueue(s, async () => { box.batch = true; for (const r of rows) await handleRow(s, r, false); box.batch = false; });
   } catch (e) { console.error(e); box.loaded = false; box.batch = false; toast("Couldn't load messages"); }
 }
@@ -1362,11 +1393,11 @@ async function loadChannel(s, chId) {
 async function loadOlder(s, chId) {
   const box = boxFor(s, chId);
   const c = s.channels.get(chId);
-  if (!c || !box.first) return;
+  if (!c || box.firstId == null) return;
   const log = $("log");
   const fromBottom = log.scrollHeight - log.scrollTop;
   try {
-    const rows = await s.conn.history(c.room, { before: box.first });
+    const rows = await s.conn.history(c.room, { beforeId: box.firstId });
     box.more = rows.length >= HISTORY;
     await enqueue(s, async () => { box.batch = true; for (const r of rows) await handleRow(s, r, false); box.batch = false; });
   } catch (e) { console.error(e); box.batch = false; toast("Couldn't load older messages"); return; }
@@ -1376,15 +1407,44 @@ async function loadOlder(s, chId) {
   }
 }
 
+// Every row of a room with an id above afterId, oldest id first, a page at a time, through handleRow.
+// Returns the highest id read. Stops after MAX_PAGES pages (capped: true); the next call goes on from there.
+async function readForward(s, room, afterId, live) {
+  let last = afterId || 0;
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const rows = await s.conn.history(room, { afterId: last });
+    for (const r of rows) last = Math.max(last, Number(r.id));
+    await enqueue(s, async () => {
+      for (const r of rows) { try { await handleRow(s, r, live); } catch (e) { console.error(e); } }
+    });
+    if (rows.length < PAGE) return { last, capped: false };
+  }
+  return { last, capped: true };
+}
+
+// The server's settings log (name, channels, categories). Rows that don't decrypt are junk and get skipped.
+async function readMeta(s, live) {
+  const { last, capped } = await readForward(s, s.metaRoom, s.metaLastId, live);
+  s.metaLastId = last;
+  if (capped && !s.metaCapped) {
+    s.metaCapped = true;
+    console.warn("settings log of", s.id, "has more than", MAX_PAGES * PAGE, "rows, reading the rest later");
+    toast(`"${s.name}" has a flooded settings log. Stopped after ${MAX_PAGES * PAGE} rows, the rest loads later`);
+  }
+}
+
 // Picks up anything missed while the socket was down (phones sleep a lot).
+// Goes by row id, not created_at: a row may carry a created_at up to a minute ahead.
+// The cursors only move here and in the history loads, never on live rows, so a live row
+// that arrives right after a reconnect can't make catch-up skip the rows before it.
 async function catchUp(s) {
   if (!s.ready || s.catching) return;
   s.catching = true;
   try {
-    for (const r of await s.conn.history(s.metaRoom, { since: s.metaLast })) await enqueue(s, () => handleRow(s, r, true));
+    await readMeta(s, true);
     for (const [chId, box] of s.msgs) {
-      if (!box.loaded || !s.channels.has(chId)) continue;
-      for (const r of await s.conn.history(s.channels.get(chId).room, { since: box.last })) await enqueue(s, () => handleRow(s, r, true));
+      if (box.lastId == null || !s.channels.has(chId)) continue; // not loaded (yet)
+      box.lastId = (await readForward(s, s.channels.get(chId).room, box.lastId, true)).last;
     }
   } catch (e) { console.error(e); }
   finally { s.catching = false; }
@@ -2289,6 +2349,14 @@ function fmtDay(d) {
   return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() === t.getFullYear() ? undefined : "numeric" });
 }
 
+// BOT tag: only in plaintext Claude channels, for the ids the CLI ("claude") and the MCP server
+// ("claude-<hash>") post as. It's only a label: in a plaintext channel anyone can post as anyone.
+// Encrypted channels show no BOT tag until bots can prove who they are (signatures).
+function isBot(s, m) {
+  const c = s.channels.get(s.current);
+  return !!(c && c.plain) && (m.s === "claude" || m.s.startsWith("claude-"));
+}
+
 function appendMessage(s, box, m) {
   if (m.deleted) return;
   const log = $("log");
@@ -2337,7 +2405,7 @@ function appendMessage(s, box, m) {
     const who = document.createElement("span"); who.className = "who"; who.textContent = m.n;
     who.onclick = () => insertMention(m.n);
     meta.append(who);
-    if (m.s === "claude") { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
+    if (isBot(s, m)) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
     const t = document.createElement("span"); t.className = "time"; t.textContent = fmtTime(when); t.title = when.toLocaleString();
     meta.append(t);
     body.append(meta);
@@ -2461,8 +2529,8 @@ async function openServer(id, chId) {
   if (!s) return;
   if (S.current !== id) setCompose(null);
   S.current = id;
-  store.set("hive-last", id);
-  history.replaceState(null, "", "#" + s.secret);
+  store.set("hive-last", id); // reload reopens it from here, not from the address bar
+  clearHash();
   if (chId && s.channels.has(chId)) s.current = chId;
   pickChannel(s);
   renderAll();
@@ -3145,7 +3213,8 @@ async function sendEvent(s, chId, payload) {
   if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
   let iv, ct;
   if (c.plain) {
-    if ((body.k || "msg") === "msg") { body.srv = s.name; body.ch = c.name; }
+    // ch so tools can find the channel by name; never the server's name (srv), that one is secret
+    if ((body.k || "msg") === "msg") body.ch = c.name;
     iv = PLAIN_IV; ct = JSON.stringify(body);
   } else {
     ({ iv, ct } = await seal(s.key, c.room, body));
@@ -3491,7 +3560,7 @@ async function main() {
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { console.error(err); toast(/upload|set up/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { console.error(err); toast(/upload|set up|too many messages/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
 
@@ -3512,7 +3581,9 @@ async function main() {
   window.addEventListener("hashchange", () => {
     const sec = secretFrom(location.hash);
     const s = cur();
-    if (sec && (!s || s.secret !== sec)) joinSecret(sec);
+    if (!sec) return;
+    if (s && s.secret === sec) clearHash();
+    else { const known = [...S.servers.values()].find((x) => x.secret === sec); if (known) openServer(known.id); else joinSecret(sec); }
   });
 
   accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background

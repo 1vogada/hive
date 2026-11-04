@@ -8,7 +8,8 @@
 //   node tools/claude-channel.mjs send <channel> <text...>  post as "Claude" (shows a BOT tag)
 //   node tools/claude-channel.mjs watch [channel]           print new messages as they arrive (polls)
 //
-// [channel] matches the channel name, or "server/channel" when names clash.
+// [channel] matches the channel name, or "server/channel" when names clash (server = the label
+// "list" prints, e.g. "server 1a2b3c").
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -28,14 +29,16 @@ async function rows(query) {
 }
 function parse(r) { try { return { ...r, p: JSON.parse(r.ct) }; } catch { return null; } }
 
-// channel name lives inside msg rows (srv/ch), so map room -> names from the latest msgs
+// channel name lives inside msg rows (ch), so map room -> names from the latest msgs.
+// The app no longer sends the server's name (srv) in plaintext rows, so a server is labelled by
+// a short prefix of its public id; rows from before that may still carry srv.
 async function channels() {
   const all = (await rows("iv=eq.plaintext&select=id,server,room,ct,created_at&order=created_at.desc&limit=1000")).map(parse).filter(Boolean);
   const map = new Map();
   for (const r of all) {
     if (map.has(r.room)) { map.get(r.room).count++; continue; }
     if ((r.p.k || "msg") !== "msg") continue;
-    map.set(r.room, { server: r.server, room: r.room, srv: r.p.srv || "?", ch: r.p.ch || "?", last: r.created_at, count: 1 });
+    map.set(r.room, { server: r.server, room: r.room, srv: typeof r.p.srv === "string" && r.p.srv ? r.p.srv : "server " + r.server.slice(0, 6), ch: r.p.ch || "?", last: r.created_at, count: 1 });
   }
   return [...map.values()];
 }
@@ -68,7 +71,7 @@ function show(m, byId) {
   const t = new Date(m.at).toLocaleString();
   const re = m.re && byId.get(m.re) ? `  ↪ ${byId.get(m.re).n}: ${byId.get(m.re).t.slice(0, 60)}\n` : "";
   const rx = Object.entries(m.reacts).filter(([, w]) => w.length).map(([e, w]) => `${e}${w.length}`).join(" ");
-  console.log(`${re}[${t}] ${m.n}${m.s === "claude" ? " (bot)" : ""}: ${m.t}${m.edited ? " (edited)" : ""}${rx ? "  " + rx : ""}  #${m.id}`);
+  console.log(`${re}[${t}] ${m.n}${m.s === "claude" || String(m.s || "").startsWith("claude-") ? " (bot)" : ""}: ${m.t}${m.edited ? " (edited)" : ""}${rx ? "  " + rx : ""}  #${m.id}`);
   // files in Claude channels are stored unencrypted, so these links open directly
   for (const f of m.f || []) if (f && typeof f.p === "string") console.log(`    📎 ${f.name || "file"} (${f.type || "?"}) ${URL_}/storage/v1/object/public/hive/${f.p}`);
 }
@@ -89,7 +92,7 @@ try {
     const c = await pick(args[0]);
     const text = args.slice(1).join(" ").trim();
     if (!text) throw new Error("nothing to send");
-    const body = { k: "msg", n: "Claude", s: "claude", t: text.slice(0, 2000), srv: c.srv, ch: c.ch };
+    const body = { k: "msg", n: "Claude", s: "claude", t: text.slice(0, 2000), ch: c.ch }; // no srv: server names stay secret
     const r = await fetch(`${URL_}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ server: c.server, room: c.room, iv: "plaintext", ct: JSON.stringify(body) }) });
     if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
     console.log(`sent to ${c.srv}/${c.ch}`);

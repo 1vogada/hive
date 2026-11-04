@@ -252,7 +252,7 @@ try {
 
   r = await mcp.call("hive_send", { channel: "claude", text: "plain hello" });
   ins = lastInsert(); body = await openInsert(ins);
-  check("send to Claude channel: plaintext row with srv/ch", ins.iv === "plaintext" && ins.room === plainRoom && body.srv === "Test Hive" && body.ch === "claude" && body.s === ME, ins);
+  check("send to Claude channel: plaintext row with ch, no srv (server name stays secret)", ins.iv === "plaintext" && ins.room === plainRoom && !("srv" in body) && body.ch === "claude" && body.s === ME, ins);
 
   r = await mcp.call("hive_react", { channel: "general", message_id: String(hello.id), emoji: "👍" });
   body = await openInsert(lastInsert());
