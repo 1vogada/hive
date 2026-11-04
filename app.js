@@ -1399,7 +1399,7 @@ const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists th
   ["ATTACH", "Attach files", "Send images and files."],
   ["KICK", "Kick members", "Coming in the next update."],
   ["BAN", "Ban members", "Coming in the next update."],
-  ["MANAGE_NICKNAMES", "Manage nicknames", "Coming in the next update."],
+  ["MANAGE_NICKNAMES", "Manage nicknames", "Change other members' nicknames (below their own top role). Everyone can set their own."],
 ];
 // which permission each settings event needs (unknown kinds: MANAGE_SERVER)
 const META_NEED = {
@@ -1410,7 +1410,7 @@ const META_NEED = {
 };
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles"]); // need an owner first
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", ...SELF_KINDS, ...LOCKED_KINDS]);
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", ...SELF_KINDS, ...LOCKED_KINDS]);
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles"]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
@@ -1420,7 +1420,7 @@ function govDefaults() {
   return {
     seen: 0, v2: false, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
-    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" },
+    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, nicks: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
   };
 }
@@ -1538,6 +1538,7 @@ function authorize(s, e, actor) {
   if (g.deleted) return "server deleted";
   if (e.ver.why && e.ver.why !== "unsigned") return "signature " + e.ver.why; // forged, replayed or stale: never
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
+  if (k === "nick") return checkNick(g, actor, m);
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
@@ -1550,6 +1551,16 @@ function authorize(s, e, actor) {
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
   return (permsIn(g, actor) & (META_NEED[k] ?? P.MANAGE_SERVER)) ? null : "missing permission";
+}
+// {k:"nick", uid, nick}: your own any time (signed); someone else's with Manage nicknames, below you
+function checkNick(g, actor, m) {
+  if (!actor) return "unsigned";
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || (m.nick != null && typeof m.nick !== "string")) return "bad nickname";
+  if (m.uid === actor) return null;
+  if (!g.secured) return "nobody owns the server yet";
+  if (actor === g.owner) return null;
+  if (!(permsIn(g, actor) & P.MANAGE_NICKNAMES)) return "missing Manage nicknames";
+  return m.uid !== g.owner && topPos(g, m.uid) < topPos(g, actor) ? null : "member isn't below them";
 }
 function checkRoles(g, actor, m) {
   const owner = actor === g.owner, mine = permsIn(g, actor), top = topPos(g, actor);
@@ -1614,6 +1625,7 @@ function applyGov(s, e, actor) {
     case "owner": g.owner = m.uid; break;
     case "delete-server": g.deleted = true; break;
     case "server-profile": g.profile = { desc: String(m.desc ?? "").slice(0, 1000) }; break;
+    case "nick": { const n = clean(m.nick, NICK_MAX); if (n) g.nicks.set(m.uid, n); else g.nicks.delete(m.uid); break; }
     case "role": {
       const old = g.roles.get(m.rid);
       g.roles.set(m.rid, normRole(m.rid, m, old));
@@ -1669,6 +1681,7 @@ function describeMeta(s, m) {
     case "channel-category": return `moved ${ch(m.id)} ${typeof m.cat === "string" ? "to " + cat(m.cat) : "out of its category"}`;
     case "channel-mode": return `made ${ch(m.id)} ${(MODE_INFO[m.mode] || MODE_INFO.normal).label.toLowerCase()}`;
     case "claim": return "claimed ownership of the server";
+    case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "removed their nickname" : `removed ${nameOf(s, m.uid)}'s nickname`; }
     case "owner": return `transferred ownership to ${nameOf(s, m.uid)}`;
     case "delete-server": return "deleted the server";
     case "role": return g.roles.has(m.rid) ? `updated the role ${role(m.rid)}` : `created the role ${clean(m.name, 40) || "new role"}`;
@@ -2135,6 +2148,7 @@ function memberActions(s, m, x, y) {
   openMenu(x, y, [
     { title: m.name },
     { label: "View profile", icon: "👤", run: () => openProfile(s, m.uid, m.name) },
+    mayNick(s, m.uid) && { label: m.uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, m.uid) },
     roleItems.length && { title: "Roles" },
     ...roleItems,
     "-",
@@ -2291,8 +2305,19 @@ function wireProfiles() {
 // the card's ⋯ menu: what I may do to this member (moderation slots in here)
 function profileModItems(s, uid, shown) {
   return [
+    mayNick(s, uid) && { label: uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, uid) },
     { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
-  ];
+  ].filter(Boolean);
+}
+const mayNick = (s, uid) => !!s.g && (uid === s.me || (s.g.secured && (isOwner(s) || (iCan(s, P.MANAGE_NICKNAMES) && uid !== s.g.owner && topPos(s.g, uid) < topPos(s.g, s.me)))));
+async function nickFlow(s, uid) {
+  const now = nickOf(s, uid), who = uid === s.me ? "your" : nameOf(s, uid) + "'s";
+  const n = await ask({ title: `Change ${who} nickname`, hint: `Only in ${s.name}. Leave it empty to remove it.`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX });
+  if (n === null || clean(n, NICK_MAX) === now) return;
+  try {
+    await sendMeta(s, { k: "nick", uid, nick: clean(n, NICK_MAX) });
+    if (nickOf(s, uid) !== clean(n, NICK_MAX)) toast("Not allowed: that change was ignored");
+  } catch (e) { console.error(e); toast("Couldn't change the nickname"); }
 }
 // @name in a message opens that member's card (nickname or name, as typed)
 function memberByName(s, name) {
@@ -2350,7 +2375,8 @@ function dispName(s, uid, fb) {
   const r = rosterOf(s, uid);
   return nickOf(s, uid) || (r && r.name) || fb || (s && s.members && (s.members.find((x) => x.s === uid) || {}).n) || "#" + String(uid || "").slice(0, 6);
 }
-function nickOf() { return ""; }
+const NICK_MAX = 32;
+function nickOf(s, uid) { return (s && s.g && s.g.nicks && s.g.nicks.get(uid)) || ""; }
 
 // --- encrypted pictures
 const imgJobs = new Map(), imgReady = new Map(); // "path|key" -> Promise<blob url> / the blob url once there
@@ -2360,6 +2386,7 @@ const anyConn = (s) => (s && s.conn) || ([...S.servers.values()][0] || {}).conn 
 function imgUrl(s, ref) {
   const key = imgKey(s, ref);
   let job = imgJobs.get(key);
+  if (!job && (!anyConn(s) || (!ref.k && !s))) return Promise.reject(new Error("no server yet")); // not cached: try again later
   if (!job) {
     job = (async () => {
       const conn = anyConn(s);
@@ -2509,27 +2536,14 @@ function editProfileDialog() {
   const preview = mkEl("div", { class: "pe-preview" });
   const draw = () => {
     preview.textContent = "";
-    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(s0, { uid: s0 ? s0.me : ID.uid, name: d.name || "you", pr: d.pr, about: d.about, av: d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
+    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(s0, { uid: s0 ? s0.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
   };
   const name = mkEl("input", { value: d.name, maxLength: 30, placeholder: "Your name", "aria-label": "Display name", oninput: () => { d.name = clean(name.value, 30); draw(); } });
   const pr = mkEl("input", { value: d.pr, maxLength: PRONOUNS_MAX, placeholder: "they/them", "aria-label": "Pronouns", oninput: () => { d.pr = clean(pr.value, PRONOUNS_MAX); draw(); } });
   const count = mkEl("span", { class: "pe-count" });
   const about = mkEl("textarea", { rows: 4, maxLength: ABOUT_MAX, placeholder: "A little about you", "aria-label": "About me", oninput: () => { d.about = normAbout(about.value); count.textContent = `${about.value.length}/${ABOUT_MAX}`; draw(); } });
   about.value = d.about; count.textContent = `${d.about.length}/${ABOUT_MAX}`;
-  const busy = (b, on) => { b.disabled = on; };
-  const imgRow = (label, key, crop) => {
-    const rm = mkEl("button", { type: "button", class: "ghost", text: "Remove", hidden: !d[key], onclick: () => { d[key] = null; rm.hidden = true; draw(); } });
-    const up = mkEl("button", { type: "button", text: "Upload…", onclick: async () => {
-      const f = await pickImage();
-      if (!f) return;
-      busy(up, true);
-      const blob = await cropImage(f, crop);
-      busy(up, false);
-      if (!blob) return;
-      d[key] = URL.createObjectURL(blob); d[key + "Blob"] = blob; rm.hidden = false; draw();
-    } });
-    return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
-  };
+  const imgRow = (label, key, crop) => imgPicker(d, key, label, crop, draw);
   const col = mkEl("input", { type: "color", value: d.ac || "#b7791f", disabled: !d.ac, "aria-label": "Accent color", oninput: () => { d.ac = col.value; draw(); } });
   const noCol = mkEl("input", { type: "checkbox", checked: !d.ac, onchange: () => { d.ac = noCol.checked ? null : col.value; col.disabled = noCol.checked; draw(); } });
   const err = mkEl("p", { class: "acc-err", hidden: true });
@@ -2560,7 +2574,31 @@ function editProfileDialog() {
   dlg.showModal();
   name.focus();
 }
-function editProfileExtras() { return null; }
+// Upload… / Remove for one picture of a draft: d[key] becomes a blob: url (new), null (removed) or stays a ref
+function imgPicker(d, key, label, crop, draw) {
+  const rm = mkEl("button", { type: "button", class: "ghost", text: "Remove", hidden: !d[key], onclick: () => { d[key] = null; rm.hidden = true; draw(); } });
+  const up = mkEl("button", { type: "button", text: "Upload…", onclick: async () => {
+    const f = await pickImage();
+    if (!f) return;
+    up.disabled = true;
+    const blob = await cropImage(f, crop);
+    up.disabled = false;
+    if (!blob) return;
+    d[key] = URL.createObjectURL(blob); d[key + "Blob"] = blob; rm.hidden = false; draw();
+  } });
+  return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
+}
+// the "only in this server" part of Edit profile: a picture of its own and a nickname
+function editProfileExtras(s, d, draw) {
+  if (!s || !s.g) return null;
+  d.srv = s; d.sav = normImg(store.json("hive-sav-" + s.id, null)); d.nick = nickOf(s, s.me);
+  const nick = mkEl("input", { value: d.nick, maxLength: NICK_MAX, placeholder: d.name || "nickname", "aria-label": "Nickname in " + s.name, oninput: () => { d.nick = clean(nick.value, NICK_MAX); draw(); } });
+  return mkEl("div", { class: "pe-server" },
+    mkEl("h4", { text: "Only in " + s.name }),
+    mkEl("p", { class: "muted small", text: "Shown instead of your name and picture in this server." }),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Nickname" }), nick),
+    imgPicker(d, "sav", "Server picture", { w: 256, h: 256, round: true, title: "Crop your picture for " + s.name }, draw));
+}
 // uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server
 async function saveProfile(d) {
   const s = cur() || [...S.servers.values()][0] || null;
@@ -2576,7 +2614,14 @@ async function saveProfile(d) {
   else for (const sv of S.servers.values()) { sv.rosterTry = null; rosterSync(sv); }
   renderMe();
 }
-async function saveProfileExtras() {}
+async function saveProfileExtras(d) {
+  const s = d.srv;
+  if (!s || !S.servers.has(s.id)) return;
+  let sav = d.sav || null;
+  if (typeof sav === "string") sav = await uploadImage(s, new Uint8Array(await d.savBlob.arrayBuffer()), true);
+  if (sav) store.set("hive-sav-" + s.id, JSON.stringify(sav)); else store.del("hive-sav-" + s.id);
+  if ((d.nick || "") !== nickOf(s, s.me)) await sendMeta(s, { k: "nick", uid: s.me, nick: d.nick || "" });
+}
 
 // appendMessage's hook: role color on the name, and the "unverified" mark once the server has an owner
 function decorateAuthor(s, m, who, meta) {
@@ -2756,9 +2801,8 @@ function mentionsMe(text, ev = true, s = null) {
   const t = String(text || "");
   if (ev !== false && EVERYONE_RE.test(t)) return true;
   if (mentionsMyRole(s, t, ev !== false)) return true;
-  if (!S.name) return false;
-  const name = S.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp("(^|[^\\w@])@" + name + "(?![\\w])", "iu").test(t);
+  const nick = nickOf(s, s && s.me);
+  return [S.name, nick].some((n) => n && new RegExp("(^|[^\\w@])@" + n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "(?![\\w])", "iu").test(t));
 }
 // "/silent hi" or "@silent hi" sends "hi" without notifying anyone
 const SILENT_RE = /^\s*[\/@]silent(\s+|$)/i;
@@ -4261,7 +4305,7 @@ function messageMenu(s, m, x, y) {
     ...favItems,
     link &&{ label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
     link && { label: "Open link", icon: "↗", run: () => window.open(link, "_blank", "noopener,noreferrer") },
-    !mine && { label: `Mention ${m.n}`, icon: "@", run: () => insertMention(m.n, !!m.th) },
+    !mine && { label: `Mention ${m.v ? dispName(s, m.s, m.n) : m.n}`, icon: "@", run: () => insertMention(m.v ? dispName(s, m.s, m.n) : m.n, !!m.th) },
     !m.th && { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
     UID_RE.test(m.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, m.s, m.n) },
     (mine || mod) && "-",
@@ -4704,7 +4748,8 @@ function memberMenu(s, member, x, y) {
     UID_RE.test(member.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, member.s, member.n) },
     member.s !== s.me && { label: `Mention ${member.n}`, icon: "@", run: () => insertMention(member.n) },
     { label: "Copy name", icon: "⧉", run: () => copy(member.n, "Copied") },
-    member.s === s.me && { label: "Change my name", icon: "✎", run: editName },
+    UID_RE.test(member.s) && mayNick(s, member.s) && { label: member.s === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, member.s) },
+    member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
   ]);
 }
 
