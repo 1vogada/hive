@@ -186,6 +186,7 @@ function supabaseConn(serverId, me, h) {
       return data;
     },
     track(iv, ct) { tracked = { iv, ct }; if (live) ch.track(tracked).catch(() => {}); },
+    untrack() { const was = tracked; tracked = null; if (was && live) ch.untrack().catch(() => {}); },
     typing(iv, ct) { if (live) ch.send({ type: "broadcast", event: "typing", payload: { iv, ct } }).catch(() => {}); },
     ack(iv, ct) { if (live) ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); },
     async upload(path, bytes, type) {
@@ -257,6 +258,7 @@ function demoConn(serverId, me, h) {
       return row;
     },
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
+    untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
     ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); },
     async upload(path, bytes) { files.set(path, bytes); bc.postMessage({ type: "file", path, bytes }); },
@@ -1474,20 +1476,24 @@ async function catchUp(s) {
 
 // ---------- presence + typing ----------
 async function trackMe(s) {
-  const { iv, ct } = await seal(s.key, "presence:" + s.id, { n: S.name || "someone", s: s.me, idle: document.hidden });
+  if (myStatus() === "invisible") { if (s.conn.untrack) s.conn.untrack(); return; } // not in presence at all
+  const { iv, ct } = await seal(s.key, "presence:" + s.id, { n: S.name || "someone", s: s.me, ...presenceExtra() });
   s.conn.track(iv, ct);
 }
 async function onPresence(s, list) {
+  s.lastPresence = list; // to redraw after my own status changes
   const out = [], seen = new Set();
+  const invisible = myStatus() === "invisible";
   for (const p of list) {
     try {
       const m = await unseal(s.key, "presence:" + s.id, p.iv, p.ct);
-      if (seen.has(m.s)) continue;
+      if (seen.has(m.s) || (invisible && m.s === s.me)) continue;
       seen.add(m.s);
-      out.push({ s: m.s, n: clean(m.n, 30) || "someone", idle: m.idle === true });
+      out.push({ s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) });
     } catch {}
   }
   out.sort((a, b) => (a.idle - b.idle) || a.n.localeCompare(b.n));
+  if (invisible) out.push({ s: s.me, n: S.name || "someone", st: "invisible", idle: false, cs: prefs.custom }); // only I see me
   s.members = out;
   if (S.current === s.id) renderMembers();
 }
@@ -2507,16 +2513,17 @@ function renderMembers() {
   const ul = $("memberList");
   ul.textContent = "";
   const list = s ? s.members : [];
-  $("onlineCount").textContent = list.length;
-  $("onlineCount2").textContent = list.length;
+  const online = list.filter((m) => m.st !== "invisible").length;
+  $("onlineCount").textContent = online;
+  $("onlineCount2").textContent = online;
   for (const m of list) {
     const li = document.createElement("li");
     li.dataset.member = m.s;
     li.dataset.name = m.n;
-    if (m.idle) { li.className = "idle"; li.title = "Away"; }
+    memberStatusClass(li, m);
     const av = document.createElement("div"); av.className = "avatar sm"; av.textContent = initials(m.n); av.style.background = colorFor(m.s);
     const n = document.createElement("span"); n.className = "name"; n.textContent = m.n;
-    li.append(av, n);
+    li.append(av, memberText(m, n));
     if (m.s === s.me) { const y = document.createElement("span"); y.className = "you"; y.textContent = "(you)"; li.append(y); }
     ul.append(li);
   }
@@ -2547,6 +2554,7 @@ function renderMe() {
   av.textContent = initials(S.name || "?");
   av.style.background = colorFor(S.name || "?");
   renderBell();
+  renderMyStatus();
 }
 
 // ---------- navigation ----------
@@ -4477,6 +4485,225 @@ function wireReceipts() {
 // demo mode only: a handle for poking at the state from the console / tests
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads };
 
+// =====================================================================
+// Comfort: your status, custom status, notification levels, keyword alerts, quick switcher,
+// keyboard shortcuts, appearance, server folders, and settings synced to your account.
+// =====================================================================
+
+// ---------- prefs ----------
+// Per-user settings in localStorage key hive-prefs (synced to the account, see settingsSync):
+//   status: "online" | "idle" | "dnd" | "invisible"  (what you picked; "online" goes idle by itself)
+//   dndImportant: bool          /important (and important channels) still notify during DND
+//   custom: {t, e, until} | null custom status text, emoji, and when it clears (ms, 0 = never)
+//   notif: {s: {serverId: level}, c: {channelId: level}}   level: "all" | "mentions" | "none"
+//   keywords: [string]          words that notify you like a mention
+//   look: {compact, font, spacing, motion}
+//   folders: [{id, name, color, open, ids: [serverId]}]
+// Theme, emoji style and sound keep their own older keys (hive-theme...). Mute data stays in
+// hive-mute-s-/hive-mute-c- too: "none" and a mute flag are the same thing.
+const PREFS_KEY = "hive-prefs";
+const STATUSES = { online: "Online", idle: "Idle", dnd: "Do not disturb", invisible: "Invisible" };
+const LEVELS = { all: "All messages", mentions: "Only @mentions", none: "Nothing" };
+const clampNum = (v, lo, hi, d) => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
+function normCustom(c) {
+  if (!c || typeof c !== "object") return null;
+  const t = clean(c.t, 80), e = oneEmoji(c.e) || "";
+  const until = Number(c.until) > 0 ? Number(c.until) : 0;
+  if ((!t && !e) || (until && until <= Date.now())) return null;
+  return { t, e, until };
+}
+function normFolders(l) {
+  if (!Array.isArray(l)) return [];
+  const seen = new Set();
+  return l.filter((f) => f && typeof f.id === "string" && !seen.has(f.id) && seen.add(f.id)).slice(0, 100).map((f) => ({
+    id: f.id.slice(0, 40), name: clean(f.name, 40), color: /^#[0-9a-f]{6}$/i.test(f.color) ? f.color : "#5865f2", open: f.open === true,
+    ids: [...new Set((Array.isArray(f.ids) ? f.ids : []).filter((x) => typeof x === "string" && x.length < 100))].slice(0, 200),
+  })).filter((f) => f.ids.length);
+}
+function normPrefs(o) {
+  o = o && typeof o === "object" ? o : {};
+  const levels = (m) => {
+    const r = {};
+    if (m && typeof m === "object") for (const [k, v] of Object.entries(m)) if (LEVELS[v] && k.length < 100 && k !== "__proto__") r[k] = v;
+    return r;
+  };
+  const look = o.look && typeof o.look === "object" ? o.look : {};
+  return {
+    status: STATUSES[o.status] ? o.status : "online",
+    dndImportant: o.dndImportant === true,
+    custom: normCustom(o.custom),
+    notif: { s: levels(o.notif && o.notif.s), c: levels(o.notif && o.notif.c) },
+    keywords: Array.isArray(o.keywords) ? [...new Set(o.keywords.map((k) => clean(k, 60)).filter(Boolean))].slice(0, 50) : [],
+    look: {
+      compact: look.compact === true, font: clampNum(look.font, 12, 20, 15), spacing: clampNum(look.spacing, 0, 24, 10),
+      motion: ["system", "reduce", "full"].includes(look.motion) ? look.motion : "system",
+    },
+    folders: normFolders(o.folders),
+  };
+}
+const prefs = normPrefs(store.json(PREFS_KEY, {}));
+function savePrefs() { store.set(PREFS_KEY, JSON.stringify(prefs)); }
+// the dialogs of this section: <dialog class="acc-dlg cf-dlg">, made on first use
+function cfDialog(id) {
+  let dlg = $(id);
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = id; dlg.className = "acc-dlg cf-dlg"; document.body.append(dlg); }
+  if (dlg.open) dlg.close();
+  dlg.textContent = "";
+  return dlg;
+}
+const elt = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids.filter((k) => k != null)); return n; };
+
+// ---------- your status: online / idle / do not disturb / invisible ----------
+// "online" turns into idle by itself after IDLE_MS without input (also while the tab is hidden).
+// Sent in the encrypted presence payload: {n, s, idle, st, cs: {t, e, until}}. idle stays for older
+// clients; invisible means not tracking presence at all (you can still read and send).
+const IDLE_MS = 10 * 60 * 1000;
+const activity = { last: Date.now(), auto: false };
+function myStatus() { return prefs.status !== "online" ? prefs.status : activity.auto ? "idle" : "online"; }
+const inDnd = () => myStatus() === "dnd";
+function presenceExtra() {
+  const st = myStatus();
+  const out = { idle: st === "idle", st };
+  if (prefs.custom) out.cs = prefs.custom;
+  return out;
+}
+function retrackAll() { for (const s of S.servers.values()) trackMe(s).catch((e) => console.error(e)); }
+// rechecks auto-idle and the custom status expiry; republishes presence when something changed
+function refreshStatus(force) {
+  const auto = Date.now() - activity.last >= IDLE_MS;
+  let changed = auto !== activity.auto;
+  activity.auto = auto;
+  if (prefs.custom && prefs.custom.until && prefs.custom.until <= Date.now()) { prefs.custom = null; savePrefs(); changed = true; }
+  if (changed || force) { retrackAll(); renderMe(); }
+}
+function bumpActivity() {
+  activity.last = Date.now();
+  if (activity.auto) refreshStatus();
+}
+function setStatus(st) {
+  if (!STATUSES[st]) return;
+  prefs.status = st;
+  savePrefs();
+  refreshStatus(true);
+  toast(st === "dnd" ? "Do not disturb: no notification popups or sounds" : st === "invisible" ? "Invisible: you show as offline, but can still read and send" : "Status: " + STATUSES[st]);
+}
+function statusMenu(x, y) {
+  const it = (k, icon, hint) => ({ label: (prefs.status === k ? "✓ " : "   ") + STATUSES[k] + (hint ? " · " + hint : ""), icon, run: () => setStatus(k) });
+  openMenu(x, y, [
+    { title: "Status" },
+    it("online", "🟢", "idle when away 10 min"), it("idle", "🌙"), it("dnd", "⛔", "no popups or sounds"), it("invisible", "⚪", "appear offline"),
+    "-",
+    { label: prefs.custom ? "Edit custom status" : "Set a custom status", icon: "💬", run: customStatusDialog },
+    prefs.custom && { label: "Clear custom status", icon: "✕", run: () => setCustom(null) },
+  ]);
+}
+// for the user area (bottom left): a status dot on the avatar and the custom status under the name
+function renderMyStatus() {
+  const av = $("meAvatar"), st = myStatus();
+  av.dataset.st = st;
+  av.title = "Status: " + STATUSES[st] + " (click to change)";
+  av.setAttribute("aria-label", av.title);
+  const el = $("meCustom");
+  if (!el) return;
+  el.textContent = "";
+  el.hidden = !prefs.custom;
+  if (prefs.custom) { el.append(customLine(prefs.custom)); el.title = (prefs.custom.e ? prefs.custom.e + " " : "") + prefs.custom.t; }
+}
+function customLine(cs) {
+  const sp = elt("span", { className: "cstatus" });
+  if (cs.e) sp.append(elt("span", { className: "cs-emoji", textContent: cs.e }));
+  if (cs.t) sp.append(elt("span", { className: "cs-text", textContent: cs.t }));
+  emojify(sp);
+  return sp;
+}
+// member list bits: status class + name with the custom status under it
+function memberStatusClass(li, m) {
+  const st = m.st || (m.idle ? "idle" : "online");
+  if (st !== "online") li.classList.add(st === "invisible" ? "offline" : st);
+  li.title = st === "invisible" ? "Invisible (only you see yourself)" : STATUSES[st];
+}
+function memberText(m, nameEl) {
+  const box = elt("div", { className: "mtext" }, nameEl);
+  if (m.cs) box.append(customLine(m.cs));
+  return box;
+}
+// what onPresence makes of one decrypted payload (older clients only send idle)
+function presenceOf(m) {
+  const st = STATUSES[m.st] && m.st !== "invisible" ? m.st : m.idle === true ? "idle" : "online";
+  return { st, idle: st === "idle", cs: normCustom(m.cs) };
+}
+
+// ---------- custom status ----------
+const CS_EXPIRY = [["30m", "30 minutes", 30 * 6e4], ["1h", "1 hour", 36e5], ["4h", "4 hours", 4 * 36e5], ["today", "Today", 0], ["never", "Don't clear", 0]];
+const CS_EMOJI = ["🙂", "💻", "🎮", "🍕", "☕", "😴", "🏖️", "🤒", "📚", "🎧", "🚗", "🐝"];
+function setCustom(cs) {
+  prefs.custom = normCustom(cs);
+  savePrefs();
+  refreshStatus(true);
+}
+function customStatusDialog() {
+  const dlg = cfDialog("dlgStatus");
+  const c = prefs.custom || { t: "", e: "", until: 0 };
+  const emoji = elt("input", { className: "cs-emoji-in", value: c.e, maxLength: 16, placeholder: "🙂", autocomplete: "off" });
+  emoji.setAttribute("aria-label", "Status emoji");
+  const text = elt("input", { value: c.t, maxLength: 80, placeholder: "What's up?", autocomplete: "off" });
+  text.setAttribute("aria-label", "Status text");
+  const quick = elt("div", { className: "cs-quick" });
+  for (const e of CS_EMOJI) { const b = elt("button", { type: "button", textContent: e, title: e }); b.onclick = () => { emoji.value = e; text.focus(); }; quick.append(b); }
+  emojify(quick);
+  const sel = elt("select", { className: "cf-select" });
+  for (const [v, label] of CS_EXPIRY) sel.append(elt("option", { value: v, textContent: label }));
+  sel.value = prefs.custom && !c.until ? "never" : "today";
+  const err = elt("p", { className: "acc-err", hidden: true });
+  const save = elt("button", { className: "primary", type: "submit", textContent: "Save" });
+  const cancel = elt("button", { type: "button", className: "ghost", textContent: "Cancel" });
+  const clear = elt("button", { type: "button", className: "ghost", textContent: "Clear status" });
+  const form = elt("form", { noValidate: true },
+    elt("h3", { textContent: "Set a custom status" }),
+    elt("p", { className: "muted", textContent: "Shows under your name in the member list, for everyone in your servers (encrypted, like your name)." }),
+    elt("div", { className: "cs-row" }, emoji, text), quick,
+    elt("label", { className: "cf-field" }, elt("span", { textContent: "Clear after" }), sel),
+    err,
+    elt("div", { className: "row end" }, prefs.custom ? clear : null, cancel, save));
+  cancel.onclick = () => dlg.close();
+  clear.onclick = () => { setCustom(null); dlg.close(); };
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const ev = emoji.value.trim();
+    const em = ev ? oneEmoji(ev) : "";
+    if (ev && !em) { err.textContent = "Use a single emoji (or leave it empty)."; err.hidden = false; return; }
+    if (!em && !clean(text.value, 80)) { setCustom(null); dlg.close(); return; }
+    const opt = CS_EXPIRY.find((o) => o[0] === sel.value);
+    let until = 0;
+    if (opt[0] === "today") { const d = new Date(); d.setHours(24, 0, 0, 0); until = d.getTime(); }
+    else if (opt[2]) until = Date.now() + opt[2];
+    setCustom({ t: text.value, e: em || "", until });
+    dlg.close();
+    toast("Custom status set");
+  };
+  dlg.append(form);
+  dlg.showModal();
+  text.focus();
+}
+
+// wires everything in this section; called once from main()
+function wireComfort() {
+  const av = $("meAvatar");
+  av.tabIndex = 0;
+  av.setAttribute("role", "button");
+  const openStatus = () => { const r = av.getBoundingClientRect(); statusMenu(r.left, r.top - 8); };
+  av.onclick = openStatus;
+  av.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openStatus(); } };
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) document.addEventListener(ev, bumpActivity, { capture: true, passive: true });
+  let lastMove = 0;
+  document.addEventListener("pointermove", () => { const n = Date.now(); if (n - lastMove > 5000) { lastMove = n; bumpActivity(); } }, { passive: true });
+  window.addEventListener("focus", bumpActivity);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) bumpActivity(); });
+  setInterval(() => refreshStatus(), 30000);
+  renderMyStatus();
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus });
+}
+
 // ---------- boot ----------
 async function main() {
   renderMe();
@@ -4504,6 +4731,7 @@ async function main() {
 
   // wire up UI
   wireMenus();
+  wireComfort();
   $("addServer").onclick = () => { const r = $("addServer").getBoundingClientRect(); addMenu(r.right + 8, r.top); };
   $("welcomeCreate").onclick = createFlow;
   $("welcomeJoin").onclick = joinFlow;

@@ -633,3 +633,31 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .local-status .link-btn { font-size: 12px; color: var(--bad); padding: 0; }
 .dstat { font-size: 11px; color: var(--muted); line-height: 16px; }
 .dstat.read { color: var(--accent); }
+
+/* ===== comfort: status, custom status ===== */
+.me .avatar { position: relative; cursor: pointer; }
+.me .avatar::after {
+  content: ""; position: absolute; right: -3px; bottom: -3px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--ok); border: 3px solid var(--rail);
+}
+.me .avatar[data-st="idle"]::after, .member-list li.idle .avatar::after { background: var(--warn); }
+.me .avatar[data-st="dnd"]::after, .member-list li.dnd .avatar::after { background: var(--bad); }
+.me .avatar[data-st="invisible"]::after, .member-list li.offline .avatar::after { background: var(--muted); }
+.me .avatar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.member-list li.offline .name { color: var(--muted); }
+.member-list .mtext { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.cstatus { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; color: var(--muted); font-weight: 400; }
+.cstatus .cs-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.cstatus .cs-emoji { flex: none; }
+.cstatus img.emoji { width: 14px; height: 14px; }
+.me-custom { min-width: 0; overflow: hidden; }
+.cf-dlg .cs-row { display: flex; gap: 8px; }
+.cf-dlg .cs-row input { margin-bottom: 8px; }
+.cf-dlg input.cs-emoji-in { width: 56px; flex: none; text-align: center; font-size: 18px; padding: 6px; }
+.cs-quick { display: flex; flex-wrap: wrap; gap: 2px; margin: 0 0 12px; }
+.cs-quick button { border: 0; background: transparent; padding: 4px 6px; font-size: 18px; border-radius: 6px; }
+.cs-quick button:hover { background: var(--hover); }
+.cs-quick img.emoji { width: 20px; height: 20px; }
+.cf-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; margin: 0 0 12px; }
+.cf-field > span { font-weight: 600; }
+.cf-select { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
