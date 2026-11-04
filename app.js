@@ -2504,7 +2504,8 @@ async function rosterSync(s) {
   const r = s.g.roster.get(s.me), want = myProfile(s), mine = canon(want);
   const nameKey = "hive-roster-name-" + s.id + "-" + s.me, profKey = "hive-roster-prof-" + s.id + "-" + s.me;
   const k = !r || r.left ? "member"
-    : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine) ? "profile" : null;
+    : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine)
+      || (ID.ek && r.ek !== ID.ek) ? "profile" : null; // my ECDH key isn't a per-device choice: it must be the one there
   if (!k) return;
   const sig = k + canon(want);
   if (s.rosterTry && s.rosterTry.sig === sig && Date.now() - s.rosterTry.at < 60000) return;
@@ -3023,6 +3024,7 @@ async function unlockRows(s) {
   } finally { s.metaDefer = false; }
   if (s.metaDirty) { s.metaDirty = false; await rebuildMeta(s); }
   if (s.ready && S.current === s.id) { renderSide(); renderHead(); scheduleRender(); }
+  if (s.ready) govChanged(s); // e.g. my roster entry (with my ECDH key) now that I can post again
 }
 // my ECDH key changed (account sync): look for wraps to the new one
 function protRescan(s) {
