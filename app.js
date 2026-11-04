@@ -365,9 +365,19 @@ function demoConn(serverId, me, h) {
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
     ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); },
-    async upload(path, bytes) { files.set(path, bytes); bc.postMessage({ type: "file", path, bytes }); },
+    // small files (profile pictures, server icons) also go to localStorage, so every demo tab and
+    // server finds them after a reload; bigger ones only live in the open tabs
+    async upload(path, bytes) {
+      files.set(path, bytes); bc.postMessage({ type: "file", path, bytes });
+      if (bytes.length < 200000) try { store.set("hive-demo-file-" + path, b64u(bytes)); } catch {}
+    },
     fileUrl() { return null; },
-    async download(path) { if (!files.has(path)) throw new Error("not in this tab"); return files.get(path); },
+    async download(path) {
+      if (files.has(path)) return files.get(path);
+      const kept = store.get("hive-demo-file-" + path);
+      if (kept) return unb64u(kept);
+      throw new Error("not in this tab");
+    },
     close() { clearInterval(timer); bc.postMessage({ type: "bye", key: me }); bc.close(); },
   };
 }
@@ -1618,8 +1628,11 @@ function applyGov(s, e, actor) {
     case "role-order": g.roleOrder = normOrder(g, m.ids); break;
     case "member-roles": g.memberRoles.set(m.uid, normRoleList(g, m.roles)); break;
     case "member": case "profile": {
-      const old = g.roster.get(actor);
-      g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old ? old.joined : e.at, left: false });
+      // profile fields (av, bn, ac, about, pr, sav) a row leaves out stay as they were: older clients
+      // only send the name. joinedId: the row of the latest (re)join (welcome screen, kicks)
+      const old = g.roster.get(actor), back = !old || old.left;
+      g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old ? old.joined : e.at,
+        joinedId: back ? e.id : old.joinedId, left: false, ...normProf(m, old || {}) });
       break;
     }
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
@@ -1667,7 +1680,7 @@ function describeMeta(s, m) {
       return `changed ${nameOf(s, m.uid)}'s roles` + (add.length ? `: added ${add.join(", ")}` : "") + (del.length ? `${add.length ? "," : ":"} removed ${del.join(", ")}` : "");
     }
     case "member": return "joined the server";
-    case "profile": return `changed their name to ${clean(m.name, 30)}`;
+    case "profile": { const r = g.roster.get(m.s); return r && r.name === clean(m.name, 30) ? "updated their profile" : `changed their name to ${clean(m.name, 30)}`; }
     case "leave": return "left the server";
     default: return `${clean(m.k, 30)}`;
   }
@@ -1675,7 +1688,7 @@ function describeMeta(s, m) {
 // after a settings event while the server is up: redraw what depends on it
 function govChanged(s) {
   if (s.g.deleted) return serverGone(s);
-  if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); }
+  if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); }
   if (SD.s === s) refreshServerSettings();
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry
 }
@@ -1686,15 +1699,22 @@ function serverGone(s) {
   leaveServer(s);
   toast(`"${s.name}" was deleted by its owner`);
 }
-// my own roster entry: join once, then whenever my name changes
+// my own roster entry: join once, then whenever my name or profile changes (a signed profile event
+// per server, see myProfile). The same unchanged profile isn't re-sent within a minute (a refused one
+// would otherwise go out again on every settings event).
 async function rosterSync(s) {
   if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rosterBusy || !S.name) return;
-  const r = s.g.roster.get(s.me);
-  const k = !r || r.left ? "member" : r.name !== S.name ? "profile" : null;
+  if (selfRemoved(s)) return; // kicked or banned: leaves instead
+  const r = s.g.roster.get(s.me), want = myProfile(s);
+  const k = !r || r.left ? "member" : r.name !== S.name || !sameProf(r, want) ? "profile" : null;
   if (!k) return;
+  const sig = k + canon(want);
+  if (s.rosterTry && s.rosterTry.sig === sig && Date.now() - s.rosterTry.at < 60000) return;
+  s.rosterTry = { sig, at: Date.now() };
   s.rosterBusy = true;
-  try { await sendMeta(s, { k, name: S.name }); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
+  try { await sendMeta(s, { k, name: S.name, ...want }); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
 }
+function selfRemoved() { return false; }
 
 // --- channel and thread rows: one gate before anything is applied.
 // null: drop it. Else {ok: signed and valid, sec: the server had an owner at that row, ev: may ping
@@ -1799,9 +1819,11 @@ function safetyNumber(uid) {
   for (let i = 0; i + 1 < b.length && out.length < 8; i += 2) out.push(String(((b[i] << 8) | b[i + 1]) % 100000).padStart(5, "0"));
   return out.join(" ");
 }
-function memberAvatar(name, uid, cls = "avatar sm") {
+// initials on the uid's color, then the member's picture in that server once it's decrypted
+function memberAvatar(name, uid, cls = "avatar sm", s = SD.s || cur()) {
   const av = mkEl("div", { class: cls, text: initials(name) });
   av.style.background = colorFor(uid);
+  if (s && UID_RE.test(uid || "")) paintImg(av, s, avatarRef(s, uid));
   return av;
 }
 function roleChip(r, onRemove) {
@@ -2196,12 +2218,13 @@ function memberGroups(s) {
 function memberRow(s, m) {
   const li = mkEl("li", {});
   li.dataset.member = m.s;
-  li.dataset.name = m.n;
+  const shown = UID_RE.test(m.s) ? dispName(s, m.s, m.n) : m.n;
+  li.dataset.name = shown;
   if (m.offline) { li.className = "offline"; li.title = "Offline"; } else memberStatusClass(li, m); // online / idle / dnd / invisible
-  const n = mkEl("span", { class: "name", text: m.n });
+  const n = mkEl("span", { class: "name", text: shown });
   const c = s.g && roleColor(s.g, m.s);
   if (c) n.style.color = c;
-  li.append(memberAvatar(m.n, m.s), m.offline ? n : memberText(m, n));
+  li.append(memberAvatar(shown, m.s, "avatar sm", s), m.offline ? n : memberText(m, n));
   if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", text: "👑" }));
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
   li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n); };
@@ -2219,7 +2242,7 @@ function openProfile(s, uid, name) {
   }
   const g = s.g, r = g.roster.get(uid), n = (r && r.name) || name || nameOf(s, uid);
   dlg.textContent = "";
-  dlg.append(mkEl("div", { class: "profile-top" }, memberAvatar(n, uid, "avatar lg"), mkEl("div", {},
+  dlg.append(mkEl("div", { class: "profile-top" }, memberAvatar(n, uid, "avatar lg", s), mkEl("div", {},
       mkEl("h3", { text: n }), mkEl("div", { class: "muted small" }, mkEl("span", { class: "uid", text: uidTag(uid) }), g.secured && uid === g.owner ? " · 👑 owner" : "", uid === s.me ? " · you" : ""))),
     rolesOf(g, uid).length ? mkEl("div", { class: "chips" }, rolesOf(g, uid).map((rid) => roleChip(g.roles.get(rid)))) : null,
     r && r.joined ? mkEl("p", { class: "muted small", text: "Joined " + fmtDate(r.joined) }) : null,
@@ -2232,6 +2255,280 @@ function openProfile(s, uid, name) {
   emojify(dlg);
   if (!dlg.open) dlg.showModal();
 }
+
+// ---------- profiles: picture, banner, about me, pronouns ----------
+// Your profile rides on your signed roster event, one per server you're in:
+//   {k:"member"|"profile", name, about, pr, av, bn, ac, sav}
+//     about: "About me" (190 chars)   pr: pronouns (40)   ac: accent color "#rrggbb" (shown without a banner)
+//     av: profile picture   bn: banner image   sav: picture for this server only (wins over av there)
+//   A field the row leaves out stays as it was (older clients only send the name); null clears it.
+// Pictures are cropped and resized in the browser (256×256 webp, banners 600×240), encrypted with a
+// random AES-GCM key made for that one file and uploaded ONCE to the bucket under a random folder:
+//   image ref {p: "<64 hex>/<random>", iv, k: the file's key}
+// The ref (key included) only travels inside profile events, which are encrypted with each server's
+// key, so only people who share a server with you can open the picture, and one upload serves every
+// server (a copy per server would cost an upload per server per change and hide nothing: the same uid
+// already links you across servers). Server icons and banners use the server key instead (ref without k).
+const IMG_PATH = /^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/;
+const ABOUT_MAX = 190, PRONOUNS_MAX = 40;
+function normImg(x) {
+  if (!x || typeof x !== "object" || typeof x.p !== "string" || !IMG_PATH.test(x.p) || typeof x.iv !== "string" || !/^[A-Za-z0-9_-]{8,32}$/.test(x.iv)) return null;
+  const o = { p: x.p, iv: x.iv };
+  if (typeof x.k === "string" && /^[A-Za-z0-9_-]{43}$/.test(x.k)) o.k = x.k;
+  return o;
+}
+const normAbout = (t) => (typeof t === "string" ? t.replace(/\r/g, "").replace(/\n{3,}/g, "\n\n").trim().slice(0, ABOUT_MAX) : "");
+const normColor = (c) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c.toLowerCase() : null);
+function normProf(m, old) {
+  const has = (k) => Object.prototype.hasOwnProperty.call(m, k);
+  return {
+    about: has("about") ? normAbout(m.about) : old.about || "",
+    pr: has("pr") ? clean(m.pr, PRONOUNS_MAX) : old.pr || "",
+    av: has("av") ? normImg(m.av) : old.av || null,
+    bn: has("bn") ? normImg(m.bn) : old.bn || null,
+    ac: has("ac") ? normColor(m.ac) : old.ac || null,
+    sav: has("sav") ? normImg(m.sav) : old.sav || null,
+  };
+}
+const PROF_KEYS = ["about", "pr", "av", "bn", "ac", "sav"];
+const sameProf = (r, want) => PROF_KEYS.every((k) => canon(r[k] ?? null) === canon(want[k] ?? null));
+// what I want my servers to show: hive-profile (every server) + hive-sav-<server id> (that one only)
+const PROFILE_KEY = "hive-profile";
+function profileLocal() { const p = store.json(PROFILE_KEY, {}); return normProf(p && typeof p === "object" ? p : {}, {}); }
+function myProfile(s) { const p = profileLocal(); return { ...p, sav: normImg(store.json("hive-sav-" + s.id, null)) }; }
+const rosterOf = (s, uid) => (s && s.g && uid ? s.g.roster.get(uid) || null : null);
+function avatarRef(s, uid) { const r = rosterOf(s, uid); return r ? r.sav || r.av || null : null; }
+// nickname > display name (roster) > what the presence or the message said
+function dispName(s, uid, fb) {
+  const r = rosterOf(s, uid);
+  return nickOf(s, uid) || (r && r.name) || fb || (s && s.members && (s.members.find((x) => x.s === uid) || {}).n) || "#" + String(uid || "").slice(0, 6);
+}
+function nickOf() { return ""; }
+
+// --- encrypted pictures
+const imgJobs = new Map(), imgReady = new Map(); // "path|key" -> Promise<blob url> / the blob url once there
+const imgKey = (s, ref) => ref.p + "|" + (ref.k || (s ? s.id : ""));
+function sniffType(b) { return b[0] === 0x89 ? "image/png" : b[0] === 0xff ? "image/jpeg" : b[0] === 0x47 ? "image/gif" : "image/webp"; }
+const anyConn = (s) => (s && s.conn) || ([...S.servers.values()][0] || {}).conn || null;
+function imgUrl(s, ref) {
+  const key = imgKey(s, ref);
+  let job = imgJobs.get(key);
+  if (!job) {
+    job = (async () => {
+      const conn = anyConn(s);
+      if (!conn || (!ref.k && !s)) throw new Error("no server");
+      const bytes = await conn.download(ref.p);
+      const k = ref.k ? await crypto.subtle.importKey("raw", unb64u(ref.k), "AES-GCM", false, ["decrypt"]) : s.key;
+      const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(ref.iv), additionalData: enc.encode("file:" + ref.p) }, k, bytes));
+      const url = URL.createObjectURL(new Blob([plain], { type: sniffType(plain) }));
+      imgReady.set(key, url);
+      return url;
+    })();
+    job.catch(() => setTimeout(() => { if (imgJobs.get(key) === job) imgJobs.delete(key); }, 20000)); // try again later
+    imgJobs.set(key, job);
+  }
+  return job;
+}
+// el: an avatar, banner or icon box. src: an image ref, or a blob: url (previews). Keeps the
+// initials/color when there's nothing or it can't be loaded.
+function paintImg(el, s, src) {
+  if (!src) return;
+  const put = (u) => { el.textContent = ""; el.classList.add("has-img"); el.append(mkEl("img", { src: u, alt: "", draggable: "false" })); };
+  if (typeof src === "string") return put(src);
+  const ready = imgReady.get(imgKey(s, src));
+  if (ready) return put(ready);
+  imgUrl(s, src).then(put).catch(() => {});
+}
+// own: a random key for this one file (profile pictures), else the server's key (server icon/banner)
+async function uploadImage(s, bytes, own) {
+  const conn = anyConn(s);
+  if (!conn) throw new Error("Join a server first");
+  let ref, data;
+  if (own) {
+    const raw = crypto.getRandomValues(new Uint8Array(32));
+    const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+    const p = hex(crypto.getRandomValues(new Uint8Array(32))) + "/" + rand(18);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + p) }, key, bytes));
+    ref = { p, iv: b64u(iv), k: b64u(raw) };
+  } else {
+    const p = `${s.id}/${rand(18)}`;
+    const r = await encryptFile(s, p, bytes);
+    data = r.data; ref = { p, iv: r.iv };
+  }
+  try { await conn.upload(ref.p, data, "application/octet-stream"); }
+  catch (e) { const m = String(e && (e.message || e.error) || e); throw new Error(/bucket/i.test(m) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + m); }
+  const url = URL.createObjectURL(new Blob([bytes], { type: sniffType(bytes) })); // shows right away, no download
+  imgReady.set(imgKey(s, ref), url); imgJobs.set(imgKey(s, ref), Promise.resolve(url));
+  return ref;
+}
+
+// --- cropping: pan (drag, arrow keys) and zoom (wheel, slider, +/-) inside a w:h frame, then w×h webp
+function cropImage(file, { w, h, round = false, title = "Crop the picture" }) {
+  return new Promise((resolve) => {
+    createImageBitmap(file).then((bmp) => {
+      const dlg = cfDialog("dlgCrop");
+      dlg.classList.add("crop-dlg");
+      const VW = Math.max(200, Math.min(360, innerWidth - 72)), VH = Math.round(VW * h / w), dpr = Math.min(2, devicePixelRatio || 1);
+      const cv = mkEl("canvas", { class: "crop-cv", width: Math.round(VW * dpr), height: Math.round(VH * dpr), tabindex: 0, "aria-label": "Picture: drag or use the arrow keys to move it, + and - to zoom" });
+      cv.style.width = VW + "px"; cv.style.height = VH + "px";
+      const base = Math.max(VW / bmp.width, VH / bmp.height);
+      let zoom = 1, ox = (VW - bmp.width * base) / 2, oy = (VH - bmp.height * base) / 2;
+      const sc = () => base * zoom;
+      const draw = () => {
+        ox = Math.min(0, Math.max(VW - bmp.width * sc(), ox)); oy = Math.min(0, Math.max(VH - bmp.height * sc(), oy));
+        const c = cv.getContext("2d");
+        c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, VW, VH);
+        c.drawImage(bmp, ox, oy, bmp.width * sc(), bmp.height * sc());
+      };
+      const slider = mkEl("input", { type: "range", min: "1", max: "5", step: "0.01", value: "1", "aria-label": "Zoom" });
+      const zoomTo = (z, cx = VW / 2, cy = VH / 2) => { z = Math.min(5, Math.max(1, z)); const k = z / zoom; ox = cx - (cx - ox) * k; oy = cy - (cy - oy) * k; zoom = z; slider.value = String(z); draw(); };
+      slider.oninput = () => zoomTo(Number(slider.value));
+      let drag = null;
+      cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, ox, oy }; };
+      cv.onpointermove = (e) => { if (!drag) return; ox = drag.ox + e.clientX - drag.x; oy = drag.oy + e.clientY - drag.y; draw(); };
+      cv.onpointerup = cv.onpointercancel = () => { drag = null; };
+      cv.onwheel = (e) => { e.preventDefault(); zoomTo(zoom * (e.deltaY < 0 ? 1.1 : 1 / 1.1), e.offsetX, e.offsetY); };
+      cv.onkeydown = (e) => {
+        const step = e.shiftKey ? 40 : 10, mv = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[e.key];
+        if (mv) { e.preventDefault(); ox += mv[0]; oy += mv[1]; draw(); }
+        else if (e.key === "+" || e.key === "=") { e.preventDefault(); zoomTo(zoom * 1.1); }
+        else if (e.key === "-") { e.preventDefault(); zoomTo(zoom / 1.1); }
+      };
+      let done = false;
+      const finish = (v) => { if (done) return; done = true; bmp.close(); if (dlg.open) dlg.close(); resolve(v); };
+      const ok = mkEl("button", { type: "button", class: "primary", text: "Apply", onclick: () => {
+        const out = mkEl("canvas", { width: w, height: h }), f = w / VW;
+        const c = out.getContext("2d");
+        c.imageSmoothingQuality = "high";
+        c.drawImage(bmp, ox * f, oy * f, bmp.width * sc() * f, bmp.height * sc() * f);
+        out.toBlob((b) => finish(b), "image/webp", 0.86);
+      } });
+      dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
+      dlg.append(mkEl("h3", { text: title }),
+        mkEl("div", { class: "crop-frame" + (round ? " round" : "") }, cv),
+        mkEl("label", { class: "crop-zoom" }, mkEl("span", { text: "Zoom" }), slider),
+        mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => finish(null) }), ok));
+      dlg.showModal();
+      draw();
+      cv.focus();
+    }).catch(() => { toast("That picture can't be read"); resolve(null); });
+  });
+}
+function pickImage() {
+  return new Promise((resolve) => {
+    const inp = mkEl("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp" });
+    inp.onchange = () => resolve(inp.files[0] || null);
+    inp.click();
+  });
+}
+
+// --- the profile card (the popup, and the live preview in Edit profile)
+// info: {uid, name, nick, pr, about, av, bn, ac, cs, roles: [role], joined, owner, you}; av/bn: ref or blob: url
+function profileCardEl(s, info) {
+  const banner = mkEl("div", { class: "pc-banner" + (info.bn ? " has-banner" : "") });
+  banner.style.background = info.ac || colorFor(info.uid || info.name || "?");
+  paintImg(banner, s, info.bn);
+  const av = mkEl("div", { class: "avatar pc-av", text: initials(info.nick || info.name || "?") });
+  av.style.background = colorFor(info.uid || info.name || "?");
+  paintImg(av, s, info.av);
+  if (info.st) av.dataset.st = info.st;
+  const sec = (title, ...kids) => mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: title }), ...kids);
+  const about = info.about ? mkEl("div", { class: "pc-about", text: info.about }) : null;
+  const body = mkEl("div", { class: "pc-body" },
+    mkEl("div", { class: "pc-names" },
+      mkEl("h3", { class: "pc-name", text: info.nick || info.name || "someone" }),
+      mkEl("div", { class: "pc-sub" }, info.nick ? mkEl("span", { text: info.name + " " }) : null, info.uid ? mkEl("span", { class: "uid", text: uidTag(info.uid) }) : null,
+        info.pr ? mkEl("span", { class: "pc-pr", text: " · " + info.pr }) : null,
+        info.owner ? mkEl("span", { text: " · 👑 owner" }) : null, info.you ? mkEl("span", { class: "muted", text: " · you" }) : null)),
+    info.cs ? mkEl("div", { class: "pc-cs" }, customLine(info.cs)) : null,
+    about && sec("About me", about),
+    info.joined ? sec("Member since", mkEl("div", { text: fmtDate(info.joined) })) : null,
+    info.roles && info.roles.length ? sec("Roles", mkEl("div", { class: "chips" }, info.roles.map((r) => roleChip(r)))) : null);
+  const card = mkEl("div", { class: "pcard" }, banner, mkEl("div", { class: "pc-head" }, av), body);
+  emojify(card);
+  return card;
+}
+
+// --- Edit profile: name, pronouns, about me, picture, banner or accent color, with a live preview.
+// Saving posts a profile event to every server you're in (rosterSync).
+function editProfileDialog() {
+  closeMenu();
+  const s0 = cur(), p = profileLocal();
+  const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac };
+  const dlg = cfDialog("dlgProfileEdit");
+  dlg.classList.add("pe-dlg");
+  const preview = mkEl("div", { class: "pe-preview" });
+  const draw = () => {
+    preview.textContent = "";
+    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(s0, { uid: s0 ? s0.me : ID.uid, name: d.name || "you", pr: d.pr, about: d.about, av: d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
+  };
+  const name = mkEl("input", { value: d.name, maxLength: 30, placeholder: "Your name", "aria-label": "Display name", oninput: () => { d.name = clean(name.value, 30); draw(); } });
+  const pr = mkEl("input", { value: d.pr, maxLength: PRONOUNS_MAX, placeholder: "they/them", "aria-label": "Pronouns", oninput: () => { d.pr = clean(pr.value, PRONOUNS_MAX); draw(); } });
+  const count = mkEl("span", { class: "pe-count" });
+  const about = mkEl("textarea", { rows: 4, maxLength: ABOUT_MAX, placeholder: "A little about you", "aria-label": "About me", oninput: () => { d.about = normAbout(about.value); count.textContent = `${about.value.length}/${ABOUT_MAX}`; draw(); } });
+  about.value = d.about; count.textContent = `${d.about.length}/${ABOUT_MAX}`;
+  const busy = (b, on) => { b.disabled = on; };
+  const imgRow = (label, key, crop) => {
+    const rm = mkEl("button", { type: "button", class: "ghost", text: "Remove", hidden: !d[key], onclick: () => { d[key] = null; rm.hidden = true; draw(); } });
+    const up = mkEl("button", { type: "button", text: "Upload…", onclick: async () => {
+      const f = await pickImage();
+      if (!f) return;
+      busy(up, true);
+      const blob = await cropImage(f, crop);
+      busy(up, false);
+      if (!blob) return;
+      d[key] = URL.createObjectURL(blob); d[key + "Blob"] = blob; rm.hidden = false; draw();
+    } });
+    return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
+  };
+  const col = mkEl("input", { type: "color", value: d.ac || "#b7791f", disabled: !d.ac, "aria-label": "Accent color", oninput: () => { d.ac = col.value; draw(); } });
+  const noCol = mkEl("input", { type: "checkbox", checked: !d.ac, onchange: () => { d.ac = noCol.checked ? null : col.value; col.disabled = noCol.checked; draw(); } });
+  const err = mkEl("p", { class: "acc-err", hidden: true });
+  const save = mkEl("button", { type: "submit", class: "primary", text: "Save" });
+  const form = mkEl("form", { class: "pe-form", noValidate: true },
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Display name" }), name),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Pronouns" }), pr),
+    imgRow("Profile picture", "av", { w: 256, h: 256, round: true, title: "Crop your profile picture" }),
+    imgRow("Banner", "bn", { w: 600, h: 240, title: "Crop your banner" }),
+    mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Banner color (without a banner image)" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " Default"))),
+    mkEl("label", { class: "srv-field" }, mkEl("span", {}, "About me ", count), about),
+    editProfileExtras(s0, d, draw),
+    err,
+    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), save));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!d.name) { err.textContent = "Your name can't be empty."; err.hidden = false; return; }
+    save.disabled = true; save.textContent = "Saving…"; err.hidden = true;
+    try {
+      await saveProfile(d);
+      dlg.close();
+      toast(S.servers.size ? "Profile saved in all your servers" : "Profile saved");
+    } catch (x) { console.error(x); err.textContent = String(x.message || x); err.hidden = false; }
+    finally { save.disabled = false; save.textContent = "Save"; }
+  };
+  dlg.append(mkEl("h3", { text: "Edit profile" }), mkEl("p", { class: "muted", text: "Everyone in your servers sees this (encrypted like your messages)." }), mkEl("div", { class: "pe-grid" }, form, preview));
+  draw();
+  dlg.showModal();
+  name.focus();
+}
+function editProfileExtras() { return null; }
+// uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server
+async function saveProfile(d) {
+  const s = cur() || [...S.servers.values()][0] || null;
+  const up = async (key) => {
+    if (typeof d[key] !== "string") return d[key] || null;
+    if (!s) throw new Error("Join or create a server first: pictures are stored with your servers.");
+    return uploadImage(s, new Uint8Array(await d[key + "Blob"].arrayBuffer()), true);
+  };
+  const av = await up("av"), bn = await up("bn");
+  store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac) }));
+  await saveProfileExtras(d);
+  if (d.name && d.name !== S.name) setName(d.name); // re-syncs every server too
+  else for (const sv of S.servers.values()) { sv.rosterTry = null; rosterSync(sv); }
+  renderMe();
+}
+async function saveProfileExtras() {}
 
 // appendMessage's hook: role color on the name, and the "unverified" mark once the server has an owner
 function decorateAuthor(s, m, who, meta) {
@@ -2942,6 +3239,7 @@ function settingsMenu(x, y) {
   const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => { S.theme = v; store.set("hive-theme", v); applyTheme(); } });
   openMenu(x, y, [
     { title: S.name || "You" },
+    { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     { label: "Change my name", icon: "✎", run: editName },
     "-",
     { title: "Theme" },
@@ -2969,13 +3267,16 @@ const mention = { list: [], sel: 0, start: -1 };
 function mentionCandidates(q) {
   const s = cur();
   if (!s) return [];
+  // {n: what gets typed (nickname, else name), uid} from who's online, the roster and recent authors
   const names = new Map();
-  for (const m of s.members) names.set(m.n.toLowerCase(), m.n);
+  const add = (n, uid) => { if (n && !names.has(n.toLowerCase()) && uid !== s.me) names.set(n.toLowerCase(), { n, uid: UID_RE.test(uid || "") ? uid : null }); };
+  for (const m of s.members) add(dispName(s, m.s, m.n), m.s);
+  for (const r of s.g ? s.g.roster.values() : []) if (!r.left) add(dispName(s, r.uid, r.name), r.uid);
   const box = s.current ? boxFor(s, s.current) : null;
-  if (box) for (let i = box.rows.length - 1; i >= 0 && names.size < 50; i--) { const n = box.rows[i].n; if (!names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); }
+  if (box) for (let i = box.rows.length - 1; i >= 0 && names.size < 80; i--) { const m = box.rows[i]; add(m.v ? dispName(s, m.s, m.n) : m.n, m.v ? m.s : null); }
   names.delete((S.name || "").toLowerCase());
   const ql = q.toLowerCase();
-  return [...names.values()].filter((n) => n.toLowerCase().startsWith(ql)).slice(0, 8);
+  return [...names.values()].filter((x) => x.n.toLowerCase().startsWith(ql)).slice(0, 8);
 }
 function updateMention() {
   const ta = $("text"), pop = $("mentionPop");
@@ -2986,11 +3287,11 @@ function updateMention() {
   mention.start = before.length - m[2].length - 1;
   mention.sel = Math.min(mention.sel, mention.list.length - 1);
   pop.textContent = "";
-  mention.list.forEach((n, i) => {
+  mention.list.forEach(({ n, uid }, i) => {
     const b = document.createElement("button");
     b.type = "button";
-    b.className = i === mention.sel ? "sel" : "";
-    b.textContent = "@" + n;
+    b.className = "mention-item" + (i === mention.sel ? " sel" : "");
+    b.append(memberAvatar(n, uid || n, "avatar xs", cur()), mkEl("span", { text: "@" + n }));
     b.onmousedown = (e) => { e.preventDefault(); mention.sel = i; acceptMention(); };
     pop.append(b);
   });
@@ -2998,7 +3299,7 @@ function updateMention() {
 }
 function acceptMention() {
   const ta = $("text");
-  const n = mention.list[mention.sel];
+  const n = (mention.list[mention.sel] || {}).n;
   if (!n) return;
   const end = ta.selectionStart;
   ta.value = ta.value.slice(0, mention.start) + "@" + n + " " + ta.value.slice(end);
@@ -3574,7 +3875,11 @@ function appendMessage(s, box, m, logEl) {
     const st = document.createElement("span"); st.className = "side-time"; st.textContent = fmtShort(when); st.title = when.toLocaleString();
     gutter.append(st);
   } else {
-    const av = document.createElement("div"); av.className = "avatar"; av.textContent = initials(m.n); av.style.background = colorFor(m.s);
+    // signed: the sender's picture and nickname/name in this server; unsigned: only what the row says
+    const signed = m.v || m.local;
+    const av = signed ? memberAvatar(dispName(s, m.s, m.n), m.s, "avatar", s) : mkEl("div", { class: "avatar", text: initials(m.n) });
+    if (!signed) av.style.background = colorFor(m.s);
+    if (m.v) { av.classList.add("clickable"); av.onclick = (e) => { e.stopPropagation(); openProfile(s, m.s, m.n, av); }; }
     gutter.append(av);
   }
   if (m.re) {
@@ -3590,8 +3895,8 @@ function appendMessage(s, box, m, logEl) {
   }
   if (!cont) {
     const meta = document.createElement("div"); meta.className = "meta";
-    const who = document.createElement("span"); who.className = "who"; who.textContent = m.n;
-    who.onclick = () => insertMention(m.n);
+    const who = document.createElement("span"); who.className = "who"; who.textContent = m.v || m.local ? dispName(s, m.s, m.n) : m.n;
+    who.onclick = (e) => { if (m.v && UID_RE.test(m.s)) openProfile(s, m.s, m.n, who); else insertMention(m.n, !!m.th); e.stopPropagation(); };
     meta.append(who);
     decorateAuthor(s, m, who, meta);
     if (isBot(s, m)) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
@@ -3706,6 +4011,9 @@ function renderMe() {
   const av = $("meAvatar");
   av.textContent = initials(S.name || "?");
   av.style.background = colorFor(S.name || "?");
+  av.classList.remove("has-img");
+  const s = cur();
+  paintImg(av, s || [...S.servers.values()][0] || null, (s && avatarRef(s, s.me)) || profileLocal().av);
   renderBell();
   renderMyStatus();
 }
@@ -5673,6 +5981,7 @@ function wireReceipts() {
 
 // demo mode only: a handle for poking at the state from the console / tests
 if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, sendMeta, canon, openServerSettings, enqueue, handleRow, seal, rawMeta, legacyServer };
+if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, dispName, sendEvent, inviteUrl });
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads };
 
 // demo only: what an old client sends (unsigned), to test legacy servers and claims
@@ -5795,6 +6104,8 @@ function setStatus(st) {
 function statusMenu(x, y) {
   const it = (k, icon, hint) => ({ label: (prefs.status === k ? "✓ " : "   ") + STATUSES[k] + (hint ? " · " + hint : ""), icon, run: () => setStatus(k) });
   openMenu(x, y, [
+    { label: "Edit profile…", icon: "👤", run: editProfileDialog },
+    "-",
     { title: "Status" },
     it("online", "🟢", "idle when away 10 min"), it("idle", "🌙"), it("dnd", "⛔", "no popups or sounds"), it("invisible", "⚪", "appear offline"),
     "-",
