@@ -3409,6 +3409,7 @@ function normProf(m, old) {
     bn: has("bn") ? normImg(m.bn) : old.bn || null,
     ac: has("ac") ? normColor(m.ac) : old.ac || null,
     sav: has("sav") ? normImg(m.sav) : old.sav || null,
+    bot: has("bot") ? m.bot === true : !!old.bot, // self-declared (e.g. the Claude MCP server): a label, not proof
   };
 }
 const PROF_KEYS = ["about", "pr", "av", "bn", "ac", "sav"];
@@ -5039,8 +5040,13 @@ function fmtDay(d) {
 // ("claude-<hash>") post as. It's only a label: in a plaintext channel anyone can post as anyone.
 // Encrypted channels show no BOT tag until bots can prove who they are (signatures).
 function isBot(s, m) {
+  // signed sender whose roster entry says bot:true (the MCP server and claude-channel post that):
+  // tagged in any channel; the signature proves it's the same identity, the flag itself is self-declared
+  const r = m.v && s.g && s.g.roster ? s.g.roster.get(m.s) : null;
+  if (r && r.bot) return true;
+  // old unsigned bot posts in plaintext Claude channels
   const c = s.channels.get(s.current);
-  return !!(c && c.plain) && (m.s === "claude" || m.s.startsWith("claude-"));
+  return !!(c && c.plain) && !m.v && (m.s === "claude" || m.s.startsWith("claude-"));
 }
 
 // logEl: the thread panel's log for thread messages (m.th set), else the channel log
