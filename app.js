@@ -1374,15 +1374,20 @@ function sideGroups(s) {
 //   {k:"role", rid, name, color:"#rrggbb"|null, perms, hoist, mentionable}  create or update
 //   {k:"role-delete", rid}   {k:"role-order", ids:[rid, top first]}
 //   {k:"member-roles", uid, roles:[rid]}  the member's full role list
-// Roster, self-signed: {k:"member", name} (join), {k:"profile", name}, {k:"leave"}
+// Roster, self-signed: {k:"member", name} (join), {k:"profile", name}, {k:"leave"} (+ profile fields, see profiles)
+// Moderation (honest clients; the invite link still works): {k:"kick", uid, reason}, {k:"ban", uid, reason},
+//   {k:"unban", uid}, {k:"timeout", uid, until: ms (in the past = lifted), reason}. Need KICK / BAN / TIMEOUT
+//   and the target below the actor's top role (never the owner). Banned: everything they send after the
+//   ban row is dropped and their joins are refused. Timed out (until > the row's time): no permissions.
+// Nicknames: {k:"nick", uid, nick}
 // Server profile: {k:"server-profile", desc}
 // Messages in channels and threads are checked against the state as of their row id (authAt).
 const P = {
   ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
   MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
-  MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14,
+  MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
 };
-const P_ALL = (1 << 15) - 1;
+const P_ALL = (1 << 16) - 1;
 const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE;
 const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
   ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
@@ -1397,8 +1402,9 @@ const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists th
   ["SEND", "Send messages", "Post in channels and start threads."],
   ["REACT", "Add reactions", "React to messages."],
   ["ATTACH", "Attach files", "Send images and files."],
-  ["KICK", "Kick members", "Coming in the next update."],
-  ["BAN", "Ban members", "Coming in the next update."],
+  ["KICK", "Kick members", "Remove members below their own top role (they can come back with the invite link)."],
+  ["BAN", "Ban members", "Ban and unban members below their own top role: what they send afterwards is hidden, and they can't rejoin."],
+  ["TIMEOUT", "Timeout members", "Stop members below their own top role from chatting, reacting and starting threads for a while."],
   ["MANAGE_NICKNAMES", "Manage nicknames", "Change other members' nicknames (below their own top role). Everyone can set their own."],
 ];
 // which permission each settings event needs (unknown kinds: MANAGE_SERVER)
@@ -1409,9 +1415,10 @@ const META_NEED = {
   "category-order": P.MANAGE_CHANNELS, "channel-category": P.MANAGE_CHANNELS, "channel-mode": P.MANAGE_CHANNELS,
 };
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
-const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles"]); // need an owner first
+const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout"]);
+const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS]); // need an owner first
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", ...SELF_KINDS, ...LOCKED_KINDS]);
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles"]); // change who may do what
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "ban", "unban", "timeout"]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -1420,7 +1427,7 @@ function govDefaults() {
   return {
     seen: 0, v2: false, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
-    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, nicks: new Map(),
+    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, nicks: new Map(), timeouts: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
   };
 }
@@ -1432,6 +1439,7 @@ function govInit(s) {
   s.g = govDefaults();
   s.metaLog = []; s.metaApplied = 0; s.metaHeld = []; s.authHist = [];
   s.verCache = new Map(); s.nonces = new Map();
+  s.joining = joiningNow.has(s.secret); // came in through an invite link just now
   const rf = s.roomFor, rooms = new Map(); // rebuilds re-derive every channel's room: remember them
   s.roomFor = (id) => { if (!rooms.has(id)) rooms.set(id, rf(id)); return rooms.get(id); };
 }
@@ -1441,27 +1449,34 @@ async function govAfterLoad(s) {
   s.conn.send = async (...a) => { const t0 = Date.now(); const row = await send(...a); noteClock(row, t0); return row; };
   for (const r of s.metaHeld.splice(0)) await enqueue(s, () => handleRow(s, r, true));
   if (s.g.deleted) return serverGone(s);
+  if (selfRemoved(s)) return;
   rosterSync(s);
 }
 // every row goes through here: s.evalAt is the row being handled, so permission checks made while
 // handling it (threads, messages) use the server's state as of that row
 async function handleRow(s, row, live) {
-  const prev = s.evalAt;
-  s.evalAt = Number(row.id);
-  try { return await handleRowInner(s, row, live); } finally { s.evalAt = prev; }
+  const prev = s.evalAt, prevTs = s.evalTs;
+  s.evalAt = Number(row.id); s.evalTs = Date.parse(row.created_at) || Date.now();
+  try { return await handleRowInner(s, row, live); } finally { s.evalAt = prev; s.evalTs = prevTs; }
 }
 
 // --- permissions
-function permsIn(a, uid) {
+// ch: a channel id (its overrides apply), at: the time to judge timeouts by (ms; default: the
+// settings event being applied, else now)
+function permsIn(a, uid, ch = null, at = a.now ?? Date.now()) {
   if (!a.secured) return P_ALL; // legacy server nobody owns: old rules
   if (!uid) return 0;
   if (uid === a.owner) return P_ALL;
-  if (a.bans && a.bans.has(uid)) return 0; // next update: bans
+  if (a.bans && a.bans.has(uid)) return 0;
   let p = a.roles.get("everyone").perms;
   for (const rid of a.memberRoles.get(uid) || []) { const r = a.roles.get(rid); if (r) p |= r.perms; }
-  // next update: channel overrides (allow/deny per role and member) and timeouts slot in here
-  return p & P.ADMIN ? P_ALL : p;
+  if (p & P.ADMIN) return P_ALL;
+  if (ch) p = chanPerms(a, uid, ch, p);
+  const to = a.timeouts && a.timeouts.get(uid);
+  if (to && at < to.until) return 0; // timed out: read only
+  return p;
 }
+function chanPerms(a, uid, ch, p) { return p; }
 function authAt(s, rowId) {
   const h = s.authHist;
   if (!s.g) return LEGACY_AUTH;
@@ -1471,8 +1486,8 @@ function authAt(s, rowId) {
   return best < 0 ? LEGACY_AUTH : h[best];
 }
 // may uid do perm? While a row is being handled: as of that row; otherwise now
-function can(s, uid, perm) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt), uid) & perm) === perm; }
-const iCan = (s, perm) => !!s && !!s.g && (permsIn(s.g, s.me) & perm) === perm; // me, now (for the UI)
+function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt), uid, ch, s.evalTs ?? Date.now()) & perm) === perm; }
+const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, Date.now()) & perm) === perm; // me, now (for the UI)
 const securedAt = (s) => !!s.g && authAt(s, s.evalAt).secured;
 const isOwner = (s, uid = s.me) => !!s.g && s.g.secured && s.g.owner === uid;
 function rolePos(a, rid) {
@@ -1520,17 +1535,23 @@ async function applyEntry(s, e) {
   if (g.createdAt == null) g.createdAt = e.at;
   if (m.k === "server" && g.creatorBy == null) g.creatorBy = typeof m.by === "string" ? m.by : "";
   const actor = e.ver.ok ? e.ver.uid : null;
+  g.now = Date.parse(e.at) || 0; // timeouts are judged by the row's time, so a replay gives the same state
   const why = authorize(s, e, actor);
   if (why) {
     g.ignored++;
     g.ignoredList.push({ id: e.id, at: e.at, k: clean(m.k, 30), actor, n: clean(m.n, 30) || "someone", why });
     if (g.ignoredList.length > 200) g.ignoredList.shift();
+    delete g.now;
     return;
   }
   const desc = describeMeta(s, m);
   if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
+  delete g.now;
   g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
-  if (AUTH_KINDS.has(m.k)) s.authHist.push({ id: e.id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans) });
+  if (AUTH_KINDS.has(m.k)) s.authHist.push(authSnap(g, e.id));
+}
+function authSnap(g, id) {
+  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts) };
 }
 // null when the event may happen, else why not
 function authorize(s, e, actor) {
@@ -1545,13 +1566,29 @@ function authorize(s, e, actor) {
     return null; // old rules: anyone may change anything
   }
   if (!actor) return "unsigned";
+  if (g.bans.has(actor)) return "banned";
   if (k === "claim") return "the server already has an owner";
   if (SELF_KINDS.has(k)) return null;
   if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
+  if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
   return (permsIn(g, actor) & (META_NEED[k] ?? P.MANAGE_SERVER)) ? null : "missing permission";
 }
+// kick / ban / unban / timeout: the permission, and (but unban) a target below the actor
+const MOD_NEED = { kick: P.KICK, ban: P.BAN, unban: P.BAN, timeout: P.TIMEOUT };
+const TIMEOUT_MAX = 8 * 86400e3;
+function checkMod(g, actor, m, at) {
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
+  if (!(permsIn(g, actor) & MOD_NEED[m.k])) return "missing permission";
+  if (m.k === "unban") return g.bans.has(m.uid) ? null : "not banned";
+  if (m.uid === actor) return "can't do that to themselves";
+  if (m.uid === g.owner) return "can't do that to the owner";
+  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  if (m.k === "timeout" && (typeof m.until !== "number" || !(m.until <= at + TIMEOUT_MAX))) return "bad timeout";
+  return null;
+}
+const modReason = (m) => clean(m.reason, 200);
 // {k:"nick", uid, nick}: your own any time (signed); someone else's with Manage nicknames, below you
 function checkNick(g, actor, m) {
   if (!actor) return "unsigned";
@@ -1626,6 +1663,18 @@ function applyGov(s, e, actor) {
     case "delete-server": g.deleted = true; break;
     case "server-profile": g.profile = { desc: String(m.desc ?? "").slice(0, 1000) }; break;
     case "nick": { const n = clean(m.nick, NICK_MAX); if (n) g.nicks.set(m.uid, n); else g.nicks.delete(m.uid); break; }
+    case "kick": case "ban": {
+      const old = g.roster.get(m.uid) || { uid: m.uid, name: nameOf(s, m.uid), joined: null };
+      const why = { id: e.id, at: e.at, by: actor, reason: modReason(m) };
+      g.roster.set(m.uid, { ...old, left: true, kicked: m.k === "kick" ? why : old.kicked || null });
+      if (m.k === "ban") g.bans.set(m.uid, { ...why, name: old.name });
+      break;
+    }
+    case "unban": g.bans.delete(m.uid); break;
+    case "timeout":
+      if (m.until > Date.parse(e.at)) g.timeouts.set(m.uid, { until: m.until, by: actor, reason: modReason(m), at: e.at });
+      else g.timeouts.delete(m.uid);
+      break;
     case "role": {
       const old = g.roles.get(m.rid);
       g.roles.set(m.rid, normRole(m.rid, m, old));
@@ -1640,11 +1689,12 @@ function applyGov(s, e, actor) {
     case "role-order": g.roleOrder = normOrder(g, m.ids); break;
     case "member-roles": g.memberRoles.set(m.uid, normRoleList(g, m.roles)); break;
     case "member": case "profile": {
+      // (a rejoin after a kick clears the kick: kicked isn't carried over)
       // profile fields (av, bn, ac, about, pr, sav) a row leaves out stay as they were: older clients
       // only send the name. joinedId: the row of the latest (re)join (welcome screen, kicks)
       const old = g.roster.get(actor), back = !old || old.left;
-      g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old ? old.joined : e.at,
-        joinedId: back ? e.id : old.joinedId, left: false, ...normProf(m, old || {}) });
+      g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old && old.joined ? old.joined : e.at,
+        joinedId: back ? e.id : old.joinedId, left: false, kicked: null, ...normProf(m, old || {}) });
       break;
     }
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
@@ -1681,6 +1731,12 @@ function describeMeta(s, m) {
     case "channel-category": return `moved ${ch(m.id)} ${typeof m.cat === "string" ? "to " + cat(m.cat) : "out of its category"}`;
     case "channel-mode": return `made ${ch(m.id)} ${(MODE_INFO[m.mode] || MODE_INFO.normal).label.toLowerCase()}`;
     case "claim": return "claimed ownership of the server";
+    case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
+    case "ban": return `banned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
+    case "unban": return `unbanned ${nameOf(s, m.uid)}`;
+    case "timeout": return typeof m.until === "number" && m.until > (m.ts || 0)
+      ? `timed out ${nameOf(s, m.uid)} until ${new Date(m.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` + (modReason(m) ? `: ${modReason(m)}` : "")
+      : `removed ${nameOf(s, m.uid)}'s timeout`;
     case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "removed their nickname" : `removed ${nameOf(s, m.uid)}'s nickname`; }
     case "owner": return `transferred ownership to ${nameOf(s, m.uid)}`;
     case "delete-server": return "deleted the server";
@@ -1701,6 +1757,7 @@ function describeMeta(s, m) {
 // after a settings event while the server is up: redraw what depends on it
 function govChanged(s) {
   if (s.g.deleted) return serverGone(s);
+  if (selfRemoved(s)) return;
   if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); }
   if (SD.s === s) refreshServerSettings();
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry
@@ -1727,18 +1784,35 @@ async function rosterSync(s) {
   s.rosterBusy = true;
   try { await sendMeta(s, { k, name: S.name, ...want }); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
 }
-function selfRemoved() { return false; }
+// kicked or banned: an honest client leaves the server here (a kick only counts if it came after my
+// latest join: joining again with the invite link is allowed after a kick, not after a ban)
+const joiningNow = new Set(); // secrets being joined right now from an invite link
+function selfRemoved(s) {
+  const g = s.g;
+  if (!g || !g.secured || s.gone || !s.ready) return false;
+  const ban = g.bans.get(s.me), r = g.roster.get(s.me);
+  if (r && !r.left) s.joining = false;
+  const kick = r && r.left && r.kicked;
+  if (!ban && (!kick || s.joining)) return false;
+  const why = (ban || kick).reason;
+  s.gone = true;
+  if (SD.s === s) closeServerSettings();
+  leaveServer(s);
+  toast(`You were ${ban ? "banned" : "kicked"} from "${s.name}"` + (why ? `: ${why}` : ""));
+  return true;
+}
 
 // --- channel and thread rows: one gate before anything is applied.
 // null: drop it. Else {ok: signed and valid, sec: the server had an owner at that row, ev: may ping
 // everyone, mm: may manage messages}. Unsigned messages after an owner exists still show (marked).
-async function gateEvent(s, row, p) {
+async function gateEvent(s, row, p, chId = null) {
   const ver = await verifyRow(s, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
   const a = authAt(s, Number(row.id)), kind = p.k || "msg";
   if (!a.secured) return { ok: ver.ok, sec: false, ev: true, mm: false };
   if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false } : null;
-  const perms = permsIn(a, ver.uid);
+  if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
+  const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
@@ -1792,10 +1866,26 @@ function renderGovHead(s, c) {
   const b = $("claimBanner");
   if (b) b.hidden = !(s && s.ready && claimable(s) && isCreator(s) && !store.get("hive-claim-later-" + s.id));
   const ta = $("text");
-  const mute = !!(s && c && s.g && s.g.secured && !iCan(s, P.SEND));
-  if (ta.disabled !== mute) ta.disabled = mute;
-  if (mute) ta.placeholder = "You don't have permission to send messages in this server";
+  const why = composerBlock(s, c);
+  if (ta.disabled !== !!why) ta.disabled = !!why;
+  if (why) ta.placeholder = why;
+  composerExtras(s, c);
 }
+const fmtUntilShort = (ms) => new Date(ms).toLocaleString([], new Date(ms).toDateString() === new Date().toDateString() ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
+function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > Date.now() ? t : null; }
+// why I can't post in channel c right now (the placeholder), or null
+function composerBlock(s, c) {
+  if (!s || !c || !s.g || !s.g.secured) return null;
+  const to = myTimeout(s);
+  if (to) {
+    clearTimeout(composerBlock.timer); // unlocks by itself when it runs out
+    composerBlock.timer = setTimeout(() => { if (cur() === s) renderHead(); }, Math.min(2 ** 31 - 1, to.until - Date.now() + 300));
+    return `You're timed out until ${fmtUntilShort(to.until)}`;
+  }
+  if (!iCan(s, P.SEND, c.id)) return "You don't have permission to send messages in this channel";
+  return null;
+}
+function composerExtras() {}
 
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
@@ -1805,6 +1895,7 @@ const SRV_TABS = [
   { id: "overview", label: "Overview", render: srvOverview },
   { id: "roles", label: "Roles", render: srvRoles },
   { id: "members", label: "Members", render: srvMembers },
+  { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN) },
   { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG) },
   { id: "invites", label: "Invites", render: srvInvites },
 ];
@@ -2153,6 +2244,7 @@ function memberActions(s, m, x, y) {
     ...roleItems,
     "-",
     { label: "Copy user id", icon: "⧉", run: () => copy(m.uid, "User id copied") },
+    ...modItems(s, m.uid, m.name),
     owner && m.uid !== s.me && { label: "Transfer ownership to " + m.name, icon: "👑", danger: true, run: () => transferTo(s, m.uid) },
   ]);
 }
@@ -2176,6 +2268,23 @@ async function deleteServerFlow(s) {
   if (typed === null) return;
   if (clean(typed, 60) !== s.name) return toast("The name didn't match, nothing deleted");
   try { await sendMeta(s, { k: "delete-server" }); } catch (e) { console.error(e); toast("Couldn't delete the server"); }
+}
+
+// --- bans
+function srvBans(s, el) {
+  const g = s.g, list = mkEl("div", { class: "mem-table" });
+  for (const [uid, b] of [...g.bans].reverse()) {
+    list.append(mkEl("div", { class: "mem-row ban-row" }, memberAvatar(b.name || nameOf(s, uid), uid, "avatar sm", s),
+      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: b.name || nameOf(s, uid) }), " ", mkEl("span", { class: "uid", text: uidTag(uid) })),
+        mkEl("div", { class: "muted small", text: `banned ${fmtDate(b.at)} by ${nameOf(s, b.by)}` + (b.reason ? ` · ${b.reason}` : "") })),
+      mkEl("button", { type: "button", text: "Unban", onclick: async () => {
+        if (!(await confirmBox({ title: `Unban ${b.name || nameOf(s, uid)}?`, text: "They can join again with the invite link, and what they send counts again.", ok: "Unban" }))) return;
+        try { await sendMeta(s, { k: "unban", uid }); toast(g.bans.has(uid) ? "Not allowed: that was ignored" : "Unbanned"); } catch (e) { console.error(e); toast("Couldn't unban"); }
+        renderServerSettings();
+      } })));
+  }
+  if (!g.bans.size) list.append(mkEl("p", { class: "muted", text: "Nobody is banned." }));
+  el.append(mkEl("p", { class: "muted", text: "Banned people can't rejoin, and everything they send after the ban is hidden on up-to-date Hive apps. Someone who still has the invite link can technically read along: real, cryptographic bans come with protected servers." }), list);
 }
 
 // --- audit log
@@ -2214,7 +2323,7 @@ function srvAudit(s, el) {
 // --- member list (right side): hoisted roles, then Online, then Offline (the roster minus who's here)
 function memberGroups(s) {
   const g = s.g, online = new Map();
-  for (const m of s.members) if (!online.has(m.s)) online.set(m.s, m);
+  for (const m of s.members) if (!online.has(m.s) && !(g && g.bans.has(m.s))) online.set(m.s, m);
   const groups = [], used = new Set();
   if (g && g.secured) for (const rid of g.roleOrder) {
     const r = g.roles.get(rid);
@@ -2240,6 +2349,8 @@ function memberRow(s, m) {
   if (c) n.style.color = c;
   li.append(memberAvatar(shown, m.s, "avatar sm", s), m.offline ? n : memberText(m, n));
   if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", text: "👑" }));
+  const to = s.g && s.g.secured && s.g.timeouts.get(m.s);
+  if (to && to.until > Date.now()) li.append(mkEl("span", { class: "crown", title: "Timed out until " + fmtUntilShort(to.until), text: "⏱" }));
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
   li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n, li); };
   return li;
@@ -2307,7 +2418,50 @@ function profileModItems(s, uid, shown) {
   return [
     mayNick(s, uid) && { label: uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, uid) },
     { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
+    ...modItems(s, uid, shown),
   ].filter(Boolean);
+}
+// timeout / kick / ban for a member, when I may (the same rules as checkMod)
+function mayMod(s, uid, perm) {
+  const g = s.g;
+  return !!g && g.secured && uid !== s.me && uid !== g.owner && iCan(s, perm) && (isOwner(s) || topPos(g, uid) < topPos(g, s.me));
+}
+function modItems(s, uid, name) {
+  const to = s.g && s.g.timeouts.get(uid), timedOut = to && to.until > Date.now();
+  const items = [
+    mayMod(s, uid, P.TIMEOUT) && (timedOut ? { label: "Remove timeout", icon: "⏱", run: () => modFlow(s, uid, name, "untimeout") } : { label: `Timeout ${name}…`, icon: "⏱", danger: true, run: () => modFlow(s, uid, name, "timeout") }),
+    mayMod(s, uid, P.KICK) && { label: `Kick ${name}…`, icon: "👢", danger: true, run: () => modFlow(s, uid, name, "kick") },
+    mayMod(s, uid, P.BAN) && { label: `Ban ${name}…`, icon: "🔨", danger: true, run: () => modFlow(s, uid, name, "ban") },
+  ].filter(Boolean);
+  return items.length ? ["-", ...items] : [];
+}
+const TIMEOUTS = [["60s", "60 seconds", 6e4], ["5m", "5 minutes", 3e5], ["10m", "10 minutes", 6e5], ["1h", "1 hour", 36e5], ["1d", "1 day", 864e5], ["1w", "1 week", 6048e5]];
+async function modFlow(s, uid, name, kind) {
+  const pc = $("dlgProfile");
+  if (pc && pc.open) pc.close();
+  let ev;
+  if (kind === "untimeout") ev = { k: "timeout", uid, until: 0 };
+  else {
+    const res = await ask({
+      title: kind === "timeout" ? `Timeout ${name}` : kind === "kick" ? `Kick ${name}` : `Ban ${name}`,
+      hint: kind === "timeout" ? "They can still read, but can't send, react or start threads until it runs out."
+        : kind === "kick" ? "They leave the server. They can come back with the invite link."
+        : "They leave the server, can't come back, and whatever they send from now on is hidden. Their earlier messages stay.",
+      placeholder: "Reason (optional, shows in the audit log)", ok: kind === "timeout" ? "Timeout" : kind === "kick" ? "Kick" : "Ban", max: 200,
+      select: kind === "timeout" ? { label: "Duration", value: "10m", options: TIMEOUTS.map(([v, l]) => [v, l]) } : null,
+    });
+    if (res === null) return;
+    const reason = clean(typeof res === "string" ? res : res.value, 200);
+    ev = { k: kind, uid };
+    if (reason) ev.reason = reason;
+    if (kind === "timeout") ev.until = Date.now() + (TIMEOUTS.find((t) => t[0] === res.choice) || TIMEOUTS[2])[2];
+  }
+  const before = s.g.audit.length;
+  try {
+    await sendMeta(s, ev);
+    toast(s.g.audit.length > before ? (kind === "untimeout" ? `${name}'s timeout is lifted` : kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`) : "Not allowed: that was ignored");
+  } catch (e) { console.error(e); toast("That didn't go through"); }
+  if (SD.s === s) renderServerSettings();
 }
 const mayNick = (s, uid) => !!s.g && (uid === s.me || (s.g.secured && (isOwner(s) || (iCan(s, P.MANAGE_NICKNAMES) && uid !== s.g.owner && topPos(s.g, uid) < topPos(s.g, s.me)))));
 async function nickFlow(s, uid) {
@@ -2714,7 +2868,7 @@ async function handleRowInner(s, row, live) {
     try { p = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
   }
   if (!p || typeof p !== "object") return;
-  const gate = await gateEvent(s, row, p); // signature + permission as of this row; null: ignore it
+  const gate = await gateEvent(s, row, p, chId); // signature + permission as of this row; null: ignore it
   if (!gate) return;
   const kind = p.k || "msg";
   const viewing = S.current === s.id && s.current === chId;
@@ -4750,6 +4904,7 @@ function memberMenu(s, member, x, y) {
     { label: "Copy name", icon: "⧉", run: () => copy(member.n, "Copied") },
     UID_RE.test(member.s) && mayNick(s, member.s) && { label: member.s === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, member.s) },
     member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
+    ...(UID_RE.test(member.s) ? modItems(s, member.s, member.n) : []),
   ]);
 }
 
@@ -4848,6 +5003,7 @@ async function sendEvent(s, chId, payload) {
 }
 
 async function react(s, m, e) {
+  if (myTimeout(s)) return toast(`You're timed out until ${fmtUntilShort(myTimeout(s).until)}`);
   const who = m.reacts && m.reacts.get(e);
   const on = !(who && (who.has(s.me) || who.has(s.lme)));
   try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); }
@@ -4953,12 +5109,15 @@ async function joinFlow() {
 }
 async function joinSecret(secret) {
   if (!(await ensureName())) return;
+  joiningNow.add(secret);
   try {
     const s = await addServer(secret);
+    joiningNow.delete(secret);
     if (s.gone) { clearHash(); return; }
     await openServer(s.id);
     if (!s.chOrder.length && s.name === "Server") toast("Joined, but this server looks empty. Is the link right?");
   } catch (e) { console.error(e); toast("Couldn't join that server"); }
+  finally { joiningNow.delete(secret); }
 }
 
 async function renameServer(s) {
@@ -5157,12 +5316,12 @@ const rememberKey = (s) => "hive-threads-" + s.id;
 // in closed threads. While a row is being handled, can() answers as of that row.
 // THREADS_OPEN_TO_ALL = true lets anyone rename/close instead.
 const THREADS_OPEN_TO_ALL = false;
-function canStartThread(s, chId, senderId) { return can(s, senderId, P.SEND); }
+function canStartThread(s, chId, senderId) { return can(s, senderId, P.SEND, chId); }
 function canRenameThread(s, t, senderId) { return THREADS_OPEN_TO_ALL || (!!t && !!senderId && (t.starter === senderId || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS)))); }
 function canCloseThread(s, t, senderId) { return canRenameThread(s, t, senderId); }
 // closed threads: only for Manage threads (blocked in the UI; not enforced on receive, a later close
 // would hide messages written while it was open)
-function canPostInThread(s, t, senderId) { return !!t && (!t.closed || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS))) && can(s, senderId, P.SEND); }
+function canPostInThread(s, t, senderId) { return !!t && (!t.closed || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS))) && can(s, senderId, P.SEND, t.chId); }
 
 function thr(s) {
   if (!s.thr) s.thr = { byId: new Map(), byRef: new Map(), rooms: new Map(), early: new Map(), init: null, catching: false };
@@ -5251,7 +5410,7 @@ async function handleThreadRow(s, t, row, live) {
     try { p = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
   }
   if (!p || typeof p !== "object") return;
-  const gate = await gateEvent(s, row, p);
+  const gate = await gateEvent(s, row, p, t.chId);
   if (!gate) return;
   const kind = p.k || "msg";
   const open = curThread() === t;

@@ -1043,3 +1043,6 @@ dialog.pcard-dlg .pcard { box-shadow: var(--menu-shadow); max-height: calc(100dv
   dialog.pcard-dlg { width: 100vw; max-width: 100vw; margin: auto 0 0; }
   dialog.pcard-dlg .pcard { border-radius: 14px 14px 0 0; max-height: 85dvh; }
 }
+
+/* moderation */
+.mem-row.ban-row { grid-template-columns: auto minmax(0, 1fr) auto; }
