@@ -1086,3 +1086,18 @@ dialog.pcard-dlg .pcard { box-shadow: var(--menu-shadow); max-height: calc(100dv
 .inv-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inv-text small { font-size: 12px; overflow-wrap: anywhere; }
 .inv-row button { flex: none; }
+
+/* welcome screen */
+dialog.welcome-dlg { width: min(460px, calc(100vw - 24px)); padding: 0; overflow: hidden; }
+dialog.welcome-dlg form { display: flex; flex-direction: column; gap: 12px; padding: 0 18px 18px; max-height: calc(100dvh - 40px); overflow-y: auto; }
+.wel-head { margin: 0 -18px; }
+.wel-head .inv-row { padding: 14px 18px 4px; }
+.wel-head .inv-text b { font-size: 18px; }
+.wel-banner { height: 110px; overflow: hidden; background: var(--accent-soft); }
+.wel-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wel-rules { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; background: var(--code); border-radius: 8px; padding: 10px 12px; max-height: 40vh; overflow-y: auto; }
+.welcome-dlg .check { margin: 0; align-items: center; }
+.welcome-dlg p.small { margin: 0 0 6px; }
+.role-chip.pick { cursor: pointer; padding: 4px 10px; font-size: 13px; color: var(--text); }
+.role-chip.pick.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.slow-info .link-btn { font-size: 12px; }

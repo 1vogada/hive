@@ -1751,6 +1751,11 @@ function sideGroups(s) {
 //   and the target below the actor's top role (never the owner). Banned: everything they send after the
 //   ban row is dropped and their joins are refused. Timed out (until > the row's time): no permissions.
 // Nicknames: {k:"nick", uid, nick}
+// Welcome screen (Manage server): {k:"welcome", on, rules (2000 chars), roles: [self-assignable rid]}; a role
+//   only qualifies when it's below the actor and carries nothing beyond Send/React/Attach/Create invite.
+//   {k:"self-roles", roles} (signed by the member): their self-assignable roles become exactly these.
+//   Members who joined after it was turned on must accept the rules before their composer unlocks
+//   (honest clients, accepted per browser).
 // Channels (Manage channels): {k:"channel-settings", id, slow: seconds (SLOW_STEPS), ann: bool} (fields left out
 //   stay), and {k:"channel", ..., ann: true} at creation. Kept in g.chans (id -> {slow, ann, ow}), so the
 //   permission history (authAt) has them too.
@@ -1802,11 +1807,11 @@ const META_NEED = {
   "category-order": P.MANAGE_CHANNELS, "channel-category": P.MANAGE_CHANNELS, "channel-mode": P.MANAGE_CHANNELS,
 };
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
-const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout"]);
+const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS]); // need an owner first
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "channel", ...CHAN_KINDS]); // change who may do what
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -1815,7 +1820,7 @@ function govDefaults() {
   return {
     seen: 0, v2: false, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
-    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, nicks: new Map(), timeouts: new Map(), chans: new Map(),
+    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, nicks: new Map(), timeouts: new Map(), chans: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
     moved: new Map(), // old uid -> new uid, from rekeys
   };
@@ -1977,6 +1982,8 @@ function authorize(s, e, actor) {
   if (SELF_KINDS.has(k)) return null;
   if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
+  if (k === "welcome") return checkWelcome(g, actor, m);
+  if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
@@ -1996,6 +2003,18 @@ function checkMod(g, actor, m, at) {
   return null;
 }
 const modReason = (m) => clean(m.reason, 200);
+const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE; // what a self-assignable role may carry
+const selfable = (g, rid) => g.welcome.roles.includes(rid) && g.roles.has(rid) && !(g.roles.get(rid).perms & ~SELF_SAFE);
+function checkWelcome(g, actor, m) {
+  if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
+  if (typeof m.on !== "boolean" || (m.rules != null && typeof m.rules !== "string") || !Array.isArray(m.roles) || m.roles.length > 25) return "bad welcome screen";
+  for (const rid of m.roles) {
+    const r = g.roles.get(rid);
+    if (!r || rid === "everyone" || (r.perms & ~SELF_SAFE)) return "a role can't be self-assignable";
+    if (actor !== g.owner && rolePos(g, rid) >= topPos(g, actor)) return "role isn't below theirs";
+  }
+  return null;
+}
 const SLOW_STEPS = [0, 5, 10, 30, 60, 300, 900, 3600];
 function checkChan(s, g, actor, m) {
   if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
@@ -2110,6 +2129,15 @@ function applyGov(s, e, actor) {
       break;
     }
     case "unban": g.bans.delete(m.uid); break;
+    case "welcome":
+      g.welcome = { on: m.on, rules: String(m.rules ?? "").replace(/\r/g, "").trim().slice(0, 2000), roles: [...new Set(m.roles)], since: m.on ? (g.welcome.on ? g.welcome.since : e.id) : 0 };
+      break;
+    case "self-roles": {
+      const want = new Set(m.roles.filter((rid) => typeof rid === "string" && selfable(g, rid)));
+      const keep = (g.memberRoles.get(actor) || []).filter((rid) => !g.welcome.roles.includes(rid));
+      g.memberRoles.set(actor, normRoleList(g, [...keep, ...want]));
+      break;
+    }
     case "channel-perms": {
       const old = chanOf(g, m.id), ow = { r: new Map(old ? old.ow.r : []), m: new Map(old ? old.ow.m : []) }, map = m.t === "r" ? ow.r : ow.m;
       if (m.a || m.d) map.set(m.tid, [m.a, m.d]); else map.delete(m.tid);
@@ -2261,6 +2289,8 @@ function describeMeta(s, m) {
       if ("ann" in m) parts.push(m.ann ? "an announcement channel" : "a normal text channel");
       return `set ${ch(m.id)}: ${parts.join(", ") || "no change"}`;
     }
+    case "welcome": return m.on ? "updated the welcome screen and rules" : "turned the welcome screen off";
+    case "self-roles": { const l = (Array.isArray(m.roles) ? m.roles : []).filter((rid) => selfable(g, rid)).map(role); return l.length ? `picked their roles: ${l.join(", ")}` : "cleared their self-assigned roles"; }
     case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
     case "ban": return `banned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
     case "unban": return `unbanned ${nameOf(s, m.uid)}`;
@@ -2418,6 +2448,7 @@ function composerBlock(s, c) {
     composerBlock.timer = setTimeout(() => { if (cur() === s) renderHead(); }, Math.min(2 ** 31 - 1, to.until - Date.now() + 300));
     return `You're timed out until ${fmtUntilShort(to.until)}`;
   }
+  if (needsWelcome(s)) return "Accept the server rules to start chatting";
   if (!iCan(s, P.SEND, c.id)) return (chanOf(s.g, c.id) || {}).ann ? "📢 Only moderators can post in this announcement channel" : "You don't have permission to send messages in this channel";
   return null;
 }
@@ -2438,6 +2469,13 @@ function composerExtras(s, c) {
   let el = $("slowInfo");
   if (!el) { el = mkEl("div", { id: "slowInfo", class: "slow-info", hidden: true }); $("composer").before(el); }
   clearInterval(composerExtras.timer);
+  el.classList.remove("waiting");
+  if (c && needsWelcome(s)) { // the rules first: a button here, and the screen opens by itself once per visit
+    el.hidden = false; el.textContent = "";
+    el.append("📜 This server has rules. ", mkEl("button", { type: "button", class: "link-btn", text: "Read and accept them", onclick: () => openWelcome(s) }));
+    if (!s.welcomeShown) { s.welcomeShown = true; setTimeout(() => { if (cur() === s && needsWelcome(s)) openWelcome(s); }, 50); }
+    return;
+  }
   const ch = c && s && s.g ? chanOf(s.g, c.id) : null;
   if (!ch || !ch.slow || !s.g.secured) { el.hidden = true; return; }
   const draw = () => {
@@ -2452,6 +2490,93 @@ function composerExtras(s, c) {
   draw();
   if (slowLeft(s, c.id)) composerExtras.timer = setInterval(draw, 1000);
 }
+// ---------- welcome screen, rules, self-assignable roles ----------
+const rulesOkKey = (s) => "hive-rules-ok-" + s.id;
+function needsWelcome(s) {
+  const g = s && s.g;
+  if (!g || !g.secured || !g.welcome.on || isOwner(s) || iCan(s, P.MANAGE_SERVER) || store.get(rulesOkKey(s))) return false;
+  const r = g.roster.get(s.me);
+  return !r || r.left || !(r.joinedId < g.welcome.since); // joined after it was turned on (or not yet)
+}
+function openWelcome(s) {
+  if (!s || !s.g) return;
+  const g = s.g, w = g.welcome, gated = needsWelcome(s);
+  const dlg = cfDialog("dlgWelcome");
+  dlg.classList.add("welcome-dlg");
+  const mine = new Set(g.memberRoles.get(s.me) || []), pick = new Set([...mine].filter((rid) => selfable(g, rid)));
+  const head = mkEl("div", { class: "wel-head" });
+  if (g.profile.banner) { const b = mkEl("div", { class: "wel-banner" }); paintImg(b, s, g.profile.banner); head.append(b); }
+  const ic = mkEl("div", { class: "inv-icon", text: initials(s.name) }); paintImg(ic, s, g.profile.icon);
+  head.append(mkEl("div", { class: "inv-row" }, ic, mkEl("span", { class: "inv-text" }, mkEl("small", { text: "Welcome to" }), mkEl("b", { text: s.name }), g.profile.desc ? mkEl("small", { class: "muted", text: clean(g.profile.desc, 200) }) : null)));
+  const roles = w.roles.filter((rid) => selfable(g, rid));
+  const chips = mkEl("div", { class: "chips wel-roles" });
+  const drawChips = () => {
+    chips.textContent = "";
+    for (const rid of roles) {
+      const r = g.roles.get(rid), on = pick.has(rid);
+      chips.append(mkEl("button", { type: "button", class: "role-chip pick" + (on ? " on" : ""), "aria-pressed": String(on), onclick: () => { if (on) pick.delete(rid); else pick.add(rid); drawChips(); } },
+        mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), (on ? "✓ " : "") + r.name));
+    }
+  };
+  drawChips();
+  const agree = mkEl("input", { type: "checkbox", checked: !gated });
+  const go = mkEl("button", { type: "submit", class: "primary", text: gated ? "Accept and start chatting" : "Save" });
+  const sync = () => { go.disabled = !agree.checked; };
+  agree.onchange = sync; sync();
+  const form = mkEl("form", { noValidate: true },
+    head,
+    w.rules ? mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: "Rules" }), mkEl("div", { class: "wel-rules", text: w.rules })) : null,
+    roles.length ? mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: "Pick your roles" }), mkEl("p", { class: "muted small", text: "Optional. You can change them later from the server menu." }), chips) : null,
+    w.rules ? mkEl("label", { class: "check" }, agree, mkEl("span", { text: "I've read the rules and agree to them" })) : null,
+    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: gated ? "Later" : "Cancel", onclick: () => dlg.close() }), go));
+  if (!w.rules) agree.checked = true, sync();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (!agree.checked) return;
+    store.set(rulesOkKey(s), "1");
+    const before = [...mine].filter((rid) => selfable(g, rid)).sort().join(), after = [...pick].sort().join();
+    dlg.close();
+    if (before !== after) {
+      try { await sendMeta(s, { k: "self-roles", roles: [...pick] }); } catch (x) { console.error(x); toast("Couldn't change your roles"); }
+    }
+    if (cur() === s) renderHead();
+    if (gated) toast("Welcome! You can chat now");
+  };
+  dlg.append(form);
+  emojify(dlg);
+  dlg.showModal();
+  go.focus();
+}
+// Settings → Welcome: on/off, the rules, which roles people can pick themselves
+function srvWelcome(s, el) {
+  const g = s.g, w = g.welcome, manage = iCan(s, P.MANAGE_SERVER), owner = isOwner(s), top = topPos(g, s.me);
+  const on = mkEl("input", { type: "checkbox", checked: w.on, disabled: !manage });
+  const rules = mkEl("textarea", { rows: 8, maxLength: 2000, disabled: !manage, placeholder: "1. Be kind.\n2. No spam.", "aria-label": "Rules" });
+  rules.value = w.rules;
+  const picked = new Set(w.roles);
+  const list = mkEl("div", { class: "perm-list" });
+  for (const rid of g.roleOrder) {
+    const r = g.roles.get(rid), safe = !(r.perms & ~SELF_SAFE), mayPick = manage && safe && (owner || rolePos(g, rid) < top);
+    const cb = mkEl("input", { type: "checkbox", checked: picked.has(rid), disabled: !mayPick, onchange: () => { if (cb.checked) picked.add(rid); else picked.delete(rid); } });
+    list.append(mkEl("label", { class: "perm" }, mkEl("span", {}, mkEl("b", {}, mkEl("i", { class: "dot", style: `display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${r.color || "var(--muted)"}` }), r.name),
+      mkEl("small", { class: "muted", text: safe ? "" : "Has permissions beyond sending, reacting, attaching and inviting, so it can't be self-assignable." })), cb));
+  }
+  if (!g.roleOrder.length) list.append(mkEl("p", { class: "muted", text: "No roles yet. Make some in Roles first." }));
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, onclick: async () => {
+    const ev = { k: "welcome", on: on.checked, rules: rules.value.trim().slice(0, 2000), roles: g.roleOrder.filter((rid) => picked.has(rid)) };
+    try {
+      await sendMeta(s, ev);
+      toast(g.welcome.on === ev.on && g.welcome.rules === ev.rules ? "Saved" : "Not allowed: that change was ignored");
+    } catch (e) { console.error(e); toast("Couldn't save"); }
+    renderServerSettings();
+  } });
+  el.append(
+    srvCard("Welcome screen", mkEl("label", { class: "check" }, on, mkEl("span", { text: "Show new members a welcome screen with the rules. They accept the rules before they can chat." })),
+      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Rules" }), rules),
+      mkEl("p", { class: "muted small", text: "Kept by up-to-date Hive apps: someone on an old version, or a modified one, can still post without accepting." })),
+    srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Members can pick these on the welcome screen and later from the server menu." }), list),
+    manage ? mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
+}
 function fmtLeft(ms) { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`; }
 
 // ---------- server settings dialog, member list, profiles ----------
@@ -2462,6 +2587,7 @@ const SRV_TABS = [
   { id: "overview", label: "Overview", render: srvOverview },
   { id: "roles", label: "Roles", render: srvRoles },
   { id: "members", label: "Members", render: srvMembers },
+  { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER) },
   { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN) },
   { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG) },
   { id: "invites", label: "Invites", render: srvInvites },
@@ -5658,6 +5784,7 @@ function serverMenuAt(s, x, y) {
     iCan(s, P.MANAGE_CHANNELS) && { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
     levelMenuItem("s", s, s.id, x, y),
     folderMenuItem(s, x, y),
+    s.g && s.g.secured && s.g.welcome.on && (needsWelcome(s) || s.g.welcome.roles.some((rid) => selfable(s.g, rid))) && { label: needsWelcome(s) ? "Read the rules…" : "Pick your roles…", icon: "📜", run: () => openWelcome(s) },
     canManageServer(s, s.me) && { label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}…`, icon: "✓", run: () => receiptsMenu(s, x, y) },
     iCan(s, P.MANAGE_SERVER) && { label: "Rename server", icon: "✎", run: () => renameServer(s) },
     "-",
