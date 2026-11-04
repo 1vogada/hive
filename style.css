@@ -667,3 +667,26 @@ mark.kw { background: var(--accent-soft); color: var(--accent); border-radius: 3
 .msg.keyword:not(.mention) { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
 .cf-text { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; resize: vertical; margin: 0 0 12px; }
 .cf-dlg .acc-field p.muted { font-size: 13px; margin: 0 0 6px; }
+
+/* ===== comfort: quick switcher, shortcut sheet ===== */
+dialog.qs-dlg { width: min(560px, calc(100vw - 24px)); padding: 12px; margin-top: 12vh; }
+dialog.qs-dlg .qs-input { margin-bottom: 8px; font-size: 17px; padding: 11px 13px; }
+.qs-list { list-style: none; margin: 0; padding: 0; max-height: min(420px, 55dvh); overflow-y: auto; }
+.qs-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; cursor: pointer; min-width: 0; color: var(--muted); }
+.qs-item.unread { color: var(--text); font-weight: 600; }
+.qs-item.sel { background: var(--active); color: var(--text); }
+.qs-item.here .qs-name::after { content: " · you're here"; font-weight: 400; font-size: 12px; color: var(--muted); }
+.qs-ico { width: 24px; height: 24px; flex: none; display: grid; place-items: center; font-size: 15px; }
+.qs-ico.qs-server { border-radius: 8px; background: var(--panel); border: 1px solid var(--line); font-size: 10px; font-weight: 700; color: var(--text); }
+.qs-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qs-sub { margin-left: auto; padding-left: 8px; font-size: 12px; font-weight: 400; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.qs-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text); flex: none; }
+.qs-ment { flex: none; }
+.qs-empty { padding: 14px 10px; color: var(--muted); text-align: center; }
+.qs-hint { font-size: 12px; color: var(--muted); padding: 8px 4px 0; }
+table.keys { width: 100%; border-collapse: collapse; font-size: 14px; margin: 4px 0 14px; }
+table.keys td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.keys td.k { white-space: nowrap; padding-right: 14px; color: var(--muted); }
+kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 5px; background: var(--bg); color: var(--text); font: 600 12px/1.5 ui-monospace, Consolas, monospace; text-align: center; }
+dialog#dlgKeys { width: min(520px, calc(100vw - 24px)); }
+table.keys .k-note { font-size: 12px; }
