@@ -122,13 +122,17 @@ async function unseal(key, aad, iv, ct) {
 // One connection per server. Handlers: row(row), presence([{key,iv,ct}]), typing({iv,ct}), status(s)
 // history(room, {since, before}) returns rows oldest first.
 let sbClient = null;
-function supabaseConn(serverId, me, h) {
+// one Supabase client for everything (chat and accounts), made on first use
+function getSb() {
   if (!sbClient) {
     sbClient = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
   }
-  const sb = sbClient;
+  return sbClient;
+}
+function supabaseConn(serverId, me, h) {
+  const sb = getSb();
   let tracked = null, live = false;
   const ch = sb.channel("hive:" + serverId.slice(0, 24), { config: { presence: { key: me }, broadcast: { self: false } } });
   ch.on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "server=eq." + serverId },
@@ -288,6 +292,269 @@ function emojify(root) {
   }
 }
 
+// ---------- accounts ----------
+// Username + password + one recovery code, for things that follow you to other devices (GIF
+// favorites). Nothing to do with your chat name. The database side is setup-accounts.sql: plain
+// Postgres functions called with rpc. In demo mode a fake backend in localStorage stands in for it.
+const account = {
+  token: store.get("hive-session") || "",
+  user: store.get("hive-session-user") || "",
+  set(token, user) {
+    this.token = token; this.user = user;
+    store.set("hive-session", token); store.set("hive-session-user", user);
+    gifFavs.reset(); gifFavs.load();
+  },
+  clear() {
+    this.token = ""; this.user = "";
+    store.del("hive-session"); store.del("hive-session-user");
+    gifFavs.reset();
+  },
+};
+async function accountRpc(fn, args) {
+  let data, error;
+  if (DEMO) {
+    try { data = await demoAccountRpc(fn, args); } catch (e) { error = { message: e.message, code: e.code }; }
+  } else {
+    try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
+  }
+  if (error) {
+    if (error.code === "28000") account.clear(); // session ended on the server
+    const offline = !error.code && /fetch|network/i.test(error.message || "");
+    const e = new Error(offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
+    e.code = error.code;
+    throw e;
+  }
+  if (data && typeof data === "object" && typeof data.error === "string") throw new Error(data.error);
+  return data;
+}
+// Demo stand-in for setup-accounts.sql with the same functions, messages and lockout rules.
+// SHA-256 instead of bcrypt: only for trying the app out, never for real accounts.
+async function demoAccountRpc(fn, a) {
+  await new Promise((r) => setTimeout(r, 120));
+  const KEY = "hive-demo-accounts";
+  const db = store.json(KEY, null) || {};
+  db.users ||= {}; db.sessions ||= {}; db.data ||= {};
+  const save = () => store.set(KEY, JSON.stringify(db));
+  const sha = async (s) => hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
+  const norm = (c) => String(c ?? "").replace(/[\s-]/g, "").toUpperCase();
+  const pwHash = (n, p) => sha("pw:" + n + ":" + p);
+  const codeHash = (n, c) => sha("rc:" + n + ":" + norm(c));
+  const raise = (msg, code) => { const e = new Error(msg); if (code) e.code = code; throw e; };
+  const checkPw = (p) => {
+    if (typeof p !== "string" || [...p].length < 8) raise("The password needs at least 8 characters.");
+    if (enc.encode(p).length > 72) raise("The password is too long (at most 72 bytes).");
+  };
+  const newCode = () => {
+    const A = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    return [...crypto.getRandomValues(new Uint8Array(16))].map((x, i) => (i && i % 4 === 0 ? "-" : "") + A[x % 32]).join("");
+  };
+  const newToken = async (n) => {
+    for (const [k, s] of Object.entries(db.sessions)) if (s.exp < Date.now()) delete db.sessions[k];
+    const t = hex(crypto.getRandomValues(new Uint8Array(32)));
+    db.sessions[await sha(t)] = { u: n, at: Date.now(), exp: Date.now() + 90 * 864e5 };
+    return t;
+  };
+  const sessionUser = async (t) => {
+    if (typeof t !== "string" || !/^[0-9a-f]{64}$/.test(t)) return null;
+    const s = db.sessions[await sha(t)];
+    return s && s.exp > Date.now() && db.users[s.u] ? s.u : null;
+  };
+  const needUser = async (t) => (await sessionUser(t)) || raise("You are signed out. Please sign in again.", "28000");
+  const lockedMsg = (u) => (u.locked_until > Date.now() ? `Too many wrong tries. This account is locked for ${Math.max(1, Math.ceil((u.locked_until - Date.now()) / 6e4))} more minute(s).` : null);
+  const fail = (u, msg) => {
+    u.failed = (u.failed || 0) + 1;
+    if (u.failed >= 10) { u.failed = 0; u.locked_until = Date.now() + 15 * 6e4; msg = "Too many wrong tries. This account is locked for 15 minutes."; }
+    save(); return { error: msg };
+  };
+  const checkKey = (k) => { if (typeof k !== "string" || !/^[a-z0-9_-]{1,40}$/.test(k)) raise("Bad key."); };
+  const name = String(a.p_username ?? "").trim().toLowerCase();
+  switch (fn) {
+    case "hive_signup": {
+      if (!/^[a-z0-9_.-]{3,24}$/.test(name)) raise("Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore.");
+      checkPw(a.p_password);
+      if (db.users[name]) raise("That username is taken.");
+      const code = newCode();
+      db.users[name] = { pass: await pwHash(name, a.p_password), rec: await codeHash(name, code), failed: 0, locked_until: 0, at: Date.now() };
+      const token = await newToken(name); save();
+      return { token, recovery_code: code, username: name };
+    }
+    case "hive_login": {
+      const u = db.users[name];
+      if (!u) return { error: "Wrong username or password." };
+      const l = lockedMsg(u); if (l) return { error: l };
+      if (u.pass !== await pwHash(name, String(a.p_password ?? ""))) return fail(u, "Wrong username or password.");
+      u.failed = 0; u.locked_until = 0;
+      const token = await newToken(name); save();
+      return { token, username: name };
+    }
+    case "hive_recover": {
+      checkPw(a.p_new_password);
+      const u = db.users[name];
+      if (!u) return { error: "Wrong username or recovery code." };
+      const l = lockedMsg(u); if (l) return { error: l };
+      if (u.rec !== await codeHash(name, a.p_code)) return fail(u, "Wrong username or recovery code.");
+      const code = newCode();
+      Object.assign(u, { pass: await pwHash(name, a.p_new_password), rec: await codeHash(name, code), failed: 0, locked_until: 0 });
+      for (const [k, s] of Object.entries(db.sessions)) if (s.u === name) delete db.sessions[k];
+      const token = await newToken(name); save();
+      return { token, recovery_code: code, username: name };
+    }
+    case "hive_change_password": {
+      const n = await needUser(a.p_token);
+      checkPw(a.p_new);
+      const u = db.users[n];
+      const l = lockedMsg(u); if (l) return { error: l };
+      if (u.pass !== await pwHash(n, String(a.p_old ?? ""))) return fail(u, "The current password is wrong.");
+      Object.assign(u, { pass: await pwHash(n, a.p_new), failed: 0, locked_until: 0 });
+      const mine = await sha(a.p_token);
+      for (const [k, s] of Object.entries(db.sessions)) if (s.u === n && k !== mine) delete db.sessions[k];
+      save(); return { ok: true };
+    }
+    case "hive_logout":
+      if (typeof a.p_token === "string" && /^[0-9a-f]{64}$/.test(a.p_token)) { delete db.sessions[await sha(a.p_token)]; save(); }
+      return null;
+    case "hive_whoami": { const n = await sessionUser(a.p_token); return n ? { username: n } : null; }
+    case "hive_get": { const n = await needUser(a.p_token); checkKey(a.p_key); return db.data[n]?.[a.p_key] ?? null; }
+    case "hive_set": {
+      const n = await needUser(a.p_token); checkKey(a.p_key);
+      if (a.p_value == null) raise("No value.");
+      if (enc.encode(JSON.stringify(a.p_value)).length > 262144) raise("That is too much data to save (256 KB at most).");
+      (db.data[n] ||= {})[a.p_key] = a.p_value; save();
+      return null;
+    }
+  }
+  raise("Unknown function " + fn);
+}
+async function accountBoot() {
+  if (!account.token) return;
+  try {
+    const me = await accountRpc("hive_whoami", { p_token: account.token });
+    if (!me) { account.clear(); toast("You were signed out of your Hive account"); return; }
+    if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
+    gifFavs.load();
+  } catch (e) { console.error(e); } // offline: keep the session, try again later
+}
+async function signOut() {
+  const t = account.token;
+  await gifFavs.flush();
+  account.clear();
+  toast("Signed out");
+  try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
+}
+// for settingsMenu: spread into its items
+function accountMenuItems() {
+  if (!account.token) return ["-", { label: "Sign in or create account", icon: "👤", run: () => accountDialog("signin") }];
+  return [
+    "-",
+    { title: "Signed in as " + account.user },
+    { label: "Change password", icon: "🔑", run: () => accountDialog("change") },
+    { label: "Sign out", icon: "⎋", run: signOut },
+  ];
+}
+// Sign in / create account / recovery code / change password, all in one dialog.
+// Resolves true once signed in (after the recovery code has been saved, for new codes).
+function accountDialog(mode = "signin", { reason = "" } = {}) {
+  let dlg = $("dlgAccount");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dlgAccount"; dlg.className = "acc-dlg"; document.body.append(dlg); }
+  if (dlg.open) dlg.close();
+  return new Promise((resolve) => {
+    let done = false, lockClose = false;
+    const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
+    dlg.oncancel = (e) => { if (lockClose) e.preventDefault(); else finish(false); };
+    const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
+    const field = (label, props) => {
+      const input = el("input", { spellcheck: false, ...props });
+      input.setAttribute("autocapitalize", "none");
+      return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), input), input };
+    };
+    const link = (text, to) => { const b = el("button", { type: "button", className: "link-btn", textContent: text }); b.onclick = () => show(to); return b; };
+    const show = (m) => {
+      mode = m;
+      dlg.textContent = "";
+      const form = el("form", { noValidate: true });
+      const err = el("p", { className: "acc-err" }); err.setAttribute("role", "alert"); err.hidden = true;
+      const user = field("Username", { autocomplete: "username", maxLength: 24, value: account.user || "" });
+      const pw = field(m === "change" ? "Current password" : "Password", { type: "password", autocomplete: m === "signin" || m === "change" ? "current-password" : "new-password", maxLength: 200 });
+      const pwNew = field(m === "signup" ? "Password" : "New password", { type: "password", autocomplete: "new-password", maxLength: 200 });
+      const pw2 = field(m === "signup" ? "Password again" : "New password again", { type: "password", autocomplete: "new-password", maxLength: 200 });
+      const code = field("Recovery code", { autocomplete: "off", maxLength: 40, placeholder: "XXXX-XXXX-XXXX-XXXX" });
+      const ok = el("button", { className: "primary", type: "submit" });
+      const cancel = el("button", { type: "button", className: "ghost", textContent: "Cancel" }); cancel.onclick = () => finish(false);
+      const T = {
+        signin: ["Sign in", reason || "Your Hive account keeps your GIF favorites on all your devices. It's separate from your chat name.", [user, pw], "Sign in"],
+        signup: ["Create an account", "Just a username and a password, no email. You'll get a recovery code to keep.", [user, pwNew, pw2], "Create account"],
+        recover: ["Reset your password", "Use the recovery code you saved when you made the account. You'll get a new code afterwards.", [user, code, pwNew, pw2], "Reset password"],
+        change: ["Change password", "Signed in as " + account.user + ". Your other devices will be signed out.", [pw, pwNew, pw2], "Change password"],
+      }[m];
+      ok.textContent = T[3];
+      form.append(el("h3", { textContent: T[0] }), el("p", { className: "muted", textContent: T[1] }), ...T[2].map((f) => f.row), err);
+      const links = el("div", { className: "acc-links" });
+      if (m === "signin") links.append(link("Create an account", "signup"), link("Forgot password? Use your recovery code", "recover"));
+      if (m === "signup" || m === "recover") links.append(link("I have an account, sign in", "signin"));
+      if (links.childElementCount) form.append(links);
+      form.append(el("div", { className: "row end" }, cancel, ok));
+      const say = (msg) => { err.textContent = msg; err.hidden = !msg; };
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        say("");
+        const u = user.input.value.trim().toLowerCase();
+        if (m !== "change" && !/^[a-z0-9_.-]{3,24}$/.test(u)) return say(m === "signup" ? "Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore." : "Enter your username.");
+        if (m === "signin" && !pw.input.value) return say("Enter your password.");
+        if (m === "change" && !pw.input.value) return say("Enter your current password.");
+        if (m === "recover" && norm(code.input.value).length !== 16) return say("The recovery code has 16 letters and numbers, like ABCD-EFGH-JKLM-NPQR.");
+        if (m !== "signin") {
+          if ([...pwNew.input.value].length < 8) return say("The password needs at least 8 characters.");
+          if (pwNew.input.value !== pw2.input.value) return say("The two passwords don't match.");
+        }
+        ok.disabled = true; ok.classList.add("busy");
+        try {
+          if (m === "signin") {
+            const r = await accountRpc("hive_login", { p_username: u, p_password: pw.input.value });
+            account.set(r.token, r.username); toast("Signed in as " + r.username); finish(true);
+          } else if (m === "signup" || m === "recover") {
+            const r = m === "signup"
+              ? await accountRpc("hive_signup", { p_username: u, p_password: pwNew.input.value })
+              : await accountRpc("hive_recover", { p_username: u, p_code: code.input.value, p_new_password: pwNew.input.value });
+            account.set(r.token, r.username);
+            showCode(r.recovery_code, m === "signup" ? "Account created" : "Password changed");
+          } else {
+            await accountRpc("hive_change_password", { p_token: account.token, p_old: pw.input.value, p_new: pwNew.input.value });
+            toast("Password changed"); finish(true);
+          }
+        } catch (e2) {
+          say(e2.message);
+          if (!account.token && m === "change") { finish(false); toast(e2.message); }
+        } finally { ok.disabled = false; ok.classList.remove("busy"); }
+      };
+      dlg.append(form);
+      if (!dlg.open) dlg.showModal();
+      (m === "change" ? pw.input : m === "signin" && user.input.value ? pw.input : user.input).focus();
+    };
+    const norm = (c) => String(c || "").replace(/[\s-]/g, "");
+    // the new recovery code; can't be closed until "I saved it" is ticked
+    const showCode = (codeText, title) => {
+      lockClose = true;
+      dlg.textContent = "";
+      const box = el("div", { className: "acc-code", textContent: codeText });
+      const copyBtn = el("button", { type: "button", textContent: "Copy" }); copyBtn.onclick = () => copy(codeText, "Recovery code copied");
+      const cb = el("input", { type: "checkbox", id: "accSaved" });
+      const doneBtn = el("button", { type: "button", className: "primary", textContent: "Done", disabled: true });
+      cb.onchange = () => { doneBtn.disabled = !cb.checked; };
+      doneBtn.onclick = () => { if (!cb.checked) return; lockClose = false; toast("Signed in as " + account.user); finish(true); };
+      dlg.append(
+        el("h3", { textContent: title + ": save your recovery code" }),
+        el("p", { textContent: "This code is the ONLY way back into your account if you forget your password. Nobody can reset it for you. Keep it somewhere safe, like a password manager. You won't see it again." }),
+        el("div", { className: "acc-code-row" }, box, copyBtn),
+        el("label", { className: "check" }, cb, el("span", { textContent: "I saved my recovery code" })),
+        el("div", { className: "row end" }, doneBtn),
+      );
+      if (!dlg.open) dlg.showModal();
+      copyBtn.focus();
+    };
+    show(mode === "change" && !account.token ? "signin" : mode);
+  });
+}
+
 // ---------- GIFs (KLIPY / Giphy) ----------
 // Searching needs API keys in config.js. Pasting a KLIPY, Giphy or (old) Tenor GIF link works without keys.
 const GIF_HOST = /^https:\/\/(static\.klipy\.com|media\d?\.tenor\.com|media\d?\.giphy\.com|i\.giphy\.com)\/[^\s]+$/i;
@@ -311,7 +578,7 @@ async function gifSearch(provider, q, page = 0) {
       const f = g.file || {};
       const big = (f.md || f.hd || f.sm || {}).gif, small = (f.sm || f.xs || f.md || {}).gif;
       const pv = small || big || {};
-      return { url: big && big.url, preview: pv.url, w: pv.width, h: pv.height, title: g.title || "" };
+      return { url: big && big.url, preview: pv.url, w: pv.width, h: pv.height, title: g.title || "", provider: "klipy" };
     }).filter((g) => g.url && GIF_HOST.test(g.url));
     return { list, more: raw.length > 0 && (hasNext === undefined ? raw.length >= GIF_PAGE : !!hasNext) };
   }
@@ -323,9 +590,106 @@ async function gifSearch(provider, q, page = 0) {
   const total = j.pagination && j.pagination.total_count;
   // GIPHY refuses offsets past 4999
   const more = raw.length > 0 && offset + raw.length < Math.min(total == null ? Infinity : total, 4999);
-  const list = raw.map((g) => ({ url: g.images?.downsized?.url || g.images?.original?.url, preview: g.images?.fixed_width?.url, w: +g.images?.fixed_width?.width, h: +g.images?.fixed_width?.height, title: g.title || "" })).filter((g) => g.url);
+  const list = raw.map((g) => ({ url: g.images?.downsized?.url || g.images?.original?.url, preview: g.images?.fixed_width?.url, w: +g.images?.fixed_width?.width, h: +g.images?.fixed_width?.height, title: g.title || "", provider: "giphy" })).filter((g) => g.url);
   return { list, more };
 }
+// GIF links in a message text (the ones that show as inline GIFs)
+const gifUrlsIn = (t) => (String(t || "").match(/https:\/\/\S+/g) || []).filter((u) => GIF_HOST.test(u)).slice(0, 4);
+const gifProviderOf = (url) => { const m = /(klipy|giphy|tenor)\.com\//i.exec(url); return m ? m[1].toLowerCase() : ""; };
+// Favorite GIFs are saved in your Hive account (key gif_favs), so they show on every device you
+// sign in on. This is the in-memory copy: loaded at start, on sign-in and whenever the picker
+// opens; changes are saved a moment later (one save at a time, in order). The server takes
+// 256 KB per key, so the oldest favorites are dropped when the list gets bigger than that.
+const GIF_FAVS_KEY = "gif_favs", GIF_FAVS_BYTES = 250000;
+const gifFavs = {
+  items: [], loaded: false, failed: false, dirty: false, gen: 0, timer: 0, loading: null, saving: Promise.resolve(),
+  clean(l) {
+    if (!Array.isArray(l)) return [];
+    const seen = new Set();
+    return l.filter((f) => f && typeof f.url === "string" && GIF_HOST.test(f.url) && !seen.has(f.url) && seen.add(f.url));
+  },
+  list() { return this.items.slice(); },
+  has(url) { return this.items.some((f) => f.url === url); },
+  // after a load or sign-out: an open picker redraws its stars (and the favorites view)
+  changed() { const p = $("gifPanel"); if (p && p.favsChanged) p.favsChanged(); },
+  reset() {
+    clearTimeout(this.timer); this.timer = 0;
+    this.items = []; this.loaded = false; this.failed = false; this.dirty = false; this.loading = null; this.gen++;
+    this.changed();
+  },
+  load() {
+    if (!account.token) return Promise.resolve();
+    if (this.dirty) return this.flush();   // local changes win; they get saved instead
+    if (this.loading) return this.loading;
+    const g = this.gen, token = account.token;
+    const p = this.loading = (async () => {
+      try {
+        await this.saving;
+        const v = await accountRpc("hive_get", { p_token: token, p_key: GIF_FAVS_KEY });
+        if (g !== this.gen || this.dirty) return;
+        this.items = this.clean(v); this.loaded = true; this.failed = false;
+        this.changed();
+      } catch (e) {
+        console.error(e);
+        if (g === this.gen && !this.loaded) { this.failed = true; this.changed(); }
+      }
+      finally { if (this.loading === p) this.loading = null; }
+    })();
+    return p;
+  },
+  // only after the list is loaded (else a save would wipe the favorites on the server);
+  // returns true when the GIF is now a favorite
+  toggle(g) {
+    const i = this.items.findIndex((f) => f.url === g.url);
+    if (i >= 0) this.items.splice(i, 1);
+    else {
+      const preview = typeof g.preview === "string" && GIF_HOST.test(g.preview) ? g.preview : g.url;
+      this.items.unshift({ url: g.url, preview, w: +g.w || 0, h: +g.h || 0, title: String(g.title || "").slice(0, 200), provider: g.provider || gifProviderOf(g.url), at: Date.now() });
+    }
+    this.dirty = true;
+    clearTimeout(this.timer); this.timer = setTimeout(() => this.flush(), 600);
+    return i < 0;
+  },
+  flush() {
+    clearTimeout(this.timer); this.timer = 0;
+    if (!this.dirty || !account.token) return this.saving;
+    this.dirty = false;
+    const g = this.gen, token = account.token;
+    // newest first; drop the oldest until it fits
+    const l = this.items.slice().sort((a, c) => (c.at || 0) - (a.at || 0));
+    while (l.length && enc.encode(JSON.stringify(l)).length > GIF_FAVS_BYTES) l.pop();
+    if (l.length < this.items.length) {
+      this.items = this.items.filter((f) => l.includes(f));
+      toast("Your GIF favorites were full, so the oldest ones were removed");
+    }
+    this.saving = this.saving.then(async () => {
+      try { await accountRpc("hive_set", { p_token: token, p_key: GIF_FAVS_KEY, p_value: l }); }
+      catch (e) {
+        console.error(e);
+        if (g !== this.gen || !account.token) return;
+        this.dirty = true;
+        toast("Couldn't save your GIF favorites: " + e.message);
+      }
+    });
+    return this.saving;
+  },
+};
+// Star / menu action. Signed out: asks to sign in first, then adds the GIF (if it isn't already a
+// favorite on the account). Returns the new state, or null when nothing changed.
+async function toggleGifFav(g) {
+  let addOnly = false;
+  if (!account.token) {
+    if (!(await accountDialog("signin", { reason: "Sign in to save favorites on all your devices." }))) return null;
+    addOnly = true;
+  }
+  if (!gifFavs.loaded) await gifFavs.load();
+  if (!gifFavs.loaded) { toast("Couldn't load your GIF favorites. Try again in a moment."); return null; }
+  if (addOnly && gifFavs.has(g.url)) return true;
+  return gifFavs.toggle(g);
+}
+// favorites stay in sync when the tab is closed or hidden soon after a change
+addEventListener("pagehide", () => gifFavs.flush());
+document.addEventListener("visibilitychange", () => { if (document.hidden) gifFavs.flush(); });
 function closeGifs() { const p = $("gifPanel"); if (p) p.remove(); }
 function openGifs() {
   if ($("gifPanel")) return closeGifs();
@@ -357,7 +721,13 @@ function openGifs() {
       b.append(cb, knob, name);
       tabs.append(b);
     }
+    const fb = document.createElement("button"); fb.type = "button"; fb.className = "gif-fav-tab" + (fav ? " on" : "");
+    fb.textContent = (fav ? "★" : "☆") + " Favorites"; fb.setAttribute("aria-pressed", String(fav));
+    fb.title = fav ? "Back to all GIFs" : "Show your favorite GIFs";
+    fb.onclick = () => { fav = !fav; input.placeholder = fav ? "Search favorites" : "Search GIFs"; drawTabs(); run(); input.focus(); };
+    tabs.append(fb);
   };
+  let fav = false; // showing favorites instead of search results
   const chickens = () => {
     grid.textContent = "";
     const box = document.createElement("div"); box.className = "chickens";
@@ -392,14 +762,61 @@ function openGifs() {
   };
   const addGif = (g) => {
     const ok = g.w > 0 && g.h > 0;
-    const b = document.createElement("button"); b.type = "button"; b.title = g.title;
+    const tile = document.createElement("div"); tile.className = "gif-tile";
+    const b = document.createElement("button"); b.type = "button"; b.className = "gif-pick"; b.title = g.title;
     const img = document.createElement("img"); img.src = g.preview; img.alt = g.title; img.loading = "lazy";
     img.style.aspectRatio = ok ? `${g.w} / ${g.h}` : "1";
     b.append(img);
     b.onclick = () => { closeGifs(); sendGif(g.url); };
-    const it = { ratio: ok ? g.h / g.w : 1, el: b };
+    // the star is a sibling of the pick button, so clicking it never sends the GIF
+    const star = document.createElement("button"); star.type = "button"; star.className = "gif-star";
+    const drawStar = (isFav) => {
+      star.textContent = isFav ? "★" : "☆"; star.classList.toggle("on", isFav);
+      star.setAttribute("aria-pressed", String(isFav));
+      star.title = isFav ? "Remove from favorites" : "Add to favorites"; star.setAttribute("aria-label", star.title);
+    };
+    drawStar(gifFavs.has(g.url));
+    star.onclick = async (e) => {
+      e.stopPropagation();
+      if (star.disabled) return;
+      star.disabled = true;
+      try { const now = await toggleGifFav(g); if (now != null) drawStar(now); } finally { star.disabled = false; }
+    };
+    tile.redrawStar = () => drawStar(gifFavs.has(g.url));
+    tile.append(b, star);
+    const it = { ratio: ok ? g.h / g.w : 1, el: tile };
     st.items.push(it);
     place(it);
+  };
+  // favorites view: newest first, filtered by title; an unstarred tile stays until the view is redrawn
+  const showFavs = () => {
+    if (!account.token) {
+      st.status.textContent = "Sign in to keep favorite GIFs on all your devices. ";
+      const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = "Sign in or create an account";
+      b.onclick = () => accountDialog("signin");
+      st.status.append(b);
+      return;
+    }
+    if (!gifFavs.loaded && gifFavs.failed) {
+      st.status.textContent = "Couldn't load your favorites. ";
+      const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = "Try again";
+      b.onclick = () => { gifFavs.failed = false; run(); };
+      st.status.append(b);
+      return;
+    }
+    if (!gifFavs.loaded) { st.status.textContent = "Loading your favorites…"; gifFavs.load(); return; }
+    const q = st.q.toLowerCase();
+    const list = gifFavs.list().sort((a, c) => (c.at || 0) - (a.at || 0)).filter((f) => !q || String(f.title || "").toLowerCase().includes(q));
+    for (const f of list) addGif(f);
+    st.count = list.length;
+    st.status.textContent = list.length ? "" : q ? `No favorites match “${st.q}”.` : "No favorites yet. Hover a GIF (or tap it on a phone) and press ☆ to keep it here. You can also right-click a GIF in the chat.";
+    st.status.classList.toggle("msg", !list.length);
+  };
+  // the account's favorites were (re)loaded or you signed in/out: redraw the stars, and the
+  // favorites view itself (an unstarred tile still stays until then)
+  panel.favsChanged = () => {
+    if (fav) { const top = grid.scrollTop; run(); grid.scrollTop = top; return; }
+    if (st) for (const it of st.items) it.el.redrawStar();
   };
   const loadMore = async () => {
     const s = st;
@@ -431,13 +848,14 @@ function openGifs() {
     st = null;
     grid.textContent = ""; grid.scrollTop = 0;
     const active = providers.filter((p) => on.has(p));
-    if (!active.length) return chickens();
+    // favorites show whatever the provider switches say
+    if (!fav && !active.length) return chickens();
     const wrap = document.createElement("div"); wrap.className = "gif-cols";
     const status = document.createElement("div"); status.className = "gif-status msg";
     grid.append(wrap, status);
-    st = { q: input.value.trim(), feeds: active.map((p) => ({ p, page: 0, more: true })), wrap, cols: [], heights: [], items: [], seen: new Set(), count: 0, loading: false, status };
+    st = { q: input.value.trim(), feeds: fav ? [] : active.map((p) => ({ p, page: 0, more: true })), wrap, cols: [], heights: [], items: [], seen: new Set(), count: 0, loading: false, status };
     layout();
-    loadMore();
+    if (fav) showFavs(); else loadMore();
   };
   if (window.ResizeObserver) new ResizeObserver(() => { layout(); fill(); }).observe(grid);
   // The panel sits at the right of the composer: drag its left edge for width, its top edge for
@@ -496,6 +914,7 @@ function openGifs() {
   $("composer").append(panel);
   applySize();
   if (providers.length && on.size) input.focus();
+  gifFavs.load(); // pick up favorites added on another device
 }
 async function sendGif(url) {
   const s = cur();
@@ -510,7 +929,7 @@ async function sendGif(url) {
 }
 // GIF links in a message become inline GIFs; a message that is only a GIF link hides the link
 function renderGifs(m, body, textEl) {
-  const urls = (m.t.match(/https:\/\/\S+/g) || []).filter((u) => GIF_HOST.test(u)).slice(0, 4);
+  const urls = gifUrlsIn(m.t);
   if (!urls.length) return;
   if (textEl && m.t.trim() === urls[0] && !m.edited) textEl.remove();
   const wrap = document.createElement("div"); wrap.className = "files";
@@ -1181,6 +1600,7 @@ function settingsMenu(x, y) {
     { label: S.sound ? "Sound: on" : "Sound: off", icon: S.sound ? "🔊" : "🔈", run: () => { S.sound = !S.sound; store.set("hive-sound", S.sound ? "1" : "0"); unlockAudio(); if (S.sound) setTimeout(ding, 50); toast(S.sound ? "Sound on" : "Sound off"); } },
     { label: notif === "granted" ? "Notifications: on" : notif === "denied" ? "Notifications: blocked" : "Turn on notifications", icon: notif === "granted" ? "🔔" : "🔕", run: askNotify },
     S.installPrompt && { label: "Install as an app", icon: "⤓", run: () => $("install").click() },
+    ...accountMenuItems(),
   ]);
 }
 
@@ -1722,8 +2142,23 @@ function openMenu(x, y, items, owner) {
 function messageMenu(s, m, x, y) {
   const mine = m.s === s.me;
   const owner = $("log").querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`);
-  const link = menuLink;
-  menuLink = null;
+  const link = menuLink, gifImg = menuGif;
+  menuLink = null; menuGif = null;
+  // GIF favorites: the GIF that was right-clicked, else every GIF in the message
+  const gifs = gifUrlsIn(m.t);
+  const clicked = gifImg && gifImg.getAttribute("src");
+  const favGifs = clicked && gifs.includes(clicked) ? [clicked] : gifs;
+  const favItems = favGifs.map((u, i) => {
+    const isFav = gifFavs.has(u);
+    return {
+      label: (isFav ? "Remove GIF from favorites" : "Add GIF to favorites") + (favGifs.length > 1 ? ` (${i + 1})` : ""), icon: isFav ? "☆" : "★",
+      run: async () => {
+        const im = owner && [...owner.querySelectorAll(".files .gif img")].find((el) => el.getAttribute("src") === u);
+        const now = await toggleGifFav({ url: u, preview: u, w: im ? im.naturalWidth : 0, h: im ? im.naturalHeight : 0, title: "" });
+        if (now != null) toast(now ? "Added to your GIF favorites" : "Removed from your GIF favorites");
+      },
+    };
+  });
   openMenu(x, y, [
     { emojis: [...QUICK, "…"], pick: (e) => { if (e === "…") { const r = menuEl.getBoundingClientRect(); emojiMenu(s, m, r.left, r.top); return true; } react(s, m, e); } },
     "-",
@@ -1732,7 +2167,8 @@ function messageMenu(s, m, x, y) {
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
     { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
     ...(m.files || []).map((f) => ({ label: `Save ${f.name}`, icon: "⤓", run: () => downloadFile(s, f) })),
-    link && { label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
+    ...favItems,
+    link &&{ label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
     link && { label: "Open link", icon: "↗", run: () => window.open(link, "_blank", "noopener,noreferrer") },
     !mine && { label: `Mention ${m.n}`, icon: "@", run: () => insertMention(m.n) },
     { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
@@ -1793,13 +2229,13 @@ function addMenu(x, y) {
 }
 
 // one place that decides what a right-click (or long-press) means
-let menuLink = null;
+let menuLink = null, menuGif = null;
 function contextAt(target, x, y) {
   const s = cur();
   const msgEl = target.closest(".msg");
   if (msgEl && s && s.current) {
     const m = boxFor(s, s.current).byId.get(msgEl.dataset.id);
-    if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; messageMenu(s, m, x, y); return true; }
+    if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; menuGif = target.closest(".files .gif img"); messageMenu(s, m, x, y); return true; }
   }
   const li = target.closest(".channel-list li");
   if (li && s) { channelMenu(s, li.dataset.channel, x, y); return true; }
@@ -2096,7 +2532,8 @@ async function main() {
   $("attachBtn").onclick = () => $("fileInput").click();
   $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
   $("gifBtn").onclick = openGifs;
-  document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn")) closeGifs(); }, true);
+  // clicks outside close the GIF panel, but not clicks in a dialog it opened (sign in)
+  document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn") && !(e.target.closest && e.target.closest("dialog"))) closeGifs(); }, true);
   $("emojiBtn").onclick = () => {
     const r = $("emojiBtn").getBoundingClientRect();
     openMenu(r.left, r.top - 8, [{ title: "Emoji" }, { emojis: PICKER, grid: true, pick: (e) => { insertAtCaret(e); return true; } }]);
@@ -2196,6 +2633,8 @@ async function main() {
     const s = cur();
     if (sec && (!s || s.secret !== sec)) joinSecret(sec);
   });
+
+  accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
 
   // load saved servers
   const saved = store.json("hive-servers", []);

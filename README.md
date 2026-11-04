@@ -50,6 +50,19 @@ Encrypted channels refuse plaintext rows and plain channels refuse encrypted one
 
 Without step 3 the page runs in demo mode, which only talks between tabs of the same browser.
 
+## Accounts and GIF favorites
+
+Star a GIF in the picker (or right-click a GIF in the chat) to keep it under ☆ Favorites. Favorites are saved in a Hive account, so they show up on every device you sign in on. Accounts are optional and separate from your chat name and your servers; chatting needs no account.
+
+- Settings ⚙ > "Sign in or create account". An account is a username and a password, no email.
+- When you create the account you get a recovery code (like `ABCD-EFGH-JKLM-NPQR`). It is the only way back in if you forget the password: "Forgot password? Use your recovery code" sets a new password and gives you a new code. Nobody can reset it for you.
+- 10 wrong passwords or codes in a row lock the account for 15 minutes.
+- Changing the password signs out your other devices.
+
+Setup: run `setup-accounts.sql` once in the SQL Editor (after `setup.sql`). It adds tables plus a few functions the page calls with the anon key. The tables themselves can't be read or written with that key. Passwords and recovery codes are stored as bcrypt hashes, session tokens as SHA-256 hashes. Each account can store up to 20 keys of 256 KB each. Favorites use one key (`gif_favs`); when they would go over 256 KB the oldest are dropped.
+
+In demo mode a stand-in in the browser's localStorage plays the database, so you can try accounts without Supabase. It is not secure, so don't use a real password there.
+
 ## Notifications
 
 Click the bell to allow notifications. You get one for new messages while the tab is in the background or you're in another channel. The tab has to stay open (any tab, minimized is fine). Push while the browser is fully closed would need a push server, which this doesn't have.
@@ -60,3 +73,4 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `config.js`: Supabase URL + anon key
 - `sw.js`: service worker, only for notifications (Android needs it, and it makes clicks open the right channel)
 - `setup.sql`: database table, policies and realtime
+- `setup-accounts.sql`: optional accounts (GIF favorites on all your devices)
