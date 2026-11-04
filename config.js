@@ -6,9 +6,9 @@ window.CHAT_CONFIG = {
   supabaseAnonKey: "sb_publishable_2js5pfDHFCSWIWWIejfnIQ_Hzvp4eCK",
 
   // Optional: GIF search. Both keys are free and are meant to sit in a web page.
-  // Tenor: Google Cloud console > enable "Tenor API" > Credentials > API key (restrict it to this site).
+  // KLIPY: make a developer account on klipy.com > create an app > copy its API (app) key.
   // Giphy: developers.giphy.com > Create an App > API key.
-  // Without keys, pasting a GIF link from tenor.com or giphy.com still shows the GIF.
-  tenorKey: "",
+  // Without keys, pasting a GIF link from klipy.com or giphy.com still shows the GIF.
+  klipyKey: "",
   giphyKey: "wGeYR1KAyn4hoSWmu9c9D5uyboMG2pCv"
 };

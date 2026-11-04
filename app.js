@@ -288,16 +288,28 @@ function emojify(root) {
   }
 }
 
-// ---------- GIFs (Tenor / Giphy) ----------
-// Searching needs API keys in config.js. Pasting a Tenor or Giphy GIF link works without keys.
-const GIF_HOST = /^https:\/\/(media\d?\.tenor\.com|media\d?\.giphy\.com|i\.giphy\.com)\/[^\s]+$/i;
-const gifProviders = () => [cfg.tenorKey && "tenor", cfg.giphyKey && "giphy"].filter(Boolean);
+// ---------- GIFs (KLIPY / Giphy) ----------
+// Searching needs API keys in config.js. Pasting a KLIPY, Giphy or (old) Tenor GIF link works without keys.
+const GIF_HOST = /^https:\/\/(static\.klipy\.com|media\d?\.tenor\.com|media\d?\.giphy\.com|i\.giphy\.com)\/[^\s]+$/i;
+const gifProviders = () => [cfg.klipyKey && "klipy", cfg.giphyKey && "giphy"].filter(Boolean);
+const GIF_NAMES = { klipy: "KLIPY", giphy: "GIPHY" };
+function klipyCustomer() {
+  let id = store.get("hive-klipy-id");
+  if (!id) { id = rand(12); store.set("hive-klipy-id", id); }
+  return id;
+}
 async function gifSearch(provider, q) {
-  if (provider === "tenor") {
-    const u = new URL(`https://tenor.googleapis.com/v2/${q ? "search" : "featured"}`);
-    u.search = new URLSearchParams({ key: cfg.tenorKey, client_key: "hive", limit: "30", media_filter: "gif,tinygif", contentfilter: "medium", ...(q ? { q } : {}) });
+  if (provider === "klipy") {
+    const u = new URL(`https://api.klipy.com/api/v1/${encodeURIComponent(cfg.klipyKey)}/gifs/${q ? "search" : "trending"}`);
+    u.search = new URLSearchParams({ per_page: "30", customer_id: klipyCustomer(), content_filter: "medium", format_filter: "gif", ...(q ? { q } : {}) });
     const j = await (await fetch(u)).json();
-    return (j.results || []).map((r) => ({ url: r.media_formats.gif?.url, preview: r.media_formats.tinygif?.url || r.media_formats.gif?.url, w: r.media_formats.tinygif?.dims?.[0], h: r.media_formats.tinygif?.dims?.[1], title: r.content_description || "" })).filter((g) => g.url);
+    const list = Array.isArray(j.data) ? j.data : (j.data && j.data.data) || [];
+    return list.map((g) => {
+      const f = g.file || {};
+      const big = (f.md || f.hd || f.sm || {}).gif, small = (f.sm || f.xs || f.md || {}).gif;
+      const pv = small || big || {};
+      return { url: big && big.url, preview: pv.url, w: pv.width, h: pv.height, title: g.title || "" };
+    }).filter((g) => g.url && GIF_HOST.test(g.url));
   }
   const u = new URL(`https://api.giphy.com/v1/gifs/${q ? "search" : "trending"}`);
   u.search = new URLSearchParams({ api_key: cfg.giphyKey, limit: "30", rating: "pg-13", ...(q ? { q } : {}) });
@@ -317,10 +329,10 @@ function openGifs() {
   const tabs = document.createElement("div"); tabs.className = "gif-tabs";
   const x = document.createElement("button"); x.type = "button"; x.className = "icon-btn"; x.textContent = "✕"; x.onclick = closeGifs; x.setAttribute("aria-label", "Close");
   const drawTabs = () => {
-    foot.textContent = provider === "tenor" ? "Powered by Tenor" : provider === "giphy" ? "Powered by GIPHY" : "";
+    foot.textContent = provider ? "Powered by " + GIF_NAMES[provider] : "";
     tabs.textContent = "";
     for (const p of providers) {
-      const b = document.createElement("button"); b.type = "button"; b.textContent = p === "tenor" ? "Tenor" : "Giphy";
+      const b = document.createElement("button"); b.type = "button"; b.textContent = GIF_NAMES[p];
       b.className = p === provider ? "on" : "";
       b.onclick = () => { provider = p; store.set("hive-gif", p); drawTabs(); run(); };
       tabs.append(b);
@@ -350,7 +362,7 @@ function openGifs() {
   if (!providers.length) {
     head.remove(); tabs.remove();
     grid.className = "gif-empty";
-    grid.textContent = "GIF search needs a free Tenor or Giphy API key in config.js. Until then you can paste a GIF link from tenor.com or giphy.com and it shows up as a GIF.";
+    grid.textContent = "GIF search needs a free KLIPY or Giphy API key in config.js. Until then you can paste a GIF link from klipy.com or giphy.com and it shows up as a GIF.";
   } else {
     drawTabs();
     let t = 0;

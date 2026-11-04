@@ -20,7 +20,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Mute a server or channel (mentions like `@name` still notify)
 - `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, ```` ```code blocks``` ````, clickable links
 - Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
-- GIFs: paste a Tenor/Giphy link, or search with the GIF button once `tenorKey` / `giphyKey` are set in `config.js`
+- GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, channel search, channel topics, "new" line, jump to present, away status, sound, light/dark theme
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker
