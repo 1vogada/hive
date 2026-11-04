@@ -23,7 +23,8 @@ const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder();
 const dec = new TextDecoder();
 const cfg = window.CHAT_CONFIG || {};
-const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey;
+// ?demo in the address forces demo mode (handy for testing without touching the real database)
+const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 const MAX_LEN = 2000;
 const HISTORY = 200;
 const GROUP_MS = 5 * 60 * 1000;
@@ -31,6 +32,17 @@ const PLAIN_IV = "plaintext";
 const QUICK = ["👍", "❤️", "😂", "😭", "🔥", "💀"];
 const EMOJI = ["👍", "👎", "❤️", "😂", "😭", "🔥", "💀", "🥀", "🙏", "✌️", "😮", "😡", "🤔", "👀", "✅", "❌", "🎉", "💯", "🐝", "🍯", "😔", "🫩", "🧠", "🤫"];
 const EMOJI_SET = new Set(EMOJI);
+// bigger set for the composer's emoji button (inserting text, so anything goes)
+const PICKER = [
+  "😀", "😁", "😂", "🤣", "😭", "🥲", "😅", "😊", "😍", "🥰", "😘", "😎", "🤓", "🤔", "🤨", "😐", "🙄", "😏", "😬", "😮",
+  "😱", "😳", "🥺", "😢", "😤", "😡", "🤬", "🤯", "😴", "🤤", "🤢", "🤮", "🥵", "🥶", "😈", "💀", "☠️", "👻", "🤡", "💩",
+  "👍", "👎", "👌", "✌️", "🤞", "🤙", "👋", "👏", "🙌", "🙏", "💪", "🫡", "🫶", "👀", "🧠", "🫩", "🤫", "🤧", "🥀", "💔",
+  "❤️", "🧡", "💛", "💚", "💙", "💜", "🖤", "🤍", "💯", "🔥", "✨", "⭐", "🎉", "🎊", "✅", "❌", "⚠️", "❓", "❗", "💤",
+  "🐝", "🍯", "🌻", "🐶", "🐱", "🐸", "🦆", "🍕", "🍔", "🍟", "🌮", "🍺", "☕", "🎮", "💻", "📱", "🖨️", "📦", "🚀", "🏆",
+];
+const MAX_FILE = 10 * 1024 * 1024;
+const MAX_FILES = 10;
+const BUCKET = "hive";
 
 // ---------- helpers ----------
 function b64u(bytes) {
@@ -154,6 +166,16 @@ function supabaseConn(serverId, me, h) {
     },
     track(iv, ct) { tracked = { iv, ct }; if (live) ch.track(tracked).catch(() => {}); },
     typing(iv, ct) { if (live) ch.send({ type: "broadcast", event: "typing", payload: { iv, ct } }).catch(() => {}); },
+    async upload(path, bytes, type) {
+      const { error } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type, upsert: false });
+      if (error) throw error;
+    },
+    fileUrl(path) { return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl; },
+    async download(path) {
+      const r = await fetch(this.fileUrl(path));
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return new Uint8Array(await r.arrayBuffer());
+    },
     close() { sb.removeChannel(ch); },
   };
 }
@@ -173,9 +195,11 @@ function demoConn(serverId, me, h) {
     h.presence(list);
   };
   const announce = () => { if (tracked) bc.postMessage({ type: "here", key: me, ...tracked }); };
+  const files = new Map(); // demo files only live in the open tabs' memory
   bc.onmessage = (e) => {
     const m = e.data || {};
-    if (m.type === "row") h.row(m.row);
+    if (m.type === "file") files.set(m.path, m.bytes);
+    else if (m.type === "row") h.row(m.row);
     else if (m.type === "typing") h.typing(m.payload);
     else if (m.type === "here") { const fresh = !peers.has(m.key); peers.set(m.key, { iv: m.iv, ct: m.ct, at: Date.now() }); emitPresence(); if (fresh) announce(); }
     else if (m.type === "bye") { peers.delete(m.key); emitPresence(); }
@@ -196,6 +220,9 @@ function demoConn(serverId, me, h) {
     },
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
+    async upload(path, bytes) { files.set(path, bytes); bc.postMessage({ type: "file", path, bytes }); },
+    fileUrl() { return null; },
+    async download(path) { if (!files.has(path)) throw new Error("not in this tab"); return files.get(path); },
     close() { clearInterval(timer); bc.postMessage({ type: "bye", key: me }); bc.close(); },
   };
 }
@@ -209,6 +236,10 @@ const S = {
   swReg: null,
   compose: null,               // {mode: "reply"|"edit", id, n, t}
   installPrompt: null,
+  attach: [],                  // files waiting in the composer: {file, name, type, size, url, w, h}
+  marker: null,                // {chId, at}: where the "new messages" line goes
+  sound: store.get("hive-sound") !== "0",
+  theme: store.get("hive-theme") || "system",
 };
 
 const muted = {
@@ -312,6 +343,9 @@ async function applyMeta(s, m) {
   } else if (m.k === "rename-channel") {
     const c = s.channels.get(m.id);
     if (c) c.name = channelSlug(m.name);
+  } else if (m.k === "topic") {
+    const c = s.channels.get(m.id);
+    if (c) c.topic = clean(m.topic, 200);
   } else if (m.k === "delete-channel") {
     const c = s.channels.get(m.id);
     if (!c) return;
@@ -327,7 +361,7 @@ async function applyMeta(s, m) {
 function boxFor(s, chId) {
   let b = s.msgs.get(chId);
   if (!b) {
-    b = { rows: [], byId: new Map(), seen: new Set(), pendingFx: new Map(), last: null, first: null, loaded: false, more: false, batch: false };
+    b = { rows: [], byId: new Map(), seen: new Set(), pendingFx: new Map(), pins: new Map(), last: null, first: null, loaded: false, more: false, batch: false };
     s.msgs.set(chId, b);
   }
   return b;
@@ -404,10 +438,12 @@ async function handleRow(s, row, live) {
   const viewing = S.current === s.id && s.current === chId;
 
   if (kind === "msg") {
-    if (typeof p.t !== "string" || !p.t.trim()) return;
+    const files = cleanFiles(p.f, c.plain, s.id);
+    const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
+    if (!t.trim() && !files.length) return;
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
-      t: p.t.slice(0, MAX_LEN), re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
+      t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
     };
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
@@ -424,9 +460,19 @@ async function handleRow(s, row, live) {
         renderRail(); if (S.current === s.id) renderSide();
         updateTitle();
         const mention = mentionsMe(msg.t);
-        if (mention || (!muted.server(s.id) && !muted.channel(chId))) notify(s, chId, msg);
-      }
+        if (mention || (!muted.server(s.id) && !muted.channel(chId))) { notify(s, chId, msg); ding(); }
+      } else if (viewing) markSeen(s, chId);
+      if (viewing && !box.batch) bumpJump();
     }
+    return;
+  }
+
+  if (kind === "pin") {
+    const ref = String(p.ref || "");
+    if (!ref) return;
+    if (p.on === false) box.pins.delete(ref);
+    else box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, by: clean(p.n, 30) });
+    if (viewing && !box.batch) { scheduleRender(); renderHead(); }
     return;
   }
 
@@ -499,7 +545,7 @@ async function catchUp(s) {
 
 // ---------- presence + typing ----------
 async function trackMe(s) {
-  const { iv, ct } = await seal(s.key, "presence:" + s.id, { n: S.name || "someone", s: s.me });
+  const { iv, ct } = await seal(s.key, "presence:" + s.id, { n: S.name || "someone", s: s.me, idle: document.hidden });
   s.conn.track(iv, ct);
 }
 async function onPresence(s, list) {
@@ -509,10 +555,10 @@ async function onPresence(s, list) {
       const m = await unseal(s.key, "presence:" + s.id, p.iv, p.ct);
       if (seen.has(m.s)) continue;
       seen.add(m.s);
-      out.push({ s: m.s, n: clean(m.n, 30) || "someone" });
+      out.push({ s: m.s, n: clean(m.n, 30) || "someone", idle: m.idle === true });
     } catch {}
   }
-  out.sort((a, b) => a.n.localeCompare(b.n));
+  out.sort((a, b) => (a.idle - b.idle) || a.n.localeCompare(b.n));
   s.members = out;
   if (S.current === s.id) renderMembers();
 }
@@ -552,7 +598,7 @@ async function notify(s, chId, msg) {
   const c = s.channels.get(chId);
   const title = `${msg.n} · #${c ? c.name : "?"} (${s.name})`;
   const opts = {
-    body: msg.t.length > 180 ? msg.t.slice(0, 180) + "…" : msg.t,
+    body: snippet(msg, 180),
     tag: "hive-" + chId, renotify: true, icon: "icon-192.png",
     data: { server: s.id, channel: chId },
   };
@@ -576,6 +622,330 @@ async function askNotify() {
   await Notification.requestPermission();
   renderBell();
   if (Notification.permission === "granted") toast("You'll get a notification for new messages while you're away");
+}
+
+// ---------- files ----------
+// Images we are willing to show inline. SVG is left out on purpose: decrypted files are blob:
+// URLs on our own origin, so we never render or open anything that could run script.
+const IMG_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]);
+const isImage = (f) => IMG_TYPES.has(f.type);
+const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1) + " MB";
+
+function snippet(m, max) {
+  let t = (m.t || "").replace(/\s+/g, " ").trim();
+  if (!t && m.files && m.files.length) t = m.files.length === 1 ? (isImage(m.files[0]) ? "📷 Image" : "📎 " + m.files[0].name) : `📎 ${m.files.length} files`;
+  return t.length > max ? t.slice(0, max) + "…" : t;
+}
+
+function cleanFiles(list, plain, serverId) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const f of list.slice(0, MAX_FILES)) {
+    if (!f || typeof f.p !== "string" || !f.p.startsWith(serverId + "/") || !/^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/.test(f.p)) continue;
+    if (!plain && (typeof f.iv !== "string" || f.iv.length > 32)) continue;
+    out.push({
+      p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
+      type: typeof f.type === "string" ? f.type.slice(0, 100).toLowerCase() : "application/octet-stream",
+      size: Number.isFinite(f.size) ? f.size : 0,
+      w: Number.isFinite(f.w) && f.w > 0 ? Math.min(f.w, 20000) : 0, h: Number.isFinite(f.h) && f.h > 0 ? Math.min(f.h, 20000) : 0,
+    });
+  }
+  return out;
+}
+
+async function encryptFile(s, path, bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + path) }, s.key, bytes);
+  return { iv: b64u(iv), data: new Uint8Array(ct) };
+}
+const fileCache = new Map(); // path -> Promise<blob url>
+function fileUrl(s, f) {
+  if (!fileCache.has(f.p)) {
+    const job = (async () => {
+      const bytes = await s.conn.download(f.p);
+      const plain = f.iv
+        ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("file:" + f.p) }, s.key, bytes))
+        : bytes;
+      return URL.createObjectURL(new Blob([plain], { type: isImage(f) ? f.type : "application/octet-stream" }));
+    })();
+    job.catch(() => fileCache.delete(f.p));
+    fileCache.set(f.p, job);
+  }
+  return fileCache.get(f.p);
+}
+async function downloadFile(s, f) {
+  try {
+    const url = await fileUrl(s, f);
+    const a = document.createElement("a");
+    a.href = url; a.download = f.name || "file";
+    document.body.append(a); a.click(); a.remove();
+  } catch (e) { console.error(e); toast("Couldn't download that file"); }
+}
+
+function renderFiles(s, m, body) {
+  const wrap = document.createElement("div"); wrap.className = "files";
+  for (const f of m.files) {
+    if (isImage(f)) {
+      const b = document.createElement("button");
+      b.className = "img";
+      b.title = f.name;
+      if (f.w && f.h) {
+        const scale = Math.min(1, 400 / f.w, 300 / f.h);
+        b.style.width = Math.max(40, Math.round(f.w * scale)) + "px";
+        b.style.aspectRatio = `${f.w} / ${f.h}`;
+      }
+      const img = document.createElement("img");
+      img.alt = f.name; img.draggable = false;
+      b.append(img);
+      fileUrl(s, f).then((u) => { img.src = u; b.classList.add("ready"); })
+        .catch(() => { b.classList.add("err"); b.textContent = "⚠ couldn't load image"; });
+      b.onclick = (e) => { e.stopPropagation(); openViewer(s, f); };
+      wrap.append(b);
+    } else {
+      const b = document.createElement("button");
+      b.className = "file";
+      const ico = document.createElement("span"); ico.className = "file-ico"; ico.textContent = "📄";
+      const txt = document.createElement("span"); txt.className = "file-txt";
+      const nm = document.createElement("b"); nm.textContent = f.name;
+      const sz = document.createElement("small"); sz.textContent = fmtSize(f.size);
+      txt.append(nm, sz);
+      const dl = document.createElement("span"); dl.className = "file-dl"; dl.textContent = "⤓";
+      b.append(ico, txt, dl);
+      b.onclick = (e) => { e.stopPropagation(); downloadFile(s, f); };
+      wrap.append(b);
+    }
+  }
+  body.append(wrap);
+}
+
+// full-screen image viewer
+function openViewer(s, f) {
+  closeViewer();
+  const box = document.createElement("div"); box.className = "viewer"; box.id = "viewer";
+  const img = document.createElement("img"); img.alt = f.name;
+  const bar = document.createElement("div"); bar.className = "viewer-bar";
+  const name = document.createElement("span"); name.textContent = `${f.name} · ${fmtSize(f.size)}`;
+  const dl = document.createElement("button"); dl.textContent = "⤓ Save"; dl.onclick = (e) => { e.stopPropagation(); downloadFile(s, f); };
+  const x = document.createElement("button"); x.textContent = "✕"; x.setAttribute("aria-label", "Close"); x.onclick = closeViewer;
+  bar.append(name, dl, x);
+  box.append(img, bar);
+  box.onclick = (e) => { if (e.target === box) closeViewer(); };
+  document.body.append(box);
+  fileUrl(s, f).then((u) => { img.src = u; }).catch(() => { name.textContent = "Couldn't load image"; });
+}
+function closeViewer() { const v = $("viewer"); if (v) v.remove(); }
+
+// ---------- composer attachments ----------
+async function shrinkImage(file) {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return file;
+  const bmp = await createImageBitmap(file);
+  const big = Math.max(bmp.width, bmp.height);
+  if (file.size <= 4 * 1024 * 1024 && big <= 4096) { bmp.close(); return file; }
+  const scale = Math.min(1, 2560 / big);
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+  cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close();
+  const blob = await new Promise((r) => cv.toBlob(r, "image/webp", 0.9));
+  if (!blob || blob.size >= file.size) return file;
+  return new File([blob], (file.name || "image").replace(/\.\w+$/, "") + ".webp", { type: "image/webp" });
+}
+
+async function addFiles(list) {
+  if (!curChannel()) return;
+  for (const original of list) {
+    if (S.attach.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
+    let f = original;
+    try { f = await shrinkImage(original); } catch {}
+    if (f.size > MAX_FILE) { toast(`${original.name || "That file"} is over 10 MB`); continue; }
+    if (!f.size) continue;
+    const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
+    if (IMG_TYPES.has(a.type)) {
+      a.url = URL.createObjectURL(f);
+      try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
+    }
+    S.attach.push(a);
+  }
+  renderTray();
+  $("text").focus();
+}
+function clearAttach() {
+  for (const a of S.attach) if (a.url) URL.revokeObjectURL(a.url);
+  S.attach = [];
+  renderTray();
+}
+function renderTray() {
+  const tray = $("tray");
+  tray.textContent = "";
+  tray.hidden = !S.attach.length;
+  S.attach.forEach((a, i) => {
+    const item = document.createElement("div"); item.className = "tray-item";
+    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; item.append(img); }
+    else { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.textContent = "📄"; item.append(ico); }
+    const nm = document.createElement("div"); nm.className = "tray-name"; nm.textContent = a.name; nm.title = `${a.name} · ${fmtSize(a.size)}`;
+    const x = document.createElement("button"); x.className = "tray-x"; x.textContent = "✕"; x.title = "Remove"; x.setAttribute("aria-label", "Remove " + a.name);
+    x.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); S.attach.splice(i, 1); renderTray(); };
+    item.append(nm, x);
+    tray.append(item);
+  });
+}
+async function uploadAttachments(s, c) {
+  const out = [];
+  for (const a of S.attach) {
+    const path = `${s.id}/${rand(18)}`;
+    const bytes = new Uint8Array(await a.file.arrayBuffer());
+    const meta = { p: path, name: a.name, type: a.type, size: a.size };
+    if (a.w) { meta.w = a.w; meta.h = a.h; }
+    if (c.plain) await s.conn.upload(path, bytes, a.type);
+    else {
+      const { iv, data } = await encryptFile(s, path, bytes);
+      meta.iv = iv;
+      await s.conn.upload(path, data, "application/octet-stream");
+    }
+    out.push(meta);
+  }
+  return out;
+}
+
+// ---------- pins, read markers, jump, search ----------
+async function togglePin(s, m) {
+  const on = !boxFor(s, s.current).pins.has(m.id);
+  try { await sendEvent(s, s.current, { k: "pin", ref: m.id, on, pn: m.n, pt: snippet(m, 300), pat: m.at }); toast(on ? "Pinned" : "Unpinned"); }
+  catch (e) { console.error(e); toast("Couldn't pin"); }
+}
+function pinsMenu() {
+  const s = cur(), c = curChannel();
+  if (!s || !c) return;
+  const pins = [...boxFor(s, s.current).pins.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
+  const r = $("pinsBtn").getBoundingClientRect();
+  if (!pins.length) return openMenu(r.left, r.bottom + 4, [{ title: "Pinned messages" }, { label: "Nothing pinned yet. Right-click a message → Pin", icon: "📌", run: () => {} }]);
+  openMenu(r.left, r.bottom + 4, [{ title: `Pinned in #${c.name}` }, ...pins.map((p) => ({ label: `${p.n}: ${p.t}`, icon: "📌", run: () => jumpTo(p.id) }))]);
+}
+
+function markSeen(s, chId) {
+  const box = boxFor(s, chId);
+  if (box.last) store.set("hive-read-" + chId, box.last);
+}
+
+function jumpState() {
+  const log = $("log"), btn = $("jump");
+  const far = log.scrollHeight - log.scrollTop - log.clientHeight > 400;
+  if (!far) S.jumpNew = 0;
+  btn.hidden = !far || log.hidden;
+  btn.textContent = S.jumpNew ? `${S.jumpNew} new message${S.jumpNew > 1 ? "s" : ""} ↓` : "Jump to present ↓";
+}
+function bumpJump() {
+  const log = $("log");
+  if (log.scrollHeight - log.scrollTop - log.clientHeight > 400) { S.jumpNew = (S.jumpNew || 0) + 1; jumpState(); }
+}
+
+async function searchFlow() {
+  const s = cur(), c = curChannel();
+  if (!s || !c) return;
+  const q = await ask({ title: `Search #${c.name}`, hint: "Searches the messages loaded in this channel (they're encrypted, so the server can't search for you).", placeholder: "Search", ok: "Search", max: 100, value: S.lastSearch || "" });
+  if (!q) return;
+  S.lastSearch = q;
+  const needle = q.toLowerCase();
+  const hits = boxFor(s, s.current).rows.filter((m) => !m.deleted && ((m.t || "").toLowerCase().includes(needle) || m.n.toLowerCase().includes(needle) || (m.files || []).some((f) => f.name.toLowerCase().includes(needle))));
+  const r = $("searchBtn").getBoundingClientRect();
+  if (!hits.length) return toast(`Nothing found for "${q}"`);
+  openMenu(r.left, r.bottom + 4, [{ title: `${hits.length} result${hits.length > 1 ? "s" : ""}` }, ...hits.slice(-30).reverse().map((m) => ({
+    label: `${m.n} · ${new Date(m.at).toLocaleDateString()}: ${snippet(m, 70)}`, icon: "🔎", run: () => jumpTo(m.id),
+  }))]);
+}
+
+// ---------- sound, theme, settings ----------
+let audio = null;
+function ding() {
+  if (!S.sound || !audio || audio.state !== "running") return;
+  try {
+    const t = audio.currentTime, o = audio.createOscillator(), g = audio.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(880, t);
+    o.frequency.setValueAtTime(1320, t + 0.08);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.12, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.25);
+    o.connect(g).connect(audio.destination);
+    o.start(t); o.stop(t + 0.26);
+  } catch {}
+}
+// browsers only allow sound after the first click, so set it up then
+function unlockAudio() {
+  try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch {}
+}
+function applyTheme() {
+  const root = document.documentElement;
+  if (S.theme === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", S.theme);
+  const dark = S.theme === "dark" || (S.theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#17150f" : "#f6f4ef";
+}
+function settingsMenu(x, y) {
+  const notif = "Notification" in window ? Notification.permission : "none";
+  const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => { S.theme = v; store.set("hive-theme", v); applyTheme(); } });
+  openMenu(x, y, [
+    { title: S.name || "You" },
+    { label: "Change my name", icon: "✎", run: editName },
+    "-",
+    { title: "Theme" },
+    th("system", "Match my system"), th("dark", "Dark"), th("light", "Light"),
+    "-",
+    { label: S.sound ? "Sound: on" : "Sound: off", icon: S.sound ? "🔊" : "🔈", run: () => { S.sound = !S.sound; store.set("hive-sound", S.sound ? "1" : "0"); unlockAudio(); if (S.sound) setTimeout(ding, 50); toast(S.sound ? "Sound on" : "Sound off"); } },
+    { label: notif === "granted" ? "Notifications: on" : notif === "denied" ? "Notifications: blocked" : "Turn on notifications", icon: notif === "granted" ? "🔔" : "🔕", run: askNotify },
+    S.installPrompt && { label: "Install as an app", icon: "⤓", run: () => $("install").click() },
+  ]);
+}
+
+// ---------- @mention autocomplete ----------
+const mention = { list: [], sel: 0, start: -1 };
+function mentionCandidates(q) {
+  const s = cur();
+  if (!s) return [];
+  const names = new Map();
+  for (const m of s.members) names.set(m.n.toLowerCase(), m.n);
+  const box = s.current ? boxFor(s, s.current) : null;
+  if (box) for (let i = box.rows.length - 1; i >= 0 && names.size < 50; i--) { const n = box.rows[i].n; if (!names.has(n.toLowerCase())) names.set(n.toLowerCase(), n); }
+  names.delete((S.name || "").toLowerCase());
+  const ql = q.toLowerCase();
+  return [...names.values()].filter((n) => n.toLowerCase().startsWith(ql)).slice(0, 8);
+}
+function updateMention() {
+  const ta = $("text"), pop = $("mentionPop");
+  const before = ta.value.slice(0, ta.selectionStart);
+  const m = before.match(/(^|\s)@([^\s@]{0,30})$/);
+  mention.list = m ? mentionCandidates(m[2]) : [];
+  if (!mention.list.length) { pop.hidden = true; return; }
+  mention.start = before.length - m[2].length - 1;
+  mention.sel = Math.min(mention.sel, mention.list.length - 1);
+  pop.textContent = "";
+  mention.list.forEach((n, i) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = i === mention.sel ? "sel" : "";
+    b.textContent = "@" + n;
+    b.onmousedown = (e) => { e.preventDefault(); mention.sel = i; acceptMention(); };
+    pop.append(b);
+  });
+  pop.hidden = false;
+}
+function acceptMention() {
+  const ta = $("text");
+  const n = mention.list[mention.sel];
+  if (!n) return;
+  const end = ta.selectionStart;
+  ta.value = ta.value.slice(0, mention.start) + "@" + n + " " + ta.value.slice(end);
+  const pos = mention.start + n.length + 2;
+  ta.setSelectionRange(pos, pos);
+  $("mentionPop").hidden = true;
+  mention.list = [];
+  ta.dispatchEvent(new Event("input"));
+}
+function insertAtCaret(text) {
+  const ta = $("text");
+  const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+  ta.value = ta.value.slice(0, a) + text + ta.value.slice(b);
+  ta.setSelectionRange(a + text.length, a + text.length);
+  ta.dispatchEvent(new Event("input"));
 }
 
 // ---------- rendering ----------
@@ -637,6 +1007,12 @@ function renderHead() {
   const c = curChannel();
   $("chanName").textContent = c ? c.name : s ? "no channels" : "welcome";
   $("chanIcon").textContent = c && c.plain ? "🔓" : "#";
+  $("chanTopic").textContent = c && c.topic ? c.topic : "";
+  $("chanTopic").title = c && c.topic ? c.topic : "";
+  $("searchBtn").hidden = !c;
+  $("pinsBtn").hidden = !c;
+  const pinCount = c ? boxFor(s, s.current).pins.size : 0;
+  $("pinsBtn").title = pinCount ? `${pinCount} pinned` : "Pinned messages";
   $("invite").hidden = !s;
   $("toggleMembers").hidden = !s;
   $("demo").hidden = !DEMO;
@@ -661,6 +1037,7 @@ function renderLog({ keep = false } = {}) {
   const prevTop = log.scrollTop;
   log.textContent = "";
   log._last = null;
+  log._markerDone = false;
   const s = cur();
   if (!s) return;
   const c = curChannel();
@@ -693,8 +1070,8 @@ function renderLog({ keep = false } = {}) {
   else log.scrollTop = prevTop;
 }
 
-// --- tiny safe formatter: **bold** *italic* ~~strike~~ `code` ```blocks``` links @mentions
-const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
+// --- tiny safe formatter: **bold** *italic* ~~strike~~ ||spoiler|| `code` ```blocks``` > quotes, links, @mentions
+const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
 function fillInline(el, text) {
   let i = 0;
   for (const m of text.matchAll(INLINE_RE)) {
@@ -704,13 +1081,32 @@ function fillInline(el, text) {
     if (m[1]) { node = document.createElement("code"); node.textContent = tok.slice(1, -1); }
     else if (m[2]) { node = document.createElement("b"); node.textContent = tok.slice(2, -2); }
     else if (m[3]) { node = document.createElement("s"); node.textContent = tok.slice(2, -2); }
-    else if (m[4]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
-    else if (m[5]) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    else if (m[4]) {
+      node = document.createElement("span"); node.className = "spoiler"; node.textContent = tok.slice(2, -2);
+      node.title = "Spoiler, click to show";
+      node.onclick = (e) => { e.stopPropagation(); node.classList.toggle("shown"); };
+    }
+    else if (m[5]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
+    else if (m[6]) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
     else { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
     el.append(node);
     i = m.index + tok.length;
   }
   if (i < text.length) el.append(text.slice(i));
+}
+function fillLines(el, text) {
+  const lines = text.split("\n");
+  let buf = "";
+  const flush = () => { if (buf) { fillInline(el, buf); buf = ""; } };
+  lines.forEach((line, i) => {
+    if (/^>\s?/.test(line)) {
+      flush();
+      const q = document.createElement("div"); q.className = "quote";
+      fillInline(q, line.replace(/^>\s?/, ""));
+      el.append(q);
+    } else buf += line + (i < lines.length - 1 ? "\n" : "");
+  });
+  flush();
 }
 function fillText(el, text) {
   const parts = text.split(/```/);
@@ -722,7 +1118,7 @@ function fillText(el, text) {
       pre.append(code);
       el.append(pre);
     } else {
-      fillInline(el, idx % 2 === 1 ? "```" + part : part);
+      fillLines(el, idx % 2 === 1 ? "```" + part : part);
     }
   });
 }
@@ -746,8 +1142,15 @@ function appendMessage(s, box, m) {
     log.append(d);
     log._last = null;
   }
-  const cont = !m.re && log._last && log._last.s === m.s && log._last.n === m.n && when - new Date(log._last.at) < GROUP_MS;
   const mine = m.s === s.me;
+  let newLine = false;
+  if (!log._markerDone && S.marker && S.marker.chId === s.current && S.marker.at && m.at > S.marker.at && !mine) {
+    const nl = document.createElement("div"); nl.className = "new-line"; nl.innerHTML = "<span>new</span>";
+    log.append(nl);
+    log._markerDone = true;
+    newLine = true;
+  }
+  const cont = !newLine && !m.re && log._last && log._last.s === m.s && log._last.n === m.n && when - new Date(log._last.at) < GROUP_MS;
   const row = document.createElement("div");
   row.className = "msg" + (cont ? " cont" : " first") + (mine ? " mine" : "") + (!mine && mentionsMe(m.t) ? " mention" : "");
   row.dataset.id = m.id;
@@ -766,7 +1169,7 @@ function appendMessage(s, box, m) {
     const rl = document.createElement("div"); rl.className = "reply-line";
     const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? orig.n : "";
     const sp = document.createElement("span");
-    sp.textContent = !orig ? "an older message" : orig.deleted ? "deleted message" : orig.t.replace(/\s+/g, " ").slice(0, 120);
+    sp.textContent = !orig ? "an older message" : orig.deleted ? "deleted message" : snippet(orig, 120);
     rl.append(b, sp);
     rl.onclick = () => jumpTo(m.re);
     body.append(rl);
@@ -781,10 +1184,15 @@ function appendMessage(s, box, m) {
     meta.append(t);
     body.append(meta);
   }
-  const text = document.createElement("div"); text.className = "text";
-  fillText(text, m.t);
-  if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
-  body.append(text);
+  const pinned = box.pins.has(m.id);
+  if (m.t || m.edited || pinned) {
+    const text = document.createElement("div"); text.className = "text";
+    fillText(text, m.t);
+    if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
+    if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "📌"; e.title = "Pinned"; text.append(e); }
+    body.append(text);
+  }
+  if (m.files && m.files.length) renderFiles(s, m, body);
 
   if (m.reacts && m.reacts.size) {
     const rx = document.createElement("div"); rx.className = "reacts";
@@ -805,7 +1213,7 @@ function appendMessage(s, box, m) {
   const mk = (label, title, fn) => { const b = document.createElement("button"); b.textContent = label; b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); };
   mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
   mk("↩", "Reply", () => startReply(m));
-  if (mine) mk("✎", "Edit", () => startEdit(m));
+  if (mine && m.t) mk("✎", "Edit", () => startEdit(m));
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
 
   row.append(gutter, body, acts);
@@ -840,6 +1248,7 @@ function renderMembers() {
     const li = document.createElement("li");
     li.dataset.member = m.s;
     li.dataset.name = m.n;
+    if (m.idle) { li.className = "idle"; li.title = "Away"; }
     const av = document.createElement("div"); av.className = "avatar sm"; av.textContent = initials(m.n); av.style.background = colorFor(m.s);
     const n = document.createElement("span"); n.className = "name"; n.textContent = m.n;
     li.append(av, n);
@@ -899,10 +1308,18 @@ async function openChannel(s, chId) {
   s.current = chId;
   store.set("hive-chan-" + s.id, chId);
   s.unread.delete(chId);
+  S.marker = { chId, at: store.get("hive-read-" + chId) };
+  S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping();
   renderLog();
   await loadChannel(s, chId);
-  if (S.current === s.id && s.current === chId) renderLog();
+  if (S.current === s.id && s.current === chId) {
+    renderLog(); renderHead();
+    const line = $("log").querySelector(".new-line");
+    if (line) line.scrollIntoView({ block: "center" });
+    if (!away()) markSeen(s, chId);
+  }
+  jumpState();
   updateTitle();
   if (!isTouch) $("text").focus();
 }
@@ -1018,8 +1435,10 @@ function messageMenu(s, m, x, y) {
     { emojis: [...QUICK, "…"], pick: (e) => { if (e === "…") { const r = menuEl.getBoundingClientRect(); emojiMenu(s, m, r.left, r.top); return true; } react(s, m, e); } },
     "-",
     { label: "Reply", icon: "↩", run: () => startReply(m) },
-    mine && { label: "Edit message", icon: "✎", run: () => startEdit(m) },
-    { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
+    mine && m.t && { label: "Edit message", icon: "✎", run: () => startEdit(m) },
+    m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
+    { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
+    ...(m.files || []).map((f) => ({ label: `Save ${f.name}`, icon: "⤓", run: () => downloadFile(s, f) })),
     link && { label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
     link && { label: "Open link", icon: "↗", run: () => window.open(link, "_blank", "noopener,noreferrer") },
     !mine && { label: `Mention ${m.n}`, icon: "@", run: () => insertMention(m.n) },
@@ -1044,6 +1463,7 @@ function channelMenu(s, chId, x, y) {
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
     c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
     "-",
+    { label: c.topic ? "Change topic" : "Set topic", icon: "💬", run: () => setTopic(s, chId) },
     { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
     { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
   ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
@@ -1170,7 +1590,7 @@ async function react(s, m, e) {
 }
 
 async function deleteMessage(s, m) {
-  if (!(await confirmBox({ title: "Delete message?", text: m.t.length > 140 ? m.t.slice(0, 140) + "…" : m.t, ok: "Delete" }))) return;
+  if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete" }))) return;
   try { await sendEvent(s, s.current, { k: "del", ref: m.id }); if (S.compose && S.compose.id === m.id) setCompose(null); }
   catch (err) { console.error(err); toast("Couldn't delete"); }
 }
@@ -1279,6 +1699,12 @@ async function renameChannel(s, chId) {
   const n = await ask({ title: "Rename channel", value: ch.name, ok: "Save", max: 40 });
   if (n && channelSlug(n) !== ch.name) sendMeta(s, { k: "rename-channel", id: chId, name: channelSlug(n) }).catch(() => toast("Couldn't rename"));
 }
+async function setTopic(s, chId) {
+  const ch = s.channels.get(chId);
+  const t = await ask({ title: `Topic for #${ch.name}`, hint: "Shows next to the channel name. Leave empty to clear it.", value: ch.topic || "", ok: "Save", max: 200 });
+  if (t === null || clean(t, 200) === (ch.topic || "")) return;
+  sendMeta(s, { k: "topic", id: chId, topic: clean(t, 200) }).catch(() => toast("Couldn't set the topic"));
+}
 async function deleteChannel(s, chId) {
   const ch = s.channels.get(chId);
   if (await confirmBox({ title: `Delete #${ch.name}?`, text: `It disappears for everyone in ${s.name}.`, ok: "Delete" }))
@@ -1319,8 +1745,18 @@ async function submitComposer(text) {
   }
   const payload = { k: "msg", t: text };
   if (c && c.mode === "reply") payload.re = c.id;
+  if (S.attach.length) {
+    try { payload.f = await uploadAttachments(s, s.channels.get(s.current)); }
+    catch (e) {
+      const msg = String(e && (e.message || e.error) || e);
+      throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
+    }
+  }
   await sendEvent(s, s.current, payload);
   setCompose(null);
+  clearAttach();
+  S.marker = null;
+  markSeen(s, s.current);
 }
 
 // ---------- boot ----------
@@ -1357,8 +1793,46 @@ async function main() {
   $("addChannel").onclick = () => { const r = $("addChannel").getBoundingClientRect(); openMenu(r.left, r.bottom + 4, [{ label: "New channel", icon: "+", run: () => addChannelFlow() }, { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(cur(), true) }]); };
   $("invite").onclick = () => { const s = cur(); if (s) copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately"); };
   $("bell").onclick = askNotify;
-  $("editMe").onclick = editName;
+  $("editMe").onclick = () => { const r = $("editMe").getBoundingClientRect(); settingsMenu(r.left, r.top - 8); };
+  $("meText").onclick = () => { const r = $("meText").getBoundingClientRect(); settingsMenu(r.left, r.top - 8); };
   $("composeBarCancel").onclick = () => { cancelCompose(); $("text").focus(); };
+  $("searchBtn").onclick = searchFlow;
+  $("pinsBtn").onclick = pinsMenu;
+  $("jump").onclick = () => { const log = $("log"); log.scrollTop = log.scrollHeight; S.jumpNew = 0; jumpState(); };
+  $("log").addEventListener("scroll", () => jumpState(), { passive: true });
+  $("attachBtn").onclick = () => $("fileInput").click();
+  $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
+  $("emojiBtn").onclick = () => {
+    const r = $("emojiBtn").getBoundingClientRect();
+    openMenu(r.left, r.top - 8, [{ title: "Emoji" }, { emojis: PICKER, grid: true, pick: (e) => { insertAtCaret(e); return true; } }]);
+  };
+  applyTheme();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
+  document.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });
+  document.addEventListener("keydown", unlockAudio, { once: true, capture: true });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("viewer")) { e.preventDefault(); closeViewer(); } });
+
+  // paste screenshots / files, anywhere except other text boxes
+  window.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData ? e.clipboardData.files : [])];
+    if (!files.length || !curChannel() || $("composer").hidden) return;
+    const t = e.target;
+    if (t && t.closest && t.closest("input, dialog")) return;
+    e.preventDefault();
+    addFiles(files);
+  });
+  // drag and drop
+  const main = $("main");
+  let dragDepth = 0;
+  const hasFiles = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  main.addEventListener("dragenter", (e) => { if (!hasFiles(e) || !curChannel()) return; e.preventDefault(); dragDepth++; $("drop").hidden = false; });
+  main.addEventListener("dragover", (e) => { if (hasFiles(e) && curChannel()) e.preventDefault(); });
+  main.addEventListener("dragleave", () => { if (--dragDepth <= 0) { dragDepth = 0; $("drop").hidden = true; } });
+  main.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault(); dragDepth = 0; $("drop").hidden = true;
+    addFiles([...e.dataTransfer.files]);
+  });
   const app = $("app");
   if (store.get("hive-members") === "0") app.classList.add("no-members");
   $("toggleMembers").onclick = () => {
@@ -1370,10 +1844,20 @@ async function main() {
 
   const ta = $("text");
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
-  ta.addEventListener("input", () => { grow(); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
+  ta.addEventListener("input", () => { grow(); updateMention(); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
+  ta.addEventListener("click", updateMention);
+  ta.addEventListener("blur", () => setTimeout(() => { $("mentionPop").hidden = true; }, 150));
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); }
-    else if (e.key === "Escape") { if (cancelCompose()) e.preventDefault(); }
+    const pop = !$("mentionPop").hidden && mention.list.length;
+    if (pop && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+      e.preventDefault();
+      mention.sel = (mention.sel + (e.key === "ArrowDown" ? 1 : -1) + mention.list.length) % mention.list.length;
+      updateMention();
+    }
+    else if (pop && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); acceptMention(); }
+    else if (pop && e.key === "Escape") { e.preventDefault(); $("mentionPop").hidden = true; mention.list = []; }
+    else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); }
+    else if (e.key === "Escape") { if (cancelCompose()) e.preventDefault(); else if (S.attach.length) { e.preventDefault(); clearAttach(); } }
     else if (e.key === "ArrowUp" && !ta.value) {
       const s = cur();
       if (!s || !s.current) return;
@@ -1385,22 +1869,30 @@ async function main() {
   $("composer").onsubmit = async (e) => {
     e.preventDefault();
     const text = ta.value.trim();
-    if (!text || sending) return;
+    const editing = S.compose && S.compose.mode === "edit";
+    if (sending || (!text && (editing || !S.attach.length))) return;
     if (text.length > MAX_LEN) return toast(`Max ${MAX_LEN} characters`);
     if (!(await ensureName())) return;
     sending = true;
+    const btn = $("composer").querySelector(".send");
+    btn.disabled = true;
+    if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; }
-    catch (err) { console.error(err); toast("Couldn't send, check your connection"); }
-    finally { sending = false; ta.focus(); }
+    catch (err) { console.error(err); toast(/upload|set up/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
 
   const back = () => {
     if (document.hidden) return;
     const s = cur();
-    if (!away() && s && s.current && s.unread.has(s.current)) { s.unread.delete(s.current); renderRail(); renderSide(); }
+    if (!away() && s && s.current) {
+      if (s.unread.has(s.current)) { s.unread.delete(s.current); renderRail(); renderSide(); }
+      markSeen(s, s.current);
+    }
     updateTitle();
     for (const sv of S.servers.values()) catchUp(sv);
   };
+  document.addEventListener("visibilitychange", () => { for (const sv of S.servers.values()) trackMe(sv); });
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);
   window.addEventListener("online", back);

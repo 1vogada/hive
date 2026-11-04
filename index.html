@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#17150f">
 <title>Hive</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -38,13 +38,13 @@
     <ul id="channelList" class="channel-list"></ul>
     <div class="me">
       <div class="avatar" id="meAvatar"></div>
-      <div class="me-text">
+      <div class="me-text" id="meText" title="Settings">
         <div id="meName" class="me-name">you</div>
         <div class="me-status"><span class="dot" id="dot"></span><span id="statusText">offline</span></div>
       </div>
       <button class="icon-btn" id="install" title="Install as an app" aria-label="Install as an app" hidden>⤓</button>
       <button class="icon-btn" id="bell" title="Notifications" aria-label="Notifications">🔔</button>
-      <button class="icon-btn" id="editMe" title="Change your name" aria-label="Change your name">✎</button>
+      <button class="icon-btn" id="editMe" title="Settings" aria-label="Settings">⚙</button>
     </div>
   </aside>
 
@@ -53,7 +53,10 @@
     <header class="chan-head">
       <button class="icon-btn only-sm" id="openSide" aria-label="Show channels">☰</button>
       <span class="hash" id="chanIcon">#</span><h1 id="chanName">welcome</h1>
+      <span class="topic hide-sm" id="chanTopic"></span>
       <span class="spacer"></span>
+      <button class="icon-btn" id="searchBtn" title="Search this channel" aria-label="Search this channel" hidden>🔎</button>
+      <button class="icon-btn" id="pinsBtn" title="Pinned messages" aria-label="Pinned messages" hidden>📌</button>
       <button class="icon-btn" id="invite" title="Copy invite link" aria-label="Copy invite link">🔗<span class="hide-sm"> Invite</span></button>
       <button class="icon-btn" id="toggleMembers" title="Members" aria-label="Members">👥 <span id="onlineCount">0</span></button>
     </header>
@@ -69,16 +72,27 @@
       </div>
     </section>
 
-    <div id="log" class="log" hidden></div>
+    <div class="log-wrap">
+      <div id="log" class="log" hidden></div>
+      <button id="jump" class="jump" hidden>Jump to present ↓</button>
+    </div>
     <div id="typing" class="typing"></div>
     <div id="composeBar" class="compose-bar" hidden>
       <span id="composeBarText"></span>
       <button class="icon-btn" id="composeBarCancel" title="Cancel (Esc)" aria-label="Cancel">✕</button>
     </div>
+    <div id="tray" class="tray" hidden></div>
     <form id="composer" class="composer" hidden>
-      <textarea id="text" rows="1" maxlength="2000" placeholder="Message"></textarea>
+      <div id="mentionPop" class="mention-pop" hidden></div>
+      <div class="input-box">
+        <button type="button" class="icon-btn" id="attachBtn" title="Add files or screenshots (you can also paste or drop them)" aria-label="Add files">📎</button>
+        <textarea id="text" rows="1" maxlength="2000" placeholder="Message"></textarea>
+        <button type="button" class="icon-btn" id="emojiBtn" title="Emoji" aria-label="Emoji">😀</button>
+      </div>
+      <input type="file" id="fileInput" multiple hidden>
       <button class="primary send" type="submit" aria-label="Send"><span class="send-txt">Send</span><span class="send-ico">➤</span></button>
     </form>
+    <div id="drop" class="drop" hidden><div>Drop to add to your message</div></div>
   </main>
 
   <!-- members -->

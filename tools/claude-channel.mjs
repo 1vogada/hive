@@ -53,7 +53,7 @@ function rebuild(list) {
   const msgs = new Map(), out = [];
   for (const r of list) {
     const p = r.p, k = p.k || "msg";
-    if (k === "msg") { const m = { id: String(r.id), at: r.created_at, n: p.n, s: p.s, t: p.t, re: p.re, reacts: {} }; msgs.set(m.id, m); out.push(m); }
+    if (k === "msg") { const m = { id: String(r.id), at: r.created_at, n: p.n, s: p.s, t: p.t || "", re: p.re, f: Array.isArray(p.f) ? p.f : [], reacts: {} }; msgs.set(m.id, m); out.push(m); }
     else {
       const m = msgs.get(String(p.ref));
       if (!m) continue;
@@ -69,6 +69,8 @@ function show(m, byId) {
   const re = m.re && byId.get(m.re) ? `  ↪ ${byId.get(m.re).n}: ${byId.get(m.re).t.slice(0, 60)}\n` : "";
   const rx = Object.entries(m.reacts).filter(([, w]) => w.length).map(([e, w]) => `${e}${w.length}`).join(" ");
   console.log(`${re}[${t}] ${m.n}${m.s === "claude" ? " (bot)" : ""}: ${m.t}${m.edited ? " (edited)" : ""}${rx ? "  " + rx : ""}  #${m.id}`);
+  // files in Claude channels are stored unencrypted, so these links open directly
+  for (const f of m.f || []) if (f && typeof f.p === "string") console.log(`    📎 ${f.name || "file"} (${f.type || "?"}) ${URL_}/storage/v1/object/public/hive/${f.p}`);
 }
 
 const [cmd = "read", ...args] = process.argv.slice(2);
@@ -97,7 +99,7 @@ try {
     console.log(`watching ${c.srv}/${c.ch}, ctrl+c to stop`);
     for (;;) {
       const fresh = (await rows(`room=eq.${c.room}&iv=eq.plaintext&created_at=gt.${since}&select=id,ct,created_at&order=created_at.asc`)).map(parse).filter(Boolean);
-      for (const r of fresh) { since = r.created_at; if ((r.p.k || "msg") === "msg") show({ id: String(r.id), at: r.created_at, n: r.p.n, s: r.p.s, t: r.p.t, reacts: {} }, new Map()); }
+      for (const r of fresh) { since = r.created_at; if ((r.p.k || "msg") === "msg") show({ id: String(r.id), at: r.created_at, n: r.p.n, s: r.p.s, t: r.p.t || "", f: r.p.f, reacts: {} }, new Map()); }
       await new Promise((ok) => setTimeout(ok, 3000));
     }
   } else {
