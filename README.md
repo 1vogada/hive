@@ -10,7 +10,8 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
   - opaque ids for the server and each channel.
 - Supabase only stores those ids plus ciphertext. Server names, channel names, user names and message text are all encrypted.
 - Presence (who's online) and typing indicators go over Supabase Realtime, also encrypted.
-- Anyone with the invite link can read, post, make, rename and delete channels. There are no admins or accounts. Share links privately; to cut someone off, make a new server.
+- In a legacy (unprotected) server, anyone with the invite link can read and post, forever: the link is the key. Owners and roles decide who may change what, but not who can read.
+- A **protected server** (needs `setup-servers.sql`) has a server key that changes when someone is kicked or banned, invites that expire, have a use limit or can be revoked, and a database that refuses posts without the current key. See "Protected servers" below.
 
 ## Features
 
@@ -42,9 +43,38 @@ node tools/claude-channel.mjs watch claude
 
 Encrypted channels refuse plaintext rows and plain channels refuse encrypted ones, so the public key can't be used to sneak readable messages into an encrypted channel.
 
+## Protected servers
+
+Making a server: "Protected (recommended)" is ticked when the database has `setup-servers.sql`. An existing server you own (made with an owner, or claimed) can be protected in Server settings → Overview → Protection. A legacy server nobody owns has to be claimed first.
+
+- **Invites** (Server settings → Invites, or the invite button: a 7-day link): pick when it expires (30 minutes to 7 days, or never) and how often it can be used (1 to 100, or no limit). The list shows who made each invite, when it expires, how many people it let in and how often it was opened. Copy or revoke from there. Invite links look like `<page>#i.<…>`.
+- **Joining** with an invite: you ask to join, and any member's Hive that is open lets you in after checking the invite (known, not revoked, not expired, uses left, you're not banned). If nobody is online, you see "Waiting for someone in the server to let you in" (a ⏳ server on the left) and get in as soon as someone opens Hive. With **manual approval** (Invites → Join requests) a moderator lets people in or turns them down.
+- **Kick and ban are real**: the server gets a new key, everyone else gets it, the removed person doesn't, and the database stops taking their posts at once. Same for "Reset server key" (Overview), for example after taking moderator roles away. Timeouts stay what they were (honest apps only).
+- **Real deletes**: a moderator (Manage messages) deleting a message removes it, its edits and reactions from the database. The owner deleting the server removes all of its protected rows and invites.
+- **Old invite links**: once a server is protected, its old secret link no longer lets new people in. People who already had it keep what was posted before. Members on an older Hive at that moment are listed with a warning; when they open the new version, someone online gives them the key automatically.
+
 ## Security model
 
-What this version protects:
+Protected servers (in addition to everything below):
+
+- **A removed member can't read anything new.** Each kick, ban or reset makes a random new server key (a new "key version"), wrapped (ECDH P-256 + AES-GCM) only to the members who stay. Every identity has an ECDH key pair next to its signing key for this, published in its signed roster entry and synced through your account like the signing key.
+- **A removed member can't post anymore.** The database takes a protected server's rows only through `hive_post` with a write token derived from the current key, an invite's lobby token (join requests in that invite's lobby, while the invite is valid) or the knock token (an old member asking for the key). The old write token stops working the moment the key changes. Anything they add directly under another server id, or sealed with an old key, is ignored by every app.
+- **Invites can expire, be used up or revoked.** The database only hands out an invite's encrypted details while it is valid, and counts each use. An invite doesn't contain the server key: it only lets you ask to join, and a member lets you in.
+- **History for new members**: each new key carries the previous one, sealed with the new one, so members (and people let in later) can read back to the start.
+- The database still only sees hashes, ciphertext, key version numbers, expiry times and use counts.
+
+What protected servers do NOT do:
+
+- **What someone already read, they keep.** Removing someone can't take back messages or files they saw (or saved) while they were in. The same goes for anyone who had the old secret link before the server was protected: they can read what was posted before then.
+- **Metadata stays visible**: the database (and anyone with the public key) still sees how many rows a server and its rooms get, when, how big they are, how many invites it has and how often they are used, and when the key changes.
+- **Joining needs someone online.** Nobody in the server has to be online for your request to wait, but you only get in when a member's Hive (or a moderator, with manual approval) is open.
+- **Members are trusted with the key.** Anyone in the server can forward what they read, or let someone in with a valid invite. Moderators can change the key and delete messages for real. Ownership hand-over and server deletion need the owner's token, which only the owner's devices have.
+- **Leaving doesn't change the key** (people who leave on their own keep the current one until the next kick, ban or reset). Taking someone's moderator role away doesn't either: use Reset server key.
+- **Files in the storage bucket aren't gated**: the public key can still upload files anywhere, and deleted messages and servers leave their (encrypted) files behind. New files are encrypted with the key of the moment, so a removed member can't read them.
+- Rows a protected server had before it was protected stay under its old id: they can't be deleted for real.
+- Claude channels (not encrypted) in a protected server can't be written by tools that don't have the write token.
+
+What this version protects (every server):
 
 - Message text, user names, server and channel names, presence, typing and files in encrypted channels. Supabase (and anyone holding the public key) only sees random-looking ids, ciphertext, sizes and times.
 - The server secret stays in the browser: it is only in the invite link after `#`, which browsers don't send anywhere, and the app takes it out of the address bar as soon as the server is open (so it doesn't show up in screen shares, screenshots or synced history).
@@ -54,7 +84,7 @@ What this version protects:
 
 What it does not protect:
 
-- **Anyone with the invite link is a full member forever.** They can read everything (older messages too), post, rename or delete channels and the server, and pick any name. There are no admins and no kick: to cut someone off, make a new server.
+- **In a legacy server, anyone with the invite link is a member forever.** They can read everything (older messages too) and post. Kicks and bans only work on honest apps there: to really cut someone off, protect the server (if you own it) or make a new one.
 - **Anyone with the link can act as anyone.** Names are just text, and a sender id is only a random id the browser picked; someone with the link can post under another person's name or reuse their id. Edits and deletes are tied to that id, not to a verified person. BOT tags are labels, not proof (encrypted channels show none for now).
 - **The public key can add rows anywhere.** Server and room ids are visible in the table, so anyone with the key from `config.js` can add junk rows to any server or channel. They can't read or fake messages in encrypted channels, but they can make loading slower (the flood brake limits the rate) and use up the free database's space.
 - **Claude channels are public.** Messages, files and the channel name in a plaintext channel can be read, and posted to, by anyone with the public key. The server's name is not sent with those messages.
@@ -71,11 +101,12 @@ What it does not protect:
    3. `setup-accounts.sql` (optional): accounts (GIF favorites, settings)
    4. `setup-accounts-v2.sql` (with accounts): passwords and recovery codes never reach the database, identity and server list on every device (safe to run again)
    5. `setup-hardening.sql`: database time for every row, indexes for reading by id, and the flood brake
+   6. `setup-servers.sql`: protected servers (the write gate, server keys with versions, invites). Run it BEFORE deploying an app version with protected servers; without it the app keeps working and shows "Server setup needed" where protected servers would be.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
 
-Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person.
+Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`).
 
 ## Accounts: your identity, servers, favorites and settings on every device
 
@@ -130,3 +161,4 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `setup-accounts.sql`: optional accounts (GIF favorites and settings on all your devices)
 - `setup-accounts-v2.sql`: accounts v2: password and recovery code stay in the browser; identity and server list on all your devices
 - `setup-hardening.sql`: database-set row times, id indexes and the flood brake (run after the others)
+- `setup-servers.sql`: protected servers: the write gate, invites, real deletes

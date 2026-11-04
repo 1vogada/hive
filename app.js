@@ -115,13 +115,32 @@ async function deriveServer(secret) {
   const ikm = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveKey", "deriveBits"]);
   const hk = (info) => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode(info) });
   const bits = async (info) => hex(await crypto.subtle.deriveBits(hk(info), ikm, 256));
+  const aes = (info) => crypto.subtle.deriveKey(hk(info), ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  // protected servers (see "protected servers"): proof -> pid = sha256(proof) is the server's id in
+  // the database once it is protected; kx seals the key events; wt0 is the write token while the
+  // server key is still version 0; the knock room/token let an old member ask for the key
+  const proof = await bits("hive/server-proof/v2");
   return {
-    key: await crypto.subtle.deriveKey(hk("hive/aes-gcm/v1"), ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+    key: await aes("hive/aes-gcm/v1"),
     id: await bits("hive/server/v1"),
     metaRoom: await bits("hive/meta/v1"),
     roomFor: (channelId) => bits("hive/channel/v1/" + channelId),
+    proof, pid: await sha256hex(proof),
+    kx: await aes("hive/keys/v1"),
+    wt0: await bits("hive/write/v2/e0"),
+    knockRoom: await bits("hive/knock/room/v1"),
+    knockToken: await bits("hive/knock/write/v1"),
   };
 }
+// sha256 of a text (a token, a proof) as 64 hex characters: what the database compares against
+async function sha256hex(text) { return hex(await crypto.subtle.digest("SHA-256", enc.encode(text))); }
+// HKDF-SHA256 over 32 raw bytes (a key, an invite secret)
+async function hkdfRaw(raw, info) {
+  const ikm = await crypto.subtle.importKey("raw", raw, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await crypto.subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode(info) }, ikm, 256));
+}
+const hkdfHex = async (raw, info) => hex(await hkdfRaw(raw, info));
+const aesKey = (raw) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 async function seal(key, aad, obj) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, enc.encode(JSON.stringify(obj)));
@@ -164,9 +183,49 @@ function loadIdentity() {
     }
     const raw = new Uint8Array(await crypto.subtle.exportKey("raw", pub));
     ID.priv = priv; ID.pk = b64u(raw); ID.uid = await uidOf(raw);
+    await loadEcdh();
     return ID;
   })();
   return ID.ready;
+}
+// The identity's second key pair: ECDH P-256, for protected servers. Others wrap server keys to its
+// public half (ID.ek, published in my signed roster events and join requests). Kept next to the
+// signing key in "hive-identity" (epriv/epub) and synced with it through the account vault.
+// Older ECDH keys of this device stay in "hive-ecdh-prev" (keys may have been wrapped to them).
+const ECDH = { name: "ECDH", namedCurve: "P-256" };
+async function loadEcdh() {
+  const saved = store.json("hive-identity", null) || {};
+  let priv = null, pub = null;
+  if (saved.epriv && saved.epub) {
+    try {
+      priv = await crypto.subtle.importKey("jwk", saved.epriv, ECDH, true, ["deriveBits"]);
+      pub = await crypto.subtle.importKey("jwk", saved.epub, ECDH, true, []);
+    } catch (e) { console.error("ECDH key unreadable, making a new one", e); priv = null; }
+  }
+  if (!priv) {
+    const kp = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
+    priv = kp.privateKey; pub = kp.publicKey;
+    const now = store.json("hive-identity", null);
+    if (now) store.set("hive-identity", JSON.stringify({ ...now, epriv: await crypto.subtle.exportKey("jwk", priv), epub: await crypto.subtle.exportKey("jwk", pub) }));
+  }
+  ID.epriv = priv;
+  ID.ek = b64u(new Uint8Array(await crypto.subtle.exportKey("raw", pub)));
+  ID.eprev = [];
+  for (const p of store.json("hive-ecdh-prev", [])) {
+    try { ID.eprev.push(await crypto.subtle.importKey("jwk", p.priv, ECDH, false, ["deriveBits"])); } catch {}
+  }
+}
+// the ECDH key pair from the account replaces this device's (which stays around for unwrapping)
+async function adoptEcdh(epriv, epub) {
+  const local = store.json("hive-identity", null);
+  if (!local) return;
+  if (local.epriv && local.epub) {
+    const prev = store.json("hive-ecdh-prev", []).filter((p) => p && !sameJwk(p.pub, local.epub) && !sameJwk(p.pub, epub));
+    prev.unshift({ at: Date.now(), priv: local.epriv, pub: local.epub });
+    store.set("hive-ecdh-prev", JSON.stringify(prev.slice(0, 5)));
+  }
+  store.set("hive-identity", JSON.stringify({ ...local, epriv, epub }));
+  await loadEcdh();
 }
 // canonical JSON: keys sorted at every level, undefined left out (what JSON.parse gives back)
 function canon(v) {
@@ -252,13 +311,18 @@ function getSb() {
   }
   return sbClient;
 }
-function supabaseConn(serverId, me, h) {
+// pid: the server's id as a protected server (its rows there arrive too, see "protected servers").
+// Rows carry their server column, so a protected server can tell its gated rows from anything
+// added directly under another id into the same rooms.
+const ROW_COLS = "id,server,room,iv,ct,created_at";
+function supabaseConn(serverId, me, h, pid = null) {
   const sb = getSb();
   let tracked = null, live = false;
   const ch = sb.channel("hive:" + serverId.slice(0, 24), { config: { presence: { key: me }, broadcast: { self: false } } });
   ch.on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "server=eq." + serverId },
-      (p) => h.row(p.new))
-    .on("presence", { event: "sync" }, () => {
+      (p) => h.row(p.new));
+  if (pid && pid !== serverId) ch.on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "server=eq." + pid }, (p) => h.row(p.new));
+  ch.on("presence", { event: "sync" }, () => {
       const list = [];
       for (const [key, metas] of Object.entries(ch.presenceState())) {
         const m = metas[metas.length - 1];
@@ -278,7 +342,7 @@ function supabaseConn(serverId, me, h) {
     // Paging goes by row id (bigint, given out by the database in insert order), never by
     // created_at: a row can carry a created_at up to a minute ahead, which would hide rows after it.
     async history(room, { afterId = null, beforeId = null } = {}) {
-      let q = sb.from("messages").select("id,room,iv,ct,created_at").eq("room", room);
+      let q = sb.from("messages").select(ROW_COLS).eq("room", room);
       if (afterId != null) {
         const { data, error } = await q.gt("id", afterId).order("id", { ascending: true }).limit(PAGE);
         if (error) throw error;
@@ -291,7 +355,7 @@ function supabaseConn(serverId, me, h) {
     },
     async send(room, iv, ct) {
       const { data, error } = await sb.from("messages").insert({ server: serverId, room, iv, ct })
-        .select("id,room,iv,ct,created_at").single();
+        .select(ROW_COLS).single();
       if (error) throw error;
       return data;
     },
@@ -314,22 +378,59 @@ function supabaseConn(serverId, me, h) {
 }
 
 // Demo: same interface, but over BroadcastChannel + localStorage (tabs of one browser only).
-function demoConn(serverId, me, h) {
-  const rowsKey = "hive-demo-rows-" + serverId;
-  const seqKey = "hive-demo-seq-" + serverId; // last row id handed out, like the database's id sequence
+// The demo "table": rows per server id ("hive-demo-rows-<id>"), ids from one counter for all servers
+// (like the database's identity column), so rows under a server's two ids sort into one log.
+function demoRows(serverId) {
+  const rowsKey = "hive-demo-rows-" + serverId, seqKey = "hive-demo-seq-" + serverId;
+  const all = store.json(rowsKey, []);
+  if (all.some((r) => typeof r.id !== "number")) { // rows saved before demo ids were numbers
+    all.forEach((r, i) => { r.id = i + 1; });
+    store.set(rowsKey, JSON.stringify(all));
+    store.set(seqKey, String(Math.max(Number(store.get(seqKey)) || 0, all.length)));
+  }
+  return all;
+}
+function demoNextId(serverId, all) {
+  let top = Number(store.get("hive-demo-seq-all")) || 0;
+  if (!top) { // first time: above every per-server counter from before
+    try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("hive-demo-seq-")) top = Math.max(top, Number(localStorage.getItem(k)) || 0); } } catch {}
+  }
+  const id = Math.max(top, Number(store.get("hive-demo-seq-" + serverId)) || 0, ...all.map((r) => r.id)) + 1;
+  store.set("hive-demo-seq-all", String(id));
+  store.set("hive-demo-seq-" + serverId, String(id));
+  return id;
+}
+// one insert into the demo table, by the public key (direct: the insert policy applies) or by
+// demoServerRpc's hive_post (as the table owner). Tells every tab's connection to that server id.
+function demoInsert(serverId, room, iv, ct, direct = true) {
+  if (direct && demoDb().servers[serverId]) {
+    const e = new Error("new row violates row-level security policy for table \"messages\"");
+    e.code = "42501";
+    throw e;
+  }
+  if (!/^[0-9a-f]{64}$/.test(room) || typeof iv !== "string" || iv.length < 8 || iv.length > 32 || typeof ct !== "string" || !ct.length || ct.length > 12000) {
+    const e = new Error("new row for relation \"messages\" violates check constraint"); e.code = "23514"; throw e;
+  }
+  const all = demoRows(serverId);
+  const row = { id: demoNextId(serverId, all), server: serverId, room, iv, ct, created_at: new Date().toISOString() };
+  all.push(row);
+  store.set("hive-demo-rows-" + serverId, JSON.stringify(all.slice(-3000)));
   const bc = new BroadcastChannel("hive-demo-" + serverId);
+  bc.postMessage({ type: "row", row });
+  bc.close();
+  return row;
+}
+function demoConn(serverId, me, h, pid = null) {
+  const bc = new BroadcastChannel("hive-demo-" + serverId);
+  const bcP = pid && pid !== serverId ? new BroadcastChannel("hive-demo-" + pid) : null;
   const peers = new Map();
   let tracked = null;
   const load = () => {
-    const all = store.json(rowsKey, []);
-    if (all.some((r) => typeof r.id !== "number")) { // rows saved before demo ids were numbers
-      all.forEach((r, i) => { r.id = i + 1; });
-      store.set(rowsKey, JSON.stringify(all));
-      store.set(seqKey, String(Math.max(Number(store.get(seqKey)) || 0, all.length)));
-    }
-    return all;
+    const all = demoRows(serverId).map((r) => (r.server ? r : { ...r, server: serverId }));
+    return bcP ? all.concat(demoRows(pid).map((r) => (r.server ? r : { ...r, server: pid }))) : all;
   };
   const byId = (a, b) => a.id - b.id;
+  if (bcP) bcP.onmessage = (e) => { const m = e.data || {}; if (m.type === "row") h.row(m.row); };
   const emitPresence = () => {
     const now = Date.now();
     for (const [k, p] of peers) if (now - p.at > 20000) peers.delete(k);
@@ -357,16 +458,7 @@ function demoConn(serverId, me, h) {
       if (afterId != null) return mine.filter((r) => r.id > afterId).slice(0, PAGE);
       return mine.filter((r) => beforeId == null || r.id < beforeId).slice(-HISTORY);
     },
-    async send(room, iv, ct) {
-      const all = load();
-      const id = Math.max(Number(store.get(seqKey)) || 0, ...all.map((r) => r.id)) + 1;
-      store.set(seqKey, String(id));
-      const row = { id, room, iv, ct, created_at: new Date().toISOString() };
-      all.push(row);
-      store.set(rowsKey, JSON.stringify(all.slice(-3000)));
-      bc.postMessage({ type: "row", row });
-      return row;
-    },
+    async send(room, iv, ct) { return demoInsert(serverId, room, iv, ct); },
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
@@ -384,7 +476,7 @@ function demoConn(serverId, me, h) {
       if (kept) return unb64u(kept);
       throw new Error("not in this tab");
     },
-    close() { clearInterval(timer); bc.postMessage({ type: "bye", key: me }); bc.close(); },
+    close() { clearInterval(timer); bc.postMessage({ type: "bye", key: me }); bc.close(); if (bcP) bcP.close(); },
   };
 }
 
@@ -849,11 +941,21 @@ async function identitySync() {
   if (token !== account.token) return false;
   if (acc === undefined) {
     if (!local || !local.priv || !local.pub) return false;
-    await accountRpc("hive_set", { p_token: token, p_key: "identity", p_value: await idVault.seal("identity", { v: 1, priv: local.priv, pub: local.pub }) });
+    await accountRpc("hive_set", { p_token: token, p_key: "identity", p_value: await idVault.seal("identity", { v: 1, priv: local.priv, pub: local.pub, epriv: local.epriv, epub: local.epub }) });
     return false;
   }
   if (!acc || !acc.priv || !acc.pub) throw new Error("The identity saved in your account can't be read.");
-  if (local && sameJwk(acc.pub, local.pub)) return false;
+  if (local && sameJwk(acc.pub, local.pub)) {
+    // the same identity: its ECDH key pair (protected servers) is the account's. An account identity
+    // from before ECDH keys gets this device's; one that has a pair replaces this device's.
+    if (!acc.epub && local.epub) await accountRpc("hive_set", { p_token: token, p_key: "identity", p_value: await idVault.seal("identity", { ...acc, epriv: local.epriv, epub: local.epub }) });
+    else if (acc.epub && acc.epriv && !sameJwk(acc.epub, local.epub)) {
+      await crypto.subtle.importKey("jwk", acc.epriv, ECDH, true, ["deriveBits"]); // throws on junk
+      await adoptEcdh(acc.epriv, acc.epub);
+      for (const s of S.servers.values()) { protRescan(s); rosterSync(s); } // keys wrapped to it, my roster entry
+    }
+    return false;
+  }
   await crypto.subtle.importKey("jwk", acc.priv, ECDSA, true, ["sign"]); // throws on junk, before anything changes
   await crypto.subtle.importKey("jwk", acc.pub, ECDSA, true, ["verify"]);
   if (local && local.priv && local.pub) {
@@ -861,7 +963,10 @@ async function identitySync() {
     prev.unshift({ at: Date.now(), priv: local.priv, pub: local.pub });
     store.set("hive-identity-prev", JSON.stringify(prev.slice(0, 5)));
   }
-  store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub }));
+  // the account's ECDH pair comes along when it has one; otherwise the next start makes one, and the
+  // sync after it puts it in the account
+  const ecdh = acc.epriv && acc.epub ? { epriv: acc.epriv, epub: acc.epub } : {};
+  store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub, ...ecdh }));
   await serverSync.sync({ join: false }).catch((e) => console.error(e)); // the account's servers: joined after the reload
   await Promise.allSettled([gifFavs.flush(), settingsSync.flush()]);
   try { sessionStorage.setItem("hive-switched", "1"); } catch {}
@@ -1591,6 +1696,7 @@ async function addServer(secret, cachedName, at = Date.now()) {
     joinedAt: at,
   };
   govInit(s); // s.me becomes my signing uid; the old random id stays as s.lme
+  protInit(s); // my keys for it, if it is (or becomes) a protected server
   S.servers.set(s.id, s);
   S.order.push(s.id);
   saveServers();
@@ -1602,13 +1708,16 @@ async function addServer(secret, cachedName, at = Date.now()) {
     ack: (p) => onAck(s, p),
     status: (st) => { s.status = st; if (st === "SUBSCRIBED") { catchUp(s); catchUpThreads(s); } renderStatus(); },
   };
-  s.conn = DEMO ? demoConn(s.id, me, handlers) : supabaseConn(s.id, me, handlers);
-  trackMe(s);
+  s.conn = DEMO ? demoConn(s.id, me, handlers, s.pid) : supabaseConn(s.id, me, handlers, s.pid);
+  // every post goes through postRow: straight in for a legacy server, through hive_post once protected
+  s.rawSend = s.conn.send.bind(s.conn);
+  s.conn.send = (room, iv, ct) => postRow(s, room, iv, ct);
 
   // the WHOLE settings log, oldest id first: a window of the newest rows could be pushed out by junk
   try { await readMeta(s, false); }
   catch (e) { console.error(e); toast("Couldn't load server " + s.name); }
   s.ready = true;
+  trackMe(s); // after the settings log: a protected server's presence is sealed with its current key
   await govAfterLoad(s);
   renderRail();
   return s;
@@ -1619,15 +1728,36 @@ function enqueue(s, fn) {
   return s.queue;
 }
 
-async function createServer(name) {
+// prot: a protected server (setup-servers.sql): registered first, its rows only go through the gate
+// from the very first one, and invites instead of the secret link
+async function createServer(name, prot = false) {
   const secret = rand(32);
-  const s = await addServer(secret, name);
-  await sendMeta(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count
+  let keys = null, id = null;
+  if (prot) {
+    const d = await deriveServer(secret);
+    id = d.id;
+    keys = { k: {}, m: { 0: rand(32) }, o: rand(32) };
+    await serverRpc("hive_server_register", {
+      p_proof: d.proof, p_epoch: 0, p_write_hash: await sha256hex(d.wt0), p_manage_hash: await sha256hex(keys.m[0]),
+      p_owner_hash: await sha256hex(keys.o), p_knock_room: d.knockRoom, p_knock_hash: await sha256hex(d.knockToken),
+    });
+    store.set("hive-keys-" + d.id, JSON.stringify(keys));
+    PROT.creating.add(d.id); // addServer marks it: posts go through hive_post before the protect event is in
+  }
+  let s;
+  try {
+    s = await addServer(secret, name);
+    await sendMeta(s, { k: "genesis", name }); // the very first row: I own it, unsigned changes never count
+    if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
+  } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
   await sendMeta(s, { k: "server", name });
   await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
   await rosterSync(s);
   await openServer(s.id);
-  copy(inviteUrl(s.secret), "Server made. Invite link copied, send it to your friends");
+  if (prot) {
+    try { copy(await createInvite(s, 604800, 0), "Server made. An invite link (7 days) is copied: send it to your friends"); }
+    catch (e) { console.error(e); toast("Server made. Make an invite in Server settings → Invites"); }
+  } else copy(inviteUrl(s.secret), "Server made. Invite link copied, send it to your friends");
 }
 
 function leaveServer(s) {
@@ -1649,8 +1779,8 @@ function leaveServer(s) {
 
 async function sendMeta(s, obj, who = null) {
   const payload = await signEvent(s, s.metaRoom, { ...obj, by: s.lme, n: S.name }, who);
-  const { iv, ct } = await seal(s.key, s.metaRoom, payload);
-  const row = await s.conn.send(s.metaRoom, iv, ct);
+  // key events are sealed with kx (layer "x"), everything else with the current server key
+  const row = await sendSealed(s, s.metaRoom, payload, KEY_KINDS.has(obj.k) ? "x" : null);
   await enqueue(s, () => handleRow(s, row, false));
 }
 
@@ -1813,7 +1943,8 @@ const META_NEED = {
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
-const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS]); // need an owner first
+const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
+  "protect", "keys", "invite", "invite-revoke", "join-deny"]); // need an owner first (the last five: protected servers, PROT_KINDS)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
@@ -1827,6 +1958,10 @@ function govDefaults() {
     roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, nicks: new Map(), timeouts: new Map(), chans: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
     moved: new Map(), // old uid -> new uid, from rekeys
+    // protected servers: prot {pid, at: row id of the protect event}, the key version in force and
+    // since which row (epochs), the highest version wrapped to each uid (access) and with the manage
+    // token (maccess), invites, who each invite let in (admits), answered join requests (reqDone)
+    prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), admits: new Map(), reqDone: new Set(), approval: "auto",
   };
 }
 // addServer's hook, right after the server object exists
@@ -1849,6 +1984,7 @@ async function govAfterLoad(s) {
   if (s.g.deleted) return serverGone(s);
   if (selfRemoved(s)) return;
   rekeySync(s).finally(() => rosterSync(s)); // my old key's rekey first: a roster entry for my new uid would block it
+  protAfterLoad(s); // protected servers: deleted in the database? lobbies, knocks, keys for others
 }
 // every row goes through here: s.evalAt is the row being handled, so permission checks made while
 // handling it (threads, messages) use the server's state as of that row
@@ -1925,14 +2061,16 @@ function hoistOf(a, uid) { for (const rid of rolesOf(a, uid)) { const r = a.role
 // canRenameThread, canCloseThread, canPostInThread)
 
 // --- the settings log
-async function metaArrived(s, row, m) {
+// ep: the layer it was sealed in ("x", or a key version), srv: the row's server column
+async function metaArrived(s, row, m, ep = 0) {
   if (!m || typeof m !== "object" || typeof m.k !== "string") return;
-  const e = { id: Number(row.id), at: row.created_at, m, ver: await verifyRow(s, row, m) };
+  const e = { id: Number(row.id), at: row.created_at, m, ver: await verifyRow(s, row, m), ep, srv: row.server || null };
   if (m.k === "rekey") e.rk = await rekeyTarget(s, m, e.ver); // async check once, the replay stays sync
-  if (e.id > s.metaApplied) { s.metaLog.push(e); await applyEntry(s, e); return; }
+  if (e.id > s.metaApplied && !s.metaDefer) { s.metaLog.push(e); await applyEntry(s, e); return; }
   let i = s.metaLog.length;
   while (i > 0 && s.metaLog[i - 1].id > e.id) i--;
   s.metaLog.splice(i, 0, e);
+  if (s.metaDefer) { s.metaDirty = true; return; } // unlockRows rebuilds once at the end
   await rebuildMeta(s);
 }
 async function rebuildMeta(s) {
@@ -1971,6 +2109,8 @@ function authorize(s, e, actor) {
   const g = s.g, m = e.m, k = m.k;
   if (g.deleted) return "server deleted";
   if (e.ver.why && e.ver.why !== "unsigned") return "signature " + e.ver.why; // forged, replayed or stale: never
+  const lw = protLayerWhy(g, e); // protected servers: the right key layer, through the gate, no old keys
+  if (lw) return lw;
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
   if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
   if (k === "rekey") return rekeyWhy(g, e, actor);
@@ -1983,11 +2123,16 @@ function authorize(s, e, actor) {
   if (!actor) return "unsigned";
   if (g.bans.has(actor)) return "banned";
   if (k === "claim") return "the server already has an owner";
+  if (k === "member" && g.prot) { // protected: someone kicked comes back only after being let in again
+    const r = g.roster.get(actor);
+    if (r && r.left && r.kicked && (g.access.get(actor) ?? -1) <= (r.kicked.e ?? -1)) return "kicked, not let in again";
+  }
   if (SELF_KINDS.has(k)) return null;
   if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
   if (k === "welcome") return checkWelcome(g, actor, m);
   if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
+  if (PROT_KINDS.has(k)) return protWhy(s, g, e, actor);
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
@@ -2127,7 +2272,7 @@ function applyGov(s, e, actor) {
     case "nick": { const n = clean(m.nick, NICK_MAX); if (n) g.nicks.set(m.uid, n); else g.nicks.delete(m.uid); break; }
     case "kick": case "ban": {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: nameOf(s, m.uid), joined: null };
-      const why = { id: e.id, at: e.at, by: actor, reason: modReason(m) };
+      const why = { id: e.id, at: e.at, by: actor, reason: modReason(m), e: g.epoch }; // e: the key version they had
       g.roster.set(m.uid, { ...old, left: true, kicked: m.k === "kick" ? why : old.kicked || null });
       if (m.k === "ban") g.bans.set(m.uid, { ...why, name: old.name });
       break;
@@ -2183,6 +2328,7 @@ function applyGov(s, e, actor) {
     }
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
     case "rekey": rekeyState(g, actor, e.rk); break;
+    case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
   }
 }
 // --- rekey: the same person under a new key (see the comment at the top of this section)
@@ -2316,6 +2462,16 @@ function describeMeta(s, m) {
     case "profile": { const r = g.roster.get(m.s); return r && r.name === clean(m.name, 30) ? "updated their profile" : `changed their name to ${clean(m.name, 30)}`; }
     case "leave": return "left the server";
     case "rekey": return "moved to a new key (signed in to their Hive account)";
+    case "protect": return "protected the server: real kicks and bans, invites that expire";
+    case "keys": {
+      const n = Array.isArray(m.w) ? m.w.length : 0;
+      if (m.rot) return `changed the server key (version ${m.e})`;
+      if (m.admit && UID_RE.test(m.admit.u || "")) return `let ${nameOf(s, m.admit.u)} in with an invite`;
+      return `shared the server key with ${n === 1 && Array.isArray(m.w) ? nameOf(s, m.w[0].u) : n + " members"}`;
+    }
+    case "invite": return "created an invite" + (m.exp ? ` (expires ${new Date(m.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "");
+    case "invite-revoke": return "revoked an invite";
+    case "join-deny": return `turned down ${UID_RE.test(m.u || "") ? nameOf(s, m.u) + "'s" : "a"} join request`;
     default: return `${clean(m.k, 30)}`;
   }
 }
@@ -2327,6 +2483,7 @@ function govChanged(s) {
   if (SD.s === s) refreshServerSettings();
   if (CS.s === s) refreshChannelSettings();
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry
+  protChanged(s); // protected: join requests, knocks, keys for members who miss them
 }
 function serverGone(s) {
   if (s.gone || !S.servers.has(s.id)) return;
@@ -2343,10 +2500,12 @@ function serverGone(s) {
 async function rosterSync(s) {
   if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rosterBusy || s.rekeyBusy || !S.name) return;
   if (selfRemoved(s)) return; // kicked or banned: leaves instead
+  if (locked(s)) return; // protected, and I don't have its key (yet): nothing I post would count
   const r = s.g.roster.get(s.me), want = myProfile(s), mine = canon(want);
   const nameKey = "hive-roster-name-" + s.id + "-" + s.me, profKey = "hive-roster-prof-" + s.id + "-" + s.me;
   const k = !r || r.left ? "member"
-    : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine) ? "profile" : null;
+    : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine)
+      || (ID.ek && r.ek !== ID.ek) ? "profile" : null; // my ECDH key isn't a per-device choice: it must be the one there
   if (!k) return;
   const sig = k + canon(want);
   if (s.rosterTry && s.rosterTry.sig === sig && Date.now() - s.rosterTry.at < 60000) return;
@@ -2435,6 +2594,15 @@ async function claimFlow(s) {
 function renderGovHead(s, c) {
   const b = $("claimBanner");
   if (b) b.hidden = !(s && s.ready && claimable(s) && isCreator(s) && !store.get("hive-claim-later-" + s.id));
+  // protected server whose current key I don't have
+  let pb = $("protBanner");
+  if (!pb && b) { pb = mkEl("div", { id: "protBanner", class: "banner prot", hidden: true }); b.after(pb); }
+  const st = s && s.ready && locked(s) ? (inRoster(s) ? "waiting" : "outside") : null;
+  if (pb) {
+    pb.hidden = !st;
+    pb.textContent = st === "waiting" ? "🔒 This server's key changed while your Hive couldn't get it. Someone in the server lets you back in automatically as soon as they're online."
+      : st ? "🔒 You don't have this protected server's key: you were removed, or you came in with an old link. Ask someone in it for an invite." : "";
+  }
   const ta = $("text");
   const why = composerBlock(s, c);
   if (ta.disabled !== !!why) ta.disabled = !!why;
@@ -2446,6 +2614,7 @@ function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.
 // why I can't post in channel c right now (the placeholder), or null
 function composerBlock(s, c) {
   if (!s || !c || !s.g || !s.g.secured) return null;
+  if (locked(s)) return "🔒 You don't have this server's current key";
   const to = myTimeout(s);
   if (to) {
     clearTimeout(composerBlock.timer); // unlocks by itself when it runs out
@@ -2494,6 +2663,848 @@ function composerExtras(s, c) {
   draw();
   if (slowLeft(s, c.id)) composerExtras.timer = setInterval(draw, 1000);
 }
+// ---------- protected servers: versioned server keys, a write gate, invites ----------
+// A legacy server's invite link IS its key, forever. A protected server (setup-servers.sql) has:
+//
+// Keys. K_0 is the old key from the secret. Each "key change" (kick, ban, Reset server key) makes a
+//   random K_e (e = key version). Rows sealed with K_e carry "e<n>:" in front of their iv (rows with
+//   a plain iv are version 0). Nobody who was removed before version e gets K_e.
+// Key events, in the settings log but sealed with kx (from the secret: anyone with the secret can
+//   read them, iv prefix "x:"), so a member's other devices and newcomers can find their keys:
+//   {k:"protect", pid, e, epk, w}  owner only, once: from here on the server is protected (e: 0 for a
+//                                  server made protected, 1 for an existing one: its K_0 is in old links)
+//   {k:"keys", e, epk, w, rot?, prev?, admit?}
+//       rot: true  a new version e = current + 1 (needs Kick, Ban or Manage server); prev = K_{e-1}
+//                  sealed with K_e (AAD "hive/prev|<id>|<e>"), so members walk back to older history
+//       else       a grant: version e (the current one) wrapped to more people (anyone who has it);
+//                  admit {u, inv, req} when it let someone in through an invite
+//   w: [{u: uid, iv, ct, m?: 1, o?: 1}]: one wrap per person: AES-GCM with HKDF(ECDH(epk, their ECDH
+//   key), "hive/wrap/v1|<pid>|<uid>"), content {e, k?: K_e, m?: manage token, o?: owner token, s?: secret}.
+//   Wraps are split over several rows (WRAPS_PER_ROW) for big servers.
+// The database (pid = sha256(proof) is the server's id there) only takes rows for pid through hive_post
+//   with the write token (from K_e, so only people who have K_e can post), the knock token (the knock
+//   room only) or an invite's lobby token (its lobby only). After a key change the old token stops
+//   working at once (no grace window: an honest client whose post is refused catches up and sends
+//   again with the new key; a grace window would let the removed person post for that long too).
+//   Rows of a protected server after its protect event only count when they came through pid and are
+//   sealed with the version in force at their row id (or newer): anything a removed member adds under
+//   another server id, or with an old key, is dropped by every client.
+// Moderators (Kick, Ban, Manage server, Manage messages) get a manage token in their wraps (a new one
+//   with every key version): key changes and real message deletes. The owner's wrap carries the owner
+//   token: delete the server, hand ownership over.
+// Invites: <page>#i.<I>. From I: the open token (sha256 = invite id), the blob key and the revoke
+//   token. The database returns the blob {pid, g, n, o} only while the invite is valid (and counts a
+//   use). g (random, one per invite) gives the invite's lobby: room, key and lobby token. The newcomer
+//   posts a signed {k:"join", inv, ek, name} there; any member's app checks it (invite known, not
+//   revoked, not expired at that row, uses left, not banned; manual approval: a moderator decides) and
+//   lets them in: a keys event with admit, and {k:"grant", req, u, epk, w} in the lobby carrying the
+//   secret. Nobody online: the request waits until someone opens Hive.
+// Knocks: an old member without the current key (an older app at the time of the key change) posts a
+//   signed {k:"knock", ek} in the knock room (sealed with kx). Anyone with the key wraps it to them if
+//   they are in the roster, haven't left and aren't banned.
+// Old secret links still open the server, but new people can't read anything after the protect event
+//   or post anything at all: the app tells them to ask for an invite.
+const PROT = { sql: null, probe: null, creating: new Set() }; // sql: setup-servers.sql there? (null: not asked yet)
+const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
+const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;       // gets the manage token
+const KEY_KINDS = new Set(["protect", "keys"]);
+const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
+const WRAPS_PER_ROW = 25;
+const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
+const HEX64 = /^[0-9a-f]{64}$/;
+const B64K = /^[A-Za-z0-9_-]{43}$/;    // 32 bytes
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// the database functions of setup-servers.sql (demo mode: demoServerRpc)
+async function serverRpc(fn, args) {
+  let data, error;
+  if (DEMO) {
+    try { data = await demoServerRpc(fn, args); } catch (e) { error = { message: e.message, code: e.code, hint: e.hint }; }
+  } else {
+    try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
+  }
+  if (error) {
+    const missing = error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message || "");
+    if (missing) PROT.sql = false;
+    const offline = !error.code && /fetch|network/i.test(error.message || "");
+    const e = new Error(missing ? "Server setup needed: setup-servers.sql hasn't been run on this Hive's database yet."
+      : offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
+    e.code = missing ? "setup" : error.code; e.hint = error.hint || "";
+    throw e;
+  }
+  PROT.sql = true;
+  return data;
+}
+const isStale = (e) => !!e && (e.hint === "hive-stale" || /key changed/i.test(e.message || ""));
+// is setup-servers.sql there? (asked once)
+function protAvailable() {
+  if (PROT.sql != null) return Promise.resolve(PROT.sql);
+  if (!PROT.probe) PROT.probe = serverRpc("hive_server_info", { p_server: "0".repeat(64) })
+    .then(() => true, (e) => (e.code === "setup" ? false : null))
+    .then((v) => { PROT.probe = null; if (v != null) PROT.sql = v; return !!v; });
+  return PROT.probe;
+}
+
+// --- my key material for a server: s.ks = {k: {e: b64 K_e}, m: {e: manage token}, o: owner token}
+// ("hive-keys-<id>", in this browser like the server secret). s.ek: e -> AES key (0: the secret's key).
+function protInit(s) {
+  const saved = store.json("hive-keys-" + s.id, null) || {};
+  s.ks = { k: saved.k || {}, m: saved.m || {}, o: saved.o || null };
+  s.ek = new Map([[0, s.key]]);
+  s.prevs = new Map(); s.locked = []; s.wtc = new Map();
+  s.lobbies = new Map(); s.lobbyRooms = new Map(); s.lobbySeen = new Set(); s.lobbyLast = new Map();
+  s.joinReqs = new Map(); s.knocks = new Map(); s.granting = new Set(); s.grantTry = new Map();
+  s.lobCtx = { id: s.pid, nonces: new Map(), lme: null };
+  if (PROT.creating.has(s.id)) s.preProt = true;
+}
+const saveKeys = (s) => store.set("hive-keys-" + s.id, JSON.stringify(s.ks));
+const hasKey = (s, e) => e === 0 || !!s.ks.k[e];
+async function epochKey(s, e) {
+  if (s.ek.has(e)) return s.ek.get(e);
+  const raw = s.ks.k[e];
+  if (!raw) return null;
+  const key = await aesKey(unb64u(raw));
+  s.ek.set(e, key);
+  return key;
+}
+async function learnKey(s, e, b64) {
+  if (!(e >= 1) || s.ks.k[e] || !B64K.test(String(b64))) return false;
+  s.ks.k[e] = b64; saveKeys(s);
+  return true;
+}
+const gated = (s) => !!((s.g && s.g.prot) || s.preProt);
+// the version I seal and post with: the server's current one (or the one I just made)
+function curEpoch(s) { return Math.max(s.g && s.g.prot ? s.g.epoch : 0, s.wEpoch || 0); }
+// protected, but I don't have the current key (removed, or waiting to be let back in)
+const locked = (s) => !!(s && s.g && s.g.prot && !hasKey(s, s.g.epoch));
+async function writeToken(s, e) {
+  if (e === 0) return s.wt0;
+  if (!s.wtc.has(e)) s.wtc.set(e, await hkdfHex(unb64u(s.ks.k[e]), "hive/write/v2"));
+  return s.wtc.get(e);
+}
+function layerOf(iv) {
+  const t = String(iv || "");
+  if (t.startsWith("x:")) return { L: "x", iv: t.slice(2) };
+  const m = /^e(\d{1,6}):(.+)$/.exec(t);
+  return m ? { L: Number(m[1]), iv: m[2] } : { L: 0, iv: t };
+}
+// seal obj for a row: layer "x" (key events), or a key version (default: the current one)
+async function sealRow(s, room, obj, layer = null) {
+  if (layer === "x") { const r = await seal(s.kx, room, obj); return { iv: "x:" + r.iv, ct: r.ct }; }
+  const e = layer ?? curEpoch(s);
+  const key = await epochKey(s, e);
+  if (!key) throw quietError("You don't have this server's current key. Someone in it has to let you in again.");
+  const r = await seal(key, room, obj);
+  return { iv: (e ? "e" + e + ":" : "") + r.iv, ct: r.ct };
+}
+// presence, typing and acks (broadcast, not rows): the current key too; nothing older than the
+// version in force counts in a protected server (a removed member still has the old one)
+async function sealLive(s, aad, obj) {
+  const e = gated(s) ? curEpoch(s) : 0, key = await epochKey(s, e);
+  if (!key) return null;
+  const r = await seal(key, aad, obj);
+  return { iv: (e ? "e" + e + ":" : "") + r.iv, ct: r.ct };
+}
+async function unsealLive(s, aad, iv, ct) {
+  const l = layerOf(iv);
+  if (l.L === "x" || (s.g && s.g.prot && l.L < s.g.epoch)) throw new Error("old key");
+  const key = await epochKey(s, l.L);
+  if (!key) throw new Error("no key");
+  return unseal(key, aad, l.iv, ct);
+}
+// {p, L} | {locked: version} | null (junk)
+async function openRow(s, room, row) {
+  const l = layerOf(row.iv);
+  const key = l.L === "x" ? s.kx : await epochKey(s, l.L);
+  if (!key) return { locked: l.L };
+  try { return { p: await unseal(key, room, l.iv, row.ct), L: l.L }; } catch { return null; }
+}
+// the key version in force at a row id
+function epochAt(g, id) { let e = 0; for (const x of g.epochs) { if (x.at < id) e = x.e; else break; } return e; }
+// may this channel/thread row count? (L: its layer, "plain" for a plain channel's row)
+function rowAllowed(s, row, L) {
+  const g = s.g;
+  if (L === "x") return false;
+  if (!g || !g.prot || Number(row.id) <= g.prot.at) return true;
+  if (row.server !== g.prot.pid) return false;
+  return L === "plain" || L >= epochAt(g, Number(row.id));
+}
+// the settings log's own rule (authorize): key events only in layer x, nothing else there; after the
+// protect event only rows through pid, never sealed with an older version than the one in force
+function protLayerWhy(g, e) {
+  const x = e.ep === "x";
+  if (KEY_KINDS.has(e.m.k) !== x) return "sealed with the wrong key";
+  if (g.prot && e.id > g.prot.at) {
+    if (e.srv !== g.prot.pid) return "not posted through the protected server";
+    if (!x && e.ep < g.epoch) return "sealed with an old server key";
+  }
+  return null;
+}
+// authorize's part for PROT_KINDS (after: signed, not banned, the server has an owner)
+function protWhy(s, g, e, actor) {
+  const m = e.m, k = m.k;
+  if (k === "protect") {
+    if (actor !== g.owner) return "only the owner can protect the server";
+    if (g.prot) return "already protected";
+    if (m.pid !== s.pid || e.srv !== s.pid) return "not this server";
+    return (m.e === 0 || m.e === 1) && Array.isArray(m.w) ? null : "bad key version";
+  }
+  if (!g.prot) return "the server isn't protected";
+  if (k === "keys") {
+    if (!Number.isInteger(m.e) || !Array.isArray(m.w) || typeof m.epk !== "string") return "bad key event";
+    if (m.rot) {
+      if (m.e !== g.epoch + 1) return "not the next key version";
+      return actor === g.owner || (permsIn(g, actor) & MOD_PERMS) ? null : "missing Kick, Ban or Manage server";
+    }
+    if (m.e !== g.epoch) return "not the current key version";
+    const r = g.roster.get(actor);
+    return actor === g.owner || ((g.access.get(actor) ?? -1) >= g.epoch && r && !r.left) ? null : "doesn't have the server key";
+  }
+  if (k === "invite") {
+    if (!(permsIn(g, actor) & P.CREATE_INVITE)) return "missing Create invite";
+    const okExp = m.exp === null || Number.isFinite(m.exp), okMax = m.max === null || (Number.isInteger(m.max) && m.max > 0);
+    return HEX64.test(m.id || "") && B64K.test(m.i || "") && B64K.test(m.g || "") && okExp && okMax && !g.invites.has(m.id) ? null : "bad invite";
+  }
+  if (k === "invite-revoke") {
+    const inv = g.invites.get(m.id);
+    return inv && (inv.by === actor || (permsIn(g, actor) & P.MANAGE_SERVER)) ? null : "can't revoke that invite";
+  }
+  if (k === "join-deny") return permsIn(g, actor) & MOD_PERMS ? null : "missing Kick, Ban or Manage server";
+  return "unknown";
+}
+// applyGov's part for PROT_KINDS
+function applyProt(g, e, actor) {
+  const m = e.m;
+  const noteWraps = () => {
+    for (const w of m.w.slice(0, 5000)) {
+      if (!w || !UID_RE.test(w.u)) continue;
+      g.access.set(w.u, Math.max(g.access.get(w.u) ?? -1, m.e));
+      if (w.m) g.maccess.set(w.u, Math.max(g.maccess.get(w.u) ?? -1, m.e));
+    }
+  };
+  switch (m.k) {
+    case "protect": g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.epochs = [{ e: m.e, at: e.id }]; noteWraps(); break;
+    case "keys": {
+      if (m.rot) { g.epoch = m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id }]; }
+      noteWraps();
+      const a = m.admit;
+      if (a && typeof a === "object" && typeof a.inv === "string" && UID_RE.test(a.u || "")) {
+        g.admits.set(a.inv, new Set([...(g.admits.get(a.inv) || []), a.u]));
+        if (a.req != null) g.reqDone.add(String(a.req));
+      }
+      break;
+    }
+    case "invite": g.invites.set(m.id, { id: m.id, i: m.i, g: m.g, exp: m.exp, max: m.max, by: actor, at: e.at, row: e.id, revoked: false }); break;
+    case "invite-revoke": g.invites.set(m.id, { ...g.invites.get(m.id), revoked: true }); break;
+    case "join-deny": g.reqDone.add(String(m.req)); break;
+  }
+}
+// a row through the gate when the server is protected (directly under s.id when it isn't)
+async function postRow(s, room, iv, ct, token = null) {
+  if (!gated(s) && !token) return s.rawSend(room, iv, ct);
+  const p_token = token || await writeToken(s, curEpoch(s));
+  const r = await serverRpc("hive_post", { p_server: s.pid, p_room: room, p_iv: iv, p_ct: ct, p_token });
+  return { id: Number(r.id), server: s.pid, room, iv, ct, created_at: r.created_at };
+}
+// seal + post one event, again with the newest key when the database says the key changed
+async function sendSealed(s, room, payload, layer = null) {
+  for (let i = 0; ; i++) {
+    const { iv, ct } = layer === "plain" ? { iv: PLAIN_IV, ct: JSON.stringify(payload) } : await sealRow(s, room, payload, layer === "x" ? "x" : null);
+    try { return await s.conn.send(room, iv, ct); }
+    catch (e) {
+      if (!isStale(e) || i >= 3 || !gated(s)) throw e;
+      await sleep(700 * (i + 1));
+      await readMeta(s, true).catch(() => {}); // the new key, if it's for me
+    }
+  }
+}
+// a database call that needs the write token, again after catching up when the key just changed
+async function withWrite(s, fn) {
+  for (let i = 0; ; i++) {
+    try { return await fn(await writeToken(s, curEpoch(s))); }
+    catch (e) { if (!isStale(e) || i >= 2) throw e; await sleep(700 * (i + 1)); await readMeta(s, true).catch(() => {}); }
+  }
+}
+
+// --- wrapping keys to people (ECDH P-256 + HKDF + AES-GCM)
+async function wrapKeyFor(priv, pubB64, u, ctx) {
+  const pub = await crypto.subtle.importKey("raw", unb64u(pubB64), ECDH, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: pub }, priv, 256));
+  return aesKey(await hkdfRaw(shared, "hive/wrap/v1|" + ctx + "|" + u));
+}
+// list: [{u, ek, x: what they get}] -> {epk, w}
+async function makeWraps(ctx, list) {
+  const eph = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
+  const epk = b64u(new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey)));
+  const w = [];
+  for (const r of list) {
+    try {
+      const key = await wrapKeyFor(eph.privateKey, r.ek, r.u, ctx);
+      const b = await seal(key, "hive/wrap|" + ctx + "|" + r.u, r.x);
+      w.push({ u: r.u, iv: b.iv, ct: b.ct, ...(r.x.m ? { m: 1 } : {}), ...(r.x.o ? { o: 1 } : {}) });
+    } catch (e) { console.error("couldn't wrap for", r.u, e); }
+  }
+  return { epk, w };
+}
+async function unwrapFrom(ctx, epk, w) {
+  if (typeof epk !== "string" || !w || typeof w.iv !== "string" || typeof w.ct !== "string") return null;
+  for (const priv of [ID.epriv, ...(ID.eprev || [])]) {
+    if (!priv) continue;
+    try { return await unseal(await wrapKeyFor(priv, epk, w.u, ctx), "hive/wrap|" + ctx + "|" + w.u, w.iv, w.ct); } catch {}
+  }
+  return null;
+}
+// what a key event gives me (whoever sent it: keys only decrypt; who may change what is the replay's
+// business). True when I learned a server key I didn't have.
+async function absorbKeys(s, m, walk = true) {
+  let got = false;
+  if (Number.isInteger(m.e) && m.e >= 0 && Array.isArray(m.w)) {
+    for (const w of m.w.slice(0, 5000)) {
+      if (!w || w.u !== s.me) continue;
+      const x = await unwrapFrom(s.pid, m.epk, w);
+      if (!x || typeof x !== "object") continue;
+      if (x.k && await learnKey(s, m.e, x.k)) got = true;
+      if (typeof x.m === "string" && x.m.length >= 32 && s.ks.m[m.e] !== x.m) { s.ks.m[m.e] = x.m; saveKeys(s); }
+      if (typeof x.o === "string" && x.o.length >= 32 && s.ks.o !== x.o) { s.ks.o = x.o; saveKeys(s); }
+    }
+  }
+  if (m.rot && m.prev && Number.isInteger(m.e) && m.e >= 2) {
+    const list = s.prevs.get(m.e) || [];
+    if (list.length < 5) list.push(m.prev);
+    s.prevs.set(m.e, list);
+  }
+  if (walk && await walkPrev(s)) got = true;
+  return got;
+}
+// older keys from newer ones (a fake prev can't open under the real K_e, so every candidate is tried)
+async function walkPrev(s) {
+  let got = false, more = true;
+  while (more) {
+    more = false;
+    for (const [e, list] of s.prevs) {
+      if (hasKey(s, e - 1) || !hasKey(s, e)) continue;
+      for (const pv of list) {
+        try {
+          const x = await unseal(await epochKey(s, e), "hive/prev|" + s.id + "|" + e, pv.iv, pv.ct);
+          if (x && await learnKey(s, e - 1, x.k)) { got = more = true; break; }
+        } catch {}
+      }
+    }
+  }
+  return got;
+}
+// the first load of the settings log: find my keys before the replay needs them
+async function keyPrepass(s, rows) {
+  for (const r of rows) {
+    if (typeof r.iv !== "string" || !r.iv.startsWith("x:")) continue;
+    let m;
+    try { m = await unseal(s.kx, s.metaRoom, r.iv.slice(2), r.ct); } catch { continue; }
+    if (m && KEY_KINDS.has(m.k)) await absorbKeys(s, m, false);
+  }
+  await walkPrev(s);
+}
+// rows that came before their key: again, now that I may have it (the settings log rebuilt once)
+function holdRow(s, row) { if (s.locked.length < 3000) s.locked.push(row); }
+async function unlockRows(s) {
+  const rows = s.locked.splice(0).sort((a, b) => Number(a.id) - Number(b.id));
+  if (!rows.length) return;
+  s.metaDefer = true;
+  try {
+    for (const r of rows) {
+      const id = String(r.id);
+      if (r.room === s.metaRoom) s.metaSeen.delete(id);
+      else {
+        const chId = s.rooms.get(r.room), b = chId && s.msgs.get(chId);
+        if (b) b.seen.delete(id);
+        const tid = s.thr && s.thr.rooms.get(r.room), t = tid && s.thr.byId.get(tid);
+        if (t) t.box.seen.delete(id);
+      }
+      await handleRow(s, r, false);
+    }
+  } finally { s.metaDefer = false; }
+  if (s.metaDirty) { s.metaDirty = false; await rebuildMeta(s); }
+  if (s.ready && S.current === s.id) { renderSide(); renderHead(); scheduleRender(); }
+  if (s.ready) govChanged(s); // e.g. my roster entry (with my ECDH key) now that I can post again
+}
+// my ECDH key changed (account sync): look for wraps to the new one
+function protRescan(s) {
+  if (!s.metaLog) return;
+  enqueue(s, async () => {
+    let got = false;
+    for (const e of s.metaLog) if (e.ep === "x" && KEY_KINDS.has(e.m.k) && await absorbKeys(s, e.m, false)) got = true;
+    if (await walkPrev(s) || got) await unlockRows(s);
+  });
+}
+
+// --- who gets keys
+// everyone in the roster who hasn't left, isn't banned and has published an ECDH key; and me
+function keyMembers(s) {
+  const g = s.g, out = new Map();
+  if (ID.ek) out.set(s.me, ID.ek); // first: the first row of a key change carries my own wrap, so my next rows count
+  for (const r of g.roster.values()) if (!r.left && !g.bans.has(r.uid) && !g.moved.has(r.uid) && EK_RE.test(r.ek || "") && r.uid !== s.me) out.set(r.uid, r.ek);
+  return out;
+}
+// in the roster without an ECDH key (an older app): left out of key changes until they open a new one
+function keyless(s) { const g = s.g; return [...g.roster.values()].filter((r) => !r.left && !g.bans.has(r.uid) && !g.moved.has(r.uid) && r.uid !== s.me && !EK_RE.test(r.ek || "")); }
+const isModIn = (g, uid) => uid === g.owner || !!(permsIn(g, uid) & MSG_MOD);
+const inRoster = (s, uid = s.me) => { const r = s.g && s.g.roster.get(uid); return !!r && !r.left; };
+// wraps of version e for these people, split over rows; the first row is `first` (protect / rot)
+async function postKeyRows(s, e, list, first) {
+  for (let i = 0; i === 0 || i < list.length; i += WRAPS_PER_ROW) {
+    const { epk, w } = await makeWraps(s.pid, list.slice(i, i + WRAPS_PER_ROW));
+    await sendMeta(s, i === 0 ? { ...first, e, epk, w } : { k: "keys", e, epk, w });
+  }
+}
+const tokenHash = (t) => sha256hex(t);
+
+// A new server key: kick, ban, "Reset server key". The database first (only one change per version
+// wins), then the key event with a wrap for everyone who stays.
+function rotateKey(s) {
+  if (!s.g.prot) return Promise.resolve(0);
+  if (s.rotating) return s.rotating;
+  s.rotating = (async () => {
+    const g = s.g, cur0 = g.epoch, e = cur0 + 1;
+    const auth = s.ks.m[cur0] || s.ks.o;
+    if (!auth) throw new Error("This device doesn't have the server's moderator key (yet). Try again in a moment.");
+    if (e >= 2 && !hasKey(s, cur0)) throw new Error("You don't have the current server key.");
+    const K = b64u(crypto.getRandomValues(new Uint8Array(32))), M = rand(32);
+    s.ks.k[e] = K; s.ks.m[e] = M; saveKeys(s); // first, so a crash can't lose the key the database already wants
+    try {
+      await serverRpc("hive_server_rotate", { p_server: s.pid, p_auth: auth, p_epoch: e, p_write_hash: await tokenHash(await writeToken(s, e)), p_manage_hash: await tokenHash(M) });
+    } catch (err) { delete s.ks.k[e]; delete s.ks.m[e]; s.wtc.delete(e); s.ek.delete(e); saveKeys(s); throw err; }
+    s.wEpoch = e;
+    const list = [...keyMembers(s)].map(([u, ek]) => ({ u, ek, x: { e, k: K, ...(isModIn(g, u) ? { m: M } : {}) } }));
+    const prev = e >= 2 ? await seal(await epochKey(s, e), "hive/prev|" + s.id + "|" + e, { k: s.ks.k[cur0] }) : null;
+    await postKeyRows(s, e, list, { k: "keys", rot: true, ...(prev ? { prev } : {}) });
+    return list.length;
+  })().finally(() => { s.rotating = null; });
+  return s.rotating;
+}
+
+// Turns an owned server into a protected one (the owner): registers it, version 1 for everyone in
+// the roster with an ECDH key. Keys are kept first, so a retry after a failure uses the same ones.
+async function protectServer(s) {
+  const g = s.g;
+  if (!isOwner(s) || g.prot) return;
+  if (!(await protAvailable())) return toast("Server setup needed: run setup-servers.sql in Supabase first");
+  const without = keyless(s);
+  const ok = await confirmBox({
+    title: `Protect ${s.name}?`,
+    text: "Kicks and bans become real: a new server key goes to everyone else, and the database refuses posts without it. Instead of the one secret link you get invites that expire, can be revoked and have a use limit. The old invite link stops working for new people (anyone who already had it can still read what was posted before now)."
+      + (without.length ? `\n\n⚠ ${without.length} member${without.length === 1 ? " uses" : "s use"} an older Hive and won't get the new key until they open the new version: ${without.map((r) => r.name).slice(0, 20).join(", ")}${without.length > 20 ? ", …" : ""}. Anyone in the server lets them in then, automatically.` : ""),
+    ok: "Protect server",
+  });
+  if (!ok) return;
+  try {
+    if (!s.ks.k[1] || !s.ks.m[1] || !s.ks.o) { s.ks.k[1] = b64u(crypto.getRandomValues(new Uint8Array(32))); s.ks.m[1] = rand(32); s.ks.o = rand(32); saveKeys(s); }
+    await serverRpc("hive_server_register", {
+      p_proof: s.proof, p_epoch: 1, p_write_hash: await tokenHash(await writeToken(s, 1)), p_manage_hash: await tokenHash(s.ks.m[1]),
+      p_owner_hash: await tokenHash(s.ks.o), p_knock_room: s.knockRoom, p_knock_hash: await tokenHash(s.knockToken),
+    });
+    s.preProt = true; s.wEpoch = 1;
+    try {
+      const list = [...keyMembers(s)].map(([u, ek]) => ({ u, ek, x: { e: 1, k: s.ks.k[1], ...(isModIn(g, u) ? { m: s.ks.m[1] } : {}), ...(u === s.me ? { o: s.ks.o } : {}) } }));
+      await postKeyRows(s, 1, list, { k: "protect", pid: s.pid });
+    } finally { s.preProt = false; }
+    toast(s.g.prot ? `${s.name} is protected now. Make invites in Server settings → Invites` : "That didn't go through");
+  } catch (e) { console.error(e); toast("Couldn't protect the server: " + e.message); }
+  if (SD.s === s) renderServerSettings();
+}
+
+// --- invites
+const INV_EXP = [[1800, "30 minutes"], [3600, "1 hour"], [21600, "6 hours"], [43200, "12 hours"], [86400, "1 day"], [604800, "7 days"], [0, "Never"]];
+const INV_MAX = [[0, "No limit"], [1, "1 use"], [5, "5 uses"], [10, "10 uses"], [25, "25 uses"], [50, "50 uses"], [100, "100 uses"]];
+async function inviteKeys(raw) {
+  const open = await hkdfHex(raw, "hive/invite/open/v1");
+  return { open, id: await sha256hex(open), key: await aesKey(await hkdfRaw(raw, "hive/invite/key/v1")), revoke: await hkdfHex(raw, "hive/invite/revoke/v1") };
+}
+async function lobbyKeys(raw) {
+  return { room: await hkdfHex(raw, "hive/lobby/room/v1"), key: await aesKey(await hkdfRaw(raw, "hive/lobby/key/v1")), token: await hkdfHex(raw, "hive/lobby/write/v1") };
+}
+const inviteLink = (I) => location.origin + location.pathname + "#i." + I;
+function inviteFrom(text) {
+  const t = String(text || "").trim(), at = t.lastIndexOf("#i.");
+  const I = at >= 0 ? t.slice(at + 3) : t.startsWith("i.") ? t.slice(2) : "";
+  try { return unb64u(I).length === 32 ? I : null; } catch { return null; }
+}
+// exp: seconds (0 = never), max: uses (0 = no limit). Returns the link.
+async function createInvite(s, exp, max) {
+  if (locked(s)) throw new Error("You don't have this server's current key");
+  const I = crypto.getRandomValues(new Uint8Array(32)), G = crypto.getRandomValues(new Uint8Array(32));
+  const ik = await inviteKeys(I), lob = await lobbyKeys(G);
+  const blob = await seal(ik.key, "hive/invite/" + ik.id, { v: 1, pid: s.pid, g: b64u(G), n: s.name, o: s.g.owner });
+  await withWrite(s, async (wt) => serverRpc("hive_invite_create", {
+    p_server: s.pid, p_token: wt, p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: await tokenHash(lob.token),
+    p_revoke_hash: await tokenHash(ik.revoke), p_expires_in: exp || null, p_max_uses: max || null,
+  }));
+  await sendMeta(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null });
+  return inviteLink(b64u(I));
+}
+async function revokeInvite(s, inv) {
+  const ik = await inviteKeys(unb64u(inv.i));
+  await serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: ik.revoke });
+  await sendMeta(s, { k: "invite-revoke", id: inv.id });
+}
+// the copy-invite buttons: a legacy server's secret link, or a new 7-day invite
+async function copyInvite(s) {
+  if (!gated(s)) return copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately");
+  try { copy(await createInvite(s, 604800, 0), "Invite link copied: it works for 7 days (more options in Server settings → Invites)"); }
+  catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
+}
+// a lobby per invite: rows there are join requests and grants
+async function deriveLobbies(s) {
+  for (const inv of s.g.invites.values()) {
+    if (s.lobbies.has(inv.id) || !B64K.test(inv.g)) continue;
+    const lob = await lobbyKeys(unb64u(inv.g));
+    s.lobbies.set(inv.id, lob); s.lobbyRooms.set(lob.room, inv.id);
+  }
+}
+// lobby and knock rooms: every row since the last look (requests wait there while nobody is online)
+async function lobbyCatchUp(s) {
+  if (!s.g.prot || s.lobbyBusy || !S.servers.has(s.id)) return;
+  s.lobbyBusy = true;
+  try {
+    await deriveLobbies(s);
+    const rooms = [s.knockRoom];
+    for (const inv of s.g.invites.values()) if (!inv.revoked && (!inv.exp || inv.exp > Date.now() - 7 * 864e5) && s.lobbies.has(inv.id)) rooms.push(s.lobbies.get(inv.id).room);
+    for (const room of rooms) s.lobbyLast.set(room, (await readForward(s, room, s.lobbyLast.get(room) || 0, false)).last);
+  } catch (e) { console.error(e); } finally { s.lobbyBusy = false; }
+}
+// handleRow's hook for knock and lobby rooms
+async function lobbyRow(s, row) {
+  const id = String(row.id);
+  if (s.lobbySeen.has(id)) return;
+  s.lobbySeen.add(id);
+  if (!s.g.prot || row.server !== s.pid) return;
+  let p;
+  if (row.room === s.knockRoom) {
+    const l = layerOf(row.iv);
+    if (l.L !== "x") return;
+    try { p = await unseal(s.kx, s.knockRoom, l.iv, row.ct); } catch { return; }
+    const ver = await verifyEvent(s.lobCtx, row, p);
+    if (!ver.ok || p.k !== "knock" || !EK_RE.test(p.ek || "")) return;
+    s.knocks.set(ver.uid, { uid: ver.uid, ek: p.ek, row: Number(row.id), at: row.created_at });
+  } else {
+    const invId = s.lobbyRooms.get(row.room), lob = invId && s.lobbies.get(invId);
+    if (!lob) return;
+    try { p = await unseal(lob.key, row.room, row.iv, row.ct); } catch { return; }
+    const ver = await verifyEvent(s.lobCtx, row, p);
+    if (!ver.ok || p.k !== "join" || p.inv !== invId || !EK_RE.test(p.ek || "")) return;
+    s.joinReqs.set(id, { req: id, uid: ver.uid, ek: p.ek, n: clean(p.name, 30) || "someone", inv: invId, at: row.created_at });
+  }
+  protSoon(s);
+}
+// may this join request get in? null, or why not
+function joinWhy(s, r) {
+  const g = s.g, inv = g.invites.get(r.inv), admitted = g.admits.get(r.inv);
+  if (!inv) return "unknown invite";
+  if (inv.revoked) return "the invite was revoked";
+  if (inv.exp && Date.parse(r.at) > inv.exp) return "the invite had expired";
+  if (inv.max && admitted && admitted.size >= inv.max && !admitted.has(r.uid)) return "the invite was used up";
+  if (g.bans.has(r.uid)) return "banned";
+  if (g.moved.has(r.uid)) return "an old key of someone";
+  return null;
+}
+// join requests nobody has answered yet
+function openJoins(s) { return [...s.joinReqs.values()].filter((r) => !s.g.reqDone.has(r.req) && !(inRoster(s, r.uid) && (s.g.access.get(r.uid) ?? -1) >= s.g.epoch)); }
+// let a newcomer in: version e for them in the settings log, the secret for them in the lobby
+async function grantJoin(s, r) {
+  if (s.granting.has(r.req)) return;
+  s.granting.add(r.req);
+  try {
+    const e = s.g.epoch;
+    const { epk, w } = await makeWraps(s.pid, [{ u: r.uid, ek: r.ek, x: { e, ...(e ? { k: s.ks.k[e] } : {}) } }]);
+    await sendMeta(s, { k: "keys", e, epk, w, admit: { u: r.uid, inv: r.inv, req: r.req } });
+    const lob = s.lobbies.get(r.inv);
+    const gw = await makeWraps(s.pid, [{ u: r.uid, ek: r.ek, x: { s: s.secret } }]);
+    const body = await signEvent(s.lobCtx, lob.room, { k: "grant", req: r.req, u: r.uid, epk: gw.epk, w: gw.w, n: S.name });
+    const sealed = await seal(lob.key, lob.room, body);
+    await postRow(s, lob.room, sealed.iv, sealed.ct);
+  } finally { s.granting.delete(r.req); }
+}
+// a version-e wrap for someone already in (knock, missed by a key change, new moderator)
+async function grantMember(s, uid, ek, withManage) {
+  const e = s.g.epoch, M = withManage ? s.ks.m[e] : null;
+  const { epk, w } = await makeWraps(s.pid, [{ u: uid, ek, x: { e, ...(e ? { k: s.ks.k[e] } : {}), ...(M ? { m: M } : {}) } }]);
+  await sendMeta(s, { k: "keys", e, epk, w });
+}
+// who answers: the online key holder with the lowest uid goes first; everyone else waits a while
+// (so two apps rarely answer the same request, and a request still gets answered if that one is gone)
+function firstHelper(s) {
+  const g = s.g;
+  const here = s.members.map((m) => m.s).filter((u) => UID_RE.test(u) && inRoster(s, u) && (g.access.get(u) ?? -1) >= g.epoch);
+  return here.sort()[0] || null;
+}
+function protSoon(s, ms = null) {
+  clearTimeout(s.protTimer);
+  s.protTimer = setTimeout(() => protTick(s).catch((e) => console.error(e)), ms ?? (firstHelper(s) === s.me ? 400 : 5000 + Math.random() * 4000));
+}
+async function protTick(s) {
+  if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.prot) return;
+  if (locked(s)) return knockMaybe(s);
+  const g = s.g, tried = (k) => { const t = s.grantTry.get(k); if (t && Date.now() - t < 60000) return true; s.grantTry.set(k, Date.now()); return false; };
+  await deriveLobbies(s);
+  for (const r of openJoins(s)) {
+    if (joinWhy(s, r) || g.approval === "manual" || tried("j" + r.req)) continue;
+    await grantJoin(s, r).catch((e) => console.error(e));
+  }
+  const members = keyMembers(s);
+  for (const k of s.knocks.values()) if (inRoster(s, k.uid) && !g.bans.has(k.uid) && !g.moved.has(k.uid) && (g.access.get(k.uid) ?? -1) < g.epoch && !members.has(k.uid)) members.set(k.uid, k.ek);
+  for (const [uid, ek] of members) {
+    if (uid === s.me || g.bans.has(uid)) continue;
+    const knock = s.knocks.get(uid);
+    const needKey = (g.access.get(uid) ?? -1) < g.epoch, needM = isModIn(g, uid) && (g.maccess.get(uid) ?? -1) < g.epoch && !!s.ks.m[g.epoch];
+    if ((!needKey && !needM) || tried("m" + uid + "." + g.epoch + "." + needM)) continue;
+    await grantMember(s, uid, knock && needKey ? knock.ek : ek, needM).catch((e) => console.error(e));
+  }
+  if (SD.s === s && SD.tab === "invites") refreshServerSettings();
+}
+// I'm in the roster but without the current key: ask in the knock room (again after 10 minutes)
+async function knockMaybe(s) {
+  if (!locked(s) || !inRoster(s) || s.g.bans.has(s.me) || !ID.ek) return;
+  const k = "hive-knock-" + s.id + "-" + s.g.epoch;
+  if (Date.now() - (Number(store.get(k)) || 0) < 600000) return;
+  store.set(k, String(Date.now()));
+  try {
+    const body = await signEvent(s.lobCtx, s.knockRoom, { k: "knock", ek: ID.ek, n: S.name });
+    const { iv, ct } = await seal(s.kx, s.knockRoom, body);
+    await postRow(s, s.knockRoom, "x:" + iv, ct, s.knockToken);
+  } catch (e) { console.error(e); store.del(k); }
+}
+// govAfterLoad's hook: is it deleted in the database? then the lobbies and my keys
+async function protAfterLoad(s) {
+  if (await protAvailable()) {
+    try {
+      s.dbInfo = await serverRpc("hive_server_info", { p_server: s.pid });
+      if (s.dbInfo.registered && s.dbInfo.deleted) { serverGone(s); return; }
+    } catch (e) { console.error(e); }
+  }
+  if (s.g.prot) lobbyCatchUp(s).then(() => protSoon(s));
+}
+// govChanged's hook
+function protChanged(s) {
+  if (!s.g.prot) return;
+  if (s.trackedE !== curEpoch(s)) { s.trackedE = curEpoch(s); trackMe(s); } // presence under the new key
+  if (s.g.invites.size > s.lobbies.size) setTimeout(() => lobbyCatchUp(s), 0);
+  protSoon(s);
+}
+
+// --- the newcomer's side: pending joins ("hive-joins": [{pid, g, inv, n, at}]) and their lobbies
+const JOINS = new Map(); // pid -> {j, lob, conn, timer}
+const pendingJoins = () => store.json("hive-joins", []).filter((j) => j && HEX64.test(j.pid) && B64K.test(j.g));
+function savePendingJoins(list) { store.set("hive-joins", JSON.stringify(list.slice(-20))); renderRail(); }
+async function joinInvite(I) {
+  clearHash();
+  if (!(await ensureName())) return;
+  const ik = await inviteKeys(unb64u(I));
+  let res, b;
+  try { res = await serverRpc("hive_invite_open", { p_token: ik.open }); }
+  catch (e) { return confirmBox({ title: "Can't join", text: e.code === "setup" ? "This Hive isn't set up for invites yet (setup-servers.sql)." : e.message, ok: "OK" }); }
+  try { b = await unseal(ik.key, "hive/invite/" + ik.id, res.iv, res.ct); } catch { return toast("This invite is damaged"); }
+  if (!b || b.pid !== res.server || !B64K.test(b.g || "")) return toast("This invite is damaged");
+  const known = [...S.servers.values()].find((x) => x.pid === b.pid);
+  if (known && !locked(known)) { toast(`You're already in ${known.name}`); return openServer(known.id); }
+  const j = { pid: b.pid, g: b.g, inv: ik.id, n: clean(b.n, 60) || "Server", at: Date.now() };
+  savePendingJoins([...pendingJoins().filter((x) => x.pid !== j.pid), j]);
+  await startJoin(j, true);
+}
+async function startJoin(j, show = false) {
+  if (JOINS.has(j.pid)) { if (show) joinDialog(j); return; }
+  const lob = await lobbyKeys(unb64u(j.g));
+  const st = { j, lob, sent: false, done: false };
+  JOINS.set(j.pid, st);
+  const h = { row: (row) => joinRow(st, row), presence() {}, typing() {}, ack() {}, status(x) { if (x === "SUBSCRIBED") joinPoll(st); } };
+  st.conn = DEMO ? demoConn(j.pid, rand(9), h) : supabaseConn(j.pid, rand(9), h);
+  st.timer = setInterval(() => joinPoll(st), 15000);
+  renderRail();
+  if (show) joinDialog(j);
+  await joinPoll(st);
+  if (!st.sent && !st.done) {
+    try {
+      const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: ID.ek, name: S.name });
+      const { iv, ct } = await seal(lob.key, lob.room, body);
+      await serverRpc("hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token });
+      st.sent = true;
+    } catch (e) { console.error(e); toast("Couldn't ask to join: " + e.message); }
+  }
+}
+async function joinPoll(st) {
+  if (st.done || st.polling) return;
+  st.polling = true;
+  try { for (const row of await st.conn.history(st.lob.room, {})) await joinRow(st, row); }
+  catch (e) { console.error(e); } finally { st.polling = false; }
+}
+async function joinRow(st, row) {
+  if (st.done || row.room !== st.lob.room) return;
+  let p;
+  try { p = await unseal(st.lob.key, row.room, row.iv, row.ct); } catch { return; }
+  if (!p || typeof p !== "object") return;
+  if (p.k === "join" && p.s === ID.uid) { st.sent = true; return; }
+  if (p.k !== "grant" || p.u !== ID.uid || !Array.isArray(p.w)) return;
+  for (const w of p.w) {
+    if (!w || w.u !== ID.uid) continue;
+    const x = await unwrapFrom(st.j.pid, p.epk, w);
+    const secret = x && typeof x.s === "string" ? secretFrom(x.s) : null;
+    if (!secret || (await deriveServer(secret)).pid !== st.j.pid) continue; // only the real server's secret
+    return finishJoin(st, secret);
+  }
+}
+async function finishJoin(st, secret) {
+  if (st.done) return;
+  st.done = true;
+  stopJoin(st.j.pid);
+  const dlg = $("dlgJoinWait");
+  if (dlg && dlg.open) dlg.close();
+  await joinSecret(secret, true);
+  toast(`You're in ${st.j.n}!`);
+}
+function stopJoin(pid) {
+  const st = JOINS.get(pid);
+  if (st) { st.done = true; clearInterval(st.timer); try { st.conn.close(); } catch {} JOINS.delete(pid); }
+  savePendingJoins(pendingJoins().filter((x) => x.pid !== pid));
+}
+function joinDialog(j) {
+  let dlg = $("dlgJoinWait");
+  if (!dlg) { dlg = mkEl("dialog", { id: "dlgJoinWait", class: "join-wait" }); document.body.append(dlg); }
+  dlg.textContent = "";
+  dlg.append(mkEl("h3", { text: `Joining ${j.n}` }),
+    mkEl("p", { class: "join-spin", text: "⏳ Waiting for someone in the server to let you in." }),
+    mkEl("p", { class: "muted", text: "Any member's Hive does it automatically while it's open (unless the server approves joins by hand). You can close this: Hive keeps asking in the background, and the server shows up as soon as you're in." }),
+    mkEl("div", { class: "row end" },
+      mkEl("button", { type: "button", class: "ghost", text: "Cancel request", onclick: () => { stopJoin(j.pid); dlg.close(); toast("Join request cancelled"); } }),
+      mkEl("button", { type: "button", class: "primary", text: "OK", onclick: () => dlg.close() })));
+  if (!dlg.open) dlg.showModal();
+}
+
+// --- real deletes and ownership with the database's tokens
+async function realDelete(s, m) {
+  const auth = s.ks.m[s.g.epoch] || s.ks.o;
+  if (!s.g.prot || !auth || !iCan(s, P.MANAGE_MESSAGES, m.th ? null : s.current)) return 0;
+  const ids = [m.id, ...(m.fxRows || [])].filter((x) => /^\d+$/.test(String(x))).map(Number).slice(0, 500);
+  if (!ids.length) return 0;
+  const r = await serverRpc("hive_messages_delete", { p_server: s.pid, p_auth: auth, p_ids: ids });
+  return r.deleted || 0;
+}
+// ownership in a protected server: a new owner token, wrapped to the new owner before the transfer
+async function protTransfer(s, uid) {
+  const r = s.g.roster.get(uid);
+  if (!s.ks.o) throw new Error("This device doesn't have the owner key of this server.");
+  if (!r || !EK_RE.test(r.ek || "")) throw new Error(`${nameOf(s, uid)} needs to open the new version of Hive first.`);
+  const O = rand(32), e = s.g.epoch;
+  await serverRpc("hive_server_set_owner", { p_server: s.pid, p_owner: s.ks.o, p_owner_hash: await tokenHash(O) });
+  const { epk, w } = await makeWraps(s.pid, [{ u: uid, ek: r.ek, x: { e, ...(e ? { k: s.ks.k[e] } : {}), o: O, ...(s.ks.m[e] ? { m: s.ks.m[e] } : {}) } }]);
+  await sendMeta(s, { k: "keys", e, epk, w });
+  s.ks.o = null; saveKeys(s);
+}
+
+// Demo stand-in for setup-servers.sql: the same functions, checks and messages, over localStorage
+// ("hive-demo-srv", shared by every demo tab, like the database). Not secure, only for trying it out.
+function demoDb() { const d = store.json("hive-demo-srv", null) || {}; d.servers ||= {}; d.invites ||= {}; return d; }
+async function demoServerRpc(fn, a) {
+  await sleep(40);
+  const db = demoDb(), save = () => store.set("hive-demo-srv", JSON.stringify(db));
+  const raise = (msg, hint) => { const e = new Error(msg); e.code = "P0001"; if (hint) e.hint = hint; throw e; };
+  const hex64 = (x, what) => { if (typeof x !== "string" || !HEX64.test(x)) raise(`Bad ${what}. This needs the newest version of Hive, please reload the page.`); };
+  const H = (t) => sha256hex(String(t ?? ""));
+  const srv = (id) => { const v = db.servers[id]; if (!v) raise("This server isn't protected (or doesn't exist)."); if (v.deleted_at) raise("This server was deleted by its owner."); return v; };
+  const mayManage = async (v, t) => { const h = await H(t); return h === v.manage_hash || h === v.owner_hash; };
+  const now = Date.now(), iso = (ms) => (ms ? new Date(ms).toISOString() : null);
+  switch (fn) {
+    case "hive_server_info": { const v = db.servers[a.p_server]; return v ? { registered: true, epoch: v.epoch, deleted: !!v.deleted_at } : { registered: false }; }
+    case "hive_server_register": {
+      hex64(a.p_proof, "proof");
+      for (const k of ["p_write_hash", "p_manage_hash", "p_owner_hash", "p_knock_room", "p_knock_hash"]) hex64(a[k], k.slice(2).replace("_", " "));
+      if (a.p_epoch !== 0 && a.p_epoch !== 1) raise("Bad key version.");
+      const id = await H(a.p_proof), v = db.servers[id];
+      if (v) { if (!v.deleted_at && v.owner_hash === a.p_owner_hash && v.write_hash === a.p_write_hash) return { id, epoch: v.epoch }; raise("This server is already protected."); }
+      db.servers[id] = { epoch: a.p_epoch, write_hash: a.p_write_hash, manage_hash: a.p_manage_hash, owner_hash: a.p_owner_hash, knock_room: a.p_knock_room, knock_hash: a.p_knock_hash, created_at: now, deleted_at: null };
+      save(); return { id, epoch: a.p_epoch };
+    }
+    case "hive_post": {
+      hex64(a.p_server, "server id"); hex64(a.p_room, "room id");
+      const v = db.servers[a.p_server];
+      if (!v) raise("This server isn't protected (or doesn't exist).");
+      if (v.deleted_at) raise("This server was deleted by its owner.");
+      const h = await H(a.p_token);
+      const ok = h === v.write_hash || (a.p_room === v.knock_room && h === v.knock_hash)
+        || Object.values(db.invites).some((i) => i.server === a.p_server && i.lobby_room === a.p_room && i.lobby_hash === h && !i.revoked && (!i.expires_at || i.expires_at > now));
+      if (!ok) raise("The server key changed, or you are no longer in this server.", "hive-stale");
+      const row = demoInsert(a.p_server, a.p_room, a.p_iv, a.p_ct, false);
+      return { id: row.id, created_at: row.created_at };
+    }
+    case "hive_server_rotate": {
+      const v = srv(a.p_server); hex64(a.p_write_hash, "write hash"); hex64(a.p_manage_hash, "manage hash");
+      if (!(await mayManage(v, a.p_auth))) raise("You don't have the moderator key of this server.");
+      if (a.p_epoch !== v.epoch + 1) raise("Someone else changed the server key just now. Please try again.", "hive-epoch");
+      Object.assign(v, { epoch: a.p_epoch, write_hash: a.p_write_hash, manage_hash: a.p_manage_hash, rotated_at: now });
+      save(); return { epoch: a.p_epoch };
+    }
+    case "hive_server_set_manage": {
+      const v = srv(a.p_server); hex64(a.p_manage_hash, "manage hash");
+      if (!(await mayManage(v, a.p_auth))) raise("You don't have the moderator key of this server.");
+      v.manage_hash = a.p_manage_hash; save(); return { ok: true };
+    }
+    case "hive_server_set_owner": {
+      const v = srv(a.p_server); hex64(a.p_owner_hash, "owner hash");
+      if ((await H(a.p_owner)) !== v.owner_hash) raise("Only the owner can do that.");
+      v.owner_hash = a.p_owner_hash; save(); return { ok: true };
+    }
+    case "hive_server_delete": {
+      const v = srv(a.p_server);
+      if ((await H(a.p_owner)) !== v.owner_hash) raise("Only the owner can delete the server.");
+      const n = demoRows(a.p_server).length;
+      store.set("hive-demo-rows-" + a.p_server, "[]");
+      for (const [id, i] of Object.entries(db.invites)) if (i.server === a.p_server) delete db.invites[id];
+      v.deleted_at = now; save(); return { deleted: n };
+    }
+    case "hive_messages_delete": {
+      const v = srv(a.p_server);
+      if (!(await mayManage(v, a.p_auth))) raise("You don't have the moderator key of this server.");
+      const ids = new Set((a.p_ids || []).map(Number));
+      if (ids.size > 500) raise("Too many messages at once (500 at most).");
+      const all = demoRows(a.p_server), keep = all.filter((r) => !ids.has(r.id));
+      store.set("hive-demo-rows-" + a.p_server, JSON.stringify(keep));
+      return { deleted: all.length - keep.length };
+    }
+    case "hive_invite_create": {
+      const v = srv(a.p_server);
+      if ((await H(a.p_token)) !== v.write_hash) raise("The server key changed, or you are no longer in this server.", "hive-stale");
+      for (const k of ["p_id", "p_lobby_room", "p_lobby_hash", "p_revoke_hash"]) hex64(a[k], k.slice(2).replace("_", " "));
+      if (typeof a.p_iv !== "string" || a.p_iv.length < 8 || a.p_iv.length > 32 || typeof a.p_ct !== "string" || !a.p_ct.length || a.p_ct.length > 4000) raise("Bad invite.");
+      if (a.p_expires_in != null && !(a.p_expires_in >= 60 && a.p_expires_in <= 30 * 86400)) raise("Invites expire after 1 minute to 30 days, or never.");
+      if (a.p_max_uses != null && !(a.p_max_uses >= 1 && a.p_max_uses <= 1000)) raise("Invites can be used 1 to 1000 times, or without a limit.");
+      if (db.invites[a.p_id]) raise("That invite exists already.");
+      const exp = a.p_expires_in ? now + a.p_expires_in * 1000 : null;
+      db.invites[a.p_id] = { server: a.p_server, blob_iv: a.p_iv, blob_ct: a.p_ct, lobby_room: a.p_lobby_room, lobby_hash: a.p_lobby_hash, revoke_hash: a.p_revoke_hash, expires_at: exp, max_uses: a.p_max_uses ?? null, uses: 0, revoked: false, created_at: now };
+      save(); return { id: a.p_id, expires_at: iso(exp) };
+    }
+    case "hive_invite_open": {
+      const id = await H(a.p_token), i = db.invites[id];
+      if (!i) raise("This invite link doesn't work. It may be mistyped, or it was deleted with its server.");
+      if ((db.servers[i.server] || {}).deleted_at) raise("This server was deleted by its owner.");
+      if (i.revoked) raise("This invite was revoked.");
+      if (i.expires_at && i.expires_at <= now) raise("This invite has expired.");
+      if (i.max_uses && i.uses >= i.max_uses) raise("This invite has been used up.");
+      i.uses++; save();
+      return { server: i.server, iv: i.blob_iv, ct: i.blob_ct };
+    }
+    case "hive_invite_revoke": {
+      const i = db.invites[a.p_id];
+      if (!i) raise("Unknown invite.");
+      if ((await H(a.p_auth)) !== i.revoke_hash && !(await mayManage(db.servers[i.server], a.p_auth))) raise("You can't revoke this invite.");
+      i.revoked = true; save(); return { ok: true };
+    }
+    case "hive_invite_list": {
+      const v = db.servers[a.p_server];
+      if (!v || v.deleted_at) raise("This server isn't protected (or doesn't exist).");
+      if ((await H(a.p_token)) !== v.write_hash) raise("The server key changed, or you are no longer in this server.", "hive-stale");
+      return Object.entries(db.invites).filter(([, i]) => i.server === a.p_server).sort((x, y) => y[1].created_at - x[1].created_at)
+        .map(([id, i]) => ({ id, uses: i.uses, max_uses: i.max_uses, expires_at: iso(i.expires_at), revoked: i.revoked, created_at: iso(i.created_at) }));
+    }
+  }
+  const e = new Error("Could not find the function public." + fn); e.code = "PGRST202"; throw e;
+}
+
 // ---------- welcome screen, rules, self-assignable roles ----------
 const rulesOkKey = (s) => "hive-rules-ok-" + s.id;
 function needsWelcome(s) {
@@ -2745,6 +3756,7 @@ function srvOverview(s, el) {
       mkEl("button", { type: "button", class: "danger-fill", text: "Delete server…", onclick: () => deleteServerFlow(s) })));
   }
   el.append(own);
+  el.append(protCard(s));
   el.append(srvCard("Your identity", mkEl("p", { class: "muted", text: "Everything you send is signed with a key that lives in this browser. Others see you as:" }),
     mkEl("div", { class: "srv-owner" }, memberAvatar(S.name || "?", s.me), mkEl("b", { text: S.name || "you" }), mkEl("span", { class: "uid", text: uidTag(s.me) })),
     mkEl("p", { class: "muted", text: "Safety number: " + safetyNumber(s.me) })));
@@ -2767,6 +3779,14 @@ function inviteCard(href) {
   let u;
   try { u = new URL(href); } catch { return null; }
   if (u.origin + u.pathname !== pageBase()) return null;
+  const inv = inviteFrom(u.hash); // a protected server's invite: what's behind it shows after joining
+  if (inv) {
+    return mkEl("span", { class: "invite-card", title: "An invite to a protected Hive server" },
+      mkEl("span", { class: "inv-row" }, mkEl("div", { class: "inv-icon", text: "🛡" }), mkEl("span", { class: "inv-text" },
+        mkEl("small", { text: "You've been invited to a Hive server" }), mkEl("b", { text: "Protected server" }),
+        mkEl("small", { class: "muted", text: "Someone in it lets you in once you ask." })),
+        mkEl("button", { type: "button", class: "primary", text: "Join", onclick: (e) => { e.preventDefault(); e.stopPropagation(); joinInvite(inv); } })));
+  }
   const secret = u.hash.length > 1 ? secretFrom(u.hash) : null;
   if (!secret) return null;
   const s = [...S.servers.values()].find((x) => x.secret === secret);
@@ -2927,12 +3947,125 @@ async function setOverride(s, c, t, tid, a, d) {
   renderChannelSettings();
 }
 
+// Overview: protected or not, and the way there
+function protCard(s) {
+  const g = s.g, card = srvCard("Protection");
+  if (g.prot) {
+    const mod = isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER);
+    const waiting = [...keyMembers(s).keys()].filter((u) => u !== s.me && (g.access.get(u) ?? -1) < g.epoch);
+    const without = keyless(s);
+    card.append(mkEl("p", { text: `🛡 Protected server · key version ${g.epoch}` }),
+      mkEl("p", { class: "muted", text: "Kicks and bans are real here: the server key changes, the removed person can't read anything new, and the database refuses their posts. People join with invites that expire or can be revoked. What someone already read before they were removed, they keep." }));
+    if (waiting.length || without.length) card.append(mkEl("p", { class: "muted", text: [waiting.length && `Waiting for the current key: ${waiting.map((u) => nameOf(s, u)).join(", ")} (anyone online gives it to them).`, without.length && `On an older Hive, no key until they update: ${without.map((r) => r.name).join(", ")}.`].filter(Boolean).join(" ") }));
+    if (locked(s)) card.append(mkEl("p", { class: "muted", text: "🔒 This device doesn't have the current key." }));
+    else if (mod) card.append(mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: "Reset server key…", onclick: async () => {
+      if (!(await confirmBox({ title: "Reset the server key?", text: "Everyone in the server gets a new key; anyone who still has the old one (someone you removed, a device you lost) can't read or post anything new. Useful after taking moderator roles away, too.", ok: "Reset key" }))) return;
+      try { const n = await rotateKey(s); toast(`New server key (version ${s.g.epoch}) for ${n} ${n === 1 ? "person" : "people"}`); } catch (e) { console.error(e); toast("Couldn't change the key: " + e.message); }
+      if (SD.s === s) renderServerSettings();
+    } })));
+    return card;
+  }
+  if (PROT.sql === false) {
+    card.append(mkEl("p", { class: "muted", text: "Server setup needed: protected servers (invites that expire, real kicks and bans) need setup-servers.sql in this Hive's database." }));
+    return card;
+  }
+  if (PROT.sql == null) protAvailable().then(() => { if (SD.s === s) refreshServerSettings(); });
+  card.append(mkEl("p", { class: "muted", text: "Not protected: the invite link is the key. Anyone who ever had it can read everything, kicks and bans only work on honest apps, and links can't expire or be revoked." }));
+  if (!g.secured) card.append(mkEl("p", { class: "muted", text: "Nobody owns this server yet. Claim it first (above); then the owner can protect it." }));
+  else if (!isOwner(s)) card.append(mkEl("p", { class: "muted", text: "Only the owner can protect this server." }));
+  else {
+    const without = keyless(s);
+    card.append(mkEl("p", { text: "Protecting it gives the server a new key that only current members get, invites instead of the secret link, and kicks and bans that lock people out for real. Old links stop letting new people in." }),
+      without.length ? mkEl("p", { class: "muted", text: `⚠ On an older Hive (they get the key once they update): ${without.map((r) => r.name).join(", ")}` }) : null,
+      mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Protect this server…", disabled: PROT.sql !== true, onclick: () => protectServer(s) })));
+  }
+  return card;
+}
+
 function srvInvites(s, el) {
-  el.append(srvCard("Invite link",
-    mkEl("p", { text: "This server has one invite link. Anyone who has it can read everything and join, and that can't be taken back yet: there's no way to revoke it or to remove someone for real." }),
-    mkEl("p", { class: "muted", text: "Roles decide what people may change, but not who can read. Real invites (that expire, can be revoked, and come with kicks and bans that lock people out) are coming later. Until then, only share the link with people you trust." }),
-    iCan(s, P.CREATE_INVITE) ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Copy invite link", onclick: () => copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately") }))
-      : mkEl("p", { class: "muted", text: "You don't have Create invite." })));
+  const g = s.g;
+  if (!g.prot) {
+    el.append(srvCard("Invite link",
+      mkEl("p", { text: "This server has one invite link. Anyone who has it can read everything and join, and that can't be taken back: there's no way to revoke it or to remove someone for real." }),
+      mkEl("p", { class: "muted", text: isOwner(s) ? "Protect the server (Overview) to get invites that expire or can be revoked, and kicks and bans that lock people out for real." : "Once the server is protected (by its owner, in Overview) there are invites that expire, and kicks and bans that lock people out for real. Until then, only share the link with people you trust." }),
+      iCan(s, P.CREATE_INVITE) ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Copy invite link", onclick: () => copyInvite(s) }))
+        : mkEl("p", { class: "muted", text: "You don't have Create invite." })));
+    return;
+  }
+  if (locked(s)) { el.append(srvCard("Invites", mkEl("p", { class: "muted", text: "🔒 This device doesn't have the server's current key." }))); return; }
+  const mod = isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER);
+  // a new invite
+  if (iCan(s, P.CREATE_INVITE)) {
+    const opt = (list, v) => list.map(([x, l]) => mkEl("option", { value: String(x), text: l, selected: x === v }));
+    const exp = mkEl("select", { "aria-label": "Expire after" }, opt(INV_EXP, 604800));
+    const max = mkEl("select", { "aria-label": "Max uses" }, opt(INV_MAX, 0));
+    const out = mkEl("div", { class: "inv-out", hidden: true });
+    const make = mkEl("button", { type: "button", class: "primary", text: "Create invite link", onclick: async () => {
+      make.disabled = true;
+      try {
+        const link = await createInvite(s, Number(exp.value), Number(max.value));
+        out.hidden = false; out.textContent = "";
+        const box = mkEl("input", { readOnly: true, value: link, "aria-label": "Invite link", onclick: () => box.select() });
+        out.append(box, mkEl("button", { type: "button", text: "Copy", onclick: () => copy(link, "Invite link copied") }));
+        copy(link, "Invite link copied");
+      } catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
+      make.disabled = false;
+    } });
+    el.append(srvCard("Create an invite", mkEl("p", { class: "muted", text: "Whoever opens the link asks to join; a member's Hive lets them in (or a moderator, with manual approval). The link only works until it expires, is used up or revoked." }),
+      mkEl("div", { class: "inv-opts" }, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Expire after" }), exp), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Max uses" }), max)),
+      mkEl("div", { class: "row" }, make), out));
+  }
+  // join requests
+  const manual = g.approval === "manual", reqs = openJoins(s);
+  const appr = mkEl("div", { class: "inv-appr" });
+  for (const [v, l] of [["auto", "Let people in automatically: any member's Hive checks the invite"], ["manual", "A moderator approves every join request"]]) {
+    appr.append(mkEl("label", { class: "check" }, mkEl("input", { type: "radio", name: "invAppr", value: v, checked: g.approval === v, disabled: !iCan(s, P.MANAGE_SERVER),
+      onchange: () => sendMeta(s, { k: "server-setting", key: "approval", value: v }).then(() => toast(v === "manual" ? "Join requests now wait for a moderator" : "People with a valid invite get in automatically")).catch((e) => toast("Couldn't change it: " + e.message)) }), mkEl("span", { text: l })));
+  }
+  const list = mkEl("div", { class: "mem-table" });
+  for (const r of reqs) {
+    const why = joinWhy(s, r), inv = g.invites.get(r.inv);
+    list.append(mkEl("div", { class: "mem-row inv-req" }, memberAvatar(r.n, r.uid, "avatar sm", s),
+      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: r.n }), " ", mkEl("span", { class: "uid", text: uidTag(r.uid) })),
+        mkEl("div", { class: "muted small", text: `asked ${fmtDate(r.at)} ${new Date(r.at).toLocaleTimeString([], { timeStyle: "short" })}` + (inv ? ` · invite by ${nameOf(s, inv.by)}` : "") + (why ? ` · can't get in: ${why}` : manual ? " · waiting for a moderator" : " · being let in…") })),
+      mkEl("div", {}),
+      mod ? mkEl("div", { class: "row" },
+        !why && mkEl("button", { type: "button", class: "primary", text: "Let in", onclick: async (e) => { e.currentTarget.disabled = true; try { await grantJoin(s, r); toast(`${r.n} is in`); } catch (err) { console.error(err); toast("Couldn't let them in: " + err.message); } renderServerSettings(); } }),
+        mkEl("button", { type: "button", text: "Turn down", onclick: async () => { try { await sendMeta(s, { k: "join-deny", req: r.req, u: r.uid }); } catch (err) { toast("Couldn't: " + err.message); } renderServerSettings(); } })) : mkEl("div", {})));
+  }
+  if (!reqs.length) list.append(mkEl("p", { class: "muted", text: "No join requests waiting." }));
+  el.append(srvCard("Join requests", appr, list));
+  // the invites
+  const st = SD.invStats && SD.invStats.s === s ? SD.invStats : null;
+  if (!st || Date.now() - st.at > 15000) {
+    SD.invStats = { s, at: Date.now(), map: st ? st.map : new Map() };
+    withWrite(s, (wt) => serverRpc("hive_invite_list", { p_server: s.pid, p_token: wt }))
+      .then((rows) => { SD.invStats = { s, at: Date.now(), map: new Map(rows.map((x) => [x.id, x])) }; if (SD.s === s && SD.tab === "invites") refreshServerSettings(); })
+      .catch((e) => console.error(e));
+  }
+  const stats = (SD.invStats && SD.invStats.map) || new Map();
+  const tbl = mkEl("div", { class: "mem-table" });
+  for (const inv of [...g.invites.values()].reverse()) {
+    const db = stats.get(inv.id), joined = (g.admits.get(inv.id) || new Set()).size;
+    const expired = (inv.exp && inv.exp <= Date.now()) || (db && db.expires_at && Date.parse(db.expires_at) <= Date.now()), usedUp = inv.max && joined >= inv.max;
+    const state = inv.revoked || (db && db.revoked) ? "revoked" : expired ? "expired" : usedUp ? "used up" : "";
+    const exp = inv.exp ? (expired ? "expired " : "expires ") + new Date(inv.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never expires";
+    const uses = `${joined} joined` + (inv.max ? ` of ${inv.max}` : "") + (db ? ` · opened ${db.uses}×` : "");
+    const mayRevoke = !state && (inv.by === s.me || iCan(s, P.MANAGE_SERVER));
+    tbl.append(mkEl("div", { class: "mem-row inv-row" + (state ? " dead" : "") }, memberAvatar(nameOf(s, inv.by), inv.by, "avatar sm", s),
+      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: nameOf(s, inv.by) }), " · ", mkEl("span", { class: "muted", text: fmtDate(inv.at) })),
+        mkEl("div", { class: "muted small", text: [state, exp, uses].filter(Boolean).join(" · ") })),
+      mkEl("div", {}),
+      mkEl("div", { class: "row" },
+        !state && mkEl("button", { type: "button", text: "Copy", onclick: () => copy(inviteLink(inv.i), "Invite link copied") }),
+        mayRevoke && mkEl("button", { type: "button", class: "danger", text: "Revoke", onclick: async () => {
+          if (!(await confirmBox({ title: "Revoke this invite?", text: "The link stops working right away. People it already let in stay.", ok: "Revoke" }))) return;
+          try { await revokeInvite(s, inv); SD.invStats = null; toast("Invite revoked"); } catch (e) { console.error(e); toast("Couldn't revoke: " + e.message); }
+          renderServerSettings();
+        } }))));
+  }
+  if (!g.invites.size) tbl.append(mkEl("p", { class: "muted", text: "No invites yet." }));
+  el.append(srvCard("Invites", tbl));
 }
 
 // --- roles
@@ -3153,16 +4286,23 @@ async function transferTo(s, uid) {
   const n = nameOf(s, uid);
   if (!(await confirmBox({ title: `Make ${n} the owner?`, text: `${n} (${uidTag(uid)}) gets full control, including deleting the server. You can't take it back yourself.`, ok: "Transfer ownership" }))) return;
   try {
+    if (s.g.prot) await protTransfer(s, uid); // the owner token goes to them first
     await sendMeta(s, { k: "owner", uid });
     toast(s.g.owner === uid ? `${n} owns ${s.name} now` : "That didn't go through");
-  } catch (e) { console.error(e); toast("Couldn't transfer ownership"); }
+  } catch (e) { console.error(e); toast("Couldn't transfer ownership: " + e.message); }
   renderServerSettings();
 }
 async function deleteServerFlow(s) {
   const typed = await ask({ title: `Delete ${s.name}?`, hint: `It disappears for everyone on an up-to-date Hive. Type the server's name to confirm.`, placeholder: s.name, ok: "Delete server", max: 60 });
   if (typed === null) return;
   if (clean(typed, 60) !== s.name) return toast("The name didn't match, nothing deleted");
-  try { await sendMeta(s, { k: "delete-server" }); } catch (e) { console.error(e); toast("Couldn't delete the server"); }
+  if (s.g.prot && !s.ks.o) return toast("This device doesn't have the owner key of this server");
+  try {
+    const prot = s.g.prot, pid = s.pid, owner = s.ks.o;
+    await sendMeta(s, { k: "delete-server" }); // members who are online leave right away
+    // protected: everything under its protected id goes from the database for real
+    if (prot) await serverRpc("hive_server_delete", { p_server: pid, p_owner: owner });
+  } catch (e) { console.error(e); toast("Couldn't delete the server: " + e.message); }
 }
 
 // --- bans
@@ -3354,7 +4494,13 @@ async function modFlow(s, uid, name, kind) {
   const before = s.g.audit.length;
   try {
     await sendMeta(s, ev);
-    toast(s.g.audit.length > before ? (kind === "untimeout" ? `${name}'s timeout is lifted` : kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`) : "Not allowed: that was ignored");
+    const done = s.g.audit.length > before;
+    toast(done ? (kind === "untimeout" ? `${name}'s timeout is lifted` : kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`) : "Not allowed: that was ignored");
+    // protected: a new server key for everyone else, and the database stops taking their posts
+    if (done && s.g.prot && (kind === "kick" || kind === "ban")) {
+      try { await rotateKey(s); toast(`${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new`); }
+      catch (e) { console.error(e); toast(`${name} is out, but the server key didn't change: ${e.message} (Server settings → Overview → Reset server key)`); }
+    }
   } catch (e) { console.error(e); toast("That didn't go through"); }
   if (SD.s === s) renderServerSettings();
 }
@@ -3393,7 +4539,7 @@ function memberByName(s, name) {
 const IMG_PATH = /^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/;
 const ABOUT_MAX = 190, PRONOUNS_MAX = 40;
 function normImg(x) {
-  if (!x || typeof x !== "object" || typeof x.p !== "string" || !IMG_PATH.test(x.p) || typeof x.iv !== "string" || !/^[A-Za-z0-9_-]{8,32}$/.test(x.iv)) return null;
+  if (!x || typeof x !== "object" || typeof x.p !== "string" || !IMG_PATH.test(x.p) || typeof x.iv !== "string" || !/^(ed{1,6}:)?[A-Za-z0-9_-]{8,32}$/.test(x.iv)) return null; // e<n>: a protected server's key version
   const o = { p: x.p, iv: x.iv };
   if (typeof x.k === "string" && /^[A-Za-z0-9_-]{43}$/.test(x.k)) o.k = x.k;
   return o;
@@ -3420,14 +4566,16 @@ function normProf(m, old) {
     ac: has("ac") ? normColor(m.ac) : old.ac || null,
     sav: has("sav") ? normImg(m.sav) : old.sav || null,
     bot: has("bot") ? m.bot === true : !!old.bot, // self-declared (e.g. the Claude MCP server): a label, not proof
+    // the identity's ECDH public key: protected servers wrap their key to it (signed with the event)
+    ek: has("ek") ? (typeof m.ek === "string" && EK_RE.test(m.ek) ? m.ek : null) : old.ek || null,
   };
 }
-const PROF_KEYS = ["about", "pr", "av", "bn", "ac", "sav"];
+const PROF_KEYS = ["about", "pr", "av", "bn", "ac", "sav", "ek"];
 const sameProf = (r, want) => PROF_KEYS.every((k) => canon(r[k] ?? null) === canon(want[k] ?? null));
 // what I want my servers to show: hive-profile (every server) + hive-sav-<server id> (that one only)
 const PROFILE_KEY = "hive-profile";
 function profileLocal() { const p = store.json(PROFILE_KEY, {}); return normProf(p && typeof p === "object" ? p : {}, {}); }
-function myProfile(s) { const p = profileLocal(); return { ...p, sav: normImg(store.json("hive-sav-" + s.id, null)) }; }
+function myProfile(s) { const p = profileLocal(); return { ...p, sav: normImg(store.json("hive-sav-" + s.id, null)), ek: ID.ek || null }; }
 const rosterOf = (s, uid) => (s && s.g && uid ? s.g.roster.get(uid) || null : null);
 function avatarRef(s, uid) { const r = rosterOf(s, uid); return r ? r.sav || r.av || null : null; }
 // nickname > display name (roster) > what the presence or the message said
@@ -3452,8 +4600,9 @@ function imgUrl(s, ref) {
       const conn = anyConn(s);
       if (!conn || (!ref.k && !s)) throw new Error("no server");
       const bytes = await conn.download(ref.p);
-      const k = ref.k ? await crypto.subtle.importKey("raw", unb64u(ref.k), "AES-GCM", false, ["decrypt"]) : s.key;
-      const plain = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(ref.iv), additionalData: enc.encode("file:" + ref.p) }, k, bytes));
+      const plain = ref.k
+        ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(ref.iv), additionalData: enc.encode("file:" + ref.p) }, await crypto.subtle.importKey("raw", unb64u(ref.k), "AES-GCM", false, ["decrypt"]), bytes))
+        : await decryptFile(s, ref.p, ref.iv, bytes); // a server icon/banner: the server key (of its version)
       const url = URL.createObjectURL(new Blob([plain], { type: sniffType(plain) }));
       imgReady.set(key, url);
       return url;
@@ -3742,6 +4891,7 @@ function insertSorted(arr, msg) {
   return i;
 }
 function applyFx(msg, f) {
+  if (f.rid && (msg.fxRows ||= []).length < 400) msg.fxRows.push(f.rid); // its edit/reaction rows: a real delete takes them too
   if (f.k === "edit") {
     if (f.t == null || !mayEdit(msg, f)) return;
     if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.edited = true; msg.editAt = f.at; }
@@ -3762,9 +4912,14 @@ async function handleRowInner(s, row, live) {
     if (s.metaSeen.has(id)) return;
     if (live && !s.ready) { s.metaHeld.push(row); return; } // live rows wait until the whole log is in
     s.metaSeen.add(id);
-    let m;
-    try { m = await unseal(s.key, s.metaRoom, row.iv, row.ct); } catch { return; }
-    await metaArrived(s, row, m);
+    const o = await openRow(s, s.metaRoom, row); // the layer from the iv: kx, or a server key version
+    if (!o) return;
+    if (o.locked != null) { holdRow(s, row); return; } // a key I don't have (yet)
+    const m = o.p;
+    // a key event may bring me a key: rows that were waiting for it go after this one
+    const got = o.L === "x" && m && KEY_KINDS.has(m.k) ? await absorbKeys(s, m) : false;
+    await metaArrived(s, row, m, o.L);
+    if (got) await unlockRows(s);
     if (s.ready) {
       renderRail();
       if (S.current === s.id) {
@@ -3777,6 +4932,9 @@ async function handleRowInner(s, row, live) {
     }
     return;
   }
+
+  // protected servers: the knock room and the invites' lobbies
+  if (row.room === s.knockRoom || s.lobbyRooms.has(row.room)) return lobbyRow(s, row);
 
   if (await threadRow(s, row, live)) return; // a thread's own room
 
@@ -3797,15 +4955,19 @@ async function handleRowInner(s, row, live) {
 
   // plain channels only accept plain rows and encrypted channels only encrypted ones,
   // so nobody can slip readable junk into an encrypted channel with just the public key
-  let p;
+  let p, L = "plain";
   if (c.plain) {
     if (row.iv !== PLAIN_IV) return;
     try { p = JSON.parse(row.ct); } catch { return; }
   } else {
     if (row.iv === PLAIN_IV) return;
-    try { p = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
+    const o = await openRow(s, row.room, row);
+    if (!o) return;
+    if (o.locked != null) { holdRow(s, row); return; } // sealed with a key I don't have (yet)
+    p = o.p; L = o.L;
   }
   if (!p || typeof p !== "object") return;
+  if (!rowAllowed(s, row, L)) return; // protected: not through the gate, or sealed with an old key
   const gate = await gateEvent(s, row, p, chId); // signature + permission as of this row; null: ignore it
   if (!gate) return;
   const kind = p.k || "msg";
@@ -3867,7 +5029,7 @@ async function handleRowInner(s, row, live) {
 
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
-      k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at,
+      k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
       t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
       e: oneEmoji(p.e), on: p.on !== false,
     };
@@ -3947,8 +5109,21 @@ async function readForward(s, room, afterId, live) {
 }
 
 // The server's settings log (name, channels, categories). Rows that don't decrypt are junk and get skipped.
+// The first read (addServer) takes every row first and finds my keys in them (protected servers), so
+// the replay doesn't have to wait for a key that sits in a later row.
 async function readMeta(s, live) {
-  const { last, capped } = await readForward(s, s.metaRoom, s.metaLastId, live);
+  let last = s.metaLastId || 0, capped = false;
+  if (!live && !s.ready) {
+    const all = [];
+    capped = true;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const rows = await s.conn.history(s.metaRoom, { afterId: last });
+      for (const r of rows) { last = Math.max(last, Number(r.id)); all.push(r); }
+      if (rows.length < PAGE) { capped = false; break; }
+    }
+    await keyPrepass(s, all);
+    await enqueue(s, async () => { for (const r of all) { try { await handleRow(s, r, false); } catch (e) { console.error(e); } } });
+  } else ({ last, capped } = await readForward(s, s.metaRoom, s.metaLastId, live));
   s.metaLastId = last;
   if (capped && !s.metaCapped) {
     s.metaCapped = true;
@@ -3972,13 +5147,15 @@ async function catchUp(s) {
     }
   } catch (e) { console.error(e); }
   finally { s.catching = false; }
+  if (s.g.prot) lobbyCatchUp(s).then(() => protSoon(s)); // join requests and knocks from while I was away
 }
 
 // ---------- presence + typing ----------
 async function trackMe(s) {
   if (myStatus() === "invisible") { if (s.conn.untrack) s.conn.untrack(); return; } // not in presence at all
-  const { iv, ct } = await seal(s.key, "presence:" + s.id, { n: S.name || "someone", s: s.me, ...presenceExtra() });
-  s.conn.track(iv, ct);
+  const sl = await sealLive(s, "presence:" + s.id, { n: S.name || "someone", s: s.me, ...presenceExtra() });
+  if (!sl) { if (s.conn.untrack) s.conn.untrack(); return; } // protected and I don't have its key
+  s.conn.track(sl.iv, sl.ct);
 }
 async function onPresence(s, list) {
   s.lastPresence = list; // to redraw after my own status changes
@@ -3986,7 +5163,7 @@ async function onPresence(s, list) {
   const invisible = myStatus() === "invisible";
   for (const p of list) {
     try {
-      const m = await unseal(s.key, "presence:" + s.id, p.iv, p.ct);
+      const m = await unsealLive(s, "presence:" + s.id, p.iv, p.ct);
       if (seen.has(m.s) || (invisible && m.s === s.me)) continue;
       seen.add(m.s);
       out.push({ s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) });
@@ -3999,7 +5176,7 @@ async function onPresence(s, list) {
 }
 async function onTyping(s, p) {
   let m;
-  try { m = await unseal(s.key, "typing:" + s.id, p.iv, p.ct); } catch { return; }
+  try { m = await unsealLive(s, "typing:" + s.id, p.iv, p.ct); } catch { return; }
   if (m.s === s.me) return;
   clearTimeout((s.typing.get(m.s) || {}).timer);
   const timer = setTimeout(() => { s.typing.delete(m.s); renderTyping(); }, 5000);
@@ -4011,8 +5188,8 @@ async function sendTyping() {
   const s = cur();
   if (!s || !s.current || Date.now() - lastTyping < 3000) return;
   lastTyping = Date.now();
-  const { iv, ct } = await seal(s.key, "typing:" + s.id, { n: S.name, s: s.me, c: s.current });
-  s.conn.typing(iv, ct);
+  const sl = await sealLive(s, "typing:" + s.id, { n: S.name, s: s.me, c: s.current });
+  if (sl) s.conn.typing(sl.iv, sl.ct);
 }
 
 // ---------- notifications ----------
@@ -4096,7 +5273,7 @@ function cleanFiles(list, plain, serverId) {
   const out = [];
   for (const f of list.slice(0, MAX_FILES)) {
     if (!f || typeof f.p !== "string" || !f.p.startsWith(serverId + "/") || !/^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/.test(f.p)) continue;
-    if (!plain && (typeof f.iv !== "string" || f.iv.length > 32)) continue;
+    if (!plain && (typeof f.iv !== "string" || f.iv.length > 40)) continue; // (e<n>: in front in protected servers)
     out.push({
       p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
       type: typeof f.type === "string" ? f.type.slice(0, 100).toLowerCase() : "application/octet-stream",
@@ -4107,10 +5284,18 @@ function cleanFiles(list, plain, serverId) {
   return out;
 }
 
+// a protected server's files: sealed with the server key of the moment, its version in front of the iv
 async function encryptFile(s, path, bytes) {
+  const e = gated(s) ? curEpoch(s) : 0, key = await epochKey(s, e);
+  if (!key) throw new Error("You don't have this server's current key");
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + path) }, s.key, bytes);
-  return { iv: b64u(iv), data: new Uint8Array(ct) };
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + path) }, key, bytes);
+  return { iv: (e ? "e" + e + ":" : "") + b64u(iv), data: new Uint8Array(ct) };
+}
+async function decryptFile(s, path, ivStr, bytes) {
+  const l = layerOf(ivStr), key = l.L === "x" ? null : await epochKey(s, l.L);
+  if (!key) throw new Error("no key for this file");
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(l.iv), additionalData: enc.encode("file:" + path) }, key, bytes));
 }
 const fileCache = new Map(); // path -> Promise<blob url>
 function fileUrl(s, f) {
@@ -4118,7 +5303,7 @@ function fileUrl(s, f) {
     const job = (async () => {
       const bytes = await s.conn.download(f.p);
       const plain = f.iv
-        ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("file:" + f.p) }, s.key, bytes))
+        ? await decryptFile(s, f.p, f.iv, bytes)
         : bytes;
       return URL.createObjectURL(new Blob([plain], { type: isImage(f) || isVideo(f) ? f.type : "application/octet-stream" }));
     })();
@@ -4551,6 +5736,12 @@ function renderRail() {
     return b;
   };
   for (const it of railLayout()) list.append(it.f ? folderEl(it.f, it.ids, button) : button(it.id));
+  // protected servers I asked to join, waiting for someone to let me in
+  for (const j of pendingJoins()) {
+    const b = mkEl("button", { class: "rail-btn pending-join", title: `Waiting to join ${j.n}`, "aria-label": `Waiting to join ${j.n}`, text: initials(j.n), onclick: () => joinDialog(j) });
+    b.append(mkEl("span", { class: "badge wait", text: "⏳" }));
+    list.append(b);
+  }
 }
 
 function renderSide() {
@@ -5289,7 +6480,7 @@ function markRead(s, chId) {
 // ---------- dialogs ----------
 // check: label of an optional checkbox; select: {label, options: [[value, label]], value} for an optional
 // drop-down. With either, it resolves to {value, checked, choice} instead of the text.
-function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, select = null }) {
+function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null }) {
   return new Promise((resolve) => {
     const dlg = $("dlgInput"), f = $("dlgInputField");
     $("dlgInputTitle").textContent = title;
@@ -5297,7 +6488,7 @@ function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 
     $("dlgInputHint").hidden = !hint;
     $("dlgInputOk").textContent = ok;
     $("dlgInputCheckRow").hidden = !check;
-    $("dlgInputCheck").checked = false;
+    $("dlgInputCheck").checked = !!checked;
     if (check) $("dlgInputCheckText").textContent = check;
     const sel = $("dlgInputSelect");
     $("dlgInputSelectRow").hidden = !select;
@@ -5859,7 +7050,7 @@ function serverMenuAt(s, x, y) {
     unreadOf(s) && { label: "Mark all as read", icon: "✓", run: () => markRead(s) },
     { label: "Server settings", icon: "⚙", run: () => openServerSettings(s) },
     mayClaim(s) && { label: "Claim ownership…", icon: "👑", run: () => claimFlow(s) },
-    iCan(s, P.CREATE_INVITE) && { label: "Copy invite link", icon: "🔗", run: () => copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately") },
+    iCan(s, P.CREATE_INVITE) && !locked(s) && { label: gated(s) ? "Invite people (copy a 7-day link)" : "Copy invite link", icon: "🔗", run: () => copyInvite(s) },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
     levelMenuItem("s", s, s.id, x, y),
@@ -5966,15 +7157,10 @@ async function sendEvent(s, chId, payload) {
   const body = { ...payload, n: S.name, s: s.me };
   // others draw this message's emoji in my style (unless they chose "always use my emoji style")
   if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
-  let iv, ct;
-  if (c.plain) {
-    // ch so tools can find the channel by name; never the server's name (srv), that one is secret
-    if ((body.k || "msg") === "msg") body.ch = c.name;
-    iv = PLAIN_IV; ct = JSON.stringify(await signEvent(s, c.room, body));
-  } else {
-    ({ iv, ct } = await seal(s.key, c.room, await signEvent(s, c.room, body)));
-  }
-  const row = await s.conn.send(c.room, iv, ct);
+  // ch so tools can find the channel by name; never the server's name (srv), that one is secret
+  if (c.plain && (body.k || "msg") === "msg") body.ch = c.name;
+  // plain JSON, or sealed with the current server key (again with a newer one if the key changes right now)
+  const row = await sendSealed(s, c.room, await signEvent(s, c.room, body), c.plain ? "plain" : null);
   await enqueue(s, () => handleRow(s, row, false));
 }
 
@@ -5992,6 +7178,8 @@ async function deleteMessage(s, m) {
   if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete" }))) return;
   try {
     await sendFor(s, m, { k: "del", ref: m.id });
+    // protected server, moderator: gone from the database too (the message, its edits and reactions)
+    if (s.g.prot) realDelete(s, m).then((n) => { if (n) toast("Deleted for good: removed from the database"); }).catch((e) => { console.error(e); toast("Hidden, but not removed from the database: " + e.message); });
     if (S.compose && S.compose.id === m.id) setCompose(null);
     if (T.compose && T.compose.id === m.id) setThreadCompose(null);
   }
@@ -6074,18 +7262,28 @@ async function editName() {
 
 async function createFlow() {
   if (!(await ensureName())) return;
-  const n = await ask({ title: "Name your server", value: `${S.name}'s server`, ok: "Create" });
+  // protected (recommended) when this Hive's database has setup-servers.sql
+  const prot = await protAvailable();
+  const r = await ask({ title: "Name your server", value: `${S.name}'s server`, ok: "Create",
+    hint: prot ? "" : "Protected servers (invites that expire, real kicks and bans) need setup-servers.sql in the database first.",
+    check: prot ? "Protected (recommended): invites that expire or can be revoked, real kicks and bans" : null, checked: prot });
+  if (r === null) return;
+  const n = typeof r === "string" ? r : r.value;
   if (!n || !clean(n, 60)) return;
-  try { await createServer(clean(n, 60)); } catch (e) { console.error(e); toast("Couldn't create the server, check your connection"); }
+  try { await createServer(clean(n, 60), prot && typeof r === "object" && r.checked); }
+  catch (e) { console.error(e); toast(e.code === "setup" ? e.message : "Couldn't create the server, check your connection"); }
 }
 async function joinFlow() {
   const link = await ask({ title: "Join a server", hint: "Paste the invite link you got.", placeholder: "https://…#…", ok: "Join", max: 500 });
   if (!link) return;
+  const inv = inviteFrom(link); // a protected server's invite: <page>#i.<…>
+  if (inv) return joinInvite(inv);
   const secret = secretFrom(link);
   if (!secret) return toast("That doesn't look like a full invite link");
   await joinSecret(secret);
 }
-async function joinSecret(secret) {
+// granted: the secret came from someone letting me in through an invite (not from an old link)
+async function joinSecret(secret, granted = false) {
   if (!(await ensureName())) return;
   joiningNow.add(secret);
   try {
@@ -6093,6 +7291,12 @@ async function joinSecret(secret) {
     const s = await addServer(secret);
     joiningNow.delete(secret);
     if (s.gone) { clearHash(); return; }
+    // an old secret link to a server that is protected now: it only opens for people who are in it
+    if (!granted && !known.has(s.id) && locked(s) && !inRoster(s)) {
+      clearHash();
+      leaveServer(s);
+      return confirmBox({ title: "This link doesn't work anymore", text: `${s.name} is a protected server now: old invite links don't let new people in. Ask someone in it for a new invite.`, ok: "OK" });
+    }
     // a server new to me starts at my default level (Settings → Notifications)
     if (!known.has(s.id) && prefs.notif.d !== "all" && !prefs.notif.s[s.id]) setLevel("s", s.id, prefs.notif.d);
     await openServer(s.id);
@@ -6389,15 +7593,19 @@ async function handleThreadRow(s, t, row, live) {
   if (!box.last || row.created_at > box.last) box.last = row.created_at;
   if (!box.first || row.created_at < box.first) box.first = row.created_at;
   // same rule as channels: a plain channel's threads take plain rows only, an encrypted one's sealed ones only
-  let p;
+  let p, L = "plain";
   if (c.plain) {
     if (row.iv !== PLAIN_IV) return;
     try { p = JSON.parse(row.ct); } catch { return; }
   } else {
     if (row.iv === PLAIN_IV) return;
-    try { p = await unseal(s.key, row.room, row.iv, row.ct); } catch { return; }
+    const o = await openRow(s, row.room, row);
+    if (!o) return;
+    if (o.locked != null) { holdRow(s, row); return; }
+    p = o.p; L = o.L;
   }
   if (!p || typeof p !== "object") return;
+  if (!rowAllowed(s, row, L)) return;
   const gate = await gateEvent(s, row, p, t.chId);
   if (!gate) return;
   const kind = p.k || "msg";
@@ -6440,7 +7648,7 @@ async function handleThreadRow(s, t, row, live) {
 
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
-      k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at,
+      k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
       t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
       e: oneEmoji(p.e), on: p.on !== false,
     };
@@ -6571,10 +7779,8 @@ async function sendThreadEvent(s, t, payload) {
   if (!c) throw new Error("no channel");
   const body = { ...payload, n: S.name, s: s.me };
   if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
-  let iv, ct;
-  if (c.plain) { iv = PLAIN_IV; ct = JSON.stringify(await signEvent(s, t.room, body)); }
-  else ({ iv, ct } = await seal(s.key, t.room, await signEvent(s, t.room, body)));
-  const row = await s.conn.send(t.room, iv, ct);
+  const signed = await signEvent(s, t.room, body);
+  const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : null);
   await enqueue(s, () => handleRow(s, row, false));
 }
 // an event about message m goes where m lives: its thread's room, or the open channel's
@@ -6970,6 +8176,8 @@ const RECEIPTS = { delivered: "Received only", read: "Received + read" };
 // Who may change server settings: Manage server.
 function canManageServer(s, senderId) { return can(s, senderId, P.MANAGE_SERVER); }
 function applyServerSetting(s, key, value) {
+  // protected servers: join requests through invites are let in automatically, or by a moderator
+  if (key === "approval" && (value === "auto" || value === "manual")) s.g.approval = value;
   if (key === "receipts" && Object.prototype.hasOwnProperty.call(RECEIPTS, value)) {
     s.receipts = value;
     if (s.ready) refreshDelivery();
@@ -7165,14 +8373,14 @@ async function flushAcks(s) {
   for (const k of ["delivered", "read"]) {
     if (!q[k].size || (k === "read" && receiptsMode(s) !== "read")) continue;
     try {
-      const { iv, ct } = await seal(s.key, "ack:" + s.id, { k, s: s.me, n: S.name || "someone", ids: [...q[k]].slice(-200) });
-      s.conn.ack(iv, ct);
+      const sl = await sealLive(s, "ack:" + s.id, { k, s: s.me, n: S.name || "someone", ids: [...q[k]].slice(-200) });
+      if (sl) s.conn.ack(sl.iv, sl.ct);
     } catch (e) { console.error(e); }
   }
 }
 async function onAck(s, p) {
   let a;
-  try { a = await unseal(s.key, "ack:" + s.id, p.iv, p.ct); } catch { return; }
+  try { a = await unsealLive(s, "ack:" + s.id, p.iv, p.ct); } catch { return; }
   if (!a || typeof a.s !== "string" || a.s === s.me || !Array.isArray(a.ids)) return;
   const read = a.k === "read";
   for (const raw of a.ids.slice(0, 200)) {
@@ -7223,11 +8431,13 @@ function wireReceipts() {
 if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, sendMeta, canon, openServerSettings, enqueue, handleRow, seal, rawMeta, legacyServer };
 if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads };
+// demo only: protected servers, for tests (demoInsert: a direct insert with the public key, past the gate)
+if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, copyInvite, catchUp, readMeta };
 
 // demo only: what an old client sends (unsigned), to test legacy servers and claims
 async function rawMeta(s, obj) {
   const { iv, ct } = await seal(s.key, s.metaRoom, { ...obj, by: s.lme, n: S.name });
-  const row = await s.conn.send(s.metaRoom, iv, ct);
+  const row = await s.rawSend(s.metaRoom, iv, ct); // old clients post straight in, under the old id
   await enqueue(s, () => handleRow(s, row, false));
   return row;
 }
@@ -9028,7 +10238,7 @@ function renderFwHead(s, m, body, text) {
 }
 async function fileBytes(s, f) {
   const bytes = await s.conn.download(f.p);
-  return f.iv ? new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("file:" + f.p) }, s.key, bytes)) : bytes;
+  return f.iv ? decryptFile(s, f.p, f.iv, bytes) : bytes;
 }
 async function reuploadFiles(src, files, dst, dstChan) {
   const out = [];
@@ -9739,7 +10949,7 @@ async function main() {
   $("serverMenu").onclick = () => { const s = cur(); if (!s) return; const r = $("serverMenu").getBoundingClientRect(); serverMenuAt(s, r.left + 8, r.bottom); };
   $("addChannel").onclick = () => { const s = cur(); if (!s) return; const r = $("addChannel").getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4); };
   wireSideDrag();
-  $("invite").onclick = () => { const s = cur(); if (s) copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately"); };
+  $("invite").onclick = () => { const s = cur(); if (s) copyInvite(s); };
   $("bell").onclick = askNotify;
   // ⚙ and your name open Settings; right-click ⚙ for the quick menu (the avatar keeps the status menu)
   $("editMe").onclick = () => openUserSettings();
@@ -9875,6 +11085,8 @@ async function main() {
   window.addEventListener("hashchange", () => {
     const ml = msgLinkFromHash();
     if (ml) { clearHash(); jumpToLink(ml); return; }
+    const inv = inviteFrom(location.hash); // a protected server's invite
+    if (inv) { joinInvite(inv); return; }
     const sec = secretFrom(location.hash);
     const s = cur();
     if (!sec) return;
@@ -9894,8 +11106,14 @@ async function main() {
 
   const hashSecret = location.hash.length > 1 ? secretFrom(location.hash) : null;
   const hashMsg = msgLinkFromHash(); // a message link (#msg=…), not an invite
-  if (location.hash.length > 1 && !hashSecret && !hashMsg) toast("That invite link is incomplete");
-  if (hashSecret) {
+  const hashInvite = inviteFrom(location.hash); // a protected server's invite (#i.…)
+  if (location.hash.length > 1 && !hashSecret && !hashMsg && !hashInvite) toast("That invite link is incomplete");
+  for (const j of pendingJoins()) startJoin(j).catch((e) => console.error(e)); // still waiting to be let in
+  if (hashInvite) {
+    const last = store.get("hive-last");
+    if (last && S.servers.has(last)) await openServer(last); else if (S.order.length) await openServer(S.order[0]); else renderAll();
+    joinInvite(hashInvite);
+  } else if (hashSecret) {
     const known = [...S.servers.values()].find((s) => s.secret === hashSecret);
     if (known) await openServer(known.id);
     else await joinSecret(hashSecret);

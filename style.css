@@ -486,6 +486,28 @@ dialog.profile-dlg { width: min(360px, calc(100vw - 24px)); }
 .banner.claim { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); }
 .banner.claim span { flex: 1; min-width: 200px; }
 .banner.claim button { padding: 4px 12px; font-size: 13px; }
+/* protected servers: no key banner, pending joins on the rail, the Invites tab, the waiting dialog */
+.banner.prot { color: var(--text); background: var(--accent-soft); }
+#dlgConfirmText { white-space: pre-line; }
+.rail-btn.pending-join { opacity: .6; border: 2px dashed var(--muted); }
+.rail-btn .badge.wait { background: var(--panel); color: var(--text); font-size: 10px; padding: 0 3px; }
+.inv-opts { display: flex; gap: 12px; flex-wrap: wrap; }
+.inv-opts .srv-field { flex: 1 1 140px; min-width: 0; }
+.inv-out { display: flex; gap: 8px; align-items: center; }
+.inv-out[hidden] { display: none; }
+.inv-out input { flex: 1; min-width: 0; font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.inv-appr { display: flex; flex-direction: column; gap: 6px; }
+.srv-content .inv-appr input[type="radio"] { width: 16px; height: 16px; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--accent); }
+.mem-row.inv-row, .mem-row.inv-req { grid-template-columns: auto minmax(0, 1fr) 0 auto; }
+.mem-row.inv-row.dead { opacity: .55; }
+.mem-row .row { flex-wrap: wrap; justify-content: flex-end; }
+.join-wait { max-width: 420px; }
+.join-wait h3 { margin-top: 0; }
+@media (max-width: 520px) {
+  .mem-row.inv-row, .mem-row.inv-req { grid-template-columns: auto minmax(0, 1fr); }
+  .mem-row.inv-row > .row, .mem-row.inv-req > .row { grid-column: 1 / -1; justify-content: flex-start; }
+  .mem-row.inv-row > div:nth-child(3), .mem-row.inv-req > div:nth-child(3) { display: none; }
+}
 textarea:disabled { cursor: not-allowed; }
 @media (max-width: 680px) {
   .srv-wrap { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
