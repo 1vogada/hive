@@ -1,62 +1,108 @@
-# Hive — handoff (end of 4 Nov 2026 session)
+# Hive — handoff (end of the 4 Nov 2026 evening session, home PC)
 
-Pick-up notes for the next Claude session (e.g. on the home PC). The full chat of the
-session that built Hive, including every subagent's transcript, is in `docs/sessions/`.
+Pick-up notes for the next Claude session. **There is no chat history in this repo:** the morning
+session's handoff said `docs/sessions/` held it, but it was never committed (not on any branch or
+in the history). If the work PC still has an export locally, it is only there.
 
 ## Where things are
 
 - Live site: https://1vogada.github.io/hive/ (GitHub Pages from `main`, repo root).
-- `main` is pushed up to the "protected servers" merge. **Not live yet when this was written:**
-  GitHub had an Actions/Pages outage (incident started 16:05 UTC); builds for `e93138a` and
-  `1596763` were stuck in "queued". Once GitHub recovers, Pages should build `main` by itself.
-  Check with `node tools/deploy.mjs --no-push` (progress bar until the site serves the new app.js).
-  If it never builds: `gh api -X POST repos/1vogada/hive/pages/builds`.
-- Database (Supabase project `zwigicjqxkfpwoylkiqp`): ALL SQL files are applied, in this order:
+- `main` = `25d7f4a`, live and checked (the live app.js matches the commit; a `?demo=` load on the
+  live site boots with no console errors).
+- Clones: work PC `C:\Claude 2\hive`, home PC `C:\Users\GADA-PC\Desktop\hive`.
+- Database (Supabase project `zwigicjqxkfpwoylkiqp`): all SQL files applied, in this order:
   `setup.sql`, `setup-storage.sql`, `setup-accounts.sql`, `setup-hardening.sql`,
-  `setup-accounts-v2.sql`, `setup-servers.sql`. After `setup-servers.sql` we checked that
-  normal (unprotected) servers still send (✓ Sent).
+  `setup-accounts-v2.sql`, `setup-servers.sql`. Nothing new to run.
+
+## What this session shipped (all in `main`)
+
+- **Themes and backgrounds:** `theme.js` (new, loaded in `<head>` so the theme is set before
+  first paint; exposes `window.HiveTheme`). Nine presets, custom themes built from a few base
+  colours (the rest is derived to stay readable, with a contrast warning), share codes
+  `hive-theme:<base64url>` (colours + name only, strictly decoded). Backgrounds: colour, gradient
+  or own picture (IndexedDB `hive-walls`, never synced), behind the chat or the whole app, with
+  dim/blur/opacity. Settings → Appearance. Themes and background choice sync in `hive-prefs`.
+- **Setup wizard** for true first visits only (account / sign in / this device only / guest,
+  name, light-dark, join or create). "Run setup again" in Settings → My Account. The look step
+  has a marked spot for the full theme picker: `// wizard: theme picker goes here`.
+- **Guest mode:** everything per-user lives in this tab's sessionStorage (`GUEST_PRE`, see the
+  `store` helper). Signing in from a guest tab stays in the tab and never touches the device's
+  own Hive. "Keep it: make an account" moves the guest (identity, servers, settings) into an
+  account, and into localStorage only when the browser has no Hive of its own.
+- **Invite QR codes:** `qr.js` (new, own encoder, `window.HiveQR`; verified against zxing-cpp,
+  OpenCV and a reference encoder). Invite button right-click, server menu, Server settings →
+  Invites. The "Create invite link" result box shows again (it was wiped by the redraw).
+- **Identity handover:** identities carry `acct: <username>` once they belong to an account. A
+  device's old identity becomes a previous identity (and hands its roles over via `rekeySync`)
+  only if it was the device's own or the same account's. New: when the account's identity is
+  already a member, an old identity that OWNS a server signs an ownership transfer instead.
+- Show/hide eye on password fields; menu buttons close their menu on a second click.
+- Safety nets: a cached old `index.html` without `theme.js` reloads once with `?fresh=`;
+  settings saved by an older Hive no longer wipe custom themes/backgrounds.
 
 ## Unfinished work (pushed as branches, not merged)
 
 | Branch | What | State |
 |---|---|---|
-| `feedback` | One "Saving… → ✓ Saved / red error" pattern on every save button; role saves only say Saved once the change was actually accepted by the permission replay | see `HANDOFF-feedback.md` on that branch |
-| `longmsg` | Permission "Send long messages": up to **10,000** characters (others 2,000), NO SQL change: long payloads are deflate-compressed before encryption so they fit the 12,000-char ct limit; receivers enforce the permission; counter; Show more/less; MCP limit too | see `HANDOFF-longmsg.md` on that branch |
+| `feedback` | One "Saving… → ✓ Saved / red error" pattern on every save button | see `HANDOFF-feedback.md` on that branch |
+| `longmsg` | "Send long messages" permission (10,000 chars, deflate before encryption) | WIP, see `HANDOFF-longmsg.md` on that branch |
 
-To continue one: `git fetch && git worktree add ../wt-feedback feedback` (or check it out),
-finish it, test in demo (`?demo=alice` / `?demo=bob`), merge into `main`, deploy with
-`node tools/deploy.mjs`.
+Both branch off the morning's `main`. `app.js` changed a lot since (about 900 lines), so rebase
+them onto `main` first and expect conflicts. Then test in demo (`?demo=alice` / `?demo=bob`),
+merge, deploy with `node tools/deploy.mjs`.
 
-## Next on Ivo's list (his picks, in order)
+## Next on Ivo's list
 
 1. Finish/merge `feedback` and `longmsg`.
-2. Real-database test of protected servers with a second person (create protected server →
-   invite → kick), incl. realtime for rows that come in through `hive_post`.
-3. MCP server support for protected servers (what it needs is listed in the protected-servers
-   report in the session transcript: ECDH key in its profile event, `rpc/hive_post` with the
-   write token, epoch keys + prev chain, knock/invite join flow).
-4. DMs, then group DMs.
-5. Ivo wants a tool that does this end-of-session handoff automatically (export the chat +
-   subagent chats into the repo, push all branches, write this file). See "Tool idea" below.
+2. **Admin tools** (Ivo wants real management/moderation power over accounts): admin-only
+   database functions (delete or lock an account, sign out its sessions, list accounts) gated by
+   an admin token whose hash is in the database, plus an admin page. Also a user-facing
+   "Change username": the username is the salt of the password and recovery-code keys, so a
+   rename must re-derive both in the browser (like a password change, new recovery code). A
+   plain SQL rename locks the account out.
+3. Real-database test of protected servers with a second person (protect → invite → kick).
+4. MCP server support for protected servers (ECDH key in its profile event, `rpc/hive_post`
+   with the write token, epoch keys + prev chain, knock/invite join flow).
+5. DMs, then group DMs.
+6. A tool that writes this handoff automatically (export the chat + subagent chats into
+   `docs/sessions/` with secrets scrubbed, push all branches, update this file).
+
+## Loose ends
+
+- **Deleted server:** Ivo deleted his main test server's rows with SQL. Two rows came back at
+  19:06 UTC (a device that still had the server open re-posted its profile), and its folder in
+  Storage → hive is still there. Leave the server on every device first, then delete again.
+  The other, small server is untouched.
+- **Ownership handover not given to the protected-server owner token:** after an automatic
+  handover on a protected server, the new owner's other devices lack `s.ks.o` (delete server /
+  transfer again fail there). The rekey path has the same gap. Fix: follow the owner event with
+  a non-rotating `keys` event wrapping `o` to the new identity's ECDH key.
+- Devices that were signed out before the `acct` tagging still hold an untagged identity; there
+  the old behaviour (moves to whoever signs in next) applies once.
+- Background dim has a readability floor (high on bright pictures); own pictures appear a moment
+  after first paint; a duplicated guest tab copies its guest.
+
+## Security notes (from this session's audit)
+
+- The crypto holds: without the invite secret the stored rows are opaque (HKDF-SHA-256 ids and
+  keys, AES-GCM-256 with random nonces, no nonce reuse found, AAD = room id).
+- Anyone with the public key can read every row: timing, message counts per room and exact
+  plaintext lengths leak. Plain (Claude) channels are readable by design.
+- Unprotected servers: the invite link is read access forever, and anyone with the public key can
+  add rows (flood brake: 60 per 10 s). Protecting a server closes both for what comes after.
 
 ## Things Ivo asked for that are easy to forget
 
-- He likes deploys run in a visible terminal tab with the progress bar (`node tools/deploy.mjs`).
-- Never put real secrets in notes; the Supabase **secret** key must never be used (it was
-  pasted once and rotated).
-- Test only in demo mode (`?demo=<name>`), never write test data to the real database without
-  asking; never play audio/video with sound in tests (an agent once rick-rolled him).
-- The Hive MCP server is registered in Claude Code on the work PC (`~/.claude.json` →
-  `mcpServers.hive`, running `C:\Claude 2\hive\mcp\hive-mcp.mjs`, config `~/.hive-mcp.json`
-  with no servers yet). On the home PC it is NOT installed: clone the repo and run
-  `claude mcp add hive -- node <path>/mcp/hive-mcp.mjs` if wanted.
-
-## Tool idea (Ivo: "design a tool that does this automatically")
-
-A command (skill or script) for the end of a session that:
-1. asks running agents to commit WIP + write a `HANDOFF-<branch>.md`, then waits for them;
-2. exports the session (+ subagent transcripts) and unpacks it into `docs/sessions/<date>-<title>/`,
-   scrubbing anything that looks like a secret (Supabase `sb_secret_…`, tokens, invite secrets);
-3. pushes `main` and every work branch;
-4. writes/updates `HANDOFF.md` from the plan list, open branches and pending SQL;
-5. prints the one-liner to resume on another machine.
+- Use agents for parallel work, he has the usage. Deploys in a visible terminal tab with the
+  progress bar (`node tools/deploy.mjs`).
+- Never put real secrets in notes; the Supabase **secret** key must never be used.
+- Test only in demo mode (`?demo=<name>`, also works on the live site), never write test data to
+  the real database without asking, never play audio/video with sound in tests.
+- Local preview: `python -m http.server 8765 --bind 127.0.0.1` in the repo, then
+  `http://localhost:8765/?demo=<name>`. Always keep `?demo=`: invite links Hive makes drop it.
+- Home PC: git has no user set; commits use `-c user.name=1vogada -c
+  user.email=112830070+1vogada@users.noreply.github.com`. `core.autocrlf=true`, so a local
+  `sha1sum app.js` differs from the live file; compare `git show HEAD:app.js` instead.
+- GitHub Pages' deploy step hung three times this evening (deployment status never moves,
+  10-minute timeout). Retrying later or pushing again worked.
+- The Hive MCP server is registered on the work PC only (`~/.claude.json` → `mcpServers.hive`).
