@@ -240,7 +240,153 @@ const S = {
   marker: null,                // {chId, at}: where the "new messages" line goes
   sound: store.get("hive-sound") !== "0",
   theme: store.get("hive-theme") || "system",
+  emoji: store.get("hive-emoji") || "native",   // native | apple | twitter
 };
+
+// ---------- emoji packs ----------
+const EMOJI_PACKS = {
+  native: { label: "Unicode (your system's emoji)", base: null },
+  apple: { label: "iOS", base: "https://cdn.jsdelivr.net/npm/emoji-datasource-apple@16.0.0/img/apple/64/" },
+  twitter: { label: "Discord (Twemoji)", base: "https://cdn.jsdelivr.net/npm/emoji-datasource-twitter@16.0.0/img/twitter/64/" },
+};
+const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}/u;
+const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\p{Emoji_Modifier}|️|‍|\s)+$/u;
+const graphemes = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+function emojiImg(ch, base) {
+  const cps = [...ch].map((c) => c.codePointAt(0).toString(16));
+  const noVs = cps.filter((c) => c !== "fe0f").join("-");
+  const tries = [...new Set([cps.join("-"), noVs, cps.length === 1 ? noVs + "-fe0f" : null].filter(Boolean))];
+  const img = document.createElement("img");
+  img.className = "emoji"; img.alt = ch; img.draggable = false;
+  let i = 0;
+  img.onerror = () => { i++; if (i < tries.length) img.src = base + tries[i] + ".png"; else img.replaceWith(document.createTextNode(ch)); };
+  img.src = base + tries[0] + ".png";
+  return img;
+}
+// swap emoji characters inside root for images of the chosen pack (skips code)
+function emojify(root) {
+  const base = (EMOJI_PACKS[S.emoji] || {}).base;
+  if (!base || !graphemes || !root) return;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode: (n) => (n.parentElement && n.parentElement.closest("code, pre, textarea, input") ? NodeFilter.FILTER_REJECT : EMOJI_TEST.test(n.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP),
+  });
+  const nodes = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode);
+  for (const node of nodes) {
+    const frag = document.createDocumentFragment();
+    let buf = "";
+    for (const { segment } of graphemes.segment(node.nodeValue)) {
+      const cp = segment.codePointAt(0);
+      const textStyle = [...segment].length === 1 && cp < 0x2600; // ©, ®, ™, arrows etc. stay text
+      if (EMOJI_TEST.test(segment) && !textStyle) {
+        if (buf) { frag.append(buf); buf = ""; }
+        frag.append(emojiImg(segment, base));
+      } else buf += segment;
+    }
+    if (buf) frag.append(buf);
+    node.replaceWith(frag);
+  }
+}
+
+// ---------- GIFs (Tenor / Giphy) ----------
+// Searching needs API keys in config.js. Pasting a Tenor or Giphy GIF link works without keys.
+const GIF_HOST = /^https:\/\/(media\d?\.tenor\.com|media\d?\.giphy\.com|i\.giphy\.com)\/[^\s]+$/i;
+const gifProviders = () => [cfg.tenorKey && "tenor", cfg.giphyKey && "giphy"].filter(Boolean);
+async function gifSearch(provider, q) {
+  if (provider === "tenor") {
+    const u = new URL(`https://tenor.googleapis.com/v2/${q ? "search" : "featured"}`);
+    u.search = new URLSearchParams({ key: cfg.tenorKey, client_key: "hive", limit: "30", media_filter: "gif,tinygif", contentfilter: "medium", ...(q ? { q } : {}) });
+    const j = await (await fetch(u)).json();
+    return (j.results || []).map((r) => ({ url: r.media_formats.gif?.url, preview: r.media_formats.tinygif?.url || r.media_formats.gif?.url, w: r.media_formats.tinygif?.dims?.[0], h: r.media_formats.tinygif?.dims?.[1], title: r.content_description || "" })).filter((g) => g.url);
+  }
+  const u = new URL(`https://api.giphy.com/v1/gifs/${q ? "search" : "trending"}`);
+  u.search = new URLSearchParams({ api_key: cfg.giphyKey, limit: "30", rating: "pg-13", ...(q ? { q } : {}) });
+  const j = await (await fetch(u)).json();
+  return (j.data || []).map((g) => ({ url: g.images?.downsized?.url || g.images?.original?.url, preview: g.images?.fixed_width?.url, w: +g.images?.fixed_width?.width, h: +g.images?.fixed_width?.height, title: g.title || "" })).filter((g) => g.url);
+}
+function closeGifs() { const p = $("gifPanel"); if (p) p.remove(); }
+function openGifs() {
+  if ($("gifPanel")) return closeGifs();
+  const providers = gifProviders();
+  const panel = document.createElement("div"); panel.className = "gif-panel"; panel.id = "gifPanel";
+  const head = document.createElement("div"); head.className = "gif-head";
+  const input = document.createElement("input"); input.placeholder = "Search GIFs"; input.type = "search";
+  const grid = document.createElement("div"); grid.className = "gif-grid";
+  const foot = document.createElement("div"); foot.className = "gif-foot";
+  let provider = store.get("hive-gif") && providers.includes(store.get("hive-gif")) ? store.get("hive-gif") : providers[0];
+  const tabs = document.createElement("div"); tabs.className = "gif-tabs";
+  const x = document.createElement("button"); x.type = "button"; x.className = "icon-btn"; x.textContent = "✕"; x.onclick = closeGifs; x.setAttribute("aria-label", "Close");
+  const drawTabs = () => {
+    tabs.textContent = "";
+    for (const p of providers) {
+      const b = document.createElement("button"); b.type = "button"; b.textContent = p === "tenor" ? "Tenor" : "Giphy";
+      b.className = p === provider ? "on" : "";
+      b.onclick = () => { provider = p; store.set("hive-gif", p); drawTabs(); run(); };
+      tabs.append(b);
+    }
+  };
+  let seq = 0;
+  const run = async () => {
+    if (!provider) return;
+    const my = ++seq;
+    grid.textContent = "Loading…";
+    try {
+      const list = await gifSearch(provider, input.value.trim());
+      if (my !== seq) return;
+      grid.textContent = list.length ? "" : "No GIFs found";
+      for (const g of list) {
+        const b = document.createElement("button"); b.type = "button"; b.title = g.title;
+        const img = document.createElement("img"); img.src = g.preview; img.alt = g.title; img.loading = "lazy";
+        if (g.w && g.h) img.style.aspectRatio = `${g.w} / ${g.h}`;
+        b.append(img);
+        b.onclick = () => { closeGifs(); sendGif(g.url); };
+        grid.append(b);
+      }
+    } catch (e) { console.error(e); if (my === seq) grid.textContent = "Couldn't load GIFs"; }
+  };
+  head.append(input, x);
+  panel.append(tabs, head, grid, foot);
+  if (!providers.length) {
+    head.remove(); tabs.remove();
+    grid.className = "gif-empty";
+    grid.textContent = "GIF search needs a free Tenor or Giphy API key in config.js. Until then you can paste a GIF link from tenor.com or giphy.com and it shows up as a GIF.";
+  } else {
+    drawTabs();
+    foot.textContent = provider === "tenor" ? "Powered by Tenor" : "Powered by GIPHY";
+    let t = 0;
+    input.addEventListener("input", () => { clearTimeout(t); t = setTimeout(run, 350); });
+    input.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeGifs(); $("text").focus(); } });
+    run();
+  }
+  $("composer").append(panel);
+  if (providers.length) input.focus();
+}
+async function sendGif(url) {
+  const s = cur();
+  if (!s || !s.current || !GIF_HOST.test(url)) return;
+  if (!(await ensureName())) return;
+  try {
+    const payload = { k: "msg", t: url };
+    if (S.compose && S.compose.mode === "reply") payload.re = S.compose.id;
+    await sendEvent(s, s.current, payload);
+    setCompose(null);
+  } catch (e) { console.error(e); toast("Couldn't send the GIF"); }
+}
+// GIF links in a message become inline GIFs; a message that is only a GIF link hides the link
+function renderGifs(m, body, textEl) {
+  const urls = (m.t.match(/https:\/\/\S+/g) || []).filter((u) => GIF_HOST.test(u)).slice(0, 4);
+  if (!urls.length) return;
+  if (textEl && m.t.trim() === urls[0] && !m.edited) textEl.remove();
+  const wrap = document.createElement("div"); wrap.className = "files";
+  for (const u of urls) {
+    const b = document.createElement("div"); b.className = "gif";
+    const img = document.createElement("img"); img.src = u; img.alt = "GIF"; img.referrerPolicy = "no-referrer";
+    img.onerror = () => b.remove();
+    b.append(img);
+    wrap.append(b);
+  }
+  body.append(wrap);
+}
 
 const muted = {
   server: (id) => store.get("hive-mute-s-" + id) === "1",
@@ -890,6 +1036,12 @@ function settingsMenu(x, y) {
     { title: "Theme" },
     th("system", "Match my system"), th("dark", "Dark"), th("light", "Light"),
     "-",
+    { title: "Emoji style" },
+    ...Object.entries(EMOJI_PACKS).map(([k, p]) => ({
+      label: (S.emoji === k ? "✓ " : "   ") + p.label, icon: k === "apple" ? "🍏" : k === "twitter" ? "🎮" : "🙂",
+      run: () => { S.emoji = k; store.set("hive-emoji", k); renderLog({ keep: true }); toast("Emoji style: " + p.label); },
+    })),
+    "-",
     { label: S.sound ? "Sound: on" : "Sound: off", icon: S.sound ? "🔊" : "🔈", run: () => { S.sound = !S.sound; store.set("hive-sound", S.sound ? "1" : "0"); unlockAudio(); if (S.sound) setTimeout(ding, 50); toast(S.sound ? "Sound on" : "Sound off"); } },
     { label: notif === "granted" ? "Notifications: on" : notif === "denied" ? "Notifications: blocked" : "Turn on notifications", icon: notif === "granted" ? "🔔" : "🔕", run: askNotify },
     S.installPrompt && { label: "Install as an app", icon: "⤓", run: () => $("install").click() },
@@ -1185,13 +1337,16 @@ function appendMessage(s, box, m) {
     body.append(meta);
   }
   const pinned = box.pins.has(m.id);
+  let text = null;
   if (m.t || m.edited || pinned) {
-    const text = document.createElement("div"); text.className = "text";
+    text = document.createElement("div"); text.className = "text";
     fillText(text, m.t);
+    if (m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t)) text.classList.add("jumbo");
     if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
     if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "📌"; e.title = "Pinned"; text.append(e); }
     body.append(text);
   }
+  if (m.t) renderGifs(m, body, text);
   if (m.files && m.files.length) renderFiles(s, m, body);
 
   if (m.reacts && m.reacts.size) {
@@ -1217,6 +1372,7 @@ function appendMessage(s, box, m) {
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
 
   row.append(gutter, body, acts);
+  emojify(body);
   log.append(row);
   log._last = m;
 }
@@ -1407,6 +1563,7 @@ function openMenu(x, y, items, owner) {
     b.onclick = () => { closeMenu(); it.run(); };
     m.append(b);
   }
+  emojify(m);
   document.body.append(m);
   const r = m.getBoundingClientRect();
   const left = Math.max(8, Math.min(x, innerWidth - r.width - 8));
@@ -1802,6 +1959,8 @@ async function main() {
   $("log").addEventListener("scroll", () => jumpState(), { passive: true });
   $("attachBtn").onclick = () => $("fileInput").click();
   $("fileInput").onchange = () => { addFiles([...$("fileInput").files]); $("fileInput").value = ""; };
+  $("gifBtn").onclick = openGifs;
+  document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn")) closeGifs(); }, true);
   $("emojiBtn").onclick = () => {
     const r = $("emojiBtn").getBoundingClientRect();
     openMenu(r.left, r.top - 8, [{ title: "Emoji" }, { emojis: PICKER, grid: true, pick: (e) => { insertAtCaret(e); return true; } }]);

@@ -398,3 +398,31 @@ dialog input:not([type="checkbox"]) { width: 100%; border: 1px solid var(--line)
   #toggleMembers span { display: none; }
   #emojiBtn { display: none; }
 }
+
+/* emoji packs */
+img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit: contain; margin: 0 .05em; }
+.text.jumbo { font-size: 2.4em; line-height: 1.2; }
+.text.jumbo img.emoji { width: 1.25em; height: 1.25em; }
+.ctx .emojis img.emoji { width: 24px; height: 24px; vertical-align: middle; margin: 0; }
+.react img.emoji { width: 18px; height: 18px; vertical-align: -4px; }
+
+/* GIFs */
+.gif-btn { font-size: 11px !important; font-weight: 800; letter-spacing: .02em; }
+.files .gif { max-width: min(100%, 320px); border-radius: 8px; overflow: hidden; background: var(--code); }
+.files .gif img { display: block; max-width: 100%; max-height: 300px; }
+.gif-panel {
+  position: absolute; right: 16px; bottom: calc(100% + 6px); z-index: 40; width: min(420px, calc(100vw - 24px)); height: min(440px, 60dvh);
+  display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--menu-shadow); overflow: hidden;
+}
+.gif-tabs { display: flex; gap: 4px; padding: 8px 8px 0; }
+.gif-tabs button { border: 0; background: transparent; padding: 4px 10px; border-radius: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.gif-tabs button.on { background: var(--accent-soft); color: var(--accent); }
+.gif-head { display: flex; gap: 6px; padding: 8px; align-items: center; }
+.gif-head input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); }
+.gif-grid { flex: 1; overflow-y: auto; padding: 0 8px 8px; columns: 2 140px; column-gap: 6px; color: var(--muted); font-size: 13px; }
+.gif-grid button { display: block; width: 100%; padding: 0; border: 0; margin: 0 0 6px; border-radius: 6px; overflow: hidden; background: var(--code); break-inside: avoid; }
+.gif-grid img { display: block; width: 100%; }
+.gif-empty { padding: 20px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.gif-foot { font-size: 10px; color: var(--muted); text-align: right; padding: 0 10px 6px; }
+.gif-foot:empty { display: none; }
+@media (max-width: 400px) { .gif-panel { right: 8px; } }

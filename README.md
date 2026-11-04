@@ -19,6 +19,11 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Replies, edit (also ↑ in an empty message box), delete, emoji reactions, "mark unread from here"
 - Mute a server or channel (mentions like `@name` still notify)
 - `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, ```` ```code blocks``` ````, clickable links
+- Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
+- GIFs: paste a Tenor/Giphy link, or search with the GIF button once `tenorKey` / `giphyKey` are set in `config.js`
+- Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
+- Pins, channel search, channel topics, "new" line, jump to present, away status, sound, light/dark theme
+- `||spoilers||` and `> quotes`, @mention suggestions, emoji picker
 - Installable as an app (the ⤓ button bottom left when the browser offers it)
 - Works down to about 240px wide
 

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co wss://*.supabase.co; img-src 'self' data: blob:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://tenor.googleapis.com https://api.giphy.com; img-src 'self' data: blob: https://cdn.jsdelivr.net https://media.tenor.com https://*.tenor.com https://*.giphy.com; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#17150f">
 <title>Hive</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -87,6 +87,7 @@
       <div class="input-box">
         <button type="button" class="icon-btn" id="attachBtn" title="Add files or screenshots (you can also paste or drop them)" aria-label="Add files">📎</button>
         <textarea id="text" rows="1" maxlength="2000" placeholder="Message"></textarea>
+        <button type="button" class="icon-btn gif-btn" id="gifBtn" title="GIFs" aria-label="GIFs">GIF</button>
         <button type="button" class="icon-btn" id="emojiBtn" title="Emoji" aria-label="Emoji">😀</button>
       </div>
       <input type="file" id="fileInput" multiple hidden>
