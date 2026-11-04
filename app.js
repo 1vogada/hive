@@ -117,6 +117,7 @@ const isTouch = matchMedia("(hover: none)").matches;
 // The state is kept by the button's data-fb key, so a dialog that redraws meanwhile shows it on the new
 // button with the same key (the observer below). Give buttons of dialogs that redraw a stable data-fb.
 const FB = new Map(); // key -> {st: "busy"|"done"|"error", busy, done, msg, at}
+const FB_LABEL = new WeakMap(); // button -> its own label (nodes: emojify may have put images in it)
 const FB_DONE_MS = 1500, FB_ERR_MS = 30000;
 let fbSeq = 0;
 const fbVisible = (el) => !!el && el.isConnected && (!el.closest("dialog") || el.closest("dialog").open);
@@ -136,7 +137,7 @@ function fbPaint(btn, key) {
   if (btn.dataset.fb !== key) return;
   let st = FB.get(key);
   if (st && st.st === "error" && Date.now() - st.at > FB_ERR_MS) { FB.delete(key); st = null; }
-  if (btn.dataset.fbFor !== key) { btn.dataset.fbFor = key; btn.dataset.fbLabel = btn.textContent; btn.dataset.fbDis = btn.disabled ? "1" : ""; }
+  if (btn.dataset.fbFor !== key) { btn.dataset.fbFor = key; FB_LABEL.set(btn, [...btn.childNodes].map((n) => n.cloneNode(true))); btn.dataset.fbDis = btn.disabled ? "1" : ""; }
   const busy = !!st && st.st === "busy", done = !!st && st.st === "done";
   if ((busy || done) && !btn.style.minWidth) btn.style.minWidth = btn.offsetWidth + "px"; // no jump when the label changes
   if (!busy && !done) btn.style.minWidth = "";
@@ -144,8 +145,8 @@ function fbPaint(btn, key) {
   btn.classList.toggle("fb-done", done);
   if (busy) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
   btn.disabled = busy || btn.dataset.fbDis === "1";
-  const label = busy ? st.busy : done ? "✓ " + st.done : btn.dataset.fbLabel;
-  if (btn.textContent !== label) btn.textContent = label;
+  if (busy || done) { btn.textContent = busy ? st.busy : "✓ " + st.done; btn.dataset.fbShown = "1"; }
+  else if (btn.dataset.fbShown) { btn.replaceChildren(...(FB_LABEL.get(btn) || []).map((n) => n.cloneNode(true))); delete btn.dataset.fbShown; }
   const msg = st && st.st === "error" ? st.msg : "";
   const el = fbStatus(btn, !!msg);
   if (el && el.textContent !== msg) {
@@ -153,8 +154,11 @@ function fbPaint(btn, key) {
     if (msg && typeof motion !== "undefined") motion.in(el, "fade");
   }
 }
-// a redrawn dialog: its buttons pick up the state of their key
+// a redrawn dialog: its buttons pick up the state of their key. And a toast that was showing inside a
+// dialog that redrew (textContent = "") comes back, so "Saved" doesn't vanish with the old content.
 new MutationObserver((recs) => {
+  const t = toast.el;
+  if (t && !t.isConnected && t.classList.contains("show")) ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(t);
   if (!FB.size) return;
   for (const r of recs) for (const n of r.addedNodes) {
     if (n.nodeType !== 1) continue;
@@ -3748,7 +3752,7 @@ function profileEditor({ srv, pickServer = false, onSaved = null, onCancel = nul
   const col = mkEl("input", { type: "color", value: d.ac || "#b7791f", disabled: !d.ac, "aria-label": "Accent color", oninput: () => { d.ac = col.value; draw(); } });
   const noCol = mkEl("input", { type: "checkbox", checked: !d.ac, onchange: () => { d.ac = noCol.checked ? null : col.value; col.disabled = noCol.checked; draw(); } });
   const err = mkEl("p", { class: "acc-err", hidden: true });
-  const save = mkEl("button", { type: "submit", class: "primary", text: "Save" });
+  const save = mkEl("button", { type: "submit", class: "primary", text: "Save", "data-fb": "profile-save" });
   // the "only in this server" part; the settings page can switch the server it is for
   const extrasBox = mkEl("div", { class: "pe-extras" });
   const fillExtras = (s) => {
@@ -3780,13 +3784,9 @@ function profileEditor({ srv, pickServer = false, onSaved = null, onCancel = nul
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!d.name) { err.textContent = "Your name can't be empty."; err.hidden = false; return; }
-    save.disabled = true; save.textContent = "Saving…"; err.hidden = true;
-    try {
-      await saveProfile(d);
-      toast(S.servers.size ? "Profile saved in all your servers" : "Profile saved");
-      if (onSaved) onSaved();
-    } catch (x) { console.error(x); err.textContent = String(x.message || x); err.hidden = false; }
-    finally { save.disabled = false; save.textContent = "Save"; }
+    err.hidden = true;
+    if (!(await withFeedback(save, () => saveProfile(d), { done: S.servers.size > 1 ? "Saved in all your servers" : "Saved", fail: "Not saved" }))) return;
+    if (onSaved) setTimeout(onSaved, 700); // the check shows first (the settings page redraws, the dialog closes)
   };
   draw();
   return { el: mkEl("div", { class: "pe-grid" }, form, preview), focus: () => name.focus() };
@@ -3839,7 +3839,7 @@ async function saveProfileExtras(d) {
   let sav = d.sav || null;
   if (typeof sav === "string") sav = await uploadImage(s, new Uint8Array(await d.savBlob.arrayBuffer()), true);
   if (sav) store.set("hive-sav-" + s.id, JSON.stringify(sav)); else store.del("hive-sav-" + s.id);
-  if ((d.nick || "") !== nickOf(s, s.me)) await sendMeta(s, { k: "nick", uid: s.me, nick: d.nick || "" });
+  if ((d.nick || "") !== nickOf(s, s.me)) await sendGov(s, { k: "nick", uid: s.me, nick: d.nick || "" });
 }
 
 // appendMessage's hook: role color on the name, and the "unverified" mark once the server has an owner
@@ -4534,13 +4534,14 @@ function uploadSound(after) {
       try {
         const bytes = Uint8Array.from(atob(String(rd.result).split(",")[1]), (c) => c.charCodeAt(0));
         await audio.decodeAudioData(bytes.buffer.slice(0)); // make sure the browser can play it
-        store.set("hive-sound-custom", String(rd.result));
-        store.set("hive-sound-name", "custom");
-        customBuf = null;
-        toast("Your sound is set (kept in this browser only)");
-        setTimeout(() => ding(true), 50);
-        if (after) after();
-      } catch { toast("That file isn't a sound this browser can play"); }
+      } catch { return toast("That file isn't a sound this browser can play"); }
+      store.set("hive-sound-custom", String(rd.result));
+      if (store.get("hive-sound-custom") !== String(rd.result)) return toast("Not saved: this browser's storage is full. Try a shorter sound");
+      store.set("hive-sound-name", "custom");
+      customBuf = null;
+      toast("Your sound is set (kept in this browser only)");
+      setTimeout(() => ding(true), 50);
+      if (after) after();
     };
     rd.readAsDataURL(f);
   };
@@ -5423,7 +5424,7 @@ function markRead(s, chId) {
 // fb: its options). It only closes once run worked; a failure shows next to OK and keeps what was typed.
 function fbDialog(okBtn, run, fb, close) {
   okBtn.dataset.fb = "dlg" + ++fbSeq; // a new key: the last answer's state doesn't carry over
-  okBtn.classList.remove("fb-busy", "fb-done"); okBtn.removeAttribute("aria-busy"); okBtn.style.minWidth = ""; okBtn.disabled = false;
+  okBtn.classList.remove("fb-busy", "fb-done"); okBtn.removeAttribute("aria-busy"); okBtn.style.minWidth = ""; okBtn.disabled = false; delete okBtn.dataset.fbShown;
   for (const n of okBtn.closest("form").querySelectorAll(".fb-status")) n.remove();
   let running = false;
   return (v, answer) => {
@@ -6133,17 +6134,14 @@ async function react(s, m, e) {
   const who = m.reacts && m.reacts.get(e);
   const on = !(who && (who.has(s.me) || who.has(s.lme)));
   try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); }
-  catch (err) { console.error(err); toast("Couldn't react"); }
+  catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Couldn't react")); }
 }
 
 async function deleteMessage(s, m) {
-  if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete" }))) return;
-  try {
-    await sendFor(s, m, { k: "del", ref: m.id });
-    if (S.compose && S.compose.id === m.id) setCompose(null);
-    if (T.compose && T.compose.id === m.id) setThreadCompose(null);
-  }
-  catch (err) { console.error(err); toast("Couldn't delete"); }
+  if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete",
+    run: () => sendFor(s, m, { k: "del", ref: m.id }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return;
+  if (S.compose && S.compose.id === m.id) setCompose(null);
+  if (T.compose && T.compose.id === m.id) setThreadCompose(null);
 }
 
 function markUnreadFrom(s, m) {
@@ -6224,7 +6222,7 @@ async function createFlow() {
   if (!(await ensureName())) return;
   const n = await ask({ title: "Name your server", value: `${S.name}'s server`, ok: "Create" });
   if (!n || !clean(n, 60)) return;
-  try { await createServer(clean(n, 60)); } catch (e) { console.error(e); toast("Couldn't create the server, check your connection"); }
+  try { await createServer(clean(n, 60)); } catch (e) { console.error(e); toast(fbText(e, "Server not created")); }
 }
 async function joinFlow() {
   const link = await ask({ title: "Join a server", hint: "Paste the invite link you got.", placeholder: "https://…#…", ok: "Join", max: 500 });
@@ -6245,7 +6243,7 @@ async function joinSecret(secret) {
     if (!known.has(s.id) && prefs.notif.d !== "all" && !prefs.notif.s[s.id]) setLevel("s", s.id, prefs.notif.d);
     await openServer(s.id);
     if (!s.chOrder.length && s.name === "Server") toast("Joined, but this server looks empty. Is the link right?");
-  } catch (e) { console.error(e); toast("Couldn't join that server"); }
+  } catch (e) { console.error(e); toast(fbText(e, "Couldn't join that server")); }
   finally { joiningNow.delete(secret); }
 }
 
@@ -7582,7 +7580,7 @@ function customStatusDialog() {
     err,
     elt("div", { className: "row end" }, prefs.custom ? clear : null, cancel, save));
   cancel.onclick = () => dlg.close();
-  clear.onclick = () => { setCustom(null); dlg.close(); };
+  clear.onclick = () => { setCustom(null); dlg.close(); toast("Custom status cleared"); };
   form.onsubmit = (e) => {
     e.preventDefault();
     const ev = emoji.value.trim();
@@ -8252,8 +8250,14 @@ const settingsSync = {
     this.dirty = false;
     const g = this.gen, token = account.token, value = this.snapshot();
     this.saving = this.saving.then(async () => {
-      try { await accountRpc("hive_set", { p_token: token, p_key: SETTINGS_KEY, p_value: value }); }
-      catch (e) { console.error(e); if (g === this.gen && account.token) this.dirty = true; }
+      try { await accountRpc("hive_set", { p_token: token, p_key: SETTINGS_KEY, p_value: value }); this.failed = false; }
+      catch (e) {
+        console.error(e);
+        if (g === this.gen && account.token) this.dirty = true;
+        // once per run of failures (it tries again with the next change): kept here, not on the account
+        if (!this.failed) toast(fbText(e, "Settings not saved to your account") + (account.token ? " They're kept on this device." : ""));
+        this.failed = true;
+      }
     });
     return this.saving;
   },
@@ -9247,6 +9251,7 @@ async function forwardFlow(s, m) {
   if (!dstChan) return;
   if (!srcChan.plain && dstChan.plain && !(await confirmBox({ title: `Forward into #${dstChan.name}?`, text: "That channel is NOT encrypted: anyone with the site's public key can read what you forward there.", ok: "Forward anyway" }))) return;
   if (!(await ensureName())) return;
+  if (dst.g && !iCan(dst, P.SEND, pick.chId)) return toast(`Not forwarded: you can't post in #${dstChan.name}`);
   if (m.files.length) toast("Forwarding…");
   try {
     let files = [], lost = 0;
@@ -9262,7 +9267,7 @@ async function forwardFlow(s, m) {
     if (!payload.t.trim() && !files.length) payload.t = "(the attachments couldn't be forwarded)";
     await sendEvent(dst, pick.chId, payload);
     toast(`Forwarded to ${dst !== s ? dst.name + " › " : ""}#${dstChan.name}` + (lost ? ` (${lost} attachment${lost > 1 ? "s" : ""} couldn't be copied)` : ""));
-  } catch (e) { console.error(e); toast("Couldn't forward: " + (e && e.message || e)); }
+  } catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not forwarded")); }
 }
 
 // ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null}}
@@ -9357,7 +9362,7 @@ function renderPoll(s, box, m, poll, body, text, log) {
 }
 async function castVote(s, m, answers) {
   try { await sendFor(s, m, { k: "vote", ref: m.id, answers }); }
-  catch (e) { console.error(e); toast("Couldn't vote"); }
+  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); }
 }
 function openPollDialog(k, question) {
   const thread = k === "thread";
