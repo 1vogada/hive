@@ -979,7 +979,7 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; }
 .pc-banner { height: 96px; position: relative; overflow: hidden; }
 .pc-banner.has-banner { height: auto; aspect-ratio: 5 / 2; }
 .pc-banner > img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.pc-head { padding: 0 16px; height: 54px; }
+.pc-head { padding: 0 16px; height: 54px; display: flex; align-items: flex-start; }
 .pc-av { width: 84px; height: 84px; font-size: 30px; margin-top: -44px; border: 6px solid var(--panel); box-sizing: content-box; }
 .pc-av[data-st]::after { content: ""; position: absolute; right: 2px; bottom: 2px; width: 16px; height: 16px; border-radius: 50%; background: var(--ok); border: 4px solid var(--panel); }
 .pc-av[data-st="idle"]::after { background: var(--warn); }
@@ -1024,3 +1024,22 @@ dialog.crop-dlg { width: fit-content; max-width: calc(100vw - 24px); }
 .crop-cv:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .crop-zoom { display: flex; align-items: center; gap: 10px; margin: 12px 0; font-size: 13px; }
 .crop-zoom input { flex: 1; margin: 0 !important; padding: 0 !important; border: 0 !important; accent-color: var(--accent); }
+
+/* the profile card popup */
+dialog.pcard-dlg { padding: 0; width: min(320px, calc(100vw - 16px)); border: 0; background: transparent; overflow: visible; max-height: calc(100dvh - 16px); }
+dialog.pcard-dlg::backdrop { background: rgba(0,0,0,.25); }
+dialog.pcard-dlg.anchored { position: fixed; margin: 0; }
+dialog.pcard-dlg .pcard { box-shadow: var(--menu-shadow); max-height: calc(100dvh - 16px); overflow-y: auto; }
+.pc-x { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; border: 0; padding: 0; background: rgba(0,0,0,.45); color: #fff; font-size: 13px; line-height: 28px; }
+.pc-x:hover { background: rgba(0,0,0,.65); }
+.pc-safety summary { cursor: pointer; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.pc-safety .safety { margin-top: 6px; font-size: 13px; }
+.pc-safety p { margin: 6px 0 0; }
+.pc-actions { justify-content: flex-start; }
+.pc-actions .primary { flex: 1; }
+.pc-actions button:disabled { opacity: .45; cursor: not-allowed; }
+.text .at { cursor: pointer; }
+@media (max-width: 680px) {
+  dialog.pcard-dlg { width: 100vw; max-width: 100vw; margin: auto 0 0; }
+  dialog.pcard-dlg .pcard { border-radius: 14px 14px 0 0; max-height: 85dvh; }
+}

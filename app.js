@@ -2227,33 +2227,80 @@ function memberRow(s, m) {
   li.append(memberAvatar(shown, m.s, "avatar sm", s), m.offline ? n : memberText(m, n));
   if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", text: "👑" }));
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
-  li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n); };
+  li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n, li); };
   return li;
 }
 
-// --- profile popup: name, roles, and the safety number to compare in person
-function openProfile(s, uid, name) {
+// --- the profile card: click a name or picture anywhere. A <dialog> (Esc and a click outside close
+// it), next to what was clicked on wide screens, a bottom sheet on phones.
+function openProfile(s, uid, name, anchor) {
+  if (!s || !s.g || !UID_RE.test(uid || "")) return;
   closeMenu();
   let dlg = $("dlgProfile");
   if (!dlg) {
-    dlg = mkEl("dialog", { id: "dlgProfile", class: "profile-dlg" });
+    dlg = mkEl("dialog", { id: "dlgProfile", class: "pcard-dlg", "aria-label": "Profile" });
     dlg.addEventListener("click", (e) => { if (e.target === dlg) dlg.close(); });
     document.body.append(dlg);
   }
-  const g = s.g, r = g.roster.get(uid), n = (r && r.name) || name || nameOf(s, uid);
+  const g = s.g, r = g.roster.get(uid) || null, n = (r && r.name) || name || nameOf(s, uid);
+  const nick = nickOf(s, uid), shown = nick || n;
+  const pres = s.members.find((x) => x.s === uid);
+  const mod = profileModItems(s, uid, shown);
+  const info = {
+    uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null,
+    cs: pres ? pres.cs : uid === s.me ? prefs.custom : null, st: pres ? pres.st : "offline",
+    roles: g.secured ? rolesOf(g, uid).map((rid) => g.roles.get(rid)) : [], joined: r && r.joined, owner: g.secured && uid === g.owner, you: uid === s.me,
+  };
+  const card = profileCardEl(s, info);
+  const body = card.querySelector(".pc-body");
+  body.append(
+    mkEl("details", { class: "pc-sec pc-safety" }, mkEl("summary", { text: "Safety number" }),
+      mkEl("div", { class: "safety", text: safetyNumber(uid) }),
+      mkEl("p", { class: "muted small", text: uid === s.me ? "Others see this number for you. If it matches on their screen, they're talking to this browser." : `Compare this with what ${shown} sees on their own profile (in person or on a call). If it matches, their messages really come from them.` })),
+    mkEl("div", { class: "row pc-actions" },
+      uid === s.me ? mkEl("button", { type: "button", class: "primary", text: "Edit profile", onclick: () => { dlg.close(); editProfileDialog(); } })
+        : mkEl("button", { type: "button", class: "primary", text: "Mention", onclick: () => { dlg.close(); insertMention(shown, !!(anchor && anchor.closest && anchor.closest("#threadPane"))); } }),
+      uid !== s.me && mkEl("button", { type: "button", text: "Message", disabled: true, title: "Direct messages are coming later" }),
+      mod.length && mkEl("button", { type: "button", class: "icon-btn", text: "⋯", title: "More", "aria-label": "More options", onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: shown }, ...mod]); } })));
+  card.querySelector(".pc-banner").append(mkEl("button", { type: "button", class: "pc-x", text: "✕", title: "Close (Esc)", "aria-label": "Close", onclick: () => dlg.close() }));
   dlg.textContent = "";
-  dlg.append(mkEl("div", { class: "profile-top" }, memberAvatar(n, uid, "avatar lg", s), mkEl("div", {},
-      mkEl("h3", { text: n }), mkEl("div", { class: "muted small" }, mkEl("span", { class: "uid", text: uidTag(uid) }), g.secured && uid === g.owner ? " · 👑 owner" : "", uid === s.me ? " · you" : ""))),
-    rolesOf(g, uid).length ? mkEl("div", { class: "chips" }, rolesOf(g, uid).map((rid) => roleChip(g.roles.get(rid)))) : null,
-    r && r.joined ? mkEl("p", { class: "muted small", text: "Joined " + fmtDate(r.joined) }) : null,
-    mkEl("h4", { text: "Safety number" }),
-    mkEl("div", { class: "safety", text: safetyNumber(uid) }),
-    mkEl("p", { class: "muted small", text: uid === s.me ? "Others see this number for you. If it matches on their screen, they're talking to this browser." : `Compare this with what ${n} sees on their own profile (in person or on a call). If it matches, their messages really come from them.` }),
-    mkEl("div", { class: "row end" },
-      uid !== s.me && mkEl("button", { type: "button", text: "Mention", onclick: () => { dlg.close(); insertMention(n); } }),
-      mkEl("button", { type: "button", class: "primary", text: "Close", onclick: () => dlg.close() })));
-  emojify(dlg);
+  dlg.append(card);
+  dlg.style.left = dlg.style.top = "";
+  dlg.classList.remove("anchored");
   if (!dlg.open) dlg.showModal();
+  if (anchor && anchor.getBoundingClientRect && !phoneLayout()) {
+    const a = anchor.getBoundingClientRect(), w = dlg.offsetWidth, h = dlg.offsetHeight;
+    let x = a.right + 10;
+    if (x + w > innerWidth - 8) x = a.left - w - 10;
+    if (x < 8) x = Math.max(8, Math.min(innerWidth - w - 8, a.left));
+    dlg.classList.add("anchored");
+    dlg.style.left = x + "px";
+    dlg.style.top = Math.max(8, Math.min(innerHeight - h - 8, a.top - 20)) + "px";
+  }
+  const first = dlg.querySelector(".pc-actions button:not([disabled])");
+  if (first) first.focus({ preventScroll: true });
+}
+function wireProfiles() {
+  for (const id of ["log", "threadLog"]) $(id).addEventListener("click", (e) => {
+    const at = e.target.closest && e.target.closest(".text .at");
+    if (!at) return;
+    const s = id === "threadLog" ? T.s : cur(), uid = memberByName(s, at.textContent.slice(1));
+    if (uid) { e.stopPropagation(); openProfile(s, uid, at.textContent.slice(1), at); }
+  });
+}
+// the card's ⋯ menu: what I may do to this member (moderation slots in here)
+function profileModItems(s, uid, shown) {
+  return [
+    { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
+  ];
+}
+// @name in a message opens that member's card (nickname or name, as typed)
+function memberByName(s, name) {
+  const want = String(name || "").toLowerCase();
+  if (!s || !s.g || !want) return null;
+  for (const r of s.g.roster.values()) if (!r.left && (dispName(s, r.uid, r.name).toLowerCase() === want || r.name.toLowerCase() === want)) return r.uid;
+  const p = s.members.find((m) => UID_RE.test(m.s) && (dispName(s, m.s, m.n).toLowerCase() === want || m.n.toLowerCase() === want));
+  return p ? p.s : null;
 }
 
 // ---------- profiles: picture, banner, about me, pronouns ----------
@@ -2333,7 +2380,8 @@ function imgUrl(s, ref) {
 // initials/color when there's nothing or it can't be loaded.
 function paintImg(el, s, src) {
   if (!src) return;
-  const put = (u) => { el.textContent = ""; el.classList.add("has-img"); el.append(mkEl("img", { src: u, alt: "", draggable: "false" })); };
+  // only the initials (text) and an older picture go; buttons inside (the card's ✕) stay
+  const put = (u) => { for (const c of [...el.childNodes]) if (c.nodeType === 3 || c.tagName === "IMG") c.remove(); el.classList.add("has-img"); el.prepend(mkEl("img", { src: u, alt: "", draggable: "false" })); };
   if (typeof src === "string") return put(src);
   const ready = imgReady.get(imgKey(s, src));
   if (ready) return put(ready);
@@ -8024,6 +8072,7 @@ async function main() {
   wireSideLayout();
   wireThreads();
   wireReceipts();
+  wireProfiles();
   $("toggleMembers").onclick = () => {
     if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");
     else { app.classList.toggle("no-members"); store.set("hive-members", app.classList.contains("no-members") ? "0" : "1"); applyPaneWidths(); }
