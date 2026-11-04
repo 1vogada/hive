@@ -1231,6 +1231,7 @@ async function handleRow(s, row, live) {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
       es: PACK_KEYS.has(p.es) ? p.es : null, // sender's emoji style; edits keep it
+      sl: p.sl === true, // sent with /silent: no notification or sound for anyone
     };
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
@@ -1247,7 +1248,7 @@ async function handleRow(s, row, live) {
         renderRail(); if (S.current === s.id) renderSide();
         updateTitle();
         const mention = mentionsMe(msg.t);
-        if (mention || (!muted.server(s.id) && !muted.channel(chId))) { notify(s, chId, msg); ding(); }
+        if (!msg.sl && (mention || (!muted.server(s.id) && !muted.channel(chId)))) { notify(s, chId, msg); ding(); }
       } else if (viewing) markSeen(s, chId);
       if (viewing && !box.batch) bumpJump();
     }
@@ -1282,10 +1283,18 @@ async function handleRow(s, row, live) {
   }
 }
 
+// @everyone and @here ping everybody; @Name pings that name only as a whole word,
+// so "@v" doesn't ping someone because another person is called "vasko"
+const EVERYONE_RE = /(^|[^\w@])@(everyone|here)(?![\w])/i;
 function mentionsMe(text) {
+  const t = String(text || "");
+  if (EVERYONE_RE.test(t)) return true;
   if (!S.name) return false;
-  return text.toLowerCase().includes("@" + S.name.toLowerCase());
+  const name = S.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(^|[^\\w@])@" + name + "(?![\\w])", "iu").test(t);
 }
+// "/silent hi" or "@silent hi" sends "hi" without notifying anyone
+const SILENT_RE = /^\s*[\/@]silent(\s+|$)/i;
 
 async function loadChannel(s, chId) {
   const box = boxFor(s, chId);
@@ -1998,6 +2007,7 @@ function appendMessage(s, box, m) {
     if (m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
     if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
     if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "📌"; e.title = "Pinned"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
+    if (m.sl) { const e = document.createElement("span"); e.className = "edited silent-tag"; e.textContent = "🔕 silent"; e.title = "Sent silently: nobody got a notification"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     body.append(text);
   }
   if (m.t) renderGifs(m, body, text);
@@ -2917,6 +2927,8 @@ async function submitComposer(text) {
     return;
   }
   const payload = { k: "msg", t: text };
+  if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
+  if (!payload.t && !S.attach.length) return;
   if (c && c.mode === "reply") payload.re = c.id;
   if (S.attach.length) {
     try { payload.f = await uploadAttachments(s, s.channels.get(s.current)); }
@@ -3020,7 +3032,7 @@ async function main() {
 
   const ta = $("text");
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
-  ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
+  ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
   ta.addEventListener("click", () => { updateMention(); updateEmojiSug(); });
   ta.addEventListener("blur", () => setTimeout(() => { $("mentionPop").hidden = true; $("emojiPop").hidden = true; }, 150));
   ta.addEventListener("keydown", (e) => {
@@ -3064,7 +3076,7 @@ async function main() {
     const btn = $("composer").querySelector(".send");
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
-    try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; }
+    try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent"); }
     catch (err) { console.error(err); toast(/upload|set up/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };

@@ -513,3 +513,9 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .chickens { column-span: all; text-align: center; padding: 40px 12px; color: var(--muted); font-size: 15px; font-weight: 600; }
 .chickens-ico { font-size: 40px; margin-bottom: 8px; }
 .chickens-ico img.emoji { width: 44px; height: 44px; }
+
+/* /silent messages */
+.silent-tag { color: var(--muted); }
+.input-box.silent { border-color: var(--muted); }
+.input-box.silent::after { content: "🔕 silent: nobody gets a notification"; align-self: center; font-size: 11px; color: var(--muted); white-space: nowrap; padding-right: 8px; }
+@media (max-width: 500px) { .input-box.silent::after { content: "🔕"; } }
