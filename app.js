@@ -171,13 +171,15 @@ function canon(v) {
   return JSON.stringify(v === undefined ? null : v);
 }
 const FX_KINDS = new Set(["edit", "del", "react"]);
-async function signEvent(s, room, body) {
+// who: the key to sign with ({uid, pk, priv}); my identity unless given (a rekey signs with the old one)
+async function signEvent(s, room, body, who = null) {
   await loadIdentity();
-  const o = JSON.parse(JSON.stringify({ ...body, s: ID.uid, v: 2, nc: rand(12), ts: Math.round(Date.now() + CLOCK.off), pk: ID.pk }));
+  who ||= ID;
+  const o = JSON.parse(JSON.stringify({ ...body, s: who.uid, v: 2, nc: rand(12), ts: Math.round(Date.now() + CLOCK.off), pk: who.pk }));
   delete o.sig;
   // lme: my old random sender id, so my edits/deletes/reactions still reach messages I sent before signing
-  if (FX_KINDS.has(o.k) && s.lme && s.lme !== ID.uid) o.lme = s.lme;
-  const sig = await crypto.subtle.sign(ECDSA_SIG, ID.priv, enc.encode(canon(o) + "|" + s.id + "|" + room));
+  if (FX_KINDS.has(o.k) && s.lme && s.lme !== who.uid) o.lme = s.lme;
+  const sig = await crypto.subtle.sign(ECDSA_SIG, who.priv, enc.encode(canon(o) + "|" + s.id + "|" + room));
   o.sig = b64u(new Uint8Array(sig));
   return o;
 }
@@ -1631,8 +1633,8 @@ function leaveServer(s) {
   } else renderRail();
 }
 
-async function sendMeta(s, obj) {
-  const payload = await signEvent(s, s.metaRoom, { ...obj, by: s.lme, n: S.name });
+async function sendMeta(s, obj, who = null) {
+  const payload = await signEvent(s, s.metaRoom, { ...obj, by: s.lme, n: S.name }, who);
   const { iv, ct } = await seal(s.key, s.metaRoom, payload);
   const row = await s.conn.send(s.metaRoom, iv, ct);
   await enqueue(s, () => handleRow(s, row, false));
@@ -1733,6 +1735,13 @@ function sideGroups(s) {
 //   {k:"role-delete", rid}   {k:"role-order", ids:[rid, top first]}
 //   {k:"member-roles", uid, roles:[rid]}  the member's full role list
 // Roster, self-signed: {k:"member", name} (join), {k:"profile", name}, {k:"leave"}
+// New key for the same person (signed in to their Hive account on a device that had its own key):
+//   {k:"rekey", newPk, nsig}  signed by the OLD key; nsig = the NEW key's ECDSA signature over
+//   "hive-rekey|" + server id + "|" + old uid + "|" + newPk (the new key agrees). Moves the old uid's
+//   roster entry, roles, ownership and ban to the new uid and retires the old uid (no permissions
+//   from then on, no second rekey). Ignored when the new uid already exists in the server (roster,
+//   roles, owner, ban, or any earlier rekey), so nobody can push roles onto someone else or merge
+//   two identities' roles.
 // Server profile: {k:"server-profile", desc}
 // Messages in channels and threads are checked against the state as of their row id (authAt).
 const P = {
@@ -1768,8 +1777,8 @@ const META_NEED = {
 };
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles"]); // need an owner first
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", ...SELF_KINDS, ...LOCKED_KINDS]);
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles"]); // change who may do what
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "rekey", ...SELF_KINDS, ...LOCKED_KINDS]);
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey"]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -1780,6 +1789,7 @@ function govDefaults() {
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
     roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" },
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
+    moved: new Map(), // old uid -> new uid, from rekeys
   };
 }
 // addServer's hook, right after the server object exists
@@ -1799,7 +1809,7 @@ async function govAfterLoad(s) {
   s.conn.send = async (...a) => { const t0 = Date.now(); const row = await send(...a); noteClock(row, t0); return row; };
   for (const r of s.metaHeld.splice(0)) await enqueue(s, () => handleRow(s, r, true));
   if (s.g.deleted) return serverGone(s);
-  rosterSync(s);
+  rekeySync(s).finally(() => rosterSync(s)); // my old key's rekey first: a roster entry for my new uid would block it
 }
 // every row goes through here: s.evalAt is the row being handled, so permission checks made while
 // handling it (threads, messages) use the server's state as of that row
@@ -1813,6 +1823,7 @@ async function handleRow(s, row, live) {
 function permsIn(a, uid) {
   if (!a.secured) return P_ALL; // legacy server nobody owns: old rules
   if (!uid) return 0;
+  if (a.moved && a.moved.has(uid)) return 0; // a key replaced by a rekey
   if (uid === a.owner) return P_ALL;
   if (a.bans && a.bans.has(uid)) return 0; // next update: bans
   let p = a.roles.get("everyone").perms;
@@ -1859,6 +1870,7 @@ function hoistOf(a, uid) { for (const rid of rolesOf(a, uid)) { const r = a.role
 async function metaArrived(s, row, m) {
   if (!m || typeof m !== "object" || typeof m.k !== "string") return;
   const e = { id: Number(row.id), at: row.created_at, m, ver: await verifyRow(s, row, m) };
+  if (m.k === "rekey") e.rk = await rekeyTarget(s, m, e.ver); // async check once, the replay stays sync
   if (e.id > s.metaApplied) { s.metaLog.push(e); await applyEntry(s, e); return; }
   let i = s.metaLog.length;
   while (i > 0 && s.metaLog[i - 1].id > e.id) i--;
@@ -1888,7 +1900,7 @@ async function applyEntry(s, e) {
   const desc = describeMeta(s, m);
   if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
   g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
-  if (AUTH_KINDS.has(m.k)) s.authHist.push({ id: e.id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans) });
+  if (AUTH_KINDS.has(m.k)) s.authHist.push({ id: e.id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), moved: new Map(g.moved) });
 }
 // null when the event may happen, else why not
 function authorize(s, e, actor) {
@@ -1896,6 +1908,8 @@ function authorize(s, e, actor) {
   if (g.deleted) return "server deleted";
   if (e.ver.why && e.ver.why !== "unsigned") return "signature " + e.ver.why; // forged, replayed or stale: never
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
+  if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
+  if (k === "rekey") return rekeyWhy(g, e, actor);
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
@@ -1991,7 +2005,63 @@ function applyGov(s, e, actor) {
       break;
     }
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
+    case "rekey": rekeyState(g, actor, e.rk); break;
   }
+}
+// --- rekey: the same person under a new key (see the comment at the top of this section)
+// {uid, ok}: the new key's uid, and whether its signature (nsig) agrees to this move; null when bad
+async function rekeyTarget(s, m, ver) {
+  if (!ver.ok || typeof m.newPk !== "string" || typeof m.nsig !== "string") return null;
+  const k = await importPk(m.newPk);
+  if (!k) return null;
+  let ok = false;
+  try { ok = await crypto.subtle.verify(ECDSA_SIG, k.key, unb64u(m.nsig), enc.encode(rekeyText(s, ver.uid, m.newPk))); } catch {}
+  return { uid: k.uid, ok };
+}
+const rekeyText = (s, oldUid, newPk) => "hive-rekey|" + s.id + "|" + oldUid + "|" + newPk;
+// is uid already somebody in this server? (then a rekey may not take it over)
+function uidKnown(g, uid) {
+  if (g.roster.has(uid) || g.memberRoles.has(uid) || g.owner === uid || g.moved.has(uid) || (g.bans && g.bans.has(uid))) return true;
+  for (const to of g.moved.values()) if (to === uid) return true;
+  return false;
+}
+function rekeyWhy(g, e, actor) {
+  if (!actor) return "unsigned";
+  const rk = e.rk;
+  if (!rk || !rk.ok) return "the new key didn't sign it";
+  if (rk.uid === actor) return "same key";
+  if (uidKnown(g, rk.uid)) return "the new key is already in this server";
+  return null;
+}
+// moves everything the server knows per uid; per-uid state added later (timeouts, member
+// overrides, ...) belongs here too
+function rekeyState(g, from, rk) {
+  const to = rk.uid;
+  g.moved.set(from, to);
+  const r = g.roster.get(from);
+  if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to }); }
+  const roles = g.memberRoles.get(from);
+  if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
+  if (g.owner === from) g.owner = to;
+  if (g.bans && g.bans.has(from)) g.bans.set(to, g.bans.get(from)); // the old uid stays banned too
+}
+// boot hook (govAfterLoad): keys this device used before it took over my account's identity
+// (hive-identity-prev) post a rekey to my current key in every server where they are somebody.
+async function rekeySync(s) {
+  const prev = await prevIdentities();
+  if (!prev.length || !s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rekeyBusy) return;
+  s.rekeyBusy = true;
+  try {
+    for (const p of prev) {
+      const g = s.g;
+      if (p.uid === ID.uid || g.moved.has(p.uid)) continue;
+      const there = g.roster.has(p.uid) || g.memberRoles.has(p.uid) || g.owner === p.uid;
+      if (!there || uidKnown(g, ID.uid)) continue; // nothing to move, or it can't move (my new uid is already here)
+      const nsig = b64u(new Uint8Array(await crypto.subtle.sign(ECDSA_SIG, ID.priv, enc.encode(rekeyText(s, p.uid, ID.pk)))));
+      await sendMeta(s, { k: "rekey", newPk: ID.pk, nsig }, p);
+      break; // one old key per server: after that my new uid exists here
+    }
+  } catch (e) { console.error(e); } finally { s.rekeyBusy = false; }
 }
 function nameOf(s, uid) {
   if (!uid) return "someone";
@@ -2037,6 +2107,7 @@ function describeMeta(s, m) {
     case "member": return "joined the server";
     case "profile": return `changed their name to ${clean(m.name, 30)}`;
     case "leave": return "left the server";
+    case "rekey": return "moved to a new key (signed in to their Hive account)";
     default: return `${clean(m.k, 30)}`;
   }
 }
@@ -2054,14 +2125,16 @@ function serverGone(s) {
   leaveServer(s);
   toast(`"${s.name}" was deleted by its owner`);
 }
-// my own roster entry: join once, then whenever my name changes
+// my own roster entry: join once, then whenever my name changes ON THIS DEVICE. Several devices
+// share one identity (account sync), each with its own name: answering every other device's
+// profile event with mine would ping-pong forever, so the last one posted wins.
 async function rosterSync(s) {
-  if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rosterBusy || !S.name) return;
-  const r = s.g.roster.get(s.me);
-  const k = !r || r.left ? "member" : r.name !== S.name ? "profile" : null;
+  if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rosterBusy || s.rekeyBusy || !S.name) return;
+  const r = s.g.roster.get(s.me), postedKey = "hive-roster-name-" + s.id + "-" + s.me;
+  const k = !r || r.left ? "member" : r.name !== S.name && store.get(postedKey) !== S.name ? "profile" : null;
   if (!k) return;
   s.rosterBusy = true;
-  try { await sendMeta(s, { k, name: S.name }); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
+  try { await sendMeta(s, { k, name: S.name }); store.set(postedKey, S.name); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
 }
 
 // --- channel and thread rows: one gate before anything is applied.
