@@ -2212,7 +2212,8 @@ function govDefaults() {
     // protected servers: prot {pid, at: row id of the protect event}, the key version in force and
     // since which row (epochs), the highest version wrapped to each uid (access) and with the manage
     // token (maccess), invites, who each invite let in (admits), answered join requests (reqDone)
-    prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), admits: new Map(), reqDone: new Set(), approval: "auto",
+    // oFrom: uid -> who last wrapped the owner token to them
+    prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), oFrom: new Map(), invites: new Map(), admits: new Map(), reqDone: new Set(), approval: "auto",
     ckeys: new Map(), // private channels' own keys (protected servers): channel id -> {vers: [{v, at, kid, prev}], access: uid -> v}
     ttlLog: [], // disappearing-messages timer changes {ch, id, at, by, n, ttl, was}: the lines in the channel's log
     clears: new Map(), clearLog: [], // cleared channels: channel id -> cut (a row id); their lines {ch, id, at, by, n, clr} (clearing a channel)
@@ -2529,7 +2530,9 @@ function applyGov(s, e, actor) {
       if (clean(m.name, 60)) { s.name = clean(m.name, 60); saveServers(); }
       break;
     case "claim": g.secured = true; g.owner = actor; g.securedAt = e.id; break;
-    case "owner": g.owner = m.uid; break;
+    // exOwner (ownerTakeover): the old owner, when they made the new owner's token (protTransfer). Not
+    // after a handover to my account's identity: same person, its token wrap comes after (ownerKeyToMe)
+    case "owner": g.exOwner = g.oFrom.get(m.uid) === g.owner ? g.owner : null; g.owner = m.uid; break;
     case "delete-server": g.deleted = true; break;
     case "server-profile": {
       const old = g.profile, has = (k) => Object.prototype.hasOwnProperty.call(m, k);
@@ -2637,7 +2640,9 @@ function rekeyState(g, from, rk) {
   const to = rk.uid;
   g.moved.set(from, to);
   const r = g.roster.get(from);
-  if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to }); }
+  // not the old ECDH key: keys wrapped to it would only open on the device that moved, not on the new
+  // identity's others. No key until the new identity's profile event brings its own (rosterSync).
+  if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to, ek: null }); }
   const roles = g.memberRoles.get(from);
   if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
   if (g.owner === from) g.owner = to;
@@ -2658,6 +2663,7 @@ async function rekeySync(s) {
   const prev = await prevIdentities();
   if (!prev.length || !s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rekeyBusy) return;
   s.rekeyBusy = true;
+  let moved = false;
   try {
     for (const p of prev) {
       const g = s.g;
@@ -2679,9 +2685,11 @@ async function rekeySync(s) {
       const nsig = b64u(new Uint8Array(await crypto.subtle.sign(ECDSA_SIG, ID.priv, enc.encode(rekeyText(s, p.uid, ID.pk)))));
       await sendMeta(s, { k: "rekey", newPk: ID.pk, nsig }, p);
       await ownerKeyToMe(s);
+      moved = true;
       break; // one old key per server: after that my new uid exists here
     }
   } catch (e) { console.error(e); } finally { s.rekeyBusy = false; }
+  if (moved) rosterSync(s); // my ECDH key in my moved roster entry right away (skipped while rekeyBusy)
 }
 function nameOf(s, uid) {
   if (!uid) return "someone";
@@ -3194,6 +3202,7 @@ function applyProt(g, e, actor) {
       if (!w || !UID_RE.test(w.u)) continue;
       g.access.set(w.u, Math.max(g.access.get(w.u) ?? -1, m.e));
       if (w.m) g.maccess.set(w.u, Math.max(g.maccess.get(w.u) ?? -1, m.e));
+      if (w.o && actor === g.owner) g.oFrom.set(w.u, actor); // only the owner has it to give
     }
   };
   switch (m.k) {
@@ -3606,6 +3615,7 @@ async function protTick(s) {
   if (locked(s)) return knockMaybe(s);
   const g = s.g, tried = (k) => { const t = s.grantTry.get(k); if (t && Date.now() - t < 60000) return true; s.grantTry.set(k, Date.now()); return false; };
   await deriveLobbies(s);
+  await ownerTakeover(s, tried);
   for (const r of openJoins(s)) {
     if (joinWhy(s, r) || g.approval === "manual" || tried("j" + r.req)) continue;
     await grantJoin(s, r).catch((e) => console.error(e));
@@ -3748,16 +3758,18 @@ async function realDelete(s, m) {
   const r = await serverRpc("hive_messages_delete", { p_server: s.pid, p_auth: auth, p_ids: ids });
   return r.deleted || 0;
 }
-// ownership in a protected server: a new owner token, wrapped to the new owner before the transfer
+// ownership in a protected server: a new owner token, wrapped to the new owner before the transfer.
+// I keep the new token until the owner event is in (transferTo drops it), so a failed step can be
+// tried again: the database only takes the token it has now.
 async function protTransfer(s, uid) {
   const r = s.g.roster.get(uid);
   if (!s.ks.o) throw new Error("This device doesn't have the owner key of this server.");
   if (!r || !EK_RE.test(r.ek || "")) throw new Error(`${nameOf(s, uid)} needs to open the new version of Hive first.`);
   const O = rand(32), e = s.g.epoch;
   await serverRpc("hive_server_set_owner", { p_server: s.pid, p_owner: s.ks.o, p_owner_hash: await tokenHash(O) });
+  s.ks.o = O; saveKeys(s);
   const { epk, w } = await makeWraps(s.pid, [{ u: uid, ek: r.ek, x: { e, ...(e ? { k: s.ks.k[e] } : {}), o: O, ...(s.ks.m[e] ? { m: s.ks.m[e] } : {}) } }]);
   await sendMeta(s, { k: "keys", e, epk, w });
-  s.ks.o = null; saveKeys(s);
 }
 // ownership just moved from an old identity of this device to my account's identity (rekeySync:
 // automatic handover or rekey): the owner token (with the current keys) wrapped to my account's ECDH
@@ -3767,6 +3779,24 @@ async function ownerKeyToMe(s) {
   if (!s.g.prot || !s.ks.o || s.g.owner !== s.me || !ID.ek || locked(s)) return;
   const { epk, w } = await makeWraps(s.pid, [{ u: s.me, ek: ID.ek, x: { e, ...(e ? { k: s.ks.k[e] } : {}), o: s.ks.o, ...(s.ks.m[e] ? { m: s.ks.m[e] } : {}) } }]);
   if (w.length) await sendMeta(s, { k: "keys", e, epk, w });
+}
+// I own it, but my owner token came from someone else (the old owner made it in a transfer, so a
+// dishonest app could keep it): one of my own, then wrapped to my account's ECDH key
+async function ownerTokenRenew(s) {
+  const O = rand(32);
+  await serverRpc("hive_server_set_owner", { p_server: s.pid, p_owner: s.ks.o, p_owner_hash: await tokenHash(O) });
+  s.ks.o = O; saveKeys(s);
+  await ownerKeyToMe(s);
+}
+// after a transfer, as the new owner (protTick): my own owner token, and a new key version when the
+// old owner still holds this version's manage token without being a moderator (the database stops
+// taking it). Not by the old owner: whoever makes the new tokens knows them.
+async function ownerTakeover(s, tried) {
+  const g = s.g;
+  if (g.owner !== s.me || !s.ks.o) return;
+  if (g.oFrom.has(s.me) && g.oFrom.get(s.me) !== s.me && !tried("o" + g.epoch)) await ownerTokenRenew(s).catch((e) => console.error(e));
+  const xo = g.exOwner;
+  if (xo && xo !== s.me && !g.bans.has(xo) && (g.maccess.get(xo) ?? -1) >= g.epoch && !isModIn(g, g.moved.get(xo) || xo) && !tried("x" + g.epoch)) await rotateKey(s).catch((e) => console.error(e));
 }
 
 // Demo stand-in for setup-servers.sql: the same functions, checks and messages, over localStorage
@@ -5658,10 +5688,12 @@ async function transferFlow(s) {
 }
 async function transferTo(s, uid) {
   const n = nameOf(s, uid);
+  let handed = false; // protected: the owner token went to them already (a retry only resends the owner event)
   if (!(await confirmBox({ title: `Make ${n} the owner?`, text: `${n} (${uidTag(uid)}) gets full control, including deleting the server. You can't take it back yourself.`, ok: "Transfer ownership",
     run: async () => {
-      if (s.g.prot) await protTransfer(s, uid); // the owner token goes to them first
+      if (s.g.prot && !handed) { await protTransfer(s, uid); handed = true; } // the owner token goes to them first
       await sendGov(s, { k: "owner", uid });
+      if (s.g.owner === uid && s.ks && s.ks.o) { s.ks.o = null; saveKeys(s); } // theirs now (the new owner rotates the key if I keep a manage token: protTick)
     }, fb: { busy: "Transferring…", done: "Transferred", fail: "Not transferred" } }))) return;
   toast(`${n} owns ${s.name} now`);
   if (SD.s === s) renderServerSettings();
