@@ -2671,12 +2671,14 @@ async function rekeySync(s) {
         const me = g.roster.get(ID.uid);
         if (g.secured && g.owner === p.uid && me && !me.left && !(g.bans && (g.bans.has(ID.uid) || g.bans.has(p.uid))) && !g.moved.has(ID.uid)) {
           await sendMeta(s, { k: "owner", uid: ID.uid }, p);
+          await ownerKeyToMe(s);
           break;
         }
         continue;
       }
       const nsig = b64u(new Uint8Array(await crypto.subtle.sign(ECDSA_SIG, ID.priv, enc.encode(rekeyText(s, p.uid, ID.pk)))));
       await sendMeta(s, { k: "rekey", newPk: ID.pk, nsig }, p);
+      await ownerKeyToMe(s);
       break; // one old key per server: after that my new uid exists here
     }
   } catch (e) { console.error(e); } finally { s.rekeyBusy = false; }
@@ -3756,6 +3758,15 @@ async function protTransfer(s, uid) {
   const { epk, w } = await makeWraps(s.pid, [{ u: uid, ek: r.ek, x: { e, ...(e ? { k: s.ks.k[e] } : {}), o: O, ...(s.ks.m[e] ? { m: s.ks.m[e] } : {}) } }]);
   await sendMeta(s, { k: "keys", e, epk, w });
   s.ks.o = null; saveKeys(s);
+}
+// ownership just moved from an old identity of this device to my account's identity (rekeySync:
+// automatic handover or rekey): the owner token (with the current keys) wrapped to my account's ECDH
+// key, so my other devices get it too. A grant, no new key version; same person, so no new token.
+async function ownerKeyToMe(s) {
+  const e = s.g.epoch;
+  if (!s.g.prot || !s.ks.o || s.g.owner !== s.me || !ID.ek || locked(s)) return;
+  const { epk, w } = await makeWraps(s.pid, [{ u: s.me, ek: ID.ek, x: { e, ...(e ? { k: s.ks.k[e] } : {}), o: s.ks.o, ...(s.ks.m[e] ? { m: s.ks.m[e] } : {}) } }]);
+  if (w.length) await sendMeta(s, { k: "keys", e, epk, w });
 }
 
 // Demo stand-in for setup-servers.sql: the same functions, checks and messages, over localStorage
