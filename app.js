@@ -10133,11 +10133,11 @@ function usThemeEditor(box, th) {
   const pv = mkEl("div", { class: "us-ted-pv" });
   const report = mkEl("div", { class: "us-ted-checks" });
   const rows = mkEl("div", { class: "us-ted-cols" });
-  let onRow = null;
+  const autoRows = []; // optional colours: while "automatic", their picker shows what's used instead
   const draw = () => {
     const t = HiveTheme.derive(st.c);
     pv.textContent = ""; pv.append(usMini(t, null));
-    if (onRow && !st.c.on) onRow.set(t.onAccent);
+    for (const r of autoRows) if (!st.c[r.k]) r.set(r.shown(t));
     report.textContent = "";
     const list = HiveTheme.checks(t);
     const low = list.filter(([, r, min]) => r < min);
@@ -10149,6 +10149,7 @@ function usThemeEditor(box, th) {
       usPill(r.toFixed(1) + ":1 " + (r >= min ? "✓" : "✗"), r >= min ? "ok" : "bad")))));
   };
   // one colour: the picker plus its #hex, kept in step
+  // auto: [tick box text, (tokens) => the colour used while it's ticked] for an optional colour
   const colorRow = (k, label, auto) => {
     const id = usId();
     const pick = mkEl("input", { type: "color", id, class: "us-color", value: st.c[k] || "#000000" });
@@ -10164,16 +10165,19 @@ function usThemeEditor(box, th) {
     if (auto) {
       const aid = usId();
       const a = mkEl("input", { type: "checkbox", id: aid });
-      a.checked = !st.c.on;
+      a.checked = !st.c[k];
       const sync = () => { pick.disabled = hex.disabled = a.checked; };
-      a.onchange = () => { st.c.on = a.checked ? "" : pick.value; sync(); draw(); };
+      a.onchange = () => { st.c[k] = a.checked ? "" : pick.value; sync(); draw(); };
       sync();
-      kids.push(mkEl("label", { class: "check us-ted-auto", for: aid }, a, mkEl("span", { text: "Pick automatically" })));
-      onRow = { set };
+      kids.push(mkEl("label", { class: "check us-ted-auto", for: aid }, a, mkEl("span", { text: auto[0] })));
+      autoRows.push({ k, set, shown: auto[1] });
     }
     return mkEl("div", { class: "us-ted-row" }, ...kids);
   };
-  rows.append(colorRow("bg", "Background"), colorRow("panel", "Panels and messages box"), colorRow("text", "Text"), colorRow("accent", "Accent"), colorRow("on", "Text on the accent", true));
+  rows.append(colorRow("bg", "Background"), colorRow("panel", "Panels"), colorRow("text", "Text"), colorRow("accent", "Accent"),
+    colorRow("on", "Text on the accent", ["Pick automatically", (t) => t.onAccent]),
+    colorRow("box", "Message box", ["Same as panels", (t) => t.box]),
+    colorRow("boxLine", "Message box border", ["Same as the accent", (t) => t.boxFocus]));
   const close = () => { box.hidden = true; box.textContent = ""; };
   const btns = mkEl("div", { class: "us-btns" },
     usBtn(th.id ? "Save and use" : "Create and use", () => {

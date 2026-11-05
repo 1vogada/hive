@@ -42,6 +42,8 @@ const VARS = {
   text: "--text", muted: "--muted", line: "--line", accent: "--accent", onAccent: "--on-accent",
   accentSoft: "--accent-soft", link: "--link", ok: "--ok", onOk: "--on-ok", warn: "--warn", bad: "--bad",
   onBad: "--on-bad", badge: "--badge", code: "--code", shadow: "--menu-shadow",
+  // the message box (composer): its own background, border (idle / while typing) and text
+  box: "--box", boxLine: "--box-line", boxFocus: "--box-focus", boxText: "--box-text", boxMuted: "--box-muted",
 };
 // A full token set from a few base colours: bg, panel, text, accent and (optional) on = text on
 // the accent. Everything else is worked out so text stays readable: muted text, links and the
@@ -67,7 +69,15 @@ function derive(b, over) {
   t.badge = t.bad;
   t.code = rgba(b.text, dark ? 0.08 : 0.06);
   t.shadow = dark ? "0 8px 24px rgba(0,0,0,.5)" : "0 8px 24px rgba(0,0,0,.18)";
-  return Object.assign(t, over || {});
+  Object.assign(t, over || {});
+  // The message box: b.box / b.boxLine are optional ("" = like the panels / the accent). Its text
+  // and placeholder are pushed toward black or white until they stay readable on the box colour.
+  t.box = isHex(b.box) ? b.box : t.panel;
+  t.boxFocus = isHex(b.boxLine) ? b.boxLine : t.accent;
+  t.boxLine = isHex(b.boxLine) ? mix(b.boxLine, t.box, 0.45) : t.line;
+  t.boxText = isHex(b.box) ? ensure(t.text, [t.box], 4.5, ink(t.box)) : t.text;
+  t.boxMuted = isHex(b.box) ? ensure(t.muted, [t.box], 4.5, ink(t.box)) : t.muted;
+  return t;
 }
 
 // css: true for the ones style.css itself defines (system, light, dark); their token sets here
@@ -109,7 +119,7 @@ function normColors(c) {
   if (!c || typeof c !== "object") return null;
   const out = {};
   for (const k of ["bg", "panel", "text", "accent"]) { if (!isHex(c[k])) return null; out[k] = c[k].toLowerCase(); }
-  out.on = isHex(c.on) ? c.on.toLowerCase() : "";
+  for (const k of ["on", "box", "boxLine"]) out[k] = isHex(c[k]) ? c[k].toLowerCase() : ""; // optional
   return out;
 }
 function normThemes(l) {
@@ -140,13 +150,15 @@ function baseOf(id, themes) {
   const c = customOf(id, themes);
   if (c) return { ...c.c };
   const r = resolve(id, themes);
-  return { bg: r.t.bg, panel: r.t.panel, text: r.t.text, accent: r.t.accent, on: "" };
+  return { bg: r.t.bg, panel: r.t.panel, text: r.t.text, accent: r.t.accent, on: "", box: "", boxLine: "" };
 }
 
-// share codes: "hive-theme:" + base64url of [version 1, flags (1: has text-on-accent),
-// bg, panel, text, accent, (on) as 3 bytes each, then the name in UTF-8]. Only colours and a
-// name can come out of one, whatever is pasted.
-const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,104})$/; // up to 2 + 5*3 + 60 bytes = 103 characters
+// share codes: "hive-theme:" + base64url of [version 1, flags (1: text-on-accent, 2: message box,
+// 4: message box border), bg, panel, text, accent, then the flagged ones in that order, 3 bytes
+// each, then the name in UTF-8]. Only colours and a name can come out of one, whatever is pasted.
+// Codes without the box colours are the same as before, so older codes still import.
+const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,112})$/; // up to 2 + 7*3 + 60 bytes = 111 characters
+const OPT = [["on", 1], ["box", 2], ["boxLine", 4]];
 function b64u(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 function encode(th) {
   const c = normColors(th && th.c);
@@ -156,9 +168,9 @@ function encode(th) {
   let nm = "", len = 0;
   for (const ch of cleanName(th.name)) { const l = te.encode(ch).length; if (len + l > 60) break; nm += ch; len += l; }
   const name = te.encode(cleanName(nm));
-  const bytes = [1, c.on ? 1 : 0];
+  const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0)];
   for (const k of ["bg", "panel", "text", "accent"]) bytes.push(...rgb(c[k]));
-  if (c.on) bytes.push(...rgb(c.on));
+  for (const [k] of OPT) if (c[k]) bytes.push(...rgb(c[k]));
   return "hive-theme:" + b64u([...bytes, ...name]);
 }
 function decode(code) {
@@ -166,14 +178,16 @@ function decode(code) {
   if (!m) return null;
   let b;
   try { const s = atob(m[1].replace(/-/g, "+").replace(/_/g, "/") + "===".slice((m[1].length + 3) % 4)); b = Uint8Array.from(s, (ch) => ch.charCodeAt(0)); } catch { return null; }
-  if (b[0] !== 1 || (b[1] !== 0 && b[1] !== 1)) return null;
-  const n = b[1] ? 5 : 4, end = 2 + n * 3;
+  if (b[0] !== 1 || b.length < 2 || (b[1] & ~7)) return null;
+  const has = OPT.filter(([, bit]) => b[1] & bit), end = 2 + (4 + has.length) * 3;
   if (b.length < end || b.length > end + 60) return null;
   const col = (i) => toHex([b[2 + i * 3], b[3 + i * 3], b[4 + i * 3]]);
   let name;
   try { name = new TextDecoder("utf-8", { fatal: true }).decode(b.slice(end)); } catch { return null; }
   if (name !== cleanName(name)) return null; // control characters or padding: not one we made
-  return { name: name || "Shared theme", c: { bg: col(0), panel: col(1), text: col(2), accent: col(3), on: n === 5 ? col(4) : "" } };
+  const c = { bg: col(0), panel: col(1), text: col(2), accent: col(3), on: "", box: "", boxLine: "" };
+  has.forEach(([k], i) => { c[k] = col(4 + i); });
+  return { name: name || "Shared theme", c };
 }
 // what the contrast warning lists: [label, ratio, minimum]
 function checks(t) {
@@ -183,6 +197,7 @@ function checks(t) {
     ["Text on the sidebar", contrast(t.text, t.side), 4.5],
     ["Text on the accent", contrast(t.onAccent, t.accent), 4.5],
     ["Accent against the background", contrast(t.accent, t.bg), 3],
+    ...(t.box !== t.panel ? [["Text in the message box", contrast(t.boxText, t.box), 4.5]] : []),
   ];
 }
 

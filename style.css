@@ -255,9 +255,13 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .composer { position: relative; }
 .input-box {
   flex: 1; min-width: 0; display: flex; align-items: flex-end; gap: 0;
-  border: 1px solid var(--line); border-radius: 10px; background: var(--panel);
+  border: 1px solid var(--box-line, var(--line)); border-radius: 10px; background: var(--box, var(--panel));
+  color: var(--box-text, var(--text)); /* a custom theme may give the message box its own colours */
 }
-.input-box:focus-within { border-color: var(--accent); }
+.input-box:focus-within { border-color: var(--box-focus, var(--accent)); }
+.input-box textarea::placeholder { color: var(--box-muted, var(--muted)); opacity: 1; }
+.input-box .icon-btn { color: var(--box-muted, var(--muted)); }
+.input-box .icon-btn:hover { color: var(--box-text, var(--text)); }
 .input-box .icon-btn { height: 42px; padding: 0 9px; font-size: 17px; }
 .composer .input-box textarea { border: 0; background: transparent; padding: 10px 2px; outline: none; min-height: 42px; }
 .compose-bar:not([hidden]) ~ .composer .input-box,
@@ -1272,7 +1276,7 @@ label.us-row-title { cursor: pointer; }
 .us-mini-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; isolation: isolate; }
 .us-mini-head { flex: none; padding: 7px 12px; border-bottom: 1px solid var(--line); font-weight: 700; font-size: 13px; }
 .us-dlg .us-mini .log.us-preview { flex: 1; border: 0; border-radius: 0; background: none; padding: 0 0 4px; }
-.us-mini-cmp { flex: none; display: flex; align-items: center; justify-content: space-between; margin: 0 10px 10px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--muted); font-size: 12px; }
+.us-mini-cmp { flex: none; display: flex; align-items: center; justify-content: space-between; margin: 0 10px 10px; padding: 7px 10px; border: 1px solid var(--box-focus, var(--accent)); border-radius: 8px; background: var(--box, var(--panel)); color: var(--box-muted, var(--muted)); font-size: 12px; }
 .us-mini-send { color: var(--on-accent); background: var(--accent); border-radius: 5px; padding: 0 6px; }
 .us-mini-wall, .us-mini-shade { position: absolute; inset: 0; z-index: -1; }
 .us-mini-shade { background: var(--bg); }
