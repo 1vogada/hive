@@ -1878,11 +1878,13 @@ async function sendGif(url) {
   if (!s || !s.current || !GIF_HOST.test(url)) return;
   if (!(await ensureName())) return;
   try {
-    const payload = { k: "msg", t: url };
+    const payload = { k: "msg", t: url }, chId = s.current;
     if (S.compose && S.compose.mode === "reply") payload.re = S.compose.id;
+    await sendCheck(s, "main", { payload, box: boxFor(s, chId), chId, gif: true }); // (chat box settings)
+    if (cur() !== s || s.current !== chId) return;
     setCompose(null);
-    sendOptimistic(s, { chId: s.current }, payload);
-  } catch (e) { console.error(e); toast("Couldn't send the GIF"); }
+    sendOptimistic(s, { chId }, payload);
+  } catch (e) { if (e.keep) return; console.error(e); toast("Couldn't send the GIF"); }
 }
 // GIF links in a message become inline GIFs; a message that is only a GIF link hides the link
 function renderGifs(m, body, textEl) {
@@ -2934,6 +2936,7 @@ function slowLeft(s, chId) {
   return Math.max(0, last + c.slow * 1000 - Date.now());
 }
 function composerExtras(s, c) {
+  cbChips(); // "Preview on" (chat box settings)
   let el = $("slowInfo");
   if (!el) { el = mkEl("div", { id: "slowInfo", class: "slow-info", hidden: true }); $("composer").before(el); }
   clearInterval(composerExtras.timer);
@@ -6235,7 +6238,7 @@ function applyFx(msg, f) {
   if (f.rid && (msg.fxRows ||= []).length < 400) msg.fxRows.push(f.rid); // its edit/reaction rows: a real delete takes them too
   if (f.k === "edit") {
     if (f.t == null || !mayEdit(msg, f)) return;
-    if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.edited = true; msg.editAt = f.at; }
+    if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.gt = f.gt === true; msg.edited = true; msg.editAt = f.at; } // an edit brings its own greentext flag
   } else if (f.k === "del") {
     if (mayDelete(msg, f)) msg.deleted = true;
   } else if (f.k === "react") {
@@ -6337,6 +6340,7 @@ async function handleRowInner(s, row, live) {
       es: PACK_KEYS.has(p.es) ? p.es : null, // sender's emoji style; edits keep it
       sl: p.sl === true, // sent with /silent: no notification or sound for anyone
       im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
+      gt: p.gt === true, // the sender has greentext on: their ">" lines are greentext (chat box settings)
       exp, rex: expField(p.rex), // when it disappears (0: never); when the message it replies to does
       exp0: exp, vo: voAt(s, Number(row.id)), vch: chId, // view-once mode as of its row (exp0: before "seen" shortened it)
     };
@@ -6391,7 +6395,7 @@ async function handleRowInner(s, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
+      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null, gt: p.gt === true,
       e: oneEmoji(p.e), on: p.on !== false,
     };
     govFx(f, gate, p);
@@ -6552,7 +6556,7 @@ async function onTyping(s, p) {
 let lastTyping = 0;
 async function sendTyping() {
   const s = cur();
-  if (!s || !s.current || Date.now() - lastTyping < 3000) return;
+  if (!prefs.chat.typing || !s || !s.current || Date.now() - lastTyping < 3000) return; // (chat box settings)
   lastTyping = Date.now();
   const sl = await sealLive(s, "typing:" + s.id, { n: S.name, s: s.me, c: s.current });
   if (sl) s.conn.typing(sl.iv, sl.ct);
@@ -7044,6 +7048,7 @@ function mentionCandidates(q) {
 }
 function updateMention() {
   const ta = $("text"), pop = $("mentionPop");
+  if (!prefs.chat.mention) { mention.list = []; pop.hidden = true; return; } // (chat box settings)
   const before = ta.value.slice(0, ta.selectionStart);
   const m = before.match(/(^|\s)@([^\s@]{0,30})$/);
   mention.list = m ? mentionCandidates(m[2]) : [];
@@ -7574,14 +7579,20 @@ const MD_HEAD = /^(#{1,3})\s+(\S.*)$/;
 const MD_SUB = /^-#\s+(\S.*)$/;
 const MD_UL = /^(\s*)[-*]\s+(\S.*)$/;
 const MD_OL = /^(\s*)(\d{1,9})[.)]\s+(\S.*)$/;
-function fillLines(el, text) {
+// o.gt: ">" lines are greentext (4chan style, the ">" stays; ">>12345" links to message 12345), see gtOf
+function fillLines(el, text, o = {}) {
   const lines = text.split("\n");
   let buf = "", list = null; // list: {el, ordered} while consecutive list lines come in
   const flush = () => { if (buf) { fillInline(el, buf); buf = ""; } };
-  const block = (tag, cls, content) => { flush(); list = null; const d = document.createElement(tag); d.className = cls; fillInline(d, content); el.append(d); };
+  const block = (tag, cls, content) => { flush(); list = null; const d = document.createElement(tag); d.className = cls; fillInline(d, content); el.append(d); return d; };
   lines.forEach((line, i) => {
     let m;
-    if (/^>\s?/.test(line)) block("div", "quote", line.replace(/^>\s?/, ""));
+    if (o.gt && line[0] === ">") {
+      const ql = line.match(GT_LINK);
+      if (ql) { const d = block("div", "gt-line", line.slice(ql[0].length)); d.prepend(gtLink(ql[1], o)); }
+      else block("div", "greentext", line);
+    }
+    else if (/^>\s?/.test(line)) block("div", "quote", line.replace(/^>\s?/, ""));
     else if ((m = line.match(MD_SUB))) block("div", "md-sub", m[1]);
     else if ((m = line.match(MD_HEAD))) block("div", "md-h md-h" + m[1].length, m[2]);
     else if ((m = line.match(MD_UL) || line.match(MD_OL))) {
@@ -7601,7 +7612,9 @@ function fillLines(el, text) {
   });
   flush();
 }
-function fillText(el, text) {
+// o: {gt, md: false (as typed: only links and @mentions), box, me} (chat box settings: msgFmt)
+function fillText(el, text, o = {}) {
+  if (o.md === false) return fillPlain(el, text);
   const parts = text.split(/```/);
   parts.forEach((part, idx) => {
     if (idx % 2 === 1 && idx < parts.length - 1) {
@@ -7611,7 +7624,7 @@ function fillText(el, text) {
       pre.append(code);
       el.append(pre);
     } else {
-      fillLines(el, idx % 2 === 1 ? "```" + part : part);
+      fillLines(el, idx % 2 === 1 ? "```" + part : part, o);
     }
   });
 }
@@ -7706,11 +7719,11 @@ function appendMessage(s, box, m, logEl) {
   let text = null;
   if (m.t || m.edited || pinned) {
     text = document.createElement("div"); text.className = "text";
-    fillText(text, m.t);
+    fillText(text, m.t, msgFmt(s, box, m)); // greentext, markdown on/off (chat box settings)
     if (!mine && highlightKeywords(text)) row.classList.add("keyword");
     text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
     emojify(text, text.dataset.es, true);
-    if (m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
+    if (prefs.chat.jumbo && m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
     if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
     if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "📌"; e.title = "Pinned"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     if (m.sl) { const e = document.createElement("span"); e.className = "edited silent-tag"; e.textContent = "🔕 silent"; e.title = "Sent silently: nobody got a notification"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
@@ -8111,6 +8124,7 @@ function messageMenu(s, m, x, y) {
     !m.th && !thread && canStartThread(s, s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
     mine && m.t && { label: "Edit message", icon: "✎", run: () => startEdit(m) },
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
+    prefs.chat.gt && { label: "Quote as >>" + m.id, icon: "»", run: () => gtQuote(m) }, // greentext post link (chat box settings)
     ...msgMenuExtras(s, m), // copy message link, forward, save
     !m.th && (mod || !s.g.secured) && { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
     ...(m.files || []).map((f) => ({ label: `Save ${f.name}`, icon: "⤓", run: () => downloadFile(s, f) })),
@@ -8241,7 +8255,7 @@ function replaceShortcodes(text) {
 // on input: turn ":name:" just before the caret into its emoji
 function shortcodeTyped(ev) {
   const ta = $("text");
-  if (!ev || !String(ev.inputType || "").startsWith("insert") || ta.selectionStart !== ta.selectionEnd) return;
+  if (!prefs.chat.emojiType || !ev || !String(ev.inputType || "").startsWith("insert") || ta.selectionStart !== ta.selectionEnd) return;
   const pos = ta.selectionStart;
   const m = ta.value.slice(0, pos).match(SC_DONE);
   if (!m) return;
@@ -8257,6 +8271,7 @@ function shortcodeTyped(ev) {
 const emojiSug = { list: [], sel: 0, start: -1, q: "", dismissed: -1 };
 function updateEmojiSug() {
   const ta = $("text"), pop = $("emojiPop");
+  if (!prefs.chat.emojiSug) { emojiSug.list = []; pop.hidden = true; return; } // (chat box settings)
   const pos = ta.selectionStart;
   const m = pos === ta.selectionEnd ? ta.value.slice(0, pos).match(SC_TYPING) : null;
   const start = m ? pos - m[2].length - 1 : -1;
@@ -8601,6 +8616,7 @@ function serverMenuAt(s, x, y) {
     iCan(s, P.MANAGE_CHANNELS) && { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
     levelMenuItem("s", s, s.id, x, y),
+    pvMenuItem(s), // preview before sending (chat box settings)
     folderMenuItem(s, x, y),
     s.g && s.g.secured && s.g.welcome.on && (needsWelcome(s) || s.g.welcome.roles.some((rid) => selfable(s.g, rid))) && { label: needsWelcome(s) ? "Read the rules…" : "Pick your roles…", icon: "📜", run: () => openWelcome(s) },
     canManageServer(s, s.me) && { label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) },
@@ -8973,10 +8989,14 @@ async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false,
 async function submitComposer(text) {
   const s = cur();
   if (!s || !s.current) return;
-  const c = S.compose;
+  const c = S.compose, chId = s.current;
   if (c && c.mode === "edit") {
-    const m = boxFor(s, s.current).byId.get(c.id);
-    if (m && text !== m.t) await sendEvent(s, s.current, { k: "edit", ref: c.id, t: text });
+    const m = boxFor(s, chId).byId.get(c.id);
+    if (m && text !== m.t) {
+      const ev = gtMark({ k: "edit", ref: c.id, t: text });
+      await sendCheck(s, "main", { payload: ev, box: boxFor(s, chId), chId, edit: m }); // preview before sending (chat box settings)
+      await sendEvent(s, chId, ev);
+    }
     setCompose(null);
     return;
   }
@@ -8990,8 +9010,10 @@ async function submitComposer(text) {
   if (S.attach.length && s.g.secured && !iCan(s, P.ATTACH, s.current)) throw quietError("You don't have permission to attach files in this channel");
   const wait = slowLeft(s, s.current);
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
-  lastSent.set(s.current, Date.now());
   if (c && c.mode === "reply") { payload.re = c.id; replyExp(boxFor(s, s.current), payload); }
+  gtMark(payload); // greentext (chat box settings)
+  await sendCheck(s, "main", { payload, files: S.attach, box: boxFor(s, chId), chId }); // preview before sending (chat box settings)
+  lastSent.set(s.current, Date.now());
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
   const files = S.attach.splice(0);
   for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
@@ -9219,7 +9241,7 @@ async function handleThreadRow(s, t, row, live) {
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t: text, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
-      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true,
+      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true, gt: p.gt === true,
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
       exp, rex: expField(p.rex),
       exp0: exp, vo: voAt(s, Number(row.id)), vch: t.chId, // view-once (see the channel's handleRowInner)
@@ -9255,7 +9277,7 @@ async function handleThreadRow(s, t, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
+      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null, gt: p.gt === true,
       e: oneEmoji(p.e), on: p.on !== false,
     };
     govFx(f, gate, p);
@@ -9415,7 +9437,11 @@ async function submitThread(text) {
   const st = T.compose;
   if (st && st.mode === "edit") {
     const m = t.box.byId.get(st.id);
-    if (m && text !== m.t) await sendThreadEvent(s, t, { k: "edit", ref: st.id, t: text });
+    if (m && text !== m.t) {
+      const ev = gtMark({ k: "edit", ref: st.id, t: text });
+      await sendCheck(s, "thread", { payload: ev, box: t.box, chId: t.chId, t, edit: m }); // (chat box settings)
+      await sendThreadEvent(s, t, ev);
+    }
     setThreadCompose(null);
     return;
   }
@@ -9428,8 +9454,10 @@ async function submitThread(text) {
   if (!payload.t && !T.attach.length) return;
   const wait = threadSlowLeft(s, t); // the channel's thread slowmode
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
-  lastSentThread.set(t.id, Date.now());
   if (st && st.mode === "reply") { payload.re = st.id; replyExp(t.box, payload); }
+  gtMark(payload); // (chat box settings)
+  await sendCheck(s, "thread", { payload, files: T.attach, box: t.box, chId: t.chId, t }); // preview before sending
+  lastSentThread.set(t.id, Date.now());
   const files = T.attach.splice(0);
   for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
   renderTray($("tTray"), T.attach);
@@ -9443,9 +9471,11 @@ async function sendThreadGif(url) {
   try {
     const payload = { k: "msg", t: url };
     if (T.compose && T.compose.mode === "reply") payload.re = T.compose.id;
+    await sendCheck(s, "thread", { payload, box: t.box, chId: t.chId, t, gif: true }); // (chat box settings)
+    if (curThread() !== t) return;
     setThreadCompose(null);
     sendOptimistic(s, { t }, payload);
-  } catch (e) { console.error(e); toast("Couldn't send the GIF"); }
+  } catch (e) { if (e.keep) return; console.error(e); toast("Couldn't send the GIF"); }
 }
 
 // ---- flows
@@ -9727,7 +9757,7 @@ function wireThreads() {
   }, true);
 
   const ta = $("tText");
-  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
+  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, prefs.chat.maxH) + "px"; };
   ta.addEventListener("input", () => {
     grow();
     const box = ta.closest(".input-box");
@@ -9735,7 +9765,7 @@ function wireThreads() {
     box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
   });
   ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("tComposer").requestSubmit(); }
+    if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); $("tComposer").requestSubmit(); }
     else if (e.key === "Escape") {
       e.preventDefault();
       if (cancelThreadCompose()) return;
@@ -9751,8 +9781,8 @@ function wireThreads() {
   $("tComposer").onsubmit = async (e) => {
     e.preventDefault();
     if (sending) return;
-    if (!shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
-    const text = replaceShortcodes(ta.value).trim();
+    if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
+    const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
     const editing = T.compose && T.compose.mode === "edit";
     if (!text && (editing || !T.attach.length)) return;
     if (text.length > MAX_LEN) return toast(`Max ${MAX_LEN} characters`);
@@ -9763,6 +9793,7 @@ function wireThreads() {
     if (T.attach.length && !editing) btn.classList.add("busy");
     try { await submitThread(text); ta.value = ""; grow(); ta.closest(".input-box").classList.remove("silent", "important"); }
     catch (err) {
+      if (err.keep) return; // not sent after the preview (chat box settings)
       if (!err.quiet) console.error(err);
       toast(err.message === "closed" ? "This thread is closed" : err.quiet || /upload|set up|disappear/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
     }
@@ -9861,7 +9892,7 @@ function sendOptimistic(s, where, payload, attach = []) {
     id: "local:" + cn, local: true, cn, state: "sending", error: "", at: new Date().toISOString(),
     s: s.me, n: S.name || "someone", t: payload.t || "", files: [], re: payload.re || null,
     edited: false, deleted: false, reacts: null, es: PACK_KEYS.has(S.emoji) ? S.emoji : "native",
-    sl: payload.sl === true, im: payload.im === true, th: t ? t.id : undefined,
+    sl: payload.sl === true, im: payload.im === true, gt: payload.gt === true, th: t ? t.id : undefined,
     exp: payload.exp || 0, rex: payload.rex || 0,
     upNames: attach.map((a) => a.name), send: { where, payload, attach },
   };
@@ -10426,6 +10457,7 @@ async function legacyServer(name) {
 //   bg: {k, c, g, img, dim, blur, op, all}  the background; an image itself stays in this browser
 //   dmFrom: "servers" | "friends" | "none"   who can start a DM with me (friends and direct messages)
 //   frFrom: "everyone" | "fof" | "servers" | "none"   who can send me friend requests
+//   chat: {...CHAT_DEF}          the message box (Settings → Chat box, see "chat box settings")
 // Theme, emoji style and sound keep their own older keys (hive-theme...). Mute data stays in
 // hive-mute-s-/hive-mute-c- too: "none" and a mute flag are the same thing.
 const PREFS_KEY = "hive-prefs";
@@ -10471,7 +10503,34 @@ function normPrefs(o) {
     bg: HiveTheme.normWall(o.bg),
     dmFrom: ["servers", "friends", "none"].includes(o.dmFrom) ? o.dmFrom : "servers", // friends and direct messages (DM_FROM)
     frFrom: ["everyone", "fof", "servers", "none"].includes(o.frFrom) ? o.frFrom : "everyone", // (FR_FROM)
+    chat: normChat(o.chat), // (chat box settings)
   };
+}
+// prefs.chat. gt: my ">" lines go out as greentext (the flag travels with the message); gtView: how I see
+// others' ">" lines; enter: "send" (Enter sends) | "ctrl" (Ctrl/Cmd+Enter sends); md, jumbo, embeds: how
+// messages look for me; mention, emojiSug, emojiType, slash: the composer's helpers; emoticons: ":)" → 🙂
+// on send; long: ask before sending more than that many characters (0: never); font (0: like messages),
+// maxH: the box's size; b*: which composer buttons show; pv: {serverId: 1}, ask before every send there.
+const CHAT_DEF = {
+  gt: false, gtView: "sender", enter: "send", md: true, jumbo: true, embeds: true,
+  mention: true, emojiSug: true, emojiType: true, slash: true, emoticons: false, spell: true, typing: true, drafts: true,
+  long: 0, font: 0, maxH: 180, bAttach: true, bGif: true, bEmoji: true, bPoll: true, bFmt: true, bSend: true, pv: {},
+};
+const CHAT_LONG = [0, 500, 1000, 1500];
+function normChat(c) {
+  c = c && typeof c === "object" && !Array.isArray(c) ? c : {};
+  const out = {};
+  // keys a newer Hive added: kept as they are (small plain values), so saving from this version doesn't drop them
+  for (const [k, v] of Object.entries(c)) if (!(k in CHAT_DEF) && k.length < 40 && k !== "__proto__" && (typeof v === "boolean" || Number.isFinite(v) || (typeof v === "string" && v.length < 100))) out[k] = v;
+  for (const [k, d] of Object.entries(CHAT_DEF)) if (typeof d === "boolean") out[k] = typeof c[k] === "boolean" ? c[k] : d;
+  out.gtView = ["sender", "quote", "green"].includes(c.gtView) ? c.gtView : "sender";
+  out.enter = c.enter === "ctrl" ? "ctrl" : "send";
+  out.long = CHAT_LONG.includes(c.long) ? c.long : 0;
+  out.font = c.font === 0 ? 0 : clampNum(c.font, 12, 22, 0);
+  out.maxH = clampNum(c.maxH, 80, 600, 180);
+  out.pv = {};
+  if (c.pv && typeof c.pv === "object") for (const [k, v] of Object.entries(c.pv).slice(0, 500)) if (v && k.length < 100 && k !== "__proto__") out.pv[k] = 1;
+  return out;
 }
 const prefs = normPrefs(store.json(PREFS_KEY, {}));
 function savePrefs() { store.set(PREFS_KEY, JSON.stringify(prefs)); }
@@ -11337,6 +11396,9 @@ function applySynced(v) {
     // this device's, or one old tab would wipe everyone's custom themes and background
     const old = v.prefs && typeof v.prefs === "object" && !("themes" in v.prefs) && !("bg" in v.prefs);
     if (old) v = { ...v, prefs: { ...v.prefs, themes: prefs.themes, bg: prefs.bg } };
+    // the same for prefs added later (an older Hive's normPrefs leaves them out): keep this device's
+    const miss = v.prefs && typeof v.prefs === "object" ? NEWER_PREFS.filter((k) => !(k in v.prefs)) : [];
+    if (miss.length) v = { ...v, prefs: { ...v.prefs, ...Object.fromEntries(miss.map((k) => [k, prefs[k]])) } };
     if (HiveTheme.known(v.theme, HiveTheme.normThemes(v.prefs && v.prefs.themes))) { S.theme = v.theme; store.set("hive-theme", v.theme); }
     if (PACK_KEYS.has(v.emoji)) { S.emoji = v.emoji; store.set("hive-emoji", v.emoji); }
     if (typeof v.emojiMine === "boolean") { S.emojiMine = v.emojiMine; store.set("hive-emoji-mode", v.emojiMine ? "mine" : "sender"); }
@@ -11350,11 +11412,14 @@ function applySynced(v) {
   } finally { settingsSync.quiet--; }
   applyTheme();
   applyLook();
+  applyChat(false); // (chat box settings)
   refreshStatus(true);
   renderRail();
   if (cur()) { renderSide(); renderLog({ keep: true }); }
   usRefresh();
 }
+// prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
+const NEWER_PREFS = ["dmFrom", "frFrom", "chat"];
 
 // extra items for the ⚙ settings menu
 function comfortMenuItems() {
@@ -11411,6 +11476,7 @@ const US_TABS = [
   { id: "data", label: "Devices & Data", render: usData },
   { group: "App settings" },
   { id: "appearance", label: "Appearance", render: usAppearance },
+  { id: "chatbox", label: "Chat box", render: usChatbox }, // (chat box settings)
   { id: "notifications", label: "Notifications", render: usNotifications },
   { id: "sounds", label: "Sounds", render: usSounds },
   { id: "status", label: "Status", render: usStatus },
@@ -12227,6 +12293,320 @@ function usVersion(box) {
   });
 }
 
+// ---------- chat box settings ----------
+// Settings → Chat box (usChatbox): how the message box behaves and how messages look for me, all in
+// prefs.chat (synced with the account, see CHAT_DEF / normChat). Hooks elsewhere, marked "(chat box settings)":
+//   fillText / fillLines   o.gt (greentext), o.md (markdown off), from msgFmt in appendMessage
+//   submitComposer / submitThread / sendGif / sendThreadGif   gtMark + sendCheck before anything goes out
+//   the composers' keydown (sendKey), submit (cbOut), grow (prefs.chat.maxH), updatePreview, updateMention,
+//   updateEmojiSug, shortcodeTyped, updateSlash, stashDraft, sendTyping, renderMsgExtras (embeds), jumbo emoji
+//   serverMenuAt / dmMenu (pvMenuItem), messageMenu (Quote as >>id), applySynced (applyChat), resetWipe (pv)
+//
+// Greentext: the SENDER's choice travels with the message. With prefs.chat.gt on, a message (or an edit) whose
+// text has a line starting with ">" goes out with gt: true. A viewer then sees it as greentext (4chan style: any
+// line starting with ">", the ">" stays, ">>12345" links to message 12345) unless their gtView says "quote" or
+// "green" for everything. Old apps don't know gt and show quotes, as before.
+//
+// Preview before sending: per server (and per DM / group: they're servers too), prefs.chat.pv[serverId]. Every
+// message from the composers (also edits, GIFs, slash commands that post text) opens sendCheck's dialog first:
+// Send (Enter) / Edit (Esc: back to the box, text kept) / Discard (empties the box). prefs.chat.long asks the
+// same for long messages in every server. Polls have their own dialog already and reactions never ask.
+
+const cbErr = () => Object.assign(new Error("not sent"), { quiet: true, keep: true }); // the composers keep the text
+const gtOf = (m) => prefs.chat.gtView === "green" || (prefs.chat.gtView === "sender" && !!m.gt);
+// fillText's options for message m (box: for ">>id" links and "(You)")
+function msgFmt(s, box, m) { return { gt: gtOf(m), md: prefs.chat.md, box, me: s.me }; }
+// payload / edit event: gt when I write greentext and it has a ">" line
+function gtMark(p) { if (prefs.chat.gt && /^>/m.test(p.t || "")) p.gt = true; return p; }
+const GT_LINK = /^>>(\d{1,18})(?!\d)/;
+function gtLink(id, o) {
+  const r = o.box && o.box.byId.get(id);
+  const a = mkEl("a", { class: "gt-link", href: "#", text: ">>" + id + (r && o.me && r.s === o.me ? " (You)" : ""),
+    title: r ? `Jump to ${r.n}'s message` : "A message that isn't loaded here" });
+  a.onclick = (e) => { e.preventDefault(); e.stopPropagation(); jumpTo(id, a.closest(".log") || $("log")); };
+  return a;
+}
+// message menu: ">>id" into the right composer, like clicking a post number on 4chan
+function gtQuote(m) {
+  const ta = m.th ? $("tText") : $("text");
+  if (!ta || ta.disabled || ta.closest("form").hidden) return;
+  const pre = ta.value && !ta.value.endsWith("\n") ? "\n" : "";
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+  insertAtCaret(pre + ">>" + m.id + "\n", ta);
+}
+// Enter (or Ctrl/Cmd+Enter) sends; Shift+Enter is always a new line
+const sendKey = (e) => (prefs.chat.enter === "ctrl" ? (e.ctrlKey || e.metaKey) && !e.shiftKey : !e.shiftKey);
+
+// what the composer's text turns into on send: :codes: and text emoticons
+const EMOTICONS = {
+  ":)": "🙂", ":-)": "🙂", ":(": "🙁", ":-(": "🙁", ":D": "😄", ":-D": "😄", ";)": "😉", ";-)": "😉", ":P": "😛", ":p": "😛", ":-P": "😛",
+  ":O": "😮", ":o": "😮", ":'(": "😢", "<3": "❤️", "</3": "💔", ":|": "😐", "XD": "😆", ":*": "😘",
+};
+// only as a word of its own (so "1:30", "http://" and ">:(" at the start of a greentext line stay), never in code
+const EMOTICON_RE = new RegExp("(^|\\s)(" + Object.keys(EMOTICONS).sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")(?=$|\\s|[.,!?])", "g");
+function emoticonize(text) { return text.replace(EMOTICON_RE, (all, pre, e, off) => (inCode(text, off + pre.length) ? all : pre + EMOTICONS[e])); }
+function cbOut(v) {
+  let t = prefs.chat.emojiType ? replaceShortcodes(v) : v;
+  if (prefs.chat.emoticons) t = emoticonize(t);
+  return t;
+}
+
+// ---- preview before sending, per server
+const pvOn = (s) => !!(s && prefs.chat.pv[s.id]);
+function setPv(s, on) {
+  if (!s) return;
+  if (on) prefs.chat.pv[s.id] = 1; else delete prefs.chat.pv[s.id];
+  savePrefs();
+  cbChips();
+  usRefresh();
+  toast(`${s.dm ? dmTitle(s) : s.name}: ${on ? "you'll see each message and confirm it before it's sent" : "messages are sent right away"}`);
+}
+function pvMenuItem(s) { return { label: pvOn(s) ? "Preview before sending: on" : "Preview before sending…", icon: "🔎", run: () => pvMenu(s) }; }
+function pvMenu(s, x, y) {
+  const r = x == null ? null : { x, y };
+  const at = r || (() => { const b = $("serverMenu").getBoundingClientRect(); return { x: b.left, y: b.bottom + 4 }; })();
+  openMenu(at.x, at.y, [
+    { title: "Preview before sending" },
+    { label: pvOn(s) ? "Turn off" : `Turn on for ${s.dm ? dmTitle(s) : s.name}`, icon: pvOn(s) ? "✕" : "🔎", run: () => setPv(s, !pvOn(s)) },
+    { label: "Chat box settings…", icon: "⚙", run: () => openUserSettings("chatbox") },
+  ]);
+}
+// the "Preview on" chips in both composers
+function cbChips() {
+  for (const [k, id] of [["main", "pvChip"], ["thread", "tPvChip"]]) {
+    const chip = $(id);
+    if (!chip) continue;
+    const s = k === "thread" ? T.s : cur();
+    const on = pvOn(s);
+    chip.hidden = !on;
+    if (on) chip.title = `Preview before sending is on in ${s.dm ? dmTitle(s) : s.name}: you see each message and confirm it. Click to change.`;
+  }
+}
+
+// Asks first when the server has preview on, or the message is longer than prefs.chat.long. Resolves to go on;
+// throws cbErr() when it isn't sent (Edit: the text stays; Discard: the box was emptied).
+// o: {payload, files: composer attachments, box, chId, t: thread, edit: the message being edited, gif}
+async function sendCheck(s, k, o) {
+  const len = (o.payload.t || "").length;
+  const long = !o.gif && prefs.chat.long > 0 && len > prefs.chat.long;
+  if (!pvOn(s) && !long) return;
+  const at = { ch: s.current, th: T.id };
+  const r = await sendCheckDialog(s, k, o, long);
+  const moved = k === "thread" ? T.id !== at.th : cur() !== s || s.current !== at.ch; // somewhere else meanwhile: don't send there
+  if (r === "send" && !moved) return;
+  if (r === "discard" && !moved) cbDiscard(k, !!o.edit, !!o.gif);
+  throw cbErr();
+}
+// Discard: the box, its attachments, the reply and the draft; an edit goes back to the message as it was;
+// a GIF only isn't sent (the box keeps what's in it)
+function cbDiscard(k, editing, gif) {
+  if (gif) return toast("GIF not sent");
+  if (editing) { if (k === "thread") cancelThreadCompose(); else cancelCompose(); refreshComposer(k); return toast("Edit cancelled. The message stays as it was."); }
+  const ta = $(CMP[k].ta);
+  ta.value = "";
+  if (k === "thread") { clearThreadAttach(); setThreadCompose(null); }
+  else { clearAttach(); setCompose(null); }
+  DIS.next[k] = 0;
+  refreshComposer(k);
+  stashDraft(k);
+  toast("Not sent. The message box is empty again.");
+}
+// the message as it will look for the others (their default view: markdown on, greentext as sent)
+function sendCheckView(s, k, o) {
+  const p = o.payload, e = o.edit, t = o.t || null;
+  let exp = e ? e.exp || 0 : 0;
+  if (!e) {
+    const pp = { ...p };
+    if (pp.exp == null && DIS.next[k]) pp.exp = nowSrv() + DIS.next[k] * 1000;
+    try { outExp(s, o.chId, t, pp); exp = pp.exp || 0; } catch { exp = 0; }
+  }
+  const m = {
+    id: "pv-" + rand(6), at: new Date().toISOString(), s: s.me, n: S.name || "someone", v: true, t: p.t || "", files: [],
+    re: e ? e.re : p.re || null, rex: 0, edited: !!e, deleted: false, reacts: e ? e.reacts : null, es: PACK_KEYS.has(S.emoji) ? S.emoji : "native",
+    sl: e ? e.sl : p.sl === true, im: e ? e.im : p.im === true, gt: p.gt === true, exp, th: t ? t.id : undefined, fw: e ? e.fw : null,
+  };
+  const log = mkEl("div", { class: "log pv-log", "aria-label": "Your message" });
+  const md = prefs.chat.md, gv = prefs.chat.gtView;
+  prefs.chat.md = true; prefs.chat.gtView = "sender"; // how the others see it by default, not my own view
+  try { appendMessage(s, o.box, m, log); } finally { prefs.chat.md = md; prefs.chat.gtView = gv; }
+  for (const x of log.querySelectorAll(".day, .actions, .new-line")) x.remove();
+  const files = e ? e.files || [] : o.files || [];
+  if (files.length) {
+    const body = log.querySelector(".msg > .body") || log;
+    const box = mkEl("div", { class: "pv-files" });
+    for (const f of files) box.append(mkEl("div", { class: "pv-file", title: `${f.name} · ${fmtSize(f.size || 0)}` },
+      f.url ? mkEl("img", { src: f.url, alt: "" }) : mkEl("span", { class: "pv-file-ico", text: "📄" }),
+      mkEl("span", { class: "pv-file-name", text: f.name }), mkEl("span", { class: "pv-file-size", text: fmtSize(f.size || 0) })));
+    body.append(box);
+  }
+  return log;
+}
+function sendCheckDialog(s, k, o, long) {
+  return new Promise((resolve) => {
+    const dlg = cfDialog("dlgSendCheck");
+    dlg.classList.add("pv-dlg");
+    const p = o.payload, e = o.edit, t = o.t || null;
+    const c = s.channels.get(o.chId);
+    const where = s.dm ? dmTitle(s) : (t ? "🧵 " + t.name + " in " : "") + (c ? chanIcon(s, c) + c.name : "this channel") + " · " + s.name;
+    let done = false;
+    const close = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
+    const notes = mkEl("ul", { class: "pv-notes" });
+    const note = (ico, text) => notes.append(mkEl("li", {}, mkEl("span", { class: "pv-ico", text: ico }), mkEl("span", { text })));
+    if (e) note("✎", "This changes your message. Everyone sees it marked (edited).");
+    if (p.sl) note("🔕", "Silent: nobody gets a notification.");
+    if (p.im) note("❗", "Important: notifies everyone, even people who muted this.");
+    if (s.vo && !e) note("👁", "View-once mode: it disappears once everyone has seen it.");
+    if (p.gt) note("🟩", "Your > lines show as greentext (your Chat box setting).");
+    if (!e && o.files && o.files.length) note("📎", `${o.files.length} attachment${o.files.length > 1 ? "s" : ""}: ${o.files.map((f) => f.name).join(", ")}`);
+    if (long) note("📏", `A long message: ${(p.t || "").length.toLocaleString()} characters.`);
+    const send = mkEl("button", { type: "submit", class: "primary", text: e ? "Save edit" : "Send" });
+    const edit = mkEl("button", { type: "button", class: "ghost", text: "Edit", title: "Back to the message box, the text stays (Esc)", onclick: () => close("edit") });
+    const discard = mkEl("button", { type: "button", class: "ghost pv-discard", text: e ? "Cancel edit" : "Discard", title: e ? "Keep the message as it was" : "Don't send, and empty the message box", onclick: () => close("discard") });
+    const off = pvOn(s) ? mkEl("button", { type: "button", class: "link-btn pv-off", text: `Send, and stop asking in ${s.dm ? dmTitle(s) : s.name}`, onclick: () => { setPv(s, false); close("send"); } }) : null;
+    const form = mkEl("form", { noValidate: true, onsubmit: (ev) => { ev.preventDefault(); close("send"); } },
+      mkEl("h3", { text: e ? "Save this edit?" : "Send this message?" }),
+      mkEl("p", { class: "muted pv-where", text: (e ? "In " : "To ") + where }),
+      sendCheckView(s, k, o),
+      notes.childElementCount ? notes : null,
+      mkEl("p", { class: "muted pv-keys", text: "Enter sends · Esc goes back to edit it" }),
+      mkEl("div", { class: "row end pv-btns" }, off, discard, edit, send));
+    dlg.oncancel = (ev) => { ev.preventDefault(); close("edit"); };
+    dlg.onclose = () => close("edit");
+    dlg.append(form);
+    emojify(dlg);
+    dlg.showModal();
+    send.focus();
+  });
+}
+
+// ---- applying: every change takes effect at once (no reload)
+function setChat(key, v, redraw = false) {
+  prefs.chat[key] = v;
+  savePrefs();
+  applyChat(redraw);
+}
+function applyChat(redraw = true) {
+  const c = prefs.chat, app = $("app");
+  if (!app) return;
+  for (const [key, cls] of [["bAttach", "attach"], ["bGif", "gif"], ["bEmoji", "emoji"], ["bPoll", "poll"], ["bFmt", "fmt"], ["bSend", "send"]]) app.classList.toggle("cb-no-" + cls, !c[key]);
+  app.style.setProperty("--cb-maxh", c.maxH + "px");
+  if (c.font) app.style.setProperty("--cb-font", c.font + "px"); else app.style.removeProperty("--cb-font");
+  for (const id of ["text", "tText"]) { const ta = $(id); if (ta) { ta.spellcheck = c.spell; growTa(ta); } }
+  if (!c.mention) { mention.list = []; $("mentionPop").hidden = true; }
+  if (!c.emojiSug) { emojiSug.list = []; $("emojiPop").hidden = true; }
+  if (!c.slash) { hideSlash("main"); hideSlash("thread"); }
+  cbChips();
+  updatePreview("main"); updatePreview("thread");
+  if (redraw) { if (cur()) renderLog({ keep: true }); if (curThread()) renderThread({ keep: true }); }
+}
+function wireChatbox() {
+  for (const [k, id] of [["main", "pvChip"], ["thread", "tPvChip"]]) {
+    const ta = $(CMP[k].ta);
+    const chip = mkEl("button", { type: "button", id, class: "icon-btn pv-chip", hidden: true, "aria-label": "Preview before sending is on" },
+      mkEl("span", { class: "pv-chip-ico", text: "🔎" }), mkEl("span", { class: "pv-chip-txt", text: "Preview on" }));
+    chip.onclick = () => { const r = chip.getBoundingClientRect(); pvMenu(k === "thread" ? T.s : cur(), r.left, r.top - 8); };
+    ta.after(chip);
+  }
+  applyChat(false);
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { applyChat, setChat, setPv, pvOn, emoticonize, gtOf, cbOut, sendKey, applySynced, normPrefs });
+}
+
+// ---- Settings → Chat box
+function usChatbox(el) {
+  const c = prefs.chat;
+  const sw = (key, title, desc, redraw = false, after = null) => {
+    const id = usId();
+    return usRow({ title, desc, id, ctl: usSwitch(id, c[key], (on) => { setChat(key, on, redraw); if (after) after(on); }) });
+  };
+  // sending
+  el.append(usRadios("Sending", [
+    ["send", "Enter sends", "Shift+Enter makes a new line."],
+    ["ctrl", "Ctrl+Enter sends", "Enter makes a new line (⌘+Enter on a Mac)."],
+  ], c.enter, (v) => setChat("enter", v)));
+  const lid = usId();
+  el.append(usRow({ title: "Ask before sending long messages", id: lid, desc: "Shows the message and asks first when it's longer than this, in every server.",
+    ctl: usSelect(lid, [["0", "Never"], ["500", "Over 500 characters"], ["1000", "Over 1,000 characters"], ["1500", "Over 1,500 characters"]], String(c.long), (v) => setChat("long", Number(v))) }),
+  sw("typing", "Send a typing indicator", "Others see \"… is typing\" while you write. Off: you type unseen."));
+
+  // preview before sending
+  el.append(usHr(), usH("Preview before sending"),
+    usP("Per server, conversation or group: before each message goes out you see it exactly as it will look (formatting, greentext, mentions, emoji, attachments, the reply, a disappearing timer, /silent or /important) and confirm it. Handy where you don't want to annoy someone or give the wrong idea. Also in the server's menu, and a \"🔎 Preview on\" chip in the message box shows when it's on."));
+  const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
+  const dms = dmList();
+  if (!servers.length && !dms.length) el.append(usP("You're not in any servers yet.", "us-desc us-empty"));
+  for (const s of [...servers, ...dms]) {
+    const id = usId();
+    el.append(usRow({ title: s.dm ? (s.dm.kind === "dm" ? "💬 " : "👥 ") + dmTitle(s) : s.name, id, cls: "us-row-tight", ctl: usSwitch(id, pvOn(s), (on) => setPv(s, on)) }));
+  }
+
+  // greentext
+  const sample = (gt) => {
+    const t = mkEl("div", { class: "text" });
+    fillText(t, gt ? ">be me\n>open Hive\n>>1 (a post link)\nnormal text" : "> a quote\nnormal text", { gt });
+    return mkEl("div", { class: "us-card cb-sample" }, mkEl("div", { class: "cb-sample-label", text: gt ? "Greentext" : "Quote" }), t);
+  };
+  el.append(usHr(), usH("Greentext (4chan style)"),
+    mkEl("div", { class: "cb-samples" }, sample(false), sample(true)),
+    sw("gt", "My > lines are greentext", "Lines you start with > go out green, with the > kept, instead of as a quote. It travels with the message, so everyone with a current Hive sees it the way you meant (older Hive versions show quotes). >>12345 links to message 12345: right-click a message → Quote as >>…", true),
+    usRadios("Other people's > lines", [
+      ["sender", "As the sender meant", "Greentext from people who write greentext, quotes from everyone else."],
+      ["quote", "Always as quotes", ""],
+      ["green", "Always as greentext", ""],
+    ], c.gtView, (v) => setChat("gtView", v, true)));
+
+  // helpers
+  el.append(usHr(), usH("While you type"),
+    sw("mention", "@mention suggestions", "A list of names when you type @."),
+    sw("emojiSug", ":emoji: suggestions", "A list of emoji when you type :name."),
+    sw("emojiType", "Turn :name: into emoji", "Typing or sending :fire: makes it 🔥."),
+    sw("emoticons", "Turn :) into emoji", "Text faces become emoji when you send: :) 🙂  :D 😄  ;) 😉  :P 😛  :( 🙁  <3 ❤️. Not in `code`."),
+    sw("slash", "Slash command hints", "The list of commands when you type /. The commands work either way."),
+    sw("spell", "Spellcheck", "Your browser underlines spelling mistakes."),
+    sw("drafts", "Keep drafts per channel", "Unsent text stays in each channel and thread until you come back (in this browser). Off: the box empties when you switch, and saved drafts are deleted.", false,
+      (on) => { if (!on) for (const key of store.keys("hive-draft-")) store.del(key); }),
+    (() => { const id = usId(); return usRow({ title: "Formatting preview under the box", id, desc: "The same as the 👁 button: shows how your formatting will look while you type.",
+      ctl: usSwitch(id, mdPreview.on, (on) => { if (mdPreview.on !== on) togglePreview(); }) }); })());
+
+  // buttons and size
+  el.append(usHr(), usH("Message box"),
+    sw("bAttach", "📎 Add files button", "Pasting and dropping files works either way."),
+    sw("bGif", "GIF button", ""),
+    sw("bEmoji", "😀 Emoji button", ""),
+    sw("bPoll", "📊 Poll button", "Wide screens only; /poll works either way."),
+    sw("bFmt", "👁 Formatting preview button", "Wide screens only."),
+    sw("bSend", "Send button", "On touch screens it always shows."));
+  const fid = usId(), hid = usId();
+  el.append(
+    usRow({ title: "Text size in the box", id: fid, desc: "Messages keep their own size (Appearance).",
+      ctl: usSelect(fid, [["0", "Like messages"], ...[13, 14, 15, 16, 18, 20, 22].map((n) => [String(n), n + " px"])], String(c.font), (v) => setChat("font", Number(v))) }),
+    usRow({ title: "Box height before it scrolls", id: hid, desc: "How tall the box grows for long messages.",
+      ctl: usSelect(hid, [["120", "Small (about 5 lines)"], ["180", "Normal (about 8 lines)"], ["280", "Tall (about 12 lines)"], ["420", "Very tall (about 18 lines)"]].concat([120, 180, 280, 420].includes(c.maxH) ? [] : [[String(c.maxH), c.maxH + " px"]]), String(c.maxH), (v) => setChat("maxH", Number(v))) }));
+
+  // how messages look
+  el.append(usHr(), usH("Messages, for you"),
+    sw("md", "Formatting", "**bold**, *italic*, headers, lists, quotes and code blocks. Off: messages show exactly as typed (links and @mentions still work).", true),
+    sw("jumbo", "Big emoji", "A message of only emoji shows them large.", true),
+    sw("embeds", "Video embeds", "YouTube and video links get a player under the message (it only loads when you click it).", true));
+  el.append(usHr(), usP("These settings sync with your Hive account. An older Hive version that saves your settings keeps them as they were here.", "us-desc us-note"));
+}
+// markdown off: the text as typed; links (and Hive message links / invites) and @mentions still work
+const PLAIN_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
+function fillPlain(el, text) {
+  let i = 0;
+  for (const m of text.matchAll(PLAIN_RE)) {
+    if (m.index > i) el.append(text.slice(i, m.index));
+    let node;
+    if (m[1]) {
+      node = msgChip(m[0]) || inviteCard(m[0]);
+      if (!node) { node = document.createElement("a"); node.href = m[0]; node.textContent = m[0]; node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    } else { node = document.createElement("span"); node.className = "at"; node.textContent = m[0]; }
+    el.append(node);
+    i = m.index + m[0].length;
+  }
+  if (i < text.length) el.append(text.slice(i));
+}
+
 // ---------- disappearing messages ----------
 // Two ways a message disappears:
 //   channel timer   {k:"channel-settings", id, ttl: seconds} (0 = off; TTL_STEPS). Manage channels in an
@@ -12902,7 +13282,7 @@ const CMP = {
 };
 const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
 const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
-function growTa(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; }
+function growTa(ta) { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, prefs.chat.maxH) + "px"; }
 // after the text changed without an input event (draft restored, sent): height, tags, preview, popups
 function refreshComposer(k) {
   const ta = $(CMP[k].ta);
@@ -12927,13 +13307,15 @@ function updatePreview(k) {
   const dm = DISAPPEAR_RE.exec(text);
   if (dm) text = (dm[2] || "").trim();
   text = text.replace(SILENT_RE, "").replace(IMPORTANT_RE, "");
-  if (!mdPreview.on || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
+  const gt = prefs.chat.gt && /^>/m.test(text); // greentext: always a live preview, so you see how it goes out (chat box settings)
+  cbChips();
+  if (!(mdPreview.on || gt) || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
   const t = mfEl("div", { className: "text" });
-  fillText(t, replaceShortcodes(text));
+  fillText(t, cbOut(text), { gt: prefs.chat.gt, md: prefs.chat.md });
   t.dataset.es = S.emoji;
   emojify(t);
   box.textContent = "";
-  box.append(mfEl("div", { className: "md-preview-label", textContent: "Preview" }), t);
+  box.append(mfEl("div", { className: "md-preview-label", textContent: mdPreview.on ? "Preview" : "Greentext preview" }), t);
   box.hidden = false;
 }
 function togglePreview() {
@@ -12976,6 +13358,7 @@ const slash = { k: null, list: [], sel: 0, dismissed: "" };
 function hideSlash(k) { const p = $(CMP[k].pop); if (p) p.hidden = true; if (slash.k === k) slash.list = []; }
 function updateSlash(k) {
   const c = CMP[k], ta = $(c.ta), pop = $(c.pop);
+  if (!prefs.chat.slash) return hideSlash(k); // hints off: the commands still work (chat box settings)
   const before = ta.value.slice(0, ta.selectionStart);
   const m = ta.selectionStart === ta.selectionEnd && !editingIn(k) && ta.value.indexOf("\n") < 0 ? before.match(/^\/([a-z]{0,12})$/i) : null;
   if (!m) slash.dismissed = "";
@@ -13026,6 +13409,7 @@ function draftHere(k) {
 function stashDraft(k) {
   const ctx = draftCtx[k];
   if (!ctx) return;
+  if (!prefs.chat.drafts) { store.del(draftKey(k, ctx)); return; } // drafts off: nothing kept, the box empties on a switch (chat box settings)
   const st = composeOf(k), ta = $(CMP[k].ta);
   const t = st && st.mode === "edit" ? st.prev || "" : ta.value;
   const re = st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null;
@@ -13195,7 +13579,7 @@ function renderMsgExtras(s, box, m, body, text, log) {
   if (m.fw) renderFwHead(s, m, body, text);
   const poll = m.poll || (m.local && m.send && cleanPoll(m.send.payload.poll));
   if (poll) renderPoll(s, box, m, poll, body, text, log);
-  if (m.t) renderEmbeds(m, body);
+  if (m.t && prefs.chat.embeds) renderEmbeds(m, body);
 }
 
 // ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?}}. Attachments are
@@ -15121,7 +15505,7 @@ function dmMenu(s, x, y) {
     const others = groupMembers(s).filter((r) => r.uid !== s.me);
     if (isOwner(s) && others.length) items.push({ label: "Remove someone…", icon: "👢", run: () => openMenu(x, y, [{ title: "Remove from " + s.name }, ...others.map((r) => ({ label: r.name, icon: "👢", danger: true, run: () => groupRemove(s, r.uid) }))]) });
   }
-  items.push("-", levelMenuItem("s", s, s.id, x, y));
+  items.push("-", levelMenuItem("s", s, s.id, x, y), pvMenuItem(s)); // (chat box settings)
   if (ch && (one || iCan(s, P.MANAGE_CHANNELS, ch))) items.push({ label: `Disappearing messages: ${ttl ? fmtTtl(ttl) : "off"}…`, icon: "⏱", run: () => dmTtlMenu(s, x, y) });
   if (canManageServer(s, s.me)) {
     items.push({ label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) });
@@ -15888,11 +16272,12 @@ function resetWipe(scope) {
     // server and channel ids in the settings (notification levels, folders), and the profile's
     // pictures (files in a server's folder of the bucket, which the reset empties)
     // (the stored ones, edited as they are: another tab may have changed them since this one loaded prefs)
-    prefs.notif.s = {}; prefs.notif.c = {}; prefs.folders = [];
+    prefs.notif.s = {}; prefs.notif.c = {}; prefs.folders = []; prefs.chat.pv = {}; // pv: preview before sending, per server (chat box settings)
     const sp = store.json(PREFS_KEY, null);
     if (sp && typeof sp === "object") {
       if (sp.notif && typeof sp.notif === "object") { sp.notif.s = {}; sp.notif.c = {}; }
       sp.folders = [];
+      if (sp.chat && typeof sp.chat === "object") sp.chat.pv = {};
       store.set(PREFS_KEY, JSON.stringify(sp));
     }
     const p = store.json(PROFILE_KEY, null);
@@ -16130,7 +16515,7 @@ async function main() {
   $("scrim").onclick = () => { app.classList.remove("show-side", "show-members"); updateSideBtn(); };
 
   const ta = $("text");
-  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, 180) + "px"; };
+  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, prefs.chat.maxH) + "px"; };
   ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
   ta.addEventListener("click", () => { updateMention(); updateEmojiSug(); });
   ta.addEventListener("blur", () => setTimeout(() => { $("mentionPop").hidden = true; $("emojiPop").hidden = true; }, 150));
@@ -16151,7 +16536,7 @@ async function main() {
     }
     else if (epop && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) { e.preventDefault(); acceptEmojiSug(); }
     else if (epop && e.key === "Escape") { e.preventDefault(); closeEmojiSug(); }
-    else if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); $("composer").requestSubmit(); }
+    else if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); $("composer").requestSubmit(); }
     else if (e.key === "Escape") { if (cancelCompose()) e.preventDefault(); else if (S.attach.length) { e.preventDefault(); clearAttach(); } }
     else if (e.key === "ArrowUp" && !ta.value) {
       const s = cur();
@@ -16165,8 +16550,8 @@ async function main() {
     e.preventDefault();
     if (sending) return;
     // :codes: still in the text (typed before the names had loaded, or pasted) become emoji too
-    if (!shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
-    const text = replaceShortcodes(ta.value).trim();
+    if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
+    const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
     const editing = S.compose && S.compose.mode === "edit";
     if (sending || (!text && (editing || !S.attach.length))) return;
     if (text.length > MAX_LEN) return toast(`Max ${MAX_LEN} characters`);
@@ -16176,10 +16561,11 @@ async function main() {
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission|disappear/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { if (err.keep) return; if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission|disappear/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
+  wireChatbox(); // the "Preview on" chips, the chat box settings applied (chat box settings)
 
   const back = () => {
     if (document.hidden) return;
