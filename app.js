@@ -13734,6 +13734,7 @@ function cleanFw(f) {
     id: typeof f.id === "string" && /^\d{1,18}$/.test(f.id) ? f.id : null,
     tid: typeof f.tid === "string" && ID_RE.test(f.tid) ? f.tid : null,
     lost: Number.isInteger(f.lost) && f.lost > 0 ? Math.min(f.lost, MAX_FILES) : 0,
+    dm: f.dm === 1 ? 1 : 0, // from a DM or group DM (no channel name worth showing)
   };
 }
 
@@ -13751,7 +13752,7 @@ function renderMsgExtras(s, box, m, body, text, log) {
 function renderFwHead(s, m, body, text) {
   const f = m.fw;
   const head = mfEl("div", { className: "fwd-head" }, mfEl("span", { className: "fwd-ico", textContent: "↪" }), "Forwarded from ",
-    mfEl("b", { textContent: "#" + f.ch + (f.tn ? " › " + f.tn : "") }), " · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : ""));
+    mfEl("b", { textContent: f.dm ? "a direct message" : "#" + f.ch + (f.tn ? " › " + f.tn : "") }), " · " + f.n + (f.at && !isNaN(new Date(f.at)) ? " · " + new Date(f.at).toLocaleDateString() : ""));
   if (f.cid && f.id) { head.classList.add("link"); head.title = "Jump to the original"; head.onclick = (e) => { e.stopPropagation(); jumpToMessage(s.id, f.cid, f.id, f.tid); }; }
   if (f.lost) head.append(mfEl("span", { className: "fwd-lost", textContent: ` · ${f.lost} attachment${f.lost > 1 ? "s" : ""} couldn't be forwarded` }));
   const meta = body.querySelector(":scope > .meta");
@@ -13786,7 +13787,7 @@ function pickChannelDialog(title, hint) {
     let done = false;
     const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
     dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
-    const filter = mfEl("input", { type: "search", placeholder: "Find a channel or server", autocomplete: "off" });
+    const filter = mfEl("input", { type: "search", placeholder: "Find a channel, server or DM", autocomplete: "off" });
     const list = mfEl("div", { className: "pick-list" });
     const draw = () => {
       const q = filter.value.trim().toLowerCase().replace(/^#/, "");
@@ -13803,6 +13804,17 @@ function pickChannelDialog(title, hint) {
           b.onclick = () => finish({ s, chId: ch });
           list.append(b);
         }
+      }
+      // DMs and group DMs (one channel each), after the servers
+      const dms = typeof dmList === "function" && DM.social ? dmList().filter((s) => !q || dmTitle(s).toLowerCase().includes(q)) : [];
+      for (const s of dms) {
+        const ch = s.chOrder.find((c) => canSee(s, c));
+        if (!ch) continue;
+        if (s === dms[0]) list.append(mfEl("div", { className: "pick-server", textContent: "Direct messages" }));
+        const b = mfEl("button", { type: "button", className: "pick-ch" }, mfEl("span", { className: "hash", textContent: s.dm.kind === "dm" ? "@" : "👥" }), mfEl("span", { textContent: dmTitle(s) }));
+        if (S.current === s.id) b.append(mfEl("small", { textContent: " (here)" }));
+        b.onclick = () => finish({ s, chId: ch });
+        list.append(b);
       }
       if (!list.childElementCount) list.append(mfEl("p", { className: "muted", textContent: "No channels match." }));
       emojify(list);
@@ -13828,13 +13840,14 @@ async function forwardFlow(s, m) {
   if (!dstChan) return;
   if (!srcChan.plain && dstChan.plain && !(await confirmBox({ title: `Forward into #${dstChan.name}?`, text: "That channel is NOT encrypted: anyone with the site's public key can read what you forward there.", ok: "Forward anyway" }))) return;
   if (!(await ensureName())) return;
-  if (dst.g && !iCan(dst, P.SEND, pick.chId)) return toast(`Not forwarded: you can't post in #${dstChan.name}`);
+  if (dst.g && !iCan(dst, P.SEND, pick.chId)) return toast(`Not forwarded: you can't post in ${dst.dm ? dmTitle(dst) : "#" + dstChan.name}`);
   if (m.files.length) toast("Forwarding…");
   try {
     let files = [], lost = 0;
     if (m.files.length) ({ files, lost } = await reuploadFiles(s, m.files, dst, dstChan));
     const fw = { ch: srcChan.name, n: m.n, at: m.at };
     if (src.tn) fw.tn = src.tn;
+    if (s.dm) fw.dm = 1; // older apps show the channel, "#dm"
     if (dst === s) { fw.cid = src.ch; fw.id = m.id; if (src.th) fw.tid = src.th; }
     if (lost) fw.lost = lost;
     let t = m.t || "";
@@ -13845,7 +13858,7 @@ async function forwardFlow(s, m) {
     if (files.length) payload.f = files;
     if (!payload.t.trim() && !files.length) payload.t = "(the attachments couldn't be forwarded)";
     await sendEvent(dst, pick.chId, payload);
-    toast(`Forwarded to ${dst !== s ? dst.name + " › " : ""}#${dstChan.name}` + (lost ? ` (${lost} attachment${lost > 1 ? "s" : ""} couldn't be copied)` : "") + (cut ? ` (cut to ${lim.toLocaleString("en")} characters)` : ""));
+    toast(`Forwarded to ${dst.dm ? dmTitle(dst) : (dst !== s ? dst.name + " › " : "") + "#" + dstChan.name}` + (lost ? ` (${lost} attachment${lost > 1 ? "s" : ""} couldn't be copied)` : "") + (cut ? ` (cut to ${lim.toLocaleString("en")} characters)` : ""));
   } catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not forwarded")); }
 }
 
