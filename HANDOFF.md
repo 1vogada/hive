@@ -46,6 +46,7 @@ in the history). If the work PC still has an export locally, it is only there.
 |---|---|---|
 | `feedback` | One "Saving… → ✓ Saved / red error" pattern on every save button | see `HANDOFF-feedback.md` on that branch |
 | `longmsg` | "Send long messages" permission (10,000 chars, deflate before encryption) | WIP, see `HANDOFF-longmsg.md` on that branch |
+| `disappear` | Disappearing messages (channel timer, per message, DB sweep, MCP) | done and demo-tested, not merged; needs `setup-disappearing.sql` run first, see `HANDOFF-disappear.md` |
 
 Both branch off the morning's `main`. `app.js` changed a lot since (about 900 lines), so rebase
 them onto `main` first and expect conflicts. Then test in demo (`?demo=alice` / `?demo=bob`),

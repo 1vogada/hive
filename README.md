@@ -25,6 +25,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, channel search, channel topics, "new" line, jump to present, away status, sound, light/dark theme
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker
+- Disappearing messages: a per-channel timer (channel settings, 5 minutes to 7 days) or one message at a time (⏱ in the message box, or `/disappear 1h text`). See "Disappearing messages" below
 - Installable as an app (the ⤓ button bottom left when the browser offers it)
 - Works down to about 240px wide
 
@@ -52,6 +53,22 @@ Making a server: "Protected (recommended)" is ticked when the database has `setu
 - **Kick and ban are real**: the server gets a new key, everyone else gets it, the removed person doesn't, and the database stops taking their posts at once. Same for "Reset server key" (Overview), for example after taking moderator roles away. Timeouts stay what they were (honest apps only).
 - **Real deletes**: a moderator (Manage messages) deleting a message removes it, its edits and reactions from the database. The owner deleting the server removes all of its protected rows and invites.
 - **Old invite links**: once a server is protected, its old secret link no longer lets new people in. People who already had it keep what was posted before. Members on an older Hive at that moment are listed with a warning; when they open the new version, someone online gives them the key automatically.
+
+## Disappearing messages
+
+- **Channel timer**: Channel settings → Disappearing messages (off, 5 minutes, 1 hour, 8 hours, 1 day, 7 days). Needs Manage channels; in a server nobody owns, anyone can set it. Every new message in the channel (and in its threads) disappears that long after it was sent. Messages from before stay. The channel shows ⏱ next to its name, and the chat shows a line like "Alice turned on disappearing messages: 1 day".
+- **One message**: ⏱ in the message box picks a time for your next message only, or type `/disappear 1h your text` (`5m`, `1h`, `8h`, `1d`, `7d`, anything from 1 minute to 7 days). Anyone who may send can do this, in any channel.
+- When the time is up the message disappears for everyone, live, with its edits, reactions, pin and thread. It also leaves saved messages, the inbox and search results; replies to it say "message disappeared". Hover ⏱ on a message to see how long it has left. Editing doesn't extend it.
+- The time is inside the signed, encrypted message, so nobody can change it, and every app enforces it. Apps also apply the channel's timer to messages from older app versions that don't carry a time.
+- **Deleted from the database too**, with `setup-disappearing.sql`: every row of a disappearing message (and of its edits and reactions) gets an `expires_at`, and the database function `hive_sweep()` deletes rows whose time has passed. Every open Hive calls it on start and about every 10 minutes; the file has an optional pg_cron job that does it without anyone online. Without the file the app still hides the messages on time, but their ciphertext stays in the table (anyone who has the server key could read it later), and admins get a note to run it.
+
+What it does not do:
+
+- **Anyone who saw it can keep it**: a screenshot, a copy, a forwarded copy (forwarding keeps the timer, but people can copy text), or a notification that already popped up.
+- **Attachments stay in the storage bucket.** SQL can't delete Storage files. They are encrypted with the server key and only found through the message that points to them, so once the row is gone nobody can find them, but the ciphertext is still there until someone cleans the bucket by hand.
+- **Metadata**: `expires_at` is plain text in the table. The database (and anyone with the public key) can see which rows disappear and when, so which messages were sent as disappearing ones and with what timer. It still can't read them.
+- Rows can stay in the table a while after their time (until the next sweep), and backups of the database keep whatever was in them.
+- An old app version that doesn't know disappearing messages shows them until it is updated, and its own messages in a timed channel are hidden by new apps but not deleted from the database.
 
 ## Security model
 
@@ -88,7 +105,7 @@ What it does not protect:
 - **Anyone with the link can act as anyone.** Names are just text, and a sender id is only a random id the browser picked; someone with the link can post under another person's name or reuse their id. Edits and deletes are tied to that id, not to a verified person. BOT tags are labels, not proof (encrypted channels show none for now).
 - **The public key can add rows anywhere.** Server and room ids are visible in the table, so anyone with the key from `config.js` can add junk rows to any server or channel. They can't read or fake messages in encrypted channels, but they can make loading slower (the flood brake limits the rate) and use up the free database's space.
 - **Claude channels are public.** Messages, files and the channel name in a plaintext channel can be read, and posted to, by anyone with the public key. The server's name is not sent with those messages.
-- Metadata is visible: which server and channel ids are active, when, how often, and how big the messages are.
+- Metadata is visible: which server and channel ids are active, when, how often, and how big the messages are. With `setup-disappearing.sql`, also which rows are disappearing ones and when they expire (`expires_at`).
 - Demo mode keeps everything, secrets included, in this browser's localStorage. It is only for trying things out.
 - While you are signed in to a Hive account, the vault key is kept in this browser next to the identity and server secrets it protects (all in localStorage). Anyone who can read this browser's storage gets all of them, as before. Signing out removes the vault key.
 
@@ -102,11 +119,12 @@ What it does not protect:
    4. `setup-accounts-v2.sql` (with accounts): passwords and recovery codes never reach the database, identity and server list on every device (safe to run again)
    5. `setup-hardening.sql`: database time for every row, indexes for reading by id, and the flood brake
    6. `setup-servers.sql`: protected servers (the write gate, server keys with versions, invites). Run it BEFORE deploying an app version with protected servers; without it the app keeps working and shows "Server setup needed" where protected servers would be.
+   7. `setup-disappearing.sql`: disappearing messages are deleted from the database too (`expires_at`, `hive_sweep()`, `hive_post2` for protected servers). Safe to run again. Without it they are only hidden.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
 
-Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`).
+Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`), and one for `setup-disappearing.sql` (`localStorage["hive-demo-nodis"] = "1"` acts as if it wasn't run). Demo mode also offers a 10-second disappearing timer for trying it out.
 
 ## Accounts: your identity, servers, favorites and settings on every device
 
@@ -162,3 +180,4 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `setup-accounts-v2.sql`: accounts v2: password and recovery code stay in the browser; identity and server list on all your devices
 - `setup-hardening.sql`: database-set row times, id indexes and the flood brake (run after the others)
 - `setup-servers.sql`: protected servers: the write gate, invites, real deletes
+- `setup-disappearing.sql`: disappearing messages: `expires_at`, the sweep, `hive_post2`
