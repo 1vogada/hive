@@ -16,6 +16,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 ## Features
 
 - Servers, channels, who's online, typing indicator, unread badges, notifications
+- Friends, direct messages and group DMs (Home, the 💬 button), with blocking and privacy settings. See "Friends and direct messages" below
 - Right-click (or long-press on phones) on messages, channels, servers and members
 - Replies, edit (also ↑ in an empty message box), delete, emoji reactions, "mark unread from here"
 - Mute a server or channel (mentions like `@name` still notify)
@@ -97,6 +98,41 @@ What it does not do:
 - The same metadata as disappearing messages, plus: the database sees that seen rows exist (how many, when, how big), not who saw what.
 - The MCP server doesn't know bans, kicks or channel access, so for its own messages "everyone" can mean more people than the app counts: it never hides them earlier than the app does.
 
+## Friends and direct messages
+
+The 💬 button at the top of the server list opens **Home**: the friends page (Online, All, Pending, Blocked, Add friend) and your direct messages on the left. A direct message (DM) works like a channel: replies, edits, reactions, files, GIFs, polls, pins, search, typing, receipts, disappearing messages, view-once mode and notifications (DMs notify for every message unless you mute them in the conversation's ⋯ menu). Ctrl+K finds them too (`@` for DMs only).
+
+- **Add a friend** by their Hive account username (Home → Add friend; needs an account on both sides and `setup-friends.sql`), or from any server you share: click their name or right-click them → Add friend. That second way needs no account.
+- **Message someone**: their profile card or right-click → Message, or 💬 on the friends page. Anyone you share a server with, unless their privacy setting says no.
+- **Group DMs** (up to 10 people, from your friends): + next to "Direct messages". The creator can rename the group, add and remove people; anyone can leave (when the creator leaves, the member who joined first owns it).
+- **Block**: their messages, DMs and friend requests are hidden on all your devices (with an account). They aren't told, but they stop being your friend. Blocking closes your DM with them; unblocking shows it again, including what they sent meanwhile.
+- **Privacy** (Settings → Privacy & Safety): who can DM you (friends and people in your servers / friends only / nobody) and who can send friend requests (everyone / friends of friends / people in your servers / nobody). Your own Hive enforces these and ignores what they refuse, without telling the sender. Only "everyone" and "friends of friends" keep your username findable in the directory, which the database enforces.
+
+How it works:
+
+- **A 1-on-1 DM** is a hidden server whose secret both people compute on their own: HKDF over the ECDH shared secret of their two identities' ECDH keys (the key pair that syncs with your account), salted with both user ids. Nobody has to agree on anything first, and all your devices find the same conversation. Its one channel has an id derived from the secret. With `setup-servers.sql` it is registered as a protected server at key version 0 whose tokens both derive from the secret: the database takes its rows only through `hive_post` with the write token, so **nobody else can post into it** (rows with the wrong token or added directly are refused). Nobody owns it: both of you may change its settings.
+- **A group DM** is a protected server owned by its creator, hidden from the rail. Removing someone kicks them and **changes the key** (like a kick in a protected server), so they can't read or post anything new. When someone leaves, the owner's Hive changes the key too. Adding someone wraps the current key to them and sends them the secret.
+- **Your inbox**: every identity listens on a room derived from its ECDH public key, in the same `messages` table. Friend requests, accepts, "removed", "I started a DM with you" and "you were added to a group" are signed events sealed to the recipient's ECDH key with a one-time key, so only they can read them, and they can check who sent them. Inbox rows expire after 30 days (with `setup-disappearing.sql`).
+- **Your friends, blocks, DMs and groups** live in this browser and, with an account, in the account key `social`, encrypted with your vault key like your server list.
+- **Online dots**: each friendship's DM has its own (encrypted) presence channel, so friends see each other's status and nobody else does.
+- **The username directory** (`setup-friends.sql`): signed-in accounts publish a card with their public keys, signed with their identity key; looking someone up needs a sign-in and is rate-limited (30 per 10 minutes, 200 per day), and an unknown name looks the same as one that isn't findable.
+
+What the database (and anyone with the public key) can see:
+
+- Inbox ids and DM/group ids are hashes. It sees that rows arrive in an inbox (how many, when, how big) but not from whom or what; anyone who knows your ECDH public key (people in your servers, anyone who looked up your card) can compute your inbox id and watch that count.
+- One `hive_servers` row per DM pair that was opened (or per friendship: friends' DMs are registered when they become friends), and the same row-count and timing metadata as for any server. Realtime sees one connection subscribing to all your servers' and DMs' channels, which links them to one client.
+- The directory: which accounts published a card, their public keys, whether their username is findable, and who looked up something when (not what). Whoever runs the database could hand out a fake card for a username; compare the **safety number** on the profile card in person when it matters.
+
+What it does not do:
+
+- **Blocking is client-side.** A blocked person still has the DM's key and its write token (1-on-1 DMs never change keys); your Hive just ignores them. Privacy settings work the same way.
+- Leaving a group doesn't remove you on your other devices until they sync; removing someone needs `setup-servers.sql` to lock them out (without it, honest apps hide them, but they keep the key).
+- Friends of friends is checked with hashes of each side's friend list salted with your user id: you learn which of *your* friends you have in common, nothing else, but the sender tells you which friends it has among people whose user ids you know.
+- Older app versions don't know DMs; settings saved by an older Hive reset the two privacy settings to their defaults.
+- Without `setup-friends.sql`, adding by username says "Server setup needed"; everything else works. Without `setup-servers.sql`, DMs work but aren't write-gated (rows go in directly, like a legacy server).
+
+Demo mode has a stand-in for `setup-friends.sql` (`localStorage["hive-demo-nofriends"] = "1"` acts as if it wasn't run).
+
 ## Security model
 
 Protected servers (in addition to everything below):
@@ -155,6 +191,7 @@ What it does not protect:
    7. `setup-reset.sql`: the reset count every Hive checks at start (see "Reset" below). Safe to run again.
    8. `setup-disappearing.sql`: disappearing messages are deleted from the database too (`expires_at`, `hive_sweep()`, `hive_post2` for protected servers). Safe to run again. Without it they are only hidden.
    9. `setup-viewonce.sql`: view-once mode deletes seen messages right away (`hive_expire_early`, `hive_expire_early_p`). Needs steps 6 and 8. Safe to run again. Without it seen messages are hidden and deleted at their fallback time.
+   10. `setup-friends.sql` (with accounts): the username directory for adding friends by username (`hive_directory`, `hive_dir_publish`, `hive_dir_lookup`). Safe to run again. Without it adding by username says "Server setup needed"; adding from a server and direct messages work.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
@@ -237,3 +274,4 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `reset-everything.sql`: deletes every account, server and message and adds 1 to the reset count (destructive, see "Reset")
 - `setup-disappearing.sql`: disappearing messages: `expires_at`, the sweep, `hive_post2`
 - `setup-viewonce.sql`: view-once mode: `hive_expire_early` / `hive_expire_early_p` (bring a seen message's expiry forward)
+- `setup-friends.sql`: friends: the username directory (`hive_dir_publish`, `hive_dir_lookup`)

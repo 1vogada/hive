@@ -83,6 +83,37 @@ in README ("View-once mode"); the code is the "view-once mode" section of app.js
 - Open questions for Ivo: hive_read keeps `readOnlyHint: true` although it now writes seen rows in view-once
   servers; `VO.sql = false` sticks for the session once the function is missing (like `DIS.sql`).
 
+## Friends and direct messages (branch `dms`, not merged, not pushed)
+
+Home (💬 at the top of the rail): friends page + DM list; 1-on-1 DMs, group DMs (≤ 10), blocking, privacy
+settings. Design, leaks and limits: README "Friends and direct messages". Code: the "friends and direct
+messages" section of app.js (before "guest mode"), plus one-line hooks marked "(friends and direct messages)".
+
+- A DM/group is a server object with `s.dm = {kind: "dm"|"group", uid?, ch?, gate?}`, added with
+  `addServer(secret, name, at, {dm})`: not in `S.order`, not in the account's server list. `S.home` is
+  true while Home or a DM is open. 1-on-1 secret: HKDF(ECDH(my ek, their ek), "hive/dm/v1|uidLo|uidHi");
+  channel id HKDF(secret, "hive/dm/channel/v1")[:16], injected by `dmChannel` (also at the start of
+  every `rebuildMeta`). Gate: `dmRegister` (hive_server_register at version 0, manage/owner tokens from
+  the secret) → `s.preProt`. Groups: createServer-like (`groupCreate`), kick + `rotateKey` to remove,
+  owner's app rotates after a leave (`dmGovChanged`, random 0.4–3.4 s delay).
+- Inbox: server/room = HKDF(ek, "hive/inbox/server|room/v1"); row iv = AES iv, ct = "<epk>.<ct>", the
+  content a `signEvent` with `to`. Kinds: freq {n, ek, note, via, mf}, facc {n, ek}, fdrop, dm {n, ek, rek},
+  gdm {n, ek, sec, gn}. Cursor `hive-inbox-cur`. Expires after 30 days.
+- State: `hive-social` (account key "social", sealed with the vault, merged per field by time).
+  Prefs: `dmFrom`, `frFrom`. Directory: `setup-friends.sql` (NEW, not applied), card cache `hive-dir-pub`.
+- Changed existing functions: addServer, leaveServer, rebuildMeta, govChanged, afterSignIn, openProfile,
+  memberMenu, contextAt, renderRail, renderSide, renderHead, renderLog, onPresence, handleRowInner,
+  notify, updateTitle, openServer, quickItems, quickResults, quickSwitcher (texts), normPrefs, usPrivacy,
+  demoReset, main, RESET_WIPE; index.html (Home button, #sideLabel, #homePage, #dmMenuBtn), style.css.
+- Test handle (demo): `window.hiveDm`. Demo flag: `localStorage["hive-demo-nofriends"]="1"`.
+- Demo-tested (own port): requests from a server and by username, decline/accept, Online/All/Pending/Blocked,
+  online dots, DMs both ways live + after reload + second device (alice2 on alice's account), outsider
+  posts refused (hive_post with a wrong/old token, direct insert), block hides DMs/requests, privacy
+  (requests "nobody" / "servers", DMs "friends"), group create/remove (re-key)/re-add/leave (re-key)/owner
+  leaves (ownership moves), disappearing timer in a DM, typing, receipts, Ctrl+K, reset wipe, phone width.
+  Not tested: real Supabase, setup-servers.sql missing (ungated DMs), guest tabs, notification popups.
+- To run first: `setup-friends.sql` (after the accounts files). Without it only "add by username" fails.
+
 ## Unfinished work (pushed as branches, not merged)
 
 | Branch | What | State |
