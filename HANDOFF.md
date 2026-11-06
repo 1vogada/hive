@@ -178,6 +178,27 @@ app.js (after `wireReceipts`). README: "Message receipts" in Features.
   without a jump, reload (positions kept), late observer catch-up via re-ack, "+N" and the list (fake readers), receipts
   off/on, thread panel, 1-on-1 DM, group DM, light/dark, phone width (headless Edge screenshots). MCP unchanged
   (134 offline tests pass). Not tested: real Supabase, keyboard-only use beyond Enter on a row, a very long log.
+## Receipts from the rows (branch `rxseen`, not merged, not pushed)
+
+Bug (live screenshot): v reacted 🔥 to Ivogada Mobile's message, the sender still saw "✓ Sent" and no head. Causes:
+- Delivered acks went out only for rows that arrived live. A message loaded from history (v opened Hive or the channel
+  after it was sent) was never acked, so on "Received only" the sender stayed on "✓ Sent" for good.
+- Acks are broadcasts: an app that was offline or asleep (a phone) when they went out never got them, and only read
+  positions were sent again, only on a presence join. Delivered was never re-sent.
+- deliveryOf / seenPlaces ignored the rows: a reaction (or edit, vote) was no proof of anything.
+Fix (app.js, "acks" and "seen heads"): `ackLoaded`/`dlvLatest` ack the newest message per person after loadChannel /
+loadThread and in `seenReack` (now in every receipts mode, also delivered acks); `askAcks` sends `{k:"want", s}` on the
+ack channel after a reconnect and when a phone tab comes back while my last message waits (old apps ignore it, onAck
+answers with `seenReack(s, 3000)`); `flushAcks` sends up to 5 × 200 ids. `applyFx` keeps signed reactions in
+`msg.rxBy` (kept after an un-react), `fxNote` keeps each person's newest signed edit/delete/reaction/vote row per box in
+`box.fxBy`. `deliveryOf`: an ack of it or any later message, a later post, a reaction on it or later, a later fx row.
+`seenPlaces`: signed reactions place a head on the message, signed reply authors count as readers (own-message rule).
+Receipts are per server (no per-person setting), so "Received only" still shows no heads, only "✓✓ Delivered".
+Demo-tested (alice/bob, protected server, port 8776): history load → Delivered, reaction from an old-version tab →
+Delivered, sender reload → Delivered/head back via presence re-ack, `want` after dropped acks, read mode reaction →
+head, read ack while sender away → head after reload, 1-on-1 DM and group DM (delivered + reaction head). 140 offline tests.
+Not tested: threads (same code paths), real Supabase / a real phone asleep, MCP (unchanged; it doesn't send acks).
+
 ## Clear a channel (branch `purge`, not merged, not pushed)
 
 Moderators clear a whole channel: channel right-click → "Clear channel…", Channel settings → Overview card, or `/clear`
