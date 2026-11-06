@@ -62,7 +62,10 @@ async function gate(list) {
   const out = [];
   for (const r of [...list].sort((a, b) => Number(a.id) - Number(b.id))) {
     const v = await verifyRow(verState(r.server), r, r.p);
-    if (v.why && v.why !== "unsigned") continue; // forged, replayed or stale
+    // "bad": in a protected server rows sit under its public id while the app signs with its secret
+    // id, which this tool doesn't know, so their signatures can't be checked here: shown unverified
+    // (no ✓), like unsigned ones. Replayed and stale rows are still dropped.
+    if (v.why === "replay" || v.why === "stale") continue;
     out.push({ ...r, v: v.ok });
   }
   return out;
