@@ -2814,7 +2814,7 @@ async function serverRpc(fn, args) {
   if (error) {
     const missing = error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message || "");
     if (missing) PROT.sql = false;
-    else if (/isn.t protected (or doesn.t exist)/.test(error.message || "")) resetRecheck(30000); // gone: maybe the Hive was reset
+    else if (/isn.t protected \(or doesn.t exist\)/.test(error.message || "")) resetRecheck(30000); // gone: maybe the Hive was reset
     const offline = !error.code && /fetch|network/i.test(error.message || "");
     const e = new Error(missing ? "Server setup needed: setup-servers.sql hasn't been run on this Hive's database yet."
       : offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
