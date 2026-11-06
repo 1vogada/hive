@@ -208,6 +208,9 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .tag { font-size: 10px; font-weight: 700; background: var(--accent); color: var(--on-accent); border-radius: 4px; padding: 0 4px; flex: none; }
 .time { font-size: 11px; color: var(--muted); white-space: nowrap; flex: none; }
 .text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 22px; min-height: 22px; }
+/* long messages: about 25 lines, then a fade and "Show more" (collapseLong in app.js) */
+.text.collapsed { max-height: 550px; overflow: hidden; -webkit-mask-image: linear-gradient(#000 80%, transparent); mask-image: linear-gradient(#000 80%, transparent); }
+.show-more { display: block; margin: 2px 0 4px; font-size: 13px; }
 .text a { color: var(--link); }
 .text code { background: var(--code); border-radius: 4px; padding: 1px 4px; font: 13px/1.4 ui-monospace, Consolas, monospace; }
 .text pre { background: var(--code); border-radius: 6px; padding: 8px 10px; margin: 4px 0; overflow-x: auto; white-space: pre; }
@@ -266,6 +269,11 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .composer .input-box textarea { border: 0; background: transparent; padding: 10px 2px; outline: none; min-height: 42px; }
 .compose-bar:not([hidden]) ~ .composer .input-box,
 .tray:not([hidden]) + .composer .input-box { border-top-left-radius: 0; border-top-right-radius: 0; }
+/* long messages: the length counter (lenCount in app.js) and the box when the text is over the limit */
+.len-count { align-self: center; flex: none; font-size: 11px; color: var(--box-muted, var(--muted)); white-space: nowrap; padding: 0 6px; font-variant-numeric: tabular-nums; }
+.len-count[hidden] { display: none; }
+.len-count.over { color: var(--bad); font-weight: 600; }
+.input-box.too-long, .input-box.too-long:focus-within { border-color: var(--bad); }
 .composer .send { height: 44px; flex: none; padding: 0 14px; }
 .composer .send:disabled { opacity: .6; cursor: default; }
 .composer .send.busy .send-txt::after { content: "…"; }

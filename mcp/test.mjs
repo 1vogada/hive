@@ -46,7 +46,7 @@ function loadAppFunctions() {
     return src.slice(a, b);
   };
   const body = [
-    "const enc = new TextEncoder(); const dec = new TextDecoder(); const MAX_FILES = 10;",
+    "const enc = new TextEncoder(); const dec = new TextDecoder(); const MAX_FILES = 10; const LONG_MAX = 10000;",
     // the app keeps its identity in localStorage; here it lives in memory only
     "const store = { json: (k, d = null) => d, get: () => null, set() {}, del() {} };",
     // encryptFile / decryptFile know protected servers' key versions and private channels' keys; the test servers are legacy ones (version 0)
@@ -59,7 +59,7 @@ function loadAppFunctions() {
     // identity and signatures: canon, signEvent, verifyRow / verifyEvent, uidOf, CLOCK, loadIdentity
     between("// ---------- identity and signatures", "// ---------- transport"),
     between("function cleanFiles(list, plain, serverId)", "const fileCache"),
-    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA };",
+    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA };",
   ].join("\n");
   return new Function(body)();
 }
@@ -81,6 +81,22 @@ section("1. crypto vs app.js");
   let wrongAad = false;
   try { await mine.unseal(m.key, "other-room", s2.iv, s2.ct); } catch { wrongAad = true; }
   check("wrong room (AAD) is rejected", wrongAad);
+  // long messages: rows over the ct limit are sealed as [0x00] + deflate-raw(JSON), both ways
+  const long = { k: "msg", t: "long message ".repeat(800), n: "x" };
+  const z1 = await mine.seal(m.key, "room-z", long, true);
+  check("module seal(zip) -> app unseal", JSON.stringify(await app.unseal(a.key, "room-z", z1.iv, z1.ct)) === JSON.stringify(long) && z1.ct.length < 2000, z1.ct.length);
+  const z2 = await app.seal(a.key, "room-z", long, true);
+  check("app seal(zip) -> module unseal", JSON.stringify(await mine.unseal(m.key, "room-z", z2.iv, z2.ct)) === JSON.stringify(long));
+  // a zip bomb (a small row that inflates past the cap) is refused by both, not inflated
+  const bomb = { k: "msg", t: " ".repeat(3_000_000) };
+  const zb = await app.seal(a.key, "room-z", bomb, true);
+  let appRefused = false, modRefused = false;
+  try { await app.unseal(a.key, "room-z", zb.iv, zb.ct); } catch { appRefused = true; }
+  try { await mine.unseal(m.key, "room-z", zb.iv, zb.ct); } catch { modRefused = true; }
+  check("zip bomb refused by app and module", appRefused && modRefused && zb.ct.length < 12000, zb.ct.length);
+  // plain channels: the text as {z} (after signing); both turn it back into the string
+  const pz = { k: "msg", t: { z: app.b64u(await app.deflateRaw(new TextEncoder().encode("plain ✓ ".repeat(500)))) } };
+  check("plain {z} text: app and module inflate the same", (await app.plainUnzip({ ...pz })).t === "plain ✓ ".repeat(500) && mine.plainUnzip({ ...pz }).t === "plain ✓ ".repeat(500));
   const path = a.id + "/" + app.b64u(crypto.getRandomValues(new Uint8Array(18)));
   const data = new TextEncoder().encode("file body");
   const ef = await app.encryptFile({ key: a.key }, path, data);
@@ -312,7 +328,7 @@ writeFileSync(cfgPath, JSON.stringify({ name: "Claude", servers: ["https://1voga
 const mcp = startMcp({ HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_POLL_MS: "250" });
 const lastInsert = () => db.inserts[db.inserts.length - 1];
 const keyOf = new Map([[D.id, D.key]]); // server id -> key, for every server the MCP may write to
-const openInsert = async (ins) => (ins.iv === "plaintext" ? JSON.parse(ins.ct) : app.unseal(keyOf.get(ins.server), ins.room, ins.iv, ins.ct));
+const openInsert = async (ins) => (ins.iv === "plaintext" ? app.plainUnzip(JSON.parse(ins.ct)) :app.unseal(keyOf.get(ins.server), ins.room, ins.iv, ins.ct));
 try {
   const init = await mcp.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } });
   check("initialize echoes 2025-06-18", init.result?.protocolVersion === "2025-06-18" && init.result.capabilities.tools && init.result.serverInfo.name === "hive", init);
@@ -443,8 +459,21 @@ try {
   check("unknown server -> isError with the names", r.isError === true && /Test Hive/.test(r.text), r.text);
   r = await mcp.call("hive_read", { channel: "#nope" });
   check("unknown channel -> isError listing channels", r.isError === true && /#general/.test(r.text), r.text);
-  r = await mcp.call("hive_send", { channel: "general", text: "x".repeat(2001) });
+  r = await mcp.call("hive_send", { channel: "general", text: "x".repeat(10001) });
   check("too-long text -> isError", r.isError === true, r.text);
+  // long messages: a 9,000-character text is compressed to fit one row; the app reads it back intact,
+  // signature and all; in a plain channel only the text is compressed ({z}, after signing)
+  const longText = Array.from({ length: 900 }, (_, i) => `line ${i} ✓ ` + "abcdefghij".slice(i % 10)).join("\n").slice(0, 9000);
+  r = await mcp.call("hive_send", { channel: "general", text: longText });
+  let lins = lastInsert(), lbody = await openInsert(lins);
+  check("hive_send 9,000 characters: compressed row the app opens", !r.isError && lins.ct.length <= 12000 && lbody.t === longText && (await app.verifyRow(verState(D.id), db.insertRows.at(-1), lbody)).ok === true, r.text);
+  r = await mcp.call("hive_read", { channel: "general", limit: 5 });
+  check("hive_read gives the long message back in full", r.data?.messages?.some((m) => m.text === longText), r.text?.slice(0, 300));
+  const plainLong = '"quoted" \\path\\\n'.repeat(700).slice(0, 9500);
+  r = await mcp.call("hive_send", { channel: "claude", text: plainLong });
+  lins = lastInsert(); lbody = JSON.parse(lins.ct);
+  const unz = await app.plainUnzip({ ...lbody });
+  check("plain channel: long text as {z}, ch visible, the app inflates and verifies it", !r.isError && typeof lbody.t === "object" && lbody.ch === "claude" && unz.t === plainLong && (await app.verifyRow(verState(D.id), db.insertRows.at(-1), unz)).ok === true, r.text);
   r = await mcp.call("hive_send", { channel: "general", text: "hi", reply_to: "99999999" });
   check("reply_to unknown id -> isError", r.isError === true, r.text);
   r = await mcp.call("hive_nope", {});

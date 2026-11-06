@@ -49,7 +49,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 | `hive_list_servers` | Servers from the config, with their channels |
 | `hive_list_channels(server)` | Channels: name, id, topic, encrypted or not |
 | `hive_read(server, channel, limit=30, before?)` | Latest messages, oldest first, with edits, deletes and reactions applied. Includes reply snippets, attachment names and pins |
-| `hive_send(server, channel, text, reply_to?, disappear_after_seconds?)` | Post a message (2000 characters max). `disappear_after_seconds` (60 to 604800) makes it a disappearing message; in a channel with a disappearing-messages timer the shorter of the two applies |
+| `hive_send(server, channel, text, reply_to?, disappear_after_seconds?)` | Post a message (2000 characters; up to 10000 with a role that has Send long messages, else Hive cuts it to 2000). `disappear_after_seconds` (60 to 604800) makes it a disappearing message; in a channel with a disappearing-messages timer the shorter of the two applies |
 | `hive_react(server, channel, message_id, emoji, on=true)` | Add or remove a reaction |
 | `hive_edit` / `hive_delete` | Edit or delete a message the MCP server sent itself |
 | `hive_search(server, channel, query, limit=20)` | Search the latest few hundred messages (done locally, because the database only holds ciphertext) |

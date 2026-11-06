@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader, fetchResetInfo, applyReset, resetText } from "../mcp/hive-mcp.mjs";
+import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader, fetchResetInfo, applyReset, resetText, plainUnzip } from "../mcp/hive-mcp.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const conf = readFileSync(join(here, "..", "config.js"), "utf8");
@@ -41,7 +41,8 @@ async function rows(query) {
   noteDateHeader(r, t0); // a first guess at the database's clock, so the signed ts lands in its window
   return r.json();
 }
-function parse(r) { try { const p = JSON.parse(r.ct); return p && typeof p === "object" && !Array.isArray(p) ? { ...r, p } : null; } catch { return null; } }
+// plainUnzip: a long message's text comes compressed ({z}); back to a string before the signature check
+function parse(r) { try { const p = plainUnzip(JSON.parse(r.ct)); return p && typeof p === "object" && !Array.isArray(p) ? { ...r, p } : null; } catch { return null; } }
 
 // the MCP server's identity if it has one (never made there by this tool), else this tool's own
 // (made on first use when create is set)

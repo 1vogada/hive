@@ -42,6 +42,8 @@ const cfg = window.CHAT_CONFIG || {};
 // ?demo in the address forces demo mode (handy for testing without touching the real database)
 const DEMO = !cfg.supabaseUrl || !cfg.supabaseAnonKey || new URLSearchParams(location.search).has("demo");
 const MAX_LEN = 2000;
+const LONG_MAX = 10000;     // with Send long messages, and in DMs (see long messages)
+const CT_MAX = 12000;       // the database's limit on a row's ct (setup.sql); longer rows are compressed first
 const HISTORY = 200;
 const PAGE = 1000;          // rows per request when reading forward by id (Supabase's own max is 1000)
 const MAX_PAGES = 30;       // per full read of one room: anyone with the public key can flood a room with junk rows
@@ -326,14 +328,50 @@ async function hkdfRaw(raw, info) {
 }
 const hkdfHex = async (raw, info) => hex(await hkdfRaw(raw, info));
 const aesKey = (raw) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
-async function seal(key, aad, obj) {
+// zip: [0x00] + deflate-raw(JSON) instead of the JSON (long messages, see rowFor); 0x00 never starts JSON,
+// so unseal tells them apart, and old versions just can't parse it (they skip the row)
+async function seal(key, aad, obj, zip = false) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, enc.encode(JSON.stringify(obj)));
+  let pt = enc.encode(JSON.stringify(obj));
+  if (zip) { const z = await deflateRaw(pt); pt = new Uint8Array(z.length + 1); pt.set(z, 1); }
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, pt);
   return { iv: b64u(iv), ct: b64u(new Uint8Array(ct)) };
 }
 async function unseal(key, aad, iv, ct) {
-  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: enc.encode(aad) }, key, unb64u(ct));
-  return JSON.parse(dec.decode(pt));
+  const pt = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: enc.encode(aad) }, key, unb64u(ct)));
+  return JSON.parse(dec.decode(pt[0] === 0 ? await inflateRaw(pt.subarray(1)) : pt));
+}
+
+// --- long messages: a row whose ct would be over CT_MAX is deflated first (see rowFor). Inflating stops
+// at ZIP_OUT_MAX bytes, so a small row can't blow up into a huge one (a zip bomb).
+const ZIP_OUT_MAX = 256 * 1024;
+const CAN_ZIP = (() => { try { new CompressionStream("deflate-raw"); new DecompressionStream("deflate-raw"); return true; } catch { return false; } })();
+async function deflateRaw(bytes) {
+  return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());
+}
+async function inflateRaw(bytes, max = ZIP_OUT_MAX) {
+  const rd = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  const parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.length;
+    if (n > max) { rd.cancel().catch(() => {}); throw new Error("too big once inflated"); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n);
+  let o = 0;
+  for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+// a plain row's compressed text ({t: {z: b64u deflate-raw}}) back to a string, before the signature check
+// (the signature covers the text itself). Anything that doesn't inflate becomes "" (and fails the check).
+async function plainUnzip(p) {
+  if (p && p.t && typeof p.t === "object" && typeof p.t.z === "string") {
+    try { p.t = dec.decode(await inflateRaw(unb64u(p.t.z), LONG_MAX * 4)); } catch { p.t = ""; }
+  }
+  return p;
 }
 
 // ---------- identity and signatures ----------
@@ -2162,8 +2200,9 @@ const P = {
   MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
   MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
   VIEW_CHANNEL: 1 << 16, // see channels (private channels: see "channel features"); on for @everyone by default
+  LONG_MESSAGES: 1 << 17, // messages up to LONG_MAX instead of MAX_LEN (see long messages)
 };
-const P_ALL = (1 << 17) - 1;
+const P_ALL = (1 << 18) - 1;
 const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
 const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
   ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
@@ -2179,6 +2218,7 @@ const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists th
   ["SEND", "Send messages", "Post in channels and start threads."],
   ["REACT", "Add reactions", "React to messages."],
   ["ATTACH", "Attach files", "Send images and files."],
+  ["LONG_MESSAGES", "Send long messages", "Messages up to 10,000 characters instead of 2,000. Older versions of Hive can't read the longest ones."],
   ["KICK", "Kick members", "Remove members below their own top role (they can come back with the invite link)."],
   ["BAN", "Ban members", "Ban and unban members below their own top role: what they send afterwards is hidden, and they can't rejoin."],
   ["TIMEOUT", "Timeout members", "Stop members below their own top role from chatting, reacting and starting threads for a while."],
@@ -2841,21 +2881,30 @@ function selfRemoved(s) {
 
 // --- channel and thread rows: one gate before anything is applied.
 // null: drop it. Else {ok: signed and valid, sec: the server had an owner at that row, ev: may ping
-// everyone, mm: may manage messages}. Unsigned messages after an owner exists still show (marked).
+// everyone, mm: may manage messages, lm: may send long messages (textLimit)}. Unsigned messages after an
+// owner exists still show (marked).
 async function gateEvent(s, row, p, chId = null) {
   const ver = await verifyRow(s, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
   const a = authAt(s, Number(row.id)), kind = p.k || "msg";
-  if (!a.secured) return { ok: ver.ok, sec: false, ev: true, mm: false };
-  if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false } : null;
+  const dmLong = !!s.dm && ver.ok; // DMs and group DMs: long messages for everyone in them (signed)
+  if (!a.secured) return { ok: ver.ok, sec: false, ev: true, mm: false, lm: dmLong };
+  if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false, lm: false } : null;
   if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null; // can't see the channel: nothing they send there counts
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
-  return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE), mm: !!(perms & P.MANAGE_MESSAGES) };
+  return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE), mm: !!(perms & P.MANAGE_MESSAGES), lm: dmLong || !!(perms & P.LONG_MESSAGES) };
 }
+// how much text a message (or edit) may carry: LONG_MAX when its signed sender had Send long messages at
+// that row (owned servers), or in a DM; else MAX_LEN. Longer text is cut, not dropped.
+const textLimit = (gate) => (gate && gate.lm ? LONG_MAX : MAX_LEN);
+// the same limit for me, now, in a channel (the composers, see lenCount)
+const myMaxLen = (s, chId) => (s && s.dm ? LONG_MAX : s && s.g && s.g.secured && iCan(s, P.LONG_MESSAGES, chId) ? LONG_MAX : MAX_LEN);
+const tooLongText = (s, limit) => limit > MAX_LEN ? `Messages can be ${LONG_MAX.toLocaleString("en")} characters`
+  : `Messages can be ${MAX_LEN.toLocaleString("en")} characters` + (s && s.g && s.g.secured ? "; you can ask an admin for Send long messages" : "");
 function govMsg(s, msg, gate) {
   msg.v = gate.ok; msg.ev = gate.ev; msg.sec = gate.sec;
   if (!gate.ok) { msg.ls = msg.s; if (msg.s === s.lme && !gate.sec) msg.s = s.me; } // my own pre-signing messages
@@ -2914,6 +2963,7 @@ function renderGovHead(s, c) {
   if (ta.disabled !== !!why) ta.disabled = !!why;
   if (why) ta.placeholder = why;
   composerExtras(s, c);
+  lenCount("main"); // the limit depends on my roles in this channel
 }
 const fmtUntilShort = (ms) => new Date(ms).toLocaleString([], new Date(ms).toDateString() === new Date().toDateString() ? { timeStyle: "short" } : { dateStyle: "medium", timeStyle: "short" });
 function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > Date.now() ? t : null; }
@@ -3100,19 +3150,19 @@ function layerOf(iv) {
   const m = /^e(\d{1,6}):(.+)$/.exec(t);
   return m ? { L: Number(m[1]), iv: m[2] } : { L: 0, iv: t };
 }
-// seal obj for a row: layer "x" (key events), or a key version (default: the current one)
-async function sealRow(s, room, obj, layer = null) {
+// seal obj for a row: layer "x" (key events), or a key version (default: the current one); zip: see seal
+async function sealRow(s, room, obj, layer = null, zip = false) {
   if (layer === "x") { const r = await seal(s.kx, room, obj); return { iv: "x:" + r.iv, ct: r.ct }; }
   if (layer && layer.c) { // a private channel's key (chanLayer)
     const key = await ckKey(s, layer.c, layer.kid);
     if (!key) throw quietError("You don't have this private channel's key yet. Someone who has it shares it with you automatically when they're online.");
-    const r = await seal(key, room, obj);
+    const r = await seal(key, room, obj, zip);
     return { iv: "c" + layer.v + ":" + r.iv, ct: r.ct };
   }
   const e = layer ?? curEpoch(s);
   const key = await epochKey(s, e);
   if (!key) throw quietError("You don't have this server's current key. Someone in it has to let you in again.");
-  const r = await seal(key, room, obj);
+  const r = await seal(key, room, obj, zip);
   return { iv: (e ? "e" + e + ":" : "") + r.iv, ct: r.ct };
 }
 // presence, typing and acks (broadcast, not rows): the current key too; nothing older than the
@@ -3231,12 +3281,28 @@ async function postRow(s, room, iv, ct, token = null, exp = null) {
   const r = await withExpiry(exp, (x) => (x == null ? serverRpc("hive_post", args) : disRpc("hive_post2", { ...args, p_expires_at: new Date(x).toISOString() })));
   return { id: Number(r.id), server: s.pid, room, iv, ct, created_at: r.created_at };
 }
+// one row's {iv, ct}. A message or edit that wouldn't fit the database's ct limit (long messages) is
+// compressed: sealed as [0x00] + deflate-raw(JSON), or in a plain channel with its text as {z} (after
+// signing, so ch etc. stay readable). Everything else stays byte for byte what older versions read.
+async function rowFor(s, room, payload, layer) {
+  // layer {c: channel id}: that channel's own key when it has one (private channel in a protected server)
+  const sl = layer === "x" ? "x" : layer && layer.c ? chanLayer(s, layer.c) : null;
+  const make = (zip) => layer === "plain" ? plainRow(payload, zip) : sealRow(s, room, payload, sl, zip);
+  let r = await make(false);
+  const k = payload.k || "msg";
+  if (r.ct.length > CT_MAX && CAN_ZIP && layer !== "x" && room !== s.metaRoom && (k === "msg" || k === "edit")) r = await make(true);
+  if (r.ct.length > CT_MAX) throw quietError("Too long after encryption: shorten it a bit");
+  return r;
+}
+async function plainRow(payload, zip) {
+  if (!zip || typeof payload.t !== "string") return { iv: PLAIN_IV, ct: JSON.stringify(payload) };
+  return { iv: PLAIN_IV, ct: JSON.stringify({ ...payload, t: { z: b64u(await deflateRaw(enc.encode(payload.t))) } }) };
+}
 // seal + post one event, again with the newest key when the database says the key changed
 async function sendSealed(s, room, payload, layer = null) {
   const exp = layer !== "x" && Number.isFinite(payload.exp) ? payload.exp : null; // a disappearing event: the row's expires_at
   for (let i = 0; ; i++) {
-    // layer {c: channel id}: that channel's own key when it has one (private channel in a protected server)
-    const { iv, ct } = layer === "plain" ? { iv: PLAIN_IV, ct: JSON.stringify(payload) } : await sealRow(s, room, payload, layer === "x" ? "x" : layer && layer.c ? chanLayer(s, layer.c) : null);
+    const { iv, ct } = await rowFor(s, room, payload, layer);
     try { return await s.conn.send(room, iv, ct, exp); }
     catch (e) {
       if (!isStale(e) || i >= 3 || !gated(s)) throw e;
@@ -6364,7 +6430,7 @@ async function handleRowInner(s, row, live) {
   let p, L = "plain", cv = 0;
   if (c.plain) {
     if (row.iv !== PLAIN_IV) return;
-    try { p = JSON.parse(row.ct); } catch { return; }
+    try { p = await plainUnzip(JSON.parse(row.ct)); } catch { return; }
   } else {
     if (row.iv === PLAIN_IV) return;
     const o = await openRow(s, row.room, row, chId);
@@ -6386,7 +6452,7 @@ async function handleRowInner(s, row, live) {
 
   if (kind === "msg") {
     const files = cleanFiles(p.f, c.plain, s.id);
-    const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
+    const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
     if (!t.trim() && !files.length) return;
     if (chanOf(authAt(s, Number(row.id)), chId)?.type === "media" && !files.some((f) => isImage(f) || isVideo(f))) return; // media channel: a picture or video, or nothing
     const msg = {
@@ -6450,7 +6516,7 @@ async function handleRowInner(s, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null, gt: p.gt === true,
+      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, textLimit(gate)) : null, gt: p.gt === true, // an edit: the editor's limit at its row
       e: oneEmoji(p.e), on: p.on !== false,
     };
     govFx(f, gate, p);
@@ -7785,7 +7851,9 @@ function appendMessage(s, box, m, logEl) {
     if (m.im) { const e = document.createElement("span"); e.className = "edited important-tag"; e.textContent = "❗ important"; e.title = "Important: notifies everyone, even if they muted this"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     body.append(text);
   }
-  if (m.exp) (text || body).append(expTag(m.exp)); // ⏱ and how long it has left
+  const long = !!(text && m.t && (m.t.length > 1500 || m.t.split("\n").length > 25)); // long messages: folded
+  if (m.exp) (text && !long ? text : body).append(expTag(m.exp)); // ⏱ and how long it has left (under a folded text, not inside it)
+  if (long) collapseLong(m, text);
   if (m.t) renderGifs(m, body, text);
   if (m.files && m.files.length) renderFiles(s, m, body);
   renderMsgExtras(s, box, m, body, text, log); // forwarded header, poll, video embeds
@@ -7824,6 +7892,25 @@ function appendMessage(s, box, m, logEl) {
   if (mine && !m.local) markDelivery(s, box, log, m);
 }
 
+// long messages: a text body over about 25 lines is cut off with a fade and "Show more"; which ones are
+// open is kept while the page is (redraws keep them open)
+const expandedMsgs = new Set();
+function collapseLong(m, text) {
+  const open = expandedMsgs.has(m.id);
+  const btn = mkEl("button", { type: "button", class: "link-btn show-more", "aria-expanded": String(open), text: open ? "Show less" : "Show more", onclick: (e) => {
+    e.stopPropagation();
+    const now = !expandedMsgs.has(m.id);
+    if (now) expandedMsgs.add(m.id); else expandedMsgs.delete(m.id);
+    text.classList.toggle("collapsed", !now);
+    btn.textContent = now ? "Show less" : "Show more";
+    btn.setAttribute("aria-expanded", String(now));
+    if (!now && text.getBoundingClientRect().top < 0) text.scrollIntoView({ block: "start" });
+  } });
+  text.classList.toggle("collapsed", !open);
+  text.after(btn);
+  // it may fit after all (a wide window): then no button
+  requestAnimationFrame(() => { if (!open && text.isConnected && text.scrollHeight <= text.clientHeight + 2) { text.classList.remove("collapsed"); btn.remove(); } });
+}
 function renderMessage(s, chId, m) {
   const log = $("log");
   if (isPostChan(s, chId)) { scheduleRender(); return; } // forum / media: the post list (channel features)
@@ -9271,7 +9358,7 @@ async function handleThreadRow(s, t, row, live) {
   let p, L = "plain", cv = 0;
   if (c.plain) {
     if (row.iv !== PLAIN_IV) return;
-    try { p = JSON.parse(row.ct); } catch { return; }
+    try { p = await plainUnzip(JSON.parse(row.ct)); } catch { return; }
   } else {
     if (row.iv === PLAIN_IV) return;
     const o = await openRow(s, row.room, row, t.chId);
@@ -9291,7 +9378,7 @@ async function handleThreadRow(s, t, row, live) {
 
   if (kind === "msg") {
     const files = cleanFiles(p.f, c.plain, s.id);
-    const text = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
+    const text = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
     if (!text.trim() && !files.length) return;
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
@@ -9332,7 +9419,7 @@ async function handleThreadRow(s, t, row, live) {
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,
-      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null, gt: p.gt === true,
+      t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, textLimit(gate)) : null, gt: p.gt === true, // an edit: the editor's limit at its row
       e: oneEmoji(p.e), on: p.on !== false,
     };
     govFx(f, gate, p);
@@ -9692,6 +9779,7 @@ function renderThreadHead() {
   $("threadPlain").hidden = !(c && c.plain);
   const ts = c && s.g && s.g.secured ? (chanOf(s.g, c.id) || {}).tslow : 0; // the channel's thread slowmode
   $("tText").placeholder = ts ? `Message this thread · 🐢 slowmode ${fmtSlow(ts)}${slowExemptAt(s.g, s.me, c.id) ? " (you're exempt)" : ""}` : "Message this thread";
+  lenCount("thread");
 }
 function renderThread({ keep = false } = {}) {
   const t = curThread();
@@ -9840,7 +9928,8 @@ function wireThreads() {
     const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
     const editing = T.compose && T.compose.mode === "edit";
     if (!text && (editing || !T.attach.length)) return;
-    if (text.length > MAX_LEN) return toast(`Max ${MAX_LEN} characters`);
+    const lim = myMaxLen(T.s, (curThread() || {}).chId);
+    if (text.length > lim) return toast(tooLongText(T.s, lim));
     if (!(await ensureName())) return;
     sending = true;
     const btn = $("tComposer").querySelector(".send");
@@ -9850,7 +9939,7 @@ function wireThreads() {
     catch (err) {
       if (err.keep) return; // not sent after the preview (chat box settings)
       if (!err.quiet) console.error(err);
-      toast(err.message === "closed" ? "This thread is closed" : err.quiet || /upload|set up|disappear/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
+      toast(err.message === "closed" ? "This thread is closed" : err.quiet || /upload|set up|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
     }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); if (!$("tComposer").hidden) ta.focus(); }
   };
@@ -9973,12 +10062,12 @@ async function deliverLocal(s, m) {
     }
     if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
   } catch (e) {
-    console.error(e);
+    if (!e || !e.quiet) console.error(e);
     if (!m.local) return; // the row got in after all
     m.state = "failed";
     m.error = String(e && (e.message || e.error) || e || "error").slice(0, 300);
     drawLocal(s, m, false);
-    if (/upload|set up/i.test(m.error)) toast(m.error);
+    if (/upload|set up|too long/i.test(m.error)) toast(m.error);
   }
 }
 function localBox(s, m) {
@@ -13348,6 +13437,24 @@ function refreshComposer(k) {
   disDraw(k); // the ⏱ button and the input's disappearing look
   updatePreview(k);
   hideSlash(k);
+  lenCount(k);
+}
+// the length counter (long messages): from 90% of my limit "1,834 / 2,000", red when over. The textarea
+// takes 2,000 more than the limit, so a paste that's too long shows up as too long instead of being cut.
+function lenCount(k) {
+  const ta = $(k === "thread" ? "tText" : "text"), box = ta && ta.closest(".input-box");
+  if (!box) return;
+  const s = k === "thread" ? T.s : cur(), t = k === "thread" ? curThread() : null;
+  const limit = myMaxLen(s, k === "thread" ? t && t.chId : s && s.current);
+  if (ta.maxLength !== limit + 2000) ta.maxLength = limit + 2000;
+  let el = box.querySelector(".len-count");
+  if (!el) { el = mkEl("span", { class: "len-count", "aria-live": "polite" }); ta.after(el); }
+  const n = ta.value.length, over = n > limit;
+  el.hidden = n < limit * 0.9;
+  el.textContent = el.hidden ? "" : `${n.toLocaleString("en")} / ${limit.toLocaleString("en")}`;
+  el.title = over ? tooLongText(s, limit) : "";
+  el.classList.toggle("over", over);
+  box.classList.toggle("too-long", over);
 }
 
 // ---- 2. formatting preview: the same renderer as messages, under the typing line. Off by default.
@@ -13469,7 +13576,7 @@ function stashDraft(k) {
   const t = st && st.mode === "edit" ? st.prev || "" : ta.value;
   const re = st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null;
   if (!t.trim() && !re) store.del(draftKey(k, ctx));
-  else store.set(draftKey(k, ctx), JSON.stringify({ t: t.slice(0, MAX_LEN), re, at: Date.now() }));
+  else store.set(draftKey(k, ctx), JSON.stringify({ t: t.slice(0, LONG_MAX), re, at: Date.now() }));
 }
 function restoreDraft(k) {
   const here = draftHere(k);
@@ -13478,7 +13585,7 @@ function restoreDraft(k) {
   if (!here) return;
   const d = store.json(draftKey(k, here), null);
   const ta = $(CMP[k].ta);
-  ta.value = d && typeof d.t === "string" ? d.t.slice(0, MAX_LEN) : "";
+  ta.value = d && typeof d.t === "string" ? d.t.slice(0, LONG_MAX) : "";
   let re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone", x: Number(d.re.x) || 0 } : null;
   if (re && replyGone(k === "thread" ? T.s : cur(), re)) re = null; // replying to a message that has disappeared since
   if (re && re.x) expTrack(re.x);
@@ -13503,6 +13610,7 @@ function wrapComposer(k) {
   let saveT = 0;
   ta.addEventListener("input", () => {
     updateSlash(k);
+    lenCount(k);
     cancelAnimationFrame(mdPreview.raf);
     mdPreview.raf = requestAnimationFrame(() => updatePreview(k));
     clearTimeout(saveT); saveT = setTimeout(() => stashDraft(k), 300);
@@ -16609,14 +16717,15 @@ async function main() {
     const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
     const editing = S.compose && S.compose.mode === "edit";
     if (sending || (!text && (editing || !S.attach.length))) return;
-    if (text.length > MAX_LEN) return toast(`Max ${MAX_LEN} characters`);
+    const lim = myMaxLen(cur(), (cur() || {}).current);
+    if (text.length > lim) return toast(tooLongText(cur(), lim));
     if (!(await ensureName())) return;
     sending = true;
     const btn = $("composer").querySelector(".send");
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { if (err.keep) return; if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission|disappear/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { if (err.keep) return; if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission|disappear|too long/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links

@@ -16,6 +16,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, realpat
 import { homedir } from "node:os";
 import { dirname, join, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
+import { deflateRawSync, inflateRawSync } from "node:zlib";
 
 const VERSION = "1.0.0";
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -27,6 +28,11 @@ const subtle = globalThis.crypto.subtle;
 // same limits and constants as app.js
 const PLAIN_IV = "plaintext";
 const MAX_LEN = 2000;
+// Send long messages: up to LONG_MAX. This module has no role model, so it reads up to LONG_MAX and leaves
+// the per-sender limit to the app (which cuts a long message from someone without the permission to MAX_LEN).
+const LONG_MAX = 10000;
+const CT_MAX = 12000;          // the database's limit on a row's ct; longer messages are compressed first
+const ZIP_OUT_MAX = 256 * 1024; // a compressed row never inflates past this (no zip bombs)
 const MAX_FILES = 10;
 const MAX_FILE = 10 * 1024 * 1024;
 const BUCKET = "hive";
@@ -70,14 +76,24 @@ export async function deriveServer(secret) {
     roomFor: (channelId) => bits("hive/channel/v1/" + channelId),
   };
 }
-export async function seal(key, aad, obj) {
+// zip: [0x00] + deflate-raw(JSON) instead of the JSON (long messages; 0x00 never starts JSON)
+export async function seal(key, aad, obj, zip = false) {
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
-  const ct = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, enc.encode(JSON.stringify(obj)));
+  let pt = enc.encode(JSON.stringify(obj));
+  if (zip) { const z = deflateRawSync(pt); pt = new Uint8Array(z.length + 1); pt.set(z, 1); }
+  const ct = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, pt);
   return { iv: b64u(iv), ct: b64u(new Uint8Array(ct)) };
 }
 export async function unseal(key, aad, iv, ct) {
-  const pt = await subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: enc.encode(aad) }, key, unb64u(ct));
-  return JSON.parse(dec.decode(pt));
+  const pt = new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: enc.encode(aad) }, key, unb64u(ct)));
+  return JSON.parse(dec.decode(pt[0] === 0 ? inflateRawSync(pt.subarray(1), { maxOutputLength: ZIP_OUT_MAX }) : pt));
+}
+// a plain row's compressed text ({t: {z}}) back to a string, before its signature is checked
+export function plainUnzip(p) {
+  if (p && p.t && typeof p.t === "object" && typeof p.t.z === "string") {
+    try { p.t = dec.decode(inflateRawSync(unb64u(p.t.z), { maxOutputLength: LONG_MAX * 4 })); } catch { p.t = ""; }
+  }
+  return p;
 }
 export async function decryptFile(key, path, iv, bytes) {
   return new Uint8Array(await subtle.decrypt({ name: "AES-GCM", iv: unb64u(iv), additionalData: enc.encode("file:" + path) }, key, bytes));
@@ -645,7 +661,7 @@ async function decodeRow(srv, ch, row) {
   let p;
   if (ch.plain) {
     if (row.iv !== PLAIN_IV) return null;
-    try { p = JSON.parse(row.ct); } catch { return null; }
+    try { p = plainUnzip(JSON.parse(row.ct)); } catch { return null; }
   } else {
     if (row.iv === PLAIN_IV) return null;
     try { p = await unseal(srv.key, row.room, row.iv, row.ct); } catch { return null; }
@@ -675,7 +691,7 @@ const LEGACY_GATE = { ok: false, sec: false, mm: false };
 function toMsg(srv, ch, ev) {
   const p = ev.p;
   const files = cleanFiles(p.f, ch.plain, srv.id);
-  const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
+  const t = typeof p.t === "string" ? p.t.slice(0, LONG_MAX) : "";
   if (!t.trim() && !files.length) return null;
   const vo = voAt(srv, Number(ev.id));
   const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
@@ -795,7 +811,7 @@ export function buildChannel(srv, ch, events) {
     } else if (ev.kind === "edit" || ev.kind === "del" || ev.kind === "react") {
       const f = {
         k: ev.kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: ev.at,
-        t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null, gt: p.gt === true,
+        t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, LONG_MAX) : null, gt: p.gt === true,
         e: oneEmoji(p.e), on: p.on !== false,
       };
       govFx(f, ev.gate || LEGACY_GATE, p);
@@ -927,10 +943,15 @@ async function insert(ctx, srv, ch, payload, signal) {
   // ch only: the server's name must not appear in public plaintext
   if (ch.plain && (body.k || "msg") === "msg") body.ch = ch.name;
   const signed = await signEvent(srv, ch.room, body, srv.who);
-  let iv, ct;
-  if (ch.plain) { iv = PLAIN_IV; ct = JSON.stringify(signed); }
-  else ({ iv, ct } = await seal(srv.key, ch.room, signed));
-  if (ct.length > 12000) fail("That is too long to store in one Hive row. Send a shorter text.");
+  // too long for one row (long messages): compressed like app.js's rowFor; plain: only the text, after signing
+  const make = async (zip) => {
+    if (!ch.plain) return seal(srv.key, ch.room, signed, zip);
+    const t = zip && typeof signed.t === "string" ? { z: b64u(deflateRawSync(enc.encode(signed.t))) } : signed.t;
+    return { iv: PLAIN_IV, ct: JSON.stringify({ ...signed, t }) };
+  };
+  let { iv, ct } = await make(false);
+  if (ct.length > CT_MAX && ["msg", "edit"].includes(body.k || "msg")) ({ iv, ct } = await make(true));
+  if (ct.length > CT_MAX) fail("That is too long to store in one Hive row, even compressed. Send a shorter text.");
   const row = { server: srv.id, room: ch.room, iv, ct };
   // a disappearing event: expires_at too, so hive_sweep() deletes the row (setup-disappearing.sql). Without
   // that SQL (or when the database refuses the time) it goes without: apps still hide it on time.
@@ -953,7 +974,7 @@ const sameExp = (m) => (m.exp ? { exp: m.exp } : {});
 
 function checkText(text) {
   if (typeof text !== "string" || !text.trim()) fail("text is empty.");
-  if (text.length > MAX_LEN) fail(`text is ${text.length} characters; Hive allows ${MAX_LEN} per message. Split it into several messages.`);
+  if (text.length > LONG_MAX) fail(`text is ${text.length} characters; Hive allows ${LONG_MAX} per message (over ${MAX_LEN} only with Send long messages). Split it into several messages.`);
   return text;
 }
 const intArg = (v, def, min, max) => { const n = v == null || v === "" ? def : Math.floor(Number(v)); if (!Number.isFinite(n)) return def; return Math.min(max, Math.max(min, n)); };
@@ -1048,11 +1069,11 @@ const TOOLS = [
   },
   {
     name: "hive_send", title: "Send message",
-    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Text up to 2000 characters; Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
+    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (otherwise Hive cuts it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
     inputSchema: {
       type: "object",
       properties: {
-        server: SERVER, channel: CHANNEL, text: { type: "string", minLength: 1, maxLength: MAX_LEN, description: "The message text." }, reply_to: { ...MSG_ID, description: "Optional: id of the message this replies to." },
+        server: SERVER, channel: CHANNEL, text: { type: "string", minLength: 1, maxLength: LONG_MAX, description: "The message text." }, reply_to: { ...MSG_ID, description: "Optional: id of the message this replies to." },
         disappear_after_seconds: { type: "integer", minimum: PER_MSG_MIN, maximum: PER_MSG_MAX, description: "Optional: the message disappears for everyone after this many seconds (60 to 604800 = 7 days), and is deleted from the database." },
       },
       required: ["channel", "text"], additionalProperties: false,
@@ -1109,7 +1130,7 @@ const TOOLS = [
     description: "Change the text of a message you (this MCP server) sent earlier. Others' messages can't be edited.",
     inputSchema: {
       type: "object",
-      properties: { server: SERVER, channel: CHANNEL, message_id: MSG_ID, text: { type: "string", minLength: 1, maxLength: MAX_LEN, description: "The new full text." } },
+      properties: { server: SERVER, channel: CHANNEL, message_id: MSG_ID, text: { type: "string", minLength: 1, maxLength: LONG_MAX, description: "The new full text." } },
       required: ["channel", "message_id", "text"], additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
