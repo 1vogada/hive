@@ -1516,3 +1516,43 @@ dialog .setup-radio input[type="radio"] { width: auto; margin: 0; padding: 0; fl
 .ck-note { display: flex; flex-direction: column; gap: 6px; }
 .perm > span.role-line { flex-direction: row; align-items: center; gap: 6px; }
 .perm > span.role-line .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
+.post-intro h2 { margin: 0 0 4px; }
+.post-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 16px 8px; }
+.post-bar select { width: auto; }
+.post-filter { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 16px 8px; }
+.post-filter:empty { display: none; }
+.post-tag { display: inline-flex; align-items: center; gap: 3px; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; font-size: 12px; background: var(--panel); color: var(--text); }
+button.post-tag { cursor: pointer; }
+.post-tag.on { background: var(--accent-soft); border-color: var(--accent); }
+.post-tags { display: flex; gap: 4px; flex-wrap: wrap; }
+.post-tags:empty { display: none; }
+.post-list { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 16px; }
+.post-card { display: grid; grid-template-columns: 1fr; gap: 4px; text-align: left; width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--text); padding: 10px 12px; cursor: pointer; font: inherit; }
+.post-card:has(.post-thumb) { grid-template-columns: 1fr 72px; }
+.post-card .post-thumb { grid-column: 2; grid-row: 1 / span 4; width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.post-card:hover { border-color: var(--accent); }
+.post-card.unread .post-title b::after { content: " •"; color: var(--accent); }
+.post-card.closed { opacity: .7; }
+.post-title { font-size: 15px; overflow-wrap: anywhere; }
+.post-snip { font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.post-empty { padding: 8px 0; }
+.post-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 0 16px 16px; }
+.media-tile { position: relative; aspect-ratio: 1; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; padding: 0; background: var(--panel); cursor: pointer; color: var(--text); font: inherit; }
+.media-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.media-tile .media-video { display: flex; align-items: center; justify-content: center; height: 100%; font-size: 13px; padding: 8px; overflow-wrap: anywhere; }
+.media-cap { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; text-align: left; padding: 6px 8px; background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; font-size: 12px; }
+.media-cap b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.media-tile.unread { outline: 2px solid var(--accent); }
+.post-dlg { width: min(560px, calc(100vw - 32px)); }
+.post-form { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
+.post-form h3 { margin: 0; }
+.post-form textarea { width: 100%; resize: vertical; }
+.forum-op { margin-top: 8px; border-top: 1px solid var(--line); }
+.tag-rows { display: flex; flex-direction: column; gap: 6px; }
+.tag-row { display: flex; gap: 6px; align-items: center; }
+.tag-row .tag-emoji { width: 56px; flex: none; }
+.tag-row .tag-name { flex: 1; min-width: 0; }
+@media (max-width: 680px) {
+  .post-list, .post-grid, .post-bar, .post-filter { padding-left: 8px; padding-right: 8px; }
+  .post-grid { grid-template-columns: repeat(2, 1fr); }
+}

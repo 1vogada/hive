@@ -1872,6 +1872,7 @@ async function applyMeta(s, m) {
     s.created.push(m.id);
     if (typeof m.cat === "string") s.chCat.set(m.id, m.cat);
     if (m.ann === true && s.g) setChan(s.g, m.id, { ann: true }); // announcement channel
+    if ((m.type === "forum" || m.type === "media") && s.g) setChan(s.g, m.id, { type: m.type }); // forum / media channel (channel features)
     sortChannels(s);
     s.rooms.set(room, m.id);
     const waiting = s.pending.get(room);
@@ -4010,7 +4011,8 @@ function refreshChannelSettings() {
   if (a && d.contains(a) && a.matches("input:not([type=checkbox]), textarea, select")) return;
   renderChannelSettings();
 }
-const chanIcon = (s, c) => (c.plain ? "🔓" : chanOf(s.g, c.id) && chanOf(s.g, c.id).ann ? "📢" : "#");
+// (channel features: an icon emoji of its own, forum 💬 and media 🖼 channels)
+const chanIcon = (s, c) => { const x = chanOf(s.g, c.id) || {}; return c.plain ? "🔓" : x.icon || (x.ann ? "📢" : (CH_TYPES[x.type] || CH_TYPES.text).icon); };
 function chOverview(s, el, c) {
   const g = s.g, manage = g.secured ? iCan(s, P.MANAGE_CHANNELS) : true, cs = chanOf(g, c.id) || { slow: 0, ann: false };
   const name = mkEl("input", { value: c.name, maxLength: 40, disabled: !manage, "aria-label": "Channel name" });
@@ -4164,6 +4166,9 @@ function chanExtraWhy(s, g, actor, m) {
   }
   if ("tslow" in m && !SLOW_STEPS.includes(m.tslow)) return "bad thread slowmode";
   if ("sx" in m && (!Array.isArray(m.sx) || m.sx.length > 25 || m.sx.some((r) => typeof r !== "string" || r === "everyone" || !g.roles.has(r)))) return "bad exempt roles";
+  if ("type" in m && !CH_TYPES[m.type]) return "bad channel type";
+  if ("tags" in m && !normTags(m.tags)) return "bad tags";
+  if ("fsort" in m && m.fsort !== "latest" && m.fsort !== "created") return "bad sort order";
   return null;
 }
 // ...and how they change the channel (g.chans entry)
@@ -4171,6 +4176,9 @@ function chanExtraPatch(m, patch) {
   if ("minRole" in m) patch.minRole = m.minRole || null;
   if ("tslow" in m) patch.tslow = m.tslow;
   if ("sx" in m) patch.sx = [...new Set(m.sx)];
+  if ("type" in m) patch.type = m.type;
+  if ("tags" in m) patch.tags = normTags(m.tags);
+  if ("fsort" in m) patch.fsort = m.fsort;
 }
 // ...and the audit log's words for them
 function chanExtraDesc(s, m) {
@@ -4178,6 +4186,9 @@ function chanExtraDesc(s, m) {
   if ("minRole" in m) out.push(m.minRole ? `only ${role(m.minRole)} and above can see it` : "no minimum role");
   if ("tslow" in m) out.push(m.tslow ? `thread slowmode ${fmtSlow(m.tslow)}` : "thread slowmode off");
   if ("sx" in m) out.push(Array.isArray(m.sx) && m.sx.length ? `slowmode exempt: ${m.sx.map(role).join(", ")}` : "no roles exempt from slowmode");
+  if ("type" in m && CH_TYPES[m.type]) out.push(`a ${CH_TYPES[m.type].label.toLowerCase()} channel`);
+  if ("tags" in m) { const t = normTags(m.tags) || []; out.push(t.length ? `tags ${t.map((x) => x.n).join(", ")}` : "no tags"); }
+  if ("fsort" in m) out.push(m.fsort === "created" ? "posts sorted by creation" : "posts sorted by latest activity");
   return out;
 }
 
@@ -4534,8 +4545,201 @@ function chOptionsTab(s, el, c) {
   } });
   el.append(...cards, manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." }));
 }
-// more Options cards (filled in below)
-function chOptionCards(s, c, cs, manage, field, sel, cards) {}
+// more Options cards: the channel's type and tags
+function chOptionCards(s, c, cs, manage, field, sel, cards) {
+  const type = sel("Channel type", Object.entries(CH_TYPES).map(([k, x]) => [k, `${x.icon} ${x.label}`]), CH_TYPES[cs.type] ? cs.type : "text");
+  field("type", CH_TYPES[cs.type] ? cs.type : "text", () => type.value);
+  const fsort = sel("Default sort", [["latest", "Latest activity"], ["created", "Newest posts"]], cs.fsort || "latest");
+  field("fsort", cs.fsort || "latest", () => fsort.value);
+  const rows = mkEl("div", { class: "tag-rows" });
+  const tagRow = (x = { id: "", n: "", e: null }) => {
+    const e = mkEl("input", { value: x.e || "", maxLength: 16, placeholder: "🏷", disabled: !manage, class: "tag-emoji", "aria-label": "Tag emoji" });
+    const n = mkEl("input", { value: x.n, maxLength: 24, placeholder: "Tag name", disabled: !manage, class: "tag-name", "aria-label": "Tag name" });
+    const row = mkEl("div", { class: "tag-row", "data-id": x.id || rand(6) }, e, n, manage && mkEl("button", { type: "button", class: "icon-btn", text: "✕", title: "Remove tag", onclick: () => row.remove() }));
+    rows.append(row);
+  };
+  for (const x of cs.tags || []) tagRow(x);
+  field("tags", cs.tags || [], () => [...rows.querySelectorAll(".tag-row")].map((r) => ({ id: r.dataset.id, n: clean(r.querySelector(".tag-name").value, 24), e: oneEmoji(r.querySelector(".tag-emoji").value.trim()) || null })).filter((x) => x.n).slice(0, 20));
+  cards.push(srvCard("💬 Type: text, forum or media",
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Channel type" }), type),
+    mkEl("p", { class: "muted small", text: "Forum: every post is a thread with a title and tags, shown as a list. Media: every post needs a picture or video, shown as a gallery. Messages already here stay; older Hives show a normal channel." }),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Posts sorted by (default)" }), fsort),
+    mkEl("h4", { text: "Tags for posts" }), rows,
+    manage && mkEl("button", { type: "button", text: "+ Add tag", onclick: () => { if (rows.children.length < 20) tagRow(); } })));
+  chOptionCards2(s, c, cs, manage, field, sel, cards);
+}
+// (and the channel options below)
+function chOptionCards2(s, c, cs, manage, field, sel, cards) {}
+
+// --- forum and media channels
+// channel-settings {type: "text"|"forum"|"media", tags: [{id, n, e}], fsort: "latest"|"created"} (and
+// {k:"channel", ..., type} at creation; older apps see a text channel). In a forum or media channel every
+// post is a thread: its first message in the channel (the post's text and files), then
+// {k:"thread", id, ref, name: title, tags: [tag ids]} on it. {k:"thread-tags", id, tags} changes a
+// post's tags (whoever may rename it). The channel shows a list of posts (media: a gallery) instead of
+// the message log. A media channel's messages need a picture or video: every Hive drops the others
+// (judged by the channel's type as of the row).
+const CH_TYPES = {
+  text: { icon: "#", label: "Text", hint: "" },
+  forum: { icon: "💬", label: "Forum", hint: "Every post is a thread with a title and tags; the channel shows a list of posts." },
+  media: { icon: "🖼", label: "Media", hint: "Every post needs a picture or video; the channel shows them as a gallery, each with its own thread." },
+};
+const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
+const chanType = (s, chId) => { const c = s && s.g ? chanOf(s.g, chId) : null; return c && CH_TYPES[c.type] ? c.type : "text"; };
+const isPostChan = (s, chId) => chanType(s, chId) !== "text";
+// a channel's tags, or null when they're bad
+function normTags(list) {
+  if (!Array.isArray(list) || list.length > 20) return null;
+  const out = [], ids = new Set();
+  for (const x of list) {
+    if (!x || typeof x !== "object" || !TAG_ID.test(x.id || "") || ids.has(x.id)) return null;
+    const n = clean(x.n, 24);
+    if (!n) return null;
+    ids.add(x.id);
+    out.push({ id: x.id, n, e: x.e ? oneEmoji(x.e) : null });
+  }
+  return out;
+}
+const postTags = (x) => (Array.isArray(x) ? [...new Set(x.filter((v) => typeof v === "string" && TAG_ID.test(v)))].slice(0, 5) : []);
+const tagsOf = (s, chId) => (chanOf(s.g, chId) || {}).tags || [];
+function postTagChips(s, t) {
+  const all = tagsOf(s, t.chId), box = mkEl("span", { class: "post-tags" });
+  for (const id of t.tags || []) { const x = all.find((y) => y.id === id); if (x) box.append(mkEl("span", { class: "post-tag", text: (x.e ? x.e + " " : "") + x.n })); }
+  return box;
+}
+const mediaOf = (m) => (m && !m.deleted ? (m.files || []).find((f) => isImage(f) || isVideo(f)) || null : null);
+const PV = new Map(); // forum view per channel (this tab): {sort, tag}
+function renderPosts(s, c, log, box, top) {
+  const type = chanType(s, c.id), cs = chanOf(s.g, c.id) || {}, tags = cs.tags || [];
+  const v = PV.get(s.id + c.id) || { sort: cs.fsort || "latest", tag: null };
+  PV.set(s.id + c.id, v);
+  const may = !s.g.secured || iCan(s, P.SEND, c.id);
+  const head = mkEl("div", { class: "intro post-intro" },
+    mkEl("h2", { text: `${chanIcon(s, c)} ${c.name}` }),
+    mkEl("p", { class: "muted", text: c.topic || CH_TYPES[type].hint }));
+  const sort = mkEl("select", { "aria-label": "Sort posts", onchange: () => { v.sort = sort.value; renderLog({ keep: true }); } },
+    mkEl("option", { value: "latest", text: "Latest activity" }), mkEl("option", { value: "created", text: "Newest posts" }));
+  sort.value = v.sort;
+  const bar = mkEl("div", { class: "post-bar" },
+    mkEl("button", { type: "button", class: "primary", text: type === "media" ? "+ New media post" : "+ New post", disabled: !may || !!composerBlock(s, c), title: composerBlock(s, c) || "", onclick: () => newPostDialog(s, c) }),
+    sort);
+  const chips = mkEl("div", { class: "post-filter" });
+  if (tags.length) {
+    const chip = (id, label) => mkEl("button", { type: "button", class: "post-tag" + (v.tag === id ? " on" : ""), "aria-pressed": String(v.tag === id), text: label, onclick: () => { v.tag = v.tag === id ? null : id; renderLog({ keep: true }); } });
+    chips.append(chip(null, "All"), ...tags.map((x) => chip(x.id, (x.e ? x.e + " " : "") + x.n)));
+  }
+  log.append(...[head, chanGuideEl(s, c), bar, chips].filter(Boolean));
+  let posts = threadsIn(s, c.id).filter((t) => !v.tag || (t.tags || []).includes(v.tag));
+  if (type === "media") posts = posts.filter((t) => mediaOf(box.byId.get(t.ref)));
+  const when = (t) => (v.sort === "created" ? t.at : threadLastAt(t));
+  posts.sort((a, b) => postRank(s, a) - postRank(s, b) || (when(a) < when(b) ? 1 : when(a) > when(b) ? -1 : 0));
+  const list = mkEl("div", { class: type === "media" ? "post-grid" : "post-list" });
+  posts.forEach((t, i) => list.append(type === "media" ? mediaTile(s, t, box) : postCard(s, t, box, i < 40)));
+  if (!posts.length) list.append(mkEl("p", { class: "muted post-empty", text: box.loaded ? (v.tag ? "No posts with that tag." : "No posts yet.") : "Loading…" }));
+  log.append(list);
+  if (box.more) log.append(mkEl("button", { type: "button", class: "older", text: "Load older posts", onclick: (e) => { e.target.disabled = true; loadOlder(s, c.id); } }));
+  emojify(log);
+  log.scrollTop = top || 0;
+}
+// archived and closed posts go below the open ones (see auto-archive)
+const postRank = (s, t) => (t.closed || threadArchived(s, t) ? 1 : 0);
+function postCard(s, t, box, load) {
+  if (load && !t.box.loaded) loadThread(s, t); // for the count and the last activity
+  const op = box.byId.get(t.ref), n = Math.max(0, threadCount(t));
+  const arch = threadArchived(s, t);
+  const card = mkEl("button", { type: "button", class: "post-card" + (t.unread ? " unread" : "") + (t.closed || arch ? " closed" : ""), onclick: () => openThread(s, t.id) },
+    mkEl("div", { class: "post-title" }, mkEl("b", { text: t.name }), t.closed ? mkEl("span", { class: "muted small", text: " 🔒 closed" }) : arch ? mkEl("span", { class: "muted small", text: " 🗄 archived" }) : null),
+    postTagChips(s, t),
+    op && !op.deleted ? mkEl("div", { class: "post-snip", text: snippet(op, 180) }) : null,
+    mkEl("div", { class: "post-meta muted small", text: [dispName(s, t.starter, t.starterN), t.box.loaded ? `${n}${t.box.more ? "+" : ""} repl${n === 1 ? "y" : "ies"}` : "", "active " + fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""].filter(Boolean).join(" · ") }));
+  const img = mediaOf(op);
+  if (img && isImage(img)) { const th = mkEl("img", { class: "post-thumb", alt: "" }); fileUrl(s, img).then((u) => { th.src = u; }).catch(() => th.remove()); card.prepend(th); }
+  return card;
+}
+function mediaTile(s, t, box) {
+  if (!t.box.loaded) loadThread(s, t);
+  const op = box.byId.get(t.ref), f = mediaOf(op);
+  const tile = mkEl("button", { type: "button", class: "media-tile" + (t.unread ? " unread" : ""), title: t.name, onclick: () => openThread(s, t.id) });
+  if (isImage(f)) { const im = mkEl("img", { alt: t.name }); fileUrl(s, f).then((u) => { im.src = u; }).catch(() => {}); tile.append(im); }
+  else tile.append(mkEl("div", { class: "media-video", text: "▶ " + f.name }));
+  tile.append(mkEl("div", { class: "media-cap" }, mkEl("b", { text: t.name }), mkEl("small", { text: `${threadCount(t)} · ${fmtAgo(threadLastAt(t))}` })));
+  return tile;
+}
+// New post: title, text, tags, files (media: at least one picture or video). The first message, then the thread on it.
+function newPostDialog(s, c) {
+  const type = chanType(s, c.id), tags = tagsOf(s, c.id), pick = new Set();
+  const dlg = mkEl("dialog", { class: "srv-dlg post-dlg", "aria-label": "New post" });
+  const title = mkEl("input", { maxLength: THREAD_NAME_MAX, placeholder: "Title", "aria-label": "Title" });
+  const text = mkEl("textarea", { maxLength: MAX_LEN, rows: 5, placeholder: type === "media" ? "Say something about it (optional)" : "What's it about?", "aria-label": "Text" });
+  const file = mkEl("input", { type: "file", multiple: true, accept: type === "media" ? "image/*,video/*" : "", "aria-label": "Files" });
+  const chips = mkEl("div", { class: "post-filter" }, tags.map((x) => {
+    const b = mkEl("button", { type: "button", class: "post-tag", text: (x.e ? x.e + " " : "") + x.n, "aria-pressed": "false",
+      onclick: () => { if (pick.has(x.id)) pick.delete(x.id); else if (pick.size < 5) pick.add(x.id); b.classList.toggle("on", pick.has(x.id)); b.setAttribute("aria-pressed", String(pick.has(x.id))); } });
+    return b;
+  }));
+  const err = mkEl("p", { class: "warn-note", hidden: true });
+  const go = mkEl("button", { type: "button", class: "primary", text: "Post" });
+  const close = () => { dlg.close(); dlg.remove(); };
+  go.onclick = async () => {
+    const name = clean(title.value, THREAD_NAME_MAX), body = text.value.trim().slice(0, MAX_LEN), files = [...file.files];
+    const fail = (t) => { err.hidden = false; err.textContent = t; };
+    if (!name) return fail("Give the post a title.");
+    if (type === "media" && !files.some((f) => IMG_TYPES.has(f.type) || VIDEO_TYPES.has(f.type))) return fail("A media post needs a picture or video.");
+    if (files.some((f) => f.size > MAX_FILE)) return fail("Files can be 10 MB at most.");
+    if (files.length && s.g.secured && !iCan(s, P.ATTACH, c.id)) return fail("You can't attach files in this channel.");
+    const wait = slowLeft(s, c.id);
+    if (wait) return fail(`Slowmode: you can post again in ${fmtLeft(wait)}.`);
+    go.disabled = true; go.textContent = "Posting…";
+    try {
+      lastSent.set(c.id, Date.now());
+      const list = [];
+      for (const f of files.slice(0, MAX_FILES)) {
+        const a = { file: f, name: clean(f.name, 120) || "file", type: f.type || "application/octet-stream", size: f.size, w: 0, h: 0 };
+        if (IMG_TYPES.has(a.type)) { try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {} }
+        list.push(a);
+      }
+      await ckBeforeSend(s, c.id);
+      const f = list.length ? await uploadAttachments(s, c, list) : [];
+      const row = await sendEvent(s, c.id, { k: "msg", t: body || (f.length ? "" : name), ...(f.length ? { f } : {}) });
+      const id = rand(12);
+      await sendEvent(s, c.id, { k: "thread", id, ref: String(row.id), name, ...(pick.size ? { tags: [...pick] } : {}) });
+      close();
+      if (s.thr && s.thr.byId.get(id) && !s.thr.byId.get(id).stub) openThread(s, id);
+    } catch (e) { if (!e.quiet) console.error(e); go.disabled = false; go.textContent = "Post"; fail(e.quiet ? e.message : "Couldn't post: " + (e.message || "check your connection")); }
+  };
+  dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+  dlg.append(mkEl("div", { class: "post-form" },
+    mkEl("h3", { text: `New post in ${chanIcon(s, c)} ${c.name}` }),
+    chanGuideEl(s, c),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Title" }), title),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: type === "media" ? "Text (optional)" : "Text" }), text),
+    tags.length ? mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Tags (up to 5)" }), chips) : null,
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: type === "media" ? "Pictures or videos" : "Files (optional)" }), file),
+    err,
+    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: close }), go)));
+  document.body.append(dlg);
+  emojify(dlg);
+  dlg.showModal();
+  title.focus();
+}
+// the thread panel of a forum post: a 🏷 button to change its tags (whoever may rename it)
+function postThreadHead(s, t) {
+  let b = $("threadTags");
+  if (!b) { b = mkEl("button", { type: "button", id: "threadTags", class: "icon-btn", title: "Tags", "aria-label": "Change the tags" , text: "🏷" }); $("threadRename").after(b); }
+  const tags = tagsOf(s, t.chId);
+  b.hidden = !isPostChan(s, t.chId) || !tags.length || !canRenameThread(s, t, s.me);
+  b.onclick = () => {
+    const r = b.getBoundingClientRect(), now = new Set(t.tags || []);
+    openMenu(r.left, r.bottom + 4, [{ title: "Tags" }, ...tags.map((x) => ({ label: (x.e ? x.e + " " : "") + x.n, icon: now.has(x.id) ? "✓" : "", run: () => {
+      if (now.has(x.id)) now.delete(x.id); else if (now.size < 5) now.add(x.id);
+      sendEvent(s, t.chId, { k: "thread-tags", id: t.id, tags: [...now] }).then(() => { if (curThread() === t) renderThread({ keep: true }); }).catch(() => toast("Couldn't change the tags"));
+    } }))]);
+  };
+}
+// guidelines shown above a channel's messages and in the new-post form (see channel options)
+function chanGuideEl(s, c) { return null; }
+// archived threads (see channel options)
+function threadArchived(s, t) { return false; }
 
 // Overview: protected or not, and the way there
 function protCard(s) {
@@ -5585,6 +5789,7 @@ async function handleRowInner(s, row, live) {
     const files = cleanFiles(p.f, c.plain, s.id);
     const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
     if (!t.trim() && !files.length) return;
+    if (chanOf(authAt(s, Number(row.id)), chId)?.type === "media" && !files.some((f) => isImage(f) || isVideo(f))) return; // media channel: a picture or video, or nothing
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
@@ -5620,7 +5825,7 @@ async function handleRowInner(s, row, live) {
     return;
   }
 
-  if (kind === "thread" || kind === "thread-name" || kind === "thread-state") {
+  if (kind === "thread" || kind === "thread-name" || kind === "thread-state" || kind === "thread-tags") {
     await threadEvent(s, chId, p, row, viewing && !box.batch);
     return;
   }
@@ -6721,6 +6926,7 @@ function renderLog({ keep = false } = {}) {
   if (!s) return;
   const c = curChannel();
   const box = c ? boxFor(s, s.current) : null;
+  if (c && isPostChan(s, c.id)) return renderPosts(s, c, log, box, keep ? prevTop : 0); // forum / media channel (channel features)
   if (box && box.more) {
     const b = document.createElement("button");
     b.className = "older"; b.textContent = "Load older messages";
@@ -6978,6 +7184,7 @@ function appendMessage(s, box, m, logEl) {
 
 function renderMessage(s, chId, m) {
   const log = $("log");
+  if (isPostChan(s, chId)) { scheduleRender(); return; } // forum / media: the post list (channel features)
   const rows = boxFor(s, chId).rows;
   if (rows[rows.length - 1] !== m || m.re) { scheduleRender(); return; }
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
@@ -7646,6 +7853,8 @@ function categoryMenu(s, catId, x, y) {
     mc && { label: "New channel here", icon: "+", run: () => addChannelFlow(s, false, catId) },
     mc && { label: "New Claude channel here", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
     mc && s.g.secured && { label: "New announcement channel here", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
+    mc && s.g.secured && { label: "New forum channel here", icon: "💬", run: () => addChannelFlow(s, false, catId, false, "forum") },
+    mc && s.g.secured && { label: "New media channel here", icon: "🖼", run: () => addChannelFlow(s, false, catId, false, "media") },
     mc && "-",
     mc && i > 0 && { label: "Move category up", icon: "↑", run: () => moveCategory(s, catId, -1) },
     mc && i < s.catOrder.length - 1 && { label: "Move category down", icon: "↓", run: () => moveCategory(s, catId, 1) },
@@ -7660,6 +7869,8 @@ function newChannelMenu(s, x, y, catId = null) {
     { label: "New channel", icon: "+", run: () => addChannelFlow(s, false, catId) },
     { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
     s.g && s.g.secured && { label: "New announcement channel", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
+    s.g && s.g.secured && { label: "New forum channel", icon: "💬", run: () => addChannelFlow(s, false, catId, false, "forum") },
+    s.g && s.g.secured && { label: "New media channel", icon: "🖼", run: () => addChannelFlow(s, false, catId, false, "media") },
     !catId && { label: "New category", icon: "▤", run: () => addCategoryFlow(s) },
   ]);
 }
@@ -7800,6 +8011,7 @@ async function sendEvent(s, chId, payload) {
   // or a private channel's own key
   const row = await sendSealed(s, c.room, await signEvent(s, c.room, body), c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
+  return row; // (a forum post's thread points at it)
 }
 
 async function react(s, m, e) {
@@ -7990,14 +8202,15 @@ async function deleteCategory(s, catId) {
     sendMeta(s, { k: "delete-category", id: catId }).catch(() => toast("Couldn't delete"));
 }
 
-async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false) {
+async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false, type = "text") {
   if (!s) return;
+  const kind = CH_TYPES[type] && type !== "text" ? type : null; // forum / media channel (channel features)
   const r = await ask({
-    title: plain ? "New Claude channel" : ann ? "New announcement channel" : "New channel",
+    title: plain ? "New Claude channel" : ann ? "New announcement channel" : kind ? `New ${kind} channel` : "New channel",
     hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page."
-      : ann ? "Only people with Manage server or Manage channels can post in it. Everyone else reads and reacts." : "",
+      : ann ? "Only people with Manage server or Manage channels can post in it. Everyone else reads and reacts." : kind ? CH_TYPES[kind].hint : "",
     placeholder: plain ? "claude" : "new-channel", value: plain ? "claude" : "", ok: "Create", max: 40,
-    check: plain || ann ? null : "Not encrypted, so Claude can read it",
+    check: plain || ann || kind ? null : "Not encrypted, so Claude can read it",
     select: { label: "Notifications", value: "normal", options: CH_MODES.map((k) => [k, MODE_INFO[k].choice]) },
   });
   if (r === null) return;
@@ -8009,6 +8222,7 @@ async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false)
     const meta = { k: "channel", id, name: channelSlug(name) };
     if (isPlain) meta.plain = true;
     if (ann && !isPlain) meta.ann = true; // announcement channel (older clients see a normal one)
+    if (kind && !isPlain) meta.type = kind; // forum / media channel (older clients see a text channel)
     if (typeof r === "object" && r.choice && r.choice !== "normal" && CH_MODES.includes(r.choice)) meta.mode = r.choice;
     if (cat && s.cats.has(cat)) meta.cat = cat; // older clients ignore this and list it without a category
     await sendMeta(s, meta);
@@ -8113,6 +8327,7 @@ function channelRowExtras(s, chId, li, unread) {
   }
 }
 function renderHeadExtras(s, c) {
+  if (c && isPostChan(s, c.id)) $("composer").hidden = true; // forum / media: "New post" instead (channel features)
   const mode = c ? channelMode(s, c.id) : "normal";
   const el = $("chanMode");
   el.hidden = mode === "normal";
@@ -8159,7 +8374,7 @@ function thr(s) {
 }
 function makeThread(s, id, room, chId) {
   const t = {
-    id, room, chId, ref: null, name: "thread", nameAt: "", closed: false, stateAt: "", starter: null, starterN: "", at: "",
+    id, room, chId, ref: null, name: "thread", nameAt: "", closed: false, stateAt: "", starter: null, starterN: "", at: "", tags: [], tagsAt: "",
     stub: true,   // only known from this browser's memory (a thread I'm in), its start event not seen yet
     lost: false,  // another thread was started on the same message first
     mine: false,  // I started it or posted in it: its messages notify me
@@ -8321,7 +8536,7 @@ async function threadEvent(s, chId, p, row, draw) {
     if (!t) t = makeThread(s, id, await threadRoom(s, id), chId);
     Object.assign(t, {
       chId, ref, starter: sender, starterN: clean(p.n, 30) || "someone", at: row.created_at, stub: false,
-      name: clean(p.name, THREAD_NAME_MAX) || "thread", nameAt: row.created_at,
+      name: clean(p.name, THREAD_NAME_MAX) || "thread", nameAt: row.created_at, tags: postTags(p.tags), tagsAt: row.created_at,
     });
     // one thread per message: the earliest start wins (then the smaller id), in whatever order they arrive
     const other = st.byRef.get(ref);
@@ -8336,7 +8551,7 @@ async function threadEvent(s, chId, p, row, draw) {
     if (curThread() === t) renderThread({ keep: true });
     return;
   }
-  const f = { k: p.k, s: sender, at: row.created_at, chId, name: clean(p.name, THREAD_NAME_MAX), closed: p.closed === true };
+  const f = { k: p.k, s: sender, at: row.created_at, chId, name: clean(p.name, THREAD_NAME_MAX), closed: p.closed === true, tags: postTags(p.tags) };
   const t = st.byId.get(id);
   if (!t || t.stub) {
     const list = st.early.get(id) || [];
@@ -8357,6 +8572,9 @@ function applyThreadFx(s, t, f) {
   } else if (f.k === "thread-state") {
     if (f.at < t.stateAt || !canCloseThread(s, t, f.s)) return;
     t.closed = f.closed; t.stateAt = f.at;
+  } else if (f.k === "thread-tags") { // a forum post's tags (channel features): like a rename
+    if (f.at < t.tagsAt || !canRenameThread(s, t, f.s)) return;
+    t.tags = f.tags; t.tagsAt = f.at;
   }
 }
 
@@ -8557,6 +8775,7 @@ function threadBar(s, t) {
 }
 function refreshThreadBar(s, t) {
   if (S.current !== s.id || s.current !== t.chId) return;
+  if (isPostChan(s, t.chId)) return scheduleRender(); // a forum / media channel's post list (channel features)
   const old = $("log").querySelector(`.thread-bar[data-thread="${CSS.escape(t.id)}"]`);
   if (old) old.replaceWith(threadBar(s, t));
 }
@@ -8608,6 +8827,7 @@ function renderThreadHead() {
   cb.textContent = t.closed ? "↺ Reopen" : "🔒 Close";
   cb.title = t.closed ? "Reopen this thread" : "Close this thread (people can still read it)";
   $("threadRename").hidden = !canRenameThread(s, t, s.me);
+  postThreadHead(s, t); // a forum post's tags (channel features)
   const canPost = canPostInThread(s, t, s.me);
   if (!canPost) setThreadCompose(null);
   $("tComposer").hidden = !canPost;
@@ -8645,7 +8865,13 @@ function threadIntro(s, t, c) {
   p.textContent = `${t.starterN} started this thread in ${c.plain ? "🔓" : "#"}${c.name}.` + (t.box.loaded ? "" : " Loading…");
   intro.append(h, p);
   const parent = boxFor(s, t.chId).byId.get(t.ref);
-  if (parent && !parent.deleted) {
+  if (parent && !parent.deleted && isPostChan(s, t.chId)) { // a forum / media post: the whole first message (channel features)
+    const op = mkEl("div", { class: "forum-op" });
+    op._last = null; op._markerDone = true;
+    appendMessage(s, boxFor(s, t.chId), parent, op);
+    for (const x of op.querySelectorAll(".thread-bar, .day")) x.remove();
+    intro.append(postTagChips(s, t), op);
+  } else if (parent && !parent.deleted) {
     const rl = document.createElement("div"); rl.className = "reply-line thread-parent";
     const b = document.createElement("b"); b.textContent = parent.n;
     const sp = document.createElement("span"); sp.textContent = snippet(parent, 200);
