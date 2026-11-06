@@ -13834,8 +13834,8 @@ async function demoFriendRpc(fn, a) {
     case "hive_dir_unpublish": { const n = await need(); delete db.dir[n]; save(); return { ok: true }; }
     case "hive_dir_lookup": {
       const n = await need(), now = Date.now();
-      const l = (db.look[n] || []).filter((t) => t > now - 600000);
-      if (l.length >= 30) raise("Too many username lookups. Wait a few minutes and try again.");
+      const l = (db.look[n] || []).filter((t) => t > now - 86400e3);
+      if (l.filter((t) => t > now - 600000).length >= 30 || l.length >= 200) raise("Too many username lookups. Wait a few minutes and try again.");
       l.push(now); db.look[n] = l; save();
       const want = String(a.p_username || "").trim().toLowerCase(), d = db.dir[want];
       if (!d || !d.open || !users[want]) raise("Nobody with that username takes friend requests by username. Check the spelling, or add them from a server you share.");
