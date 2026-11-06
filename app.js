@@ -250,6 +250,7 @@ const REFUSALS = {
   "can't set permissions they don't have": "you can't set a permission you don't have",
   "role isn't below theirs": "that role isn't below your own top role",
   "member isn't below them": "that member isn't below your own top role",
+  "can't change the owner's roles": "you can't change the owner's roles",
   "needs a role to make roles": "you need a role of your own to create roles",
   "can't move roles at or above their own": "you can only move roles that are below your own top role",
   "can't delete that role": "you can't delete that role (it isn't below your top role)",
@@ -2761,6 +2762,7 @@ function govChanged(s) {
   protChanged(s); // protected: join requests, knocks, keys for members who miss them
   chanSeeChanged(s); // private channels: shown / hidden, their keys (channel features)
   voRecheck(s); // view-once: who still has to see a message may have changed (left, kicked, access)
+  refreshSubMenu(); // an open Roles ▸ submenu follows (member roles, hierarchy)
 }
 function serverGone(s) {
   if (s.gone || !S.servers.has(s.id)) return;
@@ -5508,23 +5510,87 @@ function srvMembers(s, el) {
 }
 // one list of what can be done to a member; kick, ban, timeout and nickname slot in here next
 function memberActions(s, m, x, y) {
-  const g = s.g, owner = isOwner(s);
-  const manageable = g.secured && iCan(s, P.MANAGE_ROLES) && (owner || ((m.uid === s.me || topPos(g, m.uid) < topPos(g, s.me)) && m.uid !== g.owner));
-  const has = new Set(g.memberRoles.get(m.uid) || []);
-  const roleItems = manageable ? g.roleOrder.filter((rid) => canEditRole(s, rid) && (owner || !(g.roles.get(rid).perms & ~permsIn(g, s.me)))).map((rid) => ({
-    label: g.roles.get(rid).name, icon: has.has(rid) ? "☑" : "☐", run: () => setMemberRole(s, m.uid, rid, !has.has(rid)),
-  })) : [];
+  const owner = isOwner(s);
   openMenu(x, y, [
     { title: m.name },
     { label: "View profile", icon: "👤", run: () => openProfile(s, m.uid, m.name) },
     mayNick(s, m.uid) && { label: m.uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, m.uid) },
-    roleItems.length && { title: "Roles" },
-    ...roleItems,
+    ...memberRoleItems(s, m.uid, { edit: false }), // Roles ▸ (a tick box per role)
     "-",
     { label: "Copy user id", icon: "⧉", run: () => copy(m.uid, "User id copied") },
     ...modItems(s, m.uid, m.name),
     owner && m.uid !== s.me && { label: "Transfer ownership to " + m.name, icon: "👑", danger: true, run: () => transferTo(s, m.uid) },
   ]);
+}
+// --- roles from a member's menu: right-click a member (member list, a name, picture or @mention in a message,
+// the profile card's ⋯) → Roles ▸, a tick box per role. A toggle sends the member's new role list
+// (member-roles) through sendGov, says how it went in a toast, and the tick boxes follow what's accepted
+// (also changes made elsewhere: govChanged refreshes an open submenu).
+// Why I can't give or take this role (null: I can). The same rules as checkRoles, from my side.
+function memberRoleWhy(s, uid, rid) {
+  const g = s.g;
+  if (!g || !g.secured) return "Roles need a server owner";
+  if (!iCan(s, P.MANAGE_ROLES)) return "You need Manage roles to change roles";
+  if (isOwner(s)) return null;
+  if (uid === g.owner) return "You can't change the owner's roles";
+  const top = topPos(g, s.me);
+  if (uid !== s.me && topPos(g, uid) >= top) return `${nameOf(s, uid)}'s top role isn't below yours`;
+  if (rolePos(g, rid) >= top) return "This role isn't below your own top role";
+  if (!(g.memberRoles.get(uid) || []).includes(rid) && (g.roles.get(rid).perms & ~permsIn(g, s.me))) return "This role has permissions you don't have";
+  return null;
+}
+const rolePending = new Map(); // "uid|rid" -> on: toggles on their way (shown ticked or not, busy)
+const roleQueue = new Map(); // uid -> the last toggle's promise: one member's toggles go one after the other
+function toggleMemberRole(s, uid, rid, on) {
+  const k = uid + "|" + rid;
+  if (rolePending.has(k)) return;
+  rolePending.set(k, on);
+  refreshSubMenu();
+  // setMemberRole sends the full list, so it waits for the toggle before (else that one would be undone)
+  const p = (roleQueue.get(uid) || Promise.resolve()).then(() => setMemberRole(s, uid, rid, on)).catch((e) => console.error(e))
+    .finally(() => { rolePending.delete(k); if (roleQueue.get(uid) === p) roleQueue.delete(uid); refreshSubMenu(); });
+  roleQueue.set(uid, p);
+}
+// the submenu: one tick box per role (highest first), disabled with the reason as its tooltip
+function roleSubItems(s, uid) {
+  const g = s.g;
+  if (!g || !g.roles) return [];
+  const has = new Set(g.memberRoles.get(uid) || []);
+  const list = g.roleOrder.filter((rid) => g.roles.has(rid)).map((rid) => {
+    const r = g.roles.get(rid), k = uid + "|" + rid, busy = rolePending.has(k), why = memberRoleWhy(s, uid, rid);
+    return { label: r.name, dot: r.color || "var(--muted)", check: busy ? rolePending.get(k) : has.has(rid), busy, disabled: !!why, title: why || "", keep: true,
+      run: () => toggleMemberRole(s, uid, rid, !has.has(rid)) };
+  });
+  return list.length ? list : [{ title: "No roles yet" }];
+}
+// the items for a member menu: Roles ▸ and Edit roles… (edit: false where the Members tab is already open)
+function memberRoleItems(s, uid, { edit = true } = {}) {
+  const g = s && s.g;
+  if (!g || !g.secured || !UID_RE.test(uid || "") || !g.roleOrder.length) return [];
+  const manage = iCan(s, P.MANAGE_ROLES);
+  if (!manage && !(g.memberRoles.get(uid) || []).length) return [];
+  return [
+    { label: "Roles", icon: "🏷", sub: () => roleSubItems(s, uid) },
+    edit && manage && { label: "Edit roles…", icon: "⚙", run: () => openMemberRoles(s, uid) },
+  ];
+}
+// Edit roles…: Server settings → Members, filtered to that person, with their menu and its Roles open
+function openMemberRoles(s, uid) {
+  const pc = $("dlgProfile");
+  if (pc && pc.open) pc.close();
+  openServerSettings(s, "members");
+  SD.memberQ = uidTag(uid);
+  renderServerSettings();
+  const row = [...document.querySelectorAll("#dlgServer .mem-row")].find((r) => r.querySelector(".uid") && r.querySelector(".uid").textContent === uidTag(uid));
+  const b = row && row.querySelector(".icon-btn");
+  if (!b) return;
+  row.classList.add("focus");
+  b.focus({ preventScroll: true });
+  const r = b.getBoundingClientRect(), m = rosterAll(s).find((x) => x.uid === uid);
+  if (!m) return;
+  memberActions(s, m, r.left, r.bottom + 4);
+  const it = menuEl && menuEl.querySelector("button.has-sub");
+  if (it) it.click();
 }
 async function transferFlow(s) {
   const people = rosterAll(s).filter((m) => m.uid !== s.me);
@@ -5701,6 +5767,7 @@ function wireProfiles() {
 function profileModItems(s, uid, shown) {
   return [
     mayNick(s, uid) && { label: uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, uid) },
+    ...memberRoleItems(s, uid), // Roles ▸ and Edit roles…
     { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
     ...modItems(s, uid, shown),
   ].filter(Boolean);
@@ -7826,11 +7893,76 @@ function confirmBox({ title, text = "", ok = "OK", run = null, fb = {} }) {
 
 // ---------- right-click menus ----------
 let menuEl = null, menuOpenedAt = 0, menuOwner = null;
+// Submenus: an item {label, icon, sub: () => items} opens a second .ctx (.ctx-sub) beside it. Its items:
+//   {title} | "-" | {label, run, check: true|false (a tick box), dot: a colour, disabled, title: tooltip
+//   (why it's disabled), busy, keep: stays open after run (it redraws from sub(): refreshSubMenu)}
+let menuSub = null;
+function closeSub() {
+  if (!menuSub) return;
+  const it = menuSub._item;
+  menuSub.remove(); menuSub = null;
+  if (it) { it.classList.remove("sub-open"); it.setAttribute("aria-expanded", "false"); }
+}
+function refreshSubMenu() { if (menuSub && menuSub._fill) menuSub._fill(); }
+function openSub(item, it, focus) {
+  if (menuSub && menuSub._item === item) {
+    if (focus) { const f = menuSub.querySelector("button:not([aria-disabled=true])") || menuSub.querySelector("button"); if (f) f.focus(); }
+    return;
+  }
+  closeSub();
+  if (!menuEl || !menuEl.contains(item)) return;
+  const m = mkEl("div", { class: "ctx ctx-sub", role: "menu", "aria-label": it.label });
+  m._item = item;
+  m._fill = () => {
+    const keep = m.contains(document.activeElement) ? [...m.querySelectorAll("button")].indexOf(document.activeElement) : -1;
+    m.textContent = "";
+    for (const x of it.sub() || []) {
+      if (!x) continue;
+      if (x === "-") { m.append(mkEl("div", { class: "sep" })); continue; }
+      if (x.title && !x.label) { m.append(mkEl("div", { class: "label", text: x.title })); continue; }
+      const b = mkEl("button", { type: "button", role: x.check != null ? "menuitemcheckbox" : "menuitem", class: (x.disabled ? "dis" : "") + (x.busy ? " busy-item" : "") });
+      if (x.check != null) { b.setAttribute("aria-checked", String(!!x.check)); b.append(mkEl("span", { class: "chk" + (x.check ? " on" : ""), "aria-hidden": "true" })); }
+      if (x.dot) b.append(mkEl("i", { class: "dot", style: `background:${x.dot}`, "aria-hidden": "true" }));
+      else if (x.icon) b.append(mkEl("span", { class: "ico", text: x.icon }));
+      b.append(mkEl("span", { text: x.label }));
+      if (x.busy) b.setAttribute("aria-busy", "true");
+      // disabled but still hoverable, so the tooltip says why
+      if (x.disabled) b.setAttribute("aria-disabled", "true");
+      if (x.title) b.title = x.title;
+      b.onclick = () => {
+        if (x.disabled || x.busy) return;
+        if (x.keep) { x.run(); m._fill(); } else { closeMenu(); x.run(); }
+      };
+      m.append(b);
+    }
+    emojify(m);
+    if (keep >= 0) { const b = m.querySelectorAll("button")[keep]; if (b) b.focus({ preventScroll: true }); }
+  };
+  m._fill();
+  menuEl.parentNode.append(m);
+  // beside the item: right, else left; no room for either (a phone): under it
+  const a = item.getBoundingClientRect(), p = menuEl.getBoundingClientRect(), r = m.getBoundingClientRect();
+  let left = p.right + 2, top = a.top - 7;
+  if (left + r.width > innerWidth - 8) left = p.left - r.width - 2;
+  if (left < 8) { left = Math.max(8, Math.min(a.left + 24, innerWidth - r.width - 8)); top = a.bottom + 2; }
+  if (top + r.height > innerHeight - 8) top = Math.max(8, innerHeight - r.height - 8);
+  m.style.left = left + "px"; m.style.top = top + "px";
+  menuSub = m;
+  item.classList.add("sub-open"); item.setAttribute("aria-expanded", "true");
+  m.addEventListener("keydown", (e) => {
+    const btns = [...m.querySelectorAll("button")], i = btns.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" && btns.length) { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
+    else if (e.key === "ArrowUp" && btns.length) { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
+    else if (e.key === "ArrowLeft" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSub(); item.focus(); }
+  });
+  if (focus) { const f = m.querySelector("button:not([aria-disabled=true])") || m.querySelector("button"); if (f) f.focus({ preventScroll: true }); }
+}
 // A second click on the button that opened a menu only closes it. The outside-click close runs on pointerdown,
 // before the button's click, so wireMenus remembers that button (menuShutBy) and eats its click.
 // clickBtn: the button whose click is being handled right now (set in wireMenus, before its onclick runs)
 let menuOpener = null, menuShutBy = null, clickBtn = null;
 function closeMenu() {
+  closeSub();
   if (menuEl) { motion.out(menuEl); menuEl = null; }
   if (menuOwner) { menuOwner.classList.remove("menu-open"); menuOwner = null; }
   menuOpener = null;
@@ -7862,7 +7994,16 @@ function openMenu(x, y, items, owner) {
     const ico = document.createElement("span"); ico.className = "ico"; ico.textContent = it.icon || "";
     const lab = document.createElement("span"); lab.textContent = it.label;
     b.append(ico, lab);
-    b.onclick = () => { closeMenu(); it.run(); };
+    if (it.sub) { // a submenu (Roles ▸): opens beside it on hover, click, → or Enter
+      b.classList.add("has-sub"); b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
+      b.append(mkEl("span", { class: "sub-arrow", "aria-hidden": "true", text: "▸" }));
+      b.onclick = () => openSub(b, it, true);
+      if (!isTouch) b.onmouseenter = () => openSub(b, it, false);
+      b.onkeydown = (e) => { if (e.key === "ArrowRight") { e.preventDefault(); openSub(b, it, true); } };
+    } else {
+      b.onclick = () => { closeMenu(); it.run(); };
+      if (!isTouch) b.onmouseenter = () => { if (menuSub) closeSub(); };
+    }
     m.append(b);
   }
   emojify(m);
@@ -8382,6 +8523,7 @@ function memberMenu(s, member, x, y) {
     { label: "Copy name", icon: "⧉", run: () => copy(member.n, "Copied") },
     UID_RE.test(member.s) && mayNick(s, member.s) && { label: member.s === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, member.s) },
     member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
+    ...memberRoleItems(s, member.s), // Roles ▸ and Edit roles…
     ...(UID_RE.test(member.s) ? modItems(s, member.s, member.n) : []),
   ]);
 }
@@ -8398,6 +8540,9 @@ let menuLink = null, menuGif = null;
 function contextAt(target, x, y) {
   const s = cur();
   const msgEl = target.closest(".msg");
+  // a name or picture in a message, or an @mention: that member's menu (a signed message only)
+  const pm = msgEl && s && personAt(s, target, msgEl);
+  if (pm) { memberMenu(msgEl.closest("#threadLog") ? T.s || s : s, pm, x, y); return true; }
   if (msgEl && s && s.current) {
     const m = msgEl.closest("#threadLog") ? threadMsg(msgEl.dataset.id) : boxFor(s, s.current).byId.get(msgEl.dataset.id);
     if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; menuGif = target.closest(".files .gif img"); messageMenu(s, m, x, y); return true; }
@@ -8417,6 +8562,20 @@ function contextAt(target, x, y) {
   return false;
 }
 
+// the member a right-click in a message is about: its author's name or picture, or an @mention
+function personAt(s, target, msgEl) {
+  const sv = msgEl.closest("#threadLog") ? T.s || s : s;
+  const at = target.closest(".text .at");
+  if (at) {
+    // "@Carol," — the mention token can carry the punctuation after the name
+    const raw = at.textContent.slice(1), bare = raw.replace(/[.,!?;:)\]}'"]+$/, "");
+    const uid = memberByName(sv, raw) || memberByName(sv, bare);
+    return uid ? { s: uid, n: memberByName(sv, raw) ? raw : bare } : null;
+  }
+  if (!target.closest(".meta .who, .gutter .avatar")) return null;
+  const m = msgEl.closest("#threadLog") ? threadMsg(msgEl.dataset.id) : s.current ? boxFor(s, s.current).byId.get(msgEl.dataset.id) : null;
+  return m && m.v && UID_RE.test(m.s || "") ? { s: m.s, n: dispName(sv, m.s, m.n) } : null;
+}
 function wireMenus() {
   const app = $("app");
   app.addEventListener("contextmenu", (e) => {
@@ -8456,7 +8615,7 @@ function wireMenus() {
 
   document.addEventListener("pointerdown", (e) => {
     menuShutBy = null;
-    if (!menuEl || menuEl.contains(e.target)) return;
+    if (!menuEl || menuEl.contains(e.target) || (menuSub && menuSub.contains(e.target))) return;
     if (menuOpener && menuOpener.contains(e.target)) menuShutBy = menuOpener;
     closeMenu();
   }, true);
@@ -8473,7 +8632,7 @@ function wireMenus() {
   document.addEventListener("keydown", (e) => { menuShutBy = null; if (e.key === "Escape" && menuEl) { e.preventDefault(); closeMenu(); } });
   addEventListener("resize", () => { if (menuEl && menuEl._place) menuEl._place(); else closeMenu(); }); // the picker survives the phone keyboard
   addEventListener("blur", closeMenu);
-  document.addEventListener("scroll", (e) => { if (menuEl && !menuEl.contains(e.target)) closeMenu(); }, true);
+  document.addEventListener("scroll", (e) => { if (menuEl && !menuEl.contains(e.target) && !(menuSub && menuSub.contains(e.target))) closeMenu(); }, true);
 }
 
 // ---------- message actions ----------

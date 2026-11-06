@@ -378,6 +378,20 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .ctx .ico { width: 18px; text-align: center; flex: none; }
 .ctx .sep { height: 1px; background: var(--line); margin: 5px 4px; }
 .ctx .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 4px 10px 2px; }
+/* submenus (Roles ▸): the item with its arrow, and the tick-box rows of the submenu */
+.ctx .has-sub .sub-arrow { margin-left: auto; padding-left: 12px; font-size: 11px; opacity: .7; }
+.ctx .has-sub.sub-open { background: var(--hover); }
+.ctx-sub { min-width: 200px; }
+.ctx-sub button .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+.ctx-sub .chk { width: 16px; height: 16px; flex: none; border: 2px solid var(--muted); border-radius: 4px; position: relative; box-sizing: border-box; }
+.ctx-sub .chk.on { background: var(--accent); border-color: var(--accent); }
+.ctx-sub .chk.on::after { content: ""; position: absolute; left: 4px; top: 0; width: 4px; height: 9px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ctx-sub button:hover .chk, .ctx-sub button:focus-visible .chk { border-color: currentColor; }
+.ctx-sub button.dis { opacity: .5; cursor: not-allowed; }
+.ctx-sub button.dis:hover, .ctx-sub button.dis:focus-visible { background: var(--hover); color: inherit; }
+.ctx-sub button.busy-item { cursor: progress; }
+.ctx-sub button.busy-item .chk { opacity: .55; }
+.mem-row.focus { background: var(--active); border-radius: 8px; }
 .ctx .emojis { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; }
 .ctx .emojis button { width: auto; padding: 5px 7px; font-size: 18px; }
 .ctx .emojis button:hover { background: var(--hover); color: inherit; }
