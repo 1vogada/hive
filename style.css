@@ -378,6 +378,20 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .ctx .ico { width: 18px; text-align: center; flex: none; }
 .ctx .sep { height: 1px; background: var(--line); margin: 5px 4px; }
 .ctx .label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 4px 10px 2px; }
+/* submenus (Roles ▸): the item with its arrow, and the tick-box rows of the submenu */
+.ctx .has-sub .sub-arrow { margin-left: auto; padding-left: 12px; font-size: 11px; opacity: .7; }
+.ctx .has-sub.sub-open { background: var(--hover); }
+.ctx-sub { min-width: 200px; }
+.ctx-sub button .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+.ctx-sub .chk { width: 16px; height: 16px; flex: none; border: 2px solid var(--muted); border-radius: 4px; position: relative; box-sizing: border-box; }
+.ctx-sub .chk.on { background: var(--accent); border-color: var(--accent); }
+.ctx-sub .chk.on::after { content: ""; position: absolute; left: 4px; top: 0; width: 4px; height: 9px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ctx-sub button:hover .chk, .ctx-sub button:focus-visible .chk { border-color: currentColor; }
+.ctx-sub button.dis { opacity: .5; cursor: not-allowed; }
+.ctx-sub button.dis:hover, .ctx-sub button.dis:focus-visible { background: var(--hover); color: inherit; }
+.ctx-sub button.busy-item { cursor: progress; }
+.ctx-sub button.busy-item .chk { opacity: .55; }
+.mem-row.focus { background: var(--active); border-radius: 8px; }
 .ctx .emojis { display: flex; flex-wrap: wrap; gap: 2px; padding: 2px; }
 .ctx .emojis button { width: auto; padding: 5px 7px; font-size: 18px; }
 .ctx .emojis button:hover { background: var(--hover); color: inherit; }
@@ -432,7 +446,7 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .srv-body header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 40px 32px 8px; max-width: 820px; width: 100%; }
 .srv-body header h2 { margin: 0; font-size: 20px; }
 .srv-body header .icon-btn { font-size: 18px; border: 1px solid var(--line); border-radius: 50%; width: 36px; height: 36px; padding: 0; }
-.srv-content { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 32px 40px; max-width: 820px; width: 100%; display: flex; flex-direction: column; gap: 14px; }
+.srv-content { --pad-b: 40px; flex: 1; min-height: 0; overflow-y: auto; padding: 8px 32px var(--pad-b); max-width: 820px; width: 100%; display: flex; flex-direction: column; gap: 14px; }
 .srv-content input:not([type="checkbox"]):not([type="color"]), .srv-content textarea, .srv-content select {
   width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); color: var(--text); font: inherit; margin: 0;
 }
@@ -470,7 +484,13 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .role-edit h4 { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
 .role-edit p { margin: 0; font-size: 14px; }
 .role-edit input[type="color"] { width: 48px; height: 32px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
-.role-edit .sticky { position: sticky; bottom: -14px; background: var(--panel); padding: 8px 0; border-top: 1px solid var(--line); }
+/* the action bar of a long form (Save, Reset, Delete...): stays in view at the very bottom of the settings
+   page while scrolling (bottom = minus the page's bottom padding, so nothing shows below it), and sits
+   after the last field once scrolled to the end */
+.srv-content .sticky { position: sticky; bottom: calc(-1 * var(--pad-b)); z-index: 3; background: var(--bg); margin: 0 -8px; padding: 10px 8px;
+  border-top: 1px solid var(--line); box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); }
+.role-edit .sticky, .srv-card .sticky { background: var(--panel); }
+.srv-card .sticky { margin: 0 -16px; padding: 10px 16px; }
 .perm-list { display: flex; flex-direction: column; }
 .perm { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .perm > span { display: flex; flex-direction: column; min-width: 0; }
@@ -541,7 +561,7 @@ textarea:disabled { cursor: not-allowed; }
   .srv-nav > * { width: auto; flex: none; }
   .srv-nav-title { display: none; }
   .srv-body header { padding: 12px 16px 4px; }
-  .srv-content { padding: 8px 16px 24px; }
+  .srv-content { --pad-b: 24px; padding: 8px 16px var(--pad-b); }
   .roles-grid { grid-template-columns: 1fr; }
   .role-col { position: static; }
   .mem-row { grid-template-columns: auto minmax(0, 1fr) auto; }
@@ -583,6 +603,15 @@ textarea:disabled { cursor: not-allowed; }
 button.busy { opacity: .7; cursor: progress; }
 button.busy::after { content: "…"; }
 .gif-status .link-btn { display: block; margin: 6px auto 0; font-size: inherit; text-align: center; }
+/* feedback on save buttons (withFeedback in app.js): busy → "✓ Saved" or a red reason next to the button */
+button.fb-busy { opacity: .75; cursor: progress; }
+button.fb-done, button.fb-done:disabled { color: var(--ok); border-color: var(--ok); opacity: 1; }
+button.primary.fb-done { background: var(--ok); border-color: var(--ok); color: #fff; }
+html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-ease), color var(--m-in) var(--m-ease), border-color var(--m-in) var(--m-ease); }
+.fb-status { display: block; font-size: 13px; line-height: 1.35; margin: 4px 0; }
+.fb-status[hidden] { display: none; }
+.fb-status.err { color: var(--bad); font-weight: 600; }
+.row > .fb-status { flex: 1 1 100%; margin: 0; text-align: right; }
 
 .toast {
   position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 150;
