@@ -392,11 +392,15 @@ function supabaseConn(serverId, me, h, pid = null) {
       if (error) throw error;
       return data.reverse();
     },
-    async send(room, iv, ct) {
-      const { data, error } = await sb.from("messages").insert({ server: serverId, room, iv, ct })
-        .select(ROW_COLS).single();
-      if (error) throw error;
-      return data;
+    // exp: a disappearing row's expiry (epoch ms) for expires_at (setup-disappearing.sql), see withExpiry
+    async send(room, iv, ct, exp = null) {
+      return withExpiry(exp, async (x) => {
+        const row = { server: serverId, room, iv, ct };
+        if (x != null) row.expires_at = new Date(x).toISOString();
+        const { data, error } = await sb.from("messages").insert(row).select(ROW_COLS).single();
+        if (error) throw error;
+        return data;
+      });
     },
     track(iv, ct) { tracked = { iv, ct }; if (live) ch.track(tracked).catch(() => {}); },
     untrack() { const was = tracked; tracked = null; if (was && live) ch.untrack().catch(() => {}); },
@@ -441,7 +445,9 @@ function demoNextId(serverId, all) {
 }
 // one insert into the demo table, by the public key (direct: the insert policy applies) or by
 // demoServerRpc's hive_post (as the table owner). Tells every tab's connection to that server id.
-function demoInsert(serverId, room, iv, ct, direct = true) {
+// exp: expires_at (epoch ms), like setup-disappearing.sql: refused when that file "isn't run" (demo flag
+// hive-demo-nodis, see demoDisMissing) or when it isn't in the future / more than 30 days ahead
+function demoInsert(serverId, room, iv, ct, direct = true, exp = null) {
   if (direct && demoDb().servers[serverId]) {
     const e = new Error("new row violates row-level security policy for table \"messages\"");
     e.code = "42501";
@@ -450,8 +456,13 @@ function demoInsert(serverId, room, iv, ct, direct = true) {
   if (!/^[0-9a-f]{64}$/.test(room) || typeof iv !== "string" || iv.length < 8 || iv.length > 32 || typeof ct !== "string" || !ct.length || ct.length > 12000) {
     const e = new Error("new row for relation \"messages\" violates check constraint"); e.code = "23514"; throw e;
   }
+  if (exp != null) {
+    if (demoDisMissing()) { const e = new Error("Could not find the 'expires_at' column of 'messages' in the schema cache"); e.code = "PGRST204"; throw e; }
+    if (!(exp > Date.now() && exp <= Date.now() + EXP_MAX)) { const e = new Error("A disappearing message must expire in the future and at most 30 days from now."); e.code = "P0001"; e.hint = "hive-expiry"; throw e; }
+  }
   const all = demoRows(serverId);
   const row = { id: demoNextId(serverId, all), server: serverId, room, iv, ct, created_at: new Date().toISOString() };
+  if (exp != null) row.expires_at = new Date(exp).toISOString();
   all.push(row);
   store.set("hive-demo-rows-" + serverId, JSON.stringify(all.slice(-3000)));
   const bc = new BroadcastChannel("hive-demo-" + serverId);
@@ -497,7 +508,7 @@ function demoConn(serverId, me, h, pid = null) {
       if (afterId != null) return mine.filter((r) => r.id > afterId).slice(0, PAGE);
       return mine.filter((r) => beforeId == null || r.id < beforeId).slice(-HISTORY);
     },
-    async send(room, iv, ct) { return demoInsert(serverId, room, iv, ct); },
+    async send(room, iv, ct, exp = null) { return withExpiry(exp, async (x) => demoInsert(serverId, room, iv, ct, true, x)); },
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
@@ -1787,7 +1798,7 @@ async function addServer(secret, cachedName, at = Date.now()) {
   s.conn = DEMO ? demoConn(s.id, me, handlers, s.pid) : supabaseConn(s.id, me, handlers, s.pid);
   // every post goes through postRow: straight in for a legacy server, through hive_post once protected
   s.rawSend = s.conn.send.bind(s.conn);
-  s.conn.send = (room, iv, ct) => postRow(s, room, iv, ct);
+  s.conn.send = (room, iv, ct, exp = null) => postRow(s, room, iv, ct, null, exp);
 
   // the WHOLE settings log, oldest id first: a window of the newest rows could be pushed out by junk
   try { await readMeta(s, false); }
@@ -2038,6 +2049,7 @@ function govDefaults() {
     // since which row (epochs), the highest version wrapped to each uid (access) and with the manage
     // token (maccess), invites, who each invite let in (admits), answered join requests (reqDone)
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), admits: new Map(), reqDone: new Set(), approval: "auto",
+    ttlLog: [], // disappearing-messages timer changes {ch, id, at, by, n, ttl, was}: the lines in the channel's log
   };
 }
 // addServer's hook, right after the server object exists
@@ -2193,6 +2205,8 @@ function authorize(s, e, actor) {
   if (k === "nick") return checkNick(g, actor, m);
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
+    // the disappearing-messages timer alone: anyone (signed), like the other channel settings of a server nobody owns
+    if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
     if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
     return null; // old rules: anyone may change anything
   }
@@ -2247,6 +2261,7 @@ function checkChan(s, g, actor, m) {
   if (m.k === "channel-settings") {
     if ("slow" in m && !SLOW_STEPS.includes(m.slow)) return "bad slowmode";
     if ("ann" in m && typeof m.ann !== "boolean") return "bad channel type";
+    if ("ttl" in m && !ttlOk(m.ttl)) return "bad disappearing-messages timer";
     return null;
   }
   return checkOverride(g, actor, m);
@@ -2266,7 +2281,7 @@ function checkOverride(g, actor, m) {
   return null;
 }
 // g.chans entries are replaced, never changed in place (snapshots in authHist share them)
-function setChan(g, id, patch) { g.chans.set(id, { slow: 0, ann: false, ow: { r: new Map(), m: new Map() }, ...g.chans.get(id), ...patch }); }
+function setChan(g, id, patch) { g.chans.set(id, { slow: 0, ann: false, ttl: 0, ow: { r: new Map(), m: new Map() }, ...g.chans.get(id), ...patch }); }
 const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;
 // {k:"nick", uid, nick}: your own any time (signed); someone else's with Manage nicknames, below you
 function checkNick(g, actor, m) {
@@ -2373,6 +2388,11 @@ function applyGov(s, e, actor) {
       const patch = {};
       if ("slow" in m) patch.slow = m.slow;
       if ("ann" in m) patch.ann = m.ann;
+      if ("ttl" in m) {
+        patch.ttl = m.ttl;
+        const was = (chanOf(g, m.id) || {}).ttl || 0;
+        if (was !== m.ttl) g.ttlLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: clean(m.n, 30) || "someone", ttl: m.ttl, was });
+      }
       setChan(g, m.id, patch);
       break;
     }
@@ -2524,6 +2544,7 @@ function describeMeta(s, m) {
       const parts = [];
       if ("slow" in m) parts.push(m.slow ? `slowmode ${fmtSlow(m.slow)}` : "slowmode off");
       if ("ann" in m) parts.push(m.ann ? "an announcement channel" : "a normal text channel");
+      if ("ttl" in m) parts.push(m.ttl ? `disappearing messages ${fmtTtl(m.ttl)}` : "disappearing messages off");
       return `set ${ch(m.id)}: ${parts.join(", ") || "no change"}`;
     }
     case "welcome": return m.on ? "updated the welcome screen and rules" : "turned the welcome screen off";
@@ -2987,17 +3008,20 @@ function applyProt(g, e, actor) {
   }
 }
 // a row through the gate when the server is protected (directly under s.id when it isn't)
-async function postRow(s, room, iv, ct, token = null) {
-  if (!gated(s) && !token) return s.rawSend(room, iv, ct);
+// exp: expires_at of a disappearing row (protected: through hive_post2 of setup-disappearing.sql)
+async function postRow(s, room, iv, ct, token = null, exp = null) {
+  if (!gated(s) && !token) return s.rawSend(room, iv, ct, exp);
   const p_token = token || await writeToken(s, curEpoch(s));
-  const r = await serverRpc("hive_post", { p_server: s.pid, p_room: room, p_iv: iv, p_ct: ct, p_token });
+  const args = { p_server: s.pid, p_room: room, p_iv: iv, p_ct: ct, p_token };
+  const r = await withExpiry(exp, (x) => (x == null ? serverRpc("hive_post", args) : disRpc("hive_post2", { ...args, p_expires_at: new Date(x).toISOString() })));
   return { id: Number(r.id), server: s.pid, room, iv, ct, created_at: r.created_at };
 }
 // seal + post one event, again with the newest key when the database says the key changed
 async function sendSealed(s, room, payload, layer = null) {
+  const exp = layer !== "x" && Number.isFinite(payload.exp) ? payload.exp : null; // a disappearing event: the row's expires_at
   for (let i = 0; ; i++) {
     const { iv, ct } = layer === "plain" ? { iv: PLAIN_IV, ct: JSON.stringify(payload) } : await sealRow(s, room, payload, layer === "x" ? "x" : null);
-    try { return await s.conn.send(room, iv, ct); }
+    try { return await s.conn.send(room, iv, ct, exp); }
     catch (e) {
       if (!isStale(e) || i >= 3 || !gated(s)) throw e;
       await sleep(700 * (i + 1));
@@ -3546,6 +3570,15 @@ async function demoServerRpc(fn, a) {
       db.servers[id] = { epoch: a.p_epoch, write_hash: a.p_write_hash, manage_hash: a.p_manage_hash, owner_hash: a.p_owner_hash, knock_room: a.p_knock_room, knock_hash: a.p_knock_hash, created_at: now, deleted_at: null };
       save(); return { id, epoch: a.p_epoch };
     }
+    // setup-disappearing.sql's two functions (missing while the demo flag hive-demo-nodis is set)
+    case "hive_sweep": {
+      if (demoDisMissing()) break;
+      return demoSweep();
+    }
+    case "hive_post2":
+      if (demoDisMissing()) break;
+      if (a.p_expires_at != null && !(Date.parse(a.p_expires_at) > now && Date.parse(a.p_expires_at) <= now + EXP_MAX)) raise("A disappearing message must expire in the future and at most 30 days from now.", "hive-expiry");
+      // falls through: hive_post, with the expiry
     case "hive_post": {
       hex64(a.p_server, "server id"); hex64(a.p_room, "room id");
       const v = db.servers[a.p_server];
@@ -3555,7 +3588,7 @@ async function demoServerRpc(fn, a) {
       const ok = h === v.write_hash || (a.p_room === v.knock_room && h === v.knock_hash)
         || Object.values(db.invites).some((i) => i.server === a.p_server && i.lobby_room === a.p_room && i.lobby_hash === h && !i.revoked && (!i.expires_at || i.expires_at > now));
       if (!ok) raise("The server key changed, or you are no longer in this server.", "hive-stale");
-      const row = demoInsert(a.p_server, a.p_room, a.p_iv, a.p_ct, false);
+      const row = demoInsert(a.p_server, a.p_room, a.p_iv, a.p_ct, false, fn === "hive_post2" && a.p_expires_at ? Date.parse(a.p_expires_at) : null);
       return { id: row.id, created_at: row.created_at };
     }
     case "hive_server_rotate": {
@@ -3984,6 +4017,9 @@ function chOverview(s, el, c) {
   const slow = mkEl("select", { disabled: !manage || !g.secured, "aria-label": "Slowmode" }, SLOW_STEPS.map((v) => mkEl("option", { value: String(v), text: v ? fmtSlow(v) : "Off" })));
   slow.value = String(cs.slow || 0);
   const ann = mkEl("input", { type: "checkbox", checked: !!cs.ann, disabled: !manage || !g.secured });
+  // disappearing messages: also in a server nobody owns (anyone may set it there, like the rest)
+  const ttl = mkEl("select", { disabled: !manage, "aria-label": "Disappearing messages" }, ttlMenuSteps(cs.ttl).map((v) => mkEl("option", { value: String(v), text: v ? fmtTtl(v) : "Off" })));
+  ttl.value = String(cs.ttl || 0);
   const save = mkEl("button", { type: "button", class: "primary", text: "Save", onclick: async () => {
     try {
       const n = channelSlug(name.value), t = clean(topic.value, 200);
@@ -3992,10 +4028,11 @@ function chOverview(s, el, c) {
       const patch = {};
       if (Number(slow.value) !== (cs.slow || 0)) patch.slow = Number(slow.value);
       if (ann.checked !== !!cs.ann) patch.ann = ann.checked;
+      if (Number(ttl.value) !== (cs.ttl || 0)) patch.ttl = Number(ttl.value);
       if (Object.keys(patch).length) {
         await sendMeta(s, { k: "channel-settings", id: c.id, ...patch });
         const now = chanOf(s.g, c.id) || {};
-        if (("slow" in patch && now.slow !== patch.slow) || ("ann" in patch && !!now.ann !== patch.ann)) { toast("Not allowed: that change was ignored"); return renderChannelSettings(); }
+        if (("slow" in patch && now.slow !== patch.slow) || ("ann" in patch && !!now.ann !== patch.ann) || ("ttl" in patch && (now.ttl || 0) !== patch.ttl)) { toast("Not allowed: that change was ignored"); return renderChannelSettings(); }
       }
       toast("Saved");
     } catch (e) { console.error(e); toast("Couldn't save"); }
@@ -4007,6 +4044,9 @@ function chOverview(s, el, c) {
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Slowmode" }), slow),
     mkEl("p", { class: "muted small", text: "How long people wait between their messages. People with Manage messages or Manage channels are exempt." }),
     chOverviewType(s, c, ann),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "⏱ Disappearing messages" }), ttl),
+    mkEl("p", { class: "muted small", text: "New messages in this channel disappear for everyone after this time, and are deleted from the database. Messages sent before you turn it on stay." }),
+    manage && DIS.sql === false ? mkEl("p", { class: "muted small warn-text", text: "Run setup-disappearing.sql so expired messages are also deleted from the database. Until then they are only hidden." }) : null,
     !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels and permissions need a server owner: claim the server first." }) : null,
     manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
 }
@@ -5113,6 +5153,9 @@ async function handleRowInner(s, row, live) {
   if (!gate) return;
   const kind = p.k || "msg";
   const viewing = S.current === s.id && s.current === chId;
+  // disappearing: gone already (or about a message that is) → as if it never came
+  const exp = rowExp(s, row, p, chId, null);
+  if (expGoneOnArrival(s, id, kind, p, exp)) return;
 
   if (kind === "msg") {
     const files = cleanFiles(p.f, c.plain, s.id);
@@ -5124,7 +5167,9 @@ async function handleRowInner(s, row, live) {
       es: PACK_KEYS.has(p.es) ? p.es : null, // sender's emoji style; edits keep it
       sl: p.sl === true, // sent with /silent: no notification or sound for anyone
       im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
+      exp, rex: expField(p.rex), // when it disappears (0: never); when the message it replies to does
     };
+    expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (adoptLocal(s, box, msg, p.cn)) return; // my own message that was already showing as "sending"
@@ -5163,7 +5208,7 @@ async function handleRowInner(s, row, live) {
     const ref = String(p.ref || "");
     if (!ref) return;
     if (p.on === false) box.pins.delete(ref);
-    else box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, by: clean(p.n, 30) });
+    else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, by: clean(p.n, 30), exp }); expTrack(exp); }
     if (viewing && !box.batch) { scheduleRender(); renderHead(); }
     return;
   }
@@ -6273,7 +6318,14 @@ function renderLog({ keep = false } = {}) {
     log.append(intro);
   }
   if (!c) return;
-  for (const m of box.rows) appendMessage(s, box, m);
+  // "Alice turned on disappearing messages: 1 day" lines go between the messages, by time
+  const notes = ttlNotes(s, s.current, box);
+  let ni = 0;
+  for (const m of box.rows) {
+    while (ni < notes.length && Date.parse(notes[ni].at) <= Date.parse(m.at)) appendTtlNote(s, log, notes[ni++]);
+    appendMessage(s, box, m);
+  }
+  while (ni < notes.length) appendTtlNote(s, log, notes[ni++]);
   if (!keep || atBottom) log.scrollTop = log.scrollHeight;
   else log.scrollTop = prevTop;
 }
@@ -6437,7 +6489,7 @@ function appendMessage(s, box, m, logEl) {
     const rl = document.createElement("div"); rl.className = "reply-line";
     const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? orig.n : "";
     const sp = document.createElement("span");
-    sp.textContent = !orig ? "an older message" : orig.deleted ? "deleted message" : snippet(orig, 120);
+    sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
     if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
     rl.append(b, sp);
     rl.onclick = () => jumpTo(m.re, log);
@@ -6469,6 +6521,7 @@ function appendMessage(s, box, m, logEl) {
     if (m.im) { const e = document.createElement("span"); e.className = "edited important-tag"; e.textContent = "❗ important"; e.title = "Important: notifies everyone, even if they muted this"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     body.append(text);
   }
+  if (m.exp) (text || body).append(expTag(m.exp)); // ⏱ and how long it has left
   if (m.t) renderGifs(m, body, text);
   if (m.files && m.files.length) renderFiles(s, m, body);
   renderMsgExtras(s, box, m, body, text, log); // forwarded header, poll, video embeds
@@ -7323,6 +7376,7 @@ async function sendEvent(s, chId, payload) {
   if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
   // ch so tools can find the channel by name; never the server's name (srv), that one is secret
   if (c.plain && (body.k || "msg") === "msg") body.ch = c.name;
+  outExp(s, chId, null, body); // disappearing: exp (the channel's timer, a per-message one, or the message it is about)
   // plain JSON, or sealed with the current server key (again with a newer one if the key changes right now)
   const row = await sendSealed(s, c.room, await signEvent(s, c.room, body), c.plain ? "plain" : null);
   await enqueue(s, () => handleRow(s, row, false));
@@ -7383,7 +7437,7 @@ function setCompose(state) {
 function startReply(m) {
   if (m.local) return;
   if (m.th) return threadStartReply(m);
-  setCompose({ mode: "reply", id: m.id, n: m.n });
+  setCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
   $("text").focus();
 }
 function startEdit(m) {
@@ -7553,7 +7607,10 @@ async function submitComposer(text) {
     setCompose(null);
     return;
   }
+  const dis = disappearCmd(text); // "/disappear 1h hi": this one message disappears after an hour
+  text = dis.text;
   const payload = { k: "msg", t: text };
+  if (dis.sec) payload.exp = nowSrv() + dis.sec * 1000;
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !S.attach.length) return;
@@ -7561,7 +7618,7 @@ async function submitComposer(text) {
   const wait = slowLeft(s, s.current);
   if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
   lastSent.set(s.current, Date.now());
-  if (c && c.mode === "reply") payload.re = c.id;
+  if (c && c.mode === "reply") { payload.re = c.id; replyExp(boxFor(s, s.current), payload); }
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
   const files = S.attach.splice(0);
   for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
@@ -7633,6 +7690,8 @@ function channelRowExtras(s, chId, li, unread) {
     const i = document.createElement("span"); i.className = "chan-mode"; i.textContent = MODE_INFO[mode].icon; i.title = MODE_INFO[mode].hint;
     li.append(i);
   }
+  const ttl = chanTtl(s, chId);
+  if (ttl) li.append(mkEl("span", { class: "chan-mode chan-ttl", text: "⏱", title: `Disappearing messages: ${fmtTtl(ttl)}` }));
   if (!unread && threadUnreadIn(s, chId)) {
     const d = document.createElement("span"); d.className = "thread-dot"; d.title = "New messages in a thread";
     li.append(d);
@@ -7644,6 +7703,7 @@ function renderHeadExtras(s, c) {
   el.hidden = mode === "normal";
   el.textContent = MODE_INFO[mode].icon;
   el.title = MODE_INFO[mode].hint;
+  renderTtlHead(s, c); // ⏱ while the channel has disappearing messages
   $("threadsBtn").hidden = !c;
   renderThreadsBtn(s);
   const t = curThread();
@@ -7696,11 +7756,11 @@ function makeThread(s, id, room, chId) {
   thr(s).rooms.set(room, id);
   return t;
 }
-const threadOf = (s, msgId) => { const t = s.thr && s.thr.byRef.get(msgId); return t && !t.lost && !t.stub ? t : null; };
+const threadOf = (s, msgId) => { const t = s.thr && s.thr.byRef.get(msgId); return t && !t.lost && !t.stub && !t.gone ? t : null; };
 const curThread = () => (T.s && T.id && T.s.thr ? T.s.thr.byId.get(T.id) || null : null);
 const threadMsg = (id) => { const t = curThread(); return t ? t.box.byId.get(id) : null; };
-function threadsIn(s, chId) { return s.thr ? [...s.thr.byId.values()].filter((t) => !t.stub && !t.lost && t.chId === chId) : []; }
-function threadUnreadIn(s, chId) { if (s.thr) for (const t of s.thr.byId.values()) if (t.unread && !t.lost && t.chId === chId) return true; return false; }
+function threadsIn(s, chId) { return s.thr ? [...s.thr.byId.values()].filter((t) => !t.stub && !t.lost && !t.gone && t.chId === chId) : []; }
+function threadUnreadIn(s, chId) { if (s.thr) for (const t of s.thr.byId.values()) if (t.unread && !t.lost && !t.gone && t.chId === chId) return true; return false; }
 function threadCount(t) { let n = 0; for (const m of t.box.rows) if (!m.deleted) n++; return n; }
 function threadLastAt(t) { const r = t.box.rows; for (let i = r.length - 1; i >= 0; i--) if (!r[i].deleted) return r[i].at; return t.at; }
 function fmtAgo(at) {
@@ -7775,6 +7835,8 @@ async function handleThreadRow(s, t, row, live) {
   const kind = p.k || "msg";
   const open = curThread() === t;
   const draw = open && !box.batch;
+  const exp = rowExp(s, row, p, t.chId, t);
+  if (expGoneOnArrival(s, id, kind, p, exp)) return;
 
   if (kind === "msg") {
     const files = cleanFiles(p.f, c.plain, s.id);
@@ -7785,7 +7847,9 @@ async function handleThreadRow(s, t, row, live) {
       t: text, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
       es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true,
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
+      exp, rex: expField(p.rex),
     };
+    expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
@@ -7844,10 +7908,14 @@ async function threadEvent(s, chId, p, row, draw) {
     let t = st.byId.get(id);
     if (t && !t.stub) return; // seen it already
     if (!t) t = makeThread(s, id, await threadRoom(s, id), chId);
+    // a thread on a disappearing message disappears with it (exp: the start event's, or the parent's)
+    const parent = boxFor(s, chId).byId.get(ref);
+    const exp = Math.min(...[expField(p.exp), parent && parent.exp].filter((x) => x > 0), Infinity);
     Object.assign(t, {
       chId, ref, starter: sender, starterN: clean(p.n, 30) || "someone", at: row.created_at, stub: false,
-      name: clean(p.name, THREAD_NAME_MAX) || "thread", nameAt: row.created_at,
+      name: clean(p.name, THREAD_NAME_MAX) || "thread", nameAt: row.created_at, exp: exp < Infinity ? exp : 0,
     });
+    expTrack(t.exp);
     // one thread per message: the earliest start wins (then the smaller id), in whatever order they arrive
     const other = st.byRef.get(ref);
     if (other && other !== t && (other.at < t.at || (other.at === t.at && other.id < t.id))) t.lost = true;
@@ -7943,6 +8011,7 @@ async function sendThreadEvent(s, t, payload) {
   if (!c) throw new Error("no channel");
   const body = { ...payload, n: S.name, s: s.me };
   if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
+  outExp(s, t.chId, t, body);
   const signed = await signEvent(s, t.room, body);
   const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : null);
   await enqueue(s, () => handleRow(s, row, false));
@@ -7964,11 +8033,14 @@ async function submitThread(text) {
     setThreadCompose(null);
     return;
   }
+  const dis = disappearCmd(text);
+  text = dis.text;
   const payload = { k: "msg", t: text };
+  if (dis.sec) payload.exp = nowSrv() + dis.sec * 1000;
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !T.attach.length) return;
-  if (st && st.mode === "reply") payload.re = st.id;
+  if (st && st.mode === "reply") { payload.re = st.id; replyExp(t.box, payload); }
   const files = T.attach.splice(0);
   for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
   renderTray($("tTray"), T.attach);
@@ -8029,6 +8101,7 @@ function setThreadClosed(s, t, closed) {
 async function openThread(s, id) {
   const t = s.thr && s.thr.byId.get(id);
   if (!t || t.stub || t.lost || !s.channels.has(t.chId)) return toast("That thread isn't loaded");
+  if (t.gone) return toast("That thread disappeared");
   if (S.current !== s.id) await openServer(s.id, t.chId);
   else if (s.current !== t.chId) await openChannel(s, t.chId);
   if (curThread() !== t) { closeThread(); $("tText").value = ""; }
@@ -8199,7 +8272,7 @@ function setThreadCompose(state) {
 }
 function threadStartReply(m) {
   if ($("tComposer").hidden) return;
-  setThreadCompose({ mode: "reply", id: m.id, n: m.n });
+  setThreadCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
   $("tText").focus();
 }
 function threadStartEdit(m) {
@@ -8285,8 +8358,8 @@ function wireThreads() {
     if (T.attach.length && !editing) btn.classList.add("busy");
     try { await submitThread(text); ta.value = ""; grow(); ta.closest(".input-box").classList.remove("silent", "important"); }
     catch (err) {
-      console.error(err);
-      toast(err.message === "closed" ? "This thread is closed" : /upload|set up/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
+      if (!err.quiet) console.error(err);
+      toast(err.message === "closed" ? "This thread is closed" : /upload|set up|disappear/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
     }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); if (!$("tComposer").hidden) ta.focus(); }
   };
@@ -8368,6 +8441,11 @@ function receiptsMenu(s, x, y) {
 function sendOptimistic(s, where, payload, attach = []) {
   const t = where.t || null;
   const box = t ? t.box : boxFor(s, where.chId);
+  // the composer's ⏱ (one message), then the channel's timer: shown on the "sending" copy too
+  const k = t ? "thread" : "main";
+  if (payload.exp == null && DIS.next[k]) payload.exp = nowSrv() + DIS.next[k] * 1000;
+  if (DIS.next[k]) { DIS.next[k] = 0; disDraw(k); }
+  outExp(s, t ? t.chId : where.chId, t, payload);
   const cn = rand(9);
   payload.cn = cn;
   const m = {
@@ -8375,8 +8453,10 @@ function sendOptimistic(s, where, payload, attach = []) {
     s: s.me, n: S.name || "someone", t: payload.t || "", files: [], re: payload.re || null,
     edited: false, deleted: false, reacts: null, es: PACK_KEYS.has(S.emoji) ? S.emoji : "native",
     sl: payload.sl === true, im: payload.im === true, th: t ? t.id : undefined,
+    exp: payload.exp || 0, rex: payload.rex || 0,
     upNames: attach.map((a) => a.name), send: { where, payload, attach },
   };
+  expTrack(m.exp);
   if (!box.local) box.local = new Map();
   box.local.set(cn, m);
   box.rows.push(m); // at the bottom, whatever the clocks say; it's re-sorted when the real row arrives
@@ -10420,6 +10500,360 @@ function usVersion(box) {
   });
 }
 
+// ---------- disappearing messages ----------
+// Two ways a message disappears:
+//   channel timer   {k:"channel-settings", id, ttl: seconds} (0 = off; TTL_STEPS). Manage channels in an
+//                   owned server; in a server nobody owns anyone may (signed), as long as the event
+//                   carries only ttl. Every new message in the channel (and its threads) gets
+//                   exp = send time + ttl. A "⏱" line in the channel's log says who changed it.
+//   per message     the composer's ⏱ button (one message) or "/disappear 1h text": exp = now + that.
+// exp (epoch ms, the database's clock) is part of the signed, sealed payload, so it can't be changed
+// by anyone else, and every client enforces it: the message, its edits, reactions, pins and thread
+// vanish from every view at exp, live (a timer) and after a reload (dropped on arrival). Receivers also
+// apply the channel's timer as of the message's row (created_at + ttl), for messages from older apps.
+// Events about a disappearing message (edit, del, react, pin, vote, thread start/rename/close) carry
+// the same exp, never a later one: an edit can't extend it. A reply carries rex (when the message it
+// answers disappears), so its "replying to" line can say "message disappeared" after a reload.
+// The rows themselves: expires_at = exp (setup-disappearing.sql), deleted by hive_sweep(), which every
+// open Hive calls on start and about every 10 minutes (once for all its tabs). Without that SQL the
+// app sends without expires_at and only hides (DIS.sql = false; admins get a one-time note).
+const TTL_STEPS = [0, 300, 3600, 28800, 86400, 604800]; // off, 5 min, 1 h, 8 h, 1 day, 7 days
+const TTL_DEMO = 10;                                    // demo mode only: 10 seconds, for trying it out
+const ttlOk = (v) => TTL_STEPS.includes(v) || (DEMO && v === TTL_DEMO);
+const ttlOnly = (m) => "ttl" in m && !("slow" in m) && !("ann" in m);
+const ttlChoices = () => [...(DEMO ? [TTL_DEMO] : []), ...TTL_STEPS.slice(1)]; // the composer's ⏱ menu
+function ttlMenuSteps(cur) { const l = [...TTL_STEPS, ...(DEMO ? [TTL_DEMO] : [])]; if (cur && !l.includes(cur)) l.push(cur); return l.sort((a, b) => a - b); }
+const EXP_MAX = 30 * 86400e3 + 5 * 60e3; // the database takes expiries up to 30 days ahead
+const PER_MSG_MAX = 7 * 86400;          // /disappear: at most 7 days
+const nowSrv = () => Date.now() + CLOCK.off;
+const expField = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+const chanTtl = (s, chId) => (((s && s.g && chanOf(s.g, chId)) || {}).ttl) || 0;
+const goneSet = (s) => (s.goneIds ||= new Set()); // ids of messages that disappeared (this session)
+function fmtTtl(sec) {
+  for (const [n, w] of [[604800, "week"], [86400, "day"], [3600, "hour"], [60, "minute"], [1, "second"]]) {
+    if (sec >= n && sec % n === 0 && !(n === 604800 && sec === 604800)) { const k = sec / n; return k + " " + w + (k === 1 ? "" : "s"); }
+  }
+  return Math.round(sec) + " seconds";
+}
+function fmtIn(ms) {
+  const sec = Math.max(0, Math.round(ms / 1000));
+  if (sec < 60) return sec + " s";
+  const min = Math.ceil(sec / 60);
+  if (min < 60) return min + " min";
+  const h = Math.floor(min / 60), mm = min % 60;
+  if (h < 24) return h + " h" + (mm ? " " + mm + " min" : "");
+  const d = Math.floor(h / 24), hh = h % 24;
+  return d + (d === 1 ? " day" : " days") + (hh ? " " + hh + " h" : "");
+}
+function fmtLeftShort(ms) {
+  const sec = Math.max(0, Math.ceil(ms / 1000));
+  return sec < 60 ? sec + "s" : sec < 3600 ? Math.ceil(sec / 60) + "m" : sec < 86400 ? Math.round(sec / 3600) + "h" : Math.round(sec / 86400) + "d";
+}
+
+// --- the database part (setup-disappearing.sql); DIS.sql: null not known yet, true there, false missing
+const DIS = { sql: null, noted: false, next: { main: 0, thread: 0 } }; // next: the composers' ⏱ (seconds, one message)
+const disMissing = (e) => !!e && (["PGRST202", "PGRST204", "42883", "42703"].includes(e.code)
+  || /expires_at|hive_post2|hive_sweep|could not find the function|permission denied for (table|column)/i.test(e.message || ""));
+const demoDisMissing = () => DEMO && !!store.get("hive-demo-nodis"); // demo: act as if setup-disappearing.sql wasn't run
+function disNoSql() {
+  if (DIS.sql !== false) console.warn("setup-disappearing.sql isn't run: disappearing messages are hidden, but not deleted from the database");
+  DIS.sql = false;
+  disNote();
+}
+// once per browser, to people who can do something about it (admins of the open server)
+function disNote() {
+  if (DIS.noted || DIS.sql !== false) return;
+  const s = cur();
+  if (!s || !s.g || (s.g.secured && !iCan(s, P.MANAGE_SERVER) && !iCan(s, P.MANAGE_CHANNELS))) return;
+  DIS.noted = true;
+  if (store.get("hive-dis-note")) return;
+  store.set("hive-dis-note", "1");
+  toast("Run setup-disappearing.sql so expired messages are also deleted from the database. Until then they are only hidden.");
+}
+// one insert with expires_at = exp, again without it when the database doesn't know the column (or
+// refuses that time): the expiry is in the payload anyway, so every app still hides it on time
+async function withExpiry(exp, insert) {
+  if (exp == null || DIS.sql === false) return insert(null);
+  try { const r = await insert(exp); DIS.sql = true; return r; }
+  catch (e) {
+    if (disMissing(e)) { disNoSql(); return insert(null); }
+    if (e && e.hint === "hive-expiry") { console.warn("the database refused the expiry, sent without it:", e.message); return insert(null); }
+    throw e;
+  }
+}
+// setup-disappearing.sql's functions (demo: demoServerRpc); not serverRpc, which would take a missing
+// function for a missing setup-servers.sql
+async function disRpc(fn, args) {
+  if (DEMO) return demoServerRpc(fn, args);
+  let data, error;
+  try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String((e && e.message) || e) }; }
+  if (error) throw Object.assign(new Error(error.message || "Something went wrong."), { code: error.code, hint: error.hint || "" });
+  return data;
+}
+// demo stand-in for hive_sweep(): every demo row whose expires_at has passed
+function demoSweep() {
+  const now = Date.now(), keys = [];
+  let n = 0;
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("hive-demo-rows-")) keys.push(k); } } catch {}
+  for (const k of keys) {
+    const all = store.json(k, []);
+    const keep = all.filter((r) => !(r.expires_at && Date.parse(r.expires_at) < now));
+    if (keep.length !== all.length) { n += all.length - keep.length; store.set(k, JSON.stringify(keep)); }
+  }
+  return { deleted: n, more: false };
+}
+// deletes expired rows (any server's: the function only ever removes rows whose own time is up).
+// At most once per SWEEP_EVERY for all tabs of this browser; force: now.
+const SWEEP_EVERY = DEMO ? 30e3 : 10 * 60e3, SWEEP_KEY = "hive-sweep-at";
+async function hiveSweep(force = false) {
+  if (!force && DIS.sql === false) return 0; // not set up: don't ask again this session
+  let last = 0;
+  try { last = Number(localStorage.getItem(SWEEP_KEY)) || 0; } catch {}
+  if (!force && Date.now() - last < SWEEP_EVERY - 2000) return 0;
+  try { localStorage.setItem(SWEEP_KEY, String(Date.now())); } catch {}
+  let total = 0;
+  for (let i = 0; i < 10; i++) {
+    let r;
+    try { r = await disRpc("hive_sweep", {}); }
+    catch (e) { if (disMissing(e)) disNoSql(); else console.warn("hive_sweep:", e.message || e); return total; }
+    DIS.sql = true;
+    total += (r && r.deleted) || 0;
+    if (!r || !r.more) break;
+  }
+  return total;
+}
+setTimeout(() => { hiveSweep(); setInterval(hiveSweep, SWEEP_EVERY); }, 4000);
+
+// --- outgoing: the exp an event gets (sets or removes body.exp). msg: the earliest of a per-message exp
+// (body.exp), the channel's timer and its thread's; anything about a message (ref): that message's;
+// thread rename/close: the thread's. Never later than what it is about.
+function outExp(s, chId, t, body) {
+  const k = body.k || "msg";
+  let x = 0;
+  const min = (v) => { if (v > 0 && (!x || v < x)) x = v; };
+  const box = t ? t.box : boxFor(s, chId);
+  if (k === "msg") {
+    min(expField(body.exp));
+    const ttl = chanTtl(s, chId);
+    if (ttl) min(nowSrv() + ttl * 1000);
+  } else if (k === "thread-name" || k === "thread-state") {
+    const t2 = s.thr && s.thr.byId.get(body.id);
+    if (t2) min(t2.exp);
+  } else if (body.ref != null) {
+    const ref = box.byId.get(String(body.ref));
+    if (ref) min(ref.exp);
+  }
+  if (t) min(t.exp);
+  delete body.exp;
+  if (x) {
+    if (x <= nowSrv() + 1000) throw quietError("That message has disappeared");
+    body.exp = x;
+  }
+  return body;
+}
+// a reply to a disappearing message: rex = when that one goes
+function replyExp(box, payload) { const o = box.byId.get(String(payload.re)); if (o && o.exp) payload.rex = o.exp; }
+// re: {id, x}: has the message it points to disappeared?
+const replyGone = (s, re) => (re.x > 0 && re.x <= nowSrv()) || (!!s && goneSet(s).has(String(re.id)));
+
+// --- incoming: when this row's event disappears (0: never). A message: also its channel's timer as of
+// its row (so older apps' messages in a timed channel go too), and its thread's.
+function rowExp(s, row, p, chId, t) {
+  let x = expField(p.exp);
+  const min = (v) => { if (v > 0 && (!x || v < x)) x = v; };
+  if ((p.k || "msg") === "msg") {
+    const ttl = (chanOf(authAt(s, Number(row.id)), chId) || {}).ttl || 0, at = Date.parse(row.created_at);
+    if (ttl && at) min(at + ttl * 1000);
+  }
+  if (t) min(t.exp);
+  return x;
+}
+// expired already, or about a message that has disappeared: drop it (remember a message's id)
+function expGoneOnArrival(s, id, kind, p, exp) {
+  if (exp && exp <= nowSrv()) { if (kind === "msg") goneSet(s).add(id); return true; }
+  return kind !== "msg" && p.ref != null && goneSet(s).has(String(p.ref));
+}
+
+// --- the timer: one setTimeout for the earliest exp anywhere; expPurge removes what is due
+const EXPQ = { timer: 0, at: Infinity };
+function expTrack(at) {
+  if (!(at > 0) || at >= EXPQ.at) return;
+  EXPQ.at = at;
+  clearTimeout(EXPQ.timer);
+  EXPQ.timer = setTimeout(expPurge, Math.min(2 ** 31 - 1, Math.max(0, at - nowSrv()) + 30));
+}
+function expPurge() {
+  EXPQ.at = Infinity; EXPQ.timer = 0;
+  const now = nowSrv(), gone = [], changed = new Set();
+  let next = Infinity;
+  const later = (x) => { if (x > now && x < next) next = x; };
+  for (const s of S.servers.values()) {
+    const ids = goneSet(s);
+    const sweepBox = (box, chId, t) => {
+      for (let i = box.rows.length - 1; i >= 0; i--) {
+        const m = box.rows[i];
+        if (m.rex) { if (m.rex > now) later(m.rex); else if (!m.rexDone) { m.rexDone = true; changed.add(box); } }
+        if (!m.exp) continue;
+        if (m.exp > now) { later(m.exp); continue; }
+        box.rows.splice(i, 1);
+        box.byId.delete(m.id); box.pendingFx.delete(m.id);
+        if (box.local && m.cn) box.local.delete(m.cn);
+        ids.add(m.id);
+        gone.push({ s, chId, t, id: m.id });
+        changed.add(box);
+      }
+      for (const [ref, p] of box.pins) {
+        if (ids.has(ref) || (p.exp && p.exp <= now)) { box.pins.delete(ref); changed.add(box); } else if (p.exp) later(p.exp);
+      }
+    };
+    for (const [chId, box] of s.msgs) sweepBox(box, chId, null);
+    if (s.thr) for (const t of s.thr.byId.values()) {
+      if (!t.gone && ((t.exp && t.exp <= now) || (t.ref && ids.has(t.ref)))) {
+        t.gone = true; t.unread = 0;
+        gone.push({ s, chId: t.chId, t, thread: true });
+        changed.add(boxFor(s, t.chId)); // its bar under the parent
+      } else if (t.exp && !t.gone) later(t.exp);
+      sweepBox(t.box, t.chId, t);
+    }
+  }
+  for (const x of savedMsgs.items) if (x.x) later(x.x);
+  if (next < Infinity) expTrack(next);
+  savedExpire(gone);
+  if (gone.length || changed.size) expAfter(gone, changed);
+}
+// after expPurge: everything that showed or pointed to what just disappeared
+function expAfter(gone, changed) {
+  for (const g of gone) {
+    if (g.thread) { if (curThread() === g.t) { closeThread(); toast("That thread disappeared"); } continue; }
+    if (S.compose && S.compose.id === g.id) cancelCompose(); // replying to it, or editing it
+    if (T.compose && T.compose.id === g.id) cancelThreadCompose();
+  }
+  const s = cur();
+  if (s && s.current && changed.has(boxFor(s, s.current))) { scheduleRender(); renderHead(); }
+  const t = curThread();
+  if (t && changed.has(t.box)) scheduleThreadRender();
+  if (gone.some((g) => g.thread) && s) { renderSide(); renderThreadsBtn(s); }
+  if (gone.length) {
+    renderInboxBadge(); // also redraws an open inbox
+    const p = $("mfPanel");
+    if (p && p.dataset.kind === "search" && p._run) p._run();
+  }
+}
+// saved messages: entries of messages that disappeared (x: their expiry, kept with the entry)
+function savedExpire(gone) {
+  const now = nowSrv(), keys = new Set(gone.filter((g) => g.id).map((g) => g.s.id + "|" + g.id));
+  const before = savedMsgs.items.length;
+  savedMsgs.items = savedMsgs.items.filter((x) => !(x.x > 0 && x.x <= now) && !keys.has(x.sv + "|" + x.id));
+  if (savedMsgs.items.length !== before) { savedMsgs.save(); savedChanged(); }
+}
+
+// --- drawing: ⏱ on a message with how long it has left (the minute ticker below keeps it current)
+function expTag(exp) {
+  const el = mkEl("span", { class: "edited exp-tag" }, mkEl("span", { class: "exp-ico", text: "⏱" }), mkEl("span", { class: "exp-left" }));
+  el.dataset.es = S.emoji;
+  emojify(el);
+  el.dataset.exp = String(exp);
+  expTagText(el);
+  return el;
+}
+function expTagText(el, now = nowSrv()) {
+  const exp = Number(el.dataset.exp), left = exp - now, l = el.querySelector(".exp-left");
+  const txt = " " + fmtLeftShort(left);
+  if (l && l.textContent !== txt) l.textContent = txt;
+  const title = left > 0 ? `Disappears in ${fmtIn(left)} (${new Date(exp - CLOCK.off).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : "Disappearing…";
+  if (el.title !== title) el.title = title;
+}
+setInterval(() => { const now = nowSrv(); for (const el of document.querySelectorAll(".exp-tag[data-exp]")) expTagText(el, now); }, 1000);
+// the channel's timer changes, as lines in its log (renderLog); only those within the loaded history
+function ttlNotes(s, chId, box) {
+  const all = s.g && s.g.ttlLog ? s.g.ttlLog.filter((n) => n.ch === chId) : [];
+  if (!box.more || !box.rows.length) return all;
+  const first = Date.parse(box.rows[0].at);
+  return all.filter((n) => Date.parse(n.at) >= first);
+}
+function appendTtlNote(s, log, n) {
+  const when = new Date(n.at), prev = log._last;
+  if (!prev || new Date(prev.at).toDateString() !== when.toDateString()) log.append(mkEl("div", { class: "day", text: fmtDay(when) }));
+  const who = n.by ? dispName(s, n.by, n.n) : n.n;
+  const what = !n.ttl ? "turned off disappearing messages" : n.was ? `changed disappearing messages to ${fmtTtl(n.ttl)}` : `turned on disappearing messages: ${fmtTtl(n.ttl)}`;
+  const el = mkEl("div", { class: "sys-line" }, mkEl("span", { class: "sys-ico", text: "⏱" }),
+    mkEl("span", { class: "sys-text" }, mkEl("b", { text: who }), " " + what),
+    mkEl("span", { class: "time", text: fmtTime(when), title: when.toLocaleString() }));
+  emojify(el);
+  log.append(el);
+  log._last = { at: n.at, s: "\u0000sys", n: "" }; // the next message starts a new group
+}
+// renderHeadExtras' hook: ⏱ next to the channel name, and the message box says so
+function renderTtlHead(s, c) {
+  let el = $("chanTtl");
+  if (!el) {
+    el = mkEl("span", { id: "chanTtl", class: "chan-mode chan-ttl", hidden: true, role: "button", tabindex: "0" });
+    el.onclick = () => { const sv = cur(), ch = curChannel(); if (sv && ch) openChannelSettings(sv, ch.id); };
+    el.onkeydown = (e) => { if (e.key === "Enter") el.onclick(); };
+    $("chanMode").after(el);
+  }
+  const ttl = s && c ? chanTtl(s, c.id) : 0;
+  el.hidden = !ttl;
+  el.textContent = ttl ? "⏱" : "";
+  el.title = ttl ? `Disappearing messages: new messages disappear after ${fmtTtl(ttl)}` : "";
+  const ta = $("text"), base = ta.placeholder.replace(/ · ⏱ .*$/, "");
+  ta.placeholder = ttl && !ta.disabled ? base + " · ⏱ " + fmtLeftShort(ttl * 1000) : base;
+  if (ttl) disNote();
+}
+
+// --- the composers' ⏱: the next message disappears after the time picked (one message, like Signal's
+// per-message timer); "/disappear 1h text" does the same from the keyboard
+const DISAPPEAR_RE = /^\s*\/disappear(?:\s+(\S+))?(?:\s+([\s\S]*))?$/i;
+const DIS_USAGE = "Usage: /disappear 5m|1h|8h|1d|7d your message (it disappears after that time)";
+function parseDur(t) {
+  const m = /^(\d{1,4}(?:\.\d+)?)\s*(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|wks?|weeks?)$/i.exec(String(t || "").trim());
+  if (!m) return 0;
+  const sec = Math.round(parseFloat(m[1]) * { s: 1, m: 60, h: 3600, d: 86400, w: 604800 }[m[2][0].toLowerCase()]);
+  return sec >= (DEMO ? TTL_DEMO : 60) && sec <= PER_MSG_MAX ? sec : 0;
+}
+// "/disappear <time> <text>" → {text, sec}; anything else → {text, sec: 0}
+function disappearCmd(text) {
+  const m = DISAPPEAR_RE.exec(text);
+  if (!m) return { text, sec: 0 };
+  const sec = parseDur(m[1]);
+  if (!sec) throw quietError(DIS_USAGE);
+  return { text: (m[2] || "").trim(), sec };
+}
+const disBtn = (k) => $(k === "thread" ? "tDisappearBtn" : "disappearBtn");
+function disDraw(k) {
+  const ta = $(CMP[k].ta), b = disBtn(k), sec = DIS.next[k];
+  const box = ta && ta.closest(".input-box");
+  if (box) box.classList.toggle("disappear", !!sec || DISAPPEAR_RE.test(ta.value));
+  if (!b) return;
+  b.classList.toggle("on", !!sec);
+  b.setAttribute("aria-pressed", String(!!sec));
+  b.querySelector(".dis-left").textContent = sec ? fmtLeftShort(sec * 1000) : "";
+  b.title = sec ? `Your next message disappears after ${fmtTtl(sec)}. Click to change` : "Send a disappearing message (or type /disappear 1h …)";
+}
+function disMenu(k, b) {
+  const r = b.getBoundingClientRect(), now = DIS.next[k];
+  const pick = (v) => { DIS.next[k] = v; disDraw(k); $(CMP[k].ta).focus(); };
+  openMenu(r.left, r.top - 4, [
+    { title: "Next message disappears after" },
+    ...ttlChoices().map((v) => ({ label: fmtTtl(v), icon: now === v ? "✓" : "⏱", run: () => pick(v) })),
+    now && "-",
+    now && { label: "Don't disappear", icon: "✕", run: () => pick(0) },
+  ]);
+}
+function wireDisappear() {
+  for (const k of ["main", "thread"]) {
+    if (disBtn(k)) continue;
+    const b = mkEl("button", { type: "button", id: k === "thread" ? "tDisappearBtn" : "disappearBtn", class: "icon-btn disappear-btn", "aria-label": "Disappearing message", "aria-pressed": "false" },
+      mkEl("span", { class: "dis-ico", text: "⏱" }), mkEl("span", { class: "dis-left" }));
+    b.onclick = () => disMenu(k, b);
+    $(CMP[k].btn).before(b);
+    $(CMP[k].ta).addEventListener("input", () => disDraw(k));
+    disDraw(k);
+  }
+}
+// demo only: handles for the tests
+if (DEMO) window.hiveDis = { DIS, hiveSweep, demoSweep, expPurge, EXPQ, nowSrv, goneSet, outExp, rowExp, fmtTtl, parseDur, get saved() { return savedMsgs; } };
+
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
 // video embeds, saved messages, the inbox and server-wide search. Hooks into the rest of the app:
@@ -10449,6 +10883,7 @@ function refreshComposer(k) {
   const box = ta.closest(".input-box");
   box.classList.toggle("silent", SILENT_RE.test(ta.value));
   box.classList.toggle("important", IMPORTANT_RE.test(ta.value));
+  disDraw(k); // the ⏱ button and the input's disappearing look
   updatePreview(k);
   hideSlash(k);
 }
@@ -10462,6 +10897,8 @@ function updatePreview(k) {
   btn.title = mdPreview.on ? "Hide the formatting preview" : "Show a formatting preview";
   let text = ta.value.trim();
   if (!editingIn(k)) { const r = slashCommand(text); if (r && r.text != null) text = r.text; else if (r) text = ""; }
+  const dm = DISAPPEAR_RE.exec(text);
+  if (dm) text = (dm[2] || "").trim();
   text = text.replace(SILENT_RE, "").replace(IMPORTANT_RE, "");
   if (!mdPreview.on || !text || $(c.form).hidden) { box.hidden = true; box.textContent = ""; return; }
   const t = mfEl("div", { className: "text" });
@@ -10490,6 +10927,7 @@ const SLASH = [
   { c: "unflip", a: "[text]", d: "Adds ┬─┬ノ( º _ ºノ)", tf: (x) => (x ? x + " " : "") + "┬─┬ノ( º _ ºノ)", empty: true },
   { c: "silent", a: "<message>", d: "Send without notifying anyone", keep: true },
   { c: "important", a: "<message>", d: "Notify everyone, even if they muted this", keep: true },
+  { c: "disappear", a: "<5m|1h|8h|1d|7d> <message>", d: "Send a message that disappears after that time", keep: true },
 ];
 function perLine(x, f) { return x.split("\n").map((l) => (l.trim() ? f(l.trim()) : l)).join("\n"); }
 // what a typed command does: {run} | {text, usage} | null (not a command: send as typed)
@@ -10557,7 +10995,7 @@ function stashDraft(k) {
   if (!ctx) return;
   const st = composeOf(k), ta = $(CMP[k].ta);
   const t = st && st.mode === "edit" ? st.prev || "" : ta.value;
-  const re = st && st.mode === "reply" ? { id: st.id, n: st.n } : null;
+  const re = st && st.mode === "reply" ? { id: st.id, n: st.n, ...(st.x ? { x: st.x } : {}) } : null;
   if (!t.trim() && !re) store.del(draftKey(k, ctx));
   else store.set(draftKey(k, ctx), JSON.stringify({ t: t.slice(0, MAX_LEN), re, at: Date.now() }));
 }
@@ -10569,7 +11007,9 @@ function restoreDraft(k) {
   const d = store.json(draftKey(k, here), null);
   const ta = $(CMP[k].ta);
   ta.value = d && typeof d.t === "string" ? d.t.slice(0, MAX_LEN) : "";
-  const re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone" } : null;
+  let re = d && d.re && typeof d.re.id === "string" && /^\d{1,18}$/.test(d.re.id) ? { mode: "reply", id: d.re.id, n: clean(d.re.n, 30) || "someone", x: Number(d.re.x) || 0 } : null;
+  if (re && replyGone(k === "thread" ? T.s : cur(), re)) re = null; // replying to a message that has disappeared since
+  if (re && re.x) expTrack(re.x);
   if (k === "thread") setThreadCompose(re); else setCompose(re);
   refreshComposer(k);
 }
@@ -10817,6 +11257,7 @@ async function forwardFlow(s, m) {
     let t = m.t || "";
     if (m.poll) t = "📊 " + m.poll.q + "\n" + m.poll.a.map((x) => "- " + x).join("\n"); // a poll goes as text, without the voting
     const payload = { k: "msg", t: t.slice(0, MAX_LEN), fw };
+    if (m.exp) payload.exp = m.exp; // a disappearing message's copy disappears with it
     if (files.length) payload.f = files;
     if (!payload.t.trim() && !files.length) payload.t = "(the attachments couldn't be forwarded)";
     await sendEvent(dst, pick.chId, payload);
@@ -11130,7 +11571,7 @@ const savedMsgs = {
         this.src = "account";
         if (local.length) { store.del(SAVED_LOCAL); this.save(); }
       } catch (e) { console.error(e); if (g === this.gen) { this.items = local; this.src = "local"; } }
-    })().finally(() => { if (this.loading === p) this.loading = null; savedChanged(); });
+    })().finally(() => { if (this.loading === p) this.loading = null; savedExpire([]); savedChanged(); });
     return p;
   },
   reload() { clearTimeout(this.timer); this.loading = null; this.items = []; this.src = ""; this.load(); },
@@ -11156,7 +11597,9 @@ async function toggleSaved(s, m) {
   else {
     const w = whereOf(s, m), c = s.channels.get(w.ch);
     const sealed = await seal(s.key, "hive/saved/" + s.id, { n: m.n, t: snippet(m, 200), cn: c ? c.name : "", tn: w.tn || "" });
-    savedMsgs.items.unshift({ sv: s.id, ch: w.ch, id: m.id, th: w.th || undefined, at: m.at, ts: Date.now(), ...sealed });
+    // x: a disappearing message's expiry, so the entry goes when the message does (even unloaded)
+    savedMsgs.items.unshift({ sv: s.id, ch: w.ch, id: m.id, th: w.th || undefined, at: m.at, ts: Date.now(), ...(m.exp ? { x: m.exp } : {}), ...sealed });
+    if (m.exp) expTrack(m.exp);
     if (savedMsgs.items.length > SAVED_MAX) savedMsgs.items.length = SAVED_MAX;
     toast(account.token ? "Saved. Find it under 🔖" : "Saved in this browser. Sign in to keep saved messages on all your devices");
   }
@@ -11210,7 +11653,7 @@ function inboxItems() {
   };
   for (const s of S.servers.values()) {
     for (const [chId, box] of s.msgs) if (s.channels.has(chId)) scan(s, chId, box, null);
-    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && s.channels.has(t.chId)) scan(s, t.chId, t.box, t);
+    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && !t.gone && s.channels.has(t.chId)) scan(s, t.chId, t.box, t);
   }
   return out.sort((a, b) => (a.m.at < b.m.at ? 1 : -1)).slice(0, 150);
 }
@@ -11345,7 +11788,7 @@ function openSearchPanel(prefill) {
     }
     if (s.thr) for (const t of s.thr.byId.values()) {
       const c = s.channels.get(t.chId);
-      if (t.stub || t.lost || !c) continue;
+      if (t.stub || t.lost || t.gone || !c) continue;
       for (const m of t.box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch: t.chId, c, t });
     }
     hits.sort((a, b) => (a.m.at < b.m.at ? 1 : -1));
@@ -11378,6 +11821,7 @@ function openSearchPanel(prefill) {
 function wireMsgExtras() {
   wrapComposer("main");
   wrapComposer("thread");
+  wireDisappear(); // ⏱ in both composers
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;
   // message links: jump inside the app instead of navigating
@@ -11870,7 +12314,7 @@ async function main() {
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
     try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    catch (err) { if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission|disappear/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
