@@ -1632,6 +1632,17 @@ button.post-tag { cursor: pointer; }
 
 /* friends and direct messages: the Home button, the DM list, the friends page */
 .rail-btn.home-btn { font-size: 22px; font-weight: 400; }
+/* unread DMs as bubbles under the Home button (dmBubbles) */
+.dm-bubbles { display: flex; flex-direction: column; align-items: center; gap: 8px; flex: none; }
+.dm-bubbles[hidden] { display: none; }
+.dm-bubble .dmb-av { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; font-size: 16px; transition: border-radius .15s; }
+.dm-bubble .dmb-av > img { border-radius: inherit; }
+.dm-bubble.dmb-more { font-size: 14px; color: var(--muted); }
+.dm-bubble.dmb-more:hover { background: var(--accent); color: var(--on-accent); }
+.dm-bubble.dmb-in { animation: dmb-in var(--m-in-big) var(--m-ease); }
+.dm-bubble.dmb-out { animation: dmb-out var(--m-in-big) var(--m-ease-in) forwards; pointer-events: none; overflow: hidden; }
+@keyframes dmb-in { from { opacity: 0; scale: .4; } }
+@keyframes dmb-out { to { opacity: 0; scale: .4; height: 0; margin-bottom: -8px; } }
 .av-wrap { position: relative; display: inline-grid; flex: none; }
 .st-dot { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 50%; border: 3px solid var(--side); background: var(--muted); box-sizing: border-box; }
 .st-dot.online { background: var(--ok); }

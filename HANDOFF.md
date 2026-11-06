@@ -130,6 +130,32 @@ messages" section of app.js (before "guest mode"), plus one-line hooks marked "(
   missed unblk → cleared by the epoch on reload, the hide-only dialog text. Not tested: real Supabase, mutual blocks.
   Changed existing functions: composerBlock, handleRowInner (one line each), demoServerRpc (new case).
 
+## DM bubbles and emoji names (branch `dmbubbles`, not merged, not pushed)
+
+From #improvements.
+
+- **Unread DMs as bubbles** under the Home button, like Discord. `dmBubbles()` (called from `homeRailBtn`, so on every
+  renderRail / homeSoon) keeps `#dmBubbles` in sync and reuses the elements. JS creates it after `#homeBtn`, so index.html
+  is unchanged. `dmBubbleList` = `dmList()` with unread; muted ones only with a mention (`mentionsOf`). At most `DMB_MAX` = 5,
+  then "+N", which opens Home. Bubbles that go shrink away (`dmBubbleOut`, CSS `dmb-in` / `dmb-out`; with reduced motion
+  they go at once). Right-click / long-press: `dmBubbleMenu` via `homeContextAt`. It has Mark as read (`dmMarkRead`: read
+  marker + markRead), Mute/Unmute, Close conversation / Leave group, and More… (dmMenu).
+- **Emoji :name: on hover.** `emojiHover` (document pointerover, capture) sets the title on message emoji, reaction chips
+  (":+1: — reacted by A, B"), picker buttons and the menu's quick reactions. `emojiCodeOf` maps an emoji to its first
+  shortcode, ignoring FE0F and skin tones. The shortcode data loads on the first emoji hover. Native emoji in message text
+  are now wrapped in `<span class="emo">` (`emojify(root, pack, wrap)`; only renderMessage passes wrap).
+- Changed existing functions: emojify, renderMessage (reaction chip data + wrap), openMenu (quick-reaction `data-e`),
+  homeRailBtn, homeContextAt.
+- Demo-tested (alice/bob/carol, own port):
+  - Bubbles: a bubble shows for a DM, clicking opens the DM and the bubble goes, two DMs reorder newest first. Mark as read
+    stays read after a reload. Muting hides the bubble, an @mention brings it back, unmute works, blocking removes it.
+    5 group DMs show "+1". Also checked: reload, phone width (72px rail, no overflow), dark colours, reduced motion.
+  - Emoji names: titles for native emoji and Twemoji images, skin tones (👍🏽 → :+1:), jumbo messages, reaction chip, picker,
+    quick reactions.
+- Not checked by eye: the browser pane was too small for screenshots. Also not tested: group pictures (no test group had
+  one) and touch long-press.
+- Pre-existing, left alone: the Home badge still counts unread messages in a blocked person's DM.
+
 ## Unfinished work (pushed as branches, not merged)
 
 | Branch | What | State |
