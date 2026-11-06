@@ -1556,3 +1556,17 @@ button.post-tag { cursor: pointer; }
   .post-list, .post-grid, .post-bar, .post-filter { padding-left: 8px; padding-right: 8px; }
   .post-grid { grid-template-columns: repeat(2, 1fr); }
 }
+.nsfw-gate { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 48px 16px; max-width: 460px; margin: 0 auto; }
+.nsfw-gate .nsfw-ico { font-size: 48px; }
+.nsfw-gate h2 { margin: 0; }
+.chan-guide { border: 1px solid var(--line); border-radius: 10px; background: var(--panel); margin: 8px 16px; padding: 6px 12px; font-size: 14px; }
+.chan-guide.banner { margin: 6px 12px 0; max-height: 40vh; overflow: auto; }
+.chan-guide summary { cursor: pointer; font-weight: 600; }
+.chan-guide .guide-body { padding: 6px 0 2px; overflow-wrap: anywhere; }
+.info-name { margin: 0 0 4px; }
+.info-topic { margin: 0 0 8px; color: var(--muted); }
+.info-desc { margin: 0 0 10px; font-size: 14px; overflow-wrap: anywhere; }
+.info-lines { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: 14px; }
+.info-line { display: flex; justify-content: space-between; gap: 12px; }
+.info-line > span:last-child { text-align: right; overflow-wrap: anywhere; }
+@media (max-width: 680px) { .chan-guide.banner { margin: 4px 6px 0; } }

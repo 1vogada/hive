@@ -3250,11 +3250,12 @@ function inviteFrom(text) {
   try { return unb64u(I).length === 32 ? I : null; } catch { return null; }
 }
 // exp: seconds (0 = never), max: uses (0 = no limit). Returns the link.
-async function createInvite(s, exp, max) {
+async function createInvite(s, exp, max, chId = null) {
   if (locked(s)) throw new Error("You don't have this server's current key");
   const I = crypto.getRandomValues(new Uint8Array(32)), G = crypto.getRandomValues(new Uint8Array(32));
   const ik = await inviteKeys(I), lob = await lobbyKeys(G);
-  const blob = await seal(ik.key, "hive/invite/" + ik.id, { v: 1, pid: s.pid, g: b64u(G), n: s.name, o: s.g.owner });
+  // ch: a channel invite, opens that channel once in (channel features; older apps ignore it)
+  const blob = await seal(ik.key, "hive/invite/" + ik.id, { v: 1, pid: s.pid, g: b64u(G), n: s.name, o: s.g.owner, ...(chId ? { ch: chId } : {}) });
   await withWrite(s, async (wt) => serverRpc("hive_invite_create", {
     p_server: s.pid, p_token: wt, p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: await tokenHash(lob.token),
     p_revoke_hash: await tokenHash(ik.revoke), p_expires_in: exp || null, p_max_uses: max || null,
@@ -3465,7 +3466,7 @@ async function joinInvite(I) {
   if (!b || b.pid !== res.server || !B64K.test(b.g || "")) return toast("This invite is damaged");
   const known = [...S.servers.values()].find((x) => x.pid === b.pid);
   if (known && !locked(known)) { toast(`You're already in ${known.name}`); return openServer(known.id); }
-  const j = { pid: b.pid, g: b.g, inv: ik.id, n: clean(b.n, 60) || "Server", at: Date.now() };
+  const j = { pid: b.pid, g: b.g, inv: ik.id, n: clean(b.n, 60) || "Server", at: Date.now(), ...(typeof b.ch === "string" && /^[A-Za-z0-9_-]{8,40}$/.test(b.ch) ? { ch: b.ch } : {}) };
   savePendingJoins([...pendingJoins().filter((x) => x.pid !== j.pid), j]);
   await startJoin(j, true);
 }
@@ -3518,6 +3519,7 @@ async function finishJoin(st, secret) {
   if (dlg && dlg.open) dlg.close();
   await joinSecret(secret, true);
   toast(`You're in ${st.j.n}!`);
+  if (st.j.ch) { const sv = [...S.servers.values()].find((x) => x.secret === secret); if (sv && sv.channels.has(st.j.ch)) openServer(sv.id, st.j.ch); } // a channel invite
 }
 function stopJoin(pid) {
   const st = JOINS.get(pid);
@@ -4169,6 +4171,12 @@ function chanExtraWhy(s, g, actor, m) {
   if ("type" in m && !CH_TYPES[m.type]) return "bad channel type";
   if ("tags" in m && !normTags(m.tags)) return "bad tags";
   if ("fsort" in m && m.fsort !== "latest" && m.fsort !== "created") return "bad sort order";
+  if ("nsfw" in m && typeof m.nsfw !== "boolean") return "bad age restriction";
+  if ("icon" in m && m.icon !== null && (typeof m.icon !== "string" || oneEmoji(m.icon) !== m.icon)) return "bad icon";
+  if ("arch" in m && !ARCH_STEPS.includes(m.arch)) return "bad auto-archive";
+  if ("notif" in m && m.notif !== null && !["all", "mentions", "none"].includes(m.notif)) return "bad notification level";
+  if ("desc" in m && (typeof m.desc !== "string" || m.desc.length > 1000)) return "bad description";
+  if ("guide" in m && (typeof m.guide !== "string" || m.guide.length > 2000)) return "bad guidelines";
   return null;
 }
 // ...and how they change the channel (g.chans entry)
@@ -4179,6 +4187,12 @@ function chanExtraPatch(m, patch) {
   if ("type" in m) patch.type = m.type;
   if ("tags" in m) patch.tags = normTags(m.tags);
   if ("fsort" in m) patch.fsort = m.fsort;
+  if ("nsfw" in m) patch.nsfw = m.nsfw;
+  if ("icon" in m) patch.icon = m.icon || null;
+  if ("arch" in m) patch.arch = m.arch;
+  if ("notif" in m) patch.notif = m.notif || null;
+  if ("desc" in m) patch.desc = m.desc.replace(/\r/g, "").trim();
+  if ("guide" in m) patch.guide = m.guide.replace(/\r/g, "").trim();
 }
 // ...and the audit log's words for them
 function chanExtraDesc(s, m) {
@@ -4189,6 +4203,12 @@ function chanExtraDesc(s, m) {
   if ("type" in m && CH_TYPES[m.type]) out.push(`a ${CH_TYPES[m.type].label.toLowerCase()} channel`);
   if ("tags" in m) { const t = normTags(m.tags) || []; out.push(t.length ? `tags ${t.map((x) => x.n).join(", ")}` : "no tags"); }
   if ("fsort" in m) out.push(m.fsort === "created" ? "posts sorted by creation" : "posts sorted by latest activity");
+  if ("nsfw" in m) out.push(m.nsfw ? "age-restricted" : "not age-restricted");
+  if ("icon" in m) out.push(m.icon ? `icon ${m.icon}` : "no icon");
+  if ("arch" in m) out.push(m.arch ? `threads archived after ${archLabel(m.arch)} without messages` : "threads never archived");
+  if ("notif" in m) out.push(m.notif ? `default notifications: ${m.notif === "all" ? "all messages" : m.notif === "mentions" ? "only @mentions" : "nothing"}` : "default notifications: the server's");
+  if ("desc" in m) out.push(m.desc ? "a new description" : "no description");
+  if ("guide" in m) out.push(m.guide ? "new guidelines" : "no guidelines");
   return out;
 }
 
@@ -4449,7 +4469,8 @@ function chAccessTab(s, el, c) {
     mkEl("p", { class: "muted small", text: "Only members whose highest role is this one or above can see the channel, whatever else they're allowed." }),
     manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change this." }),
     mkEl("details", {}, mkEl("summary", { text: `Can see it now: ${seeing.length} member${seeing.length === 1 ? "" : "s"}` }),
-      mkEl("p", { class: "muted", text: seeing.map((m) => dispName(s, m.uid, m.name)).join(", ") || "nobody" }))));
+      mkEl("p", { class: "muted", text: seeing.map((m) => dispName(s, m.uid, m.name)).join(", ") || "nobody" }))),
+    postRoleCard(s, c));
 }
 // what the Access tab says about a protected server's channel key
 function ckNote(s, c) {
@@ -4568,8 +4589,32 @@ function chOptionCards(s, c, cs, manage, field, sel, cards) {
     manage && mkEl("button", { type: "button", text: "+ Add tag", onclick: () => { if (rows.children.length < 20) tagRow(); } })));
   chOptionCards2(s, c, cs, manage, field, sel, cards);
 }
-// (and the channel options below)
-function chOptionCards2(s, c, cs, manage, field, sel, cards) {}
+// (and the channel options)
+function chOptionCards2(s, c, cs, manage, field, sel, cards) {
+  const icon = mkEl("input", { value: cs.icon || "", maxLength: 16, placeholder: "#", disabled: !manage, class: "tag-emoji", "aria-label": "Channel icon" });
+  field("icon", cs.icon || null, () => oneEmoji(icon.value.trim()) || null);
+  const nsfw = mkEl("input", { type: "checkbox", checked: !!cs.nsfw, disabled: !manage });
+  field("nsfw", !!cs.nsfw, () => nsfw.checked);
+  const arch = sel("Auto-archive", ARCH_STEPS.map((v) => [v, v ? archLabel(v) : "Never"]), cs.arch || 0);
+  field("arch", cs.arch || 0, () => Number(arch.value));
+  const notif = sel("Default notifications", [["", "The server's default"], ["all", "All messages"], ["mentions", "Only @mentions"], ["none", "Nothing"]], cs.notif || "");
+  field("notif", cs.notif || null, () => notif.value || null);
+  const desc = mkEl("textarea", { value: cs.desc || "", maxLength: 1000, rows: 3, disabled: !manage, placeholder: "Longer than the topic: what goes here, links, who to ask (shown in Channel info ℹ)", "aria-label": "Description" });
+  desc.value = cs.desc || "";
+  field("desc", cs.desc || "", () => desc.value.replace(/\r/g, "").trim());
+  const guide = mkEl("textarea", { value: cs.guide || "", maxLength: 2000, rows: 4, disabled: !manage, placeholder: "Pinned above the messages (and the new-post form). Formatting works.", "aria-label": "Guidelines" });
+  guide.value = cs.guide || "";
+  field("guide", cs.guide || "", () => guide.value.replace(/\r/g, "").trim());
+  cards.push(srvCard("⚙ Channel options",
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Icon (an emoji instead of #)" }), icon),
+    mkEl("label", { class: "check" }, nsfw, mkEl("span", {}, mkEl("b", { text: "🔞 Age-restricted channel" }), mkEl("br"), mkEl("small", { class: "muted", text: "Everyone clicks through a warning the first time they open it." }))),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Archive threads after no messages for" }), arch),
+    mkEl("p", { class: "muted small", text: "Archived threads are closed (Manage threads or whoever started one can reopen it) and listed at the bottom." }),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Default notifications" }), notif),
+    mkEl("p", { class: "muted small", text: "For people who haven't picked a level for this channel themselves." }),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Guidelines" }), guide)));
+}
 
 // --- forum and media channels
 // channel-settings {type: "text"|"forum"|"media", tags: [{id, n, e}], fsort: "latest"|"created"} (and
@@ -4628,7 +4673,7 @@ function renderPosts(s, c, log, box, top) {
     const chip = (id, label) => mkEl("button", { type: "button", class: "post-tag" + (v.tag === id ? " on" : ""), "aria-pressed": String(v.tag === id), text: label, onclick: () => { v.tag = v.tag === id ? null : id; renderLog({ keep: true }); } });
     chips.append(chip(null, "All"), ...tags.map((x) => chip(x.id, (x.e ? x.e + " " : "") + x.n)));
   }
-  log.append(...[head, chanGuideEl(s, c), bar, chips].filter(Boolean));
+  log.append(head, bar, chips);
   let posts = threadsIn(s, c.id).filter((t) => !v.tag || (t.tags || []).includes(v.tag));
   if (type === "media") posts = posts.filter((t) => mediaOf(box.byId.get(t.ref)));
   const when = (t) => (v.sort === "created" ? t.at : threadLastAt(t));
@@ -4722,8 +4767,15 @@ function newPostDialog(s, c) {
   dlg.showModal();
   title.focus();
 }
-// the thread panel of a forum post: a 🏷 button to change its tags (whoever may rename it)
+// the thread panel: archived threads say so (and reopen); a forum post's 🏷 button changes its tags
+// (whoever may rename it)
 function postThreadHead(s, t) {
+  const arch = threadArchived(s, t), c = chanOf(s.g, t.chId) || {};
+  const sp = $("tClosed").querySelector("span");
+  if (sp) sp.textContent = arch ? `🗄 Archived: no messages for ${archLabel(c.arch)}` : "🔒 This thread is closed";
+  if (arch) { $("threadClosedTag").hidden = false; $("threadClosedTag").textContent = "archived"; $("tReopen").hidden = !canCloseThread(s, t, s.me); $("threadCloseBtn").hidden = true; }
+  else $("threadClosedTag").textContent = "closed";
+  emojify($("tClosed"));
   let b = $("threadTags");
   if (!b) { b = mkEl("button", { type: "button", id: "threadTags", class: "icon-btn", title: "Tags", "aria-label": "Change the tags" , text: "🏷" }); $("threadRename").after(b); }
   const tags = tagsOf(s, t.chId);
@@ -4736,10 +4788,160 @@ function postThreadHead(s, t) {
     } }))]);
   };
 }
-// guidelines shown above a channel's messages and in the new-post form (see channel options)
-function chanGuideEl(s, c) { return null; }
-// archived threads (see channel options)
-function threadArchived(s, t) { return false; }
+// --- channel options: NSFW, icon, auto-archive, default notifications, description, guidelines
+// channel-settings {nsfw: bool, icon: one emoji | null, arch: seconds (ARCH_STEPS, 0 = never),
+//   notif: "all"|"mentions"|"none"|null, desc: text (1000), guide: text (2000)}
+const ARCH_STEPS = [0, 3600, 86400, 259200, 604800];
+const archLabel = (sec) => ({ 3600: "1 hour", 86400: "24 hours", 259200: "3 days", 604800: "1 week" })[sec] || "never";
+// a thread with no message (or reopen) for longer than its channel's auto-archive: archived, i.e. closed
+// (Manage threads or its starter reopen it; reopening counts as activity)
+function threadArchived(s, t) {
+  const c = s && s.g ? chanOf(s.g, t.chId) : null;
+  if (!c || !c.arch || t.closed) return false;
+  const last = [threadLastAt(t), t.reopenAt || ""].sort().pop();
+  return !!last && Date.now() + CLOCK.off - Date.parse(last) > c.arch * 1000;
+}
+// age-restricted: a click-through once per channel (this browser)
+const nsfwKey = (s, chId) => "hive-nsfw-ok-" + s.id + "-" + chId;
+const nsfwBlocked = (s, c) => !!(s && s.g && c && (chanOf(s.g, c.id) || {}).nsfw && !store.get(nsfwKey(s, c.id)));
+function renderNsfwGate(s, c, log) {
+  log.append(mkEl("div", { class: "nsfw-gate" },
+    mkEl("div", { class: "nsfw-ico", text: "🔞" }),
+    mkEl("h2", { text: "Age-restricted channel" }),
+    mkEl("p", { text: `#${c.name} may contain content that isn't suitable for everyone. You must be 18 or older to continue.` }),
+    mkEl("div", { class: "row" },
+      mkEl("button", { type: "button", class: "ghost", text: "Go back", onclick: () => { const o = sideGroups(s).flatMap((g) => g.chs).find((x) => x !== c.id && !nsfwBlocked(s, s.channels.get(x))); if (o) openChannel(s, o); } }),
+      mkEl("button", { type: "button", class: "primary", text: "Continue", onclick: () => { store.set(nsfwKey(s, c.id), "1"); renderHead(); renderLog(); loadChannel(s, c.id).then(() => { if (curChannel() === c) renderLog(); }); } }))));
+  emojify(log);
+}
+// a channel's default notification level (the person's own choice for the channel wins; a muted server stays muted)
+function chanDefaultLevel(s, chId) {
+  const n = s && s.g ? (chanOf(s.g, chId) || {}).notif : null;
+  return n && !muted.server(s.id) ? n : null;
+}
+// the guidelines, pinned above the channel's messages (folded away per channel until they change)
+function chanGuideEl(s, c, banner = false) {
+  const t = s && s.g ? (chanOf(s.g, c.id) || {}).guide : "";
+  if (!t) return null;
+  const k = "hive-guide-closed-" + c.id, sig = String(t.length) + t.slice(0, 40);
+  const d = mkEl("details", { class: "chan-guide" + (banner ? " banner" : "") }, mkEl("summary", { text: "📜 Channel guidelines" }));
+  const body = mkEl("div", { class: "guide-body" });
+  fillText(body, t);
+  d.append(body);
+  d.open = !banner || store.get(k) !== sig;
+  if (banner) d.ontoggle = () => { if (d.open) store.del(k); else store.set(k, sig); };
+  emojify(d);
+  return d;
+}
+// renderHeadExtras' hook: the guidelines banner, the ℹ button
+function chanHeadExtras(s, c) {
+  let g = $("chanGuide");
+  const wrap = $("log").parentElement;
+  const el = c && s && !nsfwBlocked(s, c) ? chanGuideEl(s, c, true) : null;
+  if (g && (!el || g.dataset.key !== c.id + "|" + el.textContent)) { g.remove(); g = null; }
+  if (el && !g) { el.id = "chanGuide"; el.dataset.key = c.id + "|" + el.textContent; wrap.before(el); }
+  let b = $("chanInfoBtn");
+  if (!b) { b = mkEl("button", { type: "button", class: "icon-btn hide-sm", id: "chanInfoBtn", title: "Channel info", "aria-label": "Channel info", text: "ℹ️", onclick: () => openChanInfo() }); $("threadsBtn").before(b); emojify(b); }
+  b.hidden = !c;
+  const p = $("mfPanel");
+  if (p && p.dataset.kind === "info") drawChanInfo(p);
+}
+// the ℹ panel: everything about the channel in one place
+function openChanInfo() {
+  const p = openPanel("info", "Channel info", $("chanInfoBtn"));
+  if (p) drawChanInfo(p);
+}
+function drawChanInfo(p) {
+  const s = cur(), c = curChannel(), body = p._body;
+  body.textContent = "";
+  if (!s || !c) return;
+  const g = s.g, x = chanOf(g, c.id) || {}, made = (s.metaLog || []).find((e) => e.m.k === "channel" && e.m.id === c.id);
+  const line = (k, v) => v ? mkEl("div", { class: "info-line" }, mkEl("span", { class: "muted", text: k }), mkEl("span", { text: v })) : null;
+  const priv = g.secured && chanPrivate(g, c.id), cur0 = g.prot ? ckCur(g, c.id) : null;
+  const seeing = g.secured ? rosterAll(s).filter((m) => canSee(s, c.id, m.uid)).length : null;
+  const desc = mkEl("div", { class: "info-desc" });
+  if (x.desc) fillText(desc, x.desc);
+  body.append(mkEl("div", { class: "info-box" },
+    mkEl("h3", { class: "info-name", text: `${chanIcon(s, c)} ${c.name}` }),
+    c.topic ? mkEl("p", { class: "info-topic", text: c.topic }) : null,
+    x.desc ? desc : null,
+    mkEl("div", { class: "info-lines" },
+      line("Type", c.plain ? "🔓 Not encrypted (Claude can read it)" : x.ann ? "📢 Announcement" : `${(CH_TYPES[x.type] || CH_TYPES.text).icon} ${(CH_TYPES[x.type] || CH_TYPES.text).label}`),
+      line("Who can see it", priv ? `🔒 Private · ${seeing} member${seeing === 1 ? "" : "s"}${g.prot && !c.plain ? (cur0 ? " · own key" : "") : " · hidden, not secret"}` : "Everyone"),
+      line("Slowmode", x.slow ? fmtSlow(x.slow) + (x.tslow ? ` · threads ${fmtSlow(x.tslow)}` : "") : x.tslow ? `threads ${fmtSlow(x.tslow)}` : ""),
+      line("Age-restricted", x.nsfw ? "🔞 Yes" : ""),
+      line("Threads archived after", x.arch ? archLabel(x.arch) : ""),
+      line("Default notifications", x.notif ? { all: "All messages", mentions: "Only @mentions", none: "Nothing" }[x.notif] : ""),
+      line("Pinned", boxFor(s, c.id).pins.size ? String(boxFor(s, c.id).pins.size) : ""),
+      line("Threads", threadsIn(s, c.id).length ? String(threadsIn(s, c.id).length) : ""),
+      line("Created", made ? `${fmtWhen(made.at)}${made.ver && made.ver.ok ? " by " + nameOf(s, made.ver.uid) : ""}` : "")),
+    chanGuideEl(s, c),
+    mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: "⚙ Channel settings", onclick: () => openChannelSettings(s, c.id) }))));
+  emojify(body);
+}
+// Clone channel (Manage channels): a new channel with the same type, category, settings and
+// permission overrides; no messages, threads, pins or keys. Overrides first (roles and members, then
+// @everyone), so whoever clones a private channel keeps seeing the clone.
+async function cloneChannelFlow(s, chId) {
+  const c = s.channels.get(chId);
+  if (!c || !iCan(s, P.MANAGE_CHANNELS, chId)) return;
+  const name = await ask({ title: `Clone #${c.name}`, hint: "Same settings and permissions, no messages.", value: (c.name + "-copy").slice(0, 40), ok: "Clone", max: 40 });
+  if (name === null || !clean(name, 40)) return;
+  const id = rand(12), x = chanOf(s.g, chId) || { ow: { r: new Map(), m: new Map() } };
+  let skipped = 0;
+  try {
+    const meta = { k: "channel", id, name: channelSlug(name) };
+    if (c.plain) meta.plain = true;
+    if (x.ann) meta.ann = true;
+    if (x.type && x.type !== "text") meta.type = x.type;
+    if (c.mode && c.mode !== "normal") meta.mode = c.mode;
+    if (catOf(s, chId)) meta.cat = catOf(s, chId);
+    await sendMeta(s, meta);
+    if (!s.channels.has(id)) return toast("Not allowed: the channel wasn't made");
+    if (c.topic) await sendMeta(s, { k: "topic", id, topic: c.topic });
+    const ows = [...[...x.ow.m].map(([tid, o]) => ["m", tid, o]), ...[...x.ow.r].filter(([tid]) => tid !== "everyone").map(([tid, o]) => ["r", tid, o]), ...(x.ow.r.has("everyone") ? [["r", "everyone", x.ow.r.get("everyone")]] : [])];
+    for (const [t, tid, o] of ows) {
+      await sendMeta(s, { k: "channel-perms", id, t, tid, a: o[0], d: o[1] });
+      const now = (chanOf(s.g, id) || { ow: { r: new Map(), m: new Map() } }).ow[t].get(tid) || [0, 0];
+      if (now[0] !== o[0] || now[1] !== o[1]) skipped++;
+    }
+    const patch = {}; // every setting the channel has (also ones added later), minus the overrides
+    for (const [k, v] of Object.entries(x)) if (k !== "ow" && v != null && v !== false && !(Array.isArray(v) && !v.length) && v !== 0) patch[k] = v;
+    delete patch.ann; delete patch.type; // came with the channel
+    if (Object.keys(patch).length) {
+      await sendMeta(s, { k: "channel-settings", id, ...patch });
+      const now = chanOf(s.g, id) || {};
+      if (Object.keys(patch).some((k) => canon(now[k] ?? null) !== canon(patch[k]))) skipped++;
+    }
+    toast(skipped ? `#${channelSlug(name)} made, but some settings weren't allowed` : `#${channelSlug(name)} made`);
+    if (S.current === s.id) openChannel(s, id);
+  } catch (e) { console.error(e); toast("Couldn't clone the channel"); }
+}
+// Access tab: "posting requires a role", a shortcut for two overrides (@everyone: no Send messages;
+// that role: Send messages)
+function postRoleCard(s, c) {
+  const g = s.g, manage = iCan(s, P.MANAGE_CHANNELS, c.id), owner = isOwner(s), top = topPos(g, s.me), SEND = P.SEND;
+  const ow = (chanOf(g, c.id) || { ow: { r: new Map() } }).ow, ev = ow.r.get("everyone") || [0, 0];
+  const locked0 = !!(ev[1] & SEND), allowed = g.roleOrder.filter((rid) => ((ow.r.get(rid) || [0, 0])[0] & SEND));
+  const pick = mkEl("select", { disabled: !manage, "aria-label": "Role that can post" }, g.roleOrder.filter((rid) => owner || rolePos(g, rid) < top).map((rid) => mkEl("option", { value: rid, text: g.roles.get(rid).name })));
+  const set = async (rid) => {
+    try {
+      if (rid) { const o = ow.r.get(rid) || [0, 0]; await sendMeta(s, { k: "channel-perms", id: c.id, t: "r", tid: rid, a: o[0] | SEND, d: o[1] & ~SEND }); }
+      await sendMeta(s, { k: "channel-perms", id: c.id, t: "r", tid: "everyone", a: ev[0] & ~SEND, d: rid ? ev[1] | SEND : ev[1] & ~SEND });
+      toast(rid ? `Only ${g.roles.get(rid).name} (and whoever else is allowed) can post now` : "Everyone can post again");
+    } catch (e) { console.error(e); toast("Couldn't save"); }
+    renderChannelSettings();
+  };
+  return srvCard("✍ Who can post",
+    mkEl("p", { class: "muted small", text: locked0 ? `Posting needs a role here${allowed.length ? ": " + allowed.map((r) => g.roles.get(r).name).join(", ") : ""}.` : "Everyone who can see the channel can post (unless their roles say otherwise)." }),
+    g.roleOrder.length ? mkEl("div", { class: "row" }, pick, mkEl("button", { type: "button", disabled: !manage, text: "Posting requires this role", onclick: () => set(pick.value) })) : mkEl("p", { class: "muted small", text: "Make a role first (Server settings → Roles)." }),
+    locked0 && mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "ghost", disabled: !manage, text: "Let everyone post again", onclick: () => set(null) })));
+}
+// channel invites (protected servers): an invite whose link opens that channel after joining
+async function channelInvite(s, chId) {
+  try { copy(await createInvite(s, 604800, 0, chId), `Invite link to #${s.channels.get(chId).name} copied: it works for 7 days`); }
+  catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
+}
 
 // Overview: protected or not, and the way there
 function protCard(s) {
@@ -6609,6 +6811,7 @@ function channelRow(s, chId) {
   const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
   li.append(h, n);
   if (s.g && chanPrivate(s.g, chId)) li.append(mkEl("span", { class: "ch-lock", text: "🔒", title: s.g.prot && !c.plain ? "Private channel" : "Private channel (hidden, not secret: protect the server to make it truly private)" }));
+  if (s.g && (chanOf(s.g, chId) || {}).nsfw) li.append(mkEl("span", { class: "ch-lock", text: "🔞", title: "Age-restricted" }));
   channelRowExtras(s, chId, li, unread); // notification type icon, new-in-a-thread dot
   if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
   const g = document.createElement("button");
@@ -6926,6 +7129,7 @@ function renderLog({ keep = false } = {}) {
   if (!s) return;
   const c = curChannel();
   const box = c ? boxFor(s, s.current) : null;
+  if (c && nsfwBlocked(s, c)) return renderNsfwGate(s, c, log); // age-restricted, not clicked through yet (channel features)
   if (c && isPostChan(s, c.id)) return renderPosts(s, c, log, box, keep ? prevTop : 0); // forum / media channel (channel features)
   if (box && box.more) {
     const b = document.createElement("button");
@@ -7280,7 +7484,7 @@ async function openChannel(s, chId) {
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping();
   renderLog();
-  await loadChannel(s, chId);
+  if (!nsfwBlocked(s, s.channels.get(chId))) await loadChannel(s, chId); // (age-restricted: after the click-through)
   if (S.current === s.id && s.current === chId) {
     renderLog(); renderHead();
     const line = $("log").querySelector(".new-line");
@@ -7822,6 +8026,9 @@ function channelMenu(s, chId, x, y) {
     mc && steps.down && { label: "Move down", icon: "↓", run: () => placeChannel(s, chId, steps.down) },
     mc && s.cats.size && { label: "Move to category…", icon: "▤", run: () => moveToCategoryMenu(s, chId, x, y) },
     { label: "Channel settings", icon: "⚙", run: () => openChannelSettings(s, chId) },
+    { label: "Channel info", icon: "ℹ️", run: async () => { if (S.current !== s.id || s.current !== chId) await openServer(s.id, chId); if (curChannel() && curChannel().id === chId) openChanInfo(); } }, // (channel features)
+    mc && { label: "Clone channel", icon: "⧉", run: () => cloneChannelFlow(s, chId) },
+    s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { label: "Invite to this channel", icon: "🔗", run: () => channelInvite(s, chId) },
     mc && { label: c.topic ? "Change topic" : "Set topic", icon: "💬", run: () => setTopic(s, chId) },
     mc && { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
     mc && { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
@@ -8327,7 +8534,8 @@ function channelRowExtras(s, chId, li, unread) {
   }
 }
 function renderHeadExtras(s, c) {
-  if (c && isPostChan(s, c.id)) $("composer").hidden = true; // forum / media: "New post" instead (channel features)
+  if (c && (isPostChan(s, c.id) || nsfwBlocked(s, c))) $("composer").hidden = true; // forum / media: "New post" instead; age gate (channel features)
+  chanHeadExtras(s, c); // guidelines, the ℹ button (channel features)
   const mode = c ? channelMode(s, c.id) : "normal";
   const el = $("chanMode");
   el.hidden = mode === "normal";
@@ -8366,7 +8574,7 @@ function canRenameThread(s, t, senderId) { return THREADS_OPEN_TO_ALL || (!!t &&
 function canCloseThread(s, t, senderId) { return canRenameThread(s, t, senderId); }
 // closed threads: only for Manage threads (blocked in the UI; not enforced on receive, a later close
 // would hide messages written while it was open)
-function canPostInThread(s, t, senderId) { return !!t && (!t.closed || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS))) && can(s, senderId, P.SEND, t.chId); }
+function canPostInThread(s, t, senderId) { return !!t && ((!t.closed && !threadArchived(s, t)) || (securedAt(s) && can(s, senderId, P.MANAGE_THREADS))) && can(s, senderId, P.SEND, t.chId); } // (archived: closed too, channel features)
 
 function thr(s) {
   if (!s.thr) s.thr = { byId: new Map(), byRef: new Map(), rooms: new Map(), early: new Map(), init: null, catching: false };
@@ -8572,6 +8780,7 @@ function applyThreadFx(s, t, f) {
   } else if (f.k === "thread-state") {
     if (f.at < t.stateAt || !canCloseThread(s, t, f.s)) return;
     t.closed = f.closed; t.stateAt = f.at;
+    if (!f.closed) t.reopenAt = f.at; // reopening un-archives (channel features)
   } else if (f.k === "thread-tags") { // a forum post's tags (channel features): like a rename
     if (f.at < t.tagsAt || !canRenameThread(s, t, f.s)) return;
     t.tags = f.tags; t.tagsAt = f.at;
@@ -8716,7 +8925,7 @@ async function renameThreadFlow(s, t) {
   sendEvent(s, t.chId, { k: "thread-name", id: t.id, name }).catch(() => toast("Couldn't rename"));
 }
 function setThreadClosed(s, t, closed) {
-  if (!t || !canCloseThread(s, t, s.me) || t.closed === closed) return;
+  if (!t || !canCloseThread(s, t, s.me) || (t.closed === closed && (closed || !threadArchived(s, t)))) return; // (reopen an archived one: channel features)
   sendEvent(s, t.chId, { k: "thread-state", id: t.id, closed })
     .then(() => toast(closed ? "Thread closed. People can still read it" : "Thread reopened"))
     .catch(() => toast("Couldn't change the thread"));
@@ -8791,18 +9000,19 @@ function threadsMenu() {
   const list = threadsIn(s, c.id);
   if (!list.length) return openMenu(r.left, r.bottom + 4, [{ title: `Threads in #${c.name}` }, { label: "No threads yet. Hover a message → 🧵 to start one", icon: "🧵", run: () => {} }]);
   const recent = (a, b) => (threadLastAt(a) < threadLastAt(b) ? 1 : -1);
-  const open = list.filter((t) => !t.closed).sort(recent), closed = list.filter((t) => t.closed).sort(recent);
+  const shut = (t) => t.closed || threadArchived(s, t); // archived ones go with the closed ones (channel features)
+  const open = list.filter((t) => !shut(t)).sort(recent), closed = list.filter(shut).sort(recent);
   const item = (t) => {
     if (!t.box.loaded) loadThread(s, t);
     const n = threadCount(t);
     const bits = [t.name, t.box.loaded ? `${n}${t.box.more ? "+" : ""} msg` : "", fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""];
-    return { label: bits.filter(Boolean).join(" · "), icon: t.closed ? "🔒" : "🧵", run: () => openThread(s, t.id) };
+    return { label: bits.filter(Boolean).join(" · "), icon: t.closed ? "🔒" : threadArchived(s, t) ? "🗄" : "🧵", run: () => openThread(s, t.id) };
   };
   openMenu(r.left, r.bottom + 4, [
     { title: `Threads in #${c.name}` },
     ...open.map(item),
     closed.length && "-",
-    closed.length && { title: "Closed" },
+    closed.length && { title: "Closed and archived" },
     ...closed.map(item),
   ]);
 }
@@ -8827,7 +9037,7 @@ function renderThreadHead() {
   cb.textContent = t.closed ? "↺ Reopen" : "🔒 Close";
   cb.title = t.closed ? "Reopen this thread" : "Close this thread (people can still read it)";
   $("threadRename").hidden = !canRenameThread(s, t, s.me);
-  postThreadHead(s, t); // a forum post's tags (channel features)
+  postThreadHead(s, t); // a forum post's tags, archived threads (channel features)
   const canPost = canPostInThread(s, t, s.me);
   if (!canPost) setThreadCompose(null);
   $("tComposer").hidden = !canPost;
@@ -9541,7 +9751,7 @@ function channelOverride(chId) {
   const l = prefs.notif.c[chId];
   return l === "all" || l === "mentions" ? l : null; // a stored "none" without the flag was unmuted elsewhere
 }
-function notifLevel(s, chId) { return channelOverride(chId) || serverLevel(s.id); }
+function notifLevel(s, chId) { return channelOverride(chId) || chanDefaultLevel(s, chId) || serverLevel(s.id); } // (the channel's default level: channel features)
 // level null (channels only): follow the server's default
 function setLevel(kind, id, level) {
   const map = kind === "s" ? prefs.notif.s : prefs.notif.c;
