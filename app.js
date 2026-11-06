@@ -1948,7 +1948,7 @@ async function addServer(secret, cachedName, at = Date.now(), opts = {}) {
     presence: (list) => onPresence(s, list),
     typing: (p) => onTyping(s, p),
     ack: (p) => onAck(s, p),
-    status: (st) => { s.status = st; if (st === "SUBSCRIBED") { catchUp(s); catchUpThreads(s); } renderStatus(); },
+    status: (st) => { s.status = st; if (st === "SUBSCRIBED") { catchUp(s); catchUpThreads(s); if (s.ready) askAcks(s); } renderStatus(); }, // askAcks: what I missed while the socket was down
   };
   s.conn = DEMO ? demoConn(s.id, me, handlers, s.pid) : supabaseConn(s.id, me, handlers, s.pid);
   // every post goes through postRow: straight in for a legacy server, through hive_post once protected
@@ -6240,6 +6240,8 @@ function applyFx(msg, f) {
     if (mayDelete(msg, f)) msg.deleted = true;
   } else if (f.k === "react") {
     if (!f.e) return;
+    // a signed reaction: they've seen this message (kept after they take it back; receipts and seen heads)
+    if (f.v && f.on && f.s) { const at = Date.parse(f.at) || 0, o = (msg.rxBy ||= new Map()).get(f.s); if (!o || o.at < at) msg.rxBy.set(f.s, { at, n: f.n }); }
     if (!msg.reacts) msg.reacts = new Map();
     const who = msg.reacts.get(f.e) || new Map();
     if (f.on) who.set(f.s, f.n); else { who.delete(f.s); if (f.lme && !f.sec) who.delete(f.lme); }
@@ -6373,7 +6375,7 @@ async function handleRowInner(s, row, live) {
     return;
   }
 
-  if (kind === "vote") { if (onVote(box, row, p) && viewing && !box.batch) scheduleRender(); return; } // poll votes
+  if (kind === "vote") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onVote(box, row, p) && viewing && !box.batch) scheduleRender(); return; } // poll votes
 
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, null); return; } // view-once: signed only
 
@@ -6393,6 +6395,7 @@ async function handleRowInner(s, row, live) {
       e: oneEmoji(p.e), on: p.on !== false,
     };
     govFx(f, gate, p);
+    if (f.v) fxNote(box, f.s, id, f.n); // receipts: their app had this channel/thread up to this row
     const ref = String(p.ref || "");
     const target = box.byId.get(ref);
     if (target) {
@@ -6432,6 +6435,7 @@ async function loadChannel(s, chId) {
     box.more = rows.length >= HISTORY;
     box.lastId = rows.reduce((m, r) => Math.max(m, Number(r.id)), box.lastId || 0); // catchUp goes on from here
     await enqueue(s, async () => { box.batch = true; for (const r of rows) await handleRow(s, r, false); box.batch = false; });
+    ackLoaded(s, box, chId); // receipts: live rows are acked as they come, these came from the history
   } catch (e) { console.error(e); box.loaded = false; box.batch = false; toast("Couldn't load messages"); }
 }
 
@@ -9245,7 +9249,7 @@ async function handleThreadRow(s, t, row, live) {
     return;
   }
 
-  if (kind === "vote") { if (onVote(box, row, p) && draw) scheduleThreadRender(); return; } // poll votes
+  if (kind === "vote") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onVote(box, row, p) && draw) scheduleThreadRender(); return; } // poll votes
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, t); return; } // view-once: signed only
 
   if (kind === "edit" || kind === "del" || kind === "react") {
@@ -9255,6 +9259,7 @@ async function handleThreadRow(s, t, row, live) {
       e: oneEmoji(p.e), on: p.on !== false,
     };
     govFx(f, gate, p);
+    if (f.v) fxNote(box, f.s, id, f.n); // receipts: their app had this channel/thread up to this row
     const ref = String(p.ref || "");
     const target = box.byId.get(ref);
     if (target) {
@@ -9343,6 +9348,7 @@ function loadThread(s, t) {
       box.more = rows.length >= HISTORY;
       trackThreadIds(box, rows);
       await enqueue(s, async () => { box.batch = true; try { for (const r of rows) await handleRow(s, r, false); } finally { box.batch = false; } });
+      ackLoaded(s, box, t.chId); // receipts, like loadChannel
     } catch (e) { console.error(e); box.loaded = false; if (curThread() === t) toast("Couldn't load the thread"); }
     refreshThreadBar(s, t);
     if (curThread() === t) renderThread();
@@ -9974,11 +9980,23 @@ function lastMine(s, box) {
   return null;
 }
 // (who read it: their pictures under it or further down, see "seen heads"; markDelivery leaves it to them)
+// It reached someone when: their app acked it or a later message here (acks are live only, and an app acks
+// the newest message per person when it loads a channel); or, from the rows themselves (so also after a
+// reload, from older apps, and when I was offline as the acks went out): they posted after it, reacted to
+// it or a later message, or sent any other signed row here after it (edit, delete, vote).
 function deliveryOf(s, box, m) {
-  const got = receipts.get(m.id);
-  if (got && got.size) return { kind: "delivered", text: "✓✓ Delivered", title: "Received by " + [...got.values()].map((r) => r.n).join(", ") };
-  // after a reload the acks are gone; someone answering after it means it reached them
-  for (let j = box.rows.indexOf(m) + 1; j > 0 && j < box.rows.length; j++) if (box.rows[j].s !== s.me && !box.rows[j].local) return { kind: "delivered", text: "✓✓ Delivered", title: "Someone has posted since" };
+  const by = new Map(), i = box.rows.indexOf(m), num = Number(m.id);
+  const add = (uid, n) => { if (uid && uid !== s.me && !by.has(uid)) by.set(uid, n || ""); };
+  for (let j = i; j >= 0 && j < box.rows.length; j++) {
+    const r = box.rows[j];
+    if (r.local) continue;
+    const got = receipts.get(r.id);
+    if (got) for (const [uid, x] of got) add(uid, x.n);
+    if (j > i) add(r.s, r.n);
+    if (r.rxBy) for (const [uid, x] of r.rxBy) add(uid, x.n);
+  }
+  if (box.fxBy) for (const [uid, x] of box.fxBy) if (x.id > num) add(uid, x.n);
+  if (by.size) return { kind: "delivered", text: "✓✓ Delivered", title: "Received by " + [...by].map(([uid, n]) => dispName(s, uid, n)).join(", ") };
   return { kind: "sent", text: "✓ Sent", title: "Saved on the server. Nobody else's app has picked it up yet" };
 }
 // only: called from appendMessage for message `only`; does nothing unless that's my last one
@@ -10020,17 +10038,64 @@ async function flushAcks(s) {
   if (!q || S.servers.get(s.id) !== s) return;
   for (const k of ["delivered", "read"]) {
     if (!q[k].size || (k === "read" && receiptsMode(s) !== "read")) continue;
-    try {
-      const ids = [...q[k]].slice(-200);
+    const all = [...q[k]].slice(-1000); // 200 per broadcast (what an app takes from one), the newest last
+    for (let i = 0; i < all.length; i += 200) try {
+      const ids = all.slice(i, i + 200);
       const sl = await sealLive(s, "ack:" + s.id, { k, s: s.me, n: S.name || "someone", ids, ...(k === "read" ? { ts: ids.map((id) => q.at.get(id) || 0) } : {}) });
       if (sl) s.conn.ack(sl.iv, sl.ct);
     } catch (e) { console.error(e); }
   }
 }
+// a signed edit/delete/reaction/vote row by uid (row id rid) in this channel or thread: their app had it up to
+// there, so my messages before it reached them (deliveryOf)
+function fxNote(box, uid, rid, n) {
+  const id = Number(rid);
+  if (typeof uid !== "string" || !uid || !(id > 0)) return;
+  const o = (box.fxBy ||= new Map()).get(uid);
+  if (!o || o.id < id) box.fxBy.set(uid, { id, n: clean(n, 30) });
+}
+// the newest message of each other person in a box: a delivered ack for these tells every sender's app that
+// it reached me (also older apps, which only look for an ack of their own last message's id)
+function dlvLatest(s, box) {
+  const out = [], who = new Set();
+  for (let i = box.rows.length - 1; i >= 0 && out.length < 100; i--) {
+    const r = box.rows[i];
+    if (r.local || r.deleted || r.s === s.me || who.has(r.s) || !/^\d{1,18}$/.test(r.id)) continue;
+    who.add(r.s); out.push(r.id);
+  }
+  return out;
+}
+// delivered acks for what a box holds: after its history loaded (live rows are acked as they arrive), and
+// again when someone comes online or asks (seenReack)
+function ackLoaded(s, box, chId) {
+  if (!chId || !canSee(s, chId)) return;
+  for (const id of dlvLatest(s, box)) queueAck(s, id, "delivered");
+}
+// My app may have missed acks: the socket was down (a phone asleep, a network switch) while others' apps sent
+// them, and a reconnect doesn't change presence, so nobody re-sends on their own. Ask: {k:"want", s} on the ack
+// channel; newer apps answer with seenReack, older ones ignore it (no ids). At most every 15 s per server.
+const ACKASK = new Map();
+async function askAcks(s) {
+  if (!s.conn || !s.conn.ack || Date.now() - (ACKASK.get(s.id) || 0) < 15000) return;
+  try {
+    const sl = await sealLive(s, "ack:" + s.id, { k: "want", s: s.me });
+    if (sl) { ACKASK.set(s.id, Date.now()); s.conn.ack(sl.iv, sl.ct); }
+  } catch (e) { console.error(e); }
+}
+// back to the tab (phones): ask again when my last message in what's on screen still waits for its receipt
+function askAcksIfWaiting() {
+  const s = cur();
+  if (!s || !s.ready || document.hidden) return;
+  const waiting = (box) => { const m = box && lastMine(s, box); return !!m && !m.vo && !seenCovers(s, box, m) && (receiptsMode(s) === "read" || deliveryOf(s, box, m).kind === "sent"); };
+  const t = curThread();
+  if ((s.current && waiting(boxFor(s, s.current))) || (t && T.s === s && waiting(t.box))) askAcks(s);
+}
 async function onAck(s, p) {
   let a;
   try { a = await unsealLive(s, "ack:" + s.id, p.iv, p.ct); } catch { return; }
-  if (!a || typeof a.s !== "string" || a.s === s.me || !Array.isArray(a.ids)) return;
+  if (!a || typeof a.s !== "string" || a.s === s.me) return;
+  if (a.k === "want") { seenReack(s, 3000); return; } // someone missed acks: how far I've got, again
+  if (!Array.isArray(a.ids)) return;
   const read = a.k === "read";
   a.ids.slice(0, 200).forEach((raw, i) => {
     if (typeof raw !== "string" && typeof raw !== "number") return;
@@ -10080,6 +10145,7 @@ function wireReceipts() {
   $("threadLog").addEventListener("scroll", soon, { passive: true });
   window.addEventListener("focus", soon);
   document.addEventListener("visibilitychange", soon);
+  document.addEventListener("visibilitychange", () => setTimeout(askAcksIfWaiting, 1000)); // after a phone's socket is back
   setInterval(scanReads, 2000); // picks up new messages and channel switches
 }
 
@@ -10180,20 +10246,26 @@ function seenKnown(s, box, key) {
 }
 // where the heads go: rows: message id -> [{uid, n, at}] (oldest read first); deep: index in box.rows of the
 // lowest message someone has read (also counting heads not drawn), -1 if none. One pass from the bottom.
+// Besides the acks (seenKnown), the rows themselves say who has read what: a signed reaction means they saw that
+// message, a signed reply that they read up to it; such people then count as readers here, so their own later
+// messages place them too. That holds after a reload, from older apps, and when I was offline as they read.
 function seenPlaces(s, box) {
   const res = { rows: new Map(), deep: -1 }, key = seenBoxKey(s, box);
   if (!key || receiptsMode(s) !== "read") return res;
   const known = seenKnown(s, box, key), g = s.g;
-  known.delete(s.me);
-  for (const uid of [...known.keys()]) {
-    const r = g && g.roster && g.roster.get(uid);
-    if ((r && r.left) || (g && g.bans && g.bans.has(uid))) known.delete(uid);
+  const gone = (uid) => { const r = g && g.roster && g.roster.get(uid); return uid === s.me || !!(r && r.left) || !!(g && g.bans && g.bans.has(uid)); };
+  const readers = new Set(known.keys());
+  for (const r of box.rows) {
+    if (r.local) continue;
+    if (r.v && r.re) readers.add(r.s);
+    if (r.rxBy) for (const uid of r.rxBy.keys()) readers.add(uid);
   }
-  if (!known.size) return res;
+  for (const uid of [...readers]) if (gone(uid)) { readers.delete(uid); known.delete(uid); }
+  if (!readers.size) return res;
   const list = [...known].map(([uid, o]) => ({ uid, ...o })).sort((a, b) => b.num - a.num);
   const one = !!(s.dm && s.dm.kind === "dm"), now = nowSrv(), done = new Set();
   let p = 0, last = true;
-  for (let i = box.rows.length - 1; i >= 0 && done.size < known.size; i--) {
+  for (let i = box.rows.length - 1; i >= 0 && done.size < readers.size; i--) {
     const r = box.rows[i];
     if (r.deleted || (r.exp && r.exp <= now && !r.local)) continue; // not drawn: whoever read it goes on the one above
     const bottom = last;
@@ -10202,8 +10274,10 @@ function seenPlaces(s, box) {
     const num = Number(r.id), here = [];
     let any = false;
     // their own message: they've seen everything up to it. No head on it when it's the last message, or in a 1-on-1 DM
-    if (known.has(r.s) && !done.has(r.s)) { done.add(r.s); any = true; if (!bottom && !one) here.push({ uid: r.s, n: r.n, at: Date.parse(r.at) || 0 }); }
+    if (readers.has(r.s) && !done.has(r.s)) { done.add(r.s); any = true; if (!bottom && !one) here.push({ uid: r.s, n: r.n, at: Date.parse(r.at) || 0 }); }
     while (p < list.length && list[p].num >= num) { const e = list[p++]; if (!done.has(e.uid)) { done.add(e.uid); any = true; here.push(e); } }
+    // they reacted to it: seen (the same rule for a reaction on their own message)
+    if (r.rxBy) for (const [uid, x] of r.rxBy) if (readers.has(uid) && !done.has(uid)) { done.add(uid); any = true; if (!(uid === r.s && (bottom || one))) here.push({ uid, n: x.n, at: x.at }); }
     if (any && res.deep < 0) res.deep = i;
     if (here.length) res.rows.set(r.id, here.sort((a, b) => a.at - b.at));
   }
@@ -10294,13 +10368,18 @@ function seenSoon() {
   if (SEEN.timer) return;
   SEEN.timer = setTimeout(() => { SEEN.timer = 0; refreshDelivery(); }, 50);
 }
-// someone came online: send my latest read message per channel/thread of this server again, with when I read
-// it, so their app knows how far I've read. At most every 10 s per server, after a short random wait.
-function seenReack(s) {
-  if (receiptsMode(s) !== "read" || Date.now() - (SEEN.reack.get(s.id) || 0) < 10000) return;
+// someone came online (or asked, see askAcks): send again what I've received (delivered acks for the newest
+// message per person in each channel/thread I have) and, in "read" servers, my latest read message per
+// channel/thread with when I read it, so their app knows how far I've got. At most every `gap` ms per server
+// (10 s; 3 s when asked), after a short random wait.
+function seenReack(s, gap = 10000) {
+  if (Date.now() - (SEEN.reack.get(s.id) || 0) < gap) return;
   SEEN.reack.set(s.id, Date.now());
   setTimeout(() => {
-    if (S.servers.get(s.id) !== s || receiptsMode(s) !== "read") return;
+    if (S.servers.get(s.id) !== s) return;
+    for (const [chId, b] of s.msgs) if (b.rows.length) ackLoaded(s, b, chId);
+    if (s.thr) for (const t of s.thr.byId.values()) if (t.box && t.box.rows.length) ackLoaded(s, t.box, t.chId);
+    if (receiptsMode(s) !== "read") return;
     for (const b of Object.values(seenStore(s))) { const e = b[s.me]; if (Array.isArray(e)) queueAck(s, e[0], "read", Number(e[1]) || Date.now()); }
   }, 500 + Math.random() * 2500);
 }
@@ -10308,7 +10387,7 @@ function seenReack(s) {
 // demo mode only: a handle for poking at the state from the console / tests
 if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, sendMeta, canon, openServerSettings, enqueue, handleRow, seal, rawMeta, legacyServer };
 if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
-if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, SEEN, seenPlaces, seenStore, seenReack };
+if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, SEEN, seenPlaces, seenStore, seenReack, deliveryOf, askAcks, ackLoaded };
 // demo only: protected servers, for tests (demoInsert: a direct insert with the public key, past the gate)
 if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, copyInvite, catchUp, readMeta };
 
