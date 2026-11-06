@@ -1507,6 +1507,12 @@ dialog .setup-radio input[type="radio"] { width: auto; margin: 0; padding: 0; fl
   .setup-join { flex-direction: column; align-items: stretch; }
   .setup-card { padding: 12px; }
 }
+/* the "Hive was reset" notice (resetNotice in app.js): the setup wizard's card */
+.reset-dlg .setup-card { min-height: 0; }
+.reset-dlg .setup-body { gap: 0; }
+.reset-dlg p.reset-when { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+.reset-note { margin: 0 0 16px; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--accent-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.reset-dlg .setup-foot { margin-top: 8px; }
 .banner.guest { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); padding: 6px 12px; }
 .banner.guest span { flex: 1 1 180px; min-width: 0; font-weight: 600; }
 .banner.guest button { padding: 3px 10px; font-size: 13px; }

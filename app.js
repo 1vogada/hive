@@ -703,7 +703,7 @@ async function accountRpc(fn, args) {
     try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
   }
   if (error) {
-    if (error.code === "28000") account.clear(); // session ended on the server
+    if (error.code === "28000") { account.clear(); resetRecheck(30000); } // session ended on the server (or the Hive was reset)
     const offline = !error.code && /fetch|network/i.test(error.message || "");
     const e = new Error(offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
     e.code = error.code;
@@ -1109,7 +1109,7 @@ async function accountBoot() {
   if (!account.token) return;
   try {
     const me = await accountRpc("hive_whoami", { p_token: account.token });
-    if (!me) { account.clear(); toast("You were signed out of your Hive account"); return; }
+    if (!me) { account.clear(); toast("You were signed out of your Hive account"); resetRecheck(30000); return; }
     if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
     gifFavs.load();
     settingsSync.load();
@@ -1792,6 +1792,7 @@ async function addServer(secret, cachedName, at = Date.now()) {
   // the WHOLE settings log, oldest id first: a window of the newest rows could be pushed out by junk
   try { await readMeta(s, false); }
   catch (e) { console.error(e); toast("Couldn't load server " + s.name); }
+  if (!s.metaLastId && Date.now() - at > 60000) resetRecheck(30000); // a server I had for a while, now empty: maybe the Hive was reset
   s.ready = true;
   trackMe(s); // after the settings log: a protected server's presence is sealed with its current key
   await govAfterLoad(s);
@@ -2813,6 +2814,7 @@ async function serverRpc(fn, args) {
   if (error) {
     const missing = error.code === "PGRST202" || error.code === "42883" || /could not find the function/i.test(error.message || "");
     if (missing) PROT.sql = false;
+    else if (/isn.t protected (or doesn.t exist)/.test(error.message || "")) resetRecheck(30000); // gone: maybe the Hive was reset
     const offline = !error.code && /fetch|network/i.test(error.message || "");
     const e = new Error(missing ? "Server setup needed: setup-servers.sql hasn't been run on this Hive's database yet."
       : offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
@@ -11537,7 +11539,8 @@ const setupOpen = () => !!(SETUP.dlg && SETUP.dlg.open);
 function setupInvite(text) { SETUP.invite = text; if (setupOpen() && SETUP.redraw) SETUP.redraw(); }
 // again: from Settings (an existing person); step: "how" | "name" | "look" | "start"
 // signin: open Sign in straight away (they left guest mode to sign in)
-function setupWizard({ again = false, step = "how", signin = false } = {}) {
+// signup: open Create account straight away (the reset notice's "Create a new account")
+function setupWizard({ again = false, step = "how", signin = false, signup = false } = {}) {
   let chose = null;
   const chosen = new Promise((r) => { chose = r; });
   let dlg = $("dlgSetup");
@@ -11580,6 +11583,10 @@ function setupWizard({ again = false, step = "how", signin = false } = {}) {
     finish(SETUP.invite ? "skip-join" : null);
     toast("Signed in. Your servers and settings come from your account");
   };
+  const signUp = async () => {
+    if (GUEST) { if (await guestKeep()) { if (!store.frozen) go("name"); } return; }
+    if (await accountDialog("signup")) go("name");
+  };
   const draw = () => {
     const i = STEPS.indexOf(at);
     dlg.textContent = "";
@@ -11597,20 +11604,16 @@ function setupWizard({ again = false, step = "how", signin = false } = {}) {
       const choice = (title, desc, run, tag = "") => mkEl("button", { type: "button", class: "setup-choice", onclick: run },
         mkEl("span", { class: "setup-choice-title" }, title, tag && mkEl("span", { class: "us-pill ok", text: tag })), mkEl("span", { class: "setup-choice-desc", text: desc }));
       const list = mkEl("div", { class: "setup-choices", role: "group", "aria-label": "How do you want to use Hive?" });
-      const signup = async () => {
-        if (GUEST) { if (await guestKeep()) { if (!store.frozen) go("name"); } return; }
-        if (await accountDialog("signup")) go("name");
-      };
       if (account.token) {
         body.append(mkEl("p", { class: "setup-note", text: `You're signed in as ${account.user}${GUEST ? " in this guest tab" : ""}. Your identity, servers and settings sync with your account.` }));
         const next = btn("Next", () => go("name"), "primary");
         foot.append(mkEl("span"), next);
         focus = next;
       } else if (GUEST) {
-        list.append(choice("Keep it: make an account", "Your guest identity, servers and settings move into the account and sync across devices.", signup, "Recommended"),
+        list.append(choice("Keep it: make an account", "Your guest identity, servers and settings move into the account and sync across devices.", signUp, "Recommended"),
           choice("Stay a guest", "Only this tab: it's all gone when you close it. Links opened in another tab don't share this guest.", () => go("name")));
       } else {
-        list.append(choice("Create an account", "Your identity, servers and settings sync across your devices. Just a username and a password.", signup, "Recommended"),
+        list.append(choice("Create an account", "Your identity, servers and settings sync across your devices. Just a username and a password.", signUp, "Recommended"),
           choice("Sign in", "You already have a Hive account.", signIn),
           choice(first ? "Use on this device only" : "Keep using this device only", "No account. Everything stays in this browser, the way Hive always worked.", () => { chose("device"); go("name"); }),
           choice("Continue as guest", "Only this tab: it's all gone when you close it. Links opened in another tab start their own setup.", async () => {
@@ -11698,8 +11701,219 @@ function setupWizard({ again = false, step = "how", signin = false } = {}) {
   SETUP.redraw = () => { if (at === "start") draw(); };
   draw();
   if (signin && at === "how" && !account.token && !GUEST) signIn();
+  else if (signup && at === "how" && !account.token) signUp();
   return { chosen };
 }
+
+// ---------- Hive resets ----------
+// Whoever runs the database can start the whole Hive over (reset-everything.sql): every account,
+// server and message is deleted, and the reset count ("epoch") in hive_meta goes up by one.
+// hive_reset_info() (setup-reset.sql) gives {epoch, at, note, scope}; every start asks for it.
+// This person (the device, a ?demo=<name> person or a guest tab: all through store) remembers the
+// last epoch it dealt with (RESET_SEEN). When the database's is higher:
+// - this person has Hive data (an identity, saved servers, a sign-in or a remembered account name):
+//   the account and server parts of it are wiped (resetWipe), the look and feel stays, and a notice
+//   says so (RESET_NOTICE: kept until it's answered, so a reload can't skip it), then the setup wizard;
+// - nothing here yet (a true first visit): the epoch is just noted.
+// No hive_reset_info (setup-reset.sql not run), offline or slow: nothing happens, the boot goes on.
+// A tab that stays open through a reset finds out on coming back to it, every 15 minutes, or when
+// something looks gone (signed out, a protected server unknown, a saved server with no rows):
+// resetRecheck. It then stops (no more writes, no connections), shows the notice and starts again.
+// Every later reset works the same: epoch 2, 3, ... (only reset-everything.sql again).
+const RESET_SEEN = "hive-reset-seen";     // the last reset epoch dealt with here
+const RESET_NOTICE = "hive-reset-notice"; // {epoch, at, note, scope, user, servers}: still to show
+const RESET_THEN = "hive-reset-then" + (DEMO_USER ? "-as-" + DEMO_USER : ""); // sessionStorage: the notice's answer, over a reload
+// known: the epoch this tab runs under (null: unknown, the check failed); tried: when it last asked
+const RESET = { info: null, known: null, tried: 0, checking: null, stopped: false };
+// What a reset takes away, by group. Everything else stays: theme, custom themes and backgrounds
+// (also the pictures in IndexedDB "hive-walls"), emoji style, recent emoji and skin tone, sounds,
+// appearance, the default notification level, keywords, status, clock, GIF panel and pane sizes,
+// the display name and the profile's text. A NEW key that belongs to an account or a server goes here.
+const RESET_WIPE = {
+  account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved"] },
+  identity: { keys: ["hive-identity", "hive-identity-prev", "hive-ecdh-prev"] },
+  servers: {
+    keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved"],
+    // per server, channel or thread: <prefix><id>... (hive-draft- also covers hive-draft-t-, and
+    // hive-mute- the server and channel mute flags)
+    prefixes: ["hive-me-", "hive-chan-", "hive-keys-", "hive-knock-", "hive-roster-name-", "hive-roster-prof-", "hive-claim-later-",
+      "hive-rules-ok-", "hive-sav-", "hive-cats-closed-", "hive-threads-", "hive-read-", "hive-draft-", "hive-mute-"],
+    // and inside hive-prefs / hive-profile: see resetWipe
+  },
+  setup: { keys: [SETUP_DONE, SETUP_STEP] }, // the setup wizard runs again
+};
+// the groups a reset of this scope wipes. Only "all" exists so far (reset-everything.sql); a scope this
+// version doesn't know counts as "all". Partial resets would branch here, for example
+//   case "accounts": return ["account", "identity", "setup"];   (servers stay, the vault and sign-in go)
+//   case "servers":  return ["servers"];                        (the account stays, its server list empties)
+function resetGroups(scope) {
+  switch (scope) {
+    default: return ["account", "identity", "servers", "setup"];
+  }
+}
+const resetSeen = () => Number(store.get(RESET_SEEN)) || 0;
+// {epoch, at: ms, note, scope} from the database (the demo: localStorage "hive-demo-reset"), or null
+async function resetFetch() {
+  RESET.tried = Date.now();
+  try {
+    let d;
+    if (DEMO) {
+      await sleep(30);
+      const raw = store.get("hive-demo-reset");
+      if (raw === "missing") return null; // plays a database without setup-reset.sql
+      d = raw ? JSON.parse(raw) : { epoch: 0 };
+    } else {
+      const r = await Promise.race([getSb().rpc("hive_reset_info"), sleep(5000).then(() => ({ error: { message: "timeout" } }))]);
+      if (!r || r.error) return null; // not set up (PGRST202), offline or slow: carry on
+      d = r.data;
+    }
+    const epoch = Number(d && d.epoch);
+    if (!Number.isInteger(epoch) || epoch < 0) return null;
+    const at = d.at ? Date.parse(d.at) : 0;
+    RESET.info = { epoch, at: Number.isFinite(at) ? at : 0, note: clean(d.note, 500), scope: typeof d.scope === "string" ? d.scope : "all" };
+    return RESET.info;
+  } catch { return null; }
+}
+// anything of a Hive person here (in a guest tab: the guest's)
+function resetHasData() {
+  const list = store.json("hive-servers", []);
+  return !!(store.get("hive-identity") || store.get("hive-session") || store.get("hive-session-user") || (Array.isArray(list) && list.length));
+}
+// an identity made after the reset (this device missed the epoch, say the check failed back then):
+// everything here is newer than the reset and stays
+function resetMadeAfter(info) {
+  const id = store.json("hive-identity", null);
+  return !!(info.at && id && Number(id.at) > info.at);
+}
+function resetNoticeFor(info) {
+  const id = store.json("hive-identity", null) || {}, list = store.json("hive-servers", []);
+  return { epoch: info.epoch, at: info.at, note: info.note, scope: info.scope,
+    user: store.get("hive-session-user") || account.user || (typeof id.acct === "string" ? id.acct : ""),
+    servers: Array.isArray(list) ? list.length : 0 };
+}
+function resetWipe(scope) {
+  const groups = resetGroups(scope);
+  const keys = new Set(groups.flatMap((g) => RESET_WIPE[g].keys || []));
+  const pre = groups.flatMap((g) => RESET_WIPE[g].prefixes || []);
+  if (groups.includes("account")) { account.token = ""; account.user = ""; } // read at load; nothing is synced any more
+  for (const k of store.keys("hive-")) if (keys.has(k) || pre.some((p) => k.startsWith(p))) store.del(k);
+  if (groups.includes("servers")) {
+    // server and channel ids in the settings (notification levels, folders), and the profile's
+    // pictures (files in a server's folder of the bucket, which the reset empties)
+    // (the stored ones, edited as they are: another tab may have changed them since this one loaded prefs)
+    prefs.notif.s = {}; prefs.notif.c = {}; prefs.folders = [];
+    const sp = store.json(PREFS_KEY, null);
+    if (sp && typeof sp === "object") {
+      if (sp.notif && typeof sp.notif === "object") { sp.notif.s = {}; sp.notif.c = {}; }
+      sp.folders = [];
+      store.set(PREFS_KEY, JSON.stringify(sp));
+    }
+    const p = store.json(PROFILE_KEY, null);
+    if (p && typeof p === "object" && ("av" in p || "bn" in p)) { delete p.av; delete p.bn; store.set(PROFILE_KEY, JSON.stringify(p)); }
+  }
+  try { sessionStorage.removeItem("hive-switched"); } catch {}
+}
+// main(), before anything looks at the saved servers or decides on a first visit. Resolves with the
+// notice's answer: "signup" (make an account) | "device" (go on without one) | "" (nothing to tell)
+async function resetBoot() {
+  const info = await resetFetch();
+  if (info && info.epoch > resetSeen()) {
+    if (resetHasData() && !resetMadeAfter(info)) store.set(RESET_NOTICE, JSON.stringify(resetNoticeFor(info)));
+    store.set(RESET_SEEN, String(info.epoch));
+  }
+  RESET.known = info ? info.epoch : null;
+  const notice = store.json(RESET_NOTICE, null);
+  let then = "";
+  try { then = sessionStorage.getItem(RESET_THEN) || ""; sessionStorage.removeItem(RESET_THEN); } catch {}
+  if (!notice || typeof notice !== "object") return "";
+  // again on every start until it's answered: whatever an old tab wrote back meanwhile goes too
+  resetWipe(notice.scope);
+  if (!then) { applyTheme(); then = await resetNotice(notice); } // answered before a reload: not again
+  store.del(RESET_NOTICE);
+  return then === "signup" ? "signup" : "device";
+}
+// the full-screen notice; resolves "signup" | "device"
+function resetNotice(n) {
+  return new Promise((done) => {
+    let dlg = $("dlgReset");
+    if (!dlg) { dlg = mkEl("dialog", { id: "dlgReset", class: "setup-dlg reset-dlg", "aria-labelledby": "resetTitle", "aria-describedby": "resetLead" }); document.body.append(dlg); }
+    const pick = (v) => { if (dlg.open) dlg.close(); done(v); };
+    dlg.oncancel = (e) => { e.preventDefault(); pick("device"); };
+    const d = n.at ? new Date(n.at) : null;
+    const when = d && !isNaN(d) ? d.toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" }) : "";
+    const user = clean(n.user, 40);
+    const go = mkEl("button", { type: "button", class: "primary", text: GUEST ? "Make an account" : user ? "Create a new account" : "Create an account", onclick: () => pick("signup") });
+    dlg.textContent = "";
+    dlg.append(mkEl("div", { class: "setup-card" },
+      mkEl("div", { class: "setup-body" },
+        mkEl("h2", { id: "resetTitle", text: "Hive was reset" }),
+        mkEl("p", { class: "reset-when", text: when ? `This Hive started over on ${when}.` : "This Hive started over." }),
+        n.note ? mkEl("blockquote", { class: "reset-note", text: clean(n.note, 500) }) : null,
+        mkEl("p", { id: "resetLead", class: "setup-lead", text: user
+          ? `Your account ${user} no longer exists, and your servers and messages were removed.`
+          : "Your servers and messages were removed." }),
+        user ? mkEl("p", { class: "setup-lead", text: "Make a new account to keep your servers and settings on all your devices. The same name is fine." }) : null,
+        mkEl("p", { class: "setup-note", text: "Your look and feel (theme, background, emoji and sounds) is kept." })),
+      mkEl("div", { class: "setup-foot" },
+        mkEl("button", { type: "button", class: "ghost", text: GUEST ? "Stay a guest" : "Continue without an account", onclick: () => pick("device") }), go)));
+    if (!dlg.open) dlg.showModal();
+    go.focus();
+  });
+}
+// a reset while this tab was open: stop everything, wipe (unless another tab did), tell, start again
+async function resetStop(info) {
+  if (RESET.stopped) return;
+  let notice = null;
+  if (info.epoch > resetSeen()) { // the first tab here to notice
+    if (resetHasData() && !resetMadeAfter(info)) notice = resetNoticeFor(info);
+    if (notice) store.set(RESET_NOTICE, JSON.stringify(notice));
+    store.set(RESET_SEEN, String(info.epoch));
+    if (!notice) { RESET.known = info.epoch; return; } // nothing of ours was in it
+  } else notice = store.json(RESET_NOTICE, null); // another tab got there first (and wiped)
+  RESET.stopped = true;
+  if (notice) resetWipe(notice.scope);
+  store.frozen = true; // nothing this tab still has in memory is written back
+  for (const s of S.servers.values()) { try { s.conn.close(); } catch {} } // and nothing more goes out to the old servers
+  if (!notice) { location.reload(); return; } // already answered in another tab
+  const then = await resetNotice(notice);
+  try { sessionStorage.setItem(RESET_THEN, then); } catch {}
+  location.reload();
+}
+// ask again: something looks gone, or the tab came back. At most once per minGap ms.
+function resetRecheck(minGap = 60000) {
+  if (RESET.stopped || RESET.checking || Date.now() - RESET.tried < minGap) return RESET.checking;
+  RESET.checking = (async () => {
+    try {
+      const info = await resetFetch();
+      if (!info) return;
+      if (RESET.known == null) { // the boot's check failed: this one counts as it
+        if (info.epoch <= resetSeen()) { RESET.known = info.epoch; return; }
+      } else if (info.epoch <= RESET.known) return;
+      await resetStop(info);
+    } catch (e) { console.error(e); }
+    finally { RESET.checking = null; }
+  })();
+  return RESET.checking;
+}
+// another tab of this person noticed a reset (and wiped): this one stops too
+addEventListener("storage", (e) => {
+  if (GUEST || e.storageArea !== localStorage || e.key !== userKey(RESET_SEEN) || RESET.known == null) return;
+  const ep = Number(e.newValue) || 0;
+  if (ep > RESET.known && store.json(RESET_NOTICE, null)) resetStop({ ...(RESET.info || {}), epoch: ep });
+});
+// demo: what reset-everything.sql does, for the demo "database" every demo tab shares
+function demoReset(note = "Hive was reset to start fresh.") {
+  let cur = {};
+  try { cur = JSON.parse(localStorage.getItem("hive-demo-reset")) || {}; } catch {}
+  const info = { epoch: (Number(cur.epoch) || 0) + 1, at: new Date().toISOString(), note, scope: "all" };
+  const drop = [];
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && /^hive-demo-(rows-|file-|srv$|accounts$)/.test(k)) drop.push(k); }
+  for (const k of drop) localStorage.removeItem(k); // the id counters (hive-demo-seq-*) keep counting, like the database's
+  localStorage.setItem("hive-demo-reset", JSON.stringify(info));
+  return info;
+}
+if (DEMO) window.hiveReset = { RESET, RESET_WIPE, fetch: resetFetch, recheck: resetRecheck, demoReset,
+  demoMissing: () => localStorage.setItem("hive-demo-reset", "missing"), demoUnset: () => localStorage.removeItem("hive-demo-reset") };
 
 // ---------- boot ----------
 async function main() {
@@ -11710,6 +11924,9 @@ async function main() {
     $("welcome").querySelector(".row").hidden = true;
     return;
   }
+  // was this Hive reset since the last visit? wipes the old account and servers here, tells the person
+  // and says how to go on: before anything below reads the saved servers or decides on a first visit
+  const resetThen = await resetBoot();
   renderGuestBar();
   // a true first visit (or a setup that a reload interrupted, like entering guest mode): the setup
   // wizard, and its step 1 before the identity exists (picking Guest must leave nothing behind here)
@@ -11717,9 +11934,10 @@ async function main() {
   let then = "";
   try { then = sessionStorage.getItem(THEN_KEY) || ""; sessionStorage.removeItem(THEN_KEY); } catch {}
   const setupAt = store.get(SETUP_STEP);
-  if (firstVisit() || (setupAt && !store.get(SETUP_DONE))) {
+  // after a reset notice: "Create a new account" opens it at once, "Continue without" starts at the name
+  if (resetThen || firstVisit() || (setupAt && !store.get(SETUP_DONE))) {
     applyTheme();
-    const wiz = setupWizard({ step: setupAt || "how", signin: then === "signin" });
+    const wiz = setupWizard({ step: setupAt || (resetThen === "device" ? "name" : "how"), signin: then === "signin", signup: resetThen === "signup" });
     if (then === "signin") then = "";
     await wiz.chosen;
   }
@@ -11884,7 +12102,9 @@ async function main() {
     }
     updateTitle();
     for (const sv of S.servers.values()) catchUp(sv);
+    resetRecheck(5 * 60000); // a Hive reset while this tab was away
   };
+  setInterval(() => { if (!document.hidden) resetRecheck(5 * 60000); }, 15 * 60000);
   document.addEventListener("visibilitychange", () => { for (const sv of S.servers.values()) trackMe(sv); });
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);
