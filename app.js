@@ -1932,10 +1932,11 @@ function sortCats(s) { s.catOrder = orderIds(s.catPref, s.catCreated, (id) => s.
 function catName(n) { return clean(n, 40) || "category"; }
 const catOf = (s, chId) => { const c = s.chCat.get(chId); return c && s.cats.has(c) ? c : null; };
 // What the sidebar shows: channels without a category first, then each category with its channels.
-function sideGroups(s) {
+// all: channels I can't see too (reordering must keep their places)
+function sideGroups(s, all = false) {
   const groups = [{ cat: null, chs: [] }], byCat = new Map();
   for (const id of s.catOrder) { const g = { cat: id, chs: [] }; groups.push(g); byCat.set(id, g); }
-  for (const chId of s.chOrder) (byCat.get(catOf(s, chId)) || groups[0]).chs.push(chId);
+  for (const chId of s.chOrder) if (all || canSee(s, chId)) (byCat.get(catOf(s, chId)) || groups[0]).chs.push(chId);
   return groups;
 }
 
@@ -1988,9 +1989,10 @@ const P = {
   ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
   MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
   MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
+  VIEW_CHANNEL: 1 << 16, // see channels (private channels: see "channel features"); on for @everyone by default
 };
-const P_ALL = (1 << 16) - 1;
-const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE;
+const P_ALL = (1 << 17) - 1;
+const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
 const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
   ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
   ["MANAGE_SERVER", "Manage server", "Rename the server, change its description and settings."],
@@ -2001,6 +2003,7 @@ const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists th
   ["MENTION_EVERYONE", "Mention @everyone", "@everyone, @here and every role actually ping people."],
   ["VIEW_AUDIT_LOG", "View audit log", "See who changed what."],
   ["CREATE_INVITE", "Create invite", "Copy the invite link."],
+  ["VIEW_CHANNEL", "View channels", "See channels and read them, unless a channel's own permissions say otherwise. Off for @everyone: every channel is opt-in."],
   ["SEND", "Send messages", "Post in channels and start threads."],
   ["REACT", "Add reactions", "React to messages."],
   ["ATTACH", "Attach files", "Send images and files."],
@@ -2020,7 +2023,7 @@ const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny"]); // need an owner first (the last five: protected servers, PROT_KINDS)
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys"]); // need an owner first (protected servers: PROT_KINDS, chan-keys)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
@@ -2038,6 +2041,7 @@ function govDefaults() {
     // since which row (epochs), the highest version wrapped to each uid (access) and with the manage
     // token (maccess), invites, who each invite let in (admits), answered join requests (reqDone)
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), admits: new Map(), reqDone: new Set(), approval: "auto",
+    ckeys: new Map(), // private channels' own keys (protected servers): channel id -> {vers: [{v, at, kid, prev}], access: uid -> v}
   };
 }
 // addServer's hook, right after the server object exists
@@ -2061,6 +2065,7 @@ async function govAfterLoad(s) {
   if (selfRemoved(s)) return;
   rekeySync(s).finally(() => rosterSync(s)); // my old key's rekey first: a roster entry for my new uid would block it
   protAfterLoad(s); // protected servers: deleted in the database? lobbies, knocks, keys for others
+  chanSeeChanged(s); // private channels: what I can see, their keys (channel features)
 }
 // every row goes through here: s.evalAt is the row being handled, so permission checks made while
 // handling it (threads, messages) use the server's state as of that row
@@ -2084,7 +2089,7 @@ function permsIn(a, uid, ch = null, at = a.now ?? Date.now()) {
   if (p & P.ADMIN) return P_ALL;
   if (ch) p = chanPerms(a, uid, ch, p);
   const to = a.timeouts && a.timeouts.get(uid);
-  if (to && at < to.until) return 0; // timed out: read only
+  if (to && at < to.until) return p & P.VIEW_CHANNEL; // timed out: read only
   return p;
 }
 // a channel's type and overrides on top of the server-wide permissions (see channel-perms)
@@ -2099,7 +2104,8 @@ function chanPerms(a, uid, ch, p) {
   p = (p & ~D) | A;
   const mo = c.ow.m.get(uid);
   if (mo) p = (p & ~mo[1]) | mo[0];
-  return p;
+  if (c.minRole && topPos(a, uid) < (a.roles.has(c.minRole) ? rolePos(a, c.minRole) : Infinity)) p &= ~P.VIEW_CHANNEL; // minimum role (deleted role: nobody)
+  return p & P.VIEW_CHANNEL ? p : 0; // can't see it: nothing else in it either
 }
 function authAt(s, rowId) {
   const h = s.authHist;
@@ -2209,6 +2215,7 @@ function authorize(s, e, actor) {
   if (k === "welcome") return checkWelcome(g, actor, m);
   if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
   if (PROT_KINDS.has(k)) return protWhy(s, g, e, actor);
+  if (k === "chan-keys") return chanKeyWhy(s, g, e, actor); // private channels' keys (channel features)
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
@@ -2228,7 +2235,7 @@ function checkMod(g, actor, m, at) {
   return null;
 }
 const modReason = (m) => clean(m.reason, 200);
-const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE; // what a self-assignable role may carry
+const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL; // what a self-assignable role may carry
 const selfable = (g, rid) => g.welcome.roles.includes(rid) && g.roles.has(rid) && !(g.roles.get(rid).perms & ~SELF_SAFE);
 function checkWelcome(g, actor, m) {
   if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
@@ -2243,16 +2250,16 @@ function checkWelcome(g, actor, m) {
 const SLOW_STEPS = [0, 5, 10, 30, 60, 300, 900, 3600];
 function checkChan(s, g, actor, m) {
   if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
-  if (!(permsIn(g, actor) & P.MANAGE_CHANNELS)) return "missing Manage channels";
+  if (!(permsIn(g, actor, m.id) & P.MANAGE_CHANNELS)) return "missing Manage channels"; // (and View channel there)
   if (m.k === "channel-settings") {
     if ("slow" in m && !SLOW_STEPS.includes(m.slow)) return "bad slowmode";
     if ("ann" in m && typeof m.ann !== "boolean") return "bad channel type";
-    return null;
+    return chanExtraWhy(s, g, actor, m); // private channels, forum/media, options (channel features)
   }
   return checkOverride(g, actor, m);
 }
-const OW_BITS = P.SEND | P.REACT | P.ATTACH | P.MANAGE_MESSAGES | P.MANAGE_THREADS;
-const OW_INFO = [[P.SEND, "Send messages", "Post in the channel and start threads."], [P.REACT, "Add reactions", ""], [P.ATTACH, "Attach files", ""],
+const OW_BITS = P.VIEW_CHANNEL | P.SEND | P.REACT | P.ATTACH | P.MANAGE_MESSAGES | P.MANAGE_THREADS;
+const OW_INFO = [[P.VIEW_CHANNEL, "View channel", "See the channel and its threads. Deny it for @everyone to make the channel private."], [P.SEND, "Send messages", "Post in the channel and start threads."], [P.REACT, "Add reactions", ""], [P.ATTACH, "Attach files", ""],
   [P.MANAGE_MESSAGES, "Manage messages", "Delete others' messages, pin."], [P.MANAGE_THREADS, "Manage threads", "Rename, close and reopen threads."]];
 function checkOverride(g, actor, m) {
   if (m.t !== "r" && m.t !== "m") return "bad target";
@@ -2316,7 +2323,11 @@ function checkRoles(g, actor, m) {
   return "unknown";
 }
 function normRole(rid, m, old) {
-  const perms = (Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL;
+  // View channels (bit 16) is newer than roles: an event without pv: 1 (older apps) keeps what the role had
+  // (@everyone: on), so an older app saving a role can neither hide nor show channels
+  const keepView = (old ? old.perms : rid === "everyone" ? P_DEFAULT : 0) & P.VIEW_CHANNEL;
+  const viewed = m.pv === 1 && Number.isInteger(m.perms);
+  const perms = ((Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL & ~(viewed ? 0 : P.VIEW_CHANNEL)) | (viewed ? 0 : keepView);
   if (rid === "everyone") return { id: "everyone", name: "@everyone", color: null, perms, hoist: false, mentionable: false };
   return {
     id: rid, name: clean(m.name, 40).replace(/^@+/, "") || "new role",
@@ -2373,6 +2384,7 @@ function applyGov(s, e, actor) {
       const patch = {};
       if ("slow" in m) patch.slow = m.slow;
       if ("ann" in m) patch.ann = m.ann;
+      chanExtraPatch(m, patch); // channel features
       setChan(g, m.id, patch);
       break;
     }
@@ -2405,6 +2417,7 @@ function applyGov(s, e, actor) {
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
+    case "chan-keys": applyChanKeys(g, e, actor); break;
   }
 }
 // --- rekey: the same person under a new key (see the comment at the top of this section)
@@ -2451,6 +2464,7 @@ function rekeyState(g, from, rk) {
     m.set(to, m.get(from)); m.delete(from);
     setChan(g, id, { ow: { r: c.ow.r, m } });
   }
+  for (const ck of g.ckeys.values()) if (ck.access.has(from)) { ck.access.set(to, Math.max(ck.access.get(to) ?? -1, ck.access.get(from))); ck.access.delete(from); } // private channels' keys
 }
 // boot hook (govAfterLoad): keys this device used before it took over my account's identity
 // (hive-identity-prev) post a rekey to my current key in every server where they are somebody.
@@ -2524,6 +2538,7 @@ function describeMeta(s, m) {
       const parts = [];
       if ("slow" in m) parts.push(m.slow ? `slowmode ${fmtSlow(m.slow)}` : "slowmode off");
       if ("ann" in m) parts.push(m.ann ? "an announcement channel" : "a normal text channel");
+      parts.push(...chanExtraDesc(s, m)); // channel features
       return `set ${ch(m.id)}: ${parts.join(", ") || "no change"}`;
     }
     case "welcome": return m.on ? "updated the welcome screen and rules" : "turned the welcome screen off";
@@ -2559,6 +2574,7 @@ function describeMeta(s, m) {
     case "invite": return "created an invite" + (m.exp ? ` (expires ${new Date(m.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "");
     case "invite-revoke": return "revoked an invite";
     case "join-deny": return `turned down ${UID_RE.test(m.u || "") ? nameOf(s, m.u) + "'s" : "a"} join request`;
+    case "chan-keys": return m.rot ? `changed the key of ${ch(m.id)} (version ${m.cv})` : `shared the key of ${ch(m.id)} with ${Array.isArray(m.w) && m.w.length === 1 ? nameOf(s, m.w[0].u) : (Array.isArray(m.w) ? m.w.length : 0) + " members"}`;
     default: return `${clean(m.k, 30)}`;
   }
 }
@@ -2571,6 +2587,7 @@ function govChanged(s) {
   if (CS.s === s) refreshChannelSettings();
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry
   protChanged(s); // protected: join requests, knocks, keys for members who miss them
+  chanSeeChanged(s); // private channels: shown / hidden, their keys (channel features)
 }
 function serverGone(s) {
   if (s.gone || !S.servers.has(s.id)) return;
@@ -2629,6 +2646,7 @@ async function gateEvent(s, row, p, chId = null) {
   if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false } : null;
   if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
+  if (chId && !(perms & P.VIEW_CHANNEL)) return null; // can't see the channel: nothing they send there counts
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
@@ -2836,7 +2854,8 @@ function protAvailable() {
 // ("hive-keys-<id>", in this browser like the server secret). s.ek: e -> AES key (0: the secret's key).
 function protInit(s) {
   const saved = store.json("hive-keys-" + s.id, null) || {};
-  s.ks = { k: saved.k || {}, m: saved.m || {}, o: saved.o || null };
+  s.ks = { k: saved.k || {}, m: saved.m || {}, o: saved.o || null, c: saved.c && typeof saved.c === "object" ? saved.c : {} }; // c: private channels' keys {chId: {kid: b64}}
+  s.ckc = new Map();
   s.ek = new Map([[0, s.key]]);
   s.prevs = new Map(); s.locked = []; s.wtc = new Map();
   s.lobbies = new Map(); s.lobbyRooms = new Map(); s.lobbySeen = new Set(); s.lobbyLast = new Map();
@@ -2872,12 +2891,20 @@ async function writeToken(s, e) {
 function layerOf(iv) {
   const t = String(iv || "");
   if (t.startsWith("x:")) return { L: "x", iv: t.slice(2) };
+  const c = /^c(\d{1,6})(?:\.([A-Za-z0-9_-]{4,40}))?:(.+)$/.exec(t); // a private channel's own key, version cv (files: and the channel)
+  if (c) return { L: "c", cv: Number(c[1]), ch: c[2] || null, iv: c[3] };
   const m = /^e(\d{1,6}):(.+)$/.exec(t);
   return m ? { L: Number(m[1]), iv: m[2] } : { L: 0, iv: t };
 }
 // seal obj for a row: layer "x" (key events), or a key version (default: the current one)
 async function sealRow(s, room, obj, layer = null) {
   if (layer === "x") { const r = await seal(s.kx, room, obj); return { iv: "x:" + r.iv, ct: r.ct }; }
+  if (layer && layer.c) { // a private channel's key (chanLayer)
+    const key = await ckKey(s, layer.c, layer.kid);
+    if (!key) throw quietError("You don't have this private channel's key yet. Someone who has it shares it with you automatically when they're online.");
+    const r = await seal(key, room, obj);
+    return { iv: "c" + layer.v + ":" + r.iv, ct: r.ct };
+  }
   const e = layer ?? curEpoch(s);
   const key = await epochKey(s, e);
   if (!key) throw quietError("You don't have this server's current key. Someone in it has to let you in again.");
@@ -2899,21 +2926,25 @@ async function unsealLive(s, aad, iv, ct) {
   if (!key) throw new Error("no key");
   return unseal(key, aad, l.iv, ct);
 }
-// {p, L} | {locked: version} | null (junk)
-async function openRow(s, room, row) {
+// {p, L, cv} | {locked: version | "c"} | null (junk). chId: the channel a channel/thread row belongs to
+async function openRow(s, room, row, chId = null) {
   const l = layerOf(row.iv);
-  const key = l.L === "x" ? s.kx : await epochKey(s, l.L);
+  const key = l.L === "c" ? await ckVerKey(s, chId, l.cv) : l.L === "x" ? s.kx : await epochKey(s, l.L);
   if (!key) return { locked: l.L };
-  try { return { p: await unseal(key, room, l.iv, row.ct), L: l.L }; } catch { return null; }
+  try { return { p: await unseal(key, room, l.iv, row.ct), L: l.L, cv: l.cv || 0 }; } catch { return null; }
 }
 // the key version in force at a row id
 function epochAt(g, id) { let e = 0; for (const x of g.epochs) { if (x.at < id) e = x.e; else break; } return e; }
-// may this channel/thread row count? (L: its layer, "plain" for a plain channel's row)
-function rowAllowed(s, row, L) {
+// may this channel/thread row count? (L: its layer, "plain" for a plain channel's row; cv: the channel
+// key version of an L "c" row). A private channel's rows after its first channel key must be sealed with
+// the channel key version in force at their row id (or newer): nothing with the server key, nothing old.
+function rowAllowed(s, row, L, chId = null, cv = 0) {
   const g = s.g;
   if (L === "x") return false;
-  if (!g || !g.prot || Number(row.id) <= g.prot.at) return true;
+  if (!g || !g.prot || Number(row.id) <= g.prot.at) return L !== "c";
   if (row.server !== g.prot.pid) return false;
+  const need = chId ? ckAt(g, chId, Number(row.id)) : 0;
+  if (need || L === "c") return L === "c" && cv >= need && need > 0;
   return L === "plain" || L >= epochAt(g, Number(row.id));
 }
 // the settings log's own rule (authorize): key events only in layer x, nothing else there; after the
@@ -2996,7 +3027,8 @@ async function postRow(s, room, iv, ct, token = null) {
 // seal + post one event, again with the newest key when the database says the key changed
 async function sendSealed(s, room, payload, layer = null) {
   for (let i = 0; ; i++) {
-    const { iv, ct } = layer === "plain" ? { iv: PLAIN_IV, ct: JSON.stringify(payload) } : await sealRow(s, room, payload, layer === "x" ? "x" : null);
+    // layer {c: channel id}: that channel's own key when it has one (private channel in a protected server)
+    const { iv, ct } = layer === "plain" ? { iv: PLAIN_IV, ct: JSON.stringify(payload) } : await sealRow(s, room, payload, layer === "x" ? "x" : layer && layer.c ? chanLayer(s, layer.c) : null);
     try { return await s.conn.send(room, iv, ct); }
     catch (e) {
       if (!isStale(e) || i >= 3 || !gated(s)) throw e;
@@ -3119,6 +3151,8 @@ function protRescan(s) {
   enqueue(s, async () => {
     let got = false;
     for (const e of s.metaLog) if (e.ep === "x" && KEY_KINDS.has(e.m.k) && await absorbKeys(s, e.m, false)) got = true;
+    for (const e of s.metaLog) if (e.m.k === "chan-keys" && await absorbChanKeys(s, e.m)) got = true;
+    if (await walkChanPrev(s)) got = true;
     if (await walkPrev(s) || got) await unlockRows(s);
   });
 }
@@ -4073,6 +4107,350 @@ async function setOverride(s, c, t, tid, a, d) {
   renderChannelSettings();
 }
 
+// ---------- channel features: private channels and their keys ----------
+// Private channels. VIEW_CHANNEL (P) is a permission like the others: on for @everyone by default (an
+// older app's role events can't turn it off, see normRole), and overridable per role and member in a
+// channel (channel-perms, Discord's order). On top of that, {k:"channel-settings", id, minRole: rid|null}:
+// only members whose top role is at or above that role see the channel (the owner and Administrators
+// always do; a deleted role hides it from everybody else). Not seeing a channel means no permissions in
+// it at all (chanPerms), so its rows from such a person are dropped like any other unpermitted row.
+// Whoever can't see a channel doesn't get it in the sidebar, quick switcher, search, inbox, unread
+// counts or notifications, and links to it say "you don't have access" (canSee).
+//
+// Unprotected server: that is all it can be, hiding by honest apps (everyone with the link has the key).
+// Protected server: a channel that some member can't see gets its own key (random, versioned), wrapped
+// (ECDH, like the server key) to exactly the members who can see it:
+//   {k:"chan-keys", id: channel, cv: version, kid, epk, w: [{u, iv, ct}], rot?: true, prev?: {iv, ct}}
+//     sealed with the server key (never layer x), in the settings log. kid = first 16 hex of
+//     sha256("hive/chankey|" + key): which key version cv is (two people changing it at once: the first
+//     event wins, the other key is never used). Wrap context "<pid>|ch|<channel>", content {v, k}.
+//     rot: version v = current + 1, by someone who can see the channel and has Manage channels there, or
+//       by anyone who can see it when it's due: version 1 when somebody in the roster can't see the
+//       channel, a new version when somebody who had the current one can't see it anymore (role taken,
+//       override changed, minimum role, kicked, banned, left). prev = the previous key sealed with the
+//       new one (AAD "hive/chprev|<server id>|<channel>|<v>"): history for people let in later.
+//     else (a grant): the current version for more people, by someone who has it.
+//   Rows of the channel and its threads after version 1 carry "c<v>:" in front of their iv and only count
+//   when sealed with the version in force at their row id (rowAllowed); its files "c<v>.<channel>:".
+//   Members who can't see the channel get no wrap: they can't read it, moderators included, unless they
+//   are allowed in (or are the owner or an Administrator, who see every channel).
+// The database can't tell channels apart: anyone with the server's write token can still add rows to a
+// private channel's room (every app drops them: no permission, wrong key), and everyone in the server
+// sees how many rows it gets, when, and how big. Messages from before the channel's first key stay
+// sealed with the server key.
+const KID_RE = /^[0-9a-f]{16}$/;
+// may uid (default: me) see this channel? Legacy servers nobody owns: everything is visible.
+function canSee(s, chId, uid = s && s.me) {
+  if (!s || !s.g || !s.g.secured) return true;
+  return !!(permsIn(s.g, uid, chId, Date.now()) & P.VIEW_CHANNEL);
+}
+// does a member with no roles (and no own override) miss it? (the sidebar's lock)
+function chanPrivate(g, chId) {
+  const c = chanOf(g, chId);
+  if (!g || !g.secured) return false;
+  let p = g.roles.get("everyone").perms;
+  const ev = c && c.ow.r.get("everyone");
+  if (ev) p = (p & ~ev[1]) | ev[0];
+  return !(p & P.VIEW_CHANNEL) || !!(c && c.minRole);
+}
+// channel-settings fields of the channel features: what's wrong with them (null: fine)
+function chanExtraWhy(s, g, actor, m) {
+  if ("minRole" in m) {
+    if (m.minRole !== null && (typeof m.minRole !== "string" || m.minRole === "everyone" || !g.roles.has(m.minRole))) return "bad minimum role";
+    if (m.minRole && actor !== g.owner && rolePos(g, m.minRole) > topPos(g, actor)) return "minimum role is above theirs";
+  }
+  return null;
+}
+// ...and how they change the channel (g.chans entry)
+function chanExtraPatch(m, patch) {
+  if ("minRole" in m) patch.minRole = m.minRole || null;
+}
+// ...and the audit log's words for them
+function chanExtraDesc(s, m) {
+  const out = [], role = (rid) => (s.g.roles.get(rid) || {}).name || "a role";
+  if ("minRole" in m) out.push(m.minRole ? `only ${role(m.minRole)} and above can see it` : "no minimum role");
+  return out;
+}
+
+// --- the channel keys (protected servers)
+const ckOf = (g, ch) => (g && g.ckeys && g.ckeys.get(ch)) || null;
+const ckCur = (g, ch) => { const c = ckOf(g, ch); return c && c.vers.length ? c.vers[c.vers.length - 1] : null; };
+// the channel key version in force at a row id (0: none, the server key)
+function ckAt(g, ch, id) { const c = ckOf(g, ch); let v = 0; if (c) for (const x of c.vers) { if (x.at < id) v = x.v; else break; } return v; }
+// may uid have the channel's key? (in the roster, not banned or replaced, sees the channel)
+function ckAllowed(g, uid, ch) {
+  if (!uid || g.bans.has(uid) || g.moved.has(uid)) return false;
+  if (uid === g.owner) return true;
+  const r = g.roster.get(uid);
+  return !!r && !r.left && !!(permsIn(g, uid, ch) & P.VIEW_CHANNEL);
+}
+const ckMembers = (g) => [...g.roster.values()].filter((r) => !r.left && !g.bans.has(r.uid) && !g.moved.has(r.uid));
+// is a new version due? (version 1: someone can't see it; later: someone who has it can't anymore)
+function ckDue(g, ch) {
+  const cur = ckCur(g, ch);
+  if (!cur) return ckMembers(g).some((r) => !ckAllowed(g, r.uid, ch));
+  for (const [u, v] of ckOf(g, ch).access) if (v >= cur.v && !ckAllowed(g, u, ch)) return true;
+  return false;
+}
+function chanKeyWhy(s, g, e, actor) {
+  const m = e.m;
+  if (!g.prot) return "the server isn't protected";
+  const c = s.channels.get(m.id);
+  if (typeof m.id !== "string" || !c || c.plain) return "no such channel";
+  if (!Number.isInteger(m.cv) || m.cv < 1 || !Array.isArray(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
+  if (!ckAllowed(g, actor, m.id)) return "can't see the channel";
+  const cur = ckCur(g, m.id), v0 = cur ? cur.v : 0;
+  if (m.rot) {
+    if (m.cv !== v0 + 1) return "not the next channel key version";
+    return (permsIn(g, actor, m.id) & P.MANAGE_CHANNELS) || ckDue(g, m.id) ? null : "no reason to change the channel key";
+  }
+  if (!cur || m.cv !== v0 || m.kid !== cur.kid) return "not the current channel key";
+  return actor === g.owner || (ckOf(g, m.id).access.get(actor) ?? -1) >= v0 ? null : "doesn't have the channel key";
+}
+function applyChanKeys(g, e, actor) {
+  const m = e.m, old = ckOf(g, m.id) || { vers: [], access: new Map() };
+  const prev = m.prev && typeof m.prev.iv === "string" && typeof m.prev.ct === "string" ? { iv: m.prev.iv, ct: m.prev.ct } : null;
+  const ck = { vers: m.rot ? [...old.vers, { v: m.cv, at: e.id, kid: m.kid, prev, by: actor }] : old.vers, access: new Map(old.access) };
+  for (const w of m.w.slice(0, 5000)) if (w && UID_RE.test(w.u)) ck.access.set(w.u, Math.max(ck.access.get(w.u) ?? -1, m.cv));
+  g.ckeys.set(m.id, ck);
+}
+const ckCtx = (s, ch) => s.pid + "|ch|" + ch;
+const kidOf = async (b64) => (await sha256hex("hive/chankey|" + b64)).slice(0, 16);
+async function ckKey(s, ch, kid) {
+  const raw = ch && kid && s.ks && s.ks.c[ch] && s.ks.c[ch][kid];
+  if (!raw) return null;
+  const k = ch + "|" + kid;
+  if (!s.ckc.has(k)) s.ckc.set(k, await aesKey(unb64u(raw)));
+  return s.ckc.get(k);
+}
+async function ckVerKey(s, ch, v) {
+  const x = ch && s.g ? (ckOf(s.g, ch) || { vers: [] }).vers.find((y) => y.v === v) : null;
+  return x ? ckKey(s, ch, x.kid) : null;
+}
+const ckHave = (s, ch, kid) => !!(s.ks.c[ch] && s.ks.c[ch][kid]);
+// how to seal a row of this channel: its current key, or null (the server key)
+function chanLayer(s, chId) {
+  const cur = s.g && s.g.prot ? ckCur(s.g, chId) : null;
+  return cur ? { c: chId, v: cur.v, kid: cur.kid } : null;
+}
+// a row sealed with a channel key I don't have: wait for it if I may see the channel, else drop it
+// (and load the channel again if I'm let in later, see chanSeeChanged)
+function ckHold(s, row, chId, box) {
+  if (layerOf(row.iv).L !== "c" || canSee(s, chId)) holdRow(s, row);
+  else box.ckDropped = true;
+}
+// wraps to me in a chan-keys event (whatever the replay makes of it: keys only decrypt)
+async function absorbChanKeys(s, m) {
+  if (typeof m.id !== "string" || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(s, m.id, m.kid)) return false;
+  for (const w of m.w.slice(0, 5000)) {
+    if (!w || w.u !== s.me) continue;
+    const x = await unwrapFrom(ckCtx(s, m.id), m.epk, w);
+    if (x && B64K.test(String(x.k)) && (await kidOf(x.k)) === m.kid) { (s.ks.c[m.id] ||= {})[m.kid] = x.k; saveKeys(s); return true; }
+  }
+  return false;
+}
+// older channel keys from newer ones (the prev of each accepted version)
+async function walkChanPrev(s) {
+  let got = false;
+  for (const [ch, ck] of s.g.ckeys) {
+    for (let i = ck.vers.length - 1; i > 0; i--) {
+      const x = ck.vers[i], y = ck.vers[i - 1];
+      if (!x.prev || !ckHave(s, ch, x.kid) || ckHave(s, ch, y.kid)) continue;
+      try {
+        const p = await unseal(await ckKey(s, ch, x.kid), "hive/chprev|" + s.id + "|" + ch + "|" + x.v, x.prev.iv, x.prev.ct);
+        if (p && B64K.test(String(p.k)) && (await kidOf(p.k)) === y.kid) { s.ks.c[ch][y.kid] = p.k; got = true; }
+      } catch {}
+    }
+  }
+  if (got) saveKeys(s);
+  return got;
+}
+// before I post in a private channel: a key version that's due comes first, so nothing new goes out
+// under a key someone who lost access still has
+async function ckBeforeSend(s, chId) {
+  const g = s.g, c = s.channels.get(chId);
+  if (!g || !g.prot || !c || c.plain || !ckAllowed(g, s.me, chId) || !ckDue(g, chId)) return;
+  const cur = ckCur(g, chId);
+  if (!cur || ckHave(s, chId, cur.kid)) await ckRotate(s, chId);
+}
+// a new version of a channel's key, for everyone who may see it (and its prev, when I have the old one).
+// One at a time per channel.
+function ckRotate(s, ch) {
+  s.ckRot ||= new Map();
+  if (!s.ckRot.has(ch)) s.ckRot.set(ch, ckRotate1(s, ch).finally(() => s.ckRot.delete(ch)));
+  return s.ckRot.get(ch);
+}
+async function ckRotate1(s, ch) {
+  const g = s.g, cur = ckCur(g, ch), v = (cur ? cur.v : 0) + 1;
+  const list = [...keyMembers(s)].filter(([u]) => ckAllowed(g, u, ch));
+  if (!list.some(([u]) => u === s.me)) return false; // my ECDH key isn't out yet
+  const K = b64u(crypto.getRandomValues(new Uint8Array(32))), kid = await kidOf(K);
+  (s.ks.c[ch] ||= {})[kid] = K; saveKeys(s);
+  const old = cur && ckHave(s, ch, cur.kid) ? s.ks.c[ch][cur.kid] : null;
+  const prev = old ? await seal(await aesKey(unb64u(K)), "hive/chprev|" + s.id + "|" + ch + "|" + v, { k: old }) : null;
+  const wraps = list.map(([u, ek]) => ({ u, ek, x: { v, k: K } }));
+  for (let i = 0; i < wraps.length; i += WRAPS_PER_ROW) {
+    const { epk, w } = await makeWraps(ckCtx(s, ch), wraps.slice(i, i + WRAPS_PER_ROW));
+    await sendMeta(s, { k: "chan-keys", id: ch, cv: v, kid, epk, w, ...(i === 0 ? { rot: true, ...(prev ? { prev } : {}) } : {}) });
+    const now = ckCur(s.g, ch);
+    if (!now || now.kid !== kid) return false; // someone else's new version won
+  }
+  return true;
+}
+async function ckGrant(s, ch, cur, need) {
+  const K = s.ks.c[ch][cur.kid];
+  for (let i = 0; i < need.length; i += WRAPS_PER_ROW) {
+    const { epk, w } = await makeWraps(ckCtx(s, ch), need.slice(i, i + WRAPS_PER_ROW).map(([u, ek]) => ({ u, ek, x: { v: cur.v, k: K } })));
+    await sendMeta(s, { k: "chan-keys", id: ch, cv: cur.v, kid: cur.kid, epk, w });
+  }
+}
+function ckSoon(s, ms = null) {
+  clearTimeout(s.ckTimer);
+  s.ckTimer = setTimeout(() => ckTick(s).catch((e) => console.error(e)), ms ?? (firstHelper(s) === s.me ? 700 : 5000 + Math.random() * 4000));
+}
+// keys for private channels: version 1 when one is due, a new version when someone lost access, and
+// the current one for people who can see the channel but don't have it yet
+async function ckTick(s) {
+  if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g || !s.g.prot || locked(s) || !inRoster(s) || !ID.ek || s.ckBusy) return;
+  s.ckBusy = true;
+  const tried = (k) => { s.ckTry ||= new Map(); const t = s.ckTry.get(k); if (t && Date.now() - t < 60000) return true; s.ckTry.set(k, Date.now()); return false; };
+  try {
+    for (const c of [...s.channels.values()]) {
+      const g = s.g;
+      if (c.plain || !ckAllowed(g, s.me, c.id)) continue;
+      const cur = ckCur(g, c.id);
+      if (cur && !ckHave(s, c.id, cur.kid)) continue; // I'm waiting for it myself
+      if (ckDue(g, c.id)) { if (!tried("r" + c.id + "." + (cur ? cur.v : 0))) await ckRotate(s, c.id).catch((e) => console.error(e)); continue; }
+      if (!cur) continue;
+      const acc = ckOf(g, c.id).access;
+      const need = [...keyMembers(s)].filter(([u]) => u !== s.me && ckAllowed(g, u, c.id) && (acc.get(u) ?? -1) < cur.v && !tried("g" + c.id + u + cur.v));
+      if (need.length) await ckGrant(s, c.id, cur, need).catch((e) => console.error(e));
+    }
+  } finally { s.ckBusy = false; }
+}
+// govChanged's hook: channels I just lost or got (the open one closes; rows I couldn't read load again),
+// then the channel keys
+function chanSeeChanged(s) {
+  if (!s.channels) return;
+  const was = s.seeWas || (s.seeWas = new Map());
+  let hidCur = false, changed = false;
+  for (const chId of s.channels.keys()) {
+    const now = canSee(s, chId), before = was.get(chId);
+    was.set(chId, now);
+    if (before === undefined || before === now) continue;
+    changed = true;
+    if (now) {
+      const b = s.msgs.get(chId);
+      if (b && b.ckDropped) s.msgs.delete(chId);
+      if (s.thr) for (const t of s.thr.byId.values()) if (t.chId === chId && t.box.ckDropped) t.box = { rows: [], byId: new Map(), seen: new Set(), pendingFx: new Map(), pins: new Map(), last: null, first: null, loaded: false, more: false, batch: false };
+    } else {
+      s.unread.delete(chId);
+      if (s.mentions) s.mentions.delete(chId);
+      if (s.current === chId) hidCur = true;
+      const t = curThread();
+      if (t && T.s === s && t.chId === chId) closeThread();
+    }
+  }
+  if (S.current === s.id && hidCur) {
+    s.current = null; pickChannel(s);
+    renderSide();
+    if (s.current) openChannel(s, s.current); else { renderHead(); renderLog(); }
+  } else if (changed) { renderRail(); if (S.current === s.id) renderSide(); updateTitle(); }
+  if (s.g && s.g.prot) ckSoon(s);
+}
+
+// --- Channel settings → Access: who can see the channel (and, in a protected server, its key)
+CH_TABS.push({ id: "access", label: "Access", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured });
+function chAccessTab(s, el, c) {
+  const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() }, V = P.VIEW_CHANNEL;
+  const manage = iCan(s, P.MANAGE_CHANNELS, c.id), owner = isOwner(s), top = topPos(g, s.me);
+  const below = (rid) => owner || rolePos(g, rid) < top;
+  const priv = chanPrivate(g, c.id), ev = ow.r.get("everyone") || [0, 0];
+  const privBox = mkEl("input", { type: "checkbox", checked: !!(ev[1] & V) || !(g.roles.get("everyone").perms & V), disabled: !manage });
+  const roleBoxes = new Map();
+  const roles = mkEl("div", { class: "perm-list" });
+  for (const rid of g.roleOrder) {
+    const r = g.roles.get(rid), o = ow.r.get(rid) || [0, 0];
+    const cb = mkEl("input", { type: "checkbox", checked: !!(o[0] & V), disabled: !manage || !below(rid), "aria-label": r.name });
+    roleBoxes.set(rid, cb);
+    roles.append(mkEl("label", { class: "perm" }, mkEl("span", { class: "role-line" }, mkEl("i", { class: "dot", style: `background:${r.color || "var(--muted)"}` }), " ", mkEl("b", { text: r.name })), cb));
+  }
+  if (!g.roleOrder.length) roles.append(mkEl("p", { class: "muted", text: "No roles yet: make some in Server settings → Roles, or add members in the Permissions tab." }));
+  const min = mkEl("select", { disabled: !manage, "aria-label": "Minimum role" }, mkEl("option", { value: "", text: "No minimum" }),
+    g.roleOrder.map((rid) => mkEl("option", { value: rid, text: g.roles.get(rid).name + " and above", disabled: !(owner || rolePos(g, rid) <= top) })));
+  min.value = cs && cs.minRole && g.roles.has(cs.minRole) ? cs.minRole : "";
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", onclick: () => saveAccess(s, c, privBox.checked, new Set([...roleBoxes].filter(([, cb]) => cb.checked).map(([rid]) => rid)), min.value || null) });
+  const seeing = rosterAll(s).filter((m) => canSee(s, c.id, m.uid));
+  const note = !g.prot
+    ? mkEl("p", { class: "warn-note", text: "⚠ Hidden, not secret: anyone with the server link could still read it. Protect the server to make private channels truly private." })
+    : c.plain ? mkEl("p", { class: "warn-note", text: "⚠ This channel isn't encrypted, so hiding it only works in honest apps." })
+      : ckNote(s, c);
+  el.append(srvCard("Who can see #" + c.name,
+    mkEl("p", { text: priv ? "🔒 Private: only the roles and members allowed below (and the owner and Administrators) see it." : "🌐 Everyone in the server can see it." }),
+    note,
+    mkEl("label", { class: "check" }, privBox, mkEl("span", {}, mkEl("b", { text: "Private channel" }), mkEl("br"), mkEl("small", { class: "muted", text: "@everyone can't see it; the roles you tick can. Single members: Permissions tab → View channel." }))),
+    mkEl("h4", { text: "Roles that can see it" }), roles,
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Minimum role" }), min),
+    mkEl("p", { class: "muted small", text: "Only members whose highest role is this one or above can see the channel, whatever else they're allowed." }),
+    manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change this." }),
+    mkEl("details", {}, mkEl("summary", { text: `Can see it now: ${seeing.length} member${seeing.length === 1 ? "" : "s"}` }),
+      mkEl("p", { class: "muted", text: seeing.map((m) => dispName(s, m.uid, m.name)).join(", ") || "nobody" }))));
+}
+// what the Access tab says about a protected server's channel key
+function ckNote(s, c) {
+  const g = s.g, cur = ckCur(g, c.id), box = mkEl("div", { class: "ck-note" });
+  if (!cur) {
+    box.append(mkEl("p", { class: "muted", text: chanPrivate(g, c.id) || ckDue(g, c.id)
+      ? "🛡 This channel gets its own key as soon as someone who can see it is online: from then on only people who can see it can read it, moderators included."
+      : "🛡 Protected server: make the channel private and it gets its own key. Only people who can see it can read it then, moderators included." }));
+    return box;
+  }
+  const acc = ckOf(g, c.id).access, waiting = ckMembers(g).filter((r) => ckAllowed(g, r.uid, c.id) && (acc.get(r.uid) ?? -1) < cur.v);
+  const first = ckOf(g, c.id).vers[0], since = (g.audit.find((a) => a.id === first.at) || {}).at;
+  box.append(mkEl("p", { text: `🛡 Truly private: new messages here are sealed with the channel's own key (version ${cur.v}). Only people who can see the channel get it, and it changes when someone loses access.` }),
+    mkEl("p", { class: "muted small", text: `Messages from before ${since ? fmtWhen(since) : "its first key"} stay readable with the server key. What someone already read, they keep. The database still sees when and how much is posted here.` }));
+  if (waiting.length) box.append(mkEl("p", { class: "muted small", text: "Waiting for the key: " + waiting.map((r) => dispName(s, r.uid, r.name)).join(", ") + " (anyone who has it gives it to them when online)." }));
+  if (!ckHave(s, c.id, cur.kid)) box.append(mkEl("p", { class: "muted small", text: "🔒 This device doesn't have the channel's current key yet." }));
+  else if (iCan(s, P.MANAGE_CHANNELS, c.id)) box.append(mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: "Reset channel key…", onclick: async () => {
+    if (!(await confirmBox({ title: "Reset this channel's key?", text: "Everyone who can see the channel gets a new key; anyone who still has the old one can't read anything new here.", ok: "Reset key" }))) return;
+    try { toast((await ckRotate(s, c.id)) ? "New channel key" : "Someone else changed it just now"); } catch (e) { console.error(e); toast("Couldn't change the key: " + e.message); }
+    renderChannelSettings();
+  } })));
+  return box;
+}
+if (DEMO) window.hiveChan = { canSee, chanPrivate, ckCur, ckOf, ckAt, ckDue, ckAllowed, ckRotate, ckTick, chanLayer, layerOf, openRow, saveAccess: (...a) => saveAccess(...a), createInvite, setMemberRole: (...a) => setMemberRole(...a), openChannel, sendEvent, boxFor, P };
+// Save in the Access tab: roles first (and me, when none of my roles can see it), then @everyone, so
+// whoever makes a channel private doesn't lock themselves out; then the minimum role
+async function saveAccess(s, c, priv, roleSet, minRole) {
+  const g = s.g, V = P.VIEW_CHANNEL, ow = (chanOf(g, c.id) || { ow: { r: new Map(), m: new Map() } }).ow, evs = [];
+  for (const rid of g.roleOrder) {
+    const o = ow.r.get(rid) || [0, 0], want = roleSet.has(rid);
+    if (want !== !!(o[0] & V)) evs.push({ t: "r", tid: rid, a: want ? o[0] | V : o[0] & ~V, d: o[1] & ~V });
+  }
+  const strong = isOwner(s) || !!(permsIn(g, s.me) & P.ADMIN);
+  if (priv && !strong && !(g.memberRoles.get(s.me) || []).some((rid) => roleSet.has(rid))) {
+    const o = ow.m.get(s.me) || [0, 0];
+    if (!(o[0] & V)) evs.push({ t: "m", tid: s.me, a: o[0] | V, d: o[1] & ~V });
+  }
+  const e0 = ow.r.get("everyone") || [0, 0];
+  if (priv !== !!(e0[1] & V)) evs.push({ t: "r", tid: "everyone", a: e0[0] & ~V, d: priv ? e0[1] | V : e0[1] & ~V });
+  let bad = 0;
+  try {
+    for (const x of evs) {
+      await sendMeta(s, { k: "channel-perms", id: c.id, ...x });
+      const now = (chanOf(s.g, c.id) || { ow: { r: new Map(), m: new Map() } }).ow[x.t].get(x.tid) || [0, 0];
+      if (now[0] !== x.a || now[1] !== x.d) bad++;
+    }
+    const cs = chanOf(s.g, c.id);
+    if (((cs && cs.minRole) || null) !== minRole) {
+      await sendMeta(s, { k: "channel-settings", id: c.id, minRole });
+      if (((chanOf(s.g, c.id) || {}).minRole || null) !== minRole) bad++;
+    }
+    toast(bad ? "Some of it wasn't allowed and was ignored" : "Saved");
+  } catch (e) { console.error(e); toast("Couldn't save"); }
+  renderChannelSettings();
+}
+
 // Overview: protected or not, and the way there
 function protCard(s) {
   const g = s.g, card = srvCard("Protection");
@@ -4304,7 +4682,7 @@ async function createRoleFlow(s) {
   if (!n || !clean(n, 40)) return;
   const rid = rand(9);
   try {
-    await sendMeta(s, { k: "role", rid, name: clean(n, 40), color: null, perms: 0, hoist: false, mentionable: false });
+    await sendMeta(s, { k: "role", rid, name: clean(n, 40), color: null, perms: 0, pv: 1, hoist: false, mentionable: false });
     if (s.g.roles.has(rid)) { SD.role = rid; SD.draft = null; } else toast("Couldn't create the role (not allowed)");
   } catch (e) { console.error(e); toast("Couldn't create the role"); }
   renderServerSettings();
@@ -4312,8 +4690,8 @@ async function createRoleFlow(s) {
 async function saveRole(s) {
   const d = SD.draft;
   if (!d) return;
-  const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms }
-    : { k: "role", rid: d.id, name: clean(d.name, 40) || "new role", color: d.color, perms: d.perms, hoist: !!d.hoist, mentionable: !!d.mentionable };
+  const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1 }
+    : { k: "role", rid: d.id, name: clean(d.name, 40) || "new role", color: d.color, perms: d.perms, pv: 1, hoist: !!d.hoist, mentionable: !!d.mentionable };
   try {
     await sendMeta(s, ev);
     const r = s.g.roles.get(d.id);
@@ -5055,11 +5433,14 @@ async function handleRowInner(s, row, live) {
     s.metaSeen.add(id);
     const o = await openRow(s, s.metaRoom, row); // the layer from the iv: kx, or a server key version
     if (!o) return;
-    if (o.locked != null) { holdRow(s, row); return; } // a key I don't have (yet)
+    if (o.locked != null) { if (o.locked !== "c") holdRow(s, row); return; } // a key I don't have (yet); channel keys never seal settings
     const m = o.p;
     // a key event may bring me a key: rows that were waiting for it go after this one
-    const got = o.L === "x" && m && KEY_KINDS.has(m.k) ? await absorbKeys(s, m) : false;
+    let got = o.L === "x" && m && KEY_KINDS.has(m.k) ? await absorbKeys(s, m) : false;
+    const ck = !!m && m.k === "chan-keys" && o.L !== "x"; // a private channel's key (channel features)
+    if (ck && await absorbChanKeys(s, m)) got = true;
     await metaArrived(s, row, m, o.L);
+    if (ck && await walkChanPrev(s)) got = true;
     if (got) await unlockRows(s);
     if (s.ready) {
       renderRail();
@@ -5096,19 +5477,19 @@ async function handleRowInner(s, row, live) {
 
   // plain channels only accept plain rows and encrypted channels only encrypted ones,
   // so nobody can slip readable junk into an encrypted channel with just the public key
-  let p, L = "plain";
+  let p, L = "plain", cv = 0;
   if (c.plain) {
     if (row.iv !== PLAIN_IV) return;
     try { p = JSON.parse(row.ct); } catch { return; }
   } else {
     if (row.iv === PLAIN_IV) return;
-    const o = await openRow(s, row.room, row);
+    const o = await openRow(s, row.room, row, chId);
     if (!o) return;
-    if (o.locked != null) { holdRow(s, row); return; } // sealed with a key I don't have (yet)
-    p = o.p; L = o.L;
+    if (o.locked != null) { ckHold(s, row, chId, box); return; } // sealed with a key I don't have (yet)
+    p = o.p; L = o.L; cv = o.cv;
   }
   if (!p || typeof p !== "object") return;
-  if (!rowAllowed(s, row, L)) return; // protected: not through the gate, or sealed with an old key
+  if (!rowAllowed(s, row, L, chId, cv)) return; // protected: not through the gate, or sealed with an old key
   const gate = await gateEvent(s, row, p, chId); // signature + permission as of this row; null: ignore it
   if (!gate) return;
   const kind = p.k || "msg";
@@ -5135,7 +5516,7 @@ async function handleRowInner(s, row, live) {
 
     const mine = msg.s === s.me;
     if (viewing && !box.batch) renderMessage(s, chId, msg);
-    if (live && !mine) {
+    if (live && !mine && canSee(s, chId)) { // a channel I can't see: no unread, mention or notification
       queueAck(s, msg.id, "delivered");
       s.typing.delete(msg.s);
       renderTyping();
@@ -5426,15 +5807,17 @@ function cleanFiles(list, plain, serverId) {
 }
 
 // a protected server's files: sealed with the server key of the moment, its version in front of the iv
-async function encryptFile(s, path, bytes) {
-  const e = gated(s) ? curEpoch(s) : 0, key = await epochKey(s, e);
-  if (!key) throw new Error("You don't have this server's current key");
+// (in a private channel with its own key: that key, "c<version>.<channel id>:" in front)
+async function encryptFile(s, path, bytes, chId = null) {
+  const cl = chId ? chanLayer(s, chId) : null;
+  const e = gated(s) ? curEpoch(s) : 0, key = cl ? await ckKey(s, cl.c, cl.kid) : await epochKey(s, e);
+  if (!key) throw new Error(cl ? "You don't have this private channel's key yet" : "You don't have this server's current key");
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + path) }, key, bytes);
-  return { iv: (e ? "e" + e + ":" : "") + b64u(iv), data: new Uint8Array(ct) };
+  return { iv: (cl ? "c" + cl.v + "." + cl.c + ":" : e ? "e" + e + ":" : "") + b64u(iv), data: new Uint8Array(ct) };
 }
 async function decryptFile(s, path, ivStr, bytes) {
-  const l = layerOf(ivStr), key = l.L === "x" ? null : await epochKey(s, l.L);
+  const l = layerOf(ivStr), key = l.L === "x" ? null : l.L === "c" ? await ckVerKey(s, l.ch, l.cv) : await epochKey(s, l.L);
   if (!key) throw new Error("no key for this file");
   return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(l.iv), additionalData: enc.encode("file:" + path) }, key, bytes));
 }
@@ -5582,7 +5965,7 @@ async function uploadAttachments(s, c, list = S.attach) {
     if (a.w) { meta.w = a.w; meta.h = a.h; }
     if (c.plain) await s.conn.upload(path, bytes, a.type);
     else {
-      const { iv, data } = await encryptFile(s, path, bytes);
+      const { iv, data } = await encryptFile(s, path, bytes, c.id);
       meta.iv = iv;
       await s.conn.upload(path, data, "application/octet-stream");
     }
@@ -5933,6 +6316,7 @@ function channelRow(s, chId) {
   const h = document.createElement("span"); h.className = "hash"; h.textContent = chanIcon(s, c);
   const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
   li.append(h, n);
+  if (s.g && chanPrivate(s.g, chId)) li.append(mkEl("span", { class: "ch-lock", text: "🔒", title: s.g.prot && !c.plain ? "Private channel" : "Private channel (hidden, not secret: protect the server to make it truly private)" }));
   channelRowExtras(s, chId, li, unread); // notification type icon, new-in-a-thread dot
   if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
   const g = document.createElement("button");
@@ -5958,7 +6342,7 @@ function toggleCat(s, catId) {
 // "order" event with the full new order when the order changes. Shown right away, undone if sending fails.
 async function placeChannel(s, chId, t) {
   if (!s.channels.has(chId)) return;
-  const groups = sideGroups(s);
+  const groups = sideGroups(s, true);
   const before = groups.flatMap((g) => g.chs).join();
   const from = catOf(s, chId);
   for (const g of groups) g.chs = g.chs.filter((x) => x !== chId);
@@ -6570,7 +6954,7 @@ function renderMe() {
 
 // ---------- navigation ----------
 function pickChannel(s) {
-  if (s.current && s.channels.has(s.current)) return;
+  if (s.current && s.channels.has(s.current) && canSee(s, s.current)) return;
   s.current = sideGroups(s).flatMap((g) => g.chs)[0] || null; // the top one in the sidebar
 }
 
@@ -6582,13 +6966,14 @@ async function openServer(id, chId) {
   S.current = id;
   store.set("hive-last", id); // reload reopens it from here, not from the address bar
   clearHash();
-  if (chId && s.channels.has(chId)) s.current = chId;
+  if (chId && s.channels.has(chId)) { if (canSee(s, chId)) s.current = chId; else toast("You don't have access to that channel"); }
   pickChannel(s);
   renderAll();
   if (s.current) await openChannel(s, s.current);
 }
 
 async function openChannel(s, chId) {
+  if (!canSee(s, chId)) return toast("You don't have access to that channel");
   stashDraft("main");
   const t = curThread();
   if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
@@ -7318,13 +7703,15 @@ function wireMenus() {
 async function sendEvent(s, chId, payload) {
   const c = s.channels.get(chId);
   if (!c) throw new Error("no channel");
+  await ckBeforeSend(s, chId); // private channel: a new key first when one is due
   const body = { ...payload, n: S.name, s: s.me };
   // others draw this message's emoji in my style (unless they chose "always use my emoji style")
   if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
   // ch so tools can find the channel by name; never the server's name (srv), that one is secret
   if (c.plain && (body.k || "msg") === "msg") body.ch = c.name;
-  // plain JSON, or sealed with the current server key (again with a newer one if the key changes right now)
-  const row = await sendSealed(s, c.room, await signEvent(s, c.room, body), c.plain ? "plain" : null);
+  // plain JSON, or sealed with the current server key (again with a newer one if the key changes right now),
+  // or a private channel's own key
+  const row = await sendSealed(s, c.room, await signEvent(s, c.room, body), c.plain ? "plain" : { c: chId });
   await enqueue(s, () => handleRow(s, row, false));
 }
 
@@ -7757,19 +8144,19 @@ async function handleThreadRow(s, t, row, live) {
   if (!box.last || row.created_at > box.last) box.last = row.created_at;
   if (!box.first || row.created_at < box.first) box.first = row.created_at;
   // same rule as channels: a plain channel's threads take plain rows only, an encrypted one's sealed ones only
-  let p, L = "plain";
+  let p, L = "plain", cv = 0;
   if (c.plain) {
     if (row.iv !== PLAIN_IV) return;
     try { p = JSON.parse(row.ct); } catch { return; }
   } else {
     if (row.iv === PLAIN_IV) return;
-    const o = await openRow(s, row.room, row);
+    const o = await openRow(s, row.room, row, t.chId);
     if (!o) return;
-    if (o.locked != null) { holdRow(s, row); return; }
-    p = o.p; L = o.L;
+    if (o.locked != null) { ckHold(s, row, t.chId, box); return; }
+    p = o.p; L = o.L; cv = o.cv;
   }
   if (!p || typeof p !== "object") return;
-  if (!rowAllowed(s, row, L)) return;
+  if (!rowAllowed(s, row, L, t.chId, cv)) return;
   const gate = await gateEvent(s, row, p, t.chId);
   if (!gate) return;
   const kind = p.k || "msg";
@@ -7799,7 +8186,7 @@ async function handleThreadRow(s, t, row, live) {
     if (mine) joinThread(s, t);
     if (draw) renderThreadMessage(s, t, msg);
     if (live && !mine) queueAck(s, msg.id, "delivered");
-    if (live && !mine && (!open || away())) {
+    if (live && !mine && (!open || away()) && canSee(s, t.chId)) {
       t.unread++; // on the thread bar; the channel's own badge doesn't count it (only a dot in the sidebar)
       if (shouldNotify(s, t.chId, msg, { participant: t.mine || mentionsMe(msg.t, msg.ev, s) })) alertFor(s, t.chId, msg, t);
       if (S.current === s.id) { renderSide(); renderThreadsBtn(s); }
@@ -7941,10 +8328,11 @@ async function catchUpThreads(s) {
 async function sendThreadEvent(s, t, payload) {
   const c = s.channels.get(t.chId);
   if (!c) throw new Error("no channel");
+  await ckBeforeSend(s, t.chId);
   const body = { ...payload, n: S.name, s: s.me };
   if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
   const signed = await signEvent(s, t.room, body);
-  const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : null);
+  const row = await sendSealed(s, t.room, signed, c.plain ? "plain" : { c: t.chId });
   await enqueue(s, () => handleRow(s, row, false));
 }
 // an event about message m goes where m lives: its thread's room, or the open channel's
@@ -8389,6 +8777,7 @@ async function deliverLocal(s, m) {
   try {
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
     if (attach.length && !payload.f) {
+      await ckBeforeSend(s, where.t ? where.t.chId : where.chId); // files go under the channel's newest key
       try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); }
       catch (e) {
         const msg = String(e && (e.message || e.error) || e);
@@ -10640,7 +11029,8 @@ function msgChip(href) {
   if (!s) label = "Message in a server you're not in";
   else {
     const t = l.th && s.thr && s.thr.byId.get(l.th);
-    label = (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? t.name : "thread") : "") + " › message";
+    label = c && !canSee(s, c.id) ? "🔒 A channel you don't have access to"
+      : (s !== cur() ? s.name + " › " : "") + (c ? (c.plain ? "🔓" : "#") + c.name : "#unknown") + (l.th ? " › 🧵 " + (t && !t.stub ? t.name : "thread") : "") + " › message";
   }
   a.title = s ? "Jump to this message" : "You can only open links to servers you're in";
   a.append(mfEl("span", { className: "msg-chip-ico", textContent: "💬" }), mfEl("span", { textContent: label }));
@@ -10651,6 +11041,7 @@ async function jumpToMessage(svId, ch, id, th) {
   const s = S.servers.get(svId) || serverByPrefix(svId);
   if (!s) return toast("You're not in that server");
   if (!s.channels.has(ch)) return toast("That channel doesn't exist anymore");
+  if (!canSee(s, ch)) return toast("You don't have access to that channel");
   if (S.current !== s.id) await openServer(s.id, ch);
   else if (s.current !== ch) await openChannel(s, ch);
   else await loadChannel(s, ch);
@@ -10751,7 +11142,7 @@ async function reuploadFiles(src, files, dst, dstChan) {
       const meta = { p: path, name: f.name, type: f.type, size: bytes.length };
       if (f.w) { meta.w = f.w; meta.h = f.h; }
       if (dstChan.plain) await dst.conn.upload(path, bytes, f.type);
-      else { const { iv, data } = await encryptFile(dst, path, bytes); meta.iv = iv; await dst.conn.upload(path, data, "application/octet-stream"); }
+      else { const { iv, data } = await encryptFile(dst, path, bytes, dstChan.id); meta.iv = iv; await dst.conn.upload(path, data, "application/octet-stream"); }
       out.push(meta);
     } catch (e) { console.error(e); lost++; }
   }
@@ -10771,7 +11162,7 @@ function pickChannelDialog(title, hint) {
       list.textContent = "";
       for (const id of S.order) {
         const s = S.servers.get(id);
-        const chs = s.chOrder.filter((ch) => !q || s.channels.get(ch).name.includes(q) || s.name.toLowerCase().includes(q));
+        const chs = s.chOrder.filter((ch) => canSee(s, ch) && (!q || s.channels.get(ch).name.includes(q) || s.name.toLowerCase().includes(q)));
         if (!chs.length) continue;
         list.append(mfEl("div", { className: "pick-server", textContent: s.name }));
         for (const ch of chs) {
@@ -11209,8 +11600,8 @@ function inboxItems() {
     }
   };
   for (const s of S.servers.values()) {
-    for (const [chId, box] of s.msgs) if (s.channels.has(chId)) scan(s, chId, box, null);
-    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && s.channels.has(t.chId)) scan(s, t.chId, t.box, t);
+    for (const [chId, box] of s.msgs) if (s.channels.has(chId) && canSee(s, chId)) scan(s, chId, box, null);
+    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && s.channels.has(t.chId) && canSee(s, t.chId)) scan(s, t.chId, t.box, t);
   }
   return out.sort((a, b) => (a.m.at < b.m.at ? 1 : -1)).slice(0, 150);
 }
@@ -11241,7 +11632,7 @@ async function scanAllChannels(p) {
   await Promise.all([...S.servers.values()].map(async (s) => {
     for (const ch of s.chOrder.slice()) {
       if (!$("mfPanel")) return;
-      if (!boxFor(s, ch).loaded && s.channels.has(ch)) { await loadChannel(s, ch); inboxSoon(); }
+      if (!boxFor(s, ch).loaded && s.channels.has(ch) && canSee(s, ch)) { await loadChannel(s, ch); inboxSoon(); }
     }
   }));
   p._scanning = false;
@@ -11335,17 +11726,18 @@ function openSearchPanel(prefill) {
     const q = input.value.trim();
     S.lastSearch = q;
     results.textContent = "";
-    const pending = s.chOrder.some((ch) => !boxFor(s, ch).loaded);
-    more.hidden = !s.chOrder.some((ch) => boxFor(s, ch).more);
+    const seen = s.chOrder.filter((ch) => canSee(s, ch)); // channels I can't see aren't searched
+    const pending = seen.some((ch) => !boxFor(s, ch).loaded);
+    more.hidden = !seen.some((ch) => boxFor(s, ch).more);
     if (!q) { status.textContent = pending ? "Loading channels…" : "Type to search every channel in this server."; return; }
     const f = parseSearch(q), hits = [];
-    for (const ch of s.chOrder) {
+    for (const ch of seen) {
       const c = s.channels.get(ch), box = boxFor(s, ch);
       for (const m of box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch, c, t: null });
     }
     if (s.thr) for (const t of s.thr.byId.values()) {
       const c = s.channels.get(t.chId);
-      if (t.stub || t.lost || !c) continue;
+      if (t.stub || t.lost || !c || !canSee(s, t.chId)) continue;
       for (const m of t.box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch: t.chId, c, t });
     }
     hits.sort((a, b) => (a.m.at < b.m.at ? 1 : -1));
@@ -11362,14 +11754,14 @@ function openSearchPanel(prefill) {
   input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } };
   more.onclick = async () => {
     more.disabled = true; more.textContent = "Loading older messages…";
-    for (const ch of s.chOrder) if (boxFor(s, ch).more) await loadOlder(s, ch);
+    for (const ch of s.chOrder) if (canSee(s, ch) && boxFor(s, ch).more) await loadOlder(s, ch);
     more.disabled = false; more.textContent = "Search older messages too";
     run();
   };
   run();
   input.focus();
   (async () => {
-    for (const ch of s.chOrder.slice()) if (!boxFor(s, ch).loaded && s.channels.has(ch)) await loadChannel(s, ch);
+    for (const ch of s.chOrder.slice()) if (!boxFor(s, ch).loaded && s.channels.has(ch) && canSee(s, ch)) await loadChannel(s, ch);
     if ($("mfPanel") === p) run();
   })();
 }

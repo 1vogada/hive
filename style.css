@@ -1510,3 +1510,9 @@ dialog .setup-radio input[type="radio"] { width: auto; margin: 0; padding: 0; fl
 .banner.guest { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); padding: 6px 12px; }
 .banner.guest span { flex: 1 1 180px; min-width: 0; font-weight: 600; }
 .banner.guest button { padding: 3px 10px; font-size: 13px; }
+/* ---------- channel features: private channels, forum and media channels, channel options ---------- */
+.channel-list li .ch-lock { font-size: 10px; opacity: .7; margin-left: -2px; flex: none; }
+.warn-note { color: var(--warn); font-size: 14px; margin: 0; }
+.ck-note { display: flex; flex-direction: column; gap: 6px; }
+.perm > span.role-line { flex-direction: row; align-items: center; gap: 6px; }
+.perm > span.role-line .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; flex: none; }
