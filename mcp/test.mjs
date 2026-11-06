@@ -46,7 +46,9 @@ function loadAppFunctions() {
   const body = [
     "const enc = new TextEncoder(); const dec = new TextDecoder(); const MAX_FILES = 10;",
     // the app keeps its identity in localStorage; here it lives in memory only
-    "const store = { json: () => null, set() {} };",
+    "const store = { json: (k, d = null) => d, get: () => null, set() {}, del() {} };",
+    // encryptFile's helpers for protected servers and private channels: a legacy server, no channel key
+    "const gated = () => false, curEpoch = () => 0, epochKey = async (s) => s.key, chanLayer = () => null, ckKey = async () => null;",
     between("function b64u(bytes)", "const rand ="),
     between("const rand =", "// ?demo="),
     between("function clean(s, max)", "function channelSlug"),
