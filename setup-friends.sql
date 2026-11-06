@@ -95,8 +95,8 @@ begin
 end $$;
 
 -- The card of an open account by username (exactly, any case), for a signed-in account.
--- At most 30 lookups per 10 minutes and 200 per day per account. Unknown and closed usernames
--- get the same error, so a lookup can't tell them apart.
+-- At most 30 lookups per 10 minutes and 200 per day per account, misses included. Unknown and
+-- closed usernames both give null, so a lookup can't tell them apart.
 create or replace function public.hive_dir_lookup(p_token text, p_username text) returns jsonb
 language plpgsql volatile security definer set search_path = '' as $$
 declare
@@ -117,9 +117,8 @@ begin
   select d.card into v_card
     from public.hive_directory d join public.hive_users u on u.id = d.user_id
    where u.username = v_name and d.open;
-  if v_card is null then
-    raise exception 'Nobody with that username takes friend requests by username. Check the spelling, or add them from a server you share.';
-  end if;
+  -- a miss returns null instead of raising: raising would roll back the insert above, and then
+  -- guessing usernames would never count towards the limit
   return v_card;
 end $$;
 

@@ -14167,7 +14167,9 @@ async function friendByName(raw) {
   if (!account.token) throw Object.assign(new Error("Adding friends by username needs a Hive account: sign in first. You can always add people from a server you share (click their name)."), { code: "signin" });
   if (user === account.user) throw new Error("That's your own username.");
   await dirPublish().catch(() => {}); // so they can find me back
-  const card = await dirCheck(await friendRpc("hive_dir_lookup", { p_token: account.token, p_username: user }), user);
+  const found = await friendRpc("hive_dir_lookup", { p_token: account.token, p_username: user });
+  if (found == null) throw new Error("Nobody with that username takes friend requests by username. Check the spelling, or add them from a server you share.");
+  const card = await dirCheck(found, user);
   if (card.uid === ID.uid) throw new Error("That's you (this device uses that account's identity).");
   const r = peerOf(card.uid, true);
   if (!r.n) r.n = user;
@@ -14205,7 +14207,7 @@ async function demoFriendRpc(fn, a) {
       if (l.filter((t) => t > now - 600000).length >= 30 || l.length >= 200) raise("Too many username lookups. Wait a few minutes and try again.");
       l.push(now); db.look[n] = l; save();
       const want = String(a.p_username || "").trim().toLowerCase(), d = db.dir[want];
-      if (!d || !d.open || !users[want]) raise("Nobody with that username takes friend requests by username. Check the spelling, or add them from a server you share.");
+      if (!d || !d.open || !users[want]) return null;
       return d.card;
     }
   }
