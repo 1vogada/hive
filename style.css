@@ -1770,3 +1770,45 @@ button.pv-discard { color: var(--bad); }
 .msg.blocked-msg .blk-ico { font-size: 12px; }
 .msg.blocked-msg .linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
 .msg.blocked-msg .linkish:hover { text-decoration: underline; }
+/* ---------- voice messages: the 🎤 button, the recorder over the message box, the player (voice messages in app.js) ---------- */
+.voice-btn[hidden] { display: none; }
+.input-box.voice-on { position: relative; }
+.composer.voice-active > .send { display: none; }
+.voice-rec { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 2px; min-width: 0;
+  border-radius: inherit; background: var(--box, var(--panel)); color: var(--box-text, var(--text)); }
+.voice-rec .voice-x { height: 36px; font-size: 16px; }
+.voice-wait { flex: 1; min-width: 0; font-size: 13px; color: var(--box-muted, var(--muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: voice-blink 1.2s ease-in-out infinite; }
+@keyframes voice-blink { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .voice-dot { animation: none; } }
+.voice-time { flex: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.voice-max { flex: none; margin-left: -4px; font-size: 12px; color: var(--box-muted, var(--muted)); font-variant-numeric: tabular-nums; }
+.voice-meter { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
+.voice-meter i { flex: 0 1 3px; min-width: 1px; height: 8%; border-radius: 2px; background: var(--bad); opacity: .85; }
+.voice-stop { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--box-line, var(--line)); background: var(--hover); color: inherit; font-weight: 600; cursor: pointer; }
+.voice-stop:hover { filter: brightness(1.08); }
+.voice-stop-ico { width: 10px; height: 10px; border-radius: 2px; background: var(--bad); }
+.voice-send { flex: none; height: 32px; padding: 0 14px; }
+.voice-rec .voice { flex: 1; max-width: none; padding: 0; border: 0; background: transparent; }
+/* the player */
+.voice { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; max-width: 360px; min-width: 0;
+  padding: 6px 10px 6px 6px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); }
+.voice-play { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); font-size: 12px; line-height: 1; cursor: pointer; }
+.voice-play:hover { filter: brightness(1.08); }
+.voice-play.busy { opacity: .7; cursor: progress; }
+.voice-wave { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; gap: 1px; cursor: pointer; border-radius: 4px; touch-action: manipulation; }
+.voice-wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.voice-wave i { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: var(--muted); opacity: .45; pointer-events: none; }
+.voice-wave i.on { background: var(--accent); opacity: 1; }
+.voice-dur { flex: none; min-width: 30px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.voice-speed { flex: none; height: 22px; min-width: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 11px;
+  background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+.voice-speed:hover { color: var(--text); }
+@media (max-width: 520px) {
+  .voice-rec { gap: 6px; }
+  .voice-max { display: none; }
+  .voice-stop { padding: 0 10px; }
+  .voice { gap: 6px; }
+}
