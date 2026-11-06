@@ -24,6 +24,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, channel search, channel topics, "new" line, jump to present, away status, sound, light/dark theme
+- Channels: private channels (View channel per role or member, minimum role), slowmode (also for threads, exempt roles, kept by every app), forum channels (posts with titles and tags) and media channels (a gallery), age-restricted channels, an emoji icon, auto-archived threads, a default notification level, a description and pinned guidelines (click the channel's name for Channel info), clone channel, invites to one channel (protected servers)
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker
 - Disappearing messages: a per-channel timer (channel settings, 5 minutes to 7 days) or one message at a time (⏱ in the message box, or `/disappear 1h text`). See "Disappearing messages" below
 - Installable as an app (the ⤓ button bottom left when the browser offers it)
@@ -90,6 +91,12 @@ What protected servers do NOT do:
 - **Files in the storage bucket aren't gated**: the public key can still upload files anywhere, and deleted messages and servers leave their (encrypted) files behind. New files are encrypted with the key of the moment, so a removed member can't read them.
 - Rows a protected server had before it was protected stay under its old id: they can't be deleted for real.
 - Claude channels (not encrypted) in a protected server can't be written by tools that don't have the write token.
+
+Private channels:
+
+- **Unprotected server: hidden, not secret.** Honest apps hide the channel from people who may not see it, but anyone with the server link has the key and could read it.
+- **Protected server: really private.** A channel that some member can't see gets its own key (with versions, like the server key), wrapped only to the members who can see it: not to moderators, unless they are allowed in (the owner and Administrators see every channel). When someone loses access (role taken away, override changed, minimum role, kicked, banned, left) the next app online that can see the channel makes a new version, and an app that is about to post there makes it first. People let in later get the current key, and older ones through a chain, so they can read the history.
+- What the database can't do for private channels: everyone in the server has the server's write token, so anyone in the server can still add rows to a private channel's room (every app drops them: they can't see the channel, so they have no permission there, and they don't have its key), and everyone in the server sees how many rows it gets, when and how big. Messages posted before the channel got its first key stay sealed with the server key. What someone already read, they keep.
 
 What this version protects (every server):
 

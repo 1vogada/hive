@@ -1571,8 +1571,9 @@ button.post-tag { cursor: pointer; }
 .forum-op { margin-top: 8px; border-top: 1px solid var(--line); }
 .tag-rows { display: flex; flex-direction: column; gap: 6px; }
 .tag-row { display: flex; gap: 6px; align-items: center; }
-.tag-row .tag-emoji { width: 56px; flex: none; }
-.tag-row .tag-name { flex: 1; min-width: 0; }
+.tag-row input.tag-emoji, .srv-content .tag-row input.tag-emoji { width: 56px; flex: 0 0 56px; }
+.tag-row input.tag-name, .srv-content .tag-row input.tag-name { flex: 1 1 auto; width: auto; min-width: 0; }
+.srv-content input.tag-emoji { max-width: 120px; }
 @media (max-width: 680px) {
   .post-list, .post-grid, .post-bar, .post-filter { padding-left: 8px; padding-right: 8px; }
   .post-grid { grid-template-columns: repeat(2, 1fr); }
@@ -1591,3 +1592,5 @@ button.post-tag { cursor: pointer; }
 .info-line { display: flex; justify-content: space-between; gap: 12px; }
 .info-line > span:last-child { text-align: right; overflow-wrap: anywhere; }
 @media (max-width: 680px) { .chan-guide.banner { margin: 4px 6px 0; } }
+.chan-head .info-link { cursor: pointer; }
+.chan-head h1.info-link:hover, .chan-head .topic.info-link:hover { text-decoration: underline; }

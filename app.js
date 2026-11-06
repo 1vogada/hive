@@ -4641,7 +4641,7 @@ function chOptionCards2(s, c, cs, manage, field, sel, cards) {
   field("arch", cs.arch || 0, () => Number(arch.value));
   const notif = sel("Default notifications", [["", "The server's default"], ["all", "All messages"], ["mentions", "Only @mentions"], ["none", "Nothing"]], cs.notif || "");
   field("notif", cs.notif || null, () => notif.value || null);
-  const desc = mkEl("textarea", { value: cs.desc || "", maxLength: 1000, rows: 3, disabled: !manage, placeholder: "Longer than the topic: what goes here, links, who to ask (shown in Channel info ℹ)", "aria-label": "Description" });
+  const desc = mkEl("textarea", { value: cs.desc || "", maxLength: 1000, rows: 3, disabled: !manage, placeholder: "Longer than the topic: what goes here, links, who to ask (Channel info: click the channel's name)", "aria-label": "Description" });
   desc.value = cs.desc || "";
   field("desc", cs.desc || "", () => desc.value.replace(/\r/g, "").trim());
   const guide = mkEl("textarea", { value: cs.guide || "", maxLength: 2000, rows: 4, disabled: !manage, placeholder: "Pinned above the messages (and the new-post form). Formatting works.", "aria-label": "Guidelines" });
@@ -4882,15 +4882,18 @@ function chanHeadExtras(s, c) {
   const el = c && s && !nsfwBlocked(s, c) ? chanGuideEl(s, c, true) : null;
   if (g && (!el || g.dataset.key !== c.id + "|" + el.textContent)) { g.remove(); g = null; }
   if (el && !g) { el.id = "chanGuide"; el.dataset.key = c.id + "|" + el.textContent; wrap.before(el); }
-  let b = $("chanInfoBtn");
-  if (!b) { b = mkEl("button", { type: "button", class: "icon-btn hide-sm", id: "chanInfoBtn", title: "Channel info", "aria-label": "Channel info", text: "ℹ️", onclick: () => openChanInfo() }); $("threadsBtn").before(b); emojify(b); }
-  b.hidden = !c;
+  for (const id of ["chanName", "chanTopic", "chanIcon"]) { // click the channel's name or topic: Channel info (the header has no room for one more button)
+    const x = $(id);
+    x.classList.toggle("info-link", !!c);
+    x.onclick = c ? () => openChanInfo() : null;
+    if (c) x.title = id === "chanTopic" && c.topic ? c.topic + " · click for channel info" : "Channel info";
+  }
   const p = $("mfPanel");
   if (p && p.dataset.kind === "info") drawChanInfo(p);
 }
 // the ℹ panel: everything about the channel in one place
 function openChanInfo() {
-  const p = openPanel("info", "Channel info", $("chanInfoBtn"));
+  const p = openPanel("info", "Channel info", $("chanName"));
   if (p) drawChanInfo(p);
 }
 function drawChanInfo(p) {
