@@ -27,6 +27,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Channels: private channels (View channel per role or member, minimum role), slowmode (also for threads, exempt roles, kept by every app), forum channels (posts with titles and tags) and media channels (a gallery), age-restricted channels, an emoji icon, auto-archived threads, a default notification level, a description and pinned guidelines (click the channel's name for Channel info), clone channel, invites to one channel (protected servers)
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker
 - Disappearing messages: a per-channel timer (channel settings, 5 minutes to 7 days) or one message at a time (⏱ in the message box, or `/disappear 1h text`). See "Disappearing messages" below
+- View-once mode (a server setting): messages disappear once everyone has seen them, with "seen by" on every message. See "View-once mode" below
 - Installable as an app (the ⤓ button bottom left when the browser offers it)
 - Works down to about 240px wide
 
@@ -70,6 +71,31 @@ What it does not do:
 - **Metadata**: `expires_at` is plain text in the table. The database (and anyone with the public key) can see which rows disappear and when, so which messages were sent as disappearing ones and with what timer. It still can't read them.
 - Rows can stay in the table a while after their time (until the next sweep), and backups of the database keep whatever was in them.
 - An old app version that doesn't know disappearing messages shows them until it is updated, and its own messages in a timed channel are hidden by new apps but not deleted from the database.
+
+## View-once mode (disappear after seen)
+
+A server setting: Server settings → View-once mode (needs Manage server; in a server nobody owns, anyone can change it). Every member can open that page and read the rules. The change is a signed settings event and shows in the audit log; older apps ignore it.
+
+While it's on, every new message (and every thread message) works like this:
+
+- **Gone for everyone once everyone has seen it**: a set time (10 seconds, 30 seconds, 1 minute or 5 minutes; default 30 seconds) after the last member who has to see it saw it. "Has to see it" means every member in the server's roster who isn't the sender, hasn't left, been kicked, banned or replaced by a newer key, joined before the message was sent, and can see its channel. In a private channel that's only the people with access. The sender sees "👁 Seen by Bob · waiting for Carol", then "Seen by everyone · disappears in 30 s" with a countdown.
+- **Gone from your own screens once you've seen it**: the same time after you saw someone else's message, on all your devices, even while others still haven't seen it. In a one-on-one server both happen at the same moment; in a group, everyone gets "view once" for themselves and the sender keeps it until the last one has seen it. (Chosen this way because "disappear after seen" should hold for each viewer, and the sender is the one who needs to know who saw it.)
+- **At the latest** after 1 day or 7 days (the fallback), whether or not everyone saw it: messages are sent as disappearing messages with that time. Channel timers and the ⏱ button still apply; the earliest time wins.
+- **Seen** means the message was on the screen of a visible, focused Hive window (scrolled into view, not in a background tab), or Claude read it through the MCP server (`hive_read`, `hive_search`, `hive_wait_for_messages`). Each Hive sends one small signed "seen" row per channel or thread every couple of seconds while you read, encrypted like the messages, naming the message ids. Those rows are what make it work after a reload and on your other devices, and they disappear with the messages.
+- **Read receipts are on for everyone** and locked while the mode is on (the receipts menu says so): every member's Hive reports what they've seen, and every view-once message shows who has seen it (hover for the times).
+- Edits, reactions, pins, threads and replies to it go with the message, like for disappearing messages. Saving and forwarding are off for view-once messages.
+- **Turning it off** only changes new messages. What was sent while it was on still disappears after it's seen (or at its fallback time), and nothing that already disappeared comes back.
+
+In the database (`setup-viewonce.sql`, on top of `setup-disappearing.sql`): when everyone has seen a message, the sender's Hive and the Hive of whoever saw it last ask `hive_expire_early` to move the `expires_at` of the message, its edit/reaction/pin rows, its thread and the seen rows that only named finished messages forward to "now + the set time"; the sweep right after deletes them. The function can only make an existing `expires_at` earlier (never later, never on a row without one, never in the past), takes at most 200 ids, and for a protected server only works with the server's write token (`hive_expire_early_p`). For unprotected servers it needs no token, so **anyone with the public key could make a disappearing row of an unprotected server vanish early** (not read or change it). That's accepted because those rows were going to disappear anyway; protect the server if it matters. Without the SQL file the app still hides seen messages on time, the rows are deleted at their fallback time, and admins get a one-time note.
+
+What it does not do:
+
+- **It can't stop screenshots**, photos of the screen, copied text or a notification that already popped up. The setting says so.
+- Members on an older Hive never send "seen", so messages wait for the fallback time when one of them has to see them (they also show the messages until the fallback). Someone who never opens the server holds things up the same way.
+- A server with only you in it has nobody to see your messages: they go at the fallback time.
+- Seen rows take room in the history: a page of history holds a few fewer messages.
+- The same metadata as disappearing messages, plus: the database sees that seen rows exist (how many, when, how big), not who saw what.
+- The MCP server doesn't know bans, kicks or channel access, so for its own messages "everyone" can mean more people than the app counts: it never hides them earlier than the app does.
 
 ## Security model
 
@@ -128,11 +154,12 @@ What it does not protect:
    6. `setup-servers.sql`: protected servers (the write gate, server keys with versions, invites). Run it BEFORE deploying an app version with protected servers; without it the app keeps working and shows "Server setup needed" where protected servers would be.
    7. `setup-reset.sql`: the reset count every Hive checks at start (see "Reset" below). Safe to run again.
    8. `setup-disappearing.sql`: disappearing messages are deleted from the database too (`expires_at`, `hive_sweep()`, `hive_post2` for protected servers). Safe to run again. Without it they are only hidden.
+   9. `setup-viewonce.sql`: view-once mode deletes seen messages right away (`hive_expire_early`, `hive_expire_early_p`). Needs steps 6 and 8. Safe to run again. Without it seen messages are hidden and deleted at their fallback time.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
 
-Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`), and one for `setup-disappearing.sql` (`localStorage["hive-demo-nodis"] = "1"` acts as if it wasn't run). Demo mode also offers a 10-second disappearing timer for trying it out.
+Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`), and one for `setup-disappearing.sql` (`localStorage["hive-demo-nodis"] = "1"` acts as if it wasn't run) and `setup-viewonce.sql` (`localStorage["hive-demo-novo"] = "1"`). Demo mode also offers a 10-second disappearing timer and a 1-minute view-once fallback for trying them out.
 
 ## Accounts: your identity, servers, favorites and settings on every device
 
@@ -209,3 +236,4 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `setup-reset.sql`: the reset count (`hive_meta`, `hive_reset_info()`) every Hive checks at start
 - `reset-everything.sql`: deletes every account, server and message and adds 1 to the reset count (destructive, see "Reset")
 - `setup-disappearing.sql`: disappearing messages: `expires_at`, the sweep, `hive_post2`
+- `setup-viewonce.sql`: view-once mode: `hive_expire_early` / `hive_expire_early_p` (bring a seen message's expiry forward)
