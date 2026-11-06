@@ -3388,21 +3388,23 @@ async function protectServer(s) {
     text: "Kicks and bans become real: a new server key goes to everyone else, and the database refuses posts without it. Instead of the one secret link you get invites that expire, can be revoked and have a use limit. The old invite link stops working for new people (anyone who already had it can still read what was posted before now)."
       + (without.length ? `\n\n⚠ ${without.length} member${without.length === 1 ? " uses" : "s use"} an older Hive and won't get the new key until they open the new version: ${without.map((r) => r.name).slice(0, 20).join(", ")}${without.length > 20 ? ", …" : ""}. Anyone in the server lets them in then, automatically.` : ""),
     ok: "Protect server",
+    // the dialog stays open (busy) until it's done or says why not
+    run: async () => {
+      if (!s.ks.k[1] || !s.ks.m[1] || !s.ks.o) { s.ks.k[1] = b64u(crypto.getRandomValues(new Uint8Array(32))); s.ks.m[1] = rand(32); s.ks.o = rand(32); saveKeys(s); }
+      await serverRpc("hive_server_register", {
+        p_proof: s.proof, p_epoch: 1, p_write_hash: await tokenHash(await writeToken(s, 1)), p_manage_hash: await tokenHash(s.ks.m[1]),
+        p_owner_hash: await tokenHash(s.ks.o), p_knock_room: s.knockRoom, p_knock_hash: await tokenHash(s.knockToken),
+      });
+      s.preProt = true; s.wEpoch = 1;
+      try {
+        const list = [...keyMembers(s)].map(([u, ek]) => ({ u, ek, x: { e: 1, k: s.ks.k[1], ...(isModIn(g, u) ? { m: s.ks.m[1] } : {}), ...(u === s.me ? { o: s.ks.o } : {}) } }));
+        await postKeyRows(s, 1, list, { k: "protect", pid: s.pid });
+      } finally { s.preProt = false; }
+      if (!s.g.prot) throw quietError("the protect event wasn't accepted");
+    },
+    fb: { busy: "Protecting…", done: "Protected", fail: "Not protected" },
   });
-  if (!ok) return;
-  try {
-    if (!s.ks.k[1] || !s.ks.m[1] || !s.ks.o) { s.ks.k[1] = b64u(crypto.getRandomValues(new Uint8Array(32))); s.ks.m[1] = rand(32); s.ks.o = rand(32); saveKeys(s); }
-    await serverRpc("hive_server_register", {
-      p_proof: s.proof, p_epoch: 1, p_write_hash: await tokenHash(await writeToken(s, 1)), p_manage_hash: await tokenHash(s.ks.m[1]),
-      p_owner_hash: await tokenHash(s.ks.o), p_knock_room: s.knockRoom, p_knock_hash: await tokenHash(s.knockToken),
-    });
-    s.preProt = true; s.wEpoch = 1;
-    try {
-      const list = [...keyMembers(s)].map(([u, ek]) => ({ u, ek, x: { e: 1, k: s.ks.k[1], ...(isModIn(g, u) ? { m: s.ks.m[1] } : {}), ...(u === s.me ? { o: s.ks.o } : {}) } }));
-      await postKeyRows(s, 1, list, { k: "protect", pid: s.pid });
-    } finally { s.preProt = false; }
-    toast(s.g.prot ? `${s.name} is protected now. Make invites in Server settings → Invites` : "That didn't go through");
-  } catch (e) { console.error(e); toast("Couldn't protect the server: " + e.message); }
+  if (ok) toast(`${s.name} is protected now. Make invites in Server settings → Invites`);
   if (SD.s === s) renderServerSettings();
 }
 
@@ -3433,25 +3435,25 @@ async function createInvite(s, exp, max, chId = null) {
     p_server: s.pid, p_token: wt, p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: await tokenHash(lob.token),
     p_revoke_hash: await tokenHash(ik.revoke), p_expires_in: exp || null, p_max_uses: max || null,
   }));
-  await sendMeta(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null });
+  await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null });
   return inviteLink(b64u(I));
 }
 async function revokeInvite(s, inv) {
   const ik = await inviteKeys(unb64u(inv.i));
   await serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: ik.revoke });
-  await sendMeta(s, { k: "invite-revoke", id: inv.id });
+  await sendGov(s, { k: "invite-revoke", id: inv.id });
 }
 // the copy-invite buttons: a legacy server's secret link, or a new 7-day invite
 async function copyInvite(s) {
   if (!gated(s)) return copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately");
   try { copy(await createInvite(s, 604800, 0), "Invite link copied: it works for 7 days (more options in Server settings → Invites)"); }
-  catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
+  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "No invite made")); }
 }
 // the same, as a QR code to scan
 async function showInviteQr(s) {
   if (!gated(s)) return qrDialog(s, inviteUrl(s.secret), "Anyone who scans this can join and read everything in the server. Only show it to people you trust.");
   try { qrDialog(s, await createInvite(s, 604800, 0), "Anyone who scans this can ask to join. This invite works for 7 days (more options in Server settings → Invites)."); }
-  catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
+  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "No invite made")); }
 }
 // an invite link as a QR code. qr.js draws it in the page: the link is the key, so no QR service ever sees it
 function qrDialog(s, link, note) {
@@ -4192,7 +4194,7 @@ function openChannelSettings(s, chId, tab = "overview") {
     dlg.addEventListener("close", () => { CS.s = null; });
     document.body.append(dlg);
   }
-  Object.assign(CS, { s, chId, tab, target: null, draft: null, ov: null });
+  Object.assign(CS, { s, chId, tab, target: null, draft: null, ov: null, acc: null, opt: null });
   renderChannelSettings();
   if (!dlg.open) dlg.showModal();
 }
@@ -4668,7 +4670,18 @@ function chAccessTab(s, el, c) {
   const min = mkEl("select", { disabled: !manage, "aria-label": "Minimum role" }, mkEl("option", { value: "", text: "No minimum" }),
     g.roleOrder.map((rid) => mkEl("option", { value: rid, text: g.roles.get(rid).name + " and above", disabled: !(owner || rolePos(g, rid) <= top) })));
   min.value = cs && cs.minRole && g.roles.has(cs.minRole) ? cs.minRole : "";
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", onclick: () => saveAccess(s, c, privBox.checked, new Set([...roleBoxes].filter(([, cb]) => cb.checked).map(([rid]) => rid)), min.value || null) });
+  // a refused Save keeps what was ticked (the redraws after it would reset it)
+  const acc = CS.acc && CS.acc.id === c.id ? CS.acc : null;
+  if (acc) {
+    privBox.checked = acc.priv;
+    for (const [rid, cb] of roleBoxes) if (!cb.disabled) cb.checked = acc.roles.includes(rid);
+    if ([...min.options].some((o) => o.value === acc.min && !o.disabled)) min.value = acc.min;
+  }
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-access-save:" + c.id, onclick: () => {
+    const roleSet = new Set([...roleBoxes].filter(([, cb]) => cb.checked).map(([rid]) => rid));
+    CS.acc = { id: c.id, priv: privBox.checked, roles: [...roleSet], min: min.value };
+    return saveAccess(s, c, privBox.checked, roleSet, min.value || null, save);
+  } });
   const seeing = rosterAll(s).filter((m) => canSee(s, c.id, m.uid));
   const note = !g.prot
     ? mkEl("p", { class: "warn-note", text: "⚠ Hidden, not secret: anyone with the server link could still read it. Protect the server to make private channels truly private." })
@@ -4702,8 +4715,10 @@ function ckNote(s, c) {
   if (waiting.length) box.append(mkEl("p", { class: "muted small", text: "Waiting for the key: " + waiting.map((r) => dispName(s, r.uid, r.name)).join(", ") + " (anyone who has it gives it to them when online)." }));
   if (!ckHave(s, c.id, cur.kid)) box.append(mkEl("p", { class: "muted small", text: "🔒 This device doesn't have the channel's current key yet." }));
   else if (iCan(s, P.MANAGE_CHANNELS, c.id)) box.append(mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: "Reset channel key…", onclick: async () => {
-    if (!(await confirmBox({ title: "Reset this channel's key?", text: "Everyone who can see the channel gets a new key; anyone who still has the old one can't read anything new here.", ok: "Reset key" }))) return;
-    try { toast((await ckRotate(s, c.id)) ? "New channel key" : "Someone else changed it just now"); } catch (e) { console.error(e); toast("Couldn't change the key: " + e.message); }
+    let did = false;
+    if (!(await confirmBox({ title: "Reset this channel's key?", text: "Everyone who can see the channel gets a new key; anyone who still has the old one can't read anything new here.", ok: "Reset key",
+      run: async () => { did = await ckRotate(s, c.id); }, fb: { busy: "Changing the key…", done: "Done", fail: "Key not changed" } }))) return;
+    toast(did ? "New channel key" : "Someone else changed it just now");
     renderChannelSettings();
   } })));
   return box;
@@ -4711,7 +4726,7 @@ function ckNote(s, c) {
 if (DEMO) window.hiveChan = { canSee, chanPrivate, ckCur, ckOf, ckAt, ckDue, ckAllowed, ckRotate, ckTick, chanLayer, layerOf, openRow, saveAccess: (...a) => saveAccess(...a), createInvite, setMemberRole: (...a) => setMemberRole(...a), openChannel, sendEvent, boxFor, P, sendThreadEvent: (...a) => sendThreadEvent(...a), openThread: (...a) => openThread(...a), slowExemptAt };
 // Save in the Access tab: roles first (and me, when none of my roles can see it), then @everyone, so
 // whoever makes a channel private doesn't lock themselves out; then the minimum role
-async function saveAccess(s, c, priv, roleSet, minRole) {
+async function saveAccess(s, c, priv, roleSet, minRole, btn = null) {
   const g = s.g, V = P.VIEW_CHANNEL, ow = (chanOf(g, c.id) || { ow: { r: new Map(), m: new Map() } }).ow, evs = [];
   for (const rid of g.roleOrder) {
     const o = ow.r.get(rid) || [0, 0], want = roleSet.has(rid);
@@ -4724,29 +4739,28 @@ async function saveAccess(s, c, priv, roleSet, minRole) {
   }
   const e0 = ow.r.get("everyone") || [0, 0];
   if (priv !== !!(e0[1] & V)) evs.push({ t: "r", tid: "everyone", a: e0[0] & ~V, d: priv ? e0[1] | V : e0[1] & ~V });
-  let bad = 0;
-  try {
-    for (const x of evs) {
-      await sendMeta(s, { k: "channel-perms", id: c.id, ...x });
-      const now = (chanOf(s.g, c.id) || { ow: { r: new Map(), m: new Map() } }).ow[x.t].get(x.tid) || [0, 0];
-      if (now[0] !== x.a || now[1] !== x.d) bad++;
-    }
+  // "✓ Saved" once every part was accepted; the first refusal stops it and says why (the draft stays, CS.acc)
+  const ok = await withFeedback(btn, async () => {
+    for (const x of evs) await sendGov(s, { k: "channel-perms", id: c.id, ...x });
     const cs = chanOf(s.g, c.id);
-    if (((cs && cs.minRole) || null) !== minRole) {
-      await sendMeta(s, { k: "channel-settings", id: c.id, minRole });
-      if (((chanOf(s.g, c.id) || {}).minRole || null) !== minRole) bad++;
-    }
-    toast(bad ? "Some of it wasn't allowed and was ignored" : "Saved");
-  } catch (e) { console.error(e); toast("Couldn't save"); }
+    if (((cs && cs.minRole) || null) !== minRole) await sendGov(s, { k: "channel-settings", id: c.id, minRole });
+  }, { done: "Saved", fail: "Not saved" });
+  if (ok) CS.acc = null;
   renderChannelSettings();
+  return ok;
 }
 
 // --- Channel settings → Options: the channel features' channel-settings fields, one Save for all
 CH_TABS.push({ id: "options", label: "Options", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured });
+// what an Options field is when the channel doesn't set it (to compare a kept draft with)
+const OPT_DEF = { tslow: 0, sx: [], type: "text", fsort: "latest", tags: [], icon: null, nsfw: false, arch: 0, notif: null, desc: "", guide: "" };
 function chOptionsTab(s, el, c) {
-  const g = s.g, cs = chanOf(g, c.id) || {}, manage = iCan(s, P.MANAGE_CHANNELS, c.id);
+  const g = s.g, real = chanOf(g, c.id) || {}, manage = iCan(s, P.MANAGE_CHANNELS, c.id);
+  // a refused Save keeps the draft (CS.opt): the cards show it, Save still compares with the real settings
+  const draft = CS.opt && CS.opt.id === c.id ? CS.opt.patch : null;
+  const cs = draft ? { ...real, ...draft } : real;
   const fields = []; // {key, cur, get}: what Save compares and sends
-  const field = (key, cur, get) => fields.push({ key, cur, get });
+  const field = (key, cur, get) => fields.push({ key, cur: draft && key in draft ? (key === "sx" ? (real.sx || []).filter((r) => g.roles.has(r)).sort() : real[key] ?? OPT_DEF[key] ?? null) : cur, get });
   const sel = (label, opts, value) => { const x = mkEl("select", { disabled: !manage, "aria-label": label }, opts.map(([v, t]) => mkEl("option", { value: String(v), text: t }))); x.value = String(value); return x; };
   const cards = [];
   // slowmode extras
@@ -4766,16 +4780,12 @@ function chOptionsTab(s, el, c) {
     mkEl("h4", { text: "Roles that are exempt" }), g.roleOrder.length ? sxBoxes : mkEl("p", { class: "muted small", text: "No roles yet." }),
     mkEl("p", { class: "muted small", text: "People with Manage messages or Manage channels are always exempt." })));
   chOptionCards(s, c, cs, manage, field, sel, cards); // the other options (types, NSFW, archive, …)
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", onclick: async () => {
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-options-save:" + c.id, onclick: async () => {
     const patch = {};
     for (const f of fields) { const v = f.get(); if (canon(v) !== canon(f.cur)) patch[f.key] = v; }
-    if (!Object.keys(patch).length) return toast("Nothing changed");
-    try {
-      await sendMeta(s, { k: "channel-settings", id: c.id, ...patch });
-      const now = chanOf(s.g, c.id) || {};
-      const ok = Object.keys(patch).every((k) => canon(now[k] ?? null) === canon(Array.isArray(patch[k]) ? [...new Set(patch[k])] : patch[k] ?? null));
-      toast(ok ? "Saved" : "Not allowed: that change was ignored");
-    } catch (e) { console.error(e); toast("Couldn't save"); }
+    if (!Object.keys(patch).length) { CS.opt = null; return toast("Nothing changed"); }
+    CS.opt = { id: c.id, patch };
+    if (await withFeedback(save, () => sendGov(s, { k: "channel-settings", id: c.id, ...patch }), { done: "Saved", fail: "Not saved" })) CS.opt = null;
     renderChannelSettings();
   } });
   el.append(...cards, manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." }));
@@ -4937,7 +4947,7 @@ function newPostDialog(s, c) {
     return b;
   }));
   const err = mkEl("p", { class: "warn-note", hidden: true });
-  const go = mkEl("button", { type: "button", class: "primary", text: "Post" });
+  const go = mkEl("button", { type: "button", class: "primary", text: "Post", "data-fb": "post-new:" + rand(6) });
   const close = () => { dlg.close(); dlg.remove(); };
   go.onclick = async () => {
     const name = clean(title.value, THREAD_NAME_MAX), body = text.value.trim().slice(0, MAX_LEN), files = [...file.files];
@@ -4948,8 +4958,10 @@ function newPostDialog(s, c) {
     if (files.length && s.g.secured && !iCan(s, P.ATTACH, c.id)) return fail("You can't attach files in this channel.");
     const wait = slowLeft(s, c.id);
     if (wait) return fail(`Slowmode: you can post again in ${fmtLeft(wait)}.`);
-    go.disabled = true; go.textContent = "Posting…";
-    try {
+    err.hidden = true;
+    const id = rand(12);
+    // busy on the button; "✓ Posted" only once the post's thread is there, else why not next to it
+    const ok = await withFeedback(go, async () => {
       lastSent.set(c.id, Date.now());
       const list = [];
       for (const f of files.slice(0, MAX_FILES)) {
@@ -4960,11 +4972,14 @@ function newPostDialog(s, c) {
       await ckBeforeSend(s, c.id);
       const f = list.length ? await uploadAttachments(s, c, list) : [];
       const row = await sendEvent(s, c.id, { k: "msg", t: body || (f.length ? "" : name), ...(f.length ? { f } : {}) });
-      const id = rand(12);
       await sendEvent(s, c.id, { k: "thread", id, ref: String(row.id), name, ...(pick.size ? { tags: [...pick] } : {}) });
+      if (!(s.thr && s.thr.byId.get(id))) throw quietError("you can't start posts here");
+    }, { busy: "Posting…", done: "Posted", fail: "Not posted" });
+    if (!ok) return;
+    setTimeout(() => {
       close();
       if (s.thr && s.thr.byId.get(id) && !s.thr.byId.get(id).stub) openThread(s, id);
-    } catch (e) { if (!e.quiet) console.error(e); go.disabled = false; go.textContent = "Post"; fail(e.quiet ? e.message : "Couldn't post: " + (e.message || "check your connection")); }
+    }, 600);
   };
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
   dlg.append(mkEl("div", { class: "post-form" },
@@ -4998,7 +5013,10 @@ function postThreadHead(s, t) {
     const r = b.getBoundingClientRect(), now = new Set(t.tags || []);
     openMenu(r.left, r.bottom + 4, [{ title: "Tags" }, ...tags.map((x) => ({ label: (x.e ? x.e + " " : "") + x.n, icon: now.has(x.id) ? "✓" : "", run: () => {
       if (now.has(x.id)) now.delete(x.id); else if (now.size < 5) now.add(x.id);
-      sendEvent(s, t.chId, { k: "thread-tags", id: t.id, tags: [...now] }).then(() => { if (curThread() === t) renderThread({ keep: true }); }).catch(() => toast("Couldn't change the tags"));
+      withFeedback(null, async () => {
+        await sendEvent(s, t.chId, { k: "thread-tags", id: t.id, tags: [...now] });
+        if (canon([...(t.tags || [])].sort()) !== canon([...now].sort())) throw quietError("you can't change this post's tags");
+      }, { done: "Tags saved", fail: "Tags not changed" }).then(() => { if (curThread() === t) renderThread({ keep: true }); });
     } }))]);
   };
 }
@@ -5102,37 +5120,35 @@ function drawChanInfo(p) {
 async function cloneChannelFlow(s, chId) {
   const c = s.channels.get(chId);
   if (!c || !iCan(s, P.MANAGE_CHANNELS, chId)) return;
-  const name = await ask({ title: `Clone #${c.name}`, hint: "Same settings and permissions, no messages.", value: (c.name + "-copy").slice(0, 40), ok: "Clone", max: 40 });
-  if (name === null || !clean(name, 40)) return;
   const id = rand(12), x = chanOf(s.g, chId) || { ow: { r: new Map(), m: new Map() } };
   let skipped = 0;
-  try {
-    const meta = { k: "channel", id, name: channelSlug(name) };
-    if (c.plain) meta.plain = true;
-    if (x.ann) meta.ann = true;
-    if (x.type && x.type !== "text") meta.type = x.type;
-    if (c.mode && c.mode !== "normal") meta.mode = c.mode;
-    if (catOf(s, chId)) meta.cat = catOf(s, chId);
-    await sendMeta(s, meta);
-    if (!s.channels.has(id)) return toast("Not allowed: the channel wasn't made");
-    if (c.topic) await sendMeta(s, { k: "topic", id, topic: c.topic });
-    const ows = [...[...x.ow.m].map(([tid, o]) => ["m", tid, o]), ...[...x.ow.r].filter(([tid]) => tid !== "everyone").map(([tid, o]) => ["r", tid, o]), ...(x.ow.r.has("everyone") ? [["r", "everyone", x.ow.r.get("everyone")]] : [])];
-    for (const [t, tid, o] of ows) {
-      await sendMeta(s, { k: "channel-perms", id, t, tid, a: o[0], d: o[1] });
-      const now = (chanOf(s.g, id) || { ow: { r: new Map(), m: new Map() } }).ow[t].get(tid) || [0, 0];
-      if (now[0] !== o[0] || now[1] !== o[1]) skipped++;
-    }
-    const patch = {}; // every setting the channel has (also ones added later), minus the overrides
-    for (const [k, v] of Object.entries(x)) if (k !== "ow" && v != null && v !== false && !(Array.isArray(v) && !v.length) && v !== 0) patch[k] = v;
-    delete patch.ann; delete patch.type; // came with the channel
-    if (Object.keys(patch).length) {
-      await sendMeta(s, { k: "channel-settings", id, ...patch });
-      const now = chanOf(s.g, id) || {};
-      if (Object.keys(patch).some((k) => canon(now[k] ?? null) !== canon(patch[k]))) skipped++;
-    }
-    toast(skipped ? `#${channelSlug(name)} made, but some settings weren't allowed` : `#${channelSlug(name)} made`);
-    if (S.current === s.id) openChannel(s, id);
-  } catch (e) { console.error(e); toast("Couldn't clone the channel"); }
+  // the dialog stays open (busy) until the clone is made with everything it may have; a refused
+  // channel says why there, a refused override or setting is counted and said afterwards
+  const name = await ask({ title: `Clone #${c.name}`, hint: "Same settings and permissions, no messages.", value: (c.name + "-copy").slice(0, 40), ok: "Clone", max: 40,
+    run: async (name) => {
+      if (!clean(name, 40)) throw quietError("give it a name");
+      const soft = (p) => p.catch((e) => { if (!e.refusal) throw e; skipped++; });
+      if (!s.channels.has(id)) {
+        const meta = { k: "channel", id, name: channelSlug(name) };
+        if (c.plain) meta.plain = true;
+        if (x.ann) meta.ann = true;
+        if (x.type && x.type !== "text") meta.type = x.type;
+        if (c.mode && c.mode !== "normal") meta.mode = c.mode;
+        if (catOf(s, chId)) meta.cat = catOf(s, chId);
+        await sendGov(s, meta);
+      }
+      skipped = 0;
+      if (c.topic) await soft(sendGov(s, { k: "topic", id, topic: c.topic }));
+      const ows = [...[...x.ow.m].map(([tid, o]) => ["m", tid, o]), ...[...x.ow.r].filter(([tid]) => tid !== "everyone").map(([tid, o]) => ["r", tid, o]), ...(x.ow.r.has("everyone") ? [["r", "everyone", x.ow.r.get("everyone")]] : [])];
+      for (const [t, tid, o] of ows) await soft(sendGov(s, { k: "channel-perms", id, t, tid, a: o[0], d: o[1] }));
+      const patch = {}; // every setting the channel has (also ones added later), minus the overrides
+      for (const [k, v] of Object.entries(x)) if (k !== "ow" && v != null && v !== false && !(Array.isArray(v) && !v.length) && v !== 0) patch[k] = v;
+      delete patch.ann; delete patch.type; // came with the channel
+      if (Object.keys(patch).length) await soft(sendGov(s, { k: "channel-settings", id, ...patch }));
+    }, fb: { busy: "Cloning…", done: "Cloned", fail: "Not cloned" } });
+  if (name === null || !s.channels.has(id)) return;
+  toast(skipped ? `#${channelSlug(name)} made, but some settings weren't allowed` : `#${channelSlug(name)} made`);
+  if (S.current === s.id) openChannel(s, id);
 }
 // Access tab: "posting requires a role", a shortcut for two overrides (@everyone: no Send messages;
 // that role: Send messages)
@@ -5141,23 +5157,23 @@ function postRoleCard(s, c) {
   const ow = (chanOf(g, c.id) || { ow: { r: new Map() } }).ow, ev = ow.r.get("everyone") || [0, 0];
   const locked0 = !!(ev[1] & SEND), allowed = g.roleOrder.filter((rid) => ((ow.r.get(rid) || [0, 0])[0] & SEND));
   const pick = mkEl("select", { disabled: !manage, "aria-label": "Role that can post" }, g.roleOrder.filter((rid) => owner || rolePos(g, rid) < top).map((rid) => mkEl("option", { value: rid, text: g.roles.get(rid).name })));
-  const set = async (rid) => {
-    try {
-      if (rid) { const o = ow.r.get(rid) || [0, 0]; await sendMeta(s, { k: "channel-perms", id: c.id, t: "r", tid: rid, a: o[0] | SEND, d: o[1] & ~SEND }); }
-      await sendMeta(s, { k: "channel-perms", id: c.id, t: "r", tid: "everyone", a: ev[0] & ~SEND, d: rid ? ev[1] | SEND : ev[1] & ~SEND });
-      toast(rid ? `Only ${g.roles.get(rid).name} (and whoever else is allowed) can post now` : "Everyone can post again");
-    } catch (e) { console.error(e); toast("Couldn't save"); }
+  const set = async (rid, btn) => {
+    const ok = await withFeedback(btn, async () => {
+      if (rid) { const o = ow.r.get(rid) || [0, 0]; await sendGov(s, { k: "channel-perms", id: c.id, t: "r", tid: rid, a: o[0] | SEND, d: o[1] & ~SEND }); }
+      await sendGov(s, { k: "channel-perms", id: c.id, t: "r", tid: "everyone", a: ev[0] & ~SEND, d: rid ? ev[1] | SEND : ev[1] & ~SEND });
+    }, { done: "Saved", fail: "Not saved" });
+    if (ok) toast(rid ? `Only ${g.roles.get(rid).name} (and whoever else is allowed) can post now` : "Everyone can post again");
     renderChannelSettings();
   };
   return srvCard("✍ Who can post",
     mkEl("p", { class: "muted small", text: locked0 ? `Posting needs a role here${allowed.length ? ": " + allowed.map((r) => g.roles.get(r).name).join(", ") : ""}.` : "Everyone who can see the channel can post (unless their roles say otherwise)." }),
-    g.roleOrder.length ? mkEl("div", { class: "row" }, pick, mkEl("button", { type: "button", disabled: !manage, text: "Posting requires this role", onclick: () => set(pick.value) })) : mkEl("p", { class: "muted small", text: "Make a role first (Server settings → Roles)." }),
-    locked0 && mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "ghost", disabled: !manage, text: "Let everyone post again", onclick: () => set(null) })));
+    g.roleOrder.length ? mkEl("div", { class: "row" }, pick, mkEl("button", { type: "button", disabled: !manage, text: "Posting requires this role", "data-fb": "ch-postrole:" + c.id, onclick: (e) => set(pick.value, e.currentTarget) })) : mkEl("p", { class: "muted small", text: "Make a role first (Server settings → Roles)." }),
+    locked0 && mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "ghost", disabled: !manage, text: "Let everyone post again", "data-fb": "ch-postall:" + c.id, onclick: (e) => set(null, e.currentTarget) })));
 }
 // channel invites (protected servers): an invite whose link opens that channel after joining
 async function channelInvite(s, chId) {
   try { copy(await createInvite(s, 604800, 0, chId), `Invite link to #${s.channels.get(chId).name} copied: it works for 7 days`); }
-  catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
+  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "No invite made")); }
 }
 
 // Overview: protected or not, and the way there
@@ -5172,8 +5188,10 @@ function protCard(s) {
     if (waiting.length || without.length) card.append(mkEl("p", { class: "muted", text: [waiting.length && `Waiting for the current key: ${waiting.map((u) => nameOf(s, u)).join(", ")} (anyone online gives it to them).`, without.length && `On an older Hive, no key until they update: ${without.map((r) => r.name).join(", ")}.`].filter(Boolean).join(" ") }));
     if (locked(s)) card.append(mkEl("p", { class: "muted", text: "🔒 This device doesn't have the current key." }));
     else if (mod) card.append(mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: "Reset server key…", onclick: async () => {
-      if (!(await confirmBox({ title: "Reset the server key?", text: "Everyone in the server gets a new key; anyone who still has the old one (someone you removed, a device you lost) can't read or post anything new. Useful after taking moderator roles away, too.", ok: "Reset key" }))) return;
-      try { const n = await rotateKey(s); toast(`New server key (version ${s.g.epoch}) for ${n} ${n === 1 ? "person" : "people"}`); } catch (e) { console.error(e); toast("Couldn't change the key: " + e.message); }
+      let n = 0;
+      if (await confirmBox({ title: "Reset the server key?", text: "Everyone in the server gets a new key; anyone who still has the old one (someone you removed, a device you lost) can't read or post anything new. Useful after taking moderator roles away, too.", ok: "Reset key",
+        run: async () => { n = await rotateKey(s); }, fb: { busy: "Changing the key…", done: "Done", fail: "Key not changed" } }))
+        toast(`New server key (version ${s.g.epoch}) for ${n} ${n === 1 ? "person" : "people"}`);
       if (SD.s === s) renderServerSettings();
     } })));
     return card;
@@ -5225,18 +5243,16 @@ function srvInvites(s, el) {
     };
     const fresh = invJustMade.get(s.id);
     if (fresh && Date.now() - fresh.at < 10 * 60 * 1000) fill(outEl, fresh);
-    const make = mkEl("button", { type: "button", class: "primary", text: "Create invite link", onclick: async () => {
-      make.disabled = true;
-      try {
-        const e = Number(exp.value), n = Number(max.value);
-        const link = await createInvite(s, e, n);
-        const f = { link, exp: e ? Date.now() + e * 1000 : null, max: n, at: Date.now() };
-        invJustMade.set(s.id, f);
-        const out = document.querySelector(".inv-out") || outEl; // this page's box, or the redrawn one
-        fill(out, f);
-        copy(link, "Invite link copied");
-      } catch (e) { console.error(e); toast("Couldn't make an invite: " + e.message); }
-      make.disabled = false;
+    const make = mkEl("button", { type: "button", class: "primary", text: "Create invite link", "data-fb": "inv-make", onclick: async () => {
+      let link = null;
+      const e = Number(exp.value), n = Number(max.value);
+      await withFeedback(make, async () => { link = await createInvite(s, e, n); }, { busy: "Creating…", done: "Created and copied", fail: "No invite made" });
+      if (!link) return;
+      const f = { link, exp: e ? Date.now() + e * 1000 : null, max: n, at: Date.now() };
+      invJustMade.set(s.id, f);
+      const out = document.querySelector(".inv-out") || outEl; // this page's box, or the redrawn one
+      fill(out, f);
+      copy(link, "Invite link copied");
     } });
     el.append(srvCard("Create an invite", mkEl("p", { class: "muted", text: "Whoever opens the link asks to join; a member's Hive lets them in (or a moderator, with manual approval). The link only works until it expires, is used up or revoked." }),
       mkEl("div", { class: "inv-opts" }, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Expire after" }), exp), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Max uses" }), max)),
@@ -5247,7 +5263,10 @@ function srvInvites(s, el) {
   const appr = mkEl("div", { class: "inv-appr" });
   for (const [v, l] of [["auto", "Let people in automatically: any member's Hive checks the invite"], ["manual", "A moderator approves every join request"]]) {
     appr.append(mkEl("label", { class: "check" }, mkEl("input", { type: "radio", name: "invAppr", value: v, checked: g.approval === v, disabled: !iCan(s, P.MANAGE_SERVER),
-      onchange: () => sendMeta(s, { k: "server-setting", key: "approval", value: v }).then(() => toast(v === "manual" ? "Join requests now wait for a moderator" : "People with a valid invite get in automatically")).catch((e) => toast("Couldn't change it: " + e.message)) }), mkEl("span", { text: l })));
+      onchange: async () => {
+        await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "approval", value: v }), { done: v === "manual" ? "Join requests now wait for a moderator" : "People with a valid invite get in automatically", fail: "Not changed" });
+        if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
+      } }), mkEl("span", { text: l })));
   }
   const list = mkEl("div", { class: "mem-table" });
   for (const r of reqs) {
@@ -5257,8 +5276,14 @@ function srvInvites(s, el) {
         mkEl("div", { class: "muted small", text: `asked ${fmtDate(r.at)} ${new Date(r.at).toLocaleTimeString([], { timeStyle: "short" })}` + (inv ? ` · invite by ${nameOf(s, inv.by)}` : "") + (why ? ` · can't get in: ${why}` : manual ? " · waiting for a moderator" : " · being let in…") })),
       mkEl("div", {}),
       mod ? mkEl("div", { class: "row" },
-        !why && mkEl("button", { type: "button", class: "primary", text: "Let in", onclick: async (e) => { e.currentTarget.disabled = true; try { await grantJoin(s, r); toast(`${r.n} is in`); } catch (err) { console.error(err); toast("Couldn't let them in: " + err.message); } renderServerSettings(); } }),
-        mkEl("button", { type: "button", text: "Turn down", onclick: async () => { try { await sendMeta(s, { k: "join-deny", req: r.req, u: r.uid }); } catch (err) { toast("Couldn't: " + err.message); } renderServerSettings(); } })) : mkEl("div", {})));
+        !why && mkEl("button", { type: "button", class: "primary", text: "Let in", "data-fb": "join-in:" + r.req, onclick: async (e) => {
+          if (await withFeedback(e.currentTarget, () => grantJoin(s, r), { busy: "Letting in…", done: "Let in", fail: "Not let in" })) toast(`${r.n} is in`);
+          renderServerSettings();
+        } }),
+        mkEl("button", { type: "button", text: "Turn down", "data-fb": "join-deny:" + r.req, onclick: async (e) => {
+          await withFeedback(e.currentTarget, () => sendGov(s, { k: "join-deny", req: r.req, u: r.uid }), { busy: "Turning down…", done: "Turned down", fail: "Not turned down" });
+          renderServerSettings();
+        } })) : mkEl("div", {})));
   }
   if (!reqs.length) list.append(mkEl("p", { class: "muted", text: "No join requests waiting." }));
   el.append(srvCard("Join requests", appr, list));
@@ -5287,8 +5312,9 @@ function srvInvites(s, el) {
         !state && mkEl("button", { type: "button", text: "Copy", onclick: () => copy(inviteLink(inv.i), "Invite link copied") }),
         !state && mkEl("button", { type: "button", text: "QR", title: "Show a QR code of this invite", "aria-label": "Show a QR code of this invite", onclick: () => qrDialog(s, inviteLink(inv.i), invQrNote(inv)) }),
         mayRevoke && mkEl("button", { type: "button", class: "danger", text: "Revoke", onclick: async () => {
-          if (!(await confirmBox({ title: "Revoke this invite?", text: "The link stops working right away. People it already let in stay.", ok: "Revoke" }))) return;
-          try { await revokeInvite(s, inv); SD.invStats = null; toast("Invite revoked"); } catch (e) { console.error(e); toast("Couldn't revoke: " + e.message); }
+          if (!(await confirmBox({ title: "Revoke this invite?", text: "The link stops working right away. People it already let in stay.", ok: "Revoke",
+            run: () => revokeInvite(s, inv), fb: { busy: "Revoking…", done: "Revoked", fail: "Not revoked" } }))) return;
+          SD.invStats = null; toast("Invite revoked");
           renderServerSettings();
         } }))));
   }
@@ -11391,7 +11417,9 @@ function usThemeEditor(box, th) {
     usBtn(th.id ? "Save and use" : "Create and use", () => {
       const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c });
       if (!id) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
-      toast(`Theme "${themeName("c:" + id)}" saved`);
+      // the page redraws right away, so the outcome is a toast: kept only if the browser really stored it
+      if (store.get(PREFS_KEY) !== JSON.stringify(prefs)) return toast("Not saved: this browser's storage is full. It's in use until you reload");
+      toast(`Theme "${themeName("c:" + id)}" saved` + (account.token ? " (syncs to your account)" : ""));
       usRenderSection({ keepScroll: true });
     }, "primary"),
     usBtn("Cancel", close, "ghost"),
@@ -12252,9 +12280,12 @@ function srvViewOnce(s, el) {
   const tog = mkEl("input", { type: "checkbox", checked: !!vo, disabled: !manage, "aria-label": "View-once mode" });
   const grace = mkEl("select", { disabled: !manage, "aria-label": "Disappear after seen" }, opts(VO_GRACE, cfg.grace));
   const max = mkEl("select", { disabled: !manage, "aria-label": "At the latest after" }, opts([...(DEMO ? [VO_MAX_DEMO] : []), ...VO_MAX], cfg.max));
-  const send = (on) => sendMeta(s, { k: "server-setting", key: "viewonce", value: on ? "on" : "off", ...(on ? { grace: Number(grace.value), max: Number(max.value) } : {}) })
-    .then(() => toast(on ? `View-once mode: messages disappear ${fmtTtl(Number(grace.value))} after everyone saw them` : "View-once mode is off for new messages"))
-    .catch((e) => { toast("Couldn't change it: " + e.message); renderServerSettings(); });
+  // a toggle and two menus: the outcome as a toast; a refused change goes back to what it is
+  const send = async (on) => {
+    const ok = await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "viewonce", value: on ? "on" : "off", ...(on ? { grace: Number(grace.value), max: Number(max.value) } : {}) }),
+      { done: on ? `View-once mode: messages disappear ${fmtTtl(Number(grace.value))} after everyone saw them` : "View-once mode is off for new messages", fail: "Not changed" });
+    if (!ok && SD.s === s) renderServerSettings();
+  };
   tog.onchange = () => send(tog.checked);
   grace.onchange = max.onchange = () => { if (s.vo) send(true); };
   const p = (text) => mkEl("p", { class: "muted", text });
@@ -13518,6 +13549,8 @@ function setupWizard({ again = false, step = "how", signin = false, signup = fal
         e.preventDefault();
         const n = clean(input.value, 30);
         if (n && n !== S.name) setName(n);
+        // a full or blocked storage keeps it for this page only: say so (setup goes on either way)
+        if (n && store.get("hive-name") !== n) toast("Not saved: this browser couldn't store your name, it's used until you reload");
         go("look");
       };
       body.append(form);
