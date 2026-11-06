@@ -6123,7 +6123,7 @@ async function handleRowInner(s, row, live) {
     const ref = String(p.ref || "");
     if (!ref) return;
     if (p.on === false) box.pins.delete(ref);
-    else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, by: clean(p.n, 30), exp }); expTrack(exp); }
+    else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, by: clean(p.n, 30), exp, rid: id }); expTrack(exp); }
     if (viewing && !box.batch) { scheduleRender(); renderHead(); }
     return;
   }
@@ -8858,6 +8858,7 @@ async function threadEvent(s, chId, p, row, draw) {
     Object.assign(t, {
       chId, ref, starter: sender, starterN: clean(p.n, 30) || "someone", at: row.created_at, stub: false,
       name: clean(p.name, THREAD_NAME_MAX) || "thread", nameAt: row.created_at, exp: exp < Infinity ? exp : 0, tags: postTags(p.tags), tagsAt: row.created_at,
+      startRow: String(row.id), // view-once: its start row's expiry goes forward with the parent (voAsk)
     });
     expTrack(t.exp);
     // one thread per message: the earliest start wins (then the smaller id), in whatever order they arrive
@@ -11994,7 +11995,10 @@ function voAsk(s, box, m, until) {
   VO.asked.add(key); VO.due.set(key, until);
   if (VO.sql === false || !/^\d+$/.test(m.id)) return;
   const ids = [m.id, ...(m.fxRows || [])];
+  const pin = box.pins && box.pins.get(m.id);
+  if (pin && pin.rid) ids.push(pin.rid); // its pin row
   const t = !m.th && s.thr && s.thr.byRef ? s.thr.byRef.get(m.id) : null; // a thread under it goes with it
+  if (t && t.startRow) ids.push(t.startRow);
   if (t && t.box) {
     for (const r of t.box.rows) if (!r.local) ids.push(r.id, ...(r.fxRows || []));
     if (t.box.seenRows) ids.push(...t.box.seenRows.keys());
