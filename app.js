@@ -14301,7 +14301,8 @@ async function groupLeave(s) {
         if (s.g.prot) await protTransfer(s, to);
         await sendGov(s, { k: "owner", uid: to });
       }
-      await sendMeta(s, { k: "leave" });
+      s.rosterBusy = true; // rosterSync must not join me again before I'm gone
+      try { await sendMeta(s, { k: "leave" }); } catch (e) { s.rosterBusy = false; throw e; }
       setTimeout(() => leaveServer(s), 650); // after the dialog showed it worked
     },
   });
@@ -14313,12 +14314,21 @@ async function groupRename(s) {
 // govChanged's hook: the list and the header follow names; the owner changes the key after someone left
 function dmGovChanged(s) {
   if (s.dm.kind === "dm") { const n = peerName(s.dm.uid); if (s.name !== n) s.name = n; }
-  else if (s.g.prot && isOwner(s) && !s.rotating && s.ready && hasKey(s, s.g.epoch)) {
-    const g = s.g;
-    const left = [...g.roster.values()].some((r) => r.left && !r.kicked && r.uid !== s.me && !g.moved.has(r.uid) && (g.access.get(r.uid) ?? -1) >= g.epoch);
-    if (left) rotateKey(s).catch((e) => console.error(e));
+  else if (groupLeftWithKey(s) && !s.leaveRot) {
+    // a moment later and only if still needed: the owner's other devices see the same leave (one wins
+    // in the database, the others are refused and pick up its key event)
+    s.leaveRot = setTimeout(() => {
+      s.leaveRot = 0;
+      if (groupLeftWithKey(s)) rotateKey(s).catch((e) => console.warn("group key change after a leave:", e.message));
+    }, 400 + Math.random() * 3000);
   }
   homeSoon();
+}
+// a group I own where someone left on their own but still has the current key
+function groupLeftWithKey(s) {
+  const g = s.g;
+  if (!g || !g.prot || !isOwner(s) || s.rotating || !s.ready || s.gone || !hasKey(s, g.epoch)) return false;
+  return [...g.roster.values()].some((r) => r.left && !r.kicked && r.uid !== s.me && !g.moved.has(r.uid) && (g.access.get(r.uid) ?? -1) >= g.epoch);
 }
 // pick friends (at most max, not the excluded); run(res) does the work with the OK button's feedback
 function pickFriendsDialog({ title, ok, max, exclude = new Set(), name = false, run, fb = {} }) {
@@ -14478,7 +14488,8 @@ function homeHead(s, c) {
   const page = $("homePage"), app = $("app"), btn = $("dmMenuBtn");
   const friends = !!S.home && !s;
   if (page) page.hidden = !friends;
-  const noMem = friends || (store.get("hive-members") === "0");
+  const one = !!(s && s.dm && s.dm.kind === "dm"); // a 1-on-1 DM: no member list (the ⋯ menu has the profile)
+  const noMem = friends || one || store.get("hive-members") === "0";
   if (app.classList.contains("no-members") !== noMem) { app.classList.toggle("no-members", noMem); applyPaneWidths(); }
   if (btn) btn.hidden = !(s && s.dm);
   if (!S.home) return;
@@ -14492,6 +14503,8 @@ function homeHead(s, c) {
   }
   if (!s.dm) return;
   dmHeadText(s);
+  $("toggleMembers").hidden = one;
+  if (one) $("threadsBtn").hidden = true; // room for the name on phones (threads still open from a message)
   const ta = $("text");
   if (c && !ta.disabled) ta.placeholder = s.dm.kind === "dm" ? `Message @${dmTitle(s)}` : `Message ${s.name}`;
 }
@@ -15128,7 +15141,7 @@ function demoReset(note = "Hive was reset to start fresh.") {
   try { cur = JSON.parse(localStorage.getItem("hive-demo-reset")) || {}; } catch {}
   const info = { epoch: (Number(cur.epoch) || 0) + 1, at: new Date().toISOString(), note, scope: "all" };
   const drop = [];
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && /^hive-demo-(rows-|file-|srv$|accounts$)/.test(k)) drop.push(k); }
+  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && /^hive-demo-(rows-|file-|srv$|accounts$|dir$)/.test(k)) drop.push(k); } // (dir: setup-friends.sql's directory goes with the accounts)
   for (const k of drop) localStorage.removeItem(k); // the id counters (hive-demo-seq-*) keep counting, like the database's
   localStorage.setItem("hive-demo-reset", JSON.stringify(info));
   return info;
