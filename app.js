@@ -8103,15 +8103,19 @@ function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 
     f.focus(); f.select();
   });
 }
-function confirmBox({ title, text = "", ok = "OK", run = null, fb = {} }) {
+// extra (optional): (dlg) => an element shown under the text (e.g. a choice), gone again on close
+function confirmBox({ title, text = "", ok = "OK", run = null, fb = {}, extra = null }) {
   return new Promise((resolve) => {
     const dlg = $("dlgConfirm");
     $("dlgConfirmTitle").textContent = title;
     $("dlgConfirmText").textContent = text;
     $("dlgConfirmText").hidden = !text;
     $("dlgConfirmOk").textContent = ok;
+    for (const x of dlg.querySelectorAll(".confirm-extra")) x.remove();
+    const ex = extra ? extra(dlg) : null;
+    if (ex) { ex.classList.add("confirm-extra"); $("dlgConfirmText").after(ex); }
     let done = false;
-    const close = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
+    const close = (v) => { if (done) return; done = true; if (ex) ex.remove(); if (dlg.open) dlg.close(); resolve(v); };
     const go = fbDialog($("dlgConfirmOk"), run, fb, close);
     $("dlgConfirmCancel").onclick = () => close(false);
     $("dlgConfirmForm").onsubmit = (e) => { e.preventDefault(); if (!done) go(true, true); };
@@ -8706,6 +8710,7 @@ function channelMenu(s, chId, x, y) {
     levelMenuItem("c", s, chId, x, y),
     canManageChannel(s, s.me) && { label: `Notification type: ${MODE_INFO[channelMode(s, chId)].label}…`, icon: MODE_INFO[channelMode(s, chId)].icon || "🔔", run: () => channelModeMenu(s, chId, x, y) },
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
+    !isPostChan(s, chId) && { label: "Export messages…", icon: "⬇", run: () => exportChannelFlow(s, chId) },
     c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
     mc && "-",
     mc && steps.up && { label: "Move up", icon: "↑", run: () => placeChannel(s, chId, steps.up) },
@@ -8720,6 +8725,69 @@ function channelMenu(s, chId, x, y) {
     mayClear(s, chId) && { label: "Clear channel…", icon: "🧹", danger: true, run: () => clearChannelFlow(s, chId) }, // (clearing a channel)
     mc && { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
   ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
+}
+
+// ---- export a channel: every message I can read, decrypted in this browser, to a .txt or .json file.
+// Not in it: view-once and disappearing messages (they're meant not to be kept), threads, deleted ones.
+const EXPORT_PAGES = 200; // × HISTORY rows at most
+async function exportChannelFlow(s, chId) {
+  const c = s.channels.get(chId);
+  if (!c) return;
+  let fmt = "txt";
+  const ok = await confirmBox({
+    title: `Export #${c.name}?`, ok: "Export",
+    text: "Hive loads the whole history of this channel and saves it as a file on this device, decrypted: anyone who gets the file can read it. View-once and disappearing messages and threads are left out.",
+    run: async () => {
+      const box = boxFor(s, chId);
+      let pages = 0;
+      while (box.firstId != null && box.more !== false && pages++ < EXPORT_PAGES) {
+        const rows = await s.conn.history(c.room, { beforeId: box.firstId });
+        box.more = rows.length >= HISTORY;
+        await enqueue(s, async () => { box.batch = true; for (const r of rows) { try { await handleRow(s, r, false); } catch (e) { console.error(e); } } box.batch = false; });
+        if (!rows.length) break;
+      }
+      if (S.current === s.id && s.current === chId) renderLog({ keep: true });
+      const list = box.rows.filter((m) => !m.deleted && !m.local && !m.vo && !m.exp && !clearedId(s, chId, m.id));
+      if (!list.length) throw quietError("there's nothing to export");
+      const stamp = new Date().toISOString().slice(0, 10);
+      const where = s.dm ? dmTitle(s) : `${s.name} › #${c.name}`;
+      let blob;
+      if (fmt === "json") {
+        const out = { app: "Hive", where, exported: new Date().toISOString(), messages: list.map((m) => ({
+          id: m.id, at: m.at, from: m.n, uid: m.v ? m.s : null, text: m.t || "", edited: !!m.edited, ...(m.re ? { replyTo: m.re } : {}),
+          ...(m.files && m.files.length ? { files: m.files.map((f) => ({ name: f.name, type: f.type, size: f.size })) } : {}),
+          ...(m.fw ? { forwardedFrom: { channel: m.fw.dm ? "a direct message" : "#" + m.fw.ch, from: m.fw.n, at: m.fw.at } } : {}),
+          ...(m.poll ? { poll: { question: m.poll.q, answers: m.poll.a } } : {}),
+        })) };
+        blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+      } else {
+        const byId = new Map(list.map((m) => [m.id, m]));
+        const pad = (n) => String(n).padStart(2, "0");
+        const when = (iso) => { const d = new Date(iso); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+        const lines = [`${where}`, `Exported from Hive on ${when(new Date().toISOString())}, ${list.length} message${list.length > 1 ? "s" : ""}. Decrypted: anyone with this file can read it.`, ""];
+        for (const m of list) {
+          if (m.re) { const o = byId.get(m.re); lines.push(`    ↳ reply to ${o ? o.n + ": " + snippet(o, 60) : "an older message"}`); }
+          if (m.fw) lines.push(`    ↪ forwarded from ${m.fw.dm ? "a direct message" : "#" + m.fw.ch} · ${m.fw.n}`);
+          const text = (m.t || "").replace(/\r?\n/g, "\n    ");
+          lines.push(`[${when(m.at)}] ${m.n}: ${text}${m.edited ? " (edited)" : ""}`);
+          if (m.poll) lines.push(`    📊 ${m.poll.q}: ${m.poll.a.join(" / ")}`);
+          for (const f of m.files || []) lines.push(`    📎 ${f.name} (${fmtSize(f.size || 0)})`);
+        }
+        blob = new Blob([lines.join("\r\n") + "\r\n"], { type: "text/plain;charset=utf-8" });
+      }
+      const safe = (x) => x.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "hive";
+      const a = mkEl("a", { href: URL.createObjectURL(blob), download: `hive-${safe(s.dm ? dmTitle(s) : s.name)}-${safe(c.name)}-${stamp}.${fmt}` });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      toast(`Exported ${list.length} message${list.length > 1 ? "s" : ""}` + (pages > EXPORT_PAGES ? " (the newest ones: the channel is very long)" : ""));
+    }, fb: { busy: "Exporting…", done: "Exported", fail: "Not exported" },
+    extra: (dlg) => {
+      const sel = mkEl("select", { "aria-label": "Format", onchange: () => { fmt = sel.value; } },
+        mkEl("option", { value: "txt", text: "Text (.txt), easy to read" }), mkEl("option", { value: "json", text: "Data (.json), for programs" }));
+      return mkEl("label", { class: "acc-field" }, mkEl("span", { text: "Format" }), sel);
+    },
+  });
+  return ok;
 }
 
 function moveToCategoryMenu(s, chId, x, y) {
