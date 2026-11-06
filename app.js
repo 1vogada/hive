@@ -6023,7 +6023,7 @@ function memberByName(s, name) {
 const IMG_PATH = /^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/;
 const ABOUT_MAX = 190, PRONOUNS_MAX = 40;
 function normImg(x) {
-  if (!x || typeof x !== "object" || typeof x.p !== "string" || !IMG_PATH.test(x.p) || typeof x.iv !== "string" || !/^(ed{1,6}:)?[A-Za-z0-9_-]{8,32}$/.test(x.iv)) return null; // e<n>: a protected server's key version
+  if (!x || typeof x !== "object" || typeof x.p !== "string" || !IMG_PATH.test(x.p) || typeof x.iv !== "string" || !/^(e\d{1,6}:)?[A-Za-z0-9_-]{8,32}$/.test(x.iv)) return null; // e<n>: a protected server's key version
   const o = { p: x.p, iv: x.iv };
   if (typeof x.k === "string" && /^[A-Za-z0-9_-]{43}$/.test(x.k)) o.k = x.k;
   return o;
