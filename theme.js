@@ -44,6 +44,7 @@ const VARS = {
   onBad: "--on-bad", badge: "--badge", code: "--code", shadow: "--menu-shadow",
   // the message box (composer): its own background, border (idle / while typing) and text
   box: "--box", boxLine: "--box-line", boxFocus: "--box-focus", boxText: "--box-text", boxMuted: "--box-muted",
+  greentext: "--greentext", // 4chan-style ">" lines (chat box settings in app.js)
 };
 // A full token set from a few base colours: bg, panel, text, accent and (optional) on = text on
 // the accent. Everything else is worked out so text stays readable: muted text, links and the
@@ -64,6 +65,7 @@ function derive(b, over) {
   t.ok = ensure(dark ? "#3fb871" : "#2f9e5b", [b.bg], 4.5, b.text);
   t.warn = ensure(dark ? "#e3a92b" : "#a8701c", [b.bg], 4.5, b.text);
   t.bad = ensure(dark ? "#e5605e" : "#d14b4b", [b.bg], 4.5, b.text);
+  t.greentext = ensure(dark ? "#789922" : "#577510", [b.bg, b.panel], 4.5, b.text); // 4chan's green, darker on light grounds
   t.onOk = ink(t.ok);
   t.onBad = contrast("#ffffff", t.bad) >= 3 ? "#ffffff" : "#111111"; // badges stay white on red where they can
   t.badge = t.bad;

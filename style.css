@@ -1717,3 +1717,42 @@ button.post-tag { cursor: pointer; }
   .fr-row { gap: 10px; padding: 8px 4px; }
   .fr-act { width: 32px; height: 32px; }
 }
+/* ===== chat box settings: greentext, the composer's options, preview before sending ===== */
+:root { --greentext: #577510; } /* 4chan's #789922 is too light on a light background: darker, 4.8:1 */
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --greentext: #789922; } }
+:root[data-theme="dark"] { --greentext: #789922; }
+.text .greentext { color: var(--greentext); }
+.gt-link { color: var(--link); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; cursor: pointer; }
+.gt-link:hover { text-decoration-thickness: 2px; }
+.composer textarea { font-size: var(--cb-font, inherit); max-height: var(--cb-maxh, 180px); }
+.cb-no-attach #attachBtn, .cb-no-attach #tAttachBtn, .cb-no-gif #gifBtn, .cb-no-gif #tGifBtn, .cb-no-emoji #emojiBtn, .cb-no-emoji #tEmojiBtn,
+.cb-no-poll #pollBtn, .cb-no-poll #tPollBtn, .cb-no-fmt #previewBtn, .cb-no-fmt #tPreviewBtn { display: none; }
+@media (hover: hover) and (pointer: fine) { .cb-no-send .composer .send { display: none; } } /* touch screens keep it */
+.input-box .pv-chip { display: inline-flex; align-items: center; gap: 4px; align-self: center; height: 26px; margin: 0 2px; padding: 0 8px;
+  font-size: 12px; font-weight: 600; color: var(--link); background: var(--accent-soft); border-radius: 13px; }
+.input-box .pv-chip:hover { color: var(--link); filter: brightness(1.05); }
+.pv-chip-ico { font-size: 12px; }
+.input-box.silent .pv-chip-txt, .input-box.important .pv-chip-txt, .input-box.disappear .pv-chip-txt { display: none; } /* room for the other tag */
+.thread-pane .pv-chip-txt { display: none; }
+@media (max-width: 680px) { .pv-chip-txt { display: none; } }
+dialog.pv-dlg { width: min(580px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.pv-dlg .pv-where { margin-bottom: 10px; }
+.pv-log { flex: none; max-height: min(50dvh, 440px); overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); padding: 2px 0 10px; margin: 0 0 12px; }
+.pv-log .msg { cursor: default; }
+.pv-log .msg:hover { background: transparent; }
+.pv-notes { list-style: none; margin: 0 0 10px; padding: 0; font-size: 13px; display: grid; gap: 4px; }
+.pv-notes li { display: flex; gap: 8px; align-items: baseline; overflow-wrap: anywhere; }
+.pv-ico { flex: none; width: 18px; text-align: center; }
+.pv-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.pv-file { display: flex; flex-direction: column; gap: 2px; width: 124px; border: 1px solid var(--line); border-radius: 8px; padding: 6px; font-size: 12px; background: var(--panel); min-width: 0; }
+.pv-file img { width: 100%; height: 80px; object-fit: cover; border-radius: 6px; }
+.pv-file-ico { font-size: 30px; text-align: center; line-height: 80px; }
+.pv-file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pv-file-size { color: var(--muted); }
+.pv-dlg p.pv-keys { font-size: 12px; margin-bottom: 10px; }
+.pv-btns .pv-off { margin-right: auto; font-size: 13px; }
+button.pv-discard { color: var(--bad); }
+.cb-samples { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 6px; }
+@media (max-width: 500px) { .cb-samples { grid-template-columns: 1fr; } }
+.us-card.cb-sample { display: block; margin: 0; padding: 8px 12px; }
+.cb-sample-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 2px; }

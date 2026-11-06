@@ -679,7 +679,7 @@ function toMsg(srv, ch, ev) {
   if (!t.trim() && !files.length) return null;
   const vo = voAt(srv, Number(ev.id));
   const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
-    exp: msgExp(ch, ev, vo), rex: expField(p.rex), vo };
+    exp: msgExp(ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true };
   m.exp0 = m.exp; // before "seen" shortened it
   govMsg(srv, m, ev.gate || LEGACY_GATE);
   return m;
@@ -741,7 +741,7 @@ const mayDelete = (msg, f) => mayEdit(msg, f) || (!!f.sec && !!f.v && !!f.mm);
 function applyFx(msg, f) {
   if (f.k === "edit") {
     if (f.t == null || !mayEdit(msg, f)) return;
-    if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.edited = true; msg.editAt = f.at; }
+    if (!msg.editAt || f.at >= msg.editAt) { msg.t = f.t; msg.gt = f.gt === true; msg.edited = true; msg.editAt = f.at; }
   } else if (f.k === "del") {
     if (mayDelete(msg, f)) msg.deleted = true;
   } else if (f.k === "react") {
@@ -795,7 +795,7 @@ export function buildChannel(srv, ch, events) {
     } else if (ev.kind === "edit" || ev.kind === "del" || ev.kind === "react") {
       const f = {
         k: ev.kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: ev.at,
-        t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null,
+        t: typeof p.t === "string" && p.t.trim() ? p.t.slice(0, MAX_LEN) : null, gt: p.gt === true,
         e: oneEmoji(p.e), on: p.on !== false,
       };
       govFx(f, ev.gate || LEGACY_GATE, p);
@@ -841,6 +841,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
     o.seen_by = [...(m.seenBy || new Map()).keys()].filter((u) => u !== m.s).map((u) => (u === srv.me ? "you" : (srv.roster.get(u) || {}).name || "#" + u.slice(0, 6)));
   }
   if (m.edited) o.edited = true;
+  if (m.gt) o.greentext = true; // the sender has greentext on: their lines starting with ">" are 4chan-style greentext, not quotes
   if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who.values()], ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
@@ -1016,7 +1017,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {

@@ -199,6 +199,33 @@ Delivered, sender reload → Delivered/head back via presence re-ack, `want` aft
 head, read ack while sender away → head after reload, 1-on-1 DM and group DM (delivered + reaction head). 140 offline tests.
 Not tested: threads (same code paths), real Supabase / a real phone asleep, MCP (unchanged; it doesn't send acks).
 
+## Chat box settings (branch `chatbox`, not merged, not pushed)
+
+Ivo: a Chat box tab with a 4chan greentext toggle (Ivan), a per-server "preview and confirm before sending" (for high-ranking
+people), and most composer things customizable. README "Chat box settings" has the behaviour; the code is the "chat box
+settings" section of app.js (before "disappearing messages"), hooks marked "(chat box settings)".
+
+- Prefs: `prefs.chat` (`CHAT_DEF` / `normChat`, keeps unknown keys). `applySynced` keeps this device's `chat`, `dmFrom`,
+  `frFrom` when a synced save lacks them (`NEWER_PREFS`). `resetWipe` empties `chat.pv` (server ids). No new localStorage keys.
+- Greentext: payload / edit flag `gt: true` (`gtMark`), `msg.gt`, viewer rule `gtOf`, rendering `fillLines(o.gt)` + `gtLink`.
+  CSS var `--greentext` (style.css + theme.js derive). MCP: `greentext: true` in hive_read (140 offline tests pass).
+- Preview: `sendCheck` → `sendCheckDialog` (renders a fake message with appendMessage into a `.pv-log`), throws `cbErr()`
+  (`keep: true`, the composers' catch returns quietly). Called in submitComposer, submitThread (also edits), sendGif,
+  sendThreadGif. Chips `#pvChip` / `#tPvChip` made by `wireChatbox`, updated by `cbChips` (composerExtras, updatePreview).
+- Changed existing functions: normPrefs, applySynced, US_TABS, fillLines, fillText, appendMessage (fmt + jumbo), applyFx,
+  handleRowInner / handleThreadRow (gt on msg and fx), sendOptimistic, submitComposer, submitThread, sendGif, sendThreadGif,
+  sendTyping, updateMention, updateEmojiSug, shortcodeTyped, updateSlash, stashDraft, updatePreview, composerExtras,
+  renderMsgExtras, serverMenuAt, dmMenu, messageMenu, resetWipe, both composers' keydown/submit/grow, main (wireChatbox);
+  theme.js VARS + derive; style.css; mcp toMsg / applyFx / fmtMsg (+ the hive_read description).
+- Demo-tested (alice/bob, port 8777): greentext from a sender with it on shows green for bob with it off; bob's quotes stay
+  quotes for alice; viewer overrides; `>>id` link + (You) + jump; edit keeps/sets gt; preview on Hive A but not Hive B;
+  Esc = Edit (text, reply, attachments kept), Enter = Send, Discard, "Send, and stop asking", edit preview, thread preview,
+  /disappear, /shrug, /silent + reply + image + file attachment in the preview; long-message ask; server menu item; every
+  toggle (buttons, font, height, spellcheck, Enter mode, mentions, slash, emoticons, drafts, formatting, jumbo); prefs
+  survive reload; an older-Hive synced save keeps chat; light, dark, paper, ocean, high contrast; phone width.
+- Not tested: GIF picker sends (same sendCheck call), DMs/groups (same code: they're servers), real account sync, touch.
+  Console: only "Failed to register a ServiceWorker" in the Claude browser pane (sw.js untouched, an environment thing).
+
 ## Clear a channel (branch `purge`, not merged, not pushed)
 
 Moderators clear a whole channel: channel right-click → "Clear channel…", Channel settings → Overview card, or `/clear`

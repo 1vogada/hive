@@ -30,6 +30,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Disappearing messages: a per-channel timer (channel settings, 5 minutes to 7 days) or one message at a time (⏱ in the message box, or `/disappear 1h text`). See "Disappearing messages" below
 - View-once mode (a server setting): messages disappear once everyone has seen them, with "seen by" on every message. See "View-once mode" below
 - Message receipts (a server setting, also in DMs and groups): "✓ Sent" / "✓✓ Delivered" on your last message; with "Received + read", seen heads like Messenger: each person's little picture sits once per channel or thread, under the last message they've read, and slides down as they read on (hover: "Seen by … · time"; click: everyone who has seen that message; more than 5 on one message: "+N"). Not your own head, not people who left or were banned, nothing while the server is on "Received only". In a 1-on-1 DM someone's head never sits on their own message. Read acks are live only (not stored in the database): each app keeps the positions it has seen in localStorage (`hive-seen-<server id>`), and sends what it has received and how far it has read again when someone comes online or reconnects, so a reload or coming online later still shows them. The messages themselves count too: someone who reacted to your message, or to a later one, or posted, replied, edited or voted after it, has received it ("✓✓ Delivered"), and with "Received + read" a reaction puts their head on that message and a reply on their reply. Someone who only read while you were offline and left before you came back isn't shown until they read again
+- Chat box settings (Settings → Chat box): Enter or Ctrl+Enter sends, 4chan-style greentext, preview before sending per server, typing helpers, which composer buttons show, box size, formatting / big emoji / video embeds for your own view. See "Chat box settings" below
 - Clear a channel: moderators remove every message of a channel at once (right-click the channel → Clear channel…, Channel settings, or `/clear`). See "Clearing a channel" below
 - Installable as an app (the ⤓ button bottom left when the browser offers it)
 - Works down to about 240px wide
@@ -99,6 +100,33 @@ What it does not do:
 - Seen rows take room in the history: a page of history holds a few fewer messages.
 - The same metadata as disappearing messages, plus: the database sees that seen rows exist (how many, when, how big), not who saw what.
 - The MCP server doesn't know bans, kicks or channel access, so for its own messages "everyone" can mean more people than the app counts: it never hides them earlier than the app does.
+
+## Chat box settings
+
+Settings → Chat box. Everything is in `hive-prefs` → `chat` (synced with your account) and takes effect at once.
+
+- **Greentext.** "My > lines are greentext": your lines starting with `>` go out as 4chan-style green text (the `>` stays;
+  `>>12345` becomes a link to message 12345, "(You)" when it's yours; right-click a message → Quote as >>id). It is the
+  **sender's** choice: such a message carries `gt: true` in its encrypted payload (edits carry their own), so others see it
+  green whatever their own setting, and people without greentext keep their quotes. Each viewer can override it: "Other
+  people's > lines: as the sender meant / always as quotes / always as greentext". Older Hive versions ignore `gt` and show
+  quotes. The MCP server's `hive_read` returns `greentext: true` for such messages. Colour: `--greentext` (#789922 on dark
+  backgrounds, #577510 on light ones; custom themes get a green pushed to 4.5:1).
+- **Preview before sending**, per server, DM or group (the list in the tab, the server's menu or the DM menu → Preview before
+  sending). Every message from the channel or thread box (also edits, GIFs, `/me`, `/shrug`, `/disappear`, `/silent`,
+  `/important`) first opens a dialog with the message exactly as it will look: formatting, greentext, mentions, emoji, the
+  reply line, attachments (names and thumbnails), the ⏱ timer, silent/important, view-once. **Send** (Enter), **Edit** (Esc,
+  back to the box with everything kept), **Discard** (empties the box; for an edit: Cancel edit). A "🔎 Preview on" chip in the
+  box shows it's on. "Ask before sending long messages" (500 / 1,000 / 1,500 characters) uses the same dialog everywhere.
+  Polls have their own dialog and are not asked again; reactions never ask.
+- **Sending:** Enter sends (Shift+Enter new line) or Ctrl/⌘+Enter sends (Enter new line); typing indicator on/off.
+- **While you type:** @mention suggestions, :emoji: suggestions, :name: → emoji, text emoticons → emoji on send (`:)` 🙂,
+  not in code, off by default), slash command hints (commands work either way), spellcheck, keep drafts per channel (off:
+  the box empties on a switch and saved drafts are deleted), the formatting preview.
+- **Message box:** show/hide 📎, GIF, emoji, poll, 👁 and Send (Send always shows on touch screens); text size; height.
+- **Messages, for you:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds.
+- Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
+  (also `dmFrom` / `frFrom`) keeps this device's. Unknown keys inside `chat` from a newer Hive are kept.
 
 ## Clearing a channel
 
