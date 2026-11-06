@@ -156,6 +156,29 @@ From #improvements.
   one) and touch long-press.
 - Pre-existing, left alone: the Home badge still counts unread messages in a blocked person's DM.
 
+## Seen heads (branch `seenheads`, not merged, not pushed)
+
+Ivo (#improvements): "read by ivogada" on every message is noisy, wants Messenger/Instagram-style seen pictures, in
+groups too. The "✓✓ Read by X" text is gone; in "read" servers (receipts "Received + read", or view-once mode) each
+person's head sits once per channel/thread under the last message they've read. Code: the "seen heads" section of
+app.js (after `wireReceipts`). README: "Message receipts" in Features.
+
+- Sources per box (key = channel id or `"t:" + thread id`): read acks (`seenAck` from `onAck`; unknown ids wait in
+  `SEEN.loose`), view-once `box.seenBy`, and a known reader's own later message. Positions are `[id, at, name]` per
+  uid in localStorage `hive-seen-<server id>` (in RESET_WIPE, dropped on leave; ≤ 80 boxes × 60 people), my own too.
+- Read acks now carry `ts` (read times, same order as `ids`); old apps ignore it. On a presence join `seenReack`
+  re-sends my latest read id per box (≤ every 10 s per server), so late joiners and reloaded tabs catch up.
+- Drawing: `seenPlaces` (one pass from the bottom, O(rows)) → `seenDraw` diffs the `.seen-heads` rows, slides moved
+  heads (WAAPI, none with reduced motion), folds/opens rows together, replaces "✓✓ Delivered" in place (same 16px).
+  `markDelivery` skips the status line once `seenCovers` says someone read it. Not drawn at the bottom message when
+  it's the reader's own, nor on their own messages in 1-on-1 DMs.
+- Changed existing functions: deliveryOf, markDelivery, refreshDelivery, queueAck, flushAcks, onAck, scanReads,
+  renderLog, renderMessage, renderThread, renderThreadMessage, onPresence, leaveServer, RESET_WIPE, hiveTest; style.css.
+- Demo-tested (alice/bob/carol, port 8774): server channel with 3 people, move + animation, "Delivered" replaced
+  without a jump, reload (positions kept), late observer catch-up via re-ack, "+N" and the list (fake readers), receipts
+  off/on, thread panel, 1-on-1 DM, group DM, light/dark, phone width (headless Edge screenshots). MCP unchanged
+  (134 offline tests pass). Not tested: real Supabase, keyboard-only use beyond Enter on a row, a very long log.
+
 ## Unfinished work (pushed as branches, not merged)
 
 | Branch | What | State |

@@ -840,6 +840,18 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .local-status .link-btn { font-size: 12px; color: var(--bad); padding: 0; }
 .dstat { font-size: 11px; color: var(--muted); line-height: 16px; }
 .dstat.read { color: var(--link); }
+/* seen heads: who has read up to here, small pictures on the right under the message (same height as .dstat,
+   so "✓✓ Delivered" turning into heads doesn't move anything); .grow / .gone: opening / folding while a head moves */
+.seen-heads {
+  display: flex; align-items: flex-start; gap: 3px; width: fit-content; margin-left: auto; height: 16px;
+  cursor: pointer; border-radius: 8px; user-select: none; transition: height .22s ease, opacity .22s ease;
+}
+.seen-heads.grow { height: 0; }
+.seen-heads.gone { height: 0; opacity: 0; pointer-events: none; }
+.seen-heads:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.seen-head.avatar { width: 15px; height: 15px; font-size: 7px; font-weight: 700; letter-spacing: -.02em; }
+.seen-more { height: 15px; line-height: 15px; padding: 0 4px; border-radius: 8px; font-size: 10px; font-weight: 600; color: var(--muted); background: var(--active); }
+@media (prefers-reduced-motion: reduce) { .seen-heads { transition: none; } }
 /* view-once mode: "👁 Seen by …" under every view-once message, the countdown, the fade at the end */
 .vostat { font-size: 11px; color: var(--muted); line-height: 16px; overflow-wrap: anywhere; cursor: default; }
 .vostat.due { color: var(--link); }
