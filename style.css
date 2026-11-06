@@ -1363,7 +1363,7 @@ label.us-row-title { cursor: pointer; }
 .us-tcard.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .us-tcard:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .us-tcard > label { display: flex; flex-direction: column; cursor: pointer; min-width: 0; }
-.us-dlg input.us-tcard-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; pointer-events: none; }
+.us-dlg input.us-tcard-in, .setup-dlg input.us-tcard-in { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; padding: 0; pointer-events: none; }
 .us-tcard-name { padding: 6px 8px; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .us-tcard.has-edit .us-tcard-name { padding-right: 34px; }
 .us-tcard.on .us-tcard-name::before { content: "✓ "; color: var(--link); }
@@ -1770,3 +1770,7 @@ button.pv-discard { color: var(--bad); }
 .msg.blocked-msg .blk-ico { font-size: 12px; }
 .msg.blocked-msg .linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
 .msg.blocked-msg .linkish:hover { text-decoration: underline; }
+
+/* setup wizard: the theme cards (from Settings → Appearance) in a smaller grid */
+.setup-theme.us-radios { display: block; }
+.setup-tgrid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 46vh; overflow-y: auto; padding: 2px; }

@@ -16128,16 +16128,22 @@ function setupWizard({ again = false, step = "how", signin = false, signup = fal
       foot.append(back, mkEl("button", { type: "button", class: "primary", text: "Next", onclick: () => form.requestSubmit() }));
       focus = input;
     } else if (at === "look") {
-      body.append(mkEl("h2", { id: "setupTitle", text: "Light or dark?" }),
-        mkEl("p", { class: "setup-lead", text: "More looks are in Settings → Appearance." }));
-      // wizard: theme picker goes here (swap this fieldset for the themes feature's picker; it only needs to call setTheme)
-      const fs = mkEl("fieldset", { class: "setup-theme", "aria-label": "Theme" });
-      for (const [v, label] of [["system", "Same as my device"], ["light", "Light"], ["dark", "Dark"]]) {
-        const r = mkEl("input", { type: "radio", name: "setupTheme", value: v, id: "setupTheme-" + v });
-        r.checked = S.theme === v;
-        r.onchange = () => { if (r.checked) setTheme(v); };
-        fs.append(mkEl("label", { class: "setup-radio", for: "setupTheme-" + v }, r, mkEl("span", { text: label })));
+      body.append(mkEl("h2", { id: "setupTitle", text: "Pick a look" }),
+        mkEl("p", { class: "setup-lead", text: "It changes right away. Your own themes and backgrounds are in Settings → Appearance." }));
+      // the presets as cards, like Settings → Appearance (a radio group: arrow keys move between them)
+      const fs = mkEl("fieldset", { class: "setup-theme us-radios", "aria-label": "Theme" });
+      const grid = mkEl("div", { class: "us-tgrid setup-tgrid" });
+      const curT = HiveTheme.known(S.theme, prefs.themes) ? S.theme : "system";
+      for (const k of HiveTheme.PRESET_ORDER) {
+        const r = mkEl("input", { type: "radio", name: "setupTheme", value: k, id: "setupTheme-" + k, class: "us-tcard-in" });
+        r.checked = k === curT;
+        r.onchange = () => { if (!r.checked) return; setTheme(k); for (const c of grid.querySelectorAll(".us-tcard")) c.classList.toggle("on", c.contains(r)); };
+        const sw = k === "system" ? mkEl("span", { class: "us-tsw-split" }, usThemeSwatch(HiveTheme.presetTokens("light")), usThemeSwatch(HiveTheme.presetTokens("dark")))
+          : usThemeSwatch(HiveTheme.presetTokens(k));
+        const label = k === "system" ? "Same as my device" : HiveTheme.PRESETS[k].name;
+        grid.append(mkEl("div", { class: "us-tcard" + (k === curT ? " on" : "") }, r, mkEl("label", { for: "setupTheme-" + k, title: label }, sw, mkEl("span", { class: "us-tcard-name", text: label }))));
       }
+      fs.append(grid);
       body.append(fs);
       foot.append(back, btn("Next", () => go("start"), "primary"));
       focus = fs.querySelector("input:checked") || fs.querySelector("input");
