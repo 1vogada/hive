@@ -1774,3 +1774,13 @@ button.pv-discard { color: var(--bad); }
 /* setup wizard: the theme cards (from Settings → Appearance) in a smaller grid */
 .setup-theme.us-radios { display: block; }
 .setup-tgrid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; max-height: 46vh; overflow-y: auto; padding: 2px; }
+
+/* a toast with a button (reminders: Jump) takes clicks */
+.toast.act.show { pointer-events: auto; }
+.toast-act { margin-left: 8px; background: none; border: 0; color: var(--accent); font: inherit; font-weight: 700; cursor: pointer; padding: 0; }
+/* Remind me… */
+.rem-quick { display: flex; flex-direction: column; gap: 6px; margin: 10px 0; }
+.rem-quick button { text-align: left; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); cursor: pointer; }
+.rem-quick button:hover { border-color: var(--accent); }
+.rem-custom { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.rem-dlg .rem-custom input { margin: 0; flex: 1; min-width: 0; }
