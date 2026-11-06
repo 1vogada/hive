@@ -1041,6 +1041,7 @@ async function afterSignIn() {
     try {
       if (await identitySync()) return;
       await serverSync.sync();
+      if (DM.ready) { await socialSync.sync(); dirPublish().catch((e) => console.error(e)); } // friends and DMs, the username directory
     } catch (e) { console.error(e); toast("Couldn't sync your identity and servers: " + e.message); }
   })();
   afterSignIn.last = run;
@@ -1767,7 +1768,8 @@ function saveServers() {
 
 // ---------- server lifecycle ----------
 // at: when I joined (for the server list on my account); saved servers keep theirs
-async function addServer(secret, cachedName, at = Date.now()) {
+// opts.dm: a DM or group DM server (friends and direct messages): not on the rail, not in the server list
+async function addServer(secret, cachedName, at = Date.now(), opts = {}) {
   const d = await deriveServer(secret);
   if (S.servers.has(d.id)) return S.servers.get(d.id);
   let me = store.get("hive-me-" + d.id);
@@ -1784,9 +1786,10 @@ async function addServer(secret, cachedName, at = Date.now()) {
   };
   govInit(s); // s.me becomes my signing uid; the old random id stays as s.lme
   protInit(s); // my keys for it, if it is (or becomes) a protected server
+  if (opts.dm) dmInit(s, opts.dm);
   S.servers.set(s.id, s);
-  S.order.push(s.id);
-  saveServers();
+  if (!opts.dm) { S.order.push(s.id); saveServers(); }
+  else await dmChannel(s); // a 1-on-1 DM's channel, before its rows arrive
 
   const handlers = {
     row: (row) => enqueue(s, () => handleRow(s, row, true)),
@@ -1854,14 +1857,14 @@ function leaveServer(s) {
   s.conn.close();
   S.servers.delete(s.id);
   S.order = S.order.filter((id) => id !== s.id);
-  noteLeft(s.id); // off my account's server list too
+  if (s.dm) dmLeft(s); else noteLeft(s.id); // off my account's server list too (DMs: off the DM list)
   saveServers();
   store.del("hive-chan-" + s.id);
   store.del(closedKey(s));
   if (S.current === s.id) {
     S.current = null;
     clearHash();
-    if (S.order.length) openServer(S.order[0]); else renderAll();
+    if (s.dm) openHome(); else if (S.order.length) openServer(S.order[0]); else renderAll();
   } else renderRail();
 }
 
@@ -2174,6 +2177,7 @@ async function rebuildMeta(s) {
   delete s.receipts;
   s.vo = null; s.voLog = []; // view-once mode, replayed with the rest
   s.g = govDefaults(); s.authHist = []; s.metaApplied = 0;
+  if (s.dm) await dmChannel(s);
   for (const e of s.metaLog) await applyEntry(s, e);
 }
 async function applyEntry(s, e) {
@@ -2615,6 +2619,7 @@ function govChanged(s) {
   protChanged(s); // protected: join requests, knocks, keys for members who miss them
   chanSeeChanged(s); // private channels: shown / hidden, their keys (channel features)
   voRecheck(s); // view-once: who still has to see a message may have changed (left, kicked, access)
+  if (s.dm) dmGovChanged(s); // DMs and groups: names in the list, a new key after someone left a group
 }
 function serverGone(s) {
   if (s.gone || !S.servers.has(s.id)) return;
@@ -5507,7 +5512,8 @@ function openProfile(s, uid, name, anchor) {
     mkEl("div", { class: "row pc-actions" },
       uid === s.me ? mkEl("button", { type: "button", class: "primary", text: "Edit profile", onclick: () => { dlg.close(); editProfileDialog(); } })
         : mkEl("button", { type: "button", class: "primary", text: "Mention", onclick: () => { dlg.close(); insertMention(shown, !!(anchor && anchor.closest && anchor.closest("#threadPane"))); } }),
-      uid !== s.me && mkEl("button", { type: "button", text: "Message", disabled: true, title: "Direct messages are coming later" }),
+      uid !== s.me && mkEl("button", { type: "button", text: "Message", onclick: () => { dlg.close(); dmOpenFrom(s, uid); } }),
+      uid !== s.me && friendCardBtn(s, uid, () => dlg.close()),
       mod.length && mkEl("button", { type: "button", class: "icon-btn", text: "⋯", title: "More", "aria-label": "More options", onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: shown }, ...mod]); } })));
   card.querySelector(".pc-banner").append(mkEl("button", { type: "button", class: "pc-x", text: "✕", title: "Close (Esc)", "aria-label": "Close", onclick: () => dlg.close() }));
   dlg.textContent = "";
@@ -6061,6 +6067,7 @@ async function handleRowInner(s, row, live) {
   const gate = await gateEvent(s, row, p, chId); // signature + permission as of this row; null: ignore it
   if (!gate) return;
   const kind = p.k || "msg";
+  if (s.dm && !dmRowOk(s, p, live, kind)) return; // DMs: blocked people, only the two of us
   const viewing = S.current === s.id && s.current === chId;
   // disappearing: gone already (or about a message that is) → as if it never came
   const exp = rowExp(s, row, p, chId, null);
@@ -6274,6 +6281,7 @@ async function onPresence(s, list) {
   if (invisible) out.push({ s: s.me, n: S.name || "someone", st: "invisible", idle: false, cs: prefs.custom }); // only I see me
   s.members = out;
   if (S.current === s.id) renderMembers();
+  if (s.dm) homeSoon(); // friends' online dots
 }
 async function onTyping(s, p) {
   let m;
@@ -6303,7 +6311,7 @@ function totalUnread() {
 function updateTitle() {
   const n = totalUnread();
   const s = cur();
-  const base = s && s.current && s.channels.get(s.current) ? `#${s.channels.get(s.current).name} · ${s.name}` : "Hive";
+  const base = s && s.dm ? (s.dm.kind === "dm" ? "@" : "") + dmTitle(s) : s && s.current && s.channels.get(s.current) ? `#${s.channels.get(s.current).name} · ${s.name}` : S.home ? "Friends" : "Hive";
   document.title = (n ? `(${n}) ` : "") + base;
 }
 // t: the thread the message is in (null for a channel message)
@@ -6327,7 +6335,7 @@ function alertFor(s, chId, msg, t = null) {
 async function notify(s, chId, msg, t = null, loud = true) {
   if (!("Notification" in window) || Notification.permission !== "granted") return;
   const c = s.channels.get(chId);
-  const title = t ? `${msg.n} · 🧵 ${t.name} in #${c ? c.name : "?"} (${s.name})` : `${msg.n} · #${c ? c.name : "?"} (${s.name})`;
+  const title = s.dm ? dmNotifyTitle(s, msg, t) : t ? `${msg.n} · 🧵 ${t.name} in #${c ? c.name : "?"} (${s.name})` : `${msg.n} · #${c ? c.name : "?"} (${s.name})`;
   const opts = {
     body: snippet(msg, 180),
     // silent: Windows/macOS don't play their own sound; Hive plays its chosen one (ding)
@@ -6822,6 +6830,7 @@ function unreadOf(s) { let n = 0; for (const v of s.unread.values()) n += v; ret
 function renderRail() {
   const list = $("serverList");
   list.textContent = "";
+  homeRailBtn(); // the Home button (friends and direct messages)
   // servers in folders are drawn by folderEl (comfort section); railLayout keeps S.order's order
   const button = (id) => {
     const s = S.servers.get(id);
@@ -6848,6 +6857,7 @@ function renderRail() {
 }
 
 function renderSide() {
+  if (homeSide()) return; // Home: the DM list (friends and direct messages)
   const s = cur();
   $("serverName").textContent = s ? s.name : "No server";
   renderServerBanner(s);
@@ -7194,6 +7204,7 @@ function renderHead() {
   if (c) $("text").placeholder = `Message ${chanIcon(s, c)}${c.name}${c.plain ? " (not encrypted)" : ""}`;
   renderHeadExtras(s, c);
   renderGovHead(s, c);
+  homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
   updateTitle();
 }
 
@@ -7226,7 +7237,8 @@ function renderLog({ keep = false } = {}) {
     intro.className = "intro";
     const h = document.createElement("h2");
     const p = document.createElement("p");
-    if (c) {
+    if (c && s.dm) dmIntro(s, h, p);
+    else if (c) {
       h.textContent = `Welcome to ${chanIcon(s, c)}${c.name}`;
       p.textContent = c.plain
         ? "This channel is NOT encrypted. Anyone with the site's public key can read it, which is how Claude can read along."
@@ -7557,6 +7569,7 @@ async function openServer(id, chId) {
   stashDraft("main");
   if (S.current !== id) setCompose(null);
   S.current = id;
+  S.home = !!s.dm; // a DM: Home (friends and direct messages)
   store.set("hive-last", id); // reload reopens it from here, not from the address bar
   clearHash();
   if (chId && s.channels.has(chId)) { if (canSee(s, chId)) s.current = chId; else toast("You don't have access to that channel"); }
@@ -8206,6 +8219,7 @@ function memberMenu(s, member, x, y) {
     { label: "Copy name", icon: "⧉", run: () => copy(member.n, "Copied") },
     UID_RE.test(member.s) && mayNick(s, member.s) && { label: member.s === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, member.s) },
     member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
+    ...socialMemberItems(s, member.s, member.n), // Message, Add friend, Block (friends and direct messages)
     ...(UID_RE.test(member.s) ? modItems(s, member.s, member.n) : []),
   ]);
 }
@@ -8226,6 +8240,7 @@ function contextAt(target, x, y) {
     const m = msgEl.closest("#threadLog") ? threadMsg(msgEl.dataset.id) : boxFor(s, s.current).byId.get(msgEl.dataset.id);
     if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; menuGif = target.closest(".files .gif img"); messageMenu(s, m, x, y); return true; }
   }
+  if (homeContextAt(target, x, y)) return true; // Home: the DM list (friends and direct messages)
   const li = target.closest(".channel-list li");
   if (li && s && li.dataset.channel) { channelMenu(s, li.dataset.channel, x, y); return true; }
   if (li && s && li.dataset.cat) { categoryMenu(s, li.dataset.cat, x, y); return true; }
@@ -9685,6 +9700,8 @@ async function legacyServer(name) {
 //   folders: [{id, name, color, open, ids: [serverId]}]
 //   themes: [{id, name, c: {bg, panel, text, accent, on}}]  custom themes, colours only (theme.js)
 //   bg: {k, c, g, img, dim, blur, op, all}  the background; an image itself stays in this browser
+//   dmFrom: "servers" | "friends" | "none"   who can start a DM with me (friends and direct messages)
+//   frFrom: "everyone" | "fof" | "servers" | "none"   who can send me friend requests
 // Theme, emoji style and sound keep their own older keys (hive-theme...). Mute data stays in
 // hive-mute-s-/hive-mute-c- too: "none" and a mute flag are the same thing.
 const PREFS_KEY = "hive-prefs";
@@ -9728,6 +9745,8 @@ function normPrefs(o) {
     clock: o.clock === "24" || o.clock === "12" ? o.clock : "auto",
     themes: HiveTheme.normThemes(o.themes),
     bg: HiveTheme.normWall(o.bg),
+    dmFrom: ["servers", "friends", "none"].includes(o.dmFrom) ? o.dmFrom : "servers", // friends and direct messages (DM_FROM)
+    frFrom: ["everyone", "fof", "servers", "none"].includes(o.frFrom) ? o.frFrom : "everyone", // (FR_FROM)
   };
 }
 const prefs = normPrefs(store.json(PREFS_KEY, {}));
@@ -10255,7 +10274,7 @@ function quickItems() {
       }
     }
   }
-  return out;
+  return out.concat(dmQuickItems()); // Friends, DMs, group DMs, friends without a DM yet
 }
 // higher is better, -1 = no match: substring first (word starts best), else the letters in order
 function fuzzyScore(q, text) {
@@ -10277,6 +10296,7 @@ function quickResults(query) {
   if (q.startsWith("#")) { only = "channel"; q = q.slice(1).trim(); }
   else if (q.startsWith("*")) { only = "server"; q = q.slice(1).trim(); }
   else if (q.startsWith("~")) { only = "thread"; q = q.slice(1).trim(); }
+  else if (q.startsWith("@")) { only = "dm"; q = q.slice(1).trim(); }
   let items = quickItems().filter((it) => !only || it.kind === only);
   if (!q) {
     // nothing typed: mentions, then unread, then the current server's channels, then everything else
@@ -10290,11 +10310,11 @@ function quickSwitcher() {
   closeMenu();
   const dlg = cfDialog("dlgQuick");
   dlg.classList.add("qs-dlg");
-  const input = elt("input", { className: "qs-input", placeholder: "Where to? Type a server, #channel or ~thread", autocomplete: "off", spellcheck: false });
+  const input = elt("input", { className: "qs-input", placeholder: "Where to? Type a server, #channel, ~thread or @friend", autocomplete: "off", spellcheck: false });
   input.setAttribute("aria-label", "Quick switcher");
   const list = elt("ul", { className: "qs-list" });
   list.setAttribute("role", "listbox");
-  const hint = elt("div", { className: "qs-hint", textContent: "↑↓ to choose · Enter to go · Esc to close · # channels · * servers · ~ threads" });
+  const hint = elt("div", { className: "qs-hint", textContent: "↑↓ to choose · Enter to go · Esc to close · # channels · * servers · ~ threads · @ direct messages" });
   let results = [], sel = 0;
   const go = (it) => { if (!it) return; dlg.close(); it.go(); $("app").classList.remove("show-side"); };
   const draw = () => {
@@ -10894,6 +10914,7 @@ function usProfile(el) {
 
 // --- Privacy & Safety
 function usPrivacy(el) {
+  usSocialPrivacy(el); // friends and direct messages
   el.append(usH("Who sees what"),
     mkEl("ul", { class: "us-list" },
       mkEl("li", { text: "Your name, profile, status and messages are encrypted in your browser. Only people with a server's invite link can read them; the database only stores ciphertext and hashes." }),
@@ -13130,6 +13151,1113 @@ function wireMsgExtras() {
 }
 // ---------- end of messaging extras ----------
 
+// ---------- friends and direct messages ----------
+// Friends, 1-on-1 DMs and group DMs, built from what servers already have: a DM is a server object
+// (s.dm) that never shows in the rail. It has the server's log, composer, reactions, edits, files,
+// receipts, typing, presence, disappearing messages and view-once mode, all sealed with its own key.
+//
+// 1-on-1 DM with peer P: secret = HKDF(ECDH(my ECDH key, P's ECDH key), "hive/dm/v1|<lower uid>|<higher uid>"),
+//   the same on both sides and on all my devices (the ECDH key syncs with the identity), so nothing
+//   needs to be agreed first. deriveServer(secret) gives the ids and keys like for any server. Its one
+//   channel has a fixed id from the secret (dmChanId), added by the app (dmInit / rebuildMeta), never
+//   by a settings row. Nobody owns it (old rules: both of us may change its settings). With
+//   setup-servers.sql it is registered as a protected server at key version 0 (dmRegister), with
+//   tokens both of us derive from the secret: every row goes through hive_post with the write token,
+//   so the database refuses rows from anyone who doesn't have the secret. Not rotated (a block is
+//   client-side: blocked people's rows are ignored).
+// Group DM (at most DM_GROUP_MAX people): a protected server made like createServer (genesis, protect at
+//   version 0, one channel), owned by its creator, hidden from the rail. Adding someone: their key
+//   (current version wrapped to them, grantMember) and the secret through their inbox. Removing
+//   someone: a kick and a new server key (rotateKey), so they can't read or post anything new. When
+//   someone leaves, the owner's app changes the key too (dmGovChanged).
+// Inbox: every identity listens on a room derived from its ECDH public key (inboxIds): server
+//   HKDF(ek, "hive/inbox/server/v1"), room HKDF(ek, "hive/inbox/room/v1"), in public.messages like
+//   everything else. A row there is one signed event (signEvent, `to` = the recipient's uid) sealed
+//   to the recipient's ECDH key with a fresh ephemeral key: iv, ct = "<ephemeral public key>.<ct>".
+//   Events: {k:"freq", n, ek, note, via, mf}   friend request (mf: friends-of-friends hashes)
+//           {k:"facc", n, ek}                  accepted
+//           {k:"fdrop"}                        declined / cancelled / removed
+//           {k:"dm", n, ek, rek}               I opened a DM with you (rek: your ECDH key I used)
+//           {k:"gdm", n, ek, sec, gn}          you were added to group DM gn (sec: its secret)
+//   Inbox rows expire after 30 days (setup-disappearing.sql); the state lives in hive-social.
+// hive-social (this person, synced as the account key "social", sealed with the vault like the
+//   server list): {v:1, p: {uid: peer}, g: {group server id: {sec, n, at, gone}}}, merged per field by
+//   time (last writer wins). peer: {uid, n, ek, pk, seen, st: none|out|in|friend, at, note, via,
+//   blk, bat, sec, dmo, dmc, hello}.
+// Username directory (setup-friends.sql): an account publishes a card {v, u, uid, pk, ek, ts, sig}
+//   signed with its identity key; a signed-in user may look one up by username (rate-limited). The
+//   card is only handed out while the account takes friend requests from everyone or friends of
+//   friends. Without the SQL file adding by username says "Server setup needed"; adding from a
+//   server and DMs keep working.
+const SOCIAL_KEY = "hive-social", INBOX_CUR = "hive-inbox-cur", DIR_PUB = "hive-dir-pub", DMREG = "hive-dmreg-";
+const DM_GROUP_MAX = 10;
+const INBOX_TTL = 30 * 86400e3 - 10 * 60e3;
+const DM_FROM = { servers: "Friends and people in your servers", friends: "Friends only", none: "Nobody" };
+const FR_FROM = { everyone: "Everyone", fof: "Friends of friends", servers: "People in your servers", none: "Nobody" };
+const DM = {
+  social: null, byUid: new Map(), loading: new Map(), applyQ: Promise.resolve(), ready: false,
+  inbox: null, inboxQ: Promise.resolve(), inboxSeen: new Set(), tab: "online", addMsg: null, dirSql: null, timer: 0,
+};
+const nowMs = () => Math.round(Date.now() + CLOCK.off);
+const numOk = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+const SOC_ST = new Set(["none", "out", "in", "friend"]);
+
+// --- the state
+function normPeer(uid, x) {
+  if (!UID_RE.test(uid) || !x || typeof x !== "object") return null;
+  return {
+    uid, n: clean(x.n, 30), ek: EK_RE.test(x.ek || "") ? x.ek : "", pk: typeof x.pk === "string" && x.pk.length === 87 ? x.pk : "", seen: numOk(x.seen),
+    st: SOC_ST.has(x.st) ? x.st : "none", at: numOk(x.at), note: clean(x.note, 200), via: x.via === "name" || x.via === "server" ? x.via : "",
+    blk: x.blk === true, bat: numOk(x.bat), sec: secretFrom(x.sec) ? x.sec : "", dmo: numOk(x.dmo), dmc: numOk(x.dmc), hello: x.hello === true, lis: x.lis === true,
+  };
+}
+function normSocial(o) {
+  o = o && typeof o === "object" ? o : {};
+  const p = {}, g = {};
+  for (const [uid, x] of Object.entries(o.p && typeof o.p === "object" ? o.p : {}).slice(0, 3000)) { const r = normPeer(uid, x); if (r) p[uid] = r; }
+  for (const [id, x] of Object.entries(o.g && typeof o.g === "object" ? o.g : {}).slice(0, 500)) {
+    if (HEX64.test(id) && x && secretFrom(x.sec)) g[id] = { sec: x.sec, n: clean(x.n, 60), at: numOk(x.at), gone: numOk(x.gone) };
+  }
+  return { v: 1, p, g };
+}
+function mergeSocial(a, b) {
+  const out = { v: 1, p: {}, g: {} };
+  for (const uid of new Set([...Object.keys(a.p), ...Object.keys(b.p)])) {
+    const x = a.p[uid], y = b.p[uid];
+    if (!x || !y) { out.p[uid] = { ...(x || y) }; continue; }
+    const info = y.seen > x.seen ? y : x, st = y.at > x.at ? y : x, bl = y.bat > x.bat ? y : x;
+    out.p[uid] = { ...info, n: info.n || x.n || y.n, ek: info.ek || x.ek || y.ek, pk: info.pk || x.pk || y.pk,
+      st: st.st, at: st.at, note: st.note, via: st.via, blk: bl.blk, bat: bl.bat,
+      sec: x.sec || y.sec, dmo: Math.max(x.dmo, y.dmo), dmc: Math.max(x.dmc, y.dmc), hello: x.hello || y.hello, lis: x.lis || y.lis };
+  }
+  for (const id of new Set([...Object.keys(a.g), ...Object.keys(b.g)])) {
+    const x = a.g[id], y = b.g[id];
+    out.g[id] = !x || !y ? { ...(x || y) } : { sec: x.sec || y.sec, n: (y.at > x.at ? y : x).n, at: Math.max(x.at, y.at), gone: Math.max(x.gone, y.gone) };
+  }
+  return out;
+}
+function peerOf(uid, make = false) {
+  if (!DM.social || !UID_RE.test(uid || "") || uid === ID.uid) return null;
+  let r = DM.social.p[uid];
+  if (!r && make) r = DM.social.p[uid] = normPeer(uid, {});
+  return r || null;
+}
+function socialSave() {
+  if (!DM.social) return;
+  store.set(SOCIAL_KEY, JSON.stringify(DM.social));
+  socialSync.touch();
+  homeSoon();
+}
+const isBlocked = (uid) => !!(DM.social && DM.social.p[uid] && DM.social.p[uid].blk);
+const isFriend = (uid) => !!(DM.social && DM.social.p[uid] && DM.social.p[uid].st === "friend" && !DM.social.p[uid].blk);
+const dmOpen = (r) => !!r && r.dmo > r.dmc;
+const friendsList = () => (DM.social ? Object.values(DM.social.p).filter((r) => r.st === "friend" && !r.blk) : []);
+const pendingIn = () => (DM.social ? Object.values(DM.social.p).filter((r) => r.st === "in" && !r.blk) : []);
+const groupOn = (g) => !!g && g.at > g.gone;
+
+// the account key "social": like the server list (serverSync), merged both ways
+const socialSync = {
+  timer: 0, busy: Promise.resolve(),
+  touch() {
+    if (!account.token || !idVault.key || !DM.ready) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.sync(), 2000);
+  },
+  sync() {
+    clearTimeout(this.timer); this.timer = 0;
+    this.busy = this.busy.then(() => this.run()).catch((e) => console.error(e));
+    return this.busy;
+  },
+  async run() {
+    const token = account.token;
+    if (!token || !idVault.key || !DM.social) return;
+    const id = store.json("hive-identity", null);
+    if (!id || id.acct !== account.user) return; // only once this device uses the account's identity
+    const blob = await accountRpc("hive_get", { p_token: token, p_key: "social" });
+    const acc = blob ? normSocial(await idVault.unseal("social", blob)) : null; // throws (writes nothing) when it doesn't open
+    if (token !== account.token) return;
+    const merged = acc ? mergeSocial(DM.social, acc) : DM.social;
+    if (canon(merged) !== canon(DM.social)) { DM.social = merged; store.set(SOCIAL_KEY, JSON.stringify(merged)); socialApply(); }
+    if (acc && canon(acc) === canon(merged)) return;
+    await accountRpc("hive_set", { p_token: token, p_key: "social", p_value: await idVault.seal("social", merged) });
+  },
+};
+
+// --- which DM and group servers are open: friends, conversations I had (unless blocked), my groups
+function socialApply() {
+  DM.applyQ = DM.applyQ.then(socialApply1).catch((e) => console.error(e));
+  return DM.applyQ;
+}
+async function socialApply1() {
+  if (!DM.social || RESET.stopped || !ID.ek) return;
+  const jobs = [];
+  for (const r of Object.values(DM.social.p)) {
+    const want = !r.blk && !!r.ek && (r.st === "friend" || r.dmo > 0 || r.lis);
+    const sid = DM.byUid.get(r.uid), s = sid && S.servers.get(sid);
+    if (want && !s) jobs.push(dmEnsure(r));
+    else if (!want && s) dmUnload(s);
+  }
+  for (const [id, g] of Object.entries(DM.social.g)) {
+    const s = S.servers.get(id);
+    if (groupOn(g) && !s) jobs.push(groupEnsure(id, g));
+    else if (!groupOn(g) && s && s.dm) dmUnload(s);
+  }
+  const res = await Promise.allSettled(jobs);
+  for (const x of res) if (x.status === "rejected") console.error(x.reason);
+  homeSoon();
+}
+
+// --- 1-on-1 DMs
+// my ECDH private key that matches `mine` (the public key the other side used for me), else my current one
+async function myEcdhFor(mine) {
+  if (!mine || mine === ID.ek) return ID.epriv;
+  for (const p of store.json("hive-ecdh-prev", [])) {
+    try {
+      const pub = await crypto.subtle.importKey("jwk", p.pub, ECDH, true, []);
+      if (b64u(new Uint8Array(await crypto.subtle.exportKey("raw", pub))) === mine) return await crypto.subtle.importKey("jwk", p.priv, ECDH, false, ["deriveBits"]);
+    } catch {}
+  }
+  return ID.epriv;
+}
+async function dmSecretFor(r, mine = null) {
+  const priv = await myEcdhFor(mine);
+  const pub = await crypto.subtle.importKey("raw", unb64u(r.ek), ECDH, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: pub }, priv, 256));
+  const [a, b] = [ID.uid, r.uid].sort();
+  return b64u(await hkdfRaw(shared, "hive/dm/v1|" + a + "|" + b));
+}
+const dmChanId = async (sec) => b64u(await hkdfRaw(unb64u(sec), "hive/dm/channel/v1")).slice(0, 16);
+// the DM's write gate: a protected server at version 0 whose tokens both people derive from the secret
+// (the same hashes from either side, so registering twice is fine). false: no gate (setup-servers.sql
+// missing or unreachable): rows go in directly, like a legacy server
+async function dmRegister(d, sec) {
+  if (store.get(DMREG + d.id)) return true;
+  if (!(await protAvailable())) return false;
+  try {
+    const raw = unb64u(sec);
+    await serverRpc("hive_server_register", {
+      p_proof: d.proof, p_epoch: 0, p_write_hash: await sha256hex(d.wt0),
+      p_manage_hash: await sha256hex(await hkdfHex(raw, "hive/dm/manage/v1")), p_owner_hash: await sha256hex(await hkdfHex(raw, "hive/dm/owner/v1")),
+      p_knock_room: d.knockRoom, p_knock_hash: await sha256hex(d.knockToken),
+    });
+    store.set(DMREG + d.id, "1");
+    return true;
+  } catch (e) { console.error(e); return false; }
+}
+// addServer's hook for DM and group servers (before the settings log is read)
+function dmInit(s, dm) {
+  s.dm = dm;
+  if (dm.gate) s.preProt = true; // every row through hive_post with the version-0 write token
+}
+// the 1-on-1 DM's channel: no settings row makes it (rebuildMeta adds it again before every replay)
+async function dmChannel(s) {
+  if (s.dm && s.dm.ch && !s.channels.has(s.dm.ch)) await applyMeta(s, { k: "channel", id: s.dm.ch, name: "dm" });
+}
+const dmChan = (s) => (s && s.dm ? s.dm.ch || s.chOrder[0] || null : null);
+function dmEnsure(r) {
+  if (DM.loading.has(r.uid)) return DM.loading.get(r.uid);
+  const job = (async () => {
+    if (!r.sec) { r.sec = await dmSecretFor(r); socialSave(); }
+    const d = await deriveServer(r.sec);
+    let s = S.servers.get(d.id);
+    if (!s) {
+      const gate = await dmRegister(d, r.sec);
+      s = await addServer(r.sec, r.n || "Direct message", Date.now(), { dm: { kind: "dm", uid: r.uid, ch: await dmChanId(r.sec), gate } });
+      await dmChannel(s);
+    }
+    DM.byUid.set(r.uid, s.id);
+    await dmLoad(s);
+    return s;
+  })().finally(() => DM.loading.delete(r.uid));
+  DM.loading.set(r.uid, job);
+  return job;
+}
+// history, and the unread count since my read marker (live rows count by themselves)
+async function dmLoad(s) {
+  const ch = dmChan(s);
+  if (!ch || !s.channels.has(ch)) return;
+  await loadChannel(s, ch);
+  const box = boxFor(s, ch), mark = store.get("hive-read-" + ch);
+  const n = box.rows.filter((m) => m.s !== s.me && !m.deleted && !m.local && (!mark || m.at > mark)).length;
+  if (n && !(S.current === s.id && !away())) { s.unread.set(ch, Math.max(n, s.unread.get(ch) || 0)); renderRail(); }
+  homeSoon();
+}
+// closes a DM or group server here without leaving it (blocked, left elsewhere)
+function dmUnload(s) {
+  if (T.s === s) closeThread();
+  try { s.conn.close(); } catch {}
+  S.servers.delete(s.id);
+  if (s.dm && s.dm.uid && DM.byUid.get(s.dm.uid) === s.id) DM.byUid.delete(s.dm.uid);
+  if (S.current === s.id) openHome(); else homeSoon();
+}
+// leaveServer's hook for DM and group servers (instead of the account's server list)
+function dmLeft(s) {
+  if (s.dm && s.dm.kind === "group" && DM.social) {
+    const g = DM.social.g[s.id];
+    if (g && groupOn(g)) { g.gone = nowMs(); socialSave(); }
+  }
+  if (s.dm && s.dm.uid) DM.byUid.delete(s.dm.uid);
+}
+const dmServerOf = (uid) => { const id = DM.byUid.get(uid); return (id && S.servers.get(id)) || null; };
+// handleRowInner's hook: blocked people's rows don't count; a 1-on-1 DM only takes the two of us;
+// a new message (mine from another device too) puts the DM back in the list
+function dmRowOk(s, p, live, kind) {
+  const from = String(p.s || ""), liveMsg = live && kind === "msg";
+  if (isBlocked(from)) return false;
+  if (s.dm.kind === "dm" && from !== s.me && from !== s.dm.uid) return false;
+  if (liveMsg && s.dm.kind === "dm") {
+    const r = peerOf(s.dm.uid);
+    if (r && !dmOpen(r)) { r.dmo = nowMs(); socialSave(); }
+  }
+  if (kind === "msg") homeSoon(); // the list's preview
+  return true;
+}
+// open (or start) the DM with uid. info: what a server roster says about them {ek, n}
+async function dmOpenWith(uid, info = {}) {
+  if (!DM.social || uid === ID.uid || !UID_RE.test(uid || "")) return;
+  const r = peerOf(uid, true);
+  if (r.blk) return toast(`You blocked ${peerName(uid)}. Unblock them first (Home → Friends → Blocked)`);
+  if (EK_RE.test(info.ek || "") && info.ek !== r.ek) { r.ek = info.ek; r.seen = nowMs(); }
+  if (info.n && !r.n) r.n = clean(info.n, 30);
+  if (!r.ek) return toast(`${peerName(uid)} needs to open a newer Hive before you can message them`);
+  if (!(await ensureName())) return;
+  r.dmo = nowMs();
+  socialSave();
+  let s;
+  try { s = await dmEnsure(r); } catch (e) { console.error(e); return toast("Couldn't open the conversation: " + e.message); }
+  await openServer(s.id, dmChan(s));
+  if (!inRoster(s)) await sendMeta(s, { k: "member", name: S.name, ...myProfile(s) }).catch((e) => console.error(e)); // my name and picture there
+  if (!r.hello) { // tells their Hive about it (they may not be my friend, so not listening yet)
+    try { await inboxSend(uid, r.ek, { k: "dm", n: S.name, ek: ID.ek, rek: r.ek }); r.hello = true; socialSave(); }
+    catch (e) { console.error(e); }
+  }
+}
+function dmOpenFrom(s, uid) {
+  if (s && s.dm && s.dm.uid === uid) return openServer(s.id, dmChan(s));
+  const r = rosterOf(s, uid);
+  return dmOpenWith(uid, { ek: r && r.ek, n: (r && r.name) || nameOf(s, uid) });
+}
+function dmClose(s) {
+  const r = s.dm && s.dm.uid && peerOf(s.dm.uid);
+  if (r) { r.dmc = nowMs(); socialSave(); }
+  if (S.current === s.id) openHome(); else homeSoon();
+}
+
+// --- names, pictures, status
+function peerName(uid) {
+  const s = dmServerOf(uid), r = s && s.g && s.g.roster.get(uid);
+  if (r && r.name) return r.name;
+  const p = DM.social && DM.social.p[uid];
+  if (p && p.n) return p.n;
+  for (const sv of S.servers.values()) { const x = sv.g && sv.g.roster.get(uid); if (x && x.name) return x.name; }
+  return "#" + String(uid || "").slice(0, 6);
+}
+// a server where uid has a picture (their DM first)
+function serverWith(uid) {
+  const s = dmServerOf(uid);
+  if (s && avatarRef(s, uid)) return s;
+  for (const sv of S.servers.values()) if (avatarRef(sv, uid)) return sv;
+  return s;
+}
+function peerStatus(uid) {
+  const s = dmServerOf(uid), m = s && s.members.find((x) => x.s === uid);
+  if (!m || m.st === "invisible") return "offline";
+  return m.st === "dnd" ? "dnd" : m.idle || m.st === "idle" ? "idle" : "online";
+}
+const ST_LABEL = { online: "Online", idle: "Idle", dnd: "Do not disturb", offline: "Offline" };
+function peerAvatarEl(uid, cls = "avatar sm") {
+  const st = peerStatus(uid);
+  return mkEl("span", { class: "av-wrap" }, memberAvatar(peerName(uid), uid, cls, serverWith(uid)), mkEl("span", { class: "st-dot " + st, title: ST_LABEL[st] }));
+}
+function groupAvatarEl(s, cls = "avatar sm") {
+  const av = mkEl("div", { class: cls, text: initials(s.name) });
+  av.style.background = colorFor(s.id);
+  return mkEl("span", { class: "av-wrap" }, av);
+}
+const groupMembers = (s) => (s.g ? [...s.g.roster.values()].filter((r) => !r.left && !s.g.bans.has(r.uid)) : []);
+function dmTitle(s) { return s.dm.kind === "dm" ? peerName(s.dm.uid) : s.name; }
+function dmIntro(s, h, p) {
+  if (s.dm.kind === "dm") {
+    h.textContent = "@" + peerName(s.dm.uid);
+    p.textContent = `This is the beginning of your direct messages with ${peerName(s.dm.uid)}. Only the two of you have the key` + (s.dm.gate ? ", and the database takes posts here from nobody else." : ".");
+  } else {
+    h.textContent = s.name;
+    p.textContent = `This is the beginning of the group ${s.name}. Only its members have the key.` + (s.g && s.g.prot ? " When someone is removed or leaves, the key changes." : "");
+  }
+}
+const dmNotifyTitle = (s, msg, t) => (s.dm.kind === "dm" ? msg.n : `${msg.n} · ${s.name}`) + (t ? ` · 🧵 ${t.name}` : "");
+function dmLast(s) {
+  const ch = dmChan(s), rows = ch ? boxFor(s, ch).rows : [];
+  for (let i = rows.length - 1; i >= 0; i--) if (!rows[i].deleted) return rows[i];
+  return null;
+}
+function dmActivity(s) {
+  const m = dmLast(s), r = s.dm.uid && peerOf(s.dm.uid), g = DM.social && DM.social.g[s.id];
+  return Math.max(m ? Date.parse(m.at) || 0 : 0, r ? r.dmo : 0, g ? g.at : 0);
+}
+// the DM list: open 1-on-1 DMs (not blocked) and my groups, newest activity first
+function dmList() {
+  const out = [];
+  for (const s of S.servers.values()) {
+    if (!s.dm) continue;
+    if (s.dm.kind === "dm") { const r = peerOf(s.dm.uid); if (!r || r.blk || !dmOpen(r)) continue; }
+    else if (!groupOn(DM.social && DM.social.g[s.id])) continue;
+    out.push(s);
+  }
+  return out.sort((a, b) => dmActivity(b) - dmActivity(a));
+}
+
+// --- the inbox
+async function inboxIds(ek) {
+  const raw = unb64u(ek);
+  return { id: await hkdfHex(raw, "hive/inbox/server/v1"), room: await hkdfHex(raw, "hive/inbox/room/v1") };
+}
+// a row straight into public.messages (inboxes are never protected servers), expiring when the database can
+async function inboxInsert(server, room, iv, ct) {
+  const exp = nowMs() + INBOX_TTL;
+  if (DEMO) return withExpiry(exp, async (x) => demoInsert(server, room, iv, ct, true, x));
+  return withExpiry(exp, async (x) => {
+    const row = { server, room, iv, ct };
+    if (x != null) row.expires_at = new Date(x).toISOString();
+    const { error } = await getSb().from("messages").insert(row);
+    if (error) throw error;
+  });
+}
+// one signed event to uid's inbox, sealed to their ECDH key ek
+async function inboxSend(uid, ek, body) {
+  if (!EK_RE.test(ek || "")) throw new Error("no key");
+  const ids = await inboxIds(ek);
+  const ev = await signEvent({ id: ids.id, lme: null }, ids.room, { ...body, to: uid });
+  const eph = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
+  const epk = b64u(new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey)));
+  const sl = await seal(await wrapKeyFor(eph.privateKey, ek, uid, "inbox/" + ids.id), ids.room, ev);
+  await inboxInsert(ids.id, ids.room, sl.iv, epk + "." + sl.ct);
+}
+async function inboxStart() {
+  if (DM.inbox || !ID.ek) return;
+  const ids = await inboxIds(ID.ek);
+  const ctx = { id: ids.id, nonces: new Map(), verCache: new Map() };
+  const h = {
+    row: (row) => inboxQueue(row, true),
+    presence() {}, typing() {}, ack() {},
+    status: (st) => { if (st === "SUBSCRIBED") inboxCatchUp(); },
+  };
+  DM.inbox = { ...ids, ctx, conn: DEMO ? demoConn(ids.id, rand(9), h) : supabaseConn(ids.id, rand(9), h) };
+}
+function inboxQueue(row, live) {
+  DM.inboxQ = DM.inboxQ.then(() => inboxRow(row, live)).catch((e) => console.error(e));
+  return DM.inboxQ;
+}
+async function inboxCatchUp() {
+  const ib = DM.inbox;
+  if (!ib || ib.catching) return;
+  ib.catching = true;
+  try {
+    let last = Number(store.get(INBOX_CUR)) || 0;
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const rows = await ib.conn.history(ib.room, { afterId: last });
+      for (const r of rows) { await inboxQueue(r, false); last = Math.max(last, Number(r.id)); }
+      store.set(INBOX_CUR, String(last));
+      if (rows.length < PAGE) break;
+    }
+  } catch (e) { console.error(e); }
+  finally { ib.catching = false; }
+}
+async function inboxOpen(row) {
+  const ib = DM.inbox;
+  if (typeof row.ct !== "string" || typeof row.iv !== "string" || row.ct.indexOf(".") !== 87) return null;
+  const epk = row.ct.slice(0, 87), ct = row.ct.slice(88);
+  for (const priv of [ID.epriv, ...(ID.eprev || [])]) {
+    if (!priv) continue;
+    try { return await unseal(await wrapKeyFor(priv, epk, ID.uid, "inbox/" + ib.id), ib.room, row.iv, ct); } catch {}
+  }
+  return null;
+}
+async function inboxRow(row, live) {
+  const ib = DM.inbox, id = String(row.id);
+  if (!ib || row.room !== ib.room || DM.inboxSeen.has(id)) return;
+  DM.inboxSeen.add(id);
+  const p = await inboxOpen(row);
+  if (!p || typeof p !== "object" || p.to !== ID.uid) return;
+  const v = await verifyEvent(ib.ctx, row, p);
+  if (!v.ok || v.uid === ID.uid) return;
+  await socialEvent(v.uid, p, live);
+}
+
+// --- privacy (prefs.dmFrom, prefs.frFrom): checked here, on my side
+function sharesServer(uid) {
+  for (const s of S.servers.values()) {
+    if (s.dm && s.dm.kind === "dm") continue;
+    const r = s.g && s.g.roster.get(uid);
+    if (r && !r.left && !s.g.bans.has(uid)) return true;
+  }
+  return false;
+}
+// friends of friends: the sender lists hashes of its friends' uids, salted with my uid (mfHashes); I
+// compare with my own friends. I learn which of MY friends we share, nothing about the others.
+const mfHash = async (to, uid) => b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode("hive/mf|" + to + "|" + uid)))).slice(0, 16);
+async function mfHashes(to) { return Promise.all(friendsList().slice(0, 200).map((r) => mfHash(to, r.uid))); }
+async function mutualFriend(list) {
+  if (!Array.isArray(list) || !list.length) return false;
+  const have = new Set(list.slice(0, 200).map(String));
+  for (const r of friendsList()) if (have.has(await mfHash(ID.uid, r.uid))) return true;
+  return false;
+}
+function dmAllowed(uid) {
+  const r = peerOf(uid);
+  if (r && (r.st === "friend" || dmOpen(r))) return true;
+  return prefs.dmFrom === "servers" && sharesServer(uid);
+}
+async function frAllowed(uid, p) {
+  const f = prefs.frFrom;
+  if (f === "everyone") return true;
+  if (f === "servers") return sharesServer(uid);
+  if (f === "fof") return await mutualFriend(p.mf);
+  return false;
+}
+
+// --- what arrives in my inbox (live: just now, else history). at: the event's signed time
+async function socialEvent(from, p, live) {
+  if (!DM.social) return;
+  const r = peerOf(from, true), at = Number(p.ts) || 0, name = clean(p.n, 30);
+  if (EK_RE.test(p.ek || "") && at >= r.seen) { r.ek = p.ek; r.pk = String(p.pk || ""); r.seen = at; if (name) r.n = name; }
+  else if (name && !r.n) r.n = name;
+  const was = r.st;
+  switch (p.k) {
+    case "freq": {
+      if (r.blk || at <= r.at || !(await frAllowed(from, p))) break;
+      r.at = at;
+      if (was === "out" || was === "friend") { r.st = "friend"; inboxSend(from, r.ek, { k: "facc", n: S.name, ek: ID.ek }).catch((e) => console.error(e)); }
+      else { r.st = "in"; r.note = clean(p.note, 200); r.via = p.via === "name" ? "name" : "server"; }
+      if (live && r.st === "in") socialNotify(`${peerName(from)} sent you a friend request`, r.note || "Home → Friends → Pending", () => { openHome(); DM.tab = "pending"; homeDraw(); });
+      if (live && r.st === "friend" && was !== "friend") toast(`You and ${peerName(from)} are friends now`);
+      break;
+    }
+    case "facc": {
+      if (r.blk || at <= r.at) break;
+      if (was === "out") { r.st = "friend"; r.at = at; if (live) socialNotify(`${peerName(from)} accepted your friend request`, "", () => dmOpenWith(from)); }
+      else if (was === "none" && r.at) { r.at = nowMs(); inboxSend(from, r.ek, { k: "fdrop" }).catch((e) => console.error(e)); } // crossed my cancel: tell them again
+      break;
+    }
+    case "fdrop":
+      if (at > r.at && was !== "none") { r.st = "none"; r.at = at; r.note = ""; }
+      break;
+    case "dm": {
+      if (r.blk || !EK_RE.test(p.ek || "") || !dmAllowed(from)) break;
+      if (!r.sec) r.sec = await dmSecretFor(r, typeof p.rek === "string" ? p.rek : null);
+      r.lis = true; // listening; it shows in the list with its first message (dmRowOk)
+      break;
+    }
+    case "gdm": {
+      if (r.blk || !secretFrom(p.sec) || !(r.st === "friend" || dmAllowed(from))) break;
+      const id = (await deriveServer(p.sec)).id, g = DM.social.g[id];
+      if (g && g.at >= at) break;
+      DM.social.g[id] = { sec: p.sec, n: clean(p.gn, 60), at, gone: g ? g.gone : 0 };
+      if (groupOn(DM.social.g[id]) && !S.servers.has(id)) groupEnsure(id, DM.social.g[id], true).catch((e) => console.error(e));
+      if (live) socialNotify(`${peerName(from)} added you to ${clean(p.gn, 60) || "a group"}`, "", () => openServer(id));
+      break;
+    }
+    default: return;
+  }
+  socialSave();
+  socialApply();
+}
+function socialNotify(title, body, onclick) {
+  toast(title);
+  if (inDnd()) return;
+  ding();
+  if (!("Notification" in window) || Notification.permission !== "granted" || !away()) return;
+  try {
+    const n = new Notification(title, { body, tag: "hive-social", silent: true, icon: "icon-192.png" });
+    n.onclick = () => { window.focus(); n.close(); if (onclick) onclick(); };
+  } catch {}
+}
+
+// --- friend actions
+async function friendAdd(uid, ek, name, via = "server") {
+  if (!DM.social) return;
+  if (uid === ID.uid) return toast("That's you");
+  const r = peerOf(uid, true);
+  if (r.blk) return toast(`You blocked ${name || peerName(uid)}. Unblock them first`);
+  if (r.st === "friend") return toast(`You're already friends with ${peerName(uid)}`);
+  if (r.st === "in") return friendAccept(uid);
+  if (EK_RE.test(ek || "")) r.ek = ek;
+  if (name && !r.n) r.n = clean(name, 30);
+  if (!r.ek) return toast(`${peerName(uid)} needs to open a newer Hive first`);
+  if (!(await ensureName())) return;
+  r.st = "out"; r.at = nowMs(); r.via = via;
+  socialSave();
+  try { await inboxSend(uid, r.ek, { k: "freq", n: S.name, ek: ID.ek, via, mf: await mfHashes(uid) }); toast(`Friend request sent to ${peerName(uid)}`); }
+  catch (e) { console.error(e); toast("Couldn't send the friend request: " + e.message); }
+}
+async function friendAccept(uid) {
+  const r = peerOf(uid);
+  if (!r || r.st !== "in") return;
+  if (!(await ensureName())) return;
+  r.st = "friend"; r.at = nowMs();
+  socialSave(); socialApply();
+  try { await inboxSend(uid, r.ek, { k: "facc", n: S.name, ek: ID.ek }); toast(`You and ${peerName(uid)} are friends now`); }
+  catch (e) { console.error(e); toast("Couldn't reach them: " + e.message); }
+}
+// decline an incoming request, cancel mine, or remove a friend (they hear about it, except a decline shows as nothing)
+async function friendDrop(uid, why = "remove") {
+  const r = peerOf(uid);
+  if (!r || r.st === "none") return;
+  if (why === "remove" && !(await confirmBox({ title: `Remove ${peerName(uid)}?`, text: "You stop being friends. Your direct messages stay.", ok: "Remove friend" }))) return;
+  r.st = "none"; r.at = nowMs(); r.note = "";
+  socialSave(); socialApply();
+  inboxSend(uid, r.ek, { k: "fdrop" }).catch((e) => console.error(e));
+  if (why === "remove") toast(`${peerName(uid)} is no longer your friend`);
+}
+async function friendBlock(uid, name) {
+  const r = peerOf(uid, true);
+  if (!r || r.blk) return;
+  if (!(await confirmBox({ title: `Block ${name || peerName(uid)}?`, text: "Their messages, direct messages and friend requests are hidden, on all your devices (with a Hive account). Being blocked isn't announced, but they stop being your friend.", ok: "Block" }))) return;
+  if (r.st !== "none") { r.st = "none"; r.at = nowMs(); inboxSend(uid, r.ek, { k: "fdrop" }).catch((e) => console.error(e)); }
+  if (!r.n && name) r.n = clean(name, 30);
+  r.blk = true; r.bat = nowMs();
+  socialSave(); socialApply();
+  groupReload(uid);
+  toast(`${peerName(uid)} is blocked`);
+}
+function friendUnblock(uid) {
+  const r = peerOf(uid);
+  if (!r || !r.blk) return;
+  r.blk = false; r.bat = nowMs();
+  socialSave(); socialApply();
+  groupReload(uid);
+  toast(`${peerName(uid)} is unblocked`);
+}
+// the friend part of a menu about someone (member menu, profile card, DM menu)
+function friendItems(uid, name, ek) {
+  const r = peerOf(uid), st = r ? r.st : "none", blk = !!(r && r.blk);
+  return [
+    !blk && st === "none" && { label: "Add friend", icon: "➕", run: () => friendAdd(uid, ek || (r && r.ek), name, "server") },
+    !blk && st === "out" && { label: "Cancel friend request", icon: "✕", run: () => friendDrop(uid, "cancel") },
+    !blk && st === "in" && { label: "Accept friend request", icon: "✓", run: () => friendAccept(uid) },
+    !blk && st === "in" && { label: "Ignore friend request", icon: "✕", run: () => friendDrop(uid, "decline") },
+    !blk && st === "friend" && { label: "Remove friend", icon: "➖", danger: true, run: () => friendDrop(uid, "remove") },
+    blk ? { label: "Unblock", icon: "↺", run: () => friendUnblock(uid) } : { label: "Block", icon: "⛔", danger: true, run: () => friendBlock(uid, name) },
+  ].filter(Boolean);
+}
+// memberMenu's hook
+function socialMemberItems(s, uid, name) {
+  if (!DM.social || !UID_RE.test(uid || "") || uid === s.me) return [];
+  const r = rosterOf(s, uid);
+  return ["-", { label: "Message", icon: "💬", run: () => dmOpenFrom(s, uid) }, ...friendItems(uid, name, r && r.ek)];
+}
+// the profile card's friend button
+function friendCardBtn(s, uid, close) {
+  const r = peerOf(uid), st = r ? r.st : "none";
+  if (!DM.social || uid === s.me) return null;
+  if (r && r.blk) return mkEl("button", { type: "button", text: "Unblock", onclick: () => { close(); friendUnblock(uid); } });
+  if (st === "friend") return mkEl("button", { type: "button", class: "ghost", text: "✓ Friends", disabled: true, title: "You're friends" });
+  if (st === "out") return mkEl("button", { type: "button", text: "Request sent", disabled: true });
+  if (st === "in") return mkEl("button", { type: "button", text: "Accept friend", onclick: () => { close(); friendAccept(uid); } });
+  const ro = rosterOf(s, uid);
+  return mkEl("button", { type: "button", text: "Add friend", onclick: () => { close(); friendAdd(uid, ro && ro.ek, (ro && ro.name) || nameOf(s, uid), "server"); } });
+}
+
+// --- the username directory (setup-friends.sql)
+const dirMissing = (e) => !!e && (["PGRST202", "42883", "42P01"].includes(e.code) || /could not find the function|hive_dir_/i.test(e.message || ""));
+async function friendRpc(fn, args) {
+  try {
+    const r = DEMO ? await demoFriendRpc(fn, args) : await accountRpc(fn, args);
+    DM.dirSql = true;
+    return r;
+  } catch (e) {
+    if (dirMissing(e)) { DM.dirSql = false; throw Object.assign(new Error("Server setup needed: setup-friends.sql hasn't been run on this Hive's database yet. You can still add people from a server you share."), { code: "setup" }); }
+    throw e;
+  }
+}
+// my card, while this device uses my account's identity. Only when something in it changed.
+async function dirPublish(force = false) {
+  if (!account.token || !idVault.key || !ID.ek || DM.dirSql === false) return;
+  const id = store.json("hive-identity", null);
+  if (!id || id.acct !== account.user) return;
+  const open = prefs.frFrom === "everyone" || prefs.frFrom === "fof";
+  const want = [account.user, ID.uid, ID.ek, open].join("|");
+  if (!force && store.get(DIR_PUB) === want) return;
+  const body = { v: 1, u: account.user, uid: ID.uid, pk: ID.pk, ek: ID.ek, ts: nowMs() };
+  const sig = await crypto.subtle.sign(ECDSA_SIG, ID.priv, enc.encode(canon(body) + "|hive/dir/v1"));
+  await friendRpc("hive_dir_publish", { p_token: account.token, p_card: { ...body, sig: b64u(new Uint8Array(sig)) }, p_open: open });
+  store.set(DIR_PUB, want);
+}
+// a card from the directory: signed by the key it names, for the username asked about
+async function dirCheck(card, user) {
+  if (!card || typeof card !== "object" || card.v !== 1 || card.u !== user || !UID_RE.test(card.uid || "") || !EK_RE.test(card.ek || "") || typeof card.sig !== "string") throw new Error("The directory gave back something odd. Try again later.");
+  const k = await importPk(card.pk);
+  if (!k || k.uid !== card.uid) throw new Error("The directory entry doesn't match its key.");
+  const { sig, ...body } = card;
+  let ok = false;
+  try { ok = await crypto.subtle.verify(ECDSA_SIG, k.key, unb64u(sig), enc.encode(canon(body) + "|hive/dir/v1")); } catch {}
+  if (!ok) throw new Error("The directory entry's signature doesn't check out.");
+  return card;
+}
+async function friendByName(raw) {
+  const user = String(raw || "").trim().replace(/^@/, "").toLowerCase();
+  if (!/^[a-z0-9_.-]{3,24}$/.test(user)) throw new Error("Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore.");
+  if (!account.token) throw Object.assign(new Error("Adding friends by username needs a Hive account: sign in first. You can always add people from a server you share (click their name)."), { code: "signin" });
+  if (user === account.user) throw new Error("That's your own username.");
+  await dirPublish().catch(() => {}); // so they can find me back
+  const card = await dirCheck(await friendRpc("hive_dir_lookup", { p_token: account.token, p_username: user }), user);
+  if (card.uid === ID.uid) throw new Error("That's you (this device uses that account's identity).");
+  const r = peerOf(card.uid, true);
+  if (!r.n) r.n = user;
+  await friendAdd(card.uid, card.ek, user, "name");
+  return peerOf(card.uid);
+}
+// demo stand-in for setup-friends.sql (localStorage "hive-demo-dir", the demo accounts for sessions);
+// localStorage["hive-demo-nofriends"] = "1" acts as if the file wasn't run
+async function demoFriendRpc(fn, a) {
+  await sleep(60);
+  if (localStorage.getItem("hive-demo-nofriends")) { const e = new Error("Could not find the function public." + fn); e.code = "PGRST202"; throw e; }
+  const acc = store.json("hive-demo-accounts", null) || {}, users = acc.users || {}, sessions = acc.sessions || {};
+  const db = store.json("hive-demo-dir", null) || {};
+  db.dir ||= {}; db.look ||= {};
+  const raise = (m, code) => { const e = new Error(m); e.code = code || "P0001"; throw e; };
+  const need = async () => {
+    const t = a.p_token;
+    const s = typeof t === "string" && /^[0-9a-f]{64}$/.test(t) ? sessions[hex(await crypto.subtle.digest("SHA-256", enc.encode(t)))] : null;
+    if (!s || s.exp < Date.now() || !users[s.u]) raise("You are signed out. Please sign in again.", "28000");
+    return s.u;
+  };
+  const save = () => store.set("hive-demo-dir", JSON.stringify(db));
+  switch (fn) {
+    case "hive_dir_publish": {
+      const n = await need(), c = a.p_card;
+      if (!c || typeof c !== "object" || Array.isArray(c) || JSON.stringify(c).length > 2048) raise("Bad directory card.");
+      if (c.u !== n || !UID_RE.test(c.uid || "") || !EK_RE.test(c.ek || "") || typeof c.pk !== "string" || c.pk.length !== 87 || typeof c.sig !== "string") raise("Bad directory card.");
+      db.dir[n] = { card: c, open: a.p_open === true, at: Date.now() }; save();
+      return { ok: true };
+    }
+    case "hive_dir_unpublish": { const n = await need(); delete db.dir[n]; save(); return { ok: true }; }
+    case "hive_dir_lookup": {
+      const n = await need(), now = Date.now();
+      const l = (db.look[n] || []).filter((t) => t > now - 600000);
+      if (l.length >= 30) raise("Too many username lookups. Wait a few minutes and try again.");
+      l.push(now); db.look[n] = l; save();
+      const want = String(a.p_username || "").trim().toLowerCase(), d = db.dir[want];
+      if (!d || !d.open || !users[want]) raise("Nobody with that username takes friend requests by username. Check the spelling, or add them from a server you share.");
+      return d.card;
+    }
+  }
+  raise("Could not find the function public." + fn, "PGRST202");
+}
+
+// --- group DMs
+async function groupCreate(uids, name) {
+  if (!(await ensureName())) return;
+  const people = uids.map((u) => peerOf(u)).filter((r) => r && r.st === "friend" && !r.blk && r.ek).slice(0, DM_GROUP_MAX - 1);
+  if (!people.length) return toast("Pick at least one friend");
+  const label = clean(name, 60) || clean([S.name, ...people.map((r) => peerName(r.uid))].join(", "), 60);
+  const secret = rand(32), d = await deriveServer(secret), prot = await protAvailable();
+  let keys = null, s = null;
+  try {
+    if (prot) {
+      keys = { k: {}, m: { 0: rand(32) }, o: rand(32) };
+      await serverRpc("hive_server_register", {
+        p_proof: d.proof, p_epoch: 0, p_write_hash: await sha256hex(d.wt0), p_manage_hash: await sha256hex(keys.m[0]),
+        p_owner_hash: await sha256hex(keys.o), p_knock_room: d.knockRoom, p_knock_hash: await sha256hex(d.knockToken),
+      });
+      store.set("hive-keys-" + d.id, JSON.stringify(keys));
+      PROT.creating.add(d.id);
+    }
+    DM.social.g[d.id] = { sec: secret, n: label, at: nowMs(), gone: 0 };
+    socialSave();
+    s = await addServer(secret, label, Date.now(), { dm: { kind: "group" } });
+    await sendMeta(s, { k: "genesis", name: label });
+    if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
+  } catch (e) { console.error(e); toast("Couldn't make the group: " + e.message); return; }
+  finally { PROT.creating.delete(d.id); if (s) s.preProt = false; }
+  await sendMeta(s, { k: "channel", id: rand(12), name: "chat" });
+  await rosterSync(s);
+  for (const r of people) await groupInvite(s, r).catch((e) => console.error(e));
+  await openServer(s.id);
+  if (!prot) toast("Group made. Note: setup-servers.sql isn't run, so removing someone can't lock them out");
+}
+// the current key for them (after a key change), then the secret through their inbox
+async function groupInvite(s, r) {
+  if (s.g.prot && s.g.epoch > 0) await grantMember(s, r.uid, r.ek, false);
+  await inboxSend(r.uid, r.ek, { k: "gdm", n: S.name, ek: ID.ek, sec: s.secret, gn: s.name });
+}
+function groupEnsure(id, g, fresh = false) {
+  if (S.servers.has(id)) return Promise.resolve(S.servers.get(id));
+  if (DM.loading.has(id)) return DM.loading.get(id);
+  const job = (async () => {
+    if (fresh) joiningNow.add(g.sec); // let in again after a kick: selfRemoved waits for my new roster entry
+    let s;
+    try { s = await addServer(g.sec, g.n || "Group", Date.now(), { dm: { kind: "group" } }); }
+    finally { if (fresh) joiningNow.delete(g.sec); }
+    await dmLoad(s);
+    return s;
+  })().finally(() => DM.loading.delete(id));
+  DM.loading.set(id, job);
+  return job;
+}
+// a group's history again (after a block or unblock: rows are filtered as they come in)
+function groupReload(uid) {
+  for (const s of S.servers.values()) {
+    if (!s.dm || s.dm.kind !== "group" || !s.g || !s.g.roster.has(uid)) continue;
+    const ch = dmChan(s);
+    if (!ch) continue;
+    s.msgs.delete(ch);
+    dmLoad(s).then(() => { if (S.current === s.id) renderLog(); }).catch((e) => console.error(e));
+  }
+}
+async function groupAddFlow(s) {
+  if (!isOwner(s)) return toast("Only the group's owner can add people");
+  const inside = new Set(groupMembers(s).map((r) => r.uid));
+  const room = DM_GROUP_MAX - inside.size;
+  if (room <= 0) return toast(`A group has at most ${DM_GROUP_MAX} people`);
+  const res = await pickFriendsDialog({ title: `Add people to ${s.name}`, ok: "Add", max: room, exclude: inside });
+  if (!res || !res.uids.length) return;
+  for (const uid of res.uids) { const r = peerOf(uid); if (r && r.ek) await groupInvite(s, r).catch((e) => { console.error(e); toast("Couldn't add " + peerName(uid)); }); }
+  toast(res.uids.length === 1 ? `${peerName(res.uids[0])} was added` : `${res.uids.length} people were added`);
+}
+async function groupRemove(s, uid) {
+  const n = nameOf(s, uid);
+  if (!(await confirmBox({ title: `Remove ${n} from ${s.name}?`, text: s.g.prot ? "The group gets a new key: they can't read or post anything new." : "setup-servers.sql isn't run here, so they keep the key: only honest apps stop showing them.", ok: "Remove" }))) return;
+  try {
+    await sendMeta(s, { k: "kick", uid });
+    if (s.g.prot) await rotateKey(s);
+    toast(`${n} was removed`);
+  } catch (e) { console.error(e); toast("Couldn't remove them: " + e.message); }
+}
+async function groupLeave(s) {
+  if (!(await confirmBox({ title: `Leave ${s.name}?`, text: "You only get back in when its owner adds you again.", ok: "Leave group" }))) return;
+  const others = groupMembers(s).filter((r) => r.uid !== s.me);
+  if (isOwner(s) && others.length) { // the group goes on: the oldest member owns it
+    const to = others.sort((a, b) => String(a.joined).localeCompare(String(b.joined)))[0].uid;
+    try { if (s.g.prot) await protTransfer(s, to); await sendMeta(s, { k: "owner", uid: to }); } catch (e) { console.error(e); }
+  }
+  await sendMeta(s, { k: "leave" }).catch((e) => console.error(e));
+  leaveServer(s);
+}
+async function groupRename(s) {
+  const n = await ask({ title: "Rename group", value: s.name, ok: "Save", max: 60 });
+  if (n && clean(n, 60) && clean(n, 60) !== s.name) sendMeta(s, { k: "rename-server", name: clean(n, 60) }).catch(() => toast("Couldn't rename"));
+}
+// govChanged's hook: the list and the header follow names; the owner changes the key after someone left
+function dmGovChanged(s) {
+  if (s.dm.kind === "dm") { const n = peerName(s.dm.uid); if (s.name !== n) s.name = n; }
+  else if (s.g.prot && isOwner(s) && !s.rotating && s.ready && hasKey(s, s.g.epoch)) {
+    const g = s.g;
+    const left = [...g.roster.values()].some((r) => r.left && !r.kicked && r.uid !== s.me && !g.moved.has(r.uid) && (g.access.get(r.uid) ?? -1) >= g.epoch);
+    if (left) rotateKey(s).catch((e) => console.error(e));
+  }
+  homeSoon();
+}
+function pickFriendsDialog({ title, ok, max, exclude = new Set(), name = false }) {
+  return new Promise((done) => {
+    const dlg = cfDialog("dlgPickFriends");
+    dlg.classList.add("pf-dlg");
+    const list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => peerName(a.uid).localeCompare(peerName(b.uid)));
+    const chosen = new Set();
+    const nameIn = name ? mkEl("input", { class: "pf-name", placeholder: "Group name (optional)", maxlength: "60", "aria-label": "Group name" }) : null;
+    const okBtn = mkEl("button", { type: "button", class: "primary", text: ok, disabled: true });
+    const count = mkEl("span", { class: "muted pf-count", text: `0 / ${max}` });
+    const ul = mkEl("ul", { class: "pf-list" });
+    for (const r of list) {
+      const cb = mkEl("input", { type: "checkbox" });
+      cb.onchange = () => {
+        if (cb.checked && chosen.size >= max) { cb.checked = false; return toast(`At most ${max}`); }
+        if (cb.checked) chosen.add(r.uid); else chosen.delete(r.uid);
+        okBtn.disabled = !chosen.size; count.textContent = `${chosen.size} / ${max}`;
+      };
+      ul.append(mkEl("li", {}, mkEl("label", { class: "pf-row" }, cb, peerAvatarEl(r.uid), mkEl("span", { class: "pf-n", text: peerName(r.uid) }))));
+    }
+    let res = null;
+    okBtn.onclick = () => { res = { uids: [...chosen], name: nameIn ? clean(nameIn.value, 60) : "" }; dlg.close(); };
+    dlg.onclose = () => done(res);
+    dlg.append(mkEl("h3", { text: title }), nameIn,
+      list.length ? ul : mkEl("p", { class: "muted", text: "No friends to pick yet. Add friends first (Home → Friends → Add friend)." }),
+      mkEl("div", { class: "row end" }, count, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), okBtn));
+    dlg.showModal();
+    emojify(dlg);
+  });
+}
+async function groupCreateFlow() {
+  const res = await pickFriendsDialog({ title: "New group DM", ok: "Create group", max: DM_GROUP_MAX - 1, name: true });
+  if (res && res.uids.length) await groupCreate(res.uids, res.name);
+}
+
+// --- Home: the button on the rail, the DM list, the friends page, the DM header
+function openHome() {
+  stashDraft("main");
+  setCompose(null);
+  if (curThread()) closeThread();
+  S.home = true; S.current = null;
+  store.set("hive-last", "home");
+  clearHash();
+  renderAll();
+}
+function homeSoon() {
+  clearTimeout(DM.timer);
+  DM.timer = setTimeout(() => {
+    homeRailBtn();
+    if (!S.home) return;
+    renderSide();
+    const s = cur();
+    if (!s) homeDraw(); else if (s.dm) dmHeadText(s);
+  }, 60);
+}
+const dmUnreadTotal = () => { let n = 0; for (const s of S.servers.values()) if (s.dm) n += unreadOf(s); return n; };
+// renderRail's hook
+function homeRailBtn() {
+  const b = $("homeBtn");
+  if (!b) return;
+  b.classList.toggle("active", !!S.home);
+  for (const x of b.querySelectorAll(".pip, .badge")) x.remove();
+  const n = dmUnreadTotal() + pendingIn().length;
+  if (S.home || n) b.prepend(mkEl("span", { class: "pip" }));
+  if (n) b.append(mkEl("span", { class: "badge", text: n > 99 ? "99+" : String(n) }));
+  b.title = "Direct messages and friends" + (n ? ` (${n} new)` : "");
+}
+// renderSide's hook: the DM list instead of channels while Home is open
+function homeSide() {
+  const lbl = $("sideLabel");
+  if (!S.home) {
+    if (lbl && lbl.textContent !== "Channels") { lbl.textContent = "Channels"; $("addChannel").title = "New channel"; $("addChannel").setAttribute("aria-label", "New channel"); }
+    return false;
+  }
+  $("serverName").textContent = "Direct messages";
+  $("serverMenu").disabled = false;
+  renderServerBanner(null);
+  if (lbl) lbl.textContent = "Direct messages";
+  const add = $("addChannel");
+  add.hidden = false; add.title = "New group DM"; add.setAttribute("aria-label", "New group DM");
+  const ul = $("channelList");
+  if (sideDrag) return true;
+  ul.textContent = "";
+  const inN = pendingIn().length;
+  ul.append(mkEl("li", { class: "home-fr" + (!S.current ? " active" : ""), "data-home": "friends", onclick: () => { openHome(); $("app").classList.remove("show-side"); } },
+    mkEl("span", { class: "hash", text: "👥" }), mkEl("span", { class: "name", text: "Friends" }), inN ? mkEl("span", { class: "badge", text: String(inN), title: `${inN} friend request${inN === 1 ? "" : "s"}` }) : null));
+  const list = dmList();
+  for (const s of list) ul.append(dmRow(s));
+  if (!list.length) ul.append(mkEl("li", { class: "dm-empty", text: "No conversations yet. Message a friend, or anyone in your servers: click their name." }));
+  emojify(ul);
+  return true;
+}
+function dmRow(s) {
+  const unread = unreadOf(s), last = dmLast(s);
+  const li = mkEl("li", { class: ["dm-row", S.current === s.id ? "active" : "", unread ? "unread" : "", muted.server(s.id) ? "muted-ch" : ""].join(" ").trim(), "data-dm": s.id });
+  const prev = last ? (last.s === s.me ? "You: " : s.dm.kind === "group" ? dispName(s, last.s, last.n) + ": " : "") + snippet(last, 60) : s.dm.kind === "group" ? `${groupMembers(s).length} members` : "";
+  li.append(s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s),
+    mkEl("div", { class: "dm-text" }, mkEl("div", { class: "dm-name", text: dmTitle(s) }), prev ? mkEl("div", { class: "dm-prev", text: prev }) : null));
+  if (unread) li.append(mkEl("span", { class: "badge", text: unread > 99 ? "99+" : String(unread) }));
+  if (s.dm.kind === "dm") li.append(mkEl("button", { type: "button", class: "icon-btn dm-x", text: "✕", title: "Close this conversation", "aria-label": "Close conversation", onclick: (e) => { e.stopPropagation(); dmClose(s); } }));
+  li.onclick = () => { openServer(s.id); $("app").classList.remove("show-side"); };
+  return li;
+}
+// contextAt's hook (right-click on the DM list, the side head while Home is open)
+function homeContextAt(target, x, y) {
+  if (!S.home) return false;
+  const li = target.closest(".channel-list li");
+  if (li && li.dataset.dm) { const s = S.servers.get(li.dataset.dm); if (s) dmMenu(s, x, y); return true; }
+  if (target.closest(".channel-list") || target.closest(".server-title")) { homeMenu(x, y); return true; }
+  return false;
+}
+function homeMenu(x, y) {
+  openMenu(x, y, [
+    { title: "Direct messages" },
+    { label: "Add friend", icon: "➕", run: () => { openHome(); DM.tab = "add"; homeDraw(); } },
+    { label: "New group DM…", icon: "👥", run: groupCreateFlow },
+    { label: "Privacy: who can message you…", icon: "🔒", run: () => openUserSettings("privacy") },
+  ]);
+}
+function dmMenu(s, x, y) {
+  const ch = dmChan(s), one = s.dm.kind === "dm", ttl = ch ? chanTtl(s, ch) : 0;
+  const items = [{ title: dmTitle(s) }];
+  if (one) {
+    const r = peerOf(s.dm.uid), ro = rosterOf(s, s.dm.uid);
+    items.push({ label: "View profile", icon: "👤", run: () => openProfile(s, s.dm.uid, peerName(s.dm.uid)) });
+    items.push(...friendItems(s.dm.uid, peerName(s.dm.uid), (ro && ro.ek) || (r && r.ek)));
+  } else {
+    if (isOwner(s)) items.push({ label: "Rename group…", icon: "✎", run: () => groupRename(s) }, { label: "Add people…", icon: "➕", run: () => groupAddFlow(s) });
+    const others = groupMembers(s).filter((r) => r.uid !== s.me);
+    if (isOwner(s) && others.length) items.push({ label: "Remove someone…", icon: "👢", run: () => openMenu(x, y, [{ title: "Remove from " + s.name }, ...others.map((r) => ({ label: r.name, icon: "👢", danger: true, run: () => groupRemove(s, r.uid) }))]) });
+  }
+  items.push("-", levelMenuItem("s", s, s.id, x, y));
+  if (ch && (one || iCan(s, P.MANAGE_CHANNELS, ch))) items.push({ label: `Disappearing messages: ${ttl ? fmtTtl(ttl) : "off"}…`, icon: "⏱", run: () => dmTtlMenu(s, x, y) });
+  if (canManageServer(s, s.me)) {
+    items.push({ label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) });
+    items.push({ label: s.vo ? "Turn off view-once mode" : "Turn on view-once mode", icon: "👁", run: () => dmViewOnce(s, !s.vo) });
+  }
+  items.push("-", one ? { label: "Close conversation", icon: "✕", run: () => dmClose(s) } : { label: "Leave group", icon: "⎋", danger: true, run: () => groupLeave(s) });
+  openMenu(x, y, items.filter(Boolean));
+}
+function dmTtlMenu(s, x, y) {
+  const ch = dmChan(s), now = chanTtl(s, ch);
+  openMenu(x, y, [{ title: "Disappearing messages" }, ...ttlMenuSteps(now).map((v) => ({ label: (v === now ? "✓ " : "   ") + (v ? fmtTtl(v) : "Off"), icon: "⏱", run: () => {
+    if (v === now) return;
+    sendMeta(s, { k: "channel-settings", id: ch, ttl: v }).then(() => toast(v ? `New messages disappear after ${fmtTtl(v)}` : "Disappearing messages are off")).catch(() => toast("Couldn't change it"));
+  } }))]);
+}
+function dmViewOnce(s, on) {
+  sendMeta(s, on ? { k: "server-setting", key: "viewonce", value: "on", grace: VO_DEF.grace, max: VO_DEF.max } : { k: "server-setting", key: "viewonce", value: "off" })
+    .then(() => toast(on ? "View-once mode is on: messages disappear once they're seen" : "View-once mode is off for new messages"))
+    .catch(() => toast("Couldn't change it"));
+}
+// renderHead's hook: Home's header, the friends page or a DM's name; restores the server look outside Home
+function homeHead(s, c) {
+  const page = $("homePage"), app = $("app"), btn = $("dmMenuBtn");
+  const friends = !!S.home && !s;
+  if (page) page.hidden = !friends;
+  const noMem = friends || (store.get("hive-members") === "0");
+  if (app.classList.contains("no-members") !== noMem) { app.classList.toggle("no-members", noMem); applyPaneWidths(); }
+  if (btn) btn.hidden = !(s && s.dm);
+  if (!S.home) return;
+  $("invite").hidden = true;
+  if (friends) {
+    $("chanIcon").textContent = "👥"; $("chanName").textContent = "Friends";
+    $("chanTopic").textContent = ""; $("chanTopic").title = "";
+    for (const id of ["welcome", "log", "composer", "toggleMembers", "threadsBtn", "searchBtn", "pinsBtn", "plainBanner", "claimBanner", "jump"]) { const el = $(id); if (el) el.hidden = true; }
+    homeDraw();
+    return;
+  }
+  if (!s.dm) return;
+  dmHeadText(s);
+  const ta = $("text");
+  if (c && !ta.disabled) ta.placeholder = s.dm.kind === "dm" ? `Message @${dmTitle(s)}` : `Message ${s.name}`;
+}
+function dmHeadText(s) {
+  $("chanIcon").textContent = s.dm.kind === "dm" ? "@" : "👥";
+  $("chanName").textContent = dmTitle(s);
+  const st = s.dm.kind === "dm" ? peerStatus(s.dm.uid) : null;
+  $("chanTopic").textContent = st ? ST_LABEL[st] : `${groupMembers(s).length} members`;
+  $("chanTopic").title = "";
+}
+// the friends page: Online / All / Pending / Blocked / Add friend
+function homeDraw() {
+  const page = $("homePage");
+  if (!page || page.hidden || !DM.social) return;
+  const a = document.activeElement, typing = a && page.contains(a) && a.tagName === "INPUT";
+  if (typing && DM.tab === "add") return; // not under someone's fingers
+  page.textContent = "";
+  const all = Object.values(DM.social.p);
+  const friends = all.filter((r) => r.st === "friend" && !r.blk).sort((x, y) => peerName(x.uid).localeCompare(peerName(y.uid)));
+  const online = friends.filter((r) => peerStatus(r.uid) !== "offline");
+  const pend = all.filter((r) => (r.st === "in" || r.st === "out") && !r.blk).sort((x, y) => y.at - x.at);
+  const blocked = all.filter((r) => r.blk).sort((x, y) => y.bat - x.bat);
+  const inN = pend.filter((r) => r.st === "in").length;
+  const tab = (id, label, extra = null, cls = "") => mkEl("button", { type: "button", class: "home-tab" + (DM.tab === id ? " on" : "") + (cls ? " " + cls : ""), role: "tab", "aria-selected": String(DM.tab === id), onclick: () => { DM.tab = id; DM.addMsg = null; homeDraw(); } }, label, extra);
+  page.append(mkEl("div", { class: "home-tabs", role: "tablist", "aria-label": "Friends" },
+    tab("online", "Online"), tab("all", "All"), tab("pending", "Pending", inN ? mkEl("span", { class: "badge", text: String(inN) }) : null), tab("blocked", "Blocked"),
+    tab("add", "Add friend", null, "add"), mkEl("span", { class: "spacer" }),
+    mkEl("button", { type: "button", class: "icon-btn", text: "👥+", title: "New group DM", "aria-label": "New group DM", onclick: groupCreateFlow })));
+  const body = mkEl("div", { class: "home-body" });
+  page.append(body);
+  if (DM.tab === "add") { homeAdd(body); emojify(page); return; }
+  const sets = { online: [online, "Online"], all: [friends, "All friends"], pending: [pend, "Pending"], blocked: [blocked, "Blocked"] };
+  const [list, title] = sets[DM.tab] || sets.online;
+  if (!list.length) {
+    body.append(mkEl("p", { class: "fr-empty", text: DM.tab === "online" ? (friends.length ? "No friends are online right now." : "No friends yet. Add someone by their username, or click a name in a server → Add friend.")
+      : DM.tab === "pending" ? "No pending friend requests." : DM.tab === "blocked" ? "You haven't blocked anyone." : "No friends yet." }));
+    if (!friends.length && DM.tab !== "blocked" && DM.tab !== "pending") body.append(mkEl("div", { class: "fr-empty" }, mkEl("button", { type: "button", class: "primary", text: "Add friend", onclick: () => { DM.tab = "add"; homeDraw(); } })));
+  } else {
+    body.append(mkEl("div", { class: "fr-title", text: `${title} — ${list.length}` }));
+    const ul = mkEl("ul", { class: "fr-list" });
+    for (const r of list) ul.append(friendRow(r));
+    body.append(ul);
+  }
+  emojify(page);
+}
+function friendRow(r) {
+  const uid = r.uid, name = peerName(uid);
+  const st = r.blk ? "Blocked" : r.st === "in" ? "Incoming friend request" + (r.note ? `: ${r.note}` : "") : r.st === "out" ? "Outgoing friend request" : ST_LABEL[peerStatus(uid)];
+  const s = dmServerOf(uid), pres = s && s.members.find((x) => x.s === uid);
+  const act = (icon, title, fn, cls = "") => mkEl("button", { type: "button", class: "fr-act" + (cls ? " " + cls : ""), text: icon, title, "aria-label": title, onclick: (e) => { e.stopPropagation(); fn(e); } });
+  const acts = mkEl("div", { class: "fr-acts" });
+  if (r.blk) acts.append(act("↺", "Unblock", () => friendUnblock(uid)));
+  else if (r.st === "in") acts.append(act("✓", "Accept", () => friendAccept(uid), "ok"), act("✕", "Ignore", () => friendDrop(uid, "decline"), "no"));
+  else if (r.st === "out") acts.append(act("✕", "Cancel request", () => friendDrop(uid, "cancel"), "no"));
+  else acts.append(act("💬", "Message", () => dmOpenWith(uid)), act("⋯", "More", (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: name }, ...friendItems(uid, name, r.ek)]); }));
+  const text = mkEl("div", { class: "fr-text" }, mkEl("div", { class: "fr-name" }, name, mkEl("span", { class: "fr-tag", text: uidTag(uid) })), mkEl("div", { class: "fr-sub", text: st }));
+  if (pres && pres.cs && !r.blk && r.st === "friend") text.append(customLine(pres.cs));
+  const li = mkEl("li", { class: "fr-row", "data-uid": uid }, peerAvatarEl(uid, "avatar"), text, acts);
+  if (r.st === "friend" && !r.blk) { li.onclick = () => dmOpenWith(uid); li.tabIndex = 0; li.onkeydown = (e) => { if (e.key === "Enter") dmOpenWith(uid); }; }
+  li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY, [{ title: name }, r.st === "friend" && !r.blk && { label: "Message", icon: "💬", run: () => dmOpenWith(uid) }, ...friendItems(uid, name, r.ek)].filter(Boolean)); };
+  return li;
+}
+function homeAdd(body) {
+  const input = mkEl("input", { class: "fr-input", placeholder: "Their Hive username", autocomplete: "off", spellcheck: "false", maxlength: "25", "aria-label": "Username" });
+  const go = mkEl("button", { type: "submit", class: "primary", text: "Send friend request", disabled: true });
+  const msg = mkEl("p", { class: "fr-msg" + (DM.addMsg ? " " + DM.addMsg.cls : ""), text: DM.addMsg ? DM.addMsg.text : "", role: "status" });
+  input.oninput = () => { go.disabled = !input.value.trim(); };
+  const form = mkEl("form", { class: "fr-form" }, input, go);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    go.disabled = true; go.textContent = "Sending…";
+    try {
+      const r = await friendByName(input.value);
+      DM.addMsg = { cls: "ok", text: r && r.st === "friend" ? `You and ${peerName(r.uid)} are friends now.` : `Friend request sent to ${input.value.trim().replace(/^@/, "")}.` };
+      input.value = "";
+    } catch (err) {
+      DM.addMsg = { cls: "bad", text: err.message || "That didn't work." };
+      if (err.code === "signin") { msg.textContent = DM.addMsg.text; msg.className = "fr-msg bad"; accountDialog("signin"); }
+    }
+    go.textContent = "Send friend request"; go.disabled = !input.value.trim();
+    msg.className = "fr-msg" + (DM.addMsg ? " " + DM.addMsg.cls : ""); msg.textContent = DM.addMsg ? DM.addMsg.text : "";
+  };
+  body.append(mkEl("div", { class: "fr-add" },
+    mkEl("h2", { text: "Add friend" }),
+    mkEl("p", { class: "muted", text: "Add someone by their Hive account username (not their display name). You need a Hive account for this, and so do they." }),
+    form, msg,
+    mkEl("p", { class: "muted small", text: "Or add anyone you share a server with: click their name → Add friend. That works without an account." }),
+    mkEl("p", { class: "muted small", text: `Who can add you: ${FR_FROM[prefs.frFrom]}. Who can message you: ${DM_FROM[prefs.dmFrom]}. ` }, mkEl("button", { type: "button", class: "link-btn", text: "Change", onclick: () => openUserSettings("privacy") }))));
+  setTimeout(() => { if (DM.tab === "add" && !isTouch) input.focus(); }, 0);
+}
+// the quick switcher's DMs (and Friends)
+function dmQuickItems() {
+  if (!DM.social) return [];
+  const out = [{ kind: "dm", key: "home", name: "Friends", sub: "Home", icon: "👥", unread: pendingIn().length, ment: 0, here: S.home && !S.current, go: openHome }];
+  const seen = new Set();
+  for (const s of dmList()) {
+    if (s.dm.uid) seen.add(s.dm.uid);
+    out.push({ kind: "dm", key: "d:" + s.id, name: dmTitle(s), sub: s.dm.kind === "dm" ? "Direct message" : "Group DM", icon: s.dm.kind === "dm" ? "@" : "👥", unread: unreadOf(s), ment: 0, here: S.current === s.id, go: () => openServer(s.id) });
+  }
+  for (const r of friendsList()) if (!seen.has(r.uid)) out.push({ kind: "dm", key: "f:" + r.uid, name: peerName(r.uid), sub: "Friend", icon: "@", unread: 0, ment: 0, go: () => dmOpenWith(r.uid) });
+  return out;
+}
+
+// --- User settings → Privacy & Safety: who can message me, who can add me
+function usSocialPrivacy(el) {
+  const blocked = DM.social ? Object.values(DM.social.p).filter((r) => r.blk).length : 0;
+  el.append(usH("Direct messages and friends"),
+    usRadios("Who can send you direct messages", [
+      ["servers", DM_FROM.servers, "Anyone you share a server or group with, and your friends."],
+      ["friends", DM_FROM.friends, "Conversations you already have stay open."],
+      ["none", DM_FROM.none, "New conversations from anyone but your friends are ignored. Friends can still message you."],
+    ], prefs.dmFrom, (v) => { prefs.dmFrom = v; savePrefs(); }),
+    usRadios("Who can send you friend requests", [
+      ["everyone", FR_FROM.everyone, "Also anyone who knows your Hive username (it's findable in the friend directory)."],
+      ["fof", FR_FROM.fof, "Only people who are friends with one of your friends. Your username stays findable."],
+      ["servers", FR_FROM.servers, "Only people you share a server with. Your username isn't findable."],
+      ["none", FR_FROM.none, "Your username isn't findable, and requests are ignored."],
+    ], prefs.frFrom, (v) => { prefs.frFrom = v; savePrefs(); dirPublish().catch((e) => console.error(e)); }),
+    usP("Your own Hive checks these: what's refused is ignored without telling the sender. The friend directory (with a Hive account) only gives out your public keys, never your name or servers, and only while your username is findable."),
+    usRow({ title: "Blocked people", desc: blocked ? `${blocked} blocked. Their messages, direct messages and friend requests are hidden.` : "Nobody. Block someone from their profile, a message or Home → Friends.",
+      ctl: usBtn("Show", () => { closeUserSettings(); openHome(); DM.tab = "blocked"; homeDraw(); }) }),
+    usHr());
+}
+
+// --- boot: after the saved servers. The DMs and groups, my inbox, the account's copy, the directory
+async function socialBoot() {
+  if (!ID.ek) return;
+  DM.social = normSocial(store.json(SOCIAL_KEY, {}));
+  DM.ready = true;
+  const home = $("homeBtn");
+  if (home) home.onclick = () => openHome();
+  await socialApply();
+  inboxStart().catch((e) => console.error(e));
+  setTimeout(() => { socialSync.sync(); dirPublish().catch((e) => console.error(e)); }, 3000);
+  setInterval(() => { if (!document.hidden) socialSync.sync(); }, 5 * 60000);
+}
+if (DEMO) window.hiveDm = { DM, S, ID, account, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
+  peerStatus, peerName, dmServerOf, dmChan, groupCreate, groupInvite, groupRemove, groupLeave, groupRename, inboxSend, dirPublish, socialSync, peerOf, openHome, homeDraw, quickResults: (q) => quickResults(q),
+  createServer: (...a) => createServer(...a), openServer: (...a) => openServer(...a), submitComposer: (...a) => submitComposer(...a), boxFor, cur: () => cur(), rotateKey, dmViewOnce, sendMeta };
+
 // ---------- guest mode and the setup wizard ----------
 // Guest mode (storage: GUEST_PRE near the top). Entering it marks this tab and reloads, so S, the
 // account and the identity all start again from the guest's empty storage: a fresh identity and a
@@ -13447,12 +14575,14 @@ const RESET_WIPE = {
   account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved"] },
   identity: { keys: ["hive-identity", "hive-identity-prev", "hive-ecdh-prev"] },
   servers: {
-    keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved", "hive-vo-note"],
+    keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved", "hive-vo-note",
+      "hive-social", "hive-inbox-cur", "hive-dir-pub"], // friends and direct messages: friends, DMs, groups, blocks; the inbox cursor; the directory card
     // per server, channel or thread: <prefix><id>... (hive-draft- also covers hive-draft-t-, and
     // hive-mute- the server and channel mute flags)
     prefixes: ["hive-me-", "hive-chan-", "hive-keys-", "hive-knock-", "hive-roster-name-", "hive-roster-prof-", "hive-claim-later-",
       "hive-rules-ok-", "hive-sav-", "hive-cats-closed-", "hive-threads-", "hive-read-", "hive-draft-", "hive-mute-",
-      "hive-nsfw-ok-", "hive-guide-closed-"], // (channel features: age-restriction click-through, folded guidelines; private channels' keys are in hive-keys-)
+      "hive-nsfw-ok-", "hive-guide-closed-", // (channel features: age-restriction click-through, folded guidelines; private channels' keys are in hive-keys-)
+      "hive-dmreg-"], // a DM's write gate registered (friends and direct messages; DMs' own keys are in hive-keys-, hive-me-, hive-read-...)
     // and inside hive-prefs / hive-profile: see resetWipe
   },
   setup: { keys: [SETUP_DONE, SETUP_STEP] }, // the setup wizard runs again
@@ -13679,8 +14809,9 @@ async function main() {
   $("addServer").onclick = () => { const r = $("addServer").getBoundingClientRect(); addMenu(r.right + 8, r.top); };
   $("welcomeCreate").onclick = createFlow;
   $("welcomeJoin").onclick = joinFlow;
-  $("serverMenu").onclick = () => { const s = cur(); if (!s) return; const r = $("serverMenu").getBoundingClientRect(); serverMenuAt(s, r.left + 8, r.bottom); };
-  $("addChannel").onclick = () => { const s = cur(); if (!s) return; const r = $("addChannel").getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4); };
+  $("serverMenu").onclick = () => { const s = cur(), r = $("serverMenu").getBoundingClientRect(); if (S.home) return homeMenu(r.left + 8, r.bottom); if (!s) return; serverMenuAt(s, r.left + 8, r.bottom); };
+  $("addChannel").onclick = () => { if (S.home) return groupCreateFlow(); const s = cur(); if (!s) return; const r = $("addChannel").getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4); };
+  $("dmMenuBtn").onclick = () => { const s = cur(); if (!s || !s.dm) return; const r = $("dmMenuBtn").getBoundingClientRect(); dmMenu(s, r.left, r.bottom + 4); };
   wireSideDrag();
   $("invite").onclick = () => { const s = cur(); if (s) copyInvite(s); };
   // right-click (a long press on phones): copy or show it as a QR code
@@ -13846,6 +14977,7 @@ async function main() {
   const want = saved.map((x) => x.secret);
   S.order.sort((a, b) => want.indexOf(S.servers.get(a).secret) - want.indexOf(S.servers.get(b).secret));
   saveServers();
+  await socialBoot().catch((e) => console.error(e)); // friends, DMs and groups, my inbox
 
   const hashSecret = location.hash.length > 1 ? secretFrom(location.hash) : null;
   const hashMsg = msgLinkFromHash(); // a message link (#msg=…), not an invite
@@ -13865,6 +14997,7 @@ async function main() {
   } else {
     const last = store.get("hive-last");
     if (last && S.servers.has(last)) await openServer(last);
+    else if (last === "home" || (!S.order.length && DM.social && (dmList().length || friendsList().length))) openHome();
     else if (S.order.length) await openServer(S.order[0]);
     else renderAll();
   }

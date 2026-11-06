@@ -23,6 +23,8 @@
 <div class="app" id="app">
   <!-- server rail -->
   <nav class="rail" id="rail" aria-label="Servers">
+    <button class="rail-btn home-btn" id="homeBtn" title="Direct messages and friends" aria-label="Home: direct messages and friends">💬</button>
+    <div class="rail-sep"></div>
     <div id="serverList" class="server-list"></div>
     <div class="rail-sep"></div>
     <button class="rail-btn add" id="addServer" title="Create or join a server" aria-label="Create or join a server">+</button>
@@ -34,7 +36,7 @@
       <button id="serverMenu" class="server-title" title="Server options"><span id="serverName">No server</span><span class="chev">▾</span></button>
     </div>
     <div class="side-section">
-      <span>Channels</span>
+      <span id="sideLabel">Channels</span>
       <button class="icon-btn" id="addChannel" title="New channel" aria-label="New channel">+</button>
     </div>
     <ul id="channelList" class="channel-list"></ul>
@@ -66,6 +68,7 @@
       <button class="icon-btn inbox-btn" id="inboxBtn" title="Inbox: mentions and replies" aria-label="Inbox">📥<span class="mf-badge" id="inboxBadge" hidden></span></button>
       <button class="icon-btn" id="invite" title="Copy invite link (right-click: QR code)" aria-label="Copy invite link">🔗<span class="hide-sm"> Invite</span></button>
       <button class="icon-btn" id="toggleMembers" title="Members" aria-label="Members">👥 <span id="onlineCount">0</span></button>
+      <button class="icon-btn" id="dmMenuBtn" title="Conversation options" aria-label="Conversation options" hidden>⋯</button>
     </header>
     <div id="demo" class="banner warn" hidden>Demo mode: no Supabase set up in config.js, so this only works between tabs in this browser.</div>
     <div id="claimBanner" class="banner claim" hidden><span>👑 You made this server before Hive had owners. Claim it, so only you (and people you give roles to) can change it.</span><button type="button" class="primary" id="claimBtn">Claim ownership</button><button type="button" class="ghost" id="claimLater">Later</button></div>
@@ -79,6 +82,8 @@
         <button id="welcomeJoin">Join with a link</button>
       </div>
     </section>
+
+    <section id="homePage" class="home-page" aria-label="Friends" hidden></section>
 
     <div class="log-wrap">
       <div id="log" class="log" hidden></div>
