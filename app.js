@@ -3961,7 +3961,7 @@ function srvWelcome(s, el) {
       mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Rules" }), rules),
       mkEl("p", { class: "muted small", text: "Kept by up-to-date Hive apps: someone on an old version, or a modified one, can still post without accepting." })),
     srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Members can pick these on the welcome screen and later from the server menu." }), list),
-    manage ? mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
+    manage ? mkEl("div", { class: "row end sticky" }, mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
 }
 // an expected refusal (slowmode, no permission): a toast, not a console error
 const quietError = (msg) => Object.assign(new Error(msg), { quiet: true });
@@ -4116,7 +4116,7 @@ function srvOverview(s, el) {
   const pickers = manage ? mkEl("div", { class: "row" }, imgPicker(pic, "icon", "Icon", { w: 256, h: 256, title: "Crop the server icon" }, drawLook), imgPicker(pic, "banner", "Banner", { w: 600, h: 240, title: "Crop the server banner" }, drawLook)) : null;
   el.append(srvCard("Server", look, pickers, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
-    manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
+    manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
 
   const own = srvCard("Ownership", mkEl("p", { class: "muted", text: modeText(s) }));
   if (g.secured) {
@@ -4265,7 +4265,7 @@ function chOverview(s, el, c) {
     mkEl("p", { class: "muted small", text: "New messages in this channel disappear for everyone after this time, and are deleted from the database. Messages sent before you turn it on stay." }),
     manage && DIS.sql === false ? mkEl("p", { class: "muted small warn-text", text: "Run setup-disappearing.sql so expired messages are also deleted from the database. Until then they are only hidden." }) : null,
     !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels and permissions need a server owner: claim the server first." }) : null,
-    manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
+    manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
 }
 function chOverviewType(s, c, ann) {
   if (c.plain) return null;
@@ -4694,7 +4694,7 @@ function chAccessTab(s, el, c) {
     mkEl("h4", { text: "Roles that can see it" }), roles,
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Minimum role" }), min),
     mkEl("p", { class: "muted small", text: "Only members whose highest role is this one or above can see the channel, whatever else they're allowed." }),
-    manage ? mkEl("div", { class: "row end" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change this." }),
+    manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change this." }),
     mkEl("details", {}, mkEl("summary", { text: `Can see it now: ${seeing.length} member${seeing.length === 1 ? "" : "s"}` }),
       mkEl("p", { class: "muted", text: seeing.map((m) => dispName(s, m.uid, m.name)).join(", ") || "nobody" }))),
     postRoleCard(s, c));
@@ -5384,12 +5384,6 @@ function roleEditor(s) {
     perms.append(mkEl("label", { class: "perm" + (key === "ADMIN" ? " admin" : "") }, mkEl("span", {}, mkEl("b", { text: label }), mkEl("small", { class: "muted", text: hint })), cb));
   }
   box.append(mkEl("h4", { text: "Permissions" }), perms);
-  if (editable) {
-    box.append(mkEl("div", { class: "row end sticky" },
-      !every && mkEl("button", { type: "button", class: "ghost danger-text", text: "Delete role", onclick: () => deleteRoleFlow(s, rid) }),
-      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } }),
-      mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) })));
-  }
   if (!every) {
     const holders = rosterAll(s).filter((m) => (g.memberRoles.get(m.uid) || []).includes(rid));
     const canGive = editable && (owner || !(r.perms & ~mine));
@@ -5409,6 +5403,14 @@ function roleEditor(s) {
         box.append(sel);
       }
     }
+  }
+  // the action bar goes last: sticky at the bottom of the page while scrolling (style.css .srv-content .sticky),
+  // below everything once scrolled to the end
+  if (editable) {
+    box.append(mkEl("div", { class: "row end sticky" },
+      !every && mkEl("button", { type: "button", class: "ghost danger-text", text: "Delete role", onclick: () => deleteRoleFlow(s, rid) }),
+      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } }),
+      mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) })));
   }
   return box;
 }
