@@ -147,6 +147,147 @@ async function copy(text, msg) {
 }
 const isTouch = matchMedia("(hover: none)").matches;
 
+// ---------- feedback: busy → done / error on the button that started it ----------
+// withFeedback(btn, fn, {busy, done, fail}) runs fn with the button disabled and saying `busy`. Then:
+//   ok:     "✓ " + done on the button for a moment (fn may return a string to say instead)
+//   failed: the button comes back and fail + ": " + why (fbText) shows in red next to it; the inputs stay
+//           as they are. Returns true when it worked.
+// btn null, or a button that is gone or in a closed dialog by the end (a menu, a dialog that closed): a toast.
+// The state is kept by the button's data-fb key, so a dialog that redraws meanwhile shows it on the new
+// button with the same key (the observer below). Give buttons of dialogs that redraw a stable data-fb.
+const FB = new Map(); // key -> {st: "busy"|"done"|"error", busy, done, msg, at}
+const FB_DONE_MS = 1500, FB_ERR_MS = 30000;
+let fbSeq = 0;
+const fbVisible = (el) => !!el && el.isConnected && (!el.closest("dialog") || el.closest("dialog").open);
+const fbFind = (key, btn) => (btn && btn.isConnected && btn.dataset.fb === key ? btn : document.querySelector(`[data-fb="${CSS.escape(key)}"]`));
+function fbStatus(btn, make) {
+  const host = btn.parentNode, key = btn.dataset.fb;
+  if (!host) return null;
+  let el = [...host.children].find((n) => n.classList.contains("fb-status") && n.dataset.fbFor === key);
+  if (!el && make) {
+    el = document.createElement("span");
+    el.className = "fb-status"; el.dataset.fbFor = key; el.setAttribute("role", "alert");
+    if (host.classList.contains("row")) host.prepend(el); else btn.after(el);
+  }
+  return el;
+}
+function fbPaint(btn, key) {
+  if (btn.dataset.fb !== key) return;
+  let st = FB.get(key);
+  if (st && st.st === "error" && Date.now() - st.at > FB_ERR_MS) { FB.delete(key); st = null; }
+  if (btn.dataset.fbFor !== key) { btn.dataset.fbFor = key; btn.dataset.fbLabel = btn.textContent; btn.dataset.fbDis = btn.disabled ? "1" : ""; }
+  const busy = !!st && st.st === "busy", done = !!st && st.st === "done";
+  if ((busy || done) && !btn.style.minWidth) btn.style.minWidth = btn.offsetWidth + "px"; // no jump when the label changes
+  if (!busy && !done) btn.style.minWidth = "";
+  btn.classList.toggle("fb-busy", busy);
+  btn.classList.toggle("fb-done", done);
+  if (busy) btn.setAttribute("aria-busy", "true"); else btn.removeAttribute("aria-busy");
+  btn.disabled = busy || btn.dataset.fbDis === "1";
+  const label = busy ? st.busy : done ? "✓ " + st.done : btn.dataset.fbLabel;
+  if (btn.textContent !== label) btn.textContent = label;
+  const msg = st && st.st === "error" ? st.msg : "";
+  const el = fbStatus(btn, !!msg);
+  if (el && el.textContent !== msg) {
+    el.textContent = msg; el.hidden = !msg; el.classList.toggle("err", !!msg);
+    if (msg && typeof motion !== "undefined") motion.in(el, "fade");
+  }
+}
+// a redrawn dialog: its buttons pick up the state of their key
+new MutationObserver((recs) => {
+  if (!FB.size) return;
+  for (const r of recs) for (const n of r.addedNodes) {
+    if (n.nodeType !== 1) continue;
+    for (const b of n.matches("[data-fb]") ? [n] : n.querySelectorAll("[data-fb]")) if (FB.has(b.dataset.fb)) fbPaint(b, b.dataset.fb);
+  }
+}).observe(document.body, { childList: true, subtree: true });
+async function withFeedback(btn, fn, o = {}) {
+  const key = btn ? btn.dataset.fb || (btn.dataset.fb = "fb" + ++fbSeq) : null;
+  if (key && FB.has(key) && FB.get(key).st === "busy") return false;
+  const set = (st) => { if (!key) return; if (st) FB.set(key, st); else FB.delete(key); const b = fbFind(key, btn); if (b) fbPaint(b, key); };
+  set({ st: "busy", busy: o.busy || "Saving…" });
+  try {
+    const r = await fn();
+    const done = typeof r === "string" ? r : o.done || "Saved";
+    if (key && fbVisible(fbFind(key, btn))) {
+      set({ st: "done", done });
+      setTimeout(() => { const st = FB.get(key); if (st && st.st === "done") set(null); }, FB_DONE_MS);
+    } else { set(null); toast(o.doneToast || done); }
+    return true;
+  } catch (e) {
+    if (!e || !e.quiet) console.error(e);
+    const msg = fbText(e, o.fail);
+    if (key && fbVisible(fbFind(key, btn))) set({ st: "error", msg, at: Date.now() }); else { set(null); toast(msg); }
+    return false;
+  }
+}
+// clear a key's done / error (a form that starts over)
+function fbReset(key) { FB.delete(key); const b = fbFind(key, null); if (b) fbPaint(b, key); }
+// a readable reason: governance refusals (sendGov), rate limits, being signed out, the network
+function fbText(e, fail = "Not saved") {
+  if (e && e.pending) return e.message;
+  let why;
+  if (e && e.refusal) why = refusalText(e.refusal);
+  else {
+    const m = String((e && e.message) || e || "");
+    if (/too many/i.test(m)) why = m;
+    else if (/signed out|sign in again|28000/i.test(m) || (e && e.code === "28000")) why = "you're signed out. Sign in again, then try once more.";
+    else if ((typeof navigator !== "undefined" && navigator.onLine === false) || /failed to fetch|fetch failed|network|load failed|reach the server|timed? ?out|offline/i.test(m))
+      why = "couldn't reach the server. Check your connection and try again.";
+    else if (/row-level security|permission denied|42501/i.test(m)) why = "the server refused it (no permission).";
+    else why = m ? m.replace(/^Error:\s*/, "") : "something went wrong.";
+  }
+  why = why.charAt(0).toLowerCase() + why.slice(1);
+  return fail ? `${fail}: ${why}` : why.charAt(0).toUpperCase() + why.slice(1);
+}
+// authorize()'s reasons (about "them", the actor) said to me
+const REFUSALS = {
+  "missing permission": "you don't have the permission for that",
+  "can't grant permissions they don't have": "you can't give a permission you don't have",
+  "can't set permissions they don't have": "you can't set a permission you don't have",
+  "role isn't below theirs": "that role isn't below your own top role",
+  "member isn't below them": "that member isn't below your own top role",
+  "needs a role to make roles": "you need a role of your own to create roles",
+  "can't move roles at or above their own": "you can only move roles that are below your own top role",
+  "can't delete that role": "you can't delete that role (it isn't below your top role)",
+  "only the owner can transfer": "only the owner can transfer the server",
+  "nobody owns the server yet": "nobody owns this server yet. Claim it first (Server settings → Overview)",
+  "unsigned": "it wasn't signed",
+  "banned": "you're banned from this server",
+  "this key was replaced by a newer one": "this device's key was replaced. Reload the page",
+  "a role can't be self-assignable": "a role with more than Send, React, Attach and Invite can't be self-assignable",
+  "no self-assignable roles here": "this server has no self-assignable roles",
+  "the server already has an owner": "the server already has an owner",
+};
+function refusalText(why) {
+  why = String(why || "not allowed");
+  return REFUSALS[why] || why.replace(/\bthemselves\b/g, "yourself").replace(/\btheirs\b/g, "yours").replace(/\btheir\b/g, "your").replace(/\bthem\b/g, "you").replace(/\bthey\b/g, "you")
+    .replace(/^missing (.+)$/, "you need $1");
+}
+// A settings event only counts once the replay accepts it (authorize). sendGov sends it, then waits (up to
+// 8 s) until its row shows up in the audit log (applied) or in the ignored list (refused: throws with
+// e.refusal = authorize's reason). Demo test hook: localStorage "hive-demo-fail-meta-once" = "1" makes the
+// next one fail like a network error (then it's removed).
+async function sendGov(s, obj) {
+  if (DEMO && store.get("hive-demo-fail-meta-once")) { store.del("hive-demo-fail-meta-once"); throw new Error("Simulated network failure (hive-demo-fail-meta-once)"); }
+  const row = await sendMeta(s, obj);
+  const why = await metaVerdict(s, row);
+  if (why) throw Object.assign(new Error(why), { refusal: why, quiet: true });
+  return row;
+}
+async function metaVerdict(s, row, ms = 8000) {
+  const id = Number(row && row.id), end = Date.now() + ms;
+  const has = (list, f) => { for (let i = list.length - 1; i >= 0; i--) if (f(list[i])) return list[i]; return null; };
+  for (;;) {
+    const g = s.g;
+    const ign = g && has(g.ignoredList, (x) => x.id === id);
+    if (ign) return ign.why;
+    if (g && has(g.audit, (x) => x.id === id)) return null;
+    if (s.gone || !S.servers.has(s.id)) throw quietError("the server is gone");
+    if (Date.now() > end) throw Object.assign(quietError("Sent, but not confirmed yet. Check again in a moment."), { pending: true });
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 // ---------- crypto ----------
 async function deriveServer(secret) {
   const raw = unb64u(secret);
@@ -1870,6 +2011,7 @@ async function sendMeta(s, obj, who = null) {
   // key events are sealed with kx (layer "x"), everything else with the current server key
   const row = await sendSealed(s, s.metaRoom, payload, KEY_KINDS.has(obj.k) ? "x" : null);
   await enqueue(s, () => handleRow(s, row, false));
+  return row;
 }
 
 async function applyMeta(s, m) {
@@ -7599,7 +7741,21 @@ function markRead(s, chId) {
 // ---------- dialogs ----------
 // check: label of an optional checkbox; select: {label, options: [[value, label]], value} for an optional
 // drop-down. With either, it resolves to {value, checked, choice} instead of the text.
-function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null }) {
+// run(answer): optional async work done while the dialog stays open (busy → done on OK, see withFeedback;
+// fb: its options). It only closes once run worked; a failure shows next to OK and keeps what was typed.
+function fbDialog(okBtn, run, fb, close) {
+  okBtn.dataset.fb = "dlg" + ++fbSeq; // a new key: the last answer's state doesn't carry over
+  okBtn.classList.remove("fb-busy", "fb-done"); okBtn.removeAttribute("aria-busy"); okBtn.style.minWidth = ""; okBtn.disabled = false;
+  for (const n of okBtn.closest("form").querySelectorAll(".fb-status")) n.remove();
+  let running = false;
+  return (v, answer) => {
+    if (!run || v === null || v === false) return close(v);
+    if (running) return;
+    running = true;
+    withFeedback(okBtn, () => run(answer), fb).then((ok) => { if (ok) setTimeout(() => close(v), 600); else running = false; });
+  };
+}
+function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {} }) {
   return new Promise((resolve) => {
     const dlg = $("dlgInput"), f = $("dlgInputField");
     $("dlgInputTitle").textContent = title;
@@ -7620,18 +7776,21 @@ function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 
     f.value = value; f.placeholder = placeholder; f.maxLength = max;
     // Resolve straight from the buttons: the dialog's own close event can lag behind.
     let done = false;
-    const finish = (v) => {
+    const shape = (v) => (v === null ? null : check || select ? { value: v, checked: $("dlgInputCheck").checked, choice: select ? sel.value : null } : v);
+    const close = (v) => {
       if (done) return; done = true; if (dlg.open) dlg.close();
-      resolve(v === null ? null : check || select ? { value: v, checked: $("dlgInputCheck").checked, choice: select ? sel.value : null } : v);
+      resolve(shape(v));
     };
-    $("dlgInputCancel").onclick = () => finish(null);
+    const go = fbDialog($("dlgInputOk"), run, fb, close);
+    const finish = (v) => (done ? null : go(v, shape(v)));
+    $("dlgInputCancel").onclick = () => close(null);
     $("dlgInputForm").onsubmit = (e) => { e.preventDefault(); finish(f.value.trim()); };
-    dlg.oncancel = () => finish(null);
+    dlg.oncancel = () => close(null);
     dlg.showModal();
     f.focus(); f.select();
   });
 }
-function confirmBox({ title, text = "", ok = "OK" }) {
+function confirmBox({ title, text = "", ok = "OK", run = null, fb = {} }) {
   return new Promise((resolve) => {
     const dlg = $("dlgConfirm");
     $("dlgConfirmTitle").textContent = title;
@@ -7639,10 +7798,11 @@ function confirmBox({ title, text = "", ok = "OK" }) {
     $("dlgConfirmText").hidden = !text;
     $("dlgConfirmOk").textContent = ok;
     let done = false;
-    const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
-    $("dlgConfirmCancel").onclick = () => finish(false);
-    $("dlgConfirmForm").onsubmit = (e) => { e.preventDefault(); finish(true); };
-    dlg.oncancel = () => finish(false);
+    const close = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); resolve(v); };
+    const go = fbDialog($("dlgConfirmOk"), run, fb, close);
+    $("dlgConfirmCancel").onclick = () => close(false);
+    $("dlgConfirmForm").onsubmit = (e) => { e.preventDefault(); if (!done) go(true, true); };
+    dlg.oncancel = () => close(false);
     dlg.showModal();
     $("dlgConfirmOk").focus();
   });
