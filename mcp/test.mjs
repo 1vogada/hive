@@ -59,6 +59,7 @@ function loadAppFunctions() {
     // identity and signatures: canon, signEvent, verifyRow / verifyEvent, uidOf, CLOCK, loadIdentity
     between("// ---------- identity and signatures", "// ---------- transport"),
     between("function cleanFiles(list, plain, serverId)", "const fileCache"),
+    between("const VOICE_MAX = 300", "function voiceFile(s, f)"), // voice messages: cleanVoice / voiceKeep (cleanFiles' hook)
     "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA };",
   ].join("\n");
   return new Function(body)();
@@ -103,6 +104,10 @@ section("1. crypto vs app.js");
   check("app encryptFile -> module decryptFile", new TextDecoder().decode(await mine.decryptFile(m.key, path, ef.iv, ef.data)) === "file body");
   const files = [{ p: path, iv: ef.iv, name: "  a  b.txt ", type: "Text/Plain", size: 9 }, { p: "bad/path", iv: "x" }, { p: path, name: "noiv" }];
   check("cleanFiles same as app", JSON.stringify(mine.cleanFiles(files, false, a.id)) === JSON.stringify(app.cleanFiles(files, false, a.id)));
+  // voice messages: a valid voice {d, w} on an audio file stays (d to 0.1 s); anything off is dropped and it is a plain audio file
+  const vw = Array.from({ length: 64 }, (_, i) => i * 4), vf = (voice, type = "audio/webm") => ({ p: path, iv: ef.iv, name: "voice-message.webm", type, size: 9, voice });
+  const vOut = app.cleanFiles([vf({ d: 12.34, w: vw, x: 1 }), vf({ d: 3, w: vw }, "image/png"), vf({ d: 400, w: vw }), vf({ d: 3, w: [1, 256] }), vf({ d: 3, w: [1.5] }), vf({ d: "3", w: vw }), vf({ d: 3, w: [] }), vf([3, vw])], false, a.id);
+  check("cleanFiles keeps a valid voice field, drops bad ones", JSON.stringify(vOut[0].voice) === JSON.stringify({ d: 12.3, w: vw }) && vOut.slice(1).every((f) => !("voice" in f)) && vOut.length === 8, vOut.map((f) => f.voice));
   const link = "https://1vogada.github.io/hive/#" + secret;
   check("secretFrom(link) same as app", mine.secretFrom(link) === app.secretFrom(link) && mine.secretFrom(link) === secret);
   check("secretFrom rejects junk", mine.secretFrom("https://x/#nope") === null && mine.secretFrom("") === null && mine.secretFrom("!".repeat(43)) === null);
