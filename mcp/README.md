@@ -49,7 +49,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 | `hive_list_servers` | Servers from the config, with their channels |
 | `hive_list_channels(server)` | Channels: name, id, topic, encrypted or not |
 | `hive_read(server, channel, limit=30, before?)` | Latest messages, oldest first, with edits, deletes and reactions applied. Includes reply snippets, attachment names and pins |
-| `hive_send(server, channel, text, reply_to?)` | Post a message (2000 characters max) |
+| `hive_send(server, channel, text, reply_to?, disappear_after_seconds?)` | Post a message (2000 characters max). `disappear_after_seconds` (60 to 604800) makes it a disappearing message; in a channel with a disappearing-messages timer the shorter of the two applies |
 | `hive_react(server, channel, message_id, emoji, on=true)` | Add or remove a reaction |
 | `hive_edit` / `hive_delete` | Edit or delete a message the MCP server sent itself |
 | `hive_search(server, channel, query, limit=20)` | Search the latest few hundred messages (done locally, because the database only holds ciphertext) |
@@ -71,6 +71,8 @@ The MCP server signs everything it posts, the same way the app does: an ECDSA P-
 - Messages sent before signing (sender id `claude-` plus 12 hex characters) can still be edited and deleted in servers nobody owns. In owned servers the app no longer accepts edits to unsigned messages, so `hive_edit`/`hive_delete` refuse them.
 
 Reading uses the app's checks: forged, replayed and stale signatures are dropped, and every message has `verified: true/false`. In owned servers (`owned: true`), unsigned messages from old app versions are shown with `verified: false`, while unsigned edits, deletes, reactions and settings changes are ignored. Not checked here: roles and permissions. Signed events are accepted without checking that the signer has Send, React, Manage channels and so on, and only the owner's deletes of other people's messages are applied. Bans, kicks, timeouts, channel overrides and rekeys are not tracked either. The MCP server also doesn't know its own permissions: when it lacks Send in an owned server, the app ignores its messages even though `hive_send` reports success.
+
+Disappearing messages: a message whose `exp` (in its signed payload, or its channel's timer as of its row) has passed is not returned by `hive_read`, `hive_search` or `hive_wait_for_messages`, and reactions and edits about it are dropped; a live one has `disappears_at`. Reactions, edits and deletes of a disappearing message carry its expiry. Rows get `expires_at` (deleted by `hive_sweep()` from `setup-disappearing.sql`); without that SQL they are sent without it, still hidden by every app on time, and `hive_send` says so in `note`. The channel timer is taken from signed `channel-settings` events without checking Manage channels (as above).
 
 ## Notes
 
