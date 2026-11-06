@@ -105,7 +105,7 @@ The 💬 button at the top of the server list opens **Home**: the friends page (
 - **Add a friend** by their Hive account username (Home → Add friend; needs an account on both sides and `setup-friends.sql`), or from any server you share: click their name or right-click them → Add friend. That second way needs no account.
 - **Message someone**: their profile card or right-click → Message, or 💬 on the friends page. Anyone you share a server with, unless their privacy setting says no.
 - **Group DMs** (up to 10 people, from your friends): + next to "Direct messages". The creator can rename the group, add and remove people; anyone can leave (when the creator leaves, the member who joined first owns it).
-- **Block**: their messages, DMs and friend requests are hidden on all your devices (with an account). They aren't told, but they stop being your friend. Blocking closes your DM with them; unblocking shows it again, including what they sent meanwhile.
+- **Block**: they stop being your friend and **are told** ("<name> blocked you. You can't send messages here." in your DM, once per block). While you block them, **the database refuses every message in your 1-on-1 DM, from them and from you**; their friend requests and DM starts are dropped (their Hive says the request couldn't be sent). Nothing they tried to send meanwhile shows up after you unblock. In group DMs blocking only hides their messages from you. Works on all your devices (with an account).
 - **Privacy** (Settings → Privacy & Safety): who can DM you (friends and people in your servers / friends only / nobody) and who can send friend requests (everyone / friends of friends / people in your servers / nobody). Your own Hive enforces these and ignores what they refuse, without telling the sender. Only "everyone" and "friends of friends" keep your username findable in the directory, which the database enforces.
 
 How it works:
@@ -125,7 +125,8 @@ What the database (and anyone with the public key) can see:
 
 What it does not do:
 
-- **Blocking is client-side.** A blocked person still has the DM's key and its write token (1-on-1 DMs never change keys); your Hive just ignores them. Privacy settings work the same way.
+- **Blocking in the database** (1-on-1 DMs, `setup-servers.sql`, best with `setup-block.sql`): blocking replaces the DM's write, manage, owner and knock tokens in `hive_servers` with random ones only your devices have (kept in your synced friends list), and revokes its invites, in one call (`hive_server_set_tokens`, owner token required). The blocked person's own tokens (derived from the shared secret) then work for nothing: posting, changing tokens, deleting, registering the DM again ("already protected"). Unblocking puts the derived tokens back. Your Hive also ignores rows that didn't come through the gate, so what they put in directly under the DM's other id never shows. Each change adds 1 to the DM's key version, which is how their Hive notices an unblock it missed. They learn about the block from a signed `blk` event in their inbox, or when the database refuses their post.
+- What blocking can't do: they keep what they already read; **in group DMs it only hides** them (the group's key is shared with everyone else); **without `setup-servers.sql` it only hides** (the block dialog says so, and so does the Blocked list); without `setup-block.sql` the app uses `hive_server_set_owner` + `hive_server_rotate`, which leaves the DM's knock room (never shown) and invites (DMs have none) open. If both people block each other, the first lock holds; when it's lifted, the other side's Hive puts its own lock on. Privacy settings stay client-side.
 - Leaving a group doesn't remove you on your other devices until they sync; removing someone needs `setup-servers.sql` to lock them out (without it, honest apps hide them, but they keep the key).
 - Friends of friends is checked with hashes of each side's friend list salted with your user id: you learn which of *your* friends you have in common, nothing else, but the sender tells you which friends it has among people whose user ids you know.
 - Older app versions don't know DMs; settings saved by an older Hive reset the two privacy settings to their defaults.
@@ -192,6 +193,7 @@ What it does not protect:
    8. `setup-disappearing.sql`: disappearing messages are deleted from the database too (`expires_at`, `hive_sweep()`, `hive_post2` for protected servers). Safe to run again. Without it they are only hidden.
    9. `setup-viewonce.sql`: view-once mode deletes seen messages right away (`hive_expire_early`, `hive_expire_early_p`). Needs steps 6 and 8. Safe to run again. Without it seen messages are hidden and deleted at their fallback time.
    10. `setup-friends.sql` (with accounts): the username directory for adding friends by username (`hive_directory`, `hive_dir_publish`, `hive_dir_lookup`). Safe to run again. Without it adding by username says "Server setup needed"; adding from a server and direct messages work.
+   11. `setup-block.sql` (after step 6): blocking locks the 1-on-1 DM in one step, knock room and invites included (`hive_server_set_tokens`). Safe to run again. Without it blocking still locks the DM through two older functions; without step 6 blocking only hides.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
@@ -275,3 +277,4 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `setup-disappearing.sql`: disappearing messages: `expires_at`, the sweep, `hive_post2`
 - `setup-viewonce.sql`: view-once mode: `hive_expire_early` / `hive_expire_early_p` (bring a seen message's expiry forward)
 - `setup-friends.sql`: friends: the username directory (`hive_dir_publish`, `hive_dir_lookup`)
+- `setup-block.sql`: blocking locks a 1-on-1 DM in the database (`hive_server_set_tokens`)

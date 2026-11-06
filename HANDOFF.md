@@ -113,6 +113,22 @@ messages" section of app.js (before "guest mode"), plus one-line hooks marked "(
   leaves (ownership moves), disappearing timer in a DM, typing, receipts, Ctrl+K, reset wipe, phone width.
   Not tested: real Supabase, setup-servers.sql missing (ungated DMs), guest tabs, notification popups.
 - To run first: `setup-friends.sql` (after the accounts files). Without it only "add by username" fails.
+- **Blocking in the database** (after the merge, on `dms`): `setup-block.sql` (NEW, not applied; after setup-servers.sql)
+  adds `hive_server_set_tokens` (owner token → new write/manage/owner/knock hashes, invites revoked, epoch + 1).
+  Block = `dmDbBlock(peer, true)`: random tokens `peer.bt` {o, w, m, k} (synced in hive-social, kept BEFORE the call so
+  a retry or another device reuses them), then `{k:"blk"}` to their inbox; unblock puts the derived tokens back and sends
+  `{k:"unblk"}`. Without setup-block.sql: set_owner + rotate (knock room stays open). Without setup-servers.sql: hide only
+  (the dialog and the Blocked list say so). The blocked side: `peer.bb/ub` (blocked/unblocked me), `bbE` (the DM's epoch
+  then; a higher epoch on load clears it, for a missed unblk), a refused hive_post in a 1-on-1 DM marks it too (`dmRefused`,
+  failed local messages dropped), banner `#dmBlockBanner` + composer disabled (`composerBlock` hook). Requests / DM starts /
+  group adds from someone I block are answered with `blk` (at most every 10 min, live only). `dmRegister` treats "already
+  protected" as gated; `handleRowInner` drops rows of a gated DM that didn't come through pid (`dmGateRow`).
+  Demo-tested (eve/frank, eve2 on eve's account): notice once (not on reload), every attack with frank's derived tokens
+  refused (hive_post write/knock, direct insert, register, set_owner, rotate, set_tokens, delete, messages_delete, invite),
+  a row put in under the plain server id never shows, eve2 has the tokens and unblocks, both post again, the fallback
+  without setup-block.sql (`localStorage["hive-demo-noblock"]="1"`), missed notice → learned on post / on a request,
+  missed unblk → cleared by the epoch on reload, the hide-only dialog text. Not tested: real Supabase, mutual blocks.
+  Changed existing functions: composerBlock, handleRowInner (one line each), demoServerRpc (new case).
 
 ## Unfinished work (pushed as branches, not merged)
 

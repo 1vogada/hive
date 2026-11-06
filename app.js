@@ -2895,6 +2895,7 @@ const fmtUntilShort = (ms) => new Date(ms).toLocaleString([], new Date(ms).toDat
 function myTimeout(s) { const t = s && s.g && s.g.secured && s.g.timeouts.get(s.me); return t && t.until > Date.now() ? t : null; }
 // why I can't post in channel c right now (the placeholder), or null
 function composerBlock(s, c) {
+  if (s && c && s.dm) { const b = dmBlockNote(s); if (b) return b; } // a DM where one of us blocks the other
   if (!s || !c || !s.g || !s.g.secured) return null;
   if (locked(s)) return "🔒 You don't have this server's current key";
   const to = myTimeout(s);
@@ -3756,6 +3757,16 @@ async function demoServerRpc(fn, a) {
   const now = Date.now(), iso = (ms) => (ms ? new Date(ms).toISOString() : null);
   switch (fn) {
     case "hive_server_info": { const v = db.servers[a.p_server]; return v ? { registered: true, epoch: v.epoch, deleted: !!v.deleted_at } : { registered: false }; }
+    // setup-block.sql (missing while localStorage "hive-demo-noblock" is set): every token at once, invites revoked
+    case "hive_server_set_tokens": {
+      if (localStorage.getItem("hive-demo-noblock")) break;
+      const v = srv(a.p_server);
+      for (const k of ["p_write_hash", "p_manage_hash", "p_owner_hash", "p_knock_hash"]) hex64(a[k], k.slice(2).replace("_", " "));
+      if ((await H(a.p_owner)) !== v.owner_hash) raise("Only the owner can do that.");
+      Object.assign(v, { write_hash: a.p_write_hash, manage_hash: a.p_manage_hash, owner_hash: a.p_owner_hash, knock_hash: a.p_knock_hash, epoch: v.epoch + 1, rotated_at: now });
+      for (const i of Object.values(db.invites)) if (i.server === a.p_server) i.revoked = true;
+      save(); return { epoch: v.epoch };
+    }
     case "hive_server_register": {
       hex64(a.p_proof, "proof");
       for (const k of ["p_write_hash", "p_manage_hash", "p_owner_hash", "p_knock_room", "p_knock_hash"]) hex64(a[k], k.slice(2).replace("_", " "));
@@ -6221,6 +6232,7 @@ function applyFx(msg, f) {
 }
 
 async function handleRowInner(s, row, live) {
+  if (s.dm && !dmGateRow(s, row)) return; // a gated DM: rows that didn't come through hive_post (blocking in the database)
   if (row.room === s.metaRoom) {
     const id = String(row.id);
     if (s.metaSeen.has(id)) return;
@@ -13544,6 +13556,7 @@ const FR_FROM = { everyone: "Everyone", fof: "Friends of friends", servers: "Peo
 const DM = {
   social: null, byUid: new Map(), loading: new Map(), applyQ: Promise.resolve(), ready: false,
   inbox: null, inboxQ: Promise.resolve(), inboxSeen: new Set(), tab: "online", addMsg: null, dirSql: null, timer: 0,
+  blockSql: null, told: new Map(), // setup-block.sql there? (null: not known yet); whom I told I block them, when
 };
 const nowMs = () => Math.round(Date.now() + CLOCK.off);
 const numOk = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
@@ -13556,6 +13569,8 @@ function normPeer(uid, x) {
     uid, n: clean(x.n, 30), ek: EK_RE.test(x.ek || "") ? x.ek : "", pk: typeof x.pk === "string" && x.pk.length === 87 ? x.pk : "", seen: numOk(x.seen),
     st: SOC_ST.has(x.st) ? x.st : "none", at: numOk(x.at), note: clean(x.note, 200), via: x.via === "name" || x.via === "server" ? x.via : "",
     blk: x.blk === true, bat: numOk(x.bat), sec: secretFrom(x.sec) ? x.sec : "", dmo: numOk(x.dmo), dmc: numOk(x.dmc), hello: x.hello === true, lis: x.lis === true,
+    bt: tokOk(x.bt) ? { o: x.bt.o, w: x.bt.w, m: x.bt.m, k: x.bt.k } : null, // my block's DM tokens (blocking in the database)
+    bb: numOk(x.bb), ub: numOk(x.ub), bbE: Number.isInteger(x.bbE) ? x.bbE : null, // they blocked / unblocked me
   };
 }
 function normSocial(o) {
@@ -13575,7 +13590,8 @@ function mergeSocial(a, b) {
     const info = y.seen > x.seen ? y : x, st = y.at > x.at ? y : x, bl = y.bat > x.bat ? y : x;
     out.p[uid] = { ...info, n: info.n || x.n || y.n, ek: info.ek || x.ek || y.ek, pk: info.pk || x.pk || y.pk,
       st: st.st, at: st.at, note: st.note, via: st.via, blk: bl.blk, bat: bl.bat,
-      sec: x.sec || y.sec, dmo: Math.max(x.dmo, y.dmo), dmc: Math.max(x.dmc, y.dmc), hello: x.hello || y.hello, lis: x.lis || y.lis };
+      sec: x.sec || y.sec, dmo: Math.max(x.dmo, y.dmo), dmc: Math.max(x.dmc, y.dmc), hello: x.hello || y.hello, lis: x.lis || y.lis,
+      bt: bl.blk ? bl.bt || x.bt || y.bt : bl.bt, bb: Math.max(x.bb, y.bb), ub: Math.max(x.ub, y.ub), bbE: (x.bb >= y.bb ? x : y).bbE };
   }
   for (const id of new Set([...Object.keys(a.g), ...Object.keys(b.g)])) {
     const x = a.g[id], y = b.g[id];
@@ -13689,8 +13705,115 @@ async function dmRegister(d, sec) {
     });
     store.set(DMREG + d.id, "1");
     return true;
-  } catch (e) { console.error(e); return false; }
+  } catch (e) {
+    if (/already protected/i.test(e.message || "")) { store.set(DMREG + d.id, "1"); return true; } // registered (and maybe locked by a block): gated
+    console.error(e); return false;
+  }
 }
+// --- blocking in the database (1-on-1 DMs). While I block someone, our DM's write, manage, owner and
+// knock tokens in hive_servers are random ones only my devices know (peer.bt, synced in hive-social),
+// and its invites are revoked: the database refuses every row from either of us, and they can't undo
+// it (their derived owner token no longer counts, and registering the id again is refused). Unblocking
+// puts the derived tokens back. My app also drops rows that didn't come through the gate (dmGateRow),
+// so nothing they sent under the plain server id meanwhile shows up later.
+// They are told: {k:"blk"} / {k:"unblk"} in their inbox (signed), and their app sees hive_post refuse
+// them. peer.bb / peer.ub: when they blocked / unblocked me (blocked while bb > ub); bbE: the DM's key
+// version (epoch) then; a newer one means something changed (my next post finds out for sure).
+const blockedBy = (r) => !!r && r.bb > r.ub;
+const tokOk = (t) => !!t && typeof t === "object" && ["o", "w", "m", "k"].every((k) => typeof t[k] === "string" && t[k].length >= 32 && t[k].length <= 64);
+async function dmTokens(sec) {
+  const d = await deriveServer(sec), raw = unb64u(sec);
+  return { d, derived: { o: await hkdfHex(raw, "hive/dm/owner/v1"), w: d.wt0, m: await hkdfHex(raw, "hive/dm/manage/v1"), k: d.knockToken } };
+}
+// setup-block.sql's function (demo: demoServerRpc); not serverRpc, which takes a missing function for a
+// missing setup-servers.sql
+async function blockRpc(fn, args) {
+  if (DEMO) return demoServerRpc(fn, args);
+  let data, error;
+  try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String((e && e.message) || e) }; }
+  if (error) throw Object.assign(new Error(error.message || "Something went wrong."), { code: error.code, hint: error.hint || "" });
+  return data;
+}
+const blockMissing = (e) => !!e && (["PGRST202", "42883"].includes(e.code) || /could not find the function/i.test(e.message || ""));
+// the DM's tokens become t (auth: the owner token in force). setup-block.sql does it in one step and also
+// changes the knock token and revokes invites; without it: hive_server_set_owner + hive_server_rotate
+async function dmSetTokens(pid, auth, t) {
+  const h = { p_write_hash: await sha256hex(t.w), p_manage_hash: await sha256hex(t.m), p_owner_hash: await sha256hex(t.o), p_knock_hash: await sha256hex(t.k) };
+  if (DM.blockSql !== false) {
+    try { const r = await blockRpc("hive_server_set_tokens", { p_server: pid, p_owner: auth, ...h }); DM.blockSql = true; return r; }
+    catch (e) { if (!blockMissing(e)) throw e; DM.blockSql = false; console.warn("setup-block.sql isn't run: blocking leaves the DM's knock room open"); }
+  }
+  await serverRpc("hive_server_set_owner", { p_server: pid, p_owner: auth, p_owner_hash: h.p_owner_hash });
+  const info = await serverRpc("hive_server_info", { p_server: pid });
+  return serverRpc("hive_server_rotate", { p_server: pid, p_auth: t.o, p_epoch: info.epoch + 1, p_write_hash: h.p_write_hash, p_manage_hash: h.p_manage_hash });
+}
+// lock (on) or unlock our DM in the database. false: it can only hide (no setup-servers.sql, or no DM key)
+async function dmDbBlock(r, on) {
+  if (!(await protAvailable())) return false;
+  if (!r.sec) { if (!r.ek) return false; r.sec = await dmSecretFor(r); }
+  const { d, derived } = await dmTokens(r.sec);
+  const tryAuth = async (list, t) => {
+    let err = null;
+    for (const a of list) { try { await dmSetTokens(d.pid, a, t); return; } catch (e) { err = e; if (!/owner/i.test(e.message || "")) throw e; } }
+    throw err;
+  };
+  if (on) {
+    await dmRegister(d, r.sec); // the DM has to be registered (by anyone) before it can be locked
+    try { await tryAuth([derived.o, r.bt.o], r.bt); } // a second try (another device, a retry) holds r.bt already
+    catch (e) { if (blockedBy(r)) return true; throw e; } // they locked it first: it's locked
+    return true;
+  }
+  if (!tokOk(r.bt)) return true;
+  await tryAuth([r.bt.o, derived.o], derived);
+  return true;
+}
+// tell someone I block them (again, at most every 10 minutes, when they try to reach me)
+function blockTell(uid, r, live) {
+  if (!live || !r.ek) return;
+  const t = DM.told.get(uid) || 0;
+  if (Date.now() - t < 600000) return;
+  DM.told.set(uid, Date.now());
+  inboxSend(uid, r.ek, { k: "blk", n: S.name }).catch((e) => console.error(e));
+}
+// what the DM shows me while they block me
+function dmBlockNote(s) {
+  if (!s || !s.dm || s.dm.kind !== "dm") return "";
+  const r = peerOf(s.dm.uid);
+  if (r && r.blk) return `You blocked ${peerName(s.dm.uid)}. Unblock them to send messages here.`;
+  return blockedBy(r) ? `${peerName(s.dm.uid)} blocked you. You can't send messages here.` : "";
+}
+// hive_post refused me in a 1-on-1 DM: its tokens only change when one of us blocks the other
+async function dmRefused(s) {
+  const r = peerOf(s.dm.uid);
+  if (!r || r.blk) return;
+  const fresh = !blockedBy(r);
+  if (fresh) { r.bb = nowMs(); r.bbE = null; socialSave(); }
+  await dmBlockEpoch(s, r);
+  if (fresh) toast(dmBlockNote(s));
+  if (S.current === s.id) renderHead();
+  // what I tried to send stays unsent: no Retry that would post it once they unblock me
+  setTimeout(() => {
+    const box = s.msgs.get(dmChan(s));
+    for (const m of box && box.local ? [...box.local.values()] : []) if (m.state === "failed") dropLocal(s, m);
+  }, 6000);
+}
+// the DM's key version while they block me; a newer one later: they changed something (unblocked)
+async function dmBlockEpoch(s, r) {
+  if (!blockedBy(r) || !s.dm.gate) return;
+  let info;
+  try { info = await serverRpc("hive_server_info", { p_server: s.pid }); } catch (e) { console.error(e); return; }
+  if (!Number.isInteger(info && info.epoch)) return;
+  if (r.bbE == null) { r.bbE = info.epoch; socialSave(); }
+  else if (info.epoch > r.bbE) { r.ub = nowMs(); r.bbE = null; socialSave(); if (S.current === s.id) renderHead(); }
+}
+// handleRowInner's hook: a gated DM only takes rows that came through the gate
+const dmGateRow = (s, row) => !(s.dm.kind === "dm" && s.dm.gate && row.server && row.server !== s.pid);
+function dmBlockRedraw(uid) {
+  const s = dmServerOf(uid);
+  if (s && S.current === s.id) renderHead();
+  homeSoon();
+}
+
 // addServer's hook for DM and group servers (before the settings log is read)
 function dmInit(s, dm) {
   s.dm = dm;
@@ -13711,7 +13834,10 @@ function dmEnsure(r) {
       const gate = await dmRegister(d, r.sec);
       s = await addServer(r.sec, r.n || "Direct message", Date.now(), { dm: { kind: "dm", uid: r.uid, ch: await dmChanId(r.sec), gate } });
       await dmChannel(s);
+      const send = s.conn.send; // refused by the gate: they blocked me (blocking in the database)
+      s.conn.send = async (...a) => { try { return await send(...a); } catch (e) { if (isStale(e)) dmRefused(s).catch((x) => console.error(x)); throw e; } };
     }
+    if (blockedBy(r)) dmBlockEpoch(s, r).catch((e) => console.error(e));
     DM.byUid.set(r.uid, s.id);
     await dmLoad(s);
     return s;
@@ -13774,7 +13900,7 @@ async function dmOpenWith(uid, info = {}) {
   try { s = await dmEnsure(r); } catch (e) { console.error(e); return toast("Couldn't open the conversation: " + e.message); }
   await openServer(s.id, dmChan(s));
   if (!inRoster(s)) await sendMeta(s, { k: "member", name: S.name, ...myProfile(s) }).catch((e) => console.error(e)); // my name and picture there
-  if (!r.hello) { // tells their Hive about it (they may not be my friend, so not listening yet)
+  if (!r.hello && !blockedBy(r)) { // tells their Hive about it (they may not be my friend, so not listening yet)
     try { await inboxSend(uid, r.ek, { k: "dm", n: S.name, ek: ID.ek, rek: r.ek }); r.hello = true; socialSave(); }
     catch (e) { console.error(e); }
   }
@@ -13972,7 +14098,8 @@ async function socialEvent(from, p, live) {
   const was = r.st;
   switch (p.k) {
     case "freq": {
-      if (r.blk || at <= r.at || !(await frAllowed(from, p))) break;
+      if (r.blk) { blockTell(from, r, live); break; }
+      if (at <= r.at || !(await frAllowed(from, p))) break;
       r.at = at;
       if (was === "out" || was === "friend") { r.st = "friend"; inboxSend(from, r.ek, { k: "facc", n: S.name, ek: ID.ek }).catch((e) => console.error(e)); }
       else { r.st = "in"; r.note = clean(p.note, 200); r.via = p.via === "name" ? "name" : "server"; }
@@ -13990,18 +14117,39 @@ async function socialEvent(from, p, live) {
       if (at > r.at && was !== "none") { r.st = "none"; r.at = at; r.note = ""; }
       break;
     case "dm": {
-      if (r.blk || !EK_RE.test(p.ek || "") || !dmAllowed(from)) break;
+      if (r.blk) { blockTell(from, r, live); break; }
+      if (!EK_RE.test(p.ek || "") || !dmAllowed(from)) break;
       if (!r.sec) r.sec = await dmSecretFor(r, typeof p.rek === "string" ? p.rek : null);
       r.lis = true; // listening; it shows in the list with its first message (dmRowOk)
       break;
     }
     case "gdm": {
-      if (r.blk || !secretFrom(p.sec) || !(r.st === "friend" || dmAllowed(from))) break;
+      if (r.blk) { blockTell(from, r, live); break; }
+      if (!secretFrom(p.sec) || !(r.st === "friend" || dmAllowed(from))) break;
       const id = (await deriveServer(p.sec)).id, g = DM.social.g[id];
       if (g && g.at >= at) break;
       DM.social.g[id] = { sec: p.sec, n: clean(p.gn, 60), at, gone: g ? g.gone : 0 };
       if (groupOn(DM.social.g[id]) && !S.servers.has(id)) groupEnsure(id, DM.social.g[id], true).catch((e) => console.error(e));
       if (live) socialNotify(`${peerName(from)} added you to ${clean(p.gn, 60) || "a group"}`, "", () => openServer(id));
+      break;
+    }
+    case "blk": { // they block me (blocking in the database): once per block, however often it arrives
+      if (at <= r.bb) return;
+      const was = blockedBy(r), asked = r.st === "out";
+      r.bb = at; r.bbE = null;
+      if (r.st !== "none") { r.st = "none"; r.at = Math.max(r.at, at); r.note = ""; }
+      if (live && !was && blockedBy(r)) socialNotify(asked ? `${peerName(from)} blocked you: your friend request couldn't be sent` : `${peerName(from)} blocked you`, asked ? "" : "You can't send them messages or friend requests.");
+      const s = dmServerOf(from);
+      if (s) dmBlockEpoch(s, r).catch((e) => console.error(e));
+      dmBlockRedraw(from);
+      break;
+    }
+    case "unblk": {
+      if (at <= r.ub) return;
+      r.ub = at; r.bbE = null;
+      if (r.blk && !tokOk(r.bt)) { r.bt = { o: rand(32), w: rand(32), m: rand(32), k: rand(32) }; dmDbBlock(r, true).catch((e) => console.error(e)); } // I block them too: my own lock now
+      else if (r.blk) dmDbBlock(r, true).catch((e) => console.error(e));
+      dmBlockRedraw(from);
       break;
     }
     default: return;
@@ -14028,6 +14176,7 @@ async function friendAdd(uid, ek, name, via = "server") {
   if (uid === ID.uid) throw new Error("that's you");
   const r = peerOf(uid, true);
   if (r.blk) throw new Error(`you blocked ${name || peerName(uid)}. Unblock them first`);
+  if (blockedBy(r)) throw new Error(`${peerName(uid)} blocked you, so the request can't be sent`);
   if (r.st === "friend") return `You're already friends with ${peerName(uid)}`;
   if (r.st === "in") return friendAccept(uid);
   if (EK_RE.test(ek || "")) r.ek = ek;
@@ -14076,22 +14225,34 @@ async function friendBlock(uid, name) {
   if (!r || r.blk) return;
   await confirmBox({
     title: `Block ${name || peerName(uid)}?`, ok: "Block", fb: { busy: "Blocking…", done: "Blocked", fail: "Not blocked" },
-    text: "Their messages, direct messages and friend requests are hidden, on all your devices (with a Hive account). Being blocked isn't announced, but they stop being your friend.",
+    text: (await protAvailable())
+      ? "They're told, and stop being your friend. The database stops taking anything in your direct messages, from them and from you, until you unblock them. Their friend requests and messages in groups are hidden, on all your devices (with a Hive account)."
+      : "They're told, and stop being your friend. This Hive's database isn't set up for more (setup-servers.sql), so blocking only HIDES them: they could still add messages to your DM, you just never see them.",
     run: async () => {
-      if (r.st !== "none") { r.st = "none"; r.at = nowMs(); inboxSend(uid, r.ek, { k: "fdrop" }).catch((e) => console.error(e)); }
       if (!r.n && name) r.n = clean(name, 30);
+      const prev = { blk: r.blk, bat: r.bat, bt: r.bt };
+      if (!tokOk(r.bt)) r.bt = { o: rand(32), w: rand(32), m: rand(32), k: rand(32) }; // kept first: a retry (or another device) uses the same
       r.blk = true; r.bat = nowMs();
+      socialSave();
+      let db;
+      try { db = await dmDbBlock(r, true); } catch (e) { Object.assign(r, prev); socialSave(); throw e; }
+      if (!db) r.bt = null; // only hidden
+      if (r.st !== "none") { r.st = "none"; r.at = nowMs(); }
       socialSave(); socialApply();
       groupReload(uid);
+      if (r.ek) inboxSend(uid, r.ek, { k: "blk", n: S.name }).catch((e) => console.error(e));
+      return db ? "Blocked" : "Blocked (only hidden)";
     },
   });
 }
-function friendUnblock(uid) {
+async function friendUnblock(uid) {
   const r = peerOf(uid);
   if (!r || !r.blk) return "";
-  r.blk = false; r.bat = nowMs();
+  await dmDbBlock(r, false); // our DM's own tokens again (throws: still blocked, try again)
+  r.blk = false; r.bat = nowMs(); r.bt = null;
   socialSave(); socialApply();
   groupReload(uid);
+  if (r.ek) inboxSend(uid, r.ek, { k: "unblk", n: S.name }).catch((e) => console.error(e));
   return `${peerName(uid)} is unblocked`;
 }
 // the friend part of a menu about someone (member menu, profile card, DM menu)
@@ -14488,6 +14649,7 @@ function dmViewOnce(s, on) {
 // renderHead's hook: Home's header, the friends page or a DM's name; restores the server look outside Home
 function homeHead(s, c) {
   const page = $("homePage"), app = $("app"), btn = $("dmMenuBtn");
+  if ($("dmBlockBanner") && !(s && s.dm)) $("dmBlockBanner").hidden = true;
   const friends = !!S.home && !s;
   if (page) page.hidden = !friends;
   const one = !!(s && s.dm && s.dm.kind === "dm"); // a 1-on-1 DM: no member list (the ⋯ menu has the profile)
@@ -14505,6 +14667,10 @@ function homeHead(s, c) {
   }
   if (!s.dm) return;
   dmHeadText(s);
+  const note = dmBlockNote(s); // blocking in the database
+  let nb = $("dmBlockBanner");
+  if (!nb) { nb = mkEl("div", { id: "dmBlockBanner", class: "banner prot", hidden: true, role: "status" }); $("claimBanner").after(nb); }
+  nb.hidden = !note; nb.textContent = note ? "⛔ " + note : "";
   $("toggleMembers").hidden = one;
   if (one) $("threadsBtn").hidden = true; // room for the name on phones (threads still open from a message)
   const ta = $("text");
@@ -14554,7 +14720,7 @@ function homeDraw() {
 }
 function friendRow(r) {
   const uid = r.uid, name = peerName(uid);
-  const st = r.blk ? "Blocked" : r.st === "in" ? "Incoming friend request" + (r.note ? `: ${r.note}` : "") : r.st === "out" ? "Outgoing friend request" : ST_LABEL[peerStatus(uid)];
+  const st = r.blk ? (r.bt ? "Blocked" : "Blocked (only hidden: this Hive's database can't lock your DM)") : blockedBy(r) ? "Blocked you" : r.st === "in" ? "Incoming friend request" + (r.note ? `: ${r.note}` : "") : r.st === "out" ? "Outgoing friend request" : ST_LABEL[peerStatus(uid)];
   const s = dmServerOf(uid), pres = s && s.members.find((x) => x.s === uid);
   const act = (icon, title, fn, cls = "") => mkEl("button", { type: "button", class: "fr-act" + (cls ? " " + cls : ""), text: icon, title, "aria-label": title, onclick: (e) => { e.stopPropagation(); fn(e); } });
   const acts = mkEl("div", { class: "fr-acts" });
@@ -14643,7 +14809,7 @@ async function socialBoot() {
   setTimeout(() => { socialSync.sync(); dirPublish().catch((e) => console.error(e)); }, 3000);
   setInterval(() => { if (!document.hidden) socialSync.sync(); }, 5 * 60000);
 }
-if (DEMO) window.hiveDm = { DM, S, ID, account, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
+if (DEMO) window.hiveDm = { DM, S, ID, account, blockedBy, dmDbBlock, dmTokens, dmBlockNote, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
   peerStatus, peerName, dmServerOf, dmChan, groupCreate, groupInvite, groupRemove, groupLeave, groupRename, inboxSend, dirPublish, socialSync, peerOf, openHome, homeDraw, quickResults: (q) => quickResults(q),
   createServer: (...a) => createServer(...a), openServer: (...a) => openServer(...a), submitComposer: (...a) => submitComposer(...a), boxFor, cur: () => cur(), rotateKey, dmViewOnce, sendMeta };
 
