@@ -5095,7 +5095,7 @@ function newPostDialog(s, c) {
   const type = chanType(s, c.id), tags = tagsOf(s, c.id), pick = new Set();
   const dlg = mkEl("dialog", { class: "srv-dlg post-dlg", "aria-label": "New post" });
   const title = mkEl("input", { maxLength: THREAD_NAME_MAX, placeholder: "Title", "aria-label": "Title" });
-  const text = mkEl("textarea", { maxLength: MAX_LEN, rows: 5, placeholder: type === "media" ? "Say something about it (optional)" : "What's it about?", "aria-label": "Text" });
+  const text = mkEl("textarea", { maxLength: myMaxLen(s, c.id), rows: 5, placeholder: type === "media" ? "Say something about it (optional)" : "What's it about?", "aria-label": "Text" });
   const file = mkEl("input", { type: "file", multiple: true, accept: type === "media" ? "image/*,video/*" : "", "aria-label": "Files" });
   const chips = mkEl("div", { class: "post-filter" }, tags.map((x) => {
     const b = mkEl("button", { type: "button", class: "post-tag", text: (x.e ? x.e + " " : "") + x.n, "aria-pressed": "false",
@@ -5106,7 +5106,7 @@ function newPostDialog(s, c) {
   const go = mkEl("button", { type: "button", class: "primary", text: "Post", "data-fb": "post-new:" + rand(6) });
   const close = () => { dlg.close(); dlg.remove(); };
   go.onclick = async () => {
-    const name = clean(title.value, THREAD_NAME_MAX), body = text.value.trim().slice(0, MAX_LEN), files = [...file.files];
+    const name = clean(title.value, THREAD_NAME_MAX), body = text.value.trim().slice(0, myMaxLen(s, c.id)), files = [...file.files];
     const fail = (t) => { err.hidden = false; err.textContent = t; };
     if (!name) return fail("Give the post a title.");
     if (type === "media" && !files.some((f) => IMG_TYPES.has(f.type) || VIDEO_TYPES.has(f.type))) return fail("A media post needs a picture or video.");
@@ -13839,12 +13839,13 @@ async function forwardFlow(s, m) {
     if (lost) fw.lost = lost;
     let t = m.t || "";
     if (m.poll) t = "📊 " + m.poll.q + "\n" + m.poll.a.map((x) => "- " + x).join("\n"); // a poll goes as text, without the voting
-    const payload = { k: "msg", t: t.slice(0, MAX_LEN), fw };
+    const lim = myMaxLen(dst, pick.chId), cut = t.length > lim; // long messages stay long where I may send them
+    const payload = { k: "msg", t: t.slice(0, lim), fw };
     if (m.exp) payload.exp = m.exp; // a disappearing message's copy disappears with it
     if (files.length) payload.f = files;
     if (!payload.t.trim() && !files.length) payload.t = "(the attachments couldn't be forwarded)";
     await sendEvent(dst, pick.chId, payload);
-    toast(`Forwarded to ${dst !== s ? dst.name + " › " : ""}#${dstChan.name}` + (lost ? ` (${lost} attachment${lost > 1 ? "s" : ""} couldn't be copied)` : ""));
+    toast(`Forwarded to ${dst !== s ? dst.name + " › " : ""}#${dstChan.name}` + (lost ? ` (${lost} attachment${lost > 1 ? "s" : ""} couldn't be copied)` : "") + (cut ? ` (cut to ${lim.toLocaleString("en")} characters)` : ""));
   } catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not forwarded")); }
 }
 
