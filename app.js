@@ -8842,15 +8842,17 @@ async function editName() {
 
 async function createFlow() {
   if (!(await ensureName())) return;
-  // protected (recommended) when this Hive's database has setup-servers.sql
+  // always protected when this Hive's database has setup-servers.sql. The choice is hidden: only
+  // localStorage["hive-allow-unprotected"] = "1" (set by hand in the browser console) shows the tick box
   const prot = await protAvailable();
+  const choose = prot && localStorage.getItem("hive-allow-unprotected") === "1";
   const r = await ask({ title: "Name your server", value: `${S.name}'s server`, ok: "Create",
     hint: prot ? "" : "Protected servers (invites that expire, real kicks and bans) need setup-servers.sql in the database first.",
-    check: prot ? "Protected (recommended): invites that expire or can be revoked, real kicks and bans" : null, checked: prot });
+    check: choose ? "Protected (recommended): invites that expire or can be revoked, real kicks and bans" : null, checked: true });
   if (r === null) return;
   const n = typeof r === "string" ? r : r.value;
   if (!n || !clean(n, 60)) return;
-  try { await createServer(clean(n, 60), prot && typeof r === "object" && r.checked); }
+  try { await createServer(clean(n, 60), prot && (!choose || (typeof r === "object" && r.checked))); }
   catch (e) { console.error(e); toast(e.code === "setup" ? e.message : fbText(e, "Server not created")); }
 }
 async function joinFlow() {
