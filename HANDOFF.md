@@ -14,6 +14,31 @@ in the history). If the work PC still has an export locally, it is only there.
   `setup.sql`, `setup-storage.sql`, `setup-accounts.sql`, `setup-hardening.sql`,
   `setup-accounts-v2.sql`, `setup-servers.sql`. Nothing new to run.
 
+## 6 Nov 2026, home PC (pushed, live as `f584f52`)
+
+On top of the other PC's `4c29b2c`, demo-tested, `node mcp/test.mjs --offline` 147/147:
+- **Owner token after ownership changes (protected servers):** after an automatic handover or a
+  rekey, the owner wraps `o` (+ current `k`/`m`) to its own account identity's ECDH key
+  (`ownerKeyToMe`), so the account's other devices can delete/transfer. After a manual transfer
+  the NEW owner renews the owner token (`ownerTokenRenew`, `hive_server_set_owner`) and rotates
+  the key when the ex-owner still holds this version's manage token without being a moderator
+  (`ownerTakeover` in `protTick`; `g.oFrom`, `g.exOwner`). Whoever makes a token knows it, so
+  only the new owner can make the old one's tokens dead. `protTransfer` keeps the new token until
+  the owner event is in (retry-safe). `rekeyState` no longer copies the old ECDH key into the
+  moved roster entry (no grants to a key only one device can open).
+- **Long messages:** `P.LONG_MESSAGES = 1 << 17` ("Send long messages", 10,000 chars; owner and
+  admins have it). Everyone in a DM or group DM gets 10,000. Rows over 12,000 chars are deflated
+  before encryption (0x00 prefix; plain channels: `t: {z}`), inflate capped at 256 KB, older apps
+  skip them. The receiver cuts each message to what its signed sender was allowed at that row.
+  Composer counter from 90%, Show more/less, drafts 10k, forum/media posts and forwarding too
+  (a cut forward says so). MCP and claude-channel read compressed rows.
+- **Forwarding into DMs and group DMs**; a forward out of a DM says "a direct message" (`fw.dm`).
+- **Blocked people's messages** fold into one "🚫 N blocked messages · Show" line per run in
+  servers and groups, re-rendered when the block list changes (`appendMessage`, `DM.blkSig`).
+- The home PC's own friends/DMs (inbox design) and the old `feedback`/`longmsg` merges were NOT
+  used, since this main already had friends/DMs and feedback. They're kept locally in branch
+  `backup-local-main-1105` (not pushed).
+
 ## What this session shipped (all in `main`)
 
 - **Themes and backgrounds:** `theme.js` (new, loaded in `<head>` so the theme is set before
@@ -257,8 +282,8 @@ app.js (before "Hive resets"), plus one-line hooks marked "(clearing a channel)"
 
 | Branch | What | State |
 |---|---|---|
-| `feedback` | One "Saving… → ✓ Saved / red error" pattern on every save button | see `HANDOFF-feedback.md` on that branch |
-| `longmsg` | "Send long messages" permission (10,000 chars, deflate before encryption) | WIP, see `HANDOFF-longmsg.md` on that branch. **Bit clash:** it uses `P.LONG_MESSAGES = 1 << 16`, but `main` now has `P.VIEW_CHANNEL = 1 << 16` (private channels). Move LONG_MESSAGES to `1 << 17` (and widen `P_ALL`) when you finish it; roles saved by main never had bit 17 set, so nothing needs migrating. |
+| `feedback` | One "Saving… → ✓ Saved / red error" pattern on every save button | merged into main |
+| `longmsg` | "Send long messages" permission | done: ported onto main as bit 17 (6 Nov), live |
 | `disappear` | Disappearing messages (channel timer, per message, DB sweep, MCP) | done and demo-tested, not merged; needs `setup-disappearing.sql` run first, see `HANDOFF-disappear.md` |
 
 Both branch off the morning's `main`. `app.js` changed a lot since (about 900 lines), so rebase
@@ -267,7 +292,7 @@ merge, deploy with `node tools/deploy.mjs`.
 
 ## Next on Ivo's list
 
-1. Finish/merge `feedback` and `longmsg`.
+1. ~~Finish/merge `feedback` and `longmsg`.~~ Done (6 Nov).
 2. **Admin tools** (Ivo wants real management/moderation power over accounts): admin-only
    database functions (delete or lock an account, sign out its sessions, list accounts) gated by
    an admin token whose hash is in the database, plus an admin page. Also a user-facing
@@ -287,7 +312,7 @@ merge, deploy with `node tools/deploy.mjs`.
   19:06 UTC (a device that still had the server open re-posted its profile), and its folder in
   Storage → hive is still there. Leave the server on every device first, then delete again.
   The other, small server is untouched.
-- **Ownership handover not given to the protected-server owner token:** after an automatic
+- **(Fixed 6 Nov, see above.)** **Ownership handover not given to the protected-server owner token:** after an automatic
   handover on a protected server, the new owner's other devices lack `s.ks.o` (delete server /
   transfer again fail there). The rekey path has the same gap. Fix: follow the owner event with
   a non-rotating `keys` event wrapping `o` to the new identity's ECDH key.
