@@ -14797,16 +14797,6 @@ function usSocialPrivacy(el) {
     usHr());
 }
 
-// on every load: a toast for everyone who blocks me (the live "blk" notification is once per block,
-// the banner in the DM stays while it lasts)
-function blockedReminder() {
-  const by = Object.keys(DM.social.p || {}).filter((u) => blockedBy(DM.social.p[u]));
-  if (!by.length) return;
-  const names = by.map((u) => peerName(u));
-  toast(names.length === 1 ? `${names[0]} blocked you. You can't send them messages or friend requests.`
-    : `${names.length} people blocked you (${names.slice(0, 3).join(", ")}${names.length > 3 ? ", …" : ""}). You can't send them messages or friend requests.`);
-}
-
 // --- boot: after the saved servers. The DMs and groups, my inbox, the account's copy, the directory
 async function socialBoot() {
   if (!ID.ek) return;
@@ -14815,7 +14805,6 @@ async function socialBoot() {
   const home = $("homeBtn");
   if (home) home.onclick = () => openHome();
   await socialApply();
-  blockedReminder();
   inboxStart().catch((e) => console.error(e));
   setTimeout(() => { socialSync.sync(); dirPublish().catch((e) => console.error(e)); }, 3000);
   setInterval(() => { if (!document.hidden) socialSync.sync(); }, 5 * 60000);
