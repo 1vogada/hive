@@ -35,6 +35,16 @@ On top of the other PC's `4c29b2c`, demo-tested, `node mcp/test.mjs --offline` 1
 - **Forwarding into DMs and group DMs**; a forward out of a DM says "a direct message" (`fw.dm`).
 - **Blocked people's messages** fold into one "🚫 N blocked messages · Show" line per run in
   servers and groups, re-rendered when the block list changes (`appendMessage`, `DM.blkSig`).
+- **Later on 6 Nov (second batch):** setup wizard picks any theme preset; "Remind me…" on messages
+  (kept with saved messages as `rem`/`remFired`, fires only while Hive is open, toast with Jump);
+  channel menu → "Export messages…" (.txt/.json, decrypted; view-once, disappearing and threads
+  left out); **voice messages** (🎤 in the composer, MediaRecorder opus/webm or mp4, encrypted
+  attachment with `voice: {d, w[64]}`, player with waveform/seek/speed, never autoplays);
+  **custom server emoji** (Server settings → Emoji, `P.MANAGE_EMOJI = 1 << 18`, `P_ALL = (1 << 19) - 1`,
+  gov events `emoji` / `emoji-delete`, token `<:name:id>`, only this server's ids render).
+  **Bug fixed:** `normImg` had `/^(ed{1,6}:)?…/` instead of `e\d{1,6}:`, so every picture in a
+  protected server after key version 0 was refused (server icons, profile pictures, banners) since
+  4 Nov. Existing settings rows replay fine with the fix, nothing to re-upload.
 - The home PC's own friends/DMs (inbox design) and the old `feedback`/`longmsg` merges were NOT
   used, since this main already had friends/DMs and feedback. They're kept locally in branch
   `backup-local-main-1105` (not pushed).
