@@ -2733,7 +2733,7 @@ function composerBlock(s, c) {
 // slowmode: one message per N seconds per person in the channel (Manage messages / Manage channels
 // are exempt). Kept by honest clients only: the composer counts down and won't send before.
 const fmtSlow = (sec) => (sec >= 3600 ? sec / 3600 + "h" : sec >= 60 ? sec / 60 + "m" : sec + "s");
-const slowExempt = (s, chId) => !s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId) || iCan(s, P.MANAGE_CHANNELS, chId);
+const slowExempt = (s, chId) => slowExemptAt(s.g, s.me, chId); // (exempt roles too: channel features)
 const lastSent = new Map(); // channel id -> when I last sent there (this tab)
 function slowLeft(s, chId) {
   const c = chanOf(s.g, chId);
@@ -4154,22 +4154,66 @@ function chanPrivate(g, chId) {
   return !(p & P.VIEW_CHANNEL) || !!(c && c.minRole);
 }
 // channel-settings fields of the channel features: what's wrong with them (null: fine)
+//   minRole: rid | null     private channels, above
+//   tslow: seconds          slowmode of the channel's threads (SLOW_STEPS)
+//   sx: [rid]               roles exempt from the channel's slowmodes (besides Manage messages / channels)
 function chanExtraWhy(s, g, actor, m) {
   if ("minRole" in m) {
     if (m.minRole !== null && (typeof m.minRole !== "string" || m.minRole === "everyone" || !g.roles.has(m.minRole))) return "bad minimum role";
     if (m.minRole && actor !== g.owner && rolePos(g, m.minRole) > topPos(g, actor)) return "minimum role is above theirs";
   }
+  if ("tslow" in m && !SLOW_STEPS.includes(m.tslow)) return "bad thread slowmode";
+  if ("sx" in m && (!Array.isArray(m.sx) || m.sx.length > 25 || m.sx.some((r) => typeof r !== "string" || r === "everyone" || !g.roles.has(r)))) return "bad exempt roles";
   return null;
 }
 // ...and how they change the channel (g.chans entry)
 function chanExtraPatch(m, patch) {
   if ("minRole" in m) patch.minRole = m.minRole || null;
+  if ("tslow" in m) patch.tslow = m.tslow;
+  if ("sx" in m) patch.sx = [...new Set(m.sx)];
 }
 // ...and the audit log's words for them
 function chanExtraDesc(s, m) {
   const out = [], role = (rid) => (s.g.roles.get(rid) || {}).name || "a role";
   if ("minRole" in m) out.push(m.minRole ? `only ${role(m.minRole)} and above can see it` : "no minimum role");
+  if ("tslow" in m) out.push(m.tslow ? `thread slowmode ${fmtSlow(m.tslow)}` : "thread slowmode off");
+  if ("sx" in m) out.push(Array.isArray(m.sx) && m.sx.length ? `slowmode exempt: ${m.sx.map(role).join(", ")}` : "no roles exempt from slowmode");
   return out;
+}
+
+// --- slowmode: who's exempt, threads, and the receivers' side
+// exempt: no owner yet, the owner, Manage messages or Manage channels there, or one of the channel's exempt roles
+function slowExemptAt(a, uid, chId) {
+  if (!a.secured || uid === a.owner) return true;
+  if (permsIn(a, uid, chId) & (P.MANAGE_MESSAGES | P.MANAGE_CHANNELS)) return true;
+  const c = chanOf(a, chId), sx = c && c.sx;
+  return !!(sx && sx.length && (a.memberRoles.get(uid) || []).some((r) => sx.includes(r)));
+}
+const SLOW_GRACE = 2000; // ms: clocks and the trip to the database
+// a message (row) that came sooner after the same sender's previous one in this box than the slowmode
+// as of that row allows (row times): every app drops it. thread: the channel's thread slowmode
+function slowDrop(s, box, row, uid, chId, thread) {
+  const a = authAt(s, Number(row.id)), c = chanOf(a, chId), sl = c ? (thread ? c.tslow : c.slow) || 0 : 0;
+  if (!sl || !uid || !a.secured || slowExemptAt(a, uid, chId)) return false;
+  const at = Date.parse(row.created_at);
+  for (let i = box.rows.length - 1; i >= 0; i--) {
+    const m = box.rows[i];
+    if (m.local || m.s !== uid || m.id === String(row.id)) continue;
+    const t = Date.parse(m.at);
+    if (t > at) continue;
+    return at - t < sl * 1000 - SLOW_GRACE;
+  }
+  return false;
+}
+// the thread composer's wait (like slowLeft)
+const lastSentThread = new Map(); // thread id -> when I last sent there (this tab)
+function threadSlowLeft(s, t) {
+  const c = chanOf(s.g, t.chId);
+  if (!c || !c.tslow || slowExemptAt(s.g, s.me, t.chId)) return 0;
+  let last = lastSentThread.get(t.id) || 0;
+  const r = t.box.rows;
+  for (let i = r.length - 1; i >= 0; i--) if (r[i].s === s.me) { last = Math.max(last, r[i].local ? Date.parse(r[i].at) : Date.parse(r[i].at) - CLOCK.off); break; }
+  return Math.max(0, last + c.tslow * 1000 - Date.now());
 }
 
 // --- the channel keys (protected servers)
@@ -4418,7 +4462,7 @@ function ckNote(s, c) {
   } })));
   return box;
 }
-if (DEMO) window.hiveChan = { canSee, chanPrivate, ckCur, ckOf, ckAt, ckDue, ckAllowed, ckRotate, ckTick, chanLayer, layerOf, openRow, saveAccess: (...a) => saveAccess(...a), createInvite, setMemberRole: (...a) => setMemberRole(...a), openChannel, sendEvent, boxFor, P };
+if (DEMO) window.hiveChan = { canSee, chanPrivate, ckCur, ckOf, ckAt, ckDue, ckAllowed, ckRotate, ckTick, chanLayer, layerOf, openRow, saveAccess: (...a) => saveAccess(...a), createInvite, setMemberRole: (...a) => setMemberRole(...a), openChannel, sendEvent, boxFor, P, sendThreadEvent: (...a) => sendThreadEvent(...a), openThread: (...a) => openThread(...a), slowExemptAt };
 // Save in the Access tab: roles first (and me, when none of my roles can see it), then @everyone, so
 // whoever makes a channel private doesn't lock themselves out; then the minimum role
 async function saveAccess(s, c, priv, roleSet, minRole) {
@@ -4450,6 +4494,48 @@ async function saveAccess(s, c, priv, roleSet, minRole) {
   } catch (e) { console.error(e); toast("Couldn't save"); }
   renderChannelSettings();
 }
+
+// --- Channel settings → Options: the channel features' channel-settings fields, one Save for all
+CH_TABS.push({ id: "options", label: "Options", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured });
+function chOptionsTab(s, el, c) {
+  const g = s.g, cs = chanOf(g, c.id) || {}, manage = iCan(s, P.MANAGE_CHANNELS, c.id);
+  const fields = []; // {key, cur, get}: what Save compares and sends
+  const field = (key, cur, get) => fields.push({ key, cur, get });
+  const sel = (label, opts, value) => { const x = mkEl("select", { disabled: !manage, "aria-label": label }, opts.map(([v, t]) => mkEl("option", { value: String(v), text: t }))); x.value = String(value); return x; };
+  const cards = [];
+  // slowmode extras
+  const slowOpts = SLOW_STEPS.map((v) => [v, v ? fmtSlow(v) : "Off"]);
+  const tslow = sel("Thread slowmode", slowOpts, cs.tslow || 0);
+  field("tslow", cs.tslow || 0, () => Number(tslow.value));
+  const sxBoxes = mkEl("div", { class: "perm-list" });
+  const sxNow = new Set(cs.sx || []);
+  for (const rid of g.roleOrder) {
+    const r = g.roles.get(rid), cb = mkEl("input", { type: "checkbox", checked: sxNow.has(rid), disabled: !manage, "data-rid": rid, "aria-label": r.name });
+    sxBoxes.append(mkEl("label", { class: "perm" }, mkEl("span", { class: "role-line" }, mkEl("i", { class: "dot", style: `background:${r.color || "var(--muted)"}` }), mkEl("b", { text: r.name })), cb));
+  }
+  field("sx", [...sxNow].filter((r) => g.roles.has(r)).sort(), () => [...sxBoxes.querySelectorAll("input:checked")].map((x) => x.dataset.rid).sort());
+  cards.push(srvCard("🐢 Slowmode",
+    mkEl("p", { class: "muted small", text: `This channel: ${cs.slow ? fmtSlow(cs.slow) : "off"} (Overview). Every Hive drops messages sent faster than the slowmode from people who aren't exempt.` }),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Slowmode in its threads" }), tslow),
+    mkEl("h4", { text: "Roles that are exempt" }), g.roleOrder.length ? sxBoxes : mkEl("p", { class: "muted small", text: "No roles yet." }),
+    mkEl("p", { class: "muted small", text: "People with Manage messages or Manage channels are always exempt." })));
+  chOptionCards(s, c, cs, manage, field, sel, cards); // the other options (types, NSFW, archive, …)
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", onclick: async () => {
+    const patch = {};
+    for (const f of fields) { const v = f.get(); if (canon(v) !== canon(f.cur)) patch[f.key] = v; }
+    if (!Object.keys(patch).length) return toast("Nothing changed");
+    try {
+      await sendMeta(s, { k: "channel-settings", id: c.id, ...patch });
+      const now = chanOf(s.g, c.id) || {};
+      const ok = Object.keys(patch).every((k) => canon(now[k] ?? null) === canon(Array.isArray(patch[k]) ? [...new Set(patch[k])] : patch[k] ?? null));
+      toast(ok ? "Saved" : "Not allowed: that change was ignored");
+    } catch (e) { console.error(e); toast("Couldn't save"); }
+    renderChannelSettings();
+  } });
+  el.append(...cards, manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." }));
+}
+// more Options cards (filled in below)
+function chOptionCards(s, c, cs, manage, field, sel, cards) {}
 
 // Overview: protected or not, and the way there
 function protCard(s) {
@@ -5507,6 +5593,7 @@ async function handleRowInner(s, row, live) {
       im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
     };
     govMsg(s, msg, gate);
+    if (gate.ok && gate.sec && slowDrop(s, box, row, msg.s, chId, false)) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (adoptLocal(s, box, msg, p.cn)) return; // my own message that was already showing as "sending"
     insertSorted(box.rows, msg);
@@ -8174,6 +8261,7 @@ async function handleThreadRow(s, t, row, live) {
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
     };
     govMsg(s, msg, gate);
+    if (gate.ok && gate.sec && slowDrop(s, box, row, msg.s, t.chId, true)) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the thread slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
     // my own optimistic copy gets swapped in place; the bar under the parent still needs the new count
@@ -8356,6 +8444,9 @@ async function submitThread(text) {
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
   else if (IMPORTANT_RE.test(text)) { payload.t = text.replace(IMPORTANT_RE, "").trim(); payload.im = true; }
   if (!payload.t && !T.attach.length) return;
+  const wait = threadSlowLeft(s, t); // the channel's thread slowmode
+  if (wait) throw quietError(`Slowmode: you can send again in ${fmtLeft(wait)}`);
+  lastSentThread.set(t.id, Date.now());
   if (st && st.mode === "reply") payload.re = st.id;
   const files = T.attach.splice(0);
   for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
@@ -8524,7 +8615,8 @@ function renderThreadHead() {
   $("tClosed").hidden = canPost;
   $("tReopen").hidden = !(t.closed && mayClose);
   $("threadPlain").hidden = !(c && c.plain);
-  $("tText").placeholder = "Message this thread";
+  const ts = c && s.g && s.g.secured ? (chanOf(s.g, c.id) || {}).tslow : 0; // the channel's thread slowmode
+  $("tText").placeholder = ts ? `Message this thread · 🐢 slowmode ${fmtSlow(ts)}${slowExemptAt(s.g, s.me, c.id) ? " (you're exempt)" : ""}` : "Message this thread";
 }
 function renderThread({ keep = false } = {}) {
   const t = curThread();
@@ -8673,8 +8765,8 @@ function wireThreads() {
     if (T.attach.length && !editing) btn.classList.add("busy");
     try { await submitThread(text); ta.value = ""; grow(); ta.closest(".input-box").classList.remove("silent", "important"); }
     catch (err) {
-      console.error(err);
-      toast(err.message === "closed" ? "This thread is closed" : /upload|set up/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
+      if (!err.quiet) console.error(err);
+      toast(err.message === "closed" ? "This thread is closed" : err.quiet || /upload|set up/i.test(err.message || "") ? err.message : "Couldn't send, check your connection");
     }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); if (!$("tComposer").hidden) ta.focus(); }
   };
