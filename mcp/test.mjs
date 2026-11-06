@@ -12,6 +12,8 @@
 //    with app.js's unseal and checks their signatures with app.js's verifyRow. Includes an owned server
 //    (signed genesis by the app's identity) with forged, replayed, stale and unsigned events, and
 //    tools/claude-channel.mjs pointed at the same fake.
+// 2b. Hive reset: hive_reset_info on the fake (missing, epoch 0, then resets 1 and 2) -> the MCP server drops
+//    its configured servers once, keeps its identity, says so once in hive_list_servers; claude-channel too.
 // 3. Real endpoint, read-only: a freshly generated secret (a server nobody has used) -> no rows, no writes.
 
 import { spawn, execFile } from "node:child_process";
@@ -47,8 +49,8 @@ function loadAppFunctions() {
     "const enc = new TextEncoder(); const dec = new TextDecoder(); const MAX_FILES = 10;",
     // the app keeps its identity in localStorage; here it lives in memory only
     "const store = { json: (k, d = null) => d, get: () => null, set() {}, del() {} };",
-    // encryptFile's helpers for protected servers and private channels: a legacy server, no channel key
-    "const gated = () => false, curEpoch = () => 0, epochKey = async (s) => s.key, chanLayer = () => null, ckKey = async () => null;",
+    // encryptFile / decryptFile know protected servers' key versions and private channels' keys; the test servers are legacy ones (version 0)
+    "const gated = () => false, curEpoch = () => 0, epochKey = async (s) => s.key, layerOf = (iv) => ({ L: 0, iv: String(iv || '') }), chanLayer = () => null, ckKey = async () => null, ckVerKey = async () => null;",
     between("function b64u(bytes)", "const rand ="),
     between("const rand =", "// ?demo="),
     between("function clean(s, max)", "function channelSlug"),
@@ -164,7 +166,7 @@ const KEY = "test-publishable-key";
 // skew: the fake database's clock runs 25 minutes ahead of this machine (in created_at and the Date
 // header), so signed events only land inside the app's 10-minute window when the clock correction works
 const SKEW = 25 * 60e3;
-const db = { rows: [], files: new Map(), inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW };
+const db = { reset: null, rows: [], files: new Map(), inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW, expiresCol: true };
 function stamp() {
   db.lastMs = Math.max(Date.now() + db.skew, db.lastMs + 1);
   return isoAt(db.lastMs);
@@ -182,17 +184,27 @@ const mock = createServer(async (req, res) => {
     const f = db.files.get(u.pathname.slice("/storage/v1/object/public/hive/".length));
     return f ? send(200, f, "application/octet-stream") : send(404, { error: "not found" });
   }
+  // setup-reset.sql's function; db.reset = null plays a database without it (PostgREST's 404)
+  if (u.pathname === "/rest/v1/rpc/hive_reset_info" && req.method === "POST" && req.headers.apikey === KEY)
+    return db.reset ? send(200, db.reset) : send(404, { code: "PGRST202", message: "Could not find the function public.hive_reset_info without parameters in the schema cache" });
   if (u.pathname !== "/rest/v1/messages") return send(404, { message: "no route" });
   if (req.headers.apikey !== KEY) return send(401, { message: "bad key" });
   if (req.method === "POST") {
     let raw = "";
     for await (const c of req) raw += c;
     const b = JSON.parse(raw);
+    // expires_at: setup-disappearing.sql (db.expiresCol false: not run, like PostgREST without the column)
+    if ("expires_at" in b) {
+      if (!db.expiresCol) return send(400, { code: "PGRST204", message: "Could not find the 'expires_at' column of 'messages' in the schema cache" });
+      const x = Date.parse(b.expires_at), now = Date.now() + db.skew;
+      if (!(x > now && x <= now + 30 * 86400e3 + 300e3)) return send(400, { code: "P0001", message: "A disappearing message must expire in the future and at most 30 days from now.", hint: "hive-expiry" });
+    }
     // same checks as setup.sql
-    if (!/^[0-9a-f]{64}$/.test(b.server) || !/^[0-9a-f]{64}$/.test(b.room) || !(b.iv.length >= 8 && b.iv.length <= 32) || !(b.ct.length >= 1 && b.ct.length <= 12000) || Object.keys(b).sort().join() !== "ct,iv,room,server")
+    if (!/^[0-9a-f]{64}$/.test(b.server) || !/^[0-9a-f]{64}$/.test(b.room) || !(b.iv.length >= 8 && b.iv.length <= 32) || !(b.ct.length >= 1 && b.ct.length <= 12000) || Object.keys(b).filter((k) => k !== "expires_at").sort().join() !== "ct,iv,room,server")
       return send(400, { message: "check constraint" });
     db.inserts.push(b);
     const row = addRow(b);
+    if (b.expires_at) row.expires_at = b.expires_at;
     db.insertRows.push(row);
     return send(201, req.headers.prefer === "return=representation" ? [row] : "");
   }
@@ -534,6 +546,56 @@ try {
   check("owned delete applies", !r.data?.messages?.some((m) => m.id === oSent) && r.data?.messages?.length === 3, r.text);
   check("one roster entry per server", db.inserts.filter((x) => x.room === O.metaRoom).length === 1);
 
+  // ---- disappearing messages: exp in the signed payload, the channel timer, expires_at ----
+  const DB_NOW = () => Date.now() + db.skew;
+  await ometa({ k: "channel-settings", id: "lobbyChan001", ttl: 3600 });
+  await ometa({ k: "channel-settings", id: "botsChan0001", ttl: 300 }, { signed: false }); // unsigned: ignored
+  const goneMsg = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "GONE already", exp: DB_NOW() - 1000 }));
+  await seal(lobby, await ivoSays(lobby, { k: "react", ref: String(goneMsg.id), e: "🔥", on: true, exp: DB_NOW() - 1000 }));
+  const liveExp = DB_NOW() + 600e3;
+  const liveMsg = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "still here for a bit", exp: liveExp }));
+  const oldTimed = await seal(lobby, { k: "msg", t: "OLD timed-out", n: "Old", s: "oldSender01" }); // an old app, no exp ...
+  oldTimed.created_at = isoAt(DB_NOW() - 2 * 3600e3); // ... posted 2 h ago in a channel with a 1 h timer
+  await new Promise((ok) => setTimeout(ok, 2100)); // the MCP re-reads the settings log at most every 2 s
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
+  const lv = r.data?.messages?.find((m) => m.id === String(liveMsg.id));
+  check("disappearing: an expired message (and its reaction) and an old app's message past the channel timer aren't returned", !/GONE already|OLD timed-out|🔥/.test(r.text) && !!lv, r.text);
+  check("disappearing: a live one carries disappears_at (its exp)", lv?.disappears_at === new Date(liveExp).toISOString(), lv);
+  n1 = db.inserts.length;
+  r = await mcp.call("hive_react", { server: "Owned Hive", channel: "lobby", message_id: String(goneMsg.id), emoji: "👍" });
+  check("disappearing: reacting to a message that disappeared is refused, nothing written", r.isError === true && /disappeared/.test(r.text) && db.inserts.length === n1, r.text);
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "timed by the channel" });
+  body = await openInsert(lastInsert());
+  check("send in a timed channel: exp = now + 1 h in the signed payload, expires_at on the row", !r.isError && Math.abs(body.exp - (DB_NOW() + 3600e3)) < 15000
+    && Date.parse(lastInsert().expires_at) === body.exp && r.data.disappears_at === new Date(body.exp).toISOString() && !r.data.note && (await app.verifyRow(ov, db.insertRows.at(-1), body)).ok === true, [r.text, body]);
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "five minutes", disappear_after_seconds: 300, reply_to: String(liveMsg.id) });
+  const five = await openInsert(lastInsert()), fiveId = r.data?.id;
+  check("disappear_after_seconds shorter than the channel timer wins; a reply carries rex", !r.isError && Math.abs(five.exp - (DB_NOW() + 300e3)) < 15000
+    && Date.parse(lastInsert().expires_at) === five.exp && five.rex === liveExp && five.re === String(liveMsg.id), [r.text, five]);
+  r = await mcp.call("hive_edit", { server: "Owned Hive", channel: "lobby", message_id: fiveId, text: "five minutes (edited)" });
+  body = await openInsert(lastInsert());
+  check("an edit keeps the message's expiry (payload and row)", !r.isError && body.k === "edit" && body.exp === five.exp && lastInsert().expires_at === new Date(five.exp).toISOString(), body);
+  r = await mcp.call("hive_react", { server: "Owned Hive", channel: "lobby", message_id: String(liveMsg.id), emoji: "🎉" });
+  body = await openInsert(lastInsert());
+  check("a reaction gets the message's expiry", !r.isError && body.k === "react" && body.exp === liveExp && Date.parse(lastInsert().expires_at) === liveExp, body);
+  n1 = db.inserts.length;
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "too short", disappear_after_seconds: 5 });
+  check("disappear_after_seconds below 60 -> isError, nothing written", r.isError === true && db.inserts.length === n1, r.text);
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "no timer here" });
+  check("an unsigned timer is ignored: no exp, no expires_at", !r.isError && !("exp" in JSON.parse(lastInsert().ct)) && !("expires_at" in lastInsert()) && !r.data.disappears_at, lastInsert());
+  setTimeout(async () => {
+    await seal(lobby, await ivoSays(lobby, { k: "msg", t: "EXPIRED on arrival", exp: DB_NOW() - 5 }));
+    await seal(lobby, await ivoSays(lobby, { k: "msg", t: "fresh one" }));
+  }, 300);
+  r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "lobby", timeout_seconds: 5 });
+  check("hive_wait_for_messages skips expired messages", r.data?.messages?.length === 1 && r.data.messages[0].text === "fresh one" && !!r.data.messages[0].disappears_at, r.text);
+  db.expiresCol = false; // setup-disappearing.sql not run
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "no sql yet", disappear_after_seconds: 120 });
+  const nb = JSON.parse(lastInsert().ct);
+  check("without setup-disappearing.sql: sent without expires_at, exp still in the signed payload, a note says so", !r.isError && !("expires_at" in lastInsert())
+    && Math.abs(nb.exp - (DB_NOW() + 120e3)) < 15000 && /setup-disappearing/.test(r.data?.note || "") && (await app.verifyRow(ov, db.insertRows.at(-1), nb)).ok === true, r.text);
+  db.expiresCol = true;
+
   check("stdout carried only JSON-RPC", mcp.badStdout.length === 0, mcp.badStdout);
   check("secrets and the private key never logged to stderr", !mcp.stderr.includes(SECRET) && !mcp.stderr.includes(other) && !mcp.stderr.includes(OSECRET) && !mcp.stderr.includes(ident.priv.d), mcp.stderr);
   check("every insert passes the table's checks and decrypts", (await Promise.all(db.inserts.map(openInsert))).every((b) => b && b.s === ME));
@@ -564,6 +626,44 @@ try {
   cp = JSON.parse(lastInsert().ct); cv = await app.verifyRow(verState(D.id), db.insertRows.at(-1), cp);
   const chanId = existsSync(chanCfg) && JSON.parse(readFileSync(chanCfg, "utf8")).identity;
   check("claude-channel without an MCP identity: makes its own file, signs with it", c.code === 0 && cv.ok && chanId && cv.uid === (await uidOfJwk(chanId.pub)) && cv.uid !== ME && !existsSync(noMcp), [c.out, cv]);
+  // ---- 2b. a Hive reset: the configured servers go (once), the identity stays, hive_list_servers says so once ----
+  section("2b. Hive reset");
+  const rCfg = join(tmp, "reset.json"), link = "https://1vogada.github.io/hive/#" + SECRET;
+  const readCfg = () => JSON.parse(readFileSync(rCfg, "utf8"));
+  writeFileSync(rCfg, JSON.stringify({ name: "Claude", servers: [link], identity: ident }));
+  const fresh = async (fn) => {
+    const p = startMcp({ HIVE_MCP_CONFIG: rCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY });
+    try { await p.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} }); p.write({ jsonrpc: "2.0", method: "notifications/initialized" }); return await fn(p); }
+    finally { await p.stop(); }
+  };
+  let rr = await fresh((p) => p.call("hive_list_servers"));
+  check("no hive_reset_info (setup-reset.sql not run): servers kept, nothing written", rr.data?.servers?.length === 1 && !rr.data.reset && !("resetEpoch" in readCfg()), rr.text);
+  db.reset = { epoch: 0, at: null, note: null, scope: "all" };
+  rr = await fresh((p) => p.call("hive_list_servers"));
+  check("epoch 0 (never reset): servers kept, nothing written", rr.data?.servers?.length === 1 && !rr.data.reset && !("resetEpoch" in readCfg()), rr.text);
+  db.reset = { epoch: 1, at: "2026-11-06T09:30:00.123+00:00", note: "Fresh start.", scope: "all" };
+  let rr2;
+  rr = await fresh(async (p) => { const a = await p.call("hive_list_servers"); rr2 = await p.call("hive_list_servers"); return a; });
+  let rc = readCfg();
+  check("reset #1: hive_list_servers says so (date, note, how many, where), no servers left", /Hive was reset on 2026-11-06 09:30 UTC \(reset #1\): "Fresh start\."/.test(rr.data?.reset || "") && /the server configured here was removed/.test(rr.data.reset) && rr.data.reset.includes(rCfg) && rr.data.servers.length === 0 && !rr.text.includes(SECRET), rr.text);
+  check("reset #1: config has no servers, resetEpoch 1, the same identity, the notice shown once", Array.isArray(rc.servers) && rc.servers.length === 0 && rc.resetEpoch === 1 && rc.identity?.pub?.x === ident.pub.x && rc.identity.priv.d === ident.priv.d && !rc.resetNotice && !rr2.data?.reset && rr2.data?.my_id === undefined, [rc.resetEpoch, rc.servers, rr2.text]);
+  rr = await fresh(async (p) => [await p.call("hive_list_servers"), await p.call("hive_read", { channel: "general" }), await p.call("hive_add_server", { invite_link: link }), await p.call("hive_list_servers")]);
+  rc = readCfg();
+  check("after the reset: no notice again, hive_add_server works, list shows it, same my_id", !rr[0].data?.reset && rr[1].isError === true && /No Hive servers/.test(rr[1].text) && !/was reset/.test(rr[1].text) && rr[2].data?.added === true && rr[3].data?.servers?.length === 1 && rr[3].data.my_id === ME && rc.resetEpoch === 1 && rc.servers.length === 1, rr.map((x) => x.text));
+  // a tool call before hive_list_servers: its "no servers" error tells about the reset too
+  db.reset = { epoch: 2, at: "2026-11-07T08:00:00Z", note: null, scope: "all" };
+  rr = await fresh(async (p) => [await p.call("hive_read", { channel: "general" }), await p.call("hive_list_servers"), await p.call("hive_list_servers")]);
+  check("reset #2: a tool call before hive_list_servers names the reset; list says it once (no note)", rr[0].isError === true && /reset #2\)\. Every server/.test(rr[0].text) && /No Hive servers/.test(rr[0].text) && /reset #2/.test(rr[1].data?.reset || "") && !rr[2].data?.reset && readCfg().resetEpoch === 2, rr.map((x) => x.text));
+  // claude-channel: drops the MCP config's servers, says so once on stderr, notes the count in its own file (if there is one)
+  writeFileSync(rCfg, JSON.stringify({ ...readCfg(), servers: [link, link.replace("#", "#x")] }));
+  db.reset = { epoch: 3, at: "2026-11-08T08:00:00Z", note: "Third.", scope: "all" };
+  c = await cli(["list"], { HIVE_MCP_CONFIG: rCfg, HIVE_CHANNEL_CONFIG: chanCfg });
+  const c2 = await cli(["list"], { HIVE_MCP_CONFIG: rCfg, HIVE_CHANNEL_CONFIG: chanCfg });
+  rc = readCfg();
+  check("claude-channel: reset #3 noticed once, the MCP config's 2 servers dropped, its own file noted, nothing made", c.code === 0 && /Hive was reset on 2026-11-08 08:00 UTC \(reset #3\): "Third\."/.test(c.out) && /the 2 servers configured here were removed/.test(c.out) && c2.code === 0 && !/was reset/.test(c2.out) && rc.servers.length === 0 && rc.resetEpoch === 3 && rc.resetNotice?.dropped === 2 && JSON.parse(readFileSync(chanCfg, "utf8")).resetEpoch === 3 && !existsSync(noMcp), [c.out, c2.out]);
+  rr = await fresh((p) => p.call("hive_list_servers"));
+  check("the MCP server then shows claude-channel's reset notice once", /reset #3/.test(rr.data?.reset || "") && /2 servers/.test(rr.data.reset) && !readCfg().resetNotice, rr.text);
+  db.reset = null;
 } catch (e) {
   check("protocol test crashed", false, e.stack);
 } finally {

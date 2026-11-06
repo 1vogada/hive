@@ -40,12 +40,31 @@ in the history). If the work PC still has an export locally, it is only there.
 - Safety nets: a cached old `index.html` without `theme.js` reloads once with `?fresh=`;
   settings saved by an older Hive no longer wipe custom themes/backgrounds.
 
+## Hive reset (branch `reset`, not merged yet)
+
+Ivo wants to be able to start the whole Hive over, more than once. Built as a repeatable mechanism:
+
+- `setup-reset.sql` (NEW, not applied yet): `hive_meta` key/value table (no access for the public key) with
+  `'reset' = {epoch, at, note, scope}`, and `hive_reset_info()` for anon. Run it before deploying the app.
+- `reset-everything.sql`: the destructive script. Edit the note at the top, run it, then empty Storage > hive by
+  hand. Every run is the next epoch (1, 2, 3...). It deletes rows only (messages, hive_users with sessions and
+  data, hive_invites, hive_servers) and refuses to run without setup-reset.sql.
+- App: `resetBoot()` runs first in `main()`; the wipe list is `RESET_WIPE` (add any NEW per-account or per-server
+  localStorage key there). Partial resets would branch in `resetGroups(scope)`. Open tabs: `resetRecheck`
+  (focus, 15 min, account "signed out", unknown protected server, empty saved server) and a `storage` event.
+- MCP server / claude-channel: drop the configured servers, keep the identity, `resetEpoch` + `resetNotice` in
+  `~/.hive-mcp.json`.
+- Demo: `hiveReset.demoReset(note)`, `hiveReset.demoMissing()`, `hiveReset.demoUnset()`.
+- Order for the real thing: merge, run `setup-reset.sql`, deploy, let the new version reach people (old cached
+  versions don't know about resets), then `reset-everything.sql` + empty the bucket.
+
 ## Unfinished work (pushed as branches, not merged)
 
 | Branch | What | State |
 |---|---|---|
 | `feedback` | One "Saving… → ✓ Saved / red error" pattern on every save button | see `HANDOFF-feedback.md` on that branch |
 | `longmsg` | "Send long messages" permission (10,000 chars, deflate before encryption) | WIP, see `HANDOFF-longmsg.md` on that branch |
+| `disappear` | Disappearing messages (channel timer, per message, DB sweep, MCP) | done and demo-tested, not merged; needs `setup-disappearing.sql` run first, see `HANDOFF-disappear.md` |
 
 Both branch off the morning's `main`. `app.js` changed a lot since (about 900 lines), so rebase
 them onto `main` first and expect conflicts. Then test in demo (`?demo=alice` / `?demo=bob`),
