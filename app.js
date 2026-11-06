@@ -790,8 +790,9 @@ function emojiGlyph(u, pack, lazy) {
 }
 // Swap emoji characters inside root for images of `pack` (skips code). With the native pack only the emoji
 // the system can't draw become (fallback) images. Elements marked data-es inside root have their own
-// style and are emojified separately.
-function emojify(root, pack = S.emoji) {
+// style and are emojified separately. wrap: the emoji left as text go in a <span class="emo"> too (message
+// text: so hovering one can show its :name:, see emojiHover).
+function emojify(root, pack = S.emoji, wrap = false) {
   if (!graphemes || !root) return;
   const base = PACK_KEYS.has(pack) ? EMOJI_PACKS[pack].base : null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
@@ -814,6 +815,11 @@ function emojify(root, pack = S.emoji) {
       if (EMOJI_TEST.test(segment) && !textStyle && (base || !canDraw(segment))) {
         if (buf) { frag.append(buf); buf = ""; }
         frag.append(emojiImg(segment, base || FALLBACK_BASE));
+        changed = true;
+      } else if (wrap && EMOJI_TEST.test(segment) && !textStyle) {
+        if (buf) { frag.append(buf); buf = ""; }
+        const sp = document.createElement("span"); sp.className = "emo"; sp.textContent = segment;
+        frag.append(sp);
         changed = true;
       } else buf += segment;
     }
@@ -7684,7 +7690,7 @@ function appendMessage(s, box, m, logEl) {
     fillText(text, m.t);
     if (!mine && highlightKeywords(text)) row.classList.add("keyword");
     text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
-    emojify(text, text.dataset.es);
+    emojify(text, text.dataset.es, true);
     if (m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
     if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
     if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "📌"; e.title = "Pinned"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
@@ -7703,6 +7709,7 @@ function appendMessage(s, box, m, logEl) {
       const b = document.createElement("button");
       b.className = "react" + (who.has(s.me) ? " on" : "");
       b.title = [...who.values()].join(", ");
+      b.dataset.e = e; b.dataset.who = b.title; // the hover adds :name: (emojiHover)
       const em = document.createElement("span"); em.textContent = e;
       const n = document.createElement("span"); n.className = "n"; n.textContent = who.size;
       b.append(em, n);
@@ -8006,7 +8013,7 @@ function openMenu(x, y, items, owner) {
       const row = document.createElement("div"); row.className = "emojis" + (it.grid ? " grid" : "");
       for (const e of it.emojis) {
         const b = document.createElement("button"); b.textContent = e; b.title = e;
-        if (e === "…") b.title = "More emoji";
+        if (e === "…") b.title = "More emoji"; else b.dataset.e = e; // :name: on hover (emojiHover)
         b.onclick = () => { const keep = it.pick(e); if (!keep) closeMenu(); };
         row.append(b);
       }
@@ -8282,6 +8289,48 @@ function acceptEmojiSug() {
   ta.dispatchEvent(new Event("input"));
 }
 function closeEmojiSug() { emojiSug.dismissed = emojiSug.start; emojiSug.list = []; $("emojiPop").hidden = true; }
+
+// --- :name: on hover: emoji in messages, reaction chips, the picker and the menu's quick reactions.
+// Reverse map emoji -> its first shortcode, built from the shortcode data on first use. Lookups ignore
+// VS16 and skin tones (👍🏽 is :+1: too). The data loads on the first emoji hover; the title is set as
+// the pointer comes in, so the browser's own tooltip shows it (and copy/paste and search see nothing new).
+let emojiByKey = null;
+const emojiKey = (u) => String(u).replace(/[️\u{1F3FB}-\u{1F3FF}]/gu, "");
+function emojiCodeOf(u) {
+  if (!shortcodes || !emojiGroups || !u) return null;
+  if (!emojiByKey) {
+    emojiByKey = new Map();
+    for (const g of emojiGroups) for (const it of g.items) if (it.codes.length && !emojiByKey.has(emojiKey(it.u))) emojiByKey.set(emojiKey(it.u), it);
+  }
+  const it = emojiByKey.get(emojiKey(u));
+  return it ? ":" + it.codes[0] + ":" : null;
+}
+// the hovered element that should get a :name: title, and the emoji it shows
+function emojiHoverEl(t) {
+  const r = t.closest(".react[data-e], .pk-e, .ctx .emojis button[data-e]");
+  if (r) return { el: r, u: r.dataset.e };
+  const e = t.closest("img.emoji, .emo");
+  const text = e && e.closest(".text"); // message text (also big emoji-only messages)
+  if (!text) return null;
+  const titled = e.parentElement.closest("[title]"); // e.g. the 📌 "Pinned" tag: keep its own tooltip
+  if (titled && text.contains(titled)) return null;
+  return { el: e, u: e.tagName === "IMG" ? e.alt : e.textContent };
+}
+function emojiTitle(el, u) {
+  const code = emojiCodeOf(u);
+  if (el.classList.contains("react")) el.title = code ? `${code} — reacted by ${el.dataset.who || ""}` : el.dataset.who || "";
+  else if (el.classList.contains("pk-e")) { el.title = code || el.dataset.n || ""; if (code) el.dataset.c = code; }
+  else if (code) el.title = code;
+}
+function emojiHover(ev) {
+  const t = ev.target;
+  if (!(t instanceof Element)) return;
+  const h = emojiHoverEl(t);
+  if (!h || !h.u) return;
+  if (shortcodes) return emojiTitle(h.el, h.u);
+  if (shortcodesWanted()) loadShortcodes().then(() => { if (h.el.isConnected) emojiTitle(h.el, h.u); }).catch(() => {});
+}
+document.addEventListener("pointerover", emojiHover, true); // capture: before the picker's own footer update
 
 // Opens the picker as the current menu (so outside clicks / Escape close it). keep: stay open after a pick.
 // The picker itself is drawn in the viewer's emoji style.
@@ -14561,6 +14610,112 @@ function homeRailBtn() {
   if (S.home || n) b.prepend(mkEl("span", { class: "pip" }));
   if (n) b.append(mkEl("span", { class: "badge", text: n > 99 ? "99+" : String(n) }));
   b.title = "Direct messages and friends" + (n ? ` (${n} new)` : "");
+  dmBubbles();
+}
+// --- unread DMs as bubbles under the Home button (like Discord): one click opens the conversation.
+// Only DMs in the DM list (so never a blocked person or a closed DM) with unread messages, newest first.
+// Muted ones only with an @mention. At most DMB_MAX, then a "+N" bubble that opens Home.
+const DMB_MAX = 5;
+function dmBubbleList() {
+  return dmList().filter((s) => {
+    if (!unreadOf(s)) return false;
+    const ch = dmChan(s);
+    const quiet = muted.server(s.id) || (ch && muted.channel(ch));
+    return !quiet || (ch && mentionsOf(s, ch) > 0);
+  });
+}
+const groupIcon = (s) => (s.g && s.g.profile && s.g.profile.icon) || null;
+function dmBubbleAvatar(s) {
+  if (s.dm.kind === "dm") return memberAvatar(peerName(s.dm.uid), s.dm.uid, "avatar dmb-av", serverWith(s.dm.uid));
+  const av = mkEl("div", { class: "avatar dmb-av", text: initials(s.name) });
+  av.style.background = colorFor(s.id);
+  if (groupIcon(s)) paintImg(av, s, groupIcon(s));
+  return av;
+}
+// what the bubble's picture is drawn from: a new one when the name or picture changes
+function dmBubbleKey(s) {
+  if (s.dm.kind !== "dm") return s.name + "|" + JSON.stringify(groupIcon(s) || "");
+  const sv = serverWith(s.dm.uid);
+  return peerName(s.dm.uid) + "|" + JSON.stringify((sv && avatarRef(sv, s.dm.uid)) || "");
+}
+// renderRail's hook (through homeRailBtn): redraws the bubbles in place. Bubbles that stay keep their
+// element (no flicker, no picture reload); gone ones shrink away (dmBubbleOut).
+function dmBubbles() {
+  const home = $("homeBtn");
+  if (!home) return;
+  let box = $("dmBubbles");
+  if (!box) { box = mkEl("div", { id: "dmBubbles", class: "dm-bubbles", role: "group", "aria-label": "Unread direct messages" }); home.after(box); }
+  const all = dmBubbleList(), show = all.slice(0, DMB_MAX), more = all.length - show.length;
+  const old = new Map([...box.children].filter((el) => !el.classList.contains("dmb-out")).map((el) => [el.dataset.dm || "+", el]));
+  const want = [];
+  for (const s of show) {
+    const n = unreadOf(s), name = dmTitle(s), key = dmBubbleKey(s);
+    let b = old.get(s.id);
+    old.delete(s.id);
+    if (!b) {
+      b = mkEl("button", { type: "button", class: "rail-btn dm-bubble dmb-in", "data-dm": s.id });
+      b.onclick = () => { openServer(s.id, dmChan(s)); $("app").classList.remove("show-side"); };
+      b.addEventListener("animationend", () => b.classList.remove("dmb-in"), { once: true });
+    }
+    if (b.dataset.k !== key) {
+      b.dataset.k = key;
+      for (const x of b.querySelectorAll(".dmb-av")) x.remove();
+      b.prepend(dmBubbleAvatar(s));
+    }
+    b.title = name;
+    b.setAttribute("aria-label", `${name}, ${n} unread message${n === 1 ? "" : "s"}`);
+    let bd = b.querySelector(".badge");
+    if (!bd) { bd = mkEl("span", { class: "badge" }); b.append(bd); }
+    bd.textContent = n > 99 ? "99+" : String(n);
+    want.push(b);
+  }
+  if (more > 0) {
+    let b = old.get("+");
+    old.delete("+");
+    if (!b) {
+      b = mkEl("button", { type: "button", class: "rail-btn dm-bubble dmb-more dmb-in", onclick: () => { openHome(); $("app").classList.remove("show-side"); } });
+      b.addEventListener("animationend", () => b.classList.remove("dmb-in"), { once: true });
+    }
+    b.textContent = "+" + more;
+    b.title = `${more} more conversation${more === 1 ? "" : "s"} with new messages`;
+    b.setAttribute("aria-label", b.title);
+    want.push(b);
+  }
+  for (const b of old.values()) dmBubbleOut(b);
+  // in order; bubbles on their way out stay where they were until they're gone
+  let at = box.firstElementChild;
+  for (const b of want) {
+    while (at && at !== b && at.classList.contains("dmb-out")) at = at.nextElementSibling;
+    if (at === b) at = at.nextElementSibling; else box.insertBefore(b, at);
+  }
+  box.hidden = !box.children.length;
+}
+function dmBubbleOut(b) {
+  b.classList.remove("dmb-in");
+  b.classList.add("dmb-out");
+  b.disabled = true; b.removeAttribute("data-dm"); b.tabIndex = -1;
+  let done = false;
+  const gone = () => { if (done) return; done = true; b.remove(); const box = $("dmBubbles"); if (box) box.hidden = !box.children.length; };
+  b.addEventListener("animationend", (e) => { if (e.target === b) gone(); });
+  setTimeout(gone, 600); // no animation ran (hidden tab, animations off)
+}
+function dmMarkRead(s) {
+  const ch = dmChan(s);
+  if (ch) markSeen(s, ch); // the read marker: a reload doesn't count them again (dmLoad)
+  markRead(s);
+  homeSoon();
+}
+// right-click / long-press on a bubble (homeContextAt)
+function dmBubbleMenu(s, x, y) {
+  const one = s.dm.kind === "dm", quiet = muted.server(s.id);
+  openMenu(x, y, [
+    { title: dmTitle(s) },
+    { label: "Mark as read", icon: "✓", run: () => dmMarkRead(s) },
+    { label: quiet ? "Unmute" : "Mute", icon: quiet ? "🔔" : "🔕", run: () => { setLevel("s", s.id, quiet ? "all" : "none"); toast(`${dmTitle(s)}: ${quiet ? "unmuted" : "muted"}`); } },
+    "-",
+    one ? { label: "Close conversation", icon: "✕", run: () => dmClose(s) } : { label: "Leave group", icon: "⎋", danger: true, run: () => groupLeave(s) },
+    { label: "More…", icon: "⋯", run: () => dmMenu(s, x, y) },
+  ]);
 }
 // renderSide's hook: the DM list instead of channels while Home is open
 function homeSide() {
@@ -14600,6 +14755,8 @@ function dmRow(s) {
 }
 // contextAt's hook (right-click on the DM list, the side head while Home is open)
 function homeContextAt(target, x, y) {
+  const bub = target.closest(".dm-bubble[data-dm]"); // an unread-DM bubble on the rail
+  if (bub) { const s = S.servers.get(bub.dataset.dm); if (s && s.dm) dmBubbleMenu(s, x, y); return true; }
   if (!S.home) return false;
   const li = target.closest(".channel-list li");
   if (li && li.dataset.dm) { const s = S.servers.get(li.dataset.dm); if (s) dmMenu(s, x, y); return true; }
