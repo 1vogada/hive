@@ -1826,3 +1826,21 @@ button.pv-discard { color: var(--bad); }
   .voice-stop { padding: 0 10px; }
   .voice { gap: 6px; }
 }
+/* custom server emoji: Server settings → Emoji, and the pictures in messages (cemoImg; sizes come from img.emoji) */
+img.emoji.cemoji { object-fit: contain; }
+.cemo-up { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cemo-up input:not([type=file]) { flex: 1 1 200px; min-width: 0; }
+.cemo-list { display: flex; flex-direction: column; }
+.cemo-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.cemo-row:last-child { border-bottom: 0; }
+.cemo-pic { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+.cemo-pic img.emoji { width: 32px; height: 32px; margin: 0; vertical-align: middle; }
+.cemo-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cemo-name input { width: 100%; max-width: 260px; min-width: 0; }
+.cemo-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cemo-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.cemo-acts .danger { color: var(--bad); }
+@media (max-width: 480px) {
+  .cemo-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .cemo-acts { grid-column: 2; justify-content: flex-start; }
+}
