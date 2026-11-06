@@ -2857,12 +2857,9 @@ const claimOpensAt = (s) => (s.g.createdAt ? Date.parse(s.g.createdAt) + CLAIM_W
 const mayClaim = (s) => claimable(s) && (isCreator(s) || Date.now() >= claimOpensAt(s));
 async function claimFlow(s) {
   if (!mayClaim(s)) return;
-  const ok = await confirmBox({ title: `Claim ${s.name}?`, text: "You become its owner: from then on only signed changes count, and only people you give roles to can change channels, roles and settings. People on an old version of Hive can still read and chat, but their messages show as unverified.", ok: "Claim ownership" });
-  if (!ok) return;
-  try {
-    await sendMeta(s, { k: "claim" });
-    toast(isOwner(s) ? `You own ${s.name} now` : "Someone else claimed it first");
-  } catch (e) { console.error(e); toast("Couldn't claim the server"); }
+  const ok = await confirmBox({ title: `Claim ${s.name}?`, text: "You become its owner: from then on only signed changes count, and only people you give roles to can change channels, roles and settings. People on an old version of Hive can still read and chat, but their messages show as unverified.", ok: "Claim ownership",
+    run: () => sendGov(s, { k: "claim" }), fb: { busy: "Claiming…", done: "Claimed", fail: "Not claimed" } });
+  if (ok) toast(`You own ${s.name} now`);
 }
 // renderHead's hook: the claim banner, and the message box when I may not send
 function renderGovHead(s, c) {
@@ -3920,10 +3917,12 @@ function openWelcome(s) {
     if (!agree.checked) return;
     store.set(rulesOkKey(s), "1");
     const before = [...mine].filter((rid) => selfable(g, rid)).sort().join(), after = [...pick].sort().join();
-    dlg.close();
     if (before !== after) {
-      try { await sendMeta(s, { k: "self-roles", roles: [...pick] }); } catch (x) { console.error(x); toast("Couldn't change your roles"); }
+      if (cur() === s) renderHead(); // the rules count as accepted either way
+      if (!(await withFeedback(go, () => sendGov(s, { k: "self-roles", roles: [...pick] }), { done: "Saved", fail: "Roles not changed" }))) return;
+      await new Promise((r) => setTimeout(r, 600));
     }
+    dlg.close();
     if (cur() === s) renderHead();
     if (gated) toast("Welcome! You can chat now");
   };
@@ -3947,13 +3946,9 @@ function srvWelcome(s, el) {
       mkEl("small", { class: "muted", text: safe ? "" : "Has permissions beyond sending, reacting, attaching and inviting, so it can't be self-assignable." })), cb));
   }
   if (!g.roleOrder.length) list.append(mkEl("p", { class: "muted", text: "No roles yet. Make some in Roles first." }));
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, onclick: async () => {
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, "data-fb": "welcome-save", onclick: async () => {
     const ev = { k: "welcome", on: on.checked, rules: rules.value.trim().slice(0, 2000), roles: g.roleOrder.filter((rid) => picked.has(rid)) };
-    try {
-      await sendMeta(s, ev);
-      toast(g.welcome.on === ev.on && g.welcome.rules === ev.rules ? "Saved" : "Not allowed: that change was ignored");
-    } catch (e) { console.error(e); toast("Couldn't save"); }
-    renderServerSettings();
+    if (await withFeedback(save, () => sendGov(s, ev), { done: "Saved", fail: "Not saved" })) renderServerSettings();
   } });
   el.append(
     srvCard("Welcome screen", mkEl("label", { class: "check" }, on, mkEl("span", { text: "Show new members a welcome screen with the rules. They accept the rules before they can chat." })),
@@ -4082,10 +4077,10 @@ function srvOverview(s, el) {
   const name = mkEl("input", { value: s.name, maxLength: 60, disabled: !manage, "aria-label": "Server name" });
   const desc = mkEl("textarea", { rows: 3, maxLength: 1000, disabled: !manage, placeholder: manage ? "What's this server about?" : "", "aria-label": "Description" });
   desc.value = g.profile.desc || "";
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, onclick: async () => {
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, "data-fb": "srv-overview-save", onclick: async () => {
     const n = clean(name.value, 60), dsc = desc.value.trim().slice(0, 1000);
-    try {
-      if (n && n !== s.name) await sendMeta(s, { k: "rename-server", name: n });
+    const ok = await withFeedback(save, async () => {
+      if (n && n !== s.name) await sendGov(s, { k: "rename-server", name: n });
       const ev = {};
       if (dsc !== (g.profile.desc || "")) ev.desc = dsc;
       for (const k of ["icon", "banner"]) {
@@ -4093,14 +4088,17 @@ function srvOverview(s, el) {
         if (typeof v === "string") v = await uploadImage(s, new Uint8Array(await pic[k + "Blob"].arrayBuffer()), false);
         if (canon(v || null) !== canon(g.profile[k] || null)) ev[k] = v || null;
       }
-      if (Object.keys(ev).length) await sendMeta(s, { k: "server-profile", ...ev });
-      SD.pic = null;
-      toast("Saved");
-    } catch (e) { console.error(e); toast("Couldn't save"); }
-    renderServerSettings();
+      if (Object.keys(ev).length) await sendGov(s, { k: "server-profile", ...ev });
+    }, { done: "Saved", fail: "Not saved" });
+    if (ok) { SD.pic = null; renderServerSettings(); }
   } });
   // icon / banner: picked and cropped right away, uploaded (encrypted with the server key) on Save
   const pic = SD.pic && SD.pic.s === s ? SD.pic : (SD.pic = { s, icon: g.profile.icon || null, banner: g.profile.banner || null });
+  // what was typed survives redraws (and a refused Save) until it's saved
+  if (pic.name != null) name.value = pic.name;
+  if (pic.desc != null) desc.value = pic.desc;
+  name.oninput = () => { pic.name = name.value; };
+  desc.oninput = () => { pic.desc = desc.value; };
   const look = mkEl("div", { class: "srv-look" });
   const drawLook = () => {
     look.textContent = "";
@@ -4190,7 +4188,7 @@ function openChannelSettings(s, chId, tab = "overview") {
     dlg.addEventListener("close", () => { CS.s = null; });
     document.body.append(dlg);
   }
-  Object.assign(CS, { s, chId, tab, target: null, draft: null });
+  Object.assign(CS, { s, chId, tab, target: null, draft: null, ov: null });
   renderChannelSettings();
   if (!dlg.open) dlg.showModal();
 }
@@ -4233,22 +4231,22 @@ function chOverview(s, el, c) {
   // disappearing messages: also in a server nobody owns (anyone may set it there, like the rest)
   const ttl = mkEl("select", { disabled: !manage, "aria-label": "Disappearing messages" }, ttlMenuSteps(cs.ttl).map((v) => mkEl("option", { value: String(v), text: v ? fmtTtl(v) : "Off" })));
   ttl.value = String(cs.ttl || 0);
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", onclick: async () => {
-    try {
+  // what was typed comes back after the redraws a refused Save causes
+  const ov = CS.ov && CS.ov.id === c.id ? CS.ov : null;
+  if (ov) { name.value = ov.name; topic.value = ov.topic; slow.value = ov.slow; ann.checked = ov.ann; if ([...ttl.options].some((o) => o.value === ov.ttl)) ttl.value = ov.ttl; }
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-overview-save:" + c.id, onclick: async () => {
+    CS.ov = { id: c.id, name: name.value, topic: topic.value, slow: slow.value, ann: ann.checked, ttl: ttl.value };
+    const ok = await withFeedback(save, async () => {
       const n = channelSlug(name.value), t = clean(topic.value, 200);
-      if (n !== c.name) await sendMeta(s, { k: "rename-channel", id: c.id, name: n });
-      if (t !== (c.topic || "")) await sendMeta(s, { k: "topic", id: c.id, topic: t });
+      if (n !== c.name) await sendGov(s, { k: "rename-channel", id: c.id, name: n });
+      if (t !== (c.topic || "")) await sendGov(s, { k: "topic", id: c.id, topic: t });
       const patch = {};
       if (Number(slow.value) !== (cs.slow || 0)) patch.slow = Number(slow.value);
       if (ann.checked !== !!cs.ann) patch.ann = ann.checked;
       if (Number(ttl.value) !== (cs.ttl || 0)) patch.ttl = Number(ttl.value);
-      if (Object.keys(patch).length) {
-        await sendMeta(s, { k: "channel-settings", id: c.id, ...patch });
-        const now = chanOf(s.g, c.id) || {};
-        if (("slow" in patch && now.slow !== patch.slow) || ("ann" in patch && !!now.ann !== patch.ann) || ("ttl" in patch && (now.ttl || 0) !== patch.ttl)) { toast("Not allowed: that change was ignored"); return renderChannelSettings(); }
-      }
-      toast("Saved");
-    } catch (e) { console.error(e); toast("Couldn't save"); }
+      if (Object.keys(patch).length) await sendGov(s, { k: "channel-settings", id: c.id, ...patch });
+    }, { done: "Saved", fail: "Not saved" });
+    if (ok) CS.ov = null;
     renderChannelSettings();
   } });
   el.append(srvCard("Channel",
@@ -4291,7 +4289,8 @@ function chPermsTab(s, el, c) {
     mkEl("optgroup", { label: "Members" }, rosterAll(s).filter((m) => !ow.m.has(m.uid) && canTarget("m", m.uid)).map((m) => mkEl("option", { value: "m:" + m.uid, text: `${dispName(s, m.uid, m.name)} ${uidTag(m.uid)}` }))));
   add.onchange = () => { if (!add.value) return; const [t, tid] = [add.value.slice(0, 1), add.value.slice(2)]; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); };
   const left = mkEl("div", { class: "role-col" }, list, add,
-    mkEl("button", { type: "button", text: "🔒 Make read-only", disabled: !manage, title: "@everyone: deny Send messages", onclick: () => setOverride(s, c, "r", "everyone", ((ow.r.get("everyone") || [0, 0])[0]) & ~P.SEND, ((ow.r.get("everyone") || [0, 0])[1]) | P.SEND) }));
+    mkEl("button", { type: "button", text: "🔒 Make read-only", disabled: !manage, title: "@everyone: deny Send messages", "data-fb": "ch-readonly:" + c.id,
+      onclick: (e) => setOverride(s, c, "r", "everyone", ((ow.r.get("everyone") || [0, 0])[0]) & ~P.SEND, ((ow.r.get("everyone") || [0, 0])[1]) | P.SEND, e.currentTarget, "Read-only now") }));
   // right: the target's override, three states per permission
   const cur0 = (T.t === "r" ? ow.r : ow.m).get(T.tid) || [0, 0];
   if (!CS.draft || CS.draft.key !== T.t + T.tid) CS.draft = { key: T.t + T.tid, a: cur0[0], d: cur0[1] };
@@ -4311,18 +4310,14 @@ function chPermsTab(s, el, c) {
     !editable ? mkEl("p", { class: "muted", text: manage ? "That role or member isn't below your top role." : "You need Manage channels to change permissions." }) : null,
     rows,
     editable && mkEl("div", { class: "row end sticky" },
-      !(T.t === "r" && T.tid === "everyone") && (cur0[0] || cur0[1]) && mkEl("button", { type: "button", class: "ghost danger-text", text: "Remove override", onclick: () => setOverride(s, c, T.t, T.tid, 0, 0) }),
-      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { CS.draft = null; renderChannelSettings(); } }),
-      mkEl("button", { type: "button", class: "primary", text: "Save changes", onclick: () => setOverride(s, c, T.t, T.tid, d.a, d.d) })));
+      !(T.t === "r" && T.tid === "everyone") && (cur0[0] || cur0[1]) && mkEl("button", { type: "button", class: "ghost danger-text", text: "Remove override", "data-fb": "ch-perm-rm:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, 0, 0, e.currentTarget, "Removed") }),
+      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { CS.draft = null; fbReset("ch-perm-save:" + c.id + T.t + T.tid); renderChannelSettings(); } }),
+      mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "ch-perm-save:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, d.a, d.d, e.currentTarget) })));
   el.append(mkEl("p", { class: "muted", text: "Per-channel exceptions to the server's roles. Owners and Administrators aren't affected." }), mkEl("div", { class: "roles-grid" }, left, box));
 }
-async function setOverride(s, c, t, tid, a, d) {
-  try {
-    await sendMeta(s, { k: "channel-perms", id: c.id, t, tid, a, d });
-    const now = ((chanOf(s.g, c.id) || { ow: { r: new Map(), m: new Map() } }).ow[t].get(tid)) || [0, 0];
-    toast(now[0] === a && now[1] === d ? "Permissions saved" : "Not allowed: that change was ignored");
-  } catch (e) { console.error(e); toast("Couldn't save"); }
-  CS.draft = null;
+// a refused change keeps the draft (CS.draft) and says why next to the button
+async function setOverride(s, c, t, tid, a, d, btn = null, done = "Saved") {
+  if (await withFeedback(btn, () => sendGov(s, { k: "channel-perms", id: c.id, t, tid, a, d }), { done, fail: "Not saved" })) CS.draft = null;
   renderChannelSettings();
 }
 
@@ -5362,8 +5357,8 @@ function roleEditor(s) {
   if (editable) {
     box.append(mkEl("div", { class: "row end sticky" },
       !every && mkEl("button", { type: "button", class: "ghost danger-text", text: "Delete role", onclick: () => deleteRoleFlow(s, rid) }),
-      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { SD.draft = null; renderServerSettings(); } }),
-      mkEl("button", { type: "button", class: "primary", text: "Save changes", onclick: () => saveRole(s) })));
+      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } }),
+      mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) })));
   }
   if (!every) {
     const holders = rosterAll(s).filter((m) => (g.memberRoles.get(m.uid) || []).includes(rid));
@@ -5388,43 +5383,40 @@ function roleEditor(s) {
   return box;
 }
 async function createRoleFlow(s) {
-  const n = await ask({ title: "Create role", placeholder: "Role name", value: "new role", ok: "Create", max: 40 });
-  if (!n || !clean(n, 40)) return;
   const rid = rand(9);
-  try {
-    await sendMeta(s, { k: "role", rid, name: clean(n, 40), color: null, perms: 0, pv: 1, hoist: false, mentionable: false });
-    if (s.g.roles.has(rid)) { SD.role = rid; SD.draft = null; } else toast("Couldn't create the role (not allowed)");
-  } catch (e) { console.error(e); toast("Couldn't create the role"); }
+  const n = await ask({ title: "Create role", placeholder: "Role name", value: "new role", ok: "Create", max: 40,
+    run: async (v) => {
+      if (!clean(v, 40)) throw quietError("give it a name");
+      await sendGov(s, { k: "role", rid, name: clean(v, 40), color: null, perms: 0, pv: 1, hoist: false, mentionable: false });
+    }, fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
+  if (n === null) return;
+  if (s.g.roles.has(rid)) { SD.role = rid; SD.draft = null; }
   renderServerSettings();
 }
-async function saveRole(s) {
+// Save changes: "✓ Saved" only once the replay accepted it; refused (hierarchy, a permission I don't
+// have): the reason next to the button, and the draft stays
+async function saveRole(s, btn) {
   const d = SD.draft;
   if (!d) return;
   const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1 }
     : { k: "role", rid: d.id, name: clean(d.name, 40) || "new role", color: d.color, perms: d.perms, pv: 1, hoist: !!d.hoist, mentionable: !!d.mentionable };
-  try {
-    await sendMeta(s, ev);
-    const r = s.g.roles.get(d.id);
-    toast(r && r.perms === d.perms ? "Role saved" : "Not allowed: that change was ignored");
-  } catch (e) { console.error(e); toast("Couldn't save the role"); }
-  SD.draft = null;
-  renderServerSettings();
+  if (await withFeedback(btn, () => sendGov(s, ev), { done: "Saved", fail: "Not saved" }) && SD.draft === d) { SD.draft = null; renderServerSettings(); }
 }
 async function deleteRoleFlow(s, rid) {
   const r = s.g.roles.get(rid);
-  if (!r || !(await confirmBox({ title: `Delete the role ${r.name}?`, text: "Everyone who has it loses it.", ok: "Delete" }))) return;
-  try { await sendMeta(s, { k: "role-delete", rid }); } catch (e) { console.error(e); toast("Couldn't delete the role"); }
+  if (!r || !(await confirmBox({ title: `Delete the role ${r.name}?`, text: "Everyone who has it loses it.", ok: "Delete",
+    run: () => sendGov(s, { k: "role-delete", rid }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return;
   SD.role = null; SD.draft = null;
   renderServerSettings();
 }
+// from a menu or the role editor's member list: the outcome as a toast
 async function setMemberRole(s, uid, rid, on) {
   const now = s.g.memberRoles.get(uid) || [];
   const roles = on ? [...new Set([...now, rid])] : now.filter((x) => x !== rid);
-  try {
-    await sendMeta(s, { k: "member-roles", uid, roles });
-    if ((s.g.memberRoles.get(uid) || []).includes(rid) !== on) toast("Not allowed: that change was ignored");
-  } catch (e) { console.error(e); toast("Couldn't change the roles"); }
-  renderServerSettings();
+  const rn = (s.g.roles.get(rid) || {}).name || "role", who = nameOf(s, uid);
+  await withFeedback(null, () => sendGov(s, { k: "member-roles", uid, roles }),
+    { done: on ? `${who} has ${rn} now` : `${rn} taken away from ${who}`, fail: on ? `${rn} not given` : `${rn} not taken away` });
+  if (SD.s === s) renderServerSettings();
 }
 function wireRoleDrag(s, list) {
   let dragRid = null;
@@ -5450,10 +5442,7 @@ function wireRoleDrag(s, list) {
     const ids = s.g.roleOrder.filter((x) => x !== dragRid);
     const at = ids.indexOf(t.li.dataset.rid) + (t.after ? 1 : 0);
     ids.splice(at, 0, dragRid);
-    try {
-      await sendMeta(s, { k: "role-order", ids });
-      if (s.g.roleOrder.join() !== ids.join()) toast("You can only move roles below your own top role");
-    } catch (err) { console.error(err); toast("Couldn't reorder"); }
+    await withFeedback(null, () => sendGov(s, { k: "role-order", ids }), { done: "Role order saved", fail: "Order not saved" });
     renderServerSettings();
   });
 }
@@ -5513,25 +5502,24 @@ async function transferFlow(s) {
 }
 async function transferTo(s, uid) {
   const n = nameOf(s, uid);
-  if (!(await confirmBox({ title: `Make ${n} the owner?`, text: `${n} (${uidTag(uid)}) gets full control, including deleting the server. You can't take it back yourself.`, ok: "Transfer ownership" }))) return;
-  try {
-    if (s.g.prot) await protTransfer(s, uid); // the owner token goes to them first
-    await sendMeta(s, { k: "owner", uid });
-    toast(s.g.owner === uid ? `${n} owns ${s.name} now` : "That didn't go through");
-  } catch (e) { console.error(e); toast("Couldn't transfer ownership: " + e.message); }
-  renderServerSettings();
+  if (!(await confirmBox({ title: `Make ${n} the owner?`, text: `${n} (${uidTag(uid)}) gets full control, including deleting the server. You can't take it back yourself.`, ok: "Transfer ownership",
+    run: async () => {
+      if (s.g.prot) await protTransfer(s, uid); // the owner token goes to them first
+      await sendGov(s, { k: "owner", uid });
+    }, fb: { busy: "Transferring…", done: "Transferred", fail: "Not transferred" } }))) return;
+  toast(`${n} owns ${s.name} now`);
+  if (SD.s === s) renderServerSettings();
 }
 async function deleteServerFlow(s) {
-  const typed = await ask({ title: `Delete ${s.name}?`, hint: `It disappears for everyone on an up-to-date Hive. Type the server's name to confirm.`, placeholder: s.name, ok: "Delete server", max: 60 });
-  if (typed === null) return;
-  if (clean(typed, 60) !== s.name) return toast("The name didn't match, nothing deleted");
-  if (s.g.prot && !s.ks.o) return toast("This device doesn't have the owner key of this server");
-  try {
-    const prot = s.g.prot, pid = s.pid, owner = s.ks.o;
-    await sendMeta(s, { k: "delete-server" }); // members who are online leave right away
-    // protected: everything under its protected id goes from the database for real
-    if (prot) await serverRpc("hive_server_delete", { p_server: pid, p_owner: owner });
-  } catch (e) { console.error(e); toast("Couldn't delete the server: " + e.message); }
+  await ask({ title: `Delete ${s.name}?`, hint: `It disappears for everyone on an up-to-date Hive. Type the server's name to confirm.`, placeholder: s.name, ok: "Delete server", max: 60,
+    run: async (typed) => {
+      if (clean(typed, 60) !== s.name) throw quietError("the name didn't match");
+      if (s.g.prot && !s.ks.o) throw quietError("this device doesn't have the owner key of this server");
+      const prot = s.g.prot, pid = s.pid, owner = s.ks.o;
+      await sendGov(s, { k: "delete-server" }); // members who are online leave right away
+      // protected: everything under its protected id goes from the database for real
+      if (prot) await serverRpc("hive_server_delete", { p_server: pid, p_owner: owner });
+    }, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } });
 }
 
 // --- bans
@@ -5542,8 +5530,8 @@ function srvBans(s, el) {
       mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: b.name || nameOf(s, uid) }), " ", mkEl("span", { class: "uid", text: uidTag(uid) })),
         mkEl("div", { class: "muted small", text: `banned ${fmtDate(b.at)} by ${nameOf(s, b.by)}` + (b.reason ? ` · ${b.reason}` : "") })),
       mkEl("button", { type: "button", text: "Unban", onclick: async () => {
-        if (!(await confirmBox({ title: `Unban ${b.name || nameOf(s, uid)}?`, text: "They can join again with the invite link, and what they send counts again.", ok: "Unban" }))) return;
-        try { await sendMeta(s, { k: "unban", uid }); toast(g.bans.has(uid) ? "Not allowed: that was ignored" : "Unbanned"); } catch (e) { console.error(e); toast("Couldn't unban"); }
+        if (!(await confirmBox({ title: `Unban ${b.name || nameOf(s, uid)}?`, text: "They can join again with the invite link, and what they send counts again.", ok: "Unban",
+          run: () => sendGov(s, { k: "unban", uid }), fb: { busy: "Unbanning…", done: "Unbanned", fail: "Not unbanned" } }))) return;
         renderServerSettings();
       } })));
   }
@@ -5703,8 +5691,8 @@ const TIMEOUTS = [["60s", "60 seconds", 6e4], ["5m", "5 minutes", 3e5], ["10m", 
 async function modFlow(s, uid, name, kind) {
   const pc = $("dlgProfile");
   if (pc && pc.open) pc.close();
-  let ev;
-  if (kind === "untimeout") ev = { k: "timeout", uid, until: 0 };
+  const did = kind === "untimeout" ? `${name}'s timeout is lifted` : kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`;
+  if (kind === "untimeout") await withFeedback(null, () => sendGov(s, { k: "timeout", uid, until: 0 }), { done: did, fail: "Timeout not lifted" });
   else {
     const res = await ask({
       title: kind === "timeout" ? `Timeout ${name}` : kind === "kick" ? `Kick ${name}` : `Ban ${name}`,
@@ -5713,35 +5701,31 @@ async function modFlow(s, uid, name, kind) {
         : "They leave the server, can't come back, and whatever they send from now on is hidden. Their earlier messages stay.",
       placeholder: "Reason (optional, shows in the audit log)", ok: kind === "timeout" ? "Timeout" : kind === "kick" ? "Kick" : "Ban", max: 200,
       select: kind === "timeout" ? { label: "Duration", value: "10m", options: TIMEOUTS.map(([v, l]) => [v, l]) } : null,
+      run: (res) => {
+        const reason = clean(typeof res === "string" ? res : res.value, 200);
+        const ev = { k: kind, uid };
+        if (reason) ev.reason = reason;
+        if (kind === "timeout") ev.until = Date.now() + (TIMEOUTS.find((t) => t[0] === res.choice) || TIMEOUTS[2])[2];
+        return sendGov(s, ev);
+      },
+      fb: kind === "timeout" ? { busy: "Timing out…", done: "Timed out", fail: "Not timed out" } : kind === "kick" ? { busy: "Kicking…", done: "Kicked", fail: "Not kicked" } : { busy: "Banning…", done: "Banned", fail: "Not banned" },
     });
     if (res === null) return;
-    const reason = clean(typeof res === "string" ? res : res.value, 200);
-    ev = { k: kind, uid };
-    if (reason) ev.reason = reason;
-    if (kind === "timeout") ev.until = Date.now() + (TIMEOUTS.find((t) => t[0] === res.choice) || TIMEOUTS[2])[2];
-  }
-  const before = s.g.audit.length;
-  try {
-    await sendMeta(s, ev);
-    const done = s.g.audit.length > before;
-    toast(done ? (kind === "untimeout" ? `${name}'s timeout is lifted` : kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`) : "Not allowed: that was ignored");
+    toast(did);
     // protected: a new server key for everyone else, and the database stops taking their posts
-    if (done && s.g.prot && (kind === "kick" || kind === "ban")) {
+    if (s.g.prot && (kind === "kick" || kind === "ban")) {
       try { await rotateKey(s); toast(`${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new`); }
       catch (e) { console.error(e); toast(`${name} is out, but the server key didn't change: ${e.message} (Server settings → Overview → Reset server key)`); }
     }
-  } catch (e) { console.error(e); toast("That didn't go through"); }
+  }
   if (SD.s === s) renderServerSettings();
 }
 const mayNick = (s, uid) => !!s.g && (uid === s.me || (s.g.secured && (isOwner(s) || (iCan(s, P.MANAGE_NICKNAMES) && uid !== s.g.owner && topPos(s.g, uid) < topPos(s.g, s.me)))));
 async function nickFlow(s, uid) {
   const now = nickOf(s, uid), who = uid === s.me ? "your" : nameOf(s, uid) + "'s";
-  const n = await ask({ title: `Change ${who} nickname`, hint: `Only in ${s.name}. Leave it empty to remove it.`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX });
-  if (n === null || clean(n, NICK_MAX) === now) return;
-  try {
-    await sendMeta(s, { k: "nick", uid, nick: clean(n, NICK_MAX) });
-    if (nickOf(s, uid) !== clean(n, NICK_MAX)) toast("Not allowed: that change was ignored");
-  } catch (e) { console.error(e); toast("Couldn't change the nickname"); }
+  await ask({ title: `Change ${who} nickname`, hint: `Only in ${s.name}. Leave it empty to remove it.`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX,
+    run: async (n) => { if (clean(n, NICK_MAX) !== now) await sendGov(s, { k: "nick", uid, nick: clean(n, NICK_MAX) }); },
+    fb: { done: "Saved", fail: "Nickname not changed" } });
 }
 // @name in a message opens that member's card (nickname or name, as typed)
 function memberByName(s, name) {
