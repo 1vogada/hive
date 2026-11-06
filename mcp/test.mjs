@@ -589,6 +589,56 @@ try {
   }, 300);
   r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "lobby", timeout_seconds: 5 });
   check("hive_wait_for_messages skips expired messages", r.data?.messages?.length === 1 && r.data.messages[0].text === "fresh one" && !!r.data.messages[0].disappears_at, r.text);
+  // ---- view-once mode: the setting, seen rows, gone once seen, reading counts as seeing ----
+  const backdate = (row, ms) => { row.created_at = isoAt(Date.parse(row.created_at) - ms); }; // "that was a while ago"
+  await meta({ k: "server-setting", key: "viewonce", value: "on", grace: 10, max: 86400 }); // unsigned, in the legacy server: ignored
+  const legacyVo = await post(genRoom, { k: "msg", t: "legacy server, no view-once", n: "Ivo", s: IVO });
+  await ometa({ k: "server-setting", key: "viewonce", value: "on", grace: 10, max: 86400 });
+  const voA = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "VO first", exp: DB_NOW() + 86400e3 }));
+  const voOld = await seal(lobby, { k: "msg", t: "VO from an old app", n: "Old", s: "oldSender01" }); // no exp: created_at + max (and the channel timer)
+  await new Promise((ok) => setTimeout(ok, 2100));
+  n1 = db.inserts.length;
+  r = await mcp.call("hive_read", { server: "Test Hive", channel: "general" });
+  check("view-once: an unsigned setting is ignored (no view_once, no seen row)", !r.isError && !r.data?.messages?.find((m) => m.id === String(legacyVo.id))?.view_once && db.inserts.length === n1, r.text);
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
+  const va = r.data?.messages?.find((m) => m.id === String(voA.id)), vOld = r.data?.messages?.find((m) => m.id === String(voOld.id));
+  const seenIns = db.inserts.slice(n1), seenRow = db.insertRows[n1], seenBody = seenIns.length === 1 ? await openInsert(seenIns[0]) : null;
+  check("view-once: hive_read returns them (view_once, seen_by) and posts ONE signed seen row naming both, with expires_at = its exp",
+    va?.view_once === true && Array.isArray(va.seen_by) && vOld?.view_once === true && !r.data.messages.find((m) => m.id === String(a.id))?.view_once
+    && seenBody?.k === "seen" && seenBody.ids.join() === [voA.id, voOld.id].join() && Date.parse(seenIns[0].expires_at) === seenBody.exp && seenBody.exp > DB_NOW() + 3000e3
+    && (await app.verifyRow(ov, seenRow, seenBody)).uid === ME, [r.text, seenIns.length, seenBody]);
+  check("view-once: once read, it disappears for me 10 s after the seen row", Math.abs(Date.parse(va?.disappears_at) - (Date.parse(seenRow.created_at) + 10e3)) < 50, [va?.disappears_at, seenRow.created_at]);
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
+  check("view-once: reading again posts no second seen row; still there within the 10 s", db.inserts.length === n1 + 1 && !!r.data?.messages?.find((m) => m.id === String(voA.id))?.seen_by?.includes("you"), r.text);
+  backdate(seenRow, 20e3);
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
+  check("view-once: 10 s after my seen row they're gone for me (hive_read and hive_search)", !/VO first|VO from an old app/.test(r.text) && (await mcp.call("hive_search", { server: "Owned Hive", channel: "lobby", query: "VO first" })).data?.total_matches === 0, r.text);
+  backdate(seenRow, -20e3); // back as it was (the signature check of every insert below compares ts with created_at)
+  // my own view-once message: gone once everyone else in the roster (Mallory) has seen it
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "VO mine" });
+  const mineId = r.data?.id, mineBody = JSON.parse(lastInsert().ct);
+  check("view-once send: exp = now + max (1 day) in the payload and expires_at, a note says so", !r.isError && Math.abs(mineBody.exp - (DB_NOW() + 86400e3)) < 15000 && Date.parse(lastInsert().expires_at) === mineBody.exp && /View-once/.test(r.data.view_once || ""), [r.text, mineBody]);
+  const forged = addRow({ server: O.id, room: bots, iv: "plaintext", ct: JSON.stringify({ k: "seen", ids: [Number(mineId)], n: "Mallory", s: mallory.uid }) }); // unsigned
+  backdate(forged, 20e3);
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "bots" });
+  check("view-once: an unsigned seen row doesn't count; nobody has seen my message yet", r.data?.messages?.find((m) => m.id === mineId)?.seen_by?.length === 0, r.text);
+  const mSeen = addRow({ server: O.id, room: bots, iv: "plaintext", ct: JSON.stringify(await ivoSays(bots, { k: "seen", ids: [Number(mineId)], exp: mineBody.exp }, mallory)) });
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "bots" });
+  const mm = r.data?.messages?.find((m) => m.id === mineId);
+  check("view-once: Mallory's signed seen row -> seen_by Mallory, gone for everyone 10 s later", mm?.seen_by?.join() === "Mallory" && Math.abs(Date.parse(mm.disappears_at) - (Date.parse(mSeen.created_at) + 10e3)) < 50, mm);
+  backdate(mSeen, 20e3);
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "bots" });
+  check("view-once: after that it isn't returned anymore", !r.isError && !r.data?.messages?.some((m) => m.id === mineId), r.text);
+  setTimeout(async () => { await seal(lobby, await ivoSays(lobby, { k: "msg", t: "VO waited for" })); }, 300);
+  n1 = db.inserts.length;
+  r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "lobby", timeout_seconds: 5 });
+  const wb = db.inserts.length === n1 + 1 ? await openInsert(lastInsert()) : null;
+  check("view-once: hive_wait_for_messages returns it and marks it seen", r.data?.messages?.[0]?.text === "VO waited for" && r.data.messages[0].view_once === true && wb?.k === "seen" && wb.ids.join() === r.data.messages[0].id, [r.text, wb]);
+  await ometa({ k: "server-setting", key: "viewonce", value: "off" });
+  await new Promise((ok) => setTimeout(ok, 2100));
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "VO off again" });
+  check("view-once off: new messages are normal again", !r.isError && !r.data.view_once && !("exp" in JSON.parse(lastInsert().ct)), r.text);
+
   db.expiresCol = false; // setup-disappearing.sql not run
   r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "no sql yet", disappear_after_seconds: 120 });
   const nb = JSON.parse(lastInsert().ct);

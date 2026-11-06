@@ -109,6 +109,18 @@ const PER_MSG_MIN = 60, PER_MSG_MAX = 7 * 86400;
 const nowSrv = () => Date.now() + CLOCK.off;
 const expField = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
 let expiresColumn = null; // does the database have setup-disappearing.sql's expires_at? (null: not known yet)
+// view-once mode (see app.js, "view-once mode"): {k:"server-setting", key:"viewonce", value:"on"|"off", grace,
+// max} in the settings log (srv.voLog, by row id; any signed one counts here, there is no role replay). A
+// message is view-once when the mode was on as of its row: exp also created_at + max (sent with that too). Seen
+// rows {k:"seen", ids, exp} (signed) say who saw what when. A view-once message is gone `grace` after everyone
+// in the roster (not left, joined before it, other than the sender) saw it, and for this MCP server `grace`
+// after it saw someone else's message itself. Reading one with hive_read / hive_wait_for_messages counts as
+// seeing it: a seen row goes out (the app's rule: what was on screen). Bans, kicks and channel access aren't
+// tracked here, so "everyone" may wait for more people than the app does: never earlier than the app.
+const VO_GRACE = [10, 30, 60, 300], VO_MAX = [86400, 604800];
+const voNorm = (m) => ({ grace: VO_GRACE.includes(m.grace) ? m.grace : 30, max: VO_MAX.includes(m.max) ? m.max : 86400 });
+const voAt = (srv, rowId) => { let c = null; for (const e of srv.voLog || []) { if (e.id < rowId) c = e.cfg; else break; } return c; };
+const voNow = (srv) => (srv.voLog && srv.voLog.length ? srv.voLog[srv.voLog.length - 1].cfg : null);
 export const rand = (n) => b64u(globalThis.crypto.getRandomValues(new Uint8Array(n)));
 export async function uidOf(raw) { return b64u(new Uint8Array(await subtle.digest("SHA-256", raw))).slice(0, 22); }
 // canonical JSON: keys sorted at every level, undefined left out (what JSON.parse gives back)
@@ -434,7 +446,7 @@ function serverState(ctx, secret) {
         metaSeen: new Set(), metaLastId: 0, metaAt: 0, cursors: new Map(), cursorAll: null,
         // governance, a light version of app.js's: who owns the server since which meta row, the
         // self-signed roster, and the signature checks (cache by row id, nonces seen)
-        metaCount: 0, securedAt: 0, owner: null, deleted: false, roster: new Map(), rosterTry: null,
+        metaCount: 0, securedAt: 0, owner: null, deleted: false, roster: new Map(), rosterTry: null, voLog: [],
         verCache: new Map(), nonces: new Map(),
       };
     })();
@@ -497,7 +509,13 @@ async function metaRow(srv, row, m) {
     const old = srv.roster.get(actor);
     if (k === "leave") { if (old) srv.roster.set(actor, { ...old, left: true }); return; }
     const has = (x) => Object.prototype.hasOwnProperty.call(m, x);
-    srv.roster.set(actor, { name: clean(m.name, 30) || clean(m.n, 30) || "someone", left: false, bot: has("bot") ? m.bot === true : !!(old && old.bot) });
+    srv.roster.set(actor, { name: clean(m.name, 30) || clean(m.n, 30) || "someone", left: false, bot: has("bot") ? m.bot === true : !!(old && old.bot),
+      joinedId: !old || old.left ? id : old.joinedId }); // the row of the latest (re)join (view-once: who has to see what)
+    return;
+  }
+  // view-once mode: signed, any member (see VO_GRACE above)
+  if (k === "server-setting" && m.key === "viewonce") {
+    if (actor && (m.value === "on" || m.value === "off")) srv.voLog.push({ id, cfg: m.value === "on" ? voNorm(m) : null });
     return;
   }
   // the disappearing-messages timer (the only channel setting this server uses): signed, a known step;
@@ -621,19 +639,49 @@ function toMsg(srv, ch, ev) {
   const files = cleanFiles(p.f, ch.plain, srv.id);
   const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
   if (!t.trim() && !files.length) return null;
+  const vo = voAt(srv, Number(ev.id));
   const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
-    exp: msgExp(ch, ev), rex: expField(p.rex) };
+    exp: msgExp(ch, ev, vo), rex: expField(p.rex), vo };
+  m.exp0 = m.exp; // before "seen" shortened it
   govMsg(srv, m, ev.gate || LEGACY_GATE);
   return m;
 }
-// when a message disappears (0: never): its own exp, or its channel's timer as of its row (created_at + ttl)
-function msgExp(ch, ev) {
+// when a message disappears (0: never): its own exp, or its channel's timer as of its row (created_at + ttl),
+// or view-once mode's fallback as of its row (created_at + max)
+function msgExp(ch, ev, vo = null) {
   let x = expField(ev.p.exp);
   let ttl = 0;
   for (const e of ch.ttlLog || []) if (e.id < Number(ev.id)) ttl = e.ttl;
   const at = Date.parse(ev.at);
   if (ttl && at && (!x || at + ttl * 1000 < x)) x = at + ttl * 1000;
+  if (vo && at && (!x || at + vo.max * 1000 < x)) x = at + vo.max * 1000;
   return x;
+}
+// view-once: when m goes (0: not decided yet), from who saw it when (by: uid -> ms)
+function voDue(srv, m, by) {
+  const gr = m.vo.grace * 1000, need = [];
+  for (const [u, r] of srv.roster) if (!r.left && u !== m.s && !(r.joinedId > Number(m.id))) need.push(u);
+  let all = need.length ? 0 : null;
+  for (const u of need) { const at = by.get(u); if (!at) { all = null; break; } if (at > all) all = at; }
+  let due = all ? all + gr : 0;
+  const mine = m.s !== srv.me ? by.get(srv.me) : 0;
+  if (mine && (!due || mine + gr < due)) due = mine + gr;
+  return due;
+}
+// hive_read / hive_wait_for_messages: what was returned counts as seen (one signed seen row per channel).
+// Returns nothing; the messages' exp (disappears_at) is updated to this server's own "gone for me" time.
+async function markSeen(ctx, srv, ch, list, signal) {
+  const ms = list.filter((m) => m.vo && m.s !== srv.me && !(m.seenBy && m.seenBy.has(srv.me))).slice(-200);
+  const exp = Math.max(0, ...ms.map((m) => m.exp0 || 0));
+  if (!ms.length || !(exp > nowSrv() + 5000)) return;
+  try {
+    const row = await insert(ctx, srv, ch, { k: "seen", ids: ms.map((m) => Number(m.id)), exp }, signal);
+    const at = Date.parse(row.created_at) || nowSrv();
+    for (const m of ms) { (m.seenBy ||= new Map()).set(srv.me, at); const d = at + m.vo.grace * 1000; if (!m.exp || d < m.exp) m.exp = d; }
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    log("couldn't send the seen row:", (e && e.message) || e);
+  }
 }
 const expired = (x) => x > 0 && x <= nowSrv();
 // govMsg / govFx / mayEdit / mayDelete / applyFx: as in app.js (srv.me = my uid, srv.lme = my old sender id)
@@ -673,9 +721,21 @@ function ownMsg(srv, m) {
 }
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
-  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set();
+  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map();
   for (const ev of events) {
     const p = ev.p;
+    if (ev.kind === "seen") { // view-once: signed only, only for earlier rows; the first time counts
+      if (!ev.gate || !ev.gate.ok || !Array.isArray(p.ids)) continue;
+      const at = Date.parse(ev.at), uid = String(p.s || "");
+      for (const x of p.ids.slice(0, 200)) {
+        const id = String(x);
+        if (!/^\d{1,18}$/.test(id) || Number(id) >= Number(ev.id)) continue;
+        let by = seenBy.get(id);
+        if (!by) seenBy.set(id, (by = new Map()));
+        if (!(by.get(uid) <= at)) by.set(uid, at);
+      }
+      continue;
+    }
     // disappeared: the message (remembered, so what refers to it goes too), and events whose own exp passed
     if (ev.kind !== "msg" && (expired(expField(p.exp)) || gone.has(String(p.ref ?? "")))) continue;
     if (ev.kind === "msg") {
@@ -705,6 +765,15 @@ export function buildChannel(srv, ch, events) {
       else { const list = pendingFx.get(ref) || []; if (list.length < 100) list.push(f); pendingFx.set(ref, list); }
     }
   }
+  // view-once messages: gone once seen (see voDue), else their "seen by" and how long they have left
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    const m = msgs[i];
+    if (!m.vo) continue;
+    m.seenBy = seenBy.get(m.id) || new Map();
+    const due = voDue(srv, m, m.seenBy);
+    if (due && (!m.exp || due < m.exp)) m.exp = due;
+    if (expired(m.exp)) { msgs.splice(i, 1); byId.delete(m.id); }
+  }
   return { msgs, byId, pins };
 }
 
@@ -727,6 +796,10 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
     o.reply_to = r && !r.deleted ? { id: m.re, author: r.n, text: snippet(r, 120) } : { id: m.re, text: expired(m.rex) ? "(message disappeared)" : "(original not loaded or deleted)" };
   }
   if (m.exp) o.disappears_at = new Date(m.exp).toISOString(); // a disappearing message: gone for everyone then
+  if (m.vo) { // view-once mode: gone once seen; who has seen it (besides the sender)
+    o.view_once = true;
+    o.seen_by = [...(m.seenBy || new Map()).keys()].filter((u) => u !== m.s).map((u) => (u === srv.me ? "you" : (srv.roster.get(u) || {}).name || "#" + u.slice(0, 6)));
+  }
   if (m.edited) o.edited = true;
   if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who.values()], ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
@@ -902,7 +975,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). Messages you sent through this tool have mine: true. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -922,6 +995,7 @@ const TOOLS = [
       const visible = b.msgs.filter((m) => !m.deleted && (!before || m.at < before));
       const shown = visible.slice(-limit);
       if (!before && h.latest) srv.cursors.set(ch.room, h.latest);
+      await markSeen(ctx, srv, ch, shown, signal); // view-once: reading it is seeing it
       return {
         server: label(srv), channel: "#" + ch.name, encrypted: !ch.plain, owned: !!srv.securedAt, ...(ch.topic ? { topic: ch.topic } : {}),
         messages: shown.map((m) => fmtMsg(srv, m, b)),
@@ -956,10 +1030,12 @@ const TOOLS = [
         payload.re = orig.id;
         if (orig.exp) payload.rex = orig.exp; // the app's "replying to" line can say it disappeared
       }
-      const exps = [after && nowSrv() + after * 1000, ch.ttl && nowSrv() + ch.ttl * 1000].filter(Boolean);
+      const vo = voNow(srv); // view-once mode: gone once seen, at the latest after its fallback time
+      const exps = [after && nowSrv() + after * 1000, ch.ttl && nowSrv() + ch.ttl * 1000, vo && nowSrv() + vo.max * 1000].filter(Boolean);
       if (exps.length) payload.exp = Math.round(Math.min(...exps));
       const row = await insert(ctx, srv, ch, payload, signal);
       const out = { sent: true, id: String(row.id), time: row.created_at, server: label(srv), channel: "#" + ch.name, as: ctx.name };
+      if (vo) out.view_once = `View-once mode is on: it disappears ${vo.grace} s after everyone has seen it (at the latest at disappears_at).`;
       if (payload.exp) {
         out.disappears_at = new Date(payload.exp).toISOString();
         if (!row.dbExpiry) out.note = "Hidden for everyone at that time, but the database doesn't delete it: setup-disappearing.sql isn't run.";
@@ -1035,7 +1111,9 @@ const TOOLS = [
       const b = buildChannel(srv, ch, h.events);
       const live = b.msgs.filter((m) => !m.deleted);
       const hits = live.filter((m) => m.t.toLowerCase().includes(needle) || m.n.toLowerCase().includes(needle) || m.files.some((f) => f.name.toLowerCase().includes(needle)));
-      return { server: label(srv), channel: "#" + ch.name, searched_messages: live.length, total_matches: hits.length, matches: hits.slice(-limit).reverse().map((m) => fmtMsg(srv, m, b)) };
+      const shown = hits.slice(-limit);
+      await markSeen(ctx, srv, ch, shown, signal); // view-once: what it returns counts as seen
+      return { server: label(srv), channel: "#" + ch.name, searched_messages: live.length, total_matches: hits.length, matches: shown.reverse().map((m) => fmtMsg(srv, m, b)) };
     },
   },
   {
@@ -1076,7 +1154,7 @@ const TOOLS = [
           found.push(r);
         }
         if (metaChanged || found.some((r) => !srv.rooms.has(r.room))) await refreshMeta(ctx, srv, { force: true, signal });
-        const out = [];
+        const got = [];
         for (const r of found) {
           const c = srv.channels.get(srv.rooms.get(r.room));
           if (!c) continue;
@@ -1086,8 +1164,11 @@ const TOOLS = [
           if (!m || m.s === srv.me || expired(m.exp)) continue;
           let byId = null;
           if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
-          out.push(fmtMsg(srv, m, { byId, channel: c }));
+          got.push({ m, c, byId });
         }
+        // view-once: what it returns counts as seen (a seen row per channel)
+        for (const c of new Set(got.map((x) => x.c))) await markSeen(ctx, srv, c, got.filter((x) => x.c === c).map((x) => x.m), signal);
+        const out = got.map(({ m, c, byId }) => fmtMsg(srv, m, { byId, channel: c }));
         if (ch) srv.cursors.set(ch.room, since); else { srv.cursorAll = since; }
         if (out.length) return { server: label(srv), messages: out, cursor: since };
         if (Date.now() + POLL_MS > deadline) return { server: label(srv), messages: [], timed_out: true, cursor: since };
