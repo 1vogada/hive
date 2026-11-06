@@ -2000,6 +2000,7 @@ async function createServer(name, prot = false) {
 function leaveServer(s) {
   if (T.s === s) closeThread();
   store.del(rememberKey(s));
+  store.del(seenKey(s)); SEEN.mem.delete(s.id); SEEN.loose.delete(s.id);
   s.conn.close();
   S.servers.delete(s.id);
   S.order = S.order.filter((id) => id !== s.id);
@@ -6512,6 +6513,8 @@ async function onPresence(s, list) {
   }
   out.sort((a, b) => (a.idle - b.idle) || a.n.localeCompare(b.n));
   if (invisible) out.push({ s: s.me, n: S.name || "someone", st: "invisible", idle: false, cs: prefs.custom }); // only I see me
+  const had = new Set((s.members || []).map((x) => x.s));
+  if (out.some((x) => x.s !== s.me && !had.has(x.s))) seenReack(s); // someone came online: how far I've read (seen heads)
   s.members = out;
   if (S.current === s.id) renderMembers();
   if (s.dm) homeSoon(); // friends' online dots
@@ -7496,6 +7499,7 @@ function renderLog({ keep = false } = {}) {
     appendMessage(s, box, m);
   }
   while (ni < notes.length) appendTtlNote(s, log, notes[ni++]);
+  seenDraw(s, box, log, false); // who has read how far
   if (!keep || atBottom) log.scrollTop = log.scrollHeight;
   else log.scrollTop = prevTop;
 }
@@ -7738,6 +7742,7 @@ function renderMessage(s, chId, m) {
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
   appendMessage(s, boxFor(s, chId), m);
   if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
+  seenSoon();
 }
 
 function jumpTo(id, log = $("log")) {
@@ -9550,6 +9555,7 @@ function renderThread({ keep = false } = {}) {
     log.append(b);
   } else log.append(threadIntro(s, t, c));
   for (const m of t.box.rows) appendMessage(s, t.box, m, log);
+  seenDraw(s, t.box, log, false);
   if (!keep || atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
 }
 function threadIntro(s, t, c) {
@@ -9584,6 +9590,7 @@ function renderThreadMessage(s, t, m) {
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
   appendMessage(s, t.box, m, log);
   if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
+  seenSoon();
 }
 
 // ---- the panel's composer
@@ -9725,8 +9732,9 @@ function wireThreads() {
 // turns red with Retry (same payload, same nonce) and Delete (drops it locally).
 // Acks go over the realtime channel like typing, sealed with the server key (aad "ack:" + server id):
 //   {k:"delivered", s, n, ids: [message ids]}   sent by every client for new messages from others
-//   {k:"read", s, n, ids}                        only when the server's receipts setting is "read":
-//                                                messages that were on screen in a focused tab
+//   {k:"read", s, n, ids, ts}                    only when the server's receipts setting is "read":
+//                                                messages that were on screen in a focused tab; ts: when
+//                                                (ms, sender's clock, same order as ids; older apps leave it out)
 // batched per server (one broadcast per kind every 1.5 s at most). Only my own last message shows it.
 // Demo test hook: localStorage "hive-demo-fail-once" = "1" makes the next send fail (then it's removed).
 const receipts = new Map(); // message id -> Map(sender id -> {n, read}) from acks
@@ -9900,12 +9908,9 @@ function lastMine(s, box) {
   for (let i = box.rows.length - 1; i >= 0; i--) { const r = box.rows[i]; if (r.s === s.me && !r.local && !r.deleted) return r; }
   return null;
 }
+// (who read it: their pictures under it or further down, see "seen heads"; markDelivery leaves it to them)
 function deliveryOf(s, box, m) {
   const got = receipts.get(m.id);
-  if (got && receiptsMode(s) === "read") {
-    const readers = [...got.values()].filter((r) => r.read).map((r) => r.n);
-    if (readers.length) return { kind: "read", text: readers.length === 1 ? "✓✓ Read by " + readers[0] : `✓✓ Read by ${readers.length}`, title: "Read by " + readers.join(", ") };
-  }
   if (got && got.size) return { kind: "delivered", text: "✓✓ Delivered", title: "Received by " + [...got.values()].map((r) => r.n).join(", ") };
   // after a reload the acks are gone; someone answering after it means it reached them
   for (let j = box.rows.indexOf(m) + 1; j > 0 && j < box.rows.length; j++) if (box.rows[j].s !== s.me && !box.rows[j].local) return { kind: "delivered", text: "✓✓ Delivered", title: "Someone has posted since" };
@@ -9917,6 +9922,7 @@ function markDelivery(s, box, log, only) {
   if (only && only !== m) return;
   for (const el of log.querySelectorAll(".dstat")) el.remove();
   if (!m || m.vo) return; // a view-once message has its own "seen by" line (voLine)
+  if (seenCovers(s, box, m)) return; // seen: the heads say it
   const body = log.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] > .body`);
   if (!body) return;
   const st = deliveryOf(s, box, m);
@@ -9927,18 +9933,20 @@ function markDelivery(s, box, log, only) {
 function refreshDelivery() {
   const s = cur();
   if (!s) return;
-  if (s.current) markDelivery(s, boxFor(s, s.current), $("log"));
+  if (s.current) { const box = boxFor(s, s.current); seenDraw(s, box, $("log"), true); markDelivery(s, box, $("log")); }
   const t = curThread();
-  if (t && T.s === s) markDelivery(s, t.box, $("threadLog"));
+  if (t && T.s === s) { seenDraw(s, t.box, $("threadLog"), true); markDelivery(s, t.box, $("threadLog")); }
 }
 
 // ---- acks
-function queueAck(s, id, kind) {
+// at: when I read it (a read ack carries the times in `ts`, next to `ids`; seen heads show them)
+function queueAck(s, id, kind, at = Date.now()) {
   if (!s.conn || !s.conn.ack) return;
   if (kind === "read" && receiptsMode(s) !== "read") return; // privacy: no read acks unless the server is set to it
   let q = ackQ.get(s.id);
-  if (!q) { q = { delivered: new Set(), read: new Set(), timer: 0 }; ackQ.set(s.id, q); }
+  if (!q) { q = { delivered: new Set(), read: new Set(), at: new Map(), timer: 0 }; ackQ.set(s.id, q); }
   q[kind].add(String(id));
+  if (kind === "read") q.at.set(String(id), at);
   if (!q.timer) q.timer = setTimeout(() => flushAcks(s), 1500);
 }
 async function flushAcks(s) {
@@ -9948,7 +9956,8 @@ async function flushAcks(s) {
   for (const k of ["delivered", "read"]) {
     if (!q[k].size || (k === "read" && receiptsMode(s) !== "read")) continue;
     try {
-      const sl = await sealLive(s, "ack:" + s.id, { k, s: s.me, n: S.name || "someone", ids: [...q[k]].slice(-200) });
+      const ids = [...q[k]].slice(-200);
+      const sl = await sealLive(s, "ack:" + s.id, { k, s: s.me, n: S.name || "someone", ids, ...(k === "read" ? { ts: ids.map((id) => q.at.get(id) || 0) } : {}) });
       if (sl) s.conn.ack(sl.iv, sl.ct);
     } catch (e) { console.error(e); }
   }
@@ -9958,14 +9967,15 @@ async function onAck(s, p) {
   try { a = await unsealLive(s, "ack:" + s.id, p.iv, p.ct); } catch { return; }
   if (!a || typeof a.s !== "string" || a.s === s.me || !Array.isArray(a.ids)) return;
   const read = a.k === "read";
-  for (const raw of a.ids.slice(0, 200)) {
-    if (typeof raw !== "string" && typeof raw !== "number") continue;
+  a.ids.slice(0, 200).forEach((raw, i) => {
+    if (typeof raw !== "string" && typeof raw !== "number") return;
     const id = String(raw);
     let got = receipts.get(id);
     if (!got) { got = new Map(); receipts.set(id, got); }
     const prev = got.get(a.s);
     got.set(a.s, { n: clean(a.n, 30) || "someone", read: read || !!(prev && prev.read) });
-  }
+    if (read) seenAck(s, a.s, id, seenTime(a.ts, i), clean(a.n, 30)); // seen heads (kept even while the server's settings are still loading; drawn only in "read" servers)
+  });
   while (receipts.size > 5000) receipts.delete(receipts.keys().next().value);
   refreshDelivery();
 }
@@ -9989,6 +9999,7 @@ function scanReads() {
       if (!rm || readSent.has(m.id)) continue;
       readSent.add(m.id);
       queueAck(s, m.id, "read");
+      seenNote(s, t ? "t:" + t.id : chId, s.me, m.id, Date.now(), ""); // how far I've read: sent again when someone comes online
     }
   };
   const t = curThread();
@@ -10007,10 +10018,232 @@ function wireReceipts() {
   setInterval(scanReads, 2000); // picks up new messages and channel switches
 }
 
+// ---------- seen heads: how far each person has read, as little pictures (Messenger / Instagram style) ----------
+// Servers (and DMs, groups) whose receipts are "read" (or view-once mode): every member's picture sits once per
+// channel or thread, under the last message they've read, and slides down as they read on. Never my own;
+// nobody who left or was banned; nothing at all while receipts are "Received only". Hover a head: "Seen by
+// <name> · <time>". Click/tap a row of heads: everyone who has seen that message. More than SEEN_MAX
+// people on one message: the latest ones and "+N". My last message keeps "✓ Sent" / "✓✓ Delivered" until
+// someone has read it (markDelivery → seenCovers).
+// Where positions come from, per channel or thread ("key": the channel id, or "t:" + thread id):
+//   read acks (live only, see "acks") → seenAck; an ack for a message this tab hasn't loaded waits in
+//   SEEN.loose until that channel is drawn;  view-once seen rows (box.seenBy);  someone's own later message
+//   (they've seen everything up to it; only for people known to read here, so a reload doesn't scatter heads).
+// Acks aren't stored in the database, so the positions are kept per server in localStorage ("hive-seen-<server
+// id>": {key: {uid: [message id, seen at (ms, my clock), name]}}, my own too) and survive a reload. When someone
+// comes online my app sends my latest read message per channel/thread again (seenReack), so people who were
+// offline catch up. Nobody online when I read and I'm gone before they come back: they don't learn it.
+const SEEN = { mem: new Map(), loose: new Map(), saveT: new Map(), reack: new Map(), timer: 0 };
+const SEEN_MAX = 5;
+const seenKey = (s) => "hive-seen-" + s.id;
+function seenStore(s) {
+  let st = SEEN.mem.get(s.id);
+  if (!st) {
+    st = store.json(seenKey(s), {});
+    if (!st || typeof st !== "object" || Array.isArray(st)) st = {};
+    SEEN.mem.set(s.id, st);
+  }
+  return st;
+}
+function seenSave(s) {
+  if (SEEN.saveT.has(s.id)) return;
+  SEEN.saveT.set(s.id, setTimeout(() => {
+    SEEN.saveT.delete(s.id);
+    if (S.servers.get(s.id) !== s) return; // left meanwhile
+    const st = seenStore(s), newest = (b) => Math.max(0, ...Object.values(b).map((e) => e[1] || 0));
+    const keys = Object.keys(st); // at most 80 channels/threads, 60 people each: the most recent
+    if (keys.length > 80) for (const k of keys.sort((a, b) => newest(st[a]) - newest(st[b])).slice(0, keys.length - 80)) delete st[k];
+    for (const b of Object.values(st)) {
+      const us = Object.keys(b);
+      if (us.length > 60) for (const u of us.sort((x, y) => b[x][1] - b[y][1]).slice(0, us.length - 60)) delete b[u];
+    }
+    store.set(seenKey(s), JSON.stringify(st));
+  }, 1500));
+}
+// uid has read up to message id: true when that's further than known
+function seenNote(s, key, uid, id, at, n) {
+  if (!key || !UID_RE.test(uid || "") || !/^\d{1,18}$/.test(id)) return false;
+  const st = seenStore(s), b = Object.prototype.hasOwnProperty.call(st, key) ? st[key] : (st[key] = {}), e = b[uid];
+  if (Array.isArray(e) && Number(e[0]) >= Number(id)) return false;
+  b[uid] = [id, at, n || (Array.isArray(e) ? e[2] : "")];
+  seenSave(s);
+  return true;
+}
+// a read ack's time for ids[i]: the sender's, if it's plausible
+function seenTime(ts, i) {
+  const t = Array.isArray(ts) ? Number(ts[i]) : 0, now = Date.now();
+  return t > now - 90 * 86400000 && t < now + 60000 ? t : now;
+}
+// which channel or thread of this server a message is in (of what this tab has loaded)
+function seenWhere(s, id) {
+  for (const [chId, b] of s.msgs) if (b.byId.has(id)) return chId;
+  if (s.thr) for (const t of s.thr.byId.values()) if (t.box && t.box.byId.has(id)) return "t:" + t.id;
+  return null;
+}
+function seenAck(s, uid, id, at, n) {
+  const key = seenWhere(s, id);
+  if (key) return seenNote(s, key, uid, id, at, n);
+  let l = SEEN.loose.get(s.id);
+  if (!l) SEEN.loose.set(s.id, (l = new Map()));
+  let by = l.get(id);
+  if (!by) { l.set(id, (by = new Map())); if (l.size > 3000) l.delete(l.keys().next().value); }
+  by.set(uid, { at, n });
+}
+function seenBoxKey(s, box) {
+  if (box._sk) return box._sk;
+  for (const [chId, b] of s.msgs) if (b === box) return (box._sk = chId);
+  if (s.thr) for (const t of s.thr.byId.values()) if (t.box === box) return (box._sk = "t:" + t.id);
+  return null;
+}
+// uid -> {num, at, n}: the furthest message each person is known to have read in this box
+function seenKnown(s, box, key) {
+  const out = new Map();
+  const put = (uid, id, at, n) => {
+    const num = Number(id), o = out.get(uid);
+    if (num > 0 && (!o || num > o.num)) out.set(uid, { num, at: Number(at) || 0, n: typeof n === "string" ? n : "" });
+  };
+  const l = SEEN.loose.get(s.id);
+  if (l && l.size) for (const [id, by] of l) {
+    if (!box.byId.has(id)) continue;
+    for (const [uid, e] of by) seenNote(s, key, uid, id, e.at, e.n);
+    l.delete(id);
+  }
+  const st = seenStore(s), b = Object.prototype.hasOwnProperty.call(st, key) ? st[key] : null;
+  if (b) for (const [uid, e] of Object.entries(b)) if (Array.isArray(e)) put(uid, e[0], e[1], e[2]);
+  if (box.seenBy) for (const [id, by] of box.seenBy) for (const [uid, at] of by) put(uid, id, at - CLOCK.off, "");
+  return out;
+}
+// where the heads go: rows: message id -> [{uid, n, at}] (oldest read first); deep: index in box.rows of the
+// lowest message someone has read (also counting heads not drawn), -1 if none. One pass from the bottom.
+function seenPlaces(s, box) {
+  const res = { rows: new Map(), deep: -1 }, key = seenBoxKey(s, box);
+  if (!key || receiptsMode(s) !== "read") return res;
+  const known = seenKnown(s, box, key), g = s.g;
+  known.delete(s.me);
+  for (const uid of [...known.keys()]) {
+    const r = g && g.roster && g.roster.get(uid);
+    if ((r && r.left) || (g && g.bans && g.bans.has(uid))) known.delete(uid);
+  }
+  if (!known.size) return res;
+  const list = [...known].map(([uid, o]) => ({ uid, ...o })).sort((a, b) => b.num - a.num);
+  const one = !!(s.dm && s.dm.kind === "dm"), now = nowSrv(), done = new Set();
+  let p = 0, last = true;
+  for (let i = box.rows.length - 1; i >= 0 && done.size < known.size; i--) {
+    const r = box.rows[i];
+    if (r.deleted || (r.exp && r.exp <= now && !r.local)) continue; // not drawn: whoever read it goes on the one above
+    const bottom = last;
+    last = false;
+    if (r.local || !/^\d{1,18}$/.test(r.id)) continue;
+    const num = Number(r.id), here = [];
+    let any = false;
+    // their own message: they've seen everything up to it. No head on it when it's the last message, or in a 1-on-1 DM
+    if (known.has(r.s) && !done.has(r.s)) { done.add(r.s); any = true; if (!bottom && !one) here.push({ uid: r.s, n: r.n, at: Date.parse(r.at) || 0 }); }
+    while (p < list.length && list[p].num >= num) { const e = list[p++]; if (!done.has(e.uid)) { done.add(e.uid); any = true; here.push(e); } }
+    if (any && res.deep < 0) res.deep = i;
+    if (here.length) res.rows.set(r.id, here.sort((a, b) => a.at - b.at));
+  }
+  return res;
+}
+// my message m has been read by someone (their head is on it or further down)
+function seenCovers(s, box, m) {
+  if (receiptsMode(s) !== "read") return false;
+  const d = seenPlaces(s, box).deep;
+  return d >= 0 && d >= box.rows.lastIndexOf(m);
+}
+const seenSig = (l) => l.map((e) => e.uid + ":" + e.at).join();
+function seenFmt(at) {
+  const d = new Date(at);
+  return d.toDateString() === new Date().toDateString() ? fmtTime(d) : d.toLocaleDateString([], { day: "numeric", month: "short" }) + " " + fmtTime(d);
+}
+function seenHeads(s, box, id, list) {
+  const nm = (e) => dispName(s, e.uid, e.n);
+  const shown = list.length > SEEN_MAX ? list.slice(-(SEEN_MAX - 1)) : list; // the latest readers
+  const more = list.length - shown.length;
+  const el = mkEl("div", { class: "seen-heads", role: "button", tabindex: "0",
+    "aria-label": "Seen by " + list.map(nm).join(", ") });
+  el.dataset.sig = seenSig(list);
+  for (const e of shown) {
+    const h = memberAvatar(nm(e), e.uid, "avatar seen-head", s);
+    h.dataset.uid = e.uid;
+    h.title = "Seen by " + nm(e) + (e.at ? " · " + seenFmt(e.at) : "");
+    el.append(h);
+  }
+  if (more) el.append(mkEl("span", { class: "seen-more", text: "+" + more, title: "Seen by " + list.slice(0, more).map(nm).join(", ") }));
+  const open = (ev) => { ev.stopPropagation(); const r = el.getBoundingClientRect(); seenMenu(s, box, id, r.left, r.bottom + 4, el); };
+  el.onclick = open;
+  el.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(ev); } };
+  return el;
+}
+// everyone who has seen message id (their head is on it or further down), latest first
+function seenMenu(s, box, id, x, y, anchor) {
+  const p = seenPlaces(s, box), i = box.rows.findIndex((r) => r.id === id), all = [];
+  if (i >= 0) for (let j = box.rows.length - 1; j >= i; j--) all.push(...(p.rows.get(box.rows[j].id) || []));
+  all.sort((a, b) => b.at - a.at);
+  openMenu(x, y, [{ title: all.length === 1 ? "Seen by" : `Seen by ${all.length}` },
+    ...all.map((e) => ({ label: dispName(s, e.uid, e.n) + (e.at ? " · " + seenFmt(e.at) : ""), icon: "👁", run: () => openProfile(s, e.uid, e.n, anchor) }))]);
+}
+// draw the heads in a log (the channel's or the thread panel's), changing only what moved.
+// anim: heads slide from where they were (not with reduced motion); a full redraw passes false
+function seenDraw(s, box, log, anim) {
+  const want = seenPlaces(s, box).rows;
+  const move = anim && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pin = anim && log.scrollHeight - log.scrollTop - log.clientHeight < 30;
+  const LIVE = ":scope > .msg > .body > .seen-heads:not(.gone)";
+  const was = new Map();
+  if (move) for (const h of log.querySelectorAll(LIVE + " > .seen-head")) was.set(h.dataset.uid, h.getBoundingClientRect());
+  let gone = false;
+  for (const c of log.querySelectorAll(LIVE)) {
+    const id = c.closest(".msg").dataset.id, l = want.get(id);
+    if (l && c.dataset.sig === seenSig(l)) { want.delete(id); continue; } // as it was
+    if (l) continue; // redrawn below, in its place
+    if (move) { c.classList.add("gone"); gone = true; setTimeout(() => c.remove(), 260); } // folds away
+    else c.remove();
+  }
+  const fresh = [];
+  for (const [id, l] of want) {
+    const body = log.querySelector(`:scope > .msg[data-id="${CSS.escape(id)}"] > .body`);
+    if (!body) continue;
+    const el = seenHeads(s, box, id, l), old = body.querySelector(":scope > .seen-heads:not(.gone)"), ds = body.querySelector(":scope > .dstat");
+    if (old) old.replaceWith(el);
+    else if (ds) ds.replaceWith(el); // "✓✓ Delivered" turns into the heads, same height
+    else {
+      body.append(el);
+      // moved from another message: this one opens while that one folds, so nothing jumps
+      if (gone) { el.classList.add("grow"); void el.offsetHeight; requestAnimationFrame(() => el.classList.remove("grow")); }
+    }
+    fresh.push(el);
+  }
+  if (move && fresh.length) {
+    const lr = log.getBoundingClientRect();
+    for (const el of fresh) for (const h of el.querySelectorAll(".seen-head")) {
+      const o = was.get(h.dataset.uid), n = h.getBoundingClientRect();
+      if (o && o.bottom > lr.top && o.top < lr.bottom) {
+        if (o.left !== n.left || o.top !== n.top) h.animate([{ transform: `translate(${o.left - n.left}px, ${o.top - n.top}px)` }, { transform: "none" }], { duration: 360, easing: "cubic-bezier(.2,.8,.2,1)" });
+      } else if (!o) h.animate([{ opacity: 0, transform: "scale(.4)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: "ease-out" });
+    }
+  }
+  if (pin) log.scrollTop = log.scrollHeight;
+}
+// after one message was added to a log: the heads may move (someone's own message, the last-message rule)
+function seenSoon() {
+  if (SEEN.timer) return;
+  SEEN.timer = setTimeout(() => { SEEN.timer = 0; refreshDelivery(); }, 50);
+}
+// someone came online: send my latest read message per channel/thread of this server again, with when I read
+// it, so their app knows how far I've read. At most every 10 s per server, after a short random wait.
+function seenReack(s) {
+  if (receiptsMode(s) !== "read" || Date.now() - (SEEN.reack.get(s.id) || 0) < 10000) return;
+  SEEN.reack.set(s.id, Date.now());
+  setTimeout(() => {
+    if (S.servers.get(s.id) !== s || receiptsMode(s) !== "read") return;
+    for (const b of Object.values(seenStore(s))) { const e = b[s.me]; if (Array.isArray(e)) queueAck(s, e[0], "read", Number(e[1]) || Date.now()); }
+  }, 500 + Math.random() * 2500);
+}
+
 // demo mode only: a handle for poking at the state from the console / tests
 if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, sendMeta, canon, openServerSettings, enqueue, handleRow, seal, rawMeta, legacyServer };
 if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
-if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads };
+if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, SEEN, seenPlaces, seenStore, seenReack };
 // demo only: protected servers, for tests (demoInsert: a direct insert with the public key, past the gate)
 if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, copyInvite, catchUp, readMeta };
 
@@ -15139,6 +15372,7 @@ const RESET_WIPE = {
     prefixes: ["hive-me-", "hive-chan-", "hive-keys-", "hive-knock-", "hive-roster-name-", "hive-roster-prof-", "hive-claim-later-",
       "hive-rules-ok-", "hive-sav-", "hive-cats-closed-", "hive-threads-", "hive-read-", "hive-draft-", "hive-mute-",
       "hive-nsfw-ok-", "hive-guide-closed-", // (channel features: age-restriction click-through, folded guidelines; private channels' keys are in hive-keys-)
+      "hive-seen-", // how far people have read (seen heads)
       "hive-dmreg-"], // a DM's write gate registered (friends and direct messages; DMs' own keys are in hive-keys-, hive-me-, hive-read-...)
     // and inside hive-prefs / hive-profile: see resetWipe
   },
