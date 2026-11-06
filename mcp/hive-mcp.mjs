@@ -447,6 +447,7 @@ function serverState(ctx, secret) {
         // governance, a light version of app.js's: who owns the server since which meta row, the
         // self-signed roster, and the signature checks (cache by row id, nonces seen)
         metaCount: 0, securedAt: 0, owner: null, deleted: false, roster: new Map(), rosterTry: null, voLog: [],
+        roles: new Map(), memberRoles: new Map(), // the light role replay (who may clear a channel)
         verCache: new Map(), nonces: new Map(),
       };
     })();
@@ -493,6 +494,35 @@ async function applyMeta(srv, m) {
 // - once owned, unsigned events are ignored. Signed channel/server changes are applied WITHOUT checking
 //   the signer's permissions (no role replay here), and kicks, bans, timeouts and rekeys are not tracked.
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
+// A light role replay, only for who may clear a channel (Manage messages; app.js: "clearing a channel"):
+// roles and who has them, from "role" / "role-delete" / "member-roles" events signed by the owner, or by
+// someone with Manage roles who doesn't hand out a permission they don't have. app.js also checks the role
+// order, channel overrides, timeouts and bans; this doesn't, so it can only let through a clear by someone
+// who was given Manage messages somewhere (or Administrator), never one by a plain member.
+const PB = { ADMIN: 1, MANAGE_ROLES: 4, MANAGE_MESSAGES: 64 };
+function permsOf(srv, uid) { // -1: everything (nobody owns the server, the owner, Administrator)
+  if (!srv.securedAt || uid === srv.owner) return -1;
+  let p = srv.roles.get("everyone") ?? 0;
+  for (const rid of srv.memberRoles.get(uid) || []) p |= srv.roles.get(rid) ?? 0;
+  return p & PB.ADMIN ? -1 : p;
+}
+function roleRow(srv, actor, m) {
+  const mine = permsOf(srv, actor), owner = mine === -1;
+  if (!owner && !(mine & PB.MANAGE_ROLES)) return;
+  if (m.k === "role") {
+    if (typeof m.rid !== "string") return;
+    const old = srv.roles.get(m.rid) ?? 0, perms = Number.isInteger(m.perms) ? m.perms : old;
+    if (!owner && (perms & ~old & ~mine)) return;
+    srv.roles.set(m.rid, perms);
+  } else if (m.k === "role-delete") {
+    if (typeof m.rid === "string" && m.rid !== "everyone") srv.roles.delete(m.rid);
+  } else if (typeof m.uid === "string" && Array.isArray(m.roles)) {
+    const had = srv.memberRoles.get(m.uid) || [];
+    const roles = [...new Set(m.roles.filter((r) => typeof r === "string" && r !== "everyone" && srv.roles.has(r)))].slice(0, 50);
+    if (!owner && roles.some((r) => !had.includes(r) && (srv.roles.get(r) & ~mine))) return;
+    srv.memberRoles.set(m.uid, roles);
+  }
+}
 async function metaRow(srv, row, m) {
   if (!m || typeof m !== "object" || typeof m.k !== "string") return;
   srv.metaCount++;
@@ -527,8 +557,16 @@ async function metaRow(srv, row, m) {
     if (c) { c.ttl = m.ttl; c.ttlLog.push({ id, ttl: m.ttl }); }
     return;
   }
+  // a cleared channel (app.js, "clearing a channel"): signed; Manage messages (the light role replay above)
+  // once owned. Rows of the channel up to min(upto, this row) aren't returned anymore (buildChannel)
+  if (k === "channel-clear") {
+    const c = srv.channels.get(m.id);
+    if (actor && c && Number.isSafeInteger(m.upto) && m.upto >= 1 && permsOf(srv, actor) & PB.MANAGE_MESSAGES) c.clearTo = Math.max(c.clearTo || 0, Math.min(m.upto, id));
+    return;
+  }
   if (!srv.securedAt) return applyMeta(srv, m); // nobody owns it: old rules, anyone may change anything
   if (!actor) return;
+  if (k === "role" || k === "role-delete" || k === "member-roles") return roleRow(srv, actor, m);
   if (k === "owner") { if (actor === srv.owner && typeof m.uid === "string" && UID_RE.test(m.uid)) srv.owner = m.uid; return; }
   if (k === "delete-server") { if (actor === srv.owner) srv.deleted = true; return; }
   return applyMeta(srv, m);
@@ -722,8 +760,10 @@ function ownMsg(srv, m) {
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
   const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map();
+  const cut = ch.clearTo || 0, cleared = (x) => /^\d{1,18}$/.test(String(x ?? "")) && Number(x) <= cut;
   for (const ev of events) {
     const p = ev.p;
+    if (cut && (cleared(ev.id) || (ev.kind !== "msg" && cleared(p.ref)))) continue; // the channel was cleared after it
     if (ev.kind === "seen") { // view-once: signed only, only for earlier rows; the first time counts
       if (!ev.gate || !ev.gate.ok || !Array.isArray(p.ids)) continue;
       const at = Date.parse(ev.at), uid = String(p.s || "");
@@ -843,6 +883,7 @@ async function fetchMessage(ctx, srv, ch, id, signal) {
   const m = toMsg(srv, ch, ev);
   if (!m) fail(`Message ${id} in #${ch.name} is empty.`);
   if (expired(m.exp)) fail(`Message ${id} in #${ch.name} has disappeared (it was a disappearing message).`);
+  if (Number(m.id) <= (ch.clearTo || 0)) fail(`Message ${id} in #${ch.name} is gone: a moderator cleared the channel.`);
   return m;
 }
 function checkOwn(srv, m, what) {
@@ -999,7 +1040,7 @@ const TOOLS = [
       return {
         server: label(srv), channel: "#" + ch.name, encrypted: !ch.plain, owned: !!srv.securedAt, ...(ch.topic ? { topic: ch.topic } : {}),
         messages: shown.map((m) => fmtMsg(srv, m, b)),
-        has_older: visible.length > limit || h.more,
+        has_older: visible.length > limit || (h.more && !(ch.clearTo && h.events.some((e) => Number(e.id) <= ch.clearTo))), // a cleared channel: nothing before the cut
         ...(shown.length ? { oldest_id: shown[0].id } : {}),
       };
     },
@@ -1153,7 +1194,8 @@ const TOOLS = [
           if (r.room === srv.metaRoom) { metaChanged = true; continue; }
           found.push(r);
         }
-        if (metaChanged || found.some((r) => !srv.rooms.has(r.room))) await refreshMeta(ctx, srv, { force: true, signal });
+        // new rows: the settings log too (a channel watch doesn't see it), so a clear that came with them counts
+        if (metaChanged || found.length) await refreshMeta(ctx, srv, { force: true, signal });
         const got = [];
         for (const r of found) {
           const c = srv.channels.get(srv.rooms.get(r.room));
@@ -1161,7 +1203,7 @@ const TOOLS = [
           const ev = await decodeRow(srv, c, r);
           if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p))) continue;
           const m = toMsg(srv, c, ev);
-          if (!m || m.s === srv.me || expired(m.exp)) continue;
+          if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
           let byId = null;
           if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
           got.push({ m, c, byId });

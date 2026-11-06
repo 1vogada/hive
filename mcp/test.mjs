@@ -639,6 +639,48 @@ try {
   r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "VO off again" });
   check("view-once off: new messages are normal again", !r.isError && !r.data.view_once && !("exp" in JSON.parse(lastInsert().ct)), r.text);
 
+  // ---- clearing a channel: {k:"channel-clear", id, upto} in the settings log, Manage messages or the owner ----
+  await ometa({ k: "channel", id: "wipeChan0001", name: "wipe" });
+  const wipe = await O.roomFor("wipeChan0001");
+  const w1 = await seal(wipe, await ivoSays(wipe, { k: "msg", t: "WIPE one" }));
+  const w2 = await seal(wipe, await ivoSays(wipe, { k: "msg", t: "WIPE two" }));
+  await seal(wipe, await ivoSays(wipe, { k: "pin", ref: String(w1.id), on: true }));
+  await ometa({ k: "channel-clear", id: "wipeChan0001", upto: w2.id + 100 }, { who: mallory }); // a plain member: ignored
+  await ometa({ k: "channel-clear", id: "wipeChan0001", upto: w2.id + 100 }, { signed: false }); // unsigned: ignored
+  await new Promise((ok) => setTimeout(ok, 2100));
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "wipe" });
+  check("clear: a plain member's or an unsigned clear is ignored", r.data?.messages?.length === 2 && r.data.messages[0].pinned === true, r.text);
+  await ometa({ k: "channel-clear", id: "wipeChan0001", upto: w2.id });
+  await seal(wipe, await ivoSays(wipe, { k: "react", ref: String(w1.id), e: "🔥", on: true })); // about a cleared message, after the clear
+  const w3 = await seal(wipe, await ivoSays(wipe, { k: "msg", t: "after the clear", re: String(w1.id) }));
+  await new Promise((ok) => setTimeout(ok, 2100));
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "wipe" });
+  msgs = r.data?.messages || [];
+  check("clear by the owner: hive_read returns only what came after, no older page, no reply snippet", msgs.length === 1 && msgs[0].id === String(w3.id) && !/WIPE/.test(r.text) && r.data.has_older === false && !msgs[0].reply_to?.author, r.text);
+  r = await mcp.call("hive_search", { server: "Owned Hive", channel: "wipe", query: "WIPE" });
+  check("clear: hive_search doesn't find cleared messages", r.data?.total_matches === 0, r.text);
+  n1 = db.inserts.length;
+  r = await mcp.call("hive_react", { server: "Owned Hive", channel: "wipe", message_id: String(w1.id), emoji: "👍" });
+  check("clear: reacting to a cleared message is refused, nothing written", r.isError === true && /cleared/.test(r.text) && db.inserts.length === n1, r.text);
+  // Manage messages through a role the owner made and gave: then a member's clear counts
+  await ometa({ k: "role", rid: "modsRole01", name: "mods", perms: 64 });
+  await ometa({ k: "role", rid: "modsRole01", name: "mods", perms: 64 | 1 }, { who: mallory }); // can't give herself Administrator
+  await ometa({ k: "member-roles", uid: mallory.uid, roles: ["modsRole01"] });
+  const w4 = await seal(wipe, await ivoSays(wipe, { k: "msg", t: "WIPE four" }));
+  await ometa({ k: "channel-clear", id: "wipeChan0001", upto: w4.id }, { who: mallory });
+  await seal(wipe, await ivoSays(wipe, { k: "msg", t: "five survives" }));
+  await new Promise((ok) => setTimeout(ok, 2100));
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "wipe" });
+  check("clear by a member with Manage messages (a role from the owner) counts", r.data?.messages?.map((m) => m.text).join() === "five survives", r.text);
+  const since5 = db.rows.at(-1).created_at;
+  setTimeout(async () => {
+    const w6 = await seal(wipe, await ivoSays(wipe, { k: "msg", t: "WIPE six" }));
+    await ometa({ k: "channel-clear", id: "wipeChan0001", upto: w6.id });
+    await seal(wipe, await ivoSays(wipe, { k: "msg", t: "seven after" }));
+  }, 300);
+  r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "wipe", timeout_seconds: 5, since: since5 });
+  check("clear: hive_wait_for_messages skips what a clear in the same batch took", r.data?.messages?.map((m) => m.text).join() === "seven after", r.text);
+
   db.expiresCol = false; // setup-disappearing.sql not run
   r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "no sql yet", disappear_after_seconds: 120 });
   const nb = JSON.parse(lastInsert().ct);

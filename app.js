@@ -2187,7 +2187,7 @@ const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-r
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
   "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys"]); // need an owner first (protected servers: PROT_KINDS, chan-keys)
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
@@ -2206,6 +2206,7 @@ function govDefaults() {
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), admits: new Map(), reqDone: new Set(), approval: "auto",
     ckeys: new Map(), // private channels' own keys (protected servers): channel id -> {vers: [{v, at, kid, prev}], access: uid -> v}
     ttlLog: [], // disappearing-messages timer changes {ch, id, at, by, n, ttl, was}: the lines in the channel's log
+    clears: new Map(), clearLog: [], // cleared channels: channel id -> cut (a row id); their lines {ch, id, at, by, n, clr} (clearing a channel)
   };
 }
 // addServer's hook, right after the server object exists
@@ -2363,6 +2364,7 @@ function authorize(s, e, actor) {
   if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
   if (k === "rekey") return rekeyWhy(g, e, actor);
   if (k === "nick") return checkNick(g, actor, m);
+  if (k === "channel-clear") return clearWhy(s, g, m, actor); // also in a server nobody owns (clearing a channel)
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     // the disappearing-messages timer alone: anyone (signed), like the other channel settings of a server nobody owns
@@ -2592,6 +2594,7 @@ function applyGov(s, e, actor) {
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
     case "chan-keys": applyChanKeys(g, e, actor); break;
+    case "channel-clear": clearApply(g, e, actor); break; // (clearing a channel)
   }
 }
 // --- rekey: the same person under a new key (see the comment at the top of this section)
@@ -2697,6 +2700,7 @@ function describeMeta(s, m) {
     case "rename-channel": return `renamed ${ch(m.id)} to #${channelSlug(m.name)}`;
     case "topic": return `changed the topic of ${ch(m.id)}`;
     case "delete-channel": return `deleted ${ch(m.id)}`;
+    case "channel-clear": return `cleared ${ch(m.id)} (every message before this)`;
     case "order": return "reordered the channels";
     case "category": return `created the category ${catName(m.name)}`;
     case "rename-category": return `renamed the category ${cat(m.id)} to ${catName(m.name)}`;
@@ -2766,6 +2770,7 @@ function govChanged(s) {
   protChanged(s); // protected: join requests, knocks, keys for members who miss them
   chanSeeChanged(s); // private channels: shown / hidden, their keys (channel features)
   voRecheck(s); // view-once: who still has to see a message may have changed (left, kicked, access)
+  clearPurge(s); // cleared channels: what was loaded before the clear was known goes
   if (s.dm) dmGovChanged(s); // DMs and groups: names in the list, a new key after someone left a group
   refreshSubMenu(); // an open Roles ▸ submenu follows (member roles, hierarchy)
 }
@@ -3848,6 +3853,7 @@ async function demoServerRpc(fn, a) {
       for (const [id, i] of Object.entries(db.invites)) if (i.server === a.p_server) delete db.invites[id];
       v.deleted_at = now; save(); return { deleted: n };
     }
+    case "hive_channel_clear": return demoChannelClear(db, a, srv, mayManage); // setup-clear.sql (clearing a channel)
     case "hive_messages_delete": {
       const v = srv(a.p_server);
       if (!(await mayManage(v, a.p_auth))) raise("You don't have the moderator key of this server.");
@@ -4284,6 +4290,9 @@ function chOverview(s, el, c) {
     manage && DIS.sql === false ? mkEl("p", { class: "muted small warn-text", text: "Run setup-disappearing.sql so expired messages are also deleted from the database. Until then they are only hidden." }) : null,
     !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels and permissions need a server owner: claim the server first." }) : null,
     manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
+  if (mayClear(s, c.id)) el.append(srvCard("Clear channel", // (clearing a channel)
+    mkEl("p", { class: "muted small", text: `Removes every message in #${c.name} for everyone, with its threads, pins, reactions and files. New messages show as usual. It can't be undone.` }),
+    mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "danger-fill", text: "Clear channel…", onclick: () => clearChannelFlow(s, c.id) }))));
 }
 function chOverviewType(s, c, ann) {
   if (c.plain) return null;
@@ -6281,6 +6290,7 @@ async function handleRowInner(s, row, live) {
   box.seen.add(id);
   if (!box.last || row.created_at > box.last) box.last = row.created_at; // for the "read up to" marker
   if (box.firstId == null || Number(row.id) < box.firstId) box.firstId = Number(row.id); // "load older" goes below this id
+  if (clearedId(s, chId, id)) { box.more = false; return; } // the channel was cleared after this row: nothing older to load either
 
   // plain channels only accept plain rows and encrypted channels only encrypted ones,
   // so nobody can slip readable junk into an encrypted channel with just the public key
@@ -6305,6 +6315,7 @@ async function handleRowInner(s, row, live) {
   // disappearing: gone already (or about a message that is) → as if it never came
   const exp = rowExp(s, row, p, chId, null);
   if (expGoneOnArrival(s, id, kind, p, exp)) return;
+  if (kind !== "msg" && clearedId(s, chId, p.ref)) return; // a pin, reaction, edit or thread of a cleared message
 
   if (kind === "msg") {
     const files = cleanFiles(p.f, c.plain, s.id);
@@ -7660,7 +7671,7 @@ function appendMessage(s, box, m, logEl) {
     const rl = document.createElement("div"); rl.className = "reply-line";
     const b = document.createElement("b"); b.textContent = orig && !orig.deleted ? orig.n : "";
     const sp = document.createElement("span");
-    sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
+    sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : clearedId(s, m.vch, m.re) ? "cleared message" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
     if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
     rl.append(b, sp);
     rl.onclick = () => jumpTo(m.re, log);
@@ -7863,13 +7874,14 @@ function fbDialog(okBtn, run, fb, close) {
     withFeedback(okBtn, () => run(answer), fb).then((ok) => { if (ok) setTimeout(() => close(v), 600); else running = false; });
   };
 }
-function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {} }) {
+function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = false }) {
   return new Promise((resolve) => {
     const dlg = $("dlgInput"), f = $("dlgInputField");
     $("dlgInputTitle").textContent = title;
     $("dlgInputHint").textContent = hint;
     $("dlgInputHint").hidden = !hint;
     $("dlgInputOk").textContent = ok;
+    $("dlgInputOk").classList.toggle("danger-fill", !!danger);
     $("dlgInputCheckRow").hidden = !check;
     $("dlgInputCheck").checked = !!checked;
     if (check) $("dlgInputCheckText").textContent = check;
@@ -8468,6 +8480,7 @@ function channelMenu(s, chId, x, y) {
     s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { label: "Invite to this channel", icon: "🔗", run: () => channelInvite(s, chId) },
     mc && { label: c.topic ? "Change topic" : "Set topic", icon: "💬", run: () => setTopic(s, chId) },
     mc && { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
+    mayClear(s, chId) && { label: "Clear channel…", icon: "🧹", danger: true, run: () => clearChannelFlow(s, chId) }, // (clearing a channel)
     mc && { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
   ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
 }
@@ -9114,6 +9127,7 @@ async function handleThreadRow(s, t, row, live) {
   const box = t.box, id = String(row.id);
   if (box.seen.has(id)) return;
   box.seen.add(id);
+  if (clearedId(s, t.chId, id) || threadCleared(s, t)) return; // cleared with its channel
   if (!box.last || row.created_at > box.last) box.last = row.created_at;
   if (!box.first || row.created_at < box.first) box.first = row.created_at;
   // same rule as channels: a plain channel's threads take plain rows only, an encrypted one's sealed ones only
@@ -12122,6 +12136,7 @@ setInterval(() => { const now = nowSrv(); for (const el of document.querySelecto
 // the channel's timer changes, as lines in its log (renderLog); only those within the loaded history
 function ttlNotes(s, chId, box) {
   const all = s.g && s.g.ttlLog ? s.g.ttlLog.filter((n) => n.ch === chId) : [];
+  if (s.g && s.g.clearLog) { for (const n of s.g.clearLog) if (n.ch === chId) all.push(n); all.sort((a, b) => a.id - b.id); } // "#general was cleared by Alice" (clearing a channel)
   if (!box.more || !box.rows.length) return all;
   const first = Date.parse(box.rows[0].at);
   return all.filter((n) => Date.parse(n.at) >= first);
@@ -12131,8 +12146,10 @@ function appendTtlNote(s, log, n) {
   if (!prev || new Date(prev.at).toDateString() !== when.toDateString()) log.append(mkEl("div", { class: "day", text: fmtDay(when) }));
   const who = n.by ? dispName(s, n.by, n.n) : n.n;
   const what = !n.ttl ? "turned off disappearing messages" : n.was ? `changed disappearing messages to ${fmtTtl(n.ttl)}` : `turned on disappearing messages: ${fmtTtl(n.ttl)}`;
-  const el = mkEl("div", { class: "sys-line" }, mkEl("span", { class: "sys-ico", text: "⏱" }),
-    mkEl("span", { class: "sys-text" }, mkEl("b", { text: who }), " " + what),
+  const c = n.clr ? s.channels.get(n.ch) : null; // a cleared channel (clearing a channel)
+  const el = mkEl("div", { class: "sys-line" }, mkEl("span", { class: "sys-ico", text: n.clr ? "🧹" : "⏱" }),
+    n.clr ? mkEl("span", { class: "sys-text" }, `#${c ? c.name : "channel"} was cleared by `, mkEl("b", { text: who }))
+      : mkEl("span", { class: "sys-text" }, mkEl("b", { text: who }), " " + what),
     mkEl("span", { class: "time", text: fmtTime(when), title: when.toLocaleString() }));
   emojify(el);
   log.append(el);
@@ -12575,7 +12592,13 @@ const SLASH = [
   { c: "silent", a: "<message>", d: "Send without notifying anyone", keep: true },
   { c: "important", a: "<message>", d: "Notify everyone, even if they muted this", keep: true },
   { c: "disappear", a: "<5m|1h|8h|1d|7d> <message>", d: "Send a message that disappears after that time", keep: true },
+  { c: "clear", a: "", d: "Clear every message in this channel, for everyone", run: (k) => slashClear(k), show: (k) => k === "main" && mayClear(cur(), cur() && cur().current) }, // (clearing a channel)
 ];
+function slashClear(k) {
+  const s = cur();
+  if (k !== "main") return toast("/clear clears a whole channel: use it in the channel's own message box.");
+  if (s && s.current) clearChannelFlow(s, s.current);
+}
 function perLine(x, f) { return x.split("\n").map((l) => (l.trim() ? f(l.trim()) : l)).join("\n"); }
 // what a typed command does: {run} | {text, usage} | null (not a command: send as typed)
 function slashCommand(text) {
@@ -12595,7 +12618,7 @@ function updateSlash(k) {
   if (!m) slash.dismissed = "";
   if (!m || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
   const q = m[1].toLowerCase();
-  const list = SLASH.filter((x) => x.c.startsWith(q));
+  const list = SLASH.filter((x) => x.c.startsWith(q) && (!x.show || x.show(k)));
   if (!list.length) return hideSlash(k);
   if (slash.k !== k || slash.list.map((x) => x.c).join() !== list.map((x) => x.c).join()) slash.sel = 0;
   slash.k = k; slash.list = list;
@@ -15103,6 +15126,195 @@ function setupWizard({ again = false, step = "how", signin = false, signup = fal
   else if (signup && at === "how" && !account.token) signUp();
   return { chosen };
 }
+
+// ---------- clearing a channel ----------
+// A moderator removes every message of a channel at once: Channel settings / the channel's right-click
+// menu → "Clear channel…", or /clear in the message box. Both ask first (naming the channel; a big
+// channel wants its name typed).
+//   {k:"channel-clear", id: channel id, upto: row id}   in the settings log, signed. Allowed for the owner and
+//                       anyone with Manage messages in that channel (permsIn with the channel: overrides,
+//                       View channel, timeouts count); in a server nobody owns anyone may (signed), like the
+//                       disappearing-messages timer there. Never in DMs. Checked in authorize at its row, so a
+//                       forged or unauthorized one is ignored by every app, and a reload or a late joiner
+//                       replays the same result.
+// The cut is min(upto, the event's own row id): upto is the newest row the moderator's Hive had seen, so
+// a message that came in meanwhile isn't taken along, and nobody can clear what comes after the event.
+// Every row of the channel's room and of its threads' rooms with an id up to the cut is dropped on arrival
+// (messages, edits, reactions, pins, votes, thread starts), so are later events about a cleared message
+// (p.ref up to the cut), and a thread whose start (or parent message) was cleared goes as a whole, with
+// whatever was posted in it later. What was already loaded goes when the event arrives (clearPurge): pins,
+// search, the inbox, saved messages, replies ("cleared message"), unread counts. The channel shows
+// "#name was cleared by Alice" where the messages were. Messages after the cut show as usual.
+// The settings log is sealed with the server key (like every other channel setting), also for a private
+// channel: it carries only the channel id and a row id, which every member can see anyway.
+// The database: in a protected server the moderator's Hive then deletes the rows for real with its manage
+// token (hive_channel_clear, setup-clear.sql; it first pages through the channel's history to learn every
+// thread room). Without that SQL, without the manage token on this device, or in a server that isn't
+// protected the rows stay as ciphertext and are only hidden; the dialog / a toast says so. Files stay in
+// the bucket either way.
+const clearCut = (s, chId) => (s && s.g && s.g.clears && s.g.clears.get(chId)) || 0;
+const clearedId = (s, chId, id) => /^\d{1,18}$/.test(String(id ?? "")) && Number(id) <= clearCut(s, chId);
+const threadCleared = (s, t) => clearedId(s, t.chId, t.startRow) || clearedId(s, t.chId, t.ref);
+const CLR = { sql: null }; // setup-clear.sql: null not known yet, true there, false missing (this session)
+const CLEAR_TYPE_AT = 50;  // messages: from here on the dialog wants the channel's name typed
+// authorize's part
+function clearWhy(s, g, m, actor) {
+  if (!actor) return "unsigned";
+  if (s.dm) return "not in direct messages";
+  if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
+  if (!Number.isSafeInteger(m.upto) || m.upto < 1) return "bad clear";
+  if (!g.secured) return null; // nobody owns the server: anyone (signed), like the other channel settings there
+  if (g.bans.has(actor)) return "banned";
+  return permsIn(g, actor, m.id) & P.MANAGE_MESSAGES ? null : "missing Manage messages";
+}
+// applyGov's part: the cut only ever moves forward
+function clearApply(g, e, actor) {
+  const m = e.m, cut = Math.min(m.upto, e.id);
+  if (cut > (g.clears.get(m.id) || 0)) g.clears.set(m.id, cut);
+  g.clearLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: clean(m.n, 30) || "someone", clr: true });
+}
+// may I clear this channel (the UI)? Same rule as clearWhy, as of now
+const mayClear = (s, chId) => !!s && !!s.g && !s.dm && !s.g.deleted && s.channels.has(chId) && (!s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId));
+// what loaded rows the clear takes (after it arrived, or when it was replayed while rows were already in)
+function clearPurge(s) {
+  const g = s.g;
+  if (!g || !g.clears || !g.clears.size) return;
+  const ids = new Set(), boxes = [], threads = [];
+  const sweep = (box, chId) => {
+    const cut = clearCut(s, chId);
+    if (!cut) return false;
+    let hit = false;
+    for (let i = box.rows.length - 1; i >= 0; i--) {
+      const m = box.rows[i];
+      if (m.local || !(Number(m.id) <= cut)) continue;
+      box.rows.splice(i, 1);
+      box.byId.delete(m.id); box.pendingFx.delete(m.id);
+      ids.add(m.id); hit = true;
+    }
+    for (const ref of [...box.pins.keys()]) if (clearedId(s, chId, ref)) { box.pins.delete(ref); hit = true; }
+    const lo = box.tFirstId ?? box.firstId;
+    if (lo != null && lo <= cut) box.more = false;
+    return hit;
+  };
+  for (const [chId, box] of s.msgs) if (sweep(box, chId)) boxes.push([chId, box]);
+  if (s.thr) for (const t of s.thr.byId.values()) {
+    if (!clearCut(s, t.chId)) continue;
+    if (!t.gone && !t.stub && threadCleared(s, t)) { t.gone = true; t.unread = 0; threads.push(t); }
+    if (sweep(t.box, t.chId) || threads.includes(t)) boxes.push([t.chId, t.box]);
+  }
+  if (!boxes.length) return;
+  // unread: never more than what is left
+  for (const [chId, box] of boxes) {
+    if (!s.msgs.has(chId) || s.msgs.get(chId) !== box) continue;
+    const left = box.rows.filter((m) => !m.local && m.s !== s.me).length;
+    if ((s.unread.get(chId) || 0) > left) { if (left) s.unread.set(chId, left); else s.unread.delete(chId); }
+  }
+  // saved messages of this server that were cleared
+  const before = savedMsgs.items.length;
+  savedMsgs.items = savedMsgs.items.filter((x) => !(x.sv === s.id && clearedId(s, x.ch, x.id)));
+  if (savedMsgs.items.length !== before) { savedMsgs.save(); savedChanged(); }
+  // what showed or pointed to them
+  if (S.compose && ids.has(S.compose.id)) cancelCompose();
+  if (T.compose && ids.has(T.compose.id)) cancelThreadCompose();
+  const t = curThread();
+  if (t && threads.includes(t)) { closeThread(); toast("That thread was cleared"); }
+  else if (t && boxes.some(([, b]) => b === t.box)) scheduleThreadRender();
+  if (S.current === s.id) {
+    if (s.current && boxes.some(([chId]) => chId === s.current)) { scheduleRender(); renderHead(); }
+    renderSide(); renderRail(); renderThreadsBtn(s);
+  }
+  updateTitle();
+  renderInboxBadge(); // also redraws an open inbox
+  const p = $("mfPanel");
+  if (p && p.dataset.kind === "search" && p._run) p._run();
+}
+// the newest row id I know of in the channel and its threads (the cut I ask for)
+function clearUpto(s, chId) {
+  let top = 0;
+  const box = boxFor(s, chId);
+  for (const id of box.seen) top = Math.max(top, Number(id) || 0);
+  top = Math.max(top, box.lastId || 0);
+  if (s.thr) for (const t of s.thr.byId.values()) if (t.chId === chId) for (const id of t.box.seen) top = Math.max(top, Number(id) || 0);
+  return top;
+}
+// right-click / settings / "/clear": the confirm dialog, then clearChannel
+async function clearChannelFlow(s, chId) {
+  closeMenu();
+  const c = s && s.channels.get(chId);
+  if (!c) return;
+  if (s.dm) return toast("Direct messages can't be cleared.");
+  if (!mayClear(s, chId)) return toast("Only people with Manage messages in #" + c.name + " can clear it.");
+  const box = boxFor(s, chId);
+  if (!box.loaded) await loadChannel(s, chId);
+  const n = box.rows.filter((m) => !m.local).length, nt = threadsIn(s, chId).length;
+  if (!n && !nt && !box.more) return toast(`#${c.name} has no messages to clear.`);
+  const where = s.name, auth = s.g.prot && (s.ks.m[s.g.epoch] || s.ks.o);
+  const db = !s.g.prot ? "In a server that isn't protected they are hidden in every Hive, but their encrypted rows stay in the database."
+    : !auth ? "They are hidden in every Hive; this device doesn't have the moderator key, so their encrypted rows stay in the database."
+    : CLR.sql === false ? "They are hidden in every Hive; their rows are only deleted from the database once setup-clear.sql is run."
+    : "They are also deleted from the database.";
+  const text = `This removes every message in #${c.name} for everyone in ${where}: ${box.more ? "all of them" : n === 1 ? "1 message" : n + " messages"}${nt ? `, ${nt} thread${nt === 1 ? "" : "s"}` : ""}, pins, reactions and files. It can't be undone. ${db}`;
+  const fb = { busy: "Clearing…", done: "Cleared", fail: "Not cleared" };
+  const run = () => clearChannel(s, chId);
+  if (box.more || n >= CLEAR_TYPE_AT) {
+    await ask({ title: `Clear #${c.name}?`, hint: text + ` Type ${c.name} to confirm.`, placeholder: c.name, ok: "Clear channel", max: 40, danger: true, fb,
+      run: async (v) => { if (channelSlug(String(v || "").replace(/^#/, "")) !== c.name) throw quietError(`type ${c.name} to confirm`); return run(); } });
+  } else await confirmBox({ title: `Clear #${c.name}?`, text, ok: "Clear channel", run, fb });
+}
+// the event, then the real delete where the database can do it
+async function clearChannel(s, chId) {
+  const c = s.channels.get(chId);
+  if (!c) throw quietError("the channel is gone");
+  if (!mayClear(s, chId)) throw quietError("you need Manage messages in this channel");
+  const auth = s.g.prot ? s.ks.m[s.g.epoch] || s.ks.o : null;
+  const tryDb = !!auth && CLR.sql !== false;
+  // to delete every thread's rows too, learn every thread of the channel first (the start events are in its history)
+  for (let i = 0, box = boxFor(s, chId); tryDb && box.more && i < 30; i++) {
+    const was = box.firstId;
+    await loadOlder(s, chId);
+    if (box.firstId === was) break; // couldn't load (it said so): the threads it knows are all it can delete
+  }
+  const upto = clearUpto(s, chId);
+  if (!(upto > clearCut(s, chId))) throw quietError("there's nothing new to clear");
+  const row = await sendGov(s, { k: "channel-clear", id: chId, upto });
+  const cut = Math.min(upto, Number(row.id));
+  if (!s.g.prot) return "Cleared";
+  if (!auth) { toast(`#${c.name} is cleared for everyone. This device doesn't have the moderator key, so the rows stay in the database.`); return "Cleared"; }
+  if (CLR.sql === false) { clearNoSql(c); return "Cleared"; }
+  try {
+    const rooms = [c.room, ...(s.thr ? [...s.thr.byId.values()].filter((t) => t.chId === chId).map((t) => t.room) : [])];
+    let total = 0;
+    for (let i = 0; i < rooms.length; i += 200) {
+      for (let k = 0; k < 40; k++) { // 5000 rows per call
+        const r = await disRpc("hive_channel_clear", { p_server: s.pid, p_auth: auth, p_rooms: rooms.slice(i, i + 200), p_upto: cut });
+        CLR.sql = true;
+        total += (r && r.deleted) || 0;
+        if (!r || !r.more) break;
+      }
+    }
+    console.info(`clear #${c.name}: ${total} rows deleted from the database`);
+  } catch (e) {
+    if (["PGRST202", "42883"].includes(e.code) || /could not find the function/i.test(e.message || "")) { CLR.sql = false; clearNoSql(c); }
+    else { console.error(e); toast(`#${c.name} is cleared for everyone, but deleting it from the database failed: ${fbText(e, "")}`); }
+  }
+  return "Cleared";
+}
+function clearNoSql(c) {
+  toast(`#${c.name} is cleared for everyone, but only hidden: run setup-clear.sql so cleared messages are deleted from the database too.`);
+}
+// demo stand-in for setup-clear.sql (demoServerRpc's case); localStorage "hive-demo-noclear" = "1" acts as if it wasn't run
+async function demoChannelClear(db, a, srv, mayManage) {
+  if (store.get("hive-demo-noclear")) throw Object.assign(new Error("Could not find the function public.hive_channel_clear in the schema cache"), { code: "PGRST202" });
+  const v = srv(a.p_server);
+  if (!(await mayManage(v, a.p_auth))) { const e = new Error("You don't have the moderator key of this server."); e.code = "P0001"; throw e; }
+  const rooms = new Set(a.p_rooms || []), upto = Number(a.p_upto);
+  if (!rooms.size || rooms.size > 200 || !(upto >= 1)) { const e = new Error("Bad call."); e.code = "P0001"; throw e; }
+  const all = demoRows(a.p_server), keep = all.filter((r) => !(rooms.has(r.room) && Number(r.id) <= upto));
+  store.set("hive-demo-rows-" + a.p_server, JSON.stringify(keep));
+  return { deleted: all.length - keep.length, more: false };
+}
+
+if (DEMO) window.hiveClear = { CLR, clearCut, clearedId, clearPurge, clearChannelFlow, clearChannel, mayClear, createServer, joinSecret }; // test handle
 
 // ---------- Hive resets ----------
 // Whoever runs the database can start the whole Hive over (reset-everything.sql): every account,
