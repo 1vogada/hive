@@ -7781,6 +7781,20 @@ function appendMessage(s, box, m, logEl) {
   if (m.deleted) return;
   if (m.exp && m.exp <= nowSrv() && !m.local) return; // disappeared a moment ago (expPurge takes it out right after)
   const log = logEl || $("log");
+  // someone I blocked (not in a 1-on-1 DM: that one is hidden as a whole): folded, like Discord,
+  // one line per run of their messages, "Show" opens that run
+  if (m.v && m.s !== s.me && !m.blkShow && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) {
+    const k = log._blk;
+    if (k && k.uid === m.s && log.lastElementChild === k.el) { k.list.push(m); k.txt.textContent = `${k.list.length} blocked messages`; return; }
+    const txt = mkEl("span", { text: "1 blocked message" });
+    const el = mkEl("div", { class: "msg blocked-msg" }, mkEl("span", { class: "blk-ico", text: "🚫" }), txt,
+      mkEl("button", { type: "button", class: "linkish", text: "Show", onclick: () => { for (const x of log._blkRuns.get(el) || []) x.blkShow = true; scheduleRender(); } }));
+    log.append(el);
+    log._blk = { uid: m.s, el, txt, list: [m] };
+    (log._blkRuns || (log._blkRuns = new Map())).set(el, log._blk.list);
+    log._last = null;
+    return;
+  }
   const when = new Date(m.at);
   const prev = log._last;
   if (!prev || new Date(prev.at).toDateString() !== when.toDateString()) {
@@ -14615,6 +14629,10 @@ async function socialApply1() {
   const res = await Promise.allSettled(jobs);
   for (const x of res) if (x.status === "rejected") console.error(x.reason);
   homeSoon();
+  // who I block changed (here or on another device): the open channel folds or unfolds their messages
+  const sig = Object.values(DM.social.p).filter((r) => r.blk).map((r) => r.uid).sort().join(",");
+  if (DM.blkSig !== undefined && DM.blkSig !== sig && cur()) scheduleRender();
+  DM.blkSig = sig;
 }
 
 // --- 1-on-1 DMs

@@ -1764,3 +1764,9 @@ button.pv-discard { color: var(--bad); }
 @media (max-width: 500px) { .cb-samples { grid-template-columns: 1fr; } }
 .us-card.cb-sample { display: block; margin: 0; padding: 8px 12px; }
 .cb-sample-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin-bottom: 2px; }
+
+/* messages from someone you blocked: one folded line per run (appendMessage) */
+.msg.blocked-msg { display: flex; align-items: center; gap: 8px; padding: 4px 16px 4px 68px; color: var(--muted); font-size: 13px; }
+.msg.blocked-msg .blk-ico { font-size: 12px; }
+.msg.blocked-msg .linkish { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; font: inherit; }
+.msg.blocked-msg .linkish:hover { text-decoration: underline; }
