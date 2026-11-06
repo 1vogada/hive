@@ -30,6 +30,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Disappearing messages: a per-channel timer (channel settings, 5 minutes to 7 days) or one message at a time (⏱ in the message box, or `/disappear 1h text`). See "Disappearing messages" below
 - View-once mode (a server setting): messages disappear once everyone has seen them, with "seen by" on every message. See "View-once mode" below
 - Message receipts (a server setting, also in DMs and groups): "✓ Sent" / "✓✓ Delivered" on your last message; with "Received + read", seen heads like Messenger: each person's little picture sits once per channel or thread, under the last message they've read, and slides down as they read on (hover: "Seen by … · time"; click: everyone who has seen that message; more than 5 on one message: "+N"). Not your own head, not people who left or were banned, nothing while the server is on "Received only". In a 1-on-1 DM someone's head never sits on their own message. Read acks are live only (not stored in the database): each app keeps the positions it has seen in localStorage (`hive-seen-<server id>`), and sends how far it has read again when someone comes online, so a reload or coming online later still shows them. Someone who read while you were offline and left before you came back isn't shown until they read again
+- Clear a channel: moderators remove every message of a channel at once (right-click the channel → Clear channel…, Channel settings, or `/clear`). See "Clearing a channel" below
 - Installable as an app (the ⤓ button bottom left when the browser offers it)
 - Works down to about 240px wide
 
@@ -98,6 +99,23 @@ What it does not do:
 - Seen rows take room in the history: a page of history holds a few fewer messages.
 - The same metadata as disappearing messages, plus: the database sees that seen rows exist (how many, when, how big), not who saw what.
 - The MCP server doesn't know bans, kicks or channel access, so for its own messages "everyone" can mean more people than the app counts: it never hides them earlier than the app does.
+
+## Clearing a channel
+
+Moderators can remove every message of a channel at once: right-click the channel → **Clear channel…**, Channel settings → Overview → Clear channel, or type `/clear` in the channel's message box.
+
+- **Who**: the owner and anyone with **Manage messages** in that channel (a role, or the channel's own permissions; Administrators too). People without it don't see the menu item, the settings card or the `/clear` command, and every Hive ignores a clear they send anyway. In a server nobody owns anyone may (like the other channel settings there). Not in direct messages or group DMs.
+- **Confirmation**: a dialog names the channel and says that every message goes for everyone and it can't be undone. In a channel with 50 or more messages (or more than one page of history) you type the channel's name to confirm. Cancel changes nothing.
+- **What goes**: every message in the channel up to that moment, with its edits, reactions, pins, polls, files (from view) and threads (a thread on a cleared message goes as a whole, including anything posted in it later). Search, the inbox, pinned messages and saved messages drop them too; replies to them say "cleared message". New messages show as usual. The channel shows "#general was cleared by Alice" where the messages were, and the audit log has it.
+- **How it works**: a signed `{k:"channel-clear", id, upto}` event in the server's settings log. `upto` is the newest row the moderator's Hive had seen, so a message that came in at that moment isn't taken along; nothing after the event itself can be cleared by it. Every Hive replays the settings log in row order and checks the permission as of that row, so a reload, another device and someone who joins later see the same thing. The event is sealed with the server key like every channel setting (also for a private channel): it holds only the channel id and a row id.
+- **In the database** (protected servers, `setup-clear.sql`): right after the event the moderator's Hive deletes the channel's rows and its threads' rows with the server's manage token (`hive_channel_clear`). Before that it loads the channel's whole history once, to find every thread.
+
+What it does not do:
+
+- **Servers that aren't protected: hidden, not deleted.** The database can't tell who is a moderator there (roles live in the encrypted, signed settings log) and anyone with the public key can see room ids, so there is no safe way to let the public key delete a channel. The encrypted rows stay in the table; anyone with the invite link could still decrypt them with their own tools. Protect the server if that matters.
+- In a protected server the rows also stay (and are only hidden) when `setup-clear.sql` hasn't been run (the moderator gets a note), when the moderator's device doesn't have the server's moderator key (someone who only has Manage messages through a channel's own permissions, for example; the dialog says so), and for rows from before the server was protected.
+- **Files stay in the storage bucket** as ciphertext nothing points to anymore (SQL can't delete Storage files).
+- What people already read, saved elsewhere, screenshotted or got as a notification, they keep. An older Hive that doesn't know clearing keeps showing the messages until it is updated.
 
 ## Friends and direct messages
 
@@ -196,11 +214,12 @@ What it does not protect:
    9. `setup-viewonce.sql`: view-once mode deletes seen messages right away (`hive_expire_early`, `hive_expire_early_p`). Needs steps 6 and 8. Safe to run again. Without it seen messages are hidden and deleted at their fallback time.
    10. `setup-friends.sql` (with accounts): the username directory for adding friends by username (`hive_directory`, `hive_dir_publish`, `hive_dir_lookup`). Safe to run again. Without it adding by username says "Server setup needed"; adding from a server and direct messages work.
    11. `setup-block.sql` (after step 6): blocking locks the 1-on-1 DM in one step, knock room and invites included (`hive_server_set_tokens`). Safe to run again. Without it blocking still locks the DM through two older functions; without step 6 blocking only hides.
+   12. `setup-clear.sql` (after step 6): clearing a channel in a protected server deletes its rows from the database (`hive_channel_clear`, manage or owner token). Safe to run again. Without it cleared channels are only hidden.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
 
-Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`), and one for `setup-disappearing.sql` (`localStorage["hive-demo-nodis"] = "1"` acts as if it wasn't run) and `setup-viewonce.sql` (`localStorage["hive-demo-novo"] = "1"`). Demo mode also offers a 10-second disappearing timer and a 1-minute view-once fallback for trying them out.
+Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`), and one for `setup-disappearing.sql` (`localStorage["hive-demo-nodis"] = "1"` acts as if it wasn't run), `setup-viewonce.sql` (`localStorage["hive-demo-novo"] = "1"`) and `setup-clear.sql` (`localStorage["hive-demo-noclear"] = "1"`). Demo mode also offers a 10-second disappearing timer and a 1-minute view-once fallback for trying them out.
 
 ## Accounts: your identity, servers, favorites and settings on every device
 
@@ -280,3 +299,4 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `setup-viewonce.sql`: view-once mode: `hive_expire_early` / `hive_expire_early_p` (bring a seen message's expiry forward)
 - `setup-friends.sql`: friends: the username directory (`hive_dir_publish`, `hive_dir_lookup`)
 - `setup-block.sql`: blocking locks a 1-on-1 DM in the database (`hive_server_set_tokens`)
+- `setup-clear.sql`: clearing a channel deletes its rows in protected servers (`hive_channel_clear`)

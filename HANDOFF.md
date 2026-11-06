@@ -178,6 +178,32 @@ app.js (after `wireReceipts`). README: "Message receipts" in Features.
   without a jump, reload (positions kept), late observer catch-up via re-ack, "+N" and the list (fake readers), receipts
   off/on, thread panel, 1-on-1 DM, group DM, light/dark, phone width (headless Edge screenshots). MCP unchanged
   (134 offline tests pass). Not tested: real Supabase, keyboard-only use beyond Enter on a row, a very long log.
+## Clear a channel (branch `purge`, not merged, not pushed)
+
+Moderators clear a whole channel: channel right-click → "Clear channel…", Channel settings → Overview card, or `/clear`
+(only listed for people who may). README "Clearing a channel" has the rules; the code is the "clearing a channel" section of
+app.js (before "Hive resets"), plus one-line hooks marked "(clearing a channel)".
+
+- Event: `{k:"channel-clear", id, upto}` in the settings log (GOV_KINDS). `clearWhy` in authorize: signed, not a DM, the
+  channel exists, Manage messages in that channel (permsIn with the channel) or owner; in an unowned server anyone signed.
+  `clearApply`: `g.clears` (channel → cut = min(upto, event row id)) and `g.clearLog` (the "#x was cleared by" lines,
+  drawn by ttlNotes/appendTtlNote).
+- Hiding: `handleRowInner` and `handleThreadRow` drop rows ≤ the cut, events whose `ref` is ≤ the cut, and rows of a
+  thread whose start/parent was cleared. `clearPurge` (called from govChanged) removes what was already loaded: rows,
+  pins, threads (closes an open one), saved messages, unread, compose; redraws inbox/search.
+- Database: `setup-clear.sql` (NEW, not applied; after setup-servers.sql) adds `hive_channel_clear(server, manage/owner
+  token, rooms ≤ 200, upto)`, 5000 rows per call. Only protected servers; unprotected ones hide only (no safe way).
+  Missing SQL → hide only + toast, `CLR.sql = false` for the session. Demo: `localStorage["hive-demo-noclear"]="1"`.
+- Changed existing functions (one line each unless noted): govDefaults, GOV_KINDS, authorize, applyGov, describeMeta,
+  govChanged, handleRowInner (2), handleThreadRow, appendMessage's reply line, ttlNotes, appendTtlNote (3), ask (`danger`
+  option), SLASH (+ `show` filter in updateSlash), channelMenu, chOverview, demoServerRpc. No new localStorage keys.
+- MCP: a light role replay (owner / roles / member-roles, only to know who has Manage messages), `ch.clearTo`;
+  hive_read / hive_search / hive_wait_for_messages / reacting to a cleared message skip cleared rows; 6 new tests (140 pass).
+- Demo-tested (alice/bob/carol, own port): /clear and the menu, cancel, typed-name confirm (wrong name refused), non-admin
+  (no menu/command, forged event ignored), owner and channel-override moderator, live/reload/late joiner, threads (open
+  thread closes), pins, saved, search, reply line, protected server with real deletes, without the SQL, without the manage
+  key, private channel with its own key, phone width. Test handle: `window.hiveClear`.
+- Not tested: real Supabase (the SQL file has never run), an unowned server, guest tabs, an older app next to a new one.
 
 ## Unfinished work (pushed as branches, not merged)
 
