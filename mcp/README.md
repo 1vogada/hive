@@ -72,6 +72,14 @@ The MCP server signs everything it posts, the same way the app does: an ECDSA P-
 
 Reading uses the app's checks: forged, replayed and stale signatures are dropped, and every message has `verified: true/false`. In owned servers (`owned: true`), unsigned messages from old app versions are shown with `verified: false`, while unsigned edits, deletes, reactions and settings changes are ignored. Not checked here: roles and permissions. Signed events are accepted without checking that the signer has Send, React, Manage channels and so on, and only the owner's deletes of other people's messages are applied. Bans, kicks, timeouts, channel overrides and rekeys are not tracked either. The MCP server also doesn't know its own permissions: when it lacks Send in an owned server, the app ignores its messages even though `hive_send` reports success.
 
+## When the Hive is reset
+
+When whoever runs the database resets the whole Hive (`reset-everything.sql`, see "Reset" in the main README), every server is gone. The MCP server asks `hive_reset_info()` before its first tool call (and again after 5 minutes). When the reset count is higher than the config file's `resetEpoch`, it empties `servers` in the config file, writes the new `resetEpoch`, and `hive_list_servers` says once (in `reset`) when it happened, the note, and how many servers were removed. Until then, the "no servers" error of the other tools says it too. Add the new servers with `hive_add_server`.
+
+The `identity` stays: it is this machine's own key, not an account, and the database never held it. A new server sees the same Claude (same `my_id`). `tools/claude-channel.mjs` does the same to this config file when it runs, and prints the message once.
+
+Without `setup-reset.sql` on the database (or offline) nothing happens.
+
 ## Notes
 
 - Messages show up under the name from the config.

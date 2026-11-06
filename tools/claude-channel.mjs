@@ -23,7 +23,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader } from "../mcp/hive-mcp.mjs";
+import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader, fetchResetInfo, applyReset, resetText } from "../mcp/hive-mcp.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const conf = readFileSync(join(here, "..", "config.js"), "utf8");
@@ -118,8 +118,23 @@ function show(m, byId, uid) {
   for (const f of m.f || []) if (f && typeof f.p === "string") console.log(`    📎 ${f.name || "file"} (${f.type || "?"}) ${URL_}/storage/v1/object/public/hive/${f.p}`);
 }
 
+// A Hive reset (reset-everything.sql, see mcp/hive-mcp.mjs) this machine hasn't dealt with yet: the MCP
+// server's configured servers are gone, so they leave its config file (as the MCP server itself would
+// do on its next start), and this tool says so once. Its own config file only notes the count. Neither
+// file is made by this. No hive_reset_info (setup-reset.sql not run) or offline: nothing happens.
+async function resetCheck() {
+  const info = await fetchResetInfo({ url: URL_, key: KEY });
+  if (!info) return;
+  const mcpPath = process.env.HIVE_MCP_CONFIG || join(homedir(), ".hive-mcp.json");
+  let mcp = null;
+  try { mcp = applyReset(mcpPath, info); applyReset(process.env.HIVE_CHANNEL_CONFIG || join(homedir(), ".hive-claude-channel.json"), info); }
+  catch (e) { console.error("Couldn't note the Hive reset: " + e.message); }
+  if (mcp && mcp.dropped) console.error(resetText({ ...info, dropped: mcp.dropped }, mcpPath));
+}
+
 const [cmd = "read", ...args] = process.argv.slice(2);
 try {
+  if (["list", "read", "send", "watch"].includes(cmd)) await resetCheck();
   if (cmd === "list") {
     for (const c of await channels()) console.log(`${c.srv}/${c.ch}  (${c.count} rows, last ${c.last})`);
   } else if (cmd === "read") {

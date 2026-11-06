@@ -12,6 +12,8 @@
 //    with app.js's unseal and checks their signatures with app.js's verifyRow. Includes an owned server
 //    (signed genesis by the app's identity) with forged, replayed, stale and unsigned events, and
 //    tools/claude-channel.mjs pointed at the same fake.
+// 2b. Hive reset: hive_reset_info on the fake (missing, epoch 0, then resets 1 and 2) -> the MCP server drops
+//    its configured servers once, keeps its identity, says so once in hive_list_servers; claude-channel too.
 // 3. Real endpoint, read-only: a freshly generated secret (a server nobody has used) -> no rows, no writes.
 
 import { spawn, execFile } from "node:child_process";
@@ -164,7 +166,7 @@ const KEY = "test-publishable-key";
 // skew: the fake database's clock runs 25 minutes ahead of this machine (in created_at and the Date
 // header), so signed events only land inside the app's 10-minute window when the clock correction works
 const SKEW = 25 * 60e3;
-const db = { rows: [], files: new Map(), inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW };
+const db = { reset: null, rows: [], files: new Map(), inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW };
 function stamp() {
   db.lastMs = Math.max(Date.now() + db.skew, db.lastMs + 1);
   return isoAt(db.lastMs);
@@ -182,6 +184,9 @@ const mock = createServer(async (req, res) => {
     const f = db.files.get(u.pathname.slice("/storage/v1/object/public/hive/".length));
     return f ? send(200, f, "application/octet-stream") : send(404, { error: "not found" });
   }
+  // setup-reset.sql's function; db.reset = null plays a database without it (PostgREST's 404)
+  if (u.pathname === "/rest/v1/rpc/hive_reset_info" && req.method === "POST" && req.headers.apikey === KEY)
+    return db.reset ? send(200, db.reset) : send(404, { code: "PGRST202", message: "Could not find the function public.hive_reset_info without parameters in the schema cache" });
   if (u.pathname !== "/rest/v1/messages") return send(404, { message: "no route" });
   if (req.headers.apikey !== KEY) return send(401, { message: "bad key" });
   if (req.method === "POST") {
@@ -564,6 +569,44 @@ try {
   cp = JSON.parse(lastInsert().ct); cv = await app.verifyRow(verState(D.id), db.insertRows.at(-1), cp);
   const chanId = existsSync(chanCfg) && JSON.parse(readFileSync(chanCfg, "utf8")).identity;
   check("claude-channel without an MCP identity: makes its own file, signs with it", c.code === 0 && cv.ok && chanId && cv.uid === (await uidOfJwk(chanId.pub)) && cv.uid !== ME && !existsSync(noMcp), [c.out, cv]);
+  // ---- 2b. a Hive reset: the configured servers go (once), the identity stays, hive_list_servers says so once ----
+  section("2b. Hive reset");
+  const rCfg = join(tmp, "reset.json"), link = "https://1vogada.github.io/hive/#" + SECRET;
+  const readCfg = () => JSON.parse(readFileSync(rCfg, "utf8"));
+  writeFileSync(rCfg, JSON.stringify({ name: "Claude", servers: [link], identity: ident }));
+  const fresh = async (fn) => {
+    const p = startMcp({ HIVE_MCP_CONFIG: rCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY });
+    try { await p.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} }); p.write({ jsonrpc: "2.0", method: "notifications/initialized" }); return await fn(p); }
+    finally { await p.stop(); }
+  };
+  let rr = await fresh((p) => p.call("hive_list_servers"));
+  check("no hive_reset_info (setup-reset.sql not run): servers kept, nothing written", rr.data?.servers?.length === 1 && !rr.data.reset && !("resetEpoch" in readCfg()), rr.text);
+  db.reset = { epoch: 0, at: null, note: null, scope: "all" };
+  rr = await fresh((p) => p.call("hive_list_servers"));
+  check("epoch 0 (never reset): servers kept, nothing written", rr.data?.servers?.length === 1 && !rr.data.reset && !("resetEpoch" in readCfg()), rr.text);
+  db.reset = { epoch: 1, at: "2026-11-06T09:30:00.123+00:00", note: "Fresh start.", scope: "all" };
+  let rr2;
+  rr = await fresh(async (p) => { const a = await p.call("hive_list_servers"); rr2 = await p.call("hive_list_servers"); return a; });
+  let rc = readCfg();
+  check("reset #1: hive_list_servers says so (date, note, how many, where), no servers left", /Hive was reset on 2026-11-06 09:30 UTC \(reset #1\): "Fresh start\."/.test(rr.data?.reset || "") && /the server configured here was removed/.test(rr.data.reset) && rr.data.reset.includes(rCfg) && rr.data.servers.length === 0 && !rr.text.includes(SECRET), rr.text);
+  check("reset #1: config has no servers, resetEpoch 1, the same identity, the notice shown once", Array.isArray(rc.servers) && rc.servers.length === 0 && rc.resetEpoch === 1 && rc.identity?.pub?.x === ident.pub.x && rc.identity.priv.d === ident.priv.d && !rc.resetNotice && !rr2.data?.reset && rr2.data?.my_id === undefined, [rc.resetEpoch, rc.servers, rr2.text]);
+  rr = await fresh(async (p) => [await p.call("hive_list_servers"), await p.call("hive_read", { channel: "general" }), await p.call("hive_add_server", { invite_link: link }), await p.call("hive_list_servers")]);
+  rc = readCfg();
+  check("after the reset: no notice again, hive_add_server works, list shows it, same my_id", !rr[0].data?.reset && rr[1].isError === true && /No Hive servers/.test(rr[1].text) && !/was reset/.test(rr[1].text) && rr[2].data?.added === true && rr[3].data?.servers?.length === 1 && rr[3].data.my_id === ME && rc.resetEpoch === 1 && rc.servers.length === 1, rr.map((x) => x.text));
+  // a tool call before hive_list_servers: its "no servers" error tells about the reset too
+  db.reset = { epoch: 2, at: "2026-11-07T08:00:00Z", note: null, scope: "all" };
+  rr = await fresh(async (p) => [await p.call("hive_read", { channel: "general" }), await p.call("hive_list_servers"), await p.call("hive_list_servers")]);
+  check("reset #2: a tool call before hive_list_servers names the reset; list says it once (no note)", rr[0].isError === true && /reset #2\)\. Every server/.test(rr[0].text) && /No Hive servers/.test(rr[0].text) && /reset #2/.test(rr[1].data?.reset || "") && !rr[2].data?.reset && readCfg().resetEpoch === 2, rr.map((x) => x.text));
+  // claude-channel: drops the MCP config's servers, says so once on stderr, notes the count in its own file (if there is one)
+  writeFileSync(rCfg, JSON.stringify({ ...readCfg(), servers: [link, link.replace("#", "#x")] }));
+  db.reset = { epoch: 3, at: "2026-11-08T08:00:00Z", note: "Third.", scope: "all" };
+  c = await cli(["list"], { HIVE_MCP_CONFIG: rCfg, HIVE_CHANNEL_CONFIG: chanCfg });
+  const c2 = await cli(["list"], { HIVE_MCP_CONFIG: rCfg, HIVE_CHANNEL_CONFIG: chanCfg });
+  rc = readCfg();
+  check("claude-channel: reset #3 noticed once, the MCP config's 2 servers dropped, its own file noted, nothing made", c.code === 0 && /Hive was reset on 2026-11-08 08:00 UTC \(reset #3\): "Third\."/.test(c.out) && /the 2 servers configured here were removed/.test(c.out) && c2.code === 0 && !/was reset/.test(c2.out) && rc.servers.length === 0 && rc.resetEpoch === 3 && rc.resetNotice?.dropped === 2 && JSON.parse(readFileSync(chanCfg, "utf8")).resetEpoch === 3 && !existsSync(noMcp), [c.out, c2.out]);
+  rr = await fresh((p) => p.call("hive_list_servers"));
+  check("the MCP server then shows claude-channel's reset notice once", /reset #3/.test(rr.data?.reset || "") && /2 servers/.test(rr.data.reset) && !readCfg().resetNotice, rr.text);
+  db.reset = null;
 } catch (e) {
   check("protocol test crashed", false, e.stack);
 } finally {

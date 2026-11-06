@@ -319,7 +319,8 @@ function serverEntries(conf) {
 }
 function context() {
   const { path, conf } = readConfig();
-  return { path, conf, sb: supabaseSettings(conf), name: clean(conf.name, 30) || "Claude", ...serverEntries(conf) };
+  const notice = conf.resetNotice && typeof conf.resetNotice === "object" && Number.isInteger(conf.resetNotice.epoch) ? conf.resetNotice : null;
+  return { path, conf, sb: supabaseSettings(conf), name: clean(conf.name, 30) || "Claude", ...serverEntries(conf), resetNotice: notice };
 }
 
 // ---------- Supabase REST ----------
@@ -346,6 +347,71 @@ async function rest(ctx, query, { body, signal } = {}) {
 }
 const ROW = "select=id,room,iv,ct,created_at";
 const ts = (t) => encodeURIComponent(t);
+
+// ---------- Hive resets ----------
+// reset-everything.sql deletes every account, server and message of the Hive and adds 1 to its reset
+// count; hive_reset_info() (setup-reset.sql) says so: {epoch, at, note, scope}. A config file remembers
+// the last count it dealt with in "resetEpoch" (none: 0). When the database's is higher, the servers in
+// the config no longer exist (their rows are gone): they are dropped, the count is noted, and
+// "resetNotice" stays in the file until hive_list_servers has shown it once. The identity stays: it is
+// this machine's own signing key, not an account, and nothing in the database held it (a new server
+// sees the same "Claude" again). Only the scope "all" exists so far; a partial reset that keeps servers
+// (say "accounts") would return before dropping them in applyReset.
+// No hive_reset_info (not set up: HTTP 404), offline or slow: nothing happens.
+export async function fetchResetInfo(sb, signal) {
+  try {
+    const r = await fetch(`${sb.url}/rest/v1/rpc/hive_reset_info`, { method: "POST", headers: { apikey: sb.key, "Content-Type": "application/json" }, body: "{}", signal: withTimeout(signal) });
+    if (!r.ok) return null;
+    const d = await r.json();
+    const epoch = Number(d && d.epoch);
+    if (!Number.isInteger(epoch) || epoch < 0) return null;
+    const at = d.at && Number.isFinite(Date.parse(d.at)) ? new Date(Date.parse(d.at)).toISOString() : null;
+    return { epoch, at, note: clean(d.note, 500) || null, scope: typeof d.scope === "string" ? d.scope : "all" };
+  } catch { return null; }
+}
+// a reset the config file at path hasn't dealt with yet: drop its servers, note the count.
+// Returns null when there was nothing to do (or no file), else {epoch, dropped: number of servers}.
+export function applyReset(path, info) {
+  if (!info) return null;
+  const conf = readJsonFile(path);
+  if (!conf) return null; // never makes a config file
+  const seen = Number.isInteger(conf.resetEpoch) ? conf.resetEpoch : 0;
+  if (info.epoch <= seen) return null;
+  const list = Array.isArray(conf.servers) ? conf.servers : [];
+  const next = { ...conf, resetEpoch: info.epoch };
+  if (list.length) {
+    next.servers = [];
+    next.resetNotice = { epoch: info.epoch, at: info.at, note: info.note, dropped: list.length };
+  }
+  writeConfig(path, next);
+  return { epoch: info.epoch, dropped: list.length };
+}
+// what to tell about a reset notice ({epoch, at, note, dropped})
+export function resetText(n, path) {
+  const when = n.at ? ` on ${n.at.slice(0, 16).replace("T", " ")} UTC` : "";
+  return `Hive was reset${when} (reset #${n.epoch})${n.note ? `: "${n.note}"` : ""}. Every server, message and account in it was deleted, `
+    + `so the ${n.dropped === 1 ? "server" : n.dropped + " servers"} configured here ${n.dropped === 1 ? "was" : "were"} removed from ${path}. `
+    + "Add new ones with hive_add_server (an invite link from the new servers).";
+}
+// once per process start, and again after RESET_EVERY: before any tool reads the config's servers
+const RESET_EVERY = 5 * 60e3;
+let resetAsked = 0;
+async function resetCheck(ctx, signal) {
+  if (Date.now() - resetAsked < RESET_EVERY) return ctx;
+  resetAsked = Date.now();
+  const r = applyReset(ctx.path, await fetchResetInfo(ctx.sb, signal));
+  if (!r) return ctx;
+  if (r.dropped) {
+    servers.clear(); // the states of the dropped servers
+    log(`Hive was reset (#${r.epoch}): removed ${r.dropped} server(s) from ${ctx.path}`);
+  }
+  return context();
+}
+// hive_list_servers showed it: out of the config file
+function resetShown(path) {
+  const conf = readJsonFile(path);
+  if (conf && conf.resetNotice) { const { resetNotice, ...rest } = conf; writeConfig(path, rest); }
+}
 
 // ---------- server state ----------
 const servers = new Map(); // url|secret -> Promise<state>
@@ -466,7 +532,7 @@ const shortId = (srv) => srv.id.slice(0, 12);
 const label = (srv) => srv.name || "(unnamed server " + shortId(srv) + ")";
 
 async function findServer(ctx, spec, signal) {
-  if (!ctx.secrets.length) fail(`No Hive servers are configured. Add one with hive_add_server (an invite link like https://…/hive/#<secret>), or list invite links under "servers" in ${ctx.path}.`);
+  if (!ctx.secrets.length) fail((ctx.resetNotice ? resetText(ctx.resetNotice, ctx.path) + " " : "") + `No Hive servers are configured. Add one with hive_add_server (an invite link like https://…/hive/#<secret>), or list invite links under "servers" in ${ctx.path}.`);
   const list = await allServers(ctx, signal);
   const names = () => list.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ");
   if (spec == null || String(spec).trim() === "") {
@@ -762,6 +828,7 @@ const TOOLS = [
     async run(ctx, a, { signal }) {
       const list = ctx.secrets.length ? await allServers(ctx, signal) : [];
       const out = {
+        ...(ctx.resetNotice ? { reset: resetText(ctx.resetNotice, ctx.path) } : {}),
         posting_as: ctx.name,
         ...(list.length ? { my_id: list[0].me } : {}),
         servers: list.map((s) => ({ name: label(s), id: shortId(s), owned: !!s.securedAt, ...(s.deleted ? { deleted: true } : {}), channels: s.chOrder.map((id) => "#" + s.channels.get(id).name) })),
@@ -769,6 +836,7 @@ const TOOLS = [
       if (!list.length) out.note = `No servers configured. Use hive_add_server with an invite link, or edit ${ctx.path}.`;
       if (ctx.bad.length) out.warning = `Config entries ${ctx.bad.join(", ")} under "servers" are not valid invite links and were skipped.`;
       for (const s of out.servers) if (!s.channels.length) s.note = "No channels found. A brand-new or wrong invite link looks like this.";
+      if (ctx.resetNotice) resetShown(ctx.path); // told once
       return out;
     },
   },
@@ -1036,7 +1104,7 @@ const byName = new Map(TOOLS.map((t) => [t.name, t]));
 async function callTool(name, args, extra) {
   const tool = byName.get(name);
   try {
-    const ctx = context();
+    const ctx = await resetCheck(context(), extra.signal);
     const res = await tool.run(ctx, args && typeof args === "object" ? args : {}, extra);
     return { content: Array.isArray(res) ? res : [{ type: "text", text: JSON.stringify(res, null, 2) }] };
   } catch (e) {
