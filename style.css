@@ -488,7 +488,8 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
    page while scrolling (bottom = minus the page's bottom padding, so nothing shows below it), and sits
    after the last field once scrolled to the end */
 .srv-content .sticky { position: sticky; bottom: calc(-1 * var(--pad-b)); z-index: 3; background: var(--bg); margin: 0 -8px; padding: 10px 8px;
-  border-top: 1px solid var(--line); box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); }
+  border-top: 1px solid var(--line); transition: box-shadow .15s; }
+.srv-content .sticky.floating { box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); } /* only while more is below (stickyWatch) */
 .role-edit .sticky, .srv-card .sticky { background: var(--panel); }
 .srv-card .sticky { margin: 0 -16px; padding: 10px 16px; }
 .perm-list { display: flex; flex-direction: column; }

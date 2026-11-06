@@ -4100,6 +4100,17 @@ function renderServerSettings() {
   d.append(mkEl("div", { class: "srv-wrap" }, nav, body));
   emojify(d);
   content.scrollTop = scroll;
+  stickyWatch(content);
+}
+// a sticky Save bar only casts its "more below" shadow while there really is more to scroll to
+function stickyWatch(content) {
+  const upd = () => {
+    const more = content.scrollTop + content.clientHeight < content.scrollHeight - 2;
+    for (const b of content.querySelectorAll(".sticky")) b.classList.toggle("floating", more && b.getBoundingClientRect().bottom >= content.getBoundingClientRect().bottom - 2);
+  };
+  content.addEventListener("scroll", upd, { passive: true });
+  if (window.ResizeObserver) new ResizeObserver(upd).observe(content);
+  requestAnimationFrame(upd);
 }
 function srvCard(title, ...kids) { return mkEl("div", { class: "srv-card" }, title && mkEl("h3", { text: title }), ...kids); }
 function modeText(s) {
@@ -4248,6 +4259,7 @@ function renderChannelSettings() {
     mkEl("header", {}, mkEl("h2", { text: tab.label }), mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", text: "✕", onclick: closeChannelSettings })), content)));
   emojify(d);
   content.scrollTop = scroll;
+  stickyWatch(content);
 }
 function refreshChannelSettings() {
   const d = $("dlgChannel");
