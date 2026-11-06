@@ -102,6 +102,13 @@ const FX_KINDS = new Set(["edit", "del", "react"]);
 // the database's clock minus ours. from: "insert" once measured from the created_at of one of our own
 // inserts (like app.js), "date" while only an HTTP Date header has been seen (before the first insert)
 export const CLOCK = { off: 0, from: null };
+// disappearing messages (see app.js): exp (epoch ms, the database's clock) in the signed payload; a
+// channel's timer from {k:"channel-settings", id, ttl: seconds}; expires_at on the row for hive_sweep()
+const TTL_STEPS = [0, 300, 3600, 28800, 86400, 604800];
+const PER_MSG_MIN = 60, PER_MSG_MAX = 7 * 86400;
+const nowSrv = () => Date.now() + CLOCK.off;
+const expField = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+let expiresColumn = null; // does the database have setup-disappearing.sql's expires_at? (null: not known yet)
 export const rand = (n) => b64u(globalThis.crypto.getRandomValues(new Uint8Array(n)));
 export async function uidOf(raw) { return b64u(new Uint8Array(await subtle.digest("SHA-256", raw))).slice(0, 22); }
 // canonical JSON: keys sorted at every level, undefined left out (what JSON.parse gives back)
@@ -445,7 +452,7 @@ async function applyMeta(srv, m) {
   } else if (m.k === "channel") {
     if (typeof m.id !== "string" || srv.channels.has(m.id)) return;
     const room = await srv.roomFor(m.id);
-    srv.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true, topic: "" });
+    srv.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true, topic: "", ttl: 0, ttlLog: [] });
     srv.chOrder.push(m.id);
     srv.rooms.set(room, m.id);
   } else if (m.k === "rename-channel") {
@@ -491,6 +498,15 @@ async function metaRow(srv, row, m) {
     if (k === "leave") { if (old) srv.roster.set(actor, { ...old, left: true }); return; }
     const has = (x) => Object.prototype.hasOwnProperty.call(m, x);
     srv.roster.set(actor, { name: clean(m.name, 30) || clean(m.n, 30) || "someone", left: false, bot: has("bot") ? m.bot === true : !!(old && old.bot) });
+    return;
+  }
+  // the disappearing-messages timer (the only channel setting this server uses): signed, a known step;
+  // in a server nobody owns only an event that carries nothing but ttl (as app.js). Like the other
+  // channel changes here, Manage channels isn't checked in owned servers.
+  if (k === "channel-settings") {
+    if (!actor || !("ttl" in m) || !TTL_STEPS.includes(m.ttl) || (!srv.securedAt && ("slow" in m || "ann" in m))) return;
+    const c = srv.channels.get(m.id);
+    if (c) { c.ttl = m.ttl; c.ttlLog.push({ id, ttl: m.ttl }); }
     return;
   }
   if (!srv.securedAt) return applyMeta(srv, m); // nobody owns it: old rules, anyone may change anything
@@ -605,10 +621,21 @@ function toMsg(srv, ch, ev) {
   const files = cleanFiles(p.f, ch.plain, srv.id);
   const t = typeof p.t === "string" ? p.t.slice(0, MAX_LEN) : "";
   if (!t.trim() && !files.length) return null;
-  const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map() };
+  const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
+    exp: msgExp(ch, ev), rex: expField(p.rex) };
   govMsg(srv, m, ev.gate || LEGACY_GATE);
   return m;
 }
+// when a message disappears (0: never): its own exp, or its channel's timer as of its row (created_at + ttl)
+function msgExp(ch, ev) {
+  let x = expField(ev.p.exp);
+  let ttl = 0;
+  for (const e of ch.ttlLog || []) if (e.id < Number(ev.id)) ttl = e.ttl;
+  const at = Date.parse(ev.at);
+  if (ttl && at && (!x || at + ttl * 1000 < x)) x = at + ttl * 1000;
+  return x;
+}
+const expired = (x) => x > 0 && x <= nowSrv();
 // govMsg / govFx / mayEdit / mayDelete / applyFx: as in app.js (srv.me = my uid, srv.lme = my old sender id)
 function govMsg(srv, msg, gate) {
   msg.v = gate.ok; msg.sec = gate.sec;
@@ -646,12 +673,15 @@ function ownMsg(srv, m) {
 }
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
-  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map();
+  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set();
   for (const ev of events) {
     const p = ev.p;
+    // disappeared: the message (remembered, so what refers to it goes too), and events whose own exp passed
+    if (ev.kind !== "msg" && (expired(expField(p.exp)) || gone.has(String(p.ref ?? "")))) continue;
     if (ev.kind === "msg") {
       const m = toMsg(srv, ch, ev);
       if (!m) continue;
+      if (expired(m.exp)) { gone.add(m.id); continue; }
       let i = msgs.length;
       while (i > 0 && msgs[i - 1].at > m.at) i--;
       msgs.splice(i, 0, m);
@@ -694,8 +724,9 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   o.text = m.t;
   if (m.re) {
     const r = byId && byId.get(m.re);
-    o.reply_to = r && !r.deleted ? { id: m.re, author: r.n, text: snippet(r, 120) } : { id: m.re, text: "(original not loaded or deleted)" };
+    o.reply_to = r && !r.deleted ? { id: m.re, author: r.n, text: snippet(r, 120) } : { id: m.re, text: expired(m.rex) ? "(message disappeared)" : "(original not loaded or deleted)" };
   }
+  if (m.exp) o.disappears_at = new Date(m.exp).toISOString(); // a disappearing message: gone for everyone then
   if (m.edited) o.edited = true;
   if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who.values()], ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
@@ -738,6 +769,7 @@ async function fetchMessage(ctx, srv, ch, id, signal) {
   if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p))) fail(`No message ${id} in #${ch.name}.`);
   const m = toMsg(srv, ch, ev);
   if (!m) fail(`Message ${id} in #${ch.name} is empty.`);
+  if (expired(m.exp)) fail(`Message ${id} in #${ch.name} has disappeared (it was a disappearing message).`);
   return m;
 }
 function checkOwn(srv, m, what) {
@@ -784,9 +816,25 @@ async function insert(ctx, srv, ch, payload, signal) {
   if (ch.plain) { iv = PLAIN_IV; ct = JSON.stringify(signed); }
   else ({ iv, ct } = await seal(srv.key, ch.room, signed));
   if (ct.length > 12000) fail("That is too long to store in one Hive row. Send a shorter text.");
-  const rows = await rest(ctx, null, { body: { server: srv.id, room: ch.room, iv, ct }, signal });
-  return Array.isArray(rows) ? rows[0] : rows;
+  const row = { server: srv.id, room: ch.room, iv, ct };
+  // a disappearing event: expires_at too, so hive_sweep() deletes the row (setup-disappearing.sql). Without
+  // that SQL (or when the database refuses the time) it goes without: apps still hide it on time.
+  let dbExpiry = false;
+  if (signed.exp && expiresColumn !== false) {
+    try {
+      const rows = await rest(ctx, null, { body: { ...row, expires_at: new Date(signed.exp).toISOString() }, signal });
+      expiresColumn = true;
+      return { ...(Array.isArray(rows) ? rows[0] : rows), dbExpiry: true };
+    } catch (e) {
+      if (signal?.aborted || !(e instanceof UserError) || !/expires_at|permission denied|PGRST204|42703|hive-expiry/i.test(e.message)) throw e;
+      if (!/hive-expiry/i.test(e.message)) { expiresColumn = false; log("the database has no expires_at (setup-disappearing.sql not run): disappearing messages are only hidden, not deleted"); }
+    }
+  }
+  const rows = await rest(ctx, null, { body: row, signal });
+  return { ...(Array.isArray(rows) ? rows[0] : rows), dbExpiry };
 }
+// exp for an event about message m (react/edit/delete): the same as m's, never later
+const sameExp = (m) => (m.exp ? { exp: m.exp } : {});
 
 function checkText(text) {
   if (typeof text !== "string" || !text.trim()) fail("text is empty.");
@@ -854,7 +902,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment). Messages you sent through this tool have mine: true. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). Messages you sent through this tool have mine: true. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -884,20 +932,39 @@ const TOOLS = [
   },
   {
     name: "hive_send", title: "Send message",
-    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Text up to 2000 characters; Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id.",
+    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Text up to 2000 characters; Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
     inputSchema: {
       type: "object",
-      properties: { server: SERVER, channel: CHANNEL, text: { type: "string", minLength: 1, maxLength: MAX_LEN, description: "The message text." }, reply_to: { ...MSG_ID, description: "Optional: id of the message this replies to." } },
+      properties: {
+        server: SERVER, channel: CHANNEL, text: { type: "string", minLength: 1, maxLength: MAX_LEN, description: "The message text." }, reply_to: { ...MSG_ID, description: "Optional: id of the message this replies to." },
+        disappear_after_seconds: { type: "integer", minimum: PER_MSG_MIN, maximum: PER_MSG_MAX, description: "Optional: the message disappears for everyone after this many seconds (60 to 604800 = 7 days), and is deleted from the database." },
+      },
       required: ["channel", "text"], additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       const text = checkText(a.text);
+      let after = null;
+      if (a.disappear_after_seconds != null && a.disappear_after_seconds !== "") {
+        after = Math.floor(Number(a.disappear_after_seconds));
+        if (!Number.isFinite(after) || after < PER_MSG_MIN || after > PER_MSG_MAX) fail(`disappear_after_seconds must be ${PER_MSG_MIN} to ${PER_MSG_MAX} (7 days).`);
+      }
       const payload = { k: "msg", t: text };
-      if (a.reply_to != null && a.reply_to !== "") payload.re = (await fetchMessage(ctx, srv, ch, a.reply_to, signal)).id;
+      if (a.reply_to != null && a.reply_to !== "") {
+        const orig = await fetchMessage(ctx, srv, ch, a.reply_to, signal);
+        payload.re = orig.id;
+        if (orig.exp) payload.rex = orig.exp; // the app's "replying to" line can say it disappeared
+      }
+      const exps = [after && nowSrv() + after * 1000, ch.ttl && nowSrv() + ch.ttl * 1000].filter(Boolean);
+      if (exps.length) payload.exp = Math.round(Math.min(...exps));
       const row = await insert(ctx, srv, ch, payload, signal);
-      return { sent: true, id: String(row.id), time: row.created_at, server: label(srv), channel: "#" + ch.name, as: ctx.name };
+      const out = { sent: true, id: String(row.id), time: row.created_at, server: label(srv), channel: "#" + ch.name, as: ctx.name };
+      if (payload.exp) {
+        out.disappears_at = new Date(payload.exp).toISOString();
+        if (!row.dbExpiry) out.note = "Hidden for everyone at that time, but the database doesn't delete it: setup-disappearing.sql isn't run.";
+      }
+      return out;
     },
   },
   {
@@ -915,7 +982,7 @@ const TOOLS = [
       if (!e) fail(`"${a.emoji}" is not a single emoji. Pass one Unicode emoji such as 👍.`);
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       const on = a.on !== false;
-      await insert(ctx, srv, ch, { k: "react", ref: m.id, e, on }, signal);
+      await insert(ctx, srv, ch, { k: "react", ref: m.id, e, on, ...sameExp(m) }, signal);
       return { ok: true, message_id: m.id, emoji: e, on };
     },
   },
@@ -933,7 +1000,7 @@ const TOOLS = [
       const text = checkText(a.text);
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       checkOwn(srv, m, "edited");
-      await insert(ctx, srv, ch, { k: "edit", ref: m.id, t: text }, signal);
+      await insert(ctx, srv, ch, { k: "edit", ref: m.id, t: text, ...sameExp(m) }, signal); // an edit keeps the expiry
       return { ok: true, edited: m.id };
     },
   },
@@ -946,7 +1013,7 @@ const TOOLS = [
       const { srv, ch } = await resolve(ctx, a, signal);
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       checkOwn(srv, m, "deleted");
-      await insert(ctx, srv, ch, { k: "del", ref: m.id }, signal);
+      await insert(ctx, srv, ch, { k: "del", ref: m.id, ...sameExp(m) }, signal);
       return { ok: true, deleted: m.id };
     },
   },
@@ -1016,7 +1083,7 @@ const TOOLS = [
           const ev = await decodeRow(srv, c, r);
           if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p))) continue;
           const m = toMsg(srv, c, ev);
-          if (!m || m.s === srv.me) continue;
+          if (!m || m.s === srv.me || expired(m.exp)) continue;
           let byId = null;
           if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
           out.push(fmtMsg(srv, m, { byId, channel: c }));
