@@ -58,6 +58,31 @@ Ivo wants to be able to start the whole Hive over, more than once. Built as a re
 - Order for the real thing: merge, run `setup-reset.sql`, deploy, let the new version reach people (old cached
   versions don't know about resets), then `reset-everything.sql` + empty the bucket.
 
+## View-once mode (branch `seenmode`, not merged, not pushed)
+
+"Disappear after seen" as a server setting (Server settings → View-once mode). Semantics, SQL and limits are
+in README ("View-once mode"); the code is the "view-once mode" section of app.js (after "disappearing messages").
+
+- Event formats: `{k:"server-setting", key:"viewonce", value:"on"|"off", grace: 10|30|60|300, max: 86400|604800}`
+  (demo also max 60) in the settings log; `{k:"seen", ids:[row ids ≤ 200], exp}` signed, in the channel's or
+  thread's room, one per batch (2.5 s), expires_at = the latest expiry of the messages it names.
+- A message is view-once when the mode was on as of its row (`voAt`, `s.voLog`). Gone for everyone `grace`
+  after the last needed member saw it (`voNeed`: roster, not left/banned/rekeyed, joined before it, can see
+  the channel, not the sender); gone for a viewer `grace` after they saw it; at the latest `max` after sending
+  (the disappearing-messages `exp` path). Receipts forced to "read" (`receiptsMode`), menu locked.
+- Database: run `setup-viewonce.sql` AFTER setup-servers.sql and setup-disappearing.sql (new file, only adds
+  two functions). Without it the app hides seen messages on time and rows go at the fallback time; admins get
+  a one-time note (`hive-vo-note`, in RESET_WIPE). Demo: `localStorage["hive-demo-novo"]="1"` acts as missing.
+- MCP: reading counts as seen (hive_read/search/wait post a seen row); restart the MCP server after merging.
+- Demo-tested (alice/bob/carol, own port): 1-on-1 and group (only after all needed people + grace, live and
+  after reload), offline member → fallback, receipts locked, private channel counts only members with access,
+  forged toggle by a non-admin ignored, SQL missing, protected server (`hive_expire_early_p`), threads, pins,
+  turning it off, phone width. Test handle: `window.hiveVo`. Note for tests in the Claude browser pane: tabs
+  in the background keep `document.hidden = false` but get throttled timers and no focus, so "seen" there
+  was driven by overriding `document.hasFocus` per tab.
+- Open questions for Ivo: hive_read keeps `readOnlyHint: true` although it now writes seen rows in view-once
+  servers; `VO.sql = false` sticks for the session once the function is missing (like `DIS.sql`).
+
 ## Unfinished work (pushed as branches, not merged)
 
 | Branch | What | State |
