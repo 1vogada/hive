@@ -6544,7 +6544,7 @@ async function sendTyping() {
 function away() { return document.hidden || !document.hasFocus(); }
 function totalUnread() {
   let n = 0;
-  for (const s of S.servers.values()) for (const v of s.unread.values()) n += v;
+  for (const s of S.servers.values()) { if (s.dm && !dmShown(s)) continue; for (const v of s.unread.values()) n += v; }
   return n;
 }
 function updateTitle() {
@@ -14018,14 +14018,15 @@ function dmActivity(s) {
   return Math.max(m ? Date.parse(m.at) || 0 : 0, r ? r.dmo : 0, g ? g.at : 0);
 }
 // the DM list: open 1-on-1 DMs (not blocked) and my groups, newest activity first
+// a DM or group that shows in the DM list (not a blocked person, a closed DM or a left group)
+function dmShown(s) {
+  if (!s || !s.dm) return false;
+  if (s.dm.kind === "dm") { const r = peerOf(s.dm.uid); return !!r && !r.blk && dmOpen(r); }
+  return groupOn(DM.social && DM.social.g[s.id]);
+}
 function dmList() {
   const out = [];
-  for (const s of S.servers.values()) {
-    if (!s.dm) continue;
-    if (s.dm.kind === "dm") { const r = peerOf(s.dm.uid); if (!r || r.blk || !dmOpen(r)) continue; }
-    else if (!groupOn(DM.social && DM.social.g[s.id])) continue;
-    out.push(s);
-  }
+  for (const s of S.servers.values()) if (dmShown(s)) out.push(s);
   return out.sort((a, b) => dmActivity(b) - dmActivity(a));
 }
 
@@ -14599,7 +14600,7 @@ function homeSoon() {
     if (!s) homeDraw(); else if (s.dm) dmHeadText(s);
   }, 60);
 }
-const dmUnreadTotal = () => { let n = 0; for (const s of S.servers.values()) if (s.dm) n += unreadOf(s); return n; };
+const dmUnreadTotal = () => { let n = 0; for (const s of S.servers.values()) if (dmShown(s)) n += unreadOf(s); return n; };
 // renderRail's hook
 function homeRailBtn() {
   const b = $("homeBtn");
