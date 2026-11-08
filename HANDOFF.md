@@ -14,6 +14,41 @@ in the history). If the work PC still has an export locally, it is only there.
   `setup.sql`, `setup-storage.sql`, `setup-accounts.sql`, `setup-hardening.sql`,
   `setup-accounts-v2.sql`, `setup-servers.sql`. Nothing new to run.
 
+## 8 Nov 2026, security audit fixes (home PC)
+
+The audit of 8 Nov (four agents: injection, crypto, permissions, database) found 2 critical and 5 high
+issues. Fixed in `app.js`:
+
+- **Server keys only from authorized key events.** `absorbKeys` used to take keys from any key row
+  before the replay checked who sent it, so a kicked member (who still has the secret) could plant
+  a key of their own for the next version and read everything after the next rotation, or overwrite
+  moderator/owner tokens. Now:
+  - The first load's prepass only collects *candidate* keys (`s.kc`, `candAdd`, `candKeys`). These
+    can open rows but are never used to seal or post.
+  - The real absorb runs in `applyEntry`, after `authorize`.
+  - Rotations and protect events carry `kid` = sha256("hive/srvkey|" + K), and `learnKey` refuses
+    a key that doesn't match it.
+  - Manage tokens are taken only from the owner or moderators, and never replace one already held.
+    Owner tokens are taken only from the owner.
+  - `rotateKey` clears `s.ek`/`s.wtc` for the new version.
+
+  Rotations from older apps have no `kid`: for those, the first authorized key still wins.
+- **Protect server always makes fresh tokens.** Before, it kept planted ones.
+- **A kicked member can't get back in with a `profile` row.** The "kicked, not let in again" check
+  now covers `profile` as well as `member`.
+- **Unsigned rows no longer count** once a server has an owner, or in any DM or group. Before, they
+  skipped bans, Send, announcements and slowmode, and could claim to be the owner.
+- **Needs Ivo:** run `setup-flood-fix.sql` in the Supabase SQL editor. The flood brake's per-room
+  count now counts per (server, room), so junk rows under other server ids can't freeze a channel.
+- **Not fixed (needs a decision):** there is no global size cap on the database or the bucket.
+  Set a usage alert or spend cap in Supabase. A real fix needs an Edge Function with per-IP limits.
+  A MIME allow-list would break plain-channel uploads.
+
+The medium and low findings are in the audit report and still open. The worst three:
+- one malformed link (`%E0` in a video URL) blanks a channel;
+- opening an invite link joins with no question;
+- Hive shares the `1vogada.github.io` origin with other Pages sites.
+
 ## 6 Nov 2026, home PC (pushed, live as `f584f52`)
 
 On top of the other PC's `4c29b2c`, demo-tested, `node mcp/test.mjs --offline` 147/147:

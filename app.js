@@ -2406,6 +2406,7 @@ async function applyEntry(s, e) {
   }
   const desc = describeMeta(s, m);
   if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
+  if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
   delete g.now;
   g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
   if (AUTH_KINDS.has(m.k)) s.authHist.push(authSnap(g, e.id));
@@ -2436,7 +2437,7 @@ function authorize(s, e, actor) {
   if (!actor) return "unsigned";
   if (g.bans.has(actor)) return "banned";
   if (k === "claim") return "the server already has an owner";
-  if (k === "member" && g.prot) { // protected: someone kicked comes back only after being let in again
+  if ((k === "member" || k === "profile") && g.prot) { // protected: someone kicked comes back (a join, or a profile row that would put them back in the roster) only after being let in again
     const r = g.roster.get(actor);
     if (r && r.left && r.kicked && (g.access.get(actor) ?? -1) <= (r.kicked.e ?? -1)) return "kicked, not let in again";
   }
@@ -2901,8 +2902,11 @@ async function gateEvent(s, row, p, chId = null) {
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
   const a = authAt(s, Number(row.id)), kind = p.k || "msg";
   const dmLong = !!s.dm && ver.ok; // DMs and group DMs: long messages for everyone in them (signed)
+  if (s.dm && !ver.ok) return null; // DMs and groups: an unsigned row never counts (it could claim to be anyone)
   if (!a.secured) return { ok: ver.ok, sec: false, ev: true, mm: false, lm: dmLong };
-  if (!ver.ok) return kind === "msg" ? { ok: false, sec: true, ev: false, mm: false, lm: false } : null;
+  // the server has an owner: an unsigned row can't be checked against bans, roles, timeouts or slowmode
+  // and could claim any member's id and name, so it doesn't count (shown as "unverified" until 8 Nov 2026)
+  if (!ver.ok) return null;
   if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null; // can't see the channel: nothing they send there counts
@@ -2954,7 +2958,7 @@ const claimOpensAt = (s) => (s.g.createdAt ? Date.parse(s.g.createdAt) + CLAIM_W
 const mayClaim = (s) => claimable(s) && (isCreator(s) || Date.now() >= claimOpensAt(s));
 async function claimFlow(s) {
   if (!mayClaim(s)) return;
-  const ok = await confirmBox({ title: `Claim ${s.name}?`, text: "You become its owner: from then on only signed changes count, and only people you give roles to can change channels, roles and settings. People on an old version of Hive can still read and chat, but their messages show as unverified.", ok: "Claim ownership",
+  const ok = await confirmBox({ title: `Claim ${s.name}?`, text: "You become its owner: from then on only signed changes count, and only people you give roles to can change channels, roles and settings. Messages without a signature (an old version of Hive) stop counting from then on.", ok: "Claim ownership",
     run: () => sendGov(s, { k: "claim" }), fb: { busy: "Claiming…", done: "Claimed", fail: "Not claimed" } });
   if (ok) toast(`You own ${s.name} now`);
 }
@@ -3126,6 +3130,8 @@ function protInit(s) {
   s.ckc = new Map();
   s.ek = new Map([[0, s.key]]);
   s.prevs = new Map(); s.locked = []; s.wtc = new Map();
+  s.kc = new Map(); s.ekc = new Map(); s.prevsC = new Map(); // candidate keys (see absorbKeys): open rows only
+  s.absorbed = new Set(); s.keyGot = false; // key event rows already absorbed; a key was learned (unlockRows)
   s.lobbies = new Map(); s.lobbyRooms = new Map(); s.lobbySeen = new Set(); s.lobbyLast = new Map();
   s.joinReqs = new Map(); s.knocks = new Map(); s.granting = new Set(); s.grantTry = new Map();
   s.lobCtx = { id: s.pid, nonces: new Map(), lme: null };
@@ -3141,10 +3147,37 @@ async function epochKey(s, e) {
   s.ek.set(e, key);
   return key;
 }
-async function learnKey(s, e, b64) {
-  if (!(e >= 1) || s.ks.k[e] || !B64K.test(String(b64))) return false;
-  s.ks.k[e] = b64; saveKeys(s);
+// what a server key version hashes to: the rotation's (or protect's) event commits to it, so a wrap
+// that carries another key is refused (like channel keys' kid)
+const skidOf = (b64) => sha256hex("hive/srvkey|" + b64);
+// a key from an authorized key event, or a prev chain anchored in one. g: the state at that event (its
+// epochs carry the kid). Rotations from older apps have no kid: then the first key seen stays.
+async function learnKey(s, g, e, b64) {
+  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  const ep = g && g.epochs.find((x) => x.e === e), kid = ep && ep.kid;
+  if (kid && await skidOf(b64) !== kid) return false;
+  if (s.ks.k[e] && (s.ks.k[e] === b64 || !kid)) return false;
+  s.ks.k[e] = b64; s.ek.delete(e); s.wtc.delete(e); saveKeys(s); // (a committed key replaces one that got in under an older version)
+  s.keyGot = true;
   return true;
+}
+// Candidate keys: what the first load's prepass finds in key events before the replay has checked who
+// sent them (keyPrepass). They only open rows (a wrong one just fails the tag), never seal, post or
+// count as having the key: that takes the authorized event (absorbKeys with auth).
+function candAdd(s, e, b64) {
+  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  const set = s.kc.get(e) || new Set();
+  if (set.has(b64) || set.size >= 8) return false;
+  set.add(b64); s.kc.set(e, set);
+  return true;
+}
+async function candKeys(s, e) {
+  const set = s.kc.get(e);
+  if (!set) return [];
+  let m = s.ekc.get(e);
+  if (!m) { m = new Map(); s.ekc.set(e, m); }
+  for (const b of set) if (!m.has(b)) m.set(b, await aesKey(unb64u(b)));
+  return [...m.values()];
 }
 const gated = (s) => !!((s.g && s.g.prot) || s.preProt);
 // the version I seal and post with: the server's current one (or the one I just made)
@@ -3198,7 +3231,10 @@ async function unsealLive(s, aad, iv, ct) {
 async function openRow(s, room, row, chId = null) {
   const l = layerOf(row.iv);
   const key = l.L === "c" ? await ckVerKey(s, chId, l.cv) : l.L === "x" ? s.kx : await epochKey(s, l.L);
-  if (!key) return { locked: l.L };
+  if (!key) {
+    if (l.L !== "c") for (const k of await candKeys(s, l.L)) { try { return { p: await unseal(k, room, l.iv, row.ct), L: l.L, cv: 0 }; } catch {} } // (candidate keys, first load)
+    return { locked: l.L };
+  }
   try { return { p: await unseal(key, room, l.iv, row.ct), L: l.L, cv: l.cv || 0 }; } catch { return null; }
 }
 // the key version in force at a row id
@@ -3233,13 +3269,14 @@ function protWhy(s, g, e, actor) {
     if (actor !== g.owner) return "only the owner can protect the server";
     if (g.prot) return "already protected";
     if (m.pid !== s.pid || e.srv !== s.pid) return "not this server";
-    return (m.e === 0 || m.e === 1) && Array.isArray(m.w) ? null : "bad key version";
+    return (m.e === 0 || m.e === 1) && Array.isArray(m.w) && (m.kid == null || HEX64.test(m.kid)) ? null : "bad key version";
   }
   if (!g.prot) return "the server isn't protected";
   if (k === "keys") {
     if (!Number.isInteger(m.e) || !Array.isArray(m.w) || typeof m.epk !== "string") return "bad key event";
     if (m.rot) {
       if (m.e !== g.epoch + 1) return "not the next key version";
+      if (m.kid != null && !HEX64.test(m.kid)) return "bad key commitment";
       return actor === g.owner || (permsIn(g, actor) & MOD_PERMS) ? null : "missing Kick, Ban or Manage server";
     }
     if (m.e !== g.epoch) return "not the current key version";
@@ -3269,10 +3306,11 @@ function applyProt(g, e, actor) {
       if (w.o && actor === g.owner) g.oFrom.set(w.u, actor); // only the owner has it to give
     }
   };
+  const kid = HEX64.test(m.kid || "") ? m.kid : null; // what this version's key hashes to (learnKey); older apps sent none
   switch (m.k) {
-    case "protect": g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.epochs = [{ e: m.e, at: e.id }]; noteWraps(); break;
+    case "protect": g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.epochs = [{ e: m.e, at: e.id, kid }]; noteWraps(); break;
     case "keys": {
-      if (m.rot) { g.epoch = m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id }]; }
+      if (m.rot) { g.epoch = m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; }
       noteWraps();
       const a = m.admit;
       if (a && typeof a === "object" && typeof a.inv === "string" && UID_RE.test(a.u || "")) {
@@ -3361,39 +3399,51 @@ async function unwrapFrom(ctx, epk, w) {
   }
   return null;
 }
-// what a key event gives me (whoever sent it: keys only decrypt; who may change what is the replay's
-// business). True when I learned a server key I didn't have.
-async function absorbKeys(s, m, walk = true) {
+// What a key event gives me. auth: null in the first load's prepass, when nobody has checked who sent
+// it yet: its keys only become candidates (candAdd). Else {actor, g, id}, from applyEntry once the
+// replay authorized and applied the event: the key is mine (learnKey checks it against the
+// commitment), the manage token comes only from the owner or a moderator and never over one I have,
+// the owner token only from the owner. Anyone with the secret can post a key event under the old
+// server id, so nothing a row says counts before the replay has accepted it (a kicked member used
+// to plant a key of their own that way). True when I learned a server key I didn't have.
+async function absorbKeys(s, m, auth) {
   let got = false;
+  if (auth && s.absorbed.has(auth.id)) return false;
   if (Number.isInteger(m.e) && m.e >= 0 && Array.isArray(m.w)) {
     for (const w of m.w.slice(0, 5000)) {
       if (!w || w.u !== s.me) continue;
       const x = await unwrapFrom(s.pid, m.epk, w);
       if (!x || typeof x !== "object") continue;
-      if (x.k && await learnKey(s, m.e, x.k)) got = true;
-      if (typeof x.m === "string" && x.m.length >= 32 && s.ks.m[m.e] !== x.m) { s.ks.m[m.e] = x.m; saveKeys(s); }
-      if (typeof x.o === "string" && x.o.length >= 32 && s.ks.o !== x.o) { s.ks.o = x.o; saveKeys(s); }
+      if (!auth) { if (x.k && candAdd(s, m.e, x.k)) got = true; continue; }
+      const { actor, g } = auth, owner = actor === g.owner;
+      if (x.k && await learnKey(s, g, m.e, x.k)) got = true;
+      if ((owner || isModIn(g, actor)) && typeof x.m === "string" && x.m.length >= 32 && !s.ks.m[m.e]) { s.ks.m[m.e] = x.m; saveKeys(s); }
+      if (owner && typeof x.o === "string" && x.o.length >= 32 && s.ks.o !== x.o) { s.ks.o = x.o; saveKeys(s); }
     }
   }
+  if (auth) s.absorbed.add(auth.id);
   if (m.rot && m.prev && Number.isInteger(m.e) && m.e >= 2) {
-    const list = s.prevs.get(m.e) || [];
+    const prevs = auth ? s.prevs : s.prevsC, list = prevs.get(m.e) || [];
     if (list.length < 5) list.push(m.prev);
-    s.prevs.set(m.e, list);
+    prevs.set(m.e, list);
   }
-  if (walk && await walkPrev(s)) got = true;
+  if (auth && await walkPrev(s)) got = true;
   return got;
 }
-// older keys from newer ones (a fake prev can't open under the real K_e, so every candidate is tried)
-async function walkPrev(s) {
+// older keys from newer ones (a fake prev can't open under the real K_e, so every candidate is tried).
+// cand: over the prepass's candidate keys and prevs instead of mine
+async function walkPrev(s, cand = false) {
+  const prevs = cand ? s.prevsC : s.prevs, have = (e) => (cand ? e === 0 || s.kc.has(e) : hasKey(s, e));
   let got = false, more = true;
   while (more) {
     more = false;
-    for (const [e, list] of s.prevs) {
-      if (hasKey(s, e - 1) || !hasKey(s, e)) continue;
-      for (const pv of list) {
+    for (const [e, list] of prevs) {
+      if (!have(e) || (!cand && have(e - 1))) continue;
+      const keys = cand ? await candKeys(s, e) : [await epochKey(s, e)];
+      pv: for (const pv of list) for (const key of keys) {
         try {
-          const x = await unseal(await epochKey(s, e), "hive/prev|" + s.id + "|" + e, pv.iv, pv.ct);
-          if (x && await learnKey(s, e - 1, x.k)) { got = more = true; break; }
+          const x = await unseal(key, "hive/prev|" + s.id + "|" + e, pv.iv, pv.ct);
+          if (x && (cand ? candAdd(s, e - 1, x.k) : await learnKey(s, s.g, e - 1, x.k))) { got = more = true; if (!cand) break pv; }
         } catch {}
       }
     }
@@ -3406,9 +3456,9 @@ async function keyPrepass(s, rows) {
     if (typeof r.iv !== "string" || !r.iv.startsWith("x:")) continue;
     let m;
     try { m = await unseal(s.kx, s.metaRoom, r.iv.slice(2), r.ct); } catch { continue; }
-    if (m && KEY_KINDS.has(m.k)) await absorbKeys(s, m, false);
+    if (m && KEY_KINDS.has(m.k)) await absorbKeys(s, m, null);
   }
-  await walkPrev(s);
+  await walkPrev(s, true);
 }
 // rows that came before their key: again, now that I may have it (the settings log rebuilt once)
 function holdRow(s, row) { if (s.locked.length < 3000) s.locked.push(row); }
@@ -3437,8 +3487,9 @@ async function unlockRows(s) {
 function protRescan(s) {
   if (!s.metaLog) return;
   enqueue(s, async () => {
-    let got = false;
-    for (const e of s.metaLog) if (e.ep === "x" && KEY_KINDS.has(e.m.k) && await absorbKeys(s, e.m, false)) got = true;
+    s.absorbed.clear(); s.keyGot = false;
+    await rebuildMeta(s); // key events are absorbed again as they're applied (applyEntry → absorbKeys)
+    let got = s.keyGot; s.keyGot = false;
     for (const e of s.metaLog) if (e.m.k === "chan-keys" && await absorbChanKeys(s, e.m)) got = true;
     if (await walkChanPrev(s)) got = true;
     if (await walkPrev(s) || got) await unlockRows(s);
@@ -3476,15 +3527,15 @@ function rotateKey(s) {
     const auth = s.ks.m[cur0] || s.ks.o;
     if (!auth) throw new Error("This device doesn't have the server's moderator key (yet). Try again in a moment.");
     if (e >= 2 && !hasKey(s, cur0)) throw new Error("You don't have the current server key.");
-    const K = b64u(crypto.getRandomValues(new Uint8Array(32))), M = rand(32);
-    s.ks.k[e] = K; s.ks.m[e] = M; saveKeys(s); // first, so a crash can't lose the key the database already wants
+    const K = b64u(crypto.getRandomValues(new Uint8Array(32))), M = rand(32), kid = await skidOf(K);
+    s.ks.k[e] = K; s.ks.m[e] = M; s.ek.delete(e); s.wtc.delete(e); saveKeys(s); // first, so a crash can't lose the key the database already wants (nothing cached for e before now counts)
     try {
       await serverRpc("hive_server_rotate", { p_server: s.pid, p_auth: auth, p_epoch: e, p_write_hash: await tokenHash(await writeToken(s, e)), p_manage_hash: await tokenHash(M) });
     } catch (err) { delete s.ks.k[e]; delete s.ks.m[e]; s.wtc.delete(e); s.ek.delete(e); saveKeys(s); throw err; }
     s.wEpoch = e;
     const list = [...keyMembers(s)].map(([u, ek]) => ({ u, ek, x: { e, k: K, ...(isModIn(g, u) ? { m: M } : {}) } }));
     const prev = e >= 2 ? await seal(await epochKey(s, e), "hive/prev|" + s.id + "|" + e, { k: s.ks.k[cur0] }) : null;
-    await postKeyRows(s, e, list, { k: "keys", rot: true, ...(prev ? { prev } : {}) });
+    await postKeyRows(s, e, list, { k: "keys", rot: true, kid, ...(prev ? { prev } : {}) });
     return list.length;
   })().finally(() => { s.rotating = null; });
   return s.rotating;
@@ -3504,15 +3555,24 @@ async function protectServer(s) {
     ok: "Protect server",
     // the dialog stays open (busy) until it's done or says why not
     run: async () => {
-      if (!s.ks.k[1] || !s.ks.m[1] || !s.ks.o) { s.ks.k[1] = b64u(crypto.getRandomValues(new Uint8Array(32))); s.ks.m[1] = rand(32); s.ks.o = rand(32); saveKeys(s); }
-      await serverRpc("hive_server_register", {
-        p_proof: s.proof, p_epoch: 1, p_write_hash: await tokenHash(await writeToken(s, 1)), p_manage_hash: await tokenHash(s.ks.m[1]),
-        p_owner_hash: await tokenHash(s.ks.o), p_knock_room: s.knockRoom, p_knock_hash: await tokenHash(s.knockToken),
-      });
+      // fresh tokens every time: nothing that reached this device before now may choose them. An
+      // earlier try of mine that registered the server but didn't finish goes on with its own.
+      const old = { k: s.ks.k[1], m: s.ks.m[1], o: s.ks.o };
+      const put = (t) => { if (t.k) s.ks.k[1] = t.k; else delete s.ks.k[1]; if (t.m) s.ks.m[1] = t.m; else delete s.ks.m[1]; s.ks.o = t.o || null; s.ek.delete(1); s.wtc.delete(1); saveKeys(s); };
+      put({ k: b64u(crypto.getRandomValues(new Uint8Array(32))), m: rand(32), o: rand(32) });
+      try {
+        await serverRpc("hive_server_register", {
+          p_proof: s.proof, p_epoch: 1, p_write_hash: await tokenHash(await writeToken(s, 1)), p_manage_hash: await tokenHash(s.ks.m[1]),
+          p_owner_hash: await tokenHash(s.ks.o), p_knock_room: s.knockRoom, p_knock_hash: await tokenHash(s.knockToken),
+        });
+      } catch (err) {
+        put(old);
+        if (!(old.k && old.m && old.o && /already protected/i.test(err.message || ""))) throw err;
+      }
       s.preProt = true; s.wEpoch = 1;
       try {
         const list = [...keyMembers(s)].map(([u, ek]) => ({ u, ek, x: { e: 1, k: s.ks.k[1], ...(isModIn(g, u) ? { m: s.ks.m[1] } : {}), ...(u === s.me ? { o: s.ks.o } : {}) } }));
-        await postKeyRows(s, 1, list, { k: "protect", pid: s.pid });
+        await postKeyRows(s, 1, list, { k: "protect", pid: s.pid, kid: await skidOf(s.ks.k[1]) });
       } finally { s.preProt = false; }
       if (!s.g.prot) throw quietError("the protect event wasn't accepted");
     },
@@ -6348,11 +6408,7 @@ async function saveProfileExtras(d) {
 function decorateAuthor(s, m, who, meta) {
   if (!s.g || m.local) return;
   if (m.v) { const c = roleColor(s.g, m.s); if (c) who.style.color = c; return; }
-  if (m.v === false && s.g.secured) {
-    meta.append(mkEl("span", { class: "tag unverified", text: m.sec ? "unverified (old app)" : "unverified",
-      title: m.sec ? "Not signed: sent from an old version of Hive, or by someone pretending to be " + m.n + ". It can't be checked who sent it."
-        : "Sent before this server had an owner, without a signature. It can't be checked who sent it." }));
-  }
+  if (m.v === false && s.g.secured) meta.append(mkEl("span", { class: "tag unverified", text: "unverified", title: "Sent before this server had an owner, without a signature. It can't be checked who sent it." }));
 }
 
 // ---------- incoming rows ----------
@@ -6399,11 +6455,13 @@ async function handleRowInner(s, row, live) {
     if (!o) return;
     if (o.locked != null) { if (o.locked !== "c") holdRow(s, row); return; } // a key I don't have (yet); channel keys never seal settings
     const m = o.p;
-    // a key event may bring me a key: rows that were waiting for it go after this one
-    let got = o.L === "x" && m && KEY_KINDS.has(m.k) ? await absorbKeys(s, m) : false;
+    // a key event may bring me a key (absorbKeys, once applyEntry has authorized it): rows that were
+    // waiting for it go after this one
+    s.keyGot = false;
     const ck = !!m && m.k === "chan-keys" && o.L !== "x"; // a private channel's key (channel features)
-    if (ck && await absorbChanKeys(s, m)) got = true;
+    let got = ck && await absorbChanKeys(s, m);
     await metaArrived(s, row, m, o.L);
+    if (s.keyGot) { got = true; s.keyGot = false; }
     if (ck && await walkChanPrev(s)) got = true;
     if (got) await unlockRows(s);
     if (s.ready) {
@@ -10671,7 +10729,7 @@ if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, se
 if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, SEEN, seenPlaces, seenStore, seenReack, deliveryOf, askAcks, ackLoaded };
 // demo only: protected servers, for tests (demoInsert: a direct insert with the public key, past the gate)
-if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, copyInvite, catchUp, readMeta };
+if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, copyInvite, catchUp, readMeta, makeWraps, unwrapFrom, skidOf, epochKey, hasKey };
 
 // demo only: what an old client sends (unsigned), to test legacy servers and claims
 async function rawMeta(s, obj) {
