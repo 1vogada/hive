@@ -1073,7 +1073,9 @@ Discord-style reaction roles + onboarding. README "Role picker", mcp/README "Rol
   works there, `/rolepicker` refuses in threads); the post dialog's actual post (same `rpPost` as the slash command).
 - Report: [docs/reports/2026-11-09-rolepick.md](docs/reports/2026-11-09-rolepick.md)
 
-### 9 Nov, work PC: pretty, themeable scrollbars (branch `scrollbars`, from main 94c8515, not merged, not pushed)
+### 9 Nov, work PC: pretty, themeable scrollbars (merged from `scrollbars`)
+
+- Report: [docs/reports/2026-11-09-scrollbars.md](docs/reports/2026-11-09-scrollbars.md)
 
 Ivo: the chat log's grey Windows scrollbar with arrow buttons looked out of place on a pink theme. README line under
 Themes. No SQL, no app.js logic outside Appearance.
