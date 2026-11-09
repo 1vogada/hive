@@ -33,7 +33,7 @@ export async function run({ log = true, server = true } = {}) {
 
   // a second, honest plugin and its picture-in-picture panel, to prove they keep working through the spoofing
   const honest = await H.testInstall({ id: "honest-dice", name: "Honest dice", version: "1.0.0", api: 1, permissions: ["ui:composer", "ui:message"], entry: "plugin.js" },
-    await (await fetch(new URL("../dice/plugin.js", import.meta.url))).text(), ["ui:composer", "ui:message"]);
+    await (await fetch(new URL("honest.js", import.meta.url))).text(), ["ui:composer", "ui:message"]);
 
   // 1. no permissions at all
   await H.testInstall(man("evil-a", []), code, []);
@@ -100,6 +100,10 @@ export async function run({ log = true, server = true } = {}) {
   try { await runCommands({ check, until }); }
   catch (e) { check("command tests ran", false, String((e && e.stack) || e)); }
 
+  // 6. the plugin source (plugins hosted with Hive): other origins, fingerprints, updates, going back
+  try { await runSource({ check }); }
+  catch (e) { check("plugin source tests ran", false, String((e && e.stack) || e)); }
+
   // clean up
   for (const id of ["evil-a", "evil-b", "evil-flood", "evil-nav", "honest-dice"]) H.testRemove(id);
   H.PL.testLog = null;
@@ -116,6 +120,113 @@ export async function run({ log = true, server = true } = {}) {
   const failed = rows.filter((r) => !r.ok);
   if (log) { console.table(rows); console.log(`plugin attack tests: ${rows.length - failed.length} passed, ${failed.length} failed`); }
   return { passed: rows.length - failed.length, failed: failed.length, rows };
+}
+
+// --- the plugin source (app.js "plugin source"): plugins hosted with Hive come only from Hive's own origin, only
+// with files matching registry.json's SHA-256, and updates never add permissions or go back a version on their own.
+// Needs the hive-plugins site next to Hive (live: /hive-plugins/; locally: node tools/serve-dev.mjs).
+async function runSource({ check }) {
+  const H = window.hivePlugins, ck = (name, ok, detail = "") => check(name, ok, detail, "source");
+  const before = H.plSource();
+  H.setSource(null);
+  // 1. another origin: refused before any request
+  for (const u of ["https://evil.example/hive-plugins/", "https://cdn.jsdelivr.net/gh/x/y/", "//evil.example/p/", "javascript:alert(1)", "data:text/plain,x", "http://localhost:8789/"]) {
+    let e = "";
+    try { H.plSourceCheck(u); } catch (x) { e = x.message; }
+    ck(`a plugin source on another origin is refused: ${u}`, /own site|isn't a link/.test(e), e);
+  }
+  H.setSource("https://evil.example/hive-plugins/");
+  const ev = await H.plRefreshRegistry();
+  ck("a registry from another origin is never fetched", !ev.ok && !ev.list && /own site/.test(ev.err) && !performance.getEntriesByType("resource").some((x) => x.name.includes("evil.example")), ev.err);
+  H.setSource(null);
+  // 2. the real list, from Hive's origin
+  const r = await H.plRefreshRegistry();
+  ck("the plugin list loads from Hive's own origin", r.ok && r.list && r.list.dice && new URL(r.src).origin === location.origin, r.err || r.src);
+  if (!r.ok || !r.list.dice) return H.setSource(before.dev ? before.url : null);
+  const e = r.list.dice;
+  // 3. fingerprints and consistency
+  const refused = async (name, entry, re) => {
+    let msg = "";
+    try { await H.plFetchEntry(entry, r.src); } catch (x) { msg = x.message; }
+    ck(name, re.test(msg), msg || "loaded");
+  };
+  await refused("code whose SHA-256 doesn't match the list is refused", { ...e, files: { ...e.files, "plugin.js": "0".repeat(64) } }, /doesn't match/);
+  await refused("a manifest whose SHA-256 doesn't match the list is refused", { ...e, files: { ...e.files, "manifest.json": "1".repeat(64) } }, /doesn't match/);
+  await refused("a list entry with another version than the manifest is refused", { ...e, version: "9.9.9" }, /says/);
+  await refused("a list entry with other permissions than the manifest is refused", { ...e, permissions: [...e.permissions, "messages:send"] }, /different permissions/);
+  await refused("a file the list has no fingerprint for is refused", { ...e, files: { "manifest.json": e.files["manifest.json"] } }, /no fingerprint/);
+  const good = await H.plFetchEntry(e, r.src);
+  ck("matching files load", good.man.id === "dice" && good.version === e.version && good.code.includes("hive.commands"), good.version);
+  const odd = H.plRegistryParse(JSON.stringify({ plugins: [
+    { id: "ok-one", version: "1.0.0", api: 1, scopes: ["user"], files: { "manifest.json": "a".repeat(64), "plugin.js": "b".repeat(64) } },
+    { id: "../up", version: "1.0.0", api: 1, scopes: ["user"], files: { "manifest.json": "a".repeat(64) } },
+    { id: "dots", version: "1.0.0", api: 1, scopes: ["user"], files: { "manifest.json": "a".repeat(64), "../../app.js": "b".repeat(64) } },
+    { id: "nohash", version: "1.0.0", api: 1, scopes: ["user"], files: { "manifest.json": "short" } },
+    { id: "rootscope", version: "1.0.0", api: 1, scopes: ["root"], files: { "manifest.json": "a".repeat(64) } },
+    { id: "badver", version: "1.0", api: 1, scopes: ["user"], files: { "manifest.json": "a".repeat(64) } },
+    { id: "api9", version: "1.0.0", api: 9, scopes: ["user"], files: { "manifest.json": "a".repeat(64) } },
+    { id: "__proto__", version: "1.0.0", api: 1, scopes: ["user"], files: { "manifest.json": "a".repeat(64) } },
+    { id: "cmdclear", version: "1.0.0", api: 1, scopes: ["user"], commands: [{ name: "clear", usage: "", description: "x" }], files: { "manifest.json": "a".repeat(64) } },
+  ] }));
+  ck("odd list entries are dropped (paths with .., bad hashes, unknown scopes, bad versions, other APIs)", Object.keys(odd).join() === "ok-one,cmdclear", Object.keys(odd).join());
+  ck("a list can't claim a built-in command", !Object.keys(odd.cmdclear.cmds).length, JSON.stringify(odd.cmdclear.cmds));
+  let notJson = "";
+  try { H.plRegistryParse("<html>"); } catch (x) { notJson = x.message; }
+  ck("a list that isn't JSON is refused", /isn't JSON/.test(notJson), notJson);
+
+  // 4. updates of a user plugin: pinned code, new permissions wait for a review, going back only when asked
+  const reg = H.plReg(), keep = reg.list.dice ? JSON.parse(JSON.stringify(reg.list.dice)) : null, autoBefore = reg.auto;
+  H.plStop("dice");
+  const fewer = good.man.permissions.filter((p) => p !== "ui:command");
+  reg.list.dice = { id: "dice", src: "builtin", manifest: { ...good.man, version: "1.0.0", permissions: fewer }, code: good.code, hash: "old-test", ver: "1.0.0", files: {},
+    granted: fewer.slice(), seen: fewer.slice(), on: false, sendOk: false, salt: "testsalttest", at: Date.now(), askedVer: "-" };
+  reg.auto = true;
+  H.plSave(); H.plForgetBuilt("dice");
+  await H.plLoadBuiltin("dice");
+  const u = H.plUpdateInfo("dice");
+  ck("an update that asks for more is offered", !!u && !u.down && u.newPerms.includes("ui:command"), JSON.stringify(u && { from: u.from, to: u.to, newPerms: u.newPerms }));
+  await H.plCheckUpdates({ manual: true });
+  ck("it doesn't install itself (automatic updates on)", H.plReg().list.dice.ver === "1.0.0", H.plReg().list.dice.ver);
+  const pa = H.plApplyUpdate("dice");
+  await wait(500);
+  const dlg = document.querySelector("dialog.pl-dlg[open]");
+  ck("updating it shows the review first, the new permission marked", !!dlg && /^Update/.test(dlg.querySelector("h3").textContent) && !!dlg.querySelector(".us-pill.warn"), dlg ? dlg.querySelector("h3").textContent : "no dialog");
+  if (dlg) [...dlg.querySelectorAll("button")].find((b) => b.textContent === "Cancel").click();
+  const res = await pa;
+  ck("Cancel keeps the approved version and code", res === "Not updated" && H.plReg().list.dice.ver === "1.0.0" && !H.plReg().list.dice.granted.includes("ui:command"), res);
+  // same permissions, older version: installs itself
+  Object.assign(reg.list.dice, { manifest: { ...good.man, version: "1.0.5" }, ver: "1.0.5", seen: good.man.permissions.slice(), granted: good.man.permissions.slice() });
+  H.plSave();
+  await H.plCheckUpdates({ manual: true });
+  ck("an update that asks for nothing new installs itself", H.plReg().list.dice.ver === good.version && H.plReg().list.dice.code === good.code, H.plReg().list.dice.ver);
+  // automatic updates off: it waits
+  Object.assign(reg.list.dice, { manifest: { ...good.man, version: "1.0.6" }, ver: "1.0.6", hash: "old-test" });
+  reg.auto = false; H.plSave();
+  await H.plCheckUpdates({ manual: true });
+  ck("with automatic updates off it waits", H.plReg().list.dice.ver === "1.0.6" && H.plPending().some((x) => x.id === "dice"), H.plReg().list.dice.ver);
+  reg.auto = true;
+  // the site goes back a version
+  Object.assign(reg.list.dice, { manifest: { ...good.man, version: "99.0.0" }, ver: "99.0.0", hash: "newer-test" });
+  H.plSave();
+  await H.plCheckUpdates({ manual: true });
+  ck("an older version on the site doesn't install itself", H.plReg().list.dice.ver === "99.0.0", H.plReg().list.dice.ver);
+  let derr = "";
+  try { await H.plApplyUpdate("dice"); } catch (x) { derr = x.message; }
+  ck("going back is refused unless asked for explicitly", /older version/.test(derr), derr);
+  const pd = H.plApplyUpdate("dice", { down: true });
+  await wait(400);
+  const asked = document.getElementById("dlgConfirm").open;
+  document.getElementById("dlgConfirmCancel").click();
+  const dres = await pd;
+  ck("going back explicitly asks first (Cancel: nothing changes)", asked && dres === "Not changed" && H.plReg().list.dice.ver === "99.0.0", dres);
+
+  // restore
+  H.plStop("dice");
+  if (keep) reg.list.dice = keep; else delete reg.list.dice;
+  reg.auto = autoBefore;
+  H.plSave(); H.plForgetBuilt("dice");
+  H.setSource(before.dev ? before.url : null);
+  if (keep && keep.on) { await H.plLoadBuiltin("dice"); H.plStart("dice"); }
 }
 
 // --- plugin commands, as user plugins (plugins/tests/cmd.js reports "C|what|json"): who may register, which names,

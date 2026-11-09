@@ -1,4 +1,4 @@
-// Dice and word count: a small useful plugin, and an example of the command and menu extension points.
+// (A copy of the Dice plugin 1.1.0 from hive-plugins, used by run.js as the honest plugin.) Dice and word count: a small useful plugin, and an example of the command and menu extension points.
 //   /roll [dice]           a command (ui:command): /roll, /roll d20, /roll 2d6+3, /roll 4d6. Hive rolls (crypto RNG)
 //                          and posts one dice message everyone sees the same, with a short tumble when it arrives.
 //   message box 🧩 → "Roll a d20" / "Roll 2d6": puts "/roll d20" in the box (you still press Send). Without

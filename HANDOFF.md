@@ -578,6 +578,43 @@ Typing `/` or `/ro` and lazy loading were fine (the server plugin starts with it
 - **What Ivo/admins do**: nothing to set up. Typing `/roll` now says how to get it; admins of servers that had Dice
   before 1.1.0 get one "Allow?" notice.
 
+### 9 Nov, work PC: plugins in their own repo, updates, Sync (branch `rollhint`, same branch, not merged, not pushed)
+
+Ivo: "have the plugins be hosted on a separate repo; if it can work with the repo private then private; and add update
+buttons / refresh / sync". PLUGINS.md "Where Hive's plugins live" and "Publishing a plugin hosted with Hive"; the
+hive-plugins README.
+- **New repo `1vogada/hive-plugins`** (private; created by the coordinator; local clone in the work PC scratchpad
+  `…\scratchpad\hive-plugins`, one commit `e18df38`, **not pushed**): `dice/`, `pip-companion/`, `examples/hello/`,
+  `registry.json` (SHA-256 per file), `tools/build-registry.mjs` (`--check`), README, `.nojekyll`, `.gitattributes`
+  (LF). Pages must be turned on for it (main, root) → `https://1vogada.github.io/hive-plugins/` = Hive's own origin, so
+  no CSP change. Private repo is fine: Pages serves the files publicly (needed: every browser downloads the code).
+- **Hive**: `plugins/dice`, `plugins/pip-companion`, `plugins/examples` removed (a copy of Dice is `plugins/tests/honest.js`
+  for the attack suite); `sandbox.html` and the tests stay. app.js "plugin source" part of the plugins section:
+  `plSource` / `plSourceCheck` (same origin only; `config.js` `pluginSource`, test override `hive-plugin-source` via
+  `hivePlugins.setSource()` in demo or developer mode), `plRegistryParse`, `plRegLoad` / `plRefreshRegistry` / `plRegUse`
+  (PLUGIN_BUILTIN_REG and PLUGIN_BUILTIN now come from the list), `plFetchEntry` (hash + id/version/permissions checks),
+  `plCodeCached` / `plLoadBuiltin` (last verified code as offline fallback, "Saved copy"); user plugins pinned
+  (`plPin`, `rec.code/ver/files`), `plUpdateInfo` / `plApplyUpdate` (review on new permissions, `down` + confirm for an
+  older version) / `plCheckUpdates` (auto-install when nothing new is asked, `reg.auto`; "asks for more" notice once per
+  version, `rec.askedVer`) / `plUpdateAll` / `plSyncAll` / `plSourceBox` (Settings → Plugins and Server settings →
+  Plugins: source, last checked, Check for updates, Sync, Update all). Start-up check at most every 6 h, only for people
+  who use such a plugin. RESET_WIPE: `hive-plugin-registry`, `hive-plugin-source`, `hive-plugin-code-*`.
+  `tools/serve-dev.mjs`: Hive + `../hive-plugins` at `/hive-plugins/` on one port (a second port would be another
+  origin, which Hive refuses by design, so the coordinator's "port 8789" became the same-origin path).
+- Tests: attack suite **300 passed** (26 new "source": other origins incl. another port refused before any request,
+  wrong code / manifest hash, version and permission mismatch, missing fingerprint, odd registry entries, a registry
+  can't claim `/clear`; update with new permissions doesn't install itself, opens the review, Cancel keeps the pinned
+  version; auto-update without new permissions; auto off waits; downgrade refused, explicit one asks). Demo by hand:
+  install from the source, 1.2.0 with a new permission (notice, card with changes + diff, review, update), 1.2.1 auto,
+  a tampered plugin.js refused (keeps 1.2.1), the site back at 1.1.0 (not installed; "Install older version…" +
+  confirm works), source unreachable (both user and server Dice keep running from the saved copy, warning shown).
+- **To go live (in this order)**: push hive-plugins and turn on Pages for it; check
+  `https://1vogada.github.io/hive-plugins/registry.json` loads; then merge `rollhint` and deploy Hive. Deploying Hive
+  first would leave Dice / PiP unloadable until the plugin site is up (people who already use them keep running).
+- Not tested: the real Pages site (private repo + Pages, CDN caching right after a push: Hive fetches with
+  `cache: "no-cache"`), Firefox/Safari, a quota-full localStorage (the code cache write fails silently; the plugin
+  still runs this session).
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
