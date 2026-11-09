@@ -574,9 +574,9 @@ export const P = {
   ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
   MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
   MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
-  VIEW_CHANNEL: 1 << 16, LONG_MESSAGES: 1 << 17, MANAGE_EMOJI: 1 << 18,
+  VIEW_CHANNEL: 1 << 16, LONG_MESSAGES: 1 << 17, MANAGE_EMOJI: 1 << 18, MANAGE_PLUGINS: 1 << 19,
 };
-const P_ALL = (1 << 19) - 1;
+const P_ALL = (1 << 20) - 1;
 const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
 const META_NEED = {
   server: P.MANAGE_SERVER, "rename-server": P.MANAGE_SERVER, "server-profile": P.MANAGE_SERVER, "server-setting": P.MANAGE_SERVER,
@@ -591,7 +591,7 @@ const KEY_KINDS = new Set(["protect", "keys"]);
 const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
   "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys"]);
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", ...SELF_KINDS, ...LOCKED_KINDS]);
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]);
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]);
 const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
 const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;
@@ -615,6 +615,7 @@ function govDefaults() {
     roles: new Map([["everyone", { perms: P_DEFAULT }]]), roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(),
     welcome: { on: false, roles: [] }, timeouts: new Map(), chans: new Map(), moved: new Map(),
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
+    plugins: new Map(), // server plugins (app.js "server plugins"): id -> {on, perms}; listed, never run here
   };
 }
 // --- permissions (permsIn / chanPerms in app.js)
@@ -934,6 +935,15 @@ function authorize(srv, e, actor) {
   if (k === "nick") return checkNick(g, actor, m);
   if (k === "channel-clear") return clearWhy(srv, g, m, actor);
   if (k === "emoji" || k === "emoji-delete") return !actor ? "unsigned" : permsIn(g, actor) & P.MANAGE_EMOJI ? null : "missing Manage emoji";
+  if (k === "server-plugin") { // app.js splWhy
+    if (!actor) return "unsigned";
+    if (srv.dm) return "not in direct messages";
+    if (!g.secured) return "nobody owns the server yet";
+    if (!(permsIn(g, actor) & P.MANAGE_PLUGINS)) return "missing Manage plugins";
+    if (typeof m.id !== "string" || !/^[a-z0-9][a-z0-9-]{1,39}$/.test(m.id) || typeof m.on !== "boolean") return "bad plugin";
+    if (!Array.isArray(m.perms) || m.perms.length > 30 || !m.perms.every((p) => typeof p === "string" && p.length <= 40 && /^[a-z]+(:[a-z]+){0,3}$/.test(p))) return "bad permission list";
+    return "code" in m ? "plugins with their own code aren't supported yet" : null;
+  }
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !srv.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
@@ -966,6 +976,7 @@ function applyGov(srv, e, actor) {
     case "claim": g.secured = true; g.owner = actor; g.securedAt = e.id; break;
     case "owner": g.owner = m.uid; break;
     case "delete-server": g.deleted = true; break;
+    case "server-plugin": g.plugins.set(m.id, { on: m.on, perms: [...new Set(m.perms)] }); break;
     case "kick": case "ban": {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: "#" + m.uid.slice(0, 6) };
       const why = { id: e.id, by: actor, reason: clean(m.reason, 200), e: g.epoch };
@@ -1924,6 +1935,8 @@ function serverFlags(s) {
     if (why) o.cannot_post = why;
     else if (!(inRoster(s) && (g.roster.get(s.me) || {}).ek === s.who.ek)) o.note = "Not in the roster with its ECDH key yet: the next key change would leave this MCP server out. Its first post (or hive_add_server with the link again) fixes that.";
   } else if (g.secured) { const why = accessWhy(s); if (why) o.cannot_post = why; }
+  const pl = g.secured && g.plugins ? [...g.plugins].filter(([, x]) => x.on).map(([id, x]) => ({ id, permissions: x.perms })) : [];
+  if (pl.length) o.plugins = pl; // server plugins its members' Hive runs (read-only here; the MCP never runs plugins)
   return o;
 }
 function channelFlags(srv, c) {

@@ -2249,6 +2249,7 @@ function leaveServer(s) {
   saveServers();
   store.del("hive-chan-" + s.id);
   store.del(closedKey(s));
+  pluginsServerLeft(s.id); // its server plugins stop, their data on this device goes (plugins)
   if (S.current === s.id) {
     S.current = null;
     clearHash();
@@ -2397,8 +2398,9 @@ const P = {
   VIEW_CHANNEL: 1 << 16, // see channels (private channels: see "channel features"); on for @everyone by default
   LONG_MESSAGES: 1 << 17, // messages up to LONG_MAX instead of MAX_LEN (see long messages)
   MANAGE_EMOJI: 1 << 18, // the server's custom emoji (see custom server emoji)
+  MANAGE_PLUGINS: 1 << 19, // turn the server's plugins on and off, and what they may do (see plugins, "server plugins")
 };
-const P_ALL = (1 << 19) - 1;
+const P_ALL = (1 << 20) - 1;
 const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
 const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
   ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
@@ -2406,6 +2408,7 @@ const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists th
   ["MANAGE_ROLES", "Manage roles", "Create, edit, order and hand out roles below their own top role."],
   ["MANAGE_CHANNELS", "Manage channels", "Create, rename, move and delete channels and categories."],
   ["MANAGE_EMOJI", "Manage emoji", "Upload, rename and delete the server's custom emoji."],
+  ["MANAGE_PLUGINS", "Manage plugins", "Turn plugins on and off for everyone in the server, and choose what they may do. Each member can still turn one off for themselves."],
   ["MANAGE_MESSAGES", "Manage messages", "Delete other people's messages, pin messages."],
   ["MANAGE_THREADS", "Manage threads", "Rename, close and reopen anyone's threads, post in closed ones."],
   ["MENTION_EVERYONE", "Mention @everyone", "@everyone, @here and every role actually ping people."],
@@ -2433,7 +2436,7 @@ const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-r
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
   "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys"]); // need an owner first (protected servers: PROT_KINDS, chan-keys)
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]); // change who may do what
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
@@ -2454,6 +2457,7 @@ function govDefaults() {
     ckeys: new Map(), // private channels' own keys (protected servers): channel id -> {vers: [{v, at, kid, prev}], access: uid -> v}
     ttlLog: [], // disappearing-messages timer changes {ch, id, at, by, n, ttl, was}: the lines in the channel's log
     clears: new Map(), clearLog: [], // cleared channels: channel id -> cut (a row id); their lines {ch, id, at, by, n, clr} (clearing a channel)
+    plugins: new Map(), // server plugins: id -> {id, on, perms, by, at, since} (plugins, "server plugins")
   };
 }
 // addServer's hook, right after the server object exists
@@ -2614,6 +2618,7 @@ function authorize(s, e, actor) {
   if (k === "nick") return checkNick(g, actor, m);
   if (k === "channel-clear") return clearWhy(s, g, m, actor); // also in a server nobody owns (clearing a channel)
   if (k === "emoji" || k === "emoji-delete") return cemoWhy(s, g, m, actor); // also in a server nobody owns (custom server emoji)
+  if (k === "server-plugin") return splWhy(s, g, m, actor); // owned servers only (plugins, "server plugins")
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     // the disappearing-messages timer alone: anyone (signed), like the other channel settings of a server nobody owns
@@ -2847,6 +2852,7 @@ function applyGov(s, e, actor) {
     case "chan-keys": applyChanKeys(g, e, actor); break;
     case "channel-clear": clearApply(g, e, actor); break; // (clearing a channel)
     case "emoji": case "emoji-delete": cemoApply(g, e, actor); break; // (custom server emoji)
+    case "server-plugin": splApply(s, g, e, actor); break; // (plugins)
   }
 }
 // --- rekey: the same person under a new key (see the comment at the top of this section)
@@ -2945,6 +2951,7 @@ function describeMeta(s, m) {
   const cat = (id) => (s.cats.get(id) ? s.cats.get(id).name : "a category");
   const role = (rid) => (g.roles.get(rid) ? g.roles.get(rid).name : "a role");
   if (m.k === "emoji" || m.k === "emoji-delete") return cemoDesc(s, m); // (custom server emoji)
+  if (m.k === "server-plugin") return splDesc(s, m); // (plugins)
   switch (m.k) {
     case "genesis": return `created the server "${clean(m.name, 60)}"`;
     case "server": return `named the server "${clean(m.name, 60)}"`;
@@ -4378,6 +4385,7 @@ const SRV_TABS = [
   { id: "roles", label: "Roles", render: srvRoles },
   { id: "members", label: "Members", render: srvMembers },
   { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm }, // (custom server emoji)
+  { id: "plugins", label: "Plugins", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured }, // (plugins)
   { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER) },
   { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN) },
   { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG) },
@@ -9142,6 +9150,7 @@ function serverMenuAt(s, x, y) {
     { title: s.name },
     unreadOf(s) && { label: "Mark all as read", icon: "✓", run: () => markRead(s) },
     { label: "Server settings", icon: "⚙", run: () => openServerSettings(s) },
+    splList(s).length > 0 && { label: "Plugins in this server…", icon: "puzzle", run: () => splDialog(s) }, // (plugins)
     mayClaim(s) && { label: "Claim ownership…", icon: "👑", run: () => claimFlow(s) },
     iCan(s, P.CREATE_INVITE) && !locked(s) && { label: gated(s) ? "Invite people (copy a 7-day link)" : "Copy invite link", icon: "🔗", run: () => copyInvite(s) },
     iCan(s, P.CREATE_INVITE) && !locked(s) && { label: "Show invite QR code", icon: "▦", run: () => showInviteQr(s) },
@@ -17499,14 +17508,31 @@ if (DEMO) window.hiveEmoji = { cemoList, cemoFind, cemoWhy, cemoOut, cemoToken, 
 // Picture window, or a floating panel where the browser has none) and "panel" (a floating panel).
 // Each surface is its own frame running the same code; hive.surface tells them apart.
 //
-// Stored (this device only): "hive-plugins" {v, dev, list: {id: rec}} and "hive-plugin-data-<id>"
-// (a plugin's storage). rec: {id, src: builtin|url|file, url?, file?, manifest, code? (pinned, not
-// built-in), hash, granted: [perm], seen: [perm], on, sendOk, salt, at}. Both are in RESET_WIPE.
+// Two scopes (PLUGINS.md, "User plugins and server plugins"):
+//   user plugins: the person's own choice, on this device, in every server and DM as far as their permissions go.
+//     Stored (this device only): "hive-plugins" {v, dev, list: {id: rec}} and "hive-plugin-data-<id>" (a plugin's
+//     storage). rec: {id, src: builtin|url|file, url?, file?, manifest, code? (pinned, not built-in), hash,
+//     granted: [perm], seen: [perm], on, sendOk, salt, at}.
+//   server plugins: turned on for a whole server by someone with Manage plugins ({k:"server-plugin"} in the signed
+//     settings log, see "server plugins" below). Each member's Hive runs its own instance per server, only while
+//     that server is open, fed only that server's data. Stored (this device only): "hive-plugin-srv" {sid: {id:
+//     {off, ok: [careful perms I allowed], salt}, "~seen": what the notice last showed}} and
+//     "hive-plugin-sdata-<sid>:<id>" (its storage in that server). Wiped when I leave the server.
+// Running instances are keyed: a user plugin by its id, a server plugin by "s:<sid>:<id>" (ids can't hold ":"),
+// so the two never share frames, ports, storage, salts, menu entries or "stopped" state. Everything is in RESET_WIPE.
 const PLUGIN_API = 1;                 // what this Hive speaks; a manifest's "api" must be one of PLUGIN_APIS
 const PLUGIN_APIS = [1];
 const PLUGIN_KEY = "hive-plugins";
 const PLUGIN_DATA = "hive-plugin-data-";
-const PLUGIN_BUILTIN = ["pip-companion", "dice"]; // folders under plugins/: manifest.json + the manifest's entry
+// Plugins hosted with Hive: folders under plugins/ on Hive's own site (manifest.json + the manifest's entry), fetched
+// only when something needs them (HTTP cache, revalidated). scopes: where each may run ("user": Settings → Plugins;
+// "server": an admin turns it on for a server). name: for the audit log before the manifest is loaded.
+const PLUGIN_BUILTIN_REG = {
+  "pip-companion": { scopes: ["user"], name: "PiP companion" },
+  dice: { scopes: ["user", "server"], name: "Dice and word count" },
+};
+const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG);
+const PLUGIN_SRV = "hive-plugin-srv", PLUGIN_SDATA = "hive-plugin-sdata-";
 const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame's srcdoc
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
 // A srcdoc frame keeps this page's policy too, so index.html's script-src lists the same (the frames
@@ -17538,6 +17564,11 @@ const PL = {
   viewT: 0, presT: 0,
   pipOwner: null,         // the plugin whose window is the page's one Document PiP window
   sandbox: "",            // plugins/sandbox.html, every frame's srcdoc
+  sandboxP: null, sandboxErr: "",
+  loading: new Map(),     // id → promise of plLoadBuiltin
+  srv: null,              // "hive-plugin-srv": my choices about server plugins
+  testSrv: new Set(),     // demo tests only: ids that count as server plugins
+  ready: false, splT: 0,
   seq: 0,
 };
 const plReg = () => {
@@ -17548,7 +17579,12 @@ const plReg = () => {
 };
 const plSave = () => store.set(PLUGIN_KEY, JSON.stringify(plReg()));
 const plErr = (code) => Object.assign(new Error(code), { plCode: code });
-const plGranted = (r, perm) => !!r && r.rec.granted.includes(perm) && (r.man.permissions || []).includes(perm);
+// what a running instance may do right now: a user plugin what the person ticked; a server plugin what the server
+// allows AND I allowed, and nothing at all while its server isn't the one open (checked live, so a revoke or a
+// switch counts at once, before the instance is stopped)
+const plPermsOf = (r) => !r ? [] : r.sid ? (splHere(r) ? splPerms(S.servers.get(r.sid), r.man.id, r.man) : [])
+  : r.rec.granted.filter((p) => (r.man.permissions || []).includes(p));
+const plGranted = (r, perm) => plPermsOf(r).includes(perm);
 const plCanRead = (r) => plGranted(r, "messages:read:current") || plGranted(r, "messages:read:all");
 // control characters (but tab and newline) and bidi overrides out of text that goes into Hive's own UI or messages
 const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, "").slice(0, max);
@@ -17577,9 +17613,11 @@ function plManifest(o) {
 const plHash = (man, code) => sha256hex(JSON.stringify([man.id, man.name, man.version, man.api, man.permissions, man.entry, man.description, man.author]) + "\n" + code);
 const plFp = (h) => String(h || "").slice(0, 32).replace(/(.{4})/g, "$1 ").trim();
 
-async function plFetchText(url, max) {
+async function plFetchText(url, max, ours = false) {
   let res;
-  try { res = await fetch(url, { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store" }); }
+  // Hive's own files (the sandbox page, plugins hosted with Hive): the browser's cache, checked with the site each
+  // time (a Hive update shows at once); anything else: never from a cache
+  try { res = await fetch(url, { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: ours ? "no-cache" : "no-store" }); }
   catch { throw new Error("Couldn't download it. Hive's security policy only lets it download from this site and cdn.jsdelivr.net (files from GitHub and npm), and only over https"); }
   if (!res.ok) throw new Error(`Couldn't download it (HTTP ${res.status})`);
   const len = Number(res.headers.get("content-length") || 0);
@@ -17589,17 +17627,31 @@ async function plFetchText(url, max) {
   return t;
 }
 // a built-in plugin, from this site's plugins/<id>/ (part of Hive, but sandboxed all the same)
-async function plLoadBuiltin(id) {
-  try {
-    const base = new URL(`plugins/${id}/`, location.href);
-    const man = plManifest(JSON.parse(await plFetchText(new URL("manifest.json", base).href, PLUGIN_MAX_MANIFEST)));
-    if (man.id !== id) throw new Error("manifest id doesn't match its folder");
-    const code = await plFetchText(new URL(man.entry || "plugin.js", base).href, PLUGIN_MAX_CODE);
-    const out = { man, code, hash: await plHash(man, code) };
-    PL.built.set(id, out);
-    return out;
-  } catch (e) { console.warn("built-in plugin", id, e); PL.built.set(id, { err: String(e.message || e) }); return null; }
+// (once per page load, when something needs it: a user plugin that's on, Settings → Plugins, a server that uses it)
+function plLoadBuiltin(id) {
+  if (!Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id)) return Promise.resolve(PL.built.get(id) || null); // (demo tests preset theirs)
+  if (PL.loading.has(id)) return PL.loading.get(id);
+  const p = (async () => {
+    try {
+      const base = new URL(`plugins/${id}/`, location.href);
+      const man = plManifest(JSON.parse(await plFetchText(new URL("manifest.json", base).href, PLUGIN_MAX_MANIFEST, true)));
+      if (man.id !== id) throw new Error("manifest id doesn't match its folder");
+      const code = await plFetchText(new URL(man.entry || "plugin.js", base).href, PLUGIN_MAX_CODE, true);
+      const out = { man, code, hash: await plHash(man, code) };
+      PL.built.set(id, out);
+      return out;
+    } catch (e) { console.warn("built-in plugin", id, e); PL.built.set(id, { err: String(e.message || e) }); return null; }
+  })();
+  PL.loading.set(id, p);
+  return p;
 }
+// the sandbox page, fetched once when the first plugin starts
+function plSandbox() {
+  if (!PL.sandboxP) PL.sandboxP = plFetchText(new URL(PLUGIN_SANDBOX, location.href).href, 64 * 1024, true)
+    .then((t) => { PL.sandbox = t; return t; }, (e) => { console.warn("plugins: no sandbox page", e); PL.sandboxErr = String(e.message || e); throw e; });
+  return PL.sandboxP;
+}
+const plName = (id) => { const b = PL.built.get(id); return (b && b.man && b.man.name) || (Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id) ? PLUGIN_BUILTIN_REG[id].name : id); };
 // a plugin from a link to its manifest: https only; the code from the same site, next to it
 async function plFromUrl(raw) {
   let u;
@@ -17641,27 +17693,35 @@ function plSourceOf(rec) {
   if (rec.src === "builtin") { const b = PL.built.get(rec.id); return b && b.man ? b : null; }
   return rec.manifest && typeof rec.code === "string" ? { man: rec.manifest, code: rec.code, hash: rec.hash } : null;
 }
+// a user plugin (key = its id)
 function plStart(id) {
   const rec = plReg().list[id];
-  if (!plMayRun(rec) || PL.run.has(id) || !PL.sandbox) return;
+  if (!plMayRun(rec) || PL.run.has(id)) return;
+  if (!PL.sandbox) { if (!PL.sandboxErr) plSandbox().then(() => plStart(id), () => {}); return; }
   const src = plSourceOf(rec);
-  if (!src) return;
+  if (!src) { if (rec.src === "builtin" && !PL.built.has(id)) plLoadBuiltin(id).then((b) => { if (b) plStart(id); }); return; }
   if (rec.src === "builtin" && rec.hash !== src.hash) { rec.hash = src.hash; plSave(); } // a Hive update; new permissions still wait for an OK
-  const r = { rec, man: src.man, code: src.code, frames: new Set(), actions: new Map(), bucket: 80, bucketAt: Date.now(),
-    strikes: 0, strikeAt: Date.now(), last: {}, composerUntil: 0, sending: false, sent: [], pip: null, panel: null };
-  PL.run.set(id, r);
-  plFrame(r, "background", plHostBox());
-  plToolbar();
+  plLaunch({ key: id, sid: null, rec, src, dataKey: PLUGIN_DATA + id });
 }
-function plStop(id, why) {
-  const r = PL.run.get(id);
+// one running instance: key (PL.run, PL.stopped), sid (a server plugin's server, else null), sig (what it was
+// started with: a change restarts it), dataKey (its storage on this device)
+function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
+  const r = { key, sid, sig, dataKey, rec, man: src.man, code: src.code, frames: new Set(), actions: new Map(), bucket: 80, bucketAt: Date.now(),
+    strikes: 0, strikeAt: Date.now(), last: {}, composerUntil: 0, sending: false, sent: [], pip: null, panel: null };
+  PL.run.set(key, r);
+  plFrame(r, "background", plHostBox());
+  plToolbar(); plComposerBtn();
+  return r;
+}
+function plStop(key, why) {
+  const r = PL.run.get(key);
   if (!r) return;
-  PL.run.delete(id);
+  PL.run.delete(key);
   if (r.askClose) r.askClose(); // a send question still open: the answer is no
   plCloseSurface(r, "pip"); plCloseSurface(r, "panel");
   for (const fr of r.frames) plDropFrame(fr);
   r.frames.clear(); r.actions.clear();
-  if (why) { PL.stopped.set(id, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
+  if (why) { PL.stopped.set(key, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
   plToolbar(); plComposerBtn();
 }
 function plHostBox() {
@@ -17682,13 +17742,13 @@ function plFrame(r, surface, parent) {
   const fr = { r, surface, f, port: null, doc, loads: 0, n: ++PL.seq };
   f.addEventListener("load", () => {
     // the first load is sandbox.html; a second one means the plugin navigated its frame away: stop it
-    if (++fr.loads > 1) { plStop(r.man.id, "it tried to leave its sandbox page"); return; }
-    if (!PL.run.has(r.man.id) || !r.frames.has(fr)) return;
+    if (++fr.loads > 1) { if (PL.run.get(r.key) === r) plStop(r.key, "it tried to leave its sandbox page"); return; }
+    if (PL.run.get(r.key) !== r || !r.frames.has(fr)) return;
     const ch = new MessageChannel();
     fr.port = ch.port1;
     ch.port1.onmessage = (e) => plRpc(r, fr, e.data);
-    f.contentWindow.postMessage({ hive: "init", api: PLUGIN_API, surface, granted: r.rec.granted.filter((p) => plGranted(r, p)),
-      plugin: { id: r.man.id, name: r.man.name, version: r.man.version }, theme: plTheme(), code: r.code }, "*", [ch.port2]);
+    f.contentWindow.postMessage({ hive: "init", api: PLUGIN_API, surface, granted: plPermsOf(r),
+      plugin: { id: r.man.id, name: r.man.name, version: r.man.version, scope: r.sid ? "server" : "user" }, theme: plTheme(), code: r.code }, "*", [ch.port2]);
   });
   // srcdoc, not src: an opaque-origin frame can't be told apart from any other by URL, and this way it
   // needs no frame-src in Hive's policy (so the frame can't navigate itself anywhere either)
@@ -17765,13 +17825,13 @@ function plRate(r) {
   r.bucketAt = now;
   if (r.bucket >= 1) { r.bucket -= 1; return true; }
   if (now - r.strikeAt > 10000) { r.strikes = 0; r.strikeAt = now; }
-  if (++r.strikes > 400) plStop(r.man.id, "it sent far too many requests");
+  if (++r.strikes > 400) plStop(r.key, "it sent far too many requests");
   return false;
 }
 // one call type at most every ms milliseconds per plugin
 function plEvery(r, key, ms) { const now = Date.now(); if (now - (r.last[key] || 0) < ms) return false; r.last[key] = now; return true; }
 async function plRpc(r, fr, msg) {
-  if (!PL.run.has(r.man.id) || !r.frames.has(fr)) return;
+  if (PL.run.get(r.key) !== r || !r.frames.has(fr)) return;
   fr.calls = (fr.calls || 0) + 1;
   if (!plRate(r)) {
     if (r.strikes < 20 && msg && Number.isInteger(msg.id)) plPost(fr, { r: msg.id, ok: false, err: "rate_limited" });
@@ -17783,6 +17843,7 @@ async function plRpc(r, fr, msg) {
   let size = 0;
   try { size = JSON.stringify(msg).length; } catch { return reply(false, "bad_message"); }
   if (size > PLUGIN_MAX_MSG) return reply(false, "too_big");
+  if (r.sid && !splHere(r)) return reply(false, "denied"); // a server plugin whose server isn't open (or that was just turned off): nothing at all
   const spec = Object.prototype.hasOwnProperty.call(PLUGIN_RPC, msg.m) ? PLUGIN_RPC[msg.m] : null;
   if (!spec) return reply(false, "unknown_method");
   const a = plArgs(msg.a, spec.args || {});
@@ -17798,9 +17859,11 @@ async function plRpc(r, fr, msg) {
 }
 
 // ---- what plugins see: the open channel, its messages, who's online
-function plCurrent() {
+// r: the plugin asking. A server plugin only ever gets a channel of its own server.
+function plCurrent(r) {
   const s = cur(), c = curChannel();
   if (!s || !c || (S.home && !s.dm) || !canSee(s, c.id) || nsfwBlocked(s, c)) return null;
+  if (r && r.sid && (s.id !== r.sid || s.dm || S.home)) return null;
   return { s, c };
 }
 function plChanInfo(r, s, c) {
@@ -17822,6 +17885,7 @@ function plMsg(r, s, m) {
 }
 // hooks: renderLog / renderMessage / renderHead (the open channel), renderMembers (who's online)
 function pluginsView(what = "log") {
+  splSync(); // server plugins follow the open server (cheap when nothing changed)
   if (!PL.run.size) return;
   if (what === "members") { clearTimeout(PL.presT); PL.presT = setTimeout(plPresence, 250); return; }
   clearTimeout(PL.viewT);
@@ -17832,21 +17896,22 @@ function plViewNow() {
   const key = x ? x.s.id + "|" + x.c.id : "";
   if (key !== PL.ctx) {
     PL.ctx = key;
-    plEmit("channel", (r) => (plCanRead(r) ? (x ? plChanInfo(r, x.s, x.c) : null) : undefined));
+    plEmit("channel", (r) => { if (!plCanRead(r)) return undefined; const y = plCurrent(r); return y ? plChanInfo(r, y.s, y.c) : null; });
     plPresence();
   }
   plEmit("messages", (r) => (plGranted(r, "messages:read:current") ? {} : undefined));
 }
-function plOnline() {
+function plOnline(r) {
   const s = cur();
   if (!s || (S.home && !s.dm)) return [];
+  if (r && r.sid && s.id !== r.sid) return [];
   return s.members.filter((m) => m.st !== "invisible").map((m) => String(dispName(s, m.s, m.n) || m.n || "someone")).slice(0, 500);
 }
 function plPresence() {
   const list = plOnline(), sig = list.join("\n");
   if (sig === PL.pres) return;
   PL.pres = sig;
-  plEmit("presence", (r) => (plGranted(r, "presence:read") ? { online: list } : undefined));
+  plEmit("presence", (r) => (plGranted(r, "presence:read") ? { online: plOnline(r) } : undefined));
 }
 // hook in handleRowInner: a new message arrived live (mine too, when the database has it)
 function pluginMsgLive(s, chId, m) {
@@ -17854,17 +17919,17 @@ function pluginMsgLive(s, chId, m) {
   const c = s.channels.get(chId);
   if (!c || !canSee(s, chId) || !plVisible(s, m)) return;
   const x = plCurrent(), open = !!x && x.s === s && x.c.id === chId;
-  plEmit("message", (r) => (plGranted(r, "messages:read:all") || (open && plGranted(r, "messages:read:current"))
-    ? { channel: plChanInfo(r, s, c), message: plMsg(r, s, m) } : undefined));
+  plEmit("message", (r) => (r.sid && r.sid !== s.id ? undefined // a server plugin: its own server's messages only
+    : plGranted(r, "messages:read:all") || (open && plGranted(r, "messages:read:current")) ? { channel: plChanInfo(r, s, c), message: plMsg(r, s, m) } : undefined));
 }
 
 // ---- the methods (API 1). Add new ones here; never change what an existing one means (PLUGINS.md, "Versions").
 const PLUGIN_RPC = {
-  "channel.current": { perm: ["messages:read:current", "messages:read:all"], run(r) { const x = plCurrent(); return x ? plChanInfo(r, x.s, x.c) : null; } },
+  "channel.current": { perm: ["messages:read:current", "messages:read:all"], run(r) { const x = plCurrent(r); return x ? plChanInfo(r, x.s, x.c) : null; } },
   "messages.list": {
     perm: "messages:read:current", args: { limit: "int?:1:100" },
     run(r, fr, a) {
-      const x = plCurrent();
+      const x = plCurrent(r);
       if (!x) return [];
       const rows = boxFor(x.s, x.c.id).rows.filter((m) => plVisible(x.s, m));
       return rows.slice(-(a.limit || 50)).map((m) => plMsg(r, x.s, m));
@@ -17873,7 +17938,7 @@ const PLUGIN_RPC = {
   "messages.send": {
     perm: "messages:send", args: { text: "str:" + LONG_MAX, replyTo: "str?:64" },
     async run(r, fr, a) {
-      const x = plCurrent();
+      const x = plCurrent(r);
       if (!x) throw plErr("no_channel");
       const { s, c } = x;
       const text = plText(a.text, LONG_MAX).trim();
@@ -17890,7 +17955,7 @@ const PLUGIN_RPC = {
         const re = a.replyTo && boxFor(s, c.id).byId.has(a.replyTo) ? a.replyTo : null;
         if (!r.rec.sendOk && !(await plAskSend(r, fr, s, c, text, re))) throw plErr("cancelled");
         // still there, still allowed (the dialog may have been open a while)
-        if (!S.servers.has(s.id) || !s.channels.has(c.id) || composerBlock(s, c)) throw plErr("cant_send");
+        if (!S.servers.has(s.id) || !s.channels.has(c.id) || composerBlock(s, c) || !plGranted(r, "messages:send")) throw plErr("cant_send");
         if (slowLeft(s, c.id)) throw plErr("slowmode");
         const payload = { k: "msg", t: text };
         if (re) { payload.re = re; replyExp(boxFor(s, c.id), payload); }
@@ -17902,7 +17967,7 @@ const PLUGIN_RPC = {
       } finally { r.sending = false; }
     },
   },
-  "presence.online": { perm: "presence:read", run() { return plOnline(); } },
+  "presence.online": { perm: "presence:read", run(r) { return plOnline(r); } },
   "ui.addAction": {
     perm: (a) => (a.where === "message" ? "ui:message" : "ui:composer"),
     args: { id: "str:32", where: ["message", "composer"], label: "str:40", icon: "str?:8" },
@@ -17932,7 +17997,7 @@ const PLUGIN_RPC = {
       if (!plEvery(r, "notify", 3000)) throw plErr("rate_limited");
       const title = plLine(a.title, 60), body = plLine(a.body, 200);
       if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") { toast(`🧩 ${r.man.name}: ${title}${body ? " · " + body : ""}`, { ms: 4000 }); return "toast"; }
-      const opts = { body: (title ? title + "\n" : "") + body, tag: "hive-plugin-" + r.man.id, data: {} };
+      const opts = { body: (title ? title + "\n" : "") + body, tag: "hive-plugin-" + r.key, data: {} };
       try { if (S.swReg) await S.swReg.showNotification(`${r.man.name} (plugin)`, opts); else new Notification(`${r.man.name} (plugin)`, opts); } catch {}
       return "system";
     },
@@ -17943,7 +18008,7 @@ const PLUGIN_RPC = {
       // only right after the person picked one of its message box entries
       if (Date.now() > r.composerUntil) throw plErr("needs_click");
       const ta = $("text");
-      if (!ta || $("composer").hidden) throw plErr("no_channel");
+      if (!ta || $("composer").hidden || !plCurrent(r)) throw plErr("no_channel");
       const t = plText(a.text, 2000);
       if (!t) return false;
       insertAtCaret(t, ta);
@@ -17961,11 +18026,11 @@ const PLUGIN_RPC = {
       d[a.key] = a.value;
       const raw = JSON.stringify(d);
       if (raw.length > PLUGIN_MAX_DATA) throw plErr("quota");
-      store.set(PLUGIN_DATA + r.man.id, raw);
+      store.set(r.dataKey, raw);
       return true;
     },
   },
-  "storage.remove": { perm: "storage", args: { key: "str:64" }, run(r, fr, a) { const d = plData(r); delete d[a.key]; store.set(PLUGIN_DATA + r.man.id, JSON.stringify(d)); return true; } },
+  "storage.remove": { perm: "storage", args: { key: "str:64" }, run(r, fr, a) { const d = plData(r); delete d[a.key]; store.set(r.dataKey, JSON.stringify(d)); return true; } },
   "ui.pip.open": {
     perm: "ui:pip", args: { width: "int?:200:1200", height: "int?:200:1200" },
     async run(r, fr, a) {
@@ -17980,11 +18045,11 @@ const PLUGIN_RPC = {
   "ui.close": { surface: ["pip", "panel"], run(r, fr) { plCloseSurface(r, fr.surface); return true; } },
   "log": {
     args: { level: ["info", "warn", "error"], text: "str:2000" },
-    run(r, fr, a) { if (DEMO && PL.testLog) PL.testLog(r.man.id, a.text); if (plEvery(r, "log", 200)) (console[a.level || "info"] || console.info)(`[plugin ${r.man.id}]`, plText(a.text, 2000)); return true; },
+    run(r, fr, a) { if (DEMO && PL.testLog) PL.testLog(r.key, a.text); if (plEvery(r, "log", 200)) (console[a.level || "info"] || console.info)(`[plugin ${r.man.id}${r.sid ? " (server plugin)" : ""}]`, plText(a.text, 2000)); return true; },
   },
 };
 const plKeyOk = (k) => /^[\w.:-]{1,64}$/.test(k) && !["__proto__", "constructor", "prototype"].includes(k);
-function plData(r) { const d = store.json(PLUGIN_DATA + r.man.id, {}); return d && typeof d === "object" && !Array.isArray(d) ? d : {}; }
+function plData(r) { const d = store.json(r.dataKey, {}); return d && typeof d === "object" && !Array.isArray(d) ? d : {}; }
 
 // ---- asking before a plugin sends: in the window the request came from (the PiP window, a panel,
 // or a dialog on the page). The text is shown as text; Send can't be clicked for a moment, so a
@@ -18043,7 +18108,7 @@ function plChrome(doc, r, surface, onClose) {
   const close = mkElIn(doc, "button", { type: "button", class: "icon-btn pl-x", title: "Close", "aria-label": "Close", text: "✕" });
   close.onclick = onClose;
   const head = mkElIn(doc, "div", { class: "pl-head" },
-    mkElIn(doc, "span", { class: "pl-badge", ico: "puzzle", text: "Plugin" }), mkElIn(doc, "span", { class: "pl-name", text: r.man.name }), close);
+    mkElIn(doc, "span", { class: "pl-badge", ico: "puzzle", text: r.sid ? "Server plugin" : "Plugin" }), mkElIn(doc, "span", { class: "pl-name", text: r.man.name }), close);
   const ask = mkElIn(doc, "div", { class: "pl-ask", role: "alertdialog", "aria-label": "A plugin wants to send a message", hidden: true });
   const body = mkElIn(doc, "div", { class: "pl-body" });
   const wrap = mkElIn(doc, "div", { class: "pl-win pl-win-" + surface }, head, ask, body);
@@ -18140,8 +18205,9 @@ function plToolbar() {
 function plToolbarMenu(x, y) {
   const items = [];
   for (const r of PL.run.values()) {
-    if (plGranted(r, "ui:pip")) items.push({ label: r.pip ? `Close ${r.man.name}` : `${r.man.name}: floating window`, icon: "pip", run: () => (r.pip ? plCloseSurface(r, "pip") : plOpenPip(r)) });
-    if (plGranted(r, "ui:panel")) items.push({ label: r.panel ? `Close ${r.man.name} panel` : `${r.man.name}: panel`, icon: "list", run: () => (r.panel ? plCloseSurface(r, "panel") : plOpenPanel(r, "panel")) });
+    const nm = r.man.name + (r.sid ? " (server)" : "");
+    if (plGranted(r, "ui:pip")) items.push({ label: r.pip ? `Close ${nm}` : `${nm}: floating window`, icon: "pip", run: () => (r.pip ? plCloseSurface(r, "pip") : plOpenPip(r)) });
+    if (plGranted(r, "ui:panel")) items.push({ label: r.panel ? `Close ${nm} panel` : `${nm}: panel`, icon: "list", run: () => (r.panel ? plCloseSurface(r, "panel") : plOpenPanel(r, "panel")) });
   }
   items.push("-", { label: "Plugin settings", icon: "gear", run: () => openUserSettings("plugins") });
   openMenu(x, y, items, $("plToolbarBtn"));
@@ -18167,8 +18233,9 @@ function plComposerMenu(x, y) {
     if (!plGranted(r, "ui:composer")) continue;
     const acts = [...r.actions.values()].filter((a) => a.where === "composer");
     if (!acts.length) continue;
-    items.push({ title: r.man.name });
+    items.push({ title: r.man.name + (r.sid ? " · server plugin" : "") });
     for (const a of acts) items.push({ label: a.label, icon: a.icon, run: () => {
+      if (!plGranted(r, "ui:composer")) return; // switched servers while the menu was open
       r.composerUntil = Date.now() + 30000;
       plEmit("action", (x) => (x === r ? { id: a.id, where: "composer", composer: { text: $("text").value.slice(0, LONG_MAX) } } : undefined), { bgOnly: true });
     } });
@@ -18183,10 +18250,11 @@ function pluginMsgItems(s, m) {
   if (!PL.run.size || !plVisible(s, m) || m.local) return [];
   const out = [];
   for (const r of PL.run.values()) {
+    if (r.sid && r.sid !== s.id) continue; // a server plugin: only on its own server's messages
     if (!plGranted(r, "ui:message")) continue;
     for (const a of r.actions.values()) {
       if (a.where !== "message") continue;
-      out.push({ label: `${a.label} · ${r.man.name}`, icon: a.icon, run: () => plEmit("action", (x) => (x === r ? { id: a.id, where: "message", message: plMsg(r, s, m) } : undefined), { bgOnly: true }) });
+      out.push({ label: `${a.label} · ${r.man.name}${r.sid ? " (server)" : ""}`, icon: a.icon, run: () => plEmit("action", (x) => (x === r && plGranted(r, "ui:message") ? { id: a.id, where: "message", message: plMsg(r, s, m) } : undefined), { bgOnly: true }) });
     }
   }
   return out.length ? ["-", ...out] : [];
@@ -18281,7 +18349,7 @@ async function plSetOn(id, on) {
   const reg = plReg();
   let rec = reg.list[id];
   if (!rec && on) { // a built-in one, the first time: review first
-    const b = PL.built.get(id);
+    const b = PL.built.get(id) || await plLoadBuiltin(id);
     if (!b || !b.man) return toast("That plugin couldn't be loaded");
     await plInstall({ man: b.man, code: b.code, hash: b.hash, src: "builtin" });
     return usRefresh();
@@ -18346,9 +18414,14 @@ function plFileFlow() {
 // ---- Settings → Plugins
 function usPlugins(el) {
   const reg = plReg();
-  el.append(usP("Plugins add features to Hive. Each one runs walled off in a sandbox: it never sees your keys, your account, your servers' secrets or the rest of the page, and has no internet access. It only gets what you allow it here. Plugins and their data stay on this device."));
+  el.append(usP("Plugins add features to Hive. Each one runs walled off in a sandbox: it never sees your keys, your account, your servers' secrets or the rest of the page, and has no internet access. It only gets what it's allowed."));
+  el.append(mkEl("h2", { class: "us-h pl-scope-h", ico: "puzzle", text: "Your plugins" }));
+  el.append(usP("Your own choice, on this device: they work wherever you are (every server and DM), as far as you allow. They and their data stay on this device."));
   el.append(usH("Built into Hive"));
-  for (const id of PLUGIN_BUILTIN) el.append(plCard(id, reg.list[id] || null));
+  const mine = PLUGIN_BUILTIN.filter((id) => PLUGIN_BUILTIN_REG[id].scopes.includes("user"));
+  const missing = mine.filter((id) => !PL.built.has(id));
+  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (usIsOpen()) usRefresh(); });
+  for (const id of mine) el.append(plCard(id, reg.list[id] || null));
   const own = Object.values(reg.list).filter((r) => r.src !== "builtin");
   if (own.length || reg.dev) {
     el.append(usH("Installed by you"));
@@ -18359,11 +18432,13 @@ function usPlugins(el) {
   el.append(usRow({ title: "Allow plugins from outside Hive", id: "plDev", desc: "Install plugins from a link or a file. Off by default: their code isn't checked by anyone.",
     ctl: usSwitch("plDev", reg.dev, (v) => plDevFlow(v)) }));
   if (reg.dev) el.append(mkEl("div", { class: "us-btns" }, usBtn("Install from a link…", plUrlFlow), usBtn("Install from a file…", plFileFlow)));
+  usServerPlugins(el);
   el.append(usP("How plugins work, what they can and can't do, and how to write one: PLUGINS.md in Hive's code."));
 }
 function plCard(id, rec) {
   const b = PL.built.get(id);
   const man = rec ? (rec.src === "builtin" ? (b && b.man) || rec.manifest : rec.manifest) : b && b.man;
+  if (!man && !b && (!rec || rec.src === "builtin")) return mkEl("div", { class: "us-card pl-card" }, mkEl("div", { class: "us-desc", text: `${plName(id)}: loading…` }));
   if (!man) return mkEl("div", { class: "us-card pl-card" }, mkEl("div", { class: "us-desc", text: `${id}: couldn't be loaded${b && b.err ? " (" + b.err + ")" : ""}` }));
   const running = PL.run.has(id), stopped = PL.stopped.get(id);
   const on = !!(rec && rec.on);
@@ -18392,13 +18467,318 @@ function plCard(id, rec) {
     btns);
 }
 
-// main(): load the built-in plugins' manifests and start what's on
+// ---- server plugins
+// A server's admins turn plugins on for everyone in it. The signed settings log carries it, replayed in row order
+// like every setting, so every member's app ends up with the same list (g.plugins):
+//   {k:"server-plugin", id, on: true|false, perms: [permission names]}
+//     id: a plugin hosted with Hive that may run in servers (PLUGIN_BUILTIN_REG, scope "server"). Other ids are
+//         kept (a newer Hive may know them) but never run. perms: what it may do in this server (names this Hive
+//         doesn't know are kept and ignored). Each event replaces that plugin's entry.
+//     No code travels in the event. Code an admin uploads (an encrypted attachment pinned by its sha256, each
+//     member approving it once per code hash) is a later step: events with "code" are refused today, so no Hive
+//     runs code it can't check.
+//   Who may: Manage plugins (P.MANAGE_PLUGINS, bit 19; the owner and Administrators have every bit). Signed, in a
+//   server with an owner, never in DMs or group DMs. A forged or unauthorized one is ignored by every app
+//   (authorize) and shows in the audit log's "ignored" list.
+// On each member's device (splSync, from the render hooks): an instance runs only while its server is the open
+// one; its code is fetched from Hive's site the first time a server that uses it is opened. Switching away stops
+// it and closes its windows; its storage stays (per server) until I leave the server or reset Hive. It may do what
+// the server allows AND, for "careful" permissions (risk 2: reading everything, sending as me), what I allowed
+// myself; sending always asks me first. I can turn any server plugin off for myself.
+const plServerable = (id) => (Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id) && PLUGIN_BUILTIN_REG[id].scopes.includes("server")) || (DEMO && PL.testSrv.has(id));
+const splKey = (sid, id) => "s:" + sid + ":" + id;
+// the permissions as they read for a server plugin (the same names and checks; scoped to the one server)
+const SPL_DESC = {
+  "messages:read:current": "Messages, names and times of the channel a member has open in this server, while it is open.",
+  "messages:read:all": "Every new message in this server's channels the member can see, as it arrives (not older history, never other servers or DMs).",
+  "messages:send": "Post text as the member in the channel they have open here. Hive asks them before each message.",
+  "presence:read": "The names of the people online in this server.",
+  "ui:message": "Entries in the menu of this server's messages; picking one gives the plugin that one message.",
+  "ui:composer": "Entries in the message box's plugin menu while in this server; picking one gives it what the member typed, and it may put text in the box (they still press Send).",
+  "ui:panel": "A small floating window inside Hive, marked with the plugin's name, while this server is open.",
+  "ui:pip": "A picture-in-picture window (or a panel inside Hive), marked with the plugin's name, while this server is open.",
+  "notifications": "Short notices with the plugin's name on them.",
+  "storage": "Up to 256 KB on each member's device, for this server only (deleted when they leave it).",
+};
+const splDescOf = (p) => SPL_DESC[p] || PLUGIN_PERMS[p].desc;
+const SPL_PERM = /^[a-z]+(:[a-z]+){0,3}$/;
+// authorize's part
+function splWhy(s, g, m, actor) {
+  if (!actor) return "unsigned";
+  if (s.dm) return "not in direct messages";
+  if (!g.secured) return "nobody owns the server yet";
+  if (!(permsIn(g, actor) & P.MANAGE_PLUGINS)) return "missing Manage plugins";
+  if (typeof m.id !== "string" || !/^[a-z0-9][a-z0-9-]{1,39}$/.test(m.id)) return "bad plugin id";
+  if (typeof m.on !== "boolean") return "bad on/off";
+  if (!Array.isArray(m.perms) || m.perms.length > 30 || !m.perms.every((p) => typeof p === "string" && p.length <= 40 && SPL_PERM.test(p))) return "bad permission list";
+  if ("code" in m) return "plugins with their own code aren't supported yet (only plugins that come with Hive)";
+  return null;
+}
+// applyGov's part (each event replaces the entry)
+function splApply(s, g, e, actor) {
+  const m = e.m, old = g.plugins.get(m.id);
+  g.plugins.set(m.id, { id: m.id, on: m.on, perms: [...new Set(m.perms)], by: actor, at: e.at, since: m.on ? (old && old.on ? old.since : e.at) : null });
+  splSoon();
+}
+// the audit log's line (before it's applied)
+function splDesc(s, m) {
+  const old = s.g.plugins.get(m.id), name = plName(clean(m.id, 40));
+  if (m.on === false) return `turned off the plugin ${name}`;
+  const perms = Array.isArray(m.perms) ? m.perms.map((p) => (PLUGIN_PERMS[p] ? PLUGIN_PERMS[p].label.toLowerCase() : clean(p, 40))) : [];
+  return `${old && old.on ? "changed what the plugin" : "turned on the plugin"} ${name}${old && old.on ? " may do" : ""}: ${perms.length ? perms.join("; ") : "nothing"}`;
+}
+// the server's entry for a plugin that's on (owned servers only), or null
+function splEntry(s, id) {
+  if (!s || s.dm || !s.g || !s.g.secured || s.g.deleted) return null;
+  const e = s.g.plugins.get(id);
+  return e && e.on ? e : null;
+}
+const splList = (s) => (s && !s.dm && s.g && s.g.secured && !s.g.deleted ? [...s.g.plugins.values()].filter((e) => e.on) : []);
+// my choices, per server and plugin: {off, ok: [careful permissions I allowed], salt (its ids)}
+function splPrefs() {
+  if (!PL.srv) { const o = store.json(PLUGIN_SRV, null); PL.srv = o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+  return PL.srv;
+}
+const splSavePrefs = () => store.set(PLUGIN_SRV, JSON.stringify(splPrefs()));
+function splMine(sid, id, make = false) {
+  const all = splPrefs(), x = Object.prototype.hasOwnProperty.call(all, sid) && all[sid] && Object.prototype.hasOwnProperty.call(all[sid], id) ? all[sid][id] : null;
+  if (x && typeof x === "object") { if (make && !x.salt) { x.salt = plSalt(); splSavePrefs(); } return x; }
+  if (!make) return { off: false, ok: [] };
+  const n = { off: false, ok: [], salt: plSalt() };
+  if (!all[sid] || typeof all[sid] !== "object") all[sid] = {};
+  all[sid][id] = n;
+  splSavePrefs();
+  return n;
+}
+function splSetMine(sid, id, patch) {
+  Object.assign(splMine(sid, id, true), patch);
+  splSavePrefs();
+  splSync();
+}
+// what it may do in server s: the server's grant ∩ what it asks for ∩ (careful ones) what I allowed
+function splPerms(s, id, man) {
+  const e = splEntry(s, id);
+  if (!e || !man || !plServerable(id)) return [];
+  const mine = splMine(s.id, id);
+  if (mine.off) return [];
+  const ok = Array.isArray(mine.ok) ? mine.ok : [];
+  return man.permissions.filter((p) => e.perms.includes(p) && PLUGIN_PERMS[p] && (PLUGIN_PERMS[p].risk < 2 || ok.includes(p)));
+}
+// is r's server the open one, and is it still on there (for me)?
+function splHere(r) {
+  const s = cur();
+  return !!s && !S.home && !s.dm && s.id === r.sid && !!splEntry(s, r.man.id) && !splMine(r.sid, r.man.id).off;
+}
+function splWant(s, id) {
+  const b = PL.built.get(id);
+  if (!b || !b.man || !splEntry(s, id) || splMine(s.id, id).off) return null;
+  const perms = splPerms(s, id, b.man);
+  return { perms, sig: perms.join(",") + "|" + b.hash };
+}
+function splSoon() {
+  clearTimeout(PL.splT);
+  PL.splT = setTimeout(() => {
+    splSync();
+    const d = document.querySelector("dialog.spl-dlg");
+    if (d && d.redraw) d.redraw();
+  }, 30);
+}
+// start the open server's plugins, stop everything else's (and what changed: it starts again with the new set)
+function splSync() {
+  if (!PL.ready) return;
+  const s = cur(), here = s && !S.home && !s.dm && s.g ? s : null;
+  for (const r of [...PL.run.values()]) {
+    if (!r.sid) continue;
+    const w = here && here.id === r.sid ? splWant(here, r.man.id) : null;
+    if (!w || w.sig !== r.sig) plStop(r.key);
+  }
+  if (!here) return;
+  for (const e of splList(here)) {
+    if (!plServerable(e.id) || splMine(here.id, e.id).off) continue;
+    const key = splKey(here.id, e.id);
+    if (PL.run.has(key) || PL.stopped.has(key)) continue;
+    if (!PL.sandbox) { if (!PL.sandboxErr) plSandbox().then(splSoon, () => {}); continue; }
+    const b = PL.built.get(e.id);
+    if (!b) { plLoadBuiltin(e.id).then(splSoon); continue; }
+    const w = splWant(here, e.id);
+    if (!w) continue;
+    plLaunch({ key, sid: here.id, sig: w.sig, src: b, dataKey: PLUGIN_SDATA + here.id + ":" + e.id,
+      rec: { id: e.id, src: "builtin", granted: w.perms, salt: splMine(here.id, e.id, true).salt, sendOk: false, on: true } });
+  }
+  splNotice(here);
+}
+// the first time I open a server with plugins (and whenever the list or their permissions change): a notice
+const splSig = (list) => list.map((e) => e.id + "=" + e.perms.join(",")).join(";");
+function splNotice(s) {
+  const list = splList(s).filter((e) => plServerable(e.id));
+  if (!list.length || list.some((e) => !PL.built.has(e.id))) return;
+  const all = splPrefs(), sig = splSig(list);
+  if (all[s.id] && all[s.id]["~seen"] === sig) return;
+  splMarkSeen(s);
+  if (list.every((e) => e.by === s.me)) return; // my own doing: no news
+  const names = list.filter((e) => !splMine(s.id, e.id).off).map((e) => plName(e.id));
+  if (names.length) toast(`This server uses ${names.length === 1 ? "a plugin" : "plugins"}: ${names.join(", ")}`, { action: "Details", run: () => splDialog(s), ms: 8000 });
+}
+function splMarkSeen(s) {
+  const all = splPrefs();
+  if (!all[s.id] || typeof all[s.id] !== "object") all[s.id] = {};
+  all[s.id]["~seen"] = splSig(splList(s).filter((e) => plServerable(e.id)));
+  splSavePrefs();
+}
+// leaveServer's hook: its plugins stop, their data and my choices for it go
+function pluginsServerLeft(sid) {
+  for (const r of [...PL.run.values()]) if (r.sid === sid) plStop(r.key);
+  for (const k of [...PL.stopped.keys()]) if (k.startsWith(splKey(sid, ""))) PL.stopped.delete(k);
+  for (const k of store.keys(PLUGIN_SDATA + sid + ":")) store.del(k);
+  const all = splPrefs();
+  if (Object.prototype.hasOwnProperty.call(all, sid)) { delete all[sid]; splSavePrefs(); }
+}
+// --- Server settings → Plugins (Manage plugins changes them; everyone sees them)
+function srvPlugins(s, el) {
+  const may = iCan(s, P.MANAGE_PLUGINS);
+  const ids = [...PLUGIN_BUILTIN.filter(plServerable), ...(DEMO ? [...PL.testSrv] : [])];
+  const missing = ids.filter((id) => !PL.built.has(id));
+  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); });
+  el.append(srvCard("Plugins",
+    mkEl("p", { class: "muted", text: "Plugins add features for everyone in this server. They come with Hive: nobody downloads or installs anything, turning one on here is all it takes. Each member's Hive runs it walled off in a sandbox, only while they have this server open. It only sees this server (never other servers, direct messages or anyone's account), and only what you allow below." }),
+    mkEl("p", { class: "muted", text: "Members can turn a plugin off for themselves. \"Careful\" permissions (reading everything, sending messages as the member) also need each member's own OK." }),
+    !may && mkEl("p", { class: "muted", text: "You need Manage plugins to change these." })));
+  for (const id of ids) {
+    const b = PL.built.get(id), e = s.g.plugins.get(id);
+    if (!b) { el.append(srvCard(plName(id), mkEl("p", { class: "muted", text: "Loading…" }))); continue; }
+    if (!b.man) { el.append(srvCard(plName(id), mkEl("p", { class: "muted", text: "Couldn't be loaded" + (b.err ? ": " + b.err : "") }))); continue; }
+    const man = b.man, on = !!(e && e.on), fid = "spl-" + id;
+    const onBox = mkEl("input", { type: "checkbox", id: fid + "-on", class: "us-switch", role: "switch", disabled: !may, "aria-label": `${man.name} on for this server` });
+    onBox.checked = on;
+    const checks = new Map(), list = mkEl("div", { class: "pl-perm-list" });
+    for (const p of man.permissions) {
+      const d = PLUGIN_PERMS[p], c = mkEl("input", { type: "checkbox", id: fid + "-" + p.replace(/[^a-z]/g, "-"), disabled: !may });
+      c.checked = e ? e.perms.includes(p) : d.risk < 2;
+      checks.set(p, c);
+      list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
+        mkEl("span", { class: "pl-perm-label", text: d.label }, d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
+        mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
+    }
+    if (!man.permissions.length) list.append(mkEl("p", { class: "muted", text: "It asks for no permissions." }));
+    const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": fid, hidden: !may });
+    save.onclick = () => withFeedback(save, async () => {
+      const perms = man.permissions.filter((p) => checks.get(p).checked), want = onBox.checked;
+      const cur0 = s.g.plugins.get(id);
+      if ((!cur0 && !want) || (cur0 && cur0.on === want && (!want || (cur0.perms.length === perms.length && perms.every((p) => cur0.perms.includes(p)))))) return "No change";
+      await sendGov(s, { k: "server-plugin", id, on: want, perms });
+      splMarkSeen(s);
+      setTimeout(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); }, 50);
+      return want ? (cur0 && cur0.on ? "Saved" : "Turned on") : "Turned off";
+    }, { busy: "Saving…", fail: "Not saved" });
+    const state = e ? `${on ? "On" : "Off"} for this server · ${on ? "turned on" : "turned off"} by ${e.by ? nameOf(s, e.by) : "someone"} · ${fmtDate(on ? e.since || e.at : e.at)}` : "Off for this server";
+    el.append(srvCard(null,
+      mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { ico: "puzzle", text: man.name }), mkEl("span", { class: "us-pill", text: "v" + man.version }), on && mkEl("span", { class: "us-pill ok", text: "On" })),
+        mkEl("label", { class: "spl-on", for: onBox.id }, onBox, mkEl("span", { text: "On for everyone here" }))),
+      man.description && mkEl("p", { class: "muted", text: man.description }),
+      mkEl("p", { class: "muted small", text: state }),
+      mkEl("p", { class: "muted small pl-fp-line", title: b.hash, text: `Comes with Hive (plugins/${id}/) · fingerprint ${plFp(b.hash)}…` }),
+      mkEl("h4", { class: "spl-h4", text: "What it may do here" }), list,
+      may && mkEl("div", { class: "row end" }, save)));
+  }
+  // on in this server, but this Hive doesn't have it (a newer Hive turned it on)
+  for (const e of splList(s).filter((x) => !ids.includes(x.id))) {
+    const off = mkEl("button", { type: "button", text: "Turn off", "data-fb": "spl-off-" + e.id, hidden: !may });
+    off.onclick = () => withFeedback(off, async () => { await sendGov(s, { k: "server-plugin", id: e.id, on: false, perms: [] }); setTimeout(() => renderServerSettings(), 50); return "Turned off"; }, { busy: "Saving…", fail: "Not saved" });
+    el.append(srvCard(e.id, mkEl("p", { class: "muted", text: "On for this server, but this version of Hive doesn't have this plugin, so it doesn't run here." }), may && mkEl("div", { class: "row end" }, off)));
+  }
+  if (iCan(s, P.VIEW_AUDIT_LOG)) {
+    const log = s.g.audit.filter((a) => a.k === "server-plugin").slice(-20).reverse();
+    el.append(srvCard("Changes", log.length ? mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))
+      : mkEl("p", { class: "muted", text: "No plugin has been turned on here yet." })));
+  }
+}
+// --- what a member sees: one card per plugin that's on in server s (the dialog, and Settings → Plugins)
+function splMemberCard(s, e, redraw) {
+  const id = e.id, known = plServerable(id), b = PL.built.get(id), man = b && b.man, key = splKey(s.id, id);
+  if (known && !b) plLoadBuiltin(id).then(redraw);
+  const mine = splMine(s.id, id), on = !mine.off, uid = (s.id + "-" + id).replace(/[^\w-]/g, "");
+  const sw = usSwitch("spl-me-" + uid, on && known, (v) => { splSetMine(s.id, id, { off: !v }); redraw(); });
+  sw.setAttribute("aria-label", `${plName(id)} on for me in ${s.name}`);
+  if (!known) sw.disabled = true;
+  const pills = [];
+  if (!known) pills.push(mkEl("span", { class: "us-pill warn", text: "Not in this version of Hive" }));
+  else if (!on) pills.push(mkEl("span", { class: "us-pill", text: "Off for you" }));
+  else if (PL.stopped.get(key)) pills.push(mkEl("span", { class: "us-pill bad", text: "Stopped: " + PL.stopped.get(key) }));
+  else if (PL.run.has(key)) pills.push(mkEl("span", { class: "us-pill ok", text: "Running" }));
+  else if (S.current !== s.id || S.home) pills.push(mkEl("span", { class: "us-pill", text: "Runs while this server is open" }));
+  const perms = (man ? man.permissions : Object.keys(PLUGIN_PERMS)).filter((p) => e.perms.includes(p) && PLUGIN_PERMS[p]);
+  const ok = Array.isArray(mine.ok) ? mine.ok : [];
+  const list = mkEl("div", { class: "pl-perm-list" });
+  for (const p of perms) {
+    const d = PLUGIN_PERMS[p];
+    if (d.risk >= 2) {
+      const c = mkEl("input", { type: "checkbox", id: "spl-ok-" + uid + "-" + p.replace(/[^a-z]/g, "-"), disabled: !on || !known });
+      c.checked = ok.includes(p);
+      c.onchange = () => { const set = new Set(splMine(s.id, id, true).ok || []); if (c.checked) set.add(p); else set.delete(p); splSetMine(s.id, id, { ok: [...set] }); redraw(); };
+      list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
+        mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill bad", text: "careful" })),
+        mkEl("span", { class: "us-desc", text: splDescOf(p) + " The server allows it, but it only gets this when you tick it." }))));
+    } else list.append(mkEl("div", { class: "pl-perm spl-perm" }, mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: d.label }), mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
+  }
+  if (!perms.length) list.append(usP("The server lets it do nothing."));
+  return mkEl("div", { class: "us-card pl-card spl-card" },
+    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { text: plName(id) }), ...pills), sw),
+    man && man.description && usP(man.description),
+    usP(`Turned on for ${s.name} by ${e.by ? nameOf(s, e.by) : "someone"}${e.since ? " · " + fmtDate(e.since) : ""} · comes with Hive, nothing to install`),
+    perms.length > 0 && usP("What it may do here:"), list,
+    b && b.hash && mkEl("p", { class: "us-desc pl-fp-line", title: b.hash, text: "Fingerprint " + plFp(b.hash) + "…" }));
+}
+// Server menu → Plugins in this server
+function splDialog(s) {
+  const old = document.querySelector("dialog.spl-dlg");
+  if (old) { if (old.open) old.close(); old.remove(); }
+  const dlg = mkEl("dialog", { class: "pl-dlg spl-dlg", "aria-label": `Plugins in ${s.name}` });
+  const body = mkEl("div", { class: "spl-list" });
+  const draw = () => {
+    if (!dlg.isConnected) return;
+    body.textContent = "";
+    const list = splList(s);
+    if (!list.length) body.append(usP("This server uses no plugins right now."));
+    for (const e of list) body.append(splMemberCard(s, e, draw));
+  };
+  dlg.redraw = draw;
+  const done = mkEl("button", { type: "button", class: "primary", text: "Done" });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  done.onclick = close;
+  dlg.oncancel = (ev) => { ev.preventDefault(); close(); };
+  dlg.append(mkEl("h3", { ico: "puzzle", text: `Plugins in ${s.name}` }),
+    usP("The server's admins turned these on for everyone here. They come with Hive, so there's nothing to install. Each runs walled off in a sandbox on your device, only while you have this server open, and only sees this server: never your other servers, your direct messages or your account. Turn one off and it stays off for you."),
+    body, mkEl("div", { class: "row end" }, done));
+  document.body.append(dlg);
+  dlg.showModal();
+  draw();
+  done.focus();
+}
+// Settings → Plugins, second half
+function usServerPlugins(el) {
+  el.append(usHr(), mkEl("h2", { class: "us-h pl-scope-h", ico: "puzzle", text: "Server plugins" }));
+  el.append(usP("Turned on by a server's admins for everyone there. They run only while you have that server open, only see that server, and keep their data per server on this device (deleted when you leave it). You can turn any of them off for yourself."));
+  let any = false;
+  for (const id of S.order) {
+    const s = S.servers.get(id), list = splList(s);
+    if (!list.length) continue;
+    any = true;
+    el.append(mkEl("h4", { class: "pl-srv-h", text: s.name }));
+    for (const e of list) el.append(splMemberCard(s, e, () => { if (usIsOpen()) usRefresh(); }));
+  }
+  if (!any) el.append(usP("None of your servers use plugins."));
+}
+
+// main(): start the user plugins that are on; server plugins start when their server is opened (splSync)
 async function pluginsInit() {
   if (window.self !== window.top) return; // never inside a frame (a plugin frame that navigated here, say)
-  try { PL.sandbox = await plFetchText(new URL(PLUGIN_SANDBOX, location.href).href, 64 * 1024); }
-  catch (e) { console.warn("plugins: no sandbox page", e); return; }
-  await Promise.all(PLUGIN_BUILTIN.map(plLoadBuiltin));
-  for (const rec of Object.values(plReg().list)) plStart(rec.id);
+  PL.ready = true;
+  const recs = Object.values(plReg().list).filter((rec) => plMayRun(rec));
+  if (recs.length) {
+    try { await plSandbox(); } catch { return; }
+    await Promise.all(recs.filter((rec) => rec.src === "builtin").map((rec) => plLoadBuiltin(rec.id)));
+    for (const rec of recs) plStart(rec.id);
+  }
   plComposerBtn();
   pluginsView();
   if (usIsOpen()) usRefresh();
@@ -18414,6 +18794,12 @@ if (DEMO) window.hivePlugins = { PL, PLUGIN_RPC, pluginMsgItems, plComposerMenu,
     return PL.run.get(man.id);
   },
   testRemove(id) { plStop(id); PL.stopped.delete(id); delete plReg().list[id]; plSave(); store.del(PLUGIN_DATA + id); },
+  // server plugins (plugins/tests/run.js, "server plugins"): code given here counts as hosted with Hive, for this tab only
+  async testServerPlugin(manifest, code) { const man = plManifest(manifest); PL.testSrv.add(man.id); PL.built.set(man.id, { man, code, hash: await plHash(man, code) }); return man; },
+  testServerForget(id) { for (const r of [...PL.run.values()]) if (r.sid && r.man.id === id) plStop(r.key); PL.testSrv.delete(id); PL.built.delete(id); for (const k of [...PL.stopped.keys()]) if (k.endsWith(":" + id)) PL.stopped.delete(k); },
+  async testIdentity() { const kp = await crypto.subtle.generateKey(ECDSA, true, ["sign", "verify"]); const raw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)); return { priv: kp.privateKey, pk: b64u(raw), uid: await uidOf(raw) }; },
+  async testSendSigned(s, payload) { const row = await sendSealed(s, s.metaRoom, payload, null); await enqueue(s, () => handleRow(s, row, false)); return row; },
+  openHome, signEvent, sendMeta, sendGov, metaVerdict, splSync, splMine, splSetMine, splPerms, splList, splKey, splHere, splDialog, srvPlugins, pluginsServerLeft, pluginMsgLive, plPermsOf, plCurrent, plData, P,
 };
 // ---------- file previews ----------
 // Attachments other than pictures, voice messages and typed videos get a preview under the message, decrypted in
@@ -19279,7 +19665,7 @@ const RESET_WIPE = {
     // and inside hive-prefs / hive-profile: see resetWipe
   },
   setup: { keys: [SETUP_DONE, SETUP_STEP] }, // the setup wizard runs again
-  plugins: { keys: ["hive-plugins"], prefixes: ["hive-plugin-data-"] }, // installed plugins (code from outside Hive too) and their data (plugins)
+  plugins: { keys: ["hive-plugins", "hive-plugin-srv"], prefixes: ["hive-plugin-data-", "hive-plugin-sdata-"] }, // installed plugins (code from outside Hive too) and their data; my choices about server plugins, and their data per server (plugins)
 };
 // the groups a reset of this scope wipes. Only "all" exists so far (reset-everything.sql); a scope this
 // version doesn't know counts as "all". Partial resets would branch here, for example
