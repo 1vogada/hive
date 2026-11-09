@@ -1754,6 +1754,9 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.s === srv.me) o.mine = true;
   if ((srv.g.roster.get(m.s) || {}).bot) o.author_bot = true; // its roster entry says bot: true (an MCP server or another bot)
   o.verified = !!m.v; // signed, and the signature checks out: author_id is really who sent it
+  // the server's owner or an Administrator, as of now; only for signed messages in an owned server (in an unowned
+  // one everybody has every permission, so nobody is marked)
+  if (m.v && srv.g.secured && m.s && (permsIn(srv.g, m.s) & P.ADMIN)) o.author_admin = true;
   if (!m.v && m.sec) o.unverified = "unsigned (old app): in this owned server it can't be proven who sent it";
   o.text = m.t;
   if (m.re) {
