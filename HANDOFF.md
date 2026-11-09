@@ -40,7 +40,7 @@ junk arguments that make each function raise; `PGRST202` would mean missing). No
 | 10 | `setup-friends.sql` | `hive_directory`, `hive_dir_publish/unpublish/lookup` | applied (`hive_dir_lookup` → "signed out") |
 | 11 | `setup-block.sql` | `hive_server_set_tokens` | applied |
 | 12 | `setup-clear.sql` | `hive_channel_clear` | applied |
-| 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | **unknown, Ivo to confirm.** It adds no callable function. Check in the SQL editor: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` = applied |
+| 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | applied (Ivo ran it on 9 Nov). To re-check: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` |
 
 Each file's header says whether it is safe to run again. What breaks without each one: README → Setup.
 
