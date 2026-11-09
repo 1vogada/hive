@@ -28,6 +28,8 @@
     <div id="serverList" class="server-list"></div>
     <div class="rail-sep"></div>
     <button class="rail-btn add" id="addServer" title="Create or join a server" aria-label="Create or join a server"><span class="ui-ico" data-ico="plus" aria-hidden="true"></span></button>
+    <!-- pinned to the bottom of the rail; hidden when Hive runs as an installed app (installUi in app.js) -->
+    <div class="rail-foot" id="railFoot"><button class="rail-btn install-btn" id="install" title="Install Hive as an app" aria-label="Install Hive as an app"><span class="ui-ico" data-ico="download" aria-hidden="true"></span></button></div>
   </nav>
 
   <!-- channel sidebar -->
@@ -47,7 +49,6 @@
         <div id="meCustom" class="me-custom" hidden></div>
         <div class="me-status"><span class="dot" id="dot"></span><span id="statusText">offline</span></div>
       </div>
-      <button class="icon-btn" id="install" title="Install as an app" aria-label="Install as an app" hidden><span class="ui-ico" data-ico="download" aria-hidden="true"></span></button>
       <button class="icon-btn" id="bell" title="Notifications" aria-label="Notifications"><span class="ui-ico" data-ico="bell" aria-hidden="true"></span></button>
       <button class="icon-btn" id="editMe" title="User settings (right-click: quick menu)" aria-label="User settings"><span class="ui-ico" data-ico="gear" aria-hidden="true"></span></button>
     </div>

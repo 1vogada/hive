@@ -691,6 +691,22 @@ because the old Claude tools couldn't encrypt. README "Encrypting an open channe
   row), the hold path for a sealed row that arrives before the switch event (needs out-of-order delivery), the
   unprotected-server / no-moderator-key branches of the dialog by eye, claude-channel `watch` across a switch.
 
+### Install button at the bottom of the server rail (branch installbtn)
+- Ivo's installed Hive vanished from Brave and the old ⤓ only showed when the browser fired `beforeinstallprompt`. Now
+  `#install` is a round rail button in `.rail-foot` (index.html, after +): `margin-top: auto` + `position: sticky`, so
+  it sits at the bottom and servers scroll under it. The ⤓ in the user panel is gone (one button, not two).
+- app.js "install as an app" (before boot): `isInstalledApp()` = display-mode standalone / window-controls-overlay /
+  minimal-ui, iOS `navigator.standalone`, or `appinstalled` this session; `installUi()` hides `#railFoot` (also on
+  display-mode changes). `beforeinstallprompt` / `appinstalled` listeners go up at load, not in main(). `installApp()`:
+  the deferred prompt if there is one, else `installHelp()`, a dialog with steps for this browser (`installHow()`:
+  iOS, Android incl. Samsung/Firefox, Edge, Chrome/Brave, macOS Safari "Add to Dock", Firefox desktop = can't) plus the
+  "data is per site, not per app" note (Apple: the app has its own storage, sign in there) and "remove the old shortcut,
+  install again". The quick settings menu item and Settings → Data's Install row use installApp and show whenever not
+  installed. Test hook: `?demo=alice&standalone` acts as the installed app.
+- Demo-tested: desktop light, 375 px dark (drawer), Emoji icons, keyboard focus + Enter, 20 extra rail buttons (stays
+  pinned), standalone hook hides it, a dispatched `appinstalled` hides it, manifest + icons load. Not tested: a real
+  install prompt (the test browser pane can't register the service worker either; sw.js and manifest.json unchanged).
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
