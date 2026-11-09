@@ -744,6 +744,27 @@ shares name, profile and public keys, Not now focused) and only Join calls `join
   dependency in any of them can read Hive's localStorage". A service worker in the ROOT repo would control `/hive/` too:
   keep the user site without one. Real fix: a custom domain (or its own user/org Pages origin) for Hive.
 
+### 9 Nov: UI polish (branch `uipolish`, not merged, not pushed)
+
+- **Composer ⋯ More** (app.js "composer overflow", `cbFit`, `CB_OVF`, `CB_TA_MIN`): attach, GIF, emoji and Send always
+  stay; the rarer buttons (in moving order: preview, 🧩 plugins, AI, poll, ⏱, 🎤) stay inline while the text keeps
+  ≥ 240 px (thread 170, at most half the box), otherwise they get `cb-ovf` and show in one ⋯ menu that opens upward.
+  ResizeObserver + MutationObserver (+ `applyChat`), so wide screens look as before. Chat box toggles, `[hidden]` and
+  the phone `ai-nokey` rule still hide a button completely (not in the menu either). A button that is on (⏱ set,
+  preview on, AI Stop) moves last; while one is in the menu ⋯ gets a dot. Menus those buttons open start at ⋯
+  (`cbAnchor`). Poll/preview lost `hide-sm`: on phones they're in ⋯ now. Empty-box placeholder stays on one line.
+- **Escape closes only the top dialog** (`wireDialogEsc`, `DLG_STACK`): Chrome's close watchers close a whole group,
+  and dialogs opened without a click in between share one (repro: open Server settings, then a confirm from code →
+  one Esc closed both). Now keydown Esc on an open modal is cancelled and the top one gets a synthetic `cancel`
+  (its oncancel / preventDefault work as before). Skipped while a menu/picker (`.ctx`) or the image viewer is open.
+- **Issue filter bar**: chips scroll in their own strip (`.iss-chips`, no scrollbar, faded edges, wheel scrolls
+  sideways); View archived sits outside it, so it no longer covers "Won't fix". Scroll position and focus survive redraws.
+- **Header**: a channel-name squeeze fix: on phones (≤ 420 px) and when the chat column is narrow (container query on
+  the header, e.g. 1100 px with the thread panel open: name was 8 px wide) the buttons get tighter and "Invite"/topic hide.
+- Demo-tested (built-in browser, port 8792, dice plugin + AI helper on): 1100/1400/375, light/dark/high contrast, both
+  icon looks, thread panel, keyboard (Enter/↑ opens ⋯, arrows, Esc returns focus to ⋯), ⏱ via ⋯, skin-tone pop-up Esc.
+  `node mcp/test.mjs --offline` 246/246. Not tested: Safari/Firefox, touch, a real voice recording from ⋯.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
