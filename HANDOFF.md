@@ -14,6 +14,32 @@ in the history). If the work PC still has an export locally, it is only there.
   `setup.sql`, `setup-storage.sql`, `setup-accounts.sql`, `setup-hardening.sql`,
   `setup-accounts-v2.sql`, `setup-servers.sql`. Nothing new to run.
 
+## Issue mode (branch `issues`, not merged, not pushed)
+
+Ivo: an issue mode for channels (#improvements), statuses, "archive done", a View archived button. README "Issue mode" has
+the behaviour; the code is the "issue mode" section of app.js (before "Hive resets"), hooks marked "(issue mode)".
+
+- Formats (the MCP side of `mcpprot` writes these): channel-settings `{issues, issueTriage: "everyone"|null}`;
+  `{k:"issue", ref, st: open|doing|done|wontfix|null}` and `{k:"issue-archive", ids: [≤ 200 row ids as strings], un?}`
+  signed in the channel's room. Implicit "open": top-level, not a reply, issue mode on as of the message's row (`msg.iss0`).
+- State: `box.iss` / `box.isa` (ref -> events in row order), judged lazily by `issueOf` against the message's author.
+  Filter / jumped-to archived ones / /done's target live in memory (`ISS`), nothing new in localStorage.
+- Changed existing functions (one line each): outExp (issue-archive keeps its exp), chanExtraWhy / chanExtraPatch /
+  chanExtraDesc, chOverview (+ `chOverviewIssues`), handleRowInner (msg.iss0, the two kinds), appendMessage (hide,
+  no grouping for issues, pill, ◉ hover button), renderMessage, adoptLocal, renderLog, renderHeadExtras, messageMenu,
+  SLASH (+ `only`, `bare`), slashCommand (now takes k), updateSlash, updatePreview, wrapComposer; style.css.
+- MCP: `issue: {status, archived}` in hive_read / hive_search / hive_wait_for_messages (`issueAt`, `issueEvent`,
+  `issueState`, PB.MANAGE_CHANNELS); 8 new offline tests (156 pass).
+- Demo-tested (alice owner, bob, carol; protected server, port 8781): toggle on/off/on, implicit open vs a message from
+  before and a reply, author done (pill menu), author "doing" and others' statuses/archives sent directly (ignored), owner
+  In progress (Issue status ▸), /issue wontfix as a reply, /done after opening a menu, Mark as issue (hover button),
+  filters, /archive done with the confirm count, View archived + jump + the author's Unarchive, reload, late joiner,
+  triage "Everyone" (a member's earlier status stays ignored), disappearing message (both events carry its expires_at),
+  `/done text` sent as text, phone width (bar scrolls inside, no page overflow), dark colours (computed).
+- Not tested: threads under an archived issue (no code path touched, reachable from the 🧵 list), a real Supabase,
+  older Hive next to a new one (it shows statuses as nothing and archived issues normally), a visual check at full
+  size (the browser pane was too small), keyboard-only use of the bar.
+
 ## 8 Nov 2026, security audit fixes (home PC)
 
 The audit of 8 Nov (four agents: injection, crypto, permissions, database) found 2 critical and 5 high

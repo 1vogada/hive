@@ -515,7 +515,7 @@ const SELF_KINDS = new Set(["member", "profile", "leave"]);
 // someone with Manage roles who doesn't hand out a permission they don't have. app.js also checks the role
 // order, channel overrides, timeouts and bans; this doesn't, so it can only let through a clear by someone
 // who was given Manage messages somewhere (or Administrator), never one by a plain member.
-const PB = { ADMIN: 1, MANAGE_ROLES: 4, MANAGE_MESSAGES: 64 };
+const PB = { ADMIN: 1, MANAGE_ROLES: 4, MANAGE_CHANNELS: 8, MANAGE_MESSAGES: 64 };
 function permsOf(srv, uid) { // -1: everything (nobody owns the server, the owner, Administrator)
   if (!srv.securedAt || uid === srv.owner) return -1;
   let p = srv.roles.get("everyone") ?? 0;
@@ -567,6 +567,18 @@ async function metaRow(srv, row, m) {
   // the disappearing-messages timer (the only channel setting this server uses): signed, a known step;
   // in a server nobody owns only an event that carries nothing but ttl (as app.js). Like the other
   // channel changes here, Manage channels isn't checked in owned servers.
+  // issue mode (app.js "issue mode"): {issues, issueTriage} in channel-settings, signed, Manage channels (the light
+  // role replay), only once the server is owned (app.js refuses channel settings in a server nobody owns). Kept per
+  // channel as a log by row id: whether a message was an issue by itself depends on the mode as of its row.
+  if (k === "channel-settings" && ("issues" in m || "issueTriage" in m)) {
+    const c = srv.channels.get(m.id);
+    const ok = actor && srv.securedAt && permsOf(srv, actor) & PB.MANAGE_CHANNELS && (!("issues" in m) || typeof m.issues === "boolean")
+      && (!("issueTriage" in m) || m.issueTriage === null || m.issueTriage === "everyone");
+    if (c && ok) {
+      const was = issueAt(c, Infinity);
+      (c.issLog ||= []).push({ id, on: "issues" in m ? m.issues : was.on, tri: "issueTriage" in m ? m.issueTriage === "everyone" : was.tri });
+    }
+  }
   if (k === "channel-settings") {
     if (!actor || !("ttl" in m) || !TTL_STEPS.includes(m.ttl) || (!srv.securedAt && ("slow" in m || "ann" in m))) return;
     const c = srv.channels.get(m.id);
@@ -695,7 +707,8 @@ function toMsg(srv, ch, ev) {
   if (!t.trim() && !files.length) return null;
   const vo = voAt(srv, Number(ev.id));
   const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
-    exp: msgExp(ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true };
+    exp: msgExp(ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true,
+    iss0: !p.re && issueAt(ch, Number(ev.id)).on }; // issue mode as of its row: a new top-level message is an open issue
   m.exp0 = m.exp; // before "seen" shortened it
   govMsg(srv, m, ev.gate || LEGACY_GATE);
   return m;
@@ -773,9 +786,37 @@ function ownMsg(srv, m) {
   if (srv.securedAt) return false; // owned server: unsigned messages can't be edited by anyone anymore
   return m.s === srv.me || m.s === srv.lme || m.ls === srv.lme;
 }
+// Issue mode (app.js "issue mode"): {k:"issue", ref, st: "open"|"doing"|"done"|"wontfix"|null} and
+// {k:"issue-archive", ids: [row ids ≤ 200], un?: true}, signed, in the channel's room; the latest valid one per ref
+// (row-id order) wins. Valid: Manage messages (the light role replay: roles as they are now, no channel overrides),
+// everyone while issueTriage was "everyone" (as of the event's row), or the message's signed author (open / done /
+// wontfix; archive their own). A top-level message posted while the channel was in issue mode is "open" by itself.
+const ISS_ST = new Set(["open", "doing", "done", "wontfix"]), ISS_SELF = new Set(["open", "done", "wontfix"]);
+function issueAt(ch, rowId) { let x = null; for (const e of ch.issLog || []) if (e.id < rowId) x = e; return x || { on: false, tri: false }; }
+const issueOn = (ch) => issueAt(ch, Infinity).on;
+function issueEvent(srv, ch, ev, iss) {
+  const p = ev.p, rid = Number(ev.id);
+  if (!ev.gate || !ev.gate.ok || !p.s) return; // signed only
+  const e = { rid, s: String(p.s), mm: !!(permsOf(srv, String(p.s)) & PB.MANAGE_MESSAGES), tri: issueAt(ch, rid).tri };
+  const add = (map, ref, x) => {
+    if (!/^\d{1,18}$/.test(ref) || Number(ref) >= rid) return;
+    const l = map.get(ref) || [];
+    if (l.length < 200) { l.push(x); map.set(ref, l); }
+  };
+  if (ev.kind === "issue") { if (p.st === null || ISS_ST.has(p.st)) add(iss.st, String(p.ref ?? ""), { ...e, st: p.st }); }
+  else if (Array.isArray(p.ids)) for (const x of p.ids.slice(0, 200)) add(iss.arch, String(x), { ...e, un: p.un === true });
+}
+function issueState(m, iss) {
+  const own = (e) => !!m.v && e.s === m.s, byRow = (a, b) => a.rid - b.rid;
+  let st = m.iss0 ? "open" : null, arch = false;
+  for (const e of (iss.st.get(m.id) || []).sort(byRow)) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st))) st = e.st;
+  for (const e of (iss.arch.get(m.id) || []).sort(byRow)) if (e.mm || own(e)) arch = !e.un;
+  return { status: st, archived: !!st && arch };
+}
+
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
-  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map();
+  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), iss = { st: new Map(), arch: new Map() };
   const cut = ch.clearTo || 0, cleared = (x) => /^\d{1,18}$/.test(String(x ?? "")) && Number(x) <= cut;
   for (const ev of events) {
     const p = ev.p;
@@ -804,6 +845,8 @@ export function buildChannel(srv, ch, events) {
       byId.set(m.id, m);
       const fx = pendingFx.get(m.id);
       if (fx) { pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
+    } else if (ev.kind === "issue" || ev.kind === "issue-archive") {
+      issueEvent(srv, ch, ev, iss); // issue mode: kept, judged against its message below
     } else if (ev.kind === "pin") {
       const ref = String(p.ref || "");
       if (!ref) continue;
@@ -830,6 +873,7 @@ export function buildChannel(srv, ch, events) {
     if (due && (!m.exp || due < m.exp)) m.exp = due;
     if (expired(m.exp)) { msgs.splice(i, 1); byId.delete(m.id); }
   }
+  if (issueOn(ch)) for (const m of msgs) m.issue = issueState(m, iss); // issue mode: {status, archived} on every message
   return { msgs, byId, pins };
 }
 
@@ -861,6 +905,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who.values()], ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
+  if (m.issue) o.issue = m.issue; // issue mode: {status: "open"|"doing"|"done"|"wontfix"|null (not an issue), archived}
   return o;
 }
 
@@ -1038,7 +1083,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1226,6 +1271,7 @@ const TOOLS = [
           if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p))) continue;
           const m = toMsg(srv, c, ev);
           if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
+          if (issueOn(c)) m.issue = { status: m.iss0 ? "open" : null, archived: false }; // issue mode: just posted, nothing changed it yet
           let byId = null;
           if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
           got.push({ m, c, byId });

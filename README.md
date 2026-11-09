@@ -146,6 +146,18 @@ What it does not do:
 - **Files stay in the storage bucket** as ciphertext nothing points to anymore (SQL can't delete Storage files).
 - What people already read, saved elsewhere, screenshotted or got as a notification, they keep. An older Hive that doesn't know clearing keeps showing the messages until it is updated.
 
+## Issue mode
+
+A channel can track its messages as issues, for example an #improvements channel where people post ideas and bugs. Turn it on in Channel settings → Overview → **Issue mode** (needs Manage channels and a server with an owner).
+
+- **What's an issue**: every new top-level message posted while issue mode is on starts as **Open** (replies and thread messages don't). Older messages can be marked by hand. Statuses: Open, In progress, Done, Won't fix, or "Not an issue".
+- **Who changes a status**: the author of the message (Open, Done, Won't fix on their own), anyone with **Manage messages** in the channel (any status), and, when "Who can change an issue's status" is set to **Everyone in the channel**, every member. Archive / unarchive: Manage messages, or the author for their own.
+- **In the channel**: a coloured pill next to the author's name (click it to change the status), the same under the message's ◉ hover button and its right-click menu (Issue status ▸). Under the header a bar filters All / Open / In progress / Done / Won't fix with counts, and **🗄 View archived (N)** opens the archived list (status, jump to it, Unarchive).
+- **Commands** (only in a channel with issue mode on; elsewhere they are plain text): `/done` and `/issue open|doing|done|wontfix|none` as a reply to the issue (or right after opening its issue menu), `/archive done` archives every Done and Won't fix issue of the channel after a confirmation with the count, `/archived` opens the archived list. `/done some text` is sent as a message.
+- **Archived issues** leave the channel's view for everyone (while issue mode is on); search, the inbox, unread counts and threads are unchanged. Turning issue mode off shows everything as before; turning it on again brings the statuses back.
+- **How it works**: `{k:"channel-settings", id, issues: true|false, issueTriage: "everyone"|null}` in the settings log; `{k:"issue", ref: "<message row id>", st: "open"|"doing"|"done"|"wontfix"|null}` and `{k:"issue-archive", ids: ["<row id>", … ≤ 200], un?: true}`, signed, in the channel's own room (encrypted like a reaction; in a disappearing channel they carry the message's expiry). The latest valid event per message (row order) wins, checked as of its row, so forged or unauthorized ones are ignored by every Hive and a reload or a late joiner sees the same. The counts and the archived list cover the messages loaded so far (`/archive done` first loads up to 10 older pages).
+- **MCP**: `hive_read`, `hive_search` and `hive_wait_for_messages` add `issue: {status, archived}` to every message of a channel in issue mode. Its permission check is the MCP server's light role replay (roles as they are now, no channel overrides).
+
 ## Friends and direct messages
 
 The 💬 button at the top of the server list opens **Home**: the friends page (Online, All, Pending, Blocked, Add friend) and your direct messages on the left. A direct message (DM) works like a channel: replies, edits, reactions, files, GIFs, polls, pins, search, typing, receipts, disappearing messages, view-once mode and notifications (DMs notify for every message unless you mute them in the conversation's ⋯ menu). Ctrl+K finds them too (`@` for DMs only).
