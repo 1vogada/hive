@@ -1,10 +1,10 @@
 {
   "id": "dice",
   "name": "Dice and word count",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "api": 1,
-  "description": "A small example plugin: roll dice into the message box, and count the words of any message.",
+  "description": "Roll dice for everyone with /roll (d20, 2d6+3...), and count the words of any message.",
   "author": "Hive",
-  "permissions": ["ui:composer", "ui:message"],
+  "permissions": ["ui:command", "ui:composer", "ui:message"],
   "entry": "plugin.js"
 }

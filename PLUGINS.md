@@ -14,7 +14,8 @@ There are two kinds (see "User plugins and server plugins"):
 - Hosted with Hive (in `plugins/`, served by GitHub Pages with the app, part of Hive, sandboxed all the same):
   - **PiP companion** (`plugins/pip-companion/`, user plugin): the open channel, live, in a small window that
     stays on top of other apps, with a reply box.
-  - **Dice and word count** (`plugins/dice/`, user or server plugin): an example of the menu extension points.
+  - **Dice and word count** (`plugins/dice/`, user or server plugin): `/roll [dice]` (see "Commands" and "Dice
+    messages"), "Roll a d20 / 2d6" in the message box's 🧩 menu (puts `/roll d20` in the box), "Count words" on a message.
 - From a link or a file (user plugins only): only with **developer mode** on ("Allow plugins from outside
   Hive", off by default, turning it on asks "I understand the risks").
 
@@ -157,6 +158,7 @@ Opens from the 🧩 button in the channel header → "PiP companion: floating wi
 | `presence:read` | Names of the people online in the open server: `presence.online`, the `presence` event | reads |
 | `ui:message` | Entries in the message menu; picking one gives the plugin that message | reads (what you pick) |
 | `ui:composer` | Entries in the message box's 🧩 menu; picking one gives it the box's text, and for 30 s `composer.insert` may add text (you still press Send) | reads (what you pick) |
+| `ui:command` | Its own `/commands` in the message box (`commands.*`); sending one gives it what you typed after the name, and it may answer once: a dice roll Hive makes and posts as you, or a notice only you see (see "Commands") | reads (what you type after its command), posts a dice roll you asked for |
 | `ui:panel` | A floating panel inside Hive | none |
 | `ui:pip` | An always-on-top picture-in-picture window (a panel where the browser has none) | none |
 | `notifications` | Notices with its name on them; system notifications while Hive is in the background and allowed to notify | none |
@@ -241,7 +243,8 @@ plugin's own frame is the plugin's problem, but it's good manners.
 Every method returns a promise. Failures reject with an `Error` whose `code` is one of: `denied` (permission
 not granted), `unknown_method`, `bad_args`, `bad_message`, `too_big` (over 64 KB), `rate_limited`,
 `wrong_surface`, `needs_click`, `no_channel`, `cant_send`, `slowmode`, `too_long`, `empty`, `busy`, `cancelled`,
-`no_name`, `too_many`, `quota`, `failed`.
+`no_name`, `too_many`, `quota`, `failed`, `taken` (a command name Hive or another plugin has), `expired` (a command
+answer without a valid, unused token from the last 15 s).
 
 | Helper (method) | Permission | Returns |
 |---|---|---|
@@ -252,6 +255,9 @@ not granted), `unknown_method`, `bad_args`, `bad_message`, `too_big` (over 64 KB
 | `hive.ui.addAction({id, where, label, icon?})` (`ui.addAction`, `where`: `"message"` or `"composer"`, at most 8) | ui:message / ui:composer | `true` |
 | `hive.ui.removeAction(id)` (`ui.removeAction`) | | `true` |
 | `hive.composer.insert(text)` (`composer.insert`, within 30 s of a click on its entry) | ui:composer | `true` |
+| `hive.commands.register({name, description?, args?})` (`commands.register`, background only, at most 5, 20 calls a minute; again with the same name replaces it) | ui:command | `true` |
+| `hive.commands.unregister(name)` (`commands.unregister`) | ui:command | whether it had it |
+| `hive.commands.reply({token, dice} \| {token, notice})` (`commands.reply`, background only, once per command, within 15 s) | ui:command | dice: `{spec, rolls, mod, total}`; notice: `true` |
 | `hive.ui.toast(text)` (`ui.toast`, ≤ 200 chars, one per 1.5 s) | | `true` |
 | `hive.notify({title, body?})` (`notify`, one per 3 s) | notifications | `"toast"` or `"system"` |
 | `hive.ui.pip.open({width?, height?})` / `.close()` (`ui.pip.*`, open only right after a click) | ui:pip | `{mode: "pip" \| "panel"}` |
@@ -272,7 +278,58 @@ or the DM's name; `plain`: a not-encrypted Claude channel).
 | `message` | read:current (open channel) / read:all (any) | `{channel, message}`: a new message arrived |
 | `presence` | presence:read | `{online: [names]}` |
 | `action` | (the entry's) | `{id, where, message?, composer?: {text}}`: the person picked one of its entries (background surface only) |
+| `command` | ui:command | `{name, args, token}`: the person sent `/name args` (background surface only; only the plugin that owns the command) |
 | `surface` | | `{pip, panel, pipMode}`: its windows opened or closed |
+
+### Commands (`ui:command`, API 1, added 9 Nov 2026)
+
+A plugin adds `/commands` from its background frame. They show in the message box's command list with the plugin's
+name ("· Dice and word count (server plugin)") and get the same argument hints and checks as Hive's own (Tab
+completion, values to pick, what's wrong in red before sending).
+
+```js
+hive.commands.register({
+  name: "roll",                       // a-z then a-z 0-9, 2-16 characters
+  description: "Roll dice for everyone to see",
+  args: [{ name: "dice", type: "dice", options: ["d20", "2d6", "2d6+3"] }],
+});
+hive.on("command", (c) => {           // {name, args: "what was typed after the name", token}
+  hive.commands.reply({ token: c.token, dice: c.args.trim() || "d20" })
+    .catch(() => hive.commands.reply({ token: c.token, notice: "Try d20, 2d6 or 2d6+3" }));
+});
+```
+
+- **Arguments**: at most 4, each `{name, type?, options?, required?, rest?, min?, max?}`. `type`: `"text"` (anything;
+  `options` are suggestions), `"choice"` (must be one of `options`), `"dice"` (Hive checks it: `d20`, `2d6+3`...),
+  `"number"` (a whole number, `min`/`max`). `options`: up to 24, no spaces. `rest: true` (text, last only) takes the
+  rest of the line. No regular expressions or code: Hive does every check itself. Anything else is `bad_args`.
+- **Names**: never a built-in command (`clear`, `me`, `issue`, ... and a few kept for later such as `help`), never
+  one another running plugin already has (`taken`). Built-in names always win, also over a later Hive's new
+  commands. At most 5 per plugin (`too_many`), 20 `commands.register` calls a minute (`rate_limited`), on top of the
+  usual 40 calls a second.
+- **Where**: a user plugin's commands in every message box (channel and thread panel); a server plugin's only while its
+  server is open (and only for its own server's threads), gone the moment the server turns it off, you turn it off
+  for yourself or you switch servers. A server plugin's command wins over a user plugin's with the same name.
+- **Sending one**: the text is not posted. The plugin's background frame gets `command` with a one-time `token`, and
+  may answer **once**, within 15 s, with `commands.reply`:
+  - `{token, dice: "2d6+3"}`: **Hive** rolls (crypto RNG) and posts one dice message as you, in the channel or thread
+    where you typed the command (as a reply when you were replying), after the same checks as a message you send
+    (still there, still allowed to post, slowmode). No "Send?" question: you just sent the command, the plugin
+    can't choose the numbers or add any text, and a question would show the result first and let you cancel and roll
+    again. Returns `{spec, rolls, mod, total}`.
+  - `{token, notice}`: a notice only you see ("🧩 Dice: ..."), as text.
+  - A refused answer (`bad_args`...) doesn't use the token up, so the plugin can still answer with a notice; a
+    second answer after one that went through is `expired`. No answer in 4 s: Hive says "Dice didn't answer /roll".
+  - Plain text messages still go through `messages.send` (permission, question and limits as always).
+
+### Dice messages
+
+`commands.reply({dice})` posts `{k: "msg", t: "🎲 2d6+3 → 4 + 6 + 3 = 13", dice: {spec: "2d6+3", sides: 6, rolls: [4, 6],
+mod: 3, total: 13}}`, sealed and signed like every message. `t` is the plain-text version for older Hives and the MCP
+(`hive_read` adds `dice`). Every app checks `dice` before drawing it (`cleanDice`: the spec parses, there are as many
+rolls as dice, each fits the die, the total adds up) and otherwise shows the text. Specs: 1-20 dice of 4, 6, 8, 10,
+12, 20 or 100 sides, a bonus of ±999 at most. A dice message can't be edited. A new one tumbles for about a second
+on each device that sees it arrive (not when loading history), and not at all with reduced motion.
 
 ### Versions
 
@@ -374,3 +431,13 @@ plugin with no permissions can do nothing but draw in its own frame.
   turning it off for me stops it at once; the server turning it off removes its permissions at once and stops it;
   every evil.js attack again as a server plugin; leaving the server wipes its data. 9 Nov 2026: 231 passed,
   0 failed (98 of them server plugin checks), alice's tab with two protected servers.
+- Commands (`runCommands` and part 12 of `runServer`, the probe `plugins/tests/cmd.js`): `commands.*` without
+  `ui:command` (also in evil.js, as user and server plugin); built-in and kept names (`clear`, `me`, `issue`, `help`);
+  odd names and argument specs (spaces, `__proto__`, unknown types or keys such as a regex, `rest` not last); a name
+  another plugin has; more than 5; flooding `commands.register` (20 a minute); a made-up token; the command only
+  reaches the plugin that owns it; one dice answer, rolled by Hive, posted once in the open channel and checked with
+  `cleanDice`; a second answer refused, a refused one doesn't use the token up; a notice as text; dice + notice at
+  once refused; a wrong dice argument caught before sending; a removed plugin's commands gone; a server plugin's
+  command only in its server, a late answer from server A while B is open posts nothing, gone when turned off (for me
+  or by the server). 9 Nov 2026, branch `dicecmds` after merging main d849c7a: 274 passed, 0 failed (alice's tab,
+  two protected servers).

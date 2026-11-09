@@ -96,6 +96,10 @@ export async function run({ log = true, server = true } = {}) {
   const stoppedNav = await until(() => H.PL.stopped.has("evil-nav"), 8000);
   check("a plugin that reloads its frame is stopped", stoppedNav, H.PL.stopped.get("evil-nav") || "still running");
 
+  // 5. plugin commands (ui:command): who may register, which names, how many, how often, one answer per command
+  try { await runCommands({ check, until }); }
+  catch (e) { check("command tests ran", false, String((e && e.stack) || e)); }
+
   // clean up
   for (const id of ["evil-a", "evil-b", "evil-flood", "evil-nav", "honest-dice"]) H.testRemove(id);
   H.PL.testLog = null;
@@ -112,6 +116,96 @@ export async function run({ log = true, server = true } = {}) {
   const failed = rows.filter((r) => !r.ok);
   if (log) { console.table(rows); console.log(`plugin attack tests: ${rows.length - failed.length} passed, ${failed.length} failed`); }
   return { passed: rows.length - failed.length, failed: failed.length, rows };
+}
+
+// --- plugin commands, as user plugins (plugins/tests/cmd.js reports "C|what|json"): who may register, which names,
+// how many, how often, and that one command gets one answer, a dice roll Hive makes, in the open channel
+async function runCommands({ check, until }) {
+  const H = window.hivePlugins, T = window.hiveTest;
+  const ck = (name, ok, detail = "") => check(name, ok, detail, "commands");
+  const code = await (await fetch(new URL("cmd.js", import.meta.url), { cache: "no-store" })).text();
+  const reps = new Map(), prev = H.PL.testLog;
+  H.PL.testLog = (key, text) => {
+    if (prev) prev(key, text);
+    const m = /^C\|([^|]*)\|(.*)$/s.exec(text);
+    if (!m) return;
+    let v = null; try { v = JSON.parse(m[2]); } catch {}
+    if (!reps.has(key)) reps.set(key, []);
+    reps.get(key).push({ k: m[1], v });
+  };
+  const got = (key, k) => (reps.get(key) || []).filter((x) => x.k === k).map((x) => x.v);
+  const man = (id, permissions) => ({ id, name: "Cmd " + id, version: "1.0.0", api: 1, permissions, entry: "plugin.js", description: "command tests" });
+  const s = T.S.servers.get(T.S.current);
+  const box = () => s.msgs.get(s.current);
+  const nMsgs = () => box().rows.length;
+
+  await H.testInstall(man("cmd-none", ["ui:composer"]), code, ["ui:composer"]);
+  await H.testInstall(man("cmd-one", ["ui:command"]), code, ["ui:command"]);
+  await H.testInstall(man("cmd-two", ["ui:command"]), code, ["ui:command"]);
+  const ok = await until(() => ["cmd-none", "cmd-one", "cmd-two"].every((id) => got(id, "ready").length), 15000);
+  ck("the command probes finished", ok, [...reps.keys()].join(" "));
+  const reg0 = got("cmd-none", "reg")[0] || {};
+  ck("register without ui:command is denied", !reg0.ok && reg0.code === "denied", JSON.stringify(reg0));
+  ck("... and no command shows up for it", !H.slashAll("main").some((x) => x.c === "cmdnonecmd"), "");
+  const reg1 = got("cmd-one", "reg")[0] || {};
+  ck("register with ui:command", reg1.ok === true, JSON.stringify(reg1));
+  const cmd = H.slashAll("main").find((x) => x.c === "cmdonecmd");
+  ck("its command is in the message box's list, marked with the plugin", !!cmd && /Cmd cmd-one/.test(cmd.plugin || ""), cmd ? cmd.plugin : "missing");
+  const sh = got("cmd-one", "shadow")[0] || [];
+  ck("can't take a built-in command's name (clear, me, issue) or a kept one (help)", sh.length === 4 && sh.every((x) => !x.ok && x.code === "taken"), JSON.stringify(sh));
+  ck("/clear is still Hive's own", H.slashAll("main").filter((x) => x.c === "clear").every((x) => !x.plugin), "");
+  const bn = got("cmd-one", "badname")[0] || [];
+  ck("odd names refused (spaces, __proto__, one letter)", bn.length === 3 && bn.every((x) => !x.ok && x.code === "bad_args"), JSON.stringify(bn));
+  const ba = got("cmd-one", "badargs")[0] || [];
+  ck("odd argument specs refused (unknown type, rest not last, option with a space, a regex)", ba.length === 4 && ba.every((x) => !x.ok && x.code === "bad_args"), JSON.stringify(ba));
+  const shared = ["cmd-one", "cmd-two"].map((id) => got(id, "shared")[0] || {});
+  ck("a name another plugin has is refused (one of two gets 'sharedcmd')", shared.filter((x) => x.ok).length === 1 && shared.some((x) => x.code === "taken"), JSON.stringify(shared));
+  const many = got("cmd-one", "many")[0] || [];
+  ck("at most 5 commands per plugin", many.includes("too_many"), many.join(","));
+  const flood = got("cmd-one", "flood")[0] || [];
+  ck("flooding registrations is rate limited (20 a minute)", flood[0] === "ok" && flood.filter((x) => x === "rate_limited").length >= 20, flood.join(","));
+  const r1 = H.PL.run.get("cmd-one");
+  ck("... and it never holds more than 5", r1 && r1.commands.size <= 5, r1 ? r1.commands.size : "");
+  const fake = got("cmd-one", "fake")[0] || {};
+  ck("an answer with a made-up token is refused", !fake.ok && fake.code === "expired", JSON.stringify(fake));
+
+  // the command itself: a dice roll Hive makes, once
+  await new Promise((r) => setTimeout(r, 2500)); // its calls above used up most of its burst: let it refill
+  const n0 = nMsgs();
+  const sc = H.slashCommand("/cmdonecmd 2d6+3", "main");
+  ck("typed '/cmdonecmd 2d6+3' runs the plugin's command", !!sc && typeof sc.run === "function", JSON.stringify(sc && Object.keys(sc)));
+  const bad = H.slashCommand("/cmdonecmd 2x6", "main");
+  ck("a wrong dice argument is caught before sending (the text stays)", !!bad && /dice like/.test(bad.err || ""), JSON.stringify(bad));
+  if (sc && sc.run) sc.run("main");
+  await until(() => got("cmd-one", "again").length > 0, 6000);
+  const ev = got("cmd-one", "got")[0] || {};
+  ck("the plugin gets {name, args, token}", ev.name === "cmdonecmd" && ev.args === "2d6+3" && ev.token, JSON.stringify(ev));
+  ck("only the plugin that owns the command gets it", !got("cmd-two", "got").length && !got("cmd-none", "got").length, "");
+  const rep = got("cmd-one", "reply")[0] || {};
+  ck("its dice answer is accepted (Hive rolled)", rep.r && rep.r.ok && rep.r.v && rep.r.v.rolls.length === 2, JSON.stringify(rep));
+  await until(() => nMsgs() > n0, 4000);
+  const msg = box().rows[box().rows.length - 1];
+  const fair = msg && window.hiveDice.cleanDice(msg.dice || (msg.send && msg.send.payload.dice));
+  ck("one dice message in the open channel, checked (rolls fit, total adds up)", nMsgs() === n0 + 1 && fair && fair.spec === "2d6+3" && /^🎲 2d6\+3 → /.test(msg.t), msg ? msg.t : "none");
+  ck("... with the numbers the plugin was told", fair && rep.r && rep.r.v && fair.total === rep.r.v.total, "");
+  const again = got("cmd-one", "again")[0] || {};
+  ck("a second answer to the same command is refused", again.r && !again.r.ok && again.r.code === "expired", JSON.stringify(again));
+  // a notice (shown as text), a wrong spec, both at once
+  for (const a of ["notice", "bad", "both"]) H.plRunCommand(r1, "cmdonecmd", "main", a);
+  await until(() => got("cmd-one", "again").length >= 4, 8000);
+  const rs = Object.fromEntries(got("cmd-one", "reply").map((x) => [x.args, x.r]));
+  ck("a notice answer shows as text, not HTML", rs.notice && rs.notice.ok && !document.getElementById("plinj3") && !document.querySelector("#toast b"), JSON.stringify(rs.notice));
+  ck("a dice answer Hive can't read is refused, nothing sent", rs.bad && !rs.bad.ok && rs.bad.code === "bad_args", JSON.stringify(rs.bad));
+  ck("dice and a notice at once is refused", rs.both && !rs.both.ok && rs.both.code === "bad_args", JSON.stringify(rs.both));
+  const ag = Object.fromEntries(got("cmd-one", "again").map((x) => [x.args, x.r]));
+  ck("a refused answer doesn't use the command up: the plugin can still answer (a notice here)", ag.bad && ag.bad.ok && ag.both && ag.both.ok && ag.notice && !ag.notice.ok && ag.notice.code === "expired", JSON.stringify(ag));
+  await new Promise((r) => setTimeout(r, 500));
+  ck("no other message was sent", nMsgs() === n0 + 1, nMsgs() - n0);
+
+  H.testRemove("cmd-one");
+  ck("a removed plugin's commands are gone", !H.slashAll("main").some((x) => x.c === "cmdonecmd") && H.slashCommand("/cmdonecmd d6", "main") === null, "");
+  for (const id of ["cmd-none", "cmd-two"]) H.testRemove(id);
+  H.PL.testLog = prev;
 }
 
 // the texts of every message in the open channel (to spot anything a plugin sent)
@@ -288,6 +382,40 @@ export async function runServer({ log = true, rows = [] } = {}) {
   check("server plugin data is stored per server", sdKeys().length > 0, sdKeys().length + " keys");
   H.pluginsServerLeft(A.id);
   check("leaving the server wipes its plugin data", sdKeys().length === 0, sdKeys().length + " left");
+
+  // 12. a server plugin's command: only in its server; an answer after switching servers posts nothing
+  {
+    const cmdCode = await (await fetch(new URL("cmd.js", import.meta.url), { cache: "no-store" })).text();
+    const CID = "cmd-srv", kC = H.splKey(A.id, CID), creps = [];
+    const pl3 = H.PL.testLog;
+    H.PL.testLog = (key, text) => { if (pl3) pl3(key, text); const m = /^C\|([^|]*)\|(.*)$/s.exec(text); if (m && key === kC) { let v = null; try { v = JSON.parse(m[2]); } catch {} creps.push({ k: m[1], v }); } };
+    const cgot = (k) => creps.filter((x) => x.k === k).map((x) => x.v);
+    await H.testServerPlugin({ id: CID, name: "Cmd server", version: "1.0.0", api: 1, permissions: ["ui:command"], entry: "plugin.js", description: "command tests" }, cmdCode);
+    await open(A);
+    await H.sendGov(A, { k: "server-plugin", id: CID, on: true, perms: ["ui:command"] });
+    await until(() => cgot("ready").length > 0, 15000);
+    check("a server plugin registers its command in its server", (cgot("reg")[0] || {}).ok === true && H.slashAll("main").some((x) => x.c === "cmdsrvcmd" && /server plugin/.test(x.plugin || "")), JSON.stringify(cgot("reg")[0]));
+    const rowsA = () => (A.msgs.get(A.current) || { rows: [] }).rows.length;
+    const nA = rowsA();
+    const rC = H.PL.run.get(kC);
+    H.plRunCommand(rC, "cmdsrvcmd", "main", "slow"); // it answers after 1.5 s; we leave before that
+    await open(B);
+    check("in server B the command doesn't exist", !H.slashAll("main").some((x) => x.c === "cmdsrvcmd") && H.slashCommand("/cmdsrvcmd d6", "main") === null, "");
+    const nB = (B.msgs.get(B.current) || { rows: [] }).rows.length;
+    await wait(2500);
+    const rep = cgot("reply")[0];
+    check("its late answer from server A while B is open posts nothing (wrong server)", rowsA() === nA && (B.msgs.get(B.current) || { rows: [] }).rows.length === nB && (!rep || !rep.r.ok), JSON.stringify(rep || "no answer: the instance was stopped"));
+    await open(A);
+    await until(() => H.PL.run.has(kC));
+    check("back in A, the command is there again (a fresh instance)", await until(() => H.slashAll("main").some((x) => x.c === "cmdsrvcmd"), 6000), "");
+    H.splSetMine(A.id, CID, { off: true });
+    check("turned off for me: its command is gone at once", !H.slashAll("main").some((x) => x.c === "cmdsrvcmd"), "");
+    H.splSetMine(A.id, CID, { off: false });
+    await H.sendGov(A, { k: "server-plugin", id: CID, on: false, perms: [] });
+    check("turned off by the server: its command is gone", !H.slashAll("main").some((x) => x.c === "cmdsrvcmd"), "");
+    H.testServerForget(CID);
+    H.PL.testLog = pl3;
+  }
 
   // clean up
   H.testRemove(ID);

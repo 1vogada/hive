@@ -443,7 +443,7 @@ mcp/README "AI modes". Code: the "AI modes" section of app.js (before "profiles"
 - Not tested: an unprotected server's AI tab and create dialog by eye, the DM ⋯ helper toggle, phone width, threads'
   banner by eye, "Remove bot tag" end to end (key back to the person), an older Hive next to this one, real Supabase.
 
-### 9 Nov, work PC: Add to / Remove from #channel (branch `chanadd`, not merged, not pushed)
+### 9 Nov, work PC: Add to / Remove from #channel (merged from `chanadd`)
 
 Ivo: let someone into a channel in one click from the member list's Others tab (Claude was in Others of #improvements and
 he couldn't find "+ Add a role or member…").
@@ -498,6 +498,59 @@ protected server, whose #general is user only with its own key now). Measured be
   back 1.6–2.1 s; view-once unfocused 5 s: no seen row, no head; focused: both. `node mcp/test.mjs --offline` 227/227.
 - Not tested: real Supabase (a real dropped/half-dead socket, the heartbeat's timing), phones, Safari/Firefox, a real
   second monitor (Chrome on Windows marks a fully covered window hidden; a partly covered one counts as on screen).
+
+### 9 Nov, work PC: /roll with a dice animation, plugin commands, Minecraft-style slash hints (merged from `dicecmds`)
+
+Ivo: dice from the plugin with "a bit of an animation" when thrown, invokable with a command, and "for most commands Tab
+completions with a preview of the options (similar to Minecraft commands)". Merged with main at d849c7a (`aimodes`).
+README (feature list), PLUGINS.md ("Commands", "Dice messages", tests).
+
+- **Slash system** (app.js section "7. slash commands", style.css "slash commands: argument hints"): SLASH entries got
+  `args: [{n, o (values or [value, hint]), strict, rest, req, chk(v, partial, k)}]` and `pre(k)` (why it won't work now,
+  shown in amber, doesn't block). `slashAll(k)` = SLASH (filtered by `only`) + `plSlash(k)` (plugins; built-in names win).
+  `slashParse` (tokens, the argument at the caret, errors), `slashProblem` (on send: a wrong or missing argument → `{err}`
+  from `slashCommand`, `wrapComposer` toasts it and keeps the text; `keep` commands still check themselves).
+  `updateSlash` has two modes: "cmd" (the list, as before; Tab/Enter pick) and "arg" (usage line with the current argument
+  underlined, red ones wrong, the error lines, the values: Tab completes + moves on, Shift+Tab/↑↓ cycle, Enter sends, Esc
+  closes; with no values only Esc is caught, Tab moves focus). Listbox semantics on the pop (`role=listbox/option`,
+  `aria-activedescendant`, `aria-expanded` on the textarea). Respects `prefs.chat.slash` and `only`/`show` as before.
+  Arg specs on: poll, gif, giphy, me, spoiler, shrug, tableflip, unflip, silent, important, disappear (times, `parseDur`),
+  clear (none), ai (+ `pre`: `aiHelperWhy`, so the AI modes rule shows while typing), done (+ `pre`), issue (statuses,
+  `ISS_WORDS`, + `pre`: reply first), archive (done), archived. **For other features (aimodes etc.)**: where a command
+  works is only ever `only(k)` / `show(k)` / `pre(k)` on its SLASH entry, evaluated live; nothing else needs to change.
+- **Plugin commands** (plugins section, "plugin commands"): permission `ui:command` (risk 1, `SPL_DESC` too); RPC
+  `commands.register` / `unregister` / `reply`; event `command` `{name, args, token}`; `r.commands`, `r.cmdTokens`,
+  `r.cmdRegs` per instance; `plCmdArgs` (checked spec, Hive's own validators, no plugin regex), `plCmdReserved`,
+  `plRunCommand`. New error codes `taken`, `expired`. Runtime helpers `hive.commands.*` in sandbox.html (hashes
+  updated with `check-sandbox.mjs --fix`).
+- **Dice** (section "dice", before "Hive resets"): `diceParse` / `diceWhy` / `diceRoll` (rejection sampling) / `diceText` /
+  `cleanDice`; payload `dice: {spec, sides, rolls, mod, total}` + text fallback, posted by the host from `commands.reply`
+  (no send question on purpose: the plugin can't pick numbers or text, and a preview would allow re-rolls; documented).
+  Hooks (one line each): msgExtras (`msg.dice`, `diceArrived` marks live ones), appendMessage (the card instead of the
+  text; no Edit button), messageMenu (no Edit), both ArrowUp-to-edit loops (skip dice). Animation: `diceAnimAt` (first
+  render within 60 s of arriving, or my own while sending; time-based with `--dice-off`, so a redraw mid-tumble carries
+  on), CSS keyframes `dice-tumble` / `dice-faces` (a strip of 5 random faces then the real one, `steps(5)`) / `dice-pop`;
+  shapes per die (d4 triangle, d6 square with pips, d8 diamond, d10 kite, d12 pentagon, d20 hexagon, d100 circle);
+  one die without a bonus is drawn bigger without "= total". Reduced motion (Hive's setting or the system's): no
+  tumble. New icon `dice` (🎲 in the Emoji look).
+- Dice plugin 1.1.0: `ui:command` added; `/roll [dice]` (default d20) → `commands.reply({dice})`, a bad spec → a notice;
+  the 🧩 entries put `/roll d20` / `/roll 2d6` in an empty box (without `ui:command`: the old text roll). A server that
+  already had Dice on must tick "Add slash commands" in Server settings → Plugins (new permissions wait for an admin).
+- MCP: `cleanDice` in hive-mcp.mjs, `dice` on messages in hive_read & co. `mcp/test.mjs --offline`: 231 passed (227 +
+  4 new "1c. dice" checks: app roll accepted by the module, forged total / impossible roll refused by both, the text).
+- Plugin attack suite (`plugins/tests/run.js`, new `runCommands`, part 12 of `runServer`, probe `plugins/tests/cmd.js`;
+  evil.js also calls `commands.*` without the permission): 274 passed, 0 failed. `check-sandbox.mjs` ok.
+- Demo-tested (port 8786, alice owner + bob): alice turns Dice on as a server plugin with "Add slash commands"; bob types
+  `/ro` → list, Tab → `/roll ` with the values, `2`, ↓, Tab → `/roll 2d6+3 `; sent; alice sees the tumble live (two
+  mid-animation screenshots), then 5 + 6 + 3 = 14, same numbers in both tabs, signed (`v: true`); d4/d8-2/d10/d12/d100/
+  12d6/3d20+5; reload → all final at once (no `.rolling`); `/roll 2x6` red + Enter keeps the text; `/disappear ` values,
+  Tab → `5m`, `/disappear 3x hello` red, Tab with no values moves focus; issue mode on: `/issue d` → doing/done, `dx`
+  red + "Reply to the issue first"; `/archive ` → done; `/ai …` shows the aimodes "AI helper is off" note; reduced motion
+  (Hive's class) → no tumble; phone width 375 (no page overflow, popup fits, 12d6 wraps); dark theme (bob); Emoji icons;
+  alice's own roll tumbles while sending; no Edit on a dice message.
+- Not tested: the thread panel's message box (same code path, `k = "thread"`), a real Supabase, an older Hive next to
+  this one (sees the text), screen readers (only the ARIA attributes checked), Firefox/Safari, the system's
+  prefers-reduced-motion media query (Hive's own class tested), touch.
 
 ## 4. Branches
 

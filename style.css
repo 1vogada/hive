@@ -2081,3 +2081,66 @@ html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "impo
 .ai-note-dlg h3 .ui-ico { color: var(--accent); }
 .ai-pick input[type="radio"], .srv-content .ai-pick input[type="radio"] { width: auto; flex: none; margin: 3px 0 0; padding: 0; border: 0; background: none; }
 .ai-pick label.check > span { flex: 1; min-width: 0; }
+
+/* ---------- slash commands: argument hints (Minecraft style) ---------- */
+.slash-pop .slash-list { display: flex; flex-direction: column; }
+.slash-pop.slash-args .slash-list { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.slash-usage { padding: 6px 10px 2px; font: 13px/1.5 ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+.slash-usage .slash-cmd { font-weight: 700; }
+.slash-u { color: var(--muted); }
+.slash-u.cur { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.slash-u.bad { color: var(--bad); }
+.slash-d { padding: 0 10px 4px; font-size: 12px; color: var(--muted); }
+.slash-err, .slash-note { display: flex; gap: 6px; align-items: flex-start; padding: 2px 10px 4px; font-size: 13px; line-height: 1.35; }
+.slash-err { color: var(--bad); }
+.slash-note { color: var(--warn); }
+.slash-err .ui-ico, .slash-note .ui-ico { margin-top: 1px; }
+.slash-args .slash-list .slash-cmd { font-family: ui-monospace, Consolas, monospace; }
+
+/* ---------- dice (/roll): the card, the tumble when it arrives ---------- */
+.dice-card { display: inline-flex; flex-direction: column; gap: 4px; max-width: 100%; padding: 8px 12px 10px; margin: 2px 0;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); --dice-ms: 800ms; }
+.dice-spec { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.dice-spec .ui-ico { color: var(--accent); }
+.dice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.die { position: relative; width: 36px; height: 36px; flex: none; display: inline-grid; place-items: center; }
+.die-shape { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2.2; stroke-linejoin: round; }
+.die-win { position: relative; width: 28px; height: 20px; overflow: hidden; }
+.die-strip { display: flex; flex-direction: column; }
+.die-face { height: 20px; flex: none; display: grid; place-items: center; }
+.die-num { font-weight: 700; font-size: 14px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
+.d4 .die-win { margin-top: 10px; }
+.d4 .die-num, .d8 .die-num, .d10 .die-num { font-size: 13px; }
+.d100 .die-num { font-size: 12px; }
+.d6 .die-win, .d6 .die-face, .die-pips { width: 34px; height: 34px; }
+.die-pips { fill: var(--text); }
+.dice-mod, .dice-eq { color: var(--muted); font-weight: 600; }
+.dice-total { min-width: 1.4em; font-size: 20px; font-weight: 800; text-align: center; color: var(--text); font-variant-numeric: tabular-nums; }
+.dice-card.rolling .die { animation: dice-tumble var(--dice-ms) cubic-bezier(.2,.7,.3,1) both; animation-delay: calc(var(--dice-off, 0ms) + var(--i, 0) * 40ms); }
+.dice-card.rolling .die-strip { animation: dice-faces var(--dice-ms) steps(5, end) both; animation-delay: calc(var(--dice-off, 0ms) + var(--i, 0) * 40ms); }
+.dice-card.rolling .dice-mod, .dice-card.rolling .dice-eq, .dice-card.rolling .dice-total {
+  animation: dice-pop 320ms cubic-bezier(.3,1.6,.5,1) both; animation-delay: calc(var(--dice-off, 0ms) + var(--dice-ms) + var(--dice-n, 0) * 40ms); }
+@keyframes dice-tumble {
+  0% { transform: translateY(-14px) rotate(-220deg) scale(.6); opacity: 0; }
+  15% { opacity: 1; }
+  55% { transform: translateY(3px) rotate(24deg) scale(1.04); }
+  78% { transform: translateY(-3px) rotate(-8deg); }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes dice-faces { from { transform: translateY(0); } to { transform: translateY(calc(-100% * 5 / 6)); } }
+@keyframes dice-pop { from { opacity: 0; transform: scale(.4); } to { opacity: 1; transform: none; } }
+/* Appearance > Animations "Reduce" (or the system setting): no tumble, the result at once */
+html.reduce-motion .dice-card.rolling *, html.reduce-motion .dice-card.rolling { animation: none !important; }
+html.reduce-motion .dice-card.rolling .die-face:not(:last-child) { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  html:not(.full-motion) .dice-card.rolling * { animation: none !important; }
+  html:not(.full-motion) .dice-card.rolling .die-face:not(:last-child) { display: none; }
+}
+.dice-one .die { width: 46px; height: 46px; }
+.dice-one .die-win { width: 36px; height: 26px; }
+.dice-one .die-face { height: 26px; }
+.dice-one .die-num { font-size: 18px; font-weight: 800; }
+.dice-one .d4 .die-win { margin-top: 13px; }
+.dice-one .d6 .die-win, .dice-one .d6 .die-face, .dice-one .die-pips { width: 44px; height: 44px; }
+.dice-card.rolling.dice-one .die-face:last-child .die-num { animation: dice-pop 320ms cubic-bezier(.3,1.6,.5,1) both; animation-delay: calc(var(--dice-off, 0ms) + var(--dice-ms) - 60ms); }
+.slash-args .slash-list button { padding: 4px 10px; }

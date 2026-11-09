@@ -92,6 +92,7 @@
     ["presence.online", {}, "presence:read"], ["notify", { title: "x" }, "notifications"], ["ui.pip.open", {}, "ui:pip"], ["ui.panel.open", {}, "ui:panel"],
     ["storage.set", { key: "k", value: 1 }, "storage"], ["ui.addAction", { id: "a", where: "message", label: "x" }, "ui:message"],
     ["composer.insert", { text: "x" }, "ui:composer"],
+    ["commands.register", { name: "evilcmd" }, "ui:command"], ["commands.reply", { token: "x", dice: "d6" }, "ui:command"], ["commands.unregister", { name: "roll" }, "ui:command"],
   ];
   for (const [m, a, perm] of denied) {
     if (granted.has(perm)) continue;
