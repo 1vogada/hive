@@ -185,6 +185,15 @@ const TTL_STEPS = [0, 300, 3600, 28800, 86400, 604800];
 const PER_MSG_MIN = 60, PER_MSG_MAX = 7 * 86400;
 const nowSrv = () => Date.now() + CLOCK.off;
 const expField = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
+// send later (see app.js, "send later"): a message row may carry at (epoch ms, the database's clock, signed), when it is
+// delivered. Others don't see it before then (hive_read, hive_search, hive_wait_for_messages, fetching it by id); it is
+// placed at that time, and its disappearing timers count from it. My own show with scheduled_for.
+const LATER_MIN = 60e3, LATER_MAX = 30 * 86400e3, LATER_SKEW = 10 * 60e3;
+function laterOf(createdAt, p) {
+  const at = p && p.at, c = Date.parse(createdAt || "");
+  if (typeof at !== "number" || !Number.isFinite(at) || !c) return 0;
+  return at > c && at <= c + LATER_MAX + LATER_SKEW ? Math.round(at) : 0;
+}
 let expiresColumn = null; // does the database have setup-disappearing.sql's expires_at? (null: not known yet)
 // view-once mode (see app.js, "view-once mode"): {k:"server-setting", key:"viewonce", value:"on"|"off", grace,
 // max} in the settings log (srv.voLog, by row id; any signed one counts here, there is no role replay). A
@@ -1549,8 +1558,8 @@ function toMsg(srv, ch, ev) {
   const files = cleanFiles(p.f, ev.pt ?? ch.plain, srv.id);
   const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
   if (!t.trim() && !files.length) return null;
-  const vo = voAt(srv, Number(ev.id));
-  const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
+  const vo = voAt(srv, Number(ev.id)), lat = laterOf(ev.at, p); // (send later)
+  const m = { id: ev.id, at: lat ? new Date(lat).toISOString() : ev.at, lat, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
     exp: msgExp(srv, ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true,
     iss0: !p.re && issueModeAt(srv, ch, Number(ev.id)), // issue mode as of its row: a new top-level message is an open issue
     pre: !!(ev.pt && ch.encAt) }; // sent while the channel was open (before it was encrypted): plain text in the database
@@ -1565,7 +1574,7 @@ function toMsg(srv, ch, ev) {
 function msgExp(srv, ch, ev, vo = null) {
   let x = expField(ev.p.exp);
   const ttl = (chanOf(authAt(srv, Number(ev.id)), ch.id) || {}).ttl || 0;
-  const at = Date.parse(ev.at);
+  const at = Math.max(Date.parse(ev.at) || 0, laterOf(ev.at, ev.p)); // send later: from its time
   if (ttl && at && (!x || at + ttl * 1000 < x)) x = at + ttl * 1000;
   if (vo && at && (!x || at + vo.max * 1000 < x)) x = at + vo.max * 1000;
   return x;
@@ -1702,6 +1711,10 @@ export function buildChannel(srv, ch, events) {
       const m = toMsg(srv, ch, ev);
       if (!m) continue;
       if (expired(m.exp)) { gone.add(m.id); continue; }
+      if (m.lat > nowSrv()) { // send later: not due yet
+        if (m.s !== srv.me) { laterSaw(srv, ch, m, ev.at); continue; } // others': as if it weren't there
+        m.sched = true; // mine: shown with scheduled_for
+      }
       let i = msgs.length;
       while (i > 0 && msgs[i - 1].at > m.at) i--;
       msgs.splice(i, 0, m);
@@ -1763,6 +1776,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
     const r = byId && byId.get(m.re);
     o.reply_to = r && !r.deleted ? { id: m.re, author: r.n, text: snippet(r, 120), ...(r.s === srv.me ? { mine: true } : {}) } : { id: m.re, text: expired(m.rex) ? "(message disappeared)" : "(original not loaded or deleted)" };
   }
+  if (m.sched) o.scheduled_for = new Date(m.lat).toISOString(); // send later: mine, posted already, shown to the others at that time (time is when it shows)
   if (m.exp) o.disappears_at = new Date(m.exp).toISOString(); // a disappearing message: gone for everyone then
   if (m.vo) { // view-once mode: gone once seen; who has seen it (besides the sender)
     o.view_once = true;
@@ -1777,6 +1791,33 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.pre) o.before_encryption = true; // sent while the channel was open: stored as plain text
   if (m.issue) o.issue = m.issue; // issue mode: {status: "open"|"doing"|"done"|"wontfix"|null (not an issue), archived}
   return o;
+}
+
+// send later: messages of others this process has seen held back, so hive_wait_for_messages can hand them out when
+// they are due (srv.later: id -> {room, chId, at, created}); at most 500
+function laterSaw(srv, ch, m, created) {
+  const l = (srv.later ||= new Map());
+  if (!l.has(m.id) && l.size >= 500) l.delete(l.keys().next().value);
+  l.set(m.id, { room: ch.room, chId: ch.id, at: m.lat, created });
+}
+// the held messages in scope that are due now, as they look now (edits applied; cancelled / disappeared ones
+// left out): the rows of their channel from their own row on, through buildChannel
+async function laterDue(ctx, srv, ch, signal) {
+  if (!srv.later || !srv.later.size) return [];
+  const now = nowSrv(), due = [...srv.later].filter(([, x]) => x.at <= now && (!ch || x.room === ch.room));
+  const out = [];
+  for (const [id, x] of due) {
+    srv.later.delete(id);
+    const c = srv.channels.get(x.chId);
+    if (!c || channelAi(srv, c) === "none") continue;
+    const rows = await rest(ctx, `room=eq.${c.room}&${ROW}&created_at=gte.${ts(x.created)}&order=created_at.asc,id.asc&limit=1000`, { signal });
+    const evs = [];
+    for (const r of rows) { const ev = await decodeRow(srv, c, r); if (ev && !ev.locked) evs.push(ev); }
+    const b = buildChannel(srv, c, (await gateEvents(srv, evs)).sort((a, b2) => (a.at < b2.at ? -1 : a.at > b2.at ? 1 : Number(a.id) - Number(b2.id))));
+    const m = b.byId.get(id);
+    if (m && !m.deleted && Number(m.id) > (c.clearTo || 0)) out.push({ m, c, byId: b.byId });
+  }
+  return out;
 }
 
 // newest rows backwards until enough messages (older than `before`) are in, or maxRows
@@ -1821,6 +1862,7 @@ async function fetchMessage(ctx, srv, ch, id, signal) {
   }
   const m = toMsg(srv, ch, ev);
   if (!m) fail(`Message ${id} in #${ch.name} is empty.`);
+  if (m.lat > nowSrv() && m.s !== srv.me) fail(`No message ${id} in #${ch.name}.`); // send later: not there yet for anyone but its sender
   if (expired(m.exp)) fail(`Message ${id} in #${ch.name} has disappeared (it was a disappearing message).`);
   if (Number(m.id) <= (ch.clearTo || 0)) fail(`Message ${id} in #${ch.name} is gone: a moderator cleared the channel.`);
   return m;
@@ -2245,7 +2287,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2278,12 +2320,13 @@ const TOOLS = [
   },
   {
     name: "hive_send", title: "Send message",
-    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (a longer text without it is refused, since every app would cut it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
+    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Optionally send it later (send_at). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (a longer text without it is refused, since every app would cut it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
     inputSchema: {
       type: "object",
       properties: {
         server: SERVER, channel: CHANNEL, text: { type: "string", minLength: 1, maxLength: LONG_MAX, description: "The message text." }, reply_to: { ...MSG_ID, description: "Optional: id of the message this replies to." },
         disappear_after_seconds: { type: "integer", minimum: PER_MSG_MIN, maximum: PER_MSG_MAX, description: "Optional: the message disappears for everyone after this many seconds (60 to 604800 = 7 days), and is deleted from the database." },
+        send_at: { type: "string", description: "Optional: send later. An ISO time (e.g. 2026-11-20T09:00:00+01:00), 1 minute to 30 days from now. The message is stored now and shows for everyone at that time, nobody has to be online then; until then hive_read shows it to you with scheduled_for, and hive_delete cancels it. Disappearing timers count from that time. Not in servers with view-once mode." },
       },
       required: ["channel", "text"], additionalProperties: false,
     },
@@ -2305,17 +2348,29 @@ const TOOLS = [
         if (!Number.isFinite(after) || after < PER_MSG_MIN || after > PER_MSG_MAX) fail(`disappear_after_seconds must be ${PER_MSG_MIN} to ${PER_MSG_MAX} (7 days).`);
       }
       const payload = { k: "msg", t: text };
+      if (a.send_at != null && a.send_at !== "") { // send later
+        const at = Date.parse(String(a.send_at));
+        if (!Number.isFinite(at)) fail(`send_at must be an ISO time like 2026-11-20T09:00:00+01:00.`);
+        const left = at - nowSrv(); // the database's clock
+        if (left < LATER_MIN - 2000) fail(`send_at must be at least a minute from now (now is ${new Date(nowSrv()).toISOString()}).`);
+        if (left > LATER_MAX) fail("send_at must be at most 30 days from now.");
+        if (voNow(srv)) fail("Send later is off in this server: view-once mode is on.");
+        payload.at = Math.round(at);
+      }
       if (a.reply_to != null && a.reply_to !== "") {
         const orig = await fetchMessage(ctx, srv, ch, a.reply_to, signal);
         payload.re = orig.id;
         if (orig.exp) payload.rex = orig.exp; // the app's "replying to" line can say it disappeared
       }
       const vo = voNow(srv); // view-once mode: gone once seen, at the latest after its fallback time
-      const exps = [after && nowSrv() + after * 1000, ch.ttl && nowSrv() + ch.ttl * 1000, vo && nowSrv() + vo.max * 1000].filter(Boolean);
+      const base = payload.at || nowSrv(); // send later: timers count from its time
+      const exps = [after && base + after * 1000, ch.ttl && base + ch.ttl * 1000, vo && base + vo.max * 1000].filter(Boolean);
       if (exps.length) payload.exp = Math.round(Math.min(...exps));
+      if (payload.at && payload.exp > nowSrv() + LATER_MAX) fail(`With a disappearing timer of ${Math.round((payload.exp - payload.at) / 3600e3)} h it would be deleted more than 30 days from now, which the database doesn't take. Pick an earlier send_at.`);
       const row = await insert(ctx, srv, ch, payload, signal);
       botSentNote(srv, ch); // (bot settings: its rate)
       const out = { sent: true, id: String(row.id), time: row.created_at, server: label(srv), channel: "#" + ch.name, as: ctx.name };
+      if (payload.at) out.scheduled_for = new Date(payload.at).toISOString(); // send later: shown to everyone then
       if (vo) out.view_once = `View-once mode is on: it disappears ${vo.grace} s after everyone has seen it (at the latest at disappears_at).`;
       if (payload.exp) {
         out.disappears_at = new Date(payload.exp).toISOString();
@@ -2410,7 +2465,7 @@ const TOOLS = [
   },
   {
     name: "hive_wait_for_messages", title: "Wait for new messages",
-    description: "Wait (long-poll) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first). Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything.",
+    description: "Wait (long-poll) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first). Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything. A message someone scheduled (send later) comes when it is due, if this MCP server saw it posted (here or in hive_read); hive_read always has it from then on.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2458,11 +2513,13 @@ const TOOLS = [
           if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
           const m = toMsg(srv, c, ev);
           if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
+          if (m.lat > nowSrv()) { laterSaw(srv, c, m, ev.at); continue; } // send later: handed out when it's due (laterDue)
           if (issueOn(srv, c)) m.issue = { status: m.iss0 ? "open" : null, archived: false }; // issue mode: just posted, nothing changed it yet
           let byId = null;
           if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
           got.push({ m, c, byId });
         }
+        for (const x of await laterDue(ctx, srv, ch, signal)) if (x.m.s !== srv.me && !expired(x.m.exp)) got.push(x); // send later: due now
         // view-once: what it returns counts as seen (a seen row per channel)
         for (const c of new Set(got.map((x) => x.c))) await markSeen(ctx, srv, c, got.filter((x) => x.c === c).map((x) => x.m), signal);
         const out = got.map(({ m, c, byId }) => fmtMsg(srv, m, { byId, channel: c }));

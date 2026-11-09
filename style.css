@@ -2326,3 +2326,29 @@ html.reduce-motion .iss-ghost { rotate: none; }
   .iss-board.one { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 680px) { .iss-view-btn { padding: 2px 7px; } }
+
+/* ---------- send later (scheduled messages) ---------- */
+.later-btn { display: inline-flex; align-items: center; gap: 2px; }
+.later-btn .later-ico { font-size: 15px; line-height: 1; filter: grayscale(1); opacity: .85; }
+.later-btn.on .later-ico, .later-btn:hover .later-ico { filter: none; opacity: 1; }
+.later-btn .later-at { font-size: 11px; font-weight: 600; }
+.later-btn .later-at:empty { display: none; }
+.later-btn.on { color: var(--link); background: var(--accent-soft); }
+.input-box.later { border-color: var(--link); }
+.later-bar { padding: 2px 16px 4px; font-size: 12px; }
+.later-bar[hidden] { display: none; }
+.later-bar .link-btn { font-size: 12px; font-weight: 600; color: var(--link); }
+.cf-dlg .later-label { display: grid; gap: 4px; margin-bottom: 6px; font-size: 13px; }
+.cf-dlg input.later-input { width: 100%; }
+.cf-dlg p.later-tz, .cf-dlg p.later-when { font-size: 12px; margin: 0 0 6px; }
+.cf-dlg p.later-err { color: var(--bad); font-size: 13px; margin: 0 0 8px; }
+.cf-dlg p.later-err[hidden] { display: none; }
+dialog.later-dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.later-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.later-item { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: grid; gap: 4px; min-width: 0; }
+.later-time { font-size: 13px; font-weight: 600; }
+.later-text { font-size: 14px; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 6em; overflow: hidden; }
+.later-acts { gap: 6px; flex-wrap: wrap; }
+.later-acts button { padding: 4px 10px; font-size: 13px; }
+.later-empty { padding: 8px 0; }
+@media (max-width: 900px) { .later-btn .later-at { display: none; } } /* the box needs the room; the button's colour says it's on */
