@@ -597,7 +597,9 @@ function supabaseConn(serverId, me, h, pid = null) {
     track(iv, ct) { tracked = { iv, ct }; if (live) ch.track(tracked).catch(() => {}); },
     untrack() { const was = tracked; tracked = null; if (was && live) ch.untrack().catch(() => {}); },
     typing(iv, ct) { if (live) ch.send({ type: "broadcast", event: "typing", payload: { iv, ct } }).catch(() => {}); },
-    ack(iv, ct) { if (live) ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); },
+    // false: the channel isn't joined (the socket is down or rejoining), nothing went out; acks lost like this are
+    // sent again when it's back (connStatus → seenReack)
+    ack(iv, ct) { if (!live) return false; ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); return true; },
     async upload(path, bytes, type) {
       const { error } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type, upsert: false });
       if (error) throw error;
@@ -704,7 +706,7 @@ function demoConn(serverId, me, h, pid = null) {
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
-    ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); },
+    ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); return true; },
     // small files (profile pictures, server icons) also go to localStorage, so every demo tab and
     // server finds them after a reload; bigger ones only live in the open tabs
     async upload(path, bytes) {
@@ -2183,7 +2185,7 @@ async function addServer(secret, cachedName, at = Date.now(), opts = {}) {
     presence: (list) => onPresence(s, list),
     typing: (p) => onTyping(s, p),
     ack: (p) => onAck(s, p),
-    status: (st) => { s.status = st; if (st === "SUBSCRIBED") { catchUp(s); catchUpThreads(s); if (s.ready) askAcks(s); } renderStatus(); }, // askAcks: what I missed while the socket was down
+    status: (st) => connStatus(s, st),
   };
   s.conn = DEMO ? demoConn(s.id, me, handlers, s.pid) : supabaseConn(s.id, me, handlers, s.pid);
   // every post goes through postRow: straight in for a legacy server, through hive_post once protected
@@ -8321,6 +8323,7 @@ function renderLog({ keep = false } = {}) {
   }
   while (ni < notes.length) appendTtlNote(s, log, notes[ni++]);
   seenDraw(s, box, log, false); // who has read how far
+  readSoon(); // and what I can see now counts as read
   issueHead(s, c); // the filter's counts, the archived list (issue mode)
   if (!keep || atBottom) log.scrollTop = log.scrollHeight;
   else log.scrollTop = prevTop;
@@ -10766,6 +10769,7 @@ function renderThread({ keep = false } = {}) {
   } else log.append(threadIntro(s, t, c));
   for (const m of t.box.rows) appendMessage(s, t.box, m, log);
   seenDraw(s, t.box, log, false);
+  readSoon();
   if (!keep || atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
 }
 function threadIntro(s, t, c) {
@@ -11163,15 +11167,38 @@ function refreshDelivery() {
 }
 
 // ---- acks
-// at: when I read it (a read ack carries the times in `ts`, next to `ids`; seen heads show them)
+// Debug log for receipts and seen heads, on a real device: localStorage["hive-debug-receipts"] = "1" in the console
+// (no reload needed; "0" or removing it turns it off). Logs what was read and why (focused or on screen long
+// enough), what went out (or was dropped while the socket was down), what came in, and the socket's state.
+function rxDebug() { try { return localStorage.getItem("hive-debug-receipts") === "1"; } catch { return false; } }
+function rxLog(s, ...a) {
+  if (!rxDebug()) return;
+  const show = (x) => (Array.isArray(x) ? "[" + x.slice(0, 20).join(", ") + (x.length > 20 ? ", … " + x.length : "") + "]" : x);
+  console.log("[receipts]", new Date().toISOString().slice(11, 23), s ? (s.name || s.id.slice(0, 8)) : "", ...a.map(show));
+}
+// the realtime channel's state. Back (SUBSCRIBED): rows I missed (catchUp), acks others sent while I was away
+// (askAcks), and my own receipts once more (seenReack): acks sent while the channel wasn't joined, or into a
+// half-dead socket before its heartbeat noticed, went nowhere, and readSent keeps a read message from being
+// acked a second time on its own, so without this the other side's head stayed where it was
+function connStatus(s, st) {
+  s.status = st;
+  rxLog(s, "socket", st);
+  if (st === "SUBSCRIBED") { catchUp(s); catchUpThreads(s); if (s.ready) { askAcks(s); seenReack(s, 1000, 300); } }
+  renderStatus();
+}
+// at: when I read it (a read ack carries the times in `ts`, next to `ids`; seen heads show them).
+// Read acks go out after ACK_READ_MS (heads should move within about 2 s of the message showing), delivered ones
+// are batched for ACK_DLV_MS; one broadcast per kind per batch, never more than a few a second.
+const ACK_READ_MS = 500, ACK_DLV_MS = 1500;
 function queueAck(s, id, kind, at = Date.now()) {
   if (!s.conn || !s.conn.ack) return;
   if (kind === "read" && receiptsMode(s) !== "read") return; // privacy: no read acks unless the server is set to it
   let q = ackQ.get(s.id);
-  if (!q) { q = { delivered: new Set(), read: new Set(), at: new Map(), timer: 0 }; ackQ.set(s.id, q); }
+  if (!q) { q = { delivered: new Set(), read: new Set(), at: new Map(), timer: 0, due: 0 }; ackQ.set(s.id, q); }
   q[kind].add(String(id));
   if (kind === "read") q.at.set(String(id), at);
-  if (!q.timer) q.timer = setTimeout(() => flushAcks(s), 1500);
+  const due = Date.now() + (kind === "read" ? ACK_READ_MS : ACK_DLV_MS);
+  if (!q.timer || q.due > due) { clearTimeout(q.timer); q.due = due; q.timer = setTimeout(() => flushAcks(s), due - Date.now()); }
 }
 async function flushAcks(s) {
   const q = ackQ.get(s.id);
@@ -11183,7 +11210,9 @@ async function flushAcks(s) {
     for (let i = 0; i < all.length; i += 200) try {
       const ids = all.slice(i, i + 200);
       const sl = await sealLive(s, "ack:" + s.id, { k, s: s.me, n: S.name || "someone", ids, ...(k === "read" ? { ts: ids.map((id) => q.at.get(id) || 0) } : {}) });
-      if (sl) s.conn.ack(sl.iv, sl.ct);
+      if (!sl) { rxLog(s, "ack not sent: no current key", k, ids); continue; }
+      const out = s.conn.ack(sl.iv, sl.ct) !== false;
+      rxLog(s, out ? "ack sent" : "ack DROPPED (socket not joined; sent again when it's back)", k, ids);
     } catch (e) { console.error(e); }
   }
 }
@@ -11233,8 +11262,9 @@ function askAcksIfWaiting() {
 }
 async function onAck(s, p) {
   let a;
-  try { a = await unsealLive(s, "ack:" + s.id, p.iv, p.ct); } catch { return; }
+  try { a = await unsealLive(s, "ack:" + s.id, p.iv, p.ct); } catch (e) { rxLog(s, "ack ignored:", e && e.message); return; }
   if (!a || typeof a.s !== "string" || a.s === s.me) return;
+  rxLog(s, "ack in", a.k, "from", clean(a.n, 30), a.ids || "");
   if (a.k === "want") { seenReack(s, 3000); return; } // someone missed acks: how far I've got, again
   if (!Array.isArray(a.ids)) return;
   const read = a.k === "read";
@@ -11250,14 +11280,24 @@ async function onAck(s, p) {
   while (receipts.size > 5000) receipts.delete(receipts.keys().next().value);
   refreshDelivery();
 }
-// Read acks ("read" servers only): messages from others that are on screen in a visible, focused tab.
-// The same scan marks view-once messages as seen (voSeenQueue: a durable, signed "seen" row per batch).
+// Read acks ("read" servers only): messages from others that are on screen in a visible tab. Focused: at once.
+// Visible but not focused (another window has the keyboard, a second monitor; a minimised or fully covered
+// window is "hidden" and never counts): once the message has been on screen READ_DWELL ms without a break, the
+// way Messenger and Instagram count what's on screen. A message below the fold or scrolled past never counts.
+// The same scan marks view-once messages as seen (voSeenQueue: a durable, signed "seen" row per batch), and that
+// keeps the stricter rule: only in a focused window (the seen row starts the message's countdown and can't be
+// taken back); a view-once message gets no read ack before that either, so its head and its "seen by" line agree.
+const READ_DWELL = 2000;
+const RX = { dwell: new Map(), dwellT: 0, soonT: 0, told: 0 }; // dwell: message id -> since when it's on screen, unfocused
 function scanReads() {
-  if (document.hidden || !document.hasFocus()) return;
+  if (document.hidden) { RX.dwell.clear(); return; }
+  const focused = document.hasFocus(), now = Date.now();
   const s = cur();
   if (!s) return;
-  const rm = receiptsMode(s) === "read", vo = voEver(s); // vo: messages sent while the mode was on may be here
-  if (!rm && !vo) return;
+  const rm = receiptsMode(s) === "read", vo = focused && voEver(s); // vo: messages sent while the mode was on may be here
+  if (!rm && !vo) { RX.dwell.clear(); return; }
+  const still = new Map(), got = [];
+  let wait = Infinity;
   const scan = (log, box, chId, t) => {
     const r = log.getBoundingClientRect();
     if (log.hidden || !r.height) return;
@@ -11267,21 +11307,35 @@ function scanReads() {
       const m = box.byId.get(el.dataset.id);
       if (!m || m.local || m.s === s.me) continue;
       if (vo && m.vo && !voSeenBy(box, m.id, s.me)) voSeenQueue(s, box, m, chId, t);
-      if (!rm || readSent.has(m.id)) continue;
+      if (!rm || readSent.has(m.id) || (m.vo && !focused)) continue;
+      if (!focused) {
+        const since = RX.dwell.get(m.id) || now;
+        still.set(m.id, since);
+        if (now - since < READ_DWELL) { wait = Math.min(wait, since + READ_DWELL - now); continue; }
+      }
       readSent.add(m.id);
       queueAck(s, m.id, "read");
       seenNote(s, t ? "t:" + t.id : chId, s.me, m.id, Date.now(), ""); // how far I've read: sent again when someone comes online
+      got.push(m.id);
     }
   };
   const t = curThread();
   const paneOpen = t && T.s === s && !$("threadPane").hidden;
   if (s.current && !(paneOpen && phoneLayout())) scan($("log"), boxFor(s, s.current), s.current, null); // on a phone the panel covers the chat
   if (paneOpen) scan($("threadLog"), t.box, t.chId, t);
+  RX.dwell = still; // only what stayed on screen keeps its time
+  if (wait < Infinity) { clearTimeout(RX.dwellT); RX.dwellT = setTimeout(scanReads, wait + 30); }
+  if (got.length) rxLog(s, "read", got, focused ? "(focused)" : "(visible, not focused, on screen " + READ_DWELL / 1000 + " s)");
+  else if (still.size && !RX.told) rxLog(s, "on screen, not focused: counts as read after", READ_DWELL, "ms", [...still.keys()]);
+  RX.told = still.size;
   if (readSent.size > 10000) readSent.clear();
 }
+// a message was just drawn: look for what's on screen now, not at the next 2 s tick
+function readSoon() { clearTimeout(RX.soonT); RX.soonT = setTimeout(scanReads, 150); }
 function wireReceipts() {
   let timer = 0;
   const soon = () => { clearTimeout(timer); timer = setTimeout(scanReads, 400); };
+  window.addEventListener("blur", soon); // focused → not focused: what's on screen starts its dwell
   $("log").addEventListener("scroll", soon, { passive: true });
   $("threadLog").addEventListener("scroll", soon, { passive: true });
   window.addEventListener("focus", soon);
@@ -11506,14 +11560,15 @@ function seenDraw(s, box, log, anim) {
 }
 // after one message was added to a log: the heads may move (someone's own message, the last-message rule)
 function seenSoon() {
+  readSoon();
   if (SEEN.timer) return;
   SEEN.timer = setTimeout(() => { SEEN.timer = 0; refreshDelivery(); }, 50);
 }
 // someone came online (or asked, see askAcks): send again what I've received (delivered acks for the newest
 // message per person in each channel/thread I have) and, in "read" servers, my latest read message per
 // channel/thread with when I read it, so their app knows how far I've got. At most every `gap` ms per server
-// (10 s; 3 s when asked), after a short random wait.
-function seenReack(s, gap = 10000) {
+// (10 s; 3 s when asked), after a short random wait (`wait` ms: my own reconnect isn't a crowd, so it goes sooner).
+function seenReack(s, gap = 10000, wait = 500 + Math.random() * 2500) {
   if (Date.now() - (SEEN.reack.get(s.id) || 0) < gap) return;
   SEEN.reack.set(s.id, Date.now());
   setTimeout(() => {
@@ -11522,13 +11577,13 @@ function seenReack(s, gap = 10000) {
     if (s.thr) for (const t of s.thr.byId.values()) if (t.box && t.box.rows.length) ackLoaded(s, t.box, t.chId);
     if (receiptsMode(s) !== "read") return;
     for (const b of Object.values(seenStore(s))) { const e = b[s.me]; if (Array.isArray(e)) queueAck(s, e[0], "read", Number(e[1]) || Date.now()); }
-  }, 500 + Math.random() * 2500);
+  }, wait);
 }
 
 // demo mode only: a handle for poking at the state from the console / tests
 if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, sendMeta, canon, openServerSettings, enqueue, handleRow, seal, rawMeta, legacyServer };
 if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
-if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, SEEN, seenPlaces, seenStore, seenReack, deliveryOf, askAcks, ackLoaded };
+if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, connStatus, RX, SEEN, seenPlaces, seenStore, seenReack, deliveryOf, askAcks, ackLoaded };
 // demo only: protected servers, for tests (demoInsert: a direct insert with the public key, past the gate)
 if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, copyInvite, openInviteDialog, invTerms, catchUp, readMeta, makeWraps, unwrapFrom, skidOf, epochKey, hasKey };
 
