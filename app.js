@@ -21539,7 +21539,7 @@ function plCard(id, rec) {
   }
   if (rec) btns.append(usBtn("Permissions…", () => plPermsFlow(id)));
   if (rec && rec.src === "url") { const u = usBtn("Check for update", null); u.onclick = () => withFeedback(u, () => plCheckUpdate(id), { busy: "Checking…", fail: "Couldn't check" }); btns.append(u); }
-  if (rec) btns.append(usBtn(rec.src === "builtin" ? "Reset" : "Remove", () => plRemove(id)));
+  if (rec) btns.append(usBtn("Remove", () => plRemove(id)));
   if (stopped && rec && rec.on) btns.append(usBtn("Start again", () => { PL.stopped.delete(id); plStart(id); usRefresh(); }));
   return mkEl("div", { class: "us-card pl-card", "data-pl": id },
     mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(!rec || rec.src === "builtin" ? plRegEntry(id) : null, "sm"), mkEl("b", { text: man.name }), ...pills), sw),
@@ -22047,6 +22047,8 @@ function plgCard(e, srv, redraw, closeGallery) {
       row.append(act("Turn off", "", "Turning off…", () => plSetOn(e.id, false), `Turn off ${e.name} for me`));
     }
     if (upd) row.append(act(`Update to ${e.version}`, rec && rec.on ? "primary" : "", "Updating…", async () => { const r = await plgUpdate(e.id); if (/^No update|^Not/.test(r)) throw new Error(r); }));
+    // installed (on or off): remove it from this device (stops it, deletes its permissions and data; asks first)
+    if (rec) row.append(act("Remove", "ghost danger-text", "Removing…", () => plRemove(e.id), `Remove ${e.name} from this device`));
     acts.append(row);
   }
   if (forSrv && srv && (may || (se && se.on))) {
