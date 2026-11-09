@@ -56,17 +56,22 @@ invite QR codes (`qr.js`, `window.HiveQR`), identity handover (`acct: <username>
   (add every new per-account / per-server localStorage key there), `resetRecheck`, partial resets would go in
   `resetGroups(scope)`. MCP/claude-channel drop their servers (`resetEpoch`, `resetNotice` in `~/.hive-mcp.json`).
   Demo: `hiveReset.demoReset(note)`, `.demoMissing()`, `.demoUnset()`. README "Reset".
+  - Report: [docs/reports/2026-11-06-reset.md](docs/reports/2026-11-06-reset.md)
 - **Disappearing messages**: channel timer `{k:"channel-settings", id, ttl}`, ⏱ / `/disappear`, `exp` in the signed
   payload, `outExp`/`rex`, `rowExp`, `expTrack`/`expPurge`, `withExpiry`, `hive_post2`, `hive_sweep()` every 10 min
   (`hive-sweep-at`). Demo flag `hive-demo-nodis`, handle `window.hiveDis`. README "Disappearing messages".
+  - Report: [docs/reports/2026-11-06-disappear.md](docs/reports/2026-11-06-disappear.md)
 - **Channel settings**: private channels (View channel = bit 16, minimum role, own keys in protected servers),
   slowmode for threads + exempt roles, forum and media channels, channel options, clone, channel invites, Channel info
   panel and pinned guidelines. README Features.
+  - Report: [docs/reports/2026-11-06-channels.md](docs/reports/2026-11-06-channels.md)
 - **View-once mode**: `{k:"server-setting", key:"viewonce", value, grace, max}`, seen rows `{k:"seen", ids ≤ 200, exp}`,
   `voAt`/`s.voLog`/`voNeed`, receipts forced to read, `hive-vo-note` (in RESET_WIPE), demo flag `hive-demo-novo`,
   handle `window.hiveVo`. MCP reading counts as seen. README "View-once mode".
+  - Report: [docs/reports/2026-11-06-seenmode.md](docs/reports/2026-11-06-seenmode.md)
 - **Save feedback** on every save button (`withFeedback`, busy → "✓ Saved" / readable error), **sticky Save bar**
   (its shadow only while there's more to scroll, `451efac`), **right-click member → Roles ▸** tick boxes.
+  - Report: [docs/reports/2026-11-06-fb2.md](docs/reports/2026-11-06-fb2.md)
 - **Friends, DMs, group DMs** (`8046414`): a DM is a hidden server `s.dm = {kind, uid?, ch?, gate?}`; 1-on-1 secret
   HKDF(ECDH(my ek, their ek), "hive/dm/v1|uidLo|uidHi"), channel via `dmChannel`, gate `dmRegister` → `s.preProt`.
   Groups ≤ 10 (`groupCreate`, kick + `rotateKey`, `dmGovChanged` re-keys after a leave after 0.4–3.4 s). Inbox room
@@ -74,23 +79,30 @@ invite QR codes (`qr.js`, `window.HiveQR`), identity handover (`acct: <username>
   `hive-social` (account key `social`), prefs `dmFrom`/`frFrom`, card cache `hive-dir-pub`. Demo flag
   `hive-demo-nofriends`, handle `window.hiveDm`. Directory misses return null so they count toward the rate limit.
   README "Friends and direct messages".
+  - Report: [docs/reports/2026-11-06-dms.md](docs/reports/2026-11-06-dms.md)
 - **Blocking in the database**: `dmDbBlock(peer, on)` with random tokens `peer.bt {o,w,m,k}` (synced, kept before the
   call), `hive_server_set_tokens`; fallback set_owner + rotate. Blocked side: `peer.bb/ub`, `bbE`, `dmRefused`,
   banner `#dmBlockBanner` stays, popup once per block (the "every load" variant was reverted, `c11dffe`),
   `dmGateRow`. Demo flag `hive-demo-noblock`. Unread counts skip blocked/closed/left DMs (`eb2b7c5`).
+  - Report: [docs/reports/2026-11-06-dms.md](docs/reports/2026-11-06-dms.md)
 - **DM bubbles** on the rail (`dmBubbles`, `DMB_MAX` = 5, `dmBubbleMenu`) and **emoji `:name:` on hover**
   (`emojiHover`, `emojiCodeOf`, `<span class="emo">`).
+  - Report: [docs/reports/2026-11-06-dmbubbles.md](docs/reports/2026-11-06-dmbubbles.md)
 - **Seen heads** (Messenger style) instead of "Read by": `seenAck`, `seenPlaces` → `seenDraw`, positions in
   `hive-seen-<server id>` (in RESET_WIPE), read acks carry `ts`, `seenReack` on presence join. README "Message receipts".
+  - Report: [docs/reports/2026-11-06-seenheads.md](docs/reports/2026-11-06-seenheads.md)
 - **Receipts from the rows** (`15ac8cc`): `ackLoaded`/`dlvLatest`, `{k:"want", s}` after reconnects (`askAcks`),
   `msg.rxBy`, `box.fxBy`; reactions/replies/later rows count as delivered/seen.
+  - Report: [docs/reports/2026-11-06-rxseen.md](docs/reports/2026-11-06-rxseen.md)
 - **Clear a channel**: `{k:"channel-clear", id, upto}`, `clearWhy`, `clearApply` (`g.clears`, `g.clearLog`),
   `clearPurge`, `hive_channel_clear`. Demo flag `hive-demo-noclear`, handle `window.hiveClear`. README "Clearing a channel".
+  - Report: [docs/reports/2026-11-06-purge.md](docs/reports/2026-11-06-purge.md)
 - **New servers are always protected** (`9666889`); the tick box only shows with
   `localStorage["hive-allow-unprotected"] = "1"` (console, by hand).
 - **Chat box settings** (`4c29b2c`): `prefs.chat` (`CHAT_DEF`/`normChat`), greentext `gt: true` (`gtMark`, `gtOf`,
   `--greentext`), preview before sending per server `chat.pv` (`sendCheck` → `sendCheckDialog`, `cbErr`), chips
   `#pvChip`/`#tPvChip`. `applySynced` keeps this device's `chat`/`dmFrom`/`frFrom` (`NEWER_PREFS`). README "Chat box settings".
+  - Report: [docs/reports/2026-11-06-chatbox.md](docs/reports/2026-11-06-chatbox.md)
 - **claude-channel** shows plaintext rows of protected servers as unverified instead of dropping them (`3c741f6`).
 
 **Home PC, 6 Nov** (on top of `4c29b2c`, live as `498d45d`; `node mcp/test.mjs --offline` 147/147):
@@ -155,6 +167,7 @@ synced data.
 - Not tested: a real API call with a real key (the browser-access header / CORS against the live API), OpenRouter,
   real audio/video playback with sound, another person (bob) previewing (same `fileBytes` path as images), real
   Supabase, Safari/Firefox PDF viewers, touch.
+- Report: [docs/reports/2026-11-09-embedsai.md](docs/reports/2026-11-09-embedsai.md)
 
 ### 9 Nov, work PC: issue mode (merged from `issues`)
 
@@ -181,6 +194,7 @@ the behaviour; the code is the "issue mode" section of app.js (before "Hive rese
 - Not tested: threads under an archived issue (no code path touched, reachable from the 🧵 list), a real Supabase,
   older Hive next to a new one (it shows statuses as nothing and archived issues normally), a visual check at full
   size (the browser pane was too small), keyboard-only use of the bar.
+- Report: [docs/reports/2026-11-09-issues.md](docs/reports/2026-11-09-issues.md)
 
 ### 9 Nov: UI icons (branch `uiicons`, not merged, not pushed)
 
@@ -225,6 +239,7 @@ changeable too. Code: the "UI icons" section of app.js (right after `emojify`), 
   Unicode, iOS and Twemoji), light/dark/high contrast, 390 px phone; button sizes identical in both looks; setting survives a
   reload; synced prefs without `icons` keep this device's. `node mcp/test.mjs --offline` 156/156. Also issue mode and the thread panel after the merge.
   Not tested: real Supabase sync between two devices, Safari/iOS rendering, the GIF picker and voice recorder by eye.
+- Report: [docs/reports/2026-11-09-uiicons.md](docs/reports/2026-11-09-uiicons.md)
 
 ### 9 Nov: plugins (branch `plugins`, not merged, not pushed)
 
@@ -255,6 +270,7 @@ injection". Everything is in [PLUGINS.md](PLUGINS.md) (API v1, permissions, thre
 - **Not tested:** a real Document PiP window (the browser pane has `documentPictureInPicture` but
   `requestWindow` fails with "no window"), so the PiP window's own CSP, styles and confirm bar are untested; Firefox
   and Safari; touch dragging of the panel; a real system notification from a plugin; a real jsDelivr install.
+- Report: [docs/reports/2026-11-09-plugins.md](docs/reports/2026-11-09-plugins.md)
 
 ### 9 Nov, work PC: MCP server in protected servers, issue tools (branch `mcpprot`, merged with main, not pushed)
 
@@ -285,6 +301,7 @@ The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring ap
   (the backslashes were eaten when it was registered from Git Bash), so node exits with MODULE_NOT_FOUND. Fix (Ivo):
   `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
   Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
+- Report: [docs/reports/2026-11-09-mcpprot.md](docs/reports/2026-11-09-mcpprot.md)
 
 ### 9 Nov: member list tabs (merged from `memtabs`)
 
@@ -306,6 +323,7 @@ Ivo: two tabs on the member list, "people who can see the channel" and "everyone
   a tab, right-click menu from the Others tab, keyboard, dark / high contrast, Emoji icon look, 375 px drawer.
   `mcp/test.mjs --offline` 213 passed. Not tested: roles with hoisting inside the tabs, minimum role, a channel rename
   while open (the tab label updates on the next member redraw), group DMs by eye, Safari/Firefox.
+- Report: [docs/reports/2026-11-09-memtabs.md](docs/reports/2026-11-09-memtabs.md)
 
 ### 9 Nov: server plugins (branch `srvplugins`, from main c7715fd, not merged, not pushed)
 
@@ -347,6 +365,7 @@ better); then "the user should download the least, ideally plugins run on the se
   PiP window from a server plugin (no server plugin uses ui:pip yet), real Supabase, two devices of one account
   (choices are per device, not synced), Firefox/Safari, an older Hive next to this one (it applies the event
   under Manage server and ignores it).
+- Report: [docs/reports/2026-11-09-srvplugins.md](docs/reports/2026-11-09-srvplugins.md)
 
 ### 9 Nov, home PC: Claude bot on the API, abuse guard, Jev gate, forget; runs 24/7
 
@@ -375,6 +394,7 @@ sections 11 to 13 (fake fetch, no network); 166 bot tests and 250 MCP tests pass
   "DeepSeek" in "Imkershop REBORN!!!", joined 9 Nov), key `~/.hive-bot-deepseek-key.txt`, state
   `~/.hive-bot-deepseek.state.json`. 24/7: task "Hive DeepSeek bot" -> `%LOCALAPPDATA%\hive-bot\run-deepseek.cmd`,
   log `deepseek.log` (Ivo creates the task himself; Claude Code's permission check blocks making scheduled tasks).
+- Report: [docs/reports/2026-11-09-main.md](docs/reports/2026-11-09-main.md)
 
 ### 9 Nov, work PC: Claude bot (branch `claudebot`, not merged, not pushed)
 
@@ -407,6 +427,7 @@ user side; the facts for the next session:
 - Tests: `node tools/claude-bot.test.mjs` (offline, fake Hive layer + fake CLI script; triggers, modes, limits,
   prompt quoting, splitting, flags/env, unsafe-output refusal, loops, kill switch, `--init` in a temp HOME): 118/118;
   `node mcp/test.mjs --offline` 213/213 after merging main (memtabs, srvplugins).
+- Report: [docs/reports/2026-11-09-claudebot.md](docs/reports/2026-11-09-claudebot.md)
 
 ### 9 Nov, work PC: invite dialog (merged from `invitedlg`)
 
@@ -425,6 +446,7 @@ user side; the facts for the next session:
 - Tested in demo (alice/bob/carol): each option, custom values and their errors, join through the link, 1-use invite
   used up, channel invite opens #news, revoke, expiry (demo DB `expires_at` set to the past), list wording, phone width,
   dark theme, emoji icons, no-permission view (in memory). Not tested: real Supabase, Share on a phone, Safari/Firefox.
+- Report: [docs/reports/2026-11-09-invitedlg.md](docs/reports/2026-11-09-invitedlg.md)
 
 ### 9 Nov, work PC: AI modes, BOT tags, AI helper per channel (branch `aimodes`, not merged, not pushed)
 
@@ -470,6 +492,7 @@ mcp/README "AI modes". Code: the "AI modes" section of app.js (before "profiles"
   `/ai` with the helper off → note, ✨ dialog in a user-only channel without the context box, with it in AI + users.
 - Not tested: an unprotected server's AI tab and create dialog by eye, the DM ⋯ helper toggle, phone width, threads'
   banner by eye, "Remove bot tag" end to end (key back to the person), an older Hive next to this one, real Supabase.
+- Report: [docs/reports/2026-11-09-aimodes.md](docs/reports/2026-11-09-aimodes.md)
 
 ### 9 Nov, work PC: Add to / Remove from #channel (merged from `chanadd`)
 
@@ -492,6 +515,7 @@ he couldn't find "+ Add a role or member…").
   the channel: disabled with the Access tab link. Non-admin bob: no buttons or items. Reload, 375 px drawer (button
   always shown on touch), Emoji icon look. `node mcp/test.mjs --offline` 227/227.
 - Not tested: real Supabase, keyboard-only use of the row button by eye, dark / high contrast by eye, an older Hive.
+- Report: [docs/reports/2026-11-09-chanadd.md](docs/reports/2026-11-09-chanadd.md)
 
 ### 9 Nov, work PC: seen heads that move (branch `seenfix`, from main d849c7a, not merged, not pushed)
 
@@ -526,6 +550,7 @@ protected server, whose #general is user only with its own key now). Measured be
   back 1.6–2.1 s; view-once unfocused 5 s: no seen row, no head; focused: both. `node mcp/test.mjs --offline` 227/227.
 - Not tested: real Supabase (a real dropped/half-dead socket, the heartbeat's timing), phones, Safari/Firefox, a real
   second monitor (Chrome on Windows marks a fully covered window hidden; a partly covered one counts as on screen).
+- Report: [docs/reports/2026-11-09-seenfix.md](docs/reports/2026-11-09-seenfix.md)
 
 ### 9 Nov, work PC: /roll with a dice animation, plugin commands, Minecraft-style slash hints (merged from `dicecmds`)
 
@@ -579,6 +604,7 @@ README (feature list), PLUGINS.md ("Commands", "Dice messages", tests).
 - Not tested: the thread panel's message box (same code path, `k = "thread"`), a real Supabase, an older Hive next to
   this one (sees the text), screen readers (only the ARIA attributes checked), Firefox/Safari, the system's
   prefers-reduced-motion media query (Hive's own class tested), touch.
+- Report: [docs/reports/2026-11-09-dicecmds.md](docs/reports/2026-11-09-dicecmds.md)
 
 ### 9 Nov, work PC: "/roll does nothing" (branch `rollhint`, from main a708c69, not merged, not pushed)
 
@@ -605,6 +631,7 @@ Typing `/` or `/ro` and lazy loading were fine (the server plugin starts with it
 - Not tested: the thread panel box (same code), DMs (user plugin path only), a real Supabase, Firefox/Safari.
 - **What Ivo/admins do**: nothing to set up. Typing `/roll` now says how to get it; admins of servers that had Dice
   before 1.1.0 get one "Allow?" notice.
+- Report: [docs/reports/2026-11-09-rollhint.md](docs/reports/2026-11-09-rollhint.md)
 
 ### 9 Nov, work PC: plugins in their own repo, updates, Sync (branch `rollhint`, same branch, not merged, not pushed)
 
@@ -642,6 +669,7 @@ hive-plugins README.
 - Not tested: the real Pages site (private repo + Pages, CDN caching right after a push: Hive fetches with
   `cache: "no-cache"`), Firefox/Safari, a quota-full localStorage (the code cache write fails silently; the plugin
   still runs this session).
+- Report: [docs/reports/2026-11-09-rollhint.md](docs/reports/2026-11-09-rollhint.md)
 
 ### 9 Nov, work PC: encrypting open channels (branch `encchan`, from main a708c69, not merged, not pushed)
 
@@ -690,6 +718,7 @@ because the old Claude tools couldn't encrypt. README "Encrypting an open channe
 - Not tested: real Supabase (hive_channel_clear for real, Storage), an actual older Hive next to this one (the notice
   row), the hold path for a sealed row that arrives before the switch event (needs out-of-order delivery), the
   unprotected-server / no-moderator-key branches of the dialog by eye, claude-channel `watch` across a switch.
+- Report: [docs/reports/2026-11-09-encchan.md](docs/reports/2026-11-09-encchan.md)
 
 ### Install button at the bottom of the server rail (merged from `installbtn`)
 - Ivo's installed Hive vanished from Brave and the old ⤓ only showed when the browser fired `beforeinstallprompt`. Now
@@ -706,6 +735,7 @@ because the old Claude tools couldn't encrypt. README "Encrypting an open channe
 - Demo-tested: desktop light, 375 px dark (drawer), Emoji icons, keyboard focus + Enter, 20 extra rail buttons (stays
   pinned), standalone hook hides it, a dispatched `appinstalled` hides it, manifest + icons load. Not tested: a real
   install prompt (the test browser pane can't register the service worker either; sw.js and manifest.json unchanged).
+- Report: [docs/reports/2026-11-09-installbtn.md](docs/reports/2026-11-09-installbtn.md)
 
 ### 9 Nov, work PC: invite links ask before joining (merged from `invitesafe`)
 
@@ -743,6 +773,7 @@ shares name, profile and public keys, Not now focused) and only Join calls `join
   plus Vanishonko (write) on `hive`. None takes user-supplied scripts, so today the exposure is "a bug or a compromised
   dependency in any of them can read Hive's localStorage". A service worker in the ROOT repo would control `/hive/` too:
   keep the user site without one. Real fix: a custom domain (or its own user/org Pages origin) for Hive.
+- Report: [docs/reports/2026-11-09-invitesafe.md](docs/reports/2026-11-09-invitesafe.md)
 
 ### 9 Nov: UI polish (branch `uipolish`, not merged, not pushed)
 
@@ -764,6 +795,7 @@ shares name, profile and public keys, Not now focused) and only Join calls `join
 - Demo-tested (built-in browser, port 8792, dice plugin + AI helper on): 1100/1400/375, light/dark/high contrast, both
   icon looks, thread panel, keyboard (Enter/↑ opens ⋯, arrows, Esc returns focus to ⋯), ⏱ via ⋯, skin-tone pop-up Esc.
   `node mcp/test.mjs --offline` 246/246. Not tested: Safari/Firefox, touch, a real voice recording from ⋯.
+- Report: [docs/reports/2026-11-09-uipolish.md](docs/reports/2026-11-09-uipolish.md)
 
 ### 9 Nov, work PC: Bots page: what each bot may do, its commands (branch `botopts`, from main 8952566, not merged, not pushed)
 
@@ -826,6 +858,7 @@ the behaviour; code: app.js section "bot settings" (after "AI modes", before "pr
 - Not tested: the real bot against the live site (by design), Emoji icon look of the page by eye, keyboard-only use of the
   page, the thread box hint ("can't answer in threads") by eye, an older Hive next to this one (it treats `bot-config` as an unknown
   setting: Manage server, changes nothing, and it shows bot posts unfolded), Safari/Firefox.
+- Report: [docs/reports/2026-11-09-botopts.md](docs/reports/2026-11-09-botopts.md)
 
 ### 9 Nov, work PC: issue board (branch `issueboard`, from main 6745086, not merged, not pushed)
 
@@ -865,6 +898,7 @@ of app.js (right after "issue mode", before "dice"); CSS "issue board" at the en
   a real Supabase, screen readers, the board while a thread panel is open on a phone. Read receipts (scanReads) only
   look at `.msg` rows, so the board doesn't send "read" acks (the List does).
 - Merge note: `uipolish` changes the issue bar's CSS; the toggle is its own element (`.iss-view`), first in the bar.
+- Report: [docs/reports/2026-11-09-issueboard.md](docs/reports/2026-11-09-issueboard.md)
 
 ### 9 Nov, work PC: send later / scheduled messages (branch `sendlater`, from main 6745086, not merged, not pushed)
 
@@ -908,6 +942,7 @@ Ivo: "Send later" that works without the sender being online. README "Send later
 - Not tested: real Supabase; DMs and group DMs by eye (same code path); forum-post threads; a real older app next to it; the
   200-row history limit; a phone; hidden-tab timer delays (Chrome throttles to ~1 min; visibilitychange re-checks);
   claude-channel's no-config path (doesn't know `at`).
+- Report: [docs/reports/2026-11-09-sendlater.md](docs/reports/2026-11-09-sendlater.md)
 
 ### 9 Nov, work PC: Catch up, summarize what I missed (branch `catchup`, from main 75196c7, not merged, not pushed)
 
@@ -951,6 +986,7 @@ No SQL, no new synced data except `prefs.chat.cu`.
 - Not tested: a real provider with a real key, OpenAI/OpenRouter streaming here (same `aiGenerate` path as the AI helper),
   the cut / not-loaded notes on screen (checked through `cuLines` only), phone width and the smooth scroll of a jump by eye
   (the browser pane was hidden for the later checks), DMs and groups (same code path), real Supabase.
+- Report: [docs/reports/2026-11-09-catchup.md](docs/reports/2026-11-09-catchup.md)
 
 ### 9 Nov, work PC: plugin gallery (branch `plgallery`, from main 75196c7, not merged, not pushed)
 
@@ -994,6 +1030,7 @@ Code: app.js plugins section, new parts "the gallery's pictures" (after `plFetch
 - **To go live (in this order)**: push hive-plugins `main` first (the icons and the new registry; any Hive keeps working
   with it, older ones ignore the new fields), check `https://1vogada.github.io/hive-plugins/registry.json` and
   `.../dice/icon.svg` load; then merge `plgallery` and deploy Hive.
+- Report: [docs/reports/2026-11-09-plgallery.md](docs/reports/2026-11-09-plgallery.md)
 
 ### 9 Nov, work PC: role picker / self-assignable roles (branch `rolepick`, from main 75196c7, not merged, not pushed)
 
@@ -1034,6 +1071,7 @@ Discord-style reaction roles + onboarding. README "Role picker", mcp/README "Rol
 - Not tested: real Supabase; an older app next to it (it ignores both kinds: picked roles don't exist there); protected
   server key hand-out for a private channel when no manager is online (same path as member-roles); threads (the card
   works there, `/rolepicker` refuses in threads); the post dialog's actual post (same `rpPost` as the slash command).
+- Report: [docs/reports/2026-11-09-rolepick.md](docs/reports/2026-11-09-rolepick.md)
 
 ### 9 Nov, work PC: pretty, themeable scrollbars (branch `scrollbars`, from main 94c8515, not merged, not pushed)
 
