@@ -181,6 +181,21 @@ Starting at login (optional, not set up by anything here): a shortcut to `tools\
 
 How the CLI is locked: `claude -p --output-format stream-json --verbose --tools "" --strict-mcp-config --mcp-config {"mcpServers":{}} --setting-sources "" --safe-mode --restricted --disable-slash-commands --permission-mode dontAsk --permission-prompts none --no-session-persistence --max-turns 1 --model <model> --system-prompt <the bot's rules>`, run in a new empty temp folder that is deleted afterwards, with the prompt on stdin. Its environment has no `HIVE_*` variables, no `ANTHROPIC_API_KEY` or base URL (so it can't fall back to API billing) and none of the variables of a Claude Code session it may have been started from. The CLI's first event lists its tools and MCP servers; the bot throws the answer away and logs "REFUSED" when either list isn't empty or the answer contains a tool call.
 
+### API backend, abuse guard, Jev gate, forget
+
+Instead of the CLI, the bot can answer through the Anthropic API with your own key: `"backend": "api"`, `"apiKeyFile": "~/.hive-bot-key.txt"` (a text file outside the repo that holds only the key; read on every call, never logged), `"apiModel"` (default `claude-haiku-5-5`), `"maxTokens"` (800). The request carries no tools; an answer with anything but text is refused. Set a monthly spend limit at console.anthropic.com.
+
+Every trigger then passes these steps, in order; a step that says no ends it:
+
+1. **Access list** (`"access": {"allow": [...], "deny": [...]}`, names or ids; empty allow = everyone).
+2. **Abuse guard** (`"guard"`, on by default, both backends): a local slur filter before any model call (look-alikes, separators and accents are seen through; the words are kept in ROT13 in the code; `extraWords` adds your own). A hit is a strike; `strikes` (3) within `strikeWindowHours` (24) blocks the person for `blockDays` (7), silently. Per person `perMinute` (5) and `perDay` (50) requests. Kept in the state file next to the config.
+3. **Jev risk gate** (`"jev": {"enabled": true, "keyFile": "~/.hive-bot-jev-key.txt"}`): TypeSafe AI's Jev rates the message (`POST https://api.typesafe.ai/v1/systemone`): a `risk` score from 0 (harmless) to 3 (clearly harmful) and an `injection` yes/no. It goes on only when risk ≤ `maxRisk` (1.5; set to 1.8 on the home PC) and injection ≤ `maxInjection` (0.7). Fails closed: Jev unreachable means no answer. A held message gets a reply "🛡️ Jev flagged this message (…), so I'm not answering it." (`"notice": false` keeps it silent); `strikeOnRisk: true` also counts a strike.
+4. **Claude** answers.
+
+**Forget:** `@Claude forget` (or `/forget`, `!forget`, "wipe your memory") from the server's owner or an Administrator (signed message; the MCP server marks it `author_admin`), or an id in `"admins"`, makes the bot ignore everything before that message in that channel from then on (kept across restarts). Anyone else gets "Only admins … can wipe my memory." No model is called for it.
+
+`--check` prints the backend, whether each key is set (never the key), the guard, Jev and access settings. `--selftest` in API mode makes one API call with an injection attempt and, with Jev on, rates a harmless and an injection message.
+
 ### What goes to Anthropic
 
 For each answer, through your Claude account: the bot's rules, the server and channel name, the last 15 messages of that channel (author names, times, text up to 600 characters each, attachment names) and the message being answered. That is decrypted text from an end-to-end encrypted channel, so it leaves Hive's encryption for that purpose: only turn the bot on in channels where everyone is fine with that (the channel's AI mode is meant for exactly this). Not sent: keys, server secrets, invite links (cut out of the messages too), author ids, file contents, other channels. Reading in a server with view-once mode counts as seen, as with the MCP server.

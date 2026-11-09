@@ -348,6 +348,27 @@ better); then "the user should download the least, ideally plugins run on the se
   (choices are per device, not synced), Firefox/Safari, an older Hive next to this one (it applies the event
   under Manage server and ignores it).
 
+### 9 Nov, home PC: Claude bot on the API, abuse guard, Jev gate, forget; runs 24/7
+
+README "API backend, abuse guard, Jev gate, forget" has the behaviour. Code: `tools/claude-bot.mjs` sections "the
+Anthropic API", "Jev risk gate", "abuse guard", `isForgetCommand` / `doForget`; `mcp/hive-mcp.mjs` `fmtMsg` adds
+`author_admin` (owner or Administrator, signed messages in owned servers only). Tests: `tools/claude-bot.test.mjs`
+sections 11 to 13 (fake fetch, no network); 166 bot tests and 250 MCP tests pass.
+
+- **Runs on the home PC (GADA-PC), 24/7:** Task Scheduler task "Hive Claude bot" (at logon of GADA-PC, only while
+  logged on) starts `%LOCALAPPDATA%\hive-bot\run.cmd` minimized: a loop that runs `node tools\claude-bot.mjs` from
+  this clone and restarts it 15 s after it exits. Log: `%LOCALAPPDATA%\hive-bot\bot.log` (rotated at 5 MB, no message
+  texts). Config `~/.hive-bot.json` (backend api, `claude-haiku-5-5`, Jev on with maxRisk 1.8, guard defaults);
+  the CLI config before the switch is `~/.hive-bot.json.bak-cli`. Own Hive identity `~/.hive-bot-identity.json`
+  (member "Claude" in "Imkershop REBORN!!!", answers in #claude-chat). Keys only in `~/.hive-bot-key.txt` and
+  `~/.hive-bot-jev-key.txt`, never in the repo.
+- **Stop:** `"enabled": false` in `~/.hive-bot.json` (the wrapper keeps restarting it, so it also stops again), or
+  disable the task and end the node process. **Update:** `git pull` here, then end the node process running
+  `tools\claude-bot.mjs`; the wrapper starts the new code within 15 s.
+- **Open:** the forget command and `author_admin` aren't tried in the live Hive yet; the Anthropic and TypeSafe keys
+  were pasted in a chat once and should be rotated; README/HIVE-BOT-SESSION.md say little about Mode B with these
+  limits (Mode B has none of them).
+
 ### 9 Nov, work PC: Claude bot (branch `claudebot`, not merged, not pushed)
 
 Claude answers in Hive through Ivo's subscription via the Claude Code CLI, chat only. README "Claude bot" has the
