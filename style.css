@@ -80,6 +80,15 @@ button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px
   font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; flex: none;
 }
 .rail-btn .badge { position: absolute; right: -4px; bottom: -4px; border: 3px solid var(--rail); height: 22px; border-radius: 11px; }
+/* the install button: pinned to the bottom of the rail (sticky, so servers scroll under it), gone in the installed app */
+.rail-foot {
+  margin-top: auto; position: sticky; bottom: -12px; margin-bottom: -12px; z-index: 2; flex: none;
+  width: 100%; display: flex; justify-content: center; padding: 8px 0 calc(12px + env(safe-area-inset-bottom, 0px)); background: inherit;
+}
+.rail-btn.install-btn { color: var(--link); font-size: 22px; font-weight: 400; }
+.rail-btn.install-btn:hover { background: var(--accent); color: var(--on-accent); }
+.install-steps { margin: 0 0 14px; padding-left: 20px; font-size: 14px; }
+.install-steps li + li { margin-top: 4px; }
 
 /* channel sidebar */
 .side { background: var(--side); display: flex; flex-direction: column; min-width: 0; position: relative; }
