@@ -2277,6 +2277,7 @@ async function applyMeta(s, m) {
     s.created.push(m.id);
     if (typeof m.cat === "string") s.chCat.set(m.id, m.cat);
     if (m.ann === true && s.g) setChan(s.g, m.id, { ann: true }); // announcement channel
+    if (s.g && (m.plain === true || m.ai === "members")) setChan(s.g, m.id, m.plain === true ? { plain: true } : { ai: "members" }); // AI modes: open, or AI + users from the start
     if ((m.type === "forum" || m.type === "media") && s.g) setChan(s.g, m.id, { type: m.type }); // forum / media channel (channel features)
     sortChannels(s);
     s.rooms.set(room, m.id);
@@ -2435,9 +2436,9 @@ const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys"]); // need an owner first (protected servers: PROT_KINDS, chan-keys)
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark"]); // need an owner first (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]); // change who may do what
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark"]); // change who may do what (protect, bot-mark: AI modes)
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -2457,6 +2458,7 @@ function govDefaults() {
     ckeys: new Map(), // private channels' own keys (protected servers): channel id -> {vers: [{v, at, kid, prev}], access: uid -> v}
     ttlLog: [], // disappearing-messages timer changes {ch, id, at, by, n, ttl, was}: the lines in the channel's log
     clears: new Map(), clearLog: [], // cleared channels: channel id -> cut (a row id); their lines {ch, id, at, by, n, clr} (clearing a channel)
+    botSelf: new Set(), botMark: new Map(), // AI members: uids whose roster entry ever said bot: true; uid -> who marked them (AI modes)
     plugins: new Map(), // server plugins: id -> {id, on, perms, by, at, since} (plugins, "server plugins")
   };
 }
@@ -2498,6 +2500,7 @@ function permsIn(a, uid, ch = null, at = a.now ?? Date.now()) {
   if (!a.secured) return P_ALL; // legacy server nobody owns: old rules
   if (!uid) return 0;
   if (a.moved && a.moved.has(uid)) return 0; // a key replaced by a rekey
+  if (ch && aiShut(a, uid, ch)) return 0; // an AI member in a user-only channel: nothing there, owner and Administrators included (AI modes)
   if (uid === a.owner) return P_ALL;
   if (a.bans && a.bans.has(uid)) return 0;
   let p = a.roles.get("everyone").perms;
@@ -2576,6 +2579,7 @@ async function rebuildMeta(s) {
   delete s.receipts;
   s.vo = null; s.voLog = []; // view-once mode, replayed with the rest
   s.g = govDefaults(); s.authHist = []; s.metaApplied = 0;
+  if (s.dm) s.g.dm = true; // AI modes: not in DMs and groups
   if (s.dm) await dmChannel(s);
   for (const e of s.metaLog) await applyEntry(s, e);
 }
@@ -2595,15 +2599,16 @@ async function applyEntry(s, e) {
     delete g.now;
     return;
   }
-  const desc = describeMeta(s, m);
+  const desc = describeMeta(s, m), bots0 = g.botSelf.size;
   if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
   if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
   delete g.now;
   g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
-  if (AUTH_KINDS.has(m.k)) s.authHist.push(authSnap(g, e.id));
+  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0) s.authHist.push(authSnap(g, e.id)); // a new AI member changes who may see user-only channels (AI modes)
 }
 function authSnap(g, id) {
-  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved) };
+  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
+    prot: !!g.prot, dm: !!g.dm, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark) }; // (AI modes)
 }
 // null when the event may happen, else why not
 function authorize(s, e, actor) {
@@ -2623,6 +2628,7 @@ function authorize(s, e, actor) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     // the disappearing-messages timer alone: anyone (signed), like the other channel settings of a server nobody owns
     if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
+    if (k === "channel-settings" && helperOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : typeof m.aiHelper === "boolean" ? null : "bad AI helper setting"; // (AI modes: like the timer)
     if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
     return null; // old rules: anyone may change anything
   }
@@ -2640,6 +2646,7 @@ function authorize(s, e, actor) {
   if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
   if (PROT_KINDS.has(k)) return protWhy(s, g, e, actor);
   if (k === "chan-keys") return chanKeyWhy(s, g, e, actor); // private channels' keys (channel features)
+  if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
@@ -2808,7 +2815,7 @@ function applyGov(s, e, actor) {
       break;
     }
     case "channel-settings": {
-      const patch = {};
+      const patch = {}, ai0 = aiModeOf(g, m.id);
       if ("slow" in m) patch.slow = m.slow;
       if ("ann" in m) patch.ann = m.ann;
       chanExtraPatch(m, patch); // channel features
@@ -2818,6 +2825,7 @@ function applyGov(s, e, actor) {
         if (was !== m.ttl) g.ttlLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: clean(m.n, 30) || "someone", ttl: m.ttl, was });
       }
       setChan(g, m.id, patch);
+      if (aiModeOf(g, m.id) !== ai0) setChan(g, m.id, { aiAt: e.id, aiBy: actor }); // the mode changed here: everyone sees the AI notice again (AI modes)
       break;
     }
     case "timeout":
@@ -2844,8 +2852,10 @@ function applyGov(s, e, actor) {
       const old = g.roster.get(actor), back = !old || old.left;
       g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", joined: old && old.joined ? old.joined : e.at,
         joinedId: back ? e.id : old.joinedId, left: false, kicked: null, ...normProf(m, old || {}) });
+      if (m.bot === true) g.botSelf.add(actor); // once an AI member, always one here: a later profile without bot doesn't undo it (AI modes)
       break;
     }
+    case "bot-mark": if (m.on) g.botMark.set(m.uid, actor); else g.botMark.delete(m.uid); break; // (AI modes)
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
@@ -2902,6 +2912,8 @@ function rekeyState(g, from, rk) {
     setChan(g, id, { ow: { r: c.ow.r, m } });
   }
   for (const ck of g.ckeys.values()) if (ck.access.has(from)) { ck.access.set(to, Math.max(ck.access.get(to) ?? -1, ck.access.get(from))); ck.access.delete(from); } // private channels' keys
+  if (g.botSelf.has(from)) g.botSelf.add(to); // an AI member stays one under its new key (AI modes)
+  if (g.botMark.has(from)) g.botMark.set(to, g.botMark.get(from));
 }
 // boot hook (govAfterLoad): keys this device used before it took over my account's identity
 // (hive-identity-prev) post a rekey to my current key in every server where they are somebody.
@@ -2975,6 +2987,7 @@ function describeMeta(s, m) {
     case "category-order": return "reordered the categories";
     case "channel-category": return `moved ${ch(m.id)} ${typeof m.cat === "string" ? "to " + cat(m.cat) : "out of its category"}`;
     case "channel-mode": return `made ${ch(m.id)} ${(MODE_INFO[m.mode] || MODE_INFO.normal).label.toLowerCase()}`;
+    case "bot-mark": return m.on ? (m.uid === m.s ? "said they're an AI member" : `marked ${nameOf(s, m.uid)} as an AI member`) : `took the AI mark away from ${nameOf(s, m.uid)}`; // (AI modes)
     case "claim": return "claimed ownership of the server";
     case "channel-perms": {
       const who = m.t === "r" ? (m.tid === "everyone" ? "@everyone" : role(m.tid)) : nameOf(s, m.tid);
@@ -4969,6 +4982,8 @@ function chanExtraWhy(s, g, actor, m) {
   if ("guide" in m && (typeof m.guide !== "string" || m.guide.length > 2000)) return "bad guidelines";
   if ("issues" in m && typeof m.issues !== "boolean") return "bad issue mode"; // (issue mode)
   if ("issueTriage" in m && m.issueTriage !== null && m.issueTriage !== "everyone") return "bad issue triage";
+  const aw = aiSettingWhy(s, g, m); // (AI modes)
+  if (aw) return aw;
   return null;
 }
 // ...and how they change the channel (g.chans entry)
@@ -4987,6 +5002,8 @@ function chanExtraPatch(m, patch) {
   if ("guide" in m) patch.guide = m.guide.replace(/\r/g, "").trim();
   if ("issues" in m) patch.issues = m.issues; // (issue mode)
   if ("issueTriage" in m) patch.issueTriage = m.issueTriage || null;
+  if ("ai" in m) patch.ai = m.ai; // (AI modes)
+  if ("aiHelper" in m) patch.aiHelper = m.aiHelper;
 }
 // ...and the audit log's words for them
 function chanExtraDesc(s, m) {
@@ -5005,6 +5022,8 @@ function chanExtraDesc(s, m) {
   if ("guide" in m) out.push(m.guide ? "new guidelines" : "no guidelines");
   if ("issues" in m) out.push(m.issues ? "issue mode on" : "issue mode off"); // (issue mode)
   if ("issueTriage" in m) out.push(m.issueTriage === "everyone" ? "everyone can change issue statuses" : "only authors and Manage messages change issue statuses");
+  if ("ai" in m) out.push(m.ai === "members" ? "AI members can read it (AI + users)" : "user only: no AI can read it"); // (AI modes)
+  if ("aiHelper" in m) out.push(m.aiHelper ? "AI helper allowed" : "AI helper off");
   return out;
 }
 
@@ -5051,15 +5070,18 @@ function ckAt(g, ch, id) { const c = ckOf(g, ch); let v = 0; if (c) for (const x
 // may uid have the channel's key? (in the roster, not banned or replaced, sees the channel)
 function ckAllowed(g, uid, ch) {
   if (!uid || g.bans.has(uid) || g.moved.has(uid)) return false;
+  if (aiShut(g, uid, ch)) return false; // AI members never get a user-only channel's key, not even as the owner (AI modes)
   if (uid === g.owner) return true;
   const r = g.roster.get(uid);
   return !!r && !r.left && !!(permsIn(g, uid, ch) & P.VIEW_CHANNEL);
 }
 const ckMembers = (g) => [...g.roster.values()].filter((r) => !r.left && !g.bans.has(r.uid) && !g.moved.has(r.uid));
-// is a new version due? (version 1: someone can't see it; later: someone who has it can't anymore)
+// is a new version due? (version 1: someone can't see it, or it's a user-only channel (AI modes); later:
+// someone who has it can't anymore, or a user-only version would reach AI members now (aiNewVer))
 function ckDue(g, ch) {
   const cur = ckCur(g, ch);
-  if (!cur) return ckMembers(g).some((r) => !ckAllowed(g, r.uid, ch));
+  if (!cur) return aiModeOf(g, ch) === "none" || ckMembers(g).some((r) => !ckAllowed(g, r.uid, ch));
+  if (aiNewVer(g, ch, cur)) return true;
   for (const [u, v] of ckOf(g, ch).access) if (v >= cur.v && !ckAllowed(g, u, ch)) return true;
   return false;
 }
@@ -5070,6 +5092,7 @@ function chanKeyWhy(s, g, e, actor) {
   if (typeof m.id !== "string" || !c || c.plain) return "no such channel";
   if (!Number.isInteger(m.cv) || m.cv < 1 || !Array.isArray(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
   if (!ckAllowed(g, actor, m.id)) return "can't see the channel";
+  if (m.w.slice(0, 5000).some((w) => w && aiShut(g, w.u, m.id))) return "wraps the key to an AI member of a user-only channel"; // an older app (AI modes)
   const cur = ckCur(g, m.id), v0 = cur ? cur.v : 0;
   if (m.rot) {
     if (m.cv !== v0 + 1) return "not the next channel key version";
@@ -5081,7 +5104,7 @@ function chanKeyWhy(s, g, e, actor) {
 function applyChanKeys(g, e, actor) {
   const m = e.m, old = ckOf(g, m.id) || { vers: [], access: new Map() };
   const prev = m.prev && typeof m.prev.iv === "string" && typeof m.prev.ct === "string" ? { iv: m.prev.iv, ct: m.prev.ct } : null;
-  const ck = { vers: m.rot ? [...old.vers, { v: m.cv, at: e.id, kid: m.kid, prev, by: actor }] : old.vers, access: new Map(old.access) };
+  const ck = { vers: m.rot ? [...old.vers, { v: m.cv, at: e.id, kid: m.kid, prev, by: actor, ai: aiModeOf(g, m.id) }] : old.vers, access: new Map(old.access) }; // ai: the mode it was made in (AI modes)
   for (const w of m.w.slice(0, 5000)) if (w && UID_RE.test(w.u)) ck.access.set(w.u, Math.max(ck.access.get(w.u) ?? -1, m.cv));
   g.ckeys.set(m.id, ck);
 }
@@ -5157,7 +5180,8 @@ async function ckRotate1(s, ch) {
   if (!list.some(([u]) => u === s.me)) return false; // my ECDH key isn't out yet
   const K = b64u(crypto.getRandomValues(new Uint8Array(32))), kid = await kidOf(K);
   (s.ks.c[ch] ||= {})[kid] = K; saveKeys(s);
-  const old = cur && ckHave(s, ch, cur.kid) ? s.ks.c[ch][cur.kid] : null;
+  // no prev when a user-only version is followed by one AI members get: they never reach the user-only history (AI modes)
+  const old = cur && ckHave(s, ch, cur.kid) && !aiNewVer(g, ch, cur) ? s.ks.c[ch][cur.kid] : null;
   const prev = old ? await seal(await aesKey(unb64u(K)), "hive/chprev|" + s.id + "|" + ch + "|" + v, { k: old }) : null;
   const wraps = list.map(([u, ek]) => ({ u, ek, x: { v, k: K } }));
   for (let i = 0; i < wraps.length; i += WRAPS_PER_ROW) {
@@ -5683,6 +5707,7 @@ function drawChanInfo(p) {
     mkEl("div", { class: "info-lines" },
       line("Type", c.plain ? "🔓 Not encrypted (Claude can read it)" : x.ann ? "📢 Announcement" : `${(CH_TYPES[x.type] || CH_TYPES.text).icon} ${(CH_TYPES[x.type] || CH_TYPES.text).label}`),
       line("Who can see it", priv ? `🔒 Private · ${seeing} member${seeing === 1 ? "" : "s"}${g.prot && !c.plain ? (cur0 ? " · own key" : "") : " · hidden, not secret"}` : "Everyone"),
+      ...aiInfoLines(s, c, line), // who can read it, the AI helper (AI modes)
       line("Slowmode", x.slow ? fmtSlow(x.slow) + (x.tslow ? ` · threads ${fmtSlow(x.tslow)}` : "") : x.tslow ? `threads ${fmtSlow(x.tslow)}` : ""),
       line("Age-restricted", x.nsfw ? "🔞 Yes" : ""),
       line("Threads archived after", x.arch ? archLabel(x.arch) : ""),
@@ -5724,6 +5749,7 @@ async function cloneChannelFlow(s, chId) {
       const patch = {}; // every setting the channel has (also ones added later), minus the overrides
       for (const [k, v] of Object.entries(x)) if (k !== "ow" && v != null && v !== false && !(Array.isArray(v) && !v.length) && v !== 0) patch[k] = v;
       delete patch.ann; delete patch.type; // came with the channel
+      delete patch.plain; delete patch.aiAt; delete patch.aiBy; // (AI modes: not settings; ai and aiHelper are copied)
       if (Object.keys(patch).length) await soft(sendGov(s, { k: "channel-settings", id, ...patch }));
     }, fb: { busy: "Cloning…", done: "Cloned", fail: "Not cloned" } });
   if (name === null || !s.channels.has(id)) return;
@@ -6258,6 +6284,7 @@ function memberRow(s, m) {
   if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", ico: "crown" }));
   const to = s.g && s.g.secured && s.g.timeouts.get(m.s);
   if (to && to.until > Date.now()) li.append(mkEl("span", { class: "crown", title: "Timed out until " + fmtUntilShort(to.until), ico: "timer" }));
+  const bt = aiMemberTag(s, m.s); if (bt) li.append(bt); // an AI member (AI modes)
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
   li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n, li); };
   return li;
@@ -6282,6 +6309,7 @@ function openProfile(s, uid, name, anchor) {
     uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null,
     cs: pres ? pres.cs : uid === s.me ? prefs.custom : null, st: pres ? pres.st : "offline",
     roles: g.secured ? rolesOf(g, uid).map((rid) => g.roles.get(rid)) : [], joined: r && r.joined, owner: g.secured && uid === g.owner, you: uid === s.me,
+    bot: isBotUid(s, uid) ? aiBotTip(s, uid) : null, // the BOT tag next to the name (AI modes)
   };
   const card = profileCardEl(s, info);
   const body = card.querySelector(".pc-body");
@@ -6327,6 +6355,7 @@ function profileModItems(s, uid, shown) {
     mayNick(s, uid) && { label: uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, uid) },
     ...memberRoleItems(s, uid), // Roles ▸ and Edit roles…
     { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
+    ...aiMemberItems(s, uid), // Mark as bot / Remove bot tag (AI modes)
     ...modItems(s, uid, shown),
   ].filter(Boolean);
 }
@@ -6392,6 +6421,235 @@ function memberByName(s, name) {
   const p = s.members.find((m) => UID_RE.test(m.s) && (dispName(s, m.s, m.n).toLowerCase() === want || m.n.toLowerCase() === want));
   return p ? p.s : null;
 }
+
+// ---------- AI modes: user-only channels, AI + users, open ----------
+// Every channel says who may read it (README "AI modes"):
+//   "none"     User only: end-to-end encrypted, and no AI member can read it. Protected servers only.
+//   "members"  AI + users: encrypted against the database and outsiders, but the server's AI members read and post.
+//   "open"     a plain (Claude) channel: not encrypted at all (c.plain), readable with the public key.
+//   ("legacy": an encrypted channel of an unprotected server, which anyone with the invite link reads, AI included;
+//   "dm": DMs and groups, which have no AI modes.)
+// Settings (signed, in the settings log):
+//   {k:"channel-settings", id, ai: "none" | "members"}   Manage channels. "none" only in a protected server, never on a
+//     plain channel. Without it a protected server's encrypted channel is "none": privacy first, for new AND existing
+//     channels. {k:"channel", ..., ai: "members"} makes one AI + users from the start.
+//   {k:"channel-settings", id, aiHelper: true | false}   the AI helper (see "AI helper") in this channel and its
+//     threads; without it: off. Manage channels; in a server nobody owns (a 1-on-1 DM) any member, like the timer.
+//   {k:"bot-mark", uid, on: true | false}   marks someone as an AI member (or takes the mark away). On: the owner,
+//     Administrators, Manage server or Kick members (someone below them, never the owner), or anyone for
+//     themselves. Off: only the owner or an Administrator.
+// AI members (isBotIn): everyone whose roster entry ever said bot: true (the MCP server and claude-channel post that;
+//   it sticks: a later profile without it doesn't undo it, g.botSelf) and everyone marked (g.botMark).
+// How "none" is enforced (protected servers): the channel always has its own key (chan-keys, see "channel features":
+//   version 1 is due at once, before its first message), wrapped only to members who aren't AI members (ckAllowed).
+//   An AI member has no permissions at all in a user-only channel (permsIn), owner or Administrator or not: what it
+//   posts there is dropped, it doesn't see the channel, it can't hand out or change its key, and key events that wrap
+//   the key to it are refused (an older app's). Someone who held the key and becomes an AI member: a new version
+//   (ckDue). Switching a user-only channel to AI + users makes a new version WITHOUT prev (aiNewVer): AI members read
+//   from the switch on, never the user-only history (and people let in later read from the switch on too).
+// Limits: messages from before a channel's first own key (an existing channel, from before this version) stay sealed
+//   with the server key, which AI members have. An older Hive doesn't know AI modes: it can wrap the key to an AI
+//   member (refused by every app of this version and the MCP server, but a dishonest bot program keeps it).
+const AI_INFO = {
+  none: { icon: "shield", label: "User only", line: "End-to-end encrypted. No AI can read it.", tip: "User only: end-to-end encrypted, no AI can read it" },
+  members: { icon: "bot", label: "AI + users", line: "Encrypted against the database and outsiders, but this server's AI members (like Claude) can read and post here.", tip: "AI + users: encrypted, but this server's AI members (like Claude) can read and post here" },
+  open: { icon: "globe", label: "Open (not encrypted)", line: "Not encrypted: anyone with the app's public key can read and post here, Claude included.", tip: "Open: not encrypted, anyone with the app's public key can read this" },
+  legacy: { icon: "unlock", label: "Unprotected server", line: "Encrypted, but anyone with the server's invite link can read it, AI included. Protect the server to choose.", tip: "Unprotected server: anyone with the invite link can read this channel, AI included" },
+};
+function isBotIn(a, uid) { return !!a && !!uid && !!((a.botSelf && a.botSelf.has(uid)) || (a.botMark && a.botMark.has(uid))); }
+// the mode of a channel in a governance state (s.g or an authAt snapshot)
+function aiModeOf(a, ch) {
+  const c = a && a.chans ? a.chans.get(ch) : null;
+  if (c && c.plain) return "open";
+  if (!a || a.dm) return a ? "dm" : "legacy";
+  if (!a.prot) return "legacy";
+  return c && c.ai === "members" ? "members" : "none";
+}
+// an AI member in a user-only channel: no permissions, no key
+function aiShut(a, uid, ch) { return !!ch && isBotIn(a, uid) && aiModeOf(a, ch) === "none"; }
+// the current channel key version was made while the channel was user only, and it isn't anymore: a new version
+// without prev is due before AI members get anything
+function aiNewVer(g, ch, cur) { return !!cur && cur.ai === "none" && aiModeOf(g, ch) !== "none"; }
+// a channel-settings event with only the AI helper (servers nobody owns may change that, like the timer)
+const helperOnly = (m) => "aiHelper" in m && !("ttl" in m) && !("slow" in m) && !("ann" in m) && !("ai" in m);
+// chanExtraWhy's part
+function aiSettingWhy(s, g, m) {
+  if ("ai" in m) {
+    if (m.ai !== "none" && m.ai !== "members") return "bad AI mode";
+    const c = s.channels.get(m.id);
+    if (!c || c.plain) return "a channel that isn't encrypted is open to everyone";
+    if (g.dm) return "no AI modes in direct messages";
+    if (m.ai === "none" && !g.prot) return "user-only channels need a protected server";
+  }
+  if ("aiHelper" in m && typeof m.aiHelper !== "boolean") return "bad AI helper setting";
+  return null;
+}
+function botMarkWhy(g, actor, m) {
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || typeof m.on !== "boolean") return "bad member";
+  if (m.on && m.uid === actor) return null; // anyone may say they're an AI
+  const mine = permsIn(g, actor);
+  if (m.on ? !(mine & (P.ADMIN | P.MANAGE_SERVER | P.KICK)) : !(mine & P.ADMIN)) return m.on ? "missing Kick members, Manage server or Administrator" : "only the owner or an Administrator can take an AI mark away";
+  if (m.uid === g.owner) return "can't do that to the owner";
+  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  return null;
+}
+const chanAi = (s, chId) => (s && s.g ? aiModeOf(s.g, chId) : "legacy");
+const aiBots = (s) => [...s.g.roster.values()].filter((r) => !r.left && !s.g.bans.has(r.uid) && isBotIn(s.g, r.uid));
+const aiBotTip = (s, uid) => (s.g.botMark.has(uid) && !s.g.botSelf.has(uid) ? "Bot (marked by " + nameOf(s, s.g.botMark.get(uid)) + "): it can't read user-only channels" : "Bot: it says it's an AI itself and can't read user-only channels");
+
+// --- what people see
+// the sidebar's badge
+function aiBadge(s, chId) {
+  const mode = s.dm ? "dm" : chanAi(s, chId), i = AI_INFO[mode];
+  if (!i || mode === "legacy") return null;
+  return mkEl("span", { class: "ch-ai ch-ai-" + mode, ico: i.icon, title: i.tip, role: "img", "aria-label": i.tip });
+}
+// renderHead's hook: the banner, the message box's placeholder, the one-time notice, the ✨ buttons
+function aiHead(s, c) {
+  const mode = c && s && !s.dm ? chanAi(s, c.id) : null, b = $("aiBanner");
+  if (b) b.hidden = mode !== "members";
+  if (mode === "members") { $("text").placeholder = `Message ${chanIcon(s, c)}${c.name} · AI can read this`; aiNoticeMaybe(s, c); }
+  aiButtons();
+}
+// the thread panel's (threads follow their channel)
+function aiThreadHead(s, c) {
+  const on = !!(c && s && !s.dm && chanAi(s, c.id) === "members"), b = $("threadAi");
+  if (b) b.hidden = !on;
+  if (on) $("tText").placeholder += " · AI can read this";
+  aiButtons();
+}
+// the intro line at the top of a channel
+function aiIntro(s, c) {
+  const mode = chanAi(s, c.id);
+  if (mode === "open") return "This channel is NOT encrypted. Anyone with the app's public key can read it, Claude included.";
+  if (mode === "none") return "This is the start of the channel. User only: end-to-end encrypted, and no AI can read it.";
+  if (mode === "members") return "This is the start of the channel. AI + users: encrypted, but this server's AI members (like Claude) can read and post here.";
+  return "This is the start of the channel. Anyone with the server's invite link can read it.";
+}
+// "AI can read this channel": once per channel (and again after its mode changed), until "I understand"
+const aiOkKey = (s) => "hive-ai-ok-" + s.id;
+const AIN = { open: false, later: new Set() };
+function aiNoticeMaybe(s, c) {
+  const x = chanOf(s.g, c.id) || {}, tag = c.id + "@" + (x.aiAt || 0);
+  if (AIN.open || !s.ready || x.aiBy === s.me || AIN.later.has(s.id + tag)) return; // I switched it myself: I know
+  const seen = store.json(aiOkKey(s), []);
+  if (Array.isArray(seen) && seen.includes(tag)) return;
+  AIN.open = true;
+  setTimeout(() => {
+    const still = () => cur() === s && curChannel() && curChannel().id === c.id && chanAi(s, c.id) === "members";
+    if (!still() || document.querySelector("dialog[open]")) { AIN.open = false; return; }
+    const dlg = cfDialog("dlgAiNote");
+    dlg.classList.add("ai-note-dlg");
+    const bots = aiBots(s).map((r) => dispName(s, r.uid, r.name));
+    const done = (ok) => {
+      AIN.open = false;
+      if (ok) {
+        const l = (store.json(aiOkKey(s), []) || []).filter((t) => typeof t === "string" && !t.startsWith(c.id + "@"));
+        l.push(tag); store.set(aiOkKey(s), JSON.stringify(l.slice(-500)));
+      } else AIN.later.add(s.id + tag); // Esc: again after a reload
+      if (dlg.open) dlg.close();
+    };
+    dlg.oncancel = () => done(false);
+    dlg.append(mkEl("form", { method: "dialog", onsubmit: (e) => { e.preventDefault(); done(true); } },
+      mkEl("h3", { ico: "bot", text: "AI can read this channel" }),
+      mkEl("p", { text: `#${c.name} is an AI + users channel. It's encrypted against the database and outsiders, but this server's AI members can read and post here, and messages here are sent to Claude (Anthropic) or the other AI members' providers to be answered.` }),
+      mkEl("p", { class: "muted small", text: bots.length ? "AI members now: " + bots.join(", ") + "." : "There are no AI members in the server right now, but any that join can read everything here." }),
+      mkEl("p", { class: "muted small", itext: "🛡 Channels marked User only are the ones no AI can read." }),
+      mkEl("div", { class: "row end" }, mkEl("button", { type: "submit", class: "primary", text: "I understand" }))));
+    dlg.showModal();
+  }, 60);
+}
+// Channel info's lines
+function aiInfoLines(s, c, line) {
+  if (s.dm) return [];
+  const mode = chanAi(s, c.id), i = AI_INFO[mode], x = chanOf(s.g, c.id) || {};
+  return [line("Who can read it", `${ICON_EMOJI[i.icon]} ${i.label}: ${i.line}`), line("AI helper", x.aiHelper ? "✨ Allowed" + (mode === "none" ? " (never with messages as context)" : "") : "Off")];
+}
+// the BOT tag: member list and profile card (messages: isBot). Self-declared bots and marked ones alike
+const isBotUid = (s, uid) => !!(s && s.g && uid) && (isBotIn(s.g, uid) || !!(s.g.roster.get(uid) || {}).bot);
+function aiMemberTag(s, uid) { return isBotUid(s, uid) ? mkEl("span", { class: "tag bot-tag", text: "BOT", title: aiBotTip(s, uid) }) : null; }
+// right-click a member, or the profile card's ⋯: Mark as bot / Remove bot tag. A bot that says it's one itself
+// (roster bot: true) stays one: an admin can add a mark on top (it then stays a bot whatever its roster says
+// later), and "Remove bot tag" only takes that mark away
+function aiMemberItems(s, uid) {
+  const g = s.g;
+  if (!g || !g.secured || s.dm || !UID_RE.test(uid || "")) return [];
+  const marked = g.botMark.has(uid), self = g.botSelf.has(uid), name = dispName(s, uid, nameOf(s, uid));
+  if (!marked && !botMarkWhy(g, s.me, { uid, on: true })) return [{ label: self ? "Mark as bot (it says it's one too)…" : "Mark as bot…", icon: "bot", run: () => aiMarkFlow(s, uid, name, true, self) }];
+  if (marked && !botMarkWhy(g, s.me, { uid, on: false })) return [{ label: self ? "Remove my bot mark (it stays a bot)…" : "Remove bot tag…", icon: "bot", run: () => aiMarkFlow(s, uid, name, false, self) }];
+  return [];
+}
+async function aiMarkFlow(s, uid, name, on, self = false) {
+  const pc = $("dlgProfile");
+  if (pc && pc.open) pc.close();
+  await confirmBox({
+    title: on ? `Mark ${name} as a bot?` : `Remove ${name}'s bot tag?`,
+    text: on ? (self ? `${name} already says it's a bot. Your mark keeps it one even if it stops saying so.` : `For a bot or AI that didn't say it is one. ${name} gets a BOT tag, loses access to every user-only channel (they get new keys without ${name}) and can't read them anymore. What ${name} already read, it keeps.`)
+      : self ? `Only your mark goes: ${name} says it's a bot itself, so it keeps its BOT tag and still can't read user-only channels.`
+        : `${name} gets access to user-only channels again: the next Hive online shares their keys, with their history.`,
+    ok: on ? "Mark as bot" : "Remove the mark",
+    run: () => sendGov(s, { k: "bot-mark", uid, on }), fb: { busy: "Saving…", done: "Saved", fail: "Not saved" },
+  });
+}
+// the create-channel dialog's choice: an element with .value() ("none" | "members" | "open")
+function aiPicker(s, { open = true } = {}) {
+  const prot = !!(s.g && s.g.prot), name = "aimode" + rand(4);
+  const opts = [
+    ["none", "🛡 User only", prot ? "End-to-end encrypted. No AI can read it. (recommended)" : "Needs a protected server.", !prot],
+    ["members", prot ? "🤖 AI + users" : "🔐 Encrypted", prot ? "Encrypted, but this server's AI members (like Claude) can read and post." : "Unprotected server: anyone with the invite link can read it, AI included.", false],
+    open && ["open", "🌐 Open (not encrypted)", "Anyone with the app's public key can read and post, Claude included.", false],
+  ].filter(Boolean);
+  const box = mkEl("fieldset", { class: "ai-pick" }, mkEl("legend", { text: "Who can read it" }),
+    opts.map(([v, l, d, off]) => mkEl("label", { class: "check" + (off ? " off" : "") },
+      mkEl("input", { type: "radio", name, value: v, disabled: off, checked: v === (prot ? "none" : "members") }),
+      mkEl("span", {}, mkEl("b", { itext: l }), mkEl("br"), mkEl("small", { class: "muted", text: d })))));
+  box.value = () => (box.querySelector("input:checked") || {}).value || (prot ? "none" : "members");
+  return box;
+}
+// Channel settings → AI
+CH_TABS.push({ id: "ai", label: "AI", render: (s, el, c) => chAiTab(s, el, c), show: (s) => !s.dm });
+function chAiTab(s, el, c) {
+  const g = s.g, mode = chanAi(s, c.id), x = chanOf(g, c.id) || {};
+  const manage = g.secured ? iCan(s, P.MANAGE_CHANNELS, c.id) : true;
+  const bots = aiBots(s), name = "chai" + c.id;
+  const radio = (v, l, d, off) => mkEl("label", { class: "check" + (off ? " off" : "") },
+    mkEl("input", { type: "radio", name, value: v, checked: mode === v, disabled: off || !manage }),
+    mkEl("span", {}, mkEl("b", { itext: l }), mkEl("br"), mkEl("small", { class: "muted", text: d })));
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-ai-save:" + c.id, onclick: async () => {
+    const want = (el.querySelector(`input[name="${name}"]:checked`) || {}).value;
+    if (!want || want === mode) return;
+    const sure = await confirmBox(want === "members"
+      ? { title: `Let AI read #${c.name}?`, text: "From now on this server's AI members (like Claude) can read and post here, and messages are sent to their AI provider to be answered. Everyone sees a warning. Messages sent while it was user only stay out of their reach: the channel gets a new key and the old one isn't passed on (so people who join later read from now on too).", ok: "Let AI read it" }
+      : { title: `Make #${c.name} user only?`, text: "AI members lose access: the channel gets a new key they don't get. What they already read, they keep.", ok: "Make it user only" });
+    if (!sure) return;
+    await withFeedback(save, async () => { await sendGov(s, { k: "channel-settings", id: c.id, ai: want }); ckSoon(s, 300); }, { done: "Saved", fail: "Not saved" });
+    renderChannelSettings();
+  } });
+  const i = AI_INFO[mode];
+  el.append(srvCard("Who can read #" + c.name,
+    mkEl("p", { class: "ai-now ai-now-" + mode, itext: `${ICON_EMOJI[i.icon]} ${i.label}: ${i.line}` }),
+    c.plain ? mkEl("p", { class: "muted small", text: "A channel that isn't encrypted stays open: make a new channel to get an encrypted one." })
+      : mkEl("div", { class: "ai-pick" },
+        radio("none", "🛡 User only", g.prot ? "End-to-end encrypted. AI members never get this channel's key: they can't read it, post in it or see it, whatever their roles." : "Needs a protected server: in this one, anyone with the invite link can read every channel.", !g.prot),
+        radio(g.prot ? "members" : "legacy", g.prot ? "🤖 AI + users" : "🔐 Encrypted", g.prot ? "Encrypted against the database and outsiders, but AI members can read and post. Everyone sees a warning in the channel." : "Unprotected server: anyone with the invite link can read it, AI included.", !g.prot)),
+    !c.plain && manage && g.prot ? mkEl("div", { class: "row end sticky" }, save) : null,
+    !c.plain && g.prot && !manage ? mkEl("p", { class: "muted", text: "You need Manage channels to change this." }) : null,
+    mkEl("details", {}, mkEl("summary", { text: `AI members in this server: ${bots.length}` }),
+      mkEl("p", { class: "muted small", text: bots.map((r) => dispName(s, r.uid, r.name)).join(", ") || "none" }),
+      mkEl("p", { class: "muted small", text: "Bots like Claude's MCP server say they're AI themselves. Someone who doesn't can be marked: right-click them → Mark as AI member." }))));
+  // the AI helper: separate from who reads the channel
+  const sw = mkEl("input", { type: "checkbox", checked: !!x.aiHelper, disabled: !manage });
+  sw.onchange = () => withFeedback(null, () => sendGov(s, { k: "channel-settings", id: c.id, aiHelper: sw.checked }), { done: sw.checked ? "AI helper allowed here" : "AI helper off here", fail: "Not changed" }).then(() => renderChannelSettings());
+  el.append(srvCard("✨ AI helper",
+    mkEl("label", { class: "check" }, sw, mkEl("span", {}, mkEl("b", { text: "Allow the AI helper" }), mkEl("br"),
+      mkEl("small", { class: "muted", text: "Lets people have their own AI key write a draft here (the AI button, /ai), and in its threads. Off by default." }))),
+    mkEl("p", { class: "muted small", text: mode === "none"
+      ? "In a user-only channel the helper never gets the channel's messages: it only sees what someone types into it."
+      : "With it on, people can also send the last messages here to their AI provider as context (they tick a box each time)." }),
+    mkEl("p", { class: "muted small", text: "Kept by every Hive app of this version, not by encryption: older Hive apps don't know this setting and still offer the helper, and a modified app could copy messages anyway." }),
+    !manage ? mkEl("p", { class: "muted", text: "You need Manage channels to change this." }) : null));
+}
+if (DEMO) window.hiveAiModes = { aiModeOf, isBotIn, aiShut, chanAi, aiBots, ckDue, ckCur, ckOf, ckAllowed, permsIn, canSee, P, sendGov: (...a) => sendGov(...a), ckRotate: (...a) => ckRotate(...a), ckTick: (...a) => ckTick(...a), aiHelperWhy: (...a) => aiHelperWhy(...a), aiCtxOk: (...a) => aiCtxOk(...a), AIN };
 
 // ---------- profiles: picture, banner, about me, pronouns ----------
 // Your profile rides on your signed roster event, one per server you're in:
@@ -6591,7 +6849,7 @@ function profileCardEl(s, info) {
   const about = info.about ? mkEl("div", { class: "pc-about", text: info.about }) : null;
   const body = mkEl("div", { class: "pc-body" },
     mkEl("div", { class: "pc-names" },
-      mkEl("h3", { class: "pc-name", text: info.nick || info.name || "someone" }),
+      mkEl("h3", { class: "pc-name", text: info.nick || info.name || "someone" }, info.bot ? [" ", mkEl("span", { class: "tag bot-tag", text: "BOT", title: info.bot })] : null), // (AI modes)
       mkEl("div", { class: "pc-sub" }, info.nick ? mkEl("span", { text: info.name + " " }) : null, info.uid ? mkEl("span", { class: "uid", text: uidTag(info.uid) }) : null,
         info.pr ? mkEl("span", { class: "pc-pr", text: " · " + info.pr }) : null,
         info.owner ? mkEl("span", {}, " · ", icon("crown"), " owner") : null, info.you ? mkEl("span", { class: "muted", text: " · you" }) : null)),
@@ -7707,6 +7965,7 @@ function channelRow(s, chId) {
   li.append(h, n);
   if (s.g && chanPrivate(s.g, chId)) li.append(mkEl("span", { class: "ch-lock", ico: "lock", title: s.g.prot && !c.plain ? "Private channel" : "Private channel (hidden, not secret: protect the server to make it truly private)" }));
   if (s.g && (chanOf(s.g, chId) || {}).nsfw) li.append(mkEl("span", { class: "ch-lock", ico: "age", title: "Age-restricted" }));
+  const aib = aiBadge(s, chId); if (aib) li.append(aib); // user only / AI + users / open (AI modes)
   channelRowExtras(s, chId, li, unread); // notification type icon, new-in-a-thread dot
   if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
   const g = document.createElement("button");
@@ -8002,6 +8261,7 @@ function renderHead() {
   $("composer").hidden = !c;
   if (!c) setCompose(null);
   if (c) $("text").placeholder = `Message ${chanIcon(s, c)}${c.name}${c.plain ? " (not encrypted)" : ""}`;
+  aiHead(s, c); // the AI + users warning, the AI helper's buttons (AI modes)
   renderHeadExtras(s, c);
   renderGovHead(s, c);
   homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
@@ -8042,9 +8302,7 @@ function renderLog({ keep = false } = {}) {
     if (c && s.dm) dmIntro(s, h, p);
     else if (c) {
       h.textContent = `Welcome to ${chanIcon(s, c)}${c.name}`;
-      p.textContent = c.plain
-        ? "This channel is NOT encrypted. Anyone with the site's public key can read it, which is how Claude can read along."
-        : "This is the start of the channel. Only people with the invite link can read it.";
+      p.textContent = aiIntro(s, c); // what the channel's mode means (AI modes)
     } else {
       h.textContent = "No channels yet";
       p.textContent = "Make one with the + next to Channels.";
@@ -8183,10 +8441,10 @@ function fmtDay(d) {
 // ("claude-<hash>") post as. It's only a label: in a plaintext channel anyone can post as anyone.
 // Encrypted channels show no BOT tag until bots can prove who they are (signatures).
 function isBot(s, m) {
-  // signed sender whose roster entry says bot:true (the MCP server and claude-channel post that):
-  // tagged in any channel; the signature proves it's the same identity, the flag itself is self-declared
+  // signed sender whose roster entry says bot:true (the MCP server and claude-channel post that), or marked
+  // as an AI member (AI modes): tagged in any channel; the signature proves it's the same identity
   const r = m.v && s.g && s.g.roster ? s.g.roster.get(m.s) : null;
-  if (r && r.bot) return true;
+  if ((r && r.bot) || (m.v && isBotIn(s.g, m.s))) return true;
   // old unsigned bot posts in plaintext Claude channels
   const c = s.channels.get(s.current);
   return !!(c && c.plain) && !m.v && (m.s === "claude" || m.s.startsWith("claude-"));
@@ -8531,9 +8789,12 @@ function fbDialog(okBtn, run, fb, close) {
     withFeedback(okBtn, () => run(answer), fb).then((ok) => { if (ok) setTimeout(() => close(v), 600); else running = false; });
   };
 }
-function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = false }) {
+// extra (optional): an element shown above the drop-down (e.g. a choice; the caller reads it), gone again on close
+function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = false, extra = null }) {
   return new Promise((resolve) => {
     const dlg = $("dlgInput"), f = $("dlgInputField");
+    for (const x of dlg.querySelectorAll(".ask-extra")) x.remove();
+    if (extra) { extra.classList.add("ask-extra"); $("dlgInputSelectRow").before(extra); }
     $("dlgInputTitle").textContent = title;
     $("dlgInputHint").textContent = hint;
     $("dlgInputHint").hidden = !hint;
@@ -8557,6 +8818,7 @@ function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 
     const close = (v) => {
       if (done) return; done = true; if (dlg.open) dlg.close();
       resolve(shape(v));
+      if (extra) extra.remove();
     };
     const go = fbDialog($("dlgInputOk"), run, fb, close);
     const finish = (v) => (done ? null : go(v, shape(v)));
@@ -9377,6 +9639,7 @@ function memberMenu(s, member, x, y) {
     member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     ...socialMemberItems(s, member.s, member.n), // Message, Add friend, Block (friends and direct messages)
     ...memberRoleItems(s, member.s), // Roles ▸ and Edit roles…
+    ...aiMemberItems(s, member.s), // Mark as AI member (AI modes)
     ...(UID_RE.test(member.s) ? modItems(s, member.s, member.n) : []),
   ]);
 }
@@ -9700,12 +9963,15 @@ async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false,
   if (!s) return;
   const kind = CH_TYPES[type] && type !== "text" ? type : null; // forum / media channel (channel features)
   const id = rand(12);
+  const picker = plain || s.dm ? null : aiPicker(s, { open: !ann && !kind }); // who can read it (AI modes)
   const make = async (r) => {
     const name = typeof r === "string" ? r : r.value;
-    const isPlain = plain || (typeof r === "object" && r.checked);
+    const mode = picker ? picker.value() : plain ? "open" : "none";
+    const isPlain = mode === "open";
     if (!clean(name, 40)) throw quietError("give it a name");
     const meta = { k: "channel", id, name: channelSlug(name) };
     if (isPlain) meta.plain = true;
+    if (mode === "members" && s.g && s.g.prot) meta.ai = "members"; // AI + users (left out: user only) (AI modes)
     if (ann && !isPlain) meta.ann = true; // announcement channel (older clients see a normal one)
     if (kind && !isPlain) meta.type = kind; // forum / media channel (older clients see a text channel)
     if (typeof r === "object" && r.choice && r.choice !== "normal" && CH_MODES.includes(r.choice)) meta.mode = r.choice;
@@ -9714,10 +9980,10 @@ async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false,
   };
   const r = await ask({
     title: plain ? "New Claude channel" : ann ? "New announcement channel" : kind ? `New ${kind} channel` : "New channel",
-    hint: plain ? "This channel is NOT encrypted, so Claude can read it with the site's public key. So can anyone else who digs that key out of the page."
+    hint: plain ? "Open: NOT encrypted. Anyone with the app's public key can read and post here, Claude included. Never put secrets in it."
       : ann ? "Only people with Manage server or Manage channels can post in it. Everyone else reads and reacts." : kind ? CH_TYPES[kind].hint : "",
     placeholder: plain ? "claude" : "new-channel", value: plain ? "claude" : "", ok: "Create", max: 40,
-    check: plain || ann || kind ? null : "Not encrypted, so Claude can read it",
+    extra: picker,
     select: { label: "Notifications", value: "normal", options: CH_MODES.map((k) => [k, MODE_INFO[k].choice]) },
     run: make, fb: { busy: "Creating…", done: "Created", fail: "Not created" },
   });
@@ -10379,6 +10645,7 @@ function renderThreadHead() {
   $("threadPlain").hidden = !(c && c.plain);
   const ts = c && s.g && s.g.secured ? (chanOf(s.g, c.id) || {}).tslow : 0; // the channel's thread slowmode
   $("tText").placeholder = ts ? `Message this thread · ${iconGlyph("slow")}slowmode ${fmtSlow(ts)}${slowExemptAt(s.g, s.me, c.id) ? " (you're exempt)" : ""}` : "Message this thread";
+  aiThreadHead(s, c); // threads follow their channel's AI mode and AI helper (AI modes)
   lenCount("thread");
 }
 function renderThread({ keep = false } = {}) {
@@ -11260,7 +11527,7 @@ const CHAT_DEF = {
   gt: false, gtView: "sender", enter: "send", md: true, jumbo: true, embeds: true,
   mention: true, emojiSug: true, emojiType: true, slash: true, emoticons: false, spell: true, typing: true, drafts: true,
   long: 0, font: 0, maxH: 180, bAttach: true, bGif: true, bEmoji: true, bPoll: true, bFmt: true, bSend: true, pv: {},
-  files: true, bAi: true, // files: file previews; bAi: the ✨ button (AI helper)
+  files: true, bAi: false, // files: file previews; bAi: the ✨ button (AI helper; hidden unless turned on, /ai works anyway)
 };
 const CHAT_LONG = [0, 500, 1000, 1500];
 function normChat(c) {
@@ -15852,6 +16119,7 @@ function dmBlockRedraw(uid) {
 // addServer's hook for DM and group servers (before the settings log is read)
 function dmInit(s, dm) {
   s.dm = dm;
+  if (s.g) s.g.dm = true; // AI modes: not in DMs and groups
   if (dm.gate) s.preProt = true; // every row through hive_post with the version-0 write token
 }
 // the 1-on-1 DM's channel: no settings row makes it (rebuildMeta adds it again before every replay)
@@ -16772,6 +17040,11 @@ function dmMenu(s, x, y) {
   }
   items.push("-", levelMenuItem("s", s, s.id, x, y), pvMenuItem(s)); // (chat box settings)
   if (ch && (one || iCan(s, P.MANAGE_CHANNELS, ch))) items.push({ label: `Disappearing messages: ${ttl ? fmtTtl(ttl) : "off"}…`, icon: "⏱", run: () => dmTtlMenu(s, x, y) });
+  if (ch && (one || iCan(s, P.MANAGE_CHANNELS, ch))) { // the AI helper here (AI modes)
+    const on = (chanOf(s.g, ch) || {}).aiHelper === true;
+    items.push({ label: on ? "AI helper: allowed (turn off)" : "AI helper: off (allow it)", icon: "sparkle", run: () => withFeedback(null, () => sendGov(s, { k: "channel-settings", id: ch, aiHelper: !on }),
+      { done: on ? "AI helper off here" : "AI helper allowed here: drafts with your own AI key, recent messages can go along as context", fail: "Not changed" }) });
+  }
   if (canManageServer(s, s.me)) {
     items.push({ label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) });
     items.push({ label: s.vo ? "Turn off view-once mode" : "Turn on view-once mode", icon: "👁", run: () => dmViewOnce(s, !s.vo) });
@@ -16805,7 +17078,7 @@ function homeHead(s, c) {
   if (friends) {
     setIcon($("chanIcon"), "users"); $("chanName").textContent = "Friends";
     $("chanTopic").textContent = ""; $("chanTopic").title = "";
-    for (const id of ["welcome", "log", "composer", "toggleMembers", "threadsBtn", "searchBtn", "pinsBtn", "plainBanner", "claimBanner", "jump"]) { const el = $(id); if (el) el.hidden = true; }
+    for (const id of ["welcome", "log", "composer", "toggleMembers", "threadsBtn", "searchBtn", "pinsBtn", "plainBanner", "aiBanner", "claimBanner", "jump"]) { const el = $(id); if (el) el.hidden = true; }
     homeDraw();
     return;
   }
@@ -19255,6 +19528,10 @@ if (DEMO) window.hiveFp = { fpKind, fpDecode, fpTable, filePreview, fpDone, fpOp
 // along only when you tick "Include recent messages" in the ✨ dialog (unticked every time; /ai never sends them);
 // those leave the encrypted chat and go to the provider. Disappearing, view-once and blocked people's messages
 // never do. Hooks: wireChatbox (wireAi), applyChat (cb-no-ai), SLASH ("ai"), US_TABS ("ai").
+// Per channel (AI modes): the helper only works where the channel allows it ({k:"channel-settings", id, aiHelper:
+// true}; without it: off, new and existing channels; threads follow their channel; DMs and groups: the ⋯ menu). And
+// "Include recent messages" is never offered in a user-only channel. Kept by every app of this version (aiHelperWhy,
+// aiCtxOk), not by encryption: an older Hive doesn't know the setting and offers the helper everywhere.
 const AI_KEY = "hive-ai";
 const AI_PROVIDERS = {
   anthropic: { label: "Anthropic (Claude)", url: "https://api.anthropic.com/v1/messages", host: "api.anthropic.com", hint: "sk-ant-…",
@@ -19389,8 +19666,27 @@ function aiContext(k, n) {
       return `${who}${m.s === s.me ? " (me)" : ""}: ${txt}`.replace(/<\/?messages>/gi, "");
     });
 }
+// the channel box k writes to (a thread: its channel) and its server
+function aiWhereCh(k) {
+  const s = k === "thread" ? T.s : cur(), t = k === "thread" ? curThread() : null;
+  return { s, chId: t ? t.chId : s ? s.current : null };
+}
+// may the AI helper be used in box k? null: yes, else why not (AI modes)
+function aiHelperWhy(k) {
+  const { s, chId } = aiWhereCh(k);
+  if (!s || !chId) return null; // nothing to write in: aiRun says so
+  if ((chanOf(s.g, chId) || {}).aiHelper === true) return null;
+  if (s.dm) return s.dm.kind === "dm" ? "The AI helper is off in this conversation. Either of you can allow it in the ⋯ menu." : "The AI helper is off in this group. Its owner can allow it in the ⋯ menu.";
+  const c = s.channels.get(chId);
+  return `The AI helper is off in #${c ? c.name : "this channel"}. Someone with Manage channels can allow it: Channel settings → AI.`;
+}
+// may recent messages go along as context? Never from a user-only channel
+function aiCtxOk(k) { const { s, chId } = aiWhereCh(k); return !!s && !!chId && chanAi(s, chId) !== "none"; }
 // k: "main" | "thread"; the draft goes into that box. ctx: send the recent messages along
 async function aiRun(k, prompt, ctx = false) {
+  const off = aiHelperWhy(k); // (AI modes)
+  if (off) return toast(off, { ms: 6000 });
+  if (ctx && !aiCtxOk(k)) ctx = false;
   prompt = String(prompt || "").trim().slice(0, 4000);
   if (!prompt) return aiDialog(k);
   const conf = aiConf();
@@ -19443,6 +19739,8 @@ function aiStop() { if (AI.job) AI.job.ctl.abort(); }
 // the ✨ dialog: what to write, and whether recent messages go along
 function aiDialog(k, prompt = "") {
   if (AI.job) return aiStop();
+  const off = aiHelperWhy(k); // (AI modes)
+  if (off) return toast(off, { ms: 6000 });
   const conf = aiConf();
   if (!conf.key || !conf.model) { openUserSettings("ai"); if (!conf.key) toast("Add your own API key first: it stays on this device"); return; }
   const dlg = cfDialog("dlgAi");
@@ -19461,7 +19759,8 @@ function aiDialog(k, prompt = "") {
     mkEl("h3", { text: "Write with AI" }),
     mkEl("p", { class: "muted small", text: `${P.label} · ${conf.model}. The draft goes into your message box: you edit it and send it yourself.` }),
     q,
-    mkEl("label", { class: "check" }, ctx, mkEl("span", { text: `Include the last ${conf.n} messages here as context` })),
+    aiCtxOk(k) ? mkEl("label", { class: "check" }, ctx, mkEl("span", { text: `Include the last ${conf.n} messages here as context` }))
+      : mkEl("p", { class: "muted small", itext: "🛡 A user-only channel: the AI never gets its messages, only what you type here." }), // (AI modes)
     ctxNote, err,
     mkEl("div", { class: "row end" },
       mkEl("button", { type: "button", class: "ghost", text: "AI settings", onclick: () => { dlg.close(); openUserSettings("ai"); } }),
@@ -19472,7 +19771,7 @@ function aiDialog(k, prompt = "") {
     if (!q.value.trim()) { q.focus(); return; }
     err.hidden = true;
     dlg.close();
-    aiRun(k, q.value, ctx.checked);
+    aiRun(k, q.value, ctx.checked && aiCtxOk(k));
   };
   dlg.append(form);
   dlg.showModal();
@@ -19494,6 +19793,7 @@ function aiButtons() {
     const busy = !!AI.job && AI.job.k === k, key = !!aiConf().key;
     setIcon(b, busy ? "stop" : "sparkle");
     b.classList.toggle("busy", busy);
+    b.hidden = !busy && !!aiHelperWhy(k); // not where the channel doesn't allow the helper (AI modes)
     b.classList.toggle("ai-nokey", !key); // phones: no button until there is a key (the box is narrow)
     b.disabled = !!AI.job && !busy;
     const t = busy ? "Stop the AI" : key ? "Write with AI (or type /ai …)" : "Write with AI: add your own API key first";
@@ -19546,7 +19846,8 @@ function usAi(el) {
   el.append(usRow({ title: "Recent messages as context", id: nid, desc: "How many go along when you tick the box in the AI dialog.",
     ctl: usSelect(nid, AI_CTX.map((n) => [String(n), n + " messages"]), String(c.n), (v) => { c.n = Number(v); aiSave(c); }) }));
   const bid = usId();
-  el.append(usHr(), usRow({ title: "AI button in the message box", id: bid, desc: "Off: no button, also when no key is set. /ai works either way.",
+  el.append(usP("The helper only works in channels that allow it (Channel settings → AI, off by default; in DMs and groups the ⋯ menu), and never sends a user-only channel's messages."));
+  el.append(usHr(), usRow({ title: "AI button in the message box", id: bid, desc: "Off (the default): no button. /ai works either way, where the channel allows the helper.",
     ctl: usSwitch(bid, prefs.chat.bAi, (on) => setChat("bAi", on)) }));
 }
 if (DEMO) window.hiveAi = { aiConf, aiSave, aiGenerate, aiRun, aiDialog, aiContext, aiSystem, aiStatusText, AI }; // test handle
@@ -19860,6 +20161,7 @@ const RESET_WIPE = {
       "hive-rules-ok-", "hive-sav-", "hive-cats-closed-", "hive-threads-", "hive-read-", "hive-draft-", "hive-mute-",
       "hive-nsfw-ok-", "hive-guide-closed-", // (channel features: age-restriction click-through, folded guidelines; private channels' keys are in hive-keys-)
       "hive-seen-", // how far people have read (seen heads)
+      "hive-ai-ok-", // "AI can read this channel" notices dismissed (AI modes)
       "hive-dmreg-"], // a DM's write gate registered (friends and direct messages; DMs' own keys are in hive-keys-, hive-me-, hive-read-...)
     // and inside hive-prefs / hive-profile: see resetWipe
   },

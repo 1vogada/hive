@@ -2051,3 +2051,21 @@ html:not(.emoji-icons) .input-box.important::after { content: "important: notifi
 }
 html:not(.emoji-icons) .thread-pane .input-box.silent::after { content: "silent"; }
 html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "important"; }
+/* AI modes: the channel list's badge, the "AI can read this" banners, the mode choice, AI members */
+.channel-list li .ch-ai { font-size: 10px; opacity: .55; margin-left: -2px; flex: none; display: inline-flex; }
+.channel-list li .ch-ai-members { color: var(--accent); opacity: .9; }
+.channel-list li .ch-ai-open { color: var(--warn); opacity: .9; }
+.banner.ai { color: var(--text); background: var(--accent-soft); }
+.banner.ai .ui-ico { color: var(--accent); }
+.ai-pick { border: 0; padding: 0; margin: 8px 0; display: grid; gap: 8px; min-width: 0; }
+.ai-pick legend { font-weight: 600; font-size: 13px; margin-bottom: 4px; padding: 0; }
+.ai-pick label.check { align-items: flex-start; margin: 0; }
+.ai-pick label.off { opacity: .55; }
+.ai-now { padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); }
+.ai-now-open { color: var(--warn); }
+.member-list li .bot-tag, .pc-name .bot-tag { vertical-align: middle; margin-left: 4px; }
+.pc-name .bot-tag { font-size: 11px; }
+.ai-note-dlg { max-width: 460px; }
+.ai-note-dlg h3 .ui-ico { color: var(--accent); }
+.ai-pick input[type="radio"], .srv-content .ai-pick input[type="radio"] { width: auto; flex: none; margin: 3px 0 0; padding: 0; border: 0; background: none; }
+.ai-pick label.check > span { flex: 1; min-width: 0; }
