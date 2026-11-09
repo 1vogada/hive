@@ -443,6 +443,28 @@ mcp/README "AI modes". Code: the "AI modes" section of app.js (before "profiles"
 - Not tested: an unprotected server's AI tab and create dialog by eye, the DM ⋯ helper toggle, phone width, threads'
   banner by eye, "Remove bot tag" end to end (key back to the person), an older Hive next to this one, real Supabase.
 
+### 9 Nov, work PC: Add to / Remove from #channel (branch `chanadd`, not merged, not pushed)
+
+Ivo: let someone into a channel in one click from the member list's Others tab (Claude was in Others of #improvements and
+he couldn't find "+ Add a role or member…").
+- Code: the block after `memTabsDraw` in app.js: `chanAccOf(s, uid)` (what I may do in the open channel: add / remove, or
+  disabled with `why` and a Channel settings tab in `link`), `chanAccSees` (permsIn on a copy of g with the override:
+  minimum role, bans, AI modes count), `chanAccItems` (member menu + profile ⋯), `chanAccBtn` (row button, from
+  renderMembers), `chanAccFlow` (confirmBox with Send / Add reactions boxes, `sendGov` of one `channel-perms` t "m").
+  Merges with the member's existing override (Add: allow View + ticked bits, clear their denies; Remove: deny View).
+  Rules mirror `checkChan`/`checkOverride`: Manage channels in that channel, member below my top role (owner: anyone),
+  all bits of the merged override ones I have. Not for myself. openMenu items got `disabled` / `tip` (a disabled item
+  with `run` works as a link). CSS: `.mem-acc`, `.ctx button.dis`, `.chan-acc-opts`. Demo handle `window.hiveChanAcc`.
+- Demo-tested (alice owner, bob, robo with `bot: true`, port 8784): #secret (AI + users, @everyone deny View, own key v1):
+  hover Add → confirm → bob moves to "In" live, gets the key grant, reads the earlier message and posts; Remove → key v2
+  without bob, #secret gone from bob's sidebar; Add again → bob gets v2 and reads all history. #improvements (open, deny
+  View): Robo added from the profile card ⋯ with Add reactions unticked (override = View + Send), Robo posts there.
+  #useronly + Robo: disabled item / faded button with the reason, click opens Channel settings → AI. Admin role on bob:
+  disabled Remove with "Administrators see every channel"; bob as admin may add robo, not touch alice. Minimum role on
+  the channel: disabled with the Access tab link. Non-admin bob: no buttons or items. Reload, 375 px drawer (button
+  always shown on touch), Emoji icon look. `node mcp/test.mjs --offline` 227/227.
+- Not tested: real Supabase, keyboard-only use of the row button by eye, dark / high contrast by eye, an older Hive.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
