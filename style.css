@@ -19,6 +19,9 @@
   --menu-shadow: 0 8px 24px rgba(0,0,0,.18);
   --link: var(--accent);   /* the accent as text (theme.js makes it 4.5:1 for custom themes) */
   --on-bad: #fff; --on-ok: #fff;
+  /* scrollbars (see "scrollbars" at the end; theme.js derives the same for every theme) */
+  --scroll-thumb: #adaba6; --scroll-thumb-hover: #898783; --scroll-track: transparent;
+  --scroll-size: 10px; --scroll-radius: 99px; --scroll-fx: thin;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -28,6 +31,7 @@
     --text: #ece8de; --muted: #9d968a; --line: #2f2c24;
     --accent: #e3a92b; --on-accent: #1a1408; --accent-soft: rgba(227,169,43,.14); --warn: #e3a92b;
     --code: rgba(255,255,255,.07); --menu-shadow: 0 8px 24px rgba(0,0,0,.5);
+    --scroll-thumb: #57544d; --scroll-thumb-hover: #827f77;
     color-scheme: dark;
   }
 }
@@ -37,6 +41,7 @@
   --text: #ece8de; --muted: #9d968a; --line: #2f2c24;
   --accent: #e3a92b; --on-accent: #1a1408; --accent-soft: rgba(227,169,43,.14); --warn: #e3a92b;
   --code: rgba(255,255,255,.07); --menu-shadow: 0 8px 24px rgba(0,0,0,.5);
+  --scroll-thumb: #57544d; --scroll-thumb-hover: #827f77;
   color-scheme: dark;
 }
 
@@ -2481,3 +2486,56 @@ dialog.pl-gallery p.pl-g-count { margin: 8px 0 0; font-size: 12.5px; }
 .rp-post-form h3, .rp-post-form p { margin: 0; }
 dialog.rp-pick-dlg form { padding-top: 16px; }
 .rp-pick-dlg h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
+
+/* ---------- scrollbars: thin, rounded, no arrow buttons, in the theme's colours ----------
+   Tokens (theme.js derives them for every theme; a custom theme can pick the thumb colour, width, shape
+   and "only while scrolling"): --scroll-thumb, --scroll-thumb-hover, --scroll-track, --scroll-size,
+   --scroll-radius, --scroll-fx (Firefox's scrollbar-width keyword).
+   Chrome, Edge, Brave, Opera and Safari get ::-webkit-scrollbar: it is the only way to have a rounded
+   thumb with a gap around it, no arrow buttons and a stronger thumb under the pointer. Since Chromium
+   121, scrollbar-width / scrollbar-color on an element switch those pseudo-elements off for it (and the
+   standard ones keep the arrow buttons on Windows), so the standard properties are only set where
+   ::-webkit-scrollbar doesn't exist (Firefox). Areas that hide their scrollbar (scrollbar-width: none,
+   like the issue filter chips) keep doing so. Windows high contrast (forced colours): the system's own.
+   Phones draw overlay scrollbars of their own and mostly ignore all of this. */
+@media (forced-colors: none) {
+  ::-webkit-scrollbar { width: var(--scroll-size); height: var(--scroll-size); background: transparent; }
+  ::-webkit-scrollbar-track { background: var(--scroll-track); border-radius: var(--scroll-radius); }
+  ::-webkit-scrollbar-thumb {
+    background: var(--scroll-thumb) padding-box; border: 3px solid transparent; border-radius: var(--scroll-radius);
+    min-height: 36px; min-width: 36px;
+  }
+  /* under the pointer or dragged: stronger and a little wider (the transparent border gets thinner) */
+  ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: var(--scroll-thumb-hover); border-width: 2px; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  /* only while scrolling (html.sb-auto, theme.js): the thumb shows while the area scrolls (.sb-on), is
+     hovered or holds the focus (keyboard users see where they are) */
+  .sb-auto ::-webkit-scrollbar-thumb { background-color: transparent; }
+  .sb-auto ::-webkit-scrollbar-track { background: transparent; }
+  .sb-auto :is(:hover, :focus-within, .sb-on)::-webkit-scrollbar-thumb { background-color: var(--scroll-thumb); }
+  .sb-auto :is(:hover, :focus-within, .sb-on)::-webkit-scrollbar-track { background: var(--scroll-track); }
+  .sb-auto :is(:hover, :focus-within, .sb-on)::-webkit-scrollbar-thumb:hover,
+  .sb-auto :is(:hover, :focus-within, .sb-on)::-webkit-scrollbar-thumb:active { background-color: var(--scroll-thumb-hover); }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: var(--scroll-fx); scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
+    /* Firefox fades it (the motion settings above turn transitions off) */
+    .sb-auto * { scrollbar-color: transparent transparent; transition: scrollbar-color .25s; }
+    .sb-auto :is(:hover, :focus-within, .sb-on) { scrollbar-color: var(--scroll-thumb) var(--scroll-track); }
+  }
+  /* the device asks for more contrast: the stronger thumb all the time, and a track to see it against */
+  @media (prefers-contrast: more) {
+    ::-webkit-scrollbar-thumb, .sb-auto :is(:hover, :focus-within, .sb-on)::-webkit-scrollbar-thumb { background-color: var(--scroll-thumb-hover); border-width: 2px; }
+    ::-webkit-scrollbar-track, .sb-auto :is(:hover, :focus-within, .sb-on)::-webkit-scrollbar-track { background: color-mix(in srgb, var(--text) 12%, transparent); }
+    @supports not selector(::-webkit-scrollbar) {
+      * { scrollbar-color: var(--scroll-thumb-hover) color-mix(in srgb, var(--text) 12%, transparent); }
+    }
+  }
+}
+/* the scrollbar in Appearance's small preview (usMini) */
+.us-mini-sb { position: absolute; top: 40px; bottom: 52px; right: 2px; width: var(--scroll-size); background: var(--scroll-track); border-radius: var(--scroll-radius); z-index: 1; }
+.us-mini-sb i { position: absolute; left: 3px; right: 3px; top: 38%; bottom: 8%; background: var(--scroll-thumb); border-radius: var(--scroll-radius); }
+.us-mini-sb.auto { opacity: .55; }
+.us-mini-sb.auto i { background: repeating-linear-gradient(0deg, var(--scroll-thumb) 0 4px, transparent 4px 7px); }
+.us-ted-sub { margin: 6px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }

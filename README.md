@@ -30,6 +30,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Pins, saved messages, channel search, channel topics, "new" line, jump to present, away status, sound
 - Own line icons for buttons and menus (Settings → Appearance → UI icons). Pick "Emoji" there for the old emoji look; those emoji then follow your emoji style. Messages, reactions, names and the emoji picker always keep their emoji
 - Themes (presets and your own, shareable as a `hive-theme:` code) and backgrounds (colour, gradient or your own picture, kept only in this browser): Settings → Appearance
+- Thin, rounded scrollbars in the theme's colours everywhere (no grey arrow buttons); a custom theme can set the thumb colour, width (thin / normal), style (rounded / square) and "only while scrolling or pointed at" (Settings → Appearance → New theme / Edit → Scrollbars; saved in the theme and its share code). High contrast gets a wider, light thumb on a visible track; Windows high-contrast mode keeps the system's own
 - A setup wizard on the first visit (account, sign in, this device only or guest; name; theme; join or create), guest tabs that keep nothing after the tab closes, and invite QR codes
 - Forward messages to a channel, a DM or a group DM. Messages from people you blocked fold into one "N blocked messages · Show" line
 - Remind me… on a message (quick times or a date; kept with your saved messages, pops up while Hive is open)
