@@ -1844,3 +1844,20 @@ img.emoji.cemoji { object-fit: contain; }
   .cemo-row { grid-template-columns: 40px minmax(0, 1fr); }
   .cemo-acts { grid-column: 2; justify-content: flex-start; }
 }
+
+/* ---------- UI icons (app.js "UI icons": icon(), prefs.icons). One box size in both looks, so switching
+   between Hive icons and Emoji moves nothing. Hive icons: 24-grid line icons in currentColor. ---------- */
+.ui-ico { display: inline-flex; align-items: center; justify-content: center; width: 1.25em; height: 1.25em; vertical-align: middle; line-height: 1; flex: none; }
+.ui-ico > svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.ui-ico > svg .f { fill: currentColor; stroke: none; }
+.ui-ico.emo img.emoji { width: 1.15em; height: 1.15em; margin: 0; vertical-align: 0; }
+.ui-ico[data-ico="st-online"] { color: var(--ok); }
+.ui-ico[data-ico="st-idle"] { color: var(--warn); }
+.ui-ico[data-ico="st-dnd"] { color: var(--bad); }
+.ui-ico[data-ico="st-off"] { color: var(--muted); }
+.us-ico-row { display: inline-flex; gap: 6px; margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 18px; }
+.hash > .ui-ico { width: 1em; height: 1em; }
+.hash > .ui-ico > svg { width: .95em; height: .95em; }
+.us-ico-pick { margin-bottom: 18px; }
+.rail-btn > .ui-ico > svg { width: 1em; height: 1em; }
+@media (max-width: 680px) { .us-ico-row { gap: 4px; padding-left: 8px; } .us-ico-row .ui-ico:nth-child(n+4) { display: none; } }

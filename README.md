@@ -24,6 +24,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
+- Own line icons for buttons and menus (Settings → Appearance → UI icons). Pick "Emoji" there for the old emoji look; those emoji then follow your emoji style. Messages, reactions, names and the emoji picker always keep their emoji
 - Pins, channel search, channel topics, "new" line, jump to present, away status, sound, light/dark theme
 - Channels: private channels (View channel per role or member, minimum role), slowmode (also for threads, exempt roles, kept by every app), forum channels (posts with titles and tags) and media channels (a gallery), age-restricted channels, an emoji icon, auto-archived threads, a default notification level, a description and pinned guidelines (click the channel's name for Channel info), clone channel, invites to one channel (protected servers)
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker; hover any emoji (in a message, a reaction or the picker) to see its `:name:`

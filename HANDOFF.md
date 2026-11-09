@@ -110,6 +110,46 @@ On top of the other PC's `4c29b2c`, demo-tested, `node mcp/test.mjs --offline` 1
 - Safety nets: a cached old `index.html` without `theme.js` reloads once with `?fresh=`;
   settings saved by an older Hive no longer wipe custom themes/backgrounds.
 
+## UI icons (branch `uiicons`, not merged, not pushed)
+
+From #improvements: Ivo wants Hive's own icons instead of emoji in the UI ("feels vibe-coded"), and v wants UI emoji to be
+changeable too. Code: the "UI icons" section of app.js (right after `emojify`), CSS at the end of style.css.
+
+- **Icon set:** `ICON_SVG` (name → path data), hand-drawn on a 24 grid, 2px stroke, round caps/joins, `currentColor`
+  (`.f` parts filled). ~85 icons: chat, thread, search, pin, bookmark, inbox, link, users, user, user-x/plus/minus, plus,
+  minus, more, bell, bell-off, gear, download, upload, menu, hash, x, check, attach, smile, poll, eye, send, back, up, down,
+  edit, lock, unlock, crown, shield, reply, forward, quote, timer, alarm, hourglass, slow, broom, megaphone, image, file,
+  rules, archive, folder, folder-out, trash, key, logout, copy, hammer, palette, qr, list, refresh, undo, external, info,
+  alert, warn, block, at, play, keyboard, tag, bot, volume, volume-off, music, mic, moon, sun, monitor, globe, age, ruler,
+  star, star-fill, dot, st-online/idle/dnd/off. No icon font, no CDN.
+- **Helper (use it for new buttons):**
+  - `icon(name, {title, cls, mode})` → `<span class="ui-ico" data-ico="name" aria-hidden="true">`. Also takes an old glyph
+    ("🧵" → thread, via `ICON_EMOJI` / `ICON_ALIAS`); an unknown glyph stays as (emojified) text. Keep `title` /
+    `aria-label` on the button itself.
+  - `mkEl(tag, {ico: "lock", text: "Close"})` puts the icon first; `mkEl(tag, {itext: "🔒 Close"})` turns a leading glyph
+    into the icon. `setIcon(el, name)`, `setIconText(el, "🔒 Close")`, `iconText(str)` → nodes.
+  - Menu items: `{icon: "lock"}` or the old glyph, both work (openMenu and submenus call `icon()`).
+  - index.html: `<span class="ui-ico" data-ico="name" aria-hidden="true"></span>`, filled by `iconsRefresh()` in main().
+  - Text-only places (placeholders, `<option>`): `iconGlyph(name)` = the emoji + space in the Emoji look, "" otherwise.
+  - New icon: add the path data to `ICON_SVG` and its old emoji to `ICON_EMOJI`. Test page: `hiveIcons` (demo).
+- **Setting:** Settings → Appearance → "UI icons": Hive icons (default) / Emoji (+ the quick Appearance dialog).
+  `prefs.icons` "hive" | "emoji", synced, in `NEWER_PREFS` (an older Hive's save keeps this device's). Emoji look: the
+  span gets `data-es` = my emoji style and is emojified, so it follows the emoji style; `setEmojiStyle` and
+  `applySynced` (`applyIcons`) redraw every `.ui-ico`. Both looks use the same 1.25em box, so switching moves nothing.
+- **Left as they were on purpose:** message text, reactions, the emoji picker (also its category tabs), quick reactions,
+  channel/tag/status emoji people chose, server-less "🐝" placeholder, the GIF picker's ☆/★ and 🐔 empty state, the voice
+  player's ▶/❚❚, "✓ Sent / ✓✓ Delivered", the ✓/✕ in permission toggles and "✓ " check marks inside menu labels, OS
+  notification titles and bodies, toasts (three that pointed at a button glyph were reworded), the message-link chip's
+  label text and the thread intro line ("started this thread in 🔓#x").
+- Other branches (embedsai, plugins, issues, mcpprot) added a few emoji buttons: switch them with `ico:` / `icon()`
+  after merging. Pre-existing, not fixed: at 1280 px with the thread panel open, the thread composer's text box is squeezed
+  to a few px by its buttons (same on main).
+- Demo-tested (headless Edge, own port): header, rail, channel list, composer, hover actions, message/server/channel/status/
+  settings menus, channel and server settings, thread panel, Friends home, Settings → Appearance, both looks (Emoji with
+  Unicode, iOS and Twemoji), light/dark/high contrast, 390 px phone; button sizes identical in both looks; setting survives a
+  reload; synced prefs without `icons` keep this device's. `node mcp/test.mjs --offline` 148/148.
+  Not tested: real Supabase sync between two devices, Safari/iOS rendering, the GIF picker and voice recorder by eye.
+
 ## Hive reset (branch `reset`, not merged yet)
 
 Ivo wants to be able to start the whole Hive over, more than once. Built as a repeatable mechanism:
