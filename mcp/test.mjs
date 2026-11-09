@@ -383,6 +383,106 @@ section("1c. dice messages vs app.js");
   check("the plain-text fallback", app.diceText({ spec: "2d6+3", sides: 6, rolls: [4, 6], mod: 3, total: 13 }) === "🎲 2d6+3 → 4 + 6 + 3 = 13" && app.diceText({ spec: "d20", sides: 20, rolls: [17], mod: 0, total: 17 }) === "🎲 d20 → 17");
 }
 
+// ---------- 1d. role picker (self-assignable roles): the replay rules ----------
+// The module's settings replay (govReplay: authorize + applyGov) runs a scripted log; at every role-pick / role-self
+// entry the app's own rules (sliced out of app.js) judge the same state and must agree, and rsApply must give the same roles.
+section("1d. role picker: replay rules, module vs app.js");
+{
+  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
+  const rpApp = new Function([
+    between("function clean(s, max)", "function channelSlug"),
+    between("const P = {", "const PERM_INFO"),
+    between("const SELF_SAFE = ", "const selfable"),
+    between("function permsIn(a, uid", "function authAt("),
+    between("function rolePos(a, rid)", "const rolesOf"),
+    between("const normRoleList = ", "function applyGov"),
+    "const aiShut = () => false;",
+    between("// ---------- role picker: self-assignable roles (rules) ----------", "// ---------- role picker rules end ----------"),
+    "return { P, SELF_SAFE, rpSafe, rpGroups, rpWhy, rsWhy, rsApply };",
+  ].join("\n"))();
+  const { P } = rpApp, T0 = Date.parse("2026-11-09T10:00:00Z");
+  const O = "ownerUid0000000000000A", A = "adminUid0000000000000A", M = "memberUid000000000000M", N = "memberUid000000000000N", W = "memberUid000000000000W", X = "outsiderUid0000000000X";
+  const log = [];
+  const ev = (who, m, signed = true) => log.push({ id: 100 + log.length, at: new Date(T0 + log.length * 1000).toISOString(), m, ver: signed ? { ok: true, uid: who } : { ok: false, why: "unsigned" } });
+  const role = (rid, name, perms = 0) => ev(O, { k: "role", rid, name, perms, pv: 1 });
+  ev(O, { k: "genesis", name: "Pick test" });
+  role("hiSafe01", "Veteran"); role("modRole1", "Mods", P.MANAGE_ROLES); role("gamesA01", "Minecraft"); role("gamesB01", "Valorant");
+  role("pronHe01", "he/him"); role("pronShe1", "she/her"); role("admin001", "Admins", P.ADMIN); role("muted001", "Muted"); role("ovrRole1", "Helpers");
+  role("viewRol1", "Insiders", P.VIEW_CHANNEL);
+  ev(O, { k: "channel-perms", id: "chan0001", t: "r", tid: "ovrRole1", a: P.MANAGE_MESSAGES, d: 0 });
+  ev(O, { k: "channel-perms", id: "chan0002", t: "r", tid: "viewRol1", a: P.VIEW_CHANNEL, d: 0 }); // a private channel's way in: still pickable
+  for (const [u, n] of [[M, "Mia"], [N, "Ned"], [A, "Ada"], [W, "Wes"]]) ev(u, { k: "member", name: n });
+  ev(O, { k: "member-roles", uid: A, roles: ["modRole1"] });
+  const at = {};
+  const mark = (name) => { at[name] = log.length - 1; };
+  const games = { id: "grpGames", name: "Games", roles: ["gamesA01", "gamesB01", "viewRol1"] }, prons = { id: "grpPrns", name: "Pronouns", one: true, roles: ["pronHe01", "pronShe1"] };
+  ev(O, { k: "role-pick", groups: [games, { id: "grpBad1", name: "Bad", roles: ["admin001"] }] }); mark("pickAdmin");
+  ev(O, { k: "role-pick", groups: [{ id: "grpBad2", name: "Bad", roles: ["modRole1"] }] }); mark("pickManage");
+  ev(O, { k: "role-pick", groups: [{ id: "grpBad3", name: "Bad", roles: ["ovrRole1"] }] }); mark("pickOverride");
+  ev(M, { k: "role-pick", groups: [games] }); mark("pickNoPerm");
+  ev(A, { k: "role-pick", groups: [games, { id: "grpHigh", name: "High", roles: ["hiSafe01"] }] }); mark("pickAbove");
+  ev(A, { k: "role-pick", groups: [games, prons] }); mark("pickOk");
+  ev(M, { k: "role-self", add: ["admin001"] }); mark("forgeAdmin");
+  ev(M, { k: "role-self", add: ["modRole1"] }); mark("forgeMods");
+  ev(M, { k: "role-self", add: ["hiSafe01"] }); mark("forgeSafeNotListed");
+  ev(M, { k: "role-self", add: ["gamesA01", "gamesB01", "pronHe01", "viewRol1"] }); mark("pick3");
+  ev(M, { k: "role-self", add: ["pronShe1"] }); mark("swap");
+  ev(M, { k: "role-self", add: ["pronHe01", "pronShe1"] }); mark("twoOfOne");
+  ev(M, { k: "role-self", rm: ["gamesB01"] }); mark("drop");
+  ev(O, { k: "member-roles", uid: M, roles: ["gamesA01", "pronShe1", "viewRol1", "muted001"] });
+  ev(M, { k: "role-self", rm: ["muted001"] }); mark("dropMuted");
+  ev(M, { k: "role-self", add: ["gamesB01"] }, false); mark("unsigned");
+  ev(X, { k: "role-self", add: ["gamesB01"] }); mark("outsider");
+  ev(N, { k: "role-self", add: [] }); mark("empty");
+  ev(N, { k: "role-self", add: ["gamesA01"], rm: ["gamesA01"] }); mark("both");
+  ev(O, { k: "role", rid: "gamesB01", name: "Valorant", perms: P.KICK, pv: 1 }); // made dangerous after it was listed
+  ev(N, { k: "role-self", add: ["gamesB01"] }); mark("nowDangerous");
+  ev(O, { k: "timeout", uid: N, until: T0 + 3600e3, reason: "" });
+  ev(N, { k: "role-self", add: ["gamesA01"] }); mark("timedOut");
+  ev(A, { k: "role-pick", groups: [{ ...games, roles: ["gamesA01", "viewRol1"] }] }); mark("unlistPronouns"); // (Valorant has Kick now: it must leave the list too)
+  ev(M, { k: "role-self", rm: ["pronShe1"] }); mark("dropUnlisted");
+  ev(O, { k: "welcome", on: true, rules: "", roles: ["hiSafe01"] });
+  ev(W, { k: "role-self", add: ["hiSafe01", "gamesA01"] }); mark("legacyWelcome");
+  ev(O, { k: "ban", uid: M, reason: "" });
+  ev(M, { k: "role-self", add: ["gamesA01"] }); mark("banned");
+
+  const full = mine.govReplay(log, { channels: ["chan0001", "chan0002"] });
+  const v = (name) => full.verdicts[at[name]];
+  const roles = (u) => [...(full.g.memberRoles.get(u) || [])].sort().join();
+  check("role-pick: Administrator, Manage roles and a channel override with Manage messages are never pickable", /strong permissions/.test(v("pickAdmin")) && /strong permissions/.test(v("pickManage")) && /strong permissions/.test(v("pickOverride")), [v("pickAdmin"), v("pickManage"), v("pickOverride")]);
+  check("role-pick: needs Manage roles, and only roles below the sender's top role", /Manage roles/.test(v("pickNoPerm")) && /isn't below/.test(v("pickAbove")) && v("pickOk") === null, [v("pickNoPerm"), v("pickAbove"), v("pickOk")]);
+  check("forged role-self of a non-pickable role ignored (Admins, Mods, a safe role not in a group)", [v("forgeAdmin"), v("forgeMods"), v("forgeSafeNotListed")].every((x) => /isn't self-assignable/.test(x || "")), [v("forgeAdmin"), v("forgeMods"), v("forgeSafeNotListed")]);
+  check("role-self: picks, pick-one group swaps, two of a pick-one group refused, drop works", v("pick3") === null && v("swap") === null && /pick one/.test(v("twoOfOne")) && v("drop") === null, [v("pick3"), v("swap"), v("twoOfOne"), v("drop")]);
+  check("role-self: can't drop a role nobody may pick (Muted), unsigned / outsider / empty / add+rm refused", /isn't self-assignable/.test(v("dropMuted")) && v("unsigned") === "unsigned" && /not a member/.test(v("outsider")) && /bad/.test(v("empty")) && /bad/.test(v("both")), [v("dropMuted"), v("unsigned"), v("outsider"), v("empty"), v("both")]);
+  check("a listed role that gets a dangerous permission stops being pickable; timed out and banned members can't pick", /isn't self-assignable/.test(v("nowDangerous")) && v("timedOut") === "timed out" && v("banned") === "banned", [v("nowDangerous"), v("timedOut"), v("banned")]);
+  check("a role taken out of the picker can't be dropped (or picked) by role-self any more", v("unlistPronouns") === null && /isn't self-assignable/.test(v("dropUnlisted")), [v("unlistPronouns"), v("dropUnlisted")]);
+  check("the welcome screen's older list counts as one more group", v("legacyWelcome") === null && roles(W) === "gamesA01,hiSafe01", [v("legacyWelcome"), roles(W)]);
+  check("the roles in the end: Mia kept she/her and Muted (set by the owner), Ned nothing", roles(M) === ["gamesA01", "muted001", "pronShe1", "viewRol1"].sort().join() && roles(N) === "", [roles(M), roles(N)]);
+  // the app's rules on the same states, step by step
+  let agree = 0, differ = [];
+  for (let i = 0; i < log.length; i++) {
+    const k = log[i].m.k;
+    if (k !== "role-pick" && k !== "role-self") continue;
+    const before = mine.govReplay(log.slice(0, i), { channels: ["chan0001", "chan0002"] }).g, e = log[i], actor = e.ver.ok ? e.ver.uid : null;
+    if (!actor || before.bans.has(actor)) { agree++; continue; } // authorize's own checks, before these rules
+    const appWhy = k === "role-pick" ? rpApp.rpWhy(before, actor, e.m) : rpApp.rsWhy(before, actor, e.m, Date.parse(e.at));
+    if (appWhy !== full.verdicts[i]) { differ.push([i, k, appWhy, full.verdicts[i]]); continue; }
+    if (k === "role-self" && !appWhy) {
+      const after = mine.govReplay(log.slice(0, i + 1), { channels: ["chan0001", "chan0002"] }).g;
+      rpApp.rsApply(before, actor, e.m);
+      if ([...before.memberRoles.get(actor)].sort().join() !== [...after.memberRoles.get(actor)].sort().join()) { differ.push([i, "apply"]); continue; }
+    }
+    agree++;
+  }
+  check(`app.js agrees with the module on every role-pick / role-self (${agree})`, !differ.length && agree >= 20, differ);
+  const g0 = mine.govReplay(log.slice(0, at.pickOk), { channels: ["chan0001", "chan0002"] }).g;
+  const bad = Object.values(P).filter((bit) => bit & ~rpApp.SELF_SAFE);
+  check("every permission beyond Send / React / Attach / Create invite / View channels makes a role unpickable (app and module)",
+    bad.length === 15 && bad.every((bit) => { g0.roles.set("probe001", { perms: bit }); return !rpApp.rpSafe(g0, "probe001") && !mine.rpSafe(g0, "probe001"); })
+    && (g0.roles.set("probe001", { perms: rpApp.SELF_SAFE }), rpApp.rpSafe(g0, "probe001") && mine.rpSafe(g0, "probe001")));
+}
+
 // ---------- 2. protocol + tools against the fake ----------
 section("2. MCP over stdio against a fake Supabase");
 const SECRET = newSecret();
@@ -681,6 +781,22 @@ try {
   const longId = r.data?.id;
   r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 5 });
   check("hive_read gives the long message back in full", r.data?.messages?.some((m) => m.text === longText), r.text?.slice(0, 300));
+  // role picker: a picker message from the owner reads as text from the current groups (my role marked); one from
+  // Mallory (no Manage roles) stays plain text
+  await ometa({ k: "role", rid: "pickRole01", name: "Gamers", perms: 0, pv: 1 });
+  await ometa({ k: "role", rid: "pickRole02", name: "Artists", perms: 0, pv: 1 });
+  await ometa({ k: "role-pick", groups: [{ id: "grpTest1", name: "Hobbies", one: true, roles: ["pickRole01", "pickRole02"] }] });
+  await ometa({ k: "member-roles", uid: ME, roles: ["longRole01", "pickRole02"] });
+  const rpMsg = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "🏷 Pick your roles\nHobbies (pick one): Gamers, Artists", rp: { g: "grpTest1" } }));
+  const rpFake = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "FAKE picker", rp: { g: "*" } }, mallory));
+  await new Promise((ok) => setTimeout(ok, 2100));
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 10 });
+  const rpm = r.data?.messages?.find((m) => m.id === String(rpMsg.id)), rpf = r.data?.messages?.find((m) => m.id === String(rpFake.id));
+  check("hive_read: a role picker message as text from the current groups, my role marked", rpm?.role_picker?.[0]?.group === "Hobbies" && rpm.role_picker[0].pick_one === true
+    && rpm.role_picker[0].roles.map((x) => x.name + (x.mine ? "*" : "")).join() === "Gamers,Artists*" && rpm.text.startsWith("[role picker] Hobbies (pick one): Gamers, Artists (yours)"), rpm);
+  check("hive_read: a role picker from someone without Manage roles stays plain text", rpf && !rpf.role_picker && rpf.text === "FAKE picker", rpf);
+  await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(rpMsg.id) }));
+  await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(rpFake.id) }, mallory));
   await mcp.call("hive_delete", { server: "Owned Hive", channel: "lobby", message_id: longId });
   const plainLong = '"quoted" \\path\\\n'.repeat(700).slice(0, 9500);
   r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: plainLong });

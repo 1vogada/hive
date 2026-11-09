@@ -599,9 +599,9 @@ const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const KEY_KINDS = new Set(["protect", "keys"]);
 const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config"]); // channel-encrypt: an open channel encrypted; bot-config: bot settings
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self"]); // role-pick, role-self: role picker; channel-encrypt: an open channel encrypted; bot-config: bot settings
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]);
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: bot settings
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "role-self", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // role-self: role picker; protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: bot settings
 const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
 const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;
 const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
@@ -622,7 +622,7 @@ function govDefaults() {
   return {
     seen: 0, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { perms: P_DEFAULT }]]), roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(),
-    welcome: { on: false, roles: [] }, timeouts: new Map(), chans: new Map(), moved: new Map(),
+    welcome: { on: false, roles: [] }, pick: [], pickSince: 0, timeouts: new Map(), chans: new Map(), moved: new Map(),
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
     botSelf: new Set(), botMark: new Map(), // AI members (AI modes)
     plugins: new Map(), // server plugins (app.js "server plugins"): id -> {on, perms}; listed, never run here
@@ -853,16 +853,84 @@ function checkMod(g, actor, m, at) {
   if (m.k === "timeout" && (typeof m.until !== "number" || !(m.until <= at + TIMEOUT_MAX))) return "bad timeout";
   return null;
 }
-const selfable = (g, rid) => g.welcome.roles.includes(rid) && g.roles.has(rid) && !(g.roles.get(rid).perms & ~SELF_SAFE);
+const selfable = (g, rid) => g.welcome.roles.includes(rid) && rpSafe(g, rid); // (role picker: rpSafe also looks at channel overrides)
 function checkWelcome(g, actor, m) {
   if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
   if (typeof m.on !== "boolean" || (m.rules != null && typeof m.rules !== "string") || !Array.isArray(m.roles) || m.roles.length > 25) return "bad welcome screen";
   for (const rid of m.roles) {
     const r = g.roles.get(rid);
-    if (!r || rid === "everyone" || (r.perms & ~SELF_SAFE)) return "a role can't be self-assignable";
+    if (!r || rid === "everyone" || !rpSafe(g, rid)) return "a role can't be self-assignable";
     if (actor !== g.owner && rolePos(g, rid) >= topPos(g, actor)) return "role isn't below theirs";
   }
   return null;
+}
+// ---------- role picker: self-assignable roles (app.js "role picker: self-assignable roles (rules)", the same rules) ----------
+// {k:"role-pick", groups:[{id, name, one, roles:[rid]}]} (Manage roles), {k:"role-self", add:[rid], rm:[rid]} (the member)
+const RP_GROUPS = 10, RP_ROLES = 25, RP_GID = /^[A-Za-z0-9_-]{4,24}$/;
+export function rpSafe(g, rid) {
+  const r = g.roles.get(rid);
+  if (!r || rid === "everyone" || (r.perms & ~SELF_SAFE)) return false;
+  for (const c of g.chans.values()) { const o = c.ow && c.ow.r.get(rid); if (o && (o[0] & ~SELF_SAFE)) return false; }
+  return true;
+}
+// the groups members pick from now: the role-pick list (deleted roles left out) + the welcome screen's older roles
+export function rpGroups(g) {
+  const out = (g.pick || []).map((x) => ({ ...x, roles: x.roles.filter((rid) => g.roles.has(rid)) }));
+  if (g.welcome && g.welcome.on) {
+    const inGroup = new Set(out.flatMap((x) => x.roles)), old = g.welcome.roles.filter((rid) => g.roles.has(rid) && !inGroup.has(rid));
+    if (old.length) out.push({ id: "welcome", name: "Roles", one: false, roles: old });
+  }
+  return out.filter((x) => x.roles.length);
+}
+const rpGroupOf = (g, rid) => rpGroups(g).find((x) => x.roles.includes(rid)) || null;
+const rpPickable = (g, rid) => !!rpGroupOf(g, rid) && rpSafe(g, rid);
+export function rpWhy(g, actor, m) {
+  if (!(permsIn(g, actor) & P.MANAGE_ROLES)) return "missing Manage roles";
+  if (!Array.isArray(m.groups) || m.groups.length > RP_GROUPS) return "bad role picker";
+  const ids = new Set(), seen = new Set(), owner = actor === g.owner, top = topPos(g, actor);
+  for (const x of m.groups) {
+    if (!x || typeof x !== "object" || typeof x.id !== "string" || !RP_GID.test(x.id) || x.id === "welcome" || ids.has(x.id)) return "bad role picker";
+    if ((x.name != null && typeof x.name !== "string") || ("one" in x && typeof x.one !== "boolean") || !Array.isArray(x.roles) || x.roles.length > RP_ROLES) return "bad role picker";
+    ids.add(x.id);
+    for (const rid of x.roles) {
+      if (typeof rid !== "string" || seen.has(rid) || !g.roles.has(rid) || rid === "everyone") return "bad role picker";
+      seen.add(rid);
+      if (!rpSafe(g, rid)) return "a role with strong permissions can't be self-assignable";
+    }
+  }
+  if (!owner) {
+    const before = new Set((g.pick || []).flatMap((x) => x.roles));
+    for (const rid of new Set([...before, ...seen])) if (before.has(rid) !== seen.has(rid) && g.roles.has(rid) && rolePos(g, rid) >= top) return "role isn't below theirs";
+  }
+  return null;
+}
+const rpNorm = (m) => m.groups.map((x) => ({ id: x.id, name: clean(x.name, 40) || "Roles", one: x.one === true, roles: [...x.roles] }));
+export function rsWhy(g, actor, m, at) {
+  const r = g.roster.get(actor);
+  if (!r || r.left) return "not a member";
+  const to = g.timeouts.get(actor);
+  if (to && at < to.until) return "timed out";
+  const add = m.add ?? [], rm = m.rm ?? [];
+  if (!Array.isArray(add) || !Array.isArray(rm) || add.length > RP_ROLES || rm.length > RP_ROLES || !(add.length + rm.length)) return "bad role pick";
+  const once = new Set();
+  for (const rid of [...add, ...rm]) {
+    if (typeof rid !== "string" || once.has(rid)) return "bad role pick";
+    once.add(rid);
+    if (!rpPickable(g, rid)) return "role isn't self-assignable";
+  }
+  const ones = new Set();
+  for (const rid of add) { const x = rpGroupOf(g, rid); if (x.one) { if (ones.has(x.id)) return "pick one role in " + x.name; ones.add(x.id); } }
+  return null;
+}
+export function rsApply(g, actor, m) {
+  const add = m.add ?? [], rm = new Set(m.rm ?? []);
+  let mine = (g.memberRoles.get(actor) || []).filter((rid) => !rm.has(rid));
+  for (const rid of add) {
+    const x = rpGroupOf(g, rid);
+    if (x && x.one) mine = mine.filter((o) => o === rid || !x.roles.includes(o) || !rpSafe(g, o)); // pick one: the group's other pickable roles go
+    if (!mine.includes(rid)) mine.push(rid);
+  }
+  g.memberRoles.set(actor, normRoleList(g, mine));
 }
 function checkChan(srv, g, actor, m) {
   if (typeof m.id !== "string" || !srv.channels.has(m.id)) return "no such channel";
@@ -907,7 +975,8 @@ function checkNick(g, actor, m) {
 function normRole(rid, m, old) {
   const keepView = (old ? old.perms : rid === "everyone" ? P_DEFAULT : 0) & P.VIEW_CHANNEL;
   const viewed = m.pv === 1 && Number.isInteger(m.perms);
-  return { perms: ((Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL & ~(viewed ? 0 : P.VIEW_CHANNEL)) | (viewed ? 0 : keepView) };
+  return { perms: ((Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL & ~(viewed ? 0 : P.VIEW_CHANNEL)) | (viewed ? 0 : keepView),
+    name: rid === "everyone" ? "@everyone" : clean(m.name, 40).replace(/^@+/, "") || "new role" }; // name: the role picker's text
 }
 function normOrder(g, ids) {
   const want = new Set(g.roleOrder), seen = new Set(), out = [];
@@ -1135,6 +1204,8 @@ function authorize(srv, e, actor) {
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
   if (k === "welcome") return checkWelcome(g, actor, m);
   if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
+  if (k === "role-pick") return srv.dm ? "not in direct messages" : rpWhy(g, actor, m); // (role picker)
+  if (k === "role-self") return srv.dm ? "not in direct messages" : rsWhy(g, actor, m, Date.parse(e.at) || 0);
   if (PROT_KINDS.has(k)) return protWhy(srv, g, e, actor);
   if (k === "chan-keys") return chanKeyWhy(srv, g, e, actor);
   if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
@@ -1168,6 +1239,8 @@ function applyGov(srv, e, actor) {
       g.memberRoles.set(actor, normRoleList(g, [...keep, ...want]));
       break;
     }
+    case "role-pick": g.pick = rpNorm(m); if (!g.pickSince && g.pick.length) g.pickSince = e.id; break; // (role picker)
+    case "role-self": rsApply(g, actor, m); break;
     case "channel-perms": {
       const old = chanOf(g, m.id), ow = { r: new Map(old ? old.ow.r : []), m: new Map(old ? old.ow.m : []) }, map = m.t === "r" ? ow.r : ow.m;
       if (m.a || m.d) map.set(m.tid, [m.a, m.d]); else map.delete(m.tid);
@@ -1246,6 +1319,22 @@ async function applyMeta(srv, m, e) {
   } else if (m.k === "server-setting" && m.key === "viewonce" && (m.value === "on" || m.value === "off")) {
     srv.voLog.push({ id: e.id, cfg: m.value === "on" ? voNorm(m) : null }); // view-once mode (see VO_GRACE)
   } // unknown kinds: ignore
+}
+// tests (mcp/test.mjs): the settings rules alone, over hand-made entries {id, at, m, ver: {ok, uid}}; channels: ids that
+// exist. Returns the state and each entry's verdict (null: applied, else why it was ignored). Settings kinds only.
+export function govReplay(entries, { channels = [], dm = false } = {}) {
+  const srv = { id: "test", dm, channels: new Map(channels.map((id) => [id, { id, name: id }])), chOrder: [...channels], rooms: new Map(), g: govDefaults(), authHist: [], voLog: [] };
+  const verdicts = [];
+  for (const e0 of entries) {
+    const e = { ep: 0, srv: null, ...e0 }, g = srv.g, actor = e.ver.ok ? e.ver.uid : null;
+    g.seen++;
+    g.now = Date.parse(e.at) || 0;
+    const why = authorize(srv, e, actor);
+    if (!why && GOV_KINDS.has(e.m.k)) applyGov(srv, e, actor);
+    delete g.now;
+    verdicts.push(why);
+  }
+  return { g: srv.g, verdicts, srv };
 }
 async function applyEntry(srv, e) {
   const g = srv.g, m = e.m;
@@ -1553,6 +1642,14 @@ export function cleanDice(x) {
   const total = x.rolls.reduce((a, b) => a + b, 0) + mod;
   return x.total === total ? { spec: x.spec, sides, rolls: x.rolls.slice(), mod, total } : null;
 }
+// a role picker message's rp field: {g: group id | "*" (every group)}, else null
+const cleanRp = (x) => (x && typeof x === "object" && typeof x.g === "string" && (x.g === "*" || x.g === "welcome" || RP_GID.test(x.g)) ? { g: x.g } : null);
+// the picker as it is now (the app draws the card from the current groups too): [{group, pick_one, roles: [{name, mine?}]}]
+export function rpView(srv, rp) {
+  const g = srv.g, mine = new Set(g.memberRoles.get(srv.me) || []);
+  return rpGroups(g).filter((x) => rp.g === "*" || x.id === rp.g).map((x) => ({ group: x.name, pick_one: x.one,
+    roles: x.roles.filter((rid) => rpSafe(g, rid)).map((rid) => ({ name: g.roles.get(rid).name, ...(mine.has(rid) ? { mine: true } : {}) })) })).filter((x) => x.roles.length);
+}
 function toMsg(srv, ch, ev) {
   const p = ev.p, gate = ev.gate || LEGACY_GATE;
   const files = cleanFiles(p.f, ev.pt ?? ch.plain, srv.id);
@@ -1565,6 +1662,8 @@ function toMsg(srv, ch, ev) {
     pre: !!(ev.pt && ch.encAt) }; // sent while the channel was open (before it was encrypted): plain text in the database
   const dice = cleanDice(p.dice);
   if (dice) m.dice = dice; // a /roll result
+  const rp = cleanRp(p.rp); // a role picker message (app.js "role picker (UI)"): only from someone with Manage roles at that row
+  if (rp && gate.ok && gate.sec && (permsIn(authAt(srv, Number(ev.id)), String(p.s || ""), null, Date.parse(ev.at) || Date.now()) & P.MANAGE_ROLES)) m.rp = rp;
   m.exp0 = m.exp; // before "seen" shortened it
   govMsg(srv, m, gate);
   return m;
@@ -1788,6 +1887,10 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
   if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text is its plain-text version)
+  if (m.rp) { // a role picker message: the groups as they are now, as text too (in the app: a card with a button per role)
+    o.role_picker = rpView(srv, m.rp);
+    o.text = "[role picker] " + (o.role_picker.length ? o.role_picker.map((x) => `${x.group}${x.pick_one ? " (pick one)" : ""}: ${x.roles.map((r) => r.name + (r.mine ? " (yours)" : "")).join(", ")}`).join("; ") : "no roles to pick any more") + ". Members pick in the app (server menu → Pick your roles…).";
+  }
   if (m.pre) o.before_encryption = true; // sent while the channel was open: stored as plain text
   if (m.issue) o.issue = m.issue; // issue mode: {status: "open"|"doing"|"done"|"wontfix"|null (not an issue), archived}
   return o;
@@ -2287,7 +2390,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {

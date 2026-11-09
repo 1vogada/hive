@@ -2449,3 +2449,35 @@ dialog.pl-gallery p.pl-g-count { margin: 8px 0 0; font-size: 12.5px; }
   .pl-risk, .pl-g-card, .pl-gicon:not(.pic) { border: 1px solid CanvasText; }
   .pl-g-new { border-left-color: Highlight; }
 }
+
+
+/* ---------- role picker: Pick your roles…, role picker messages, the role editor's Self-assignable ---------- */
+.rp-groups { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 10px; }
+.rp-group { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.rp-gname { font-size: 13px; overflow-wrap: anywhere; }
+.rp-gname small { font-weight: 400; }
+.rp-card { display: flex; flex-direction: column; gap: 8px; max-width: min(100%, 520px); padding: 10px 12px 12px; margin: 2px 0;
+  border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 12px; background: var(--panel); }
+.rp-title { display: flex; align-items: center; gap: 6px; font-weight: 600; }
+.rp-title .ui-ico { color: var(--accent); }
+.rp-card p { margin: 0; }
+.rp-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.rp-btn { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px;
+  background: var(--bg); color: var(--text); font-size: 13px; cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.rp-btn i { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.rp-btn:hover:not(:disabled) { border-color: var(--accent); }
+.rp-btn.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.rp-btn:disabled { cursor: default; opacity: .7; }
+.rp-edit { display: flex; flex-direction: column; gap: 6px; margin: 14px 0 4px; }
+.rp-edit h4, .rp-summary h4 { display: flex; align-items: center; gap: 6px; margin: 0; }
+.rp-edit p { margin: 0; }
+.rp-edit-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }
+.rp-edit-row .srv-field { margin: 0; }
+.warn-text { color: var(--warn); }
+.rp-summary { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.rp-summary p { margin: 0; }
+.rp-sum-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.rp-post-form { display: flex; flex-direction: column; gap: 10px; }
+.rp-post-form h3, .rp-post-form p { margin: 0; }
+dialog.rp-pick-dlg form { padding-top: 16px; }
+.rp-pick-dlg h3 { display: flex; align-items: center; gap: 6px; margin: 0; }
