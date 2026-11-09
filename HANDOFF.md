@@ -552,6 +552,69 @@ README (feature list), PLUGINS.md ("Commands", "Dice messages", tests).
   this one (sees the text), screen readers (only the ARIA attributes checked), Firefox/Safari, the system's
   prefers-reduced-motion media query (Hive's own class tested), touch.
 
+### 9 Nov, work PC: "/roll does nothing" (branch `rollhint`, from main a708c69, not merged, not pushed)
+
+Ivo typed `/roll` on the live site: no command list, the formatting preview showed "/roll". Cause: `/roll` only exists
+while Dice runs **with `ui:command`**, and nothing said why it was missing. Three silent cases, all reproduced in demo:
+Dice not on at all (Ivo's case most likely: the MCP's `hive_list_servers` shows no plugins in Imkershop REBORN!!!, so
+not a server plugin there), a server that turned Dice on before 1.1.0 (grant without `ui:command`), a user plugin
+installed before 1.1.0 (the code updates itself from Pages, but the new permission waited, unasked, in Settings).
+Typing `/` or `/ro` and lazy loading were fine (the server plugin starts with its server open).
+- `PLUGIN_BUILTIN_REG` got `cmds` (roll) and `since` (`ui:command`: "1.1.0"). `plCmdMissing` (plugin commands section):
+  why `/roll` isn't here + fix buttons; `slashMissing` / `slashMissingAll` / `slashStarts` (slash section);
+  `slashCommand` → `{err, miss}` (text stays, the notice has the button); `slashCmds` lists it greyed with the note,
+  `slashMiss` for `/roll 2d6`; `updatePreview` shows nothing for commands and `/ro` being typed. `plSlashChanged`
+  (from register/unregister, plLaunch, plStop) refreshes an open list, so commands appear the moment a plugin boots.
+- Updates: `plAskNew` (user plugin, once, `rec.asked`, Allow → `plGrant`), `splAskNew` / `splNewPerms` / `splAllow` /
+  `splSetAsked` (admins, once per device; Save marks all asked), a "New in Dice 1.1.0 … Allow" box on the card in
+  Server settings → Plugins, a line on the member's card. CSS: "slash commands: argument hints" block.
+- Demo-tested (port 8788, alice owner + bob): all three cases + everything right; hint text and buttons for each
+  (Turn on → install review → `/ro` lists it; Allow as user; Allow as admin from the hint, from the toast and from
+  Server settings; bob: "an admin needs to allow", then the list updates live when alice allows; "turned off for this
+  server" → Turn on); sending `/roll` without Dice keeps the text, posts nothing, notice with button; preview hidden
+  for `/`, `/ro`, `/roll`, `/roll 2d6`, `/poll`, shown for normal text and `/foo`; bob's `/roll 2d6` posts; phone
+  width 375 (popup fits). `mcp/test.mjs --offline` 231 passed; attack suite 274 passed; `check-sandbox.mjs` ok.
+- Not tested: the thread panel box (same code), DMs (user plugin path only), a real Supabase, Firefox/Safari.
+- **What Ivo/admins do**: nothing to set up. Typing `/roll` now says how to get it; admins of servers that had Dice
+  before 1.1.0 get one "Allow?" notice.
+
+### 9 Nov, work PC: plugins in their own repo, updates, Sync (branch `rollhint`, same branch, not merged, not pushed)
+
+Ivo: "have the plugins be hosted on a separate repo; if it can work with the repo private then private; and add update
+buttons / refresh / sync". PLUGINS.md "Where Hive's plugins live" and "Publishing a plugin hosted with Hive"; the
+hive-plugins README.
+- **New repo `1vogada/hive-plugins`** (private; created by the coordinator; local clone in the work PC scratchpad
+  `…\scratchpad\hive-plugins`, one commit `e18df38`, **not pushed**): `dice/`, `pip-companion/`, `examples/hello/`,
+  `registry.json` (SHA-256 per file), `tools/build-registry.mjs` (`--check`), README, `.nojekyll`, `.gitattributes`
+  (LF). Pages must be turned on for it (main, root) → `https://1vogada.github.io/hive-plugins/` = Hive's own origin, so
+  no CSP change. Private repo is fine: Pages serves the files publicly (needed: every browser downloads the code).
+- **Hive**: `plugins/dice`, `plugins/pip-companion`, `plugins/examples` removed (a copy of Dice is `plugins/tests/honest.js`
+  for the attack suite); `sandbox.html` and the tests stay. app.js "plugin source" part of the plugins section:
+  `plSource` / `plSourceCheck` (same origin only; `config.js` `pluginSource`, test override `hive-plugin-source` via
+  `hivePlugins.setSource()` in demo or developer mode), `plRegistryParse`, `plRegLoad` / `plRefreshRegistry` / `plRegUse`
+  (PLUGIN_BUILTIN_REG and PLUGIN_BUILTIN now come from the list), `plFetchEntry` (hash + id/version/permissions checks),
+  `plCodeCached` / `plLoadBuiltin` (last verified code as offline fallback, "Saved copy"); user plugins pinned
+  (`plPin`, `rec.code/ver/files`), `plUpdateInfo` / `plApplyUpdate` (review on new permissions, `down` + confirm for an
+  older version) / `plCheckUpdates` (auto-install when nothing new is asked, `reg.auto`; "asks for more" notice once per
+  version, `rec.askedVer`) / `plUpdateAll` / `plSyncAll` / `plSourceBox` (Settings → Plugins and Server settings →
+  Plugins: source, last checked, Check for updates, Sync, Update all). Start-up check at most every 6 h, only for people
+  who use such a plugin. RESET_WIPE: `hive-plugin-registry`, `hive-plugin-source`, `hive-plugin-code-*`.
+  `tools/serve-dev.mjs`: Hive + `../hive-plugins` at `/hive-plugins/` on one port (a second port would be another
+  origin, which Hive refuses by design, so the coordinator's "port 8789" became the same-origin path).
+- Tests: attack suite **300 passed** (26 new "source": other origins incl. another port refused before any request,
+  wrong code / manifest hash, version and permission mismatch, missing fingerprint, odd registry entries, a registry
+  can't claim `/clear`; update with new permissions doesn't install itself, opens the review, Cancel keeps the pinned
+  version; auto-update without new permissions; auto off waits; downgrade refused, explicit one asks). Demo by hand:
+  install from the source, 1.2.0 with a new permission (notice, card with changes + diff, review, update), 1.2.1 auto,
+  a tampered plugin.js refused (keeps 1.2.1), the site back at 1.1.0 (not installed; "Install older version…" +
+  confirm works), source unreachable (both user and server Dice keep running from the saved copy, warning shown).
+- **To go live (in this order)**: push hive-plugins and turn on Pages for it; check
+  `https://1vogada.github.io/hive-plugins/registry.json` loads; then merge `rollhint` and deploy Hive. Deploying Hive
+  first would leave Dice / PiP unloadable until the plugin site is up (people who already use them keep running).
+- Not tested: the real Pages site (private repo + Pages, CDN caching right after a push: Hive fetches with
+  `cache: "no-cache"`), Firefox/Safari, a quota-full localStorage (the code cache write fails silently; the plugin
+  still runs this session).
+
 ### 9 Nov, work PC: encrypting open channels (branch `encchan`, from main a708c69, not merged, not pushed)
 
 Ivo: plaintext ("open", Claude) channels can be read by anyone with the public key from `config.js`; they only existed

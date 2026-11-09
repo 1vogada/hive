@@ -11,16 +11,20 @@ There are two kinds (see "User plugins and server plugins"):
 - **Server plugins**: a server's admins turn them on for everyone in that server (Server settings →
   **Plugins**). Every member's Hive runs them while that server is open. Members install nothing; each can
   turn one off for themselves (Server menu → "Plugins in this server…", or Settings → Plugins → "Server plugins").
-- Hosted with Hive (in `plugins/`, served by GitHub Pages with the app, part of Hive, sandboxed all the same):
-  - **PiP companion** (`plugins/pip-companion/`, user plugin): the open channel, live, in a small window that
+- Hosted with Hive (in their own repo, [1vogada/hive-plugins](https://github.com/1vogada/hive-plugins), published at
+  https://1vogada.github.io/hive-plugins/ on Hive's own origin, each file checked against its SHA-256 in the plugin
+  list; see "Where Hive's plugins live"; sandboxed all the same):
+  - **PiP companion** (`pip-companion/`, user plugin): the open channel, live, in a small window that
     stays on top of other apps, with a reply box.
-  - **Dice and word count** (`plugins/dice/`, user or server plugin): `/roll [dice]` (see "Commands" and "Dice
+  - **Dice and word count** (`dice/`, user or server plugin): `/roll [dice]` (see "Commands" and "Dice
     messages"), "Roll a d20 / 2d6" in the message box's 🧩 menu (puts `/roll d20` in the box), "Count words" on a message.
 - From a link or a file (user plugins only): only with **developer mode** on ("Allow plugins from outside
   Hive", off by default, turning it on asks "I understand the risks").
 
 Code: the "plugins" section of `app.js` (search for `---------- plugins ----------`), with one-line hooks
-marked `// (plugins)`; the sandbox page `plugins/sandbox.html`; styles at the end of `style.css`.
+marked `// (plugins)`; the sandbox page `plugins/sandbox.html` (stays in Hive: its runtime's hashes are in Hive's
+CSP); styles at the end of `style.css`; the tests in `plugins/tests/`. The plugins hosted with Hive are in the
+hive-plugins repo.
 
 ## Using plugins
 
@@ -119,16 +123,49 @@ So plugins run in each member's browser, from code that Pages serves with the ap
 run all the time (a bot, a reminder service), the way is a member with its own identity, like the MCP server
 (`mcp/hive-mcp.mjs`): it joins with an invite, holds the key like any member, and can only do what its roles allow.
 
-### Adding a plugin hosted with Hive
+### Where Hive's plugins live (the plugin source)
 
-1. A folder `plugins/<id>/` with `manifest.json` (see "Writing a plugin"; `id` = the folder name) and its entry script.
-2. An entry in `PLUGIN_BUILTIN_REG` in app.js: `"<id>": { scopes: ["user"], ["server"] or both, name: "Its name" }`
-   (the name is for the audit log before the manifest has loaded).
-3. Deploy. A user plugin shows under Settings → Plugins → "Built into Hive"; a server plugin under every
-   server's Server settings → Plugins. Nothing else to change: no CSP change (it's this site), no install step.
-4. Changing its code later changes its fingerprint; user plugins and server plugins both pick it up on the next
-   load. A user plugin's new permissions still wait for the person's OK; a server plugin's new permissions need an
-   admin to tick them (until then it gets the ones already allowed that it still asks for).
+The plugins hosted with Hive are in their own repo, **1vogada/hive-plugins**, published by GitHub Pages at
+**https://1vogada.github.io/hive-plugins/**. That is Hive's own origin (`https://1vogada.github.io`), so Hive's
+`connect-src 'self'` covers it, and Hive refuses a plugin source anywhere else (`plSourceCheck`: another host,
+another port, `data:`... all refused before any request). The repo can be private: Pages serves the files publicly,
+which is needed anyway since every browser downloads the code to run it ("private" only hides the repo, its history
+and unpublished work). Nothing secret goes into a plugin, and no GitHub token is used anywhere.
+
+- `registry.json`: the plugin list. Per plugin: id, name, version, api, scopes (`user`, `server`), permissions,
+  description, `commands` (so `/roll` can be explained while Dice is off), `since` (permissions a later version
+  added), `changes`, and `files`: the SHA-256 of `manifest.json` and of the code (text with CRLF → LF). Made by
+  `tools/build-registry.mjs` there. Hive drops odd entries (paths with `..`, bad hashes, unknown scopes, other APIs,
+  built-in command names).
+- Hive downloads a plugin's files only when something needs them and runs them only if both hashes match and the
+  manifest's id, version and permissions are the registry's. Otherwise: refused, and the last version that matched
+  keeps running ("Saved copy").
+- **Pinned per approval.** A user plugin runs the exact code I approved (kept in its record, `rec.code`, `rec.ver`,
+  `rec.files`). A newer version that asks for nothing new installs itself when the list is checked (Settings →
+  Plugins → "Install updates automatically", on by default); one that asks for more waits, with "Update available",
+  the changes and the new permissions on its card, and **Update** opens the review (new permissions marked "new").
+  A lower version on the site is never installed by itself: the card offers "Install older version…", with a
+  confirmation. **Server plugins** run the list's current version on every member's device (checked the same way);
+  a new permission needs an admin (each admin is asked once; members' cards say "this server doesn't allow that yet").
+- **Checking**: at start-up at most every 6 hours (`PLUGIN_CHECK_MS`), and only for someone who uses a plugin hosted
+  with Hive. Settings → Plugins and Server settings → Plugins show the source and when it was last checked, with
+  **Check for updates**, **Sync** (check, then restart every plugin frame: user plugins from what I approved, server
+  plugins from each server's settings log as it stands) and, when there are some, **Update all**.
+- **Offline**: the last list (`hive-plugin-registry`) and the last verified code per plugin (`hive-plugin-code-<id>`)
+  stay on the device, so plugins keep running when the site can't be reached; Settings says so.
+- **Testing locally**: `node tools/serve-dev.mjs 8788` serves this checkout at `/` and `../hive-plugins` at
+  `/hive-plugins/` (one origin, like the live site). Another source on the same origin: `hivePlugins.setSource("/x/")`
+  in a demo tab's console (the `hive-plugin-source` key; honoured only in demo mode or with developer mode on),
+  `setSource(null)` for the default. `config.js` may set `pluginSource` (same-origin path) for another deployment.
+
+### Publishing a plugin hosted with Hive
+
+1. In the hive-plugins repo: a folder `<id>/` with `manifest.json` (see "Writing a plugin"; `id` = the folder
+   name, plus `scopes`, `commands`, `permissionsSince`, `changes`, see its README) and the entry script. Raise
+   `version` for every change.
+2. `node tools/build-registry.mjs` (`--check` only checks), commit, push `main`. Pages publishes it.
+3. Nothing to change in Hive (no CSP change, no deploy): a user plugin shows under Settings → Plugins → "Hosted with
+   Hive"; a server plugin under every server's Server settings → Plugins; updates arrive as described above.
 
 ## The PiP companion
 
@@ -193,7 +230,7 @@ A plugin is a manifest and one script.
 - `permissions`: the ones it asks for. Unknown ones (from a newer Hive) are listed and ignored.
 - `entry`: a relative path to the script, next to the manifest (no `..`, same site).
 
-The script (a shorter `plugins/examples/hello/plugin.js`):
+The script (a shorter `examples/hello/plugin.js` in the hive-plugins repo):
 
 ```js
 (() => {
@@ -321,6 +358,17 @@ hive.on("command", (c) => {           // {name, args: "what was typed after the 
   - A refused answer (`bad_args`...) doesn't use the token up, so the plugin can still answer with a notice; a
     second answer after one that went through is `expired`. No answer in 4 s: Hive says "Dice didn't answer /roll".
   - Plain text messages still go through `messages.send` (permission, question and limits as always).
+- **When the plugin isn't there** (plugins hosted with Hive list their commands in `PLUGIN_BUILTIN_REG`, `cmds`):
+  typing `/roll` where Dice isn't running with `ui:command` still lists it, greyed, with one line saying why and a
+  button that fixes it: "turn it on" (Settings → Plugins; for admins also "For everyone" → Server settings → Plugins),
+  "ask an admin", "an admin needs to allow Add slash commands" (admins get "Allow"), "you turned it off for this
+  server", "was stopped" (Start again) or "still starting". Sending it then posts nothing: the text stays and a notice
+  says the same, like a wrong argument. No formatting preview for commands (`/ro` being typed included).
+- **New permissions in an update** of a plugin hosted with Hive (`since` in `PLUGIN_BUILTIN_REG`, e.g. Dice 1.1.0's
+  `ui:command`): the code always comes fresh from Hive's site, but a new permission is never given silently. A user
+  plugin asks once ("Dice 1.1.0 can now add slash commands (/roll). Allow it?", `rec.asked`); a server plugin asks
+  each admin once per device (`hive-plugin-srv` … `asked`) and shows "New in …: Allow" on its card in Server settings
+  → Plugins; members see "this server doesn't allow that yet" on the plugin's card.
 
 ### Dice messages
 

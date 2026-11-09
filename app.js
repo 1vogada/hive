@@ -14528,7 +14528,12 @@ function updatePreview(k) {
   btn.setAttribute("aria-pressed", String(mdPreview.on));
   btn.title = mdPreview.on ? "Hide the formatting preview" : "Show a formatting preview";
   let text = ta.value.trim();
-  if (!editingIn(k)) { const r = slashCommand(text, k); if (r && r.text != null) text = r.text; else if (r) text = ""; }
+  if (!editingIn(k)) {
+    const r = slashCommand(text, k);
+    if (r && r.text != null) text = r.text;
+    else if (r) text = ""; // a command (also a wrong one, or a plugin's that isn't on here): nothing to preview
+    else if (/^\/[a-z0-9]{0,16}$/i.test(text) && slashStarts(text.slice(1).toLowerCase(), k)) text = ""; // "/ro": a command being typed
+  }
   const dm = DISAPPEAR_RE.exec(text);
   if (dm) text = (dm[2] || "").trim();
   text = text.replace(SILENT_RE, "").replace(IMPORTANT_RE, "");
@@ -14613,6 +14618,13 @@ function slashAll(k) {
   return own.concat(pl);
 }
 const slashFind = (name, k) => slashAll(k).find((x) => x.c === name.toLowerCase()) || null;
+// a command a plugin hosted with Hive would add, while that plugin isn't running with it here: why, and how to get it
+const slashMissing = (name, k) => (typeof plCmdMissing === "function" && !slashFind(name, k) ? plCmdMissing(name, k) : null);
+// the known plugin commands that start like q but aren't available here (the list shows them, marked)
+const slashMissingAll = (q, k) => PLUGIN_BUILTIN.flatMap((id) => Object.keys(PLUGIN_BUILTIN_REG[id].cmds || {}))
+  .filter((c) => c.startsWith(q)).map((c) => slashMissing(c, k)).filter(Boolean);
+// some command (listed here, or a known plugin's) starts like q
+const slashStarts = (q, k) => slashAll(k).some((x) => x.c.startsWith(q) && slashListed(x, k)) || slashMissingAll(q, k).length > 0;
 const slashListed = (x, k) => !x.show || x.show(k);
 const SLASH_NAME = /^\/([a-z][a-z0-9]{0,15})(?=\s|$)/i;
 // the usage line's parts: [{text, i (argument index) | -1}]
@@ -14666,6 +14678,7 @@ function slashProblem(cmd, text) {
 function slashCommand(text, k = "main") {
   const t = String(text || "").trim(), m = t.match(/^\/([a-z][a-z0-9]{0,15})(?:\s+([\s\S]*))?$/i);
   const cmd = m && slashFind(m[1], k);
+  if (!cmd && m) { const miss = slashMissing(m[1], k); if (miss) return { err: miss.line, miss }; } // a plugin's command, plugin not running here (plCmdMissing)
   if (!cmd || cmd.keep) return null;
   const arg = (m[2] || "").trim();
   if (cmd.bare && arg) return null; // "/done with the fix" is a message, not the command (issue mode)
@@ -14689,15 +14702,17 @@ function updateSlash(k) {
   const ok = caret === ta.selectionEnd && !editingIn(k) && (nl < 0 || caret <= nl);
   const before = ta.value.slice(0, caret);
   const m = ok && nl < 0 ? before.match(/^\/([a-z][a-z0-9]{0,15})?$/i) : null;
-  let p = null;
+  let p = null, miss = null;
   if (ok && !m) {
     const n = SLASH_NAME.exec(ta.value), cmd = n && ta.value.length > n[0].length && slashFind(n[1], k);
     if (cmd && slashListed(cmd, k) && caret > n[0].length) p = slashParse(cmd, ta.value, caret);
+    else if (n && !cmd && caret > n[0].length) miss = slashMissing(n[1], k); // "/roll 2d6" without Dice here: why
   }
-  if (!m && !p) slash.dismissed = "";
-  if ((!m && !p) || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
+  if (!m && !p && !miss) slash.dismissed = "";
+  if ((!m && !p && !miss) || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
   if (m) slashCmds(k, pop, (m[1] || "").toLowerCase());
-  else slashArgs(k, pop, p);
+  else if (p) slashArgs(k, pop, p);
+  else slashMiss(k, pop, miss);
   const sel = pop.querySelector('[role="option"][aria-selected="true"]');
   ta.setAttribute("aria-controls", pop.id);
   ta.setAttribute("aria-autocomplete", "list");
@@ -14718,17 +14733,44 @@ function slashOption(pop, i, kids, onpick) {
 }
 // "/is": the commands that start like that
 function slashCmds(k, pop, q) {
-  const list = slashAll(k).filter((x) => x.c.startsWith(q) && slashListed(x, k));
+  // what works here, then the known plugin commands that don't (yet): marked, with why under the list when picked
+  const list = slashAll(k).filter((x) => x.c.startsWith(q) && slashListed(x, k))
+    .concat(slashMissingAll(q, k).map((x) => ({ c: x.c, a: x.a, d: x.d, miss: x })));
   if (!list.length) return hideSlash(k);
   slashSel(k, "cmd", list.map((x) => x.c).join(), list);
   const box = mfEl("div", { className: "slash-list" });
   box.setAttribute("role", "listbox");
   box.setAttribute("aria-label", "Commands");
-  list.forEach((x, i) => box.append(slashOption(pop, i, [mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }),
-    mfEl("span", { className: "slash-arg", textContent: x.args ? slashUsage(x) : x.a }),
-    mfEl("span", { className: "slash-desc", textContent: x.d + (x.plugin ? " · " + x.plugin : "") })], () => acceptSlash(k))));
-  pop.replaceChildren(mfEl("div", { className: "slash-title", textContent: "Commands" }), box);
+  list.forEach((x, i) => {
+    const o = slashOption(pop, i, [mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }),
+      mfEl("span", { className: "slash-arg", textContent: x.args ? slashUsage(x) : x.a }),
+      mfEl("span", { className: "slash-desc", textContent: x.d + (x.plugin ? " · " + x.plugin : x.miss ? " · " + plName(x.miss.id) + " (not available here)" : "") })], () => acceptSlash(k));
+    if (x.miss) o.classList.add("slash-off");
+    box.append(o);
+  });
+  const sel = list[slash.sel];
+  pop.replaceChildren(mfEl("div", { className: "slash-title", textContent: "Commands" }), box, ...(sel && sel.miss ? [slashMissNote(k, sel.miss)] : []));
   pop.classList.remove("slash-args");
+  pop.hidden = false;
+}
+// a known plugin command that isn't available here: why, in one line, and the buttons that fix it
+function slashMissNote(k, miss) {
+  const note = mfEl("div", { className: "slash-note slash-miss" }, icon("puzzle"), mfEl("span", { className: "slash-why", textContent: miss.line }));
+  for (const a of miss.acts) {
+    const b = mfEl("button", { type: "button", className: "slash-fix", textContent: a.label });
+    b.onmousedown = (e) => e.preventDefault(); // (the text box keeps the focus)
+    b.onclick = () => { hideSlash(k); Promise.resolve(a.run()).catch(() => {}); };
+    note.append(b);
+  }
+  return note;
+}
+// "/roll 2d6" while Dice isn't running here with its commands: the usage line, and why with the fix
+function slashMiss(k, pop, miss) {
+  const usage = mfEl("div", { className: "slash-usage", id: pop.id + "-usage" }, mfEl("span", { className: "slash-cmd", textContent: "/" + miss.c }), " ", mfEl("span", { className: "slash-u", textContent: miss.a }));
+  slashSel(k, "arg", "miss|" + miss.c, []);
+  slash.tok = null;
+  pop.replaceChildren(usage, mfEl("div", { className: "slash-d", textContent: miss.d + " · " + plName(miss.id) }), slashMissNote(k, miss));
+  pop.classList.add("slash-args");
   pop.hidden = false;
 }
 // "/issue d": the usage line (the argument at the caret highlighted, wrong ones red), what's wrong, and the values
@@ -14829,7 +14871,11 @@ function wrapComposer(k) {
     e.preventDefault();
     if (!editingIn(k)) {
       const r = slashCommand(ta.value, k);
-      if (r && r.err) { toast(r.err); updateSlash(k); return; } // a wrong or missing argument: the text stays (slash commands)
+      if (r && r.err) { // a wrong or missing argument, or a plugin's command without the plugin here: the text stays (slash commands)
+        const a = r.miss && r.miss.acts[0];
+        toast(r.err, a ? { action: a.label, run: () => Promise.resolve(a.run()).catch(() => {}), ms: 7000 } : r.miss ? { ms: 6000 } : undefined);
+        updateSlash(k); return;
+      }
       if (r && r.run) { ta.value = ""; ta.dispatchEvent(new Event("input")); stashDraft(k); r.run(k); return; }
       if (r) { if (!r.text.trim()) return toast(r.usage); ta.value = r.text; }
     }
@@ -18535,14 +18581,20 @@ const PLUGIN_API = 1;                 // what this Hive speaks; a manifest's "ap
 const PLUGIN_APIS = [1];
 const PLUGIN_KEY = "hive-plugins";
 const PLUGIN_DATA = "hive-plugin-data-";
-// Plugins hosted with Hive: folders under plugins/ on Hive's own site (manifest.json + the manifest's entry), fetched
-// only when something needs them (HTTP cache, revalidated). scopes: where each may run ("user": Settings → Plugins;
-// "server": an admin turns it on for a server). name: for the audit log before the manifest is loaded.
+// Plugins hosted with Hive ("built in"): they live in their own repo (1vogada/hive-plugins), served by GitHub Pages on
+// Hive's own origin (https://1vogada.github.io/hive-plugins/, the "plugin source", see "plugin source" below). Its
+// registry.json lists them with the SHA-256 of every file; Hive only runs files that match. PLUGIN_BUILTIN_REG is that
+// list as Hive uses it ({id: {scopes, name, cmds, since, version}}), rebuilt from the registry (plRegUse); the two
+// below are only what Hive knows before it ever reached the plugin site. scopes: where each may run ("user":
+// Settings → Plugins; "server": an admin turns it on for a server). name: for the audit log before the manifest is
+// loaded. cmds: the /commands it adds ({name: {a: usage, d: description}}), so Hive can say where /roll comes from and
+// how to get it while the plugin isn't running here (plCmdMissing). since: permissions a later version added ({perm:
+// version}); an update asks for those once (user plugins: the person, plAskNew; server plugins: the admins, splAskNew).
 const PLUGIN_BUILTIN_REG = {
   "pip-companion": { scopes: ["user"], name: "PiP companion" },
-  dice: { scopes: ["user", "server"], name: "Dice and word count" },
+  dice: { scopes: ["user", "server"], name: "Dice and word count", cmds: { roll: { a: "[dice]", d: "Roll dice for everyone to see" } }, since: { "ui:command": "1.1.0" } },
 };
-const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG);
+const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG); // (kept in step with PLUGIN_BUILTIN_REG by plRegUse)
 const PLUGIN_SRV = "hive-plugin-srv", PLUGIN_SDATA = "hive-plugin-sdata-";
 const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame's srcdoc
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
@@ -18581,12 +18633,14 @@ const PL = {
   srv: null,              // "hive-plugin-srv": my choices about server plugins
   testSrv: new Set(),     // demo tests only: ids that count as server plugins
   ready: false, splT: 0,
+  regx: { src: "", at: 0, ok: true, err: "", list: null }, // the plugin list ("plugin source"): where from, when checked, what failed
+  regP: null, checkP: null, slashT: 0,
   seq: 0,
 };
 const plReg = () => {
   if (PL.reg) return PL.reg;
   const r = store.json(PLUGIN_KEY, null);
-  PL.reg = r && typeof r === "object" && r.list && typeof r.list === "object" ? { v: 1, dev: r.dev === true, list: r.list } : { v: 1, dev: false, list: {} };
+  PL.reg = r && typeof r === "object" && r.list && typeof r.list === "object" ? { v: 1, dev: r.dev === true, auto: r.auto !== false, list: r.list } : { v: 1, dev: false, auto: true, list: {} };
   return PL.reg;
 };
 const plSave = () => store.set(PLUGIN_KEY, JSON.stringify(plReg()));
@@ -18638,25 +18692,167 @@ async function plFetchText(url, max, ours = false) {
   if (t.length > max) throw new Error("Too big for a plugin");
   return t;
 }
-// a built-in plugin, from this site's plugins/<id>/ (part of Hive, but sandboxed all the same)
-// (once per page load, when something needs it: a user plugin that's on, Settings → Plugins, a server that uses it)
+// ---- plugin source: where the plugins hosted with Hive come from (PLUGINS.md, "Where Hive's plugins live")
+// The repo 1vogada/hive-plugins (private is fine: GitHub Pages serves it publicly, and every browser has to download
+// the code anyway; "private" only hides the repo's history and work in progress) is published at
+// https://1vogada.github.io/hive-plugins/, the same origin as Hive, so index.html's connect-src 'self' covers it and
+// nothing else is allowed: the source must always be on Hive's own origin (plSourceCheck), whatever is configured.
+//   registry.json  {v: 1, plugins: [{id, name, version, api, scopes, permissions, description, commands, since, changes,
+//                  files: {"manifest.json": sha256, "<entry>.js": sha256}, updated}]}, made by tools/build-registry.mjs
+//   <id>/manifest.json, <id>/<entry>.js: downloaded only when needed and only run if their SHA-256 (text with CRLF → LF)
+//                  matches the registry; the manifest's id and version must match it too.
+// Where: config.js pluginSource, else "/hive-plugins/" on Hive's origin. For testing, "hive-plugin-source" in this
+// browser's storage (hivePlugins.setSource(url) in a demo tab) replaces it, but only in demo mode or developer mode.
+// Stored on this device: "hive-plugin-registry" {src, at, ok, err, list} (the last list, used offline and between
+// checks, refreshed at most every PLUGIN_CHECK_MS unless I check by hand) and "hive-plugin-code-<id>" {man, code,
+// hash, version, files, src} (the last verified code: what runs when the site can't be reached). A user plugin keeps
+// the code I approved in its own record (rec.code, rec.ver, rec.files): an update replaces it on its own only when it
+// asks for nothing new (and automatic updates are on), never to an older version without my explicit OK.
+const PLUGIN_SOURCE_DEFAULT = "/hive-plugins/";
+const PLUGIN_SOURCE_KEY = "hive-plugin-source", PLUGIN_REGISTRY = "hive-plugin-registry", PLUGIN_CODE = "hive-plugin-code-";
+const PLUGIN_CHECK_MS = 6 * 3600e3, PLUGIN_MAX_REGISTRY = 256 * 1024;
+const PL_FILE = /^(?!.*\.\.)(?!\/)[\w\-./]{1,100}$/, PL_VER = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/;
+const plNorm = (t) => String(t).replace(/\r\n?/g, "\n");
+const hasOwn = (o, k) => !!o && Object.prototype.hasOwnProperty.call(o, k);
+// "1.10.0" vs "1.9.2": -1, 0, 1
+const plVerCmp = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0) ? -1 : 1; return 0; };
+const plSameFiles = (a, b) => !!a && !!b && JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
+// a plugin source: a folder on Hive's own origin, over https (or this local dev server), nothing else
+function plSourceCheck(raw) {
+  let u;
+  try { u = new URL(String(raw || ""), location.href); } catch { throw new Error("The plugin source isn't a link"); }
+  if (u.origin !== location.origin) throw new Error(`The plugin source must be on Hive's own site (${location.origin}), not ${u.origin}`);
+  if (u.username || u.password || u.search || u.hash) throw new Error("The plugin source can't have a user name, ? or #");
+  if (!u.pathname.endsWith("/")) u.pathname += "/";
+  return u.href;
+}
+function plSource() {
+  const o = store.get(PLUGIN_SOURCE_KEY), dev = !!o && (DEMO || plReg().dev);
+  const raw = dev ? o : cfg.pluginSource || PLUGIN_SOURCE_DEFAULT;
+  try { return { url: plSourceCheck(raw), dev }; } catch (e) { return { url: "", dev, err: String(e.message || e) }; }
+}
+// registry.json, checked: {id: entry}; anything odd in an entry drops that entry
+function plRegistryParse(text) {
+  let o;
+  try { o = JSON.parse(text); } catch { throw new Error("The plugin list (registry.json) isn't JSON"); }
+  if (!o || typeof o !== "object" || !Array.isArray(o.plugins) || o.plugins.length > 100) throw new Error("The plugin list (registry.json) has no plugins");
+  const out = {}, reserved = plCmdReserved();
+  for (const p of o.plugins) {
+    if (!p || typeof p !== "object" || Array.isArray(p)) continue;
+    const id = String(p.id || ""), version = String(p.version || "");
+    if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id) || hasOwn(out, id) || !PL_VER.test(version) || !PLUGIN_APIS.includes(Number(p.api))) continue;
+    const f = p.files;
+    if (!f || typeof f !== "object" || Array.isArray(f) || !hasOwn(f, "manifest.json")) continue;
+    const files = {};
+    let bad = Object.keys(f).length > 10;
+    for (const [k, v] of Object.entries(f)) { if (!PL_FILE.test(k) || typeof v !== "string" || !/^[0-9a-f]{64}$/.test(v)) bad = true; else files[k] = v; }
+    if (bad) continue;
+    const scopes = Array.isArray(p.scopes) ? [...new Set(p.scopes.filter((s) => s === "user" || s === "server"))] : [];
+    if (!scopes.length) continue;
+    const cmds = {};
+    for (const c of Array.isArray(p.commands) ? p.commands.slice(0, PL_CMD_MAX) : []) {
+      if (c && typeof c.name === "string" && /^[a-z][a-z0-9]{1,15}$/.test(c.name) && !reserved.has(c.name)) cmds[c.name] = { a: plLine(c.usage, 40), d: plLine(c.description, 80) || "A plugin command" };
+    }
+    const since = {};
+    if (p.since && typeof p.since === "object") for (const [k, v] of Object.entries(p.since)) if (hasOwn(PLUGIN_PERMS, k) && PL_VER.test(String(v))) since[k] = String(v);
+    out[id] = { id, name: plLine(p.name, 40) || id, version, api: Number(p.api), scopes, files, cmds, since,
+      commands: Object.entries(cmds).map(([name, c]) => ({ name, usage: c.a, description: c.d })),
+      permissions: (Array.isArray(p.permissions) ? p.permissions : []).filter((x) => typeof x === "string" && hasOwn(PLUGIN_PERMS, x)),
+      description: plLine(p.description, 300), changes: plLine(p.changes, 600), updated: plLine(p.updated, 40) };
+  }
+  return out;
+}
+// PLUGIN_BUILTIN_REG / PLUGIN_BUILTIN from a plugin list (null: keep what's there)
+function plRegUse(list) {
+  if (!list) return;
+  for (const k of Object.keys(PLUGIN_BUILTIN_REG)) delete PLUGIN_BUILTIN_REG[k];
+  for (const [id, e] of Object.entries(list)) PLUGIN_BUILTIN_REG[id] = { scopes: e.scopes, name: e.name, cmds: e.cmds, since: e.since, version: e.version };
+  PLUGIN_BUILTIN.length = 0;
+  PLUGIN_BUILTIN.push(...Object.keys(PLUGIN_BUILTIN_REG));
+}
+// the stored list (start-up); only if it came from the source in use now
+function plRegLoad() {
+  const x = store.json(PLUGIN_REGISTRY, null), src = plSource().url;
+  PL.regx = x && typeof x === "object" && x.src === src && x.list && typeof x.list === "object" ? { src, at: Number(x.at) || 0, ok: x.ok !== false, err: plLine(x.err, 200), list: x.list } : { src, at: 0, ok: true, err: "", list: null };
+  // (stored by this Hive, but parsed again: same checks as from the network)
+  if (PL.regx.list) { try { PL.regx.list = plRegistryParse(JSON.stringify({ plugins: Object.values(PL.regx.list) })); } catch { PL.regx.list = null; } }
+  plRegUse(PL.regx.list);
+  return PL.regx;
+}
+// fetch the list again; a failure keeps the last one (and says so)
+async function plRefreshRegistry() {
+  if (PL.regP) return PL.regP;
+  PL.regP = (async () => {
+    const src = plSource();
+    if (PL.regx.src !== src.url) PL.regx = { src: src.url, at: 0, ok: true, err: "", list: null };
+    try {
+      if (!src.url) throw new Error(src.err);
+      const list = plRegistryParse(await plFetchText(new URL("registry.json", src.url).href, PLUGIN_MAX_REGISTRY, true));
+      PL.regx = { src: src.url, at: Date.now(), ok: true, err: "", list };
+    } catch (e) { PL.regx = { ...PL.regx, at: Date.now(), ok: false, err: String(e.message || e).slice(0, 200) }; }
+    store.set(PLUGIN_REGISTRY, JSON.stringify(PL.regx));
+    plRegUse(PL.regx.list);
+    return PL.regx;
+  })().finally(() => { PL.regP = null; });
+  return PL.regP;
+}
+const plRegistryReady = () => (PL.regx.list && PL.regx.src === plSource().url ? Promise.resolve(PL.regx) : plRefreshRegistry());
+// one plugin's files from the source, each checked against the list's SHA-256; throws on any difference
+async function plFetchEntry(e, src) {
+  const base = new URL(e.id + "/", src);
+  const get = async (f, max) => {
+    if (!hasOwn(e.files, f)) throw new Error(`The plugin list has no fingerprint for ${e.id}/${f}`);
+    const t = plNorm(await plFetchText(new URL(f, base).href, max, true));
+    if ((await sha256hex(t)) !== e.files[f]) throw new Error(`${e.id}/${f} doesn't match the plugin list (registry.json): refused`);
+    return t;
+  };
+  const man = plManifest(JSON.parse(await get("manifest.json", PLUGIN_MAX_MANIFEST)));
+  if (man.id !== e.id || man.version !== e.version) throw new Error(`${e.id}/manifest.json says ${man.id} ${man.version}, the plugin list ${e.id} ${e.version}: refused`);
+  if (JSON.stringify([...man.permissions].sort()) !== JSON.stringify([...e.permissions].sort())) throw new Error(`${e.id}: its manifest and the plugin list ask for different permissions: refused`);
+  const code = await get(man.entry || "plugin.js", PLUGIN_MAX_CODE);
+  return { man, code, hash: await plHash(man, code), version: man.version, files: { ...e.files }, src };
+}
+// the last verified code of id on this device, checked again (or null)
+async function plCodeCached(id) {
+  const c = store.json(PLUGIN_CODE + id, null);
+  if (!c || typeof c !== "object" || typeof c.code !== "string" || !c.files) return null;
+  try {
+    const man = plManifest(c.man);
+    if (man.id !== id || (await sha256hex(plNorm(c.code))) !== c.files[man.entry || "plugin.js"]) return null;
+    return { man, code: plNorm(c.code), hash: await plHash(man, plNorm(c.code)), version: man.version, files: c.files, src: c.src };
+  } catch { return null; }
+}
+// a plugin hosted with Hive: its current version from the plugin source (verified), else the last verified copy on
+// this device (marked stale: the site couldn't be reached), else {err}. Once per page load or check, when something
+// needs it (a user plugin that's on, Settings → Plugins, a server that uses it).
 function plLoadBuiltin(id) {
-  if (!Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id)) return Promise.resolve(PL.built.get(id) || null); // (demo tests preset theirs)
+  if (!hasOwn(PLUGIN_BUILTIN_REG, id)) return Promise.resolve(PL.built.get(id) || null); // (demo tests preset theirs)
   if (PL.loading.has(id)) return PL.loading.get(id);
   const p = (async () => {
+    const cached = await plCodeCached(id);
     try {
-      const base = new URL(`plugins/${id}/`, location.href);
-      const man = plManifest(JSON.parse(await plFetchText(new URL("manifest.json", base).href, PLUGIN_MAX_MANIFEST, true)));
-      if (man.id !== id) throw new Error("manifest id doesn't match its folder");
-      const code = await plFetchText(new URL(man.entry || "plugin.js", base).href, PLUGIN_MAX_CODE, true);
-      const out = { man, code, hash: await plHash(man, code) };
+      const x = await plRegistryReady(), e = x.list && hasOwn(x.list, id) ? x.list[id] : null;
+      if (!e) throw new Error(x.ok ? "it isn't on the plugin site's list" : `the plugin site couldn't be reached (${x.err})`);
+      let out = cached && cached.version === e.version && plSameFiles(cached.files, e.files) && cached.src === x.src ? cached : null;
+      if (!out) {
+        out = await plFetchEntry(e, x.src);
+        store.set(PLUGIN_CODE + id, JSON.stringify({ man: out.man, code: out.code, files: out.files, src: out.src }));
+      }
       PL.built.set(id, out);
       return out;
-    } catch (e) { console.warn("built-in plugin", id, e); PL.built.set(id, { err: String(e.message || e) }); return null; }
+    } catch (err) {
+      console.warn("plugin", id, err);
+      const why = String(err.message || err);
+      if (cached) { const out = { ...cached, stale: why }; PL.built.set(id, out); return out; } // offline: the last verified code
+      PL.built.set(id, { err: why });
+      return null;
+    }
   })();
   PL.loading.set(id, p);
   return p;
 }
+// forget what was loaded for id (a check found a new list): the next use loads it again
+function plForgetBuilt(id) { PL.built.delete(id); PL.loading.delete(id); }
 // the sandbox page, fetched once when the first plugin starts
 function plSandbox() {
   if (!PL.sandboxP) PL.sandboxP = plFetchText(new URL(PLUGIN_SANDBOX, location.href).href, 64 * 1024, true)
@@ -18701,9 +18897,15 @@ function plId(r, raw) {
 }
 // which plugins may run: on, not stopped this session, and (not built in) only with developer mode on
 const plMayRun = (rec) => !!rec && rec.on && !PL.stopped.has(rec.id) && (rec.src === "builtin" || plReg().dev);
+// what a user plugin runs: the code I approved (pinned in its record; a plugin hosted with Hive turned on before
+// pinning existed runs the current verified version once, and plStart pins that)
 function plSourceOf(rec) {
-  if (rec.src === "builtin") { const b = PL.built.get(rec.id); return b && b.man ? b : null; }
+  if (rec.src === "builtin" && typeof rec.code !== "string") { const b = PL.built.get(rec.id); return b && b.man ? b : null; }
   return rec.manifest && typeof rec.code === "string" ? { man: rec.manifest, code: rec.code, hash: rec.hash } : null;
+}
+// pin a version of a plugin hosted with Hive in my record of it (after my OK, or an update that asks for nothing new)
+function plPin(rec, b) {
+  rec.code = b.code; rec.manifest = b.man; rec.hash = b.hash; rec.ver = b.man.version; rec.files = { ...(b.files || {}) };
 }
 // a user plugin (key = its id)
 function plStart(id) {
@@ -18712,8 +18914,35 @@ function plStart(id) {
   if (!PL.sandbox) { if (!PL.sandboxErr) plSandbox().then(() => plStart(id), () => {}); return; }
   const src = plSourceOf(rec);
   if (!src) { if (rec.src === "builtin" && !PL.built.has(id)) plLoadBuiltin(id).then((b) => { if (b) plStart(id); }); return; }
-  if (rec.src === "builtin" && rec.hash !== src.hash) { rec.hash = src.hash; plSave(); } // a Hive update; new permissions still wait for an OK
+  if (rec.src === "builtin" && typeof rec.code !== "string") { plPin(rec, src); plSave(); } // turned on before pinning: this version from now on; new permissions still wait for an OK
   plLaunch({ key: id, sid: null, rec, src, dataKey: PLUGIN_DATA + id });
+  plAskNew(rec, src.man);
+}
+// a permission as one line, with the commands it brings ("add slash commands (/roll)")
+const plPermText = (id, p) => PLUGIN_PERMS[p].label.toLowerCase() + (p === "ui:command" && Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id) && PLUGIN_BUILTIN_REG[id].cmds
+  ? " (" + Object.keys(PLUGIN_BUILTIN_REG[id].cmds).map((c) => "/" + c).join(", ") + ")" : "");
+// a built-in user plugin that's on asks for more since a Hive update (Dice 1.1.0: ui:command): ask once, with a
+// notice that can allow it right away (careful ones go through the review), instead of the new feature just missing.
+// rec.asked: what was asked already (Settings → Plugins keeps showing "It asks for more than before").
+function plAskNew(rec, man) {
+  if (rec.src !== "builtin") return;
+  const neu = man.permissions.filter((p) => !(rec.seen || []).includes(p) && !(rec.asked || []).includes(p));
+  if (!neu.length) return;
+  rec.asked = [...new Set([...(rec.asked || []), ...neu])];
+  plSave();
+  const easy = neu.every((p) => PLUGIN_PERMS[p].risk < 2);
+  setTimeout(() => toast(`${man.name} ${man.version} can now ${neu.map((p) => plPermText(rec.id, p)).join(", ")}. Allow it?`,
+    { action: easy ? "Allow" : "Review…", ms: 15000, run: () => (easy ? plGrant(rec.id, neu) : plPermsFlow(rec.id)) }), 1200);
+}
+// allow these (harmless or "sees some of your things") permissions for a user plugin, and restart it with them
+function plGrant(id, perms) {
+  const rec = plReg().list[id];
+  if (!rec) return;
+  rec.granted = [...new Set([...rec.granted, ...perms])];
+  rec.seen = [...new Set([...(rec.seen || []), ...perms])];
+  plSave();
+  plRestart(id);
+  toast(`${plName(id)}: allowed`);
 }
 // one running instance: key (PL.run, PL.stopped), sid (a server plugin's server, else null), sig (what it was
 // started with: a change restarts it), dataKey (its storage on this device)
@@ -18723,7 +18952,7 @@ function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
     commands: new Map(), cmdTokens: new Map(), cmdRegs: [] }; // (plugin commands)
   PL.run.set(key, r);
   plFrame(r, "background", plHostBox());
-  plToolbar(); plComposerBtn();
+  plToolbar(); plComposerBtn(); plSlashChanged();
   return r;
 }
 function plStop(key, why) {
@@ -18735,7 +18964,7 @@ function plStop(key, why) {
   for (const fr of r.frames) plDropFrame(fr);
   r.frames.clear(); r.actions.clear();
   if (why) { PL.stopped.set(key, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
-  plToolbar(); plComposerBtn();
+  plToolbar(); plComposerBtn(); plSlashChanged();
 }
 function plHostBox() {
   let el = $("plHost");
@@ -19071,10 +19300,11 @@ const PLUGIN_RPC = {
       const args = plCmdArgs(a.args);
       if (!args) throw plErr("bad_args");
       r.commands.set(a.name, { name: a.name, desc: plLine(a.description, 80), args });
+      plSlashChanged();
       return true;
     },
   },
-  "commands.unregister": { perm: "ui:command", args: { name: "str:16" }, run(r, fr, a) { return r.commands.delete(a.name); } },
+  "commands.unregister": { perm: "ui:command", args: { name: "str:16" }, run(r, fr, a) { const had = r.commands.delete(a.name); plSlashChanged(); return had; } },
   "commands.reply": {
     perm: "ui:command", surface: ["background"], args: { token: "str:32", dice: "str?:16", notice: "str?:200" },
     run(r, fr, a) {
@@ -19167,6 +19397,64 @@ function plSlash(k) {
     }
   }
   return [...out.values()];
+}
+// A command a plugin hosted with Hive offers (PLUGIN_BUILTIN_REG cmds), in a box where no running plugin has it right
+// now: {id, c, a, d, line: why and how to get it (one line), acts: [{label, run}]}, else null. slashCommand turns it
+// into an error (the text stays, nothing is posted), updateSlash shows it in the list and under the usage line, and
+// updatePreview shows no preview for it. Order: the server's plugin (turned off for me, not allowed to add commands,
+// stopped, starting), then my own (not allowed, stopped, starting, off or never turned on).
+function plCmdMissing(name, k) {
+  name = String(name || "").toLowerCase();
+  const id = PLUGIN_BUILTIN.find((x) => PLUGIN_BUILTIN_REG[x].cmds && Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG[x].cmds, name));
+  if (!id) return null;
+  const reg = PLUGIN_BUILTIN_REG[id], spec = reg.cmds[name], pn = plName(id);
+  const out = (line, acts = []) => ({ id, c: name, a: spec.a, d: spec.d, line, acts });
+  const from = `/${name} comes from the ${pn} plugin`;
+  const where = k === "thread" ? T.s : cur();
+  const inSrv = !!where && !where.dm && !!where.g && where.g.secured && !where.g.deleted && reg.scopes.includes("server");
+  const admin = inSrv && iCan(where, P.MANAGE_PLUGINS);
+  const e = inSrv ? splEntry(where, id) : null;
+  if (e) {
+    const key = splKey(where.id, id), r = PL.run.get(key);
+    if (splMine(where.id, id).off) return out(`${from}: you turned it off for this server`, [{ label: "Turn on", run: () => splSetMine(where.id, id, { off: false }) }]);
+    if (!e.perms.includes("ui:command")) return admin
+      ? out(`${from}: it's on here, but not allowed to add slash commands yet`, [{ label: "Allow", run: () => splAllow(where, id, ["ui:command"]) }])
+      : out(`${from}: it's on here, but an admin needs to allow "Add slash commands" for it (Server settings → Plugins)`, [{ label: "Details", run: () => splDialog(where) }]);
+    if (PL.stopped.has(key)) return out(`${pn} was stopped: ${PL.stopped.get(key)}`, [{ label: "Start again", run: () => { PL.stopped.delete(key); splSync(); } }]);
+    if (!r || !r.commands.size) return out(`${pn} is still starting: try again in a moment`);
+  }
+  const rec = reg.scopes.includes("user") ? plReg().list[id] : null;
+  if (rec && rec.on) {
+    const b = PL.built.get(id), man = b && b.man;
+    if (man && man.permissions.includes("ui:command") && !rec.granted.includes("ui:command"))
+      return out(`${from}: you haven't allowed it to add slash commands yet`, [{ label: "Allow", run: () => plGrant(id, ["ui:command"]) }]);
+    if (PL.stopped.has(id)) return out(`${pn} was stopped: ${PL.stopped.get(id)}`, [{ label: "Start again", run: () => { PL.stopped.delete(id); plStart(id); } }]);
+    if (!e) return out(`${pn} is still starting: try again in a moment`);
+  }
+  if (e) return null; // (both: the server's is starting, said above)
+  // (turned on from here: the point is the command, so an older permission set gets it too; a first install shows the review)
+  const turnOn = { label: "Turn on", run: async () => {
+    const had = !!plReg().list[id];
+    await plSetOn(id, true);
+    const r2 = plReg().list[id];
+    if (had && r2 && r2.on && !r2.granted.includes("ui:command")) plGrant(id, ["ui:command"]);
+  } };
+  if (admin) return out(`${from}: turn it on for yourself (Settings → Plugins) or for everyone here (Server settings → Plugins)`,
+    [turnOn, { label: "For everyone", run: () => openServerSettings(where, "plugins") }]);
+  if (inSrv) return out(`${from}: turn it on in Settings → Plugins, or ask an admin to turn it on for this server`, [turnOn]);
+  return out(`${from}: turn it on in Settings → Plugins`, [turnOn]);
+}
+// the plugins' commands changed (registered, removed, a plugin started or stopped): the open list and preview follow
+function plSlashChanged() {
+  clearTimeout(PL.slashT);
+  PL.slashT = setTimeout(() => {
+    for (const k of ["main", "thread"]) {
+      const ta = $(CMP[k].ta);
+      if (!ta || !/^\s*\//.test(ta.value)) continue;
+      if (document.activeElement === ta) updateSlash(k);
+      updatePreview(k);
+    }
+  }, 30);
 }
 // the person sent /name args: the plugin gets them and a token for its one answer
 function plRunCommand(r, name, k, arg) {
@@ -19402,7 +19690,7 @@ function plReview(info, { title, ok, old = null } = {}) {
   return new Promise((resolve) => {
     const dlg = mkEl("dialog", { class: "pl-dlg", "aria-label": title });
     const outside = info.src !== "builtin";
-    const from = info.src === "builtin" ? "Built into Hive (plugins/" + man.id + "/)" : info.src === "url" ? "From " + info.url : "From the file " + (info.file || "");
+    const from = info.src === "builtin" ? "Hosted with Hive: " + (plSource().url || "") + man.id + "/ (checked against the plugin list's fingerprints)" : info.src === "url" ? "From " + info.url : "From the file " + (info.file || "");
     const checks = new Map();
     const permList = mkEl("div", { class: "pl-perm-list" });
     for (const p of man.permissions) {
@@ -19460,7 +19748,8 @@ async function plInstall(info) {
   PL.stopped.delete(info.man.id);
   const rec = { id: info.man.id, src: info.src, manifest: info.man, hash: info.hash, granted: ans.granted, seen: info.man.permissions.slice(),
     on: true, sendOk: ans.sendOk, salt: (old && old.salt) || plSalt(), at: Date.now() };
-  if (info.src !== "builtin") rec.code = info.code;
+  rec.code = info.code; // pinned: what I approved is what runs (plugins hosted with Hive too: updates go through plApplyUpdate)
+  if (info.src === "builtin") { rec.ver = info.man.version; rec.files = { ...(info.files || {}) }; }
   if (info.url) rec.url = info.url;
   if (info.file) rec.file = info.file;
   reg.list[rec.id] = rec;
@@ -19485,7 +19774,7 @@ async function plSetOn(id, on) {
   if (!rec && on) { // a built-in one, the first time: review first
     const b = PL.built.get(id) || await plLoadBuiltin(id);
     if (!b || !b.man) return toast("That plugin couldn't be loaded");
-    await plInstall({ man: b.man, code: b.code, hash: b.hash, src: "builtin" });
+    await plInstall({ man: b.man, code: b.code, hash: b.hash, files: b.files, src: "builtin" });
     return usRefresh();
   }
   if (!rec) return;
@@ -19514,6 +19803,108 @@ async function plCheckUpdate(id) {
   if (info.hash === rec.hash) return "No update: the code is the same";
   if (!(await plInstall(info))) return "Not updated";
   return "Updated";
+}
+// ---- updates of the plugins hosted with Hive (plugin source)
+// What the plugin site has for my user plugin id, against the version I approved: null (nothing else) or
+// {id, from, to, down (older than mine), newPerms (asks for more than I've seen), gone (no longer asks for), changes, b}
+function plUpdateInfo(id) {
+  const rec = plReg().list[id], b = PL.built.get(id);
+  if (!rec || rec.src !== "builtin" || typeof rec.code !== "string" || !b || !b.man || b.stale || b.hash === rec.hash) return null;
+  const from = rec.ver || (rec.manifest && rec.manifest.version) || "?", seen = rec.seen || [];
+  return { id, from, to: b.man.version, down: plVerCmp(b.man.version, from) < 0, b,
+    newPerms: b.man.permissions.filter((p) => !seen.includes(p)),
+    gone: ((rec.manifest && rec.manifest.permissions) || []).filter((p) => !b.man.permissions.includes(p)),
+    changes: (PL.regx.list && hasOwn(PL.regx.list, id) && PL.regx.list[id].changes) || "" };
+}
+const plPending = () => Object.values(plReg().list).map((rec) => plUpdateInfo(rec.id)).filter(Boolean);
+// install what the site has for id: new permissions go through the review (the new ones ticked by default, "new"),
+// an older version only with down: true and a confirmation. Returns what happened (for the button).
+async function plApplyUpdate(id, { down = false, quiet = false } = {}) {
+  const rec = plReg().list[id], u = plUpdateInfo(id);
+  if (!rec || !u) return "No update";
+  if (u.down && !down) throw new Error(`The plugin site has an older version (${u.to}) than yours (${u.from}): not installed`);
+  if (u.down && !(await confirmBox({ title: `Go back to ${u.b.man.name} ${u.to}?`, ok: "Install older version",
+    text: `You have ${u.from}. Only do this if the newer one has a problem: the older one may lack fixes.` }))) return "Not changed";
+  let granted = rec.granted.filter((p) => u.b.man.permissions.includes(p)), sendOk = rec.sendOk;
+  if (u.newPerms.length) {
+    const ans = await plReview({ man: u.b.man, hash: u.b.hash, src: "builtin" }, { title: `Update "${u.b.man.name}" to ${u.to}?`, ok: "Update", old: { ...rec } });
+    if (!ans) return "Not updated";
+    granted = ans.granted; sendOk = ans.sendOk;
+  }
+  plPin(rec, u.b);
+  rec.granted = granted; rec.sendOk = sendOk;
+  rec.seen = [...new Set([...(rec.seen || []), ...u.b.man.permissions])];
+  plSave();
+  if (PL.run.has(id) || plMayRun(rec)) plRestart(id); else usRefresh();
+  if (!quiet) toast(`${u.b.man.name}: ${u.to} installed`);
+  return `${u.to} installed`;
+}
+// Check for updates: the plugin list again, the versions in use loaded again, updates that ask for nothing new
+// installed (unless automatic updates are off), the others offered once ("Review…"); server plugins follow on their own
+// (their instance restarts with the new code: splSync compares the code's hash). Returns a line for the button.
+function plCheckUpdates({ manual = false } = {}) {
+  if (PL.checkP) return PL.checkP;
+  PL.checkP = (async () => {
+    const x = await plRefreshRegistry();
+    for (const id of [...PL.built.keys()]) {
+      const b = PL.built.get(id), e = x.list && hasOwn(x.list, id) ? x.list[id] : null;
+      if (!hasOwn(PLUGIN_BUILTIN_REG, id) && !(DEMO && PL.testSrv.has(id))) { plForgetBuilt(id); continue; }
+      if (e && (!b || !b.man || b.stale || b.version !== e.version || !plSameFiles(b.files, e.files))) plForgetBuilt(id);
+    }
+    const inUse = new Set(Object.values(plReg().list).filter((r) => r.src === "builtin").map((r) => r.id));
+    for (const s of S.servers.values()) for (const e of splList(s)) if (plServerable(e.id)) inUse.add(e.id);
+    if (manual || usIsOpen()) for (const id of PLUGIN_BUILTIN) inUse.add(id);
+    await Promise.all([...inUse].filter((id) => hasOwn(PLUGIN_BUILTIN_REG, id)).map((id) => plLoadBuiltin(id)));
+    const done = [];
+    for (const u of plPending()) {
+      const rec = plReg().list[u.id];
+      if (!u.down && !u.newPerms.length && plReg().auto !== false) { await plApplyUpdate(u.id, { quiet: true }); done.push(`${u.b.man.name} ${u.to}`); }
+      else if (!u.down && u.newPerms.length && rec.askedVer !== u.to) { // once per version: it asks for more
+        rec.askedVer = u.to; plSave();
+        setTimeout(() => toast(`${u.b.man.name} ${u.to} is out and asks for more: ${u.newPerms.map((p) => plPermText(u.id, p)).join(", ")}`, { action: "Review…", ms: 15000, run: () => plApplyUpdate(u.id).catch((e) => toast(String(e.message || e))) }), 800);
+      }
+    }
+    splSoon();
+    usRefresh();
+    if (SD.s && SD.tab === "plugins") renderServerSettings();
+    const waiting = plPending().filter((u) => !u.down).length;
+    if (!x.ok) return "Couldn't reach the plugin site";
+    const bad = [...PL.built.values()].find((b) => b && b.stale);
+    if (bad) return `${bad.man.name}: kept ${bad.version} (${bad.stale})`;
+    return done.length ? "Updated: " + done.join(", ") : waiting ? `${waiting} update${waiting === 1 ? "" : "s"} waiting` : "Up to date";
+  })().finally(() => { PL.checkP = null; });
+  return PL.checkP;
+}
+// Update all: every waiting update that isn't a step back (those asking for more open their review one by one)
+async function plUpdateAll() {
+  let n = 0;
+  for (const u of plPending().filter((x) => !x.down)) if (/installed$/.test(await plApplyUpdate(u.id, { quiet: true }))) n++;
+  return n ? `${n} updated` : "Nothing updated";
+}
+// Sync: the plugin list again (and updates), then every plugin frame restarted: user plugins from what I approved,
+// server plugins from each server's settings log as it stands (g.plugins, replayed in row order like every setting)
+async function plSyncAll() {
+  const line = await plCheckUpdates({ manual: true });
+  for (const r of [...PL.run.values()]) plStop(r.key);
+  PL.stopped.clear();
+  for (const rec of Object.values(plReg().list)) if (plMayRun(rec)) plStart(rec.id);
+  splSync();
+  usRefresh();
+  return line === "Up to date" ? "Synced" : line;
+}
+// the plugin site line with Check for updates / Sync (/ Update all, automatic updates: Settings only)
+function plSourceBox(where) {
+  const x = PL.regx, src = plSource(), pend = plPending().filter((u) => !u.down);
+  const box = mkEl("div", { class: "pl-source" });
+  box.append(mkEl("p", { class: "us-desc", text: (src.url ? `Plugins hosted with Hive come from ${src.url}${src.dev ? " (test source)" : ""}` : `No plugin source: ${src.err}`)
+    + (x.at ? ` · checked ${fmtAgo(x.at)}` : " · not checked yet") }));
+  if (!x.ok && x.err) box.append(mkEl("p", { class: "pl-warn", text: `Couldn't reach the plugin site (${x.err}). Plugins keep running the last version that was checked and approved on this device.` }));
+  for (const b of [...PL.built.values()].filter((y) => y && y.stale && y.man)) if (x.ok) box.append(mkEl("p", { class: "pl-warn", text: `${b.man.name}: ${b.stale}. This device keeps running ${b.version}, the last version that matched.` }));
+  const btn = (text, fn, busy) => { const b = mkEl("button", { type: "button", text, "data-fb": "pl-src-" + where + "-" + text.replace(/\W/g, "") }); b.onclick = () => withFeedback(b, fn, { busy, fail: "Failed" }); return b; };
+  const row = mkEl("div", { class: "us-btns" }, btn("Check for updates", () => plCheckUpdates({ manual: true }), "Checking…"), btn("Sync", plSyncAll, "Syncing…"));
+  if (where === "user" && pend.length) row.prepend(btn(`Update all (${pend.length})`, plUpdateAll, "Updating…"));
+  box.append(row);
+  return box;
 }
 async function plDevFlow(on) {
   const reg = plReg();
@@ -19551,7 +19942,10 @@ function usPlugins(el) {
   el.append(usP("Plugins add features to Hive. Each one runs walled off in a sandbox: it never sees your keys, your account, your servers' secrets or the rest of the page, and has no internet access. It only gets what it's allowed."));
   el.append(mkEl("h2", { class: "us-h pl-scope-h", ico: "puzzle", text: "Your plugins" }));
   el.append(usP("Your own choice, on this device: they work wherever you are (every server and DM), as far as you allow. They and their data stay on this device."));
-  el.append(usH("Built into Hive"));
+  el.append(usH("Hosted with Hive"));
+  el.append(plSourceBox("user"));
+  el.append(usRow({ title: "Install updates automatically", id: "plAuto", desc: "When a plugin you use gets a new version that asks for nothing new. One that asks for more always waits for you.",
+    ctl: usSwitch("plAuto", reg.auto !== false, (v) => { reg.auto = !!v; plSave(); if (v) plCheckUpdates().then(() => {}, () => {}); }) }));
   const mine = PLUGIN_BUILTIN.filter((id) => PLUGIN_BUILTIN_REG[id].scopes.includes("user"));
   const missing = mine.filter((id) => !PL.built.has(id));
   if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (usIsOpen()) usRefresh(); });
@@ -19571,7 +19965,8 @@ function usPlugins(el) {
 }
 function plCard(id, rec) {
   const b = PL.built.get(id);
-  const man = rec ? (rec.src === "builtin" ? (b && b.man) || rec.manifest : rec.manifest) : b && b.man;
+  const man = rec ? (rec.src === "builtin" && typeof rec.code !== "string" ? (b && b.man) || rec.manifest : rec.manifest) : b && b.man; // (mine: the version I approved)
+  const up = rec ? plUpdateInfo(id) : null;
   if (!man && !b && (!rec || rec.src === "builtin")) return mkEl("div", { class: "us-card pl-card" }, mkEl("div", { class: "us-desc", text: `${plName(id)}: loading…` }));
   if (!man) return mkEl("div", { class: "us-card pl-card" }, mkEl("div", { class: "us-desc", text: `${id}: couldn't be loaded${b && b.err ? " (" + b.err + ")" : ""}` }));
   const running = PL.run.has(id), stopped = PL.stopped.get(id);
@@ -19579,7 +19974,9 @@ function plCard(id, rec) {
   const sw = usSwitch("pl-on-" + id, on, (v) => plSetOn(id, v));
   sw.setAttribute("aria-label", `${man.name} on`);
   const pills = [mkEl("span", { class: "us-pill", text: "v" + man.version }),
-    mkEl("span", { class: "us-pill" + (rec && rec.src !== "builtin" ? " warn" : ""), text: !rec || rec.src === "builtin" ? "Built in" : rec.src === "url" ? "From a link" : "From a file" })];
+    mkEl("span", { class: "us-pill" + (rec && rec.src !== "builtin" ? " warn" : ""), text: !rec || rec.src === "builtin" ? "Hosted with Hive" : rec.src === "url" ? "From a link" : "From a file" })];
+  if (up && !up.down) pills.push(mkEl("span", { class: "us-pill warn", text: "Update: " + up.to }));
+  if ((!rec || rec.src === "builtin") && b && b.stale) pills.push(mkEl("span", { class: "us-pill", title: b.stale, text: "Saved copy" }));
   if (stopped) pills.push(mkEl("span", { class: "us-pill bad", text: "Stopped: " + stopped }));
   else if (on && running) pills.push(mkEl("span", { class: "us-pill ok", text: "Running" }));
   else if (on && rec.src !== "builtin" && !plReg().dev) pills.push(mkEl("span", { class: "us-pill", text: "Off while developer mode is off" }));
@@ -19587,6 +19984,17 @@ function plCard(id, rec) {
   const waiting = rec ? man.permissions.filter((p) => !(rec.seen || []).includes(p)) : [];
   const perms = mkEl("ul", { class: "pl-granted" }, ...granted.map((p) => mkEl("li", { text: PLUGIN_PERMS[p].label + (p === "messages:send" ? (rec.sendOk ? " (without asking)" : " (asks each time)") : "") })));
   const btns = mkEl("div", { class: "us-btns" });
+  let upBox = null;
+  if (up) { // a newer (or, explicitly, an older) version on the plugin site: what changes, what it asks for, one button
+    const ub = mkEl("button", { type: "button", class: up.down ? "" : "primary", text: up.down ? "Install older version…" : "Update", "data-fb": "pl-up-" + id });
+    ub.onclick = () => withFeedback(ub, () => plApplyUpdate(id, { down: up.down }), { busy: "Updating…", fail: "Not updated" });
+    upBox = mkEl("div", { class: "pl-update" },
+      mkEl("p", { class: "us-desc", text: up.down ? `The plugin site now has an older version, ${up.to} (you have ${up.from}). Yours stays unless you choose otherwise.` : `Update available: ${up.from} → ${up.to}` }),
+      up.changes && mkEl("p", { class: "us-desc pl-changes", text: up.changes }),
+      up.newPerms.length > 0 && mkEl("p", { class: "pl-warn", text: "It asks for more: " + up.newPerms.map((p) => PLUGIN_PERMS[p].label).join(", ") + ". Updating shows them to you first." }),
+      up.gone.length > 0 && mkEl("p", { class: "us-desc", text: "No longer asks for: " + up.gone.map((p) => PLUGIN_PERMS[p].label).join(", ") }),
+      mkEl("div", { class: "us-btns" }, ub));
+  }
   if (rec) btns.append(usBtn("Permissions…", () => plPermsFlow(id)));
   if (rec && rec.src === "url") { const u = usBtn("Check for update", null); u.onclick = () => withFeedback(u, () => plCheckUpdate(id), { busy: "Checking…", fail: "Couldn't check" }); btns.append(u); }
   if (rec) btns.append(usBtn(rec.src === "builtin" ? "Reset" : "Remove", () => plRemove(id)));
@@ -19597,6 +20005,7 @@ function plCard(id, rec) {
     mkEl("p", { class: "us-desc", text: [man.author && "By " + man.author, rec && rec.url && "From " + rec.url, rec && rec.file && "From the file " + rec.file].filter(Boolean).join(" · ") }),
     rec && (granted.length ? mkEl("div", {}, mkEl("div", { class: "us-desc", text: "Allowed:" }), perms) : mkEl("p", { class: "us-desc", text: "Allowed: nothing" })),
     waiting.length > 0 && mkEl("p", { class: "pl-warn", text: "It asks for more than before: " + waiting.map((p) => PLUGIN_PERMS[p].label).join(", ") + ". Open Permissions… to decide." }),
+    upBox,
     rec && rec.hash && mkEl("p", { class: "us-desc pl-fp-line", title: rec.hash, text: "Fingerprint " + plFp(rec.hash) + "…" }),
     btns);
 }
@@ -19690,6 +20099,47 @@ function splSetMine(sid, id, patch) {
   splSavePrefs();
   splSync();
 }
+// permissions a newer version of a plugin hosted with Hive added (PLUGIN_BUILTIN_REG since) that server s doesn't
+// give it yet (Dice 1.1.0's "Add slash commands" in a server that turned Dice on before)
+function splNewPerms(s, id) {
+  const e = splEntry(s, id), b = PL.built.get(id), since = Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id) && PLUGIN_BUILTIN_REG[id].since;
+  if (!e || !since || !b || !b.man) return [];
+  return b.man.permissions.filter((p) => Object.prototype.hasOwnProperty.call(since, p) && !e.perms.includes(p));
+}
+// an admin's one click: the server's grant plus these (a signed settings event like Save in Server settings → Plugins)
+async function splAllow(s, id, perms) {
+  const e = splEntry(s, id);
+  if (!e || !iCan(s, P.MANAGE_PLUGINS)) { toast("You need Manage plugins to change this"); return false; }
+  let ok = true;
+  try {
+    await sendGov(s, { k: "server-plugin", id, on: true, perms: [...new Set([...e.perms, ...perms])] });
+    splMarkSeen(s);
+    splSetAsked(s, id, perms);
+    toast(`${plName(id)} may now ${perms.map((p) => plPermText(id, p)).join(", ")} in ${s.name}`);
+  } catch (err) { ok = false; toast("Not saved: " + (err.refusal || err.message || err), { ms: 5000 }); }
+  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+  return ok;
+}
+// admins (Manage plugins), once per server, plugin and permission on this device: "Dice now offers slash commands:
+// allow?", instead of the new feature silently missing. mine.asked: what was asked (Save in Server settings marks all).
+function splAskNew(s) {
+  if (!iCan(s, P.MANAGE_PLUGINS)) return;
+  for (const e of splList(s)) {
+    if (!plServerable(e.id)) continue;
+    const mine = splMine(s.id, e.id), asked = Array.isArray(mine.asked) ? mine.asked : [];
+    const neu = splNewPerms(s, e.id).filter((p) => !asked.includes(p));
+    if (!neu.length) continue;
+    splSetAsked(s, e.id, neu);
+    const b = PL.built.get(e.id);
+    return void setTimeout(() => toast(`${plName(e.id)} ${b.man.version} can now ${neu.map((p) => plPermText(e.id, p)).join(", ")}. Allow it for everyone in ${s.name}?`,
+      { action: "Allow", ms: 15000, run: () => splAllow(s, e.id, neu) }), 1200);
+  }
+}
+function splSetAsked(s, id, perms) {
+  const m = splMine(s.id, id, true);
+  m.asked = [...new Set([...(Array.isArray(m.asked) ? m.asked : []), ...perms])];
+  splSavePrefs();
+}
 // what it may do in server s: the server's grant ∩ what it asks for ∩ (careful ones) what I allowed
 function splPerms(s, id, man) {
   const e = splEntry(s, id);
@@ -19741,6 +20191,7 @@ function splSync() {
       rec: { id: e.id, src: "builtin", granted: w.perms, salt: splMine(here.id, e.id, true).salt, sendOk: false, on: true } });
   }
   splNotice(here);
+  splAskNew(here);
 }
 // the first time I open a server with plugins (and whenever the list or their permissions change): a notice
 const splSig = (list) => list.map((e) => e.id + "=" + e.perms.join(",")).join(";");
@@ -19777,7 +20228,8 @@ function srvPlugins(s, el) {
   el.append(srvCard("Plugins",
     mkEl("p", { class: "muted", text: "Plugins add features for everyone in this server. They come with Hive: nobody downloads or installs anything, turning one on here is all it takes. Each member's Hive runs it walled off in a sandbox, only while they have this server open. It only sees this server (never other servers, direct messages or anyone's account), and only what you allow below." }),
     mkEl("p", { class: "muted", text: "Members can turn a plugin off for themselves. \"Careful\" permissions (reading everything, sending messages as the member) also need each member's own OK." }),
-    !may && mkEl("p", { class: "muted", text: "You need Manage plugins to change these." })));
+    !may && mkEl("p", { class: "muted", text: "You need Manage plugins to change these." }),
+    plSourceBox("server")));
   for (const id of ids) {
     const b = PL.built.get(id), e = s.g.plugins.get(id);
     if (!b) { el.append(srvCard(plName(id), mkEl("p", { class: "muted", text: "Loading…" }))); continue; }
@@ -19802,16 +20254,27 @@ function srvPlugins(s, el) {
       if ((!cur0 && !want) || (cur0 && cur0.on === want && (!want || (cur0.perms.length === perms.length && perms.every((p) => cur0.perms.includes(p)))))) return "No change";
       await sendGov(s, { k: "server-plugin", id, on: want, perms });
       splMarkSeen(s);
+      if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // decided here: no "allow?" notice later
       setTimeout(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); }, 50);
       return want ? (cur0 && cur0.on ? "Saved" : "Turned on") : "Turned off";
     }, { busy: "Saving…", fail: "Not saved" });
     const state = e ? `${on ? "On" : "Off"} for this server · ${on ? "turned on" : "turned off"} by ${e.by ? nameOf(s, e.by) : "someone"} · ${fmtDate(on ? e.since || e.at : e.at)}` : "Off for this server";
+    // a newer version asks for more than this server gives it (Dice 1.1.0: slash commands): say so, with one click
+    const neu = on ? splNewPerms(s, id) : [];
+    let newBox = null;
+    if (neu.length) {
+      const allow = mkEl("button", { type: "button", class: "primary", text: "Allow", "data-fb": fid + "-new", hidden: !may });
+      allow.onclick = () => withFeedback(allow, async () => { if (!(await splAllow(s, id, neu))) throw new Error("Not saved"); return "Allowed"; }, { busy: "Saving…", fail: "Not saved" });
+      newBox = mkEl("div", { class: "spl-new" }, mkEl("p", { class: "pl-warn", text: `New in ${man.name} ${man.version}: it can ${neu.map((p) => plPermText(id, p)).join(", ")}. Not allowed here yet${may ? "" : " (someone with Manage plugins can allow it)"}.` }), may && allow);
+    }
     el.append(srvCard(null,
       mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { ico: "puzzle", text: man.name }), mkEl("span", { class: "us-pill", text: "v" + man.version }), on && mkEl("span", { class: "us-pill ok", text: "On" })),
         mkEl("label", { class: "spl-on", for: onBox.id }, onBox, mkEl("span", { text: "On for everyone here" }))),
       man.description && mkEl("p", { class: "muted", text: man.description }),
       mkEl("p", { class: "muted small", text: state }),
-      mkEl("p", { class: "muted small pl-fp-line", title: b.hash, text: `Comes with Hive (plugins/${id}/) · fingerprint ${plFp(b.hash)}…` }),
+      newBox,
+      mkEl("p", { class: "muted small pl-fp-line", title: b.hash, text: `Hosted with Hive (${(b.src || plSource().url || "")}${id}/) · fingerprint ${plFp(b.hash)}…` }),
+      b.stale && mkEl("p", { class: "muted small", text: `Saved copy: ${b.stale}. This device runs ${b.version}, the last version that was checked.` }),
       mkEl("h4", { class: "spl-h4", text: "What it may do here" }), list,
       may && mkEl("div", { class: "row end" }, save)));
   }
@@ -19856,11 +20319,13 @@ function splMemberCard(s, e, redraw) {
     } else list.append(mkEl("div", { class: "pl-perm spl-perm" }, mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: d.label }), mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
   }
   if (!perms.length) list.append(usP("The server lets it do nothing."));
+  const neu = known ? splNewPerms(s, id) : []; // (a newer version's permission the server hasn't given yet)
   return mkEl("div", { class: "us-card pl-card spl-card" },
     mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { text: plName(id) }), ...pills), sw),
     man && man.description && usP(man.description),
     usP(`Turned on for ${s.name} by ${e.by ? nameOf(s, e.by) : "someone"}${e.since ? " · " + fmtDate(e.since) : ""} · comes with Hive, nothing to install`),
     perms.length > 0 && usP("What it may do here:"), list,
+    neu.length > 0 && mkEl("p", { class: "pl-warn", text: `Version ${man.version} can also ${neu.map((p) => plPermText(id, p)).join(", ")}, but this server doesn't allow that yet. ${iCan(s, P.MANAGE_PLUGINS) ? "You can allow it in Server settings → Plugins." : "An admin can allow it in Server settings → Plugins."}` }),
     b && b.hash && mkEl("p", { class: "us-desc pl-fp-line", title: b.hash, text: "Fingerprint " + plFp(b.hash) + "…" }));
 }
 // Server menu → Plugins in this server
@@ -19908,17 +20373,27 @@ function usServerPlugins(el) {
 async function pluginsInit() {
   if (window.self !== window.top) return; // never inside a frame (a plugin frame that navigated here, say)
   PL.ready = true;
+  plRegLoad(); // the last plugin list (plugin source), no network
   const recs = Object.values(plReg().list).filter((rec) => plMayRun(rec));
   if (recs.length) {
     try { await plSandbox(); } catch { return; }
-    await Promise.all(recs.filter((rec) => rec.src === "builtin").map((rec) => plLoadBuiltin(rec.id)));
+    // (pinned ones run what I approved without asking the site; only ones from before pinning load it)
+    await Promise.all(recs.filter((rec) => rec.src === "builtin" && typeof rec.code !== "string").map((rec) => plLoadBuiltin(rec.id)));
     for (const rec of recs) plStart(rec.id);
   }
   plComposerBtn();
   pluginsView();
   if (usIsOpen()) usRefresh();
+  // updates: at most every few hours, and only for someone who uses a plugin hosted with Hive (nothing is downloaded
+  // for anyone else)
+  const uses = Object.values(plReg().list).some((r) => r.src === "builtin") || [...S.servers.values()].some((s) => splList(s).length > 0);
+  if (uses && Date.now() - (PL.regx.at || 0) > PLUGIN_CHECK_MS) setTimeout(() => plCheckUpdates().catch((e) => console.warn("plugin update check", e)), 4000);
 }
 if (DEMO) window.hivePlugins = { PL, PLUGIN_RPC, pluginMsgItems, plComposerMenu, plReg, plSave, plInstall, plStart, plStop, plRestart, plFromFile, plManifest, plOpenPip, plOpenPanel, plSetOn,
+  // plugin source (plugins/tests/run.js, "plugin source"); setSource(url): a test source for this tab (null: default)
+  PLUGIN_BUILTIN_REG, plSource, plSourceCheck, plRegistryParse, plRefreshRegistry, plFetchEntry, plLoadBuiltin, plForgetBuilt, plUpdateInfo, plApplyUpdate,
+  plCheckUpdates, plSyncAll, plPending, plVerCmp, plPin, plHash,
+  setSource(url) { if (url) store.set(PLUGIN_SOURCE_KEY, String(url)); else store.del(PLUGIN_SOURCE_KEY); PL.regx = { src: "", at: 0, ok: true, err: "", list: null }; for (const id of [...PL.built.keys()]) plForgetBuilt(id); return plSource(); },
   // tests (plugins/tests/run.js): install a plugin straight from code, with the permissions given
   async testInstall(manifest, code, granted, extra = {}) {
     const man = plManifest(manifest), hash = await plHash(man, code);
@@ -20962,7 +21437,7 @@ const RESET_WIPE = {
     // and inside hive-prefs / hive-profile: see resetWipe
   },
   setup: { keys: [SETUP_DONE, SETUP_STEP] }, // the setup wizard runs again
-  plugins: { keys: ["hive-plugins", "hive-plugin-srv"], prefixes: ["hive-plugin-data-", "hive-plugin-sdata-"] }, // installed plugins (code from outside Hive too) and their data; my choices about server plugins, and their data per server (plugins)
+  plugins: { keys: ["hive-plugins", "hive-plugin-srv", "hive-plugin-registry", "hive-plugin-source"], prefixes: ["hive-plugin-data-", "hive-plugin-sdata-", "hive-plugin-code-"] }, // installed plugins (code from outside Hive too) and their data; my choices about server plugins, and their data per server (plugins)
 };
 // the groups a reset of this scope wipes. Only "all" exists so far (reset-everything.sql); a scope this
 // version doesn't know counts as "all". Partial resets would branch here, for example

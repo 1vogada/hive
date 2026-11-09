@@ -2107,6 +2107,13 @@ html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "impo
 .slash-note { color: var(--warn); }
 .slash-err .ui-ico, .slash-note .ui-ico { margin-top: 1px; }
 .slash-args .slash-list .slash-cmd { font-family: ui-monospace, Consolas, monospace; }
+/* a plugin's command that isn't on here (/roll without Dice): greyed in the list, why + the fix under it */
+.slash-pop button.slash-off .slash-cmd { opacity: .6; }
+.slash-miss { flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
+.slash-miss .slash-why { flex: 1 1 200px; min-width: 0; }
+.slash-pop .slash-miss button.slash-fix { display: inline-flex; flex: none; width: auto; padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 6px; background: var(--accent-soft); color: var(--link); }
+.slash-pop .slash-miss button.slash-fix:hover { background: var(--accent); color: #fff; }
+.spl-new { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 4px 0; }
 
 /* ---------- dice (/roll): the card, the tumble when it arrives ---------- */
 .dice-card { display: inline-flex; flex-direction: column; gap: 4px; max-width: 100%; padding: 8px 12px 10px; margin: 2px 0;
