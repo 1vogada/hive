@@ -684,6 +684,43 @@ because the old Claude tools couldn't encrypt. README "Encrypting an open channe
   row), the hold path for a sealed row that arrives before the switch event (needs out-of-order delivery), the
   unprotected-server / no-moderator-key branches of the dialog by eye, claude-channel `watch` across a switch.
 
+### 9 Nov, work PC: invite links ask before joining (branch `invitesafe`, from main 6745086, not merged, not pushed)
+
+Audit item "opening an invite link joins with no question". A link (`#<secret>` or `#i.<…>`) from the address bar, a
+`hashchange` (a link clicked in a message or on a page), the setup wizard and the invite cards' Join button now go
+through `inviteAsk` (next to `joinDialog` in `app.js`): already a member → just open the server (a protected invite counts
+as mine when its `i` is in one of my servers' `g.invites`, so no use is spent); a pending join with that invite → the
+waiting dialog; else `inviteConfirm` ("Join a server?": "a (protected) server you're not in", the warning that joining
+shares name, profile and public keys, Not now focused) and only Join calls `joinInvite` / `joinSecret`.
+- Before joining nothing about the server can be shown: a secret link can't be read without joining, and
+  `hive_invite_open` counts a use, so a protected invite is only opened after Join (Not now on a 1-use invite leaves it
+  unused). The name shows in "Joining <name>" afterwards; a channel invite's toast now says "You're in X, in #channel!".
+- `main()` takes the link out of the address bar first (`inviteTake`, before the reset check and the wizard) and keeps it
+  in memory plus `sessionStorage["hive-invite-ask(-as-<demo>)"]` (this tab only, 1 hour) so a reload before answering
+  (guest tab from the wizard, reset notice) asks again; any answer drops it. A same-link second ask while the dialog is
+  open is ignored; a different link replaces the question.
+- Setup wizard: step 4 with an invite says Hive will ask and has Finish (no own Join button); Finish, Skip setup, Esc and
+  Sign in all end in `inviteAsk` (`finish("invite")`). A link pasted in step 4's box (or in "Join a server") still joins
+  directly, that is the answer. The "That invite link is incomplete" toast and `#msg=` links are unchanged.
+- MCP / claude-channel / claude-bot untouched (they join only via `hive_add_server` / `--join`).
+- Tested in demo (`?demo=alice/bob/carol/dave`): secret link by hashchange and by page load, Not now, back button, reload
+  after Not now (no question, no join), reload before answering (asks again), Join; protected 1-use channel invite: Not
+  now (uses stayed 0/1), then Join → grant → "You're in Alice Prot, in #general!"; already-member secret link and a
+  different invite of a joined protected server (opened, no dialog, uses unchanged); `#msg=` link on load; first visit
+  via link (wizard open, no dialog, Skip setup → one question, Not now → nothing); guest from wizard step 1 (reload kept
+  it, step 4 Finish → question with the guest name → Join → in); after a demo reset (notice → wizard → Skip → one
+  question). `node mcp/test.mjs --offline` 246/246. Not tested: real Supabase, the invite card's Join by click (same
+  `inviteAsk`), phones.
+- **Shared origin (checked 9 Nov, read-only `gh api`, nothing changed):** Pages sites under `1vogada.github.io`: the user
+  site `1vogada.github.io` (root, static blog, no JS, no `sw.js`), `apiTest` (Riot API viewer, puts API data into
+  `innerHTML`: champion names/numbers, low risk), `gridburst` (game, own `sw.js` scoped to `/gridburst/`), `max68he-web`
+  (built by a workflow from npm packages: a supply-chain hole there would run on this origin), `porch` (has `sw.js`,
+  scoped to `/porch/`), `testzavalkata` (static site, Google Maps iframe), `purrwood` (private repo, public Pages game),
+  `hive`, `hive-plugins` (only `plugin.js` files, no pages; Hive runs them sandboxed). Only 1vogada can push to them,
+  plus Vanishonko (write) on `hive`. None takes user-supplied scripts, so today the exposure is "a bug or a compromised
+  dependency in any of them can read Hive's localStorage". A service worker in the ROOT repo would control `/hive/` too:
+  keep the user site without one. Real fix: a custom domain (or its own user/org Pages origin) for Hive.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
@@ -709,10 +746,12 @@ because the old Claude tools couldn't encrypt. README "Encrypting an open channe
    view-once, voice messages.
 4. **Automatic end-of-session handoff tool**: export the chat + subagent chats into `docs/sessions/` with secrets
    scrubbed, push all branches, update this file.
-5. **Audit findings still open** (medium/low; the worst three):
-   - one malformed link (`%E0` in a video URL) blanks a channel (`decodeURIComponent` in the video embed, unguarded);
-   - opening an invite link joins with no question;
-   - Hive shares the `1vogada.github.io` origin (and so its localStorage) with Ivo's other Pages sites.
+5. **Audit findings still open** (medium/low; the worst three, state 9 Nov):
+   - ~~one malformed link (`%E0` in a video URL) blanks a channel~~: fixed on main in `5e5068c` (`try` around
+     `decodeURIComponent` in the video embed);
+   - ~~opening an invite link joins with no question~~: fixed on `invitesafe` (section 3, not merged);
+   - Hive shares the `1vogada.github.io` origin (and so its localStorage: identity keys, server secrets) with every
+     other Pages site of 1vogada. Still open, see the `invitesafe` section for the list checked on 9 Nov.
 6. **No global size cap** on the database or the bucket: set a usage alert or spend cap in Supabase. A real fix
    needs an Edge Function with per-IP limits; a MIME allow-list would break plain-channel uploads.
 
