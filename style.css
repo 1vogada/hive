@@ -591,6 +591,8 @@ dialog.profile-dlg { width: min(360px, calc(100vw - 24px)); }
 .mem-row .row { flex-wrap: wrap; justify-content: flex-end; }
 .join-wait { max-width: 420px; }
 .join-wait h3 { margin-top: 0; }
+/* "Join a server?" for an invite link from outside (inviteAsk) */
+.inv-ask .inv-ask-srv { padding: 4px 0 14px; }
 /* invite QR codes: plain #000 on #fff whatever the theme (the white is inside the svg), since
    scanners want dark on light; small enough to leave the buttons on screen on a short phone */
 dialog.qr-dlg { width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
