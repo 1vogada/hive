@@ -443,6 +443,40 @@ mcp/README "AI modes". Code: the "AI modes" section of app.js (before "profiles"
 - Not tested: an unprotected server's AI tab and create dialog by eye, the DM ⋯ helper toggle, phone width, threads'
   banner by eye, "Remove bot tag" end to end (key back to the person), an older Hive next to this one, real Supabase.
 
+### 9 Nov, work PC: seen heads that move (branch `seenfix`, from main d849c7a, not merged, not pushed)
+
+Ivo (live): Ivan had the chat open on his screen, Ivo sent messages, Ivan's head didn't move for 30+ s.
+Repro: `scratchpad/seenrepro.mjs` (+ `seenrun.sh`: fresh headless Edge profile, demo only, port 8787; `PROT=1` for a
+protected server, whose #general is user only with its own key now). Measured before the fix: focused 1.6–2.8 s;
+**visible but not focused: never** (12 s, no ack at all); **an ack sent while the socket was down: never** (still stuck
+10 s after it was back); scrolled up: correctly nothing.
+
+- Causes: (1) `scanReads` returned unless `document.hasFocus()`, so a window on screen without the keyboard (second
+  monitor, typing elsewhere, Ivo standing next to Ivan) never sent a read ack. (2) `conn.ack` silently dropped acks
+  while the channel wasn't joined (`live` false), and a half-dead socket swallows them until the heartbeat notices;
+  `readSent` then kept that message from being acked again and a reconnect only asked others (`askAcks`), so the head
+  stayed until the reader read something new. (3) Latency: scan every 2 s + 1.5 s batch.
+- Checked, not a cause: the batch timer isn't reset by new messages; acks are small (≤ 200 ids); Supabase free plan
+  allows 100 messages/s (fan-out counts; going over disconnects with `tenant_events`, which (2) now recovers from);
+  sender side `onAck` → `seenAck` → `refreshDelivery` redraws in the channel and the thread panel, acks for rows not
+  loaded yet wait in `SEEN.loose`; key versions: `sealLive` uses the current epoch, an older one is dropped on purpose.
+- Fix: the rule (`READ_DWELL` = 2 s, `RX.dwell`): focused → at once; visible but not focused → after 2 s on screen
+  without a break; hidden never. View-once keeps focused-only (its seen row starts the countdown; no read ack for a
+  view-once message before that, so heads and "seen by" agree). `readSoon()` scans 150 ms after a message is drawn
+  (`seenSoon`, full renders). Read acks flush after `ACK_READ_MS` 500 ms (delivered still 1.5 s). `conn.ack` returns
+  false when nothing went out; the status handler is now `connStatus`: on SUBSCRIBED also `seenReack(s, 1000, 300)`
+  (my receipts again, `seenReack` got a `wait` argument).
+- Debug: `localStorage["hive-debug-receipts"] = "1"` (raw key, not per demo user; no reload) → `[receipts]` console
+  lines: read (focused / dwell), ack sent / DROPPED, ack in, ack ignored (old key), socket state. `rxLog`/`rxDebug`.
+- AI modes: acks stay sealed with the server key (`sealLive`, like presence and typing): they carry message ids, names
+  and times, no content, and an AI member already sees row ids and times in the table. Seen heads work in a user-only
+  channel with its own key (tested). The MCP still sends no acks, so bots get no heads.
+- After the fix (demo, both a plain and a protected server): focused 0.7–1.7 s, visible not focused 3.0–3.5 s, a burst
+  (alice every 0.7 s, bob answering) 1.1–1.5 s, back after a dropped ack 1.5–2.2 s, scrolled up nothing, scrolled
+  back 1.6–2.1 s; view-once unfocused 5 s: no seen row, no head; focused: both. `node mcp/test.mjs --offline` 227/227.
+- Not tested: real Supabase (a real dropped/half-dead socket, the heartbeat's timing), phones, Safari/Firefox, a real
+  second monitor (Chrome on Windows marks a fully covered window hidden; a partly covered one counts as on screen).
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
@@ -516,7 +550,7 @@ mcp/README "AI modes". Code: the "AI modes" section of app.js (before "profiles"
 - Local preview: `python -m http.server 8765 --bind 127.0.0.1` in the repo, then
   `http://localhost:8765/?demo=<name>`. Keep `?demo=`: invite links Hive makes drop it. Browser-pane tests: background
   tabs keep `document.hidden = false` but get throttled timers and no focus (override `document.hasFocus` per tab
-  for "seen").
+  for "seen"; since `seenfix` a visible unfocused tab counts after 2 s, so for "not seen" override `document.hidden` too).
 - MCP tests: `node mcp/test.mjs --offline` (never writes to the real DB).
 - Home PC: git has no user set; commit with `-c user.name=1vogada -c user.email=112830070+1vogada@users.noreply.github.com`.
   `core.autocrlf=true`, so compare `git show HEAD:app.js` with the live file, not a local `sha1sum`.
