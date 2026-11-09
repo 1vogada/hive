@@ -286,6 +286,24 @@ The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring ap
   `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
   Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
 
+### 9 Nov, work PC: invite dialog (branch `invitedlg`, not merged, not pushed)
+
+- `openInviteDialog(s, {ch})` (app.js, after `qrDialog`): one `<dialog id="dlgInvite">` for every entry point (header
+  Invite click, its right-click menu, server menu "Invite people…", channel menu "Invite to this channel…" via
+  `channelInvite`, Server settings → Invites "Create invite…", legacy Invites tab). Fields: Valid for (`INV_EXP` chips +
+  custom days 1–30), Max uses (`INV_MAX` + custom 1–1000), Opens channel (the blob's `ch`), the server's approval mode
+  as a note, a summary, "Copy default link" (`INV_DEF`: 7 days, no limit, as before). Then the link view: Copy, QR
+  (`qrDialog`), Share (only where `navigator.share` exists), New invite, Done. No Create invite → a message; locked → a
+  message; legacy server → its secret link with a note.
+- Shared wording: `invTerms(inv, joined, dead)` / `invWhen`, used by the dialog, `invQrNote` and the Invites list.
+  `invJustMade` and the inline form in `srvInvites` are gone.
+- Left out (would need more than the client): a label/note per invite, a role given on join, approval per invite
+  (approval is server-wide, `g.approval`). A label needs no SQL (an extra field on the `{k:"invite"}` gov event, kept by
+  `applyProt` and mcp/hive-mcp.mjs) if Ivo wants one.
+- Tested in demo (alice/bob/carol): each option, custom values and their errors, join through the link, 1-use invite
+  used up, channel invite opens #news, revoke, expiry (demo DB `expires_at` set to the past), list wording, phone width,
+  dark theme, emoji icons, no-permission view (in memory). Not tested: real Supabase, Share on a phone, Safari/Firefox.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
