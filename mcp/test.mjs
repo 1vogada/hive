@@ -524,7 +524,7 @@ try {
   let t0 = Date.now();
   r = await mcp.call("hive_wait_for_messages", { channel: "general", timeout_seconds: 10 });
   const waited = Date.now() - t0;
-  check(`hive_wait_for_messages returns the new message (${waited} ms)`, r.data?.messages?.length === 1 && r.data.messages[0].text === "are you there?" && r.data.messages[0].reply_to?.id === sentId && waited < 5000, r.text);
+  check(`hive_wait_for_messages returns the new message (${waited} ms)`, r.data?.messages?.length === 1 && r.data.messages[0].text === "are you there?" && r.data.messages[0].reply_to?.id === sentId && r.data.messages[0].reply_to?.mine === true && waited < 5000, r.text);
   t0 = Date.now();
   r = await mcp.call("hive_wait_for_messages", { channel: "general", timeout_seconds: 1 });
   check("hive_wait_for_messages times out empty (no repeats)", r.data?.timed_out === true && r.data.messages.length === 0 && Date.now() - t0 < 3000, r.text);
