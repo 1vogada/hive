@@ -3,27 +3,34 @@
 // Uses the public Supabase URL + key from ../config.js. Only plaintext rows are visible;
 // encrypted channels stay unreadable without an invite link.
 //
-//   node tools/claude-channel.mjs list                      channels that have plaintext messages
-//   node tools/claude-channel.mjs read [channel] [n]        last n messages (default 30), oldest first
-//   node tools/claude-channel.mjs send <channel> <text...>  post as "Claude", signed
-//   node tools/claude-channel.mjs watch [channel]           print new messages as they arrive (polls)
+//   node tools/claude-channel.mjs list                          channels that have plaintext messages
+//   node tools/claude-channel.mjs read [channel] [n]            last n messages (default 30), oldest first
+//   node tools/claude-channel.mjs send <channel> <text...>      post as "Claude", signed
+//   node tools/claude-channel.mjs react <channel> <id> <emoji>  react to a message, signed
+//   node tools/claude-channel.mjs watch [channel]               print new messages as they arrive (polls)
 //
 // [channel] matches the channel name, or "server/channel" when names clash (server = the label
 // "list" prints, e.g. "server 1a2b3c").
 //
-// Signing: messages are signed like the app signs them (see mcp/hive-mcp.mjs), with the MCP server's
-// identity when ~/.hive-mcp.json (or HIVE_MCP_CONFIG) has one, else with this tool's own, kept in
-// ~/.hive-claude-channel.json (or HIVE_CHANNEL_CONFIG) and made on first send.
-// Reading: forged, replayed and stale signed rows are dropped, and verified messages are marked ✓. This
-// tool has no server key, so it can't read the settings log and doesn't know whether a server is owned:
-// edits and deletes follow the app's rules for servers nobody owns (a signed message only by its signer,
-// an unsigned one by the same sender id), and unsigned reactions still count.
+// Servers the MCP server knows (its config ~/.hive-mcp.json, or HIVE_MCP_CONFIG, has their invite link):
+// read, send and react go through the MCP server's code (mcp/hive-mcp.mjs), so they follow the app's
+// rules exactly: owned servers, permissions, disappearing messages and, in a protected server, posting
+// through hive_post with the current write token (which needs the server secret). Other servers: this tool
+// has no server key, so it reads with the rules for servers nobody owns, and it can't post in a protected
+// server at all (the database only takes its rows with the write token).
+//
+// Signing: messages are signed like the app signs them, with the MCP server's identity when its config
+// has one, else with this tool's own, kept in ~/.hive-claude-channel.json (or HIVE_CHANNEL_CONFIG) and made
+// on first send. Reading: forged, replayed and stale signed rows are dropped, verified messages are marked
+// ✓, and disappearing messages whose time has passed are hidden (their exp; a channel's timer only for
+// servers the MCP config has).
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader, fetchResetInfo, applyReset, resetText, plainUnzip } from "../mcp/hive-mcp.mjs";
+import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader, fetchResetInfo, applyReset, resetText, plainUnzip,
+  configuredServer, channelPost, channelMessages, isProtected, nowDb, oneEmoji } from "../mcp/hive-mcp.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const conf = readFileSync(join(here, "..", "config.js"), "utf8");
@@ -32,7 +39,8 @@ const URL_ = process.env.HIVE_SUPABASE_URL || conf.match(/supabaseUrl:\s*"([^"]+
 const KEY = process.env.HIVE_SUPABASE_KEY || conf.match(/supabaseAnonKey:\s*"([^"]+)"/)?.[1];
 if (!URL_ || !KEY) { console.error("config.js has no Supabase URL or key"); process.exit(1); }
 const H = { apikey: KEY, "Content-Type": "application/json" };
-const COLS = "select=id,server,room,ct,created_at";
+const COLS = "select=id,server,room,iv,ct,created_at";
+const MCP_CONFIG = process.env.HIVE_MCP_CONFIG || join(homedir(), ".hive-mcp.json");
 
 async function rows(query) {
   const t0 = Date.now();
@@ -47,12 +55,16 @@ function parse(r) { try { const p = plainUnzip(JSON.parse(r.ct)); return p && ty
 // the MCP server's identity if it has one (never made there by this tool), else this tool's own
 // (made on first use when create is set)
 async function identity({ create = true } = {}) {
-  const mcp = await loadIdentity(process.env.HIVE_MCP_CONFIG || join(homedir(), ".hive-mcp.json"), { create: false });
+  const mcp = await loadIdentity(MCP_CONFIG, { create: false });
   return mcp || loadIdentity(process.env.HIVE_CHANNEL_CONFIG || join(homedir(), ".hive-claude-channel.json"), { create });
 }
 // for marking my own messages when reading; reading never makes an identity
 async function myUid() {
   try { return (await identity({ create: false }))?.uid || ""; } catch { return ""; }
+}
+// the MCP config's server with this public id, or null (no config, not there, unreadable)
+async function configured(publicId) {
+  try { return await configuredServer(publicId); } catch (e) { console.error("Couldn't use the MCP config: " + e.message); return null; }
 }
 
 // signature checks, per server (the nonce rule: the lowest row id keeps a signed event)
@@ -64,13 +76,16 @@ async function gate(list) {
   for (const r of [...list].sort((a, b) => Number(a.id) - Number(b.id))) {
     const v = await verifyRow(verState(r.server), r, r.p);
     // "bad": in a protected server rows sit under its public id while the app signs with its secret
-    // id, which this tool doesn't know, so their signatures can't be checked here: shown unverified
-    // (no ✓), like unsigned ones. Replayed and stale rows are still dropped.
+    // id, which this tool doesn't know (unless the MCP config has the server: then it reads through
+    // that), so their signatures can't be checked here: shown unverified (no ✓), like unsigned ones.
+    // Replayed and stale rows are still dropped.
     if (v.why === "replay" || v.why === "stale") continue;
     out.push({ ...r, v: v.ok });
   }
   return out;
 }
+// a disappearing event whose time has passed (exp in its payload, epoch ms on the database's clock)
+const expired = (p) => Number.isFinite(p.exp) && p.exp > 0 && p.exp <= nowDb();
 
 // channel name lives inside msg rows (ch), so map room -> names from the latest msgs.
 // The app no longer sends the server's name (srv) in plaintext rows, so a server is labelled by
@@ -97,13 +112,14 @@ async function pick(name) {
 // rebuild the visible chat: apply edits, deletes and reactions like the app does (in a server nobody owns)
 const mayEdit = (m, r) => (m.v ? r.v && r.p.s === m.s : r.p.s === m.s || (r.v && typeof r.p.lme === "string" && r.p.lme === m.s));
 function rebuild(list) {
-  const msgs = new Map(), out = [];
+  const msgs = new Map(), out = [], gone = new Set();
   for (const r of list) {
     const p = r.p, k = p.k || "msg";
+    if (expired(p)) { if (k === "msg") gone.add(String(r.id)); continue; } // disappeared (and what is about it, below)
     if (k === "msg") { const m = { id: String(r.id), at: r.created_at, n: p.n, s: p.s, v: r.v, t: p.t || "", re: p.re, f: Array.isArray(p.f) ? p.f : [], reacts: {} }; msgs.set(m.id, m); out.push(m); }
     else {
       const m = msgs.get(String(p.ref));
-      if (!m) continue;
+      if (!m || gone.has(String(p.ref))) continue;
       if (k === "edit" && typeof p.t === "string" && mayEdit(m, r)) { m.t = p.t; m.edited = true; }
       if (k === "del" && mayEdit(m, r)) m.deleted = true;
       if (k === "react") { const set = new Set(m.reacts[p.e] || []); p.on === false ? set.delete(p.n) : set.add(p.n); m.reacts[p.e] = [...set]; }
@@ -129,24 +145,47 @@ function show(m, byId, uid) {
 async function resetCheck() {
   const info = await fetchResetInfo({ url: URL_, key: KEY });
   if (!info) return;
-  const mcpPath = process.env.HIVE_MCP_CONFIG || join(homedir(), ".hive-mcp.json");
   let mcp = null;
-  try { mcp = applyReset(mcpPath, info); applyReset(process.env.HIVE_CHANNEL_CONFIG || join(homedir(), ".hive-claude-channel.json"), info); }
+  try { mcp = applyReset(MCP_CONFIG, info); applyReset(process.env.HIVE_CHANNEL_CONFIG || join(homedir(), ".hive-claude-channel.json"), info); }
   catch (e) { console.error("Couldn't note the Hive reset: " + e.message); }
-  if (mcp && mcp.dropped) console.error(resetText({ ...info, dropped: mcp.dropped }, mcpPath));
+  if (mcp && mcp.dropped) console.error(resetText({ ...info, dropped: mcp.dropped }, MCP_CONFIG));
+}
+
+// a server this tool can't post in on its own
+const protectedText = (c) => `${c.srv} is a protected server: the database only takes its rows with the current write token, which needs the server's secret. `
+  + `Add its invite link to the MCP config with hive_add_server (ask Claude in a session with the Hive MCP server), then run this again.`;
+// a plain post without the MCP config (a legacy server): straight into the table
+async function postDirect(c, body) {
+  const who = await identity();
+  const signed = await signEvent({ id: c.server, lme: null }, c.room, body, who); // no srv: server names stay secret
+  const t0 = Date.now();
+  const r = await fetch(`${URL_}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ server: c.server, room: c.room, iv: "plaintext", ct: JSON.stringify(signed) }) });
+  if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? protectedText(c) : `HTTP ${r.status}: ${await r.text()}`);
+  noteClock((await r.json())[0], t0);
+  return who.uid;
+}
+async function post(c, payload) {
+  const known = await configured(c.server);
+  if (known) { await channelPost(known, c.room, payload); return known.srv.me; }
+  if (await isProtected({ url: URL_, key: KEY }, c.server)) throw new Error(protectedText(c));
+  return postDirect(c, { ...payload, n: "Claude" });
+}
+// the visible messages of a channel from its rows (through the MCP's code when the config has the server)
+async function visible(c, list, known) {
+  if (known) return channelMessages(known, c.room, list);
+  return rebuild((await gate(list.map(parse).filter(Boolean))).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : Number(a.id) - Number(b.id))));
 }
 
 const [cmd = "read", ...args] = process.argv.slice(2);
 try {
-  if (["list", "read", "send", "watch"].includes(cmd)) await resetCheck();
+  if (["list", "read", "send", "react", "watch"].includes(cmd)) await resetCheck();
   if (cmd === "list") {
     for (const c of await channels()) console.log(`${c.srv}/${c.ch}  (${c.count} rows, last ${c.last})`);
   } else if (cmd === "read") {
     const c = await pick(args[0]);
     const n = +args[1] || 30;
-    const all = (await rows(`room=eq.${c.room}&iv=eq.plaintext&${COLS}&order=created_at.desc&limit=${Math.max(n * 4, 200)}`)).map(parse).filter(Boolean);
-    const ok = (await gate(all)).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : Number(a.id) - Number(b.id)));
-    const msgs = rebuild(ok);
+    const list = await rows(`room=eq.${c.room}&iv=eq.plaintext&${COLS}&order=created_at.desc&limit=${Math.max(n * 4, 200)}`);
+    const msgs = await visible(c, list, await configured(c.server));
     const byId = new Map(msgs.map((m) => [m.id, m]));
     const uid = await myUid();
     console.log(`# ${c.srv}/${c.ch}`);
@@ -155,25 +194,28 @@ try {
     const c = await pick(args[0]);
     const text = args.slice(1).join(" ").trim();
     if (!text) throw new Error("nothing to send");
-    const who = await identity();
-    const body = await signEvent({ id: c.server, lme: null }, c.room, { k: "msg", n: "Claude", t: text.slice(0, 2000), ch: c.ch }, who); // no srv: server names stay secret
-    const t0 = Date.now();
-    const r = await fetch(`${URL_}/rest/v1/messages`, { method: "POST", headers: { ...H, Prefer: "return=representation" }, body: JSON.stringify({ server: c.server, room: c.room, iv: "plaintext", ct: JSON.stringify(body) }) });
-    if (!r.ok) throw new Error(`HTTP ${r.status}: ${await r.text()}`);
-    noteClock((await r.json())[0], t0);
-    console.log(`sent to ${c.srv}/${c.ch} (signed as ${who.uid})`);
+    const uid = await post(c, { k: "msg", t: text.slice(0, 2000), ch: c.ch });
+    console.log(`sent to ${c.srv}/${c.ch} (signed as ${uid})`);
+  } else if (cmd === "react") {
+    const c = await pick(args[0]);
+    const [id, emoji] = [String(args[1] || "").trim(), String(args[2] || "").trim()];
+    if (!/^\d+$/.test(id)) throw new Error("usage: react <channel> <message id> <emoji>");
+    const e = oneEmoji(emoji);
+    if (!e) throw new Error(`"${emoji}" is not a single emoji`);
+    const uid = await post(c, { k: "react", ref: id, e, on: true });
+    console.log(`reacted ${e} to #${id} in ${c.srv}/${c.ch} (signed as ${uid})`);
   } else if (cmd === "watch") {
     const c = await pick(args[0]);
-    const uid = await myUid();
+    const uid = await myUid(), known = await configured(c.server);
     let since = new Date().toISOString();
     console.log(`watching ${c.srv}/${c.ch}, ctrl+c to stop`);
     for (;;) {
-      const fresh = (await rows(`room=eq.${c.room}&iv=eq.plaintext&created_at=gt.${since}&${COLS}&order=created_at.asc`)).map(parse).filter(Boolean);
+      const fresh = await rows(`room=eq.${c.room}&iv=eq.plaintext&created_at=gt.${since}&${COLS}&order=created_at.asc`);
       for (const r of fresh) if (r.created_at > since) since = r.created_at;
-      for (const r of await gate(fresh)) if ((r.p.k || "msg") === "msg") show({ id: String(r.id), at: r.created_at, n: r.p.n, s: r.p.s, v: r.v, t: r.p.t || "", f: r.p.f, reacts: {} }, new Map(), uid);
+      if (fresh.length) for (const m of await visible(c, fresh, known)) show(m, new Map(), uid);
       await new Promise((ok) => setTimeout(ok, 3000));
     }
   } else {
-    console.log("usage: list | read [channel] [n] | send <channel> <text...> | watch [channel]");
+    console.log("usage: list | read [channel] [n] | send <channel> <text...> | react <channel> <id> <emoji> | watch [channel]");
   }
 } catch (e) { console.error(e.message); process.exit(1); }

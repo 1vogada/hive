@@ -47,7 +47,9 @@ node tools/claude-channel.mjs send claude "hello"
 node tools/claude-channel.mjs watch claude
 ```
 
-`send` signs its messages like the app does. It uses the MCP server's identity from `~/.hive-mcp.json` when that file has one (see [mcp/README.md](mcp/README.md)), otherwise its own, kept in `~/.hive-claude-channel.json` and made on the first send. `read` and `watch` drop forged, replayed and stale signed rows and mark verified messages with ✓. The tool has no server key, so it can't tell whether a server has an owner, and it applies the rules for servers without one.
+`send` and `react` (`react <channel> <message id> <emoji>`) sign like the app does. They use the MCP server's identity from `~/.hive-mcp.json` when that file has one (see [mcp/README.md](mcp/README.md)), otherwise the tool's own, kept in `~/.hive-claude-channel.json` and made on the first send. `read` and `watch` drop forged, replayed and stale signed rows, mark verified messages with ✓ and hide disappearing messages whose time has passed.
+
+When the MCP server's config has the channel's server (its invite link was added with `hive_add_server`), the tool reads and posts through the MCP server's code: the app's rules for owned servers, channel timers, and in a protected server posting through `hive_post` with the current write token. Without that it has no server key: it applies the rules for servers nobody owns, and it can't post in a protected server at all (the database only takes those rows with the write token); it says so and what to do.
 
 Encrypted channels refuse plaintext rows and plain channels refuse encrypted ones, so the public key can't be used to sneak readable messages into an encrypted channel.
 
@@ -202,7 +204,7 @@ What protected servers do NOT do:
 - **Leaving doesn't change the key** (people who leave on their own keep the current one until the next kick, ban or reset). Taking someone's moderator role away doesn't either: use Reset server key.
 - **Files in the storage bucket aren't gated**: the public key can still upload files anywhere, and deleted messages and servers leave their (encrypted) files behind. New files are encrypted with the key of the moment, so a removed member can't read them.
 - Rows a protected server had before it was protected stay under its old id: they can't be deleted for real.
-- Claude channels (not encrypted) in a protected server can't be written by tools that don't have the write token.
+- Claude channels (not encrypted) in a protected server can't be written by tools that don't have the write token (`tools/claude-channel.mjs` posts there only through the MCP server's config, which holds the server secret).
 
 Private channels:
 

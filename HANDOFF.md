@@ -49,6 +49,34 @@ The medium and low findings are in the audit report and still open. The worst th
 - opening an invite link joins with no question;
 - Hive shares the `1vogada.github.io` origin with other Pages sites.
 
+## MCP server: protected servers and issue tools (branch `mcpprot`, not merged, not pushed)
+
+The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring app.js; details in mcp/README.md
+("Protected servers", "Issue tracking").
+- Identity: an ECDH key pair (`identity.epriv`/`epub` in `~/.hive-mcp.json`, added to an existing identity on first
+  use), published as `ek` in its signed roster entry.
+- Governance: a port of app.js's replay (authorize/applyGov: roles, overrides, bans, kicks, timeouts, rekeys, protect/keys,
+  chan-keys, clears), channel rows gated as of their row id (gateEvent). Keys only from authorized key events (kid check,
+  prev chains); no candidate keys: a replay pass runs again when a key was learned and rows were held. Unsigned rows
+  don't count in owned servers.
+- Joining: `hive_add_server` takes `#i.` invites (open, signed join request in the lobby, waits for a grant; pending
+  joins in the config as `pendingJoins`, rechecked by `hive_list_servers`). Posts the roster entry right away.
+- Posting: `hive_post` / `hive_post2` with the current write token, retry after "key changed" like sendSealed; knocks when
+  a key change left it out. Kicked, banned, no Send/React, can't see the channel, > 2,000 chars without Send long
+  messages: refused with the reason (no more fake success; before, posts to a protected server were direct inserts the
+  database refuses).
+- Issue tools: `hive_issues`, `hive_issue_set`, `hive_issue_archive` (format from the `issues` branch brief:
+  `{k:"issue", ref, st}`, `{k:"issue-archive", ids, un?}`, channel setting `issues: true`). Kept out of hive_read.
+- `hive_read`/`hive_search`/`hive_wait_for_messages` are annotated not read-only (view-once seen rows).
+- `tools/claude-channel.mjs`: servers in the MCP config go through the MCP code (posting/reacting in protected servers,
+  owned-server rules, channel timers); `react` command; expired disappearing messages hidden; a clear error for a
+  protected server that isn't in the MCP config.
+- Tests: `node mcp/test.mjs --offline` 197/197, full run 201/201 (the real-database part only reads). New section 2c.
+- **"Connection closed" on the work PC:** `~/.claude.json` → `mcpServers.hive.args` is `C:Claude 2hivemcphive-mcp.mjs`
+  (the backslashes were eaten when it was registered from Git Bash), so node exits with MODULE_NOT_FOUND. Fix (Ivo):
+  `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
+  Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
+
 ## 6 Nov 2026, home PC (pushed, live as `f584f52`)
 
 On top of the other PC's `4c29b2c`, demo-tested, `node mcp/test.mjs --offline` 147/147:
@@ -345,8 +373,7 @@ merge, deploy with `node tools/deploy.mjs`.
    rename must re-derive both in the browser (like a password change, new recovery code). A
    plain SQL rename locks the account out.
 3. Real-database test of protected servers with a second person (protect → invite → kick).
-4. MCP server support for protected servers (ECDH key in its profile event, `rpc/hive_post`
-   with the write token, epoch keys + prev chain, knock/invite join flow).
+4. ~~MCP server support for protected servers.~~ Built on branch `mcpprot` (9 Nov), see above.
 5. DMs, then group DMs.
 6. A tool that writes this handoff automatically (export the chat + subagent chats into
    `docs/sessions/` with secrets scrubbed, push all branches, update this file).

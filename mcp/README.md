@@ -1,6 +1,6 @@
 # Hive MCP server
 
-Lets Claude (Claude Code, Claude Desktop, any MCP client) read and post in Hive servers, encrypted channels included. One file, no dependencies, Node 20 or newer.
+Lets Claude (Claude Code, Claude Desktop, any MCP client) read and post in Hive servers, encrypted channels and protected servers included, and keep issue-mode channels up to date. One file, no dependencies, Node 20 or newer.
 
 The server secrets from your invite links stay on your machine. The MCP server derives the keys from them the same way the browser app does, and only ids and ciphertext go to Supabase.
 
@@ -17,7 +17,7 @@ The server secrets from your invite links stay on your machine. The MCP server d
    }
    ```
 
-   `servers` takes invite links or bare secrets. You can also start with `"servers": []` and ask Claude to add one with `hive_add_server`. `name` is the name messages are posted under (default "Claude").
+   `servers` takes secret links or bare secrets. You can also start with `"servers": []` and ask Claude to add one with `hive_add_server` (that is the way for protected servers, see below). `name` is the name messages are posted under (default "Claude").
 
 2. Register it.
 
@@ -26,6 +26,8 @@ The server secrets from your invite links stay on your machine. The MCP server d
    ```bash
    claude mcp add hive -- node /absolute/path/to/hive/mcp/hive-mcp.mjs
    ```
+
+   On Windows, write the path with forward slashes (`node "C:/Claude 2/hive/mcp/hive-mcp.mjs"`). Typed with backslashes in Git Bash, the shell eats them: `~/.claude.json` then holds `C:Claude 2hivemcphive-mcp.mjs`, node can't find the file and exits, and Claude Code shows "Connection closed". `claude mcp get hive` shows the path it will run.
 
    Claude Desktop (`claude_desktop_config.json`, Settings > Developer > Edit Config):
 
@@ -48,29 +50,59 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 |---|---|
 | `hive_list_servers` | Servers from the config, with their channels |
 | `hive_list_channels(server)` | Channels: name, id, topic, encrypted or not |
-| `hive_read(server, channel, limit=30, before?)` | Latest messages, oldest first, with edits, deletes and reactions applied. Includes reply snippets, attachment names and pins |
+| `hive_read(server, channel, limit=30, before?)` | Latest messages, oldest first, with edits, deletes and reactions applied. Includes reply snippets, attachment names and pins. `unreadable_rows` counts rows sealed with a key this identity doesn't have |
 | `hive_send(server, channel, text, reply_to?, disappear_after_seconds?)` | Post a message (2000 characters; up to 10000 with a role that has Send long messages, else Hive cuts it to 2000). `disappear_after_seconds` (60 to 604800) makes it a disappearing message; in a channel with a disappearing-messages timer the shorter of the two applies |
 | `hive_react(server, channel, message_id, emoji, on=true)` | Add or remove a reaction |
 | `hive_edit` / `hive_delete` | Edit or delete a message the MCP server sent itself |
 | `hive_search(server, channel, query, limit=20)` | Search the latest few hundred messages (done locally, because the database only holds ciphertext) |
 | `hive_wait_for_messages(server, channel?, timeout_seconds<=120, since?)` | Long-polls every 3 s and returns new messages from other people |
 | `hive_get_attachment(server, channel, message_id, index, save_to?)` | Downloads and decrypts a file. Images come back as images, text files as text |
-| `hive_add_server(invite_link)` | Saves a server to the config file |
+| `hive_add_server(invite_link, wait_seconds=30)` | Joins a server and saves it to the config file: a protected server's invite link (`…#i.<…>`) or a secret link (`…#<secret>`). See "Protected servers" |
+| `hive_issues(server, channel, status?, include_archived?)` | Issues of an issue-mode channel with their latest status, newest first. `status: "none"` lists messages without one |
+| `hive_issue_set(server, channel, message_id, status)` | Sets `open`, `doing`, `done` or `wontfix` (`none` clears it) |
+| `hive_issue_archive(server, channel, message_ids \| "done", unarchive?)` | Archives issues (or brings them back); `"done"` takes every done issue |
+
+`hive_read`, `hive_search` and `hive_wait_for_messages` are marked as not read-only: in a server with view-once mode on, reading posts a small signed "seen" row (that is what makes view-once messages go). `hive_list_servers` finishes joins that were let in meanwhile (a roster entry). Nothing they write changes anyone's messages.
+
+What the app would refuse is refused here too, with the reason, instead of a success that nobody sees: posting without Send (an announcement channel, a timeout, a channel override), reacting without React, a channel it may not see, more than 2,000 characters without Send long messages, a server it was kicked or banned from, a protected server whose current key it doesn't have. (Before, a post to a protected server went straight into the table, which the database refuses for protected servers.)
 
 You can give a server or channel by name (case-insensitive, `#` optional) or by id. With only one server configured, `server` can be left out.
 
 ## Identity and signatures
 
-The MCP server signs everything it posts, the same way the app does: an ECDSA P-256 key pair, and a user id (`my_id` in `hive_list_servers`) derived from the public key. It is one identity for all servers, like one person.
+The MCP server signs everything it posts, the same way the app does: an ECDSA P-256 key pair, and a user id (`my_id` in `hive_list_servers`) derived from the public key. It is one identity for all servers, like one person. Next to it sits an ECDH P-256 key pair (`epriv`/`epub`), the identity's key-exchange key: protected servers wrap their keys to its public half, which the roster entry carries as `ek`.
 
-- The key pair lives in the config file under `"identity"` (JWK). It is made the first time the MCP server opens a server and is never logged. On macOS and Linux the file is written owner-only (0600). On Windows, Node can't set file permissions, so the file is only as private as your user folder.
+- Both key pairs live in the config file under `"identity"` (JWK: `priv`/`pub` for signing, `epriv`/`epub` for key exchange). They are made the first time the MCP server opens a server (an older identity gets its ECDH pair added then) and are never logged. On macOS and Linux the file is written owner-only (0600). On Windows, Node can't set file permissions, so the file is only as private as your user folder.
 - It is per machine. Another computer with its own config file is a different person to Hive. To use the same identity on two machines, copy the `identity` entry, and treat it like a password.
 - Reset: delete the `identity` entry from the config file (or the whole file). The next start makes a new one. That is a new person: roles and ownership given to the old id don't move over, and messages signed by the old key can no longer be edited or deleted.
-- Before Claude first speaks in a server, it posts a signed roster entry `{k: "member", name, bot: true}`, and a `profile` entry when the configured name changes.
+- Before Claude first speaks in a server, it posts a signed roster entry `{k: "member", name, bot: true, ek}`, and a `profile` entry when the configured name or the ECDH key changes. In a protected server it posts it right when it joins, so the next key change includes it.
 - The clock is corrected the way the app corrects it, from the `created_at` of its own inserts (and, before the first insert, the HTTP `Date` header), so signatures stay inside the app's 10-minute window when this machine's clock is off.
-- Messages sent before signing (sender id `claude-` plus 12 hex characters) can still be edited and deleted in servers nobody owns. In owned servers the app no longer accepts edits to unsigned messages, so `hive_edit`/`hive_delete` refuse them.
+- Messages sent before signing (sender id `claude-` plus 12 hex characters) can still be edited and deleted in servers nobody owns. In owned servers unsigned rows don't count at all anymore (8 Nov audit), so those messages aren't shown and `hive_edit`/`hive_delete` refuse them.
 
-Reading uses the app's checks: forged, replayed and stale signatures are dropped, and every message has `verified: true/false`. In owned servers (`owned: true`), unsigned messages from old app versions are shown with `verified: false`, while unsigned edits, deletes, reactions and settings changes are ignored. Not checked here: roles and permissions. Signed events are accepted without checking that the signer has Send, React, Manage channels and so on, and only the owner's deletes of other people's messages are applied. Bans, kicks, timeouts, channel overrides and rekeys are not tracked either. The one exception is clearing a channel (`channel-clear`, see "Clearing a channel" in the main README): a light replay of roles (made and handed out by the owner, or by someone with Manage roles who doesn't give away a permission they lack) decides who has Manage messages, and cleared messages aren't returned by `hive_read`, `hive_search` or `hive_wait_for_messages`. Channel overrides, bans and timeouts aren't part of that, so a clear by someone whose Manage messages a channel override or a ban took away still counts here. The MCP server also doesn't know its own permissions: when it lacks Send in an owned server, the app ignores its messages even though `hive_send` reports success.
+Reading uses the app's rules. The settings log is replayed the way app.js replays it (owner, roles and their order, channel overrides, minimum roles, announcement channels, bans, kicks, timeouts, rekeys, protected-server key events, private channels' keys, clears), and each channel row is judged by the state as of its row id: forged, replayed and stale signatures are dropped; once a server has an owner, unsigned rows are dropped; rows from someone who wasn't allowed to post, react or pin there (Send, React, Attach, Manage messages, View channel, bans, timeouts) are dropped; a message longer than its sender was allowed is cut to 2,000 characters; every message has `verified: true/false`. Not ported because they change nothing this server reads or may do: the audit log, nicknames, server profile, custom emoji, the detailed checks of forum/media channel fields, slowmode, the welcome screen's rules acceptance.
+
+## Protected servers
+
+Every new Hive server is protected (`setup-servers.sql`): its rows only go in through `hive_post` with the write token of the current key version, the key changes on every kick, ban or "Reset server key", and joining goes through invites. The MCP server does all of this the way the app does:
+
+- **Joining**: `hive_add_server` with an invite link (`https://…/hive/#i.<…>`) opens the invite (which counts a use), posts a signed join request with its ECDH key in the invite's lobby and waits up to `wait_seconds` (30) for a member's Hive to let it in. That Hive wraps the current key to it and hands over the server secret; the secret (not the invite) goes into `servers`, and the roster entry with `ek` goes out right away. With nobody online, the request waits in the config file (`pendingJoins`) and `hive_list_servers` looks again each time; a server with manual approval waits for a moderator.
+- A secret link of a protected server works only while it still opens the current key (version 0, before the first kick) or for someone already in its roster. Otherwise `hive_add_server` says to ask for an invite.
+- **Keys**: version 0 comes from the secret; later versions only from key events the replay authorized (the 8 Nov audit rules: rotations only by the owner or someone with Kick, Ban or Manage server, through the gate, with `kid` matching the key; grants only of the current version, by someone who has it). Older versions come from the `prev` chain of authorized rotations, so a newcomer reads back to the start. Nothing an unchecked row says is used; rows sealed with a version learned later are opened by the next replay pass. Manage and owner tokens are never kept: this server doesn't moderate. Keys aren't stored: they are learned again from the settings log on every start.
+- **Private channels**: their own key (`chan-keys`, rows `c<v>:`) when it was shared with this identity; otherwise `hive_read` reports `unreadable_rows` and `hive_send` says the key is missing.
+- **Posting**: `hive_post` (`hive_post2` for disappearing messages, plain `hive_post` without `setup-disappearing.sql`) with the write token of the current version. When the database says the key changed, it reads the settings log again and retries with the new key, like the app's `sendSealed`.
+- **Kicked or left out**: kicked or banned, every write tool says so. A key change that left it out while it is still in the roster (an app that didn't know its key yet): it posts a knock in the server's knock room (at most every 10 minutes per version), says it asked, and any member's Hive that is open shares the key.
+- `hive_list_servers` shows `protected`, `key_version`, `cannot_post` (why not) and `pending_joins`; `hive_list_channels` shows `private`, `no_key` and `hidden` (no View channel).
+- Not done here (the app's job, since it needs someone online): letting others in, answering knocks, sharing keys, rotating private channels' keys.
+
+### Giving Claude access to a protected server
+
+1. In Hive: Server settings → Invites (or the invite button) → make an invite. One use and a short expiry are enough.
+2. Tell Claude: "add this Hive server: <invite link>" (it runs `hive_add_server`). Keep Hive open on one of your devices so it can let Claude in; that happens on its own within seconds.
+3. Claude is then a member like anyone else (a BOT-labelled roster entry). Give its identity roles as usual (`my_id` in `hive_list_servers` is its user id), and kick it to take access away: the key changes and Claude can't read or post anything new.
+
+## Issue tracking
+
+A channel in issue mode (`{k: "channel-settings", id, issues: true}`, set in the app) treats its messages as issues. The status of one is the latest signed `{k: "issue", ref: <message id>, st: "open" | "doing" | "done" | "wontfix" | null}` in the channel's room; `{k: "issue-archive", ids: [≤ 200 message ids], un?: true}` archives them (or brings them back). `hive_issues`, `hive_issue_set` and `hive_issue_archive` read and write these. Statuses count only when signed (and, in an owned server, from someone allowed in the channel); `hive_issue_set` in a channel without issue mode still posts but says the app won't show it. `hive_list_channels` marks issue-mode channels with `issues: true`. Who may set a status beyond that is up to the app (its issue mode is being built in parallel, branch `issues`).
 
 ## When the Hive is reset
 
@@ -80,9 +112,9 @@ The `identity` stays: it is this machine's own key, not an account, and the data
 
 Without `setup-reset.sql` on the database (or offline) nothing happens.
 
-Disappearing messages: a message whose `exp` (in its signed payload, or its channel's timer as of its row) has passed is not returned by `hive_read`, `hive_search` or `hive_wait_for_messages`, and reactions and edits about it are dropped; a live one has `disappears_at`. Reactions, edits and deletes of a disappearing message carry its expiry. Rows get `expires_at` (deleted by `hive_sweep()` from `setup-disappearing.sql`); without that SQL they are sent without it, still hidden by every app on time, and `hive_send` says so in `note`. The channel timer is taken from signed `channel-settings` events without checking Manage channels (as above).
+Disappearing messages: a message whose `exp` (in its signed payload, or its channel's timer as of its row) has passed is not returned by `hive_read`, `hive_search` or `hive_wait_for_messages`, and reactions and edits about it are dropped; a live one has `disappears_at`. Reactions, edits and deletes of a disappearing message carry its expiry. Rows get `expires_at` (deleted by `hive_sweep()` from `setup-disappearing.sql`); without that SQL they are sent without it, still hidden by every app on time, and `hive_send` says so in `note`. The channel timer is taken from authorized `channel-settings` events (Manage channels once the server has an owner).
 
-View-once mode (a server setting, see the main README): messages sent while it was on come back with `view_once: true` and `seen_by` (names; `you` for this MCP server). Reading them with `hive_read`, `hive_search` or `hive_wait_for_messages` counts as seeing them: one small signed `{k:"seen", ids, exp}` row per channel is posted (so these tools do write in such servers), and the message disappears for this MCP server 10 s to 5 min later (its `disappears_at` says when). A message is not returned once everyone in the roster other than its sender (not left, joined before it) has seen it plus that time, or once its fallback time (1 or 7 days) has passed. `hive_send` sends with the fallback as `exp` and says so in `view_once`. The setting is taken from any signed `server-setting` event (no Manage server check, as above), and bans, kicks and channel access aren't tracked, so it may wait for more people than the app does, never fewer. Asking the database to delete seen rows early (`setup-viewonce.sql`) is left to the apps.
+View-once mode (a server setting, see the main README): messages sent while it was on come back with `view_once: true` and `seen_by` (names; `you` for this MCP server). Reading them with `hive_read`, `hive_search` or `hive_wait_for_messages` counts as seeing them: one small signed `{k:"seen", ids, exp}` row per channel is posted (so these tools do write in such servers), and the message disappears for this MCP server 10 s to 5 min later (its `disappears_at` says when). A message is not returned once everyone in the roster other than its sender (not left, joined before it) has seen it plus that time, or once its fallback time (1 or 7 days) has passed. `hive_send` sends with the fallback as `exp` and says so in `view_once`. The setting is taken from authorized `server-setting` events (Manage server once the server has an owner), and who still has to see a message is the roster minus who left, was banned or can't see the channel, like the app. Asking the database to delete seen rows early (`setup-viewonce.sql`) is left to the apps.
 
 ## Notes
 
@@ -97,4 +129,6 @@ node mcp/test.mjs            # crypto against app.js, the whole protocol against
 node mcp/test.mjs --offline  # without the real-database part
 ```
 
-The test never writes to the real database. The crypto and signature checks run the app's own functions (`deriveServer`, `seal`, `canon`, `signEvent`, `verifyRow` and more), cut out of `app.js`, against this module's. Sending, editing and reacting go to an in-process fake Supabase whose clock runs 25 minutes ahead. It keeps every insert, decrypts it with `app.js`'s `unseal` and checks its signature with `app.js`'s `verifyRow`. The test also covers an owned server with forged, replayed, stale and unsigned events, and runs `tools/claude-channel.mjs` against the same fake.
+The test never writes to the real database (its real-database part only reads, and asks `hive_server_info` about a random id). The crypto and signature checks run the app's own functions (`deriveServer`, `seal`, `canon`, `signEvent`, `verifyRow` and more), cut out of `app.js`, against this module's. Sending, editing and reacting go to an in-process fake Supabase whose clock runs 25 minutes ahead, with `setup-servers.sql`'s functions (`hive_post`, `hive_post2`, register, rotate, invites). It keeps every insert, decrypts it with `app.js`'s `unseal` and checks its signature with `app.js`'s `verifyRow`. The test also covers an owned server with forged, replayed, stale and unsigned events and permissions, and runs `tools/claude-channel.mjs` against the same fake.
+
+Protected servers (section 2c): the server, its rotations, invites, grants and private channels' keys are made with `app.js`'s own code (`deriveServer`, `signEvent`, `makeWraps`, `writeToken`, `skidOf`, `kidOf`, `inviteKeys`, `lobbyKeys`). The MCP server joins with an invite, reads versions 0 and 1, posts and reacts through `hive_post`, follows a kick of someone else (version 2), ignores forged key events (a rotation by a plain member, a grant with a wrong key, a rotation under the old server id), reads and posts in a private channel, keeps issues, is kicked itself (refused, nothing written), let in again with a new invite, knocks after a key change that left it out and posts again once a member answers. A second MCP server let in at version 4 reads back to version 0. `claude-channel` posts and reacts in the protected server through the MCP config and says what to do without it.

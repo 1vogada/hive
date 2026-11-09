@@ -6,11 +6,17 @@
 // they are used here to derive keys and room ids, exactly like the browser app (app.js) does.
 //
 // Config: ~/.hive-mcp.json (or env HIVE_MCP_CONFIG)
-//   { "name": "Claude", "servers": ["https://…/hive/#<secret>", "<bare secret>"], "identity": {priv, pub} }
+//   { "name": "Claude", "servers": ["https://…/hive/#<secret>", "<bare secret>"], "identity": {priv, pub, epriv, epub},
+//     "pendingJoins": [...] }
 // Supabase URL + publishable key: env HIVE_SUPABASE_URL / HIVE_SUPABASE_KEY, else "supabaseUrl" /
 // "supabaseKey" in the config file, else ../config.js next to this script.
-// "identity" is this machine's ECDSA P-256 signing key (JWK), made on first use and written back to the
-// config file; every event it posts is signed with it exactly like app.js signs (see signEvent).
+// "identity" is this machine's ECDSA P-256 signing key (JWK) plus an ECDH P-256 key pair (epriv/epub, for
+// protected servers: they wrap their keys to it), made on first use and written back to the config file;
+// every event it posts is signed exactly like app.js signs (see signEvent).
+// Protected servers (setup-servers.sql): joined with an invite link (#i.…, see "joining a protected server"),
+// read with every key version this identity was given, posted to through hive_post with the current write
+// token. The settings log is replayed like app.js does (governance below), so keys only come from
+// authorized key events and the app's permission rules apply to what is read and posted.
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, realpathSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
@@ -63,18 +69,74 @@ export function secretFrom(text) {
 }
 
 // ---------- crypto (mirrors deriveServer / seal / unseal in app.js) ----------
+// protected servers (app.js, "protected servers"): proof -> pid = sha256(proof) is the server's id in the
+// database once it is protected; kx seals the key events; wt0 is the write token while the server key is
+// still version 0; the knock room/token let an old member ask for the key
 export async function deriveServer(secret) {
   const raw = unb64u(secret);
   if (raw.length !== 32) throw new Error("bad secret");
   const ikm = await subtle.importKey("raw", raw, "HKDF", false, ["deriveKey", "deriveBits"]);
   const hk = (info) => ({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode(info) });
   const bits = async (info) => hex(await subtle.deriveBits(hk(info), ikm, 256));
+  const aes = (info) => subtle.deriveKey(hk(info), ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  const proof = await bits("hive/server-proof/v2");
   return {
-    key: await subtle.deriveKey(hk("hive/aes-gcm/v1"), ikm, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]),
+    key: await aes("hive/aes-gcm/v1"),
     id: await bits("hive/server/v1"),
     metaRoom: await bits("hive/meta/v1"),
     roomFor: (channelId) => bits("hive/channel/v1/" + channelId),
+    proof, pid: await sha256hex(proof),
+    kx: await aes("hive/keys/v1"),
+    wt0: await bits("hive/write/v2/e0"),
+    knockRoom: await bits("hive/knock/room/v1"),
+    knockToken: await bits("hive/knock/write/v1"),
   };
+}
+// sha256 of a text (a token, a proof) as 64 hex characters: what the database compares against
+export async function sha256hex(text) { return hex(await subtle.digest("SHA-256", enc.encode(text))); }
+// HKDF-SHA256 over 32 raw bytes (a key, an invite secret)
+async function hkdfRaw(raw, info) {
+  const ikm = await subtle.importKey("raw", raw, "HKDF", false, ["deriveBits"]);
+  return new Uint8Array(await subtle.deriveBits({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(32), info: enc.encode(info) }, ikm, 256));
+}
+const hkdfHex = async (raw, info) => hex(await hkdfRaw(raw, info));
+const aesKey = (raw) => subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
+// invites <page>#i.<I> (createInvite / joinInvite in app.js)
+export async function inviteKeys(raw) {
+  const open = await hkdfHex(raw, "hive/invite/open/v1");
+  return { open, id: await sha256hex(open), key: await aesKey(await hkdfRaw(raw, "hive/invite/key/v1")), revoke: await hkdfHex(raw, "hive/invite/revoke/v1") };
+}
+export async function lobbyKeys(raw) {
+  return { room: await hkdfHex(raw, "hive/lobby/room/v1"), key: await aesKey(await hkdfRaw(raw, "hive/lobby/key/v1")), token: await hkdfHex(raw, "hive/lobby/write/v1") };
+}
+export function inviteFrom(text) {
+  const t = String(text || "").trim(), at = t.lastIndexOf("#i.");
+  const I = at >= 0 ? t.slice(at + 3) : t.startsWith("i.") ? t.slice(2) : "";
+  try { return unb64u(I).length === 32 ? I : null; } catch { return null; }
+}
+// what a server key version / a channel key hashes to (the key events commit to it)
+const skidOf = (b64) => sha256hex("hive/srvkey|" + b64);
+const kidOf = async (b64) => (await sha256hex("hive/chankey|" + b64)).slice(0, 16);
+// a row's key layer from its iv: "x:" key events (kx), "c<v>[.<channel>]:" a private channel's key,
+// "e<n>:" server key version n, else version 0 (the secret's key)
+export function layerOf(iv) {
+  const t = String(iv || "");
+  if (t.startsWith("x:")) return { L: "x", iv: t.slice(2) };
+  const c = /^c(\d{1,6})(?:\.([A-Za-z0-9_-]{4,40}))?:(.+)$/.exec(t);
+  if (c) return { L: "c", cv: Number(c[1]), ch: c[2] || null, iv: c[3] };
+  const m = /^e(\d{1,6}):(.+)$/.exec(t);
+  return m ? { L: Number(m[1]), iv: m[2] } : { L: 0, iv: t };
+}
+// unwrapping what someone wrapped to my ECDH key (ECDH P-256 + HKDF + AES-GCM, wrapKeyFor in app.js)
+const ECDH = { name: "ECDH", namedCurve: "P-256" };
+async function wrapKeyFor(priv, pubB64, u, ctx) {
+  const pub = await subtle.importKey("raw", unb64u(pubB64), ECDH, false, []);
+  const shared = new Uint8Array(await subtle.deriveBits({ name: "ECDH", public: pub }, priv, 256));
+  return aesKey(await hkdfRaw(shared, "hive/wrap/v1|" + ctx + "|" + u));
+}
+export async function unwrapFrom(who, ctx, epk, w) {
+  if (!who.epriv || typeof epk !== "string" || !w || typeof w.iv !== "string" || typeof w.ct !== "string") return null;
+  try { return await unseal(await wrapKeyFor(who.epriv, epk, w.u, ctx), "hive/wrap|" + ctx + "|" + w.u, w.iv, w.ct); } catch { return null; }
 }
 // zip: [0x00] + deflate-raw(JSON) instead of the JSON (long messages; 0x00 never starts JSON)
 export async function seal(key, aad, obj, zip = false) {
@@ -226,35 +288,58 @@ function readJsonFile(path) {
   if (!conf || typeof conf !== "object" || Array.isArray(conf)) fail(`The config file ${path} must hold a JSON object.`);
   return conf;
 }
+// The identity's second key pair (like loadEcdh in app.js): ECDH P-256, epriv/epub (JWK) next to the signing
+// key. Protected servers wrap their keys to its public half (ek), which goes into the signed roster entry.
 async function importIdentity(path, saved) {
+  let id;
   try {
     const priv = await subtle.importKey("jwk", saved.priv, ECDSA, true, ["sign"]);
     const pub = await subtle.importKey("jwk", saved.pub, ECDSA, true, ["verify"]);
     const probe = enc.encode("hive-identity-check");
     if (!(await subtle.verify(ECDSA_SIG, pub, await subtle.sign(ECDSA_SIG, priv, probe), probe))) throw new Error("pair");
     const raw = new Uint8Array(await subtle.exportKey("raw", pub));
-    return { uid: await uidOf(raw), pk: b64u(raw), priv };
+    id = { uid: await uidOf(raw), pk: b64u(raw), priv, epriv: null, ek: null };
   } catch {
     fail(`The signing identity in ${path} is unreadable. Remove its "identity" entry to make a new one (that is a new person to Hive: roles given to the old one don't carry over).`);
   }
+  if (saved.epriv && saved.epub) {
+    try {
+      id.epriv = await subtle.importKey("jwk", saved.epriv, ECDH, true, ["deriveBits"]);
+      id.ek = b64u(new Uint8Array(await subtle.exportKey("raw", await subtle.importKey("jwk", saved.epub, ECDH, true, []))));
+    } catch {
+      fail(`The ECDH key in ${path} (identity.epriv / identity.epub) is unreadable. Remove those two entries to make a new one (protected servers then wrap their keys to the new one after Claude's next roster entry).`);
+    }
+  }
+  return id;
 }
-export async function loadIdentity(path, { create = true } = {}) {
+// ecdh: also make the ECDH key pair when the identity has none (the MCP server; claude-channel never does)
+export async function loadIdentity(path, { create = true, ecdh = false } = {}) {
   const conf = readJsonFile(path);
-  if (conf && conf.identity) return importIdentity(path, conf.identity);
-  if (!create) return null;
-  const kp = await subtle.generateKey(ECDSA, true, ["sign", "verify"]);
-  const identity = { v: 1, at: Date.now(), priv: await subtle.exportKey("jwk", kp.privateKey), pub: await subtle.exportKey("jwk", kp.publicKey) };
-  // read again right before writing: another process may have made one meanwhile (then that one wins)
-  const now = readJsonFile(path) || {};
-  if (now.identity) return importIdentity(path, now.identity);
-  writeConfig(path, { ...now, identity });
-  return importIdentity(path, identity);
+  let saved = conf && conf.identity;
+  if (!saved) {
+    if (!create) return null;
+    const kp = await subtle.generateKey(ECDSA, true, ["sign", "verify"]);
+    saved = { v: 1, at: Date.now(), priv: await subtle.exportKey("jwk", kp.privateKey), pub: await subtle.exportKey("jwk", kp.publicKey) };
+    // read again right before writing: another process may have made one meanwhile (then that one wins)
+    const now = readJsonFile(path) || {};
+    if (now.identity) saved = now.identity;
+    else writeConfig(path, { ...now, identity: saved });
+  }
+  if (ecdh && !(saved.epriv && saved.epub)) {
+    await importIdentity(path, saved); // the signing key must be fine first
+    const kp = await subtle.generateKey(ECDH, true, ["deriveBits"]);
+    const add = { epriv: await subtle.exportKey("jwk", kp.privateKey), epub: await subtle.exportKey("jwk", kp.publicKey) };
+    const now = readJsonFile(path) || {};
+    if (now.identity && now.identity.epriv && now.identity.epub) saved = now.identity;
+    else if (now.identity && now.identity.pub && now.identity.pub.x === saved.pub.x) { saved = { ...now.identity, ...add }; writeConfig(path, { ...now, identity: saved }); }
+  }
+  return importIdentity(path, saved);
 }
 const identities = new Map(); // config path -> Promise<identity>
 function myIdentity() {
   const path = configPath();
   if (!identities.has(path)) {
-    const p = loadIdentity(path);
+    const p = loadIdentity(path, { ecdh: true });
     p.catch(() => identities.delete(path));
     identities.set(path, p);
   }
@@ -282,7 +367,7 @@ export function cleanFiles(list, plain, serverId) {
   const out = [];
   for (const f of list.slice(0, MAX_FILES)) {
     if (!f || typeof f.p !== "string" || !f.p.startsWith(serverId + "/") || !/^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/.test(f.p)) continue;
-    if (!plain && (typeof f.iv !== "string" || f.iv.length > 32)) continue;
+    if (!plain && (typeof f.iv !== "string" || f.iv.length > 40)) continue; // (e<n>: or c<v>.<channel>: in front in protected servers)
     out.push({
       p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
       type: typeof f.type === "string" ? f.type.slice(0, 100).toLowerCase() : "application/octet-stream",
@@ -380,7 +465,7 @@ async function rest(ctx, query, { body, signal } = {}) {
   if (body) noteClock(Array.isArray(data) ? data[0] : data, t0);
   return data;
 }
-const ROW = "select=id,room,iv,ct,created_at";
+const ROW = "select=id,server,room,iv,ct,created_at";
 const ts = (t) => encodeURIComponent(t);
 
 // ---------- Hive resets ----------
@@ -456,14 +541,20 @@ function serverState(ctx, secret) {
     const p = (async () => {
       const d = await deriveServer(secret);
       const who = await myIdentity();
+      const rooms = new Map(), rf = d.roomFor; // replays re-derive every channel's room: remember them
       return {
-        secret, ...d, who, me: who.uid, lme: await senderId(secret), name: null,
+        secret, ...d, roomFor: (id) => { if (!rooms.has(id)) rooms.set(id, rf(id)); return rooms.get(id); },
+        who, me: who.uid, lme: await senderId(secret), name: null,
         channels: new Map(), chOrder: [], rooms: new Map(),
-        metaSeen: new Set(), metaLastId: 0, metaAt: 0, cursors: new Map(), cursorAll: null,
-        // governance, a light version of app.js's: who owns the server since which meta row, the
-        // self-signed roster, and the signature checks (cache by row id, nonces seen)
-        metaCount: 0, securedAt: 0, owner: null, deleted: false, roster: new Map(), rosterTry: null, voLog: [],
-        roles: new Map(), memberRoles: new Map(), // the light role replay (who may clear a channel)
+        // the settings log: raw rows by id, what they opened to (cache), the replayed state g (app.js's
+        // s.g) with its permission history (authHist), view-once changes, rows sealed with a key I lack
+        metaRows: new Map(), metaOpen: new Map(), metaLastId: 0, metaAt: 0, metaHeld: 0,
+        g: govDefaults(), authHist: [], voLog: [], unwraps: new Map(),
+        cursors: new Map(), cursorAll: null, rosterTry: null, knockAt: 0, knockE: -1,
+        // protected servers: server key versions (b64), private channels' keys {chId: {kid: b64}}, AES keys
+        // by version (0: the secret's), prev chains of authorized rotations, the knock/lobby signing context
+        ks: { k: {}, c: {} }, ek: new Map([[0, d.key]]), prevs: new Map(), ckc: new Map(), wtc: new Map(), keyGot: false,
+        lobCtx: { id: d.pid, lme: null },
         verCache: new Map(), nonces: new Map(),
       };
     })();
@@ -473,17 +564,475 @@ function serverState(ctx, secret) {
   return servers.get(k);
 }
 
-async function applyMeta(srv, m) {
-  if (!m || typeof m !== "object") return;
+// ---------- governance: a port of app.js's replay ("server governance", "protected servers",
+// "channel features: private channels and their keys"), minus what only draws the app ----------
+// The server's state is a replay of its WHOLE settings log in row-id order. Each event is checked
+// against the state just before it (authorize) and skipped when it fails. Channel rows are judged by the
+// state as of their row id (authAt). Not ported (no effect on what this server reads or may do):
+// the audit log, nicknames, server profile, custom emoji, invites' bookkeeping beyond revokes, and the
+// detailed checks of forum/media channel fields (tags, sort order, icon, ...).
+export const P = {
+  ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
+  MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
+  MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
+  VIEW_CHANNEL: 1 << 16, LONG_MESSAGES: 1 << 17, MANAGE_EMOJI: 1 << 18,
+};
+const P_ALL = (1 << 19) - 1;
+const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
+const META_NEED = {
+  server: P.MANAGE_SERVER, "rename-server": P.MANAGE_SERVER, "server-profile": P.MANAGE_SERVER, "server-setting": P.MANAGE_SERVER,
+  channel: P.MANAGE_CHANNELS, "rename-channel": P.MANAGE_CHANNELS, topic: P.MANAGE_CHANNELS, "delete-channel": P.MANAGE_CHANNELS,
+  order: P.MANAGE_CHANNELS, category: P.MANAGE_CHANNELS, "rename-category": P.MANAGE_CHANNELS, "delete-category": P.MANAGE_CHANNELS,
+  "category-order": P.MANAGE_CHANNELS, "channel-category": P.MANAGE_CHANNELS, "channel-mode": P.MANAGE_CHANNELS,
+};
+const SELF_KINDS = new Set(["member", "profile", "leave"]);
+const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
+const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
+const KEY_KINDS = new Set(["protect", "keys"]);
+const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
+const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys"]);
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", ...SELF_KINDS, ...LOCKED_KINDS]);
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]);
+const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
+const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;
+const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
+const HEX64 = /^[0-9a-f]{64}$/;
+const B64K = /^[A-Za-z0-9_-]{43}$/;    // 32 bytes
+const KID_RE = /^[0-9a-f]{16}$/;
+const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
+const SLOW_STEPS = [0, 5, 10, 30, 60, 300, 900, 3600];
+const OW_BITS = P.VIEW_CHANNEL | P.SEND | P.REACT | P.ATTACH | P.MANAGE_MESSAGES | P.MANAGE_THREADS;
+const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
+const TIMEOUT_MAX = 8 * 86400e3;
+const LEGACY_AUTH = { secured: false };
+const CH_TYPES = new Set(["text", "forum", "media"]);
+const ttlOk = (v) => TTL_STEPS.includes(v);
+const ttlOnly = (m) => "ttl" in m && !("slow" in m) && !("ann" in m);
+
+function govDefaults() {
+  return {
+    seen: 0, secured: false, securedAt: 0, owner: null, deleted: false,
+    roles: new Map([["everyone", { perms: P_DEFAULT }]]), roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(),
+    welcome: { on: false, roles: [] }, timeouts: new Map(), chans: new Map(), moved: new Map(),
+    prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
+  };
+}
+// --- permissions (permsIn / chanPerms in app.js)
+function permsIn(a, uid, ch = null, at = a.now ?? Date.now()) {
+  if (!a.secured) return P_ALL;
+  if (!uid) return 0;
+  if (a.moved && a.moved.has(uid)) return 0;
+  if (uid === a.owner) return P_ALL;
+  if (a.bans && a.bans.has(uid)) return 0;
+  let p = a.roles.get("everyone").perms;
+  for (const rid of a.memberRoles.get(uid) || []) { const r = a.roles.get(rid); if (r) p |= r.perms; }
+  if (p & P.ADMIN) return P_ALL;
+  if (ch) p = chanPerms(a, uid, ch, p);
+  const to = a.timeouts && a.timeouts.get(uid);
+  if (to && at < to.until) return p & P.VIEW_CHANNEL;
+  return p;
+}
+function chanPerms(a, uid, ch, p) {
+  const c = a.chans && a.chans.get(ch);
+  if (!c) return p;
+  if (c.ann && !(p & (P.MANAGE_SERVER | P.MANAGE_CHANNELS))) p &= ~P.SEND;
+  const ev = c.ow.r.get("everyone");
+  if (ev) p = (p & ~ev[1]) | ev[0];
+  let A = 0, D = 0;
+  for (const rid of a.memberRoles.get(uid) || []) { const o = c.ow.r.get(rid); if (o) { A |= o[0]; D |= o[1]; } }
+  p = (p & ~D) | A;
+  const mo = c.ow.m.get(uid);
+  if (mo) p = (p & ~mo[1]) | mo[0];
+  if (c.minRole && topPos(a, uid) < (a.roles.has(c.minRole) ? rolePos(a, c.minRole) : Infinity)) p &= ~P.VIEW_CHANNEL;
+  return p & P.VIEW_CHANNEL ? p : 0;
+}
+// the state as of a row id: the latest permission snapshot before it (srv.g after the last one)
+function authAt(srv, rowId) {
+  const h = srv.authHist;
+  if (rowId == null || !h.length || rowId > h[h.length - 1].id) return srv.g;
+  let lo = 0, hi = h.length - 1, best = -1;
+  while (lo <= hi) { const mid = (lo + hi) >> 1; if (h[mid].id < rowId) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+  return best < 0 ? LEGACY_AUTH : h[best];
+}
+function authSnap(g, id) {
+  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved) };
+}
+// may I (this MCP server) do perm in channel ch, now?
+const iCan = (srv, perm, ch = null) => (permsIn(srv.g, srv.me, ch, nowSrv()) & perm) === perm;
+function rolePos(a, rid) {
+  if (rid === "everyone") return 0;
+  const i = a.roleOrder.indexOf(rid);
+  return i < 0 ? -1 : a.roleOrder.length - i;
+}
+function topPos(a, uid) {
+  if (uid === a.owner) return Infinity;
+  let best = 0;
+  for (const rid of a.memberRoles.get(uid) || []) best = Math.max(best, rolePos(a, rid));
+  return best;
+}
+function setChan(g, id, patch) { g.chans.set(id, { slow: 0, ann: false, ttl: 0, ow: { r: new Map(), m: new Map() }, ...g.chans.get(id), ...patch }); }
+const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;
+const inRoster = (srv, uid = srv.me) => { const r = srv.g.roster.get(uid); return !!r && !r.left; };
+
+// --- checks (authorize and its helpers in app.js)
+const MOD_NEED = { kick: P.KICK, ban: P.BAN, unban: P.BAN, timeout: P.TIMEOUT };
+function checkMod(g, actor, m, at) {
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
+  if (!(permsIn(g, actor) & MOD_NEED[m.k])) return "missing permission";
+  if (m.k === "unban") return g.bans.has(m.uid) ? null : "not banned";
+  if (m.uid === actor) return "can't do that to themselves";
+  if (m.uid === g.owner) return "can't do that to the owner";
+  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  if (m.k === "timeout" && (typeof m.until !== "number" || !(m.until <= at + TIMEOUT_MAX))) return "bad timeout";
+  return null;
+}
+const selfable = (g, rid) => g.welcome.roles.includes(rid) && g.roles.has(rid) && !(g.roles.get(rid).perms & ~SELF_SAFE);
+function checkWelcome(g, actor, m) {
+  if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
+  if (typeof m.on !== "boolean" || (m.rules != null && typeof m.rules !== "string") || !Array.isArray(m.roles) || m.roles.length > 25) return "bad welcome screen";
+  for (const rid of m.roles) {
+    const r = g.roles.get(rid);
+    if (!r || rid === "everyone" || (r.perms & ~SELF_SAFE)) return "a role can't be self-assignable";
+    if (actor !== g.owner && rolePos(g, rid) >= topPos(g, actor)) return "role isn't below theirs";
+  }
+  return null;
+}
+function checkChan(srv, g, actor, m) {
+  if (typeof m.id !== "string" || !srv.channels.has(m.id)) return "no such channel";
+  if (!(permsIn(g, actor, m.id) & P.MANAGE_CHANNELS)) return "missing Manage channels";
+  if (m.k === "channel-settings") {
+    if ("slow" in m && !SLOW_STEPS.includes(m.slow)) return "bad slowmode";
+    if ("ann" in m && typeof m.ann !== "boolean") return "bad channel type";
+    if ("ttl" in m && !ttlOk(m.ttl)) return "bad disappearing-messages timer";
+    if ("minRole" in m) {
+      if (m.minRole !== null && (typeof m.minRole !== "string" || m.minRole === "everyone" || !g.roles.has(m.minRole))) return "bad minimum role";
+      if (m.minRole && actor !== g.owner && rolePos(g, m.minRole) > topPos(g, actor)) return "minimum role is above theirs";
+    }
+    if ("tslow" in m && !SLOW_STEPS.includes(m.tslow)) return "bad thread slowmode";
+    if ("sx" in m && (!Array.isArray(m.sx) || m.sx.length > 25 || m.sx.some((r) => typeof r !== "string" || r === "everyone" || !g.roles.has(r)))) return "bad exempt roles";
+    if ("type" in m && !CH_TYPES.has(m.type)) return "bad channel type";
+    if ("issues" in m && typeof m.issues !== "boolean") return "bad issue mode"; // issue tracking (branch "issues")
+    return null;
+  }
+  return checkOverride(g, actor, m);
+}
+function checkOverride(g, actor, m) {
+  if (m.t !== "r" && m.t !== "m") return "bad target";
+  if (m.t === "r" ? m.tid !== "everyone" && !g.roles.has(m.tid) : typeof m.tid !== "string" || !UID_RE.test(m.tid)) return "bad target";
+  if (!Number.isInteger(m.a) || !Number.isInteger(m.d) || ((m.a | m.d) & ~OW_BITS) || (m.a & m.d)) return "bad permissions";
+  if (actor === g.owner) return null;
+  if ((m.a | m.d) & ~permsIn(g, actor)) return "can't set permissions they don't have";
+  const top = topPos(g, actor);
+  if (m.t === "r" && m.tid !== "everyone" && rolePos(g, m.tid) >= top) return "role isn't below theirs";
+  if (m.t === "m" && m.tid !== actor && (m.tid === g.owner || topPos(g, m.tid) >= top)) return "member isn't below them";
+  return null;
+}
+function checkNick(g, actor, m) {
+  if (!actor) return "unsigned";
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || (m.nick != null && typeof m.nick !== "string")) return "bad nickname";
+  if (m.uid === actor) return null;
+  if (!g.secured) return "nobody owns the server yet";
+  if (actor === g.owner) return null;
+  if (!(permsIn(g, actor) & P.MANAGE_NICKNAMES)) return "missing Manage nicknames";
+  return m.uid !== g.owner && topPos(g, m.uid) < topPos(g, actor) ? null : "member isn't below them";
+}
+function normRole(rid, m, old) {
+  const keepView = (old ? old.perms : rid === "everyone" ? P_DEFAULT : 0) & P.VIEW_CHANNEL;
+  const viewed = m.pv === 1 && Number.isInteger(m.perms);
+  return { perms: ((Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL & ~(viewed ? 0 : P.VIEW_CHANNEL)) | (viewed ? 0 : keepView) };
+}
+function normOrder(g, ids) {
+  const want = new Set(g.roleOrder), seen = new Set(), out = [];
+  for (const id of [...(Array.isArray(ids) ? ids : []), ...g.roleOrder]) if (want.has(id) && !seen.has(id)) { seen.add(id); out.push(id); }
+  return out;
+}
+const normRoleList = (g, list) => [...new Set((Array.isArray(list) ? list : []).filter((r) => typeof r === "string" && r !== "everyone" && g.roles.has(r)))].slice(0, 50);
+function checkRoles(g, actor, m) {
+  const owner = actor === g.owner, mine = permsIn(g, actor), top = topPos(g, actor);
+  if (!(mine & P.MANAGE_ROLES)) return "missing Manage roles";
+  const below = (rid) => owner || rolePos(g, rid) < top;
+  if (m.k === "role") {
+    if (typeof m.rid !== "string" || (m.rid !== "everyone" && !RID_RE.test(m.rid))) return "bad role id";
+    const old = g.roles.get(m.rid);
+    if (old && !below(m.rid)) return "role isn't below theirs";
+    if (!old && !owner && top < 1) return "needs a role to make roles";
+    if (!old && g.roleOrder.length >= 250) return "too many roles";
+    const add = normRole(m.rid, m, old).perms & ~(old ? old.perms : 0);
+    return !owner && (add & ~mine) ? "can't grant permissions they don't have" : null;
+  }
+  if (m.k === "role-delete") return g.roles.has(m.rid) && m.rid !== "everyone" && below(m.rid) ? null : "can't delete that role";
+  if (m.k === "role-order") {
+    if (!Array.isArray(m.ids)) return "bad order";
+    if (owner) return null;
+    const fixed = g.roleOrder.length - top + 1, next = normOrder(g, m.ids);
+    for (let i = 0; i < fixed && i < g.roleOrder.length; i++) if (next[i] !== g.roleOrder[i]) return "can't move roles at or above their own";
+    return null;
+  }
+  if (m.k === "member-roles") {
+    if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || !Array.isArray(m.roles)) return "bad member";
+    if (owner) return null;
+    if (m.uid === g.owner) return "can't change the owner's roles";
+    if (m.uid !== actor && topPos(g, m.uid) >= top) return "member isn't below them";
+    const before = new Set(g.memberRoles.get(m.uid) || []), after = new Set(normRoleList(g, m.roles));
+    for (const rid of new Set([...before, ...after])) {
+      if (before.has(rid) === after.has(rid)) continue;
+      if (!below(rid)) return "role isn't below theirs";
+      if (after.has(rid) && (g.roles.get(rid).perms & ~mine)) return "can't grant permissions they don't have";
+    }
+    return null;
+  }
+  return "unknown";
+}
+function clearWhy(srv, g, m, actor) {
+  if (!actor) return "unsigned";
+  if (typeof m.id !== "string" || !srv.channels.has(m.id)) return "no such channel";
+  if (!Number.isSafeInteger(m.upto) || m.upto < 1) return "bad clear";
+  if (!g.secured) return null;
+  if (g.bans.has(actor)) return "banned";
+  return permsIn(g, actor, m.id) & P.MANAGE_MESSAGES ? null : "missing Manage messages";
+}
+// --- rekey: the same person under a new key ({k:"rekey", newPk, nsig}, signed by the old key)
+async function rekeyTarget(srv, m, ver) {
+  if (!ver.ok || typeof m.newPk !== "string" || typeof m.nsig !== "string") return null;
+  const k = await importPk(m.newPk);
+  if (!k) return null;
+  let ok = false;
+  try { ok = await subtle.verify(ECDSA_SIG, k.key, unb64u(m.nsig), enc.encode("hive-rekey|" + srv.id + "|" + ver.uid + "|" + m.newPk)); } catch {}
+  return { uid: k.uid, ok };
+}
+function uidKnown(g, uid) {
+  if (g.roster.has(uid) || g.memberRoles.has(uid) || g.owner === uid || g.moved.has(uid) || g.bans.has(uid) || g.timeouts.has(uid)) return true;
+  for (const to of g.moved.values()) if (to === uid) return true;
+  return false;
+}
+function rekeyWhy(g, e, actor) {
+  if (!actor) return "unsigned";
+  const rk = e.rk;
+  if (!rk || !rk.ok) return "the new key didn't sign it";
+  if (rk.uid === actor) return "same key";
+  if (uidKnown(g, rk.uid)) return "the new key is already in this server";
+  return null;
+}
+function rekeyState(g, from, rk) {
+  const to = rk.uid;
+  g.moved.set(from, to);
+  const r = g.roster.get(from);
+  if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to, ek: null }); }
+  const roles = g.memberRoles.get(from);
+  if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
+  if (g.owner === from) g.owner = to;
+  if (g.bans.has(from)) g.bans.set(to, g.bans.get(from));
+  if (g.timeouts.has(from)) g.timeouts.set(to, g.timeouts.get(from));
+  for (const [id, c] of g.chans) if (c.ow.m.has(from)) {
+    const mm = new Map(c.ow.m);
+    mm.set(to, mm.get(from)); mm.delete(from);
+    setChan(g, id, { ow: { r: c.ow.r, m: mm } });
+  }
+  for (const ck of g.ckeys.values()) if (ck.access.has(from)) { ck.access.set(to, Math.max(ck.access.get(to) ?? -1, ck.access.get(from))); ck.access.delete(from); }
+}
+// --- protected servers: which key layer a settings row may use, and who may post key events
+function protLayerWhy(g, e) {
+  const x = e.ep === "x";
+  if (KEY_KINDS.has(e.m.k) !== x) return "sealed with the wrong key";
+  if (g.prot && e.id > g.prot.at) {
+    if (e.srv !== g.prot.pid) return "not posted through the protected server";
+    if (!x && e.ep < g.epoch) return "sealed with an old server key";
+  }
+  return null;
+}
+function protWhy(srv, g, e, actor) {
+  const m = e.m, k = m.k;
+  if (k === "protect") {
+    if (actor !== g.owner) return "only the owner can protect the server";
+    if (g.prot) return "already protected";
+    if (m.pid !== srv.pid || e.srv !== srv.pid) return "not this server";
+    return (m.e === 0 || m.e === 1) && Array.isArray(m.w) && (m.kid == null || HEX64.test(m.kid)) ? null : "bad key version";
+  }
+  if (!g.prot) return "the server isn't protected";
+  if (k === "keys") {
+    if (!Number.isInteger(m.e) || !Array.isArray(m.w) || typeof m.epk !== "string") return "bad key event";
+    if (m.rot) {
+      if (m.e !== g.epoch + 1) return "not the next key version";
+      if (m.kid != null && !HEX64.test(m.kid)) return "bad key commitment";
+      return actor === g.owner || (permsIn(g, actor) & MOD_PERMS) ? null : "missing Kick, Ban or Manage server";
+    }
+    if (m.e !== g.epoch) return "not the current key version";
+    const r = g.roster.get(actor);
+    return actor === g.owner || ((g.access.get(actor) ?? -1) >= g.epoch && r && !r.left) ? null : "doesn't have the server key";
+  }
+  if (k === "invite") return permsIn(g, actor) & P.CREATE_INVITE && HEX64.test(m.id || "") && !g.invites.has(m.id) ? null : "bad invite";
+  if (k === "invite-revoke") { const inv = g.invites.get(m.id); return inv && (inv.by === actor || (permsIn(g, actor) & P.MANAGE_SERVER)) ? null : "can't revoke that invite"; }
+  if (k === "join-deny") return permsIn(g, actor) & MOD_PERMS ? null : "missing Kick, Ban or Manage server";
+  return "unknown";
+}
+function applyProt(g, e, actor) {
+  const m = e.m;
+  const noteWraps = () => {
+    for (const w of m.w.slice(0, 5000)) {
+      if (!w || !UID_RE.test(w.u)) continue;
+      g.access.set(w.u, Math.max(g.access.get(w.u) ?? -1, m.e));
+      if (w.m) g.maccess.set(w.u, Math.max(g.maccess.get(w.u) ?? -1, m.e));
+    }
+  };
+  const kid = HEX64.test(m.kid || "") ? m.kid : null;
+  if (m.k === "protect") { g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.epochs = [{ e: m.e, at: e.id, kid }]; noteWraps(); }
+  else if (m.k === "keys") { if (m.rot) { g.epoch = m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; } noteWraps(); }
+  else if (m.k === "invite") g.invites.set(m.id, { by: actor, revoked: false });
+  else if (m.k === "invite-revoke") g.invites.set(m.id, { ...g.invites.get(m.id), revoked: true });
+}
+// --- private channels' keys
+const ckOf = (g, ch) => (g && g.ckeys && g.ckeys.get(ch)) || null;
+const ckCur = (g, ch) => { const c = ckOf(g, ch); return c && c.vers.length ? c.vers[c.vers.length - 1] : null; };
+function ckAt(g, ch, id) { const c = ckOf(g, ch); let v = 0; if (c) for (const x of c.vers) { if (x.at < id) v = x.v; else break; } return v; }
+function ckAllowed(g, uid, ch) {
+  if (!uid || g.bans.has(uid) || g.moved.has(uid)) return false;
+  if (uid === g.owner) return true;
+  const r = g.roster.get(uid);
+  return !!r && !r.left && !!(permsIn(g, uid, ch) & P.VIEW_CHANNEL);
+}
+const ckMembers = (g) => [...g.roster.values()].filter((r) => !r.left && !g.bans.has(r.uid) && !g.moved.has(r.uid));
+function ckDue(g, ch) {
+  const cur = ckCur(g, ch);
+  if (!cur) return ckMembers(g).some((r) => !ckAllowed(g, r.uid, ch));
+  for (const [u, v] of ckOf(g, ch).access) if (v >= cur.v && !ckAllowed(g, u, ch)) return true;
+  return false;
+}
+function chanKeyWhy(srv, g, e, actor) {
+  const m = e.m;
+  if (!g.prot) return "the server isn't protected";
+  const c = srv.channels.get(m.id);
+  if (typeof m.id !== "string" || !c || c.plain) return "no such channel";
+  if (!Number.isInteger(m.cv) || m.cv < 1 || !Array.isArray(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
+  if (!ckAllowed(g, actor, m.id)) return "can't see the channel";
+  const cur = ckCur(g, m.id), v0 = cur ? cur.v : 0;
+  if (m.rot) {
+    if (m.cv !== v0 + 1) return "not the next channel key version";
+    return (permsIn(g, actor, m.id) & P.MANAGE_CHANNELS) || ckDue(g, m.id) ? null : "no reason to change the channel key";
+  }
+  if (!cur || m.cv !== v0 || m.kid !== cur.kid) return "not the current channel key";
+  return actor === g.owner || (ckOf(g, m.id).access.get(actor) ?? -1) >= v0 ? null : "doesn't have the channel key";
+}
+function applyChanKeys(g, e) {
+  const m = e.m, old = ckOf(g, m.id) || { vers: [], access: new Map() };
+  const prev = m.prev && typeof m.prev.iv === "string" && typeof m.prev.ct === "string" ? { iv: m.prev.iv, ct: m.prev.ct } : null;
+  const ck = { vers: m.rot ? [...old.vers, { v: m.cv, at: e.id, kid: m.kid, prev }] : old.vers, access: new Map(old.access) };
+  for (const w of m.w.slice(0, 5000)) if (w && UID_RE.test(w.u)) ck.access.set(w.u, Math.max(ck.access.get(w.u) ?? -1, m.cv));
+  g.ckeys.set(m.id, ck);
+}
+
+// null when the event may happen, else why not (authorize in app.js)
+function authorize(srv, e, actor) {
+  const g = srv.g, m = e.m, k = m.k;
+  if (g.deleted) return "server deleted";
+  if (e.ver.why && e.ver.why !== "unsigned") return "signature " + e.ver.why;
+  const lw = protLayerWhy(g, e);
+  if (lw) return lw;
+  if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
+  if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
+  if (k === "rekey") return rekeyWhy(g, e, actor);
+  if (k === "nick") return checkNick(g, actor, m);
+  if (k === "channel-clear") return clearWhy(srv, g, m, actor);
+  if (k === "emoji" || k === "emoji-delete") return !actor ? "unsigned" : permsIn(g, actor) & P.MANAGE_EMOJI ? null : "missing Manage emoji";
+  if (!g.secured) {
+    if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
+    if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !srv.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
+    if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
+    return null; // old rules: anyone may change anything
+  }
+  if (!actor) return "unsigned";
+  if (g.bans.has(actor)) return "banned";
+  if (k === "claim") return "the server already has an owner";
+  if ((k === "member" || k === "profile") && g.prot) {
+    const r = g.roster.get(actor);
+    if (r && r.left && r.kicked && (g.access.get(actor) ?? -1) <= (r.kicked.e ?? -1)) return "kicked, not let in again";
+  }
+  if (SELF_KINDS.has(k)) return null;
+  if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
+  if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
+  if (k === "welcome") return checkWelcome(g, actor, m);
+  if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
+  if (PROT_KINDS.has(k)) return protWhy(srv, g, e, actor);
+  if (k === "chan-keys") return chanKeyWhy(srv, g, e, actor);
+  if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
+  if (CHAN_KINDS.has(k)) return checkChan(srv, g, actor, m);
+  if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
+  return (permsIn(g, actor) & (META_NEED[k] ?? P.MANAGE_SERVER)) ? null : "missing permission";
+}
+function applyGov(srv, e, actor) {
+  const g = srv.g, m = e.m;
+  switch (m.k) {
+    case "genesis": { g.secured = true; g.owner = actor; g.securedAt = e.id; const n = clean(m.name, 60); if (n) srv.name = n; break; }
+    case "claim": g.secured = true; g.owner = actor; g.securedAt = e.id; break;
+    case "owner": g.owner = m.uid; break;
+    case "delete-server": g.deleted = true; break;
+    case "kick": case "ban": {
+      const old = g.roster.get(m.uid) || { uid: m.uid, name: "#" + m.uid.slice(0, 6) };
+      const why = { id: e.id, by: actor, reason: clean(m.reason, 200), e: g.epoch };
+      g.roster.set(m.uid, { ...old, left: true, kicked: m.k === "kick" ? why : old.kicked || null });
+      if (m.k === "ban") g.bans.set(m.uid, why);
+      break;
+    }
+    case "unban": g.bans.delete(m.uid); break;
+    case "welcome": g.welcome = { on: m.on, roles: [...new Set(m.roles)] }; break;
+    case "self-roles": {
+      const want = new Set(m.roles.filter((rid) => typeof rid === "string" && selfable(g, rid)));
+      const keep = (g.memberRoles.get(actor) || []).filter((rid) => !g.welcome.roles.includes(rid));
+      g.memberRoles.set(actor, normRoleList(g, [...keep, ...want]));
+      break;
+    }
+    case "channel-perms": {
+      const old = chanOf(g, m.id), ow = { r: new Map(old ? old.ow.r : []), m: new Map(old ? old.ow.m : []) }, map = m.t === "r" ? ow.r : ow.m;
+      if (m.a || m.d) map.set(m.tid, [m.a, m.d]); else map.delete(m.tid);
+      setChan(g, m.id, { ow });
+      break;
+    }
+    case "channel-settings": {
+      const patch = {};
+      for (const f of ["slow", "ann", "ttl", "tslow", "type", "issues"]) if (f in m) patch[f] = m[f];
+      if ("minRole" in m) patch.minRole = m.minRole || null;
+      if ("sx" in m) patch.sx = [...new Set(m.sx)];
+      setChan(g, m.id, patch);
+      break;
+    }
+    case "timeout":
+      if (m.until > Date.parse(e.at)) g.timeouts.set(m.uid, { until: m.until }); else g.timeouts.delete(m.uid);
+      break;
+    case "role": { const old = g.roles.get(m.rid); g.roles.set(m.rid, normRole(m.rid, m, old)); if (!old) g.roleOrder.push(m.rid); break; }
+    case "role-delete":
+      g.roles.delete(m.rid);
+      g.roleOrder = g.roleOrder.filter((x) => x !== m.rid);
+      for (const [u, l] of g.memberRoles) if (l.includes(m.rid)) g.memberRoles.set(u, l.filter((x) => x !== m.rid));
+      break;
+    case "role-order": g.roleOrder = normOrder(g, m.ids); break;
+    case "member-roles": g.memberRoles.set(m.uid, normRoleList(g, m.roles)); break;
+    case "member": case "profile": {
+      const old = g.roster.get(actor), back = !old || old.left, has = (x) => Object.prototype.hasOwnProperty.call(m, x);
+      g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", left: false, kicked: null,
+        joinedId: back ? e.id : old.joinedId, // the row of the latest (re)join (view-once: who has to see what)
+        bot: has("bot") ? m.bot === true : !!(old && old.bot),
+        ek: has("ek") ? (typeof m.ek === "string" && EK_RE.test(m.ek) ? m.ek : null) : (old && old.ek) || null });
+      break;
+    }
+    case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
+    case "rekey": rekeyState(g, actor, e.rk); break;
+    case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
+    case "chan-keys": applyChanKeys(g, e); break;
+    case "channel-clear": { const cut = Math.min(m.upto, e.id); if (cut > (g.clears.get(m.id) || 0)) g.clears.set(m.id, cut); break; }
+  }
+}
+async function applyMeta(srv, m, e) {
   if (m.k === "server" || m.k === "rename-server") {
     const n = clean(m.name, 60);
     if (n) srv.name = n;
   } else if (m.k === "channel") {
     if (typeof m.id !== "string" || srv.channels.has(m.id)) return;
     const room = await srv.roomFor(m.id);
-    srv.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true, topic: "", ttl: 0, ttlLog: [] });
+    srv.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true, topic: "", ttl: 0, clearTo: 0 });
     srv.chOrder.push(m.id);
     srv.rooms.set(room, m.id);
+    if (m.ann === true) setChan(srv.g, m.id, { ann: true });
+    if (m.type === "forum" || m.type === "media") setChan(srv.g, m.id, { type: m.type });
   } else if (m.k === "rename-channel") {
     const c = srv.channels.get(m.id);
     if (c) c.name = channelSlug(m.name);
@@ -499,114 +1048,202 @@ async function applyMeta(srv, m) {
   } else if (m.k === "order" && Array.isArray(m.ids)) {
     const want = m.ids.filter((id) => srv.chOrder.includes(id));
     srv.chOrder = [...new Set([...want, ...srv.chOrder])];
+  } else if (m.k === "server-setting" && m.key === "viewonce" && (m.value === "on" || m.value === "off")) {
+    srv.voLog.push({ id: e.id, cfg: m.value === "on" ? voNorm(m) : null }); // view-once mode (see VO_GRACE)
   } // unknown kinds: ignore
 }
-
-// One settings-log row, in id order. Like authorize/applyGov in app.js, minus roles and permissions:
-// - forged, replayed or stale signatures never count;
-// - "genesis" (signed, the very first event) or "claim" (signed, while nobody owns it) make the server
-//   owned from that row on; "owner" (signed by the owner) transfers it; "delete-server" ends it;
-// - roster events (member/profile/leave) count only when signed, by their signer;
-// - once owned, unsigned events are ignored. Signed channel/server changes are applied WITHOUT checking
-//   the signer's permissions (no role replay here), and kicks, bans, timeouts and rekeys are not tracked.
-const SELF_KINDS = new Set(["member", "profile", "leave"]);
-// A light role replay, only for who may clear a channel (Manage messages; app.js: "clearing a channel"):
-// roles and who has them, from "role" / "role-delete" / "member-roles" events signed by the owner, or by
-// someone with Manage roles who doesn't hand out a permission they don't have. app.js also checks the role
-// order, channel overrides, timeouts and bans; this doesn't, so it can only let through a clear by someone
-// who was given Manage messages somewhere (or Administrator), never one by a plain member.
-const PB = { ADMIN: 1, MANAGE_ROLES: 4, MANAGE_MESSAGES: 64 };
-function permsOf(srv, uid) { // -1: everything (nobody owns the server, the owner, Administrator)
-  if (!srv.securedAt || uid === srv.owner) return -1;
-  let p = srv.roles.get("everyone") ?? 0;
-  for (const rid of srv.memberRoles.get(uid) || []) p |= srv.roles.get(rid) ?? 0;
-  return p & PB.ADMIN ? -1 : p;
-}
-function roleRow(srv, actor, m) {
-  const mine = permsOf(srv, actor), owner = mine === -1;
-  if (!owner && !(mine & PB.MANAGE_ROLES)) return;
-  if (m.k === "role") {
-    if (typeof m.rid !== "string") return;
-    const old = srv.roles.get(m.rid) ?? 0, perms = Number.isInteger(m.perms) ? m.perms : old;
-    if (!owner && (perms & ~old & ~mine)) return;
-    srv.roles.set(m.rid, perms);
-  } else if (m.k === "role-delete") {
-    if (typeof m.rid === "string" && m.rid !== "everyone") srv.roles.delete(m.rid);
-  } else if (typeof m.uid === "string" && Array.isArray(m.roles)) {
-    const had = srv.memberRoles.get(m.uid) || [];
-    const roles = [...new Set(m.roles.filter((r) => typeof r === "string" && r !== "everyone" && srv.roles.has(r)))].slice(0, 50);
-    if (!owner && roles.some((r) => !had.includes(r) && (srv.roles.get(r) & ~mine))) return;
-    srv.memberRoles.set(m.uid, roles);
-  }
-}
-async function metaRow(srv, row, m) {
-  if (!m || typeof m !== "object" || typeof m.k !== "string") return;
-  srv.metaCount++;
-  const ver = await verifyRow(srv, row, m);
-  if (srv.deleted || (ver.why && ver.why !== "unsigned")) return;
-  const actor = ver.ok ? ver.uid : null, k = m.k, id = Number(row.id);
-  if (k === "genesis") {
-    if (actor && srv.metaCount === 1) { srv.securedAt = id; srv.owner = actor; const n = clean(m.name, 60); if (n) srv.name = n; }
-    return;
-  }
-  if (k === "claim") { if (actor && !srv.securedAt) { srv.securedAt = id; srv.owner = actor; } return; }
-  if (SELF_KINDS.has(k)) {
-    if (!actor) return;
-    const old = srv.roster.get(actor);
-    if (k === "leave") { if (old) srv.roster.set(actor, { ...old, left: true }); return; }
-    const has = (x) => Object.prototype.hasOwnProperty.call(m, x);
-    srv.roster.set(actor, { name: clean(m.name, 30) || clean(m.n, 30) || "someone", left: false, bot: has("bot") ? m.bot === true : !!(old && old.bot),
-      joinedId: !old || old.left ? id : old.joinedId }); // the row of the latest (re)join (view-once: who has to see what)
-    return;
-  }
-  // view-once mode: signed, any member (see VO_GRACE above)
-  if (k === "server-setting" && m.key === "viewonce") {
-    if (actor && (m.value === "on" || m.value === "off")) srv.voLog.push({ id, cfg: m.value === "on" ? voNorm(m) : null });
-    return;
-  }
-  // the disappearing-messages timer (the only channel setting this server uses): signed, a known step;
-  // in a server nobody owns only an event that carries nothing but ttl (as app.js). Like the other
-  // channel changes here, Manage channels isn't checked in owned servers.
-  if (k === "channel-settings") {
-    if (!actor || !("ttl" in m) || !TTL_STEPS.includes(m.ttl) || (!srv.securedAt && ("slow" in m || "ann" in m))) return;
-    const c = srv.channels.get(m.id);
-    if (c) { c.ttl = m.ttl; c.ttlLog.push({ id, ttl: m.ttl }); }
-    return;
-  }
-  // a cleared channel (app.js, "clearing a channel"): signed; Manage messages (the light role replay above)
-  // once owned. Rows of the channel up to min(upto, this row) aren't returned anymore (buildChannel)
-  if (k === "channel-clear") {
-    const c = srv.channels.get(m.id);
-    if (actor && c && Number.isSafeInteger(m.upto) && m.upto >= 1 && permsOf(srv, actor) & PB.MANAGE_MESSAGES) c.clearTo = Math.max(c.clearTo || 0, Math.min(m.upto, id));
-    return;
-  }
-  if (!srv.securedAt) return applyMeta(srv, m); // nobody owns it: old rules, anyone may change anything
-  if (!actor) return;
-  if (k === "role" || k === "role-delete" || k === "member-roles") return roleRow(srv, actor, m);
-  if (k === "owner") { if (actor === srv.owner && typeof m.uid === "string" && UID_RE.test(m.uid)) srv.owner = m.uid; return; }
-  if (k === "delete-server") { if (actor === srv.owner) srv.deleted = true; return; }
-  return applyMeta(srv, m);
+async function applyEntry(srv, e) {
+  const g = srv.g, m = e.m;
+  g.seen++;
+  const actor = e.ver.ok ? e.ver.uid : null;
+  g.now = Date.parse(e.at) || 0; // timeouts are judged by the row's time, so a replay gives the same state
+  const why = authorize(srv, e, actor);
+  if (why) { g.ignored++; delete g.now; return; }
+  if (GOV_KINDS.has(m.k)) applyGov(srv, e, actor); else await applyMeta(srv, m, e);
+  if (KEY_KINDS.has(m.k)) await absorbKeys(srv, e); // the keys it wraps to me count now that it's authorized
+  delete g.now;
+  if (AUTH_KINDS.has(m.k)) srv.authHist.push(authSnap(g, e.id));
 }
 
-// meta log (server name + channel list), loaded incrementally by row id (like app.js):
-// the whole log, oldest id first, so junk rows can't push the real events out of a window,
-// and a forward-dated created_at can't hide the rows after it. At most 50 pages per call.
+// --- keys (app.js: hasKey, epochKey, learnKey, absorbKeys, walkPrev, writeToken, openRow, rowAllowed)
+const hasKey = (srv, e) => e === 0 || !!srv.ks.k[e];
+async function epochKey(srv, e) {
+  if (srv.ek.has(e)) return srv.ek.get(e);
+  const raw = srv.ks.k[e];
+  if (!raw) return null;
+  const key = await aesKey(unb64u(raw));
+  srv.ek.set(e, key);
+  return key;
+}
+const gated = (srv) => !!srv.g.prot;
+const curEpoch = (srv) => (srv.g.prot ? srv.g.epoch : 0);
+const locked = (srv) => !!srv.g.prot && !hasKey(srv, srv.g.epoch);
+async function writeToken(srv, e) {
+  if (e === 0) return srv.wt0;
+  if (!srv.wtc.has(e)) srv.wtc.set(e, await hkdfHex(unb64u(srv.ks.k[e]), "hive/write/v2"));
+  return srv.wtc.get(e);
+}
+// a key from an authorized key event (or a prev chain anchored in one); refused when it doesn't match the
+// version's commitment (kid). Rotations from older apps have no kid: then the first key seen stays.
+async function learnKey(srv, e, b64) {
+  if (!(e >= 1) || !B64K.test(String(b64))) return false;
+  const ep = srv.g.epochs.find((x) => x.e === e), kid = ep && ep.kid;
+  if (kid && await skidOf(b64) !== kid) return false;
+  if (srv.ks.k[e] && (srv.ks.k[e] === b64 || !kid)) return false;
+  srv.ks.k[e] = b64; srv.ek.delete(e); srv.wtc.delete(e);
+  srv.keyGot = true;
+  return true;
+}
+// what an AUTHORIZED key event wraps to me. There is no candidate-key prepass here: a row sealed with a
+// version I learn later is opened by the next replay pass (replayMeta), so nothing an unchecked row says
+// is ever used. Manage and owner tokens aren't kept: this server never moderates.
+async function absorbKeys(srv, e) {
+  const m = e.m;
+  if (Number.isInteger(m.e) && m.e >= 0 && Array.isArray(m.w)) {
+    let mine = srv.unwraps.get(e.id);
+    if (!mine) {
+      mine = [];
+      for (const w of m.w.slice(0, 5000)) if (w && w.u === srv.me) { const x = await unwrapFrom(srv.who, srv.pid, m.epk, w); if (x && typeof x === "object") mine.push(x); }
+      srv.unwraps.set(e.id, mine);
+    }
+    for (const x of mine) if (x.k) await learnKey(srv, m.e, x.k);
+  }
+  if (m.rot && m.prev && Number.isInteger(m.e) && m.e >= 2) {
+    const list = srv.prevs.get(m.e) || [];
+    if (list.length < 5 && !list.some((p) => p.iv === m.prev.iv)) list.push(m.prev);
+    srv.prevs.set(m.e, list);
+  }
+  await walkPrev(srv);
+}
+async function walkPrev(srv) {
+  let more = true;
+  while (more) {
+    more = false;
+    for (const [e, list] of srv.prevs) {
+      if (!hasKey(srv, e) || hasKey(srv, e - 1)) continue;
+      const key = await epochKey(srv, e);
+      for (const pv of list) {
+        try {
+          const x = await unseal(key, "hive/prev|" + srv.id + "|" + e, pv.iv, pv.ct);
+          if (x && await learnKey(srv, e - 1, x.k)) { more = true; break; }
+        } catch {}
+      }
+    }
+  }
+}
+const ckCtx = (srv, ch) => srv.pid + "|ch|" + ch;
+async function ckKey(srv, ch, kid) {
+  const raw = ch && kid && srv.ks.c[ch] && srv.ks.c[ch][kid];
+  if (!raw) return null;
+  const k = ch + "|" + kid;
+  if (!srv.ckc.has(k)) srv.ckc.set(k, await aesKey(unb64u(raw)));
+  return srv.ckc.get(k);
+}
+async function ckVerKey(srv, ch, v) {
+  const x = ch ? (ckOf(srv.g, ch) || { vers: [] }).vers.find((y) => y.v === v) : null;
+  return x ? ckKey(srv, ch, x.kid) : null;
+}
+const ckHave = (srv, ch, kid) => !!(srv.ks.c[ch] && srv.ks.c[ch][kid]);
+function chanLayer(srv, chId) {
+  const cur = srv.g.prot ? ckCur(srv.g, chId) : null;
+  return cur ? { c: chId, v: cur.v, kid: cur.kid } : null;
+}
+// wraps to me in a chan-keys event; whatever the replay makes of the event, a key only counts for the
+// version whose authorized kid it matches (ckVerKey)
+async function absorbChanKeys(srv, m) {
+  if (typeof m.id !== "string" || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(srv, m.id, m.kid)) return false;
+  for (const w of m.w.slice(0, 5000)) {
+    if (!w || w.u !== srv.me) continue;
+    const x = await unwrapFrom(srv.who, ckCtx(srv, m.id), m.epk, w);
+    if (x && B64K.test(String(x.k)) && (await kidOf(x.k)) === m.kid) { (srv.ks.c[m.id] ||= {})[m.kid] = x.k; return true; }
+  }
+  return false;
+}
+async function walkChanPrev(srv) {
+  for (const [ch, ck] of srv.g.ckeys) {
+    for (let i = ck.vers.length - 1; i > 0; i--) {
+      const x = ck.vers[i], y = ck.vers[i - 1];
+      if (!x.prev || !ckHave(srv, ch, x.kid) || ckHave(srv, ch, y.kid)) continue;
+      try {
+        const p = await unseal(await ckKey(srv, ch, x.kid), "hive/chprev|" + srv.id + "|" + ch + "|" + x.v, x.prev.iv, x.prev.ct);
+        if (p && B64K.test(String(p.k)) && (await kidOf(p.k)) === y.kid) srv.ks.c[ch][y.kid] = p.k;
+      } catch {}
+    }
+  }
+}
+// {p, L, cv} | {locked: version | "c"} | null (junk)
+async function openRow(srv, room, row, chId = null) {
+  const l = layerOf(row.iv);
+  const key = l.L === "c" ? await ckVerKey(srv, chId, l.cv) : l.L === "x" ? srv.kx : await epochKey(srv, l.L);
+  if (!key) return { locked: l.L };
+  try { return { p: await unseal(key, room, l.iv, row.ct), L: l.L, cv: l.cv || 0 }; } catch { return null; }
+}
+const epochAt = (g, id) => { let e = 0; for (const x of g.epochs) { if (x.at < id) e = x.e; else break; } return e; };
+// may this channel row count? (protected: only through the gate after the protect event, sealed with the
+// version in force at its row id or newer; a private channel's rows with its own key once it has one)
+function rowAllowed(srv, row, L, chId = null, cv = 0) {
+  const g = srv.g;
+  if (L === "x") return false;
+  if (!g.prot || Number(row.id) <= g.prot.at) return L !== "c";
+  if (row.server !== g.prot.pid) return false;
+  const need = chId ? ckAt(g, chId, Number(row.id)) : 0;
+  if (need || L === "c") return L === "c" && cv >= need && need > 0;
+  return L === "plain" || L >= epochAt(g, Number(row.id));
+}
+
+// --- the settings log: every row is kept (srv.metaRows); each change replays all of them in id order.
+// A row sealed with a key version I don't have yet is skipped; when the replay learned a key and some rows
+// were skipped, it runs again (they may now open, in their place).
+async function openMeta(srv, row) {
+  const id = String(row.id);
+  if (srv.metaOpen.has(id)) return srv.metaOpen.get(id);
+  const l = layerOf(row.iv);
+  if (l.L === "c") { srv.metaOpen.set(id, null); return null; } // channel keys never seal settings
+  const key = l.L === "x" ? srv.kx : await epochKey(srv, l.L);
+  if (!key) return { locked: l.L };
+  let p;
+  try { p = await unseal(key, srv.metaRoom, l.iv, row.ct); } catch { if (l.L === "x" || l.L === 0) srv.metaOpen.set(id, null); return null; }
+  if (!p || typeof p !== "object" || typeof p.k !== "string") { srv.metaOpen.set(id, null); return null; }
+  const o = { p, L: l.L };
+  if (p.k === "rekey") o.rk = await rekeyTarget(srv, p, await verifyRow(srv, row, p));
+  srv.metaOpen.set(id, o);
+  return o;
+}
+async function replayMeta(srv) {
+  const rows = [...srv.metaRows.values()].sort((a, b) => Number(a.id) - Number(b.id));
+  for (let pass = 0; pass < 10; pass++) {
+    Object.assign(srv, { channels: new Map(), chOrder: [], rooms: new Map(), name: null, g: govDefaults(), authHist: [], voLog: [], keyGot: false });
+    let held = 0;
+    for (const row of rows) {
+      const o = await openMeta(srv, row);
+      if (!o) continue;
+      if (o.locked != null) { held++; continue; }
+      if (o.p.k === "chan-keys" && o.L !== "x") await absorbChanKeys(srv, o.p);
+      await applyEntry(srv, { id: Number(row.id), at: row.created_at, m: o.p, ver: await verifyRow(srv, row, o.p), ep: o.L, srv: row.server || null, rk: o.rk });
+    }
+    await walkChanPrev(srv);
+    srv.metaHeld = held;
+    if (!srv.keyGot || !held) break;
+  }
+  for (const c of srv.channels.values()) { const x = chanOf(srv.g, c.id) || {}; c.ttl = x.ttl || 0; c.issues = x.issues === true; c.clearTo = srv.g.clears.get(c.id) || 0; }
+}
+
+// meta log (server name, channels, governance), loaded incrementally by row id (like app.js): the whole
+// log, oldest id first, so junk rows can't push the real events out of a window, and a forward-dated
+// created_at can't hide the rows after it. At most 50 pages per call.
 async function refreshMeta(ctx, srv, { force = false, signal } = {}) {
   if (!force && Date.now() - srv.metaAt < 2000) return srv;
+  let fresh = 0;
   for (let page = 0; page < 50; page++) {
     const q = `room=eq.${srv.metaRoom}&${ROW}&id=gt.${srv.metaLastId}&order=id.asc&limit=1000`;
     const rows = await rest(ctx, q, { signal });
     for (const r of rows) {
-      const id = String(r.id);
       if (Number(r.id) > srv.metaLastId) srv.metaLastId = Number(r.id);
-      if (srv.metaSeen.has(id)) continue;
-      srv.metaSeen.add(id);
-      let m;
-      try { m = await unseal(srv.key, srv.metaRoom, r.iv, r.ct); } catch { continue; }
-      await metaRow(srv, r, m);
+      if (!srv.metaRows.has(String(r.id))) { srv.metaRows.set(String(r.id), r); fresh++; }
     }
     if (rows.length < 1000) break;
   }
+  if (fresh || !srv.metaAt) await replayMeta(srv);
   srv.metaAt = Date.now();
   return srv;
 }
@@ -657,64 +1294,77 @@ async function resolve(ctx, args, signal, { channel = true } = {}) {
 }
 
 // ---------- channel events ----------
+// null: junk or not allowed; {locked: true}: sealed with a key I don't have; else the event
 async function decodeRow(srv, ch, row) {
-  let p;
+  let p, L = "plain", cv = 0;
   if (ch.plain) {
     if (row.iv !== PLAIN_IV) return null;
     try { p = plainUnzip(JSON.parse(row.ct)); } catch { return null; }
   } else {
     if (row.iv === PLAIN_IV) return null;
-    try { p = await unseal(srv.key, row.room, row.iv, row.ct); } catch { return null; }
+    const o = await openRow(srv, row.room, row, ch.id);
+    if (!o) return null;
+    if (o.locked != null) return { locked: true };
+    ({ p, L, cv } = o);
   }
   if (!p || typeof p !== "object" || Array.isArray(p)) return null;
-  return { id: String(row.id), at: row.created_at, row, p, kind: p.k || "msg" };
+  if (!rowAllowed(srv, row, L, ch.id, cv)) return null; // protected: not through the gate, or sealed with an old key
+  return { id: String(row.id), at: row.created_at, row, p, kind: p.k || "msg", chId: ch.id };
 }
 
-// The gate every channel row passes (gateEvent in app.js, without the permission part).
-// null: drop it. Else {ok: signed and valid, sec: the server was owned at that row, mm: may delete others'
-// messages}. Not checked here: SEND/REACT/ATTACH/MANAGE_MESSAGES of non-owners, channel overrides, bans
-// and timeouts. mm is only true for the owner.
-async function gateRow(srv, row, p) {
+// The gate every channel row passes (gateEvent in app.js). null: drop it. Else {ok: signed and valid,
+// sec: the server had an owner at that row, mm: may manage messages, lm: may send long messages}.
+// Permissions are judged by the state as of the row. Once a server has an owner, unsigned rows don't count.
+async function gateRow(srv, row, p, chId = null) {
   const ver = await verifyRow(srv, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
-  const sec = !!srv.securedAt && Number(row.id) > srv.securedAt;
-  if (!sec) return { ok: ver.ok, sec: false, mm: false };
-  if (!ver.ok) return (p.k || "msg") === "msg" ? { ok: false, sec: true, mm: false } : null; // shown, marked unverified
-  return { ok: true, sec: true, mm: ver.uid === srv.owner };
+  const a = authAt(srv, Number(row.id)), kind = p.k || "msg";
+  if (!a.secured) return { ok: ver.ok, sec: false, mm: false, lm: false };
+  if (!ver.ok) return null;
+  if (a.bans && a.bans.has(ver.uid)) return null;
+  const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
+  if (chId && !(perms & P.VIEW_CHANNEL)) return null;
+  const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
+    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
+  if ((perms & need) !== need) return null;
+  return { ok: true, sec: true, mm: !!(perms & P.MANAGE_MESSAGES), lm: !!(perms & P.LONG_MESSAGES) };
 }
 // gate a batch, lowest row id first (the lowest id keeps a nonce); drops what fails
 async function gateEvents(srv, events) {
-  for (const ev of [...events].sort((a, b) => Number(a.id) - Number(b.id))) ev.gate = await gateRow(srv, ev.row, ev.p);
+  for (const ev of [...events].sort((a, b) => Number(a.id) - Number(b.id))) ev.gate = await gateRow(srv, ev.row, ev.p, ev.chId);
   return events.filter((ev) => ev.gate);
 }
-const LEGACY_GATE = { ok: false, sec: false, mm: false };
+const LEGACY_GATE = { ok: false, sec: false, mm: false, lm: false };
+// how much text a message (or edit) may carry: LONG_MAX when its signed sender had Send long messages at
+// that row (owned servers), else MAX_LEN. Longer text is cut, like the app does.
+const textLimit = (gate) => (gate && gate.lm ? LONG_MAX : MAX_LEN);
 function toMsg(srv, ch, ev) {
-  const p = ev.p;
+  const p = ev.p, gate = ev.gate || LEGACY_GATE;
   const files = cleanFiles(p.f, ch.plain, srv.id);
-  const t = typeof p.t === "string" ? p.t.slice(0, LONG_MAX) : "";
+  const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
   if (!t.trim() && !files.length) return null;
   const vo = voAt(srv, Number(ev.id));
   const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
-    exp: msgExp(ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true };
+    exp: msgExp(srv, ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true };
   m.exp0 = m.exp; // before "seen" shortened it
-  govMsg(srv, m, ev.gate || LEGACY_GATE);
+  govMsg(srv, m, gate);
   return m;
 }
 // when a message disappears (0: never): its own exp, or its channel's timer as of its row (created_at + ttl),
-// or view-once mode's fallback as of its row (created_at + max)
-function msgExp(ch, ev, vo = null) {
+// or view-once mode's fallback as of its row (created_at + max) (rowExp in app.js)
+function msgExp(srv, ch, ev, vo = null) {
   let x = expField(ev.p.exp);
-  let ttl = 0;
-  for (const e of ch.ttlLog || []) if (e.id < Number(ev.id)) ttl = e.ttl;
+  const ttl = (chanOf(authAt(srv, Number(ev.id)), ch.id) || {}).ttl || 0;
   const at = Date.parse(ev.at);
   if (ttl && at && (!x || at + ttl * 1000 < x)) x = at + ttl * 1000;
   if (vo && at && (!x || at + vo.max * 1000 < x)) x = at + vo.max * 1000;
   return x;
 }
-// view-once: when m goes (0: not decided yet), from who saw it when (by: uid -> ms)
-function voDue(srv, m, by) {
-  const gr = m.vo.grace * 1000, need = [];
-  for (const [u, r] of srv.roster) if (!r.left && u !== m.s && !(r.joinedId > Number(m.id))) need.push(u);
+// view-once: when m goes (0: not decided yet), from who saw it when (by: uid -> ms). Who has to see it
+// (voNeed in app.js): the roster, not left, banned or replaced, joined before it, can see the channel, not the sender
+function voDue(srv, ch, m, by) {
+  const g = srv.g, gr = m.vo.grace * 1000, need = [];
+  for (const [u, r] of g.roster) if (!r.left && !g.bans.has(u) && !g.moved.has(u) && u !== m.s && !(r.joinedId > Number(m.id)) && (permsIn(g, u, ch.id) & P.VIEW_CHANNEL)) need.push(u);
   let all = need.length ? 0 : null;
   for (const u of need) { const at = by.get(u); if (!at) { all = null; break; } if (at > all) all = at; }
   let due = all ? all + gr : 0;
@@ -770,7 +1420,7 @@ function applyFx(msg, f) {
 // may this MCP server edit / delete m? (what the app will accept from its next, signed, edit)
 function ownMsg(srv, m) {
   if (m.v) return m.s === srv.me;
-  if (srv.securedAt) return false; // owned server: unsigned messages can't be edited by anyone anymore
+  if (srv.g.secured) return false; // owned server: unsigned messages can't be edited by anyone anymore
   return m.s === srv.me || m.s === srv.lme || m.ls === srv.lme;
 }
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
@@ -826,7 +1476,7 @@ export function buildChannel(srv, ch, events) {
     const m = msgs[i];
     if (!m.vo) continue;
     m.seenBy = seenBy.get(m.id) || new Map();
-    const due = voDue(srv, m, m.seenBy);
+    const due = voDue(srv, ch, m, m.seenBy);
     if (due && (!m.exp || due < m.exp)) m.exp = due;
     if (expired(m.exp)) { msgs.splice(i, 1); byId.delete(m.id); }
   }
@@ -854,7 +1504,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.exp) o.disappears_at = new Date(m.exp).toISOString(); // a disappearing message: gone for everyone then
   if (m.vo) { // view-once mode: gone once seen; who has seen it (besides the sender)
     o.view_once = true;
-    o.seen_by = [...(m.seenBy || new Map()).keys()].filter((u) => u !== m.s).map((u) => (u === srv.me ? "you" : (srv.roster.get(u) || {}).name || "#" + u.slice(0, 6)));
+    o.seen_by = [...(m.seenBy || new Map()).keys()].filter((u) => u !== m.s).map((u) => (u === srv.me ? "you" : (srv.g.roster.get(u) || {}).name || "#" + u.slice(0, 6)));
   }
   if (m.edited) o.edited = true;
   if (m.gt) o.greentext = true; // the sender has greentext on: their lines starting with ">" are 4chan-style greentext, not quotes
@@ -867,7 +1517,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
 // newest rows backwards until enough messages (older than `before`) are in, or maxRows
 async function loadHistory(ctx, srv, ch, { before = null, need = 30, maxRows = 3000, signal } = {}) {
   const rows = new Map(), events = new Map();
-  let oldest = null, more = false, latest = null, pageSize = Math.min(1000, Math.max(200, need * 4)), counted = 0;
+  let oldest = null, more = false, latest = null, pageSize = Math.min(1000, Math.max(200, need * 4)), counted = 0, lockedRows = 0;
   while (rows.size < maxRows) {
     let q = `room=eq.${ch.room}&${ROW}&order=created_at.desc,id.desc&limit=${pageSize}`;
     if (oldest) q += `&created_at=lte.${ts(oldest)}`;
@@ -881,6 +1531,7 @@ async function loadHistory(ctx, srv, ch, { before = null, need = 30, maxRows = 3
       if (!latest || r.created_at > latest) latest = r.created_at;
       const ev = await decodeRow(srv, ch, r);
       if (!ev) continue;
+      if (ev.locked) { lockedRows++; continue; }
       events.set(id, ev);
       if (ev.kind === "msg" && (!before || ev.at < before)) counted++;
     }
@@ -889,14 +1540,20 @@ async function loadHistory(ctx, srv, ch, { before = null, need = 30, maxRows = 3
     pageSize = 1000;
   }
   const list = (await gateEvents(srv, [...events.values()])).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(a.id) - Number(b.id)));
-  return { events: list, more, latest };
+  return { events: list, more, latest, lockedRows };
 }
 
 async function fetchMessage(ctx, srv, ch, id, signal) {
   if (!/^\d+$/.test(String(id ?? "").trim())) fail(`"${id}" is not a message id. Ids are numbers, as returned by hive_read.`);
   const rows = await rest(ctx, `id=eq.${String(id).trim()}&room=eq.${ch.room}&${ROW}`, { signal });
   const ev = rows[0] && (await decodeRow(srv, ch, rows[0]));
-  if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p))) fail(`No message ${id} in #${ch.name}.`);
+  if (ev && ev.locked) fail(`Message ${id} in #${ch.name} is sealed with a key this MCP server doesn't have (a newer server key, or the private channel's own key).`);
+  if (!ev || ev.kind !== "msg") fail(`No message ${id} in #${ch.name}.`);
+  if (!(ev.gate = await gateRow(srv, ev.row, ev.p, ch.id))) {
+    const v = await verifyRow(srv, ev.row, ev.p);
+    if (!v.ok && v.why === "unsigned" && authAt(srv, Number(ev.id)).secured) fail(`Message ${id} in #${ch.name} isn't signed (an old version of Hive or of this MCP server sent it), so it doesn't count in this owned server.`);
+    fail(`No message ${id} in #${ch.name} (or its sender wasn't allowed to post it, so the app doesn't show it).`);
+  }
   const m = toMsg(srv, ch, ev);
   if (!m) fail(`Message ${id} in #${ch.name} is empty.`);
   if (expired(m.exp)) fail(`Message ${id} in #${ch.name} has disappeared (it was a disappearing message).`);
@@ -905,29 +1562,182 @@ async function fetchMessage(ctx, srv, ch, id, signal) {
 }
 function checkOwn(srv, m, what) {
   if (ownMsg(srv, m)) return;
-  if (!m.v && srv.securedAt && (m.s === srv.lme || m.ls === srv.lme || m.s === srv.me))
+  if (!m.v && srv.g.secured && (m.s === srv.lme || m.ls === srv.lme || m.s === srv.me))
     fail(`Message ${m.id} was sent before this MCP server signed its messages. The server has an owner now, so unsigned messages can't be ${what} anymore.`);
   fail(`Message ${m.id} was sent by ${m.n}, not by you; only your own messages can be ${what}.`);
 }
 
+// ---------- posting ----------
+// setup-servers.sql's functions (and setup-disappearing.sql's hive_post2). Errors keep the database's
+// message, code and hint; a function that isn't there has code "missing".
+class RpcError extends UserError { constructor(msg, code, hint) { super(msg); this.code = code; this.hint = hint; } }
+async function rpc(ctx, fn, args, signal) {
+  let r;
+  const t0 = Date.now();
+  try {
+    r = await fetch(`${ctx.sb.url}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: ctx.sb.key, "Content-Type": "application/json" }, body: JSON.stringify(args), signal: withTimeout(signal) });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    fail(`Couldn't reach the Hive database (${e.name === "TimeoutError" ? "timeout" : e.cause?.code || e.message}).`);
+  }
+  const text = await r.text().catch(() => "");
+  let data = null;
+  try { data = JSON.parse(text); } catch {}
+  if (!r.ok) {
+    const missing = (data && (data.code === "PGRST202" || data.code === "42883")) || /could not find the function/i.test(text);
+    if (missing) throw new RpcError(`This Hive's database doesn't have ${fn}() (setup-servers.sql${fn === "hive_post2" ? " / setup-disappearing.sql" : ""} isn't run).`, "missing", "");
+    throw new RpcError((data && data.message) || `HTTP ${r.status}`, data && data.code, (data && data.hint) || "");
+  }
+  noteDateHeader(r, t0);
+  return data;
+}
+const isStale = (e) => !!e && (e.hint === "hive-stale" || /key changed/i.test(e.message || ""));
+let hivePost2 = null; // does the database have hive_post2 (setup-disappearing.sql)? null: not known yet
+
+// one row into the database: straight in for a legacy server, through hive_post with the current write token
+// once it is protected (postRow in app.js). token: a knock or lobby token instead. exp: a disappearing row's
+// expiry (expires_at; hive_post2 for protected servers). Returns the row (+ dbExpiry: whether it got one).
+async function sendRow(ctx, srv, room, iv, ct, exp, signal, token = null) {
+  if (!gated(srv) && !token) {
+    const row = { server: srv.id, room, iv, ct };
+    // without setup-disappearing.sql (or when the database refuses the time) it goes without: apps still hide it on time
+    if (exp && expiresColumn !== false) {
+      try {
+        const rows = await rest(ctx, null, { body: { ...row, expires_at: new Date(exp).toISOString() }, signal });
+        expiresColumn = true;
+        return { ...(Array.isArray(rows) ? rows[0] : rows), dbExpiry: true };
+      } catch (e) {
+        if (signal?.aborted || !(e instanceof UserError) || !/expires_at|permission denied|PGRST204|42703|hive-expiry/i.test(e.message)) throw e;
+        if (!/hive-expiry/i.test(e.message)) { expiresColumn = false; log("the database has no expires_at (setup-disappearing.sql not run): disappearing messages are only hidden, not deleted"); }
+      }
+    }
+    const rows = await rest(ctx, null, { body: row, signal });
+    return { ...(Array.isArray(rows) ? rows[0] : rows), dbExpiry: false };
+  }
+  const args = { p_server: srv.pid, p_room: room, p_iv: iv, p_ct: ct, p_token: token || await writeToken(srv, curEpoch(srv)) };
+  const t0 = Date.now();
+  let r = null, dbExpiry = false;
+  if (exp && hivePost2 !== false) {
+    try { r = await rpc(ctx, "hive_post2", { ...args, p_expires_at: new Date(exp).toISOString() }, signal); hivePost2 = true; dbExpiry = true; }
+    catch (e) {
+      if (e.code === "missing") { hivePost2 = false; log("the database has no hive_post2 (setup-disappearing.sql not run): disappearing messages are only hidden, not deleted"); }
+      else if (e.hint !== "hive-expiry") throw e;
+    }
+  }
+  if (!r) r = await rpc(ctx, "hive_post", args, signal);
+  const row = { id: Number(r.id), server: srv.pid, room, iv, ct, created_at: r.created_at, dbExpiry };
+  noteClock(row, t0);
+  return row;
+}
+// one event's {iv, ct}: plain JSON ("plain"), sealed with kx ("x", key events), with a private channel's own
+// key ({c: channel id}, when it has one) or with the current server key version (rowFor / sealRow in app.js).
+// A message or edit too long for one row is compressed (long messages).
+async function rowFor(srv, room, obj, layer) {
+  const make = async (zip) => {
+    if (layer === "plain") {
+      const t = zip && typeof obj.t === "string" ? { z: b64u(deflateRawSync(enc.encode(obj.t))) } : obj.t;
+      return { iv: PLAIN_IV, ct: JSON.stringify({ ...obj, t }) };
+    }
+    if (layer === "x") { const r = await seal(srv.kx, room, obj); return { iv: "x:" + r.iv, ct: r.ct }; }
+    const cl = layer && layer.c ? chanLayer(srv, layer.c) : null;
+    if (cl) {
+      const key = await ckKey(srv, cl.c, cl.kid);
+      if (!key) fail("This private channel has its own key, and nobody has shared it with this MCP server (it only gets it while it may see the channel and someone who has the key is online in the app).");
+      const r = await seal(key, room, obj, zip);
+      return { iv: "c" + cl.v + ":" + r.iv, ct: r.ct };
+    }
+    const e = curEpoch(srv), key = await epochKey(srv, e);
+    if (!key) fail(accessWhy(srv) || "This MCP server doesn't have this server's current key.");
+    const r = await seal(key, room, obj, zip);
+    return { iv: (e ? "e" + e + ":" : "") + r.iv, ct: r.ct };
+  };
+  let r = await make(false);
+  if (r.ct.length > CT_MAX && layer !== "x" && room !== srv.metaRoom && ["msg", "edit"].includes(obj.k || "msg")) r = await make(true);
+  if (r.ct.length > CT_MAX) fail("That is too long to store in one Hive row, even compressed. Send a shorter text.");
+  return r;
+}
+// seal + post one signed event, again with the newest key when the database says the key changed (sendSealed)
+async function postEvent(ctx, srv, room, signed, layer, signal) {
+  const exp = layer !== "x" && Number.isFinite(signed.exp) ? signed.exp : null;
+  for (let i = 0; ; i++) {
+    const { iv, ct } = await rowFor(srv, room, signed, layer);
+    try { return await sendRow(ctx, srv, room, iv, ct, exp, signal); }
+    catch (e) {
+      if (signal?.aborted || !isStale(e)) throw e;
+      // the key changed: catch up (the new key, if it's for me) and try again
+      if (i >= 3) fail(`The database refused it: the key of "${label(srv)}" changed and this MCP server doesn't have the new one.`);
+      await sleep(700 * (i + 1), signal);
+      await refreshMeta(ctx, srv, { force: true, signal });
+      const why = accessWhy(srv);
+      if (why) { await knock(ctx, srv, signal); fail(why); }
+    }
+  }
+}
+
+// may this MCP server post in this server at all? null, or why not (kicked, banned, no current key)
+function accessWhy(srv) {
+  const g = srv.g, r = g.roster.get(srv.me);
+  if (g.deleted) return `The owner deleted "${label(srv)}".`;
+  if (g.secured && g.bans.has(srv.me)) return `This MCP server was banned from "${label(srv)}".`;
+  if (g.secured && r && r.left && r.kicked) return `This MCP server was kicked from "${label(srv)}". To come back it needs to be let in again: ${g.prot ? "a new invite link (…#i.…)" : "the invite link"}, added with hive_add_server.`;
+  if (locked(srv)) return inRoster(srv)
+    ? `The key of the protected server "${label(srv)}" changed (version ${g.epoch}) and nobody has shared the new one with this MCP server yet. It asked for it (a knock in the server); any member's Hive that is open shares it automatically. Try again later.`
+    : `This MCP server doesn't have the current key of the protected server "${label(srv)}" (it was removed, or came in with an old link). Ask for an invite link (…#i.…) and add it with hive_add_server.`;
+  return null;
+}
+async function mayWrite(ctx, srv, signal) {
+  const why = accessWhy(srv);
+  if (!why) return;
+  await knock(ctx, srv, signal);
+  fail(why);
+}
+// what I may do in channel ch (Send / React / Attach ...), now, else a clear error (the app would drop it)
+function needPerm(srv, ch, perm, what) {
+  if (!srv.g.secured || iCan(srv, perm, ch.id)) return;
+  const c = chanOf(srv.g, ch.id) || {};
+  if (!iCan(srv, P.VIEW_CHANNEL, ch.id)) fail(`This MCP server can't see #${ch.name} in "${label(srv)}" (no View channel there), so the app would drop what it posts.`);
+  const to = srv.g.timeouts.get(srv.me);
+  if (to && to.until > nowSrv()) fail(`This MCP server is timed out in "${label(srv)}" until ${new Date(to.until).toISOString()}.`);
+  fail(`This MCP server lacks permission to ${what} in #${ch.name} of "${label(srv)}"${perm === P.SEND && c.ann ? " (an announcement channel)" : ""}: the app would ignore it. Someone with Manage roles can give its identity (my_id in hive_list_servers) a role that has it.`);
+}
+
+// a protected server whose key I don't have, while I'm in its roster: ask in the knock room (knockMaybe in
+// app.js); any member's app that is online wraps the current key to me. At most every 10 minutes per version.
+async function knock(ctx, srv, signal) {
+  if (!locked(srv) || !inRoster(srv) || srv.g.bans.has(srv.me) || !srv.who.ek) return false;
+  if (srv.knockE === srv.g.epoch && Date.now() - srv.knockAt < 600000) return false;
+  srv.knockE = srv.g.epoch; srv.knockAt = Date.now();
+  try {
+    const body = await signEvent(srv.lobCtx, srv.knockRoom, { k: "knock", ek: srv.who.ek, n: ctx.name }, srv.who);
+    const { iv, ct } = await seal(srv.kx, srv.knockRoom, body);
+    await sendRow(ctx, srv, srv.knockRoom, "x:" + iv, ct, null, signal, srv.knockToken);
+    log("asked for the new key of a protected server (knock)");
+    return true;
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    srv.knockAt = 0;
+    log("couldn't knock:", (e && e.message) || e);
+    return false;
+  }
+}
+
 // a signed, sealed settings event (sendMeta in app.js)
 async function insertMeta(ctx, srv, obj, signal) {
-  const payload = await signEvent(srv, srv.metaRoom, { ...obj, by: srv.lme, n: ctx.name }, srv.who);
-  const { iv, ct } = await seal(srv.key, srv.metaRoom, payload);
-  const rows = await rest(ctx, null, { body: { server: srv.id, room: srv.metaRoom, iv, ct }, signal });
-  return Array.isArray(rows) ? rows[0] : rows;
+  const signed = await signEvent(srv, srv.metaRoom, { ...obj, by: srv.lme, n: ctx.name }, srv.who);
+  return postEvent(ctx, srv, srv.metaRoom, signed, KEY_KINDS.has(obj.k) ? "x" : null, signal);
 }
-// Before speaking in a server: join its roster as a bot (signed {k:"member", name, bot: true}), or update
-// the entry when the name changed. At most one try a minute per change, like rosterSync in app.js.
+// Join the server's roster as a bot (signed {k:"member", name, bot: true, ek}), or update the entry when the
+// name or the ECDH key changed. ek is what protected servers wrap their keys to: without it in the roster,
+// a key change leaves this MCP server out. At most one try a minute per change, like rosterSync in app.js.
 async function ensureMember(ctx, srv, signal) {
-  const r = srv.roster.get(srv.me);
-  const k = !r || r.left ? "member" : r.name !== ctx.name || !r.bot ? "profile" : null;
+  const r = srv.g.roster.get(srv.me), ek = srv.who.ek;
+  const k = !r || r.left ? "member" : r.name !== ctx.name || !r.bot || (ek && r.ek !== ek) ? "profile" : null;
   if (!k) return;
-  const key = k + "|" + ctx.name;
+  const key = k + "|" + ctx.name + "|" + ek;
   if (srv.rosterTry && srv.rosterTry.key === key && Date.now() - srv.rosterTry.at < 60000) return;
   srv.rosterTry = { key, at: Date.now() };
   try {
-    await insertMeta(ctx, srv, { k, name: ctx.name, bot: true }, signal);
+    await insertMeta(ctx, srv, { k, name: ctx.name, bot: true, ...(ek ? { ek } : {}) }, signal);
     await refreshMeta(ctx, srv, { force: true, signal });
   } catch (e) {
     if (signal?.aborted) throw e;
@@ -936,38 +1746,92 @@ async function ensureMember(ctx, srv, signal) {
 }
 
 async function insert(ctx, srv, ch, payload, signal) {
-  if (srv.deleted) fail(`The owner deleted "${label(srv)}".`);
+  await mayWrite(ctx, srv, signal);
   await ensureMember(ctx, srv, signal);
   const body = { ...payload, n: ctx.name };
   if ((body.k || "msg") === "msg") body.es = "native";
   // ch only: the server's name must not appear in public plaintext
   if (ch.plain && (body.k || "msg") === "msg") body.ch = ch.name;
   const signed = await signEvent(srv, ch.room, body, srv.who);
-  // too long for one row (long messages): compressed like app.js's rowFor; plain: only the text, after signing
-  const make = async (zip) => {
-    if (!ch.plain) return seal(srv.key, ch.room, signed, zip);
-    const t = zip && typeof signed.t === "string" ? { z: b64u(deflateRawSync(enc.encode(signed.t))) } : signed.t;
-    return { iv: PLAIN_IV, ct: JSON.stringify({ ...signed, t }) };
-  };
-  let { iv, ct } = await make(false);
-  if (ct.length > CT_MAX && ["msg", "edit"].includes(body.k || "msg")) ({ iv, ct } = await make(true));
-  if (ct.length > CT_MAX) fail("That is too long to store in one Hive row, even compressed. Send a shorter text.");
-  const row = { server: srv.id, room: ch.room, iv, ct };
-  // a disappearing event: expires_at too, so hive_sweep() deletes the row (setup-disappearing.sql). Without
-  // that SQL (or when the database refuses the time) it goes without: apps still hide it on time.
-  let dbExpiry = false;
-  if (signed.exp && expiresColumn !== false) {
+  return postEvent(ctx, srv, ch.room, signed, ch.plain ? "plain" : { c: ch.id }, signal);
+}
+
+// ---------- joining a protected server with an invite (joinInvite / startJoin / joinRow in app.js) ----------
+// The invite <page>#i.<I> doesn't contain the server key. Opening it (hive_invite_open, counts a use) gives
+// the server's pid and the invite's lobby; this MCP server posts a signed join request {k:"join", inv, ek,
+// name} there, and any member's app that is online checks the invite and lets it in: a key event wrapping
+// the current key to its ek, and {k:"grant", u, epk, w} in the lobby carrying the server secret. Until then
+// the join waits in the config file ("pendingJoins": [{pid, g, inv, n, at}]); hive_list_servers and
+// hive_add_server look again.
+const pendingJoins = (conf) => (Array.isArray(conf.pendingJoins) ? conf.pendingJoins : []).filter((j) => j && HEX64.test(j.pid || "") && B64K.test(j.g || "") && HEX64.test(j.inv || ""));
+function savePending(path, fn) {
+  const conf = readJsonFile(path) || {};
+  writeConfig(path, { ...conf, pendingJoins: fn(pendingJoins(conf)).slice(-20) });
+}
+// one look at the lobby (and the join request, if it isn't there yet); polls until waitMs is over.
+// {secret} once let in, else {pending: true}
+async function pollJoin(ctx, j, waitMs, signal) {
+  const lob = await lobbyKeys(unb64u(j.g)), who = await myIdentity();
+  const deadline = Date.now() + waitMs;
+  let sent = false;
+  for (;;) {
+    const rows = await rest(ctx, `room=eq.${lob.room}&server=eq.${j.pid}&${ROW}&order=id.asc&limit=1000`, { signal });
+    for (const row of rows) {
+      let p;
+      try { p = await unseal(lob.key, row.room, row.iv, row.ct); } catch { continue; }
+      if (!p || typeof p !== "object") continue;
+      if (p.k === "join" && p.s === who.uid && p.inv === j.inv) { sent = true; continue; }
+      if (p.k !== "grant" || p.u !== who.uid || !Array.isArray(p.w)) continue;
+      for (const w of p.w) {
+        if (!w || w.u !== who.uid) continue;
+        const x = await unwrapFrom(who, j.pid, p.epk, w);
+        const secret = x && typeof x.s === "string" ? secretFrom(x.s) : null;
+        if (secret && (await deriveServer(secret)).pid === j.pid) return { secret }; // only the real server's secret
+      }
+    }
+    if (!sent) {
+      const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: who.ek, name: ctx.name }, who);
+      const { iv, ct } = await seal(lob.key, lob.room, body);
+      try { await rpc(ctx, "hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token }, signal); sent = true; }
+      catch (e) {
+        if (signal?.aborted) throw e;
+        if (isStale(e)) return { gone: "The invite expired or was revoked before the join request went out. Ask for a new one." };
+        throw e;
+      }
+      continue; // look once more right away (someone may answer fast)
+    }
+    if (Date.now() + POLL_MS > deadline) return { pending: true };
+    await sleep(POLL_MS, signal);
+  }
+}
+// let in: the secret goes to the config, the pending join goes, and the roster entry (with the ECDH key)
+// goes out right away, so the next key change includes this MCP server
+async function finishJoin(ctx, j, secret, signal) {
+  const { path, conf } = readConfig();
+  const list = Array.isArray(conf.servers) ? conf.servers : [];
+  if (!serverEntries(conf).secrets.includes(secret)) writeConfig(path, { ...(conf.name ? {} : { name: ctx.name }), ...conf, servers: [...list, secret] });
+  savePending(path, (l) => l.filter((x) => x.pid !== j.pid));
+  log("joined a protected server; saved to", path);
+  const srv = await refreshMeta(ctx, await serverState(ctx, secret), { force: true, signal });
+  srv.rosterTry = null; // let in (again): the roster entry goes out now, even right after an earlier try
+  if (!locked(srv)) await ensureMember(ctx, srv, signal);
+  return srv;
+}
+// the pending joins of the config: one look each; returns what changed
+async function checkPending(ctx, signal) {
+  const out = { joined: [], waiting: [] };
+  for (const j of pendingJoins(ctx.conf)) {
     try {
-      const rows = await rest(ctx, null, { body: { ...row, expires_at: new Date(signed.exp).toISOString() }, signal });
-      expiresColumn = true;
-      return { ...(Array.isArray(rows) ? rows[0] : rows), dbExpiry: true };
+      const r = await pollJoin(ctx, j, 0, signal);
+      if (r.secret) { const srv = await finishJoin(ctx, j, r.secret, signal); out.joined.push(label(srv)); }
+      else if (r.gone) { savePending(ctx.path, (l) => l.filter((x) => x.pid !== j.pid)); out.waiting.push({ server: j.n, gone: r.gone }); }
+      else out.waiting.push({ server: j.n, since: new Date(j.at).toISOString() });
     } catch (e) {
-      if (signal?.aborted || !(e instanceof UserError) || !/expires_at|permission denied|PGRST204|42703|hive-expiry/i.test(e.message)) throw e;
-      if (!/hive-expiry/i.test(e.message)) { expiresColumn = false; log("the database has no expires_at (setup-disappearing.sql not run): disappearing messages are only hidden, not deleted"); }
+      if (signal?.aborted) throw e;
+      out.waiting.push({ server: j.n, since: new Date(j.at).toISOString(), error: (e && e.message) || String(e) });
     }
   }
-  const rows = await rest(ctx, null, { body: row, signal });
-  return { ...(Array.isArray(rows) ? rows[0] : rows), dbExpiry };
+  return out;
 }
 // exp for an event about message m (react/edit/delete): the same as m's, never later
 const sameExp = (m) => (m.exp ? { exp: m.exp } : {});
@@ -984,7 +1848,7 @@ async function timeArg(ctx, srv, ch, v, what, signal) {
   if (v == null || v === "") return null;
   const s = String(v).trim();
   if (/^\d+$/.test(s)) {
-    const q = ch ? `id=eq.${s}&room=eq.${ch.room}&select=created_at` : `id=eq.${s}&server=eq.${srv.id}&select=created_at`;
+    const q = ch ? `id=eq.${s}&room=eq.${ch.room}&select=created_at` : `id=eq.${s}&server=in.(${srv.id},${srv.pid})&select=created_at`;
     const rows = await rest(ctx, q, { signal });
     if (!rows.length) fail(`${what}: no message ${s}${ch ? " in #" + ch.name : ""}.`);
     return rows[0].created_at;
@@ -998,25 +1862,112 @@ const sleep = (ms, signal) => new Promise((ok, no) => {
   signal?.addEventListener("abort", () => { clearTimeout(t); no(new Error("cancelled")); }, { once: true });
 });
 
+// what hive_list_servers says about a server besides its name and channels
+function serverFlags(s) {
+  const g = s.g, o = {};
+  if (g.deleted) o.deleted = true;
+  if (g.prot) {
+    o.protected = true;
+    o.key_version = g.epoch;
+    const why = accessWhy(s);
+    if (why) o.cannot_post = why;
+    else if (!(inRoster(s) && (g.roster.get(s.me) || {}).ek === s.who.ek)) o.note = "Not in the roster with its ECDH key yet: the next key change would leave this MCP server out. Its first post (or hive_add_server with the link again) fixes that.";
+  } else if (g.secured) { const why = accessWhy(s); if (why) o.cannot_post = why; }
+  return o;
+}
+function channelFlags(srv, c) {
+  const o = {};
+  if (c.issues) o.issues = true; // issue mode (hive_issues / hive_issue_set / hive_issue_archive)
+  const cl = !c.plain && chanLayer(srv, c.id);
+  if (cl) { o.private = true; if (!ckHave(srv, c.id, cl.kid)) o.no_key = "A private channel with its own key, not shared with this MCP server: it can't read new messages there or post."; }
+  if (srv.g.secured && !iCan(srv, P.VIEW_CHANNEL, c.id)) o.hidden = "This MCP server may not see this channel.";
+  return o;
+}
+
+// ---------- issue tracking (the app's issue mode, branch "issues") ----------
+// A channel with {k:"channel-settings", id, issues: true} treats its messages as issues. Status: signed
+// {k:"issue", ref: message row id, st: "open"|"doing"|"done"|"wontfix"|null} in the channel's room, the
+// latest (by row id) that passes the gate wins; null clears it. Archive: signed {k:"issue-archive", ids:
+// [message row ids, at most 200], un?: true} in the channel's room hides (un: shows again) those issues.
+// Kept apart from buildChannel / hive_read on purpose (hive_read may show issue fields of its own).
+const ISSUE_ST = ["open", "doing", "done", "wontfix"];
+const ROW_ID_RE = /^\d{1,18}$/;
+function issueState(srv, events) {
+  const st = new Map(), archived = new Set();
+  for (const ev of [...events].sort((a, b) => Number(a.id) - Number(b.id))) {
+    const p = ev.p;
+    if (!ev.gate || !ev.gate.ok) continue; // signed only
+    if (ev.kind === "issue") {
+      const ref = String(p.ref ?? "");
+      if (!ROW_ID_RE.test(ref) || Number(ref) >= Number(ev.id) || !(p.st === null || ISSUE_ST.includes(p.st))) continue;
+      st.set(ref, { st: p.st, by: clean(p.n, 30) || "someone", by_id: String(p.s || ""), at: ev.at });
+    } else if (ev.kind === "issue-archive" && Array.isArray(p.ids)) {
+      for (const x of p.ids.slice(0, 200)) { const id = String(x); if (!ROW_ID_RE.test(id) || Number(id) >= Number(ev.id)) continue; if (p.un === true) archived.delete(id); else archived.add(id); }
+    }
+  }
+  return { st, archived };
+}
+async function issueChannel(ctx, a, signal) {
+  const { srv, ch } = await resolve(ctx, a, signal);
+  const h = await loadHistory(ctx, srv, ch, { need: 3000, maxRows: 5000, signal });
+  const b = buildChannel(srv, ch, h.events);
+  return { srv, ch, h, b, is: issueState(srv, h.events) };
+}
+const issueNote = (srv, ch) => (ch.issues ? {} : { note: `Issue mode is off in #${ch.name}: the app shows issue statuses once someone with Manage channels turns it on in the channel's settings.` });
+
+async function joinInviteTool(ctx, I, waitMs, signal) {
+  const ik = await inviteKeys(unb64u(I));
+  let j = pendingJoins(ctx.conf).find((x) => x.inv === ik.id); // opening an invite counts a use: not again while it waits
+  if (!j) {
+    let res, b;
+    try { res = await rpc(ctx, "hive_invite_open", { p_token: ik.open }, signal); }
+    catch (e) { if (signal?.aborted) throw e; fail(e.code === "missing" ? "This Hive's database isn't set up for invites (setup-servers.sql)." : "Can't join: " + e.message); }
+    try { b = await unseal(ik.key, "hive/invite/" + ik.id, res.iv, res.ct); } catch { fail("This invite is damaged."); }
+    if (!b || typeof b !== "object" || b.pid !== res.server || !HEX64.test(b.pid || "") || !B64K.test(b.g || "")) fail("This invite is damaged.");
+    for (const sec of ctx.secrets) { // already in it?
+      const s = await refreshMeta(ctx, await serverState(ctx, sec), { force: true, signal });
+      if (s.pid === b.pid && !accessWhy(s)) {
+        if (s.g.prot) await ensureMember(ctx, s, signal);
+        return { added: false, already_configured: true, server: label(s), id: shortId(s), channels: s.chOrder.map((id) => "#" + s.channels.get(id).name), ...serverFlags(s) };
+      }
+    }
+    j = { pid: b.pid, g: b.g, inv: ik.id, n: clean(b.n, 60) || "Server", at: Date.now() };
+    savePending(ctx.path, (l) => [...l.filter((x) => x.pid !== j.pid), j]);
+  }
+  const r = await pollJoin(ctx, j, waitMs, signal);
+  if (r.gone) { savePending(ctx.path, (l) => l.filter((x) => x.pid !== j.pid)); fail(r.gone); }
+  if (r.pending) return { added: false, pending: true, server: j.n, note: `Asked to join "${j.n}". Nobody has let this MCP server in yet: any member's Hive that is open does it automatically (unless the server approves joins by hand). The request is kept in the config; hive_list_servers looks again.` };
+  const srv = await finishJoin(ctx, j, r.secret, signal);
+  return { added: true, server: label(srv), id: shortId(srv), channels: srv.chOrder.map((id) => "#" + srv.channels.get(id).name), config: ctx.path, ...serverFlags(srv) };
+}
+
 // ---------- tools ----------
 const SERVER = { type: "string", description: "Server name (case-insensitive) or id from hive_list_servers. May be omitted when only one server is configured." };
 const CHANNEL = { type: "string", description: "Channel name with or without '#', e.g. \"general\" or \"#general\" (case-insensitive), or its id from hive_list_channels." };
 const MSG_ID = { type: "string", description: "Message id (a number, as returned by hive_read / hive_wait_for_messages)." };
 const RO = { readOnlyHint: true, openWorldHint: true };
+// hive_read / hive_search / hive_wait_for_messages: reading in a view-once server posts a small signed "seen"
+// row (that is what makes view-once messages disappear), and hive_list_servers finishes pending joins (a
+// roster entry): not read-only, but nothing they write changes or removes anyone's content
+const READS = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 
 const TOOLS = [
   {
     name: "hive_list_servers", title: "List Hive servers",
-    description: "List the Hive chat servers this MCP server can access (from its config file), with their channels. Start here to learn the server and channel names to use in the other hive_* tools.",
-    inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: RO,
+    description: "List the Hive chat servers this MCP server can access (from its config file), with their channels, whether they are protected and whether this MCP server has their current key. Start here to learn the server and channel names to use in the other hive_* tools. It also looks whether pending joins (protected servers joined with an invite link) were let in; one that was is added to the config and gets this MCP server's roster entry.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false }, annotations: READS,
     async run(ctx, a, { signal }) {
+      const pend = pendingJoins(ctx.conf).length ? await checkPending(ctx, signal) : null;
+      if (pend && pend.joined.length) ctx = context();
       const list = ctx.secrets.length ? await allServers(ctx, signal) : [];
       const out = {
         ...(ctx.resetNotice ? { reset: resetText(ctx.resetNotice, ctx.path) } : {}),
         posting_as: ctx.name,
         ...(list.length ? { my_id: list[0].me } : {}),
-        servers: list.map((s) => ({ name: label(s), id: shortId(s), owned: !!s.securedAt, ...(s.deleted ? { deleted: true } : {}), channels: s.chOrder.map((id) => "#" + s.channels.get(id).name) })),
+        servers: list.map((s) => ({ name: label(s), id: shortId(s), owned: !!s.g.secured, ...serverFlags(s), channels: s.chOrder.map((id) => "#" + s.channels.get(id).name) })),
       };
+      if (pend && pend.joined.length) out.joined = pend.joined.map((n) => `Let in: "${n}" (added to the config).`);
+      if (pend && pend.waiting.length) out.pending_joins = pend.waiting;
       if (!list.length) out.note = `No servers configured. Use hive_add_server with an invite link, or edit ${ctx.path}.`;
       if (ctx.bad.length) out.warning = `Config entries ${ctx.bad.join(", ")} under "servers" are not valid invite links and were skipped.`;
       for (const s of out.servers) if (!s.channels.length) s.note = "No channels found. A brand-new or wrong invite link looks like this.";
@@ -1032,13 +1983,13 @@ const TOOLS = [
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       return {
         server: label(srv),
-        channels: srv.chOrder.map((id) => { const c = srv.channels.get(id); return { name: "#" + c.name, id: c.id, encrypted: !c.plain, ...(c.topic ? { topic: c.topic } : {}) }; }),
+        channels: srv.chOrder.map((id) => { const c = srv.channels.get(id); return { name: "#" + c.name, id: c.id, encrypted: !c.plain, ...(c.topic ? { topic: c.topic } : {}), ...channelFlags(srv, c) }; }),
       };
     },
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1048,7 +1999,7 @@ const TOOLS = [
       },
       required: ["channel"], additionalProperties: false,
     },
-    annotations: RO,
+    annotations: READS,
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       const limit = intArg(a.limit, 30, 1, 200);
@@ -1060,16 +2011,17 @@ const TOOLS = [
       if (!before && h.latest) srv.cursors.set(ch.room, h.latest);
       await markSeen(ctx, srv, ch, shown, signal); // view-once: reading it is seeing it
       return {
-        server: label(srv), channel: "#" + ch.name, encrypted: !ch.plain, owned: !!srv.securedAt, ...(ch.topic ? { topic: ch.topic } : {}),
+        server: label(srv), channel: "#" + ch.name, encrypted: !ch.plain, owned: !!srv.g.secured, ...(ch.topic ? { topic: ch.topic } : {}),
         messages: shown.map((m) => fmtMsg(srv, m, b)),
         has_older: visible.length > limit || (h.more && !(ch.clearTo && h.events.some((e) => Number(e.id) <= ch.clearTo))), // a cleared channel: nothing before the cut
         ...(shown.length ? { oldest_id: shown[0].id } : {}),
+        ...(h.lockedRows ? { unreadable_rows: `${h.lockedRows} row(s) are sealed with a key this MCP server doesn't have (a server key version from before it was let in that nobody shared, a newer one it wasn't given, or a private channel's own key).` } : {}),
       };
     },
   },
   {
     name: "hive_send", title: "Send message",
-    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (otherwise Hive cuts it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
+    description: "Post a message in a Hive channel, as the name from the config (default \"Claude\"). Text up to 2000 characters, or up to 10000 if this identity has a role with Send long messages in that server (a longer text without it is refused, since every app would cut it to 2000); Hive renders **bold**, *italic*, `code`, ```code blocks```, > quotes, ||spoilers|| and @name mentions. Optionally reply to a message by id. Optionally make it a disappearing message (disappear_after_seconds); in a channel with a disappearing-messages timer every message disappears after that timer anyway (the shorter of the two wins).",
     inputSchema: {
       type: "object",
       properties: {
@@ -1082,6 +2034,10 @@ const TOOLS = [
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       const text = checkText(a.text);
+      await mayWrite(ctx, srv, signal);
+      needPerm(srv, ch, P.SEND, "send messages");
+      if (text.length > MAX_LEN && !(srv.g.secured && iCan(srv, P.LONG_MESSAGES, ch.id)))
+        fail(`text is ${text.length} characters; this MCP server may send ${MAX_LEN} per message in "${label(srv)}" (over that needs a role with Send long messages${srv.g.secured ? "" : ", and this server has no owner, so nobody has it"}). Every app would cut it to ${MAX_LEN}. Split it into several messages.`);
       let after = null;
       if (a.disappear_after_seconds != null && a.disappear_after_seconds !== "") {
         after = Math.floor(Number(a.disappear_after_seconds));
@@ -1120,6 +2076,8 @@ const TOOLS = [
       const e = oneEmoji(typeof a.emoji === "string" ? a.emoji.trim() : a.emoji);
       if (!e) fail(`"${a.emoji}" is not a single emoji. Pass one Unicode emoji such as 👍.`);
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      await mayWrite(ctx, srv, signal);
+      needPerm(srv, ch, P.REACT, "add reactions");
       const on = a.on !== false;
       await insert(ctx, srv, ch, { k: "react", ref: m.id, e, on, ...sameExp(m) }, signal);
       return { ok: true, message_id: m.id, emoji: e, on };
@@ -1139,6 +2097,9 @@ const TOOLS = [
       const text = checkText(a.text);
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       checkOwn(srv, m, "edited");
+      await mayWrite(ctx, srv, signal);
+      needPerm(srv, ch, P.VIEW_CHANNEL, "edit messages");
+      if (text.length > MAX_LEN && !(srv.g.secured && iCan(srv, P.LONG_MESSAGES, ch.id))) fail(`text is ${text.length} characters; this MCP server may use ${MAX_LEN} in "${label(srv)}" (more needs Send long messages). Every app would cut it.`);
       await insert(ctx, srv, ch, { k: "edit", ref: m.id, t: text, ...sameExp(m) }, signal); // an edit keeps the expiry
       return { ok: true, edited: m.id };
     },
@@ -1152,6 +2113,8 @@ const TOOLS = [
       const { srv, ch } = await resolve(ctx, a, signal);
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       checkOwn(srv, m, "deleted");
+      await mayWrite(ctx, srv, signal);
+      needPerm(srv, ch, P.VIEW_CHANNEL, "delete messages");
       await insert(ctx, srv, ch, { k: "del", ref: m.id, ...sameExp(m) }, signal);
       return { ok: true, deleted: m.id };
     },
@@ -1164,7 +2127,7 @@ const TOOLS = [
       properties: { server: SERVER, channel: CHANNEL, query: { type: "string", minLength: 1, description: "Text to look for." }, limit: { type: "integer", minimum: 1, maximum: 100, default: 20, description: "Max matches to return." } },
       required: ["channel", "query"], additionalProperties: false,
     },
-    annotations: RO,
+    annotations: READS,
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       const needle = String(a.query || "").trim().toLowerCase();
@@ -1191,12 +2154,12 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    annotations: RO,
+    annotations: READS,
     async run(ctx, a, { signal, progress }) {
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       const ch = a.channel != null && a.channel !== "" ? findChannel(srv, a.channel) : null;
       const timeout = intArg(a.timeout_seconds, 60, 1, 120);
-      const scope = ch ? `room=eq.${ch.room}` : `server=eq.${srv.id}`;
+      const scope = ch ? `room=eq.${ch.room}` : `server=in.(${srv.id},${srv.pid})`;
       let since = await timeArg(ctx, srv, ch, a.since, "since", signal) || (ch ? srv.cursors.get(ch.room) : srv.cursorAll);
       if (!since) {
         const last = await rest(ctx, `${scope}&select=created_at&order=created_at.desc&limit=1`, { signal });
@@ -1223,7 +2186,7 @@ const TOOLS = [
           const c = srv.channels.get(srv.rooms.get(r.room));
           if (!c) continue;
           const ev = await decodeRow(srv, c, r);
-          if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p))) continue;
+          if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
           const m = toMsg(srv, c, ev);
           if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
           let byId = null;
@@ -1268,7 +2231,9 @@ const TOOLS = [
       if (Number(r.headers.get("content-length")) > MAX_FILE + 64) fail("The file is larger than Hive's 10 MB limit; not downloading it.");
       let bytes = new Uint8Array(await r.arrayBuffer());
       if (f.iv) {
-        try { bytes = await decryptFile(srv.key, f.p, f.iv, bytes); } catch { fail("The file couldn't be decrypted (damaged or not from this server)."); }
+        const l = layerOf(f.iv), key = l.L === "x" ? null : l.L === "c" ? await ckVerKey(srv, l.ch, l.cv) : await epochKey(srv, l.L);
+        if (!key) fail("The file is sealed with a key this MCP server doesn't have.");
+        try { bytes = await decryptFile(key, f.p, l.iv, bytes); } catch { fail("The file couldn't be decrypted (damaged or not from this server)."); }
       }
       const about = `${f.name} (${f.type || "unknown type"}, ${bytes.length} bytes) from ${m.n}, message ${m.id}`;
       let saved = "";
@@ -1291,13 +2256,20 @@ const TOOLS = [
   },
   {
     name: "hive_add_server", title: "Add server",
-    description: "Join a Hive server from its invite link (https://…/hive/#<secret>) and save it to this MCP server's config file, so the other hive_* tools can use it. The secret stays on this machine.",
-    inputSchema: { type: "object", properties: { invite_link: { type: "string", description: "The invite link, or just the part after '#'." } }, required: ["invite_link"], additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    description: "Join a Hive server and save it to this MCP server's config file, so the other hive_* tools can use it. Takes an invite link of a protected server (https://…/hive/#i.<…>: it asks to join, and any member's Hive that is open lets it in, usually within seconds; until then the join waits and hive_list_servers looks again) or a server's secret link (https://…/hive/#<secret>). In a protected server it also posts its roster entry with its key-exchange key right away, so later key changes include it. The secret stays on this machine.",
+    inputSchema: { type: "object", properties: {
+      invite_link: { type: "string", description: "The invite link, or just the part after '#'." },
+      wait_seconds: { type: "integer", minimum: 0, maximum: 120, default: 30, description: "Protected-server invites: how long to wait for someone to let this MCP server in (the join keeps waiting after that)." },
+    }, required: ["invite_link"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     async run(ctx, a, { signal }) {
+      const I = inviteFrom(a.invite_link);
+      if (I) return joinInviteTool(ctx, I, intArg(a.wait_seconds, 30, 0, 120) * 1000, signal);
       const secret = secretFrom(a.invite_link);
-      if (!secret) fail("That is not a Hive invite link. It should end in # followed by 43 characters.");
+      if (!secret) fail("That is not a Hive invite link. It should end in #i. followed by 43 characters (a protected server's invite) or in # followed by 43 characters.");
       const srv = await refreshMeta(ctx, await serverState(ctx, secret), { force: true, signal });
+      // an old secret link to a server that is protected now only opens for people who are in it (joinSecret)
+      if (srv.g.prot && locked(srv) && !inRoster(srv)) fail(`"${label(srv)}" is a protected server: old secret links don't let new people in. Ask someone in it for an invite link (…#i.…) and add that.`);
       const { path, conf } = readConfig();
       const list = Array.isArray(conf.servers) ? conf.servers : [];
       const already = serverEntries(conf).secrets.includes(secret);
@@ -1305,9 +2277,95 @@ const TOOLS = [
         writeConfig(path, { ...(conf.name ? {} : { name: ctx.name }), ...conf, servers: [...list, a.invite_link.trim()] });
         log("added a server to", path);
       }
-      const out = { added: !already, already_configured: already, server: label(srv), id: shortId(srv), channels: srv.chOrder.map((id) => "#" + srv.channels.get(id).name), config: path };
+      const out = { added: !already, already_configured: already, server: label(srv), id: shortId(srv), channels: srv.chOrder.map((id) => "#" + srv.channels.get(id).name), config: path, ...serverFlags(srv) };
+      const r = srv.g.roster.get(srv.me);
+      if (srv.g.prot && !locked(srv)) { await ensureMember(ctx, srv, signal); Object.assign(out, serverFlags(srv)); }
+      else if (srv.g.prot) await knock(ctx, srv, signal);
+      else if (srv.g.secured && r && r.left && r.kicked && !srv.g.bans.has(srv.me)) { // kicked from an unprotected server: the link lets it back in
+        srv.rosterTry = null;
+        await insertMeta(ctx, srv, { k: "member", name: ctx.name, bot: true, ...(srv.who.ek ? { ek: srv.who.ek } : {}) }, signal);
+        await refreshMeta(ctx, srv, { force: true, signal });
+        out.rejoined = true;
+        delete out.cannot_post;
+      }
       if (!srv.chOrder.length) out.warning = "No channels found for this link. If the server is new that's expected; otherwise check the link.";
       return out;
+    },
+  },
+  {
+    name: "hive_issues", title: "List issues",
+    description: "List the issues of a channel in issue mode (the app's issue tracker, e.g. #improvements): messages with their latest status (open, doing, done, wontfix), who set it and when, newest first. Archived issues are left out unless include_archived. status filters by status; \"none\" lists messages that have no status yet.",
+    inputSchema: { type: "object", properties: {
+      server: SERVER, channel: CHANNEL,
+      status: { type: "string", enum: [...ISSUE_ST, "none"], description: "Only issues with this status (\"none\": messages without a status)." },
+      include_archived: { type: "boolean", default: false, description: "Also list archived issues." },
+      limit: { type: "integer", minimum: 1, maximum: 200, default: 50, description: "Max issues to return." },
+    }, required: ["channel"], additionalProperties: false },
+    annotations: RO,
+    async run(ctx, a, { signal }) {
+      const { srv, ch, b, is } = await issueChannel(ctx, a, signal);
+      const want = a.status || null, limit = intArg(a.limit, 50, 1, 200);
+      const rows = [];
+      for (const m of b.msgs) {
+        if (m.deleted) continue;
+        const x = is.st.get(m.id), st = x ? x.st : null, arch = is.archived.has(m.id);
+        if (arch && !a.include_archived) continue;
+        if (want === "none" ? st != null : want ? st !== want : st == null) continue;
+        rows.push({ id: m.id, author: m.n, time: m.at, text: snippet(m, 300), status: st, ...(x ? { status_by: x.by, status_at: x.at } : {}), ...(arch ? { archived: true } : {}) });
+      }
+      const counts = {};
+      for (const m of b.msgs) { if (m.deleted || is.archived.has(m.id)) continue; const st = (is.st.get(m.id) || {}).st; if (st) counts[st] = (counts[st] || 0) + 1; }
+      return { server: label(srv), channel: "#" + ch.name, issue_mode: !!ch.issues, counts, issues: rows.reverse().slice(0, limit), ...issueNote(srv, ch) };
+    },
+  },
+  {
+    name: "hive_issue_set", title: "Set issue status",
+    description: "Set the status of an issue (a message in an issue-mode channel): open, doing, done or wontfix; \"none\" clears it. Posted as a signed status event, like the app's status menu.",
+    inputSchema: { type: "object", properties: {
+      server: SERVER, channel: CHANNEL, message_id: MSG_ID,
+      status: { type: "string", enum: [...ISSUE_ST, "none"], description: "The new status (\"none\" clears it)." },
+    }, required: ["channel", "message_id", "status"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const { srv, ch } = await resolve(ctx, a, signal);
+      const st = a.status === "none" || a.status == null ? null : a.status;
+      if (st !== null && !ISSUE_ST.includes(st)) fail(`status must be one of ${ISSUE_ST.join(", ")} or none.`);
+      const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      await mayWrite(ctx, srv, signal);
+      needPerm(srv, ch, P.VIEW_CHANNEL, "set issue statuses");
+      await insert(ctx, srv, ch, { k: "issue", ref: m.id, st, ...sameExp(m) }, signal);
+      return { ok: true, message_id: m.id, status: st, ...issueNote(srv, ch) };
+    },
+  },
+  {
+    name: "hive_issue_archive", title: "Archive issues",
+    description: "Archive issues of an issue-mode channel (they leave the issue list but stay in the channel), or bring them back with unarchive: true. message_ids is a list of message ids, or \"done\" for every issue whose status is done (or wontfix with include_wontfix) and isn't archived yet. At most 200 per call.",
+    inputSchema: { type: "object", properties: {
+      server: SERVER, channel: CHANNEL,
+      message_ids: { anyOf: [{ type: "array", items: { type: "string" }, minItems: 1, maxItems: 200 }, { type: "string", enum: ["done"] }], description: "Message ids, or \"done\"." },
+      include_wontfix: { type: "boolean", default: false, description: "With \"done\": wontfix issues too." },
+      unarchive: { type: "boolean", default: false, description: "Bring these back instead." },
+    }, required: ["channel", "message_ids"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const { srv, ch, b, is } = await issueChannel(ctx, a, signal);
+      let ids;
+      if (a.message_ids === "done") {
+        if (a.unarchive) fail("\"done\" archives; to bring issues back, list their ids.");
+        const sts = a.include_wontfix ? ["done", "wontfix"] : ["done"];
+        ids = b.msgs.filter((m) => !m.deleted && !is.archived.has(m.id) && sts.includes((is.st.get(m.id) || {}).st)).map((m) => m.id);
+        if (!ids.length) return { ok: true, archived: [], note: "No done issues left to archive." };
+      } else {
+        if (!Array.isArray(a.message_ids) || !a.message_ids.length) fail("message_ids must be a list of message ids or \"done\".");
+        ids = [...new Set(a.message_ids.map((x) => String(x).trim()))];
+        const bad = ids.filter((x) => !ROW_ID_RE.test(x) || !b.byId.has(x));
+        if (bad.length) fail(`Not messages of #${ch.name} (as hive_read shows them): ${bad.slice(0, 10).join(", ")}${bad.length > 10 ? ", …" : ""}.`);
+      }
+      if (ids.length > 200) ids = ids.slice(-200);
+      await mayWrite(ctx, srv, signal);
+      needPerm(srv, ch, P.VIEW_CHANNEL, "archive issues");
+      await insert(ctx, srv, ch, { k: "issue-archive", ids: ids.map(Number), ...(a.unarchive ? { un: true } : {}) }, signal);
+      return { ok: true, [a.unarchive ? "unarchived" : "archived"]: ids, ...issueNote(srv, ch) };
     },
   },
 ];
@@ -1326,8 +2384,47 @@ async function callTool(name, args, extra) {
   }
 }
 
+// ---------- for tools/claude-channel.mjs ----------
+// A server of the MCP config by its public id (the legacy id, or a protected server's pid, as rows carry
+// it), with its settings log read: the CLI then reads and posts the way this server does (keys, write
+// token, the app's rules). null when the config doesn't have it.
+export async function configuredServer(publicId) {
+  const ctx = context();
+  for (const secret of ctx.secrets) {
+    const srv = await serverState(ctx, secret);
+    if (srv.id === publicId || srv.pid === publicId) return { ctx, srv: await refreshMeta(ctx, srv, { force: true }) };
+  }
+  return null;
+}
+const roomChannel = (srv, room) => { const ch = srv.channels.get(srv.rooms.get(room)); if (!ch) fail("That channel isn't in the server's channel list anymore (deleted?)."); return ch; };
+// post a message ({k:"msg", t}) or reaction ({k:"react", ref, e}) in a channel of a configured server
+export async function channelPost({ ctx, srv }, room, payload) {
+  const ch = roomChannel(srv, room), react = payload.k === "react";
+  await mayWrite(ctx, srv);
+  needPerm(srv, ch, react ? P.REACT : P.SEND, react ? "add reactions" : "send messages");
+  if (react) { const e = oneEmoji(payload.e); if (!e) fail(`"${payload.e}" is not a single emoji.`); const m = await fetchMessage(ctx, srv, ch, payload.ref); return insert(ctx, srv, ch, { k: "react", ref: m.id, e, on: true, ...sameExp(m) }); }
+  return insert(ctx, srv, ch, payload);
+}
+// rows of a channel of a configured server -> the visible messages, as hive_read builds them (signatures,
+// permissions, edits, deletes, reactions, disappearing messages, cleared channels)
+export async function channelMessages({ srv }, room, rows) {
+  const ch = roomChannel(srv, room), evs = [];
+  for (const r of rows) { const ev = await decodeRow(srv, ch, r); if (ev && !ev.locked) evs.push(ev); }
+  const list = (await gateEvents(srv, evs)).sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : Number(a.id) - Number(b.id)));
+  return buildChannel(srv, ch, list).msgs.filter((m) => !m.deleted)
+    .map((m) => ({ id: m.id, at: m.at, n: m.n, s: m.s, v: m.v, t: m.t, re: m.re, f: m.files, edited: m.edited, reacts: Object.fromEntries([...m.reacts].map(([e, who]) => [e, [...who.values()]])) }));
+}
+// is this public server id a protected server? (hive_server_info; false without setup-servers.sql)
+export async function isProtected(sb, publicId) {
+  try {
+    const r = await fetch(`${sb.url}/rest/v1/rpc/hive_server_info`, { method: "POST", headers: { apikey: sb.key, "Content-Type": "application/json" }, body: JSON.stringify({ p_server: publicId }), signal: withTimeout() });
+    return r.ok && !!(await r.json()).registered;
+  } catch { return false; }
+}
+export const nowDb = () => nowSrv();
+
 // ---------- MCP over stdio ----------
-const INSTRUCTIONS = "Hive is a Discord-like chat. Use hive_list_servers first to see servers and channels, hive_read to catch up on a channel, hive_send to post (as the configured name), hive_wait_for_messages to wait for replies. Message ids are numbers; server/channel can be names.";
+const INSTRUCTIONS = "Hive is a Discord-like chat. Use hive_list_servers first to see servers and channels, hive_read to catch up on a channel, hive_send to post (as the configured name), hive_wait_for_messages to wait for replies, hive_react to react. In channels in issue mode (e.g. #improvements), hive_issues lists issues and hive_issue_set / hive_issue_archive update them. Protected servers are joined with their invite link (…#i.…) through hive_add_server. Message ids are numbers; server/channel can be names.";
 const inflight = new Map();
 let out = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
 
