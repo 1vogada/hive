@@ -286,7 +286,7 @@ The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring ap
   `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
   Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
 
-### 9 Nov: member list tabs (branch `memtabs`, not merged, not pushed)
+### 9 Nov: member list tabs (merged from `memtabs`)
 
 Ivo: two tabs on the member list, "people who can see the channel" and "everyone else".
 - `#memTabs` (index.html, role=tablist) above `#memberList`: **In #channel** / **Others**, each with a count. Who's in which:
@@ -306,6 +306,47 @@ Ivo: two tabs on the member list, "people who can see the channel" and "everyone
   a tab, right-click menu from the Others tab, keyboard, dark / high contrast, Emoji icon look, 375 px drawer.
   `mcp/test.mjs --offline` 213 passed. Not tested: roles with hoisting inside the tabs, minimum role, a channel rename
   while open (the tab label updates on the next member redraw), group DMs by eye, Safari/Firefox.
+
+### 9 Nov: server plugins (branch `srvplugins`, from main c7715fd, not merged, not pushed)
+
+Ivo: "can the plugins be moved to servers? and also have them isolated? like we can have both" (PiP fits the user
+better); then "the user should download the least, ideally plugins run on the server / Pages". Details in
+[PLUGINS.md](PLUGINS.md) ("User plugins and server plugins"); code in app.js's "plugins" section, new part "server plugins".
+
+- **Two scopes.** User plugins as before. Server plugins: `{k:"server-plugin", id, on, perms}` in the signed settings
+  log (`splWhy` / `splApply` / `splDesc`, `g.plugins` in govDefaults), permission `P.MANAGE_PLUGINS = 1 << 19`,
+  `P_ALL = (1 << 20) - 1` (also in the MCP). Owned servers only, never DMs; events with `code` refused (custom
+  uploaded server plugins are the documented next step, not built). Only plugins hosted with Hive:
+  `PLUGIN_BUILTIN_REG` (`scopes`), Dice is "user" + "server", PiP "user".
+- **Lazy, from Pages.** Built-ins and the sandbox page are fetched only when needed (a user plugin that's on,
+  Settings → Plugins, a server that uses one), `cache: "no-cache"`. Nothing fetched for a person who uses none.
+- **Isolation.** Instances keyed `s:<sid>:<id>` (user: the id). `splSync` (from `pluginsView`, i.e. every render
+  hook) starts the open server's plugins and stops all others; `plPermsOf` / `plRpc` / `plCurrent(r)` /
+  `plOnline(r)` / `pluginMsgLive` / the menus all check the scope live. Storage `hive-plugin-sdata-<sid>:<id>`,
+  member choices `hive-plugin-srv` (both in RESET_WIPE; `pluginsServerLeft` from `leaveServer` wipes them).
+- **Member side.** Notice once per change ("This server uses a plugin: … Details"; not for the admin's own change),
+  Server menu → "Plugins in this server…" (`splDialog`), Settings → Plugins split into "Your plugins" / "Server
+  plugins" (`usServerPlugins`, `splMemberCard`). Careful permissions (risk 2) need the member's own tick;
+  server plugins always ask before sending (no sendOk).
+- **Admin side.** Server settings → Plugins (`srvPlugins`): on switch, permission ticks, Save (`withFeedback` +
+  `sendGov`), who turned it on, "Changes" (audit entries, with View audit log). Role editor: "Manage plugins".
+- MCP: replays `server-plugin` (same checks) and `hive_list_servers` shows `plugins: [{id, permissions}]` for
+  servers that have some (read-only, never runs them). No new MCP tests: `node mcp/test.mjs --offline` 213/213.
+- Changed existing functions (one line each): P, P_ALL, PERM_INFO, GOV_KINDS, govDefaults, authorize, applyGov,
+  describeMeta, SRV_TABS, serverMenuAt, leaveServer, RESET_WIPE; in the plugins section: plStart/plStop (keys),
+  plFrame, plRpc, plRate, plCurrent, plOnline, plPresence, plViewNow, pluginMsgLive, the RPC methods that read the
+  channel, storage (`r.dataKey`), plChrome, the toolbar/composer/message menus, usPlugins, plCard, plSetOn,
+  pluginsInit (lazy). style.css: switches in `.spl-dlg` / `.srv-card`, a "server plugins" block.
+- Tests: attack suite 231 passed, 0 failed (98 new server plugin checks, `plugins/tests/probe.js`);
+  `check-sandbox.mjs` ok (runtime untouched). Demo (port 8782): alice turns Dice on for Alpha only; bob sees it
+  in Alpha (composer roll works), not in Beta, turns it off/on for himself, can't change it (refused "missing
+  Manage plugins", tab read-only); PiP companion as bob's user plugin keeps running across servers; reload;
+  late joiner carol gets the notice and the plugin; phone width (settings, server settings, dialog); Hive icons
+  and Emoji icons; role editor lists Manage plugins.
+- **Not tested:** a DM in the isolation test (the tab had none; same check as another server), a real Document
+  PiP window from a server plugin (no server plugin uses ui:pip yet), real Supabase, two devices of one account
+  (choices are per device, not synced), Firefox/Safari, an older Hive next to this one (it applies the event
+  under Manage server and ignores it).
 
 ## 4. Branches
 
