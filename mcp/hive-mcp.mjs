@@ -34,8 +34,7 @@ const subtle = globalThis.crypto.subtle;
 // same limits and constants as app.js
 const PLAIN_IV = "plaintext";
 const MAX_LEN = 2000;
-// Send long messages: up to LONG_MAX. This module has no role model, so it reads up to LONG_MAX and leaves
-// the per-sender limit to the app (which cuts a long message from someone without the permission to MAX_LEN).
+// Send long messages: up to LONG_MAX for senders with that permission (textLimit), else MAX_LEN, like the app.
 const LONG_MAX = 10000;
 const CT_MAX = 12000;          // the database's limit on a row's ct; longer messages are compressed first
 const ZIP_OUT_MAX = 256 * 1024; // a compressed row never inflates past this (no zip bombs)
@@ -712,7 +711,8 @@ function checkChan(srv, g, actor, m) {
     if ("tslow" in m && !SLOW_STEPS.includes(m.tslow)) return "bad thread slowmode";
     if ("sx" in m && (!Array.isArray(m.sx) || m.sx.length > 25 || m.sx.some((r) => typeof r !== "string" || r === "everyone" || !g.roles.has(r)))) return "bad exempt roles";
     if ("type" in m && !CH_TYPES.has(m.type)) return "bad channel type";
-    if ("issues" in m && typeof m.issues !== "boolean") return "bad issue mode"; // issue tracking (branch "issues")
+    if ("issues" in m && typeof m.issues !== "boolean") return "bad issue mode"; // (issue mode)
+    if ("issueTriage" in m && m.issueTriage !== null && m.issueTriage !== "everyone") return "bad issue triage";
     return null;
   }
   return checkOverride(g, actor, m);
@@ -990,6 +990,7 @@ function applyGov(srv, e, actor) {
     case "channel-settings": {
       const patch = {};
       for (const f of ["slow", "ann", "ttl", "tslow", "type", "issues"]) if (f in m) patch[f] = m[f];
+      if ("issueTriage" in m) patch.issueTriage = m.issueTriage || null;
       if ("minRole" in m) patch.minRole = m.minRole || null;
       if ("sx" in m) patch.sx = [...new Set(m.sx)];
       setChan(g, m.id, patch);
@@ -1345,7 +1346,8 @@ function toMsg(srv, ch, ev) {
   if (!t.trim() && !files.length) return null;
   const vo = voAt(srv, Number(ev.id));
   const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
-    exp: msgExp(srv, ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true };
+    exp: msgExp(srv, ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true,
+    iss0: !p.re && issueModeAt(srv, ch, Number(ev.id)) }; // issue mode as of its row: a new top-level message is an open issue
   m.exp0 = m.exp; // before "seen" shortened it
   govMsg(srv, m, gate);
   return m;
@@ -1423,9 +1425,53 @@ function ownMsg(srv, m) {
   if (srv.g.secured) return false; // owned server: unsigned messages can't be edited by anyone anymore
   return m.s === srv.me || m.s === srv.lme || m.ls === srv.lme;
 }
+// Issue mode (app.js "issue mode"): {k:"issue", ref, st: "open"|"doing"|"done"|"wontfix"|null} and
+// {k:"issue-archive", ids: [row ids ≤ 200], un?: true}, signed, in the channel's room; the latest valid one per ref
+// (row-id order) wins. Who may (judged at the event's row, like issueRow / issueOf in app.js): anyone with Manage
+// messages in the channel (anyone signed in a server nobody owns), every member while issueTriage was "everyone",
+// and the message's signed author (open / done / wontfix on their own; archive / unarchive their own). A top-level
+// message (not a reply) posted while the channel was in issue mode (as of its row) is "open" by itself. The channel
+// setting {issues, issueTriage} needs Manage channels, so only in an owned server (authorize / checkChan above).
+const ISS_ST = new Set(["open", "doing", "done", "wontfix"]), ISS_SELF = new Set(["open", "done", "wontfix"]);
+const issueModeAt = (srv, ch, rowId) => (chanOf(authAt(srv, rowId), ch.id) || {}).issues === true;
+// the channel shows issues now (not forum / media channels: their posts are threads)
+const issueOn = (srv, ch) => { const c = chanOf(srv.g, ch.id) || {}; return c.issues === true && (c.type || "text") === "text"; };
+function issueEvent(srv, ch, ev, iss) {
+  const p = ev.p, rid = Number(ev.id);
+  if (!ev.gate || !ev.gate.ok || !p.s) return; // signed only
+  const e = { rid, s: String(p.s), n: clean(p.n, 30) || "someone", at: ev.at, mm: !!ev.gate.mm || !ev.gate.sec, tri: (chanOf(authAt(srv, rid), ch.id) || {}).issueTriage === "everyone" };
+  const add = (map, ref, x) => {
+    if (!/^\d{1,18}$/.test(ref) || Number(ref) >= rid) return; // only about earlier rows
+    const l = map.get(ref) || [];
+    if (l.length < 200 && !l.some((y) => y.rid === rid)) { l.push(x); map.set(ref, l); }
+  };
+  if (ev.kind === "issue") { if (p.st === null || ISS_ST.has(p.st)) add(iss.st, String(p.ref ?? ""), { ...e, st: p.st }); }
+  else if (Array.isArray(p.ids)) for (const x of p.ids.slice(0, 200)) add(iss.arch, String(x), { ...e, un: p.un === true });
+}
+function issueState(m, iss) {
+  const own = (e) => !!m.v && e.s === m.s, byRow = (a, b) => a.rid - b.rid;
+  let st = m.iss0 ? "open" : null, arch = false, by = null;
+  for (const e of (iss.st.get(m.id) || []).sort(byRow)) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st))) { st = e.st; by = e; }
+  for (const e of (iss.arch.get(m.id) || []).sort(byRow)) if (e.mm || own(e)) arch = !e.un;
+  return { status: st, archived: !!st && arch, ...(by ? { by: by.n, at: by.at } : {}) };
+}
+// what this MCP server may do to message m now (issueMay / issueMayArchive in app.js); null, or why not
+function issueWhy(srv, ch, m, st) {
+  const g = srv.g;
+  if (!g.secured || iCan(srv, P.MANAGE_MESSAGES, ch.id) || (chanOf(g, ch.id) || {}).issueTriage === "everyone") return null;
+  if (m.v && m.s === srv.me && ISS_SELF.has(st)) return null;
+  return st === "doing" ? "Only people with Manage messages can mark an issue In progress (this MCP server lacks it in #" + ch.name + ")."
+    : m.v && m.s === srv.me ? "On its own message this MCP server may set open, done or wontfix; clearing the status needs Manage messages."
+    : `Only the person who posted message ${m.id}, or someone with Manage messages in #${ch.name}, can change its issue status (this MCP server is neither, and the channel's triage isn't set to everyone).`;
+}
+function archiveWhy(srv, ch, m) {
+  if (!srv.g.secured || iCan(srv, P.MANAGE_MESSAGES, ch.id) || (m.v && m.s === srv.me)) return null;
+  return `Only the person who posted message ${m.id}, or someone with Manage messages in #${ch.name}, can archive it.`;
+}
+
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
-  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map();
+  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), iss = { st: new Map(), arch: new Map() };
   const cut = ch.clearTo || 0, cleared = (x) => /^\d{1,18}$/.test(String(x ?? "")) && Number(x) <= cut;
   for (const ev of events) {
     const p = ev.p;
@@ -1454,6 +1500,8 @@ export function buildChannel(srv, ch, events) {
       byId.set(m.id, m);
       const fx = pendingFx.get(m.id);
       if (fx) { pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
+    } else if (ev.kind === "issue" || ev.kind === "issue-archive") {
+      issueEvent(srv, ch, ev, iss); // issue mode: kept, judged against its message below
     } else if (ev.kind === "pin") {
       const ref = String(p.ref || "");
       if (!ref) continue;
@@ -1480,6 +1528,8 @@ export function buildChannel(srv, ch, events) {
     if (due && (!m.exp || due < m.exp)) m.exp = due;
     if (expired(m.exp)) { msgs.splice(i, 1); byId.delete(m.id); }
   }
+  const on = issueOn(srv, ch); // issue mode: {status, archived} on every message (m.iss also when it is off: hive_issues)
+  for (const m of msgs) { m.iss = issueState(m, iss); if (on) m.issue = { status: m.iss.status, archived: m.iss.archived }; }
   return { msgs, byId, pins };
 }
 
@@ -1511,6 +1561,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who.values()], ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
+  if (m.issue) o.issue = m.issue; // issue mode: {status: "open"|"doing"|"done"|"wontfix"|null (not an issue), archived}
   return o;
 }
 
@@ -1877,43 +1928,23 @@ function serverFlags(s) {
 }
 function channelFlags(srv, c) {
   const o = {};
-  if (c.issues) o.issues = true; // issue mode (hive_issues / hive_issue_set / hive_issue_archive)
+  if (issueOn(srv, c)) { o.issues = true; if ((chanOf(srv.g, c.id) || {}).issueTriage === "everyone") o.issue_triage = "everyone"; } // issue mode
   const cl = !c.plain && chanLayer(srv, c.id);
   if (cl) { o.private = true; if (!ckHave(srv, c.id, cl.kid)) o.no_key = "A private channel with its own key, not shared with this MCP server: it can't read new messages there or post."; }
   if (srv.g.secured && !iCan(srv, P.VIEW_CHANNEL, c.id)) o.hidden = "This MCP server may not see this channel.";
   return o;
 }
 
-// ---------- issue tracking (the app's issue mode, branch "issues") ----------
-// A channel with {k:"channel-settings", id, issues: true} treats its messages as issues. Status: signed
-// {k:"issue", ref: message row id, st: "open"|"doing"|"done"|"wontfix"|null} in the channel's room, the
-// latest (by row id) that passes the gate wins; null clears it. Archive: signed {k:"issue-archive", ids:
-// [message row ids, at most 200], un?: true} in the channel's room hides (un: shows again) those issues.
-// Kept apart from buildChannel / hive_read on purpose (hive_read may show issue fields of its own).
+// ---------- issue tools (the app's issue mode; the state is issueState above, the same one hive_read shows) ----------
 const ISSUE_ST = ["open", "doing", "done", "wontfix"];
 const ROW_ID_RE = /^\d{1,18}$/;
-function issueState(srv, events) {
-  const st = new Map(), archived = new Set();
-  for (const ev of [...events].sort((a, b) => Number(a.id) - Number(b.id))) {
-    const p = ev.p;
-    if (!ev.gate || !ev.gate.ok) continue; // signed only
-    if (ev.kind === "issue") {
-      const ref = String(p.ref ?? "");
-      if (!ROW_ID_RE.test(ref) || Number(ref) >= Number(ev.id) || !(p.st === null || ISSUE_ST.includes(p.st))) continue;
-      st.set(ref, { st: p.st, by: clean(p.n, 30) || "someone", by_id: String(p.s || ""), at: ev.at });
-    } else if (ev.kind === "issue-archive" && Array.isArray(p.ids)) {
-      for (const x of p.ids.slice(0, 200)) { const id = String(x); if (!ROW_ID_RE.test(id) || Number(id) >= Number(ev.id)) continue; if (p.un === true) archived.delete(id); else archived.add(id); }
-    }
-  }
-  return { st, archived };
-}
 async function issueChannel(ctx, a, signal) {
   const { srv, ch } = await resolve(ctx, a, signal);
   const h = await loadHistory(ctx, srv, ch, { need: 3000, maxRows: 5000, signal });
   const b = buildChannel(srv, ch, h.events);
-  return { srv, ch, h, b, is: issueState(srv, h.events) };
+  return { srv, ch, h, b };
 }
-const issueNote = (srv, ch) => (ch.issues ? {} : { note: `Issue mode is off in #${ch.name}: the app shows issue statuses once someone with Manage channels turns it on in the channel's settings.` });
+const issueNote = (srv, ch) => (issueOn(srv, ch) ? {} : { note: `Issue mode is off in #${ch.name}: the app shows issue statuses once someone with Manage channels turns it on in the channel's settings.` });
 
 async function joinInviteTool(ctx, I, waitMs, signal) {
   const ik = await inviteKeys(unb64u(I));
@@ -1989,7 +2020,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2189,6 +2220,7 @@ const TOOLS = [
           if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
           const m = toMsg(srv, c, ev);
           if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
+          if (issueOn(srv, c)) m.issue = { status: m.iss0 ? "open" : null, archived: false }; // issue mode: just posted, nothing changed it yet
           let byId = null;
           if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
           got.push({ m, c, byId });
@@ -2303,19 +2335,18 @@ const TOOLS = [
     }, required: ["channel"], additionalProperties: false },
     annotations: RO,
     async run(ctx, a, { signal }) {
-      const { srv, ch, b, is } = await issueChannel(ctx, a, signal);
+      const { srv, ch, b } = await issueChannel(ctx, a, signal);
       const want = a.status || null, limit = intArg(a.limit, 50, 1, 200);
-      const rows = [];
+      const rows = [], counts = {};
       for (const m of b.msgs) {
         if (m.deleted) continue;
-        const x = is.st.get(m.id), st = x ? x.st : null, arch = is.archived.has(m.id);
+        const x = m.iss, st = x.status, arch = x.archived;
+        if (st && !arch) counts[st] = (counts[st] || 0) + 1;
         if (arch && !a.include_archived) continue;
         if (want === "none" ? st != null : want ? st !== want : st == null) continue;
-        rows.push({ id: m.id, author: m.n, time: m.at, text: snippet(m, 300), status: st, ...(x ? { status_by: x.by, status_at: x.at } : {}), ...(arch ? { archived: true } : {}) });
+        rows.push({ id: m.id, author: m.n, time: m.at, text: snippet(m, 300), status: st, ...(x.by ? { status_by: x.by, status_at: x.at } : {}), ...(arch ? { archived: true } : {}) });
       }
-      const counts = {};
-      for (const m of b.msgs) { if (m.deleted || is.archived.has(m.id)) continue; const st = (is.st.get(m.id) || {}).st; if (st) counts[st] = (counts[st] || 0) + 1; }
-      return { server: label(srv), channel: "#" + ch.name, issue_mode: !!ch.issues, counts, issues: rows.reverse().slice(0, limit), ...issueNote(srv, ch) };
+      return { server: label(srv), channel: "#" + ch.name, issue_mode: issueOn(srv, ch), counts, issues: rows.reverse().slice(0, limit), ...issueNote(srv, ch) };
     },
   },
   {
@@ -2333,6 +2364,8 @@ const TOOLS = [
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       await mayWrite(ctx, srv, signal);
       needPerm(srv, ch, P.VIEW_CHANNEL, "set issue statuses");
+      const why = issueWhy(srv, ch, m, st);
+      if (why) fail(why + " Every app would ignore it.");
       await insert(ctx, srv, ch, { k: "issue", ref: m.id, st, ...sameExp(m) }, signal);
       return { ok: true, message_id: m.id, status: st, ...issueNote(srv, ch) };
     },
@@ -2348,24 +2381,29 @@ const TOOLS = [
     }, required: ["channel", "message_ids"], additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     async run(ctx, a, { signal }) {
-      const { srv, ch, b, is } = await issueChannel(ctx, a, signal);
-      let ids;
+      const { srv, ch, b } = await issueChannel(ctx, a, signal);
+      let ids, skipped = [];
       if (a.message_ids === "done") {
         if (a.unarchive) fail("\"done\" archives; to bring issues back, list their ids.");
         const sts = a.include_wontfix ? ["done", "wontfix"] : ["done"];
-        ids = b.msgs.filter((m) => !m.deleted && !is.archived.has(m.id) && sts.includes((is.st.get(m.id) || {}).st)).map((m) => m.id);
-        if (!ids.length) return { ok: true, archived: [], note: "No done issues left to archive." };
+        const due = b.msgs.filter((m) => !m.deleted && !m.iss.archived && sts.includes(m.iss.status));
+        skipped = due.filter((m) => archiveWhy(srv, ch, m)).map((m) => m.id);
+        ids = due.filter((m) => !archiveWhy(srv, ch, m)).map((m) => m.id);
+        if (!ids.length) return { ok: true, archived: [], note: skipped.length ? `${skipped.length} done issue(s), but this MCP server may only archive its own messages here (no Manage messages).` : "No done issues left to archive." };
       } else {
         if (!Array.isArray(a.message_ids) || !a.message_ids.length) fail("message_ids must be a list of message ids or \"done\".");
         ids = [...new Set(a.message_ids.map((x) => String(x).trim()))];
         const bad = ids.filter((x) => !ROW_ID_RE.test(x) || !b.byId.has(x));
         if (bad.length) fail(`Not messages of #${ch.name} (as hive_read shows them): ${bad.slice(0, 10).join(", ")}${bad.length > 10 ? ", …" : ""}.`);
+        const no = ids.map((x) => archiveWhy(srv, ch, b.byId.get(x))).filter(Boolean);
+        if (no.length) fail(no[0] + (no.length > 1 ? ` (${no.length} of these)` : "") + " Every app would ignore it.");
       }
       if (ids.length > 200) ids = ids.slice(-200);
       await mayWrite(ctx, srv, signal);
       needPerm(srv, ch, P.VIEW_CHANNEL, "archive issues");
-      await insert(ctx, srv, ch, { k: "issue-archive", ids: ids.map(Number), ...(a.unarchive ? { un: true } : {}) }, signal);
-      return { ok: true, [a.unarchive ? "unarchived" : "archived"]: ids, ...issueNote(srv, ch) };
+      const exps = ids.map((x) => (b.byId.get(x) || {}).exp || 0); // the app's rule: the latest expiry when all of them disappear
+      await insert(ctx, srv, ch, { k: "issue-archive", ids, ...(a.unarchive ? { un: true } : {}), ...(exps.every((x) => x > 0) ? { exp: Math.max(...exps) } : {}) }, signal);
+      return { ok: true, [a.unarchive ? "unarchived" : "archived"]: ids, ...(skipped.length ? { skipped, note: "Not archived (not its own, no Manage messages): " + skipped.join(", ") } : {}), ...issueNote(srv, ch) };
     },
   },
 ];

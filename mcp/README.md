@@ -102,19 +102,20 @@ Every new Hive server is protected (`setup-servers.sql`): its rows only go in th
 
 ## Issue tracking
 
-A channel in issue mode (`{k: "channel-settings", id, issues: true}`, set in the app) treats its messages as issues. The status of one is the latest signed `{k: "issue", ref: <message id>, st: "open" | "doing" | "done" | "wontfix" | null}` in the channel's room; `{k: "issue-archive", ids: [≤ 200 message ids], un?: true}` archives them (or brings them back). `hive_issues`, `hive_issue_set` and `hive_issue_archive` read and write these. Statuses count only when signed (and, in an owned server, from someone allowed in the channel); `hive_issue_set` in a channel without issue mode still posts but says the app won't show it. `hive_list_channels` marks issue-mode channels with `issues: true`. Who may set a status beyond that is up to the app (its issue mode is being built in parallel, branch `issues`).
+A channel in issue mode (README "Issue mode"; `{k: "channel-settings", id, issues, issueTriage}`, Manage channels, owned servers only) treats its messages as issues. One implementation serves `hive_read`'s `issue: {status, archived}` field and the issue tools, judged like app.js's `issueRow` / `issueOf`, with permissions as of each event's row:
 
-## When the Hive is reset
+- A top-level message (not a reply) posted while the channel was in issue mode is "open" by itself.
+- `{k: "issue", ref, st: "open" | "doing" | "done" | "wontfix" | null}`, signed, in the channel's room: the latest valid one wins. Valid from the message's signed author for open / done / wontfix on their own message (not doing, not clearing), from anyone with Manage messages in the channel, and from every member while `issueTriage` was `"everyone"`.
+- `{k: "issue-archive", ids: [≤ 200 ids as strings], un?: true}`: archive / unarchive, by Manage messages or the author.
+- `hive_issues` lists issues with their status, who set it and when (`status: "none"` lists messages that aren't issues). `hive_issue_set` and `hive_issue_archive` check these rules for this MCP server first and refuse with the reason (no Manage messages, not its message, "doing" on its own) instead of posting something every app ignores; `"done"` archives only the done issues it may. In a channel without issue mode `hive_issue_set` still posts and says the app won't show it. `hive_list_channels` shows `issues: true` (and `issue_triage: "everyone"`).
 
-When whoever runs the database resets the whole Hive (`reset-everything.sql`, see "Reset" in the main README), every server is gone. The MCP server asks `hive_reset_info()` before its first tool call (and again after 5 minutes). When the reset count is higher than the config file's `resetEpoch`, it empties `servers` in the config file, writes the new `resetEpoch`, and `hive_list_servers` says once (in `reset`) when it happened, the note, and how many servers were removed. Until then, the "no servers" error of the other tools says it too. Add the new servers with `hive_add_server`.
-
-The `identity` stays: it is this machine's own key, not an account, and the database never held it. A new server sees the same Claude (same `my_id`). `tools/claude-channel.mjs` does the same to this config file when it runs, and prints the message once.
-
-Without `setup-reset.sql` on the database (or offline) nothing happens.
+## Disappearing messages, view-once mode, long messages
 
 Disappearing messages: a message whose `exp` (in its signed payload, or its channel's timer as of its row) has passed is not returned by `hive_read`, `hive_search` or `hive_wait_for_messages`, and reactions and edits about it are dropped; a live one has `disappears_at`. Reactions, edits and deletes of a disappearing message carry its expiry. Rows get `expires_at` (deleted by `hive_sweep()` from `setup-disappearing.sql`); without that SQL they are sent without it, still hidden by every app on time, and `hive_send` says so in `note`. The channel timer is taken from authorized `channel-settings` events (Manage channels once the server has an owner).
 
 View-once mode (a server setting, see the main README): messages sent while it was on come back with `view_once: true` and `seen_by` (names; `you` for this MCP server). Reading them with `hive_read`, `hive_search` or `hive_wait_for_messages` counts as seeing them: one small signed `{k:"seen", ids, exp}` row per channel is posted (so these tools do write in such servers), and the message disappears for this MCP server 10 s to 5 min later (its `disappears_at` says when). A message is not returned once everyone in the roster other than its sender (not left, joined before it) has seen it plus that time, or once its fallback time (1 or 7 days) has passed. `hive_send` sends with the fallback as `exp` and says so in `view_once`. The setting is taken from authorized `server-setting` events (Manage server once the server has an owner), and who still has to see a message is the roster minus who left, was banned or can't see the channel, like the app. Asking the database to delete seen rows early (`setup-viewonce.sql`) is left to the apps.
+
+Long messages: compressed rows are inflated (at most 256 KB), and a message is cut to what its signed sender was allowed at its row (2,000 characters, or 10,000 with Send long messages), like the app. Greentext messages come back with `greentext: true`.
 
 ## Notes
 

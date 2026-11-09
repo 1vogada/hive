@@ -809,6 +809,56 @@ try {
   r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "wipe", timeout_seconds: 5, since: since5 });
   check("clear: hive_wait_for_messages skips what a clear in the same batch took", r.data?.messages?.map((m) => m.text).join() === "seven after", r.text);
 
+  // ---- issue mode: channel-settings {issues, issueTriage}; {k:"issue"} / {k:"issue-archive"} in the channel's room ----
+  {
+    const trent = await newPerson(); // a plain member (Mallory has Manage messages by now)
+    const trentSays = (room, body) => app.signEvent(ivoS, room, { n: "Trent", ...body }, trent);
+    await ometa({ k: "channel", id: "issuesChan01", name: "improvements" });
+    const imp = await O.roomFor("issuesChan01");
+    const pre = await seal(imp, await ivoSays(imp, { k: "msg", t: "ISS before the mode" }));
+    await ometa({ k: "channel-settings", id: "issuesChan01", issues: true }, { signed: false }); // unsigned: ignored
+    await ometa({ k: "channel-settings", id: "issuesChan01", issues: true }, { who: trent }); // no Manage channels: ignored
+    await new Promise((ok) => setTimeout(ok, 2100));
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "improvements" });
+    check("issue mode: an unsigned or plain member's switch is ignored (no issue field)", !r.isError && r.data?.messages?.length === 1 && !("issue" in r.data.messages[0]), r.text);
+    await ometa({ k: "channel-settings", id: "issuesChan01", issues: true });
+    const a1 = await seal(imp, await trentSays(imp, { k: "msg", t: "ISS bug: trent's" }));
+    const a2 = await seal(imp, await ivoSays(imp, { k: "msg", t: "ISS idea: ivo's" }));
+    const a3 = await seal(imp, await trentSays(imp, { k: "msg", t: "ISS a reply", re: String(a1.id) }));
+    const a4 = await seal(imp, await trentSays(imp, { k: "msg", t: "ISS trent's second" }));
+    await seal(imp, await trentSays(imp, { k: "issue", ref: String(a2.id), st: "done" })); // not his, no triage: ignored
+    await seal(imp, await trentSays(imp, { k: "issue", ref: String(a1.id), st: "doing" })); // the author may not set "doing": ignored
+    await seal(imp, await trentSays(imp, { k: "issue", ref: String(a4.id), st: "wontfix" })); // the author: counts
+    await seal(imp, { k: "issue", ref: String(a1.id), st: "done", n: "Trent", s: trent.uid }); // unsigned: ignored
+    await seal(imp, await ivoSays(imp, { k: "issue", ref: String(pre.id), st: "open" })); // the owner marks an old message
+    await seal(imp, await ivoSays(imp, { k: "issue", ref: String(a2.id), st: "doing" }));
+    await seal(imp, await trentSays(imp, { k: "issue-archive", ids: [String(a2.id)] })); // not his: ignored
+    await new Promise((ok) => setTimeout(ok, 2100));
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "improvements" });
+    const iss = (row) => r.data?.messages?.find((m) => m.id === String(row.id))?.issue;
+    check("issue mode: new top-level messages open, a reply isn't an issue, an old message marked by the owner", iss(a1)?.status === "open" && iss(a3)?.status === null && iss(pre)?.status === "open" && iss(a1)?.archived === false, r.text);
+    check("issue mode: forged / unauthorized statuses ignored, the author's wontfix and the owner's doing count", iss(a2)?.status === "doing" && iss(a2)?.archived === false && iss(a4)?.status === "wontfix", r.text);
+    await seal(imp, await ivoSays(imp, { k: "issue", ref: String(a2.id), st: "done" }));
+    await seal(imp, await ivoSays(imp, { k: "issue-archive", ids: [String(a2.id), String(a4.id)] }));
+    await seal(imp, await trentSays(imp, { k: "issue-archive", ids: [String(a4.id)], un: true })); // the author unarchives his own
+    await ometa({ k: "channel-settings", id: "issuesChan01", issueTriage: "everyone" });
+    await seal(imp, await trentSays(imp, { k: "issue", ref: String(pre.id), st: "doing" })); // triage open to everyone: counts
+    await new Promise((ok) => setTimeout(ok, 2100));
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "improvements" });
+    check("issue mode: archive by the owner, unarchive by the author, triage for everyone", iss(a2)?.status === "done" && iss(a2)?.archived === true && iss(a4)?.archived === false && iss(pre)?.status === "doing", r.text);
+    r = await mcp.call("hive_search", { server: "Owned Hive", channel: "improvements", query: "ISS idea" });
+    check("issue mode: hive_search carries issue too", r.data?.matches?.[0]?.issue?.status === "done" && r.data.matches[0].issue.archived === true, r.text);
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
+    check("issue mode: other channels have no issue field", !r.isError && !r.data?.messages?.some((m) => "issue" in m), r.text);
+    setTimeout(async () => { await seal(imp, await trentSays(imp, { k: "msg", t: "ISS waited for" })); }, 300);
+    r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "improvements", timeout_seconds: 5 });
+    check("issue mode: hive_wait_for_messages returns a new one as open", r.data?.messages?.[0]?.text === "ISS waited for" && r.data.messages[0].issue?.status === "open" && r.data.messages[0].issue.archived === false, r.text);
+    await ometa({ k: "channel-settings", id: "issuesChan01", issues: false });
+    await new Promise((ok) => setTimeout(ok, 2100));
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "improvements" });
+    check("issue mode off: no issue field anymore", !r.isError && !r.data?.messages?.some((m) => "issue" in m), r.text);
+  }
+
   db.expiresCol = false; // setup-disappearing.sql not run
   r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "no sql yet", disappear_after_seconds: 120 });
   const nb = JSON.parse(lastInsert().ct);
@@ -1108,34 +1158,87 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     const chs = Object.fromEntries((r.data?.channels || []).map((c) => [c.name, c]));
     check("hive_list_channels: issue mode, private channels and their key state", chs["#improvements"]?.issues === true && chs["#secret"]?.private === true && !chs["#secret"].no_key && !!chs["#hidden"]?.no_key && !!chs["#hidden"].hidden && !chs["#general"].issues, r.text);
 
-    // ---- issue tracking
+    // ---- issue mode: the app's rules (author: open/done/wontfix on their own; Manage messages: anything; triage "everyone")
     const i1 = await say(ivo, room[IMPR], { k: "msg", t: "Dark mode toggle" });
     const i2 = await say(carol, room[IMPR], { k: "msg", t: "Bigger emoji" });
     const i3 = await say(ivo, room[IMPR], { k: "msg", t: "Export as PDF" });
-    await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "wontfix" }, null, { unsigned: true }); // unsigned: doesn't count once owned
+    const i4 = await say(ivo, room[IMPR], { k: "msg", t: "a reply, not an issue", re: String(i1.id) });
+    await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "wontfix" }, null, { unsigned: true }); // unsigned: never counts
+    await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "done" }); // signed, but not hers and no Manage messages
+    await say(carol, room[IMPR], { k: "issue", ref: String(i2.id), st: "wontfix" }); // her own: counts
+    r = await pm.call("hive_send", { channel: "improvements", text: "Claude's own idea" });
+    const i5 = { id: Number(r.data?.id) };
+    nB = db.inserts.length;
     r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i1.id), status: "done" });
+    check("hive_issue_set on someone else's issue without Manage messages: refused with the reason, nothing written", r.isError === true && /Manage messages/.test(r.text) && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i5.id), status: "doing" });
+    check("...'doing' on its own issue: refused (needs Manage messages)", r.isError === true && /In progress/.test(r.text) && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i5.id), status: "none" });
+    check("...clearing its own: refused", r.isError === true && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i4.id), status: "open" });
+    check("...someone else's reply (not an issue by itself): refused the same way", r.isError === true && /Manage messages/.test(r.text) && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i5.id), status: "done" });
     ins = db.inserts.at(-1); body = await openP(ins);
-    check("hive_issue_set: signed {k:issue, ref, st} in the channel's room through hive_post", !r.isError && !r.data.note && ins.room === room[IMPR] && ins.via === "hive_post" && body.k === "issue" && body.ref === String(i1.id) && body.st === "done" && (await A.verifyRow(vs(), lastRow(), body)).uid === PME, [r.text, body]);
-    await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i2.id), status: "doing" });
+    check("hive_issue_set 'done' on its own issue: signed {k:issue, ref, st} in the channel's room through hive_post", !r.isError && !r.data.note && ins.room === room[IMPR] && ins.via === "hive_post" && body.k === "issue" && body.ref === String(i5.id) && body.st === "done" && (await A.verifyRow(vs(), lastRow(), body)).uid === PME, [r.text, body]);
+    r = await pm.call("hive_issues", { channel: "improvements" });
+    check("hive_issues: top-level messages open by themselves, own statuses count, others' and unsigned ones don't, replies aren't issues",
+      r.data?.issue_mode === true && r.data.issues.map((x) => x.id + ":" + x.status).join() === `${i5.id}:done,${i3.id}:open,${i2.id}:wontfix,${i1.id}:open` && r.data.counts.open === 2 && r.data.counts.done === 1 && r.data.counts.wontfix === 1, r.text);
+    r = await pm.call("hive_issues", { channel: "improvements", status: "none" });
+    check("hive_issues status none: the reply", r.data?.issues?.map((x) => x.id).join() === String(i4.id), r.text);
     r = await pm.call("hive_react", { channel: "improvements", message_id: String(i1.id), emoji: "✅" });
     check("react ✅ to a built #improvements message", !r.isError && (await openP(db.inserts.at(-1))).e === "✅", r.text);
-    r = await pm.call("hive_issues", { channel: "improvements" });
-    check("hive_issues: latest statuses, newest first, the unsigned status ignored", r.data?.issue_mode === true && r.data.issues.map((x) => x.id + ":" + x.status).join() === `${i2.id}:doing,${i1.id}:done` && r.data.counts.done === 1 && r.data.counts.doing === 1 && r.data.issues[1].status_by === "Claude", r.text);
-    r = await pm.call("hive_issues", { channel: "improvements", status: "none" });
-    check("hive_issues status none: messages without a status", r.data?.issues?.map((x) => x.id).join() === String(i3.id), r.text);
+    r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: [String(i2.id)] });
+    check("hive_issue_archive of someone else's issue without Manage messages: refused", r.isError === true && /archive/.test(r.text), r.text);
+    // the owner gives Claude's identity Manage messages
+    await gov(ivo, { k: "role", rid: "triageRole1", name: "triage", perms: 1 << 6 });
+    await gov(ivo, { k: "member-roles", uid: PME, roles: ["triageRole1"] });
+    await sleep(META_WAIT);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i1.id), status: "doing" });
+    check("with Manage messages: 'doing' on someone else's issue", !r.isError && (await openP(db.inserts.at(-1))).st === "doing", r.text);
     r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: "done" });
     body = await openP(db.inserts.at(-1));
-    check("hive_issue_archive \"done\": signed {k:issue-archive, ids}", !r.isError && r.data.archived.join() === String(i1.id) && body.k === "issue-archive" && body.ids.join() === String(i1.id) && !("un" in body), [r.text, body]);
+    check("hive_issue_archive \"done\": signed {k:issue-archive, ids (strings, like the app)}", !r.isError && r.data.archived.join() === String(i5.id) && body.k === "issue-archive" && body.ids.join() === String(i5.id) && typeof body.ids[0] === "string" && !("un" in body), [r.text, body]);
     r = await pm.call("hive_issues", { channel: "improvements" });
     const r2 = await pm.call("hive_issues", { channel: "improvements", include_archived: true });
-    check("archived issues leave the list (include_archived shows them)", r.data?.issues?.map((x) => x.id).join() === String(i2.id) && r2.data?.issues?.find((x) => x.id === String(i1.id))?.archived === true, [r.text, r2.text]);
-    r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: [String(i1.id)], unarchive: true });
-    check("unarchive: {un: true}, back in the list", !r.isError && (await openP(db.inserts.at(-1))).un === true && (await pm.call("hive_issues", { channel: "improvements" })).data?.issues?.length === 2, r.text);
+    check("archived issues leave the list (include_archived shows them)", !r.data?.issues?.some((x) => x.id === String(i5.id)) && r2.data?.issues?.find((x) => x.id === String(i5.id))?.archived === true, [r.text, r2.text]);
+    r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: [String(i5.id)], unarchive: true });
+    check("unarchive: {un: true}, back in the list", !r.isError && (await openP(db.inserts.at(-1))).un === true && (await pm.call("hive_issues", { channel: "improvements" })).data?.issues?.some((x) => x.id === String(i5.id)), r.text);
     r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: ["999999"] });
     check("hive_issue_archive: unknown ids refused", r.isError === true, r.text);
-    await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i1.id), status: "none" });
-    r = await pm.call("hive_issues", { channel: "improvements" });
-    check("status none clears it (st: null)", (await openP(db.inserts.at(-1))).st === null && r.data?.issues?.map((x) => x.id).join() === String(i2.id), r.text);
+    // triage "everyone": every member may set any status (as of the event's row)
+    await gov(ivo, { k: "channel-settings", id: IMPR, issueTriage: "everyone" });
+    await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "wontfix" });
+    await gov(carol, { k: "channel-settings", id: IMPR, issues: false }); // no Manage channels: ignored
+    await sleep(META_WAIT);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i1.id), status: "none" });
+    check("with Manage messages: clearing a status (st: null)", !r.isError && (await openP(db.inserts.at(-1))).st === null, r.text);
+    r = await pm.call("hive_read", { channel: "improvements", limit: 50 });
+    const iss = Object.fromEntries((r.data?.messages || []).map((m) => [m.id, m.issue && m.issue.status + (m.issue.archived ? "+arch" : "")]));
+    check("hive_read issue fields: triage lets Carol set wontfix, i1 cleared, the reply not an issue, a member can't turn issue mode off",
+      iss[i1.id] === "null" && iss[i2.id] === "wontfix" && iss[i3.id] === "wontfix" && iss[i4.id] === "null" && iss[i5.id] === "done", iss);
+    // the same rows through app.js's own issueRow / issueOf (gates from who had what at each row)
+    {
+      const src = readFileSync(join(here, "..", "app.js"), "utf8");
+      const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
+      const appIss = new Function("authAt", [cut("const chanOf = ", "// {k:\"nick\""), cut("const ISS_ST = {", "// filter: "), cut("function issueRow(s, box", "// what I may do now"), "return { issueRow, issueOf };"].join("\n"));
+      const metaRows = db.rows.filter((x) => x.room === sim.metaRoom && x.server === sim.pid).sort((a, b) => a.id - b.id);
+      const opened = [];
+      for (const x of metaRows) { try { const l = A.layerOf(x.iv); if (l.L === "x") continue; opened.push({ id: x.id, m: await A.unseal(await sim.keyOf(l.L), sim.metaRoom, l.iv, x.ct) }); } catch {} }
+      const at = (rid, pred) => opened.some((o) => o.id < rid && pred(o.m)); // the settings as of a row (only Ivo's events count: Carol's issues:false is refused)
+      const tri = (rid) => at(rid, (m) => m.k === "channel-settings" && m.id === IMPR && m.issueTriage === "everyone" && m.s === ivo.uid);
+      const mcpMM = (rid) => at(rid, (m) => m.k === "member-roles" && m.uid === PME && m.s === ivo.uid);
+      const { issueRow, issueOf } = appIss((s, rid) => ({ chans: new Map([[IMPR, { issues: true, issueTriage: tri(rid) ? "everyone" : null }]]) }));
+      const box = {}, msgs = [];
+      for (const x of db.rows.filter((y) => y.room === room[IMPR] && y.server === sim.pid).sort((a, b) => a.id - b.id)) {
+        let p; try { p = await A.unseal(await sim.keyOf(A.layerOf(x.iv).L), x.room, A.layerOf(x.iv).iv, x.ct); } catch { continue; }
+        const v = await A.verifyEvent(vs(), x, p);
+        if (!v.ok) continue; // owned server: unsigned rows never count
+        if ((p.k || "msg") === "msg") msgs.push({ id: String(x.id), s: v.uid, v: true, iss0: !p.re });
+        else if (p.k === "issue" || p.k === "issue-archive") issueRow({}, box, IMPR, x, p, { ok: true, sec: true, mm: v.uid === ivo.uid || (v.uid === PME && mcpMM(x.id)) });
+      }
+      const appView = Object.fromEntries(msgs.map((m) => { const i = issueOf({}, box, m); return [m.id, i ? i.st + (i.arch ? "+arch" : "") : "null"]; }));
+      check("issue statuses: the MCP's hive_read matches app.js's issueRow / issueOf on the same rows", msgs.length === 5 && msgs.every((m) => appView[m.id] === iss[m.id]), [appView, iss]);
+    }
     r = await pm.call("hive_issue_set", { channel: "general", message_id: sentP, status: "open" });
     check("hive_issue_set where issue mode is off: posted, with a note", !r.isError && /Issue mode is off/.test(r.data?.note || ""), r.text);
 

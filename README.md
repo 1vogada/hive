@@ -10,8 +10,8 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
   - opaque ids for the server and each channel.
 - Supabase only stores those ids plus ciphertext. Server names, channel names, user names and message text are all encrypted.
 - Presence (who's online) and typing indicators go over Supabase Realtime, also encrypted.
-- In a legacy (unprotected) server, anyone with the invite link can read and post, forever: the link is the key. Owners and roles decide who may change what, but not who can read.
-- A **protected server** (needs `setup-servers.sql`) has a server key that changes when someone is kicked or banned, invites that expire, have a use limit or can be revoked, and a database that refuses posts without the current key. See "Protected servers" below.
+- Every new server is a **protected server** (needs `setup-servers.sql`): a server key that changes when someone is kicked or banned, invites that expire, have a use limit or can be revoked, and a database that refuses posts without the current key. See "Protected servers" below.
+- In a legacy (unprotected) server, made before that or on a database without `setup-servers.sql`, anyone with the invite link can read and post, forever: the link is the key. Owners and roles decide who may change what, but not who can read.
 
 ## Features
 
@@ -22,9 +22,18 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Mute a server or channel (mentions like `@name` still notify)
 - `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, ```` ```code blocks``` ````, clickable links
 - Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
+- File previews: `.txt`, `.log`, `.md`, `.json`, `.csv`/`.tsv` (a small table) and code files show their first lines under the message (Show more), audio files get a player, videos (mp4, webm, mov where the browser plays them) a muted player, PDFs an "Open PDF" button. See "File previews" below
+- AI helper with your own API key (Settings → AI helper): ✨ in the message box or `/ai <what to write>` puts a draft in your message box. See "AI helper" below
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
-- Pins, channel search, channel topics, "new" line, jump to present, away status, sound, light/dark theme
+- Pins, saved messages, channel search, channel topics, "new" line, jump to present, away status, sound
+- Themes (presets and your own, shareable as a `hive-theme:` code) and backgrounds (colour, gradient or your own picture, kept only in this browser): Settings → Appearance
+- A setup wizard on the first visit (account, sign in, this device only or guest; name; theme; join or create), guest tabs that keep nothing after the tab closes, and invite QR codes
+- Forward messages to a channel, a DM or a group DM. Messages from people you blocked fold into one "N blocked messages · Show" line
+- Remind me… on a message (quick times or a date; kept with your saved messages, pops up while Hive is open)
+- Export a channel's messages (channel menu → Export messages…) as .txt or .json, decrypted in your browser; view-once and disappearing messages and threads are left out
+- Voice messages (🎤 in the message box, up to 5 minutes, sent as an attachment like any file, never autoplay)
+- Custom server emoji (Server settings → Emoji, up to 50, **Manage emoji** permission), used as `:name:` in messages and reactions
 - Channels: private channels (View channel per role or member, minimum role), slowmode (also for threads, exempt roles, kept by every app), forum channels (posts with titles and tags) and media channels (a gallery), age-restricted channels, an emoji icon, auto-archived threads, a default notification level, a description and pinned guidelines (click the channel's name for Channel info), clone channel, invites to one channel (protected servers)
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker; hover any emoji (in a message, a reaction or the picker) to see its `:name:`
 - Messages up to 2,000 characters; roles with **Send long messages** (and the owner and admins) up to 10,000 in owned servers, and everyone in DMs and group DMs. Every app checks the limit when a message arrives, so a longer one from someone without the permission is cut to 2,000. Rows that would not fit the database's 12,000-character `ct` are compressed before encryption; versions of Hive from before this can't read those and skip them
@@ -53,9 +62,11 @@ When the MCP server's config has the channel's server (its invite link was added
 
 Encrypted channels refuse plaintext rows and plain channels refuse encrypted ones, so the public key can't be used to sneak readable messages into an encrypted channel.
 
+In a protected server (every new server) the tool can only read: its rows sit under the server's protected id while the app signs with the secret id, so `read` and `watch` show them without ✓, and `send` is refused because the database takes a protected server's rows only with its write token.
+
 ## Protected servers
 
-Making a server: "Protected (recommended)" is ticked when the database has `setup-servers.sql`. An existing server you own (made with an owner, or claimed) can be protected in Server settings → Overview → Protection. A legacy server nobody owns has to be claimed first.
+Making a server: a new server is always protected when the database has `setup-servers.sql` (there is no choice in the dialog; `localStorage["hive-allow-unprotected"] = "1"`, set by hand in the browser console, brings back the "Protected (recommended)" tick box). An existing server you own (made with an owner, or claimed) can be protected in Server settings → Overview → Protection. A legacy server nobody owns has to be claimed first.
 
 - **Invites** (Server settings → Invites, or the invite button: a 7-day link): pick when it expires (30 minutes to 7 days, or never) and how often it can be used (1 to 100, or no limit). The list shows who made each invite, when it expires, how many people it let in and how often it was opened. Copy or revoke from there. Invite links look like `<page>#i.<…>`.
 - **Joining** with an invite: you ask to join, and any member's Hive that is open lets you in after checking the invite (known, not revoked, not expired, uses left, you're not banned). If nobody is online, you see "Waiting for someone in the server to let you in" (a ⏳ server on the left) and get in as soon as someone opens Hive. With **manual approval** (Invites → Join requests) a moderator lets people in or turns them down.
@@ -127,7 +138,8 @@ Settings → Chat box. Everything is in `hive-prefs` → `chat` (synced with you
   not in code, off by default), slash command hints (commands work either way), spellcheck, keep drafts per channel (off:
   the box empties on a switch and saved drafts are deleted), the formatting preview.
 - **Message box:** show/hide 📎, GIF, emoji, poll, 👁 and Send (Send always shows on touch screens); text size; height.
-- **Messages, for you:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds.
+- **Messages, for you:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds
+  (off: uploaded videos are plain files too), file previews.
 - Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
   (also `dmFrom` / `frFrom`) keeps this device's. Unknown keys inside `chat` from a newer Hive are kept.
 
@@ -147,6 +159,18 @@ What it does not do:
 - In a protected server the rows also stay (and are only hidden) when `setup-clear.sql` hasn't been run (the moderator gets a note), when the moderator's device doesn't have the server's moderator key (someone who only has Manage messages through a channel's own permissions, for example; the dialog says so), and for rows from before the server was protected.
 - **Files stay in the storage bucket** as ciphertext nothing points to anymore (SQL can't delete Storage files).
 - What people already read, saved elsewhere, screenshotted or got as a notification, they keep. An older Hive that doesn't know clearing keeps showing the messages until it is updated.
+
+## Issue mode
+
+A channel can track its messages as issues, for example an #improvements channel where people post ideas and bugs. Turn it on in Channel settings → Overview → **Issue mode** (needs Manage channels and a server with an owner).
+
+- **What's an issue**: every new top-level message posted while issue mode is on starts as **Open** (replies and thread messages don't). Older messages can be marked by hand. Statuses: Open, In progress, Done, Won't fix, or "Not an issue".
+- **Who changes a status**: the author of the message (Open, Done, Won't fix on their own), anyone with **Manage messages** in the channel (any status), and, when "Who can change an issue's status" is set to **Everyone in the channel**, every member. Archive / unarchive: Manage messages, or the author for their own.
+- **In the channel**: a coloured pill next to the author's name (click it to change the status), the same under the message's ◉ hover button and its right-click menu (Issue status ▸). Under the header a bar filters All / Open / In progress / Done / Won't fix with counts, and **🗄 View archived (N)** opens the archived list (status, jump to it, Unarchive).
+- **Commands** (only in a channel with issue mode on; elsewhere they are plain text): `/done` and `/issue open|doing|done|wontfix|none` as a reply to the issue (or right after opening its issue menu), `/archive done` archives every Done and Won't fix issue of the channel after a confirmation with the count, `/archived` opens the archived list. `/done some text` is sent as a message.
+- **Archived issues** leave the channel's view for everyone (while issue mode is on); search, the inbox, unread counts and threads are unchanged. Turning issue mode off shows everything as before; turning it on again brings the statuses back.
+- **How it works**: `{k:"channel-settings", id, issues: true|false, issueTriage: "everyone"|null}` in the settings log; `{k:"issue", ref: "<message row id>", st: "open"|"doing"|"done"|"wontfix"|null}` and `{k:"issue-archive", ids: ["<row id>", … ≤ 200], un?: true}`, signed, in the channel's own room (encrypted like a reaction; in a disappearing channel they carry the message's expiry). The latest valid event per message (row order) wins, checked as of its row, so forged or unauthorized ones are ignored by every Hive and a reload or a late joiner sees the same. The counts and the archived list cover the messages loaded so far (`/archive done` first loads up to 10 older pages).
+- **MCP**: `hive_read`, `hive_search` and `hive_wait_for_messages` add `issue: {status, archived}` to every message of a channel in issue mode. It judges them with the same rules as the app (the MCP server replays the settings log like app.js), and `hive_issues`, `hive_issue_set` and `hive_issue_archive` list and change issues (see mcp/README.md "Issue tracking").
 
 ## Friends and direct messages
 
@@ -218,7 +242,7 @@ What this version protects (every server):
 - The server secret stays in the browser: it is only in the invite link after `#`, which browsers don't send anywhere, and the app takes it out of the address bar as soon as the server is open (so it doesn't show up in screen shares, screenshots or synced history).
 - Encrypted channels refuse plaintext rows, so the public key can't slip readable messages into them.
 - Edits and deletes only count when they come from the sender id of the original message.
-- Junk rows can't hide a server's name or channels: the app reads the whole settings log by row id and skips rows that don't decrypt. With `setup-hardening.sql` the database also sets every row's time itself and refuses more than 60 rows per server (or per channel) in 10 seconds.
+- Junk rows can't hide a server's name or channels: the app reads the whole settings log by row id and skips rows that don't decrypt. With `setup-hardening.sql` the database also sets every row's time itself and refuses more than 60 rows per server (or per channel) in 10 seconds; `setup-flood-fix.sql` counts a channel together with its server id, so junk under other server ids can't use up a channel's share.
 
 What it does not protect:
 
@@ -233,19 +257,20 @@ What it does not protect:
 ## Setup
 
 1. Create a Supabase project (free tier is fine).
-2. Open SQL Editor and run the SQL files in this order (each once; `setup-hardening.sql` is safe to run again):
-   1. `setup.sql`: the messages table, policies and realtime
-   2. `setup-storage.sql` (optional): the file bucket for pasted screenshots and attachments
-   3. `setup-accounts.sql` (optional): accounts (GIF favorites, settings)
-   4. `setup-accounts-v2.sql` (with accounts): passwords and recovery codes never reach the database, identity and server list on every device (safe to run again)
-   5. `setup-hardening.sql`: database time for every row, indexes for reading by id, and the flood brake
+2. Open SQL Editor and run the SQL files in this order (each file's header says whether it is safe to run again; `reset-everything.sql` is not a setup step, see "Reset"):
+   1. `setup.sql`: the messages table, policies and realtime. Without it nothing works (demo mode only).
+   2. `setup-storage.sql` (optional): the file bucket for pasted screenshots, attachments, voice messages, pictures and custom emoji. Without it uploads fail.
+   3. `setup-accounts.sql` (optional): accounts (GIF favorites, settings). Without it there are no accounts.
+   4. `setup-accounts-v2.sql` (with accounts): passwords and recovery codes never reach the database, identity and server list on every device. Without it new accounts can't be made with this app.
+   5. `setup-hardening.sql`: database time for every row, indexes for reading by id, and the flood brake. Without it clients set row times themselves and nothing limits floods.
    6. `setup-servers.sql`: protected servers (the write gate, server keys with versions, invites). Run it BEFORE deploying an app version with protected servers; without it the app keeps working and shows "Server setup needed" where protected servers would be.
-   7. `setup-reset.sql`: the reset count every Hive checks at start (see "Reset" below). Safe to run again.
+   7. `setup-reset.sql`: the reset count every Hive checks at start (see "Reset" below). Safe to run again. Without it a reset isn't noticed by devices (and `reset-everything.sql` refuses to run).
    8. `setup-disappearing.sql`: disappearing messages are deleted from the database too (`expires_at`, `hive_sweep()`, `hive_post2` for protected servers). Safe to run again. Without it they are only hidden.
    9. `setup-viewonce.sql`: view-once mode deletes seen messages right away (`hive_expire_early`, `hive_expire_early_p`). Needs steps 6 and 8. Safe to run again. Without it seen messages are hidden and deleted at their fallback time.
    10. `setup-friends.sql` (with accounts): the username directory for adding friends by username (`hive_directory`, `hive_dir_publish`, `hive_dir_lookup`). Safe to run again. Without it adding by username says "Server setup needed"; adding from a server and direct messages work.
    11. `setup-block.sql` (after step 6): blocking locks the 1-on-1 DM in one step, knock room and invites included (`hive_server_set_tokens`). Safe to run again. Without it blocking still locks the DM through two older functions; without step 6 blocking only hides.
    12. `setup-clear.sql` (after step 6): clearing a channel in a protected server deletes its rows from the database (`hive_channel_clear`, manage or owner token). Safe to run again. Without it cleared channels are only hidden.
+   13. `setup-flood-fix.sql` (after step 5): the flood brake counts a room together with its server id (60 rows in 10 seconds per server and room). Safe to run again. Without it someone with the public key can freeze any channel or inbox by adding junk rows with its room id under other server ids.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
@@ -309,6 +334,43 @@ In demo mode `hiveReset.demoReset("note")` in the console does the same to the d
 
 Partial resets (only accounts, or only servers) aren't built: the reset record has a `scope` (always `"all"` now), and `resetGroups` in `app.js` is where the app would wipe only part.
 
+## File previews
+
+Every file is decrypted in your browser, as before; nothing new is stored or sent. Files are treated as hostile:
+
+- **Text-like** (`.txt .log .md .json .csv .tsv` and code: `.js .ts .py .c .css .html .sql .svg .sh .yaml` and more, or a
+  `text/*` type): only ever put in the page as text. Code (HTML and SVG included) is shown, never run or rendered. Markdown
+  goes through Hive's own message formatter (no HTML, no pictures; links work like in messages), up to 40 KB, then plain.
+  At most the first 200 KB is decoded; files that look binary get no preview. Folded to 12 lines with Show more.
+- **Lazy:** text files up to 256 KB decrypt when they scroll into view; bigger ones only after "Show a preview".
+  Audio, video and PDF only on a click.
+- **Audio** (mp3, ogg/opus, wav, m4a/aac, flac, webm, if the browser can play it) and **video**: a `blob:` URL whose type
+  comes from Hive's own list, never the sender's type string. Videos start muted. One player at a time.
+- **PDF:** must start with `%PDF-`, then opens in a new tab in the browser's own PDF viewer (`application/pdf` blob).
+- Settings → Chat box: "File previews" off → every file is a download card; "Video embeds" off → no video players.
+- Video links: a link whose file name has a broken `%` escape (like `%E0`) used to throw and blank the whole channel; it
+  now stays a plain link (security audit, 8 Nov).
+
+## AI helper (your own API key)
+
+Settings → AI helper: pick Anthropic (Claude Haiku 5.5 by default, or Sonnet 5.5 / Opus 5.5), OpenAI or OpenRouter,
+paste your own key and pick a model. Then ✨ in the message box (also in threads), or `/ai give me a funny greentext`.
+
+- **The key stays on this device.** It's in localStorage (`hive-ai`; in a guest tab only that tab), not in your settings,
+  so it is never synced to your account, never in a settings export, never sent to Supabase and never logged.
+  "Remove key" and "Clear local data" delete it. Requests go straight from the browser to the provider
+  (`index.html`'s CSP allows exactly `api.anthropic.com`, `api.openai.com` and `openrouter.ai`); Anthropic needs the
+  `anthropic-dangerous-direct-browser-access` header for that. Anyone using the browser profile could read the key.
+- **Never sent by itself:** the answer streams into the message box as a draft (read-only while it writes, ■ stops it;
+  Undo puts back what was there). You edit and send it yourself.
+- **Context only when you ask:** "Include the last N messages here" in the ✨ dialog is unticked every time (N: 10/20/50
+  in settings), and `/ai` never sends any. Ticked, those messages (names and text) leave the encrypted chat and go to the
+  provider; disappearing, view-once and blocked people's messages never do. The channel name only goes along with them.
+- With greentext on (Chat box), the system prompt says `>` lines are greentext.
+- Errors in plain words (bad key, model not found, rate limit, overloaded, no connection, declined). Sonnet/Opus ask for
+  Anthropic's server-side fallback (`server-side-fallback-2026-07-01`); a key without it is retried without.
+- No key: ✨ opens the settings page (on phones it only shows once a key is set). Chat box → "✨ AI button" off hides it.
+
 ## Notifications
 
 Click the bell to allow notifications. You get one for new messages while the tab is in the background or you're in another channel. The tab has to stay open (any tab, minimized is fine). Push while the browser is fully closed would need a push server, which this doesn't have.
@@ -316,7 +378,11 @@ Click the bell to allow notifications. You get one for new messages while the ta
 ## Files
 
 - `index.html`, `style.css`, `app.js`: the app
+- `theme.js`: themes, loaded in `<head>` so the theme is set before the first paint (`window.HiveTheme`)
+- `qr.js`: the invite QR code encoder (`window.HiveQR`)
 - `config.js`: Supabase URL + anon key
+- `mcp/`: the MCP server for Claude (see [mcp/README.md](mcp/README.md)); `tools/claude-channel.mjs`: read and post in Claude channels; `tools/deploy.mjs`: deploy with a progress bar
+- `HANDOFF.md`: where development stands (for the next session)
 - `sw.js`: service worker, only for notifications (Android needs it, and it makes clicks open the right channel)
 - `setup.sql`: database table, policies and realtime
 - `setup-storage.sql`: optional file bucket
@@ -331,3 +397,4 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `setup-friends.sql`: friends: the username directory (`hive_dir_publish`, `hive_dir_lookup`)
 - `setup-block.sql`: blocking locks a 1-on-1 DM in the database (`hive_server_set_tokens`)
 - `setup-clear.sql`: clearing a channel deletes its rows in protected servers (`hive_channel_clear`)
+- `setup-flood-fix.sql`: the flood brake counts per (server, room)
