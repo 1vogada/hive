@@ -226,6 +226,36 @@ changeable too. Code: the "UI icons" section of app.js (right after `emojify`), 
   reload; synced prefs without `icons` keep this device's. `node mcp/test.mjs --offline` 156/156. Also issue mode and the thread panel after the merge.
   Not tested: real Supabase sync between two devices, Safari/iOS rendering, the GIF picker and voice recorder by eye.
 
+### 9 Nov: plugins (branch `plugins`, not merged, not pushed)
+
+From #improvements: "plugin support (for example pip companion)", scalable for future integrations, "be scared of
+injection". Everything is in [PLUGINS.md](PLUGINS.md) (API v1, permissions, threat model, tests); the code is the
+"plugins" section of app.js (before "Hive resets") with one-line hooks marked "(plugins)".
+
+- Sandbox: srcdoc iframes of `plugins/sandbox.html` with `sandbox="allow-scripts"` (opaque origin), its own CSP
+  (`default-src 'none'`, the inline runtime by hash, plugin code as blob:), one MessagePort per frame, every message
+  checked in `plRpc` (plain JSON, 64 KB, method table `PLUGIN_RPC`, exact args, permission, 40/s rate limit).
+  Why srcdoc and not src: an opaque-origin src frame is blocked in the Claude browser pane (ERR_BLOCKED_BY_CLIENT),
+  and srcdoc needs no `frame-src` for our own site. **index.html's CSP** now has the runtime's two hashes + `blob:`
+  in script-src (a srcdoc frame keeps the page's policy). After any change to the runtime run
+  `node plugins/tests/check-sandbox.mjs --fix`, or plugins stop loading.
+- Settings → Plugins (`usPlugins`); review dialog `plReview`; developer mode for link/file installs (https, this site
+  or cdn.jsdelivr.net only, because of connect-src); pinned code + fingerprint; update = review again.
+- Built in: PiP companion (Document Picture-in-Picture, fallback floating panel; follows the open channel; reply box
+  with Hive's confirmation in the window itself) and Dice and word count. Example: `plugins/examples/hello/`.
+- localStorage `hive-plugins`, `hive-plugin-data-<id>`: in RESET_WIPE (new group "plugins").
+- Changed existing functions (one line each): US_TABS, messageMenu, handleRowInner, renderLog, renderMessage,
+  renderHead, renderMembers, RESET_WIPE, resetGroups, main.
+- Demo-tested (alice/bob, port 8780): install review, PiP companion in the fallback panel (live messages from bob,
+  channel switches, Home, send with confirm, HTML shown as text, read-only after revoking send), dice composer and
+  message entries, background send dialog + cancel, send without asking (10/min limit), link install (http refused,
+  CSP-blocked host, built-in id refused), update with a new fingerprint, developer mode off, file bundle parsing,
+  phone width. Attack tests (`plugins/tests/run.js`): 120 passed, 0 failed. `mcp/test.mjs --offline` 148 passed.
+- Merged with main at 879980f (AI helper, issue mode, UI icons): index.html's CSP keeps both changes (AI hosts in connect-src, the runtime hashes + blob: in script-src); new attack tests confirm a plugin frame still can't reach api.anthropic.com, api.openai.com, openrouter.ai, the GIF APIs, jsDelivr or Hive's own site (134 passed). Icons: new `puzzle` and `pip` in `ICON_SVG` (Emoji look 🧩 / 🗗) for the 🧩 header and message box buttons, the plugin title bar badge, the send question and the toolbar menu; the review dialog's warning uses `itext`. Checked in both icon looks. `mcp/test.mjs --offline` 156 passed. The extra 🧩 button makes the main message box tighter at ~1100 px with the member list open (the text box wraps "Message #general").
+- **Not tested:** a real Document PiP window (the browser pane has `documentPictureInPicture` but
+  `requestWindow` fails with "no window"), so the PiP window's own CSP, styles and confirm bar are untested; Firefox
+  and Safari; touch dragging of the panel; a real system notification from a plugin; a real jsDelivr install.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

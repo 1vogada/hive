@@ -989,6 +989,8 @@ const ICON_SVG = {
   "iss-doing": '<circle class="f" cx="12" cy="12" r="6.5"/>',
   "iss-done": '<circle class="f" cx="12" cy="12" r="6.5"/>',
   "iss-wontfix": '<circle cx="12" cy="12" r="5" stroke-width="3"/>',
+  puzzle: '<path d="M3.75 7.75h4.25a2.5 2.5 0 1 1 4 0h4.25V12a2.5 2.5 0 1 1 0 4v4.25H3.75z"/>', // plugins
+  pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect class="f" x="12" y="12" width="6.5" height="4.5" rx="1"/>', // a plugin's floating window
 };
 // the "Emoji" look: what each icon was before (typographic ones stay text, as they were)
 const ICON_EMOJI = {
@@ -1003,7 +1005,7 @@ const ICON_EMOJI = {
   bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", moon: "🌙", sun: "☀️", monitor: "🖥", globe: "🌐",
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
-  "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪",
+  "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗",
 };
 // other glyphs the code used for the same things
 const ICON_ALIAS = {
@@ -6746,6 +6748,7 @@ async function handleRowInner(s, row, live) {
     govMsg(s, msg, gate);
     if (gate.ok && gate.sec && slowDrop(s, box, row, msg.s, chId, false)) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
+    if (live) pluginMsgLive(s, chId, msg); // (plugins)
     if (adoptLocal(s, box, msg, p.cn)) { voArrived(s, box, id, null, viewing && !box.batch); return; } // my own message that was already showing as "sending"
     insertSorted(box.rows, msg);
     box.byId.set(id, msg);
@@ -7882,6 +7885,7 @@ function renderHead() {
   renderGovHead(s, c);
   homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
   updateTitle();
+  pluginsView(); // (plugins)
 }
 
 let renderTimer = 0;
@@ -7891,6 +7895,7 @@ function scheduleRender() {
 }
 
 function renderLog({ keep = false } = {}) {
+  pluginsView(); // (plugins)
   const log = $("log");
   const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
   const prevTop = log.scrollTop;
@@ -8221,6 +8226,7 @@ function collapseLong(m, text) {
   requestAnimationFrame(() => { if (!open && text.isConnected && text.scrollHeight <= text.clientHeight + 2) { text.classList.remove("collapsed"); btn.remove(); } });
 }
 function renderMessage(s, chId, m) {
+  pluginsView(); // (plugins)
   const log = $("log");
   if (isPostChan(s, chId)) { scheduleRender(); return; } // forum / media: the post list (channel features)
   const rows = boxFor(s, chId).rows;
@@ -8240,6 +8246,7 @@ function jumpTo(id, log = $("log")) {
 }
 
 function renderMembers() {
+  pluginsView("members"); // (plugins)
   const s = cur();
   const ul = $("memberList");
   ul.textContent = "";
@@ -8582,6 +8589,7 @@ function messageMenu(s, m, x, y) {
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
     prefs.chat.gt && { label: "Quote as >>" + m.id, icon: "»", run: () => gtQuote(m) }, // greentext post link (chat box settings)
     ...msgMenuExtras(s, m), // copy message link, forward, save
+    ...pluginMsgItems(s, m), // (plugins)
     ...issueMsgMenu(s, m), // Issue status ▸ (issue mode)
     !m.th && (mod || !s.g.secured) && { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
     ...(m.files || []).map((f) => ({ label: `Save ${f.name}`, icon: "⤓", run: () => downloadFile(s, f) })),
@@ -12018,6 +12026,7 @@ const US_TABS = [
   { group: "App settings" },
   { id: "appearance", label: "Appearance", render: usAppearance },
   { id: "chatbox", label: "Chat box", render: usChatbox }, // (chat box settings)
+  { id: "plugins", label: "Plugins", render: usPlugins }, // (plugins)
   { id: "ai", label: "AI helper", render: usAi }, // (AI helper)
   { id: "notifications", label: "Notifications", render: usNotifications },
   { id: "sounds", label: "Sounds", render: usSounds },
@@ -17475,6 +17484,937 @@ function srvEmoji(s, el) {
 }
 if (DEMO) window.hiveEmoji = { cemoList, cemoFind, cemoWhy, cemoOut, cemoToken, sendGov, P }; // test handle
 
+// ---------- plugins ----------
+// Custom features in sandboxed iframes (PLUGINS.md has the API, the permissions and the threat model).
+//
+// Every running plugin is one or more iframes of plugins/sandbox.html with sandbox="allow-scripts"
+// and NOT allow-same-origin: an opaque origin, so no access to this page's DOM, storage, keys or
+// account. The frame's own Content Security Policy takes the network away. Hive and the frame talk
+// only over a MessagePort handed over once, in the frame's first "init" message; no other frame can
+// post on it. Every message from a plugin is checked here: plain JSON data only, at most 64 KB, a
+// known method, the arguments' exact shape, the permission it needs, and a rate limit. Text from a
+// plugin is only ever shown with textContent.
+//
+// Surfaces: "background" (a hidden frame while the plugin is on), "pip" (a Document Picture-in-
+// Picture window, or a floating panel where the browser has none) and "panel" (a floating panel).
+// Each surface is its own frame running the same code; hive.surface tells them apart.
+//
+// Stored (this device only): "hive-plugins" {v, dev, list: {id: rec}} and "hive-plugin-data-<id>"
+// (a plugin's storage). rec: {id, src: builtin|url|file, url?, file?, manifest, code? (pinned, not
+// built-in), hash, granted: [perm], seen: [perm], on, sendOk, salt, at}. Both are in RESET_WIPE.
+const PLUGIN_API = 1;                 // what this Hive speaks; a manifest's "api" must be one of PLUGIN_APIS
+const PLUGIN_APIS = [1];
+const PLUGIN_KEY = "hive-plugins";
+const PLUGIN_DATA = "hive-plugin-data-";
+const PLUGIN_BUILTIN = ["pip-companion", "dice"]; // folders under plugins/: manifest.json + the manifest's entry
+const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame's srcdoc
+// The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
+// A srcdoc frame keeps this page's policy too, so index.html's script-src lists the same (the frames
+// get the intersection: these, nothing else). plugins/tests/check-sandbox.mjs keeps the hashes right.
+const PLUGIN_SCRIPTS = "'sha256-liaFRyhHjkgbo4t4xTSbunlQU0M9BVk/TytxnxOZuAY=' 'sha256-t+GtMz5dMULOm0GHwqJxJayT009zszNovIczWxnfDug=' blob:";
+// sandbox.html's own policy, set again on the iframe (csp=, Chrome's embedded enforcement)
+const PLUGIN_CSP = "default-src 'none'; script-src " + PLUGIN_SCRIPTS + "; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
+const PLUGIN_ALLOW = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'; usb 'none'; fullscreen 'none'";
+const PLUGIN_MAX_CODE = 512 * 1024, PLUGIN_MAX_MANIFEST = 16 * 1024, PLUGIN_MAX_DATA = 256 * 1024, PLUGIN_MAX_MSG = 64 * 1024;
+// risk: 0 harmless, 1 sees some of your things, 2 can read a lot or act as you (off by default for plugins not from Hive)
+const PLUGIN_PERMS = {
+  "messages:read:current": { risk: 1, label: "Read the channel you have open", desc: "Messages, names and times in the channel or DM you are looking at, while it is open. Not other channels, not files, not view-once messages." },
+  "messages:read:all": { risk: 2, label: "Read new messages everywhere", desc: "Every new message in every server and DM you're in, as it arrives (not older history)." },
+  "messages:send": { risk: 2, label: "Send messages as you", desc: "Post text in the channel you have open, under your name. Hive shows you each message first and asks, unless you turn that off below." },
+  "presence:read": { risk: 1, label: "See who's online", desc: "The names of the people online in the server you have open." },
+  "ui:message": { risk: 1, label: "Add entries to the message menu", desc: "When you pick one of its entries on a message, the plugin gets that one message." },
+  "ui:composer": { risk: 1, label: "Add entries to the message box", desc: "When you pick one of its entries, the plugin sees what you've typed and may put text in the box. You still press Send." },
+  "ui:panel": { risk: 0, label: "Show a panel", desc: "A small floating window inside Hive, marked with the plugin's name." },
+  "ui:pip": { risk: 0, label: "Show a floating window", desc: "A picture-in-picture window that stays on top of other apps (or a panel inside Hive where the browser can't), marked with the plugin's name." },
+  "notifications": { risk: 0, label: "Show notices", desc: "Short notices with the plugin's name on them, also as system notifications when Hive may show those." },
+  "storage": { risk: 0, label: "Keep its own data on this device", desc: "Up to 256 KB for this plugin only, deleted when you remove it." },
+};
+const PL = {
+  reg: null,              // the stored registry
+  run: new Map(),         // id → running plugin {rec, man, code, frames: Set, actions: Map, bucket, ...}
+  built: new Map(),       // id → {man, code, hash, err} of the built-in ones, fetched at start
+  stopped: new Map(),     // id → why it was stopped this session (flooding, navigated away...)
+  ctx: "", pres: "",      // the last channel key and presence list told to plugins
+  viewT: 0, presT: 0,
+  pipOwner: null,         // the plugin whose window is the page's one Document PiP window
+  sandbox: "",            // plugins/sandbox.html, every frame's srcdoc
+  seq: 0,
+};
+const plReg = () => {
+  if (PL.reg) return PL.reg;
+  const r = store.json(PLUGIN_KEY, null);
+  PL.reg = r && typeof r === "object" && r.list && typeof r.list === "object" ? { v: 1, dev: r.dev === true, list: r.list } : { v: 1, dev: false, list: {} };
+  return PL.reg;
+};
+const plSave = () => store.set(PLUGIN_KEY, JSON.stringify(plReg()));
+const plErr = (code) => Object.assign(new Error(code), { plCode: code });
+const plGranted = (r, perm) => !!r && r.rec.granted.includes(perm) && (r.man.permissions || []).includes(perm);
+const plCanRead = (r) => plGranted(r, "messages:read:current") || plGranted(r, "messages:read:all");
+// control characters (but tab and newline) and bidi overrides out of text that goes into Hive's own UI or messages
+const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, "").slice(0, max);
+const plLine = (v, max) => plText(v, max).replace(/\s+/g, " ").trim();
+
+// ---- manifests: everything checked, nothing else kept
+function plManifest(o) {
+  if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error("The manifest isn't a JSON object");
+  const id = String(o.id || "");
+  if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(id)) throw new Error("The manifest's id must be 2-40 characters: a-z, 0-9 and -");
+  const name = plLine(o.name, 40);
+  if (!name) throw new Error("The manifest has no name");
+  const version = String(o.version || "");
+  if (!/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(version)) throw new Error("The manifest's version must look like 1.0.0");
+  const api = Number(o.api);
+  if (!PLUGIN_APIS.includes(api)) throw new Error(`This plugin is made for plugin API ${o.api}; this Hive has API ${PLUGIN_APIS.join(", ")}`);
+  const perms = Array.isArray(o.permissions) ? o.permissions.map(String).slice(0, 30) : [];
+  const known = [...new Set(perms.filter((p) => PLUGIN_PERMS[p]))];
+  const unknown = [...new Set(perms.filter((p) => !PLUGIN_PERMS[p]))].map((p) => plLine(p, 40));
+  const entry = o.entry == null ? "" : String(o.entry);
+  if (entry && !/^(?!.*\.\.)(?!\/)[\w\-./]{1,100}\.js$/.test(entry)) throw new Error("The manifest's entry must be a relative path to a .js file");
+  return { id, name, version, api, permissions: known, unknown, entry,
+    description: plLine(o.description, 300), author: plLine(o.author, 60), homepage: /^https:\/\/[^\s]{1,200}$/.test(String(o.homepage || "")) ? String(o.homepage) : "" };
+}
+// the fingerprint shown at install: SHA-256 over the checked manifest and the exact code
+const plHash = (man, code) => sha256hex(JSON.stringify([man.id, man.name, man.version, man.api, man.permissions, man.entry, man.description, man.author]) + "\n" + code);
+const plFp = (h) => String(h || "").slice(0, 32).replace(/(.{4})/g, "$1 ").trim();
+
+async function plFetchText(url, max) {
+  let res;
+  try { res = await fetch(url, { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-store" }); }
+  catch { throw new Error("Couldn't download it. Hive's security policy only lets it download from this site and cdn.jsdelivr.net (files from GitHub and npm), and only over https"); }
+  if (!res.ok) throw new Error(`Couldn't download it (HTTP ${res.status})`);
+  const len = Number(res.headers.get("content-length") || 0);
+  if (len > max) throw new Error("Too big for a plugin");
+  const t = await res.text();
+  if (t.length > max) throw new Error("Too big for a plugin");
+  return t;
+}
+// a built-in plugin, from this site's plugins/<id>/ (part of Hive, but sandboxed all the same)
+async function plLoadBuiltin(id) {
+  try {
+    const base = new URL(`plugins/${id}/`, location.href);
+    const man = plManifest(JSON.parse(await plFetchText(new URL("manifest.json", base).href, PLUGIN_MAX_MANIFEST)));
+    if (man.id !== id) throw new Error("manifest id doesn't match its folder");
+    const code = await plFetchText(new URL(man.entry || "plugin.js", base).href, PLUGIN_MAX_CODE);
+    const out = { man, code, hash: await plHash(man, code) };
+    PL.built.set(id, out);
+    return out;
+  } catch (e) { console.warn("built-in plugin", id, e); PL.built.set(id, { err: String(e.message || e) }); return null; }
+}
+// a plugin from a link to its manifest: https only; the code from the same site, next to it
+async function plFromUrl(raw) {
+  let u;
+  try { u = new URL(String(raw).trim()); } catch { throw new Error("That isn't a link"); }
+  if (u.protocol !== "https:" && u.origin !== location.origin) throw new Error("Only https:// links");
+  if (u.username || u.password) throw new Error("Links with a user name or password aren't allowed");
+  const man = plManifest(JSON.parse(await plFetchText(u.href, PLUGIN_MAX_MANIFEST)));
+  if (!man.entry) throw new Error("The manifest has no entry (the plugin's .js file)");
+  const e = new URL(man.entry, u);
+  if (e.origin !== u.origin) throw new Error("The plugin's code must come from the same site as its manifest");
+  const code = await plFetchText(e.href, PLUGIN_MAX_CODE);
+  return { man, code, hash: await plHash(man, code), src: "url", url: u.href };
+}
+// a plugin from a file: one JSON bundle {manifest: {...}, code: "..."} (PLUGINS.md)
+async function plFromFile(file) {
+  if (!file || file.size > PLUGIN_MAX_CODE + PLUGIN_MAX_MANIFEST) throw new Error("Too big for a plugin");
+  let o;
+  try { o = JSON.parse(await file.text()); } catch { throw new Error("That file isn't a Hive plugin bundle (JSON)"); }
+  if (!o || typeof o !== "object" || typeof o.code !== "string") throw new Error("The bundle needs a manifest and the code as a string");
+  if (o.code.length > PLUGIN_MAX_CODE) throw new Error("Too big for a plugin");
+  const man = plManifest(o.manifest);
+  return { man, code: o.code, hash: await plHash(man, o.code), src: "file", file: plLine(file.name, 80) };
+}
+
+// ---- running
+const plSalt = () => rand(12);
+// an id a plugin can use (channels, people) that is useless anywhere else: salted per plugin, no database ids
+function plId(r, raw) {
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  const str = r.rec.salt + "|" + raw;
+  for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 2654435761); h2 = Math.imul(h2 ^ c, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (h2 >>> 0).toString(36) + (h1 >>> 0).toString(36);
+}
+// which plugins may run: on, not stopped this session, and (not built in) only with developer mode on
+const plMayRun = (rec) => !!rec && rec.on && !PL.stopped.has(rec.id) && (rec.src === "builtin" || plReg().dev);
+function plSourceOf(rec) {
+  if (rec.src === "builtin") { const b = PL.built.get(rec.id); return b && b.man ? b : null; }
+  return rec.manifest && typeof rec.code === "string" ? { man: rec.manifest, code: rec.code, hash: rec.hash } : null;
+}
+function plStart(id) {
+  const rec = plReg().list[id];
+  if (!plMayRun(rec) || PL.run.has(id) || !PL.sandbox) return;
+  const src = plSourceOf(rec);
+  if (!src) return;
+  if (rec.src === "builtin" && rec.hash !== src.hash) { rec.hash = src.hash; plSave(); } // a Hive update; new permissions still wait for an OK
+  const r = { rec, man: src.man, code: src.code, frames: new Set(), actions: new Map(), bucket: 80, bucketAt: Date.now(),
+    strikes: 0, strikeAt: Date.now(), last: {}, composerUntil: 0, sending: false, sent: [], pip: null, panel: null };
+  PL.run.set(id, r);
+  plFrame(r, "background", plHostBox());
+  plToolbar();
+}
+function plStop(id, why) {
+  const r = PL.run.get(id);
+  if (!r) return;
+  PL.run.delete(id);
+  if (r.askClose) r.askClose(); // a send question still open: the answer is no
+  plCloseSurface(r, "pip"); plCloseSurface(r, "panel");
+  for (const fr of r.frames) plDropFrame(fr);
+  r.frames.clear(); r.actions.clear();
+  if (why) { PL.stopped.set(id, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
+  plToolbar(); plComposerBtn();
+}
+function plHostBox() {
+  let el = $("plHost");
+  if (!el) { el = mkEl("div", { id: "plHost", "aria-hidden": "true" }); document.body.append(el); }
+  return el;
+}
+// one sandboxed frame of plugin r in parent (a node in this page or in the PiP window)
+function plFrame(r, surface, parent) {
+  const doc = parent.ownerDocument;
+  const f = doc.createElement("iframe");
+  f.setAttribute("sandbox", "allow-scripts");
+  f.setAttribute("csp", PLUGIN_CSP);
+  f.setAttribute("allow", PLUGIN_ALLOW);
+  f.setAttribute("referrerpolicy", "no-referrer");
+  f.setAttribute("title", `Plugin: ${r.man.name}`);
+  f.className = "pl-frame pl-" + surface;
+  const fr = { r, surface, f, port: null, doc, loads: 0, n: ++PL.seq };
+  f.addEventListener("load", () => {
+    // the first load is sandbox.html; a second one means the plugin navigated its frame away: stop it
+    if (++fr.loads > 1) { plStop(r.man.id, "it tried to leave its sandbox page"); return; }
+    if (!PL.run.has(r.man.id) || !r.frames.has(fr)) return;
+    const ch = new MessageChannel();
+    fr.port = ch.port1;
+    ch.port1.onmessage = (e) => plRpc(r, fr, e.data);
+    f.contentWindow.postMessage({ hive: "init", api: PLUGIN_API, surface, granted: r.rec.granted.filter((p) => plGranted(r, p)),
+      plugin: { id: r.man.id, name: r.man.name, version: r.man.version }, theme: plTheme(), code: r.code }, "*", [ch.port2]);
+  });
+  // srcdoc, not src: an opaque-origin frame can't be told apart from any other by URL, and this way it
+  // needs no frame-src in Hive's policy (so the frame can't navigate itself anywhere either)
+  f.srcdoc = PL.sandbox;
+  r.frames.add(fr);
+  parent.append(f);
+  return fr;
+}
+function plDropFrame(fr) {
+  try { if (fr.port) fr.port.close(); } catch {}
+  fr.port = null;
+  fr.r.frames.delete(fr);
+  fr.f.remove();
+}
+function plTheme() {
+  const cs = getComputedStyle(document.documentElement), out = {};
+  for (const k of ["bg", "panel", "text", "muted", "line", "accent", "on-accent", "hover", "ok", "bad", "link", "code"]) {
+    const v = cs.getPropertyValue("--" + k).trim();
+    if (v && v.length < 100) out[k] = v;
+  }
+  out.dark = cs.colorScheme && cs.colorScheme.includes("dark") ? "1" : "0";
+  return out;
+}
+function plPost(fr, msg) { if (fr.port) try { fr.port.postMessage(msg); } catch {} }
+// an event to every frame of every plugin that may have it (want(r) → payload, or undefined to skip)
+function plEmit(ev, want, { bgOnly = false } = {}) {
+  for (const r of PL.run.values()) {
+    const d = want(r);
+    if (d === undefined) continue;
+    for (const fr of r.frames) if (!bgOnly || fr.surface === "background") plPost(fr, { ev, d });
+  }
+}
+
+// ---- the RPC: checks, then the method
+// plain JSON data only (no Blobs, ports, Dates, Maps...), bounded in depth and size
+function plPlain(v, depth = 0, budget = { n: 0 }) {
+  if (++budget.n > 5000 || depth > 8) return false;
+  if (v === null || typeof v === "boolean") return true;
+  if (typeof v === "number") return Number.isFinite(v);
+  if (typeof v === "string") return v.length <= PLUGIN_MAX_MSG;
+  if (Array.isArray(v)) return v.length <= 1000 && v.every((x) => plPlain(x, depth + 1, budget));
+  if (typeof v === "object") {
+    const pr = Object.getPrototypeOf(v);
+    if (pr !== Object.prototype && pr !== null) return false;
+    const ks = Object.keys(v);
+    return ks.length <= 100 && ks.every((k) => k.length <= 64 && plPlain(v[k], depth + 1, budget));
+  }
+  return false;
+}
+// argument shapes: {name: "str:max" | "str?:max" | "int:min:max" | "int?:min:max" | "bool?" | "json?" | [allowed values]}
+function plArgs(a, shape) {
+  if (a == null) a = {};
+  if (typeof a !== "object" || Array.isArray(a)) return null;
+  for (const k of Object.keys(a)) if (!(k in shape)) return null;
+  const out = {};
+  for (const [k, sp] of Object.entries(shape)) {
+    const v = a[k];
+    if (Array.isArray(sp)) { if (v === undefined) continue; if (!sp.includes(v)) return null; out[k] = v; continue; }
+    const [t, x, y] = sp.split(":");
+    const opt = t.endsWith("?"), ty = t.replace("?", "");
+    if (v === undefined) { if (!opt) return null; continue; }
+    if (ty === "str") { if (typeof v !== "string" || v.length > Number(x)) return null; }
+    else if (ty === "int") { if (!Number.isInteger(v) || v < Number(x) || v > Number(y)) return null; }
+    else if (ty === "bool") { if (typeof v !== "boolean") return null; }
+    else if (ty !== "json") return null;
+    out[k] = v;
+  }
+  return out;
+}
+// calls per plugin: 40 a second, bursts of 80. A plugin that keeps flooding is stopped.
+function plRate(r) {
+  const now = Date.now();
+  r.bucket = Math.min(80, r.bucket + ((now - r.bucketAt) / 1000) * 40);
+  r.bucketAt = now;
+  if (r.bucket >= 1) { r.bucket -= 1; return true; }
+  if (now - r.strikeAt > 10000) { r.strikes = 0; r.strikeAt = now; }
+  if (++r.strikes > 400) plStop(r.man.id, "it sent far too many requests");
+  return false;
+}
+// one call type at most every ms milliseconds per plugin
+function plEvery(r, key, ms) { const now = Date.now(); if (now - (r.last[key] || 0) < ms) return false; r.last[key] = now; return true; }
+async function plRpc(r, fr, msg) {
+  if (!PL.run.has(r.man.id) || !r.frames.has(fr)) return;
+  fr.calls = (fr.calls || 0) + 1;
+  if (!plRate(r)) {
+    if (r.strikes < 20 && msg && Number.isInteger(msg.id)) plPost(fr, { r: msg.id, ok: false, err: "rate_limited" });
+    return;
+  }
+  const id = msg && typeof msg === "object" && Number.isInteger(msg.id) && msg.id > 0 && msg.id < 2 ** 31 ? msg.id : null;
+  const reply = (ok, v) => { if (id != null && r.frames.has(fr)) plPost(fr, ok ? { r: id, ok: true, v: v === undefined ? null : v } : { r: id, ok: false, err: v }); };
+  if (id == null || !plPlain(msg) || Object.keys(msg).some((k) => !["id", "m", "a"].includes(k)) || typeof msg.m !== "string") return reply(false, "bad_message");
+  let size = 0;
+  try { size = JSON.stringify(msg).length; } catch { return reply(false, "bad_message"); }
+  if (size > PLUGIN_MAX_MSG) return reply(false, "too_big");
+  const spec = Object.prototype.hasOwnProperty.call(PLUGIN_RPC, msg.m) ? PLUGIN_RPC[msg.m] : null;
+  if (!spec) return reply(false, "unknown_method");
+  const a = plArgs(msg.a, spec.args || {});
+  if (!a) return reply(false, "bad_args");
+  const need = typeof spec.perm === "function" ? spec.perm(a, r) : spec.perm;
+  if (need && ![].concat(need).some((p) => plGranted(r, p))) {
+    if (plEvery(r, "deny:" + msg.m, 5000)) console.info(`[plugin ${r.man.id}] denied ${msg.m}: needs ${[].concat(need).join(" or ")}`);
+    return reply(false, "denied");
+  }
+  if (spec.surface && !spec.surface.includes(fr.surface)) return reply(false, "wrong_surface");
+  try { reply(true, await spec.run(r, fr, a)); }
+  catch (e) { if (!e.plCode) console.error(e); reply(false, e.plCode || "failed"); }
+}
+
+// ---- what plugins see: the open channel, its messages, who's online
+function plCurrent() {
+  const s = cur(), c = curChannel();
+  if (!s || !c || (S.home && !s.dm) || !canSee(s, c.id) || nsfwBlocked(s, c)) return null;
+  return { s, c };
+}
+function plChanInfo(r, s, c) {
+  return { id: plId(r, "c|" + s.id + "|" + c.id), name: c.name, title: s.dm ? dmTitle(s) : "#" + c.name,
+    server: s.dm ? (s.dm.kind === "group" ? s.name : "") : s.name, kind: s.dm ? s.dm.kind : "channel",
+    canSend: !composerBlock(s, c) && !isPostChan(s, c.id), plain: !!c.plain };
+}
+// what a plugin may see of a message: never deleted, gone, view-once or blocked people's ones
+function plVisible(s, m) {
+  if (!m || m.deleted || m.vo) return false;
+  if (m.exp && m.exp <= nowSrv() && !m.local) return false;
+  if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
+  return true;
+}
+function plMsg(r, s, m) {
+  return { id: String(m.id), at: String(m.at || ""), text: String(m.t || ""), edited: !!m.edited, reply: m.re ? String(m.re) : null,
+    files: (m.files || []).length, pending: !!m.local, thread: !!m.th,
+    author: { id: plId(r, "u|" + m.s), name: String(m.v ? dispName(s, m.s, m.n) : m.n || "someone"), me: m.s === s.me } };
+}
+// hooks: renderLog / renderMessage / renderHead (the open channel), renderMembers (who's online)
+function pluginsView(what = "log") {
+  if (!PL.run.size) return;
+  if (what === "members") { clearTimeout(PL.presT); PL.presT = setTimeout(plPresence, 250); return; }
+  clearTimeout(PL.viewT);
+  PL.viewT = setTimeout(plViewNow, 120);
+}
+function plViewNow() {
+  const x = plCurrent();
+  const key = x ? x.s.id + "|" + x.c.id : "";
+  if (key !== PL.ctx) {
+    PL.ctx = key;
+    plEmit("channel", (r) => (plCanRead(r) ? (x ? plChanInfo(r, x.s, x.c) : null) : undefined));
+    plPresence();
+  }
+  plEmit("messages", (r) => (plGranted(r, "messages:read:current") ? {} : undefined));
+}
+function plOnline() {
+  const s = cur();
+  if (!s || (S.home && !s.dm)) return [];
+  return s.members.filter((m) => m.st !== "invisible").map((m) => String(dispName(s, m.s, m.n) || m.n || "someone")).slice(0, 500);
+}
+function plPresence() {
+  const list = plOnline(), sig = list.join("\n");
+  if (sig === PL.pres) return;
+  PL.pres = sig;
+  plEmit("presence", (r) => (plGranted(r, "presence:read") ? { online: list } : undefined));
+}
+// hook in handleRowInner: a new message arrived live (mine too, when the database has it)
+function pluginMsgLive(s, chId, m) {
+  if (!PL.run.size) return;
+  const c = s.channels.get(chId);
+  if (!c || !canSee(s, chId) || !plVisible(s, m)) return;
+  const x = plCurrent(), open = !!x && x.s === s && x.c.id === chId;
+  plEmit("message", (r) => (plGranted(r, "messages:read:all") || (open && plGranted(r, "messages:read:current"))
+    ? { channel: plChanInfo(r, s, c), message: plMsg(r, s, m) } : undefined));
+}
+
+// ---- the methods (API 1). Add new ones here; never change what an existing one means (PLUGINS.md, "Versions").
+const PLUGIN_RPC = {
+  "channel.current": { perm: ["messages:read:current", "messages:read:all"], run(r) { const x = plCurrent(); return x ? plChanInfo(r, x.s, x.c) : null; } },
+  "messages.list": {
+    perm: "messages:read:current", args: { limit: "int?:1:100" },
+    run(r, fr, a) {
+      const x = plCurrent();
+      if (!x) return [];
+      const rows = boxFor(x.s, x.c.id).rows.filter((m) => plVisible(x.s, m));
+      return rows.slice(-(a.limit || 50)).map((m) => plMsg(r, x.s, m));
+    },
+  },
+  "messages.send": {
+    perm: "messages:send", args: { text: "str:" + LONG_MAX, replyTo: "str?:64" },
+    async run(r, fr, a) {
+      const x = plCurrent();
+      if (!x) throw plErr("no_channel");
+      const { s, c } = x;
+      const text = plText(a.text, LONG_MAX).trim();
+      if (!text) throw plErr("empty");
+      if (text.length > myMaxLen(s, c.id)) throw plErr("too_long");
+      if (composerBlock(s, c) || isPostChan(s, c.id)) throw plErr("cant_send");
+      if (r.sending) throw plErr("busy"); // one at a time, so a plugin can't stack up dialogs
+      if (!S.name) throw plErr("no_name");
+      r.sending = true;
+      try {
+        const now = Date.now();
+        r.sent = r.sent.filter((t) => now - t < 60000);
+        if (r.sent.length >= 10) throw plErr("rate_limited"); // also with "don't ask": at most 10 a minute
+        const re = a.replyTo && boxFor(s, c.id).byId.has(a.replyTo) ? a.replyTo : null;
+        if (!r.rec.sendOk && !(await plAskSend(r, fr, s, c, text, re))) throw plErr("cancelled");
+        // still there, still allowed (the dialog may have been open a while)
+        if (!S.servers.has(s.id) || !s.channels.has(c.id) || composerBlock(s, c)) throw plErr("cant_send");
+        if (slowLeft(s, c.id)) throw plErr("slowmode");
+        const payload = { k: "msg", t: text };
+        if (re) { payload.re = re; replyExp(boxFor(s, c.id), payload); }
+        r.sent.push(Date.now());
+        lastSent.set(c.id, Date.now());
+        const keep = DIS.next.main; DIS.next.main = 0; // the composer's ⏱ is for the person's own next message
+        try { sendOptimistic(s, { chId: c.id }, payload, []); } finally { DIS.next.main = keep; }
+        return { ok: true };
+      } finally { r.sending = false; }
+    },
+  },
+  "presence.online": { perm: "presence:read", run() { return plOnline(); } },
+  "ui.addAction": {
+    perm: (a) => (a.where === "message" ? "ui:message" : "ui:composer"),
+    args: { id: "str:32", where: ["message", "composer"], label: "str:40", icon: "str?:8" },
+    run(r, fr, a) {
+      if (!/^[\w-]{1,32}$/.test(a.id)) throw plErr("bad_args");
+      if (!r.actions.has(a.id) && r.actions.size >= 8) throw plErr("too_many");
+      const label = plLine(a.label, 40);
+      if (!label) throw plErr("bad_args");
+      r.actions.set(a.id, { id: a.id, where: a.where, label, icon: plLine(a.icon, 8) || "puzzle" });
+      plComposerBtn();
+      return true;
+    },
+  },
+  "ui.removeAction": { args: { id: "str:32" }, run(r, fr, a) { r.actions.delete(a.id); plComposerBtn(); return true; } },
+  "ui.toast": {
+    args: { text: "str:200" },
+    run(r, fr, a) {
+      if (!plEvery(r, "toast", 1500)) throw plErr("rate_limited");
+      const t = plLine(a.text, 200);
+      if (t) toast(`🧩 ${r.man.name}: ${t}`, { ms: 3500 });
+      return true;
+    },
+  },
+  "notify": {
+    perm: "notifications", args: { title: "str:60", body: "str?:200" },
+    async run(r, fr, a) {
+      if (!plEvery(r, "notify", 3000)) throw plErr("rate_limited");
+      const title = plLine(a.title, 60), body = plLine(a.body, 200);
+      if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") { toast(`🧩 ${r.man.name}: ${title}${body ? " · " + body : ""}`, { ms: 4000 }); return "toast"; }
+      const opts = { body: (title ? title + "\n" : "") + body, tag: "hive-plugin-" + r.man.id, data: {} };
+      try { if (S.swReg) await S.swReg.showNotification(`${r.man.name} (plugin)`, opts); else new Notification(`${r.man.name} (plugin)`, opts); } catch {}
+      return "system";
+    },
+  },
+  "composer.insert": {
+    perm: "ui:composer", args: { text: "str:2000" },
+    run(r, fr, a) {
+      // only right after the person picked one of its message box entries
+      if (Date.now() > r.composerUntil) throw plErr("needs_click");
+      const ta = $("text");
+      if (!ta || $("composer").hidden) throw plErr("no_channel");
+      const t = plText(a.text, 2000);
+      if (!t) return false;
+      insertAtCaret(t, ta);
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    },
+  },
+  "storage.get": { perm: "storage", args: { key: "str:64" }, run(r, fr, a) { const d = plData(r); return Object.prototype.hasOwnProperty.call(d, a.key) ? d[a.key] : null; } },
+  "storage.keys": { perm: "storage", run(r) { return Object.keys(plData(r)); } },
+  "storage.set": {
+    perm: "storage", args: { key: "str:64", value: "json" },
+    run(r, fr, a) {
+      if (!plKeyOk(a.key)) throw plErr("bad_args");
+      const d = plData(r);
+      d[a.key] = a.value;
+      const raw = JSON.stringify(d);
+      if (raw.length > PLUGIN_MAX_DATA) throw plErr("quota");
+      store.set(PLUGIN_DATA + r.man.id, raw);
+      return true;
+    },
+  },
+  "storage.remove": { perm: "storage", args: { key: "str:64" }, run(r, fr, a) { const d = plData(r); delete d[a.key]; store.set(PLUGIN_DATA + r.man.id, JSON.stringify(d)); return true; } },
+  "ui.pip.open": {
+    perm: "ui:pip", args: { width: "int?:200:1200", height: "int?:200:1200" },
+    async run(r, fr, a) {
+      // a window over other apps only straight after a click (the browser's rule too)
+      if (!(navigator.userActivation && navigator.userActivation.isActive)) throw plErr("needs_click");
+      return plOpenPip(r, a);
+    },
+  },
+  "ui.pip.close": { perm: "ui:pip", run(r) { plCloseSurface(r, "pip"); return true; } },
+  "ui.panel.open": { perm: "ui:panel", run(r) { return plOpenPanel(r, "panel"); } },
+  "ui.panel.close": { perm: "ui:panel", run(r) { plCloseSurface(r, "panel"); return true; } },
+  "ui.close": { surface: ["pip", "panel"], run(r, fr) { plCloseSurface(r, fr.surface); return true; } },
+  "log": {
+    args: { level: ["info", "warn", "error"], text: "str:2000" },
+    run(r, fr, a) { if (DEMO && PL.testLog) PL.testLog(r.man.id, a.text); if (plEvery(r, "log", 200)) (console[a.level || "info"] || console.info)(`[plugin ${r.man.id}]`, plText(a.text, 2000)); return true; },
+  },
+};
+const plKeyOk = (k) => /^[\w.:-]{1,64}$/.test(k) && !["__proto__", "constructor", "prototype"].includes(k);
+function plData(r) { const d = store.json(PLUGIN_DATA + r.man.id, {}); return d && typeof d === "object" && !Array.isArray(d) ? d : {}; }
+
+// ---- asking before a plugin sends: in the window the request came from (the PiP window, a panel,
+// or a dialog on the page). The text is shown as text; Send can't be clicked for a moment, so a
+// plugin can't time a click of yours onto it.
+function plAskSend(r, fr, s, c, text, re) {
+  const where = s.dm ? dmTitle(s) : `#${c.name} in ${s.name}`;
+  const surf = fr.surface === "pip" ? r.pip : fr.surface === "panel" ? r.panel : null;
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; tidy(); resolve(v); };
+    const box = (doc) => {
+      const send = mkElIn(doc, "button", { type: "button", class: "primary", text: "Send", disabled: true });
+      const cancel = mkElIn(doc, "button", { type: "button", class: "ghost", text: "Cancel" });
+      setTimeout(() => { send.disabled = false; }, 700);
+      send.onclick = () => finish(true);
+      cancel.onclick = () => finish(false);
+      const parts = [
+        mkElIn(doc, "div", { class: "pl-ask-head", ico: "puzzle", text: `${r.man.name} wants to send this as you to ${where}` + (re ? " (as a reply)" : "") }),
+        mkElIn(doc, "div", { class: "pl-ask-text", text }),
+        mkElIn(doc, "div", { class: "pl-ask-btns" }, cancel, send),
+      ];
+      return { parts, send, cancel };
+    };
+    let tidy = () => {};
+    if (surf && surf.ask) {
+      const { parts, cancel } = box(surf.ask.ownerDocument);
+      surf.ask.textContent = "";
+      surf.ask.append(...parts);
+      surf.ask.hidden = false;
+      surf.onClose = () => finish(false);
+      cancel.focus();
+      tidy = () => { surf.ask.hidden = true; surf.ask.textContent = ""; surf.onClose = null; };
+    } else {
+      const dlg = mkEl("dialog", { class: "pl-ask-dlg", "aria-label": "A plugin wants to send a message" });
+      const { parts, cancel } = box(document);
+      dlg.append(...parts);
+      dlg.oncancel = (e) => { e.preventDefault(); finish(false); };
+      document.body.append(dlg);
+      dlg.showModal();
+      cancel.focus();
+      tidy = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+    }
+    r.askClose = () => finish(false); // the plugin stops: the question goes
+  });
+}
+// mkEl for another document (the PiP window)
+function mkElIn(doc, tag, props = {}, ...kids) {
+  if (doc === document) return mkEl(tag, props, ...kids);
+  const n = mkEl(tag, props, ...kids);
+  return doc.adoptNode(n);
+}
+
+// ---- surfaces: the floating window and the panel
+// a window frame with Hive's own title bar ("🧩 Plugin · name"), a slot for questions, and the plugin's frame
+function plChrome(doc, r, surface, onClose) {
+  const close = mkElIn(doc, "button", { type: "button", class: "icon-btn pl-x", title: "Close", "aria-label": "Close", text: "✕" });
+  close.onclick = onClose;
+  const head = mkElIn(doc, "div", { class: "pl-head" },
+    mkElIn(doc, "span", { class: "pl-badge", ico: "puzzle", text: "Plugin" }), mkElIn(doc, "span", { class: "pl-name", text: r.man.name }), close);
+  const ask = mkElIn(doc, "div", { class: "pl-ask", role: "alertdialog", "aria-label": "A plugin wants to send a message", hidden: true });
+  const body = mkElIn(doc, "div", { class: "pl-body" });
+  const wrap = mkElIn(doc, "div", { class: "pl-win pl-win-" + surface }, head, ask, body);
+  return { wrap, head, ask, body };
+}
+async function plOpenPip(r, { width = 380, height = 540 } = {}) {
+  if (r.pip) { try { r.pip.win ? r.pip.win.focus() : r.pip.wrap.focus(); } catch {} return { mode: r.pip.mode }; }
+  const dpip = window.documentPictureInPicture;
+  if (dpip && typeof dpip.requestWindow === "function") {
+    let w = null;
+    try { w = await dpip.requestWindow({ width, height }); } catch (e) { console.info("picture-in-picture not available", e); }
+    if (w) {
+      if (PL.pipOwner && PL.pipOwner !== r) plCloseSurface(PL.pipOwner, "pip"); // the browser closed it anyway: one per page
+      const d = w.document;
+      // its own policy, the same as this page's for frames (only this site), and no scripts in it at all
+      d.head.append(mkElIn(d, "meta", { "http-equiv": "Content-Security-Policy", content: "default-src 'none'; script-src " + PLUGIN_SCRIPTS + "; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://cdn.jsdelivr.net; frame-src 'none'; base-uri 'none'; form-action 'none'" })); // (the plugin's srcdoc frame inherits it)
+      d.head.append(mkElIn(d, "link", { rel: "stylesheet", href: new URL("style.css", location.href).href }));
+      d.title = `${r.man.name} · Hive plugin`;
+      for (const at of ["data-theme", "style", "class"]) { const v = document.documentElement.getAttribute(at); if (v != null) d.documentElement.setAttribute(at, v); }
+      d.body.className = "pl-pip-body";
+      const ch = plChrome(d, r, "pip", () => w.close());
+      d.body.append(ch.wrap);
+      r.pip = { mode: "pip", win: w, ...ch, fr: plFrame(r, "pip", ch.body) };
+      PL.pipOwner = r;
+      w.addEventListener("pagehide", () => { if (r.pip && r.pip.win === w) plSurfaceGone(r, "pip"); });
+      plEmitSurface(r);
+      return { mode: "pip" };
+    }
+  }
+  return plOpenPanel(r, "pip");
+}
+// a floating panel in this page: drag it by its title bar, resize it from the corner
+function plOpenPanel(r, surface) {
+  if (r[surface]) return { mode: r[surface].mode };
+  const ch = plChrome(document, r, surface, () => plCloseSurface(r, surface));
+  ch.wrap.classList.add("pl-float");
+  ch.wrap.tabIndex = -1;
+  const n = [...PL.run.values()].filter((x) => x.pip || x.panel).length;
+  ch.wrap.style.right = 16 + n * 24 + "px"; ch.wrap.style.bottom = 90 + n * 24 + "px";
+  plDrag(ch.wrap, ch.head);
+  document.body.append(ch.wrap);
+  r[surface] = { mode: "panel", win: null, ...ch, fr: plFrame(r, surface, ch.body) };
+  plEmitSurface(r);
+  return { mode: "panel" };
+}
+function plDrag(wrap, handle) {
+  handle.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest("button")) return;
+    e.preventDefault();
+    const r0 = wrap.getBoundingClientRect(), dx = e.clientX - r0.left, dy = e.clientY - r0.top;
+    handle.setPointerCapture(e.pointerId);
+    const move = (ev) => {
+      const x = Math.max(0, Math.min(innerWidth - 60, ev.clientX - dx)), y = Math.max(0, Math.min(innerHeight - 40, ev.clientY - dy));
+      wrap.style.left = x + "px"; wrap.style.top = y + "px"; wrap.style.right = "auto"; wrap.style.bottom = "auto";
+    };
+    const up = () => { handle.removeEventListener("pointermove", move); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up); };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  });
+}
+function plCloseSurface(r, surface) {
+  const x = r[surface];
+  if (!x) return;
+  if (x.win) { try { x.win.close(); } catch {} }
+  plSurfaceGone(r, surface);
+}
+function plSurfaceGone(r, surface) {
+  const x = r[surface];
+  if (!x) return;
+  r[surface] = null;
+  if (x.onClose) x.onClose();
+  if (x.fr) plDropFrame(x.fr);
+  if (!x.win) x.wrap.remove();
+  if (PL.pipOwner === r && surface === "pip") PL.pipOwner = null;
+  plEmitSurface(r);
+}
+function plEmitSurface(r) { const d = { pip: !!r.pip, panel: !!r.panel, pipMode: r.pip ? r.pip.mode : null }; for (const fr of r.frames) plPost(fr, { ev: "surface", d }); }
+
+// ---- extension points in Hive's UI
+// the 🧩 button in the channel header: open a plugin's window or panel
+function plToolbar() {
+  let b = $("plToolbarBtn");
+  const list = [...PL.run.values()].filter((r) => plGranted(r, "ui:pip") || plGranted(r, "ui:panel"));
+  if (!b) {
+    if (!list.length) return;
+    b = mkEl("button", { type: "button", class: "icon-btn", id: "plToolbarBtn", title: "Plugins", "aria-label": "Plugins", ico: "puzzle" });
+    b.onclick = () => { const rr = b.getBoundingClientRect(); plToolbarMenu(rr.left, rr.bottom + 4); };
+    const anchor = $("dmMenuBtn");
+    if (anchor) anchor.before(b); else return;
+  }
+  b.hidden = !list.length;
+}
+function plToolbarMenu(x, y) {
+  const items = [];
+  for (const r of PL.run.values()) {
+    if (plGranted(r, "ui:pip")) items.push({ label: r.pip ? `Close ${r.man.name}` : `${r.man.name}: floating window`, icon: "pip", run: () => (r.pip ? plCloseSurface(r, "pip") : plOpenPip(r)) });
+    if (plGranted(r, "ui:panel")) items.push({ label: r.panel ? `Close ${r.man.name} panel` : `${r.man.name}: panel`, icon: "list", run: () => (r.panel ? plCloseSurface(r, "panel") : plOpenPanel(r, "panel")) });
+  }
+  items.push("-", { label: "Plugin settings", icon: "gear", run: () => openUserSettings("plugins") });
+  openMenu(x, y, items, $("plToolbarBtn"));
+}
+// the 🧩 button in the message box: the plugins' message box entries
+function plComposerBtn() {
+  const box = $("composer") && $("composer").querySelector(".input-box");
+  if (!box) return;
+  let b = $("plComposerBtn");
+  const any = [...PL.run.values()].some((r) => [...r.actions.values()].some((a) => a.where === "composer") && plGranted(r, "ui:composer"));
+  if (!b) {
+    if (!any) return;
+    b = mkEl("button", { type: "button", class: "icon-btn", id: "plComposerBtn", title: "Plugins", "aria-label": "Plugin actions", ico: "puzzle" });
+    b.onclick = () => { const rr = b.getBoundingClientRect(); plComposerMenu(rr.left, rr.top - 8); };
+    const before = $("emojiBtn");
+    if (before && before.parentNode === box) before.before(b); else box.append(b);
+  }
+  b.hidden = !any;
+}
+function plComposerMenu(x, y) {
+  const items = [];
+  for (const r of PL.run.values()) {
+    if (!plGranted(r, "ui:composer")) continue;
+    const acts = [...r.actions.values()].filter((a) => a.where === "composer");
+    if (!acts.length) continue;
+    items.push({ title: r.man.name });
+    for (const a of acts) items.push({ label: a.label, icon: a.icon, run: () => {
+      r.composerUntil = Date.now() + 30000;
+      plEmit("action", (x) => (x === r ? { id: a.id, where: "composer", composer: { text: $("text").value.slice(0, LONG_MAX) } } : undefined), { bgOnly: true });
+    } });
+  }
+  if (!items.length) return;
+  openMenu(x, y, items, $("plComposerBtn"));
+  const m = menuEl; // above the button
+  if (m) { const h = m.getBoundingClientRect().height; m.style.top = Math.max(8, y - h) + "px"; }
+}
+// hook in messageMenu: the plugins' message entries
+function pluginMsgItems(s, m) {
+  if (!PL.run.size || !plVisible(s, m) || m.local) return [];
+  const out = [];
+  for (const r of PL.run.values()) {
+    if (!plGranted(r, "ui:message")) continue;
+    for (const a of r.actions.values()) {
+      if (a.where !== "message") continue;
+      out.push({ label: `${a.label} · ${r.man.name}`, icon: a.icon, run: () => plEmit("action", (x) => (x === r ? { id: a.id, where: "message", message: plMsg(r, s, m) } : undefined), { bgOnly: true }) });
+    }
+  }
+  return out.length ? ["-", ...out] : [];
+}
+
+// ---- installing, permissions, removing
+// the review dialog: what it is, where it's from, its fingerprint, and a tick per permission.
+// Resolves to {granted, sendOk} or null.
+function plReview(info, { title, ok, old = null } = {}) {
+  const { man } = info;
+  return new Promise((resolve) => {
+    const dlg = mkEl("dialog", { class: "pl-dlg", "aria-label": title });
+    const outside = info.src !== "builtin";
+    const from = info.src === "builtin" ? "Built into Hive (plugins/" + man.id + "/)" : info.src === "url" ? "From " + info.url : "From the file " + (info.file || "");
+    const checks = new Map();
+    const permList = mkEl("div", { class: "pl-perm-list" });
+    for (const p of man.permissions) {
+      const d = PLUGIN_PERMS[p];
+      const id = "plp-" + p.replace(/[^a-z]/g, "-");
+      const was = old ? old.granted.includes(p) : null;
+      const isNew = old && !(old.seen || []).includes(p);
+      const c = mkEl("input", { type: "checkbox", id });
+      c.checked = was != null && !isNew ? was : !(outside && d.risk >= 2);
+      checks.set(p, c);
+      permList.append(mkEl("label", { class: "pl-perm", for: id }, c,
+        mkEl("span", { class: "pl-perm-text" },
+          mkEl("span", { class: "pl-perm-label", text: d.label }, d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful" }), isNew && mkEl("span", { class: "us-pill warn", text: "new" })),
+          mkEl("span", { class: "us-desc", text: d.desc }))));
+    }
+    if (!man.permissions.length) permList.append(usP("It asks for no permissions."));
+    let askSend = null;
+    if (man.permissions.includes("messages:send")) {
+      askSend = mkEl("input", { type: "checkbox", id: "plp-asksend" });
+      askSend.checked = !(old && old.sendOk);
+      permList.append(mkEl("label", { class: "pl-perm pl-sub", for: "plp-asksend" }, askSend,
+        mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: "Ask me before each message it sends" }), mkEl("span", { class: "us-desc", text: "Recommended. Off: it can post up to 10 messages a minute without asking." }))));
+    }
+    const cancel = mkEl("button", { type: "button", class: "ghost", text: "Cancel" });
+    const okB = mkEl("button", { type: "button", class: "primary", text: ok });
+    const done = (v) => { if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
+    cancel.onclick = () => done(null);
+    dlg.oncancel = (e) => { e.preventDefault(); done(null); };
+    okB.onclick = () => done({ granted: man.permissions.filter((p) => checks.get(p).checked), sendOk: askSend ? !askSend.checked : false });
+    const changed = old && old.hash && old.hash !== info.hash;
+    dlg.append(...[
+      mkEl("h3", { text: title }),
+      mkEl("div", { class: "pl-dlg-meta" }, mkEl("b", { text: man.name }), ` ${man.version}`, man.author ? ` · by ${man.author}` : ""),
+      man.description && mkEl("p", { class: "us-desc", text: man.description }),
+      mkEl("p", { class: "us-desc pl-from", text: from }),
+      outside && mkEl("p", { class: "pl-warn", itext: "⚠ This plugin's code does not come from Hive. It runs walled off from your keys, account and the rest of Hive, and can only use what you tick below. Still, anything you let it read it could try to pass on, so only install plugins from people you trust." }),
+      mkEl("div", { class: "pl-fp" }, mkEl("span", { class: "us-desc", text: changed ? "New code fingerprint (SHA-256):" : "Code fingerprint (SHA-256):" }), mkEl("code", { text: info.hash })),
+      changed && mkEl("p", { class: "us-desc", text: "Was: " + old.hash }),
+      outside && mkEl("p", { class: "us-desc", text: "Hive keeps this exact code on this device. It never updates by itself: a new version shows a new fingerprint and needs your OK again." }),
+      man.unknown.length > 0 && mkEl("p", { class: "us-desc", text: "Not supported by this Hive (ignored): " + man.unknown.join(", ") }),
+      mkEl("h4", { text: "What it may do" }),
+      permList,
+      mkEl("div", { class: "row end" }, cancel, okB)].filter((x) => x != null && x !== false && x !== ""));
+    document.body.append(dlg);
+    dlg.showModal();
+    okB.focus();
+  });
+}
+async function plInstall(info) {
+  const reg = plReg(), old = reg.list[info.man.id];
+  if ((PLUGIN_BUILTIN.includes(info.man.id) && info.src !== "builtin") || (old && old.src !== info.src && (old.src === "builtin" || info.src === "builtin"))) throw new Error(`"${info.man.id}" is the id of a plugin built into Hive`);
+  const ans = await plReview(info, { title: old ? `Update "${info.man.name}"?` : `Install "${info.man.name}"?`, ok: old ? "Update" : "Install", old });
+  if (!ans) return false;
+  plStop(info.man.id);
+  PL.stopped.delete(info.man.id);
+  const rec = { id: info.man.id, src: info.src, manifest: info.man, hash: info.hash, granted: ans.granted, seen: info.man.permissions.slice(),
+    on: true, sendOk: ans.sendOk, salt: (old && old.salt) || plSalt(), at: Date.now() };
+  if (info.src !== "builtin") rec.code = info.code;
+  if (info.url) rec.url = info.url;
+  if (info.file) rec.file = info.file;
+  reg.list[rec.id] = rec;
+  plSave();
+  plStart(rec.id);
+  return true;
+}
+async function plPermsFlow(id) {
+  const rec = plReg().list[id];
+  const src = rec && plSourceOf(rec);
+  if (!src) return;
+  const ans = await plReview({ man: src.man, hash: src.hash, src: rec.src, url: rec.url, file: rec.file }, { title: `Permissions for "${src.man.name}"`, ok: "Save", old: { ...rec, hash: src.hash } });
+  if (!ans) return;
+  rec.granted = ans.granted; rec.sendOk = ans.sendOk; rec.seen = src.man.permissions.slice();
+  plSave();
+  plRestart(id);
+}
+function plRestart(id) { const was = PL.run.has(id); plStop(id); PL.stopped.delete(id); if (was || plMayRun(plReg().list[id])) plStart(id); usRefresh(); }
+async function plSetOn(id, on) {
+  const reg = plReg();
+  let rec = reg.list[id];
+  if (!rec && on) { // a built-in one, the first time: review first
+    const b = PL.built.get(id);
+    if (!b || !b.man) return toast("That plugin couldn't be loaded");
+    await plInstall({ man: b.man, code: b.code, hash: b.hash, src: "builtin" });
+    return usRefresh();
+  }
+  if (!rec) return;
+  rec.on = !!on;
+  plSave();
+  if (on) { PL.stopped.delete(id); plStart(id); } else plStop(id);
+  usRefresh();
+}
+async function plRemove(id) {
+  const rec = plReg().list[id];
+  if (!rec) return;
+  const name = (rec.manifest && rec.manifest.name) || id;
+  if (!(await confirmBox({ title: `Remove "${name}"?`, text: rec.src === "builtin" ? "It stops, its permissions and its data on this device are deleted. You can turn it on again later." : "It stops, and its code, permissions and data are deleted from this device.", ok: "Remove" }))) return;
+  plStop(id);
+  PL.stopped.delete(id);
+  delete plReg().list[id];
+  plSave();
+  store.del(PLUGIN_DATA + id);
+  usRefresh();
+}
+async function plCheckUpdate(id) {
+  const rec = plReg().list[id];
+  if (!rec || rec.src !== "url") return;
+  const info = await plFromUrl(rec.url);
+  if (info.man.id !== id) throw new Error("The link now has a different plugin (" + info.man.id + ")");
+  if (info.hash === rec.hash) return "No update: the code is the same";
+  if (!(await plInstall(info))) return "Not updated";
+  return "Updated";
+}
+async function plDevFlow(on) {
+  const reg = plReg();
+  if (on && !(await confirmBox({ title: "Allow plugins from outside Hive?", ok: "I understand the risks",
+    text: "You can then install plugins from a link or a file. Their code isn't checked by anyone. Hive keeps them in a sandbox and asks you what each may do, but a plugin you let read your messages could try to pass them on. Only install plugins from people you trust." }))) return usRefresh();
+  reg.dev = !!on;
+  plSave();
+  for (const rec of Object.values(reg.list)) if (rec.src !== "builtin") { if (on) plStart(rec.id); else plStop(rec.id); }
+  usRefresh();
+}
+async function plUrlFlow() {
+  const url = await ask({ title: "Install a plugin from a link", hint: "A link to the plugin's manifest (JSON), over https. Hive can download from this site and cdn.jsdelivr.net (GitHub and npm files).", placeholder: "https://cdn.jsdelivr.net/gh/…/manifest.json", ok: "Next", max: 500 });
+  if (!url) return;
+  try { if (await plInstall(await plFromUrl(url))) toast("Plugin installed"); }
+  catch (e) { toast(String(e.message || e), { ms: 6000 }); }
+  usRefresh();
+}
+function plFileFlow() {
+  const inp = mkEl("input", { type: "file", accept: ".json,application/json", hidden: true });
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    inp.remove();
+    if (!f) return;
+    try { if (await plInstall(await plFromFile(f))) toast("Plugin installed"); }
+    catch (e) { toast(String(e.message || e), { ms: 6000 }); }
+    usRefresh();
+  };
+  document.body.append(inp);
+  inp.click();
+}
+
+// ---- Settings → Plugins
+function usPlugins(el) {
+  const reg = plReg();
+  el.append(usP("Plugins add features to Hive. Each one runs walled off in a sandbox: it never sees your keys, your account, your servers' secrets or the rest of the page, and has no internet access. It only gets what you allow it here. Plugins and their data stay on this device."));
+  el.append(usH("Built into Hive"));
+  for (const id of PLUGIN_BUILTIN) el.append(plCard(id, reg.list[id] || null));
+  const own = Object.values(reg.list).filter((r) => r.src !== "builtin");
+  if (own.length || reg.dev) {
+    el.append(usH("Installed by you"));
+    if (!own.length) el.append(usP("None yet."));
+    for (const rec of own) el.append(plCard(rec.id, rec));
+  }
+  el.append(usHr(), usH("Developer mode"));
+  el.append(usRow({ title: "Allow plugins from outside Hive", id: "plDev", desc: "Install plugins from a link or a file. Off by default: their code isn't checked by anyone.",
+    ctl: usSwitch("plDev", reg.dev, (v) => plDevFlow(v)) }));
+  if (reg.dev) el.append(mkEl("div", { class: "us-btns" }, usBtn("Install from a link…", plUrlFlow), usBtn("Install from a file…", plFileFlow)));
+  el.append(usP("How plugins work, what they can and can't do, and how to write one: PLUGINS.md in Hive's code."));
+}
+function plCard(id, rec) {
+  const b = PL.built.get(id);
+  const man = rec ? (rec.src === "builtin" ? (b && b.man) || rec.manifest : rec.manifest) : b && b.man;
+  if (!man) return mkEl("div", { class: "us-card pl-card" }, mkEl("div", { class: "us-desc", text: `${id}: couldn't be loaded${b && b.err ? " (" + b.err + ")" : ""}` }));
+  const running = PL.run.has(id), stopped = PL.stopped.get(id);
+  const on = !!(rec && rec.on);
+  const sw = usSwitch("pl-on-" + id, on, (v) => plSetOn(id, v));
+  sw.setAttribute("aria-label", `${man.name} on`);
+  const pills = [mkEl("span", { class: "us-pill", text: "v" + man.version }),
+    mkEl("span", { class: "us-pill" + (rec && rec.src !== "builtin" ? " warn" : ""), text: !rec || rec.src === "builtin" ? "Built in" : rec.src === "url" ? "From a link" : "From a file" })];
+  if (stopped) pills.push(mkEl("span", { class: "us-pill bad", text: "Stopped: " + stopped }));
+  else if (on && running) pills.push(mkEl("span", { class: "us-pill ok", text: "Running" }));
+  else if (on && rec.src !== "builtin" && !plReg().dev) pills.push(mkEl("span", { class: "us-pill", text: "Off while developer mode is off" }));
+  const granted = rec ? rec.granted.filter((p) => man.permissions.includes(p)) : [];
+  const waiting = rec ? man.permissions.filter((p) => !(rec.seen || []).includes(p)) : [];
+  const perms = mkEl("ul", { class: "pl-granted" }, ...granted.map((p) => mkEl("li", { text: PLUGIN_PERMS[p].label + (p === "messages:send" ? (rec.sendOk ? " (without asking)" : " (asks each time)") : "") })));
+  const btns = mkEl("div", { class: "us-btns" });
+  if (rec) btns.append(usBtn("Permissions…", () => plPermsFlow(id)));
+  if (rec && rec.src === "url") { const u = usBtn("Check for update", null); u.onclick = () => withFeedback(u, () => plCheckUpdate(id), { busy: "Checking…", fail: "Couldn't check" }); btns.append(u); }
+  if (rec) btns.append(usBtn(rec.src === "builtin" ? "Reset" : "Remove", () => plRemove(id)));
+  if (stopped && rec && rec.on) btns.append(usBtn("Start again", () => { PL.stopped.delete(id); plStart(id); usRefresh(); }));
+  return mkEl("div", { class: "us-card pl-card" },
+    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { text: man.name }), ...pills), sw),
+    man.description && mkEl("p", { class: "us-desc", text: man.description }),
+    mkEl("p", { class: "us-desc", text: [man.author && "By " + man.author, rec && rec.url && "From " + rec.url, rec && rec.file && "From the file " + rec.file].filter(Boolean).join(" · ") }),
+    rec && (granted.length ? mkEl("div", {}, mkEl("div", { class: "us-desc", text: "Allowed:" }), perms) : mkEl("p", { class: "us-desc", text: "Allowed: nothing" })),
+    waiting.length > 0 && mkEl("p", { class: "pl-warn", text: "It asks for more than before: " + waiting.map((p) => PLUGIN_PERMS[p].label).join(", ") + ". Open Permissions… to decide." }),
+    rec && rec.hash && mkEl("p", { class: "us-desc pl-fp-line", title: rec.hash, text: "Fingerprint " + plFp(rec.hash) + "…" }),
+    btns);
+}
+
+// main(): load the built-in plugins' manifests and start what's on
+async function pluginsInit() {
+  if (window.self !== window.top) return; // never inside a frame (a plugin frame that navigated here, say)
+  try { PL.sandbox = await plFetchText(new URL(PLUGIN_SANDBOX, location.href).href, 64 * 1024); }
+  catch (e) { console.warn("plugins: no sandbox page", e); return; }
+  await Promise.all(PLUGIN_BUILTIN.map(plLoadBuiltin));
+  for (const rec of Object.values(plReg().list)) plStart(rec.id);
+  plComposerBtn();
+  pluginsView();
+  if (usIsOpen()) usRefresh();
+}
+if (DEMO) window.hivePlugins = { PL, PLUGIN_RPC, pluginMsgItems, plComposerMenu, plReg, plSave, plInstall, plStart, plStop, plRestart, plFromFile, plManifest, plOpenPip, plOpenPanel, plSetOn,
+  // tests (plugins/tests/run.js): install a plugin straight from code, with the permissions given
+  async testInstall(manifest, code, granted, extra = {}) {
+    const man = plManifest(manifest), hash = await plHash(man, code);
+    plStop(man.id); PL.stopped.delete(man.id);
+    plReg().dev = true;
+    plReg().list[man.id] = { id: man.id, src: "file", file: "test", manifest: man, code, hash, granted, seen: man.permissions.slice(), on: true, sendOk: !!extra.sendOk, salt: plSalt(), at: Date.now() };
+    plSave(); plStart(man.id);
+    return PL.run.get(man.id);
+  },
+  testRemove(id) { plStop(id); PL.stopped.delete(id); delete plReg().list[id]; plSave(); store.del(PLUGIN_DATA + id); },
+};
 // ---------- file previews ----------
 // Attachments other than pictures, voice messages and typed videos get a preview under the message, decrypted in
 // this browser like every file (fileBytes). The contents are treated as hostile:
@@ -18339,6 +19279,7 @@ const RESET_WIPE = {
     // and inside hive-prefs / hive-profile: see resetWipe
   },
   setup: { keys: [SETUP_DONE, SETUP_STEP] }, // the setup wizard runs again
+  plugins: { keys: ["hive-plugins"], prefixes: ["hive-plugin-data-"] }, // installed plugins (code from outside Hive too) and their data (plugins)
 };
 // the groups a reset of this scope wipes. Only "all" exists so far (reset-everything.sql); a scope this
 // version doesn't know counts as "all". Partial resets would branch here, for example
@@ -18346,7 +19287,7 @@ const RESET_WIPE = {
 //   case "servers":  return ["servers"];                        (the account stays, its server list empties)
 function resetGroups(scope) {
   switch (scope) {
-    default: return ["account", "identity", "servers", "setup"];
+    default: return ["account", "identity", "servers", "setup", "plugins"];
   }
 }
 const resetSeen = () => Number(store.get(RESET_SEEN)) || 0;
@@ -18695,6 +19636,7 @@ async function main() {
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
   wireChatbox(); // the "Preview on" chips, the chat box settings applied (chat box settings)
+  pluginsInit(); // built-in and installed plugins, in their sandboxes (plugins)
 
   const back = () => {
     if (document.hidden) return;

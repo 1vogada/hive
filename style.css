@@ -1845,6 +1845,52 @@ img.emoji.cemoji { object-fit: contain; }
   .cemo-acts { grid-column: 2; justify-content: flex-start; }
 }
 
+/* ---------- plugins (PLUGINS.md) ---------- */
+#plHost { position: fixed; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+#plHost iframe { width: 0; height: 0; border: 0; }
+/* a plugin's window: Hive's own title bar (so nobody mistakes plugin content for Hive), a slot for Hive's questions, the frame */
+.pl-win { display: flex; flex-direction: column; background: var(--bg); color: var(--text); min-width: 0; min-height: 0; }
+.pl-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; background: var(--rail); border-bottom: 1px solid var(--line); font-size: 13px; user-select: none; flex: none; }
+.pl-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--warn); white-space: nowrap; }
+.pl-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-x { padding: 4px 8px; }
+.pl-body { flex: 1; min-height: 0; display: flex; }
+.pl-body iframe { flex: 1; width: 100%; height: 100%; border: 0; background: var(--bg); }
+.pl-ask { flex: none; padding: 10px 12px; background: var(--panel); border-bottom: 2px solid var(--accent); box-shadow: var(--menu-shadow); }
+.pl-ask-head { font-size: 13px; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
+.pl-ask-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.pl-ask-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.pl-ask-btns button:disabled { opacity: .55; cursor: default; }
+.pl-float { position: fixed; z-index: 60; width: 340px; height: 460px; min-width: 240px; min-height: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px);
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden; resize: both; box-shadow: var(--menu-shadow); }
+.pl-float .pl-head { cursor: move; touch-action: none; }
+.pl-pip-body { margin: 0; height: 100vh; overflow: hidden; background: var(--bg); }
+.pl-pip-body .pl-win { height: 100vh; }
+/* asking on the page (no plugin window open) */
+dialog.pl-ask-dlg { width: min(460px, calc(100vw - 32px)); }
+/* install / permissions */
+dialog.pl-dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+dialog.pl-dlg h4 { margin: 16px 0 6px; }
+.pl-dlg-meta { margin-bottom: 6px; overflow-wrap: anywhere; }
+.pl-from { overflow-wrap: anywhere; }
+.pl-warn { color: var(--bad); background: rgba(209,75,75,.08); background: color-mix(in srgb, var(--bad) 8%, transparent); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.pl-fp { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; }
+.pl-fp code, .pl-fp-line { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.pl-perm-list { display: flex; flex-direction: column; gap: 4px; }
+.pl-perm { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 8px; cursor: pointer; }
+.pl-perm:hover { background: var(--hover); }
+dialog .pl-perm input[type="checkbox"] { width: auto; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+.pl-perm.pl-sub { margin-left: 28px; }
+.pl-perm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-perm-label { font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pl-perm .us-desc { margin: 0; }
+/* Settings → Plugins */
+.us-card.pl-card { display: block; }
+.pl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pl-card-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.pl-card .us-desc { margin: 6px 0 0; }
+.pl-granted { margin: 4px 0 0; padding-left: 20px; font-size: 13px; }
+.pl-card .us-btns { margin-top: 10px; }
 /* file previews (text, code, CSV, audio, PDF attachments) */
 .files .fp { display: flex; flex-direction: column; width: min(100%, 520px); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; min-width: 0; overflow: hidden; }
 .fp-head { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 12px; min-width: 0; }
