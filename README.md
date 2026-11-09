@@ -24,6 +24,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
 - File previews: `.txt`, `.log`, `.md`, `.json`, `.csv`/`.tsv` (a small table) and code files show their first lines under the message (Show more), audio files get a player, videos (mp4, webm, mov where the browser plays them) a muted player, PDFs an "Open PDF" button. See "File previews" below
 - AI helper with your own API key (Settings → AI helper): ✨ in the message box (hidden by default) or `/ai <what to write>` puts a draft in your message box, in channels that allow it (off by default). See "AI helper" below
+- Catch up with your own API key: "✨ Catch up (N new)" on the new-messages line (15 or more unread), `/catchup [n]` or the channel menu summarizes what you missed in 3–8 bullets with jump links; same rules as the AI helper, never in user-only channels, never posted or saved. See "Catch up" below
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, saved messages, channel search, channel topics, "new" line, jump to present, away status, sound
@@ -370,6 +371,7 @@ Settings → Chat box. Everything is in `hive-prefs` → `chat` (synced with you
   not in code, off by default), slash command hints and argument suggestions (commands work either way), spellcheck, keep drafts per channel (off:
   the box empties on a switch and saved drafts are deleted), the formatting preview.
 - **Message box:** show/hide 📎, GIF, emoji, poll, 👁 and Send (Send always shows on touch screens); text size; height.
+- **Catch up:** "Show Catch up" (on by default; only matters with an AI key): the ✨ Catch up pill on the new-messages line and the channel menu item (see "Catch up").
 - **Messages, for you:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds
   (off: uploaded videos are plain files too), file previews.
 - Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
@@ -612,6 +614,29 @@ paste your own key and pick a model. Then ✨ in the message box (also in thread
   and the helper only gets what you type into it.
 - These two rules are kept by every Hive app of this version, not by encryption: older Hive apps don't know the setting and
   still offer the helper everywhere, and a modified app could copy what it shows anyway.
+
+## Catch up (summarize what you missed)
+
+With your own AI key (Settings → AI helper), Hive can summarize a channel or thread you were away from.
+
+- **Where:** "✨ Catch up (N new)" on the red "new" line when 15 or more messages came in since you last read the channel
+  (in a thread: a small bar over the thread when you open it with 15 or more unread). Also `/catchup` (the unread ones),
+  `/catchup 50` (the last 50 messages, read or not; 1–200, Tab completes), and **Catch up…** in a channel's right-click menu.
+- **Only where the AI helper is allowed** (Channel settings → AI → "Allow the AI helper", off by default; DMs and groups:
+  the ⋯ menu) and **never in a user-only channel**. Elsewhere the pill doesn't show and the command says why.
+- **No key, no nagging:** without a key there's no pill and `/catchup` isn't in the command list. Only the channel menu
+  item stays; it says how to add a key. Chat box → "Show Catch up" (on by default) hides the pill and the menu item.
+- **What goes to the provider:** the messages this device already decrypted (names, times, text, file names, "replying
+  to …"), the channel or thread name and your display name. Never deleted, disappearing, view-once, blocked people's or
+  not-yet-shown scheduled messages. At most the newest 200 messages or about 30,000 characters; the panel says when it
+  was cut, and when older unread messages aren't loaded. The panel says that they were sent to your provider.
+- **The summary:** 3–8 bullets (decisions, questions for you, who said what, links and files), streamed into a panel
+  above the messages, each with jump links to the messages it's based on. The model gets numbers instead of message ids;
+  only numbers Hive sent become links. Shown as plain text (never as HTML). **Copy**, **Mark as read**, **Stop**, ✕.
+- **Never posted, never saved:** it lives in the panel until you close it or switch channels. Nothing is written to your
+  settings, the database or browser storage.
+- Kept by every Hive app of this version, like the AI helper's rules: older apps don't know the switch, and a modified
+  app could send what it shows anyway.
 
 ## Notifications
 

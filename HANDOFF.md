@@ -909,6 +909,49 @@ Ivo: "Send later" that works without the sender being online. README "Send later
   200-row history limit; a phone; hidden-tab timer delays (Chrome throttles to ~1 min; visibilitychange re-checks);
   claude-channel's no-config path (doesn't know `at`).
 
+### 9 Nov, work PC: Catch up, summarize what I missed (branch `catchup`, from main 75196c7, not merged, not pushed)
+
+Ivo: "✨ Catch up (N new)" with the user's own AI key, with the AI helper's privacy rules. README "Catch up". Code: app.js
+section "catch up: summarize what I missed" (right after the AI helper, before "issue mode"), hooks marked "(catch up)".
+No SQL, no new synced data except `prefs.chat.cu`.
+
+- When: `cuPillN(k)` ≥ `CU_MIN` (15) eligible unread, `prefs.chat.cu` (new CHAT_DEF key, default true), a key + model
+  (`cuHasKey`), `cuWhy(s, chId)` null (= the channel's `aiHelper === true` and `chanAi` ≠ "none"; same wording as
+  `aiHelperWhy`, which only knows the open box). Channel unread = `S.marker` rows after the read marker, not mine, not
+  thread rows (`cuUnread`); a channel never read on this device has no marker, so no pill (like the "new" line). Threads
+  have no marker: `cuThreadOpen` (openThread, before `t.unread = 0`) keeps `CU.th = {id, n, at}`; the thread's pill is a
+  bar `#tCuBar` above its log.
+- Eligible (`cuOk`): not deleted, local, view-once (`vo`), disappearing (`exp`), folded bot (`botOff`), not-yet-due
+  (`lat` > now; those aren't in `box.rows` anyway), blocked sender (like aiContext), and has text or files.
+- Request (`cuRun` → `aiGenerate`, unchanged): system prompt `cuSystem(me)`; user content "[n] Name, HH:MM (replying to X):
+  text" lines inside `<messages>`, numbered 1..n (never message ids), newest first until `CU_MAX` 200 / `CU_CHARS` 30,000
+  (`CU_ONE` 1,500 per message), then reversed. `cuParse` takes any "[…]" group: numbers 1..n become refs (ranges
+  "11-12", "#4", "4; 9" ok, max 8 per bullet), groups of only out-of-range numbers are dropped, anything else stays text.
+  Everything goes into the DOM with textContent (mkEl text).
+- Panel `#cuPanel` / `#tCuPanel` (made on first use before the `.log-wrap`): head, the "Sent to <provider>…" note (+ cut /
+  not-loaded notes), the bullets with `.cu-jump` buttons (`jumpTo(id, log)`), Stop / Copy / AI settings (on an error) /
+  Mark as read (not for `/catchup n`) / ✕. One summary at a time (`CU.view`); `cuSync` (renderLog, renderThread,
+  closeThread) closes it and aborts the request when its channel/thread isn't open anymore. Mark as read = markRead +
+  markSeen + `S.marker = null` (thread: `t.unread = 0`, `CU.th = null`).
+- `/catchup [unread|n]` in SLASH (`CU_OPTS` sits next to ISS_OPTS: SLASH is built at load time, before this section's
+  consts), `show` only with a key and the toggle, `pre: cuPre`, `chk: cuNWhy`. Channel menu: `cuMenuItem` (also without a
+  key → `cuNoKey` toast with Settings; never in user-only channels; hidden with a key and the toggle off). `aiSave` calls
+  `cuRefresh`. Chat box → "Show Catch up". Test handle `window.hiveCu`.
+- Tests: `node mcp/test.mjs --offline` 273/273, `tools/claude-bot.test.mjs` 213/213, check-sandbox ok (no MCP change).
+- Demo-tested (alice + bob, port 8797, mocked `fetch` only, fake key, no real API call): no pill and nothing listed without
+  a key; pill "Catch up (19 new)" after adding the key; streamed bullets; the request (headers, Haiku, numbered lines,
+  the disappearing message left out); `<img onerror>` in the answer stays text; refs 99/0/abc dropped, "[this]" kept;
+  jump link marks the right message (flash); Copy; Mark as read (line, pill, unread gone; nothing in localStorage /
+  sessionStorage, nothing posted); `/catchup` with nothing unread, `/catchup 500` / `0` / two args refused, `/catchup 10`
+  ("the last 10", no Mark as read), Stop mid-stream; 401 / 429 / empty answer; channel switch closes and aborts; user-only
+  channel with `aiHelper` forced on: no menu item, cuStart refused, 0 requests; helper off: refused with the reason;
+  channel menu "Catch up…" from another channel opens it and starts; the thread bar (16 new), its panel, jump and Mark as
+  read; the toggle hides pill and menu item; no key: menu item explains, pill gone; caps (300 short → 200, 120 × 2,000
+  chars → 19 lines, 28.7k).
+- Not tested: a real provider with a real key, OpenAI/OpenRouter streaming here (same `aiGenerate` path as the AI helper),
+  the cut / not-loaded notes on screen (checked through `cuLines` only), phone width and the smooth scroll of a jump by eye
+  (the browser pane was hidden for the later checks), DMs and groups (same code path), real Supabase.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
