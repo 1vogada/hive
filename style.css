@@ -413,7 +413,10 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .picker .pk-top { display: flex; gap: 6px; align-items: center; padding: 8px 8px 6px; }
 .picker .pk-search { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--bg); border-radius: 8px; padding: 6px 10px; font-size: 14px; }
 .picker .pk-skin, .picker .pk-tones button { width: 32px; height: 32px; flex: none; font-size: 20px; line-height: 1; }
-.picker .pk-tones { display: flex; gap: 2px; justify-content: flex-end; padding: 0 8px 6px; }
+/* the skin tone pop-up: floats over the picker, anchored to the ✋ button (placed from app.js) */
+.picker .pk-tones { position: absolute; z-index: 3; display: flex; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--menu-shadow); transform-origin: 100% 0; }
+.ctx.picker .pk-tones button.on { background: var(--active); box-shadow: inset 0 0 0 2px var(--accent); }
+.picker .pk-skin[aria-expanded="true"] { background: var(--active); }
 .picker .pk-tabs { display: flex; padding: 0 6px 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .picker .pk-tab { flex: 1 0 auto; min-width: 30px; height: 30px; font-size: 18px; line-height: 1; opacity: .5; filter: grayscale(.7); }
 .picker .pk-tab.on { opacity: 1; filter: none; background: var(--active); }
@@ -1510,6 +1513,8 @@ html.m-ready .mention-pop[hidden] {
   transition: opacity var(--m-out) var(--m-ease-in), scale var(--m-out) var(--m-ease-in), display var(--m-out) allow-discrete;
 }
 @starting-style { html.m-ready .mention-pop:not([hidden]) { opacity: 0; scale: .96; } }
+html.m-ready .picker .pk-tones:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), scale var(--m-in) var(--m-ease); }
+@starting-style { html.m-ready .picker .pk-tones:not([hidden]) { opacity: 0; scale: .96; } }
 
 html.m-ready .jump:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), translate var(--m-in) var(--m-ease); }
 html.m-ready .jump[hidden] {

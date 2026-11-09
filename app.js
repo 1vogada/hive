@@ -8908,21 +8908,58 @@ function openEmojiPicker(x, y, { title, pick, keep = false }) {
   search.type = "search"; search.placeholder = title === "React" ? "Search emoji to react with" : "Search emoji";
   search.setAttribute("aria-label", "Search emoji"); search.autocomplete = "off"; search.spellcheck = false;
   const skinBtn = el("button", "pk-skin"); skinBtn.type = "button";
+  skinBtn.setAttribute("aria-haspopup", "true"); skinBtn.setAttribute("aria-expanded", "false");
+  // the skin tones: a small pop-up of their own over the picker, anchored to the ✋ button
   const tones = el("div", "pk-tones"); tones.hidden = true;
+  tones.setAttribute("role", "radiogroup"); tones.setAttribute("aria-label", "Skin tone");
   const tabs = el("div", "pk-tabs");
   const list = el("div", "pk-body");
   const foot = el("div", "pk-foot");
   top.append(search, skinBtn);
-  m.append(top, tones, tabs, list, foot);
+  m.append(top, tabs, list, foot, tones);
 
   const drawSkinBtn = () => { skinBtn.textContent = ""; skinBtn.append(glyph(hand(tone))); skinBtn.title = "Skin tone: " + SKIN_NAMES[tone]; skinBtn.setAttribute("aria-label", skinBtn.title); };
   drawSkinBtn();
-  SKIN_NAMES.forEach((name, i) => {
-    const b = el("button"); b.type = "button"; b.title = name; b.setAttribute("aria-label", name); b.append(glyph(hand(i)));
-    b.onclick = () => { tone = i; store.set("hive-skin", String(i)); tones.hidden = true; drawSkinBtn(); render(); };
+  const toneBtns = SKIN_NAMES.map((name, i) => {
+    const b = el("button"); b.type = "button"; b.title = name; b.setAttribute("aria-label", name); b.setAttribute("role", "radio"); b.append(glyph(hand(i)));
+    b.onclick = () => { tone = i; store.set("hive-skin", String(i)); closeTones(true); drawSkinBtn(); render(); };
     tones.append(b);
+    return b;
   });
-  skinBtn.onclick = () => { tones.hidden = !tones.hidden; };
+  // under the button, or above it when the picker has no room below (positioned inside the picker)
+  const placeTones = () => {
+    const p = m.getBoundingClientRect(), a = skinBtn.getBoundingClientRect(), r = tones.getBoundingClientRect();
+    let t = a.bottom - p.top + 4;
+    if (t + r.height > p.height - 4) t = Math.max(4, a.top - p.top - r.height - 4);
+    tones.style.top = t + "px";
+    tones.style.left = Math.max(4, Math.min(a.right - p.left - r.width, p.width - r.width - 4)) + "px";
+  };
+  const openTones = () => {
+    toneBtns.forEach((b, i) => { b.classList.toggle("on", i === tone); b.setAttribute("aria-checked", String(i === tone)); b.tabIndex = i === tone ? 0 : -1; });
+    tones.hidden = false; skinBtn.setAttribute("aria-expanded", "true");
+    placeTones();
+    toneBtns[tone].focus({ preventScroll: true });
+  };
+  function closeTones(back) {
+    if (tones.hidden) return;
+    const had = tones.contains(document.activeElement);
+    tones.hidden = true; skinBtn.setAttribute("aria-expanded", "false");
+    if (back && had) skinBtn.focus({ preventScroll: true });
+  }
+  skinBtn.onclick = () => { if (tones.hidden) openTones(); else closeTones(true); };
+  skinBtn.onkeydown = (e) => { if ((e.key === "ArrowDown" || e.key === "ArrowUp") && tones.hidden) { e.preventDefault(); openTones(); } };
+  tones.onkeydown = (e) => {
+    const i = toneBtns.indexOf(document.activeElement), n = toneBtns.length;
+    const to = e.key === "ArrowRight" || e.key === "ArrowDown" ? (i + 1) % n : e.key === "ArrowLeft" || e.key === "ArrowUp" ? (i - 1 + n) % n
+      : e.key === "Home" ? 0 : e.key === "End" ? n - 1 : -1;
+    if (to >= 0) { e.preventDefault(); toneBtns[to].focus(); }
+    else if (e.key === "Tab") { e.preventDefault(); closeTones(true); }
+  };
+  // Escape closes just the pop-up (the picker's own Escape is the document listener, after this one)
+  m.addEventListener("keydown", (e) => { if (e.key === "Escape" && !tones.hidden) { e.preventDefault(); e.stopPropagation(); closeTones(true); } });
+  // a click anywhere else in the picker closes it (outside the picker the whole picker closes)
+  m.addEventListener("pointerdown", (e) => { if (!tones.hidden && !tones.contains(e.target) && !skinBtn.contains(e.target)) closeTones(false); });
+  tones.addEventListener("focusout", (e) => { if (e.relatedTarget && !tones.contains(e.relatedTarget) && e.relatedTarget !== skinBtn) closeTones(false); });
 
   const hint = () => { foot.textContent = ""; foot.append(el("span", "pk-hint", title || "Emoji")); };
   const shown = (it) => (tone && it.skins && it.skins[tone]) || it.u;
@@ -9040,6 +9077,7 @@ function openEmojiPicker(x, y, { title, pick, keep = false }) {
     const r = m.getBoundingClientRect();
     m.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) + "px";
     m.style.top = Math.max(8, y + r.height > innerHeight - 8 ? y - r.height : y) + "px";
+    if (!tones.hidden) placeTones();
   };
   m._place();
   menuEl = m;
