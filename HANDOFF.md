@@ -765,6 +765,68 @@ shares name, profile and public keys, Not now focused) and only Join calls `join
   icon looks, thread panel, keyboard (Enter/↑ opens ⋯, arrows, Esc returns focus to ⋯), ⏱ via ⋯, skin-tone pop-up Esc.
   `node mcp/test.mjs --offline` 246/246. Not tested: Safari/Firefox, touch, a real voice recording from ⋯.
 
+### 9 Nov, work PC: Bots page: what each bot may do, its commands (branch `botopts`, from main 8952566, not merged, not pushed)
+
+Ivo: "a page for bot options for commands they can use, with a list there with toggles and what they do". README "Bots" has
+the behaviour; code: app.js section "bot settings" (after "AI modes", before "profiles"), hooks marked "(bot settings)".
+
+- **Format**: `{k:"bot-config", uid, on, abilities: {11 names}, commands: {9 names: {on, channels: [ids] | null}}, channels:
+  [ids] | null, rate: 1–60, word?}` in the settings log, LOCKED + AUTH + GOV kind (authSnap carries `botCfg`, so rows are
+  judged as of their row id), one per bot uid (two Claude identities are two entries). Who: Manage server, the bot below
+  the actor's top role (owner: any), never a bot (`bots can't change bot settings`), never in DMs. Unknown names ignored,
+  missing ones default (`BOT_ABL`, `BOT_CMD`). No event = "not set up" = nothing restricted (compatible with before).
+  g.botCfg follows a rekey. Audit line `botCfgDesc`.
+- **Rules** between the markers `// >>> bot settings rules` / `// <<< bot settings rules` in app.js (botCfgWhy, botCfgNorm,
+  botWhy, botCmdWhy, botWordOf); mcp/hive-mcp.mjs has a byte-identical copy (re-copy it after changing them; mcp/test.mjs
+  cross-checks 6 states). No new permission bit.
+- **App enforcement**: `gateEvent` → `botWhy` (the state as of the row): non-message kinds dropped, messages get
+  `gate.bot` → `msg.botOff` (`botMsgMark`, also the per-channel rate over loaded rows) → `botFold` in appendMessage
+  ("N messages from X hidden · Show", then a "not allowed" tag), no unread/notification; `gate.ev` false without
+  "everyone". Threads: same path (handleThreadRow).
+- **UI**: SRV_TABS "bots" (`srvBots`, `botCard`; drafts in `BD` survive redraws; filter box; per-bot Save/Reset with
+  withFeedback + sendGov; "same name as another bot" + #id; word clash warning). CSS block "bot settings" at the end of
+  style.css. Composer: `botSlash` in `slashAll` (only the main box, active bots that can see the channel, commands on
+  there; `tf` sends the text as typed), `botCmdMissing` / `botWords` in `slashMissing` / `slashMissingAll`
+  (`miss.who`, `miss.ico` added to the slash UI). Demo handle `window.hiveBots`.
+- **MCP**: `bot_config` in hive_list_channels and every hive_wait_for_messages result, `bot_off` per channel,
+  `botRefuse` / `botRateRefuse` in every tool (see mcp/README "Bot settings"), other bots' disallowed rows dropped in
+  gateRow, export `botRules`.
+- **claude-bot.mjs** (additive; answer() changed in 3 lines): `parseCommand`, `COMMANDS` (ask, summarize, tldr,
+  translate, issues, help), `cmdOn`, `abilityOn`, `botOffWhy`, `helpText`, `issuesText`, `buildTaskPrompt`,
+  `commandWork` (help/issues without a Claude call), `botCfgs` per server (from list_channels, refreshed by each wait:
+  `noteBotCfg` logs changes), `plan()` gets `local`/`listed`/`botOff`/`cmds`, Limiter `check(ck, uk, perMinute)`,
+  `checkLines` / `botCfgLine` = the `--check` output (per server "server bot settings: …", per channel "answering (…;
+  commands: …)" / "NOT answering (server bot settings: …)"). triggerOf got `word`. **Both bot processes (work PC, home PC)
+  and the MCP server need a restart after this lands** (tools/HIVE-BOT-SESSION.md says so).
+- **Merged with main ad49305** (DeepSeek backend, help/status/pause/resume/pardon, tokens, persona). Their `parseCommand`
+  / in-bot `helpText` keep their names; mine became `parseWordCommand` / `slashHelpText`. Both forms reach one handler
+  (`doCommand`): `/claude status|pause|resume|forget|pardon` = the @mention form; one help (theirs + the /<word> commands on in
+  that channel), for "@Claude help" and "/claude help", switchable as "help" on the Bots page. Admin commands aren't Bots-page
+  switches; the app offers them in the /<word> hints to owner/Administrators only (`BOT_ADMIN_CMDS`). Server pause (Bots page)
+  wins over the bot's local per-channel /pause (status shows both). Tests: bot 213/213 (their 14, mine 15 with 7 merge checks).
+- **Merged with main 6745086** (API backend, abuse guard, Jev gate, /forget). Order for an incoming message in
+  claude-bot: the server's bot settings (paused / channel / command off: ignored, no strike) → the abuse guard (access,
+  slur filter with strikes, per-person rate) → forget or the queue; in answer(): the command's own work (help / issues:
+  no model, so no Jev call) → Jev gate → the model. Material a command sends (summarize's messages, the tldr / translate
+  target) goes through the same slur filter (left out / "I won't work on that message.", no strike) and respects /forget.
+  `node tools/claude-bot.test.mjs` 187/187 (their sections 11–13, ours 14 incl. 3 merge checks).
+- Dropped on Ivo's word mid-task (another session builds them): API-key backend, who-may-use lists, request log, abuse
+  filter/strikes. Nothing of it is in this branch.
+- Tests: `node mcp/test.mjs --offline` 263/263 (17 new at the end of 2c: not set up, forged/malformed ignored, another
+  bot paused, list_channels output, 7 refusals, the rate, read off, claude-bot on the MCP tools with plan/--check/help,
+  paused, resumed, app.js vs MCP rules). `node tools/claude-bot.test.mjs` 136/136 (16 new in section 11, incl. the
+  `--check` lines). check-sandbox ok. Plugin attack suite 298/300 here; the 2 failures ("the honest plugin's frame is
+  still running" / "…actions are still there") fail the same way on an unchanged main checkout in this browser pane.
+- Demo-tested (alice owner, robo + robo2 = two bots named "Robo", port 8790): the page (light, dark, 375 px, no overflow),
+  details + channel pickers, Save → audit line, Robo active in #ai-chat / #improvements only: its #news post folded (Show →
+  "not allowed" tag), no unread for it; its issue status ignored, reaction shown, @everyone not pinging; pause from the
+  card → later post folded, earlier one kept; robo's own bot-config refused ("bots can't change bot settings"); `/ro` →
+  `/robo` with its subcommands, ↓ Tab → `/robo summarize 20` sent as text; `/robo help` in #news → "Robo isn't active
+  in this channel" + Bot settings button; two same-named bots both warned (name + word); filter box.
+- Not tested: the real bot against the live site (by design), Emoji icon look of the page by eye, keyboard-only use of the
+  page, the thread box hint ("can't answer in threads") by eye, an older Hive next to this one (it treats `bot-config` as an unknown
+  setting: Manage server, changes nothing, and it shows bot posts unfolded), Safari/Firefox.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
