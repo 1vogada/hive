@@ -909,6 +909,49 @@ Ivo: "Send later" that works without the sender being online. README "Send later
   200-row history limit; a phone; hidden-tab timer delays (Chrome throttles to ~1 min; visibilitychange re-checks);
   claude-channel's no-config path (doesn't know `at`).
 
+### 9 Nov, work PC: plugin gallery (branch `plgallery`, from main 75196c7, not merged, not pushed)
+
+Ivo: a "Browse plugins" page listing every plugin on the registry as cards, with one-click on/off. PLUGINS.md "The
+plugin gallery" (cards, actions, the new registry fields and how pictures are checked); README feature list + Plugins.
+Code: app.js plugins section, new parts "the gallery's pictures" (after `plFetchEntry`) and "the plugin gallery"
+(after `usServerPlugins`); `plGalleryFields` next to `plRegistryParse`. CSS: "plugin gallery" block at the end of style.css.
+
+- **Registry fields** (optional, backward compatible): `icon`, `screenshots` (pictures listed in `files`, so pinned by
+  SHA-256), `author`, `homepage` (https), `changelog` ({version: text}), `tags`. `plGalleryFields` drops odd ones
+  without dropping the entry. Pictures: `plAsset` (download, `plFetchBytes`, cache per file + hash) → `plAssetCheck`
+  (size: icon 64 KB, screenshot 512 KB; kind by magic bytes / `<svg`, no DOCTYPE/entities; SHA-256; Blob type from the
+  kind) → `<img src=blob:>` via `plIconEl` (puzzle icon until then or when refused). Never inline SVG.
+- **Gallery** `plGallery({s, list})`: dialog `.pl-gallery` (full screen under 560 px), search + scope select + "No
+  permissions" + "Installed" (`PLG`, kept per session), `plgCard` per entry (risk words from `PL_RISK`, what's new from
+  the changelog, state pills, actions with aria-labels naming plugin and scope). Actions: `plSetOn` (review),
+  `plgUpdate` → `plApplyUpdate`, `plgOpenUser` (Settings → Plugins scrolled to `[data-pl]`, flash), `splTurnOnFlow`
+  (`splReview`, then `sendGov` server-plugin + `splMarkSeen` / `splSetAsked` like Save), `splTurnOffFlow` (confirm).
+- Buttons: Settings → Plugins "Browse plugins" (top), Server settings → Plugins "Browse plugins" (Manage plugins only).
+  Icons also on the Settings cards, the Server settings cards and the member cards.
+- **hive-plugins** (local commit, **not pushed**): `dice/icon.svg`, `pip-companion/icon.svg` (48 px amber tile, dark
+  2px-style strokes like Hive's `dice` / `pip` icons), manifests with `icon`, `tags`, `changelog` (no `changes`: the
+  builder writes it, same text as before), `tools/build-registry.mjs` (checks + hashes pictures, `changes` from the
+  changelog), `.gitattributes` (`*.png` etc. binary), README. Versions unchanged on purpose: the code and `plHash` are
+  the same, so nobody gets an update; only the manifest hash and the new icon hash in `files` change.
+- Tests: attack suite **330 passed, 0 failed** (30 new "gallery": bad / missing icon hash, oversized icon (download and
+  matching-hash), oversized screenshot, PNG named .svg, SVG named .png, HTML named .svg, DOCTYPE/entities, other file
+  kinds, Blob type, odd fields dropped (javascript:/http:/credential links, icon not in files, `..`), HTML in name /
+  description / author / tags / changelog / commands shown as text with no element created, only https links, refused
+  icon and screenshot not shown, the real gallery's icons, what's new, careful marker, search (/roll, tags), filters,
+  Turn on for me → review → Cancel installs nothing, Turn on for this server → review → Cancel posts nothing).
+  In a brand-new demo tab where no plugin has run yet, the two older "honest plugin" checks fail on the first run (the
+  sandbox page isn't fetched yet when `testInstall` returns); a second run, or a tab with a plugin on, passes. Not from
+  this branch. `node mcp/test.mjs --offline` 273/273, `check-sandbox.mjs` ok (runtime untouched).
+- Demo-tested (port 8798, alice, two protected servers): Settings → Browse, Turn on for me → review → Install →
+  Installed + Open settings / Turn off; Turn on for this server → review → on (toast, audit), Turn off → confirm → "Off in
+  this server"; Open settings → Settings → Plugins on the Dice card; Update to 1.1.0 from a faked older pin; light,
+  dark + Emoji icons, high contrast at 375 px from Server settings → Browse (no page overflow).
+- Not tested: a real PNG icon or screenshots (none published yet; the checks are unit-tested), the real Pages site,
+  Firefox/Safari, a member without Manage plugins by eye (Details button), screen readers.
+- **To go live (in this order)**: push hive-plugins `main` first (the icons and the new registry; any Hive keeps working
+  with it, older ones ignore the new fields), check `https://1vogada.github.io/hive-plugins/registry.json` and
+  `.../dice/icon.svg` load; then merge `plgallery` and deploy Hive.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

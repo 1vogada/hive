@@ -28,6 +28,9 @@ hive-plugins repo.
 
 ## Using plugins
 
+- **Browse plugins** (Settings → Plugins, and Server settings → Plugins for admins): every plugin hosted with Hive
+  as a card, with what it may do, what's new and whether it's on; turning one on from there goes through the same
+  review. See "The plugin gallery".
 - **Turning one on** shows what it is, where it comes from, its code fingerprint (SHA-256 over the
   checked manifest and the exact code) and one tick box per permission, each explained in plain words.
   Permissions that can read a lot or act as you are marked "careful", and for plugins from outside Hive
@@ -134,7 +137,9 @@ and unpublished work). Nothing secret goes into a plugin, and no GitHub token is
 
 - `registry.json`: the plugin list. Per plugin: id, name, version, api, scopes (`user`, `server`), permissions,
   description, `commands` (so `/roll` can be explained while Dice is off), `since` (permissions a later version
-  added), `changes`, and `files`: the SHA-256 of `manifest.json` and of the code (text with CRLF → LF). Made by
+  added), `changes`, and `files`: the SHA-256 of `manifest.json`, of the code (text with CRLF → LF) and of the gallery's
+  pictures; plus the gallery's optional `icon`, `screenshots`, `author`, `homepage`, `changelog`, `tags` (see "The plugin
+  gallery"). Made by
   `tools/build-registry.mjs` there. Hive drops odd entries (paths with `..`, bad hashes, unknown scopes, other APIs,
   built-in command names).
 - Hive downloads a plugin's files only when something needs them and runs them only if both hashes match and the
@@ -166,6 +171,59 @@ and unpublished work). Nothing secret goes into a plugin, and no GitHub token is
 2. `node tools/build-registry.mjs` (`--check` only checks), commit, push `main`. Pages publishes it.
 3. Nothing to change in Hive (no CSP change, no deploy): a user plugin shows under Settings → Plugins → "Hosted with
    Hive"; a server plugin under every server's Server settings → Plugins; updates arrive as described above.
+
+### The plugin gallery
+
+**Browse plugins**: Settings → Plugins (top), and Server settings → Plugins for people with Manage plugins. One card
+per plugin on the plugin list (registry.json), read only from the list (no plugin code is downloaded to show it):
+
+- icon, name, version, author (+ homepage link, https only), last update, description, tags, the /commands it adds;
+- where it runs ("For you" = user scope, "For servers" = server scope);
+- **What it may do**: each permission in plain words with its risk in words too ("harmless", "sees some", "careful"),
+  the full explanation one click away (a server-only plugin's explanations are the server versions);
+- **What's new in <version>** (the changelog's line for the version on the list) and "Earlier versions";
+- screenshots, when the list has some (a click shows one bigger);
+- its state: **Installed** / **Installed · off** (your plugin), **Update available** (the list has a newer version than
+  the one you approved), **On in this server** / **Off in this server** / "off for you" (the server the gallery talks
+  about: the one whose settings it was opened from, else the open one).
+- Search (name, description, author, tags, /commands) and filters: All / For me / For servers, **No permissions**,
+  **Installed**. They stay as they were for the rest of the session.
+
+Actions, all through the usual paths:
+
+- **Turn on for me**: `plSetOn` → the normal review with its permission ticks (nothing changes on Cancel); a plugin
+  you had turned off goes back on with the permissions you gave it before.
+- **Update to x.y.z**: the list's version loaded and checked, then `plApplyUpdate` (asks for more → the review first).
+- Already on: **Open settings** (Settings → Plugins, scrolled to its card) and **Turn off**.
+- Admins: **Turn on for this server** shows what it may do there (careful ones unticked, as in Server settings) and
+  posts the signed `server-plugin` event with those permissions, like Save in Server settings → Plugins (same
+  checks, same refusals, same audit entry). On: **Open settings** (Server settings → Plugins) and **Turn off** (asks
+  first: it stops for every member). Members see **Details** ("Plugins in this server").
+
+**Registry fields for the gallery** (all optional; a Hive from before the gallery ignores them, and an odd field is
+dropped without dropping the entry):
+
+| Field | What | Checked by Hive (`plGalleryFields`, `plAssetCheck`) |
+|---|---|---|
+| `icon` | `"icon.svg"` or `.png` in the plugin's folder, listed in `files` with its SHA-256 | must be in `files`; downloaded only for the gallery and the plugin cards, at most 64 KB, really an SVG (text starting with `<svg`, no DOCTYPE / entities) or a PNG (its magic bytes), SHA-256 equal to the list's (SVG: text with CRLF → LF, like code; PNG: the bytes) |
+| `screenshots` | up to 4 pictures in the folder (.png .jpg .webp .svg), each in `files` | the same, at most 512 KB each |
+| `author` | text | 60 characters |
+| `homepage` | `https://...` | https only, no user name or password, 200 characters; shown as a link with `rel="noopener noreferrer"` |
+| `changelog` | `{"1.1.0": "what changed", ...}`, newest first | versions like 1.2.3, 300 characters each, 20 at most |
+| `tags` | `["games", ...]` | 8 at most, 24 characters, shown lower case |
+
+How pictures are shown: never as markup in Hive's page. Hive downloads the file itself (same origin as the list, no
+redirects, no cookies), checks size, kind and hash, makes a `Blob` whose type comes from the checked kind (never the
+site's Content-Type) and shows it as `<img src="blob:...">`. An SVG in an `<img>` runs no script and loads nothing.
+A picture that fails any check isn't shown (Hive's puzzle icon instead; the reason is in its tooltip). Every text field
+goes in with `textContent`. The icon doesn't change the plugin's fingerprint (`plHash` covers the manifest's id, name,
+version, api, permissions, entry, description, author and the code), so adding or redrawing an icon, tags or a
+changelog line doesn't offer an update to anyone.
+
+In the hive-plugins repo these come from each `manifest.json` (`icon`, `screenshots`, `homepage`, `changelog`, `tags`;
+`author` as before); `tools/build-registry.mjs` checks them the same way (and refuses SVGs with scripts, event
+attributes or outside links), hashes the pictures into `files`, and writes the old one-line `changes` from the
+changelog for older Hives.
 
 ## The PiP companion
 
@@ -489,3 +547,12 @@ plugin with no permissions can do nothing but draw in its own frame.
   command only in its server, a late answer from server A while B is open posts nothing, gone when turned off (for me
   or by the server). 9 Nov 2026, branch `dicecmds` after merging main d849c7a: 274 passed, 0 failed (alice's tab,
   two protected servers).
+- Gallery (`runGallery`, needs the hive-plugins site: `node tools/serve-dev.mjs`): an icon with a wrong or missing
+  SHA-256, an icon over 64 KB (while downloading, and with a matching hash), a screenshot over 512 KB, PNG bytes named
+  .svg, SVG text named .png, an HTML page named .svg, an SVG with a DOCTYPE / entities, other file kinds: all refused;
+  the Blob's type comes from Hive; odd registry fields dropped without dropping the entry (javascript:, http: and
+  user:password links, an icon not in `files`; a `..` path drops the entry); HTML in the name, description, author,
+  tags, changelog and commands shown as text with no element created; only https links; a refused icon or screenshot
+  isn't shown; the real gallery (checked icons, what's new, careful marker, search, filters); Turn on for me and Turn
+  on for this server open their review first and Cancel changes nothing. 9 Nov 2026, branch `plgallery`: 330 passed,
+  0 failed in all (alice's tab, two protected servers).
