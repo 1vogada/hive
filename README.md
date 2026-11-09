@@ -230,6 +230,16 @@ What it does not do:
 - Rows can stay in the table a while after their time (until the next sweep), and backups of the database keep whatever was in them.
 - An old app version that doesn't know disappearing messages shows them until it is updated, and its own messages in a timed channel are hidden by new apps but not deleted from the database.
 
+## Send later (scheduled messages)
+
+- **How**: ⏰ in the message box picks a time for your next message: in 1 hour, tonight (20:00), tomorrow morning (9:00), Monday morning, or a date and time of your choice (your own time zone, shown in the picker). Or type `/later <when> <message>`: `/later 10m …`, `/later 3h …`, `/later 20:00 …` (the next 20:00), `/later 8pm …`, `/later tonight …`, `/later tomorrow 9:00 …`, `/later mon 9:00 …` (a day alone means 9:00), `/later 2026-12-24 18:00 …`. Tab completes the times like any other command. From 1 minute to 30 days ahead. Works in channels, threads, forum posts' threads, DMs and group DMs, and with preview before sending (the preview says "Scheduled for …").
+- **Nobody has to be online**: the message is encrypted, signed and stored right away, with the time it should show (`at`) inside the signed payload. Every app keeps it hidden until then: no message, no unread count, no notification, no search hit, nothing in the inbox, no receipt. At that time it appears in everyone's open Hive as a new message (placed at that time, with the notification and unread count), and anyone who opens Hive later just finds it there.
+- **Yours**: "⏰ N messages scheduled here · Show" above the message box lists them, with **Edit time**, **Send now** and **Cancel**. Cancel is a normal delete (a moderator in a protected server also removes the row from the database); Edit time and Send now post the message again and delete the old one. Your other devices see them too.
+- **Disappearing messages** count from when it shows: a 1 h timer means 1 h after it appeared. Because the database only takes expiries up to 30 days ahead, the time plus the timer must fit in 30 days (Hive says so before sending).
+- **Not with**: view-once mode (refused: its clock would run while nobody can see it), new forum or media posts (their thread would show before the post), and polls, GIFs, voice messages and forwards, which go out at once.
+- **What others can see**: the database (and anyone with the public key) sees a row at the time you scheduled it, like any message; the time it will show is encrypted. An older Hive that doesn't know this feature shows the message right away. A message scheduled more than about 200 messages back in a busy channel only shows once "load older" reaches it. Seen heads don't sit on a scheduled message after it appears (they go by row order).
+- **MCP**: `hive_send` takes `send_at` (ISO time); `hive_read` hides others' scheduled messages until their time and shows yours with `scheduled_for`. See mcp/README.md.
+
 ## View-once mode (disappear after seen)
 
 A server setting: Server settings → View-once mode (needs Manage server; in a server nobody owns, anyone can change it). Every member can open that page and read the rules. The change is a signed settings event and shows in the audit log; older apps ignore it.

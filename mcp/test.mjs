@@ -731,6 +731,55 @@ try {
   }, 300);
   r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "lobby", timeout_seconds: 5 });
   check("hive_wait_for_messages skips expired messages", r.data?.messages?.length === 1 && r.data.messages[0].text === "fresh one" && !!r.data.messages[0].disappears_at, r.text);
+  // ---- send later: at (deliver-at, signed) on a message row; hidden from others until then, placed at it ----
+  {
+    const back = (row, ms) => { row.created_at = isoAt(Date.parse(row.created_at) - ms); };
+    const laterIvo = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "LATER from Ivo", at: DB_NOW() + 120e3 }));
+    const dueAt = DB_NOW() - 30e3, dueIvo = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "DUE scheduled", at: dueAt }));
+    back(dueIvo, 90e3); // posted 90 s ago for 30 s ago: due, placed at its time
+    const after = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "posted after it" }));
+    back(after, 60e3); // posted before the scheduled one's time
+    const silly = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "AT far too late", at: DB_NOW() + 40 * 86400e3 })); // over 30 days: the field is ignored
+    await new Promise((ok) => setTimeout(ok, 2100));
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 50 });
+    const ms = r.data?.messages || [], due = ms.find((m) => m.id === String(dueIvo.id));
+    check("send later: someone else's not-due message isn't returned", !r.text.includes("LATER from Ivo"), r.text.slice(0, 300));
+    check("send later: a due one shows at its time (after a message posted later), its timer counts from then",
+      !!due && ms.indexOf(due) > ms.findIndex((m) => m.id === String(after.id)) && Date.parse(due.time) === dueAt && Math.abs(Date.parse(due.disappears_at) - (Date.parse(due.time) + 3600e3)) < 5 && !due.scheduled_for, [due, dueAt]);
+    check("send later: an at more than 30 days after the row is ignored (shown now)", ms.some((m) => m.id === String(silly.id) && !m.scheduled_for), r.text.slice(-300));
+    let n2 = db.inserts.length;
+    r = await mcp.call("hive_react", { server: "Owned Hive", channel: "lobby", message_id: String(laterIvo.id), emoji: "👍" });
+    check("send later: reacting to someone's not-due message is refused (no such message yet), nothing written", r.isError === true && /No message/.test(r.text) && db.inserts.length === n2, r.text);
+    r = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "too soon", send_at: new Date(DB_NOW() + 20e3).toISOString() });
+    const r2 = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "too far", send_at: new Date(DB_NOW() + 31 * 86400e3).toISOString() });
+    const r3 = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "timer too far", send_at: new Date(DB_NOW() + 30 * 86400e3 - 600e3).toISOString() });
+    const r4 = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "bad", send_at: "next tuesday-ish" });
+    check("hive_send send_at: under a minute, over 30 days, timer past 30 days, not a time -> isError, nothing written",
+      r.isError && r2.isError && r3.isError && /30 days/.test(r3.text) && r4.isError && db.inserts.length === n2, [r.text, r2.text, r3.text, r4.text]);
+    const sendAt = DB_NOW() + 5 * 60e3;
+    r = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: "scheduled by Claude", send_at: new Date(sendAt).toISOString() });
+    body = await openInsert(lastInsert());
+    const schedId = r.data?.id;
+    check("hive_send send_at: at in the signed payload, ts = posting time (verifies), exp and expires_at from at, scheduled_for",
+      !r.isError && body.at === sendAt && Math.abs(body.ts - Date.parse(db.insertRows.at(-1).created_at)) < 5000 && body.exp === sendAt + 3600e3
+      && Date.parse(lastInsert().expires_at) === body.exp && r.data.scheduled_for === new Date(sendAt).toISOString() && (await app.verifyRow(ov, db.insertRows.at(-1), body)).ok === true, [r.text, body]);
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 50 });
+    const mineS = r.data?.messages?.find((m) => m.id === schedId);
+    check("hive_read: my own scheduled message shows, mine, with scheduled_for (and time = that)", mineS?.mine === true && mineS.scheduled_for === new Date(sendAt).toISOString() && mineS.time === mineS.scheduled_for, mineS);
+    r = await mcp.call("hive_delete", { server: "Owned Hive", channel: "lobby", message_id: schedId });
+    const r5 = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 50 });
+    check("hive_delete cancels my scheduled message", !r.isError && !r5.data?.messages?.some((m) => m.id === schedId), r5.text.slice(-300));
+    // hive_wait_for_messages: a scheduled message comes when it's due, not when it's posted
+    const t0 = Date.now();
+    setTimeout(async () => { await seal(lobby, await ivoSays(lobby, { k: "msg", t: "wait for me", at: DB_NOW() + 2500 })); }, 300);
+    r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "lobby", timeout_seconds: 10 });
+    const w = r.data?.messages?.[0];
+    check("hive_wait_for_messages: a scheduled message comes once it's due, with its time", r.data?.messages?.length === 1 && w.text === "wait for me" && Date.now() - t0 >= 2500 && !!w.disappears_at, [r.text, Date.now() - t0]);
+    const cancelled = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "CANCELLED later", at: DB_NOW() + 2000 }));
+    await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(cancelled.id) }));
+    r = await mcp.call("hive_wait_for_messages", { server: "Owned Hive", channel: "lobby", timeout_seconds: 4 });
+    check("hive_wait_for_messages: a scheduled message deleted before its time never comes", !r.text.includes("CANCELLED"), r.text);
+  }
   // ---- view-once mode: the setting, seen rows, gone once seen, reading counts as seeing ----
   const backdate = (row, ms) => { row.created_at = isoAt(Date.parse(row.created_at) - ms); }; // "that was a while ago"
   await ometa({ k: "server-setting", key: "viewonce", value: "on", grace: 10, max: 86400 });

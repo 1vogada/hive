@@ -684,6 +684,49 @@ because the old Claude tools couldn't encrypt. README "Encrypting an open channe
   row), the hold path for a sealed row that arrives before the switch event (needs out-of-order delivery), the
   unprotected-server / no-moderator-key branches of the dialog by eye, claude-channel `watch` across a switch.
 
+### 9 Nov, work PC: send later / scheduled messages (branch `sendlater`, from main 6745086, not merged, not pushed)
+
+Ivo: "Send later" that works without the sender being online. README "Send later (scheduled messages)", mcp/README
+"Send later". Code: app.js section "send later (scheduled messages)" (just before "view-once mode"), hooks marked
+"(send later)"; MCP: `laterOf` / `laterSaw` / `laterDue` next to `expField` and `loadHistory`.
+
+- Format: `{k:"msg", ..., at}` (epoch ms, database clock, inside the signed + sealed payload). The signed `ts` stays the
+  posting time, so `verifyRow`'s TS_SKEW window is untouched. Receivers take `at` only if created_at < at ≤ created_at +
+  30 days + TS_SKEW (`laterOf`), else the field is ignored and the message shows at once. Senders: 1 min – 30 days (demo:
+  10 s, plus "In 20 seconds (demo)" in the ⏰ menu). Older apps show it right away (documented).
+- Receivers: `laterHold` (in `handleRowInner` / `handleThreadRow` after `msgExtras`, before plugins/adoptLocal/insert):
+  not due → `box.later` + `box.byId` (so the sender's edit/del land), not in `box.rows` → nothing renders, counts,
+  notifies, searches, pins, inboxes, acks. Due → `msg.at` = at, `msg.lat` = at, `box.last` moved (read marker), goes on as
+  usual. One timer for the earliest at (`laterTrack` / `laterTick`, plus a re-check on visibilitychange); `laterLand`
+  repeats the live path (unread, mention, `shouldNotify` → `alertFor`, delivered ack, `pluginMsgLive`, thread unread /
+  bar). Dropped at landing if deleted (cancelled), cleared, disappeared, or its thread is gone.
+- Timers: `laterBase(body)` = at or now; `outExp` (channel ttl, vo max), `rowExp` (base = max(created_at, at)), the
+  composers' ⏱ and `/disappear`, `sendCheckView` all count from it. `laterCheck` refuses view-once servers, new forum/media
+  posts, < min / > 30 days, and at + timer > 30 days (the DB's expires_at limit).
+- Sender: ⏰ button (`laterBtn` / `tLaterBtn`, a plain `.icon-btn.later-btn` before the formatting-preview button, so the
+  uipolish overflow menu can take it), `LATER.next[k]` like `DIS.next`. `/later <when> <message>` is a `keep` slash command
+  with `LATER_OPTS` + `laterWhy` (`laterParse`: 10m / 3h / 20:00 / 8pm / tonight / tomorrow [9:00] / mon [9:00] /
+  2026-12-24 [18:00]; local time). `sendOptimistic` hands at-messages to `laterSend` (no "sending" copy; toast with
+  "Scheduled…"). "⏰ N messages scheduled here · Show" line above each composer (`laterChip` / `tLaterChip`, refreshed every
+  1.5 s) → `laterList` dialog: Edit time / Send now = `laterRepost` (post again from `msg.lp`, then delete the old; a
+  failed delete leaves two, never zero), Cancel = `laterCancel` (del + `realDelete` for moderators in protected servers).
+- Seen heads: `seenPlaces` skips rows with `lat` (ids are out of order there; without it a reader's older head would land on
+  the delivered message). The main composer's error toast regex got `send later`.
+- MCP: `toMsg` sets `lat` / `at`; `buildChannel` drops others' not-due ones (`laterSaw` remembers them per process, ≤ 500)
+  and flags mine `sched` → `scheduled_for`; `fetchMessage` refuses others' not-due ids; `msgExp` from at; `hive_send send_at`
+  (ISO); `hive_wait_for_messages` returns remembered ones when due (`laterDue`: re-reads the channel from that row's
+  created_at, so edits/cancels apply). `node mcp/test.mjs --offline` 256/256 (10 new, after the disappearing tests in 2);
+  `tools/claude-bot.test.mjs` 168/168.
+- Demo-tested (alice + bob, port 8795, bob's tab unfocused): `/later 25s` hidden for bob (no row, unread, title, inbox,
+  notification), appeared at its second with notification + unread, placed by time after a later-posted message, still
+  there after reload; cancel (never shows), Edit time (moved to +20 s, landed), Send now (shows at once), `/later 20s
+  /disappear 30s` (exp = at + 30 s, gone after), thread message with preview before sending ("Schedule this message?",
+  "Scheduled for …"), thread unread + notification for a participant; refusals: 5 s, 31 d, 25 d with a 7-day channel timer,
+  view-once on; the ⏰ menu, the custom date/time dialog (time zone shown), the list dialog, reload keeps my list.
+- Not tested: real Supabase; DMs and group DMs by eye (same code path); forum-post threads; a real older app next to it; the
+  200-row history limit; a phone; hidden-tab timer delays (Chrome throttles to ~1 min; visibilitychange re-checks);
+  claude-channel's no-config path (doesn't know `at`).
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
