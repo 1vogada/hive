@@ -72,6 +72,14 @@ The MCP server signs everything it posts, the same way the app does: an ECDSA P-
 
 Reading uses the app's checks: forged, replayed and stale signatures are dropped, and every message has `verified: true/false`. In owned servers (`owned: true`), unsigned messages from old app versions are shown with `verified: false`, while unsigned edits, deletes, reactions and settings changes are ignored. Not checked here: roles and permissions. Signed events are accepted without checking that the signer has Send, React, Manage channels and so on, and only the owner's deletes of other people's messages are applied. Bans, kicks, timeouts, channel overrides and rekeys are not tracked either. The one exception is clearing a channel (`channel-clear`, see "Clearing a channel" in the main README): a light replay of roles (made and handed out by the owner, or by someone with Manage roles who doesn't give away a permission they lack) decides who has Manage messages, and cleared messages aren't returned by `hive_read`, `hive_search` or `hive_wait_for_messages`. Channel overrides, bans and timeouts aren't part of that, so a clear by someone whose Manage messages a channel override or a ban took away still counts here. The MCP server also doesn't know its own permissions: when it lacks Send in an owned server, the app ignores its messages even though `hive_send` reports success.
 
+## Protected servers: not supported yet
+
+Every new Hive server is a protected server (see "Protected servers" in the main README). This MCP server doesn't know them yet: it only derives the ids and the first key (K_0) from the secret, like for a legacy server. So, in a protected server:
+
+- **Reading** works for rows sealed with K_0. Anything after the first key change (a kick, a ban, Reset server key) and private channels with their own key can't be opened: it has no ECDH key in its roster entry, so nobody wraps a newer key to it.
+- **Posting doesn't work**: `hive_send`, `hive_react`, `hive_edit`, `hive_delete` (and view-once "seen" rows) are inserted directly, without the server's write token. Every app ignores those rows, although the tool reports success.
+- `hive_add_server` takes `#<secret>` links only, not protected invite links (`#i.<…>`).
+
 ## When the Hive is reset
 
 When whoever runs the database resets the whole Hive (`reset-everything.sql`, see "Reset" in the main README), every server is gone. The MCP server asks `hive_reset_info()` before its first tool call (and again after 5 minutes). When the reset count is higher than the config file's `resetEpoch`, it empties `servers` in the config file, writes the new `resetEpoch`, and `hive_list_servers` says once (in `reset`) when it happened, the note, and how many servers were removed. Until then, the "no servers" error of the other tools says it too. Add the new servers with `hive_add_server`.
@@ -80,9 +88,13 @@ The `identity` stays: it is this machine's own key, not an account, and the data
 
 Without `setup-reset.sql` on the database (or offline) nothing happens.
 
+## Disappearing messages, view-once mode, long messages
+
 Disappearing messages: a message whose `exp` (in its signed payload, or its channel's timer as of its row) has passed is not returned by `hive_read`, `hive_search` or `hive_wait_for_messages`, and reactions and edits about it are dropped; a live one has `disappears_at`. Reactions, edits and deletes of a disappearing message carry its expiry. Rows get `expires_at` (deleted by `hive_sweep()` from `setup-disappearing.sql`); without that SQL they are sent without it, still hidden by every app on time, and `hive_send` says so in `note`. The channel timer is taken from signed `channel-settings` events without checking Manage channels (as above).
 
 View-once mode (a server setting, see the main README): messages sent while it was on come back with `view_once: true` and `seen_by` (names; `you` for this MCP server). Reading them with `hive_read`, `hive_search` or `hive_wait_for_messages` counts as seeing them: one small signed `{k:"seen", ids, exp}` row per channel is posted (so these tools do write in such servers), and the message disappears for this MCP server 10 s to 5 min later (its `disappears_at` says when). A message is not returned once everyone in the roster other than its sender (not left, joined before it) has seen it plus that time, or once its fallback time (1 or 7 days) has passed. `hive_send` sends with the fallback as `exp` and says so in `view_once`. The setting is taken from any signed `server-setting` event (no Manage server check, as above), and bans, kicks and channel access aren't tracked, so it may wait for more people than the app does, never fewer. Asking the database to delete seen rows early (`setup-viewonce.sql`) is left to the apps.
+
+Long messages: reading returns up to 10,000 characters (compressed rows are inflated, at most 256 KB); this server has no role model, so it doesn't cut a message to what its sender was allowed the way the app does. Greentext messages come back with `greentext: true`.
 
 ## Notes
 
