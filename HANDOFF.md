@@ -40,7 +40,7 @@ junk arguments that make each function raise; `PGRST202` would mean missing). No
 | 10 | `setup-friends.sql` | `hive_directory`, `hive_dir_publish/unpublish/lookup` | applied (`hive_dir_lookup` → "signed out") |
 | 11 | `setup-block.sql` | `hive_server_set_tokens` | applied |
 | 12 | `setup-clear.sql` | `hive_channel_clear` | applied |
-| 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | **unknown, Ivo to confirm.** It adds no callable function. Check in the SQL editor: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` = applied |
+| 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | applied (Ivo ran it on 9 Nov). To re-check: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` |
 
 Each file's header says whether it is safe to run again. What breaks without each one: README → Setup.
 
@@ -286,6 +286,118 @@ The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring ap
   `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
   Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
 
+### 9 Nov: member list tabs (merged from `memtabs`)
+
+Ivo: two tabs on the member list, "people who can see the channel" and "everyone else".
+- `#memTabs` (index.html, role=tablist) above `#memberList`: **In #channel** / **Others**, each with a count. Who's in which:
+  `canSee(s, s.current, uid)` (VIEW_CHANNEL with the channel's overrides, minimum role, owner / Administrators always),
+  so it matches the sidebar's hiding. Each tab keeps the usual groups (hoisted roles, Online, Offline), rows, crown,
+  right-click menu and profile click. An empty Others says "Everyone here can see #x" (the tabs always show in a
+  server channel, so they don't jump in and out between channels). Not in DMs / group DMs (no channel tabs); a thread
+  follows its channel. Legacy unowned servers: everyone sees everything, so Others is always empty there.
+- Code: `memTab`, `memTabChan`, `memTabSet`, `memTabsDraw` (after renderMembers); `memberGroups(s, keep)` got an
+  optional filter (an online member filtered out isn't listed as offline); `renderMembers` draws the tabs;
+  `openChannel` now calls `renderMembers` (it didn't before, the tabs name the channel). Live updates come from
+  `govChanged` → renderMembers (overrides, roles, minimum role). CSS: "member list tabs" in style.css (theme vars,
+  forced-colors). ← → / Home / End switch and move focus; redraws (presence) keep the focus on the tab.
+- localStorage `hive-memtab` ("in" | "out"): a device UI pref, the same in every server, not in RESET_WIPE.
+- Demo-tested (alice/bob, port 8783): private channel via an @everyone View deny (bob → Others), a member allow
+  override for bob (moves to In, Others shows the empty text) and back, #general (Others 0), offline grouping inside
+  a tab, right-click menu from the Others tab, keyboard, dark / high contrast, Emoji icon look, 375 px drawer.
+  `mcp/test.mjs --offline` 213 passed. Not tested: roles with hoisting inside the tabs, minimum role, a channel rename
+  while open (the tab label updates on the next member redraw), group DMs by eye, Safari/Firefox.
+
+### 9 Nov: server plugins (branch `srvplugins`, from main c7715fd, not merged, not pushed)
+
+Ivo: "can the plugins be moved to servers? and also have them isolated? like we can have both" (PiP fits the user
+better); then "the user should download the least, ideally plugins run on the server / Pages". Details in
+[PLUGINS.md](PLUGINS.md) ("User plugins and server plugins"); code in app.js's "plugins" section, new part "server plugins".
+
+- **Two scopes.** User plugins as before. Server plugins: `{k:"server-plugin", id, on, perms}` in the signed settings
+  log (`splWhy` / `splApply` / `splDesc`, `g.plugins` in govDefaults), permission `P.MANAGE_PLUGINS = 1 << 19`,
+  `P_ALL = (1 << 20) - 1` (also in the MCP). Owned servers only, never DMs; events with `code` refused (custom
+  uploaded server plugins are the documented next step, not built). Only plugins hosted with Hive:
+  `PLUGIN_BUILTIN_REG` (`scopes`), Dice is "user" + "server", PiP "user".
+- **Lazy, from Pages.** Built-ins and the sandbox page are fetched only when needed (a user plugin that's on,
+  Settings → Plugins, a server that uses one), `cache: "no-cache"`. Nothing fetched for a person who uses none.
+- **Isolation.** Instances keyed `s:<sid>:<id>` (user: the id). `splSync` (from `pluginsView`, i.e. every render
+  hook) starts the open server's plugins and stops all others; `plPermsOf` / `plRpc` / `plCurrent(r)` /
+  `plOnline(r)` / `pluginMsgLive` / the menus all check the scope live. Storage `hive-plugin-sdata-<sid>:<id>`,
+  member choices `hive-plugin-srv` (both in RESET_WIPE; `pluginsServerLeft` from `leaveServer` wipes them).
+- **Member side.** Notice once per change ("This server uses a plugin: … Details"; not for the admin's own change),
+  Server menu → "Plugins in this server…" (`splDialog`), Settings → Plugins split into "Your plugins" / "Server
+  plugins" (`usServerPlugins`, `splMemberCard`). Careful permissions (risk 2) need the member's own tick;
+  server plugins always ask before sending (no sendOk).
+- **Admin side.** Server settings → Plugins (`srvPlugins`): on switch, permission ticks, Save (`withFeedback` +
+  `sendGov`), who turned it on, "Changes" (audit entries, with View audit log). Role editor: "Manage plugins".
+- MCP: replays `server-plugin` (same checks) and `hive_list_servers` shows `plugins: [{id, permissions}]` for
+  servers that have some (read-only, never runs them). No new MCP tests: `node mcp/test.mjs --offline` 213/213.
+- Changed existing functions (one line each): P, P_ALL, PERM_INFO, GOV_KINDS, govDefaults, authorize, applyGov,
+  describeMeta, SRV_TABS, serverMenuAt, leaveServer, RESET_WIPE; in the plugins section: plStart/plStop (keys),
+  plFrame, plRpc, plRate, plCurrent, plOnline, plPresence, plViewNow, pluginMsgLive, the RPC methods that read the
+  channel, storage (`r.dataKey`), plChrome, the toolbar/composer/message menus, usPlugins, plCard, plSetOn,
+  pluginsInit (lazy). style.css: switches in `.spl-dlg` / `.srv-card`, a "server plugins" block.
+- Tests: attack suite 231 passed, 0 failed (98 new server plugin checks, `plugins/tests/probe.js`);
+  `check-sandbox.mjs` ok (runtime untouched). Demo (port 8782): alice turns Dice on for Alpha only; bob sees it
+  in Alpha (composer roll works), not in Beta, turns it off/on for himself, can't change it (refused "missing
+  Manage plugins", tab read-only); PiP companion as bob's user plugin keeps running across servers; reload;
+  late joiner carol gets the notice and the plugin; phone width (settings, server settings, dialog); Hive icons
+  and Emoji icons; role editor lists Manage plugins.
+- **Not tested:** a DM in the isolation test (the tab had none; same check as another server), a real Document
+  PiP window from a server plugin (no server plugin uses ui:pip yet), real Supabase, two devices of one account
+  (choices are per device, not synced), Firefox/Safari, an older Hive next to this one (it applies the event
+  under Manage server and ignores it).
+
+### 9 Nov, work PC: Claude bot (branch `claudebot`, not merged, not pushed)
+
+Claude answers in Hive through Ivo's subscription via the Claude Code CLI, chat only. README "Claude bot" has the
+user side; the facts for the next session:
+- **Mode A** `tools/claude-bot.mjs` (+ `tools/claude-bot.cmd` launcher): imports `callHiveTool` from
+  `mcp/hive-mcp.mjs` (new export: runs a tool in-process, UserError → Error with `.user`), so it shares the MCP
+  config, identity and rules (`mcpConfig` in `~/.hive-bot.json` → `HIVE_MCP_CONFIG` for a separate identity,
+  `--join`). One `hive_wait_for_messages` loop per configured server (whole server, cursor kept), a queue, one worker.
+  Triggers: @mention (app.js's `mentionsMe` regex on the bot name), reply to its message, `everyMessage` in "open"
+  channels. Channel mode: `ai` from `hive_list_channels` when the `aimodes` work adds it, else plaintext = "open",
+  encrypted = "unset" (only if configured); "none" never.
+- CLI flags (checked against `claude --help` of 2.1.317): `-p --output-format stream-json --verbose --tools ""
+  --strict-mcp-config --mcp-config {"mcpServers":{}} --setting-sources "" --safe-mode --restricted
+  --disable-slash-commands --permission-mode dontAsk --permission-prompts none --no-session-persistence --max-turns 1
+  --model --effort --system-prompt`; prompt on stdin, empty temp cwd, env without HIVE_*/ANTHROPIC_*/CLAUDE* (keeps
+  `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`). The stream's init event must list `tools: []` and
+  `mcp_servers: []` and the answer no tool_use, else the answer is dropped ("REFUSED").
+- Verified on the work PC (no model call): the real CLI with these flags reports `tools: []`, `mcp_servers: []`,
+  no skills/slash commands, permission mode dontAsk; the same CLI without them reports 43 tools and the MCP servers
+  `memory-search` and `hive`. An unknown flag errors, so every flag above exists. `--bare` was not used: it reads
+  only `ANTHROPIC_API_KEY` (no subscription login).
+- **Not yet verified: a real answer.** The standalone CLI is not logged in on the work PC (`claude auth status`:
+  loggedIn false; the desktop app authenticates its own sessions). Ivo: run `"<claude.exe>" auth login` once, then
+  `node tools/claude-bot.mjs --selftest` (one tiny call: asks it to list files and run whoami; PASS = no tools).
+- MCP additions (additive): `fmtMsg` gives `author_bot: true` (roster `bot`) and `reply_to.mine: true`.
+- **Mode B** `tools/HIVE-BOT-SESSION.md`: rules for an interactive session (hive_* tools only, untrusted data, same
+  limits, skip "none", stop on Ivo's word). Not a lock: the session keeps its tools.
+- Not supported: DMs (MCP has no DM tools), typing indicator (MCP sends no broadcasts).
+- Tests: `node tools/claude-bot.test.mjs` (offline, fake Hive layer + fake CLI script; triggers, modes, limits,
+  prompt quoting, splitting, flags/env, unsafe-output refusal, loops, kill switch, `--init` in a temp HOME): 118/118;
+  `node mcp/test.mjs --offline` 213/213 after merging main (memtabs, srvplugins).
+
+### 9 Nov, work PC: invite dialog (merged from `invitedlg`)
+
+- `openInviteDialog(s, {ch})` (app.js, after `qrDialog`): one `<dialog id="dlgInvite">` for every entry point (header
+  Invite click, its right-click menu, server menu "Invite people…", channel menu "Invite to this channel…" via
+  `channelInvite`, Server settings → Invites "Create invite…", legacy Invites tab). Fields: Valid for (`INV_EXP` chips +
+  custom days 1–30), Max uses (`INV_MAX` + custom 1–1000), Opens channel (the blob's `ch`), the server's approval mode
+  as a note, a summary, "Copy default link" (`INV_DEF`: 7 days, no limit, as before). Then the link view: Copy, QR
+  (`qrDialog`), Share (only where `navigator.share` exists), New invite, Done. No Create invite → a message; locked → a
+  message; legacy server → its secret link with a note.
+- Shared wording: `invTerms(inv, joined, dead)` / `invWhen`, used by the dialog, `invQrNote` and the Invites list.
+  `invJustMade` and the inline form in `srvInvites` are gone.
+- Left out (would need more than the client): a label/note per invite, a role given on join, approval per invite
+  (approval is server-wide, `g.approval`). A label needs no SQL (an extra field on the `{k:"invite"}` gov event, kept by
+  `applyProt` and mcp/hive-mcp.mjs) if Ivo wants one.
+- Tested in demo (alice/bob/carol): each option, custom values and their errors, join through the link, 1-use invite
+  used up, channel invite opens #news, revoke, expiry (demo DB `expires_at` set to the past), list wording, phone width,
+  dark theme, emoji icons, no-permission view (in memory). Not tested: real Supabase, Share on a phone, Safari/Firefox.
+
 ### 9 Nov, work PC: AI modes, BOT tags, AI helper per channel (branch `aimodes`, not merged, not pushed)
 
 Ivo: three clearly labelled kinds of channel (user only / AI + users / open), "user only" enforced, not just a flag;
@@ -317,7 +429,7 @@ mcp/README "AI modes". Code: the "AI modes" section of app.js (before "profiles"
 - MCP: same rules ported; `channelAi` and `aiRules` exported; refusals in `resolve`, `roomChannel`, wait-for skip;
   channel keys now only absorbed from authorized `chan-keys` events (was: before authorization); user-only keys dropped
   after each replay; no `prev` walk into a user-only version. `hive_list_channels` shows `ai`, `ai_note`, `ai_helper`.
-- Tests: `node mcp/test.mjs --offline` 227/227 (14 new in 2c: list, every tool refused, wait skip, the MCP's own ECDH key
+- Tests: `node mcp/test.mjs --offline` 227/227 also after merging main (ffe5db5; `tools/claude-bot.test.mjs` 118/118, check-sandbox ok) (14 new in 2c: list, every tool refused, wait skip, the MCP's own ECDH key
   opens no wrap and no server key opens a user-only row, an older app's grant refused, app.js vs MCP rules on 7 states,
   switch to AI + users reads only after the switch, back to user only, a member can't change the mode). Existing 2c
   channels are now made with `ai: "members"`.

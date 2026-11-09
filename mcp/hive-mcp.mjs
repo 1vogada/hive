@@ -574,9 +574,9 @@ export const P = {
   ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
   MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
   MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
-  VIEW_CHANNEL: 1 << 16, LONG_MESSAGES: 1 << 17, MANAGE_EMOJI: 1 << 18,
+  VIEW_CHANNEL: 1 << 16, LONG_MESSAGES: 1 << 17, MANAGE_EMOJI: 1 << 18, MANAGE_PLUGINS: 1 << 19,
 };
-const P_ALL = (1 << 19) - 1;
+const P_ALL = (1 << 20) - 1;
 const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
 const META_NEED = {
   server: P.MANAGE_SERVER, "rename-server": P.MANAGE_SERVER, "server-profile": P.MANAGE_SERVER, "server-setting": P.MANAGE_SERVER,
@@ -591,7 +591,7 @@ const KEY_KINDS = new Set(["protect", "keys"]);
 const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
   "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark"]);
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", ...SELF_KINDS, ...LOCKED_KINDS]);
+const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]);
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark"]); // protect, bot-mark: AI modes
 const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
 const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;
@@ -616,6 +616,7 @@ function govDefaults() {
     welcome: { on: false, roles: [] }, timeouts: new Map(), chans: new Map(), moved: new Map(),
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
     botSelf: new Set(), botMark: new Map(), // AI members (AI modes)
+    plugins: new Map(), // server plugins (app.js "server plugins"): id -> {on, perms}; listed, never run here
   };
 }
 // --- permissions (permsIn / chanPerms in app.js)
@@ -986,6 +987,15 @@ function authorize(srv, e, actor) {
   if (k === "nick") return checkNick(g, actor, m);
   if (k === "channel-clear") return clearWhy(srv, g, m, actor);
   if (k === "emoji" || k === "emoji-delete") return !actor ? "unsigned" : permsIn(g, actor) & P.MANAGE_EMOJI ? null : "missing Manage emoji";
+  if (k === "server-plugin") { // app.js splWhy
+    if (!actor) return "unsigned";
+    if (srv.dm) return "not in direct messages";
+    if (!g.secured) return "nobody owns the server yet";
+    if (!(permsIn(g, actor) & P.MANAGE_PLUGINS)) return "missing Manage plugins";
+    if (typeof m.id !== "string" || !/^[a-z0-9][a-z0-9-]{1,39}$/.test(m.id) || typeof m.on !== "boolean") return "bad plugin";
+    if (!Array.isArray(m.perms) || m.perms.length > 30 || !m.perms.every((p) => typeof p === "string" && p.length <= 40 && /^[a-z]+(:[a-z]+){0,3}$/.test(p))) return "bad permission list";
+    return "code" in m ? "plugins with their own code aren't supported yet" : null;
+  }
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !srv.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
@@ -1020,6 +1030,7 @@ function applyGov(srv, e, actor) {
     case "claim": g.secured = true; g.owner = actor; g.securedAt = e.id; break;
     case "owner": g.owner = m.uid; break;
     case "delete-server": g.deleted = true; break;
+    case "server-plugin": g.plugins.set(m.id, { on: m.on, perms: [...new Set(m.perms)] }); break;
     case "kick": case "ban": {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: "#" + m.uid.slice(0, 6) };
       const why = { id: e.id, by: actor, reason: clean(m.reason, 200), e: g.epoch };
@@ -1607,12 +1618,13 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   o.author = m.n;
   o.author_id = m.s;
   if (m.s === srv.me) o.mine = true;
+  if ((srv.g.roster.get(m.s) || {}).bot) o.author_bot = true; // its roster entry says bot: true (an MCP server or another bot)
   o.verified = !!m.v; // signed, and the signature checks out: author_id is really who sent it
   if (!m.v && m.sec) o.unverified = "unsigned (old app): in this owned server it can't be proven who sent it";
   o.text = m.t;
   if (m.re) {
     const r = byId && byId.get(m.re);
-    o.reply_to = r && !r.deleted ? { id: m.re, author: r.n, text: snippet(r, 120) } : { id: m.re, text: expired(m.rex) ? "(message disappeared)" : "(original not loaded or deleted)" };
+    o.reply_to = r && !r.deleted ? { id: m.re, author: r.n, text: snippet(r, 120), ...(r.s === srv.me ? { mine: true } : {}) } : { id: m.re, text: expired(m.rex) ? "(message disappeared)" : "(original not loaded or deleted)" };
   }
   if (m.exp) o.disappears_at = new Date(m.exp).toISOString(); // a disappearing message: gone for everyone then
   if (m.vo) { // view-once mode: gone once seen; who has seen it (besides the sender)
@@ -1987,6 +1999,8 @@ function serverFlags(s) {
     if (why) o.cannot_post = why;
     else if (!(inRoster(s) && (g.roster.get(s.me) || {}).ek === s.who.ek)) o.note = "Not in the roster with its ECDH key yet: the next key change would leave this MCP server out. Its first post (or hive_add_server with the link again) fixes that.";
   } else if (g.secured) { const why = accessWhy(s); if (why) o.cannot_post = why; }
+  const pl = g.secured && g.plugins ? [...g.plugins].filter(([, x]) => x.on).map(([id, x]) => ({ id, permissions: x.perms })) : [];
+  if (pl.length) o.plugins = pl; // server plugins its members' Hive runs (read-only here; the MCP never runs plugins)
   return o;
 }
 function channelFlags(srv, c) {
@@ -2088,7 +2102,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2529,6 +2543,22 @@ export async function isProtected(sb, publicId) {
   } catch { return false; }
 }
 export const nowDb = () => nowSrv();
+
+// ---------- for tools/claude-bot.mjs ----------
+// Runs one of the tools above in-process, the way tools/call does, and returns its result object (what the
+// tool would have sent as JSON text). Errors a tool reports to the client (UserError) are thrown as an Error
+// with .user = true. Reads the config file on each call, like the stdio server.
+export async function callHiveTool(name, args = {}, { signal } = {}) {
+  const tool = byName.get(name);
+  if (!tool) throw new Error("Unknown tool: " + name);
+  try {
+    const ctx = await resetCheck(context(), signal);
+    return await tool.run(ctx, args && typeof args === "object" ? args : {}, { signal });
+  } catch (e) {
+    if (e instanceof UserError) { const x = new Error(e.message); x.user = true; throw x; }
+    throw e;
+  }
+}
 
 // ---------- MCP over stdio ----------
 const INSTRUCTIONS = "Hive is a Discord-like chat. Use hive_list_servers first to see servers and channels, hive_read to catch up on a channel, hive_send to post (as the configured name), hive_wait_for_messages to wait for replies, hive_react to react. In channels in issue mode (e.g. #improvements), hive_issues lists issues and hive_issue_set / hive_issue_archive update them. Protected servers are joined with their invite link (…#i.…) through hive_add_server. Message ids are numbers; server/channel can be names.";

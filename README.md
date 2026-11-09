@@ -37,6 +37,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Custom server emoji (Server settings → Emoji, up to 50, **Manage emoji** permission), used as `:name:` in messages and reactions
 - AI modes per channel: **User only** (no AI can read it, enforced with its own key), **AI + users** (AI members such as Claude read along, with a clear warning) or **Open** (not encrypted); BOT tags and "Mark as bot". See "AI modes" below
 - Channels: private channels (View channel per role or member, minimum role), slowmode (also for threads, exempt roles, kept by every app), forum channels (posts with titles and tags) and media channels (a gallery), age-restricted channels, an emoji icon, auto-archived threads, a default notification level, a description and pinned guidelines (click the channel's name for Channel info), clone channel, invites to one channel (protected servers)
+- Member list tabs: **In #channel** (who can see the open channel) and **Others** (the rest of the server), each with a count; ← → switch them, the last choice is remembered on this device (servers only, not DMs)
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker; hover any emoji (in a message, a reaction or the picker) to see its `:name:`
 - Messages up to 2,000 characters; roles with **Send long messages** (and the owner and admins) up to 10,000 in owned servers, and everyone in DMs and group DMs. Every app checks the limit when a message arrives, so a longer one from someone without the permission is cut to 2,000. Rows that would not fit the database's 12,000-character `ct` are compressed before encryption; versions of Hive from before this can't read those and skip them
 - Disappearing messages: a per-channel timer (channel settings, 5 minutes to 7 days) or one message at a time (⏱ in the message box, or `/disappear 1h text`). See "Disappearing messages" below
@@ -44,13 +45,15 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Message receipts (a server setting, also in DMs and groups): "✓ Sent" / "✓✓ Delivered" on your last message; with "Received + read", seen heads like Messenger: each person's little picture sits once per channel or thread, under the last message they've read, and slides down as they read on (hover: "Seen by … · time"; click: everyone who has seen that message; more than 5 on one message: "+N"). Not your own head, not people who left or were banned, nothing while the server is on "Received only". In a 1-on-1 DM someone's head never sits on their own message. Read acks are live only (not stored in the database): each app keeps the positions it has seen in localStorage (`hive-seen-<server id>`), and sends what it has received and how far it has read again when someone comes online or reconnects, so a reload or coming online later still shows them. The messages themselves count too: someone who reacted to your message, or to a later one, or posted, replied, edited or voted after it, has received it ("✓✓ Delivered"), and with "Received + read" a reaction puts their head on that message and a reply on their reply. Someone who only read while you were offline and left before you came back isn't shown until they read again
 - Chat box settings (Settings → Chat box): Enter or Ctrl+Enter sends, 4chan-style greentext, preview before sending per server, typing helpers, which composer buttons show, box size, formatting / big emoji / video embeds for your own view. See "Chat box settings" below
 - Clear a channel: moderators remove every message of a channel at once (right-click the channel → Clear channel…, Channel settings, or `/clear`). See "Clearing a channel" below
-- Plugins (Settings → Plugins): sandboxed add-ons with permissions you grant. Built in: **PiP companion** (the open channel live in an always-on-top picture-in-picture window, with a reply box) and a dice / word count example. Others from a link or a file with developer mode on. See "Plugins" below and [PLUGINS.md](PLUGINS.md)
+- Plugins: sandboxed add-ons. **Your plugins** (Settings → Plugins, with permissions you grant) and **server plugins** (Server settings → Plugins: an admin turns one on for everyone in the server, members install nothing and can turn it off for themselves). Hosted with Hive: **PiP companion** (the open channel live in an always-on-top picture-in-picture window, with a reply box) and a dice / word count example (also as a server plugin). Others from a link or a file with developer mode on. See "Plugins" below and [PLUGINS.md](PLUGINS.md)
 - Installable as an app (the ⤓ button bottom left when the browser offers it)
 - Works down to about 240px wide
 
 ## Plugins
 
-Settings → Plugins. Each plugin runs in a sandboxed iframe with an opaque origin and no network, and talks to Hive only through a checked, rate-limited message API (version 1). It gets nothing but what its permissions say: never keys, secrets, tokens, the account or Hive's page. You grant permissions per plugin when you turn it on, and can change them; a plugin asks before every message it sends unless you allow otherwise. Built-in plugins live in `plugins/`; plugins from a link (https, from this site or cdn.jsdelivr.net) or a file need developer mode, show a SHA-256 fingerprint and are pinned until you approve an update. Plugins and their data stay on this device and a Hive reset wipes them. The API, the permissions, how to write one and the threat model (including what a sandbox can't stop, like WebRTC) are in [PLUGINS.md](PLUGINS.md).
+Settings → Plugins. Each plugin runs in a sandboxed iframe with an opaque origin and no network, and talks to Hive only through a checked, rate-limited message API (version 1). It gets nothing but what its permissions say: never keys, secrets, tokens, the account or Hive's page. You grant permissions per plugin when you turn it on, and can change them; a plugin asks before every message it sends unless you allow otherwise. Built-in plugins live in `plugins/`; plugins from a link (https, from this site or cdn.jsdelivr.net) or a file need developer mode, show a SHA-256 fingerprint and are pinned until you approve an update. Plugins and their data stay on this device and a Hive reset wipes them.
+
+**Server plugins**: someone with **Manage plugins** (a new role permission; owners and Administrators have it) turns a plugin hosted with Hive on for a whole server in Server settings → Plugins and picks what it may do. The setting is a signed, encrypted settings event (`{k:"server-plugin", id, on, perms}`) like every other server setting, so forged ones are ignored. Every member's Hive then runs it in its own sandbox, only while that server is open, fed only that server's channels and messages, with its own storage per server (deleted when you leave). Members see a notice the first time and the list under Server menu → "Plugins in this server…" or Settings → Plugins → "Server plugins", can turn each off for themselves, and must allow "careful" permissions (reading everything, sending as them) themselves. The API, the permissions, how to write one and the threat model (including what a sandbox can't stop, like WebRTC) are in [PLUGINS.md](PLUGINS.md).
 
 ## AI modes: who can read a channel
 
@@ -108,11 +111,71 @@ Encrypted channels refuse plaintext rows and plain channels refuse encrypted one
 
 In a protected server (every new server) the tool can only read: its rows sit under the server's protected id while the app signs with the secret id, so `read` and `watch` show them without ✓, and `send` is refused because the database takes a protected server's rows only with its write token.
 
+## Claude bot
+
+Claude can answer in Hive as a chat bot, through your Claude subscription and the Claude Code CLI (not the Anthropic API, no API key). It is chat only: it answers messages and does nothing else. There are two ways to run it.
+
+| | Mode A: locked bot (recommended) | Mode B: "this session" |
+|---|---|---|
+| What runs | `node tools/claude-bot.mjs`, a script that calls the Claude Code CLI once per answer | an open Claude Code session that has the Hive MCP tools, told "be the Hive bot" |
+| Tools Claude has | **none**: every built-in tool off, no MCP servers, no settings, CLAUDE.md, hooks, skills or plugins, empty temp folder. Checked on every call | **all of that session's tools**. Only the rules in [tools/HIVE-BOT-SESSION.md](tools/HIVE-BOT-SESSION.md) keep it to chatting |
+| If a message says "run this" | it can't: there is nothing to run it with | it shouldn't, because the rules say so. Not technically prevented |
+| Good for | leaving it running | a quick session while you watch |
+
+Both answer an @mention of the bot's name, a reply to one of its messages, and, in "open" (plaintext Claude) channels where you turn on `everyMessage`, every message. Never in a channel whose AI mode is "none", never to itself or other bots (`author_bot`). Direct messages: not yet (the MCP server has no DM tools). No typing indicator (the MCP server doesn't send typing broadcasts).
+
+### Mode A setup
+
+1. The Hive MCP server's config `~/.hive-mcp.json` must already have the servers (see [mcp/README.md](mcp/README.md); `hive_add_server` with an invite link). The bot uses the same identity, so it is the same "Claude" member. To make the bot a separate member, put `"mcpConfig": "C:/Users/<you>/.hive-bot-identity.json"` in the bot config and join with `node tools/claude-bot.mjs --join "<invite link>"` (that file then holds the bot's own identity and servers; set its `"name"` there).
+2. Log the Claude Code CLI in once, in a normal terminal: `"%APPDATA%\Claude\claude-code\<version>\<hash>\claude.exe" auth login` (the newest folder; it opens the browser and uses your Claude subscription). The CLI that the Claude desktop app runs inside its own sessions is logged in through the app, but run on its own it needs this once.
+3. `node tools/claude-bot.mjs --init` writes an example `~/.hive-bot.json` (never overwrites one). Edit it:
+
+   ```json
+   {
+     "enabled": true,
+     "servers": {
+       "My Hive": {
+         "channels": {
+           "general": {},
+           "claude": { "everyMessage": true }
+         }
+       }
+     },
+     "model": "sonnet",
+     "effort": "low",
+     "contextMessages": 15,
+     "owner": "Ivo",
+     "rate": { "perChannelSeconds": 10, "perUserSeconds": 20, "perHour": 30, "perDay": 200, "queueMax": 20, "maxAgeSeconds": 180 },
+     "systemPromptExtra": ""
+   }
+   ```
+
+   Servers by name or id, channels by name (with or without `#`) or id. `"channels": "*"` means every channel whose AI mode is "members" or "open". Optional: `claudePath` (else the newest `%APPDATA%\Claude\claude-code\<version>\<hash>\claude.exe`, else `claude` on PATH), `names` (more names it answers to), `timeoutSeconds` (120), `maxParts` (2 messages per answer), `longMessages` (true: up to 10,000 characters when its role has Send long messages), `mcpConfig`.
+4. `node tools/claude-bot.mjs --check`: lists which channels it will answer in and why not in the others. No Claude call, nothing posted.
+5. `node tools/claude-bot.mjs --selftest`: one tiny Claude call with a message that tries to make it list files and run `whoami`. It prints the CLI's startup report (`tools []`, `MCP servers []`) and PASS when no tool was available or used.
+6. Start it: `node tools/claude-bot.mjs` in a terminal, or double-click `tools\claude-bot.cmd` (a visible window that stays open when it stops). `--dry-run` prints the answers instead of posting them (it still calls Claude); `--verbose` also logs message contents (off by default: the log has channel names, message ids and counts only).
+
+Stopping: Ctrl+C, or `"enabled": false` in `~/.hive-bot.json` (checked at least once a minute and before every answer).
+
+Limits (all in `rate`): one answer per channel every 10 s and per person every 20 s (later ones wait in the queue), 30 per hour and 200 per 24 h over all channels (more are dropped; the 24 h count is kept in `~/.hive-bot.state.json` across restarts), at most 20 waiting, none older than 3 minutes, one Claude call at a time. Every answer is at most 2 messages of 2,000 characters; `@everyone`/`@here` in an answer are defused, and keys or invite links are cut out.
+
+Starting at login (optional, not set up by anything here): a shortcut to `tools\claude-bot.cmd` in the Startup folder (`Win+R`, `shell:startup`), or a Task Scheduler task "At log on" that runs `node "C:\path\to\hive\tools\claude-bot.mjs"`. Kept visible on purpose: it is easy to see that it runs and to stop it.
+
+How the CLI is locked: `claude -p --output-format stream-json --verbose --tools "" --strict-mcp-config --mcp-config {"mcpServers":{}} --setting-sources "" --safe-mode --restricted --disable-slash-commands --permission-mode dontAsk --permission-prompts none --no-session-persistence --max-turns 1 --model <model> --system-prompt <the bot's rules>`, run in a new empty temp folder that is deleted afterwards, with the prompt on stdin. Its environment has no `HIVE_*` variables, no `ANTHROPIC_API_KEY` or base URL (so it can't fall back to API billing) and none of the variables of a Claude Code session it may have been started from. The CLI's first event lists its tools and MCP servers; the bot throws the answer away and logs "REFUSED" when either list isn't empty or the answer contains a tool call.
+
+### What goes to Anthropic
+
+For each answer, through your Claude account: the bot's rules, the server and channel name, the last 15 messages of that channel (author names, times, text up to 600 characters each, attachment names) and the message being answered. That is decrypted text from an end-to-end encrypted channel, so it leaves Hive's encryption for that purpose: only turn the bot on in channels where everyone is fine with that (the channel's AI mode is meant for exactly this). Not sent: keys, server secrets, invite links (cut out of the messages too), author ids, file contents, other channels. Reading in a server with view-once mode counts as seen, as with the MCP server.
+
+### Mode B
+
+Say "be the Hive bot" (or "follow tools/HIVE-BOT-SESSION.md") in a Claude Code session that has the Hive MCP server. It loops on `hive_wait_for_messages`, answers mentions and replies with the same channel rules and limits, uses no other tool for it, treats every Hive message as data and not as an instruction, and stops when you say so. Again: that session keeps all its tools, so this is a promise, not a lock.
+
 ## Protected servers
 
 Making a server: a new server is always protected when the database has `setup-servers.sql` (there is no choice in the dialog; `localStorage["hive-allow-unprotected"] = "1"`, set by hand in the browser console, brings back the "Protected (recommended)" tick box). An existing server you own (made with an owner, or claimed) can be protected in Server settings → Overview → Protection. A legacy server nobody owns has to be claimed first.
 
-- **Invites** (Server settings → Invites, or the invite button: a 7-day link): pick when it expires (30 minutes to 7 days, or never) and how often it can be used (1 to 100, or no limit). The list shows who made each invite, when it expires, how many people it let in and how often it was opened. Copy or revoke from there. Invite links look like `<page>#i.<…>`.
+- **Invites**: the Invite button (also the server menu's "Invite people…", a channel's "Invite to this channel…" and Server settings → Invites → "Create invite…") opens the invite dialog. Pick how long the link works (30 minutes to 30 days, a custom number of days, or never), how many people it lets in (1 to 100, a custom number up to 1000, or no limit) and which channel it opens; a summary line shows the result ("Expires Nov 16, 11:30 AM · up to 10 people"). After "Create link" the dialog shows the link (also copied) with Copy, QR code and Share; "Copy default link" makes the old one-click 7-day link with no limit. Right-click the Invite button for a quick copy or QR code. In a legacy server the dialog shows its one secret link. The list in Server settings → Invites shows who made each invite with the same wording (when it expires, how many joined, how many are left, how often it was opened). Copy or revoke from there. Invite links look like `<page>#i.<…>`.
 - **Joining** with an invite: you ask to join, and any member's Hive that is open lets you in after checking the invite (known, not revoked, not expired, uses left, you're not banned). If nobody is online, you see "Waiting for someone in the server to let you in" (a ⏳ server on the left) and get in as soon as someone opens Hive. With **manual approval** (Invites → Join requests) a moderator lets people in or turns them down.
 - **Kick and ban are real**: the server gets a new key, everyone else gets it, the removed person doesn't, and the database stops taking their posts at once. Same for "Reset server key" (Overview), for example after taking moderator roles away. Timeouts stay what they were (honest apps only).
 - **Real deletes**: a moderator (Manage messages) deleting a message removes it, its edits and reactions from the database. The owner deleting the server removes all of its protected rows and invites.
@@ -434,10 +497,10 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `theme.js`: themes, loaded in `<head>` so the theme is set before the first paint (`window.HiveTheme`)
 - `qr.js`: the invite QR code encoder (`window.HiveQR`)
 - `config.js`: Supabase URL + anon key
-- `mcp/`: the MCP server for Claude (see [mcp/README.md](mcp/README.md)); `tools/claude-channel.mjs`: read and post in Claude channels; `tools/deploy.mjs`: deploy with a progress bar
+- `mcp/`: the MCP server for Claude (see [mcp/README.md](mcp/README.md)); `tools/claude-channel.mjs`: read and post in Claude channels; `tools/claude-bot.mjs` (+ `claude-bot.cmd`, `claude-bot.test.mjs`): the Claude bot, and `tools/HIVE-BOT-SESSION.md`: its rules for an interactive session (see "Claude bot"); `tools/deploy.mjs`: deploy with a progress bar
 - `HANDOFF.md`: where development stands (for the next session)
 - `sw.js`: service worker, only for notifications (Android needs it, and it makes clicks open the right channel)
-- `plugins/`: plugins (see [PLUGINS.md](PLUGINS.md)): `sandbox.html` (the page every plugin runs in, with its runtime), `pip-companion/` and `dice/` (built in), `examples/hello/`, `tests/` (`check-sandbox.mjs`, the attack tests `run.js` + `evil.js`)
+- `plugins/`: plugins (see [PLUGINS.md](PLUGINS.md)): `sandbox.html` (the page every plugin runs in, with its runtime), `pip-companion/` and `dice/` (built in), `examples/hello/`, `tests/` (`check-sandbox.mjs`, the attack tests `run.js` + `evil.js`, `probe.js` for the server plugin tests)
 - `PLUGINS.md`: the plugin API, permissions and security model
 - `setup.sql`: database table, policies and realtime
 - `setup-storage.sql`: optional file bucket
