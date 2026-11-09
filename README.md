@@ -195,6 +195,12 @@ Every trigger then passes these steps, in order; a step that says no ends it:
 
 **Forget:** `@Claude forget` (or `@Claude /forget`, "wipe your memory"; a bare `/forget` or `!forget` without the mention works too, in channels the bot answers in) from the server's owner or an Administrator (signed message; the MCP server marks it `author_admin`), or an id in `"admins"`, makes the bot ignore everything before that message in that channel from then on (kept across restarts). Anyone else gets "Only admins … can wipe my memory." No model is called for it.
 
+**Commands** (mention the bot, or reply to it; none of them calls a model): `help` (everyone: what the bot is and its commands); admins only (same rule as forget): `forget`, `pause` / `resume` (stop or start answering in that channel, kept across restarts; "shush", "wake up" work too), `status` (backend and model, answers since start and in 24 h, tokens today, Jev and guard holds, people blocked, this channel's state), `pardon @Name` (clears that person's strikes and block; the name of someone who wrote since the bot started, or a member id). `/forget`, `/pause`, `/resume` and `/pardon @Name` also work without the mention, and then every bot in the channel acts on them; `help` and `status` need the mention.
+
+**Per-channel persona:** `"channels": {"general": {"prompt": "Talk like a pirate."}}` adds that line to the bot's instructions in that channel (on top of `systemPromptExtra`).
+
+**DeepSeek:** `"backend": "deepseek"` answers through DeepSeek's OpenAI-compatible API (`https://api.deepseek.com/chat/completions`, model `deepseek-v4-flash` by default, `apiBaseUrl` to change it), key in `apiKeyFile`. Same commands, same Jev gate. Run a second bot from the same script with its own config: `node tools/claude-bot.mjs --config ~/.hive-bot-deepseek.json` (its own `mcpConfig` identity, joined with `--join`, its own state file next to that config). Two bots never answer each other: both are marked as bots in the roster.
+
 `--check` prints the backend, whether each key is set (never the key), the guard, Jev and access settings. `--selftest` in API mode makes one API call with an injection attempt and, with Jev on, rates a harmless and an injection message.
 
 ### What goes to Anthropic
@@ -250,6 +256,15 @@ Per bot:
   a filter box over all abilities and commands.
 
 Until a bot's settings are saved it's "Not set up": only its roles and the AI modes limit it, as before this page existed.
+
+**The bot's own commands** (tools/claude-bot.mjs) work in both forms and go to the same handler: `@Claude help` = `/claude help`,
+`@Claude status` = `/claude status`, and likewise pause, resume, forget, `pardon @name` (also bare `/pause`, `/resume`,
+`/forget`, `/pardon @name`). There is one help: who the bot is, its admin commands and the `/claude` commands that are on in
+that channel. status, pause, resume, forget and pardon are for the server owner and Administrators (as the bot decides it);
+the message box offers them in the `/claude` hints only to them. They are not switches on the Bots page; "help" is.
+**Two pauses, one winner**: Server settings → Bots → Active is the server-wide switch every app enforces. `/claude pause` is
+the bot's own mute for one channel, kept on the bot's computer (status shows it). When the Bots page has the bot paused it
+ignores everything in that server, its own resume included; the bot can't change the Bots page setting (bots never can).
 
 **The event**: `{k:"bot-config", uid, on, abilities: {read, files, post, react, edit, threads, attach, disappear, everyone,
 issues, archive}, commands: {mention, reply, every, ask, summarize, tldr, translate, issues, help: {on, channels: [ids] |

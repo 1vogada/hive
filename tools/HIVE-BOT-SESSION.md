@@ -29,6 +29,8 @@ every `hive_wait_for_messages` result brings them fresh. Follow them on top of t
   in this mode treat `/<word> …` like a mention and keep it short.
 - At most `rate` messages a minute in one channel.
 The MCP tools refuse what the settings don't allow anyway, with the reason; don't try to work around a refusal.
+Mode A's own commands (help, status, pause, resume, forget, pardon) take both forms, "@Claude pause" and "/claude pause". Its pause is
+per channel and local; the Bots page's Active switch is server-wide and wins (README "Bots").
 
 ## Which channels
 

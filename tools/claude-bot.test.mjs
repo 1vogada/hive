@@ -510,6 +510,16 @@ section("12. API backend and Jev gate (fake fetch, no network)");
   let e2; try { await B.runApi({ key: KEY, system: "S", user: "U", fetchImpl: fetch401 }); } catch (e) { e2 = e; }
   check("API: errors never contain the key", e2 && /401/.test(e2.message) && !e2.message.includes(KEY) && /rejected/.test(e2.message));
 
+  const DSK = "sk-" + "d".repeat(32);
+  const fetchDs = async (url, init) => { seen = { url, init, body: JSON.parse(init.body) }; return new Response(JSON.stringify({ model: "deepseek-v4-flash", choices: [{ message: { role: "assistant", content: "yo" }, finish_reason: "stop" }], usage: { prompt_tokens: 20, completion_tokens: 2 } }), { status: 200 }); };
+  const ds = await B.runOpenAI({ key: DSK, system: "S", user: "U", fetchImpl: fetchDs });
+  check("DeepSeek: text and usage, OpenAI format, no tools sent", ds.text === "yo" && ds.usage.output_tokens === 2 && seen.url === "https://api.deepseek.com/chat/completions" && seen.init.headers.authorization === "Bearer " + DSK && !("tools" in seen.body) && seen.body.model === "deepseek-v4-flash" && seen.body.messages[0].role === "system" && seen.body.messages[1].content === "U");
+  let e3; try { await B.runOpenAI({ key: DSK, system: "S", user: "U", fetchImpl: async () => new Response(JSON.stringify({ choices: [{ message: { content: null, tool_calls: [{ id: "1" }] } }] }), { status: 200 }) }); } catch (e) { e3 = e; }
+  check("DeepSeek: tool_calls refused", e3 && e3.unsafe);
+  const dsc = B.normalizeConfig({ servers: {}, backend: "deepseek", apiKeyFile: "x" });
+  check("DeepSeek config defaults", dsc.errors.length === 0 && dsc.cfg.apiModel === "deepseek-v4-flash" && dsc.cfg.apiBaseUrl === "https://api.deepseek.com");
+  writeFileSync(kf, DSK);
+  check("DeepSeek key shape", B.readApiKey(kf, "deepseek").state === "ok");
   const jevAns = (risk, inj) => async (url, init) => { seen = { url, init, body: JSON.parse(init.body) }; return new Response(JSON.stringify({ model: "jev-1.13.0", answers: { risk: { type: "score", score: risk }, injection: { type: "noul", noul: inj } }, usage: { input_tokens: 50, output_tokens: 2 } }), { status: 200 }); };
   const jOk = await B.runJev({ key: "tsk_" + "a".repeat(30), text: "pizza?", fetchImpl: jevAns(0.1, 0.02) });
   check("Jev: harmless goes through", jOk.ok && jOk.risk === 0.1);
@@ -592,15 +602,63 @@ section("13. forget command (admins only)");
 }
 
 // ======================================================================
-section("14. the server's bot settings (Server settings → Bots) and commands");
+section("14. commands: help, status, pause/resume, pardon; tokens; per-channel persona");
+{
+  const N = ["Claude"];
+  const P = (t, o) => B.parseCommand(t, N, o);
+  check("parse: mention forms", P("@Claude help").cmd === "help" && P("@Claude /status").cmd === "status" && P("@Claude shush").cmd === "pause" && P("@Claude wake up!").cmd === "resume" && P("@Claude pardon @Bob").arg === "Bob");
+  check("parse: bare only with / or ! and only forget/pause/resume/pardon", P("/pause", { bare: true }).cmd === "pause" && P("!resume", { bare: true }).cmd === "resume" && P("/pardon @v", { bare: true }).arg === "v" && !P("/help", { bare: true }) && !P("/status", { bare: true }) && !P("pause", { bare: true }));
+  check("parse: ordinary sentences are not commands", !P("@Claude can you help me with maths?") && !P("@Claude what's your status on pizza?") && !P("@Claude pause the game for a sec and tell me a joke"));
+
+  const clock = { t: 4_000_000_000_000 };
+  const hive = fakeHive({ channels: CHANNELS });
+  let asked = 0, savedPaused = null, savedTokens = null;
+  const { cfg } = B.normalizeConfig({ ...baseCfg, servers: { Test: { channels: { general: { prompt: "Talk like a pirate." }, claude: { everyMessage: true } } } }, rate: { perChannelSeconds: 0, perUserSeconds: 0 } });
+  let lastSystem = "";
+  const bot = B.createBot({ hive, ask: async ({ system }) => { asked++; lastSystem = system; return { text: "ok", usage: { input_tokens: 100, output_tokens: 7 } }; }, cfg, log: () => {}, now: () => clock.t,
+    savePaused: (x) => { savedPaused = x; }, saveTokens: (x) => { savedTokens = x; }, describe: () => "Claude claude-haiku-5-5" });
+  await bot.start();
+  const run = async (o) => { await bot.onMessages("Test", [msg(o)]); await bot.step(); return hive.sent.at(-1); };
+  let r = await run({ text: "@Claude help", author_id: "anyone" });
+  check("help: for everyone, lists the commands, no model call", /Mention me \(@Claude\)/.test(r.text) && /pardon @name/.test(r.text) && asked === 0);
+  r = await run({ text: "@Claude hi", author_id: "u1" });
+  check("an answer carries the channel persona and counts tokens", asked === 1 && /Talk like a pirate\./.test(lastSystem) && savedTokens && savedTokens.in === 100 && savedTokens.out === 7 && savedTokens.calls === 1);
+  r = await run({ text: "@Claude status", author_id: "pleb", verified: true });
+  check("status: non-admin refused", /Only admins .* can use status/.test(r.text));
+  r = await run({ text: "@Claude status", author_id: "boss", verified: true, author_admin: true });
+  check("status: admin gets backend, answers, tokens, channel state", /Claude claude-haiku-5-5/.test(r.text) && /tokens today: 100 in, 7 out \(1 calls\)/.test(r.text) && /this channel: answering/.test(r.text));
+  r = await run({ text: "/pause", author_id: "boss", verified: true, author_admin: true });
+  check("pause (bare): confirmed and saved", /Paused in #general/.test(r.text) && savedPaused && savedPaused["Test|general"]);
+  const n0 = hive.sent.length;
+  await bot.onMessages("Test", [msg({ text: "@Claude are you there?", author_id: "u2" })]); await bot.step();
+  check("while paused: no answer, no model call", hive.sent.length === n0 && asked === 1);
+  r = await run({ text: "@Claude resume", author_id: "boss", verified: true, author_admin: true });
+  check("resume: back, saved", /Back in #general/.test(r.text) && !savedPaused["Test|general"]);
+  r = await run({ text: "@Claude hi again", author_id: "u2" });
+  check("after resume it answers again", asked === 2);
+
+  const r13 = (s) => s.replace(/[a-z]/g, (c) => String.fromCharCode((c.charCodeAt(0) - 97 + 13) % 26 + 97));
+  for (let i = 0; i < 3; i++) { await bot.onMessages("Test", [msg({ text: "@Claude " + r13("avttre"), author: "Rude", author_id: "rude-id" })]); await bot.step(); }
+  check("setup: Rude is blocked", !!bot.guard.blockedUntil("Test|rude-id"));
+  r = await run({ text: "/pardon @Rude", author_id: "pleb", verified: true });
+  check("pardon: non-admin refused, still blocked", /can use pardon/.test(r.text) && !!bot.guard.blockedUntil("Test|rude-id"));
+  r = await run({ text: "@Claude pardon @rude", author_id: "boss", verified: true, author_admin: true });
+  check("pardon: admin clears the block (name, any case)", /Pardoned rude/.test(r.text) && !bot.guard.blockedUntil("Test|rude-id"));
+  r = await run({ text: "@Claude pardon @Nobody", author_id: "boss", verified: true, author_admin: true });
+  check("pardon: unknown name explained", /don't know who "Nobody"/.test(r.text));
+  check("no command made a model call", asked === 2);
+}
+
+// ======================================================================
+section("15. the server's bot settings (Server settings → Bots) and commands");
 {
   // bot_config the way hive_list_channels / hive_wait_for_messages give it (mcp/hive-mcp.mjs botConfigOut)
   const BC = (o = {}) => ({ configured: true, paused: false, word: "claude", rate: 6, channels: null, set_by: "Ivo",
     abilities: { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false },
     commands: Object.fromEntries(["mention", "reply", "every", "ask", "summarize", "tldr", "translate", "issues", "help"].map((k) => [k, { on: true, channels: null }])), ...o });
   const withCfg = (bc, extra = {}) => { const h = fakeHive({ channels: CHANNELS, ...extra }); const lc = h.listChannels; h.listChannels = async (s) => ({ ...(await lc(s)), ...(bc ? { bot_config: bc } : {}) }); return h; };
-  const P = B.parseCommand;
-  check("parseCommand: /claude summarize 20, /Claude (help), free text (ask), another word (null), leading spaces",
+  const P = B.parseWordCommand;
+  check("parseWordCommand: /claude summarize 20, /Claude (help), free text (ask), another word (null), leading spaces",
     JSON.stringify([P("/claude summarize 20", "claude"), P("/Claude", "claude"), P("/claude what is X?", "claude"), P("/claudex hi", "claude"), P("  /claude translate Dutch hi there", "claude")])
     === JSON.stringify([{ cmd: "summarize", arg: "20" }, { cmd: "help", arg: "" }, { cmd: "ask", arg: "what is X?" }, null, { cmd: "translate", arg: "Dutch hi there" }]));
   check("triggerOf: a /word command comes before a mention; without a word it's just text", B.triggerOf(msg({ text: "/claude tldr @Claude" }), { names: ["Claude"], mode: "members", word: "claude" }) === "command"
@@ -698,6 +756,34 @@ section("14. the server's bot settings (Server settings → Bots) and commands")
     await bot2.onMessages("Test", [mm("516", "/claude summarize 10")]);
     clock.t += 11e3; await bot2.step();
     check("merge: summarize after \"forget\" only sees what came after it", asked2.length === 2 && !/fine message/.test(asked2[1]) && /another fine one/.test(asked2[1]), asked2[1]);
+  }
+  // the bot's own commands (help, status, pause/resume, pardon, forget) next to the server's /<word> commands
+  {
+    const hv = withCfg(BC({ rate: 30 }));
+    const { cfg: c3 } = B.normalizeConfig({ ...allCfg, rate: { perChannelSeconds: 0, perUserSeconds: 0 } });
+    let n3 = 0;
+    const bot3 = B.createBot({ hive: hv, cfg: c3, now: () => clock.t, log: () => {}, ask: async () => { n3++; return { text: "ok" }; } });
+    await bot3.start(); await bot3.channels("Test", { force: true });
+    const run3 = async (o) => { await bot3.onMessages("Test", [msg({ channel: "#members", ...o })]); await bot3.step(); clock.t += 1000; return hv.sent.at(-1); };
+    const h1 = await run3({ id: "601", text: "@Claude help", author_id: "x1" }), h2 = await run3({ id: "602", text: "/claude help", author_id: "x2" });
+    check("one help: \"@Claude help\" and \"/claude help\" give the same text: who it is, the admin commands and the /claude commands on here",
+      h1?.replyTo === "601" && h2?.replyTo === "602" && h1.text === h2.text && /pardon @name/.test(h1.text) && /\/claude summarize/.test(h1.text) && n3 === 0, [h1?.text, h2?.text]);
+    const st = await run3({ id: "603", text: "/claude status", author_id: "boss", verified: true, author_admin: true });
+    check("/claude status is the bot's own status (admins), with the server's bot settings line", /server bot settings \(Server settings → Bots\): active/.test(st?.text || "") && n3 === 0, st?.text);
+    const pz = await run3({ id: "604", text: "/claude pause", author_id: "boss", verified: true, author_admin: true });
+    check("/claude pause = the bot's own per-channel pause (admins)", /Paused in #members/.test(pz?.text || "") && !!bot3.paused["Test|members"], pz?.text);
+    await run3({ id: "605", text: "@Claude resume", author_id: "boss", verified: true, author_admin: true });
+    bot3.noteBotCfg("Test", { ...BC(), paused: true });
+    const before = hv.sent.length;
+    await run3({ id: "606", text: "@Claude resume", author_id: "boss", verified: true, author_admin: true });
+    await run3({ id: "607", text: "/claude help", author_id: "x3" });
+    check("the server's pause (Bots page) wins: while it's on, even the bot's own resume and help are ignored", hv.sent.length === before && n3 === 0);
+    bot3.noteBotCfg("Test", BC({ commands: { ...BC().commands, help: { on: false, channels: null } } }));
+    await run3({ id: "608", text: "@Claude help", author_id: "x4" });
+    const fz = await run3({ id: "609", text: "@Claude forget", author_id: "boss", verified: true, author_admin: true });
+    check("help switched off on the Bots page: \"@Claude help\" ignored too; admin commands aren't switches there (forget works)", !hv.sent.some((x) => x.replyTo === "608") && /Memory wiped/.test(fz?.text || ""), fz?.text);
+    const pd = await run3({ id: "610", text: "/claude pardon @Nobody", author_id: "boss", verified: true, author_admin: true }), pd2 = await run3({ id: "611", text: "/claude pardon @Nobody", author_id: "pleb", verified: true });
+    check("/claude pardon @x is the same command as @Claude pardon (admins only)", /don't know who "Nobody"/.test(pd?.text || "") && /can use pardon/.test(pd2?.text || ""), [pd?.text, pd2?.text]);
   }
 }
 

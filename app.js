@@ -6852,6 +6852,12 @@ function botFold(s, m, log) {
 // --- the message box: each bot's commands, with Tab completion (slashAll). Only in a channel's own box (the Claude bot
 // can't post in threads), where the bot is active, may post and can see the channel, and only the commands that are on
 // there. The text goes out as typed ("/claude summarize 20"): the bot reads it like any message.
+// The Claude bot's own admin commands (tools/claude-bot.mjs: the server owner and Administrators; "@Claude status" works the
+// same). Offered in the hints only to them. Not switches on the Bots page; its pause is the bot's own per-channel mute, the
+// Bots page's Active switch is the server-wide one and wins.
+const BOT_ADMIN_CMDS = [["status", "Admins: how the bot is doing here"], ["pause", "Admins: the bot's own mute in this channel (Server settings → Bots pauses it everywhere)"],
+  ["resume", "Admins: undo the bot's own pause here"], ["forget", "Admins: it ignores everything said here before this"], ["pardon", "@name · Admins: clear someone's strikes and block"]];
+const botAdminOpts = (s) => (s.g.owner === s.me || iCan(s, P.ADMIN) ? BOT_ADMIN_CMDS : []);
 function botSlash(k) {
   if (k !== "main") return [];
   const s = cur(), chId = s && s.current;
@@ -6865,7 +6871,7 @@ function botSlash(k) {
     const name = dispName(s, r.uid, r.name);
     out.push({ c: word, a: "<command> …", d: `Ask ${name}: ${subs.map((x) => x.k).join(", ")}`, bot: name + " (bot)", empty: true,
       tf: (x) => "/" + word + (x ? " " + x : ""),
-      args: [{ n: "command", o: subs.map((x) => [x.k, x.use(word, name).replace(/^\/\S+\s+\S+\s*/, "") + (x.use(word, name).match(/^\/\S+\s+\S+\s+\S/) ? " · " : "") + x.desc]),
+      args: [{ n: "command", o: subs.map((x) => [x.k, x.use(word, name).replace(/^\/\S+\s+\S+\s*/, "") + (x.use(word, name).match(/^\/\S+\s+\S+\s+\S/) ? " · " : "") + x.desc]).concat(botAdminOpts(s)),
         chk: (v) => { const w = v.toLowerCase(); return Object.prototype.hasOwnProperty.call(BOT_CMD, w) && !subs.some((x) => x.k === w) ? `/${word} ${w} is turned off here (the server's bot settings)` : ""; } },
       { n: "text", rest: true }] });
   }

@@ -365,9 +365,16 @@ sections 11 to 13 (fake fetch, no network); 166 bot tests and 250 MCP tests pass
 - **Stop:** `"enabled": false` in `~/.hive-bot.json` (the wrapper keeps restarting it, so it also stops again), or
   disable the task and end the node process. **Update:** `git pull` here, then end the node process running
   `tools\claude-bot.mjs`; the wrapper starts the new code within 15 s.
-- **Open:** the forget command and `author_admin` aren't tried in the live Hive yet; the Anthropic and TypeSafe keys
-  were pasted in a chat once and should be rotated; README/HIVE-BOT-SESSION.md say little about Mode B with these
-  limits (Mode B has none of them).
+- **Open:** the Anthropic and TypeSafe keys were pasted in a chat once and should be rotated; README/HIVE-BOT-SESSION.md
+  say little about Mode B with these limits (Mode B has none of them). Forget worked live (admin, 9 Nov 15:05).
+- **Commands (roadmap `tools/BOT-ROADMAP.md`, same day):** `parseCommand` + `doCommand` in claude-bot.mjs: help, status,
+  pause/resume, pardon, forget; daily token counter and paused channels in the state file; per-channel `prompt`.
+  Test section 14. Not tried live yet.
+- **Second bot, DeepSeek (backend "deepseek", `runOpenAI`):** config `~/.hive-bot-deepseek.json` (guard off, Jev on
+  with maxRisk 3 = only the injection check holds anything), identity `~/.hive-bot-deepseek-identity.json` (member
+  "DeepSeek" in "Imkershop REBORN!!!", joined 9 Nov), key `~/.hive-bot-deepseek-key.txt`, state
+  `~/.hive-bot-deepseek.state.json`. 24/7: task "Hive DeepSeek bot" -> `%LOCALAPPDATA%\hive-bot\run-deepseek.cmd`,
+  log `deepseek.log` (Ivo creates the task himself; Claude Code's permission check blocks making scheduled tasks).
 
 ### 9 Nov, work PC: Claude bot (branch `claudebot`, not merged, not pushed)
 
@@ -717,6 +724,12 @@ the behaviour; code: app.js section "bot settings" (after "AI modes", before "pr
   `checkLines` / `botCfgLine` = the `--check` output (per server "server bot settings: …", per channel "answering (…;
   commands: …)" / "NOT answering (server bot settings: …)"). triggerOf got `word`. **Both bot processes (work PC, home PC)
   and the MCP server need a restart after this lands** (tools/HIVE-BOT-SESSION.md says so).
+- **Merged with main ad49305** (DeepSeek backend, help/status/pause/resume/pardon, tokens, persona). Their `parseCommand`
+  / in-bot `helpText` keep their names; mine became `parseWordCommand` / `slashHelpText`. Both forms reach one handler
+  (`doCommand`): `/claude status|pause|resume|forget|pardon` = the @mention form; one help (theirs + the /<word> commands on in
+  that channel), for "@Claude help" and "/claude help", switchable as "help" on the Bots page. Admin commands aren't Bots-page
+  switches; the app offers them in the /<word> hints to owner/Administrators only (`BOT_ADMIN_CMDS`). Server pause (Bots page)
+  wins over the bot's local per-channel /pause (status shows both). Tests: bot 213/213 (their 14, mine 15 with 7 merge checks).
 - **Merged with main 6745086** (API backend, abuse guard, Jev gate, /forget). Order for an incoming message in
   claude-bot: the server's bot settings (paused / channel / command off: ignored, no strike) → the abuse guard (access,
   slur filter with strikes, per-person rate) → forget or the queue; in answer(): the command's own work (help / issues:
