@@ -1,0 +1,10 @@
+{
+  "id": "hello-counter",
+  "name": "Hello counter",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "Example plugin from PLUGINS.md: a panel that counts the messages arriving in the channel you have open.",
+  "author": "Hive (example)",
+  "permissions": ["messages:read:current", "ui:panel", "storage"],
+  "entry": "plugin.js"
+}

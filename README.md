@@ -33,8 +33,13 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Message receipts (a server setting, also in DMs and groups): "✓ Sent" / "✓✓ Delivered" on your last message; with "Received + read", seen heads like Messenger: each person's little picture sits once per channel or thread, under the last message they've read, and slides down as they read on (hover: "Seen by … · time"; click: everyone who has seen that message; more than 5 on one message: "+N"). Not your own head, not people who left or were banned, nothing while the server is on "Received only". In a 1-on-1 DM someone's head never sits on their own message. Read acks are live only (not stored in the database): each app keeps the positions it has seen in localStorage (`hive-seen-<server id>`), and sends what it has received and how far it has read again when someone comes online or reconnects, so a reload or coming online later still shows them. The messages themselves count too: someone who reacted to your message, or to a later one, or posted, replied, edited or voted after it, has received it ("✓✓ Delivered"), and with "Received + read" a reaction puts their head on that message and a reply on their reply. Someone who only read while you were offline and left before you came back isn't shown until they read again
 - Chat box settings (Settings → Chat box): Enter or Ctrl+Enter sends, 4chan-style greentext, preview before sending per server, typing helpers, which composer buttons show, box size, formatting / big emoji / video embeds for your own view. See "Chat box settings" below
 - Clear a channel: moderators remove every message of a channel at once (right-click the channel → Clear channel…, Channel settings, or `/clear`). See "Clearing a channel" below
+- Plugins (Settings → Plugins): sandboxed add-ons with permissions you grant. Built in: **PiP companion** (the open channel live in an always-on-top picture-in-picture window, with a reply box) and a dice / word count example. Others from a link or a file with developer mode on. See "Plugins" below and [PLUGINS.md](PLUGINS.md)
 - Installable as an app (the ⤓ button bottom left when the browser offers it)
 - Works down to about 240px wide
+
+## Plugins
+
+Settings → Plugins. Each plugin runs in a sandboxed iframe with an opaque origin and no network, and talks to Hive only through a checked, rate-limited message API (version 1). It gets nothing but what its permissions say: never keys, secrets, tokens, the account or Hive's page. You grant permissions per plugin when you turn it on, and can change them; a plugin asks before every message it sends unless you allow otherwise. Built-in plugins live in `plugins/`; plugins from a link (https, from this site or cdn.jsdelivr.net) or a file need developer mode, show a SHA-256 fingerprint and are pinned until you approve an update. Plugins and their data stay on this device and a Hive reset wipes them. The API, the permissions, how to write one and the threat model (including what a sandbox can't stop, like WebRTC) are in [PLUGINS.md](PLUGINS.md).
 
 ## Claude channels (not encrypted)
 
@@ -316,6 +321,8 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `index.html`, `style.css`, `app.js`: the app
 - `config.js`: Supabase URL + anon key
 - `sw.js`: service worker, only for notifications (Android needs it, and it makes clicks open the right channel)
+- `plugins/`: plugins (see [PLUGINS.md](PLUGINS.md)): `sandbox.html` (the page every plugin runs in, with its runtime), `pip-companion/` and `dice/` (built in), `examples/hello/`, `tests/` (`check-sandbox.mjs`, the attack tests `run.js` + `evil.js`)
+- `PLUGINS.md`: the plugin API, permissions and security model
 - `setup.sql`: database table, policies and realtime
 - `setup-storage.sql`: optional file bucket
 - `setup-accounts.sql`: optional accounts (GIF favorites and settings on all your devices)
