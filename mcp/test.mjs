@@ -71,8 +71,9 @@ function loadAppFunctions() {
     between("async function inviteKeys(raw)", "const inviteLink ="),
     between("function inviteFrom(text)", "// exp: seconds"),
     between("const kidOf = ", "async function ckKey("),
+    between("// ---------- dice ----------", "const DICE = {"), // /roll: diceParse, diceRoll, diceText, cleanDice
     "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA,"
-      + " sha256hex, hkdfHex, aesKey, skidOf, kidOf, writeToken, layerOf, makeWraps, unwrapFrom, inviteKeys, lobbyKeys, inviteFrom };",
+      + " sha256hex, hkdfHex, aesKey, skidOf, kidOf, writeToken, layerOf, makeWraps, unwrapFrom, inviteKeys, lobbyKeys, inviteFrom, diceParse, diceRoll, diceText, cleanDice };",
   ].join("\n");
   return new Function(body)();
 }
@@ -370,6 +371,16 @@ function startMcp(env) {
     async stop() { child.stdin.end(); await new Promise((ok) => { child.on("exit", ok); setTimeout(() => { child.kill(); ok(); }, 3000); }); },
   };
   return api;
+}
+
+// ---------- 1c. dice (/roll) ----------
+section("1c. dice messages vs app.js");
+{
+  const r = app.diceRoll(app.diceParse("2d6+3"));
+  check("app roll is accepted by the module (hive_read dice)", JSON.stringify(mine.cleanDice(r)) === JSON.stringify(r) && r.rolls.length === 2 && r.total === r.rolls[0] + r.rolls[1] + 3, JSON.stringify(r));
+  check("a forged total is refused by app and module", !app.cleanDice({ ...r, total: r.total + 1 }) && !mine.cleanDice({ ...r, total: r.total + 1 }));
+  check("a roll that doesn't fit its dice is refused by both", !app.cleanDice({ spec: "d6", sides: 6, rolls: [7], mod: 0, total: 7 }) && !mine.cleanDice({ spec: "d6", sides: 6, rolls: [7], mod: 0, total: 7 }));
+  check("the plain-text fallback", app.diceText({ spec: "2d6+3", sides: 6, rolls: [4, 6], mod: 3, total: 13 }) === "🎲 2d6+3 → 4 + 6 + 3 = 13" && app.diceText({ spec: "d20", sides: 20, rolls: [17], mod: 0, total: 17 }) === "🎲 d20 → 17");
 }
 
 // ---------- 2. protocol + tools against the fake ----------

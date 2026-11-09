@@ -991,6 +991,7 @@ const ICON_SVG = {
   "iss-wontfix": '<circle cx="12" cy="12" r="5" stroke-width="3"/>',
   puzzle: '<path d="M3.75 7.75h4.25a2.5 2.5 0 1 1 4 0h4.25V12a2.5 2.5 0 1 1 0 4v4.25H3.75z"/>', // plugins
   pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect class="f" x="12" y="12" width="6.5" height="4.5" rx="1"/>', // a plugin's floating window
+  dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle class="f" cx="8.5" cy="8.5" r="1.4"/><circle class="f" cx="12" cy="12" r="1.4"/><circle class="f" cx="15.5" cy="15.5" r="1.4"/>', // dice messages, /roll
 };
 // the "Emoji" look: what each icon was before (typographic ones stay text, as they were)
 const ICON_EMOJI = {
@@ -1005,7 +1006,7 @@ const ICON_EMOJI = {
   bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", moon: "🌙", sun: "☀️", monitor: "🖥", globe: "🌐",
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
-  "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗",
+  "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲",
 };
 // other glyphs the code used for the same things
 const ICON_ALIAS = {
@@ -8528,9 +8529,11 @@ function appendMessage(s, box, m, logEl) {
     body.append(meta);
   }
   const pinned = box.pins.has(m.id);
+  const dice = diceOf(m); // a /roll result: the card instead of its text (dice)
   let text = null;
   if (m.t || m.edited || pinned) {
     text = document.createElement("div"); text.className = "text";
+    if (dice) text.append(diceCard(m, dice)); else
     fillText(text, m.t, msgFmt(s, box, m)); // greentext, markdown on/off (chat box settings)
     if (!mine && highlightKeywords(text)) row.classList.add("keyword");
     text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
@@ -8571,7 +8574,7 @@ function appendMessage(s, box, m, logEl) {
   const mk = (label, title, fn) => { const b = document.createElement("button"); b.append(icon(label)); b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); };
   mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
   mk("↩", "Reply", () => startReply(m));
-  if (mine && m.t) mk("✎", "Edit", () => startEdit(m));
+  if (mine && m.t && !dice) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
   if (!m.th && !threadOf(s, m.id) && canStartThread(s, s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
   if (!m.th && !m.local && m.vch && issueMode(s, m.vch) && issueMayAny(s, m)) mk("issue", "Issue status", (b) => { const r = b.getBoundingClientRect(); issueMenu(s, m, r.left, r.bottom + 4); }); // (issue mode)
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
@@ -9016,7 +9019,7 @@ function messageMenu(s, m, x, y) {
     { label: "Reply", icon: "↩", run: () => startReply(m) },
     thread && { label: `Open thread: ${thread.name}`, icon: "🧵", run: () => openThread(s, thread.id) },
     !m.th && !thread && canStartThread(s, s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
-    mine && m.t && { label: "Edit message", icon: "✎", run: () => startEdit(m) },
+    mine && m.t && !diceOf(m) && { label: "Edit message", icon: "✎", run: () => startEdit(m) }, // (dice)
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
     prefs.chat.gt && { label: "Quote as >>" + m.id, icon: "»", run: () => gtQuote(m) }, // greentext post link (chat box settings)
     ...msgMenuExtras(s, m), // copy message link, forward, save
@@ -10784,7 +10787,7 @@ function wireThreads() {
       const t = curThread();
       if (!t) return;
       const rows = t.box.rows;
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === T.s.me && !rows[i].deleted && !rows[i].local && rows[i].t) { e.preventDefault(); threadStartEdit(rows[i]); break; }
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === T.s.me && !rows[i].deleted && !rows[i].local && rows[i].t && !rows[i].dice) { e.preventDefault(); threadStartEdit(rows[i]); break; }
     }
   });
   let sending = false;
@@ -14376,27 +14379,56 @@ function togglePreview() {
   updatePreview("main"); updatePreview("thread");
 }
 
-// ---- 7. slash commands: "/" at the start opens a list; Tab/Enter picks, the command runs on send
+// ---- 7. slash commands: "/" at the start opens a list; Tab/Enter picks, the command runs on send.
+// After the name, its arguments, Minecraft style: the usage line with the argument being typed highlighted, the values
+// it can take (Tab completes the highlighted one and moves to the next argument, Shift+Tab / ↑↓ cycle, Esc closes) and,
+// in red before sending, what's wrong ("Unknown status"). With no values to offer, Tab moves focus as usual.
+// An entry:
+//   c: name · a: what the list shows after it · d: description
+//   run(k, arg) | tf(arg) (turns the text into the message) | keep (the send path handles it: silent, important, disappear)
+//   only(k): a command only here (elsewhere the text goes out as typed) · show(k): listed only here (still works)
+//   pre(k): why it won't work right now, or "" (shown under the usage line, doesn't block: the command says it again)
+//   bare: with text after it, it's a normal message · empty: tf runs without text too
+//   args: [{n: name, o: values (strings or [value, hint]), strict: must be one of o (or a word chk accepts),
+//           rest: the rest of the text, req: required, chk(v, partial, k): why v is wrong ("" if fine; partial: still
+//           being typed, so only what can't become valid)}]. args: [] takes nothing. On send, a wrong or missing
+//           argument keeps the text in the box and says why (run/tf commands; `keep` ones check on their own).
+// only / show / pre are evaluated live each time, so a feature that changes where a command works (issue mode, the AI
+// helper's per-channel switch) only sets those on its entry. Plugins add theirs (plSlash, "plugin commands"):
+// built-in names always win.
+const DIS_OPTS = [["5m", "5 minutes"], ["1h", "1 hour"], ["8h", "8 hours"], ["1d", "1 day"], ["7d", "7 days"]];
+const ISS_OPTS = [["open", "Open"], ["doing", "In progress"], ["done", "Done"], ["wontfix", "Won't fix"], ["none", "Not an issue"]];
+const disWhy = (v, partial) => (parseDur(v) || (partial && /^\d{0,4}(\.\d{0,2})?[a-z]{0,7}$/i.test(v)) ? "" : `"${v}" isn't a time: 5m, 1h, 8h, 1d or 7d (at most 7 days)`);
+const issWhy = (v, partial) => {
+  const w = v.toLowerCase().replace(/\s+/g, "-");
+  if (Object.prototype.hasOwnProperty.call(ISS_WORDS, w) || (partial && Object.keys(ISS_WORDS).some((x) => x.startsWith(w)))) return "";
+  return `Unknown status "${v}": open, doing, done, wontfix or none`;
+};
+const issPre = (k) => { const s = cur(); return !s || issueTarget(s, s.current) ? "" : "Reply to the issue first (↩ Reply), then send the command"; };
+const REST = (n, req = true) => [{ n, rest: true, req }];
 const SLASH = [
-  { c: "poll", a: "[question]", d: "Create a poll", run: (k, arg) => openPollDialog(k, arg) },
-  { c: "gif", a: "<search>", d: "Search for a GIF", run: (k, arg) => openGifSearch(k, arg) },
-  { c: "giphy", a: "<search>", d: "Search for a GIF", run: (k, arg) => openGifSearch(k, arg) },
-  { c: "me", a: "<action>", d: "Say what you're doing, in italics", tf: (x) => perLine(x, (l) => "*" + l.replace(/\*/g, "") + "*") },
-  { c: "spoiler", a: "<text>", d: "Hide the message behind a spoiler", tf: (x) => perLine(x, (l) => "||" + l.replace(/\|/g, "") + "||") },
-  { c: "shrug", a: "[text]", d: "Adds ¯\\_(ツ)_/¯", tf: (x) => (x ? x + " " : "") + "¯\\_(ツ)_/¯", empty: true },
-  { c: "tableflip", a: "[text]", d: "Adds (╯°□°)╯︵ ┻━┻", tf: (x) => (x ? x + " " : "") + "(╯°□°)╯︵ ┻━┻", empty: true },
-  { c: "unflip", a: "[text]", d: "Adds ┬─┬ノ( º _ ºノ)", tf: (x) => (x ? x + " " : "") + "┬─┬ノ( º _ ºノ)", empty: true },
-  { c: "silent", a: "<message>", d: "Send without notifying anyone", keep: true },
-  { c: "important", a: "<message>", d: "Notify everyone, even if they muted this", keep: true },
-  { c: "disappear", a: "<5m|1h|8h|1d|7d> <message>", d: "Send a message that disappears after that time", keep: true },
-  { c: "clear", a: "", d: "Clear every message in this channel, for everyone", run: (k) => slashClear(k), show: (k) => k === "main" && mayClear(cur(), cur() && cur().current) }, // (clearing a channel)
-  { c: "ai", a: "<what to write>", d: "Let the AI write a draft (your own API key)", run: (k, arg) => aiRun(k, arg) }, // (AI helper)
+  { c: "poll", a: "[question]", d: "Create a poll", args: REST("question", false), run: (k, arg) => openPollDialog(k, arg) },
+  { c: "gif", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
+  { c: "giphy", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
+  { c: "me", a: "<action>", d: "Say what you're doing, in italics", args: REST("action"), tf: (x) => perLine(x, (l) => "*" + l.replace(/\*/g, "") + "*") },
+  { c: "spoiler", a: "<text>", d: "Hide the message behind a spoiler", args: REST("text"), tf: (x) => perLine(x, (l) => "||" + l.replace(/\|/g, "") + "||") },
+  { c: "shrug", a: "[text]", d: "Adds ¯\\_(ツ)_/¯", args: REST("text", false), tf: (x) => (x ? x + " " : "") + "¯\\_(ツ)_/¯", empty: true },
+  { c: "tableflip", a: "[text]", d: "Adds (╯°□°)╯︵ ┻━┻", args: REST("text", false), tf: (x) => (x ? x + " " : "") + "(╯°□°)╯︵ ┻━┻", empty: true },
+  { c: "unflip", a: "[text]", d: "Adds ┬─┬ノ( º _ ºノ)", args: REST("text", false), tf: (x) => (x ? x + " " : "") + "┬─┬ノ( º _ ºノ)", empty: true },
+  { c: "silent", a: "<message>", d: "Send without notifying anyone", args: REST("message"), keep: true },
+  { c: "important", a: "<message>", d: "Notify everyone, even if they muted this", args: REST("message"), keep: true },
+  { c: "disappear", a: "<5m|1h|8h|1d|7d> <message>", d: "Send a message that disappears after that time", keep: true,
+    args: [{ n: "time", o: DIS_OPTS, req: true, chk: disWhy }, { n: "message", rest: true, req: true }] },
+  { c: "clear", a: "", d: "Clear every message in this channel, for everyone", args: [], run: (k) => slashClear(k), show: (k) => k === "main" && mayClear(cur(), cur() && cur().current) }, // (clearing a channel)
+  { c: "ai", a: "<what to write>", d: "Let the AI write a draft (your own API key)", args: REST("what to write", false), run: (k, arg) => aiRun(k, arg), pre: (k) => aiHelperWhy(k) || "" }, // (AI helper; AI modes: off in this channel → pre says why)
 
   // issue mode: only in a channel with issue mode on (`only`: elsewhere they aren't commands, the text goes out as typed)
-  { c: "done", a: "", d: "Mark the issue you're replying to as Done", run: (k) => slashIssue(k, "done"), only: (k) => issueSlashOk(k), bare: true },
-  { c: "issue", a: "<open|doing|done|wontfix|none>", d: "Set the status of the issue you're replying to", run: (k, arg) => slashIssue(k, arg), only: (k) => issueSlashOk(k) },
-  { c: "archive", a: "done", d: "Archive every Done and Won't fix issue in this channel", run: (k, arg) => slashArchive(k, arg), only: (k) => issueSlashOk(k) },
-  { c: "archived", a: "", d: "Show this channel's archived issues", run: () => openIssueArchive(), only: (k) => issueSlashOk(k), bare: true },
+  { c: "done", a: "", d: "Mark the issue you're replying to as Done", args: [], run: (k) => slashIssue(k, "done"), only: (k) => issueSlashOk(k), bare: true, pre: issPre },
+  { c: "issue", a: "<open|doing|done|wontfix|none>", d: "Set the status of the issue you're replying to", run: (k, arg) => slashIssue(k, arg), only: (k) => issueSlashOk(k), pre: issPre,
+    args: [{ n: "status", o: ISS_OPTS, strict: true, req: true, chk: issWhy }] },
+  { c: "archive", a: "done", d: "Archive every Done and Won't fix issue in this channel", run: (k, arg) => slashArchive(k, arg), only: (k) => issueSlashOk(k),
+    args: [{ n: "what", o: [["done", "every Done and Won't fix issue"]], strict: true, req: true }] },
+  { c: "archived", a: "", d: "Show this channel's archived issues", args: [], run: () => openIssueArchive(), only: (k) => issueSlashOk(k), bare: true },
 ];
 function slashClear(k) {
   const s = cur();
@@ -14404,48 +14436,177 @@ function slashClear(k) {
   if (s && s.current) clearChannelFlow(s, s.current);
 }
 function perLine(x, f) { return x.split("\n").map((l) => (l.trim() ? f(l.trim()) : l)).join("\n"); }
-// what a typed command does: {run} | {text, usage} | null (not a command: send as typed)
+// every command that works in box k right now: Hive's, then the plugins' (a plugin can't take a built-in name)
+function slashAll(k) {
+  const own = SLASH.filter((x) => !x.only || x.only(k));
+  const pl = typeof plSlash === "function" ? plSlash(k).filter((x) => !SLASH.some((y) => y.c === x.c)) : [];
+  return own.concat(pl);
+}
+const slashFind = (name, k) => slashAll(k).find((x) => x.c === name.toLowerCase()) || null;
+const slashListed = (x, k) => !x.show || x.show(k);
+const SLASH_NAME = /^\/([a-z][a-z0-9]{0,15})(?=\s|$)/i;
+// the usage line's parts: [{text, i (argument index) | -1}]
+function slashUsage(cmd) {
+  if (!cmd.args) return cmd.a;
+  return cmd.args.map((a) => (a.req ? "<" : "[") + a.n + (a.rest ? "…" : "") + (a.req ? ">" : "]")).join(" ");
+}
+// the arguments after "/name" in text: tokens with where they are, which one the caret is in (caret < 0: none, the
+// whole text is done), what's wrong with them
+function slashParse(cmd, text, caret = -1) {
+  const head = SLASH_NAME.exec(text)[0].length, spec = cmd.args || [], toks = [];
+  let pos = head;
+  for (let i = 0; i < 64; i++) {
+    const from = pos + /^\s*/.exec(text.slice(pos))[0].length;
+    if (from >= text.length) break;
+    const sp = spec[i] || null;
+    const v = sp && sp.rest ? text.slice(from).replace(/\s+$/, "") : /^\S*/.exec(text.slice(from))[0];
+    toks.push({ i, v, from, to: from + v.length, sp });
+    pos = from + v.length;
+    if (sp && sp.rest) break;
+  }
+  let cur = caret < 0 ? null : toks.find((t) => caret >= t.from && caret <= t.to) || null;
+  if (!cur && caret > head) { const i = toks.filter((t) => t.to < caret).length; cur = { i, v: "", from: caret, to: caret, sp: spec[i] || null, fresh: true }; }
+  const errs = [];
+  for (const t of toks) {
+    if (!t.sp) { if (!cmd.bare) errs.push({ i: t.i, msg: spec.length ? `Too many arguments: /${cmd.c} ${slashUsage(cmd)}` : `/${cmd.c} takes nothing after it` }); break; }
+    const partial = t === cur && caret === t.to;
+    const why = slashWhy(t.sp, t.v, partial);
+    if (why) errs.push({ i: t.i, msg: why });
+  }
+  return { cmd, head, toks, cur, errs };
+}
+function slashWhy(sp, v, partial) {
+  if (!v) return "";
+  if (sp.chk) return sp.chk(v, partial) || "";
+  if (!sp.strict) return "";
+  const vals = (sp.o || []).map((o) => (Array.isArray(o) ? o[0] : o).toLowerCase()), w = v.toLowerCase();
+  if (vals.includes(w) || (partial && vals.some((x) => x.startsWith(w)))) return "";
+  return `Unknown ${sp.n} "${v}": ${vals.join(", ")}`;
+}
+// a finished command's first problem (wrong or missing argument), "" when it can go
+function slashProblem(cmd, text) {
+  if (!cmd.args) return "";
+  const p = slashParse(cmd, text);
+  if (p.errs.length) return p.errs[0].msg;
+  const miss = cmd.args.find((a, i) => a.req && !p.toks[i]);
+  return miss ? `Missing ${miss.n}: /${cmd.c} ${slashUsage(cmd)}` : "";
+}
+// what a typed command does: {run} | {text, usage} | {err} (wrong arguments: nothing happens, the text stays) | null
+// (not a command: send as typed)
 function slashCommand(text, k = "main") {
-  const m = String(text || "").trim().match(/^\/([a-z]+)(?:\s+([\s\S]*))?$/i);
-  const cmd = m && SLASH.find((x) => x.c === m[1].toLowerCase());
-  if (!cmd || cmd.keep || (cmd.only && !cmd.only(k))) return null;
+  const t = String(text || "").trim(), m = t.match(/^\/([a-z][a-z0-9]{0,15})(?:\s+([\s\S]*))?$/i);
+  const cmd = m && slashFind(m[1], k);
+  if (!cmd || cmd.keep) return null;
   const arg = (m[2] || "").trim();
   if (cmd.bare && arg) return null; // "/done with the fix" is a message, not the command (issue mode)
+  const err = slashProblem(cmd, t);
+  if (err) return { err };
   if (cmd.run) return { run: (k) => cmd.run(k, arg) };
   return { text: arg || cmd.empty ? cmd.tf(arg) : "", usage: `Usage: /${cmd.c} ${cmd.a}` };
 }
-const slash = { k: null, list: [], sel: 0, dismissed: "" };
-function hideSlash(k) { const p = $(CMP[k].pop); if (p) p.hidden = true; if (slash.k === k) slash.list = []; }
+// the open list: mode "cmd" (commands) or "arg" (values for the argument at the caret); list: its entries
+const slash = { k: null, mode: "cmd", list: [], sel: 0, sig: "", dismissed: "", tok: null };
+function hideSlash(k) {
+  const p = $(CMP[k].pop), ta = $(CMP[k].ta);
+  if (p) p.hidden = true;
+  if (ta) { ta.setAttribute("aria-expanded", "false"); ta.removeAttribute("aria-activedescendant"); }
+  if (slash.k === k) slash.list = [];
+}
 function updateSlash(k) {
   const c = CMP[k], ta = $(c.ta), pop = $(c.pop);
   if (!prefs.chat.slash) return hideSlash(k); // hints off: the commands still work (chat box settings)
-  const before = ta.value.slice(0, ta.selectionStart);
-  const m = ta.selectionStart === ta.selectionEnd && !editingIn(k) && ta.value.indexOf("\n") < 0 ? before.match(/^\/([a-z]{0,12})$/i) : null;
-  if (!m) slash.dismissed = "";
-  if (!m || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
-  const q = m[1].toLowerCase();
-  const list = SLASH.filter((x) => x.c.startsWith(q) && (!x.show || x.show(k)) && (!x.only || x.only(k)));
+  const caret = ta.selectionStart, nl = ta.value.indexOf("\n");
+  const ok = caret === ta.selectionEnd && !editingIn(k) && (nl < 0 || caret <= nl);
+  const before = ta.value.slice(0, caret);
+  const m = ok && nl < 0 ? before.match(/^\/([a-z][a-z0-9]{0,15})?$/i) : null;
+  let p = null;
+  if (ok && !m) {
+    const n = SLASH_NAME.exec(ta.value), cmd = n && ta.value.length > n[0].length && slashFind(n[1], k);
+    if (cmd && slashListed(cmd, k) && caret > n[0].length) p = slashParse(cmd, ta.value, caret);
+  }
+  if (!m && !p) slash.dismissed = "";
+  if ((!m && !p) || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
+  if (m) slashCmds(k, pop, (m[1] || "").toLowerCase());
+  else slashArgs(k, pop, p);
+  const sel = pop.querySelector('[role="option"][aria-selected="true"]');
+  ta.setAttribute("aria-controls", pop.id);
+  ta.setAttribute("aria-autocomplete", "list");
+  ta.setAttribute("aria-expanded", String(!pop.hidden && !!slash.list.length));
+  if (sel) { ta.setAttribute("aria-activedescendant", sel.id); sel.scrollIntoView({ block: "nearest" }); } else ta.removeAttribute("aria-activedescendant");
+}
+function slashSel(k, mode, sig, list) {
+  if (slash.k !== k || slash.mode !== mode || slash.sig !== sig) slash.sel = 0;
+  slash.k = k; slash.mode = mode; slash.sig = sig; slash.list = list;
+  slash.sel = Math.min(slash.sel, Math.max(0, list.length - 1));
+}
+function slashOption(pop, i, kids, onpick) {
+  const b = mfEl("button", { type: "button", className: i === slash.sel ? "sel" : "", id: pop.id + "-o" + i, tabIndex: -1 }, ...kids);
+  b.setAttribute("role", "option");
+  b.setAttribute("aria-selected", String(i === slash.sel));
+  b.onmousedown = (e) => { e.preventDefault(); slash.sel = i; onpick(); };
+  return b;
+}
+// "/is": the commands that start like that
+function slashCmds(k, pop, q) {
+  const list = slashAll(k).filter((x) => x.c.startsWith(q) && slashListed(x, k));
   if (!list.length) return hideSlash(k);
-  if (slash.k !== k || slash.list.map((x) => x.c).join() !== list.map((x) => x.c).join()) slash.sel = 0;
-  slash.k = k; slash.list = list;
-  pop.textContent = "";
-  pop.append(mfEl("div", { className: "slash-title", textContent: "Commands" }));
-  list.forEach((x, i) => {
-    const b = mfEl("button", { type: "button", className: i === slash.sel ? "sel" : "" },
-      mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }), mfEl("span", { className: "slash-arg", textContent: x.a }),
-      mfEl("span", { className: "slash-desc", textContent: x.d }));
-    b.onmousedown = (e) => { e.preventDefault(); slash.sel = i; acceptSlash(k); };
-    pop.append(b);
-  });
+  slashSel(k, "cmd", list.map((x) => x.c).join(), list);
+  const box = mfEl("div", { className: "slash-list" });
+  box.setAttribute("role", "listbox");
+  box.setAttribute("aria-label", "Commands");
+  list.forEach((x, i) => box.append(slashOption(pop, i, [mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }),
+    mfEl("span", { className: "slash-arg", textContent: x.args ? slashUsage(x) : x.a }),
+    mfEl("span", { className: "slash-desc", textContent: x.d + (x.plugin ? " · " + x.plugin : "") })], () => acceptSlash(k))));
+  pop.replaceChildren(mfEl("div", { className: "slash-title", textContent: "Commands" }), box);
+  pop.classList.remove("slash-args");
   pop.hidden = false;
 }
+// "/issue d": the usage line (the argument at the caret highlighted, wrong ones red), what's wrong, and the values
+function slashArgs(k, pop, p) {
+  const { cmd, cur } = p, spec = cmd.args || [], ci = cur ? cur.i : -1, bad = new Set(p.errs.map((e) => e.i));
+  const usage = mfEl("div", { className: "slash-usage", id: pop.id + "-usage" }, mfEl("span", { className: "slash-cmd", textContent: "/" + cmd.c }));
+  spec.forEach((a, i) => usage.append(" ", mfEl("span", { className: "slash-u" + (i === ci ? " cur" : "") + (bad.has(i) ? " bad" : ""),
+    textContent: (a.req ? "<" : "[") + a.n + (a.rest ? "…" : "") + (a.req ? ">" : "]") })));
+  if (!spec.length) usage.append(" ", mfEl("span", { className: "slash-u muted", textContent: cmd.bare ? "(nothing after it)" : "" }));
+  const parts = [usage];
+  if (cmd.d) parts.push(mfEl("div", { className: "slash-d", textContent: cmd.d + (cmd.plugin ? " · " + cmd.plugin : "") }));
+  for (const e of p.errs.slice(0, 2)) parts.push(mfEl("div", { className: "slash-err" }, icon("x"), mfEl("span", { textContent: e.msg })));
+  if (cmd.bare && p.toks.length) parts.push(mfEl("div", { className: "slash-note", textContent: "With text after it, this goes out as a normal message" }));
+  else { const why = cmd.pre ? cmd.pre(k) : ""; if (why) parts.push(mfEl("div", { className: "slash-note" }, icon("warn"), mfEl("span", { textContent: why }))); }
+  // the values for the argument at the caret, those that start like what's typed
+  const sp = cur && cur.sp, q = cur ? cur.v.toLowerCase() : "";
+  const opts = sp && sp.o && !sp.rest ? sp.o.map((o) => (Array.isArray(o) ? { v: o[0], h: o[1] } : { v: o, h: "" })).filter((o) => o.v.toLowerCase().startsWith(q)) : [];
+  slashSel(k, "arg", cmd.c + "|" + ci + "|" + opts.map((o) => o.v).join(), opts);
+  slash.tok = cur;
+  if (opts.length) {
+    const box = mfEl("div", { className: "slash-list" });
+    box.setAttribute("role", "listbox");
+    box.setAttribute("aria-label", sp.n);
+    opts.forEach((o, i) => box.append(slashOption(pop, i, [mfEl("span", { className: "slash-cmd", textContent: o.v }), mfEl("span", { className: "slash-desc", textContent: o.h })], () => acceptSlash(k))));
+    parts.push(box);
+  }
+  pop.replaceChildren(...parts);
+  pop.classList.add("slash-args");
+  pop.hidden = false;
+}
+// Tab / Enter / a click: the command (list) or the value (arguments); the caret goes to the next argument
 function acceptSlash(k) {
   const ta = $(CMP[k].ta), x = slash.list[slash.sel];
   if (!x) return;
-  const rest = ta.value.slice(ta.selectionStart).replace(/^\s+/, "");
-  ta.value = "/" + x.c + " " + rest;
-  const pos = x.c.length + 2;
-  ta.setSelectionRange(pos, pos);
+  if (slash.mode === "cmd") {
+    const rest = ta.value.slice(ta.selectionStart).replace(/^\s+/, "");
+    ta.value = "/" + x.c + " " + rest;
+    const pos = x.c.length + 2;
+    ta.setSelectionRange(pos, pos);
+  } else {
+    const t = slash.tok;
+    if (!t) return;
+    const after = ta.value.slice(t.to);
+    const add = /^\s/.test(after) ? "" : " ";
+    ta.value = ta.value.slice(0, t.from) + x.v + add + after;
+    const pos = t.from + x.v.length + 1;
+    ta.setSelectionRange(pos, pos);
+  }
   hideSlash(k);
   ta.dispatchEvent(new Event("input"));
 }
@@ -14498,6 +14659,7 @@ function wrapComposer(k) {
     e.preventDefault();
     if (!editingIn(k)) {
       const r = slashCommand(ta.value, k);
+      if (r && r.err) { toast(r.err); updateSlash(k); return; } // a wrong or missing argument: the text stays (slash commands)
       if (r && r.run) { ta.value = ""; ta.dispatchEvent(new Event("input")); stashDraft(k); r.run(k); return; }
       if (r) { if (!r.text.trim()) return toast(r.usage); ta.value = r.text; }
     }
@@ -14514,14 +14676,17 @@ function wrapComposer(k) {
     clearTimeout(saveT); saveT = setTimeout(() => stashDraft(k), 300);
   });
   ta.addEventListener("click", () => updateSlash(k));
+  ta.addEventListener("keyup", (e) => { if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) updateSlash(k); }); // the caret moved to another argument
   ta.addEventListener("blur", () => setTimeout(() => hideSlash(k), 150));
   // capture on the form: runs before the textarea's own Enter/Tab/Escape handling
   form.addEventListener("keydown", (e) => {
-    if (e.target !== ta || $(c.pop).hidden || slash.k !== k || !slash.list.length) return;
+    if (e.target !== ta || $(c.pop).hidden || slash.k !== k) return;
     const n = slash.list.length;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { slash.sel = (slash.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n; updateSlash(k); }
-    else if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.isComposing)) acceptSlash(k);
-    else if (e.key === "Escape") { slash.dismissed = k + ":" + ta.value; hideSlash(k); }
+    // with nothing to pick (a free-text argument) only Esc is ours: Tab moves focus, Enter sends, ↑↓ move the caret
+    if (e.key === "Escape") { slash.dismissed = k + ":" + ta.value; hideSlash(k); }
+    else if (!n) return;
+    else if (e.key === "ArrowDown" || e.key === "ArrowUp" || (e.key === "Tab" && e.shiftKey)) { slash.sel = (slash.sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n; updateSlash(k); }
+    else if (e.key === "Tab" || (slash.mode === "cmd" && e.key === "Enter" && !e.shiftKey && !e.isComposing)) acceptSlash(k); // arguments: Enter sends
     else return;
     e.preventDefault(); e.stopPropagation();
   }, true);
@@ -14621,6 +14786,8 @@ function msgExtras(s, msg, p, live) {
   if (poll) msg.poll = poll;
   const fw = cleanFw(p.fw);
   if (fw) msg.fw = fw;
+  const dice = cleanDice(p.dice); // a /roll result (dice)
+  if (dice) { msg.dice = dice; diceArrived(msg, live); }
   inboxSoon(); // debounced badge recount (history loads count too: older than "read" just isn't new)
 }
 const ID_RE = /^[A-Za-z0-9_-]{8,40}$/;
@@ -18009,7 +18176,7 @@ const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame'
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
 // A srcdoc frame keeps this page's policy too, so index.html's script-src lists the same (the frames
 // get the intersection: these, nothing else). plugins/tests/check-sandbox.mjs keeps the hashes right.
-const PLUGIN_SCRIPTS = "'sha256-liaFRyhHjkgbo4t4xTSbunlQU0M9BVk/TytxnxOZuAY=' 'sha256-t+GtMz5dMULOm0GHwqJxJayT009zszNovIczWxnfDug=' blob:";
+const PLUGIN_SCRIPTS = "'sha256-NwbwqIDjZcG/V8/pgXQwrinK7f5FS2MjxK5aCZ6sodA=' 'sha256-/wnShBcKaDrY/oLpiPU1gnI+rSYCGJ2AT/U8/1mePM8=' blob:";
 // sandbox.html's own policy, set again on the iframe (csp=, Chrome's embedded enforcement)
 const PLUGIN_CSP = "default-src 'none'; script-src " + PLUGIN_SCRIPTS + "; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 const PLUGIN_ALLOW = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'; usb 'none'; fullscreen 'none'";
@@ -18021,6 +18188,7 @@ const PLUGIN_PERMS = {
   "messages:send": { risk: 2, label: "Send messages as you", desc: "Post text in the channel you have open, under your name. Hive shows you each message first and asks, unless you turn that off below." },
   "presence:read": { risk: 1, label: "See who's online", desc: "The names of the people online in the server you have open." },
   "ui:message": { risk: 1, label: "Add entries to the message menu", desc: "When you pick one of its entries on a message, the plugin gets that one message." },
+  "ui:command": { risk: 1, label: "Add slash commands", desc: "Its own /commands in the message box. When you send one, the plugin gets what you typed after it and may answer once: a dice roll that Hive makes and posts as you, or a notice only you see." },
   "ui:composer": { risk: 1, label: "Add entries to the message box", desc: "When you pick one of its entries, the plugin sees what you've typed and may put text in the box. You still press Send." },
   "ui:panel": { risk: 0, label: "Show a panel", desc: "A small floating window inside Hive, marked with the plugin's name." },
   "ui:pip": { risk: 0, label: "Show a floating window", desc: "A picture-in-picture window that stays on top of other apps (or a panel inside Hive where the browser can't), marked with the plugin's name." },
@@ -18179,7 +18347,8 @@ function plStart(id) {
 // started with: a change restarts it), dataKey (its storage on this device)
 function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
   const r = { key, sid, sig, dataKey, rec, man: src.man, code: src.code, frames: new Set(), actions: new Map(), bucket: 80, bucketAt: Date.now(),
-    strikes: 0, strikeAt: Date.now(), last: {}, composerUntil: 0, sending: false, sent: [], pip: null, panel: null };
+    strikes: 0, strikeAt: Date.now(), last: {}, composerUntil: 0, sending: false, sent: [], pip: null, panel: null,
+    commands: new Map(), cmdTokens: new Map(), cmdRegs: [] }; // (plugin commands)
   PL.run.set(key, r);
   plFrame(r, "background", plHostBox());
   plToolbar(); plComposerBtn();
@@ -18515,6 +18684,56 @@ const PLUGIN_RPC = {
   "ui.panel.open": { perm: "ui:panel", run(r) { return plOpenPanel(r, "panel"); } },
   "ui.panel.close": { perm: "ui:panel", run(r) { plCloseSurface(r, "panel"); return true; } },
   "ui.close": { surface: ["pip", "panel"], run(r, fr) { plCloseSurface(r, fr.surface); return true; } },
+  // plugin commands (ui:command, see "plugin commands" below)
+  "commands.register": {
+    perm: "ui:command", surface: ["background"], args: { name: "str:16", description: "str?:80", args: "json?" },
+    run(r, fr, a) {
+      const now = Date.now();
+      r.cmdRegs = r.cmdRegs.filter((t) => now - t < 60000);
+      if (r.cmdRegs.length >= 20) throw plErr("rate_limited"); // 20 (re)registrations a minute
+      r.cmdRegs.push(now);
+      if (!/^[a-z][a-z0-9]{1,15}$/.test(a.name)) throw plErr("bad_args");
+      if (plCmdReserved().has(a.name)) throw plErr("taken"); // never a built-in command's name
+      for (const x of PL.run.values()) if (x.man.id !== r.man.id && x.commands.has(a.name)) throw plErr("taken"); // nor another plugin's
+      if (!r.commands.has(a.name) && r.commands.size >= PL_CMD_MAX) throw plErr("too_many");
+      const args = plCmdArgs(a.args);
+      if (!args) throw plErr("bad_args");
+      r.commands.set(a.name, { name: a.name, desc: plLine(a.description, 80), args });
+      return true;
+    },
+  },
+  "commands.unregister": { perm: "ui:command", args: { name: "str:16" }, run(r, fr, a) { return r.commands.delete(a.name); } },
+  "commands.reply": {
+    perm: "ui:command", surface: ["background"], args: { token: "str:32", dice: "str?:16", notice: "str?:200" },
+    run(r, fr, a) {
+      const tk = r.cmdTokens.get(a.token);
+      if (!tk || tk.used || Date.now() - tk.at > PL_CMD_MS) throw plErr("expired"); // one answer per command, within 15 s
+      if ((a.dice == null) === (a.notice == null)) throw plErr("bad_args");
+      if (a.notice != null) {
+        const t = plLine(a.notice, 200);
+        if (!t) throw plErr("empty");
+        tk.used = true;
+        toast(`🧩 ${r.man.name}: ${t}`, { ms: 4500 });
+        return true;
+      }
+      const d = diceParse(a.dice);
+      if (!d || d.err) throw plErr("bad_args");
+      // where the command was typed: still there, still allowed (a server plugin: its own server only)
+      const { s, chId, t } = tk, c = s.channels.get(chId);
+      if ((r.sid && s.id !== r.sid) || !S.servers.has(s.id) || !c) throw plErr("no_channel");
+      if (t ? !(s.thr && s.thr.byId.get(t.id) === t) || !canPostInThread(s, t, s.me) : composerBlock(s, c) || isPostChan(s, chId)) throw plErr("cant_send");
+      if (t ? threadSlowLeft(s, t) : slowLeft(s, chId)) throw plErr("slowmode");
+      if (!S.name) throw plErr("no_name");
+      tk.used = true;
+      // Hive rolls, not the plugin; no preview or question in between, so nobody can re-roll a result (dice)
+      const roll = diceRoll(d), box = t ? t.box : boxFor(s, chId);
+      const payload = { k: "msg", t: diceText(roll), dice: roll };
+      if (tk.re && box.byId.has(tk.re)) { payload.re = tk.re; replyExp(box, payload); }
+      if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
+      sendOptimistic(s, t ? { t } : { chId }, payload);
+      return { spec: roll.spec, rolls: roll.rolls, mod: roll.mod, total: roll.total };
+    },
+  },
   "log": {
     args: { level: ["info", "warn", "error"], text: "str:2000" },
     run(r, fr, a) { if (DEMO && PL.testLog) PL.testLog(r.key, a.text); if (plEvery(r, "log", 200)) (console[a.level || "info"] || console.info)(`[plugin ${r.man.id}${r.sid ? " (server plugin)" : ""}]`, plText(a.text, 2000)); return true; },
@@ -18522,6 +18741,77 @@ const PLUGIN_RPC = {
 };
 const plKeyOk = (k) => /^[\w.:-]{1,64}$/.test(k) && !["__proto__", "constructor", "prototype"].includes(k);
 function plData(r) { const d = store.json(r.dataKey, {}); return d && typeof d === "object" && !Array.isArray(d) ? d : {}; }
+
+// ---- plugin commands (ui:command): /name in the message box, with the same argument hints and checks as Hive's own
+// (slashAll / slashParse). A plugin registers at most 5 from its background frame: {name, description, args: [{name,
+// type: "text" | "choice" | "dice" | "number", options, required, rest, min, max}]}. Built-in names (and a few kept
+// for later) are refused, and so is a name another plugin already has. A server plugin's commands only exist while its
+// server is open (plGranted is live), and a server plugin's command wins over a user plugin's of the same name.
+// Sending one: the text is not sent; the plugin's background frame gets {name, args, token} and may answer once,
+// within 15 s, with commands.reply: {dice: "2d6+3"} (Hive rolls and posts the dice message as the person, where the
+// command was typed, as a reply if they were replying) or {notice} (a toast only they see). No "Send?" question for
+// the dice: the person just sent the command, the plugin can't choose the numbers or add text, and a question would
+// show the result first and let them cancel and roll again. Plain text messages still go through messages.send.
+const PL_CMD_MAX = 5, PL_CMD_MS = 15000;
+const plCmdReserved = () => new Set([...SLASH.map((x) => x.c), "help", "nick", "invite", "kick", "ban", "mute", "join", "leave", "msg", "dm", "whisper", "say", "everyone", "here", "settings"]);
+// a plugin's argument list, checked; null if anything is off
+function plCmdArgs(v) {
+  if (v == null) return [];
+  if (!Array.isArray(v) || v.length > 4) return null;
+  const out = [];
+  for (let i = 0; i < v.length; i++) {
+    const x = v[i];
+    if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+    if (Object.keys(x).some((k) => !["name", "type", "options", "required", "rest", "min", "max"].includes(k))) return null;
+    if (typeof x.name !== "string" || !/^[a-z][a-z0-9 _-]{0,15}$/i.test(x.name)) return null;
+    const type = x.type == null ? "text" : x.type;
+    if (!["text", "choice", "dice", "number"].includes(type)) return null;
+    if (x.options != null && (!Array.isArray(x.options) || x.options.length > 24 || !x.options.every((o) => typeof o === "string" && /^\S{1,24}$/.test(o)))) return null;
+    const o = (x.options || []).map((s) => plLine(s, 24)).filter(Boolean);
+    if (type === "choice" && !o.length) return null;
+    if (x.rest != null && typeof x.rest !== "boolean") return null;
+    if (x.rest && (type !== "text" || i !== v.length - 1)) return null;
+    if (x.required != null && typeof x.required !== "boolean") return null;
+    const min = x.min == null ? -1e9 : x.min, max = x.max == null ? 1e9 : x.max;
+    if (!Number.isInteger(min) || !Number.isInteger(max) || min > max || Math.abs(min) > 1e9 || Math.abs(max) > 1e9) return null;
+    const sp = { n: x.name, o, req: x.required === true, rest: x.rest === true, strict: type === "choice" };
+    if (type === "dice") sp.chk = (val, partial) => diceWhy(val, partial);
+    if (type === "number") sp.chk = (val, partial) => (partial && /^-?$/.test(val) ? "" : !/^-?\d{1,10}$/.test(val) ? `"${val}" isn't a whole number` : Number(val) < min ? `At least ${min}` : Number(val) > max ? `At most ${max}` : "");
+    out.push(sp);
+  }
+  return out;
+}
+// slashAll's hook: the plugins' commands for message box k right now
+function plSlash(k) {
+  if (!PL.run.size) return [];
+  const where = k === "thread" ? T.s : cur(), out = new Map();
+  for (const r of PL.run.values()) {
+    if (!r.commands.size || !plGranted(r, "ui:command")) continue;
+    if (r.sid && (!where || where.id !== r.sid)) continue; // (the thread panel can show another server's thread)
+    for (const cmd of r.commands.values()) {
+      const had = out.get(cmd.name);
+      if (had && !(r.sid && !had.r.sid)) continue;
+      out.set(cmd.name, { c: cmd.name, a: "", d: cmd.desc || "A plugin command", plugin: r.man.name + (r.sid ? " (server plugin)" : " (plugin)"), args: cmd.args, r, run: (k, arg) => plRunCommand(r, cmd.name, k, arg) });
+    }
+  }
+  return [...out.values()];
+}
+// the person sent /name args: the plugin gets them and a token for its one answer
+function plRunCommand(r, name, k, arg) {
+  if (PL.run.get(r.key) !== r || !plGranted(r, "ui:command") || !r.commands.has(name)) return toast(`/${name} isn't available here any more`);
+  const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null;
+  const chId = thread ? t && t.chId : s && s.current;
+  if (!s || !chId || (r.sid && s.id !== r.sid)) return;
+  const st = composeOf(k), re = st && st.mode === "reply" ? st.id : null;
+  if (re) { if (thread) setThreadCompose(null); else setCompose(null); }
+  const now = Date.now();
+  for (const [x, v] of r.cmdTokens) if (v.used || now - v.at > PL_CMD_MS) r.cmdTokens.delete(x);
+  if (r.cmdTokens.size >= 5) return toast(`🧩 ${r.man.name} is still busy with your last commands`);
+  const token = rand(12);
+  r.cmdTokens.set(token, { name, at: now, s, chId, t, re, used: false });
+  plEmit("command", (x) => (x === r ? { name, args: plText(arg, 2000), token } : undefined), { bgOnly: true });
+  setTimeout(() => { const v = r.cmdTokens.get(token); if (v && !v.used && PL.run.get(r.key) === r) toast(`🧩 ${r.man.name} didn't answer /${name}`); }, 4000);
+}
 
 // ---- asking before a plugin sends: in the window the request came from (the PiP window, a panel,
 // or a dialog on the page). The text is shown as text; Send can't be clicked for a moment, so a
@@ -18967,6 +19257,7 @@ const SPL_DESC = {
   "presence:read": "The names of the people online in this server.",
   "ui:message": "Entries in the menu of this server's messages; picking one gives the plugin that one message.",
   "ui:composer": "Entries in the message box's plugin menu while in this server; picking one gives it what the member typed, and it may put text in the box (they still press Send).",
+  "ui:command": "Its own /commands in the member's message box while in this server. When they send one, it gets what they typed after it and may answer once: a dice roll that Hive makes and posts as them, or a notice only they see.",
   "ui:panel": "A small floating window inside Hive, marked with the plugin's name, while this server is open.",
   "ui:pip": "A picture-in-picture window (or a panel inside Hive), marked with the plugin's name, while this server is open.",
   "notifications": "Short notices with the plugin's name on them.",
@@ -19272,6 +19563,7 @@ if (DEMO) window.hivePlugins = { PL, PLUGIN_RPC, pluginMsgItems, plComposerMenu,
   async testIdentity() { const kp = await crypto.subtle.generateKey(ECDSA, true, ["sign", "verify"]); const raw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey)); return { priv: kp.privateKey, pk: b64u(raw), uid: await uidOf(raw) }; },
   async testSendSigned(s, payload) { const row = await sendSealed(s, s.metaRoom, payload, null); await enqueue(s, () => handleRow(s, row, false)); return row; },
   openHome, signEvent, sendMeta, sendGov, metaVerdict, splSync, splMine, splSetMine, splPerms, splList, splKey, splHere, splDialog, srvPlugins, pluginsServerLeft, pluginMsgLive, plPermsOf, plCurrent, plData, P,
+  plSlash, plRunCommand, slashAll, slashCommand, slashParse, // (plugin commands)
 };
 // ---------- file previews ----------
 // Attachments other than pictures, voice messages and typed videos get a preview under the message, decrypted in
@@ -20125,6 +20417,138 @@ function chOverviewIssues(s, c, iss, tri) {
 }
 if (DEMO) window.hiveIssues = { ISS, issueOf, issueMode, issueMay, issueSet, issueArchive, issueArchiveDone, issueCounts, openIssueArchive, sendEvent, boxFor, createInvite, cur }; // test handle
 
+// ---------- dice ----------
+// /roll (from the Dice plugin's command, see "plugin commands") posts ONE message carrying the result:
+//   {k:"msg", t:"🎲 2d6+3 → 4 + 6 + 3 = 13", dice:{spec:"2d6+3", sides:6, rolls:[4,6], mod:3, total:13}}
+// Hive rolls it (crypto RNG, no modulo bias) in the roller's app, never the plugin, and sends it like any message, so
+// it is sealed and signed with the rest of the payload: everyone sees the same numbers, and nobody can re-roll a
+// result they didn't like (no preview, no confirmation in between). `t` is the plain-text fallback for older apps and
+// the MCP; apps that know `dice` check it (cleanDice: the rolls fit the spec, the total adds up) and draw a card
+// instead of the text. A dice message rendered for the first time on this device within a minute of arriving (or my
+// own, while it's sending) tumbles for about a second, then shows the result; history and reloads show it at once.
+// Appearance > Animations "Reduce" (or the system setting) skips the tumble.
+const DICE_SIDES = [4, 6, 8, 10, 12, 20, 100];
+const DICE_MAX_N = 20, DICE_MAX_MOD = 999, DICE_MS = 800; // DICE_MS: style.css --dice-ms
+const DICE_RE = /^(\d{1,2})?d(\d{1,3})([+-]\d{1,3})?$/;
+const DICE_PARTIAL = /^(\d{1,2})?(d(\d{1,3}([+-]\d{0,3})?)?)?$/; // what can still become a valid spec while typing
+const DICE_OPTS = ["d20", "d6", "2d6", "d4", "d8", "d10", "d12", "d100", "4d6", "2d6+3", "d20+5"];
+// "2d6+3" → {n, sides, mod, spec}; "" → null; anything else → {err}
+function diceParse(raw) {
+  const t = String(raw ?? "").trim().toLowerCase().replace(/\s+/g, "");
+  if (!t) return null;
+  const m = DICE_RE.exec(t);
+  if (!m) return { err: "Write dice like d20, 2d6 or 2d6+3" };
+  const n = m[1] ? Number(m[1]) : 1, sides = Number(m[2]), mod = m[3] ? Number(m[3]) : 0;
+  if (n < 1) return { err: "Roll at least one die" };
+  if (n > DICE_MAX_N) return { err: `At most ${DICE_MAX_N} dice at once` };
+  if (!DICE_SIDES.includes(sides)) return { err: "Dice have 4, 6, 8, 10, 12, 20 or 100 sides" };
+  if (Math.abs(mod) > DICE_MAX_MOD) return { err: `The bonus can be at most ${DICE_MAX_MOD}` };
+  return { n, sides, mod, spec: (n > 1 ? n : "") + "d" + sides + (mod ? (mod > 0 ? "+" : "") + mod : "") };
+}
+// the reason a spec is wrong, "" when it's fine; partial: still being typed (only what can't become valid is wrong)
+function diceWhy(v, partial) {
+  const t = String(v || "").trim().toLowerCase();
+  if (!t) return "";
+  if (partial && DICE_PARTIAL.test(t) && !DICE_RE.test(t)) return "";
+  const d = diceParse(t);
+  return d && d.err ? d.err : "";
+}
+// one fair die: rejection sampling over 32 random bits
+function diceDie(sides) {
+  const lim = Math.floor(2 ** 32 / sides) * sides, b = new Uint32Array(1);
+  do crypto.getRandomValues(b); while (b[0] >= lim);
+  return 1 + (b[0] % sides);
+}
+function diceRoll(d) {
+  const rolls = Array.from({ length: d.n }, () => diceDie(d.sides));
+  return { spec: d.spec, sides: d.sides, rolls, mod: d.mod, total: rolls.reduce((a, b) => a + b, 0) + d.mod };
+}
+// the plain-text fallback: "🎲 2d6+3 → 4 + 6 + 3 = 13", "🎲 d20 → 17", "🎲 d20-2 → 17 − 2 = 15"
+function diceText(d) {
+  const parts = d.rolls.map(String);
+  if (d.mod) parts.push(String(Math.abs(d.mod)));
+  let sum = parts[0];
+  for (let i = 1; i < parts.length; i++) sum += (i === d.rolls.length && d.mod < 0 ? " − " : " + ") + parts[i];
+  return `🎲 ${d.spec} → ${parts.length > 1 ? sum + " = " + d.total : d.total}`;
+}
+// a received dice payload, checked: the spec parses, the rolls fit it, the total adds up. Else null (the text shows).
+function cleanDice(x) {
+  if (!x || typeof x !== "object" || typeof x.spec !== "string" || x.spec.length > 12) return null;
+  const d = diceParse(x.spec);
+  if (!d || d.err || d.spec !== x.spec || x.sides !== d.sides || x.mod !== d.mod) return null;
+  if (!Array.isArray(x.rolls) || x.rolls.length !== d.n || !x.rolls.every((r) => Number.isInteger(r) && r >= 1 && r <= d.sides)) return null;
+  const total = x.rolls.reduce((a, b) => a + b, 0) + d.mod;
+  if (x.total !== total) return null;
+  return { spec: d.spec, sides: d.sides, rolls: x.rolls.slice(), mod: d.mod, total };
+}
+const DICE = { fresh: new WeakMap(), t0: new WeakMap() }; // message → when it arrived live / when its tumble started
+// msgExtras' hook: a live dice message is new on this device (a catch-up of old rows isn't)
+function diceArrived(msg, live) {
+  if (live && msg.dice && Math.abs(nowSrv() - Date.parse(msg.at)) < 60000) DICE.fresh.set(msg, Date.now());
+}
+const diceOf = (m) => m.dice || (m.local && m.send && cleanDice(m.send.payload.dice)) || null;
+const diceStill = () => { const h = document.documentElement; return h.classList.contains("reduce-motion") || (!h.classList.contains("full-motion") && matchMedia("(prefers-reduced-motion: reduce)").matches); };
+// how far into its tumble message m is (ms), or null: show the result at once
+function diceAnimAt(m) {
+  let t0 = DICE.t0.get(m);
+  if (t0 == null) {
+    const at = DICE.fresh.get(m);
+    if (!m.local && !(at && Date.now() - at < 60000)) return null;
+    DICE.fresh.delete(m);
+    if (document.hidden || diceStill()) { DICE.t0.set(m, 0); return null; } // nobody would see it tumble
+    t0 = Date.now();
+    DICE.t0.set(m, t0);
+  }
+  const t = Date.now() - t0;
+  return t0 && t < DICE_MS + 700 ? t : null;
+}
+// die shapes on a 40 × 40 grid (d6 a rounded square with pips, the others their outline with the number)
+const DIE_SHAPE = {
+  4: '<path d="M20 3L37.5 35H2.5z"/>', 6: '<rect x="4" y="4" width="32" height="32" rx="7"/>', 8: '<path d="M20 2L37 20L20 38L3 20z"/>',
+  10: '<path d="M20 2L37 16L20 38L3 16z"/>', 12: '<path d="M20 2L38 15L31 37H9L2 15z"/>', 20: '<path d="M20 2L36 11V29L20 38L4 29V11z"/>',
+  100: '<circle cx="20" cy="20" r="17.5"/>',
+};
+const PIPS = { 1: [4], 2: [0, 8], 3: [0, 4, 8], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const SVGNS = "http://www.w3.org/2000/svg";
+function dieFace(sides, v) {
+  if (sides !== 6) return mkEl("span", { class: "die-num", text: String(v) });
+  const svg = document.createElementNS(SVGNS, "svg");
+  svg.setAttribute("viewBox", "0 0 40 40");
+  svg.setAttribute("class", "die-pips");
+  for (const i of PIPS[v] || []) {
+    const c = document.createElementNS(SVGNS, "circle");
+    c.setAttribute("cx", String(11 + (i % 3) * 9)); c.setAttribute("cy", String(11 + Math.floor(i / 3) * 9)); c.setAttribute("r", "3.3");
+    svg.append(c);
+  }
+  return svg;
+}
+function dieEl(sides, v, i, anim) {
+  const shape = document.createElementNS(SVGNS, "svg");
+  shape.setAttribute("viewBox", "0 0 40 40");
+  shape.setAttribute("class", "die-shape");
+  shape.innerHTML = DIE_SHAPE[sides] || DIE_SHAPE[20]; // constant markup from the table above
+  const strip = mkEl("span", { class: "die-strip" });
+  if (anim) for (let k = 0; k < 5; k++) strip.append(mkEl("span", { class: "die-face" }, dieFace(sides, 1 + Math.floor(Math.random() * sides)))); // just for show
+  strip.append(mkEl("span", { class: "die-face" }, dieFace(sides, v)));
+  const el = mkEl("span", { class: `die d${sides}`, title: `d${sides}: ${v}` }, shape, mkEl("span", { class: "die-win" }, strip));
+  el.style.setProperty("--i", String(Math.min(i, 8)));
+  return el;
+}
+// the card that replaces the text of a dice message (appendMessage)
+function diceCard(m, d) {
+  const at = diceAnimAt(m), anim = at != null;
+  const words = d.rolls.length > 1 || d.mod ? d.rolls.join(", ") + (d.mod ? (d.mod > 0 ? ", plus " : ", minus ") + Math.abs(d.mod) : "") + ", total " + d.total : String(d.total);
+  const row = mkEl("span", { class: "dice-row", "aria-hidden": "true" }, ...d.rolls.map((v, i) => dieEl(d.sides, v, i, anim)));
+  if (d.mod) row.append(mkEl("span", { class: "dice-mod", text: (d.mod > 0 ? "+" : "−") + Math.abs(d.mod) }));
+  const one = d.rolls.length === 1 && !d.mod; // one die: it is the result (drawn bigger), no "= total"
+  if (!one) row.append(mkEl("span", { class: "dice-eq", text: "=" }), mkEl("b", { class: "dice-total", text: String(d.total) }));
+  const card = mkEl("div", { class: "dice-card" + (one ? " dice-one" : "") + (anim ? " rolling" : ""), role: "img", "aria-label": `Rolled ${d.spec}: ${words}` },
+    mkEl("span", { class: "dice-spec", ico: "dice", text: d.spec }), row);
+  if (anim) { card.style.setProperty("--dice-off", -at + "ms"); card.style.setProperty("--dice-n", String(Math.min(d.rolls.length - 1, 8))); } // a redraw mid-tumble carries on where it was
+  return card;
+}
+if (DEMO) window.hiveDice = { diceParse, diceRoll, diceText, cleanDice, diceWhy, DICE };
+
 // ---------- Hive resets ----------
 // Whoever runs the database can start the whole Hive over (reset-everything.sql): every account,
 // server and message is deleted, and the reset count ("epoch") in hive_meta goes up by one.
@@ -20500,7 +20924,7 @@ async function main() {
       const s = cur();
       if (!s || !s.current) return;
       const rows = boxFor(s, s.current).rows;
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local) { e.preventDefault(); startEdit(rows[i]); break; }
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local && !rows[i].dice) { e.preventDefault(); startEdit(rows[i]); break; }
     }
   });
   let sending = false;

@@ -1413,6 +1413,19 @@ const LEGACY_GATE = { ok: false, sec: false, mm: false, lm: false };
 // how much text a message (or edit) may carry: LONG_MAX when its signed sender had Send long messages at
 // that row (owned servers), else MAX_LEN. Longer text is cut, like the app does.
 const textLimit = (gate) => (gate && gate.lm ? LONG_MAX : MAX_LEN);
+// a /roll result (the app's dice): {spec: "2d6+3", sides, rolls: [4, 6], mod: 3, total: 13}, checked like the app does
+// (the rolls fit the spec, the total adds up); anything else is dropped and the text ("🎲 2d6+3 → 4 + 6 + 3 = 13") stays
+const DICE_RE = /^(\d{1,2})?d(4|6|8|10|12|20|100)([+-]\d{1,3})?$/;
+export function cleanDice(x) {
+  if (!x || typeof x !== "object" || typeof x.spec !== "string") return null;
+  const m = DICE_RE.exec(x.spec);
+  if (!m) return null;
+  const n = m[1] ? Number(m[1]) : 1, sides = Number(m[2]), mod = m[3] ? Number(m[3]) : 0;
+  if (n < 1 || n > 20 || x.sides !== sides || x.mod !== mod || (n > 1 ? String(n) : "") + "d" + sides + (mod ? (mod > 0 ? "+" : "") + mod : "") !== x.spec) return null;
+  if (!Array.isArray(x.rolls) || x.rolls.length !== n || !x.rolls.every((r) => Number.isInteger(r) && r >= 1 && r <= sides)) return null;
+  const total = x.rolls.reduce((a, b) => a + b, 0) + mod;
+  return x.total === total ? { spec: x.spec, sides, rolls: x.rolls.slice(), mod, total } : null;
+}
 function toMsg(srv, ch, ev) {
   const p = ev.p, gate = ev.gate || LEGACY_GATE;
   const files = cleanFiles(p.f, ch.plain, srv.id);
@@ -1422,6 +1435,8 @@ function toMsg(srv, ch, ev) {
   const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
     exp: msgExp(srv, ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true,
     iss0: !p.re && issueModeAt(srv, ch, Number(ev.id)) }; // issue mode as of its row: a new top-level message is an open issue
+  const dice = cleanDice(p.dice);
+  if (dice) m.dice = dice; // a /roll result
   m.exp0 = m.exp; // before "seen" shortened it
   govMsg(srv, m, gate);
   return m;
@@ -1636,6 +1651,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who.values()], ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
+  if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text is its plain-text version)
   if (m.issue) o.issue = m.issue; // issue mode: {status: "open"|"doing"|"done"|"wontfix"|null (not an issue), archived}
   return o;
 }
@@ -2102,7 +2118,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
