@@ -19884,9 +19884,29 @@ function plRegistryParse(text) {
     out[id] = { id, name: plLine(p.name, 40) || id, version, api: Number(p.api), scopes, files, cmds, since,
       commands: Object.entries(cmds).map(([name, c]) => ({ name, usage: c.a, description: c.d })),
       permissions: (Array.isArray(p.permissions) ? p.permissions : []).filter((x) => typeof x === "string" && hasOwn(PLUGIN_PERMS, x)),
-      description: plLine(p.description, 300), changes: plLine(p.changes, 600), updated: plLine(p.updated, 40) };
+      description: plLine(p.description, 300), changes: plLine(p.changes, 600), updated: plLine(p.updated, 40),
+      ...plGalleryFields(p, files) };
   }
   return out;
+}
+// The gallery's fields of a registry entry (all optional; an odd one is dropped, never the entry): icon and screenshots
+// must be pictures listed in files (so pinned by their SHA-256 like the code), homepage https only, the rest plain text
+// (shown with textContent). PLUGINS.md, "The plugin gallery".
+const PL_PIC = { svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp" };
+const plPicExt = (f) => { const m = /\.([a-z]+)$/.exec(String(f)); return m && hasOwn(PL_PIC, m[1]) ? m[1] : ""; };
+function plGalleryFields(p, files) {
+  const pic = (f, kinds) => typeof f === "string" && PL_FILE.test(f) && kinds.includes(plPicExt(f)) && hasOwn(files, f);
+  let homepage = "";
+  if (typeof p.homepage === "string" && p.homepage.length <= 200) {
+    try { const u = new URL(p.homepage); if (u.protocol === "https:" && !u.username && !u.password) homepage = u.href; } catch {}
+  }
+  const changelog = {};
+  if (p.changelog && typeof p.changelog === "object" && !Array.isArray(p.changelog)) {
+    for (const [v, t] of Object.entries(p.changelog).slice(0, 20)) { const x = plLine(t, 300); if (PL_VER.test(v) && x) changelog[v] = x; }
+  }
+  const tags = [...new Set((Array.isArray(p.tags) ? p.tags.slice(0, 8) : []).map((t) => plLine(t, 24).toLowerCase()).filter(Boolean))];
+  const shots = [...new Set((Array.isArray(p.screenshots) ? p.screenshots.slice(0, 4) : []).filter((f) => pic(f, ["svg", "png", "jpg", "jpeg", "webp"])))];
+  return { icon: pic(p.icon, ["svg", "png"]) ? p.icon : "", author: plLine(p.author, 60), homepage, changelog, tags, screenshots: shots };
 }
 // PLUGIN_BUILTIN_REG / PLUGIN_BUILTIN from a plugin list (null: keep what's there)
 function plRegUse(list) {
@@ -19938,6 +19958,75 @@ async function plFetchEntry(e, src) {
   const code = await get(man.entry || "plugin.js", PLUGIN_MAX_CODE);
   return { man, code, hash: await plHash(man, code), version: man.version, files: { ...e.files }, src };
 }
+// ---- the gallery's pictures (a plugin's icon and screenshots): pinned by SHA-256 in the plugin list like the code,
+// checked here byte by byte, then shown only as <img src="blob:..."> made by Hive. Never inline SVG markup, never the
+// site's own URL or Content-Type: an SVG in an <img> runs no script and loads nothing, and the blob's type comes from
+// the checked file kind. Anything off (hash, size, kind) → refused, and the card shows Hive's plain puzzle icon.
+const PLUGIN_MAX_ICON = 64 * 1024, PLUGIN_MAX_SHOT = 512 * 1024;
+const PL_MAGIC = { png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], jpg: [0xff, 0xd8, 0xff], jpeg: [0xff, 0xd8, 0xff] };
+// bytes of path → a Blob of its own kind, or throws (too big, not that kind of file, SHA-256 not the list's)
+async function plAssetCheck(path, bytes, hash, max = PLUGIN_MAX_ICON) {
+  const ext = plPicExt(path), b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
+  if (!ext) throw new Error(`${path}: not a picture Hive shows`);
+  if (b.length > max) throw new Error(`${path} is too big (${Math.ceil(b.length / 1024)} KB, at most ${Math.round(max / 1024)} KB): refused`);
+  if (!/^[0-9a-f]{64}$/.test(String(hash || ""))) throw new Error(`The plugin list has no fingerprint for ${path}`);
+  let data = b;
+  if (ext === "svg") {
+    let t;
+    try { t = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { throw new Error(`${path} isn't an SVG (not text): refused`); }
+    t = plNorm(t.replace(/^\ufeff/, ""));
+    if (/<!DOCTYPE|<!ENTITY/i.test(t)) throw new Error(`${path} has a DOCTYPE or entities: refused`);
+    if (!/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t)) throw new Error(`${path} isn't an SVG: refused`);
+    data = enc.encode(t);
+  } else {
+    const ok = ext === "webp" ? String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP"
+      : PL_MAGIC[ext].every((x, i) => b[i] === x);
+    if (!ok) throw new Error(`${path} isn't a .${ext} file: refused`);
+  }
+  if (hex(await crypto.subtle.digest("SHA-256", data)) !== hash) throw new Error(`${path} doesn't match the plugin list (registry.json): refused`);
+  return new Blob([data], { type: PL_PIC[ext] });
+}
+async function plFetchBytes(url, max) {
+  let res;
+  try { res = await fetch(url, { credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", cache: "no-cache" }); }
+  catch { throw new Error("Couldn't download it"); }
+  if (!res.ok) throw new Error(`Couldn't download it (HTTP ${res.status})`);
+  if (Number(res.headers.get("content-length") || 0) > max) throw new Error(`Too big (at most ${Math.round(max / 1024)} KB): refused`);
+  const b = new Uint8Array(await res.arrayBuffer());
+  if (b.length > max) throw new Error(`Too big (at most ${Math.round(max / 1024)} KB): refused`);
+  return b;
+}
+// a picture of registry entry e from the plugin source, checked → a blob: URL (cached per file and hash for the page's
+// life; a few KB each). Rejects with the reason.
+const PL_ASSETS = new Map();
+function plAsset(e, path, { max = PLUGIN_MAX_ICON, src = PL.regx.src } = {}) {
+  const hash = e && e.files && hasOwn(e.files, path) ? e.files[path] : "";
+  const key = [src, e && e.id, path, hash, max].join("|");
+  if (PL_ASSETS.has(key)) return PL_ASSETS.get(key);
+  const p = (async () => {
+    if (!src || !e || !PL_FILE.test(path)) throw new Error("No plugin source");
+    if (!hash) throw new Error(`The plugin list has no fingerprint for ${e.id}/${path}`);
+    const url = new URL(path, new URL(e.id + "/", plSourceCheck(src)));
+    const blob = await plAssetCheck(path, await plFetchBytes(url.href, max), hash, max);
+    return URL.createObjectURL(blob);
+  })();
+  PL_ASSETS.set(key, p);
+  p.catch(() => PL_ASSETS.delete(key)); // (a refused one is tried again next time)
+  return p;
+}
+// a plugin's icon: Hive's puzzle icon at once, replaced by the checked picture when there is one
+function plIconEl(e, cls = "") {
+  const box = mkEl("span", { class: "pl-gicon" + (cls ? " " + cls : ""), "aria-hidden": "true" }, icon("puzzle"));
+  if (e && e.icon) plAsset(e, e.icon).then((url) => {
+    const img = mkEl("img", { alt: "", src: url, draggable: "false", decoding: "async", referrerpolicy: "no-referrer" });
+    box.textContent = "";
+    box.classList.add("pic");
+    box.append(img);
+  }, (err) => { box.title = "Icon not shown: " + plLine(err.message || err, 160); });
+  return box;
+}
+// the plugin list's entry for a plugin hosted with Hive (for its icon on the Settings cards), or null
+const plRegEntry = (id) => (PL.regx.list && hasOwn(PL.regx.list, id) ? PL.regx.list[id] : null);
 // the last verified code of id on this device, checked again (or null)
 async function plCodeCached(id) {
   const c = store.json(PLUGIN_CODE + id, null);
@@ -21066,6 +21155,7 @@ function plFileFlow() {
 function usPlugins(el) {
   const reg = plReg();
   el.append(usP("Plugins add features to Hive. Each one runs walled off in a sandbox: it never sees your keys, your account, your servers' secrets or the rest of the page, and has no internet access. It only gets what it's allowed."));
+  el.append(mkEl("div", { class: "us-btns" }, mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", "data-plg-open": "user", onclick: () => plGallery() }))); // (the gallery)
   el.append(mkEl("h2", { class: "us-h pl-scope-h", ico: "puzzle", text: "Your plugins" }));
   el.append(usP("Your own choice, on this device: they work wherever you are (every server and DM), as far as you allow. They and their data stay on this device."));
   el.append(usH("Hosted with Hive"));
@@ -21125,8 +21215,8 @@ function plCard(id, rec) {
   if (rec && rec.src === "url") { const u = usBtn("Check for update", null); u.onclick = () => withFeedback(u, () => plCheckUpdate(id), { busy: "Checking…", fail: "Couldn't check" }); btns.append(u); }
   if (rec) btns.append(usBtn(rec.src === "builtin" ? "Reset" : "Remove", () => plRemove(id)));
   if (stopped && rec && rec.on) btns.append(usBtn("Start again", () => { PL.stopped.delete(id); plStart(id); usRefresh(); }));
-  return mkEl("div", { class: "us-card pl-card" },
-    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { text: man.name }), ...pills), sw),
+  return mkEl("div", { class: "us-card pl-card", "data-pl": id },
+    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(!rec || rec.src === "builtin" ? plRegEntry(id) : null, "sm"), mkEl("b", { text: man.name }), ...pills), sw),
     man.description && mkEl("p", { class: "us-desc", text: man.description }),
     mkEl("p", { class: "us-desc", text: [man.author && "By " + man.author, rec && rec.url && "From " + rec.url, rec && rec.file && "From the file " + rec.file].filter(Boolean).join(" · ") }),
     rec && (granted.length ? mkEl("div", {}, mkEl("div", { class: "us-desc", text: "Allowed:" }), perms) : mkEl("p", { class: "us-desc", text: "Allowed: nothing" })),
@@ -21355,6 +21445,7 @@ function srvPlugins(s, el) {
     mkEl("p", { class: "muted", text: "Plugins add features for everyone in this server. They come with Hive: nobody downloads or installs anything, turning one on here is all it takes. Each member's Hive runs it walled off in a sandbox, only while they have this server open. It only sees this server (never other servers, direct messages or anyone's account), and only what you allow below." }),
     mkEl("p", { class: "muted", text: "Members can turn a plugin off for themselves. \"Careful\" permissions (reading everything, sending messages as the member) also need each member's own OK." }),
     !may && mkEl("p", { class: "muted", text: "You need Manage plugins to change these." }),
+    may && mkEl("div", { class: "us-btns" }, mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", "data-plg-open": "server", onclick: () => plGallery({ s }) })), // (the gallery)
     plSourceBox("server")));
   for (const id of ids) {
     const b = PL.built.get(id), e = s.g.plugins.get(id);
@@ -21394,7 +21485,7 @@ function srvPlugins(s, el) {
       newBox = mkEl("div", { class: "spl-new" }, mkEl("p", { class: "pl-warn", text: `New in ${man.name} ${man.version}: it can ${neu.map((p) => plPermText(id, p)).join(", ")}. Not allowed here yet${may ? "" : " (someone with Manage plugins can allow it)"}.` }), may && allow);
     }
     el.append(srvCard(null,
-      mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { ico: "puzzle", text: man.name }), mkEl("span", { class: "us-pill", text: "v" + man.version }), on && mkEl("span", { class: "us-pill ok", text: "On" })),
+      mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(plRegEntry(id), "sm"), mkEl("b", { text: man.name }), mkEl("span", { class: "us-pill", text: "v" + man.version }), on && mkEl("span", { class: "us-pill ok", text: "On" })),
         mkEl("label", { class: "spl-on", for: onBox.id }, onBox, mkEl("span", { text: "On for everyone here" }))),
       man.description && mkEl("p", { class: "muted", text: man.description }),
       mkEl("p", { class: "muted small", text: state }),
@@ -21447,7 +21538,7 @@ function splMemberCard(s, e, redraw) {
   if (!perms.length) list.append(usP("The server lets it do nothing."));
   const neu = known ? splNewPerms(s, id) : []; // (a newer version's permission the server hasn't given yet)
   return mkEl("div", { class: "us-card pl-card spl-card" },
-    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { text: plName(id) }), ...pills), sw),
+    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(known ? plRegEntry(id) : null, "sm"), mkEl("b", { text: plName(id) }), ...pills), sw),
     man && man.description && usP(man.description),
     usP(`Turned on for ${s.name} by ${e.by ? nameOf(s, e.by) : "someone"}${e.since ? " · " + fmtDate(e.since) : ""} · comes with Hive, nothing to install`),
     perms.length > 0 && usP("What it may do here:"), list,
@@ -21495,6 +21586,243 @@ function usServerPlugins(el) {
   if (!any) el.append(usP("None of your servers use plugins."));
 }
 
+// ---- the plugin gallery: Settings → Plugins → Browse plugins, and Server settings → Plugins → Browse plugins (admins)
+// Every plugin on the plugin list (registry.json) as a card: icon, name, version, author, description, where it runs,
+// what it may do (plain words, risk marked), what's new in its version, its state here; search and filters; one-click
+// actions that go through the usual paths (a user plugin: plSetOn → the review; a server plugin: a review of what it
+// may do here, then the signed server-plugin event like Save in Server settings). Everything from the list is
+// untrusted: text only through textContent (mkEl text), links only https (plGalleryFields), pictures only as checked
+// blobs (plIconEl / plAsset). PLUGINS.md, "The plugin gallery".
+const PL_RISK = [{ cls: "r0", ico: "check", text: "harmless" }, { cls: "r1", ico: "eye", text: "sees some" }, { cls: "r2", ico: "warn", text: "careful" }];
+const PLG = { q: "", scope: "all", free: false, inst: false, err: {}, focus: "" }; // filters (kept for the session), errors per card
+// the server the gallery talks about: the one given, else the open one (owned, not a DM)
+function plgServer(s) { const x = s || (S.home ? null : cur()); return x && !x.dm && x.g && x.g.secured && !x.g.deleted ? x : null; }
+const plgRec = (id) => { const r = hasOwn(plReg().list, id) ? plReg().list[id] : null; return r && r.src === "builtin" ? r : null; };
+function plGallery({ s = null, list = null } = {}) {
+  const old = document.querySelector("dialog.pl-gallery");
+  if (old) { if (old.open) old.close(); old.remove(); }
+  const srv = plgServer(s);
+  const dlg = mkEl("dialog", { class: "pl-dlg pl-gallery", "aria-labelledby": "plgTitle" });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  dlg.oncancel = (ev) => { ev.preventDefault(); close(); };
+  const q = mkEl("input", { type: "search", id: "plgQ", class: "pl-g-q", placeholder: "Search plugins", "aria-label": "Search plugins", maxlength: "80", autocomplete: "off", spellcheck: "false" });
+  q.value = PLG.q;
+  const scope = mkEl("select", { id: "plgScope", class: "us-select", "aria-label": "Where it runs" },
+    ...[["all", "All plugins"], ["user", "For me"], ["server", "For servers"]].map(([v, t]) => mkEl("option", { value: v, text: t })));
+  scope.value = PLG.scope;
+  const chk = (id, label, on) => { const c = mkEl("input", { type: "checkbox", id }); c.checked = on; return [c, mkEl("label", { class: "pl-g-chk", for: id }, c, mkEl("span", { text: label }))]; };
+  const [free, freeL] = chk("plgFree", "No permissions", PLG.free), [inst, instL] = chk("plgInst", "Installed", PLG.inst);
+  const count = mkEl("p", { class: "us-desc pl-g-count", role: "status", "aria-live": "polite" });
+  const grid = mkEl("div", { class: "pl-g-grid" }), srcLine = mkEl("span", { class: "us-desc pl-g-src" });
+  const refresh = mkEl("button", { type: "button", class: "ghost small", text: "Check for updates", "data-fb": "plg-refresh", hidden: !!list });
+  refresh.onclick = () => withFeedback(refresh, async () => { const r = await plCheckUpdates({ manual: true }); entries = PL.regx.list; err = entries ? "" : PL.regx.err; draw(); return r; }, { busy: "Checking…", fail: "Couldn't check" });
+  let entries = null, err = "";
+  const draw = () => {
+    if (!dlg.isConnected) return;
+    Object.assign(PLG, { q: q.value, scope: scope.value, free: free.checked, inst: inst.checked });
+    const x = PL.regx;
+    srcLine.textContent = list ? "A test list (demo)" : (x.src ? `From ${x.src}` : "No plugin source") + (x.at ? ` · checked ${fmtAgo(x.at)}` : "") + (!x.ok && x.err ? ` · couldn't reach it (${x.err})` : "");
+    grid.textContent = "";
+    if (!entries) { count.textContent = ""; grid.append(usP(err ? `Couldn't load the plugin list: ${err}` : "Loading the plugin list…")); return; }
+    const words = PLG.q.toLowerCase().split(/\s+/).filter(Boolean);
+    const all = Object.values(entries);
+    const shown = all.filter((e) => {
+      if (PLG.scope !== "all" && !e.scopes.includes(PLG.scope)) return false;
+      if (PLG.free && e.permissions.length) return false;
+      if (PLG.inst && !plgRec(e.id) && !(srv && splEntry(srv, e.id))) return false;
+      const hay = [e.id, e.name, e.description, e.author, ...e.tags, ...e.commands.map((c) => "/" + c.name)].join(" ").toLowerCase();
+      return words.every((w) => hay.includes(w));
+    }).sort((a, b) => a.name.localeCompare(b.name));
+    count.textContent = shown.length === all.length ? `${all.length} plugin${all.length === 1 ? "" : "s"}` : `${shown.length} of ${all.length} plugins`;
+    for (const e of shown) grid.append(plgCard(e, srv, draw, close));
+    if (!shown.length) grid.append(mkEl("p", { class: "pl-g-empty", text: all.length ? "No plugin matches. Try other words or filters." : "The plugin list is empty." }));
+    if (PLG.focus) { const c = grid.querySelector(`[data-plg="${CSS.escape(PLG.focus)}"]`); PLG.focus = ""; const b = c && c.querySelector(".pl-g-acts button:not(:disabled)"); if (b) b.focus(); }
+  };
+  dlg.redraw = draw;
+  q.oninput = draw; scope.onchange = draw; free.onchange = draw; inst.onchange = draw;
+  dlg.append(
+    mkEl("div", { class: "pl-g-head" }, mkEl("h3", { id: "plgTitle", ico: "puzzle", text: "Browse plugins" }),
+      mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", ico: "x", onclick: close })),
+    usP("Plugins hosted with Hive. Each runs walled off in a sandbox and only gets what you allow." + (srv ? ` Server: ${srv.name}.` : "")),
+    mkEl("div", { class: "pl-g-srcrow" }, srcLine, refresh),
+    mkEl("div", { class: "pl-g-tools", role: "search" }, q, scope, freeL, instL),
+    count, grid);
+  document.body.append(dlg);
+  dlg.showModal();
+  q.focus();
+  draw();
+  if (list) { entries = list; draw(); }
+  else plRegistryReady().catch(() => PL.regx).then((x) => { entries = x.list; err = x.list ? "" : x.err || "no list"; draw(); });
+  return dlg;
+}
+// one plugin's card
+function plgCard(e, srv, redraw, closeGallery) {
+  const rec = plgRec(e.id), forUser = e.scopes.includes("user"), forSrv = e.scopes.includes("server");
+  const se = srv && forSrv && srv.g.plugins.has(e.id) ? srv.g.plugins.get(e.id) : null; // the server's entry, on or off
+  const may = !!srv && forSrv && iCan(srv, P.MANAGE_PLUGINS);
+  const mineVer = rec ? rec.ver || (rec.manifest && rec.manifest.version) || "" : "";
+  const upd = !!mineVer && plVerCmp(e.version, mineVer) > 0;
+  const pills = [];
+  if (rec) pills.push(usPill(rec.on ? "Installed" : "Installed · off", rec.on ? "ok" : ""));
+  if (upd) pills.push(usPill("Update available", "warn"));
+  if (se && se.on) pills.push(mkEl("span", { class: "us-pill ok pl-g-srvpill", title: srv.name, text: splMine(srv.id, e.id).off ? "On in this server · off for you" : "On in this server" }));
+  else if (se) pills.push(usPill("Off in this server"));
+  const by = [e.author && "By " + e.author, e.updated && !isNaN(Date.parse(e.updated)) && "updated " + fmtDate(Date.parse(e.updated))].filter(Boolean).join(" · ");
+  const homepage = e.homepage ? mkEl("a", { href: e.homepage, target: "_blank", rel: "noopener noreferrer nofollow", referrerpolicy: "no-referrer", class: "pl-g-link", text: (() => { try { return new URL(e.homepage).host; } catch { return "Homepage"; } })() }) : null;
+  // what it may do: plain words with the risk marked (in words too, not only a colour)
+  const perms = mkEl("ul", { class: "pl-g-perms" });
+  for (const p of e.permissions) {
+    const d = PLUGIN_PERMS[p], r = PL_RISK[d.risk] || PL_RISK[1];
+    perms.append(mkEl("li", {}, mkEl("details", {},
+      mkEl("summary", { title: "Show what this means" }, mkEl("span", { class: "pl-g-plabel", text: d.label }), mkEl("span", { class: "pl-risk " + r.cls, ico: r.ico, text: r.text })),
+      mkEl("p", { class: "us-desc", text: forUser ? d.desc : splDescOf(p) }))));
+  }
+  if (!e.permissions.length) perms.append(mkEl("li", { class: "pl-g-none" }, mkEl("span", { class: "pl-g-plabel", text: "Asks for no permissions" }), mkEl("span", { class: "pl-risk r0", ico: "check", text: "harmless" })));
+  // what's new: this version's line, then the earlier ones
+  const vers = Object.keys(e.changelog || {}).sort((a, b) => plVerCmp(b, a));
+  const latest = (e.changelog && hasOwn(e.changelog, e.version) && e.changelog[e.version]) || (!vers.length && e.changes) || "";
+  const earlier = vers.filter((v) => v !== e.version);
+  const news = (latest || earlier.length) && mkEl("div", { class: "pl-g-new" },
+    latest && mkEl("p", {}, mkEl("b", { text: `What's new in ${e.version}: ` }), mkEl("span", { text: latest })),
+    earlier.length > 0 && mkEl("details", {}, mkEl("summary", { text: "Earlier versions" }),
+      mkEl("ul", {}, ...earlier.map((v) => mkEl("li", {}, mkEl("b", { text: v + ": " }), mkEl("span", { text: e.changelog[v] }))))));
+  // screenshots (checked pictures; a click shows one bigger)
+  let shots = null;
+  if (e.screenshots && e.screenshots.length) {
+    shots = mkEl("div", { class: "pl-g-shots" });
+    e.screenshots.forEach((f, i) => {
+      const b = mkEl("button", { type: "button", class: "pl-g-shot", "aria-label": `Screenshot ${i + 1} of ${e.name}`, "aria-pressed": "false" });
+      b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.classList.toggle("big", on); };
+      plAsset(e, f, { max: PLUGIN_MAX_SHOT }).then((url) => b.append(mkEl("img", { alt: "", src: url, draggable: "false", decoding: "async" })), () => b.remove());
+      shots.append(b);
+    });
+  }
+  // actions: for me (a user plugin), and in the server (admins: on / off for everyone; members: the details)
+  // (the same words on both rows: each button's accessible name says for what and whom, starting with its own text)
+  const act = (text, cls, busy, fn, label = null) => {
+    const b = mkEl("button", { type: "button", class: cls, text, "aria-label": label });
+    if (!fn) { b.onclick = busy; return b; } // (a plain one: busy is its click)
+    b.onclick = async () => {
+      if (b.disabled) return;
+      b.disabled = true; b.setAttribute("aria-busy", "true"); b.textContent = busy;
+      delete PLG.err[e.id];
+      try { await fn(); } catch (x) { PLG.err[e.id] = fbText(x, "Didn't work"); }
+      PLG.focus = e.id;
+      redraw();
+    };
+    return b;
+  };
+  const acts = mkEl("div", { class: "pl-g-acts" });
+  if (forUser) {
+    const row = mkEl("div", { class: "pl-g-actrow" }, mkEl("span", { class: "pl-g-for", text: "For you" }));
+    if (!rec || !rec.on) row.append(act("Turn on for me", "primary", "Turning on…", () => plSetOn(e.id, true), `Turn on for me: ${e.name}`));
+    else {
+      row.append(act("Open settings", "", () => plgOpenUser(e.id, closeGallery), null, `Open settings of ${e.name} (your plugins)`));
+      row.append(act("Turn off", "", "Turning off…", () => plSetOn(e.id, false), `Turn off ${e.name} for me`));
+    }
+    if (upd) row.append(act(`Update to ${e.version}`, rec && rec.on ? "primary" : "", "Updating…", async () => { const r = await plgUpdate(e.id); if (/^No update|^Not/.test(r)) throw new Error(r); }));
+    acts.append(row);
+  }
+  if (forSrv && srv && (may || (se && se.on))) {
+    const row = mkEl("div", { class: "pl-g-actrow" }, mkEl("span", { class: "pl-g-for", title: srv.name, text: "In " + srv.name }));
+    if (may && !(se && se.on)) row.append(act("Turn on for this server", forUser ? "" : "primary", "Turning on…", () => splTurnOnFlow(srv, e.id), `Turn on for this server: ${e.name} for everyone in ${srv.name}`));
+    else if (may) {
+      row.append(act("Open settings", "", () => { closeGallery(); openServerSettings(srv, "plugins"); }, null, `Open settings: Server settings → Plugins of ${srv.name}`));
+      row.append(act("Turn off", "", "Turning off…", () => splTurnOffFlow(srv, e.id), `Turn off ${e.name} for everyone in ${srv.name}`));
+    } else row.append(act("Details", "", () => splDialog(srv), null, `Details: plugins in ${srv.name}`));
+    acts.append(row);
+  } else if (forSrv && !forUser) acts.append(usP(srv ? "Someone with Manage plugins can turn it on for this server." : "A server's admins can turn it on for their server (Server settings → Plugins).", "us-desc small"));
+  return mkEl("article", { class: "pl-g-card", "data-plg": e.id, "aria-labelledby": "plg-n-" + e.id },
+    mkEl("div", { class: "pl-g-top" }, plIconEl(e),
+      mkEl("div", { class: "pl-g-title" },
+        mkEl("h4", { id: "plg-n-" + e.id }, mkEl("span", { text: e.name }), mkEl("span", { class: "pl-g-ver", text: "v" + e.version })),
+        (by || homepage) && mkEl("p", { class: "us-desc pl-g-by" }, by && mkEl("span", { text: by }), by && homepage && " · ", homepage))),
+    pills.length > 0 && mkEl("div", { class: "pl-g-pills" }, ...pills),
+    e.description && mkEl("p", { class: "pl-g-desc", text: e.description }),
+    mkEl("div", { class: "pl-g-meta" },
+      forUser && mkEl("span", { class: "us-pill", ico: "user", text: "For you" }), forSrv && mkEl("span", { class: "us-pill", ico: "users", text: "For servers" }),
+      ...e.tags.map((t) => mkEl("span", { class: "pl-g-tag", text: "#" + t }))),
+    e.commands.length > 0 && mkEl("p", { class: "us-desc pl-g-cmds", text: "Adds " + e.commands.map((c) => "/" + c.name + (c.usage ? " " + c.usage : "")).join(", ") }),
+    mkEl("div", { class: "pl-g-sec" }, mkEl("div", { class: "pl-g-h", text: "What it may do" }), perms),
+    news, shots,
+    PLG.err[e.id] && mkEl("p", { class: "pl-warn", role: "alert", text: PLG.err[e.id] }),
+    acts);
+}
+// "Open settings" for a user plugin: Settings → Plugins, scrolled to its card
+function plgOpenUser(id, closeGallery) {
+  closeGallery();
+  openUserSettings("plugins");
+  setTimeout(() => {
+    const c = document.querySelector(`#dlgUser [data-pl="${CSS.escape(id)}"]`);
+    if (!c) return;
+    c.scrollIntoView({ block: "center" });
+    c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
+    const b = c.querySelector("input, button");
+    if (b) b.focus({ preventScroll: true });
+  }, 80);
+}
+// Update from the gallery: the list's version loaded (and checked) first, then the usual update (a review if it asks for more)
+async function plgUpdate(id) {
+  const e = plRegEntry(id), b = PL.built.get(id);
+  if (e && (!b || !b.man || b.stale || b.version !== e.version)) plForgetBuilt(id);
+  await plLoadBuiltin(id);
+  return plApplyUpdate(id);
+}
+// "Turn on for this server": what it may do here (careful ones start unticked, as in Server settings), then the signed
+// server-plugin event (sendGov: the same checks and refusals as Save in Server settings → Plugins)
+async function splTurnOnFlow(s, id) {
+  if (!iCan(s, P.MANAGE_PLUGINS)) throw new Error(`You need Manage plugins in ${s.name}`);
+  if (!plServerable(id)) throw new Error("It can't run in servers");
+  const b = PL.built.get(id) && PL.built.get(id).man ? PL.built.get(id) : await plLoadBuiltin(id);
+  if (!b || !b.man) throw new Error(`It couldn't be loaded${PL.built.get(id) && PL.built.get(id).err ? ": " + PL.built.get(id).err : ""}`);
+  const perms = await splReview(s, b);
+  if (!perms) return;
+  await sendGov(s, { k: "server-plugin", id, on: true, perms });
+  splMarkSeen(s);
+  if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // (decided now)
+  toast(`${b.man.name} is on for everyone in ${s.name}`);
+  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+}
+async function splTurnOffFlow(s, id) {
+  const e = splEntry(s, id);
+  if (!e) return;
+  if (!(await confirmBox({ title: `Turn ${plName(id)} off for everyone in ${s.name}?`, text: "It stops for every member at once. You can turn it on again later.", ok: "Turn off" }))) return;
+  await sendGov(s, { k: "server-plugin", id, on: false, perms: e.perms });
+  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+}
+// the admin's review: a tick per permission, as each reads for a server plugin. Resolves to the permissions or null.
+function splReview(s, b) {
+  const man = b.man;
+  return new Promise((resolve) => {
+    const dlg = mkEl("dialog", { class: "pl-dlg spl-review", "aria-label": `Turn on ${man.name} for ${s.name}` });
+    const checks = new Map(), list = mkEl("div", { class: "pl-perm-list" });
+    for (const p of man.permissions) {
+      const d = PLUGIN_PERMS[p], c = mkEl("input", { type: "checkbox", id: "splr-" + p.replace(/[^a-z]/g, "-") });
+      c.checked = d.risk < 2;
+      checks.set(p, c);
+      list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
+        mkEl("span", { class: "pl-perm-label", text: d.label }, d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
+        mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
+    }
+    if (!man.permissions.length) list.append(usP("It asks for no permissions."));
+    const done = (v) => { if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
+    const cancel = mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => done(null) });
+    const ok = mkEl("button", { type: "button", class: "primary", text: "Turn on for everyone", onclick: () => done(man.permissions.filter((p) => checks.get(p).checked)) });
+    dlg.oncancel = (ev) => { ev.preventDefault(); done(null); };
+    dlg.append(mkEl("h3", { text: `Turn on "${man.name}" for ${s.name}?` }),
+      mkEl("div", { class: "pl-dlg-meta" }, mkEl("b", { text: man.name }), ` ${man.version}`, man.author ? ` · by ${man.author}` : ""),
+      man.description && mkEl("p", { class: "us-desc", text: man.description }),
+      usP("Everyone in this server gets it, with nothing to install. Each member's Hive runs it walled off in a sandbox, only while they have this server open, and it only sees this server. Members can turn it off for themselves."),
+      mkEl("div", { class: "pl-fp" }, mkEl("span", { class: "us-desc", text: "Code fingerprint (SHA-256):" }), mkEl("code", { text: b.hash })),
+      b.stale && mkEl("p", { class: "pl-warn", text: `Saved copy: ${b.stale}` }),
+      mkEl("h4", { text: "What it may do here" }), list,
+      mkEl("div", { class: "row end" }, cancel, ok));
+    document.body.append(dlg);
+    dlg.showModal();
+    ok.focus();
+  });
+}
+
 // main(): start the user plugins that are on; server plugins start when their server is opened (splSync)
 async function pluginsInit() {
   if (window.self !== window.top) return; // never inside a frame (a plugin frame that navigated here, say)
@@ -21519,6 +21847,7 @@ if (DEMO) window.hivePlugins = { PL, PLUGIN_RPC, pluginMsgItems, plComposerMenu,
   // plugin source (plugins/tests/run.js, "plugin source"); setSource(url): a test source for this tab (null: default)
   PLUGIN_BUILTIN_REG, plSource, plSourceCheck, plRegistryParse, plRefreshRegistry, plFetchEntry, plLoadBuiltin, plForgetBuilt, plUpdateInfo, plApplyUpdate,
   plCheckUpdates, plSyncAll, plPending, plVerCmp, plPin, plHash,
+  plGallery, plAsset, plAssetCheck, plIconEl, plGalleryFields, PLG, PLUGIN_MAX_ICON, PLUGIN_MAX_SHOT, // (the gallery)
   setSource(url) { if (url) store.set(PLUGIN_SOURCE_KEY, String(url)); else store.del(PLUGIN_SOURCE_KEY); PL.regx = { src: "", at: 0, ok: true, err: "", list: null }; for (const id of [...PL.built.keys()]) plForgetBuilt(id); return plSource(); },
   // tests (plugins/tests/run.js): install a plugin straight from code, with the permissions given
   async testInstall(manifest, code, granted, extra = {}) {

@@ -104,6 +104,10 @@ export async function run({ log = true, server = true } = {}) {
   try { await runSource({ check }); }
   catch (e) { check("plugin source tests ran", false, String((e && e.stack) || e)); }
 
+  // 7. the plugin gallery: the list's pictures (hash, size, kind), its text as text, its links https only
+  try { await runGallery({ check, until }); }
+  catch (e) { check("gallery tests ran", false, String((e && e.stack) || e)); }
+
   // clean up
   for (const id of ["evil-a", "evil-b", "evil-flood", "evil-nav", "honest-dice"]) H.testRemove(id);
   H.PL.testLog = null;
@@ -227,6 +231,123 @@ async function runSource({ check }) {
   H.plSave(); H.plForgetBuilt("dice");
   H.setSource(before.dev ? before.url : null);
   if (keep && keep.on) { await H.plLoadBuiltin("dice"); H.plStart("dice"); }
+}
+
+// --- the plugin gallery (app.js "the plugin gallery"): the list's new fields (icon, author, homepage, changelog, tags,
+// screenshots) are untrusted. Pictures only when small, really pictures and matching their SHA-256, shown from a blob;
+// text only as text; links only https. Needs the hive-plugins site next to Hive (locally: node tools/serve-dev.mjs).
+async function runGallery({ check, until }) {
+  const H = window.hivePlugins, ck = (name, ok, detail = "") => check(name, ok, detail, "gallery");
+  const enc = (t) => new TextEncoder().encode(t);
+  const sha = async (b) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", b))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const loads = (url) => new Promise((res) => { const i = new Image(); i.onload = () => res(i.naturalWidth); i.onerror = () => res(0); i.src = url; });
+  const refused = async (name, p, re) => { let msg = ""; try { await p; msg = "loaded"; } catch (x) { msg = x.message; } ck(name, re.test(msg), msg); };
+  const before = H.plSource(), keepF = { q: H.PLG.q, scope: H.PLG.scope, free: H.PLG.free, inst: H.PLG.inst };
+  H.setSource(null);
+  const r = await H.plRefreshRegistry();
+  const d = r.list && r.list.dice;
+  ck("the plugin list has Dice's icon (pinned), tags and changelog", !!d && d.icon === "icon.svg" && /^[0-9a-f]{64}$/.test(d.files["icon.svg"] || "") && d.tags.includes("dice") && !!d.changelog[d.version], d ? JSON.stringify({ icon: d.icon, tags: d.tags }) : r.err);
+  if (!d) return;
+  // 1. the real icon: checked, shown from a blob
+  const url = await H.plAsset(d, "icon.svg").catch((x) => "refused: " + x.message);
+  ck("an icon whose SHA-256 matches the list loads as a blob: picture", /^blob:/.test(url) && (await loads(url)) > 0, url);
+  // 2. a wrong hash
+  await refused("an icon whose SHA-256 doesn't match the list is refused", H.plAsset({ ...d, files: { ...d.files, "icon.svg": "0".repeat(64) } }, "icon.svg"), /doesn't match/);
+  await refused("an icon the list has no fingerprint for is refused", H.plAsset({ ...d, files: { "manifest.json": d.files["manifest.json"] } }, "icon.svg"), /no fingerprint/);
+  // 3. too big: while downloading, and a big one whose hash matches
+  await refused("an icon bigger than the limit is refused while downloading", H.plAsset(d, "icon.svg", { max: 100 }), /too big/i);
+  const big = enc(`<svg xmlns="http://www.w3.org/2000/svg">${"<!-- padding -->".repeat(5000)}</svg>`);
+  await refused(`an icon over ${H.PLUGIN_MAX_ICON / 1024} KB is refused even when its hash matches`, H.plAssetCheck("icon.svg", big, await sha(big)), /too big/i);
+  const bigShot = new Uint8Array(H.PLUGIN_MAX_SHOT + 1); bigShot.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  await refused("a screenshot over the limit is refused", H.plAssetCheck("shot.png", bigShot, await sha(bigShot), H.PLUGIN_MAX_SHOT), /too big/i);
+  // 4. not what it says it is
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]), svg = enc('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  await refused("PNG bytes named .svg are refused", H.plAssetCheck("icon.svg", png, await sha(png)), /isn't an SVG/);
+  await refused("SVG text named .png is refused", H.plAssetCheck("icon.png", svg, await sha(svg)), /isn't a \.png/);
+  const page = enc("<html><body><script>parent.plgPwn = 1</script></body></html>");
+  await refused("an HTML page named .svg is refused", H.plAssetCheck("icon.svg", page, await sha(page)), /isn't an SVG/);
+  const ent = enc('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaa">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>');
+  await refused("an SVG with a DOCTYPE or entities is refused", H.plAssetCheck("icon.svg", ent, await sha(ent)), /DOCTYPE/);
+  await refused("a file kind Hive doesn't show is refused", H.plAssetCheck("icon.html", svg, await sha(svg)), /not a picture/);
+  const okBlob = await H.plAssetCheck("icon.svg", svg, await sha(svg)).catch(() => null);
+  ck("a good SVG's blob gets the SVG type from Hive (not from the site)", !!okBlob && okBlob.type === "image/svg+xml", okBlob && okBlob.type);
+  // 5. the list's fields: an odd one is dropped, never the entry (an older Hive ignores them all)
+  const f = H.plRegistryParse(JSON.stringify({ plugins: [
+    { id: "g-ok", version: "1.0.0", api: 1, scopes: ["user"], icon: "icon.svg", homepage: "https://example.com/x", tags: ["Fun", "fun"], changelog: { "1.0.0": "hi", "__proto__": "x", "bad": "y" }, screenshots: ["a.png", "missing.png", "s.html", "../a.png"],
+      files: { "manifest.json": "a".repeat(64), "icon.svg": "b".repeat(64), "a.png": "c".repeat(64), "s.html": "d".repeat(64) } },
+    { id: "g-odd", version: "1.0.0", api: 1, scopes: ["user"], icon: "nothere.svg", homepage: "javascript:alert(1)", changelog: "1.0.0: text", tags: "fun", files: { "manifest.json": "a".repeat(64) } },
+    { id: "g-http", version: "1.0.0", api: 1, scopes: ["user"], icon: "icon.gif", homepage: "http://example.com/", files: { "manifest.json": "a".repeat(64), "icon.gif": "b".repeat(64) } },
+    { id: "g-cred", version: "1.0.0", api: 1, scopes: ["user"], homepage: "https://me:pw@example.com/", files: { "manifest.json": "a".repeat(64) } },
+    { id: "g-dots", version: "1.0.0", api: 1, scopes: ["user"], icon: "../../icon-512.png", files: { "manifest.json": "a".repeat(64), "../../icon-512.png": "b".repeat(64) } },
+  ] }));
+  const ok = f["g-ok"];
+  ck("gallery fields are kept when they're right", !!ok && ok.icon === "icon.svg" && ok.homepage === "https://example.com/x" && ok.tags.join() === "fun" && Object.keys(ok.changelog).join() === "1.0.0" && ok.screenshots.join() === "a.png", JSON.stringify(ok));
+  ck("odd gallery fields are dropped, the entry stays (icon not in files, javascript: and http: links, credentials)", !!f["g-odd"] && !f["g-odd"].icon && !f["g-odd"].homepage && !Object.keys(f["g-odd"].changelog).length && !f["g-odd"].tags.length && !!f["g-http"] && !f["g-http"].icon && !f["g-http"].homepage && !!f["g-cred"] && !f["g-cred"].homepage, JSON.stringify([f["g-odd"], f["g-http"], f["g-cred"]].map((x) => x && [x.icon, x.homepage])));
+  ck("an icon path with .. drops the entry (like any file)", !f["g-dots"], Object.keys(f).join());
+  // 6. HTML everywhere in an entry: shown as text in the gallery
+  const evil = H.plRegistryParse(JSON.stringify({ plugins: [{ id: "g-html", version: "1.0.0", api: 1, scopes: ["user", "server"], permissions: ["messages:send"],
+    name: '<img src=x onerror="window.plgPwn=1" id=plgx1>', description: '<b id=plgx2>bold</b><script>window.plgPwn=2</script>', author: '<a id=plgx3 href="javascript:alert(1)">me</a>',
+    homepage: "javascript:alert(1)", tags: ["<i id=plgx4>x</i>"], changelog: { "1.0.0": '<iframe id=plgx5 src="https://evil.example/"></iframe>', "0.9.0": "<u id=plgx7>old</u>" },
+    commands: [{ name: "plgx", usage: "<u id=plgx6>", description: "<s>" }], icon: "icon.svg", screenshots: ["s.svg"],
+    files: { "manifest.json": "a".repeat(64), "icon.svg": "0".repeat(64), "s.svg": "1".repeat(64) } }] }));
+  H.PLG.q = ""; H.PLG.scope = "all"; H.PLG.free = false; H.PLG.inst = false;
+  const dlg = H.plGallery({ list: evil });
+  const card = dlg.querySelector('[data-plg="g-html"]');
+  await until(() => card && card.querySelector(".pl-gicon").title, 5000);
+  const txt = card ? card.textContent : "";
+  ck("HTML in a plugin's name, description, author, tags, changelog and commands is shown as text", !!card && txt.includes("<b id=plgx2>bold</b>") && txt.includes("<img src=x") && txt.includes("<iframe id=plgx5") && txt.includes("<i id=plgx4>") && txt.includes("<a id=plgx3")
+    && ![1, 2, 3, 4, 5, 6, 7].some((n) => document.getElementById("plgx" + n)) && !window.plgPwn && !dlg.querySelector("script, iframe, i, u, s"), txt.slice(0, 200));
+  ck("no link but https in the gallery", ![...dlg.querySelectorAll("a")].some((a) => !/^https:/.test(a.href)), [...dlg.querySelectorAll("a")].map((a) => a.href).join() || "no links");
+  ck("an icon that doesn't match its hash isn't shown (Hive's puzzle icon instead)", !!card && !card.querySelector(".pl-gicon img") && !!card.querySelector(".pl-gicon .ui-ico"), card && card.querySelector(".pl-gicon").title);
+  await until(() => !card.querySelector(".pl-g-shot"), 3000);
+  ck("a screenshot that can't be checked isn't shown", !card.querySelector(".pl-g-shot"), "");
+  dlg.close(); dlg.remove();
+  // 7. the real gallery: the list's plugins, icons, what's new, search and filters, and the buttons' first step
+  const g = H.plGallery();
+  await until(() => g.querySelector('[data-plg="dice"] .pl-gicon img') && g.querySelector('[data-plg="pip-companion"] .pl-gicon img'), 8000);
+  const dc = g.querySelector('[data-plg="dice"]'), di = dc && dc.querySelector(".pl-gicon img");
+  await until(() => di && di.naturalWidth > 0, 3000);
+  ck("the gallery lists the plugin list's plugins with their checked icons", !!di && di.src.startsWith("blob:") && di.naturalWidth > 0 && [...g.querySelectorAll("img")].every((i) => i.src.startsWith("blob:")), di ? di.src : "no icon");
+  const careful = g.querySelector('[data-plg="pip-companion"] .pl-risk.r2');
+  ck("a card says what's new and marks careful permissions in words", !!dc && /What's new in 1\.1\.0/.test(dc.textContent) && !!careful && /careful/.test(careful.textContent), "");
+  const cards = () => [...g.querySelectorAll(".pl-g-card")].map((c) => c.dataset.plg).join();
+  const q = g.querySelector("#plgQ"), fr = g.querySelector("#plgFree"), sc = g.querySelector("#plgScope");
+  q.value = "/roll"; q.dispatchEvent(new Event("input"));
+  ck("search finds the plugin with /roll", cards() === "dice", cards());
+  q.value = "productivity"; q.dispatchEvent(new Event("input"));
+  ck("search looks at tags", cards() === "pip-companion", cards());
+  q.value = ""; q.dispatchEvent(new Event("input"));
+  fr.checked = true; fr.dispatchEvent(new Event("change"));
+  ck("No permissions hides plugins that ask for some", cards() === "" && !!g.querySelector(".pl-g-empty"), cards());
+  fr.checked = false; fr.dispatchEvent(new Event("change"));
+  sc.value = "server"; sc.dispatchEvent(new Event("change"));
+  ck("For servers keeps server plugins only", cards() === "dice", cards());
+  sc.value = "all"; sc.dispatchEvent(new Event("change"));
+  if (!H.plReg().list["pip-companion"]) { // "Turn on for me" goes through the usual review; Cancel installs nothing
+    const b = [...g.querySelectorAll('[data-plg="pip-companion"] button')].find((x) => x.textContent === "Turn on for me");
+    if (b) b.click();
+    await until(() => document.querySelector("dialog.pl-dlg[open]:not(.pl-gallery)"), 8000);
+    const rv = document.querySelector("dialog.pl-dlg[open]:not(.pl-gallery)");
+    ck("Turn on for me opens the permission review first", !!rv && /^Install/.test(rv.querySelector("h3").textContent) && !!rv.querySelector(".us-pill.bad"), rv ? rv.querySelector("h3").textContent : "no review");
+    if (rv) [...rv.querySelectorAll("button")].find((x) => x.textContent === "Cancel").click();
+    await wait(400);
+    ck("Cancel in the review installs nothing", !H.plReg().list["pip-companion"], "");
+  }
+  const T = window.hiveTest, s = T && T.S && T.S.servers.get(T.S.current);
+  const srvBtn = [...g.querySelectorAll('[data-plg="dice"] button')].find((x) => x.textContent === "Turn on for this server");
+  if (srvBtn && s && !H.splList(s).some((e) => e.id === "dice")) { // admins: what it may do here first; Cancel posts nothing
+    const n0 = s.g.audit.length;
+    srvBtn.click();
+    await until(() => document.querySelector("dialog.spl-review[open]"), 8000);
+    const rv = document.querySelector("dialog.spl-review[open]");
+    ck("Turn on for this server shows what it may do there first", !!rv && rv.querySelectorAll("input[type=checkbox]").length === d.permissions.length, rv ? rv.querySelector("h3").textContent : "no review");
+    if (rv) [...rv.querySelectorAll("button")].find((x) => x.textContent === "Cancel").click();
+    await wait(600);
+    ck("Cancel turns nothing on for the server", s.g.audit.length === n0 && !H.splList(s).some((e) => e.id === "dice"), "");
+  }
+  g.close(); g.remove();
+  Object.assign(H.PLG, keepF);
+  H.setSource(before.dev ? before.url : null);
 }
 
 // --- plugin commands, as user plugins (plugins/tests/cmd.js reports "C|what|json"): who may register, which names,
