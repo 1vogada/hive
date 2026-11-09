@@ -170,8 +170,8 @@ the behaviour; the code is the "issue mode" section of app.js (before "Hive rese
   chanExtraDesc, chOverview (+ `chOverviewIssues`), handleRowInner (msg.iss0, the two kinds), appendMessage (hide,
   no grouping for issues, pill, ◉ hover button), renderMessage, adoptLocal, renderLog, renderHeadExtras, messageMenu,
   SLASH (+ `only`, `bare`), slashCommand (now takes k), updateSlash, updatePreview, wrapComposer; style.css.
-- MCP: `issue: {status, archived}` in hive_read / hive_search / hive_wait_for_messages (`issueAt`, `issueEvent`,
-  `issueState`, PB.MANAGE_CHANNELS); 8 new offline tests (156 pass).
+- MCP: `issue: {status, archived}` in hive_read / hive_search / hive_wait_for_messages; 8 new offline tests. (The
+  light-replay version was replaced by `mcpprot`'s full one, see below.)
 - Demo-tested (alice owner, bob, carol; protected server, port 8781): toggle on/off/on, implicit open vs a message from
   before and a reply, author done (pill menu), author "doing" and others' statuses/archives sent directly (ignored), owner
   In progress (Issue status ▸), /issue wontfix as a reply, /done after opening a menu, Mark as issue (hover button),
@@ -256,6 +256,36 @@ injection". Everything is in [PLUGINS.md](PLUGINS.md) (API v1, permissions, thre
   `requestWindow` fails with "no window"), so the PiP window's own CSP, styles and confirm bar are untested; Firefox
   and Safari; touch dragging of the panel; a real system notification from a plugin; a real jsDelivr install.
 
+### 9 Nov, work PC: MCP server in protected servers, issue tools (branch `mcpprot`, merged with main, not pushed)
+
+The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring app.js; details in mcp/README.md
+("Protected servers", "Issue tracking").
+- Identity: an ECDH key pair (`identity.epriv`/`epub` in `~/.hive-mcp.json`, added to an existing identity on first
+  use), published as `ek` in its signed roster entry.
+- Governance: a port of app.js's replay (authorize/applyGov: roles, overrides, bans, kicks, timeouts, rekeys, protect/keys,
+  chan-keys, clears), channel rows gated as of their row id (gateEvent). Keys only from authorized key events (kid check,
+  prev chains); no candidate keys: a replay pass runs again when a key was learned and rows were held. Unsigned rows
+  don't count in owned servers.
+- Joining: `hive_add_server` takes `#i.` invites (open, signed join request in the lobby, waits for a grant; pending
+  joins in the config as `pendingJoins`, rechecked by `hive_list_servers`). Posts the roster entry right away.
+- Posting: `hive_post` / `hive_post2` with the current write token, retry after "key changed" like sendSealed; knocks when
+  a key change left it out. Kicked, banned, no Send/React, can't see the channel, > 2,000 chars without Send long
+  messages: refused with the reason (no more fake success; before, posts to a protected server were direct inserts the
+  database refuses).
+- Issue state: one implementation for hive_read's `issue` field and the tools `hive_issues`, `hive_issue_set`,
+  `hive_issue_archive`, judged like app.js's issueRow / issueOf with the full replay (replaces main's light `issueAt` /
+  PB version). The tools check the app's rules for Claude first (author / Manage messages / triage) and refuse with the reason.
+- `hive_read`/`hive_search`/`hive_wait_for_messages` are annotated not read-only (view-once seen rows).
+- `tools/claude-channel.mjs`: servers in the MCP config go through the MCP code (posting/reacting in protected servers,
+  owned-server rules, channel timers); `react` command; expired disappearing messages hidden; a clear error for a
+  protected server that isn't in the MCP config.
+- Tests: `node mcp/test.mjs --offline` 213/213 (section 2c; issue statuses cross-checked against app.js's own
+  issueRow / issueOf on the same rows). The real-database part only reads.
+- **"Connection closed" on the work PC:** `~/.claude.json` → `mcpServers.hive.args` is `C:Claude 2hivemcphive-mcp.mjs`
+  (the backslashes were eaten when it was registered from Git Bash), so node exits with MODULE_NOT_FOUND. Fix (Ivo):
+  `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
+  Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
@@ -270,19 +300,8 @@ injection". Everything is in [PLUGINS.md](PLUGINS.md) (API v1, permissions, thre
 
 ## 5. Next / still open (in order)
 
-1. **MCP server and `tools/claude-channel.mjs` in protected servers.** Every new server is protected, so Claude can
-   only read, and only partly. Nothing for this is on any pushed branch (the home PC didn't start it). What the MCP
-   server lacks today (`mcp/hive-mcp.mjs` only derives the secret's ids and key K_0):
-   - no ECDH key in its `member`/`profile` roster event, so nobody can wrap a server key to it, and no reading of
-     `keys`/`protect` events (`pid`, wraps, `prev` chain, `kid` check). It can't open rows sealed with K_e (iv
-     `e<n>:`): everything after the first kick, ban or "Reset server key", and private channels with their own key;
-   - posting: `hive_send`/`hive_react`/`hive_edit`/`hive_delete` (and view-once `seen` rows) insert directly under the
-     secret's server id. Every app drops those rows after the protect event, yet the tool reports success. Needs the
-     write token from K_e and `rpc/hive_post` (`hive_post2` for rows with `expires_at`), retry after a refused post;
-   - `hive_add_server` takes only `#<secret>` links, not protected invite links `#i.<…>`: no knock/lobby join flow
-     (`{k:"join", inv, ek, name}`);
-   - claude-channel: `read`/`watch` show protected plain-channel rows unverified (no ✓); `send` has no write token,
-     so it can't post into a protected server's Claude channel.
+1. ~~MCP server and `tools/claude-channel.mjs` in protected servers.~~ Built on `mcpprot` (9 Nov, above); merge,
+   then on the work PC re-register the MCP server (see the "Connection closed" note) and add servers with invites.
 2. **Admin tools**: admin-only DB functions (delete or lock an account, sign out its sessions, list accounts) gated
    by an admin token whose hash is in the DB, plus an admin page. And a user-facing **Change username**: the username
    salts the password and recovery-code keys, so a rename must re-derive both in the browser (like a password change,
@@ -310,10 +329,8 @@ injection". Everything is in [PLUGINS.md](PLUGINS.md) (API v1, permissions, thre
 - Seen heads: keyboard-only use, a very long log. DM bubbles: group pictures; never checked by eye (pane too small).
 
 **Known limits and small loose ends:**
-- `hive_read` keeps `readOnlyHint: true` although it writes `seen` rows in view-once servers. `VO.sql`/`DIS.sql`/
-  `CLR.sql = false` stick for the session once a function is missing.
+- `VO.sql`/`DIS.sql`/`CLR.sql = false` stick for the session once a function is missing.
 - Unread counts don't go down when an unread message disappears; OS notifications already shown stay.
-- `tools/claude-channel.mjs read/watch` don't know `exp` (the MCP server does).
 - Storage files of disappearing, cleared or deleted messages stay in the bucket (documented).
 - On a phone the channel name in the header is squeezed; the ⏱ takes a little more.
 - Background dim has a readability floor; own background pictures appear just after first paint; a duplicated guest

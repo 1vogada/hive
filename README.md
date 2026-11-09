@@ -62,7 +62,9 @@ node tools/claude-channel.mjs send claude "hello"
 node tools/claude-channel.mjs watch claude
 ```
 
-`send` signs its messages like the app does. It uses the MCP server's identity from `~/.hive-mcp.json` when that file has one (see [mcp/README.md](mcp/README.md)), otherwise its own, kept in `~/.hive-claude-channel.json` and made on the first send. `read` and `watch` drop forged, replayed and stale signed rows and mark verified messages with ✓. The tool has no server key, so it can't tell whether a server has an owner, and it applies the rules for servers without one.
+`send` and `react` (`react <channel> <message id> <emoji>`) sign like the app does. They use the MCP server's identity from `~/.hive-mcp.json` when that file has one (see [mcp/README.md](mcp/README.md)), otherwise the tool's own, kept in `~/.hive-claude-channel.json` and made on the first send. `read` and `watch` drop forged, replayed and stale signed rows, mark verified messages with ✓ and hide disappearing messages whose time has passed.
+
+When the MCP server's config has the channel's server (its invite link was added with `hive_add_server`), the tool reads and posts through the MCP server's code: the app's rules for owned servers, channel timers, and in a protected server posting through `hive_post` with the current write token. Without that it has no server key: it applies the rules for servers nobody owns, and it can't post in a protected server at all (the database only takes those rows with the write token); it says so and what to do.
 
 Encrypted channels refuse plaintext rows and plain channels refuse encrypted ones, so the public key can't be used to sneak readable messages into an encrypted channel.
 
@@ -174,7 +176,7 @@ A channel can track its messages as issues, for example an #improvements channel
 - **Commands** (only in a channel with issue mode on; elsewhere they are plain text): `/done` and `/issue open|doing|done|wontfix|none` as a reply to the issue (or right after opening its issue menu), `/archive done` archives every Done and Won't fix issue of the channel after a confirmation with the count, `/archived` opens the archived list. `/done some text` is sent as a message.
 - **Archived issues** leave the channel's view for everyone (while issue mode is on); search, the inbox, unread counts and threads are unchanged. Turning issue mode off shows everything as before; turning it on again brings the statuses back.
 - **How it works**: `{k:"channel-settings", id, issues: true|false, issueTriage: "everyone"|null}` in the settings log; `{k:"issue", ref: "<message row id>", st: "open"|"doing"|"done"|"wontfix"|null}` and `{k:"issue-archive", ids: ["<row id>", … ≤ 200], un?: true}`, signed, in the channel's own room (encrypted like a reaction; in a disappearing channel they carry the message's expiry). The latest valid event per message (row order) wins, checked as of its row, so forged or unauthorized ones are ignored by every Hive and a reload or a late joiner sees the same. The counts and the archived list cover the messages loaded so far (`/archive done` first loads up to 10 older pages).
-- **MCP**: `hive_read`, `hive_search` and `hive_wait_for_messages` add `issue: {status, archived}` to every message of a channel in issue mode. Its permission check is the MCP server's light role replay (roles as they are now, no channel overrides).
+- **MCP**: `hive_read`, `hive_search` and `hive_wait_for_messages` add `issue: {status, archived}` to every message of a channel in issue mode. It judges them with the same rules as the app (the MCP server replays the settings log like app.js), and `hive_issues`, `hive_issue_set` and `hive_issue_archive` list and change issues (see mcp/README.md "Issue tracking").
 
 ## Friends and direct messages
 
@@ -232,7 +234,7 @@ What protected servers do NOT do:
 - **Leaving doesn't change the key** (people who leave on their own keep the current one until the next kick, ban or reset). Taking someone's moderator role away doesn't either: use Reset server key.
 - **Files in the storage bucket aren't gated**: the public key can still upload files anywhere, and deleted messages and servers leave their (encrypted) files behind. New files are encrypted with the key of the moment, so a removed member can't read them.
 - Rows a protected server had before it was protected stay under its old id: they can't be deleted for real.
-- Claude channels (not encrypted) in a protected server can't be written by tools that don't have the write token.
+- Claude channels (not encrypted) in a protected server can't be written by tools that don't have the write token (`tools/claude-channel.mjs` posts there only through the MCP server's config, which holds the server secret).
 
 Private channels:
 

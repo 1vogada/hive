@@ -14,6 +14,9 @@
 //    tools/claude-channel.mjs pointed at the same fake.
 // 2b. Hive reset: hive_reset_info on the fake (missing, epoch 0, then resets 1 and 2) -> the MCP server drops
 //    its configured servers once, keeps its identity, says so once in hive_list_servers; claude-channel too.
+// 2c. Protected servers: made by app.js code against a fake setup-servers.sql; the MCP joins with an invite
+//    (lobby, grant), reads every key version, posts through hive_post, survives forged key events, is kicked,
+//    let in again, knocks after a missed key change; private channels, issue tools, claude-channel.
 // 3. Real endpoint, read-only: a freshly generated secret (a server nobody has used) -> no rows, no writes.
 
 import { spawn, execFile } from "node:child_process";
@@ -50,7 +53,7 @@ function loadAppFunctions() {
     // the app keeps its identity in localStorage; here it lives in memory only
     "const store = { json: (k, d = null) => d, get: () => null, set() {}, del() {} };",
     // encryptFile / decryptFile know protected servers' key versions and private channels' keys; the test servers are legacy ones (version 0)
-    "const gated = () => false, curEpoch = () => 0, epochKey = async (s) => s.key, layerOf = (iv) => ({ L: 0, iv: String(iv || '') }), chanLayer = () => null, ckKey = async () => null, ckVerKey = async () => null;",
+    "const gated = () => false, curEpoch = () => 0, epochKey = async (s) => s.key, chanLayer = () => null, ckKey = async () => null, ckVerKey = async () => null;",
     between("function b64u(bytes)", "const rand ="),
     between("const rand =", "// ?demo="),
     between("function clean(s, max)", "function channelSlug"),
@@ -60,7 +63,16 @@ function loadAppFunctions() {
     between("// ---------- identity and signatures", "// ---------- transport"),
     between("function cleanFiles(list, plain, serverId)", "const fileCache"),
     between("const VOICE_MAX = 300", "function voiceFile(s, f)"), // voice messages: cleanVoice / voiceKeep (cleanFiles' hook)
-    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA };",
+    // protected servers: key layers, write tokens, key wraps, invites and lobbies, key commitments
+    between("const skidOf = ", "// a key from an authorized key event"),
+    between("async function writeToken(s, e)", "function layerOf(iv)"),
+    between("function layerOf(iv)", "// seal obj for a row"),
+    between("// --- wrapping keys to people", "// What a key event gives me."),
+    between("async function inviteKeys(raw)", "const inviteLink ="),
+    between("function inviteFrom(text)", "// exp: seconds"),
+    between("const kidOf = ", "async function ckKey("),
+    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA,"
+      + " sha256hex, hkdfHex, aesKey, skidOf, kidOf, writeToken, layerOf, makeWraps, unwrapFrom, inviteKeys, lobbyKeys, inviteFrom };",
   ].join("\n");
   return new Function(body)();
 }
@@ -187,7 +199,7 @@ const KEY = "test-publishable-key";
 // skew: the fake database's clock runs 25 minutes ahead of this machine (in created_at and the Date
 // header), so signed events only land inside the app's 10-minute window when the clock correction works
 const SKEW = 25 * 60e3;
-const db = { reset: null, rows: [], files: new Map(), inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW, expiresCol: true };
+const db = { reset: null, rows: [], files: new Map(), inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW, expiresCol: true, servers: {}, invites: {}, rpcs: [], noPost2: false };
 function stamp() {
   db.lastMs = Math.max(Date.now() + db.skew, db.lastMs + 1);
   return isoAt(db.lastMs);
@@ -198,6 +210,58 @@ function addRow({ server, room, iv, ct }) {
   return row;
 }
 function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
+// setup-servers.sql (+ setup-disappearing.sql's hive_post2), the same checks and messages as demoServerRpc in app.js
+const sha = (t) => createHash("sha256").update(String(t ?? "")).digest("hex");
+class DbError extends Error { constructor(msg, hint, code = "P0001") { super(msg); this.hint = hint; this.code = code; } }
+function fakeRpc(fn, a) {
+  const raise = (msg, hint) => { throw new DbError(msg, hint); };
+  const srv = (id) => { const v = db.servers[id]; if (!v) raise("This server isn't protected (or doesn't exist)."); if (v.deleted) raise("This server was deleted by its owner."); return v; };
+  const now = Date.now() + db.skew;
+  switch (fn) {
+    case "hive_server_info": { const v = db.servers[a.p_server]; return v ? { registered: true, epoch: v.epoch, deleted: !!v.deleted } : { registered: false }; }
+    case "hive_server_register": {
+      const id = sha(a.p_proof);
+      if (db.servers[id]) raise("This server is already protected.");
+      db.servers[id] = { epoch: a.p_epoch, write_hash: a.p_write_hash, manage_hash: a.p_manage_hash, owner_hash: a.p_owner_hash, knock_room: a.p_knock_room, knock_hash: a.p_knock_hash };
+      return { id, epoch: a.p_epoch };
+    }
+    case "hive_post2":
+      if (db.noPost2) throw new DbError("Could not find the function public.hive_post2", "", "PGRST202");
+      if (!(Date.parse(a.p_expires_at) > now && Date.parse(a.p_expires_at) <= now + 30 * 86400e3 + 300e3)) raise("A disappearing message must expire in the future and at most 30 days from now.", "hive-expiry");
+      // falls through
+    case "hive_post": {
+      const v = srv(a.p_server), h = sha(a.p_token);
+      const ok = h === v.write_hash || (a.p_room === v.knock_room && h === v.knock_hash)
+        || Object.values(db.invites).some((i) => i.server === a.p_server && i.lobby_room === a.p_room && i.lobby_hash === h && !i.revoked);
+      if (!ok) raise("The server key changed, or you are no longer in this server.", "hive-stale");
+      if (!(a.p_iv.length >= 8 && a.p_iv.length <= 32) || !(a.p_ct.length >= 1 && a.p_ct.length <= 12000)) raise("check constraint");
+      const row = addRow({ server: a.p_server, room: a.p_room, iv: a.p_iv, ct: a.p_ct });
+      if (fn === "hive_post2") row.expires_at = a.p_expires_at;
+      return row;
+    }
+    case "hive_server_rotate": {
+      const v = srv(a.p_server);
+      if (![v.manage_hash, v.owner_hash].includes(sha(a.p_auth))) raise("You don't have the moderator key of this server.");
+      if (a.p_epoch !== v.epoch + 1) raise("Someone else changed the server key just now. Please try again.", "hive-epoch");
+      Object.assign(v, { epoch: a.p_epoch, write_hash: a.p_write_hash, manage_hash: a.p_manage_hash });
+      return { epoch: a.p_epoch };
+    }
+    case "hive_invite_create": {
+      const v = srv(a.p_server);
+      if (sha(a.p_token) !== v.write_hash) raise("The server key changed, or you are no longer in this server.", "hive-stale");
+      db.invites[a.p_id] = { server: a.p_server, blob_iv: a.p_iv, blob_ct: a.p_ct, lobby_room: a.p_lobby_room, lobby_hash: a.p_lobby_hash, revoked: false, uses: 0 };
+      return { id: a.p_id };
+    }
+    case "hive_invite_open": {
+      const i = db.invites[sha(a.p_token)];
+      if (!i) raise("This invite link doesn't work. It may be mistyped, or it was deleted with its server.");
+      if (i.revoked) raise("This invite was revoked.");
+      i.uses++;
+      return { server: i.server, iv: i.blob_iv, ct: i.blob_ct };
+    }
+  }
+  throw new DbError("Could not find the function public." + fn, "", "PGRST202");
+}
 const mock = createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
   const send = (code, body, type = "application/json") => { res.writeHead(code, { "Content-Type": type, Date: new Date(Date.now() + db.skew).toUTCString() }); res.end(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body)); };
@@ -208,6 +272,21 @@ const mock = createServer(async (req, res) => {
   // setup-reset.sql's function; db.reset = null plays a database without it (PostgREST's 404)
   if (u.pathname === "/rest/v1/rpc/hive_reset_info" && req.method === "POST" && req.headers.apikey === KEY)
     return db.reset ? send(200, db.reset) : send(404, { code: "PGRST202", message: "Could not find the function public.hive_reset_info without parameters in the schema cache" });
+  if (u.pathname.startsWith("/rest/v1/rpc/") && req.method === "POST" && req.headers.apikey === KEY) {
+    let raw = "";
+    for await (const c of req) raw += c;
+    const fn = u.pathname.slice("/rest/v1/rpc/".length), args = JSON.parse(raw || "{}");
+    try {
+      const out = fakeRpc(fn, args);
+      db.rpcs.push({ fn, args });
+      if (fn === "hive_post" || fn === "hive_post2") { // the MCP's posts through the gate, kept like its direct inserts
+        const ins = { server: out.server, room: out.room, iv: out.iv, ct: out.ct, ...(out.expires_at ? { expires_at: out.expires_at } : {}), via: fn };
+        db.inserts.push(ins); db.insertRows.push(out);
+        return send(200, { id: out.id, created_at: out.created_at });
+      }
+      return send(200, out);
+    } catch (e) { return send(e.code === "PGRST202" ? 404 : 400, { code: e.code, message: e.message, hint: e.hint || null }); }
+  }
   if (u.pathname !== "/rest/v1/messages") return send(404, { message: "no route" });
   if (req.headers.apikey !== KEY) return send(401, { message: "bad key" });
   if (req.method === "POST") {
@@ -220,6 +299,8 @@ const mock = createServer(async (req, res) => {
       const x = Date.parse(b.expires_at), now = Date.now() + db.skew;
       if (!(x > now && x <= now + 30 * 86400e3 + 300e3)) return send(400, { code: "P0001", message: "A disappearing message must expire in the future and at most 30 days from now.", hint: "hive-expiry" });
     }
+    // setup-servers.sql's insert policy: a protected server's rows only through hive_post
+    if (db.servers[b.server]) return send(401, { code: "42501", message: "new row violates row-level security policy for table \"messages\"" });
     // same checks as setup.sql
     if (!/^[0-9a-f]{64}$/.test(b.server) || !/^[0-9a-f]{64}$/.test(b.room) || !(b.iv.length >= 8 && b.iv.length <= 32) || !(b.ct.length >= 1 && b.ct.length <= 12000) || Object.keys(b).filter((k) => k !== "expires_at").sort().join() !== "ct,iv,room,server")
       return send(400, { message: "check constraint" });
@@ -234,7 +315,7 @@ const mock = createServer(async (req, res) => {
   for (const [k, v] of u.searchParams) {
     if (["select", "order", "limit"].includes(k)) continue;
     const [op, ...rest] = v.split("."); const val = rest.join(".");
-    const f = { eq: (x) => String(x) === val, gt: (x) => String(x) > val, gte: (x) => String(x) >= val, lt: (x) => String(x) < val, lte: (x) => String(x) <= val }[op];
+    const f = { eq: (x) => String(x) === val, gt: (x) => String(x) > val, gte: (x) => String(x) >= val, lt: (x) => String(x) < val, lte: (x) => String(x) <= val, in: (x) => val.replace(/^\(|\)$/g, "").split(",").includes(String(x)) }[op];
     if (!f) return send(400, { message: "op " + op });
     list = list.filter((r) => f(r[k]));
   }
@@ -347,7 +428,7 @@ try {
   const tl = await mcp.rpc("tools/list", {});
   const names = tl.result.tools.map((t) => t.name);
   console.log("       tools: " + names.join(", "));
-  check("tools/list has 11 tools with object schemas + descriptions", names.length === 11 && tl.result.tools.every((t) => t.inputSchema?.type === "object" && t.description.length > 40));
+  check("tools/list has 14 tools with object schemas + descriptions", names.length === 14 && tl.result.tools.every((t) => t.inputSchema?.type === "object" && t.description.length > 40));
 
   let r = await mcp.call("hive_list_servers");
   check("hive_list_servers", r.data?.servers?.[0]?.name === "Test Hive" && r.data.servers[0].channels.join() === "#claude,#general" && /entries 2/.test(r.data.warning || ""), r.text);
@@ -366,6 +447,7 @@ try {
   check("hive_read: reactions + attachments", msgs[0].reactions?.[0]?.emoji === "🔥" && msgs[0].reactions[0].by[0] === "Ivo" && msgs[1].attachments?.length === 2 && msgs[1].attachments[0].name === "shot.png", r.text);
 
   const before = db.inserts.length;
+  let n0x = 0;
   r = await mcp.call("hive_send", { server: D.id.slice(0, 10), channel: "general", text: "Hi Ivo, yes I can. **bold** 🐝", reply_to: String(hello.id) });
   check("hive_send ok", r.data?.sent === true && !r.isError, r.text);
   const sentId = r.data?.id;
@@ -466,19 +548,12 @@ try {
   check("unknown channel -> isError listing channels", r.isError === true && /#general/.test(r.text), r.text);
   r = await mcp.call("hive_send", { channel: "general", text: "x".repeat(10001) });
   check("too-long text -> isError", r.isError === true, r.text);
-  // long messages: a 9,000-character text is compressed to fit one row; the app reads it back intact,
-  // signature and all; in a plain channel only the text is compressed ({z}, after signing)
+  // long messages: in a server nobody owns nobody has Send long messages, so every app cuts at 2,000:
+  // refused instead of a fake success (the compressed rows are tested in the owned server below)
   const longText = Array.from({ length: 900 }, (_, i) => `line ${i} ✓ ` + "abcdefghij".slice(i % 10)).join("\n").slice(0, 9000);
+  n0x = db.inserts.length;
   r = await mcp.call("hive_send", { channel: "general", text: longText });
-  let lins = lastInsert(), lbody = await openInsert(lins);
-  check("hive_send 9,000 characters: compressed row the app opens", !r.isError && lins.ct.length <= 12000 && lbody.t === longText && (await app.verifyRow(verState(D.id), db.insertRows.at(-1), lbody)).ok === true, r.text);
-  r = await mcp.call("hive_read", { channel: "general", limit: 5 });
-  check("hive_read gives the long message back in full", r.data?.messages?.some((m) => m.text === longText), r.text?.slice(0, 300));
-  const plainLong = '"quoted" \\path\\\n'.repeat(700).slice(0, 9500);
-  r = await mcp.call("hive_send", { channel: "claude", text: plainLong });
-  lins = lastInsert(); lbody = JSON.parse(lins.ct);
-  const unz = await app.plainUnzip({ ...lbody });
-  check("plain channel: long text as {z}, ch visible, the app inflates and verifies it", !r.isError && typeof lbody.t === "object" && lbody.ch === "claude" && unz.t === plainLong && (await app.verifyRow(verState(D.id), db.insertRows.at(-1), unz)).ok === true, r.text);
+  check("legacy server: 9,000 characters refused (no Send long messages), nothing written", r.isError === true && /Send long messages/.test(r.text) && db.inserts.length === n0x, r.text);
   r = await mcp.call("hive_send", { channel: "general", text: "hi", reply_to: "99999999" });
   check("reply_to unknown id -> isError", r.isError === true, r.text);
   r = await mcp.call("hive_nope", {});
@@ -547,14 +622,13 @@ try {
   r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
   msgs = r.data?.messages || [];
   const am = msgs.find((m) => m.id === String(a.id)), om = msgs.find((m) => m.id === String(oldApp.id)), cm = msgs.find((m) => m.id === String(oldClaude.id));
-  check("owned hive_read: 3 messages; tampered, replayed and stale ones dropped", r.data?.owned === true && msgs.length === 3 && !/TAMPERED|STALE|original/.test(r.text) && msgs.filter((m) => /signed hello/.test(m.text)).length === 1, r.text);
+  check("owned hive_read: 1 message; tampered, replayed, stale and unsigned ones dropped", r.data?.owned === true && msgs.length === 1 && !om && !cm && !/TAMPERED|STALE|original/.test(r.text) && msgs.filter((m) => /signed hello/.test(m.text)).length === 1, r.text);
   check("owned hive_read: signed message verified, signed edit applied, forged edits/deletes ignored", am?.verified === true && am.author_id === ivoUid && am.text === "signed hello (edited)" && am.edited === true, am);
   check("owned hive_read: unsigned reaction ignored, signed one kept", am?.reactions?.length === 1 && am.reactions[0].emoji === "👀", am);
-  check("owned hive_read: unsigned message shown as unverified, its unsigned delete ignored", om?.verified === false && /old app/.test(om.unverified || ""), om);
-  check("owned hive_read: my old unsigned message isn't mine anymore", cm && !cm.mine && cm.verified === false, cm);
+
   let n1 = db.inserts.length;
   r = await mcp.call("hive_edit", { server: "Owned Hive", channel: "lobby", message_id: String(oldClaude.id), text: "x" });
-  check("owned: editing a pre-signing message is refused (nothing written)", r.isError === true && /before this MCP server signed/.test(r.text) && db.inserts.length === n1, r.text);
+  check("owned: editing an unsigned (pre-signing) message is refused (nothing written)", r.isError === true && /isn't signed/.test(r.text) && db.inserts.length === n1, r.text);
 
   const ov = verState(O.id);
   n1 = db.inserts.length;
@@ -577,8 +651,31 @@ try {
   check("owned hive_read after: my message mine + verified + edited, my reaction counted", me2?.mine === true && me2.verified === true && me2.text === "hello owned hive (edited)" && me2.reply_to?.author === "Ivo" && a2?.reactions?.some((x) => x.emoji === "🐝" && x.mine), r.text);
   r = await mcp.call("hive_delete", { server: "Owned Hive", channel: "lobby", message_id: oSent });
   r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
-  check("owned delete applies", !r.data?.messages?.some((m) => m.id === oSent) && r.data?.messages?.length === 3, r.text);
+  check("owned delete applies", !r.data?.messages?.some((m) => m.id === oSent) && r.data?.messages?.length === 1, r.text);
   check("one roster entry per server", db.inserts.filter((x) => x.room === O.metaRoom).length === 1);
+
+  // permissions now count: Mallory (no Manage roles) can't give herself Send long messages; then the owner
+  // gives the MCP's identity a role with it, and long messages go out compressed (rows the app opens)
+  await ometa({ k: "role", rid: "longRole01", name: "long", perms: 1 << 17 });
+  await ometa({ k: "member-roles", uid: mallory.uid, roles: ["longRole01"] }, { who: mallory });
+  await new Promise((ok) => setTimeout(ok, 2100));
+  n1 = db.inserts.length;
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: longText });
+  check("owned: 9,000 characters refused before the owner gives Send long messages", r.isError === true && db.inserts.length === n1, r.text);
+  await ometa({ k: "member-roles", uid: ME, roles: ["longRole01"] });
+  await new Promise((ok) => setTimeout(ok, 2100));
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "lobby", text: longText });
+  let lins = lastInsert(), lbody = await openInsert(lins);
+  check("hive_send 9,000 characters with Send long messages: compressed row the app opens", !r.isError && lins.ct.length <= 12000 && lbody.t === longText && (await app.verifyRow(verState(O.id), db.insertRows.at(-1), lbody)).ok === true, r.text);
+  const longId = r.data?.id;
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 5 });
+  check("hive_read gives the long message back in full", r.data?.messages?.some((m) => m.text === longText), r.text?.slice(0, 300));
+  await mcp.call("hive_delete", { server: "Owned Hive", channel: "lobby", message_id: longId });
+  const plainLong = '"quoted" \\path\\\n'.repeat(700).slice(0, 9500);
+  r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: plainLong });
+  lins = lastInsert(); lbody = JSON.parse(lins.ct);
+  const unz = await app.plainUnzip({ ...lbody });
+  check("plain channel: long text as {z}, ch visible, the app inflates and verifies it", !r.isError && typeof lbody.t === "object" && lbody.ch === "bots" && unz.t === plainLong && (await app.verifyRow(verState(O.id), db.insertRows.at(-1), unz)).ok === true, r.text);
 
   // ---- disappearing messages: exp in the signed payload, the channel timer, expires_at ----
   const DB_NOW = () => Date.now() + db.skew;
@@ -625,15 +722,12 @@ try {
   check("hive_wait_for_messages skips expired messages", r.data?.messages?.length === 1 && r.data.messages[0].text === "fresh one" && !!r.data.messages[0].disappears_at, r.text);
   // ---- view-once mode: the setting, seen rows, gone once seen, reading counts as seeing ----
   const backdate = (row, ms) => { row.created_at = isoAt(Date.parse(row.created_at) - ms); }; // "that was a while ago"
-  await meta({ k: "server-setting", key: "viewonce", value: "on", grace: 10, max: 86400 }); // unsigned, in the legacy server: ignored
-  const legacyVo = await post(genRoom, { k: "msg", t: "legacy server, no view-once", n: "Ivo", s: IVO });
   await ometa({ k: "server-setting", key: "viewonce", value: "on", grace: 10, max: 86400 });
+  await ometa({ k: "server-setting", key: "viewonce", value: "off" }, { who: mallory }); // no Manage server: ignored
   const voA = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "VO first", exp: DB_NOW() + 86400e3 }));
-  const voOld = await seal(lobby, { k: "msg", t: "VO from an old app", n: "Old", s: "oldSender01" }); // no exp: created_at + max (and the channel timer)
+  const voOld = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "VO from an old app" })); // no exp: created_at + max (and the channel timer)
   await new Promise((ok) => setTimeout(ok, 2100));
   n1 = db.inserts.length;
-  r = await mcp.call("hive_read", { server: "Test Hive", channel: "general" });
-  check("view-once: an unsigned setting is ignored (no view_once, no seen row)", !r.isError && !r.data?.messages?.find((m) => m.id === String(legacyVo.id))?.view_once && db.inserts.length === n1, r.text);
   r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby" });
   const va = r.data?.messages?.find((m) => m.id === String(voA.id)), vOld = r.data?.messages?.find((m) => m.id === String(voOld.id));
   const seenIns = db.inserts.slice(n1), seenRow = db.insertRows[n1], seenBody = seenIns.length === 1 ? await openInsert(seenIns[0]) : null;
@@ -844,15 +938,405 @@ try {
   check("protocol test crashed", false, e.stack);
 } finally {
   await mcp.stop();
-  mock.close();
 }
+
+// ---------- 2c. protected servers ----------
+// The app's side is made with app.js's own functions (deriveServer, signEvent, seal, makeWraps, writeToken,
+// skidOf, kidOf, inviteKeys, lobbyKeys, layerOf), following createServer / rotateKey / createInvite /
+// grantJoin / ckRotate step by step; the fake database plays setup-servers.sql (hive_post's write gate).
+section("2c. protected servers: invite join, keys, rotation, kick, knock, private channels, issues, claude-channel");
+{
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const META_WAIT = 2100; // the MCP re-reads the settings log at most every 2 s
+  const DB_NOW = () => Date.now() + db.skew;
+  const person = async (name) => { const A = loadAppFunctions(); await A.loadIdentity(); A.CLOCK.off = SKEW; return { A, name, uid: A.ID.uid, ek: A.ID.ek, lme: ("lme" + name + "xxxxxxxx").slice(0, 12) }; };
+  const ivo = await person("Ivo"), bob = await person("Bob"), carol = await person("Carol");
+  const A = ivo.A, rb = (n = 32) => A.b64u(crypto.getRandomValues(new Uint8Array(n)));
+  // createServer(name, true): registered at version 0, genesis + protect (the owner's manage/owner tokens)
+  const sim = { secret: rb(), K: {}, M: {}, O: rb(), epoch: 0, CK: new Map() };
+  Object.assign(sim, await A.deriveServer(sim.secret));
+  sim.M[0] = rb();
+  sim.keyOf = async (e) => (e === 0 ? sim.key : A.aesKey(A.unb64u(sim.K[e])));
+  sim.wt = (e) => A.writeToken({ wt0: sim.wt0, wtc: new Map(), ks: { k: sim.K } }, e);
+  fakeRpc("hive_server_register", { p_proof: sim.proof, p_epoch: 0, p_write_hash: sha(sim.wt0), p_manage_hash: sha(sim.M[0]), p_owner_hash: sha(sim.O), p_knock_room: sim.knockRoom, p_knock_hash: sha(sim.knockToken) });
+  const ckByRoom = new Map(); // room -> channel id (private channels)
+  const sealFor = async (room, obj, layer = null) => { // sealRow
+    if (layer === "plain") return { iv: "plaintext", ct: JSON.stringify(obj) };
+    if (layer === "x") { const r = await A.seal(sim.kx, room, obj); return { iv: "x:" + r.iv, ct: r.ct }; }
+    if (layer && layer.c) { const ck = sim.CK.get(layer.c).at(-1), r = await A.seal(await A.aesKey(A.unb64u(ck.k)), room, obj); return { iv: "c" + ck.v + ":" + r.iv, ct: r.ct }; }
+    if (layer && layer.key) { const r = await A.seal(layer.key, room, obj); return { iv: "e" + layer.e + ":" + r.iv, ct: r.ct }; }
+    const e = layer && Number.isInteger(layer.e) ? layer.e : sim.epoch, r = await A.seal(await sim.keyOf(e), room, obj);
+    return { iv: (e ? "e" + e + ":" : "") + r.iv, ct: r.ct };
+  };
+  const gatePost = async (room, sealed, token = null) => fakeRpc("hive_post", { p_server: sim.pid, p_room: room, p_iv: sealed.iv, p_ct: sealed.ct, p_token: token || await sim.wt(sim.epoch) });
+  const say = async (who, room, body, layer = null, opts = {}) => {
+    const signed = opts.unsigned ? { ...body, n: who.name, s: who.uid } : await who.A.signEvent({ id: sim.id, lme: who.lme }, room, { ...body, n: who.name });
+    const sealed = await sealFor(room, signed, layer);
+    return opts.direct ? addRow({ server: opts.direct, room, ...sealed }) : gatePost(room, sealed, opts.token);
+  };
+  const gov = (who, obj, layer = null, opts = {}) => say(who, sim.metaRoom, { ...obj, by: who.lme }, layer ?? (obj.k === "keys" || obj.k === "protect" ? "x" : null), opts);
+  const keyEv = async (who, first, e, list, opts = {}) => { const { epk, w } = await who.A.makeWraps(sim.pid, list); return gov(who, { ...first, e, epk, w }, "x", opts); };
+  const rotate = async (who, members) => { // rotateKey: the database first, then a wrap for everyone who stays
+    const cur = sim.epoch, e = cur + 1, K = rb(), M = rb(), kid = await A.skidOf(K);
+    sim.K[e] = K; sim.M[e] = M;
+    fakeRpc("hive_server_rotate", { p_server: sim.pid, p_auth: sim.M[cur], p_epoch: e, p_write_hash: sha(await sim.wt(e)), p_manage_hash: sha(M) });
+    sim.epoch = e;
+    const prev = e >= 2 ? await A.seal(await sim.keyOf(e), "hive/prev|" + sim.id + "|" + e, { k: sim.K[cur] }) : null;
+    await keyEv(who, { k: "keys", rot: true, kid, ...(prev ? { prev } : {}) }, e, members.map((m) => ({ u: m.uid, ek: m.ek, x: { e, k: K } })));
+  };
+  const chanKey = async (chId, members) => { // ckRotate: a private channel's own key, version v
+    const k = rb(), list = sim.CK.get(chId) || [], v = list.length + 1, kid = await A.kidOf(k);
+    list.push({ v, kid, k }); sim.CK.set(chId, list);
+    const { epk, w } = await ivo.A.makeWraps(sim.pid + "|ch|" + chId, members.map((m) => ({ u: m.uid, ek: m.ek, x: { v, k } })));
+    await gov(ivo, { k: "chan-keys", id: chId, cv: v, kid, epk, w, rot: true });
+  };
+  const invite = async (who) => { // createInvite
+    const I = crypto.getRandomValues(new Uint8Array(32)), G = crypto.getRandomValues(new Uint8Array(32));
+    const ik = await A.inviteKeys(I), lob = await A.lobbyKeys(G);
+    const blob = await A.seal(ik.key, "hive/invite/" + ik.id, { v: 1, pid: sim.pid, g: A.b64u(G), n: "Prot Hive", o: ivo.uid });
+    fakeRpc("hive_invite_create", { p_server: sim.pid, p_token: await sim.wt(sim.epoch), p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: sha(lob.token), p_revoke_hash: sha(ik.revoke), p_expires_in: null, p_max_uses: null });
+    await gov(who, { k: "invite", id: ik.id, i: A.b64u(I), g: A.b64u(G), exp: null, max: null });
+    return { link: "https://1vogada.github.io/hive/#i." + A.b64u(I), id: ik.id, lob };
+  };
+  const answered = new Set();
+  const letIn = async (who, inv, ms = 10000) => { // a member's app answers the join request (lobbyRow + grantJoin)
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      for (const row of db.rows.filter((x) => x.room === inv.lob.room && x.server === sim.pid && !answered.has(x.id))) {
+        let p;
+        try { p = await who.A.unseal(inv.lob.key, row.room, row.iv, row.ct); } catch { continue; }
+        if (!p || p.k !== "join" || p.inv !== inv.id || !/^[A-Za-z0-9_-]{87}$/.test(p.ek || "")) continue;
+        const v = await who.A.verifyEvent({ id: sim.pid, verCache: new Map(), nonces: new Map() }, row, p);
+        if (!v.ok) continue;
+        answered.add(row.id);
+        const e = sim.epoch;
+        await keyEv(who, { k: "keys", admit: { u: v.uid, inv: inv.id, req: String(row.id) } }, e, [{ u: v.uid, ek: p.ek, x: { e, ...(e ? { k: sim.K[e] } : {}) } }]);
+        const gw = await who.A.makeWraps(sim.pid, [{ u: v.uid, ek: p.ek, x: { s: sim.secret } }]);
+        const body = await who.A.signEvent({ id: sim.pid, lme: null }, inv.lob.room, { k: "grant", req: String(row.id), u: v.uid, epk: gw.epk, w: gw.w, n: who.name });
+        await gatePost(inv.lob.room, await who.A.seal(inv.lob.key, inv.lob.room, body));
+        return { uid: v.uid, ek: p.ek, name: p.name };
+      }
+      await sleep(100);
+    }
+    return null;
+  };
+  const vs = () => ({ id: sim.id, verCache: new Map(), nonces: new Map() });
+  const openP = async (ins) => { // an insert of the MCP, opened the app's way
+    if (ins.iv === "plaintext") return A.plainUnzip(JSON.parse(ins.ct));
+    const l = A.layerOf(ins.iv);
+    const key = l.L === "x" ? sim.kx : l.L === "c" ? await A.aesKey(A.unb64u(sim.CK.get(ckByRoom.get(ins.room)).find((x) => x.v === l.cv).k)) : await sim.keyOf(l.L);
+    return A.unseal(key, ins.room, l.iv, ins.ct);
+  };
+  const lastRow = () => db.insertRows.at(-1);
+
+  await gov(ivo, { k: "genesis", name: "Prot Hive" });
+  await keyEv(ivo, { k: "protect", pid: sim.pid }, 0, [{ u: ivo.uid, ek: ivo.ek, x: { e: 0, m: sim.M[0], o: sim.O } }]);
+  await gov(ivo, { k: "server", name: "Prot Hive" });
+  const GENP = "protGeneral1", PLAINP = "protClaude01", NEWS = "protNews0001", IMPR = "protImprove1", PRIV = "protSecret01", HID = "protHidden01";
+  for (const [id, name, extra] of [[GENP, "general"], [PLAINP, "claude", { plain: true }], [NEWS, "news", { ann: true }], [IMPR, "improvements"]]) await gov(ivo, { k: "channel", id, name, ...(extra || {}) });
+  await gov(ivo, { k: "channel-settings", id: IMPR, issues: true });
+  for (const p of [ivo, bob, carol]) await gov(p, { k: "member", name: p.name, ek: p.ek });
+  const room = {};
+  for (const id of [GENP, PLAINP, NEWS, IMPR, PRIV, HID]) room[id] = await sim.roomFor(id);
+  ckByRoom.set(room[PRIV], PRIV); ckByRoom.set(room[HID], HID);
+  await say(ivo, room[GENP], { k: "msg", t: "from version 0" });
+  await rotate(ivo, [ivo, bob, carol]); // "Reset server key": version 1
+  const e1 = await say(ivo, room[GENP], { k: "msg", t: "from version 1" });
+
+  const pCfg = join(tmp, "prot.json");
+  writeFileSync(pCfg, JSON.stringify({ name: "Claude", servers: [] }));
+  const pm = startMcp({ HIVE_MCP_CONFIG: pCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_POLL_MS: "250" });
+  const cli = (args, env) => new Promise((ok) => execFile(process.execPath, [join(here, "..", "tools", "claude-channel.mjs"), ...args],
+    { env: { ...process.env, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, ...env }, timeout: 30000 }, (err, stdout, stderr) => ok({ code: err ? err.code ?? 1 : 0, out: stdout + stderr })));
+  try {
+    await pm.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+    pm.write({ jsonrpc: "2.0", method: "notifications/initialized" });
+
+    // ---- an old secret link doesn't let a newcomer in once the key changed
+    let r = await pm.call("hive_add_server", { invite_link: "https://1vogada.github.io/hive/#" + sim.secret });
+    check("secret link of a protected server whose key changed: refused for a newcomer, nothing saved", r.isError === true && /invite link/.test(r.text) && !JSON.parse(readFileSync(pCfg, "utf8")).servers.length, r.text);
+
+    // ---- join with an invite: request in the lobby, a member's app lets it in
+    let inv = await invite(ivo);
+    const n0 = db.inserts.length;
+    const joining = letIn(ivo, inv);
+    r = await pm.call("hive_add_server", { invite_link: inv.link, wait_seconds: 15 }, { timeout: 40000 });
+    const asked = await joining;
+    let cfg = JSON.parse(readFileSync(pCfg, "utf8"));
+    const PME = await uidOfJwk(cfg.identity.pub);
+    const PEK = cfg.identity.epub && A.b64u(new Uint8Array(await crypto.subtle.exportKey("raw", await crypto.subtle.importKey("jwk", cfg.identity.epub, { name: "ECDH", namedCurve: "P-256" }, true, []))));
+    const mcpP = { uid: PME, ek: PEK };
+    check("config: an ECDH key pair (epriv/epub JWK) next to the signing key", !!PEK && !!cfg.identity.epriv?.d && !cfg.identity.epub.d && !!cfg.identity.priv?.d);
+    check("join request: signed by the MCP with its ECDH key, in the invite's lobby, through hive_post with the lobby token", asked?.uid === PME && asked.ek === PEK && asked.name === "Claude"
+      && db.rpcs.some((x) => x.fn === "hive_post" && x.args.p_room === inv.lob.room && x.args.p_token !== undefined && sha(x.args.p_token) === db.invites[inv.id].lobby_hash), asked);
+    check("hive_add_server(#i. invite): let in, the secret saved (not the invite), protected at version 1, no pending join left", r.data?.added === true && r.data.server === "Prot Hive" && r.data.protected === true && r.data.key_version === 1
+      && cfg.servers.length === 1 && A.secretFrom(cfg.servers[0]) === sim.secret && !(cfg.pendingJoins || []).length && r.data.channels.join() === "#general,#claude,#news,#improvements" && !r.data.cannot_post, r.text);
+    check("no secret, invite or key in the tool output", !r.text.includes(sim.secret) && !r.text.includes(inv.link.split("#i.")[1]));
+    const memIns = db.inserts.slice(n0).find((x) => x.room === sim.metaRoom), memBody = memIns && await openP(memIns);
+    check("right after joining: signed roster entry {k:member, bot, ek} through hive_post, sealed with version 1, valid for app.js", memIns?.server === sim.pid && memIns.via === "hive_post" && memIns.iv.startsWith("e1:")
+      && memBody?.k === "member" && memBody.ek === PEK && memBody.bot === true && (await A.verifyRow(vs(), db.insertRows[db.inserts.indexOf(memIns)], memBody)).uid === PME, memBody);
+
+    // ---- reading: both key versions; junk under the old id, unsigned rows: dropped
+    await say(bob, room[GENP], { k: "msg", t: "SNEAKY under the old id" }, null, { direct: sim.id });
+    await say(carol, room[GENP], { k: "msg", t: "UNSIGNED in an owned server" }, null, { unsigned: true });
+    r = await pm.call("hive_read", { channel: "general" });
+    check("hive_read: messages of version 0 (the secret's key) and 1 (from the grant); old-id and unsigned rows dropped", r.data?.messages?.map((m) => m.text).join() === "from version 0,from version 1" && r.data.owned === true && !r.data.unreadable_rows, r.text);
+
+    // ---- posting through the gate
+    r = await pm.call("hive_send", { channel: "general", text: "hello protected 🐝", reply_to: String(e1.id) });
+    let ins = db.inserts.at(-1), body = await openP(ins);
+    check("hive_send: through hive_post under the pid (not a direct insert), sealed with version 1, signed, valid for app.js", !r.isError && r.data.sent === true && ins.via === "hive_post" && ins.server === sim.pid && ins.iv.startsWith("e1:")
+      && body.t === "hello protected 🐝" && body.re === String(e1.id) && (await A.verifyRow(vs(), lastRow(), body)).uid === PME, [r.text, ins.iv]);
+    const sentP = r.data?.id;
+    r = await pm.call("hive_react", { channel: "general", message_id: String(e1.id), emoji: "✅" });
+    body = await openP(db.inserts.at(-1));
+    check("hive_react ✅ through hive_post", !r.isError && db.inserts.at(-1).via === "hive_post" && body.k === "react" && body.e === "✅" && body.ref === String(e1.id) && body.s === PME, r.text);
+    r = await pm.call("hive_edit", { channel: "general", message_id: sentP, text: "hello protected (edited)" });
+    check("hive_edit through hive_post", !r.isError && db.inserts.at(-1).via === "hive_post" && (await openP(db.inserts.at(-1))).k === "edit", r.text);
+    r = await pm.call("hive_send", { channel: "claude", text: "plain in a protected server" });
+    ins = db.inserts.at(-1); body = await openP(ins);
+    check("Claude channel of a protected server: plaintext row through hive_post, signed (server id) for app.js", !r.isError && ins.iv === "plaintext" && ins.server === sim.pid && ins.via === "hive_post" && body.ch === "claude" && (await A.verifyRow(vs(), lastRow(), body)).ok, r.text);
+    r = await pm.call("hive_send", { channel: "general", text: "short-lived", disappear_after_seconds: 300 });
+    ins = db.inserts.at(-1); body = await openP(ins);
+    check("disappearing message: through hive_post2 with expires_at = its exp", !r.isError && ins.via === "hive_post2" && Date.parse(ins.expires_at) === body.exp && !r.data.note, r.text);
+    db.noPost2 = true;
+    r = await pm.call("hive_send", { channel: "general", text: "short-lived, no SQL", disappear_after_seconds: 300 });
+    check("without hive_post2 (setup-disappearing.sql): hive_post, exp still signed, a note says so", !r.isError && db.inserts.at(-1).via === "hive_post" && !!(await openP(db.inserts.at(-1))).exp && /setup-disappearing/.test(r.data.note || ""), r.text);
+    db.noPost2 = false;
+    let nB = db.inserts.length;
+    r = await pm.call("hive_send", { channel: "news", text: "may I?" });
+    check("announcement channel: no Send there -> 'lacks permission', nothing written (no fake success)", r.isError === true && /lacks permission/.test(r.text) && /announcement/.test(r.text) && db.inserts.length === nB, r.text);
+    setTimeout(() => say(ivo, room[GENP], { k: "msg", t: "waited for in a protected server" }), 400);
+    r = await pm.call("hive_wait_for_messages", { timeout_seconds: 8 });
+    check("hive_wait_for_messages server-wide sees rows under the pid", r.data?.messages?.some((m) => m.text === "waited for in a protected server"), r.text);
+
+    // ---- a kick: version 2 for everyone else (the MCP included); the kicked member is out
+    await gov(ivo, { k: "kick", uid: bob.uid });
+    await rotate(ivo, [ivo, carol, mcpP]);
+    await say(ivo, room[GENP], { k: "msg", t: "from version 2" });
+    let refused = "";
+    try { await say(bob, room[GENP], { k: "msg", t: "bob after the kick" }, { e: 1 }, { token: await sim.wt(1) }); } catch (e) { refused = e.hint; }
+    check("the database refuses the kicked member's old write token", refused === "hive-stale");
+    await say(bob, room[GENP], { k: "msg", t: "BOB with the old key under the old id" }, { e: 1 }, { direct: sim.id });
+    // forged key events (8 Nov audit): none of them may give the MCP a key
+    const Kf = rb();
+    await keyEv(carol, { k: "keys", rot: true, kid: await A.skidOf(Kf) }, 3, [{ u: PME, ek: PEK, x: { e: 3, k: Kf } }]); // no Kick/Ban/Manage server
+    await keyEv(carol, { k: "keys" }, 2, [{ u: PME, ek: PEK, x: { e: 2, k: rb() } }]); // a grant of version 2 with another key: kid mismatch
+    await keyEv(ivo, { k: "keys", rot: true, kid: await A.skidOf(Kf) }, 3, [{ u: PME, ek: PEK, x: { e: 3, k: Kf } }], { direct: sim.id }); // not through the gate
+    await say(carol, room[GENP], { k: "msg", t: "FORGED version 3" }, { e: 3, key: await A.aesKey(A.unb64u(Kf)) });
+    await sleep(META_WAIT);
+    r = await pm.call("hive_read", { channel: "general", limit: 50 });
+    const texts = (r.data?.messages || []).map((m) => m.text);
+    check("after the kick: version 2 read; the kicked member's old-key row and the forged-key row aren't shown", texts.includes("from version 2") && !texts.some((t) => /BOB|FORGED/.test(t)) && /1 row/.test(r.data.unreadable_rows || ""), r.text);
+    r = await pm.call("hive_send", { channel: "general", text: "still here at version 2" });
+    ins = db.inserts.at(-1);
+    check("forged key events ignored: the MCP posts with the real version 2 (the database takes its token)", !r.isError && ins.iv.startsWith("e2:") && (await openP(ins)).t === "still here at version 2", r.text);
+    r = await pm.call("hive_list_servers");
+    check("hive_list_servers: protected, key version 2, may post", r.data?.servers?.[0]?.protected === true && r.data.servers[0].key_version === 2 && !r.data.servers[0].cannot_post && r.data.my_id === PME, r.text);
+
+    // ---- private channels: their own keys
+    await gov(ivo, { k: "channel", id: PRIV, name: "secret" });
+    await gov(ivo, { k: "channel", id: HID, name: "hidden" });
+    await gov(ivo, { k: "channel-perms", id: HID, t: "m", tid: PME, a: 0, d: 1 << 16 }); // the MCP may not see #hidden
+    await chanKey(PRIV, [ivo, carol, mcpP]);
+    await chanKey(HID, [ivo, carol]);
+    await say(ivo, room[PRIV], { k: "msg", t: "private hello" }, { c: PRIV });
+    await say(ivo, room[HID], { k: "msg", t: "HIDDEN hello" }, { c: HID });
+    await say(carol, room[PRIV], { k: "msg", t: "SERVER KEY in a private channel" }); // after its first key: must use it
+    await sleep(META_WAIT);
+    r = await pm.call("hive_read", { channel: "secret" });
+    check("private channel: read with its own key (c1:); a row sealed with the server key there is dropped", r.data?.messages?.map((m) => m.text).join() === "private hello", r.text);
+    r = await pm.call("hive_send", { channel: "secret", text: "private reply" });
+    ins = db.inserts.at(-1);
+    check("private channel: hive_send seals with the channel's key (c1:), valid for app.js", !r.isError && ins.iv.startsWith("c1:") && (await A.verifyRow(vs(), lastRow(), await openP(ins))).uid === PME, r.text);
+    r = await pm.call("hive_read", { channel: "hidden" });
+    check("a channel it may not see: nothing readable, the rows counted as unreadable", r.data?.messages?.length === 0 && /1 row/.test(r.data.unreadable_rows || ""), r.text);
+    nB = db.inserts.length;
+    r = await pm.call("hive_send", { channel: "hidden", text: "hi?" });
+    check("a channel it may not see: hive_send says so, nothing written", r.isError === true && /can't see #hidden/.test(r.text) && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_list_channels");
+    const chs = Object.fromEntries((r.data?.channels || []).map((c) => [c.name, c]));
+    check("hive_list_channels: issue mode, private channels and their key state", chs["#improvements"]?.issues === true && chs["#secret"]?.private === true && !chs["#secret"].no_key && !!chs["#hidden"]?.no_key && !!chs["#hidden"].hidden && !chs["#general"].issues, r.text);
+
+    // ---- issue mode: the app's rules (author: open/done/wontfix on their own; Manage messages: anything; triage "everyone")
+    const i1 = await say(ivo, room[IMPR], { k: "msg", t: "Dark mode toggle" });
+    const i2 = await say(carol, room[IMPR], { k: "msg", t: "Bigger emoji" });
+    const i3 = await say(ivo, room[IMPR], { k: "msg", t: "Export as PDF" });
+    const i4 = await say(ivo, room[IMPR], { k: "msg", t: "a reply, not an issue", re: String(i1.id) });
+    await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "wontfix" }, null, { unsigned: true }); // unsigned: never counts
+    await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "done" }); // signed, but not hers and no Manage messages
+    await say(carol, room[IMPR], { k: "issue", ref: String(i2.id), st: "wontfix" }); // her own: counts
+    r = await pm.call("hive_send", { channel: "improvements", text: "Claude's own idea" });
+    const i5 = { id: Number(r.data?.id) };
+    nB = db.inserts.length;
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i1.id), status: "done" });
+    check("hive_issue_set on someone else's issue without Manage messages: refused with the reason, nothing written", r.isError === true && /Manage messages/.test(r.text) && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i5.id), status: "doing" });
+    check("...'doing' on its own issue: refused (needs Manage messages)", r.isError === true && /In progress/.test(r.text) && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i5.id), status: "none" });
+    check("...clearing its own: refused", r.isError === true && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i4.id), status: "open" });
+    check("...someone else's reply (not an issue by itself): refused the same way", r.isError === true && /Manage messages/.test(r.text) && db.inserts.length === nB, r.text);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i5.id), status: "done" });
+    ins = db.inserts.at(-1); body = await openP(ins);
+    check("hive_issue_set 'done' on its own issue: signed {k:issue, ref, st} in the channel's room through hive_post", !r.isError && !r.data.note && ins.room === room[IMPR] && ins.via === "hive_post" && body.k === "issue" && body.ref === String(i5.id) && body.st === "done" && (await A.verifyRow(vs(), lastRow(), body)).uid === PME, [r.text, body]);
+    r = await pm.call("hive_issues", { channel: "improvements" });
+    check("hive_issues: top-level messages open by themselves, own statuses count, others' and unsigned ones don't, replies aren't issues",
+      r.data?.issue_mode === true && r.data.issues.map((x) => x.id + ":" + x.status).join() === `${i5.id}:done,${i3.id}:open,${i2.id}:wontfix,${i1.id}:open` && r.data.counts.open === 2 && r.data.counts.done === 1 && r.data.counts.wontfix === 1, r.text);
+    r = await pm.call("hive_issues", { channel: "improvements", status: "none" });
+    check("hive_issues status none: the reply", r.data?.issues?.map((x) => x.id).join() === String(i4.id), r.text);
+    r = await pm.call("hive_react", { channel: "improvements", message_id: String(i1.id), emoji: "✅" });
+    check("react ✅ to a built #improvements message", !r.isError && (await openP(db.inserts.at(-1))).e === "✅", r.text);
+    r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: [String(i2.id)] });
+    check("hive_issue_archive of someone else's issue without Manage messages: refused", r.isError === true && /archive/.test(r.text), r.text);
+    // the owner gives Claude's identity Manage messages
+    await gov(ivo, { k: "role", rid: "triageRole1", name: "triage", perms: 1 << 6 });
+    await gov(ivo, { k: "member-roles", uid: PME, roles: ["triageRole1"] });
+    await sleep(META_WAIT);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i1.id), status: "doing" });
+    check("with Manage messages: 'doing' on someone else's issue", !r.isError && (await openP(db.inserts.at(-1))).st === "doing", r.text);
+    r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: "done" });
+    body = await openP(db.inserts.at(-1));
+    check("hive_issue_archive \"done\": signed {k:issue-archive, ids (strings, like the app)}", !r.isError && r.data.archived.join() === String(i5.id) && body.k === "issue-archive" && body.ids.join() === String(i5.id) && typeof body.ids[0] === "string" && !("un" in body), [r.text, body]);
+    r = await pm.call("hive_issues", { channel: "improvements" });
+    const r2 = await pm.call("hive_issues", { channel: "improvements", include_archived: true });
+    check("archived issues leave the list (include_archived shows them)", !r.data?.issues?.some((x) => x.id === String(i5.id)) && r2.data?.issues?.find((x) => x.id === String(i5.id))?.archived === true, [r.text, r2.text]);
+    r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: [String(i5.id)], unarchive: true });
+    check("unarchive: {un: true}, back in the list", !r.isError && (await openP(db.inserts.at(-1))).un === true && (await pm.call("hive_issues", { channel: "improvements" })).data?.issues?.some((x) => x.id === String(i5.id)), r.text);
+    r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: ["999999"] });
+    check("hive_issue_archive: unknown ids refused", r.isError === true, r.text);
+    // triage "everyone": every member may set any status (as of the event's row)
+    await gov(ivo, { k: "channel-settings", id: IMPR, issueTriage: "everyone" });
+    await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "wontfix" });
+    await gov(carol, { k: "channel-settings", id: IMPR, issues: false }); // no Manage channels: ignored
+    await sleep(META_WAIT);
+    r = await pm.call("hive_issue_set", { channel: "improvements", message_id: String(i1.id), status: "none" });
+    check("with Manage messages: clearing a status (st: null)", !r.isError && (await openP(db.inserts.at(-1))).st === null, r.text);
+    r = await pm.call("hive_read", { channel: "improvements", limit: 50 });
+    const iss = Object.fromEntries((r.data?.messages || []).map((m) => [m.id, m.issue && m.issue.status + (m.issue.archived ? "+arch" : "")]));
+    check("hive_read issue fields: triage lets Carol set wontfix, i1 cleared, the reply not an issue, a member can't turn issue mode off",
+      iss[i1.id] === "null" && iss[i2.id] === "wontfix" && iss[i3.id] === "wontfix" && iss[i4.id] === "null" && iss[i5.id] === "done", iss);
+    // the same rows through app.js's own issueRow / issueOf (gates from who had what at each row)
+    {
+      const src = readFileSync(join(here, "..", "app.js"), "utf8");
+      const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
+      const appIss = new Function("authAt", [cut("const chanOf = ", "// {k:\"nick\""), cut("const ISS_ST = {", "// filter: "), cut("function issueRow(s, box", "// what I may do now"), "return { issueRow, issueOf };"].join("\n"));
+      const metaRows = db.rows.filter((x) => x.room === sim.metaRoom && x.server === sim.pid).sort((a, b) => a.id - b.id);
+      const opened = [];
+      for (const x of metaRows) { try { const l = A.layerOf(x.iv); if (l.L === "x") continue; opened.push({ id: x.id, m: await A.unseal(await sim.keyOf(l.L), sim.metaRoom, l.iv, x.ct) }); } catch {} }
+      const at = (rid, pred) => opened.some((o) => o.id < rid && pred(o.m)); // the settings as of a row (only Ivo's events count: Carol's issues:false is refused)
+      const tri = (rid) => at(rid, (m) => m.k === "channel-settings" && m.id === IMPR && m.issueTriage === "everyone" && m.s === ivo.uid);
+      const mcpMM = (rid) => at(rid, (m) => m.k === "member-roles" && m.uid === PME && m.s === ivo.uid);
+      const { issueRow, issueOf } = appIss((s, rid) => ({ chans: new Map([[IMPR, { issues: true, issueTriage: tri(rid) ? "everyone" : null }]]) }));
+      const box = {}, msgs = [];
+      for (const x of db.rows.filter((y) => y.room === room[IMPR] && y.server === sim.pid).sort((a, b) => a.id - b.id)) {
+        let p; try { p = await A.unseal(await sim.keyOf(A.layerOf(x.iv).L), x.room, A.layerOf(x.iv).iv, x.ct); } catch { continue; }
+        const v = await A.verifyEvent(vs(), x, p);
+        if (!v.ok) continue; // owned server: unsigned rows never count
+        if ((p.k || "msg") === "msg") msgs.push({ id: String(x.id), s: v.uid, v: true, iss0: !p.re });
+        else if (p.k === "issue" || p.k === "issue-archive") issueRow({}, box, IMPR, x, p, { ok: true, sec: true, mm: v.uid === ivo.uid || (v.uid === PME && mcpMM(x.id)) });
+      }
+      const appView = Object.fromEntries(msgs.map((m) => { const i = issueOf({}, box, m); return [m.id, i ? i.st + (i.arch ? "+arch" : "") : "null"]; }));
+      check("issue statuses: the MCP's hive_read matches app.js's issueRow / issueOf on the same rows", msgs.length === 5 && msgs.every((m) => appView[m.id] === iss[m.id]), [appView, iss]);
+    }
+    r = await pm.call("hive_issue_set", { channel: "general", message_id: sentP, status: "open" });
+    check("hive_issue_set where issue mode is off: posted, with a note", !r.isError && /Issue mode is off/.test(r.data?.note || ""), r.text);
+
+    // ---- the MCP is kicked: version 3 without it
+    await pm.call("hive_read", { channel: "general" });
+    await gov(ivo, { k: "kick", uid: PME });
+    await rotate(ivo, [ivo, carol]);
+    await say(ivo, room[GENP], { k: "msg", t: "from version 3" });
+    nB = db.inserts.length;
+    r = await pm.call("hive_send", { channel: "general", text: "am I still in?" });
+    check("kicked: hive_send says so (no fake success), nothing written, no knock", r.isError === true && /kicked/.test(r.text) && db.inserts.length === nB && !db.rows.some((x) => x.room === sim.knockRoom), r.text);
+    r = await pm.call("hive_read", { channel: "general" });
+    check("kicked: version 3 isn't readable", !r.text.includes("from version 3") && /row/.test(r.data?.unreadable_rows || ""), r.text);
+    r = await pm.call("hive_list_servers");
+    check("hive_list_servers says it can't post (kicked)", /kicked/.test(r.data?.servers?.[0]?.cannot_post || ""), r.text);
+    // let in again with a new invite
+    inv = await invite(ivo);
+    const joining2 = letIn(ivo, inv);
+    r = await pm.call("hive_add_server", { invite_link: inv.link, wait_seconds: 15 }, { timeout: 40000 });
+    await joining2;
+    cfg = JSON.parse(readFileSync(pCfg, "utf8"));
+    check("re-invited: let in again, still one server in the config, may post", r.data?.added === true && !r.data.cannot_post && cfg.servers.length === 1, r.text);
+    r = await pm.call("hive_send", { channel: "general", text: "back at version 3" });
+    check("after the re-grant: posts with version 3", !r.isError && db.inserts.at(-1).iv.startsWith("e3:"), r.text);
+    r = await pm.call("hive_read", { channel: "general", limit: 50 });
+    check("after the re-grant: version 3 readable", r.data?.messages?.some((m) => m.text === "from version 3"), r.text);
+
+    // ---- a key change that missed the MCP (an app that didn't know its key): it knocks, a member grants
+    await rotate(ivo, [ivo, carol]);
+    await sleep(META_WAIT);
+    nB = db.inserts.length;
+    r = await pm.call("hive_send", { channel: "general", text: "version 4?" });
+    const knockIns = db.inserts.slice(nB).find((x) => x.room === sim.knockRoom), knockRow = knockIns && db.insertRows[db.inserts.indexOf(knockIns)];
+    const kb = knockIns && await A.unseal(sim.kx, sim.knockRoom, knockIns.iv.slice(2), knockIns.ct);
+    check("missed a key change: hive_send says it asked, and a knock went out (kx, knock token, signed for the pid)", r.isError === true && /asked/.test(r.text) && knockIns?.iv.startsWith("x:") && kb?.k === "knock" && kb.ek === PEK
+      && (await A.verifyEvent({ id: sim.pid, verCache: new Map(), nonces: new Map() }, knockRow, kb)).uid === PME && db.rpcs.some((x) => x.args.p_room === sim.knockRoom && x.args.p_token === sim.knockToken), r.text);
+    await keyEv(ivo, { k: "keys" }, 4, [{ u: PME, ek: PEK, x: { e: 4, k: sim.K[4] } }]); // a member's app answers the knock
+    await sleep(META_WAIT);
+    r = await pm.call("hive_send", { channel: "general", text: "version 4!" });
+    check("after the knock was answered: posts with version 4", !r.isError && db.inserts.at(-1).iv.startsWith("e4:"), r.text);
+
+    // ---- a newcomer let in at version 4 reads back to version 0 through the prev chain
+    const qCfg = join(tmp, "prot2.json");
+    writeFileSync(qCfg, JSON.stringify({ name: "Claude 2", servers: [] }));
+    const qm = startMcp({ HIVE_MCP_CONFIG: qCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_POLL_MS: "250" });
+    try {
+      await qm.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
+      inv = await invite(carol);
+      const joining3 = letIn(carol, inv);
+      const add = await qm.call("hive_add_server", { invite_link: inv.link, wait_seconds: 15 }, { timeout: 40000 });
+      await joining3;
+      r = await qm.call("hive_read", { channel: "general", limit: 100 });
+      const t = (r.data?.messages || []).map((m) => m.text);
+      check("a newcomer at version 4 reads versions 0 to 4 (prev chain), not the forged one", add.data?.added === true && ["from version 0", "from version 1", "from version 2", "from version 3", "version 4!"].every((x) => t.includes(x)) && !t.some((x) => /FORGED|BOB/.test(x)), [add.text, t]);
+      r = await qm.call("hive_read", { channel: "secret" });
+      check("...but not the private channel it got no key for", r.data?.messages?.length === 0 && /row/.test(r.data.unreadable_rows || ""), r.text);
+    } finally { await qm.stop(); }
+
+    // ---- tools/claude-channel.mjs: a protected server's Claude channel through the MCP config
+    const plabel = "server " + sim.pid.slice(0, 6) + "/claude", chanCfg2 = join(tmp, "channel-id-2.json"), noCfg = join(tmp, "no-servers.json");
+    writeFileSync(noCfg, JSON.stringify({ name: "Claude", servers: [] }));
+    let c = await cli(["send", plabel, "cli in a protected server"], { HIVE_MCP_CONFIG: pCfg, HIVE_CHANNEL_CONFIG: chanCfg2 });
+    ins = db.inserts.at(-1); body = await openP(ins);
+    check("claude-channel send (server in the MCP config): through hive_post under the pid, signed with the MCP's identity", c.code === 0 && ins.via === "hive_post" && ins.server === sim.pid && body.t === "cli in a protected server" && (await A.verifyRow(vs(), lastRow(), body)).uid === PME, c.out);
+    const cliMsg = lastRow().id;
+    c = await cli(["react", plabel, String(cliMsg), "✅"], { HIVE_MCP_CONFIG: pCfg, HIVE_CHANNEL_CONFIG: chanCfg2 });
+    body = await openP(db.inserts.at(-1));
+    check("claude-channel react ✅ through hive_post", c.code === 0 && body.k === "react" && body.e === "✅" && body.ref === String(cliMsg), c.out);
+    nB = db.inserts.length;
+    c = await cli(["send", plabel, "not configured"], { HIVE_MCP_CONFIG: noCfg, HIVE_CHANNEL_CONFIG: chanCfg2 });
+    check("claude-channel send, server not in the MCP config: a clear 'protected, add its invite link with hive_add_server', nothing written", c.code !== 0 && /protected/.test(c.out) && /hive_add_server/.test(c.out) && db.inserts.length === nB, c.out);
+    // disappearing: an expired exp in the payload, and the channel's timer (known through the MCP config)
+    await say(ivo, room[PLAINP], { k: "msg", t: "GONE plain", ch: "claude", exp: DB_NOW() - 1000 }, "plain");
+    await gov(ivo, { k: "channel-settings", id: PLAINP, ttl: 300 });
+    ivo.A.CLOCK.off = SKEW - 6 * 60e3;
+    const old = await say(ivo, room[PLAINP], { k: "msg", t: "TIMED OUT plain", ch: "claude" }, "plain");
+    ivo.A.CLOCK.off = SKEW;
+    old.created_at = isoAt(Date.parse(old.created_at) - 6 * 60e3);
+    await say(ivo, room[PLAINP], { k: "msg", t: "fresh plain", ch: "claude" }, "plain");
+    c = await cli(["read", plabel, "50"], { HIVE_MCP_CONFIG: pCfg, HIVE_CHANNEL_CONFIG: chanCfg2 });
+    check("claude-channel read: verified ✓ in a protected server, expired and timed-out messages hidden", c.code === 0 && /Claude ✓ \(you\): cli in a protected server/.test(c.out) && /fresh plain/.test(c.out) && !/GONE plain|TIMED OUT plain/.test(c.out), c.out);
+    c = await cli(["read", plabel, "50"], { HIVE_MCP_CONFIG: noCfg, HIVE_CHANNEL_CONFIG: chanCfg2 });
+    check("claude-channel read without the MCP config: the expired exp still hidden", c.code === 0 && /fresh plain/.test(c.out) && !/GONE plain/.test(c.out), c.out);
+
+    check("2c: stdout carried only JSON-RPC; no secret or private key on stderr", pm.badStdout.length === 0 && !pm.stderr.includes(sim.secret) && !pm.stderr.includes(cfg.identity.priv.d) && !pm.stderr.includes(cfg.identity.epriv.d), pm.stderr);
+  } catch (e) {
+    check("protected-server test crashed", false, e.stack);
+  } finally { await pm.stop(); }
+}
+mock.close();
 
 // ---------- 3. real endpoint, read-only ----------
 section("3. real Supabase, read-only, brand-new random server");
 if (OFFLINE) console.log("  skip (--offline)");
 else {
   const cfg2 = join(tmp, "real.json");
-  writeFileSync(cfg2, JSON.stringify({ servers: [newSecret()] }));
+  // resetEpoch: past any reset the real Hive has had, so the brand-new server isn't dropped as "from before a reset"
+  writeFileSync(cfg2, JSON.stringify({ servers: [newSecret()], resetEpoch: 1e9 }));
   const real = startMcp({ HIVE_MCP_CONFIG: cfg2 }); // URL + key come from ../config.js
   try {
     await real.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
@@ -866,6 +1350,11 @@ else {
       check("real hive_list_channels: empty", r2.data?.channels?.length === 0, r2.text);
       const r3 = await real.call("hive_read", { channel: "general" }, { timeout: 30000 });
       check("real hive_read: friendly 'no channels' error", r3.isError === true && /no channels/.test(r3.text), r3.text);
+      // hive_server_info is a read-only (stable) function: a random id isn't a protected server
+      const cjs = readFileSync(join(here, "..", "config.js"), "utf8");
+      const sb = { url: cjs.match(/supabaseUrl:\s*["']([^"']+)["']/)?.[1], key: cjs.match(/supabaseAnonKey:\s*["']([^"']+)["']/)?.[1] };
+      const info = await fetch(`${sb.url}/rest/v1/rpc/hive_server_info`, { method: "POST", headers: { apikey: sb.key, "Content-Type": "application/json" }, body: JSON.stringify({ p_server: randomBytes(32).toString("hex") }) }).then((x) => x.json()).catch(() => null);
+      check("real hive_server_info (setup-servers.sql, read-only): answers, a random id isn't protected", info?.registered === false && (await mine.isProtected(sb, randomBytes(32).toString("hex"))) === false, info);
     }
   } catch (e) { check("real endpoint test crashed", false, e.stack); }
   finally { await real.stop(); }
