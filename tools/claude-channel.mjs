@@ -19,6 +19,15 @@
 // has no server key, so it reads with the rules for servers nobody owns, and it can't post in a protected
 // server at all (the database only takes its rows with the write token).
 //
+// Open channels that were encrypted (Channel settings → AI → "Encrypt this channel", {k:"channel-encrypt"} in the
+// settings log): this tool's plaintext path can't read them anymore. The converting app posts one last plain row
+// ({k:"msg", enc: {ai, at}}, "#x is encrypted now"); from it this tool knows, and `list`, `read`, `watch` and
+// `send` say so instead of going quiet: the channel's old plain history (if it wasn't deleted) up to the switch,
+// then "#x was encrypted on <date>: read it through the MCP config". With the server in the MCP config it knows
+// for sure (the settings log) and reads and posts the encrypted channel through the MCP server's code ("AI + users";
+// a user-only one is refused like every MCP tool refuses it). Without that marker (it couldn't be posted) a
+// `read` still notes newer encrypted rows in the room.
+//
 // Signing: messages are signed like the app signs them, with the MCP server's identity when its config
 // has one, else with this tool's own, kept in ~/.hive-claude-channel.json (or HIVE_CHANNEL_CONFIG) and made
 // on first send. Reading: forged, replayed and stale signed rows are dropped, verified messages are marked
@@ -30,7 +39,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader, fetchResetInfo, applyReset, resetText, plainUnzip,
-  configuredServer, channelPost, channelMessages, isProtected, nowDb, oneEmoji } from "../mcp/hive-mcp.mjs";
+  configuredServer, channelPost, channelMessages, channelInfo, isProtected, nowDb, oneEmoji } from "../mcp/hive-mcp.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const conf = readFileSync(join(here, "..", "config.js"), "utf8");
@@ -92,14 +101,29 @@ const expired = (p) => Number.isFinite(p.exp) && p.exp > 0 && p.exp <= nowDb();
 // a short prefix of its public id; rows from before that may still carry srv.
 async function channels() {
   const all = (await rows(`iv=eq.plaintext&${COLS}&order=created_at.desc&limit=1000`)).map(parse).filter(Boolean);
-  const map = new Map();
+  const map = new Map(), marks = new Map();
   for (const r of all) {
+    const mk = encMark(r);
+    if (mk && !marks.has(r.room)) marks.set(r.room, mk);
     if (map.has(r.room)) { map.get(r.room).count++; continue; }
     if ((r.p.k || "msg") !== "msg") continue;
     map.set(r.room, { server: r.server, room: r.room, srv: typeof r.p.srv === "string" && r.p.srv ? r.p.srv : "server " + r.server.slice(0, 6), ch: r.p.ch || "?", last: r.created_at, count: 1 });
   }
+  for (const [room, mk] of marks) if (map.has(room)) map.get(room).enc = mk;
   return [...map.values()];
 }
+// the converting app's last plain row in an open channel it encrypted: {ai, at: the switch's row id, row, when}
+function encMark(r) {
+  const e = r.p && (r.p.k || "msg") === "msg" ? r.p.enc : null;
+  return e && typeof e === "object" && Number.isSafeInteger(e.at) && e.at > 0 && e.at < Number(r.id) ? { ai: e.ai === "none" ? "none" : "members", at: e.at, row: Number(r.id), when: r.created_at } : null;
+}
+const aiWords = (ai) => (ai === "none" ? "user only: no AI can read it" : "AI + users");
+const encText = (c, enc) => `${c.srv}/#${c.ch} was encrypted${enc.when ? " on " + new Date(enc.when).toLocaleString() : ""} (${aiWords(enc.ai)}). This tool's plaintext path can't read it anymore: `
+  + (enc.ai === "none" ? "no AI may read it (a user-only channel)." : "read it through the MCP config (add the server's invite link with hive_add_server, ask Claude in a session with the Hive MCP server), then run this again or use hive_read / hive_send.");
+// the channel as the MCP config sees it (null: not configured or not known there)
+function knownInfo(known, c) { try { return known ? channelInfo(known, c.room) : null; } catch { return null; } }
+// every row of a room (plain and sealed), newest first: an encrypted channel read through the MCP config
+const allRows = (c, n) => rows(`room=eq.${c.room}&${COLS}&order=created_at.desc&limit=${Math.max(n * 4, 200)}`);
 async function pick(name) {
   const list = await channels();
   if (!name) { if (list.length) return list[0]; throw new Error("no plaintext channels yet"); }
@@ -173,6 +197,7 @@ async function post(c, payload) {
 // the visible messages of a channel from its rows (through the MCP's code when the config has the server)
 async function visible(c, list, known) {
   if (known) return channelMessages(known, c.room, list);
+  if (c.enc) list = list.filter((r) => Number(r.id) < c.enc.at); // encrypted: only what came before the switch is plain history
   return rebuild((await gate(list.map(parse).filter(Boolean))).sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : Number(a.id) - Number(b.id))));
 }
 
@@ -180,24 +205,46 @@ const [cmd = "read", ...args] = process.argv.slice(2);
 try {
   if (["list", "read", "send", "react", "watch"].includes(cmd)) await resetCheck();
   if (cmd === "list") {
-    for (const c of await channels()) console.log(`${c.srv}/${c.ch}  (${c.count} rows, last ${c.last})`);
+    const known = new Map();
+    for (const c of await channels()) {
+      if (!known.has(c.server)) known.set(c.server, await configured(c.server));
+      const info = knownInfo(known.get(c.server), c);
+      const enc = info && info.encAt ? `encrypted (${aiWords(info.ai)}): read through the MCP config` : c.enc ? `encrypted on ${new Date(c.enc.when).toLocaleString()} (${aiWords(c.enc.ai)}): only its old plain history here` : "";
+      console.log(`${c.srv}/${c.ch}  (${c.count} rows, last ${c.last})${enc ? "  " + enc : ""}`);
+    }
   } else if (cmd === "read") {
     const c = await pick(args[0]);
     const n = +args[1] || 30;
-    const list = await rows(`room=eq.${c.room}&iv=eq.plaintext&${COLS}&order=created_at.desc&limit=${Math.max(n * 4, 200)}`);
-    const msgs = await visible(c, list, await configured(c.server));
-    const byId = new Map(msgs.map((m) => [m.id, m]));
-    const uid = await myUid();
-    console.log(`# ${c.srv}/${c.ch}`);
-    for (const m of msgs.slice(-n)) show(m, byId, uid);
+    const known = await configured(c.server), info = knownInfo(known, c);
+    if (info && info.encAt) { // encrypted, and the MCP config has the server: every row, through its code (user only: refused there)
+      const msgs = await visible(c, await allRows(c, n), known);
+      const byId = new Map(msgs.map((m) => [m.id, m]));
+      console.log(`# ${c.srv}/#${info.name} (encrypted: ${aiWords(info.ai)}, read through the MCP config)`);
+      for (const m of msgs.slice(-n)) show(m, byId, await myUid());
+    } else {
+      const list = await rows(`room=eq.${c.room}&iv=eq.plaintext&${COLS}&order=created_at.desc&limit=${Math.max(n * 4, 200)}`);
+      const msgs = await visible(c, list, known);
+      const byId = new Map(msgs.map((m) => [m.id, m]));
+      const uid = await myUid();
+      console.log(`# ${c.srv}/${c.ch}`);
+      for (const m of msgs.slice(-n)) show(m, byId, uid);
+      if (c.enc) console.log("\n🔒 " + encText(c, c.enc));
+      else if (!known) { // no marker: newer encrypted rows than the newest plain one still say something
+        const top = list.reduce((x, r) => Math.max(x, Number(r.id)), 0);
+        const sealed = (await rows(`room=eq.${c.room}&iv=neq.plaintext&${COLS}&order=id.desc&limit=1`))[0];
+        if (sealed && Number(sealed.id) > top) console.log(`\nNote: this channel has newer encrypted rows (the newest from ${new Date(sealed.created_at).toLocaleString()}) than plain ones: it was probably encrypted. Read it through the MCP config (hive_add_server) instead.`);
+      }
+    }
   } else if (cmd === "send") {
     const c = await pick(args[0]);
+    if (c.enc && !knownInfo(await configured(c.server), c)) throw new Error(encText(c, c.enc));
     const text = args.slice(1).join(" ").trim();
     if (!text) throw new Error("nothing to send");
     const uid = await post(c, { k: "msg", t: text.slice(0, 2000), ch: c.ch });
     console.log(`sent to ${c.srv}/${c.ch} (signed as ${uid})`);
   } else if (cmd === "react") {
     const c = await pick(args[0]);
+    if (c.enc && !knownInfo(await configured(c.server), c)) throw new Error(encText(c, c.enc));
     const [id, emoji] = [String(args[1] || "").trim(), String(args[2] || "").trim()];
     if (!/^\d+$/.test(id)) throw new Error("usage: react <channel> <message id> <emoji>");
     const e = oneEmoji(emoji);
@@ -206,12 +253,16 @@ try {
     console.log(`reacted ${e} to #${id} in ${c.srv}/${c.ch} (signed as ${uid})`);
   } else if (cmd === "watch") {
     const c = await pick(args[0]);
-    const uid = await myUid(), known = await configured(c.server);
+    const uid = await myUid(), known = await configured(c.server), info = knownInfo(known, c);
+    if (!(info && info.encAt) && c.enc) throw new Error(encText(c, c.enc));
+    const sealedToo = !!(info && info.encAt); // encrypted, read through the MCP config: every row
     let since = new Date().toISOString();
-    console.log(`watching ${c.srv}/${c.ch}, ctrl+c to stop`);
+    console.log(`watching ${c.srv}/${c.ch}${sealedToo ? " (encrypted, through the MCP config)" : ""}, ctrl+c to stop`);
     for (;;) {
-      const fresh = await rows(`room=eq.${c.room}&iv=eq.plaintext&created_at=gt.${since}&${COLS}&order=created_at.asc`);
+      const fresh = await rows(`room=eq.${c.room}${sealedToo ? "" : "&iv=eq.plaintext"}&created_at=gt.${since}&${COLS}&order=created_at.asc`);
       for (const r of fresh) if (r.created_at > since) since = r.created_at;
+      const mk = !sealedToo && fresh.map(parse).filter(Boolean).map(encMark).find(Boolean);
+      if (mk && !known) { c.enc = mk; console.log("🔒 " + encText(c, mk)); break; } // encrypted while watching
       if (fresh.length) for (const m of await visible(c, fresh, known)) show(m, new Map(), uid);
       await new Promise((ok) => setTimeout(ok, 3000));
     }

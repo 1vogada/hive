@@ -590,9 +590,9 @@ const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const KEY_KINDS = new Set(["protect", "keys"]);
 const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark"]);
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt"]); // channel-encrypt: an open channel encrypted
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]);
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark"]); // protect, bot-mark: AI modes
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt"]); // protect, bot-mark: AI modes; channel-encrypt: a channel's mode
 const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
 const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;
 const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
@@ -686,6 +686,21 @@ function aiSettingWhy(srv, g, m) {
   }
   if ("aiHelper" in m && typeof m.aiHelper !== "boolean") return "bad AI helper setting";
   return null;
+}
+// ---------- an open channel encrypted (app.js "encrypting an open channel": the same rules) ----------
+// {k:"channel-encrypt", id, ai: "members" | "none"}: Manage channels, protected servers, a channel that is still open.
+// From the event's row id (ch.encAt) on the channel is encrypted with that AI mode: its rows must be sealed, plain rows
+// after it are dropped (an older app's, or the plain "encrypted now" notice the converting app posts for older apps).
+// Plain rows before it are the channel's history from while it was open (unless it was cleared): read as before,
+// marked before_encryption in hive_read.
+const rowPlain = (c, id) => !!c && (c.plain || (c.encAt > 0 && Number(id) < c.encAt));
+function encWhy(srv, g, m, actor) {
+  if (!g.prot) return "only in a protected server";
+  const c = typeof m.id === "string" ? srv.channels.get(m.id) : null;
+  if (!c) return "no such channel";
+  if (!c.plain) return "the channel is encrypted already";
+  if (m.ai !== "members" && m.ai !== "none") return "bad AI mode";
+  return permsIn(g, actor, m.id) & P.MANAGE_CHANNELS ? null : "missing Manage channels";
 }
 function botMarkWhy(g, actor, m) {
   if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || typeof m.on !== "boolean") return "bad member";
@@ -1018,6 +1033,7 @@ function authorize(srv, e, actor) {
   if (PROT_KINDS.has(k)) return protWhy(srv, g, e, actor);
   if (k === "chan-keys") return chanKeyWhy(srv, g, e, actor);
   if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
+  if (k === "channel-encrypt") return encWhy(srv, g, m, actor); // an open channel encrypted
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(srv, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
@@ -1089,6 +1105,7 @@ function applyGov(srv, e, actor) {
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
     case "chan-keys": applyChanKeys(g, e); break;
     case "channel-clear": { const cut = Math.min(m.upto, e.id); if (cut > (g.clears.get(m.id) || 0)) g.clears.set(m.id, cut); break; }
+    case "channel-encrypt": { const c = srv.channels.get(m.id); c.plain = false; c.encAt = e.id; setChan(g, m.id, { plain: false, ai: m.ai, encAt: e.id }); break; }
   }
 }
 async function applyMeta(srv, m, e) {
@@ -1372,7 +1389,8 @@ async function resolve(ctx, args, signal, { channel = true } = {}) {
 // null: junk or not allowed; {locked: true}: sealed with a key I don't have; else the event
 async function decodeRow(srv, ch, row) {
   let p, L = "plain", cv = 0;
-  if (ch.plain) {
+  const pt = rowPlain(ch, row.id); // an open channel that was encrypted: plain before the switch, sealed after it
+  if (pt) {
     if (row.iv !== PLAIN_IV) return null;
     try { p = plainUnzip(JSON.parse(row.ct)); } catch { return null; }
   } else {
@@ -1384,7 +1402,7 @@ async function decodeRow(srv, ch, row) {
   }
   if (!p || typeof p !== "object" || Array.isArray(p)) return null;
   if (!rowAllowed(srv, row, L, ch.id, cv)) return null; // protected: not through the gate, or sealed with an old key
-  return { id: String(row.id), at: row.created_at, row, p, kind: p.k || "msg", chId: ch.id };
+  return { id: String(row.id), at: row.created_at, row, p, kind: p.k || "msg", chId: ch.id, pt };
 }
 
 // The gate every channel row passes (gateEvent in app.js). null: drop it. Else {ok: signed and valid,
@@ -1428,13 +1446,14 @@ export function cleanDice(x) {
 }
 function toMsg(srv, ch, ev) {
   const p = ev.p, gate = ev.gate || LEGACY_GATE;
-  const files = cleanFiles(p.f, ch.plain, srv.id);
+  const files = cleanFiles(p.f, ev.pt ?? ch.plain, srv.id);
   const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
   if (!t.trim() && !files.length) return null;
   const vo = voAt(srv, Number(ev.id));
   const m = { id: ev.id, at: ev.at, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
     exp: msgExp(srv, ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true,
-    iss0: !p.re && issueModeAt(srv, ch, Number(ev.id)) }; // issue mode as of its row: a new top-level message is an open issue
+    iss0: !p.re && issueModeAt(srv, ch, Number(ev.id)), // issue mode as of its row: a new top-level message is an open issue
+    pre: !!(ev.pt && ch.encAt) }; // sent while the channel was open (before it was encrypted): plain text in the database
   const dice = cleanDice(p.dice);
   if (dice) m.dice = dice; // a /roll result
   m.exp0 = m.exp; // before "seen" shortened it
@@ -1652,6 +1671,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
   if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text is its plain-text version)
+  if (m.pre) o.before_encryption = true; // sent while the channel was open: stored as plain text
   if (m.issue) o.issue = m.issue; // issue mode: {status: "open"|"doing"|"done"|"wontfix"|null (not an issue), archived}
   return o;
 }
@@ -2029,6 +2049,7 @@ function channelFlags(srv, c) {
   if (o.ai === "none") { delete o.no_key; delete o.private; o.ai_note = "User only: no AI may read or post here. This MCP server doesn't touch it."; }
   else if (o.ai === "members" && !srv.g.prot && !c.plain) o.ai_note = "An unprotected server: anyone with its link can read this channel, AI included.";
   else if (o.ai === "members") o.ai_note = "AI + users: people see that AI can read this channel.";
+  if (c.encAt) { o.was_open = true; o.encrypted_since = String(c.encAt); } // an open channel that was encrypted (row id of the switch)
   if ((chanOf(srv.g, c.id) || {}).aiHelper === true) o.ai_helper = true;
   return o;
 }
@@ -2533,6 +2554,8 @@ export async function configuredServer(publicId) {
   }
   return null;
 }
+// a channel of a configured server, by room, for tools/claude-channel.mjs: {name, plain, encAt, ai}, or null when unknown
+export function channelInfo({ srv }, room) { const ch = srv.channels.get(srv.rooms.get(room)); return ch ? { name: ch.name, plain: !!ch.plain, encAt: ch.encAt || 0, ai: channelAi(srv, ch) } : null; }
 const roomChannel = (srv, room) => { const ch = srv.channels.get(srv.rooms.get(room)); if (!ch) fail("That channel isn't in the server's channel list anymore (deleted?)."); aiRefuse(srv, ch); return ch; };
 // post a message ({k:"msg", t}) or reaction ({k:"react", ref, e}) in a channel of a configured server
 export async function channelPost({ ctx, srv }, room, payload) {
@@ -2540,7 +2563,8 @@ export async function channelPost({ ctx, srv }, room, payload) {
   await mayWrite(ctx, srv);
   needPerm(srv, ch, react ? P.REACT : P.SEND, react ? "add reactions" : "send messages");
   if (react) { const e = oneEmoji(payload.e); if (!e) fail(`"${payload.e}" is not a single emoji.`); const m = await fetchMessage(ctx, srv, ch, payload.ref); return insert(ctx, srv, ch, { k: "react", ref: m.id, e, on: true, ...sameExp(m) }); }
-  return insert(ctx, srv, ch, payload);
+  const { ch: _name, ...rest } = payload; // the channel's name only travels in plain rows (insert adds it there)
+  return insert(ctx, srv, ch, rest);
 }
 // rows of a channel of a configured server -> the visible messages, as hive_read builds them (signatures,
 // permissions, edits, deletes, reactions, disappearing messages, cleared channels)

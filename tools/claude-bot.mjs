@@ -21,7 +21,8 @@
 // lists any tool or MCP server, or the answer contains a tool call, the answer is thrown away.
 //
 // It answers: an @mention of its name, a reply to one of its messages, and (in "open" channels with
-// everyMessage) every message. Never in channels whose AI mode is "none", never to itself or other bots.
+// everyMessage, and in an open channel that was encrypted as "AI + users": hive_list_channels' was_open) every
+// message. Never in channels whose AI mode is "none", never to itself or other bots.
 // DMs: not supported (the MCP server has no DM tools). Typing indicator: not supported (the MCP server
 // doesn't send typing broadcasts).
 
@@ -168,14 +169,15 @@ export function mentions(text, names) {
   return names.some((n) => n && new RegExp("(^|[^\\w@])@" + esc(n) + "(?![\\w])", "iu").test(t));
 }
 // why the bot should answer this message, or null. msg is a hive_read / hive_wait_for_messages message.
-export function triggerOf(msg, { names, mode, everyMessage = false, sentIds = new Set() }) {
+// wasOpen: an "AI + users" channel that was an open one (everyMessage keeps working there after the switch)
+export function triggerOf(msg, { names, mode, everyMessage = false, wasOpen = false, sentIds = new Set() }) {
   if (!msg || msg.mine || msg.author_bot) return null;
   if (/^claude(-|$)/.test(String(msg.author_id || ""))) return null; // unsigned bot rows from before signing
   if (mode === "none") return null;
   if (!String(msg.text || "").trim()) return null; // attachments only
   if (msg.reply_to && (msg.reply_to.mine === true || sentIds.has(String(msg.reply_to.id)))) return "reply";
   if (mentions(msg.text, names)) return "mention";
-  if (everyMessage && mode === "open") return "every";
+  if (everyMessage && (mode === "open" || (mode === "members" && wasOpen))) return "every";
   return null;
 }
 
@@ -453,7 +455,8 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
     return list.map((ch) => {
       const o = sc && (sc.channels.get(ch.key) || sc.channels.get(String(ch.id).toLowerCase()));
       const allowed = !!sc && channelAllowed(ch, { configured: !!o, all: sc.all });
-      return { ch, mode: channelMode(ch), allowed, everyMessage: allowed && !!(o && o.everyMessage) && channelMode(ch) === "open" };
+      const wasOpen = ch.was_open === true && channelMode(ch) === "members"; // an open channel encrypted as AI + users: as before
+      return { ch, mode: channelMode(ch), allowed, wasOpen, everyMessage: allowed && !!(o && o.everyMessage) && (channelMode(ch) === "open" || wasOpen) };
     });
   }
   async function onMessages(server, msgs) {
@@ -469,7 +472,7 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
       if (!p) { list = await channels(server, { force: true }); p = plan(server, list).find((x) => x.ch.key === key); } // a new channel
       if (!p || !p.allowed) continue;
       if (me && m.author_id === me) continue;
-      const kind = triggerOf(m, { names, mode: p.mode, everyMessage: p.everyMessage, sentIds });
+      const kind = triggerOf(m, { names, mode: p.mode, everyMessage: p.everyMessage, wasOpen: p.wasOpen, sentIds });
       if (!kind) continue;
       if (queue.length >= cfg.rate.queueMax) { stats.dropped++; log(`queue full (${queue.length}): dropped a ${kind} in ${server}/#${p.ch.name.replace(/^#/, "")}`); continue; }
       queue.push({ server, channel: p.ch.name.replace(/^#/, ""), mode: p.mode, msg: m, kind, at: now() });
