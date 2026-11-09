@@ -27,6 +27,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, saved messages, channel search, channel topics, "new" line, jump to present, away status, sound
+- Own line icons for buttons and menus (Settings → Appearance → UI icons). Pick "Emoji" there for the old emoji look; those emoji then follow your emoji style. Messages, reactions, names and the emoji picker always keep their emoji
 - Themes (presets and your own, shareable as a `hive-theme:` code) and backgrounds (colour, gradient or your own picture, kept only in this browser): Settings → Appearance
 - A setup wizard on the first visit (account, sign in, this device only or guest; name; theme; join or create), guest tabs that keep nothing after the tab closes, and invite QR codes
 - Forward messages to a channel, a DM or a group DM. Messages from people you blocked fold into one "N blocked messages · Show" line

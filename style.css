@@ -1907,3 +1907,40 @@ button.iss-pill:hover { border-color: var(--c); background: color-mix(in srgb, v
 .iss-unarch { margin-top: 6px; padding: 3px 10px; font-size: 12px; }
 .iss-settings { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
 @media (max-width: 680px) { .iss-bar { padding: 5px 6px; gap: 4px; } .iss-chip { padding: 3px 8px; } }
+
+/* ---------- UI icons (app.js "UI icons": icon(), prefs.icons). One box size in both looks, so switching
+   between Hive icons and Emoji moves nothing. Hive icons: 24-grid line icons in currentColor. ---------- */
+.ui-ico { display: inline-flex; align-items: center; justify-content: center; width: 1.25em; height: 1.25em; vertical-align: middle; line-height: 1; flex: none; }
+.ui-ico > svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.ui-ico > svg .f { fill: currentColor; stroke: none; }
+.ui-ico.emo img.emoji { width: 1.15em; height: 1.15em; margin: 0; vertical-align: 0; }
+.ui-ico[data-ico="st-online"] { color: var(--ok); }
+.ui-ico[data-ico="st-idle"] { color: var(--warn); }
+.ui-ico[data-ico="st-dnd"] { color: var(--bad); }
+.ui-ico[data-ico="st-off"] { color: var(--muted); }
+.us-ico-row { display: inline-flex; gap: 6px; margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 18px; }
+.hash > .ui-ico { width: 1em; height: 1em; }
+.hash > .ui-ico > svg { width: .95em; height: .95em; }
+.us-ico-pick { margin-bottom: 18px; }
+.rail-btn > .ui-ico > svg { width: 1em; height: 1em; }
+@media (max-width: 680px) { .us-ico-row { gap: 4px; padding-left: 8px; } .us-ico-row .ui-ico:nth-child(n+4) { display: none; } }
+.ui-ico[data-ico="iss-open"] { color: var(--iss-open); }
+.ui-ico[data-ico="iss-doing"] { color: var(--iss-doing); }
+.ui-ico[data-ico="iss-done"] { color: var(--iss-done); }
+.ui-ico[data-ico="iss-wontfix"] { color: var(--iss-wontfix); }
+/* the thread panel's message box: when its buttons leave the text too little room, the text gets its own row
+   above them (it was squeezed to a few px at 1280 px with every button on) */
+.thread-pane .input-box { flex-wrap: wrap; container-type: inline-size; }
+@container (max-width: 420px) {
+  .thread-pane .input-box textarea { flex: 1 0 100%; order: -1; padding-left: 12px; padding-right: 12px; }
+  .thread-pane .input-box .icon-btn { height: 38px; padding: 0 6px; }
+}
+/* silent / important composer tags: no emoji with Hive icons */
+html:not(.emoji-icons) .input-box.silent::after { content: "silent: nobody gets a notification"; }
+html:not(.emoji-icons) .input-box.important::after { content: "important: notifies everyone, even if muted"; }
+@media (max-width: 500px) {
+  html:not(.emoji-icons) .input-box.silent::after { content: "silent"; }
+  html:not(.emoji-icons) .input-box.important::after { content: "important"; }
+}
+html:not(.emoji-icons) .thread-pane .input-box.silent::after { content: "silent"; }
+html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "important"; }
