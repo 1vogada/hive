@@ -432,6 +432,91 @@ section("10. command line (temp HOME, nothing real touched)");
   check("a bad config: config error, exit 1, nothing else done", r.code === 1 && /config error/.test(r.stderr));
 }
 
+// ======================================================================
+section("11. the server's bot settings (Server settings → Bots) and commands");
+{
+  // bot_config the way hive_list_channels / hive_wait_for_messages give it (mcp/hive-mcp.mjs botConfigOut)
+  const BC = (o = {}) => ({ configured: true, paused: false, word: "claude", rate: 6, channels: null, set_by: "Ivo",
+    abilities: { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false },
+    commands: Object.fromEntries(["mention", "reply", "every", "ask", "summarize", "tldr", "translate", "issues", "help"].map((k) => [k, { on: true, channels: null }])), ...o });
+  const withCfg = (bc, extra = {}) => { const h = fakeHive({ channels: CHANNELS, ...extra }); const lc = h.listChannels; h.listChannels = async (s) => ({ ...(await lc(s)), ...(bc ? { bot_config: bc } : {}) }); return h; };
+  const P = B.parseCommand;
+  check("parseCommand: /claude summarize 20, /Claude (help), free text (ask), another word (null), leading spaces",
+    JSON.stringify([P("/claude summarize 20", "claude"), P("/Claude", "claude"), P("/claude what is X?", "claude"), P("/claudex hi", "claude"), P("  /claude translate Dutch hi there", "claude")])
+    === JSON.stringify([{ cmd: "summarize", arg: "20" }, { cmd: "help", arg: "" }, { cmd: "ask", arg: "what is X?" }, null, { cmd: "translate", arg: "Dutch hi there" }]));
+  check("triggerOf: a /word command comes before a mention; without a word it's just text", B.triggerOf(msg({ text: "/claude tldr @Claude" }), { names: ["Claude"], mode: "members", word: "claude" }) === "command"
+    && B.triggerOf(msg({ text: "/claude tldr" }), { names: ["Claude"], mode: "members" }) === null && B.triggerOf(msg({ text: "/claude help", author_bot: true }), { names: ["Claude"], mode: "members", word: "claude" }) === null);
+  check("cmdOn / botOffWhy: not set up allows everything; off, per channel, paused, not active, post off",
+    B.cmdOn(null, "summarize", "c1") && B.cmdOn({ configured: false }, "tldr", "c1") && !B.cmdOn(BC({ commands: { ...BC().commands, tldr: { on: false, channels: null } } }), "tldr", "c1")
+    && !B.cmdOn(BC({ commands: { ...BC().commands, tldr: { on: true, channels: ["c4"] } } }), "tldr", "c1") && B.cmdOn(BC({ commands: { ...BC().commands, tldr: { on: true, channels: ["c4"] } } }), "tldr", "c4")
+    && B.botOffWhy(BC({ paused: true }), { id: "c1" }) === "paused" && B.botOffWhy(BC({ channels: ["c4"] }), { id: "c1" }) === "not active in this channel"
+    && B.botOffWhy(BC({ abilities: { ...BC().abilities, post: false } }), { id: "c1" }) === "may not post messages" && B.botOffWhy(BC(), { id: "c1" }) === null && B.botOffWhy(null, { id: "c1" }) === null);
+
+  // plan and the --check lines (the home PC's "channels": "*" setup reads these)
+  const clock = { t: 9_000_000 };
+  const allCfg = { servers: { Test: { channels: "*" } } };
+  let hive = withCfg(BC({ channels: ["c4"], rate: 4, commands: { ...BC().commands, summarize: { on: false, channels: null }, tldr: { on: true, channels: ["c4"] } } }));
+  let { bot, logs } = makeBot({ cfgRaw: allCfg, hive, ask: fakeAsk("echo"), clock });
+  await bot.start();
+  let p = bot.plan("Test", await bot.channels("Test", { force: true }));
+  const pf = (n) => p.find((x) => x.ch.name === n);
+  check("plan: active only where the server's settings say (#members); #claude (open) not active; #quiet stays out (AI mode none), #general (unset) isn't in this file's '*'",
+    pf("#members").allowed && !pf("#claude").allowed && pf("#claude").botOff === "not active in this channel" && !pf("#general").allowed && !pf("#general").botOff && !pf("#quiet").allowed && !pf("#quiet").botOff
+    && pf("#members").cmds.join() === "ask,tldr,translate,issues,help" && pf("#claude").cmds.join() === "", p.map((x) => [x.ch.name, x.allowed, x.botOff, x.cmds.join("/")]));
+  let lines = B.checkLines("Test", p, { bc: bot.botCfgs.get("Test"), botName: "Claude", word: bot.wordOf("Test") });
+  check("--check lines: the settings, answering with the commands there, NOT answering with the server's reason",
+    lines[0] === "Test: server bot settings: active (set by Ivo); may: read the channel, post, react, edit its messages, threads; not: open attachments, send files, disappearing messages, ping everyone, issue statuses, archive issues; commands on: @Claude, replies, every message, /claude ask, /claude tldr, /claude translate, /claude issues, /claude help; rate 4/min per channel; only in 1 channel(s)"
+    && lines.includes("  Test/#members: answering (mode members, mentions and replies; commands: /claude ask, /claude tldr, /claude translate, /claude issues, /claude help; at most 4/min)")
+    && lines.includes("  Test/#claude: NOT answering (server bot settings: not active in this channel)") && !lines.some((l) => /#quiet|#general/.test(l)), lines);
+  lines = B.checkLines("Test", bot.plan("Test", await bot.channels("Test")), { bc: { ...BC(), paused: true } });
+  const linesRead = B.checkLines("Test", [{ ...pf("#members") }], { bc: BC({ abilities: { ...BC().abilities, read: false } }) });
+  check("--check lines: paused; read off (commands that need it marked, no context); not set up; an older MCP server",
+    /PAUSED by Ivo/.test(lines[0]) && /no context: Read the channel is off/.test(linesRead[1]) && /need Read the channel: tldr, issues/.test(linesRead[1])
+    && /not set up \(Server settings → Bots\)/.test(B.botCfgLine({ configured: false })) && /unknown/.test(B.botCfgLine(null)), [lines, linesRead]);
+
+  // commands end to end (fake Hive, fake CLI)
+  const hist = [msg({ id: "300", author: "Bob", text: "first point" }), msg({ id: "301", author: "Ann", text: "a very long message about the release plan" }), msg({ id: "302", author: "Bob", text: "second point" })];
+  hive = withCfg(BC({ word: "clawd", rate: 30, commands: { ...BC().commands, summarize: { on: true, channels: null }, tldr: { on: false, channels: null } } }), { history: { members: hist } });
+  hive.issues = async (s, ch, st) => ({ issue_mode: true, counts: { open: 2, doing: 1, done: 4 }, issues: [{ id: "71", author: "Ann", text: "Dark mode", status: "open" }, { id: "72", author: "Bob", text: "Faster sync", status: "doing" }, { id: "73", author: "Ivo", text: "Old one", status: "done" }] });
+  const asked = [];
+  ({ bot, logs } = makeBot({ cfgRaw: allCfg, hive, ask: async ({ system, user }) => { asked.push({ system, user }); return { text: "fake answer" }; }, clock }));
+  await bot.start();
+  await bot.channels("Test", { force: true });
+  const m = (id, text, o = {}) => msg({ id, text, channel: "#members", author_id: "u" + id, ...o });
+  await bot.onMessages("Test", [m("401", "/clawd help"), m("402", "/clawd tldr", { reply_to: { id: "301" } }), m("403", "/claude help"), m("404", "/clawd issues"), m("405", "/clawd summarize 2"), m("406", "/clawd how are you?"), m("407", "/clawd translate Dutch good morning")]);
+  check("queued with the server's word (clawd): help, issues, summarize, ask, translate; tldr (off) ignored and logged; /claude isn't its word",
+    bot.queue.map((j) => j.cmd).join() === "help,issues,summarize,ask,translate" && logs.some((l) => /\/clawd tldr .*turned off there/.test(l)), bot.queue.map((j) => j.cmd));
+  for (let i = 0; i < 5; i++) { await bot.step(); clock.t += 11e3; }
+  const sent = (id) => hive.sent.find((x) => x.replyTo === id);
+  check("/clawd help: the commands on here, no Claude call", /\/clawd summarize/.test(sent("401")?.text || "") && !/tldr/.test(sent("401").text) && /@Claude/.test(sent("401").text), hive.sent);
+  check("/clawd issues: open and in-progress issues from hive_issues, no Claude call", /Issues in #members: 2 open, 1 in progress, 4 done, 0 won't fix\./.test(sent("404")?.text || "") && /Dark mode/.test(sent("404").text) && /\[in progress\] Faster sync/.test(sent("404").text) && !/Old one/.test(sent("404").text), sent("404"));
+  check("only three Claude calls (summarize, ask, translate)", asked.length === 3, asked.length);
+  check("/clawd summarize 2: the last 2 messages before it as data, the summary task in the system prompt", /Summarize the conversation/.test(asked[0].system) && /a very long message/.test(asked[0].user) && /second point/.test(asked[0].user) && !/first point/.test(asked[0].user) && sent("405")?.text === "fake answer");
+  check("/clawd how are you?: answered like a mention, the question as the trigger, with context", /<trigger>\n.*how are you\?/.test(asked[1].user) && !/\/clawd/.test(asked[1].user.split("<trigger>")[1]) && /<hive_messages>\n\{/.test(asked[1].user) && sent("406")?.text === "fake answer");
+  check("/clawd translate Dutch good morning: the text and the language", /into Dutch/.test(asked[2].system) && /good morning/.test(asked[2].user) && sent("407"));
+  // read off: no context, read-needing commands say why without a Claude call
+  hive = withCfg(BC({ abilities: { ...BC().abilities, read: false } }), { history: { members: hist } });
+  asked.length = 0;
+  ({ bot } = makeBot({ cfgRaw: allCfg, hive, ask: async ({ user }) => { asked.push(user); return { text: "ok" }; }, clock }));
+  await bot.start(); await bot.channels("Test", { force: true });
+  await bot.onMessages("Test", [m("411", "/claude summarize"), m("412", "@Claude hi")]);
+  await bot.step(); clock.t += 60e3; await bot.step();
+  check("Read the channel off: /claude summarize says it can't (no Claude call); a mention gets no context", /can't sum up the conversation here/.test(hive.sent.find((x) => x.replyTo === "411")?.text || "") && asked.length === 1 && /<hive_messages>\n\(none\)/.test(asked[0]) && hive.reads === 0, hive.sent);
+  // the server's rate (messages a minute per channel) and a pause seen in a wait round
+  hive = withCfg(BC({ rate: 2 }));
+  ({ bot, logs } = makeBot({ cfgRaw: allCfg, hive, ask: fakeAsk("echo"), clock }));
+  await bot.start(); await bot.channels("Test", { force: true });
+  bot.limiter.rate.perChannelSeconds = 0; bot.limiter.rate.perUserSeconds = 0;
+  await bot.onMessages("Test", [m("421", "@Claude one"), m("422", "@Claude two"), m("423", "@Claude three")]);
+  for (let i = 0; i < 3; i++) await bot.step();
+  const r = await bot.step();
+  check("the server's rate (2 a minute in a channel): the third waits", hive.sent.length === 2 && bot.queue.length === 1 && !r.did && r.wait > 0, { sent: hive.sent.length, r });
+  bot.noteBotCfg("Test", { ...BC({ rate: 2 }), paused: true });
+  clock.t += 61e3;
+  await bot.step();
+  check("paused in a wait round: logged, the waiting trigger dropped, nothing posted", hive.sent.length === 2 && bot.queue.length === 0 && logs.some((l) => /bot settings changed: PAUSED/.test(l)) && logs.some((l) => /settings changed \(paused\)/.test(l)), logs.slice(-3));
+}
+
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

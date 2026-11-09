@@ -590,9 +590,9 @@ const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const KEY_KINDS = new Set(["protect", "keys"]);
 const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt"]); // channel-encrypt: an open channel encrypted
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config"]); // channel-encrypt: an open channel encrypted; bot-config: bot settings
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]);
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt"]); // protect, bot-mark: AI modes; channel-encrypt: a channel's mode
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: bot settings
 const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
 const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;
 const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
@@ -617,6 +617,7 @@ function govDefaults() {
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
     botSelf: new Set(), botMark: new Map(), // AI members (AI modes)
     plugins: new Map(), // server plugins (app.js "server plugins"): id -> {on, perms}; listed, never run here
+    botCfg: new Map(), // bot settings (app.js "bot settings"): bot uid -> {on, abl, cmd, ch, rate, word, by, at, id}
   };
 }
 // --- permissions (permsIn / chanPerms in app.js)
@@ -659,7 +660,7 @@ function authAt(srv, rowId) {
 }
 function authSnap(g, id) {
   return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
-    prot: !!g.prot, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark) }; // (AI modes)
+    prot: !!g.prot, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
 }
 // ---------- AI modes (app.js "AI modes": the same rules) ----------
 // A channel's mode: "none" (user only: no AI member may read it; a protected server's encrypted channel without
@@ -720,6 +721,100 @@ export const aiRules = { aiModeOf, aiShut, aiNewVer, isBotIn, botMarkWhy, permsI
 function aiRefuse(srv, ch) {
   if (channelAi(srv, ch) === "none") fail(`#${ch.name} in "${srv.name || "this server"}" is a user-only channel: end-to-end encrypted for people only, no AI may read or post there. This MCP server doesn't touch it (someone with Manage channels can make it "AI + users" in Channel settings → AI).`);
 }
+// ---------- bot settings (app.js "bot settings": the same rules, copied between the markers) ----------
+// {k:"bot-config", uid, on, abilities, commands, channels, rate, word?}: what a bot may do in a server, set in Server settings →
+// Bots (Manage server). This MCP server is a bot: it refuses what its own settings don't allow (botRefuse), with the reason,
+// and drops other bots' rows that the apps ignore or fold (gateRow). No settings saved for it: nothing extra is restricted.
+// >>> bot settings rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
+const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false };
+const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize: true, tldr: true, translate: true, issues: true, help: true };
+const BOT_RATE = 6, BOT_RATE_MAX = 60;
+const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
+// the ability each kind of channel event (or MCP action) needs
+const BOT_NEED = { msg: "post", react: "react", vote: "react", edit: "edit", del: "edit", issue: "issues", "issue-archive": "archive",
+  thread: "threads", "thread-name": "threads", "thread-state": "threads", "thread-tags": "threads",
+  read: "read", attachment: "files", disappear: "disappear", everyone: "everyone" };
+const BOT_NO = { post: "may not post messages", react: "may not react", edit: "may not edit or delete its messages", threads: "may not post in threads",
+  attach: "may not send files", disappear: "may not send disappearing messages", everyone: "may not ping @everyone, @here or roles",
+  issues: "may not change issue statuses", archive: "may not archive issues", read: "may not read channel history", files: "may not open attachments" };
+const botObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const botChOk = (v) => v === null || (Array.isArray(v) && v.length <= 200 && v.every((x) => typeof x === "string" && x.length > 0 && x.length <= 40));
+const botChList = (v) => (Array.isArray(v) ? [...new Set(v)] : null);
+// authorize's part
+function botCfgWhy(g, actor, m) {
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
+  if (isBotIn(g, actor)) return "bots can't change bot settings";
+  if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
+  if (!isBotIn(g, m.uid)) return "not a bot";
+  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  if (typeof m.on !== "boolean" || !botObj(m.abilities) || !botObj(m.commands)) return "bad bot settings";
+  const ab = Object.entries(m.abilities), cm = Object.entries(m.commands);
+  if (ab.length > 40 || !ab.every(([k, v]) => BOT_KEY_RE.test(k) && typeof v === "boolean")) return "bad bot abilities";
+  if (cm.length > 40 || !cm.every(([k, v]) => BOT_KEY_RE.test(k) && botObj(v) && typeof v.on === "boolean" && botChOk(v.channels ?? null))) return "bad bot commands";
+  if (!botChOk(m.channels ?? null)) return "bad channel list";
+  if (!Number.isInteger(m.rate) || m.rate < 1 || m.rate > BOT_RATE_MAX) return "bad rate limit";
+  if (m.word != null && (typeof m.word !== "string" || !BOT_WORD_RE.test(m.word))) return "bad command word";
+  return null;
+}
+// what's kept of an (authorized) event
+function botCfgNorm(m) {
+  const abl = {}, cmd = {};
+  for (const k of Object.keys(BOT_ABL)) abl[k] = typeof m.abilities[k] === "boolean" ? m.abilities[k] : BOT_ABL[k];
+  for (const k of Object.keys(BOT_CMD)) { const c = botObj(m.commands[k]) ? m.commands[k] : null; cmd[k] = { on: c ? c.on : BOT_CMD[k], ch: c ? botChList(c.channels) : null }; }
+  return { on: m.on, abl, cmd, ch: botChList(m.channels), rate: m.rate, word: typeof m.word === "string" ? m.word : null };
+}
+// why bot uid's event of this kind doesn't count (a: the state as of its row), or null. o.thread: posted in a thread;
+// o.files: carries files. A bot without settings, and a member who isn't a bot: null
+function botWhy(a, uid, kind, chId = null, o = {}) {
+  const c = a && a.botCfg && isBotIn(a, uid) ? a.botCfg.get(uid) : null;
+  if (!c || kind === "seen") return null; // (view-once "seen" rows: reading, not acting)
+  if (!c.on) return "paused";
+  if (chId && c.ch && !c.ch.includes(chId)) return "not active in this channel";
+  for (const n of [BOT_NEED[kind], o.thread && kind === "msg" && "threads", o.files && "attach"]) if (n && !c.abl[n]) return BOT_NO[n];
+  return null;
+}
+// may members use bot uid's command name in channel chId (null: anywhere)? null or why not
+function botCmdWhy(a, uid, name, chId = null) {
+  const c = a && a.botCfg && isBotIn(a, uid) ? a.botCfg.get(uid) : null;
+  if (!c) return null;
+  if (!c.on) return "paused";
+  if (chId && c.ch && !c.ch.includes(chId)) return "not active in this channel";
+  const x = c.cmd[name];
+  if (!x || !x.on) return "turned off";
+  if (chId && x.ch && !x.ch.includes(chId)) return "turned off in this channel";
+  return null;
+}
+// the command word of a bot called name, when its settings don't give one: "Claude" -> "claude"
+const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^[0-9]+/, "").slice(0, 16); return w.length >= 2 ? w : "bot"; };
+// <<< bot settings rules
+// what this MCP server's settings say, for hive_list_channels / hive_wait_for_messages and tools/claude-bot.mjs. Not set
+// up: everything allowed (only roles and AI modes limit it), rate null (the bot's own limits only)
+function botConfigOut(srv, name = "Claude") {
+  const g = srv.g, c = g.secured && isBotIn(g, srv.me) ? g.botCfg.get(srv.me) : null;
+  const word = (c && c.word) || botWordOf((g.roster.get(srv.me) || {}).name || name);
+  if (!c) return { configured: false, paused: false, word, rate: null, channels: null, abilities: Object.fromEntries(Object.keys(BOT_ABL).map((k) => [k, true])), commands: Object.fromEntries(Object.keys(BOT_CMD).map((k) => [k, { on: true, channels: null }])) };
+  return { configured: true, paused: !c.on, word, rate: c.rate, channels: c.ch, abilities: { ...c.abl }, commands: Object.fromEntries(Object.entries(c.cmd).map(([k, v]) => [k, { on: v.on, channels: v.ch }])),
+    set_by: c.by ? (g.roster.get(c.by) || {}).name || "#" + c.by.slice(0, 6) : null, set_at: c.at || null };
+}
+// a tool call this MCP server's bot settings don't allow: a clear error (kind: as botWhy's; ch: the channel)
+function botRefuse(srv, kind, ch = null) {
+  if (!srv.g.secured) return;
+  const why = botWhy(srv.g, srv.me, kind, ch ? ch.id : null);
+  if (!why) return;
+  const what = why === "paused" ? "this bot is paused" : why === "not active in this channel" ? `this bot isn't active in #${ch ? ch.name : "this channel"}` : "this bot " + why;
+  fail(`Not allowed by the bot settings of "${label(srv)}" (Server settings → Bots): ${what}.${["read", "attachment", "wait"].includes(kind) ? "" : " Every Hive app would ignore or hide it."} Someone with Manage server can change that.`);
+}
+// its rate (messages a minute in one channel): the apps fold what goes over it, so it's refused here first
+function botRateRefuse(srv, ch) {
+  const c = srv.g.secured && isBotIn(srv.g, srv.me) ? srv.g.botCfg.get(srv.me) : null;
+  if (!c) return;
+  const now = Date.now(), list = ((srv.botSent ||= new Map()).get(ch.id) || []).filter((t) => t > now - 60e3);
+  srv.botSent.set(ch.id, list);
+  if (list.length >= c.rate) fail(`Not allowed by the bot settings of "${label(srv)}" (Server settings → Bots): at most ${c.rate} message${c.rate === 1 ? "" : "s"} a minute in #${ch.name}; try again in ${Math.ceil((list[0] + 60e3 - now) / 1000)} s. Every Hive app would fold the extra ones away.`);
+}
+const botSentNote = (srv, ch) => { const l = (srv.botSent ||= new Map()).get(ch.id) || []; l.push(Date.now()); srv.botSent.set(ch.id, l); };
+export const botRules = { BOT_ABL, BOT_CMD, botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf }; // (bot settings, compared with app.js in mcp/test.mjs)
+
 // may I (this MCP server) do perm in channel ch, now?
 const iCan = (srv, perm, ch = null) => (permsIn(srv.g, srv.me, ch, nowSrv()) & perm) === perm;
 function rolePos(a, rid) {
@@ -895,6 +990,7 @@ function rekeyState(g, from, rk) {
   for (const ck of g.ckeys.values()) if (ck.access.has(from)) { ck.access.set(to, Math.max(ck.access.get(to) ?? -1, ck.access.get(from))); ck.access.delete(from); }
   if (g.botSelf.has(from)) g.botSelf.add(to); // (AI modes)
   if (g.botMark.has(from)) g.botMark.set(to, g.botMark.get(from));
+  if (g.botCfg.has(from)) { g.botCfg.set(to, g.botCfg.get(from)); g.botCfg.delete(from); } // (bot settings)
 }
 // --- protected servers: which key layer a settings row may use, and who may post key events
 function protLayerWhy(g, e) {
@@ -1033,6 +1129,7 @@ function authorize(srv, e, actor) {
   if (PROT_KINDS.has(k)) return protWhy(srv, g, e, actor);
   if (k === "chan-keys") return chanKeyWhy(srv, g, e, actor);
   if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
+  if (k === "bot-config") return srv.dm ? "not in direct messages" : botCfgWhy(g, actor, m); // (bot settings)
   if (k === "channel-encrypt") return encWhy(srv, g, m, actor); // an open channel encrypted
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(srv, g, actor, m);
@@ -1100,6 +1197,7 @@ function applyGov(srv, e, actor) {
       break;
     }
     case "bot-mark": if (m.on) g.botMark.set(m.uid, actor); else g.botMark.delete(m.uid); break; // (AI modes)
+    case "bot-config": g.botCfg.set(m.uid, { ...botCfgNorm(m), by: actor, at: e.at, id: e.id }); break; // (bot settings)
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
@@ -1420,6 +1518,8 @@ async function gateRow(srv, row, p, chId = null) {
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
+  // a bot's settings (bot settings): what they don't allow is ignored; its messages are folded in the apps, left out here
+  if (botWhy(a, ver.uid, kind, chId, { thread: !!chId && srv.rooms.get(row.room) !== chId, files: kind === "msg" && Array.isArray(p.f) && p.f.length > 0 })) return null;
   return { ok: true, sec: true, mm: !!(perms & P.MANAGE_MESSAGES), lm: !!(perms & P.LONG_MESSAGES) };
 }
 // gate a batch, lowest row id first (the lowest id keeps a nonce); drops what fails
@@ -2051,6 +2151,8 @@ function channelFlags(srv, c) {
   else if (o.ai === "members") o.ai_note = "AI + users: people see that AI can read this channel.";
   if (c.encAt) { o.was_open = true; o.encrypted_since = String(c.encAt); } // an open channel that was encrypted (row id of the switch)
   if ((chanOf(srv.g, c.id) || {}).aiHelper === true) o.ai_helper = true;
+  const bw = srv.g.secured && o.ai !== "none" ? botWhy(srv.g, srv.me, "wait", c.id) : null; // (bot settings)
+  if (bw) o.bot_off = bw === "paused" ? "This bot is paused in this server (Server settings → Bots)." : "The server's bot settings don't make this bot active here (Server settings → Bots).";
   return o;
 }
 
@@ -2127,13 +2229,14 @@ const TOOLS = [
   },
   {
     name: "hive_list_channels", title: "List channels",
-    description: "List the channels of one Hive server: name, id, topic, and whether it is end-to-end encrypted (normal channels) or a plaintext \"Claude channel\".",
+    description: "List the channels of one Hive server: name, id, topic, and whether it is end-to-end encrypted (normal channels) or a plaintext \"Claude channel\". In an owned server, bot_config says what this MCP server (a bot) may do there, from the server's Server settings → Bots: paused, abilities (read, post, react, edit, issues, ...), the commands people may use with it (/<word> ...), the channels it is active in (ids; null = all its AI mode allows), its rate (messages a minute per channel); configured: false means nobody set it up (only roles and AI modes limit it). A channel it isn't active in has bot_off with the reason.",
     inputSchema: { type: "object", properties: { server: SERVER }, additionalProperties: false }, annotations: RO,
     async run(ctx, a, { signal }) {
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       return {
         server: label(srv),
         channels: srv.chOrder.map((id) => { const c = srv.channels.get(id); return { name: "#" + c.name, id: c.id, encrypted: !c.plain, ...(c.topic ? { topic: c.topic } : {}), ...channelFlags(srv, c) }; }),
+        ...(srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}), // what this bot may do here (Server settings → Bots)
       };
     },
   },
@@ -2152,6 +2255,7 @@ const TOOLS = [
     annotations: READS,
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
+      botRefuse(srv, "read", ch); // (bot settings)
       const limit = intArg(a.limit, 30, 1, 200);
       const before = await timeArg(ctx, srv, ch, a.before, "before", signal);
       const h = await loadHistory(ctx, srv, ch, { before, need: limit + 1, signal });
@@ -2184,6 +2288,10 @@ const TOOLS = [
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       const text = checkText(a.text);
+      botRefuse(srv, "msg", ch); // (bot settings)
+      if (a.disappear_after_seconds != null && a.disappear_after_seconds !== "") botRefuse(srv, "disappear", ch);
+      if (/(^|[^\w@])@(everyone|here)(?![\w])/i.test(text)) botRefuse(srv, "everyone", ch);
+      botRateRefuse(srv, ch);
       await mayWrite(ctx, srv, signal);
       needPerm(srv, ch, P.SEND, "send messages");
       if (text.length > MAX_LEN && !(srv.g.secured && iCan(srv, P.LONG_MESSAGES, ch.id)))
@@ -2203,6 +2311,7 @@ const TOOLS = [
       const exps = [after && nowSrv() + after * 1000, ch.ttl && nowSrv() + ch.ttl * 1000, vo && nowSrv() + vo.max * 1000].filter(Boolean);
       if (exps.length) payload.exp = Math.round(Math.min(...exps));
       const row = await insert(ctx, srv, ch, payload, signal);
+      botSentNote(srv, ch); // (bot settings: its rate)
       const out = { sent: true, id: String(row.id), time: row.created_at, server: label(srv), channel: "#" + ch.name, as: ctx.name };
       if (vo) out.view_once = `View-once mode is on: it disappears ${vo.grace} s after everyone has seen it (at the latest at disappears_at).`;
       if (payload.exp) {
@@ -2225,6 +2334,7 @@ const TOOLS = [
       const { srv, ch } = await resolve(ctx, a, signal);
       const e = oneEmoji(typeof a.emoji === "string" ? a.emoji.trim() : a.emoji);
       if (!e) fail(`"${a.emoji}" is not a single emoji. Pass one Unicode emoji such as 👍.`);
+      botRefuse(srv, "react", ch); // (bot settings)
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       await mayWrite(ctx, srv, signal);
       needPerm(srv, ch, P.REACT, "add reactions");
@@ -2245,6 +2355,7 @@ const TOOLS = [
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       const text = checkText(a.text);
+      botRefuse(srv, "edit", ch); // (bot settings)
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       checkOwn(srv, m, "edited");
       await mayWrite(ctx, srv, signal);
@@ -2261,6 +2372,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
+      botRefuse(srv, "del", ch); // (bot settings)
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       checkOwn(srv, m, "deleted");
       await mayWrite(ctx, srv, signal);
@@ -2280,6 +2392,7 @@ const TOOLS = [
     annotations: READS,
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
+      botRefuse(srv, "read", ch); // (bot settings)
       const needle = String(a.query || "").trim().toLowerCase();
       if (!needle) fail("query is empty.");
       const limit = intArg(a.limit, 20, 1, 100);
@@ -2309,6 +2422,7 @@ const TOOLS = [
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       const ch = a.channel != null && a.channel !== "" ? findChannel(srv, a.channel) : null;
       if (ch) aiRefuse(srv, ch); // (AI modes)
+      if (ch) botRefuse(srv, "wait", ch); // paused, or not active there (bot settings)
       const timeout = intArg(a.timeout_seconds, 60, 1, 120);
       const scope = ch ? `room=eq.${ch.room}` : `server=in.(${srv.id},${srv.pid})`;
       let since = await timeArg(ctx, srv, ch, a.since, "since", signal) || (ch ? srv.cursors.get(ch.room) : srv.cursorAll);
@@ -2336,6 +2450,7 @@ const TOOLS = [
         for (const r of found) {
           const c = srv.channels.get(srv.rooms.get(r.room));
           if (!c || channelAi(srv, c) === "none") continue; // never a user-only channel (AI modes)
+          if (srv.g.secured && botWhy(srv.g, srv.me, "wait", c.id)) continue; // paused, or not active in that channel (bot settings)
           const ev = await decodeRow(srv, c, r);
           if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
           const m = toMsg(srv, c, ev);
@@ -2349,8 +2464,9 @@ const TOOLS = [
         for (const c of new Set(got.map((x) => x.c))) await markSeen(ctx, srv, c, got.filter((x) => x.c === c).map((x) => x.m), signal);
         const out = got.map(({ m, c, byId }) => fmtMsg(srv, m, { byId, channel: c }));
         if (ch) srv.cursors.set(ch.room, since); else { srv.cursorAll = since; }
-        if (out.length) return { server: label(srv), messages: out, cursor: since };
-        if (Date.now() + POLL_MS > deadline) return { server: label(srv), messages: [], timed_out: true, cursor: since };
+        const bc = srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}; // (bot settings: the bot follows changes without a restart)
+        if (out.length) return { server: label(srv), messages: out, cursor: since, ...bc };
+        if (Date.now() + POLL_MS > deadline) return { server: label(srv), messages: [], timed_out: true, cursor: since, ...bc };
         progress?.(n + 1, `waiting for messages (${Math.round((deadline - Date.now()) / 1000)} s left)`);
         await sleep(POLL_MS, signal);
       }
@@ -2371,6 +2487,7 @@ const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: true },
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
+      botRefuse(srv, "attachment", ch); // (bot settings)
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       if (!m.files.length) fail(`Message ${m.id} has no attachments.`);
       const i = intArg(a.index, 0, 0, MAX_FILES - 1);
@@ -2456,6 +2573,7 @@ const TOOLS = [
     annotations: RO,
     async run(ctx, a, { signal }) {
       const { srv, ch, b } = await issueChannel(ctx, a, signal);
+      botRefuse(srv, "read", ch); // (bot settings)
       const want = a.status || null, limit = intArg(a.limit, 50, 1, 200);
       const rows = [], counts = {};
       for (const m of b.msgs) {
@@ -2481,6 +2599,7 @@ const TOOLS = [
       const { srv, ch } = await resolve(ctx, a, signal);
       const st = a.status === "none" || a.status == null ? null : a.status;
       if (st !== null && !ISSUE_ST.includes(st)) fail(`status must be one of ${ISSUE_ST.join(", ")} or none.`);
+      botRefuse(srv, "issue", ch); // (bot settings)
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       await mayWrite(ctx, srv, signal);
       needPerm(srv, ch, P.VIEW_CHANNEL, "set issue statuses");
@@ -2502,6 +2621,7 @@ const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     async run(ctx, a, { signal }) {
       const { srv, ch, b } = await issueChannel(ctx, a, signal);
+      botRefuse(srv, "issue-archive", ch); // (bot settings)
       let ids, skipped = [];
       if (a.message_ids === "done") {
         if (a.unarchive) fail("\"done\" archives; to bring issues back, list their ids.");
@@ -2560,6 +2680,8 @@ const roomChannel = (srv, room) => { const ch = srv.channels.get(srv.rooms.get(r
 // post a message ({k:"msg", t}) or reaction ({k:"react", ref, e}) in a channel of a configured server
 export async function channelPost({ ctx, srv }, room, payload) {
   const ch = roomChannel(srv, room), react = payload.k === "react";
+  botRefuse(srv, react ? "react" : "msg", ch); // (bot settings)
+  if (!react) botRateRefuse(srv, ch);
   await mayWrite(ctx, srv);
   needPerm(srv, ch, react ? P.REACT : P.SEND, react ? "add reactions" : "send messages");
   if (react) { const e = oneEmoji(payload.e); if (!e) fail(`"${payload.e}" is not a single emoji.`); const m = await fetchMessage(ctx, srv, ch, payload.ref); return insert(ctx, srv, ch, { k: "react", ref: m.id, e, on: true, ...sameExp(m) }); }

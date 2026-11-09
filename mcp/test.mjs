@@ -1559,6 +1559,161 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     check("encrypt as user only: ai none; hive_read / hive_send / claude-channel (MCP config) refuse it, the old plain history isn't shown, nothing written",
       chE["#notes"]?.ai === "none" && chE["#notes"].was_open === true && rr.isError === true && /user-only/.test(rr.text) && !rr.text.includes("OLD plain note") && rs.isError === true && cE.code !== 0 && /user-only/.test(cE.out) && !/OLD plain note/.test(cE.out) && db.inserts.length === nE, [r.text, rr.text, cE.out]);
 
+    // ---- bot settings (Server settings → Bots): {k:"bot-config", uid, on, abilities, commands, channels, rate, word} in the
+    // settings log, replayed like the app (Manage server, above the bot, never a bot); the MCP (a bot itself) refuses what
+    // its settings don't allow with the reason and writes nothing, leaves out other bots' rows the apps fold or ignore;
+    // tools/claude-bot.mjs follows them (channels, commands, the word, pause) and --check prints the decision
+    {
+      const R = mine.botRules;
+      const BC = (o = {}) => ({ k: "bot-config", uid: PME, on: true, abilities: { ...R.BOT_ABL }, commands: Object.fromEntries(Object.keys(R.BOT_CMD).map((k) => [k, { on: true, channels: null }])), channels: null, rate: 6, ...o });
+      const lsCh = async () => { const x = await pm.call("hive_list_channels"); return { bc: x.data?.bot_config, ch: Object.fromEntries((x.data?.channels || []).map((c) => [c.name, c])), text: x.text }; };
+      let L = await lsCh();
+      check("bot settings: not set up yet: bot_config configured false, everything allowed, rate null, word from its name", L.bc?.configured === false && L.bc.word === "claude" && L.bc.abilities.issues === true && L.bc.rate === null && !L.ch["#news"]?.bot_off, L.text);
+      await gov(carol, BC({ on: false })); // no Manage server: ignored
+      await gov(ivo, BC({ rate: 0 })); // a bad rate: ignored
+      await gov(ivo, BC({ abilities: { read: "yes" } })); // a bad ability: ignored
+      await sleep(META_WAIT);
+      L = await lsCh();
+      check("bot settings: from a member without Manage server, or malformed: ignored (still not set up)", L.bc?.configured === false, L.text);
+      // another bot (carol says she is one), paused by the owner: what she posts while paused is left out, her reaction ignored
+      await gov(carol, { k: "bot-mark", uid: carol.uid, on: true });
+      await sleep(300);
+      const cOk = await say(carol, room[GENP], { k: "msg", t: "CAROLBOT before the pause" });
+      await gov(ivo, { ...BC({ on: false }), uid: carol.uid });
+      await say(carol, room[GENP], { k: "msg", t: "CAROLBOT while paused" });
+      await say(carol, room[GENP], { k: "react", ref: String(cOk.id), e: "🤖" });
+      await sleep(META_WAIT);
+      let r = await pm.call("hive_read", { channel: "general", limit: 60 });
+      const cm = (r.data?.messages || []).filter((m) => /CAROLBOT/.test(m.text));
+      check("bot settings: another bot's post from before its pause stays; its message and reaction while paused are left out (the apps fold / ignore them)",
+        cm.map((m) => m.text).join() === "CAROLBOT before the pause" && !cm[0].reactions, r.text);
+      // the owner sets the MCP's: #general and #improvements only, no reactions, issue statuses off (default), rate 2, word "clawd",
+      // /clawd summarize off, /clawd tldr only in #improvements
+      await gov(ivo, BC({ abilities: { ...R.BOT_ABL, react: false }, channels: [GENP, IMPR], rate: 2, word: "clawd",
+        commands: { ...BC().commands, summarize: { on: false, channels: null }, tldr: { on: true, channels: [IMPR] } } }));
+      await sleep(META_WAIT);
+      L = await lsCh();
+      check("bot settings: hive_list_channels bot_config: configured, set by Ivo, word, rate, channels, abilities and commands; #news says bot_off",
+        L.bc?.configured === true && L.bc.paused === false && L.bc.set_by === "Ivo" && L.bc.word === "clawd" && L.bc.rate === 2 && L.bc.channels.join() === [GENP, IMPR].join()
+        && L.bc.abilities.react === false && L.bc.abilities.issues === false && L.bc.commands.summarize.on === false && L.bc.commands.tldr.channels.join() === IMPR
+        && /not make this bot active|don't make this bot active/.test(L.ch["#news"]?.bot_off || "") && !L.ch["#general"]?.bot_off, L.text);
+      let nB = db.inserts.length;
+      const refused = {};
+      for (const [k, tool, args, re] of [
+        ["news", "hive_send", { channel: "news", text: "may I?" }, /isn't active in #news/],
+        ["react", "hive_react", { channel: "general", message_id: String(cOk.id), emoji: "👍" }, /may not react/],
+        ["issue", "hive_issue_set", { channel: "improvements", message_id: String(cOk.id), status: "done" }, /may not change issue statuses/],
+        ["archive", "hive_issue_archive", { channel: "improvements", message_ids: "done" }, /may not archive issues/],
+        ["disappear", "hive_send", { channel: "general", text: "short-lived", disappear_after_seconds: 60 }, /disappearing/],
+        ["everyone", "hive_send", { channel: "general", text: "hey @everyone" }, /@everyone/],
+        ["attachment", "hive_get_attachment", { channel: "general", message_id: String(cOk.id) }, /may not open attachments/],
+      ]) { const x = await pm.call(tool, args); refused[k] = x.isError === true && re.test(x.text) && /Server settings → Bots/.test(x.text) ? "ok" : x.text; }
+      check("bot settings: every tool refuses what they don't allow, with the reason (not active in #news, react, issue status, archive, disappearing, @everyone, attachments); nothing written",
+        Object.values(refused).every((x) => x === "ok") && db.inserts.length === nB, refused);
+      // the rate: at most 2 a minute in one channel
+      const sends = [];
+      for (let i = 0; i < 4; i++) { const x = await pm.call("hive_send", { channel: "improvements", text: "rate test " + i }); sends.push(x.isError ? x.text : "sent"); if (x.isError) break; }
+      check("bot settings: the rate (2 a minute per channel): refused once it's reached, with the wait", sends.filter((x) => x === "sent").length <= 2 && /at most 2 messages a minute in #improvements; try again in \d+ s/.test(sends.at(-1)), sends);
+      // read off: history, search and issue lists are refused; waiting for new messages still works
+      await gov(ivo, BC({ abilities: { ...R.BOT_ABL, read: false }, word: "clawd" }));
+      await sleep(META_WAIT);
+      const rr = await pm.call("hive_read", { channel: "general" }), rs = await pm.call("hive_search", { channel: "general", query: "x" }), ri = await pm.call("hive_issues", { channel: "improvements" });
+      let since = (await pm.call("hive_wait_for_messages", { channel: "general", timeout_seconds: 1 })).data?.cursor;
+      setTimeout(() => say(ivo, room[GENP], { k: "msg", t: "new while read is off" }), 300);
+      r = await pm.call("hive_wait_for_messages", { channel: "general", timeout_seconds: 10, ...(since ? { since } : {}) }, { timeout: 30000 });
+      check("bot settings: Read the channel off: hive_read / hive_search / hive_issues refused; hive_wait_for_messages still brings new messages (with bot_config)",
+        rr.isError && /may not read channel history/.test(rr.text) && rs.isError && ri.isError && r.data?.messages?.some((m) => m.text === "new while read is off") && r.data.bot_config?.abilities?.read === false, [rr.text, r.text]);
+      // claude-bot on the same MCP tools: the word, commands on/off per channel, help without a Claude call, --check lines
+      {
+        await gov(ivo, BC({ channels: [GENP, IMPR], word: "clawd", rate: 30, commands: { ...BC().commands, summarize: { on: false, channels: null }, tldr: { on: true, channels: [IMPR] } } }));
+        await sleep(META_WAIT);
+        const Bot = await import("../tools/claude-bot.mjs");
+        const callTool = async (name, args) => { const x = await pm.call(name, args, { timeout: 30000 }); if (x.isError) { const e = new Error(x.text); e.user = true; throw e; } return x.data; };
+        const { cfg: bcfg } = Bot.normalizeConfig({ servers: { "Prot Hive": { channels: "*" } }, contextMessages: 3 });
+        const asked = [], logs = [];
+        const bot = Bot.createBot({ hive: Bot.hiveLayer(callTool), ask: async ({ user }) => { asked.push(user); return { text: "bot answer" }; }, cfg: bcfg, log: (l) => logs.push(l) });
+        await bot.start();
+        const p = bot.plan("Prot Hive", await bot.channels("Prot Hive", { force: true })), pf = (n) => p.find((x) => x.ch.name === n);
+        const lines = Bot.checkLines("Prot Hive", p, { bc: bot.botCfgs.get("Prot Hive"), botName: "Claude", word: bot.wordOf("Prot Hive") });
+        check("claude-bot: plan follows the server's bot settings (#general / #improvements answering, #news not active), commands per channel, word clawd",
+          pf("#general")?.allowed && pf("#improvements")?.allowed && !pf("#news")?.allowed && pf("#news")?.botOff === "not active in this channel" && !pf("#general").cmds.includes("summarize") && !pf("#general").cmds.includes("tldr") && pf("#improvements").cmds.includes("tldr") && bot.wordOf("Prot Hive") === "clawd", p.map((x) => [x.ch.name, x.allowed, x.botOff, x.cmds.join("/")]));
+        check("claude-bot --check lines: the server's bot settings, and per channel answering with its commands / NOT answering with the reason",
+          /^Prot Hive: server bot settings: active \(set by Ivo\).*commands on: .*\/clawd help.*rate 30\/min per channel; only in 2 channel/.test(lines[0]) && lines.some((l) => /#general: answering .*commands: \/clawd ask, \/clawd translate, \/clawd issues, \/clawd help/.test(l))
+          && lines.some((l) => /#news: NOT answering \(server bot settings: not active in this channel\)/.test(l)) && !lines.some((l) => /#people/.test(l)), lines);
+        const t1 = await say(ivo, room[GENP], { k: "msg", t: "/clawd help" }), t2 = await say(ivo, room[GENP], { k: "msg", t: "/clawd summarize 10" });
+        const got = ((await pm.call("hive_read", { channel: "general", limit: 5 })).data?.messages || []).filter((m) => [String(t1.id), String(t2.id)].includes(m.id)).map((m) => ({ ...m, channel: "#general" }));
+        await bot.onMessages("Prot Hive", got);
+        const q = bot.queue.map((j) => j.cmd).join();
+        nB = db.inserts.length;
+        await bot.step();
+        const ins2 = db.inserts.at(-1), b2 = db.inserts.length > nB ? await openP(ins2) : null;
+        check("claude-bot: /clawd help is answered without a Claude call (the commands on here, not summarize); /clawd summarize (off) is ignored",
+          q === "help" && asked.length === 0 && b2?.re === String(t1.id) && /\/clawd ask/.test(b2.t) && !/summarize/.test(b2.t) && logs.some((l) => /summarize .*turned off there/.test(l)), { q, b2, logs: logs.slice(-3) });
+        // paused: plan and --check say so; the wait round brings the change without a restart
+        await gov(ivo, BC({ on: false }));
+        await sleep(META_WAIT);
+        const w = await pm.call("hive_wait_for_messages", { timeout_seconds: 1 });
+        bot.noteBotCfg("Prot Hive", w.data?.bot_config);
+        const p2 = bot.plan("Prot Hive", await bot.channels("Prot Hive"));
+        const lines2 = Bot.checkLines("Prot Hive", p2, { bc: bot.botCfgs.get("Prot Hive"), word: "clawd" });
+        check("claude-bot: paused: nothing answered, --check says PAUSED, the change is logged from the wait round",
+          p2.every((x) => !x.allowed) && /PAUSED by Ivo/.test(lines2[0]) && lines2.some((l) => /#general: NOT answering \(server bot settings: the bot is paused\)/.test(l)) && logs.some((l) => /bot settings changed: PAUSED/.test(l)), [lines2, logs.slice(-2)]);
+      }
+      nB = db.inserts.length;
+      const ps = await pm.call("hive_send", { channel: "general", text: "while paused?" }), pw = await pm.call("hive_wait_for_messages", { channel: "general", timeout_seconds: 1 });
+      L = await lsCh();
+      check("bot settings: paused: hive_send and a channel wait refused (paused), every channel says bot_off, nothing written",
+        ps.isError && /this bot is paused/.test(ps.text) && pw.isError && /paused/.test(pw.text) && L.ch["#general"]?.bot_off && db.inserts.length === nB, [ps.text, pw.text]);
+      await gov(ivo, BC({ rate: 30 })); // back to the defaults (a higher rate: this test posted a lot in #general this minute), active
+      await sleep(META_WAIT);
+      r = await pm.call("hive_send", { channel: "general", text: "resumed" });
+      check("bot settings: resumed (defaults): posts again", !r.isError && (await openP(db.inserts.at(-1))).t === "resumed", r.text);
+      // app.js and the MCP judge the same states the same way (botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf)
+      {
+        const src = readFileSync(join(here, "..", "app.js"), "utf8");
+        const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
+        const appBot = new Function([
+          "const UID_RE = /^[A-Za-z0-9_-]{22}$/;", cut("const P = {", "const PERM_INFO"), cut("function permsIn(a, uid", "function authAt("), cut("function rolePos(a, rid)", "const rolesOf"),
+          "const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;", cut("const ckOf = ", "function chanKeyWhy("), cut("function isBotIn(a, uid)", "const chanAi ="),
+          cut("// >>> bot settings rules", "// <<< bot settings rules"),
+          "return { BOT_ABL, BOT_CMD, botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf };"].join("\n"))();
+        const U = (c) => c.repeat(22), O = U("o"), H = U("h"), B = U("b"), B2 = U("c"), M = U("m"), ADM = U("a");
+        const cfgOf = (o) => R.botCfgNorm({ on: true, abilities: {}, commands: {}, rate: 3, ...o });
+        const mk = (o = {}) => ({ secured: true, prot: { pid: "x", at: 1 }, owner: O, roles: new Map([["everyone", { perms: (1 << 12) | (1 << 13) | (1 << 14) | (1 << 8) | (1 << 16) }], ["adminRole1", { perms: 1 }], ["srvRole001", { perms: 1 << 1 }], ["botAdmin01", { perms: 1 }]]),
+          roleOrder: ["botAdmin01", "adminRole1", "srvRole001"], memberRoles: new Map([[ADM, ["adminRole1"]], [M, ["srvRole001"]], [B2, ["botAdmin01"]]]), bans: new Map(), timeouts: new Map(), moved: new Map(),
+          chans: new Map([["cA", { ai: "members", ow: { r: new Map(), m: new Map() } }], ["cB", { ai: "members", ow: { r: new Map(), m: new Map() } }]]),
+          roster: new Map([O, H, B, B2, M, ADM].map((u) => [u, { uid: u, left: false }])), botSelf: new Set([B, B2]), botMark: new Map(), ckeys: new Map(), botCfg: new Map(), ...o });
+        const cases = [
+          ["not set up", mk()],
+          ["paused", mk({ botCfg: new Map([[B, cfgOf({ on: false })]]) })],
+          ["some channels, react and post off", mk({ botCfg: new Map([[B, cfgOf({ channels: ["cA"], abilities: { react: false, post: false } })]]) })],
+          ["threads off, attach on, everyone on", mk({ botCfg: new Map([[B, cfgOf({ abilities: { threads: false, attach: true, everyone: true } })]]) })],
+          ["commands", mk({ botCfg: new Map([[B, cfgOf({ commands: { ask: { on: false }, tldr: { on: true, channels: ["cB"] }, extra: { on: true } } })]]) })],
+          ["marked bot, unmarked later", mk({ botSelf: new Set(), botCfg: new Map([[H, cfgOf({ on: false })]]) })],
+        ];
+        const ev = (o) => ({ k: "bot-config", uid: B, on: true, abilities: { react: false }, commands: { ask: { on: true, channels: ["cA"] } }, channels: null, rate: 5, ...o });
+        const sig = (X, g) => JSON.stringify([
+          ...["msg", "react", "vote", "edit", "del", "issue", "issue-archive", "thread", "read", "attachment", "disappear", "everyone", "seen", "pin", "wait"].flatMap((k) => [null, "cA", "cB"].map((c) => [X.botWhy(g, B, k, c), X.botWhy(g, B, k, c, { thread: true, files: true }), X.botWhy(g, H, k, c)])),
+          ...["mention", "ask", "tldr", "summarize", "extra"].flatMap((k) => [null, "cA", "cB"].map((c) => X.botCmdWhy(g, B, k, c))),
+          [O, M, ADM, H, B, B2].map((a) => X.botCfgWhy(g, a, ev())), X.botCfgWhy(g, O, ev({ uid: H })), X.botCfgWhy(g, M, ev({ uid: B2 })), X.botCfgWhy(g, O, ev({ uid: B2 })),
+          X.botCfgWhy(g, O, ev({ rate: 61 })), X.botCfgWhy(g, O, ev({ word: "Claude" })), X.botCfgWhy(g, O, ev({ word: "cl" })), X.botCfgWhy(g, O, ev({ channels: [1] })), X.botCfgWhy(g, O, ev({ commands: { ask: { on: "y" } } })), X.botCfgWhy(g, O, ev({ abilities: { "Bad Key": true } })),
+          X.botCfgNorm(ev({ abilities: { react: false, future: true }, commands: { ask: { on: false, channels: ["cA", "cA"] }, later: { on: true } } })),
+          ["Claude", "  9Lives bot!", "x", "Ünïcode Bot 2", "a".repeat(30)].map(X.botWordOf)]);
+        const diff = cases.filter(([, g]) => sig(appBot, g) !== sig(R, g)).map(([n]) => n);
+        const g2 = cases[2][1], g4 = cases[4][1], g0 = cases[0][1];
+        check("bot settings: app.js and the MCP agree on every rule (who may set them, what each kind of event needs, commands, the word)", !diff.length, diff);
+        check("bot settings (app.js rules): Manage server above the bot may set them; a bot (even an Administrator) or someone below it may not; only bots",
+          appBot.botCfgWhy(g0, M, ev()) === null && appBot.botCfgWhy(g0, B2, ev()) === "bots can't change bot settings" && appBot.botCfgWhy(g0, M, ev({ uid: B2 })) === "member isn't below them" && appBot.botCfgWhy(g0, O, ev({ uid: B2 })) === null
+          && appBot.botCfgWhy(g0, H, ev()) === "missing Manage server" && appBot.botCfgWhy(g0, O, ev({ uid: H })) === "not a bot");
+        check("bot settings (app.js rules): not set up: nothing restricted; not active in a channel; post/react off; a thread or files need their abilities; seen rows always count",
+          appBot.botWhy(g0, B, "issue", "cA") === null && appBot.botWhy(g2, B, "msg", "cB") === "not active in this channel" && appBot.botWhy(g2, B, "msg", "cA") === "may not post messages" && appBot.botWhy(g2, B, "react", "cA") === "may not react"
+          && appBot.botWhy(cases[3][1], B, "msg", "cA", { thread: true }) === "may not post in threads" && appBot.botWhy(cases[3][1], B, "msg", "cA", { files: true }) === null && appBot.botWhy(cases[1][1], B, "seen", "cA") === null && appBot.botWhy(cases[1][1], B, "msg") === "paused"
+          && appBot.botWhy(cases[5][1], H, "msg") === null);
+        check("bot settings (app.js rules): commands off, or only in some channels; the word from the name",
+          appBot.botCmdWhy(g4, B, "ask", "cA") === "turned off" && appBot.botCmdWhy(g4, B, "tldr", "cA") === "turned off in this channel" && appBot.botCmdWhy(g4, B, "tldr", "cB") === null && appBot.botWordOf("Claude") === "claude" && appBot.botWordOf("x") === "bot");
+      }
+    }
+
     check("2c: stdout carried only JSON-RPC; no secret or private key on stderr", pm.badStdout.length === 0 && !pm.stderr.includes(sim.secret) && !pm.stderr.includes(cfg.identity.priv.d) && !pm.stderr.includes(cfg.identity.epriv.d), pm.stderr);
   } catch (e) {
     check("protected-server test crashed", false, e.stack);

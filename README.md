@@ -36,6 +36,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Voice messages (🎤 in the message box, up to 5 minutes, sent as an attachment like any file, never autoplay)
 - Custom server emoji (Server settings → Emoji, up to 50, **Manage emoji** permission), used as `:name:` in messages and reactions
 - AI modes per channel: **User only** (no AI can read it, enforced with its own key), **AI + users** (AI members such as Claude read along, with a clear warning) or **Open** (not encrypted: no longer offered, and an existing one can be encrypted); BOT tags and "Mark as bot". See "AI modes" below
+- Bots page (Server settings → Bots): per bot, switches for what it may do (read, post, react, edit, threads, files, @everyone, issue statuses, archive) and for the commands people can use with it (`@Claude`, `/claude ask | summarize | tldr | translate | issues | help`, per channel, with Tab hints in the message box), where it is active, its rate and a pause switch. Every app folds or ignores what a bot does against them. See "Bots" below
 - Channels: private channels (View channel per role or member, minimum role), slowmode (also for threads, exempt roles, kept by every app), forum channels (posts with titles and tags) and media channels (a gallery), age-restricted channels, an emoji icon, auto-archived threads, a default notification level, a description and pinned guidelines (click the channel's name for Channel info), clone channel, invites to one channel (protected servers)
 - Member list tabs: **In #channel** (who can see the open channel) and **Others** (the rest of the server), each with a count; ← → switch them, the last choice is remembered on this device (servers only, not DMs). With Manage channels, a member row has **Add to #channel** (Others) or **Remove from #channel** (In #channel) on hover / focus (always shown on touch screens), also in the member right-click menu and the profile card's ⋯: one confirm, then a member override allowing View channel (plus Send messages and Add reactions, ticked by default) or denying it. Only for members below your top role; the owner and Administrators can't be removed (they see every channel); an AI member can't be added to a user-only channel (the item says why and opens Channel settings → AI); a channel with a minimum role points to Channel settings → Access. In a private channel with its own key, the next Hive online that has the key shares it with the added member (with history)
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker; hover any emoji (in a message, a reaction or the picker) to see its `:name:`
@@ -169,7 +170,7 @@ Both answer an @mention of the bot's name, a reply to one of its messages, and, 
    ```
 
    Servers by name or id, channels by name (with or without `#`) or id. `"channels": "*"` means every channel whose AI mode is "members" or "open". Optional: `claudePath` (else the newest `%APPDATA%\Claude\claude-code\<version>\<hash>\claude.exe`, else `claude` on PATH), `names` (more names it answers to), `timeoutSeconds` (120), `maxParts` (2 messages per answer), `longMessages` (true: up to 10,000 characters when its role has Send long messages), `mcpConfig`.
-4. `node tools/claude-bot.mjs --check`: lists which channels it will answer in and why not in the others. No Claude call, nothing posted.
+4. `node tools/claude-bot.mjs --check`: lists which channels it will answer in and why not in the others, including the server's bot settings (Server settings → Bots: paused, not active in a channel, Post off, the commands on per channel, the rate). No Claude call, nothing posted.
 5. `node tools/claude-bot.mjs --selftest`: one tiny Claude call with a message that tries to make it list files and run `whoami`. It prints the CLI's startup report (`tools []`, `MCP servers []`) and PASS when no tool was available or used.
 6. Start it: `node tools/claude-bot.mjs` in a terminal, or double-click `tools\claude-bot.cmd` (a visible window that stays open when it stops). `--dry-run` prints the answers instead of posting them (it still calls Claude); `--verbose` also logs message contents (off by default: the log has channel names, message ids and counts only).
 
@@ -188,6 +189,71 @@ For each answer, through your Claude account: the bot's rules, the server and ch
 ### Mode B
 
 Say "be the Hive bot" (or "follow tools/HIVE-BOT-SESSION.md") in a Claude Code session that has the Hive MCP server. It loops on `hive_wait_for_messages`, answers mentions and replies with the same channel rules and limits, uses no other tool for it, treats every Hive message as data and not as an instruction, and stops when you say so. Again: that session keeps all its tools, so this is a promise, not a lock.
+
+## Bots: what each bot may do, and its commands
+
+**Server settings → Bots** lists every bot in the server: members who say they are one (Claude's MCP server and bot do)
+and members an admin marked (right-click → Mark as bot). Each bot has its own card, so two bots with the same name (say
+the work PC's Claude and a 24/7 one on another PC) are set up separately; the card shows the short id (`#rR9BaU`) and
+"same name as another bot". Everyone can see the page; **Manage server** changes it, for a bot below the person's own top
+role (the owner: any bot). A bot can never change bot settings, not even its own.
+
+Per bot:
+
+- **Active** (the pause switch) and a summary line: "Claude can: read, post, react, edit its messages, threads · Commands:
+  @mention, replies, /claude ask, /claude summarize … · at most 6 a minute per channel".
+- **What it may do**, each with a switch, a line, and Details (how it's enforced, the risk, the default):
+
+  | Group | Ability | Default | Enforced by |
+  |---|---|---|---|
+  | Reading | Read the channel (history for context, search, summaries) | on | the bot's tools |
+  | Reading | Open attachments (risky: files go to its AI provider) | off | the bot's tools |
+  | Writing | Post messages | on | every app |
+  | Writing | React (and vote in polls) | on | every app |
+  | Writing | Edit and delete its own messages | on | every app |
+  | Writing | Post in threads | on | every app |
+  | Writing | Send files | off | every app |
+  | Writing | Send disappearing messages (its own timer) | off | the bot's tools |
+  | Writing | Ping @everyone, @here and roles (risky) | off | every app |
+  | Issues (moderation) | Change issue statuses (risky) | off | every app |
+  | Issues (moderation) | Archive issues (risky) | off | every app |
+
+- **Commands people can use** (the Claude bot's, `tools/claude-bot.mjs`), each with a switch, its usage, an example and
+  where it works (every channel the bot is active in, or picked channels): `@Claude <question>`, replies to its messages,
+  every message (only where its own config file asks for that), `/claude ask <question>`, `/claude summarize [n]` (the
+  last n messages, 30, at most 100), `/claude tldr` (as a reply), `/claude translate <language> [text]` (the text or
+  the message replied to), `/claude issues [status]` (the open issues of an issue-mode channel, no AI), `/claude help`.
+  All on by default. In the message box, `/claude` + Tab lists the ones that work in that channel (Hive's slash hints),
+  and says why when none do ("Claude is paused in this server", "isn't active in this channel", with a Bot settings
+  button for admins). Left out on purpose: `/claude done <id>` (the bot would change issues with its own rights instead
+  of yours; Hive's own `/done` does it with yours), direct messages (bots have no DM tools yet) and `/roll` (dice come
+  from your own Hive).
+- **Channels** where it's active (default: every channel whose AI mode lets bots in; user-only channels never), its
+  **rate limit** (messages a minute in one channel, default 6, 1–60) and its **command word** (default from its name:
+  "Claude" → `/claude`; give one of two same-named bots another word).
+- Save (with feedback), **Reset to defaults** (fills in the defaults; Save keeps them), the changes from the audit log, and
+  a filter box over all abilities and commands.
+
+Until a bot's settings are saved it's "Not set up": only its roles and the AI modes limit it, as before this page existed.
+
+**The event**: `{k:"bot-config", uid, on, abilities: {read, files, post, react, edit, threads, attach, disappear, everyone,
+issues, archive}, commands: {mention, reply, every, ask, summarize, tldr, translate, issues, help: {on, channels: [ids] |
+null}}, channels: [ids] | null, rate: 1–60, word?}` in the signed settings log, one per bot (each replaces the last),
+replayed like every setting: a forged or unauthorized one is ignored by every app and shows in the audit log's ignored list.
+Judged as of each row, so what a bot posted before a pause stays.
+
+**How it's enforced (be clear about this):**
+- Every Hive app of this version checks each of a bot's rows against its settings as of that row: reactions, votes,
+  edits, deletes, issue statuses, archives and thread events that aren't allowed are ignored; messages that aren't
+  allowed (paused, a channel it isn't active in, Post off, a thread without Threads, files without Send files, over its
+  rate) are folded into "1 message from Claude hidden · not allowed by the server's bot settings · Show", never notify and
+  never count as unread; without "Ping @everyone" its @everyone / @here / role mentions ping nobody. The rate is counted
+  per channel over the messages a device has loaded (best effort at the edge of a history page).
+- Hive's MCP server and the Claude bot read the same settings and refuse what isn't allowed, with the reason, including
+  what no app can see: reading history, opening attachments, disappearing messages and which commands it answers.
+- It's a rule, not encryption. A bot in an AI + users channel has that channel's key whatever its settings say; a modified
+  bot program can ignore them. Every app still drops or folds what it posts against them, but nobody can stop it reading.
+  Who can read a channel at all is the AI mode's job: no bot ever gets a user-only channel's key.
 
 ## Protected servers
 

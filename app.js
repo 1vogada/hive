@@ -2439,9 +2439,9 @@ const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt"]); // need an owner first (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt)
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config"]); // need an owner first (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt"]); // change who may do what (protect, bot-mark: AI modes; channel-encrypt: a channel's mode)
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // change who may do what (protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: what a bot may do)
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -2464,6 +2464,7 @@ function govDefaults() {
     encLog: [], // open channels that were encrypted: their lines {ch, id, at, by, n, enc: the AI mode} (encrypting an open channel)
     botSelf: new Set(), botMark: new Map(), // AI members: uids whose roster entry ever said bot: true; uid -> who marked them (AI modes)
     plugins: new Map(), // server plugins: id -> {id, on, perms, by, at, since} (plugins, "server plugins")
+    botCfg: new Map(), // bot settings: bot uid -> {on, abl, cmd, ch, rate, word, by, at, id} (bot settings)
   };
 }
 // addServer's hook, right after the server object exists
@@ -2612,7 +2613,7 @@ async function applyEntry(s, e) {
 }
 function authSnap(g, id) {
   return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
-    prot: !!g.prot, dm: !!g.dm, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark) }; // (AI modes)
+    prot: !!g.prot, dm: !!g.dm, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
 }
 // null when the event may happen, else why not
 function authorize(s, e, actor) {
@@ -2651,6 +2652,7 @@ function authorize(s, e, actor) {
   if (PROT_KINDS.has(k)) return protWhy(s, g, e, actor);
   if (k === "chan-keys") return chanKeyWhy(s, g, e, actor); // private channels' keys (channel features)
   if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
+  if (k === "bot-config") return s.dm ? "not in direct messages" : botCfgWhy(g, actor, m); // (bot settings)
   if (k === "channel-encrypt") return encWhy(s, g, m, actor); // (encrypting an open channel)
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
@@ -2861,6 +2863,7 @@ function applyGov(s, e, actor) {
       break;
     }
     case "bot-mark": if (m.on) g.botMark.set(m.uid, actor); else g.botMark.delete(m.uid); break; // (AI modes)
+    case "bot-config": g.botCfg.set(m.uid, { ...botCfgNorm(m), by: actor, at: e.at, id: e.id }); break; // (bot settings)
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
@@ -2919,6 +2922,7 @@ function rekeyState(g, from, rk) {
   }
   for (const ck of g.ckeys.values()) if (ck.access.has(from)) { ck.access.set(to, Math.max(ck.access.get(to) ?? -1, ck.access.get(from))); ck.access.delete(from); } // private channels' keys
   if (g.botSelf.has(from)) g.botSelf.add(to); // an AI member stays one under its new key (AI modes)
+  if (g.botCfg.has(from)) { g.botCfg.set(to, g.botCfg.get(from)); g.botCfg.delete(from); } // and keeps its bot settings (bot settings)
   if (g.botMark.has(from)) g.botMark.set(to, g.botMark.get(from));
 }
 // boot hook (govAfterLoad): keys this device used before it took over my account's identity
@@ -2970,6 +2974,7 @@ function describeMeta(s, m) {
   const role = (rid) => (g.roles.get(rid) ? g.roles.get(rid).name : "a role");
   if (m.k === "emoji" || m.k === "emoji-delete") return cemoDesc(s, m); // (custom server emoji)
   if (m.k === "server-plugin") return splDesc(s, m); // (plugins)
+  if (m.k === "bot-config") return botCfgDesc(s, m); // (bot settings)
   switch (m.k) {
     case "genesis": return `created the server "${clean(m.name, 60)}"`;
     case "server": return `named the server "${clean(m.name, 60)}"`;
@@ -3128,7 +3133,10 @@ async function gateEvent(s, row, p, chId = null) {
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
-  return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE), mm: !!(perms & P.MANAGE_MESSAGES), lm: dmLong || !!(perms & P.LONG_MESSAGES) };
+  // a bot's settings (bot settings): what they don't allow is ignored; a message is kept but folded (gate.bot = why)
+  const bot = botWhy(a, ver.uid, kind, chId, { thread: !!chId && s.rooms.get(row.room) !== chId, files: kind === "msg" && Array.isArray(p.f) && p.f.length > 0 });
+  if (bot && kind !== "msg") return null;
+  return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE) && !botWhy(a, ver.uid, "everyone"), mm: !!(perms & P.MANAGE_MESSAGES), lm: dmLong || !!(perms & P.LONG_MESSAGES), bot };
 }
 // how much text a message (or edit) may carry: LONG_MAX when its signed sender had Send long messages at
 // that row (owned servers), or in a DM; else MAX_LEN. Longer text is cut, not dropped.
@@ -4543,6 +4551,7 @@ const SRV_TABS = [
   { id: "members", label: "Members", render: srvMembers },
   { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm }, // (custom server emoji)
   { id: "plugins", label: "Plugins", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured }, // (plugins)
+  { id: "bots", label: "Bots", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured }, // everyone sees them; Manage server changes them (bot settings)
   { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER) },
   { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN) },
   { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG) },
@@ -6660,6 +6669,419 @@ function chAiTab(s, el, c) {
 }
 if (DEMO) window.hiveAiModes = { aiModeOf, isBotIn, aiShut, chanAi, aiBots, ckDue, ckCur, ckOf, ckAllowed, permsIn, canSee, P, sendGov: (...a) => sendGov(...a), ckRotate: (...a) => ckRotate(...a), ckTick: (...a) => ckTick(...a), aiHelperWhy: (...a) => aiHelperWhy(...a), aiCtxOk: (...a) => aiCtxOk(...a), AIN };
 
+// ---------- bot settings: what each bot may do, and which of its commands members can use ----------
+// Server settings → Bots (srvBots; README "Bots"). One signed settings event per bot, replayed like every setting:
+//   {k:"bot-config", uid, on, abilities: {name: true|false}, commands: {name: {on, channels: [channel ids] | null}},
+//    channels: [channel ids] | null, rate: 1–60, word?: "claude"}
+//   uid: a bot (isBotIn: it says it's one, or it was marked). Each event replaces that bot's whole settings.
+//   on: false = paused. channels: where it's active (null: every channel whose AI mode lets bots in). rate: at most
+//   this many of its messages a minute in one channel. word: what members type for its commands (/claude …; without
+//   it: from its name, botWordOf). Abilities and commands: BOT_ABL / BOT_CMD (defaults); names this Hive doesn't know
+//   are ignored, missing ones get their default.
+//   Who may: Manage server (the owner and Administrators have it), for a bot below their own top role (the owner: any
+//   bot), never a bot (not even for itself). Owned servers only, never DMs. LOCKED + AUTH kind: judged as of each row
+//   (authAt), so what a bot posted before a pause stays. A forged or unauthorized event is ignored by every app and
+//   listed in the audit log's ignored list.
+//   No event for a bot: "not set up": only its roles and the AI modes limit it (as before this setting existed).
+// How it's enforced:
+//   - Every app of this version, on receipt (gateEvent → botWhy, the state as of the row): a bot's reactions, poll
+//     votes, edits, deletes, issue statuses, archives and thread events its settings don't allow are ignored. Its
+//     messages that aren't allowed (paused, not active in that channel, Post off, in a thread without Threads, files
+//     without Send files, over its rate) are folded ("1 message from Claude hidden · Show": botFold), never notify and
+//     never count as unread. Without "Ping @everyone" its @everyone / @here / role mentions ping nobody.
+//     The rate is counted per channel over the messages this device has loaded (best effort: two devices with different
+//     history loaded can disagree at the edge of a page).
+//   - mcp/hive-mcp.mjs and tools/claude-bot.mjs read the same settings and refuse what isn't allowed, with the reason,
+//     including what no app can see: reading history, opening attachments, disappearing messages, and which commands
+//     it answers.
+//   - It's a policy, not encryption: a bot in an AI + users channel has that channel's key whatever its settings say.
+//     A modified bot can ignore them; every app still drops what it posts against them, but nobody can stop it reading.
+//     Who can read a channel at all is the AI mode's job (user only = no key for any bot).
+
+// >>> bot settings rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
+const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false };
+const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize: true, tldr: true, translate: true, issues: true, help: true };
+const BOT_RATE = 6, BOT_RATE_MAX = 60;
+const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
+// the ability each kind of channel event (or MCP action) needs
+const BOT_NEED = { msg: "post", react: "react", vote: "react", edit: "edit", del: "edit", issue: "issues", "issue-archive": "archive",
+  thread: "threads", "thread-name": "threads", "thread-state": "threads", "thread-tags": "threads",
+  read: "read", attachment: "files", disappear: "disappear", everyone: "everyone" };
+const BOT_NO = { post: "may not post messages", react: "may not react", edit: "may not edit or delete its messages", threads: "may not post in threads",
+  attach: "may not send files", disappear: "may not send disappearing messages", everyone: "may not ping @everyone, @here or roles",
+  issues: "may not change issue statuses", archive: "may not archive issues", read: "may not read channel history", files: "may not open attachments" };
+const botObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+const botChOk = (v) => v === null || (Array.isArray(v) && v.length <= 200 && v.every((x) => typeof x === "string" && x.length > 0 && x.length <= 40));
+const botChList = (v) => (Array.isArray(v) ? [...new Set(v)] : null);
+// authorize's part
+function botCfgWhy(g, actor, m) {
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
+  if (isBotIn(g, actor)) return "bots can't change bot settings";
+  if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
+  if (!isBotIn(g, m.uid)) return "not a bot";
+  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  if (typeof m.on !== "boolean" || !botObj(m.abilities) || !botObj(m.commands)) return "bad bot settings";
+  const ab = Object.entries(m.abilities), cm = Object.entries(m.commands);
+  if (ab.length > 40 || !ab.every(([k, v]) => BOT_KEY_RE.test(k) && typeof v === "boolean")) return "bad bot abilities";
+  if (cm.length > 40 || !cm.every(([k, v]) => BOT_KEY_RE.test(k) && botObj(v) && typeof v.on === "boolean" && botChOk(v.channels ?? null))) return "bad bot commands";
+  if (!botChOk(m.channels ?? null)) return "bad channel list";
+  if (!Number.isInteger(m.rate) || m.rate < 1 || m.rate > BOT_RATE_MAX) return "bad rate limit";
+  if (m.word != null && (typeof m.word !== "string" || !BOT_WORD_RE.test(m.word))) return "bad command word";
+  return null;
+}
+// what's kept of an (authorized) event
+function botCfgNorm(m) {
+  const abl = {}, cmd = {};
+  for (const k of Object.keys(BOT_ABL)) abl[k] = typeof m.abilities[k] === "boolean" ? m.abilities[k] : BOT_ABL[k];
+  for (const k of Object.keys(BOT_CMD)) { const c = botObj(m.commands[k]) ? m.commands[k] : null; cmd[k] = { on: c ? c.on : BOT_CMD[k], ch: c ? botChList(c.channels) : null }; }
+  return { on: m.on, abl, cmd, ch: botChList(m.channels), rate: m.rate, word: typeof m.word === "string" ? m.word : null };
+}
+// why bot uid's event of this kind doesn't count (a: the state as of its row), or null. o.thread: posted in a thread;
+// o.files: carries files. A bot without settings, and a member who isn't a bot: null
+function botWhy(a, uid, kind, chId = null, o = {}) {
+  const c = a && a.botCfg && isBotIn(a, uid) ? a.botCfg.get(uid) : null;
+  if (!c || kind === "seen") return null; // (view-once "seen" rows: reading, not acting)
+  if (!c.on) return "paused";
+  if (chId && c.ch && !c.ch.includes(chId)) return "not active in this channel";
+  for (const n of [BOT_NEED[kind], o.thread && kind === "msg" && "threads", o.files && "attach"]) if (n && !c.abl[n]) return BOT_NO[n];
+  return null;
+}
+// may members use bot uid's command name in channel chId (null: anywhere)? null or why not
+function botCmdWhy(a, uid, name, chId = null) {
+  const c = a && a.botCfg && isBotIn(a, uid) ? a.botCfg.get(uid) : null;
+  if (!c) return null;
+  if (!c.on) return "paused";
+  if (chId && c.ch && !c.ch.includes(chId)) return "not active in this channel";
+  const x = c.cmd[name];
+  if (!x || !x.on) return "turned off";
+  if (chId && x.ch && !x.ch.includes(chId)) return "turned off in this channel";
+  return null;
+}
+// the command word of a bot called name, when its settings don't give one: "Claude" -> "claude"
+const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^[0-9]+/, "").slice(0, 16); return w.length >= 2 ? w : "bot"; };
+// <<< bot settings rules
+
+// --- what the settings page lists. at: how it's enforced ("app": every Hive app ignores or folds it; "bot": only the
+// bot's own tools refuse it, apps can't see it happen)
+const BOT_ABL_INFO = [
+  { k: "read", group: "Reading", ico: "eye", label: "Read the channel", short: "read", at: "bot", desc: "Read earlier messages for context, search them and sum them up.",
+    more: "Off: it only sees the one message it answers. It still gets new messages in its channels (that's how it notices them)." },
+  { k: "files", group: "Reading", ico: "attach", label: "Open attachments", short: "open files", at: "bot", desc: "Download and read files and pictures people send.", risk: "The files go to the bot's AI provider." },
+  { k: "post", group: "Writing", ico: "send", label: "Post messages", short: "post", at: "app", desc: "Answer and post in its channels. Off: whatever it posts is folded away." },
+  { k: "react", group: "Writing", ico: "smile", label: "React", short: "react", at: "app", desc: "Add emoji reactions and vote in polls." },
+  { k: "edit", group: "Writing", ico: "edit", label: "Edit and delete its own messages", short: "edit its messages", at: "app", desc: "Fix or take back what it posted." },
+  { k: "threads", group: "Writing", ico: "thread", label: "Post in threads", short: "threads", at: "app", desc: "Start threads and post in them.", more: "Hive's MCP server and the Claude bot can't post in threads yet; this is for other bot programs." },
+  { k: "attach", group: "Writing", ico: "upload", label: "Send files", short: "send files", at: "app", desc: "Attach files and pictures to its messages.", more: "Hive's MCP server and the Claude bot can't send files yet; this is for other bot programs." },
+  { k: "disappear", group: "Writing", ico: "timer", label: "Send disappearing messages", short: "disappearing messages", at: "bot", desc: "Give its own messages a timer. A channel's own timer applies to everyone anyway." },
+  { k: "everyone", group: "Writing", ico: "megaphone", label: "Ping @everyone, @here and roles", short: "ping everyone", at: "app", desc: "Its @everyone, @here and role mentions notify people (it also needs Mention @everyone).", risk: "One message can notify the whole server." },
+  { k: "issues", group: "Issues (moderation)", ico: "issue", label: "Change issue statuses", short: "issue statuses", at: "app", desc: "Set issues to open, in progress, done or won't fix, with its own rights in issue mode.", risk: "With Manage messages it can close anyone's issue." },
+  { k: "archive", group: "Issues (moderation)", ico: "archive", label: "Archive issues", short: "archive issues", at: "app", desc: "Move done issues out of the issue list (they stay in the channel).", risk: "Archived issues leave the main view for everyone." },
+];
+// the Claude bot's commands (tools/claude-bot.mjs). use(w, n): how to call it; ex: an example; needs: the ability it uses
+const BOT_CMD_INFO = [
+  { k: "mention", ico: "at", use: (w, n) => `@${n} <question>`, desc: "Answers when someone @mentions it.", ex: (w, n) => `@${n} what's a good name for a channel about recipes?`, needs: "post" },
+  { k: "reply", ico: "reply", use: () => "↩ Reply to its message", desc: "Answers replies to its own messages, so a conversation can go on.", ex: () => "(a reply to the bot) and in Dutch?", needs: "post" },
+  { k: "every", ico: "chat", use: () => "", desc: "Answers every message where its own config file says so (everyMessage; open channels and channels that were open). Off: never.", ex: () => "", needs: "post" },
+  { k: "ask", ico: "bot", slash: true, use: (w) => `/${w} ask <question>`, desc: "The same as an @mention.", ex: (w) => `/${w} ask how do I make a poll?`, needs: "post" },
+  { k: "summarize", ico: "list", slash: true, use: (w) => `/${w} summarize [n]`, desc: "Sums up the last n messages here (30 if left out, at most 100).", ex: (w) => `/${w} summarize 50`, needs: "read" },
+  { k: "tldr", ico: "file-text", slash: true, use: (w) => `/${w} tldr`, desc: "Sent as a reply: a short TL;DR of that one message.", ex: (w) => `(reply to a long message) /${w} tldr`, needs: "read" },
+  { k: "translate", ico: "globe", slash: true, use: (w) => `/${w} translate <language> [text]`, desc: "Translates the text, or the message you reply to.", ex: (w) => `/${w} translate Dutch good morning everyone`, needs: "post" },
+  { k: "issues", ico: "issue", slash: true, use: (w) => `/${w} issues [status]`, desc: "Lists the issues of an issue-mode channel (open ones, or open / doing / done / wontfix). No AI involved.", ex: (w) => `/${w} issues doing`, needs: "read" },
+  { k: "help", ico: "info", slash: true, use: (w) => `/${w} help`, desc: "Lists the commands that work in this channel.", ex: (w) => `/${w} help`, needs: "post" },
+];
+const BOT_AT = { app: "Every Hive app checks this: what it does against it is ignored or folded away.", bot: "Only the bot's own tools check this (Hive's MCP server and the Claude bot): no app can see a bot read or open something." };
+const botCfgOf = (s, uid) => (s && s.g && s.g.botCfg ? s.g.botCfg.get(uid) || null : null);
+const botWordFor = (s, uid) => { const c = botCfgOf(s, uid); return (c && c.word) || botWordOf((s.g.roster.get(uid) || {}).name); };
+function botDefaults() { return { on: true, abl: { ...BOT_ABL }, cmd: Object.fromEntries(Object.keys(BOT_CMD).map((k) => [k, { on: BOT_CMD[k], ch: null }])), ch: null, rate: BOT_RATE, word: null }; }
+const botClone = (c) => ({ on: c.on, abl: { ...c.abl }, cmd: Object.fromEntries(Object.entries(c.cmd).map(([k, v]) => [k, { on: v.on, ch: v.ch ? [...v.ch] : null }])), ch: c.ch ? [...c.ch] : null, rate: c.rate, word: c.word || null });
+function botEvent(uid, d) {
+  return { k: "bot-config", uid, on: d.on, abilities: { ...d.abl }, commands: Object.fromEntries(Object.entries(d.cmd).map(([k, v]) => [k, { on: v.on, channels: v.ch }])), channels: d.ch, rate: d.rate, ...(d.word ? { word: d.word } : {}) };
+}
+const botSame = (a, b) => JSON.stringify(botEvent("", a)) === JSON.stringify(botEvent("", b));
+// "Claude can: read, post, react · Commands: @mention, replies, /claude ask, /claude summarize"
+function botSummary(d, word, name, s = null) {
+  if (!d.on) return `${name} is paused: it does nothing here.`;
+  const can = BOT_ABL_INFO.filter((x) => d.abl[x.k]).map((x) => x.short);
+  const cmds = BOT_CMD_INFO.filter((x) => d.cmd[x.k] && d.cmd[x.k].on).map((x) => (x.k === "mention" ? "@mention" : x.k === "reply" ? "replies" : x.k === "every" ? "every message" : `/${word} ${x.k}`));
+  const where = d.ch ? ` · in ${d.ch.length === 1 && s && s.channels.get(d.ch[0]) ? "#" + s.channels.get(d.ch[0]).name : d.ch.length + " channels"}` : "";
+  return `${name} can: ${can.join(", ") || "nothing"} · Commands: ${cmds.join(", ") || "none"}${where} · at most ${d.rate} a minute per channel`;
+}
+// the audit log's line
+function botCfgDesc(s, m) {
+  const name = nameOf(s, m.uid);
+  if (!botObj(m.abilities) || !botObj(m.commands)) return `changed the bot settings of ${name}`;
+  const d = botCfgNorm(m), old = botCfgOf(s, m.uid);
+  if (!d.on) return `paused the bot ${name}`;
+  return `${old && !old.on ? "resumed" : "set"} the bot ${name}: ${botSummary(d, d.word || botWordOf(name), name, s).replace(name + " can: ", "can ")}`;
+}
+const botOffText = (why) => "Hidden by this server's bot settings: " + (why === "paused" ? "the bot is paused" : why) + ".";
+
+// --- on receipt: handleRowInner / handleThreadRow, after govMsg. gate.bot (gateEvent): the settings as of the row
+// don't allow it; else the rate: more of its messages in the minute before this one, in this channel or thread, than
+// its settings allow
+function botMsgMark(s, box, row, msg, gate) {
+  if (gate.bot) { msg.botOff = gate.bot; return; }
+  if (!msg.v || !gate.sec) return;
+  const a = authAt(s, Number(row.id)), c = a.botCfg && isBotIn(a, msg.s) ? a.botCfg.get(msg.s) : null;
+  if (!c) return;
+  const t = Date.parse(msg.at), from = t - 60e3;
+  let n = 0;
+  for (let i = box.rows.length - 1; i >= 0; i--) {
+    const x = box.rows[i], xt = Date.parse(x.at);
+    if (xt > t) continue;
+    if (xt <= from) break;
+    if (x.s === msg.s && x.id !== msg.id && !x.botOff && !x.local) n++;
+  }
+  if (n >= c.rate) msg.botOff = `over its limit of ${c.rate} message${c.rate === 1 ? "" : "s"} a minute here`;
+}
+// appendMessage's hook: a run of one bot's folded messages is one line; "Show" opens that run
+function botFold(s, m, log) {
+  const who = dispName(s, m.s, m.n), k = log._botf;
+  const line = (n) => `${n} message${n === 1 ? "" : "s"} from ${who} hidden`;
+  if (k && k.uid === m.s && log.lastElementChild === k.el) { k.list.push(m); k.txt.textContent = line(k.list.length); return true; }
+  const list = [m], txt = mkEl("span", { text: line(1) });
+  const el = mkEl("div", { class: "msg blocked-msg bot-fold", title: botOffText(m.botOff) }, mkEl("span", { class: "blk-ico", ico: "bot" }), txt,
+    mkEl("span", { class: "bot-fold-why", text: "· " + (m.botOff === "paused" ? "paused by the server's bot settings" : "not allowed by the server's bot settings") }),
+    mkEl("button", { type: "button", class: "linkish", text: "Show", onclick: () => { for (const x of list) x.botShow = true; if (m.th) scheduleThreadRender(); else scheduleRender(); } }));
+  log.append(el);
+  log._botf = { uid: m.s, el, txt, list };
+  log._last = null;
+  return true;
+}
+
+// --- the message box: each bot's commands, with Tab completion (slashAll). Only in a channel's own box (the Claude bot
+// can't post in threads), where the bot is active, may post and can see the channel, and only the commands that are on
+// there. The text goes out as typed ("/claude summarize 20"): the bot reads it like any message.
+function botSlash(k) {
+  if (k !== "main") return [];
+  const s = cur(), chId = s && s.current;
+  if (!s || s.dm || !s.g || !s.g.secured || !chId || S.home || chanAi(s, chId) === "none") return [];
+  const out = [];
+  for (const r of aiBots(s)) {
+    const word = botWordFor(s, r.uid);
+    if (out.some((x) => x.c === word) || botWhy(s.g, r.uid, "msg", chId) || !(permsIn(s.g, r.uid, chId) & P.VIEW_CHANNEL)) continue;
+    const subs = BOT_CMD_INFO.filter((x) => x.slash && !botCmdWhy(s.g, r.uid, x.k, chId));
+    if (!subs.length) continue;
+    const name = dispName(s, r.uid, r.name);
+    out.push({ c: word, a: "<command> …", d: `Ask ${name}: ${subs.map((x) => x.k).join(", ")}`, bot: name + " (bot)", empty: true,
+      tf: (x) => "/" + word + (x ? " " + x : ""),
+      args: [{ n: "command", o: subs.map((x) => [x.k, x.use(word, name).replace(/^\/\S+\s+\S+\s*/, "") + (x.use(word, name).match(/^\/\S+\s+\S+\s+\S/) ? " · " : "") + x.desc]),
+        chk: (v) => { const w = v.toLowerCase(); return Object.prototype.hasOwnProperty.call(BOT_CMD, w) && !subs.some((x) => x.k === w) ? `/${word} ${w} is turned off here (the server's bot settings)` : ""; } },
+      { n: "text", rest: true }] });
+  }
+  return out;
+}
+// the command words of the bots in box k's server (slashMissingAll)
+const botWords = (k) => { const s = k === "thread" ? T.s : cur(); return s && !s.dm && s.g && s.g.secured ? [...new Set(aiBots(s).map((r) => botWordFor(s, r.uid)))] : []; };
+// "/claude" where none of the bot's commands work: why (slashMissing); the text stays in the box
+function botCmdMissing(name, k) {
+  const s = k === "thread" ? T.s : cur();
+  if (!s || s.dm || !s.g || !s.g.secured) return null;
+  const r = aiBots(s).find((b) => botWordFor(s, b.uid) === String(name).toLowerCase());
+  if (!r) return null;
+  const who = dispName(s, r.uid, r.name), chId = k === "thread" ? (curThread() || {}).chId : s.current;
+  const out = (line) => ({ id: null, who: who + " (bot)", ico: "bot", c: name.toLowerCase(), a: "<command> …", d: `Commands of ${who}`, line,
+    acts: iCan(s, P.MANAGE_SERVER) ? [{ label: "Bot settings", run: () => openServerSettings(s, "bots") }] : [] });
+  if (k === "thread") return out(`${who} can't answer in threads: use /${name.toLowerCase()} in the channel itself`);
+  if (!chId || chanAi(s, chId) === "none") return out(`This channel is user only: no bot reads it`);
+  const w = botWhy(s.g, r.uid, "msg", chId);
+  if (w === "paused") return out(`${who} is paused in this server (the server's bot settings)`);
+  if (w) return out(`${who} ${w === "not active in this channel" ? "isn't active in this channel" : w} (the server's bot settings)`);
+  if (!(permsIn(s.g, r.uid, chId) & P.VIEW_CHANNEL)) return out(`${who} can't see this channel`);
+  return out(`Every command of ${who} is turned off here (the server's bot settings)`);
+}
+
+// --- Server settings → Bots
+const BD = { drafts: new Map(), q: "" }; // drafts: "<server id>|<uid>" -> unsaved settings (kept over redraws until Save)
+function srvBots(s, el) {
+  const bots = aiBots(s), mayAny = iCan(s, P.MANAGE_SERVER) && !isBotIn(s.g, s.me);
+  const search = bots.length ? mkEl("input", { type: "search", class: "bot-search", placeholder: "Filter abilities and commands…", "aria-label": "Filter abilities and commands", value: BD.q }) : null;
+  if (search) search.oninput = () => { BD.q = search.value; botFilter(el); };
+  el.append(srvCard("Bots",
+    mkEl("p", { class: "muted", text: "Bots are members that are AI programs: they say so themselves (like Claude) or an admin marked them. Choose, per bot, what it may do in this server and which of its commands people can use. Until a bot's settings are saved, only its roles and the channels' AI modes limit it." }),
+    !mayAny && mkEl("p", { class: "muted", text: "You need Manage server to change these. You can still see what each bot may do." }),
+    search));
+  if (!bots.length) {
+    el.append(srvCard(null, mkEl("p", { class: "muted", text: "No bots here yet. A bot shows up here once it joins (Claude's MCP server says it's a bot) or someone marks a member as one (right-click them → Mark as bot)." })));
+    return;
+  }
+  for (const r of bots) el.append(botCard(s, r, bots));
+  el.append(srvCard("How this is enforced",
+    mkEl("p", { class: "muted small", text: "Every Hive app checks what a bot does against these settings as of the moment it did it: reactions, edits, issue changes and the like that aren't allowed are ignored, and messages that aren't allowed are folded away (anyone can click Show) and never notify anyone." }),
+    mkEl("p", { class: "muted small", text: "Reading, opening attachments and which commands it answers can't be seen by any app: Hive's MCP server and the Claude bot check those themselves and refuse with the reason. A modified bot program could ignore them, so this is a rule, not encryption. Who can read a channel at all is decided by its AI mode (Channel settings → AI): no bot gets the key of a user-only channel." })));
+  botFilter(el);
+}
+function botFilter(el) {
+  const q = BD.q.trim().toLowerCase();
+  for (const row of el.querySelectorAll(".bot-row")) row.hidden = !!q && !row.dataset.q.includes(q);
+  for (const sec of el.querySelectorAll(".bot-sec")) sec.hidden = !!q && ![...sec.querySelectorAll(".bot-row")].some((r) => !r.hidden);
+  for (const card of el.querySelectorAll(".bot-card")) { const none = !!q && ![...card.querySelectorAll(".bot-row")].some((r) => !r.hidden); card.classList.toggle("bot-nomatch", none); }
+}
+function botCard(s, r, bots) {
+  const g = s.g, uid = r.uid, key = s.id + "|" + uid, saved = botCfgOf(s, uid);
+  const why = botCfgWhy(g, s.me, { uid, on: true, abilities: {}, commands: {}, rate: 1 }), may = !why;
+  const d = BD.drafts.get(key) || botClone(saved || botDefaults());
+  const name = dispName(s, uid, r.name), fid = "bot-" + uid.replace(/[^\w-]/g, "");
+  const twin = bots.some((b) => b.uid !== uid && dispName(s, b.uid, b.name).toLowerCase() === name.toLowerCase());
+  const touch = () => { BD.drafts.set(key, d); paint(); };
+  const word = () => d.word || botWordOf(r.name);
+  const sameWord = () => bots.some((b) => b.uid !== uid && botWordFor(s, b.uid) === word());
+  const chans = s.chOrder.filter((id) => s.channels.has(id));
+  const chName = (id) => "#" + s.channels.get(id).name;
+
+  // a row: icon, name, one line, a switch; "Details" opens the example / how it's enforced / the risk
+  const row = ({ id, ico, label, desc, on, set, risk, more = [], q = "", extra = null }) => {
+    const sw = mkEl("input", { type: "checkbox", id, class: "us-switch", role: "switch", disabled: !may, "aria-describedby": id + "-d" });
+    sw.checked = on;
+    sw.onchange = () => { set(sw.checked); touch(); };
+    const det = more.filter(Boolean);
+    return mkEl("div", { class: "bot-row", "data-q": (label + " " + desc + " " + q).toLowerCase() },
+      mkEl("span", { class: "bot-row-ico", ico }),
+      mkEl("div", { class: "bot-row-text" },
+        mkEl("label", { class: "bot-row-title", for: id }, mkEl("span", { text: label }), risk && mkEl("span", { class: "us-pill bad", text: "risky" })),
+        mkEl("p", { class: "us-desc", id: id + "-d", text: desc }), extra,
+        det.length > 0 && mkEl("details", { class: "bot-more" }, mkEl("summary", { text: "Details" }), ...det)),
+      sw);
+  };
+  // channels: "every channel AI may read" or a list
+  const chPick = (idp, cur, set, allText) => {
+    const box = mkEl("div", { class: "bot-ch" }), list = mkEl("div", { class: "bot-ch-list" });
+    const name = "bch" + idp;
+    const radio = (v, text) => { const i = mkEl("input", { type: "radio", name, value: v, disabled: !may }); i.checked = (v === "all") === !cur(); i.onchange = () => { set(v === "all" ? null : chans.filter((id) => chanAi(s, id) !== "none" && (!d.ch || d.ch.includes(id) || idp === "main")).slice(0, 200)); draw(); touch(); }; return mkEl("label", { class: "check" }, i, mkEl("span", { text })); };
+    const draw = () => {
+      list.textContent = "";
+      list.hidden = !cur();
+      if (!cur()) return;
+      for (const id of chans) {
+        const mode = chanAi(s, id), shut = mode === "none", outside = idp !== "main" && d.ch && !d.ch.includes(id);
+        const c = mkEl("input", { type: "checkbox", disabled: !may || shut || outside });
+        c.checked = !shut && cur().includes(id);
+        c.onchange = () => { const l = new Set(cur() || []); if (c.checked) l.add(id); else l.delete(id); set([...l].filter((x) => chans.includes(x))); touch(); };
+        list.append(mkEl("label", { class: "check bot-ch-item" + (shut || outside ? " off" : "") }, c, mkEl("span", { text: chName(id) }),
+          shut ? mkEl("small", { class: "muted", ico: "shield", text: "user only: no bot" }) : outside ? mkEl("small", { class: "muted", text: "bot not active here" }) : null));
+      }
+    };
+    box.append(mkEl("div", { class: "bot-ch-mode", role: "radiogroup", "aria-label": "Where" }, radio("all", allText), radio("some", "Only these channels:")), list);
+    draw();
+    return box;
+  };
+
+  // --- head: who, state, the master switch, the summary line
+  const pill = mkEl("span", { class: "us-pill" }), status = mkEl("p", { class: "muted small bot-status" }), preview = mkEl("p", { class: "bot-preview" });
+  const master = mkEl("input", { type: "checkbox", id: fid + "-on", class: "us-switch", role: "switch", disabled: !may, "aria-describedby": fid + "-pv" });
+  master.checked = d.on;
+  master.onchange = () => { d.on = master.checked; touch(); };
+  preview.id = fid + "-pv";
+  const head = mkEl("div", { class: "bot-head" },
+    memberAvatar(name, uid, "avatar sm", s),
+    mkEl("div", { class: "bot-who" },
+      mkEl("div", { class: "bot-name" }, mkEl("b", { text: name }), mkEl("span", { class: "tag bot-tag", text: "BOT" }), mkEl("span", { class: "muted small bot-uid", text: uidTag(uid), title: "Its id in this server: " + uid }), pill,
+        twin && mkEl("span", { class: "us-pill warn", text: "same name as another bot", title: "Two bots with this name: tell them apart by the #id" })),
+      status),
+    mkEl("label", { class: "spl-on bot-master", for: master.id }, master, mkEl("span", { text: "Active" })));
+
+  // --- abilities, by group
+  const groups = [...new Set(BOT_ABL_INFO.map((x) => x.group))];
+  const abl = mkEl("div", { class: "bot-sec" }, mkEl("h4", { class: "spl-h4", text: "What it may do" }));
+  for (const gname of groups) {
+    const list = mkEl("div", { class: "bot-list", role: "group", "aria-label": gname });
+    for (const x of BOT_ABL_INFO.filter((y) => y.group === gname)) list.append(row({ id: `${fid}-a-${x.k}`, ico: x.ico, label: x.label, desc: x.desc, on: d.abl[x.k], set: (v) => (d.abl[x.k] = v), risk: !!x.risk,
+      more: [x.more && mkEl("p", { class: "muted small", text: x.more }), x.risk && mkEl("p", { class: "muted small bot-risk", itext: "⚠ " + x.risk }), mkEl("p", { class: "muted small", text: BOT_AT[x.at] }),
+        mkEl("p", { class: "muted small", text: `Default: ${BOT_ABL[x.k] ? "on" : "off"}.` })] }));
+    abl.append(mkEl("div", { class: "bot-group" }, mkEl("div", { class: "bot-group-h", text: gname }), list));
+  }
+
+  // --- commands (the Claude bot's)
+  const cmds = mkEl("div", { class: "bot-sec" }, mkEl("h4", { class: "spl-h4", text: "Commands people can use" }),
+    mkEl("p", { class: "muted small", text: `What Hive's Claude bot (tools/claude-bot.mjs) answers to. The slash commands show up in the message box (type /${word()} and press Tab) wherever they're on. Other bot programs may not know them.` }));
+  const needNotes = [];
+  const clist = mkEl("div", { class: "bot-list" });
+  for (const x of BOT_CMD_INFO) {
+    const need = mkEl("p", { class: "bot-need", hidden: true }), usage = mkEl("code", { class: "bot-use" });
+    const title = () => (x.k === "mention" ? "@mention" : x.k === "reply" ? "Replies" : x.k === "every" ? "Every message" : `/${word()} ${x.k}`);
+    needNotes.push(() => {
+      usage.textContent = x.use(word(), name);
+      usage.hidden = !usage.textContent;
+      const tl = clist.querySelector(`label[for="${fid}-c-${x.k}"] > span`);
+      if (tl) tl.textContent = title();
+      const n = x.needs !== "post" && !d.abl[x.needs] ? BOT_ABL_INFO.find((y) => y.k === x.needs) : null;
+      need.hidden = !n || !d.cmd[x.k].on;
+      need.textContent = n ? `Needs "${n.label}" (off above): it will say it can't.` : "";
+    });
+    const ex = x.ex(word(), name);
+    clist.append(row({ id: `${fid}-c-${x.k}`, ico: x.ico, label: title(), desc: x.desc, on: d.cmd[x.k].on,
+      set: (v) => (d.cmd[x.k].on = v), q: x.k, extra: mkEl("div", { class: "bot-use-line" }, usage, need),
+      more: [ex && mkEl("p", { class: "muted small" }, "Example: ", mkEl("code", { text: ex })),
+        mkEl("div", { class: "bot-ch-cmd" }, mkEl("p", { class: "muted small", text: "Where:" }), chPick(x.k, () => d.cmd[x.k].ch, (v) => (d.cmd[x.k].ch = v), "Every channel the bot is active in"))] }));
+  }
+  cmds.append(clist,
+    mkEl("p", { class: "muted small", text: "Left out on purpose: /done or other issue changes through the bot (it would act with the bot's rights, not yours: use Hive's own /done), direct messages (bots can't use DMs yet) and /roll (dice come from your own Hive)." }));
+
+  // --- where, how much, which word
+  const rate = mkEl("input", { type: "number", min: 1, max: BOT_RATE_MAX, step: 1, value: d.rate, id: fid + "-rate", class: "bot-num", disabled: !may });
+  rate.oninput = () => { const n = Math.round(Number(rate.value)); if (n >= 1 && n <= BOT_RATE_MAX) { d.rate = n; touch(); } };
+  const wordIn = mkEl("input", { type: "text", id: fid + "-word", class: "bot-word", maxlength: 16, placeholder: botWordOf(r.name), value: d.word || "", disabled: !may, spellcheck: "false", autocomplete: "off" });
+  const wordErr = mkEl("p", { class: "bot-need", role: "alert", hidden: true });
+  wordIn.oninput = () => {
+    const v = wordIn.value.trim().toLowerCase().replace(/^\//, "");
+    const bad = v && (!BOT_WORD_RE.test(v) ? "2–16 letters and digits, starting with a letter" : SLASH.some((c) => c.c === v) ? `/${v} is one of Hive's own commands` : "");
+    wordErr.hidden = !bad; wordErr.textContent = bad || "";
+    if (!bad) { d.word = v || null; touch(); }
+  };
+  const where = mkEl("div", { class: "bot-sec" }, mkEl("h4", { class: "spl-h4", text: "Where and how much" }),
+    mkEl("div", { class: "bot-row bot-row-plain", "data-q": "channels where active" }, mkEl("span", { class: "bot-row-ico", ico: "hash" }),
+      mkEl("div", { class: "bot-row-text" }, mkEl("div", { class: "bot-row-title", text: "Channels" }),
+        mkEl("p", { class: "us-desc", text: "Where it may post and answer. User-only channels never: no bot has their key." }),
+        chPick("main", () => d.ch, (v) => (d.ch = v), "Every channel AI may read (AI + users and open ones)"))),
+    mkEl("div", { class: "bot-row bot-row-plain", "data-q": "rate limit messages per minute" }, mkEl("span", { class: "bot-row-ico", ico: "slow" }),
+      mkEl("div", { class: "bot-row-text" }, mkEl("label", { class: "bot-row-title", for: rate.id, text: "Rate limit" }),
+        mkEl("p", { class: "us-desc", text: "At most this many of its messages a minute in one channel; more are folded away." })),
+      mkEl("span", { class: "bot-num-wrap" }, rate, mkEl("span", { class: "muted small", text: "/ min" }))),
+    mkEl("div", { class: "bot-row bot-row-plain", "data-q": "command word slash" }, mkEl("span", { class: "bot-row-ico", ico: "keyboard" }),
+      mkEl("div", { class: "bot-row-text" }, mkEl("label", { class: "bot-row-title", for: wordIn.id, text: "Command word" }),
+        mkEl("p", { class: "us-desc", text: `What people type before its commands: /${botWordOf(r.name)} unless you choose another (useful when two bots share a name). The bot program picks it up from here.` }), wordErr),
+      mkEl("span", { class: "bot-num-wrap" }, mkEl("span", { class: "muted", text: "/" }), wordIn)));
+
+  // --- save / reset / state
+  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "bot-save-" + uid, hidden: !may });
+  const reset = mkEl("button", { type: "button", text: "Reset to defaults", hidden: !may });
+  const dirtyNote = mkEl("span", { class: "muted small bot-dirty" });
+  reset.onclick = () => { const def = botDefaults(); Object.assign(d, def); BD.drafts.set(key, d); renderServerSettings(); toast(`Defaults put back for ${name}: press Save to keep them.`); };
+  save.onclick = () => withFeedback(save, async () => {
+    if (saved && botSame(d, saved)) return "No change";
+    if (d.word && SLASH.some((c) => c.c === d.word)) throw new Error(`/${d.word} is one of Hive's own commands`);
+    await sendGov(s, botEvent(uid, d));
+    BD.drafts.delete(key);
+    setTimeout(() => { if (SD.s === s && SD.tab === "bots") renderServerSettings(); }, 50);
+    return d.on ? (saved && !saved.on ? "Resumed" : "Saved") : "Paused";
+  }, { busy: "Saving…", fail: "Not saved" });
+  const log = iCan(s, P.VIEW_AUDIT_LOG) ? g.audit.filter((a) => a.k === "bot-config" && a.target === uid).slice(-10).reverse() : [];
+
+  const card = mkEl("div", { class: "srv-card bot-card" + (d.on ? "" : " bot-paused") }, head, preview,
+    !may && mkEl("p", { class: "muted small", text: why === "missing Manage server" ? "You need Manage server to change this bot." : why === "member isn't below them" ? "This bot's role is at or above yours: only someone above it can change its settings." : why === "bots can't change bot settings" ? "Bots can't change bot settings." : "You can't change this bot: " + refusalText(why) + "." }),
+    sameWord() ? mkEl("p", { class: "pl-warn bot-warn", text: "" }) : null,
+    abl, cmds, where,
+    log.length > 0 && mkEl("details", { class: "bot-log" }, mkEl("summary", { text: `Changes (${log.length})` }),
+      mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))),
+    may && mkEl("div", { class: "row end sticky bot-foot" }, dirtyNote, reset, save));
+  const warn = card.querySelector(".bot-warn");
+
+  function paint() {
+    const dirty = !saved || !botSame(d, saved);
+    pill.className = "us-pill " + (!saved ? "" : saved.on ? "ok" : "warn");
+    pill.textContent = !saved ? "Not set up" : saved.on ? "Active" : "Paused";
+    status.textContent = saved ? `Settings saved by ${saved.by ? nameOf(s, saved.by) : "someone"} · ${fmtDate(saved.at)}` : "Not set up yet: until you save, only its roles and the AI modes limit it.";
+    preview.textContent = botSummary(d, word(), name, s);
+    card.classList.toggle("bot-paused", !d.on);
+    dirtyNote.textContent = dirty ? (saved ? "Unsaved changes" : "Not saved yet") : "";
+    for (const f of needNotes) f();
+    if (warn) warn.textContent = `Another bot here also uses /${word()}: give one of them its own command word, or both answer.`;
+  }
+  paint();
+  return card;
+}
+if (DEMO) window.hiveBots = { BOT_ABL, BOT_CMD, botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf, botEvent, botDefaults, botSlash, botCmdMissing, botSummary, BD, sendGov: (...a) => sendGov(...a) };
+
 // ---------- profiles: picture, banner, about me, pronouns ----------
 // Your profile rides on your signed roster event, one per server you're in:
 //   {k:"member"|"profile", name, about, pr, av, bn, ac, sav}
@@ -7137,6 +7559,7 @@ async function handleRowInner(s, row, live) {
     };
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
+    botMsgMark(s, box, row, msg, gate); // a bot's message its settings don't allow: folded (bot settings)
     if (gate.ok && gate.sec && slowDrop(s, box, row, msg.s, chId, false)) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (live) pluginMsgLive(s, chId, msg); // (plugins)
@@ -7149,7 +7572,7 @@ async function handleRowInner(s, row, live) {
 
     const mine = msg.s === s.me;
     if (viewing && !box.batch) renderMessage(s, chId, msg);
-    if (live && !mine && canSee(s, chId)) { // a channel I can't see: no unread, mention or notification
+    if (live && !mine && canSee(s, chId) && !msg.botOff) { // a channel I can't see: no unread, mention or notification (nor a folded bot message)
       queueAck(s, msg.id, "delivered");
       s.typing.delete(msg.s);
       renderTyping();
@@ -8484,6 +8907,7 @@ function appendMessage(s, box, m, logEl) {
     log._last = null;
     return;
   }
+  if (m.botOff && !m.botShow && botFold(s, m, log)) return; // a bot's message its settings don't allow (bot settings)
   const when = new Date(m.at);
   const prev = log._last;
   if (!prev || new Date(prev.at).toDateString() !== when.toDateString()) {
@@ -8536,6 +8960,7 @@ function appendMessage(s, box, m, logEl) {
     meta.append(who);
     decorateAuthor(s, m, who, meta);
     if (isBot(s, m)) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
+    if (m.botOff) meta.append(mkEl("span", { class: "tag bot-off-tag", text: "not allowed", title: botOffText(m.botOff) })); // shown after a click on a folded one (bot settings)
     const t = document.createElement("span"); t.className = "time"; t.textContent = fmtTime(when); t.title = when.toLocaleString();
     meta.append(t);
     if (iss) meta.append(issuePill(s, m, iss)); // (issue mode)
@@ -10374,6 +10799,7 @@ async function handleThreadRow(s, t, row, live) {
     };
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
+    botMsgMark(s, box, row, msg, gate); // (bot settings)
     if (gate.ok && gate.sec && slowDrop(s, box, row, msg.s, t.chId, true)) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the thread slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
@@ -10388,7 +10814,7 @@ async function handleThreadRow(s, t, row, live) {
     if (mine) joinThread(s, t);
     if (draw) renderThreadMessage(s, t, msg);
     if (live && !mine) queueAck(s, msg.id, "delivered");
-    if (live && !mine && (!open || away()) && canSee(s, t.chId)) {
+    if (live && !mine && (!open || away()) && canSee(s, t.chId) && !msg.botOff) {
       t.unread++; // on the thread bar; the channel's own badge doesn't count it (only a dot in the sidebar)
       if (shouldNotify(s, t.chId, msg, { participant: t.mine || mentionsMe(msg.t, msg.ev, s) })) alertFor(s, t.chId, msg, t);
       if (S.current === s.id) { renderSide(); renderThreadsBtn(s); }
@@ -14615,13 +15041,14 @@ function perLine(x, f) { return x.split("\n").map((l) => (l.trim() ? f(l.trim())
 function slashAll(k) {
   const own = SLASH.filter((x) => !x.only || x.only(k));
   const pl = typeof plSlash === "function" ? plSlash(k).filter((x) => !SLASH.some((y) => y.c === x.c)) : [];
-  return own.concat(pl);
+  const bots = typeof botSlash === "function" ? botSlash(k).filter((x) => !SLASH.some((y) => y.c === x.c) && !pl.some((y) => y.c === x.c)) : []; // a bot's commands (bot settings)
+  return own.concat(pl, bots);
 }
 const slashFind = (name, k) => slashAll(k).find((x) => x.c === name.toLowerCase()) || null;
 // a command a plugin hosted with Hive would add, while that plugin isn't running with it here: why, and how to get it
-const slashMissing = (name, k) => (typeof plCmdMissing === "function" && !slashFind(name, k) ? plCmdMissing(name, k) : null);
-// the known plugin commands that start like q but aren't available here (the list shows them, marked)
-const slashMissingAll = (q, k) => PLUGIN_BUILTIN.flatMap((id) => Object.keys(PLUGIN_BUILTIN_REG[id].cmds || {}))
+const slashMissing = (name, k) => (slashFind(name, k) ? null : (typeof plCmdMissing === "function" && plCmdMissing(name, k)) || (typeof botCmdMissing === "function" && botCmdMissing(name, k)) || null);
+// the known plugin commands that start like q but aren't available here (the list shows them, marked); bots' too
+const slashMissingAll = (q, k) => [...new Set(PLUGIN_BUILTIN.flatMap((id) => Object.keys(PLUGIN_BUILTIN_REG[id].cmds || {})).concat(typeof botWords === "function" ? botWords(k) : []))]
   .filter((c) => c.startsWith(q)).map((c) => slashMissing(c, k)).filter(Boolean);
 // some command (listed here, or a known plugin's) starts like q
 const slashStarts = (q, k) => slashAll(k).some((x) => x.c.startsWith(q) && slashListed(x, k)) || slashMissingAll(q, k).length > 0;
@@ -14744,7 +15171,7 @@ function slashCmds(k, pop, q) {
   list.forEach((x, i) => {
     const o = slashOption(pop, i, [mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }),
       mfEl("span", { className: "slash-arg", textContent: x.args ? slashUsage(x) : x.a }),
-      mfEl("span", { className: "slash-desc", textContent: x.d + (x.plugin ? " · " + x.plugin : x.miss ? " · " + plName(x.miss.id) + " (not available here)" : "") })], () => acceptSlash(k));
+      mfEl("span", { className: "slash-desc", textContent: x.d + (x.plugin ? " · " + x.plugin : x.bot ? " · " + x.bot : x.miss ? " · " + (x.miss.who || plName(x.miss.id)) + " (not available here)" : "") })], () => acceptSlash(k));
     if (x.miss) o.classList.add("slash-off");
     box.append(o);
   });
@@ -14755,7 +15182,7 @@ function slashCmds(k, pop, q) {
 }
 // a known plugin command that isn't available here: why, in one line, and the buttons that fix it
 function slashMissNote(k, miss) {
-  const note = mfEl("div", { className: "slash-note slash-miss" }, icon("puzzle"), mfEl("span", { className: "slash-why", textContent: miss.line }));
+  const note = mfEl("div", { className: "slash-note slash-miss" }, icon(miss.ico || "puzzle"), mfEl("span", { className: "slash-why", textContent: miss.line }));
   for (const a of miss.acts) {
     const b = mfEl("button", { type: "button", className: "slash-fix", textContent: a.label });
     b.onmousedown = (e) => e.preventDefault(); // (the text box keeps the focus)
@@ -14769,7 +15196,7 @@ function slashMiss(k, pop, miss) {
   const usage = mfEl("div", { className: "slash-usage", id: pop.id + "-usage" }, mfEl("span", { className: "slash-cmd", textContent: "/" + miss.c }), " ", mfEl("span", { className: "slash-u", textContent: miss.a }));
   slashSel(k, "arg", "miss|" + miss.c, []);
   slash.tok = null;
-  pop.replaceChildren(usage, mfEl("div", { className: "slash-d", textContent: miss.d + " · " + plName(miss.id) }), slashMissNote(k, miss));
+  pop.replaceChildren(usage, mfEl("div", { className: "slash-d", textContent: miss.d + " · " + (miss.who || plName(miss.id)) }), slashMissNote(k, miss));
   pop.classList.add("slash-args");
   pop.hidden = false;
 }
@@ -14781,7 +15208,7 @@ function slashArgs(k, pop, p) {
     textContent: (a.req ? "<" : "[") + a.n + (a.rest ? "…" : "") + (a.req ? ">" : "]") })));
   if (!spec.length) usage.append(" ", mfEl("span", { className: "slash-u muted", textContent: cmd.bare ? "(nothing after it)" : "" }));
   const parts = [usage];
-  if (cmd.d) parts.push(mfEl("div", { className: "slash-d", textContent: cmd.d + (cmd.plugin ? " · " + cmd.plugin : "") }));
+  if (cmd.d) parts.push(mfEl("div", { className: "slash-d", textContent: cmd.d + (cmd.plugin ? " · " + cmd.plugin : cmd.bot ? " · " + cmd.bot : "") }));
   for (const e of p.errs.slice(0, 2)) parts.push(mfEl("div", { className: "slash-err" }, icon("x"), mfEl("span", { textContent: e.msg })));
   if (cmd.bare && p.toks.length) parts.push(mfEl("div", { className: "slash-note", textContent: "With text after it, this goes out as a normal message" }));
   else { const why = cmd.pre ? cmd.pre(k) : ""; if (why) parts.push(mfEl("div", { className: "slash-note" }, icon("warn"), mfEl("span", { textContent: why }))); }
