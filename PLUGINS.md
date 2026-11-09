@@ -218,7 +218,7 @@ plugin with no permissions can do nothing but draw in its own frame.
   `default-src 'none'`: no fetch, XHR, WebSocket, EventSource, beacons, images, fonts, media, nested frames,
   workers or form targets anywhere. Scripts: only the inline runtime (by its SHA-256 hash) and the plugin's
   own code as a `blob:` URL; no `eval`. A srcdoc frame also keeps Hive's page policy, so it gets the
-  intersection of both. Navigating its own frame to a URL that carries data is blocked by Hive's
+  intersection of both: Hive's own `connect-src` (Supabase, the AI helper's APIs, GIF APIs, jsDelivr) never reaches a plugin, because the sandbox's `connect-src 'none'` applies too. Navigating its own frame to a URL that carries data is blocked by Hive's
   `frame-src` (only youtube-nocookie.com, for video embeds); in the PiP window `frame-src` is `'none'`.
   A frame that loads a second time (reload, navigation, an error page) gets its plugin stopped.
 - **One MessagePort per frame.** Hive hands the port over in the frame's first message and never listens
@@ -265,11 +265,11 @@ plugin with no permissions can do nothing but draw in its own frame.
 - Attack tests, in a `?demo=<name>` tab with a server open (demo mode only, they use `window.hivePlugins`):
   `const t = await import("./plugins/tests/run.js"); await t.run();`. It installs `plugins/tests/evil.js`
   under four ids and checks, from inside the sandbox and from Hive's side: reading Hive's DOM, storage and
-  cookies; navigating the top page; popups; fetch, XHR, WebSocket, beacons, images, stylesheets, scripts, nested
+  cookies; navigating the top page; popups; fetch to the hosts Hive's own page may reach (the AI helper's api.anthropic.com, api.openai.com and openrouter.ai, GIF APIs, jsDelivr, Hive's own site), fetch elsewhere, XHR, WebSocket, beacons, images, stylesheets, scripts, nested
   frames, forms, workers, eval; every method without its permission; unknown methods (`__proto__`,
   `constructor`...); extra and wrongly typed arguments; non-JSON data; messages over 64 KB; prototype
   pollution; fake inits into sibling frames and fake RPCs to the page (nothing sent, an honest plugin keeps
   working and a frame opened during the spam still gets Hive's init); HTML in toasts and menu labels;
   composer writes without a click; the storage quota; flooding (stopped, page responsive); reloading its
-  frame (stopped). 9 Nov 2026: 120 passed, 0 failed (Claude desktop's browser pane, Chromium). The network
+  frame (stopped). 9 Nov 2026, after merging main (AI helper, issue mode, UI icons): 134 passed, 0 failed (Claude desktop's browser pane, Chromium). The network
   log showed no request to the attack hosts.

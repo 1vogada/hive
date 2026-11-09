@@ -1891,3 +1891,102 @@ dialog .pl-perm input[type="checkbox"] { width: auto; margin: 3px 0 0; flex: non
 .pl-card .us-desc { margin: 6px 0 0; }
 .pl-granted { margin: 4px 0 0; padding-left: 20px; font-size: 13px; }
 .pl-card .us-btns { margin-top: 10px; }
+/* file previews (text, code, CSV, audio, PDF attachments) */
+.files .fp { display: flex; flex-direction: column; width: min(100%, 520px); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; min-width: 0; overflow: hidden; }
+.fp-head { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 12px; min-width: 0; }
+.fp-head .file-ico { font-size: 22px; }
+.fp-dl { font-size: 18px; flex: none; }
+.fp-body { border-top: 1px solid var(--line); padding: 6px 10px 8px; min-width: 0; }
+.fp-wait { font-size: 13px; color: var(--muted); padding: 4px 2px; }
+.fp-show { font-size: 13px; padding: 5px 10px; }
+.fp-view { min-width: 0; }
+.fp-view.fold { max-height: calc(12 * 1.45em + 8px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.fp-view.fold.open { max-height: 480px; overflow: auto; -webkit-mask-image: none; mask-image: none; }
+.fp-pre { margin: 0; padding: 4px 2px; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; overflow-x: auto; tab-size: 4; color: var(--text); }
+.fp-pre code { font: inherit; background: none; padding: 0; }
+.fp-md { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.fp-table-wrap { overflow-x: auto; }
+.fp-table { border-collapse: collapse; font-size: 12.5px; line-height: 1.45; }
+.fp-table th, .fp-table td { border: 1px solid var(--line); padding: 2px 8px; text-align: left; vertical-align: top; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-table th { background: var(--code); font-weight: 600; }
+.fp-note { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.fp-more { font-size: 12px; margin-top: 4px; }
+.fp-media { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 8px 10px; min-width: 0; }
+.fp-media audio { width: 100%; height: 36px; }
+.fp-play { width: 36px; height: 36px; border-radius: 50%; padding: 0; flex: none; display: grid; place-items: center; font-size: 14px; background: var(--accent); color: var(--on-accent, #fff); border: 0; }
+.fp-hint { font-size: 13px; color: var(--muted); }
+a.fp-open, button.fp-open { display: inline-block; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--link); text-decoration: none; }
+
+/* AI helper */
+.cb-no-ai #aiBtn, .cb-no-ai #tAiBtn { display: none; }
+.ai-btn.busy { color: var(--bad); }
+@media (max-width: 680px) { .ai-btn.ai-nokey { display: none; } }
+.ai-dlg form { display: flex; flex-direction: column; gap: 10px; }
+.ai-dlg h3, .ai-dlg p { margin: 0; }
+.ai-dlg textarea { width: 100%; min-height: 72px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); color: var(--text); font: inherit; box-sizing: border-box; }
+.ai-dlg .check { margin: 0; align-items: center; }
+.ai-warn { color: var(--warn, var(--bad)); }
+.ai-err { color: var(--bad); font-size: 13px; }
+.ai-privacy { flex-direction: column; align-items: flex-start; gap: 6px; }
+.ai-privacy p { margin: 0; }
+.ai-key-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.us-dlg .ai-key-row input.us-input { min-width: 0; flex: 1; width: auto; }
+
+/* issue mode: the status pill on an issue, the filter bar under the channel header, the archived list */
+:root { --iss-open: var(--ok); --iss-doing: var(--warn); --iss-done: color-mix(in srgb, #8957e5 78%, var(--text)); --iss-wontfix: var(--muted); }
+.iss-open { --c: var(--iss-open); } .iss-doing { --c: var(--iss-doing); } .iss-done { --c: var(--iss-done); } .iss-wontfix { --c: var(--iss-wontfix); }
+.iss-pill { display: inline-flex; align-items: center; gap: 5px; align-self: center; font-size: 11px; font-weight: 700; line-height: 1.2; padding: 2px 8px; border-radius: 999px; flex: none;
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); cursor: default; white-space: nowrap; }
+button.iss-pill { cursor: pointer; }
+button.iss-pill:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 24%, transparent); }
+.iss-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c, currentColor); flex: none; }
+.iss-arch-tag { font-weight: 600; opacity: .85; }
+.iss-bar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--line); overflow-x: auto; flex: none; min-width: 0; scrollbar-width: thin; }
+.iss-bar .spacer { flex: 1 1 auto; min-width: 4px; }
+.iss-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; background: transparent; color: var(--muted); white-space: nowrap; flex: none; }
+.iss-chip:hover { color: var(--text); background: var(--hover); }
+.iss-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.iss-chip .n { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text); opacity: .75; }
+.mf-tag.iss-tag { background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+.iss-arch-btn { position: sticky; right: 0; background: var(--bg); box-shadow: -8px 0 8px -4px var(--bg); }
+.iss-arch-btn:hover { background: var(--bg); text-decoration: underline; }
+.iss-unarch { margin-top: 6px; padding: 3px 10px; font-size: 12px; }
+.iss-settings { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+@media (max-width: 680px) { .iss-bar { padding: 5px 6px; gap: 4px; } .iss-chip { padding: 3px 8px; } }
+
+/* ---------- UI icons (app.js "UI icons": icon(), prefs.icons). One box size in both looks, so switching
+   between Hive icons and Emoji moves nothing. Hive icons: 24-grid line icons in currentColor. ---------- */
+.ui-ico { display: inline-flex; align-items: center; justify-content: center; width: 1.25em; height: 1.25em; vertical-align: middle; line-height: 1; flex: none; }
+.ui-ico > svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; overflow: visible; }
+.ui-ico > svg .f { fill: currentColor; stroke: none; }
+.ui-ico.emo img.emoji { width: 1.15em; height: 1.15em; margin: 0; vertical-align: 0; }
+.ui-ico[data-ico="st-online"] { color: var(--ok); }
+.ui-ico[data-ico="st-idle"] { color: var(--warn); }
+.ui-ico[data-ico="st-dnd"] { color: var(--bad); }
+.ui-ico[data-ico="st-off"] { color: var(--muted); }
+.us-ico-row { display: inline-flex; gap: 6px; margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 18px; }
+.hash > .ui-ico { width: 1em; height: 1em; }
+.hash > .ui-ico > svg { width: .95em; height: .95em; }
+.us-ico-pick { margin-bottom: 18px; }
+.rail-btn > .ui-ico > svg { width: 1em; height: 1em; }
+@media (max-width: 680px) { .us-ico-row { gap: 4px; padding-left: 8px; } .us-ico-row .ui-ico:nth-child(n+4) { display: none; } }
+.ui-ico[data-ico="iss-open"] { color: var(--iss-open); }
+.ui-ico[data-ico="iss-doing"] { color: var(--iss-doing); }
+.ui-ico[data-ico="iss-done"] { color: var(--iss-done); }
+.ui-ico[data-ico="iss-wontfix"] { color: var(--iss-wontfix); }
+/* the thread panel's message box: when its buttons leave the text too little room, the text gets its own row
+   above them (it was squeezed to a few px at 1280 px with every button on) */
+.thread-pane .input-box { flex-wrap: wrap; container-type: inline-size; }
+@container (max-width: 420px) {
+  .thread-pane .input-box textarea { flex: 1 0 100%; order: -1; padding-left: 12px; padding-right: 12px; }
+  .thread-pane .input-box .icon-btn { height: 38px; padding: 0 6px; }
+}
+/* silent / important composer tags: no emoji with Hive icons */
+html:not(.emoji-icons) .input-box.silent::after { content: "silent: nobody gets a notification"; }
+html:not(.emoji-icons) .input-box.important::after { content: "important: notifies everyone, even if muted"; }
+@media (max-width: 500px) {
+  html:not(.emoji-icons) .input-box.silent::after { content: "silent"; }
+  html:not(.emoji-icons) .input-box.important::after { content: "important"; }
+}
+html:not(.emoji-icons) .thread-pane .input-box.silent::after { content: "silent"; }
+html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "important"; }
