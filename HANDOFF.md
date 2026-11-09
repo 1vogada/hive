@@ -684,6 +684,45 @@ because the old Claude tools couldn't encrypt. README "Encrypting an open channe
   row), the hold path for a sealed row that arrives before the switch event (needs out-of-order delivery), the
   unprotected-server / no-moderator-key branches of the dialog by eye, claude-channel `watch` across a switch.
 
+### 9 Nov, work PC: issue board (branch `issueboard`, from main 6745086, not merged, not pushed)
+
+Ivo: a Kanban "Board" view for issue-mode channels. README "Issue mode" → "Board view". Code: the "issue board" section
+of app.js (right after "issue mode", before "dice"); CSS "issue board" at the end of style.css.
+
+- No format changed: a move sends the same signed `{k:"issue", ref, st}` through `sendEvent`; MCP untouched.
+- View per channel and device: localStorage `hive-board-<server id>` = [channel ids shown as a board] (deleted when
+  empty), in RESET_WIPE ("servers" prefixes). In memory: `BOARD.views`, `BOARD.pend` (optimistic moves, "<sv>|<id>" →
+  status), the drag, the focused card, the board's sideways scroll per channel.
+- Hooks (one line each, marked "(issue board)"): renderLog (first line `boardHold()`: no redraw while a card is in the
+  air, redrawn on the drop; then `renderIssueBoard` after the forum check), renderMessage (board → scheduleRender),
+  jumpToMessage (`boardJumpTo`: flash the card, a message without one switches to the List), jumpState (no "Jump to
+  present" on a board), issueHead (the toggle first in the bar, as its own `.iss-view` element; sig includes the
+  view). Icon `board` in ICON_SVG / ICON_EMOJI (📋).
+- Cards: `fillText` on the first 3 non-empty lines (≤ 300 chars) with `msgFmt`, invite cards replaced by "invite link",
+  links not draggable, emojify + `cemoMsg`; reply count (box rows with `re`), thread count (`threadOf`, loads it), top 3
+  reactions. Blocked senders: "Message from someone you blocked". Newest first per column.
+- Moves: `boardWhyNot` (issueMay + the reason) → refused with a toast (drag: the ghost shows the reason over a red
+  dashed column, the card stays); else `BOARD.pend` + redraw, `withFeedback(null, sendEvent…)` ("Moved to X" /
+  "Not moved: <why>"), pend cleared, redraw. Drag = pointer events with window listeners while armed (mouse/pen: 6 px;
+  touch: hold 450 ms, more than 10 px before that is a scroll; touchmove prevented once picked up; held and let go =
+  menu), pointer capture, a fixed-position ghost, auto-scroll near the log's / board's edges, Esc cancels. Card menu
+  (⋯, right-click, Enter / Space / Shift+F10 / menu key): Move to (greyed with the reason as tip), Not an issue,
+  Archive, Open thread, Jump to message; sets `ISS.last` so /done works after it.
+- Layout: a grid of 4 columns (stretched, so the whole column takes a drop; sticky column heads); a container query on
+  `.iss-board-wrap` (≤ 760 px) turns it into sideways scroll-snap columns (min(82%, 300px)), so a narrow chat (member
+  list + thread open) also swipes. The issue filter shows one column (the phone's column picker).
+- Demo-tested (alice owner, bob member, port 8794): toggle + reload keeps it; owner drag Open → In progress; bob's own
+  issue → In progress refused with the reason, → Done (menu, keyboard) and → Won't fix (→ key), focus follows the card;
+  bob dragging alice's issue refused (ghost reason, red column, snaps back); live in the other tab (move, new issue,
+  status from the other side); send failure (sign rejected) rolls back with "Not moved: couldn't reach the server…";
+  210 bulk messages → "covers the 200 loaded", Load older → all 217; Jump → List + flash, key removed when no board
+  left; 375 px phone (swipe, peeking next column, filter = one column, touch hint), synthetic touch long-press → menu,
+  quick swipe doesn't pick up, hold + drag moves; dark, high contrast, Emoji icon look. `mcp/test.mjs --offline` 246/246.
+- Not tested: a real finger on a real phone (only synthetic touch pointer events; iOS Safari's long-press callout),
+  a real Supabase, screen readers, the board while a thread panel is open on a phone. Read receipts (scanReads) only
+  look at `.msg` rows, so the board doesn't send "read" acks (the List does).
+- Merge note: `uipolish` changes the issue bar's CSS; the toggle is its own element (`.iss-view`), first in the bar.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
