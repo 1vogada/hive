@@ -2439,9 +2439,9 @@ const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark"]); // need an owner first (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark)
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt"]); // need an owner first (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark"]); // change who may do what (protect, bot-mark: AI modes)
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt"]); // change who may do what (protect, bot-mark: AI modes; channel-encrypt: a channel's mode)
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -2461,6 +2461,7 @@ function govDefaults() {
     ckeys: new Map(), // private channels' own keys (protected servers): channel id -> {vers: [{v, at, kid, prev}], access: uid -> v}
     ttlLog: [], // disappearing-messages timer changes {ch, id, at, by, n, ttl, was}: the lines in the channel's log
     clears: new Map(), clearLog: [], // cleared channels: channel id -> cut (a row id); their lines {ch, id, at, by, n, clr} (clearing a channel)
+    encLog: [], // open channels that were encrypted: their lines {ch, id, at, by, n, enc: the AI mode} (encrypting an open channel)
     botSelf: new Set(), botMark: new Map(), // AI members: uids whose roster entry ever said bot: true; uid -> who marked them (AI modes)
     plugins: new Map(), // server plugins: id -> {id, on, perms, by, at, since} (plugins, "server plugins")
   };
@@ -2650,6 +2651,7 @@ function authorize(s, e, actor) {
   if (PROT_KINDS.has(k)) return protWhy(s, g, e, actor);
   if (k === "chan-keys") return chanKeyWhy(s, g, e, actor); // private channels' keys (channel features)
   if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
+  if (k === "channel-encrypt") return encWhy(s, g, m, actor); // (encrypting an open channel)
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
@@ -2864,6 +2866,7 @@ function applyGov(s, e, actor) {
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
     case "chan-keys": applyChanKeys(g, e, actor); break;
     case "channel-clear": clearApply(g, e, actor); break; // (clearing a channel)
+    case "channel-encrypt": encApply(s, g, e, actor); break; // (encrypting an open channel)
     case "emoji": case "emoji-delete": cemoApply(g, e, actor); break; // (custom server emoji)
     case "server-plugin": splApply(s, g, e, actor); break; // (plugins)
   }
@@ -2983,6 +2986,7 @@ function describeMeta(s, m) {
     case "topic": return `changed the topic of ${ch(m.id)}`;
     case "delete-channel": return `deleted ${ch(m.id)}`;
     case "channel-clear": return `cleared ${ch(m.id)} (every message before this)`;
+    case "channel-encrypt": return `encrypted ${ch(m.id)} (${m.ai === "none" ? "user only" : "AI + users"}; it was open)`;
     case "order": return "reordered the channels";
     case "category": return `created the category ${catName(m.name)}`;
     case "rename-category": return `renamed the category ${cat(m.id)} to ${catName(m.name)}`;
@@ -3054,6 +3058,7 @@ function govChanged(s) {
   chanSeeChanged(s); // private channels: shown / hidden, their keys (channel features)
   voRecheck(s); // view-once: who still has to see a message may have changed (left, kicked, access)
   clearPurge(s); // cleared channels: what was loaded before the clear was known goes
+  encPurge(s); // encrypted open channels: plaintext rows after the switch go, encrypted ones held back come in
   if (s.dm) dmGovChanged(s); // DMs and groups: names in the list, a new key after someone left a group
   refreshSubMenu(); // an open Roles ▸ submenu follows (member roles, hierarchy)
 }
@@ -6632,7 +6637,7 @@ function chAiTab(s, el, c) {
   const i = AI_INFO[mode];
   el.append(srvCard("Who can read #" + c.name,
     mkEl("p", { class: "ai-now ai-now-" + mode, itext: `${ICON_EMOJI[i.icon]} ${i.label}: ${i.line}` }),
-    c.plain ? mkEl("p", { class: "muted small", text: "A channel that isn't encrypted stays open: make a new channel to get an encrypted one." })
+    c.plain ? encCard(s, c)
       : mkEl("div", { class: "ai-pick" },
         radio("none", "🛡 User only", g.prot ? "End-to-end encrypted. AI members never get this channel's key: they can't read it, post in it or see it, whatever their roles." : "Needs a protected server: in this one, anyone with the invite link can read every channel.", !g.prot),
         radio(g.prot ? "members" : "legacy", g.prot ? "🤖 AI + users" : "🔐 Encrypted", g.prot ? "Encrypted against the database and outsiders, but AI members can read and post. Everyone sees a warning in the channel." : "Unprotected server: anyone with the invite link can read it, AI included.", !g.prot)),
@@ -7087,10 +7092,12 @@ async function handleRowInner(s, row, live) {
   if (clearedId(s, chId, id)) { box.more = false; return; } // the channel was cleared after this row: nothing older to load either
 
   // plain channels only accept plain rows and encrypted channels only encrypted ones,
-  // so nobody can slip readable junk into an encrypted channel with just the public key
+  // so nobody can slip readable junk into an encrypted channel with just the public key.
+  // An open channel that was encrypted: plain rows before the switch, encrypted ones after it (rowPlain)
   let p, L = "plain", cv = 0;
-  if (c.plain) {
-    if (row.iv !== PLAIN_IV) return;
+  const pt = rowPlain(c, row.id);
+  if (pt) {
+    if (row.iv !== PLAIN_IV) { encHold(s, c, row, box); return; }
     try { p = await plainUnzip(JSON.parse(row.ct)); } catch { return; }
   } else {
     if (row.iv === PLAIN_IV) return;
@@ -7112,7 +7119,7 @@ async function handleRowInner(s, row, live) {
   if (kind !== "msg" && clearedId(s, chId, p.ref)) return; // a pin, reaction, edit or thread of a cleared message
 
   if (kind === "msg") {
-    const files = cleanFiles(p.f, c.plain, s.id);
+    const files = cleanFiles(p.f, pt, s.id);
     const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
     if (!t.trim() && !files.length) return;
     if (chanOf(authAt(s, Number(row.id)), chId)?.type === "media" && !files.some((f) => isImage(f) || isVideo(f))) return; // media channel: a picture or video, or nothing
@@ -7126,6 +7133,7 @@ async function handleRowInner(s, row, live) {
       exp, rex: expField(p.rex), // when it disappears (0: never); when the message it replies to does
       exp0: exp, vo: voAt(s, Number(row.id)), vch: chId, // view-once mode as of its row (exp0: before "seen" shortened it)
       iss0: !p.re && issueModeAt(s, chId, Number(row.id)), // issue mode as of its row: a new top-level message is an open issue (issue mode)
+      pt, // stored as plain text (an open channel's, or one from before the channel was encrypted)
     };
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
@@ -8260,6 +8268,7 @@ function renderHead() {
   $("toggleMembers").hidden = !s;
   $("demo").hidden = !DEMO;
   $("plainBanner").hidden = !(c && c.plain);
+  encBanner(s, c); // "Encrypt it" for those who may (encrypting an open channel)
   $("welcome").hidden = !!s;
   $("log").hidden = !s;
   $("composer").hidden = !c;
@@ -8544,6 +8553,7 @@ function appendMessage(s, box, m, logEl) {
     emojify(text, text.dataset.es, true);
     if (prefs.chat.jumbo && m.t && m.t.length <= 60 && ONLY_EMOJI.test(m.t) && EMOJI_TEST.test(m.t)) text.classList.add("jumbo");
     if (m.edited) { const e = document.createElement("span"); e.className = "edited"; e.textContent = "(edited)"; text.append(e); }
+    if (m.pt && encAtOf(s, m)) text.append(mkEl("span", { class: "edited pre-enc", ico: "unlock", title: "Sent before this channel was encrypted: stored as plain text, which anyone with the app's public key can read" })); // (encrypting an open channel)
     if (pinned) { const e = document.createElement("span"); e.className = "edited"; e.append(icon("pin")); e.title = "Pinned"; text.append(e); }
     if (m.sl) { const e = document.createElement("span"); e.className = "edited silent-tag"; setIconText(e, "🔕 silent"); e.title = "Sent silently: nobody got a notification"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
     if (m.im) { const e = document.createElement("span"); e.className = "edited important-tag"; setIconText(e, "❗ important"); e.title = "Important: notifies everyone, even if they muted this"; e.dataset.es = S.emoji; emojify(e); text.append(e); }
@@ -9585,6 +9595,7 @@ function channelMenu(s, chId, x, y) {
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
     !isPostChan(s, chId) && { label: "Export messages…", icon: "⬇", run: () => exportChannelFlow(s, chId) },
     c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
+    mayEncrypt(s, chId) && { label: "Encrypt channel…", icon: "lock", run: () => encryptChannelFlow(s, chId) }, // (encrypting an open channel)
     mc && "-",
     mc && steps.up && { label: "Move up", icon: "↑", run: () => placeChannel(s, chId, steps.up) },
     mc && steps.down && { label: "Move down", icon: "↓", run: () => placeChannel(s, chId, steps.down) },
@@ -9686,7 +9697,7 @@ function categoryMenu(s, catId, x, y) {
     { title: c.name },
     { label: isClosed ? "Expand category" : "Collapse category", icon: isClosed ? "▸" : "▾", run: () => toggleCat(s, catId) },
     mc && { label: "New channel here", icon: "+", run: () => addChannelFlow(s, false, catId) },
-    mc && { label: "New Claude channel here", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
+    mc && allowPlain() && { label: "New Claude channel here", icon: "🔓", run: () => addChannelFlow(s, true, catId) }, // hidden (encrypting an open channel)
     mc && s.g.secured && { label: "New announcement channel here", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     mc && s.g.secured && { label: "New forum channel here", icon: "💬", run: () => addChannelFlow(s, false, catId, false, "forum") },
     mc && s.g.secured && { label: "New media channel here", icon: "🖼", run: () => addChannelFlow(s, false, catId, false, "media") },
@@ -9702,7 +9713,7 @@ function newChannelMenu(s, x, y, catId = null) {
   if (!iCan(s, P.MANAGE_CHANNELS)) return;
   openMenu(x, y, [
     { label: "New channel", icon: "+", run: () => addChannelFlow(s, false, catId) },
-    { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(s, true, catId) },
+    allowPlain() && { label: "New Claude channel (not encrypted)", icon: "🔓", run: () => addChannelFlow(s, true, catId) }, // hidden: localStorage["hive-allow-plain"] = "1" (encrypting an open channel)
     s.g && s.g.secured && { label: "New announcement channel", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     s.g && s.g.secured && { label: "New forum channel", icon: "💬", run: () => addChannelFlow(s, false, catId, false, "forum") },
     s.g && s.g.secured && { label: "New media channel", icon: "🖼", run: () => addChannelFlow(s, false, catId, false, "media") },
@@ -10068,7 +10079,7 @@ async function addChannelFlow(s = cur(), plain = false, cat = null, ann = false,
   if (!s) return;
   const kind = CH_TYPES[type] && type !== "text" ? type : null; // forum / media channel (channel features)
   const id = rand(12);
-  const picker = plain || s.dm ? null : aiPicker(s, { open: !ann && !kind }); // who can read it (AI modes)
+  const picker = plain || s.dm ? null : aiPicker(s, { open: !ann && !kind && allowPlain() }); // who can read it (AI modes; "Open" hidden: encrypting an open channel)
   const make = async (r) => {
     const name = typeof r === "string" ? r : r.value;
     const mode = picker ? picker.value() : plain ? "open" : "none";
@@ -10325,9 +10336,11 @@ async function handleThreadRow(s, t, row, live) {
   if (!box.last || row.created_at > box.last) box.last = row.created_at;
   if (!box.first || row.created_at < box.first) box.first = row.created_at;
   // same rule as channels: a plain channel's threads take plain rows only, an encrypted one's sealed ones only
+  // (an open channel that was encrypted: by row id, rowPlain)
   let p, L = "plain", cv = 0;
-  if (c.plain) {
-    if (row.iv !== PLAIN_IV) return;
+  const pt = rowPlain(c, row.id);
+  if (pt) {
+    if (row.iv !== PLAIN_IV) { encHold(s, c, row, box); return; }
     try { p = await plainUnzip(JSON.parse(row.ct)); } catch { return; }
   } else {
     if (row.iv === PLAIN_IV) return;
@@ -10347,7 +10360,7 @@ async function handleThreadRow(s, t, row, live) {
   if (expGoneOnArrival(s, id, kind, p, exp)) return;
 
   if (kind === "msg") {
-    const files = cleanFiles(p.f, c.plain, s.id);
+    const files = cleanFiles(p.f, pt, s.id);
     const text = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
     if (!text.trim() && !files.length) return;
     const msg = {
@@ -10357,6 +10370,7 @@ async function handleThreadRow(s, t, row, live) {
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
       exp, rex: expField(p.rex),
       exp0: exp, vo: voAt(s, Number(row.id)), vch: t.chId, // view-once (see the channel's handleRowInner)
+      pt, // plain text (see the channel's)
     };
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
@@ -14071,6 +14085,7 @@ setInterval(() => { const now = nowSrv(); for (const el of document.querySelecto
 function ttlNotes(s, chId, box) {
   const all = s.g && s.g.ttlLog ? s.g.ttlLog.filter((n) => n.ch === chId) : [];
   if (s.g && s.g.clearLog) { for (const n of s.g.clearLog) if (n.ch === chId) all.push(n); all.sort((a, b) => a.id - b.id); } // "#general was cleared by Alice" (clearing a channel)
+  if (s.g && s.g.encLog) { for (const n of s.g.encLog) if (n.ch === chId) all.push(n); all.sort((a, b) => a.id - b.id); } // "Alice encrypted #claude" (encrypting an open channel)
   if (!box.more || !box.rows.length) return all;
   const first = Date.parse(box.rows[0].at);
   return all.filter((n) => Date.parse(n.at) >= first);
@@ -14080,9 +14095,10 @@ function appendTtlNote(s, log, n) {
   if (!prev || new Date(prev.at).toDateString() !== when.toDateString()) log.append(mkEl("div", { class: "day", text: fmtDay(when) }));
   const who = n.by ? dispName(s, n.by, n.n) : n.n;
   const what = !n.ttl ? "turned off disappearing messages" : n.was ? `changed disappearing messages to ${fmtTtl(n.ttl)}` : `turned on disappearing messages: ${fmtTtl(n.ttl)}`;
-  const c = n.clr ? s.channels.get(n.ch) : null; // a cleared channel (clearing a channel)
-  const el = mkEl("div", { class: "sys-line" }, mkEl("span", { class: "sys-ico", ico: n.clr ? "broom" : "timer" }),
+  const c = n.clr || n.enc ? s.channels.get(n.ch) : null; // a cleared channel (clearing a channel), an encrypted one (encrypting an open channel)
+  const el = mkEl("div", { class: "sys-line" }, mkEl("span", { class: "sys-ico", ico: n.clr ? "broom" : n.enc ? "lock" : "timer" }),
     n.clr ? mkEl("span", { class: "sys-text" }, `#${c ? c.name : "channel"} was cleared by `, mkEl("b", { text: who }))
+      : n.enc ? mkEl("span", { class: "sys-text" }, mkEl("b", { text: who }), ` encrypted #${c ? c.name : "channel"} (${n.enc === "none" ? "user only" : "AI + users"}).${clearCut(s, n.ch) >= n.id ? "" : " Messages above this line were sent while it was open (plain text)."}`)
       : mkEl("span", { class: "sys-text" }, mkEl("b", { text: who }), " " + what),
     mkEl("span", { class: "time", text: fmtTime(when), title: when.toLocaleString() }));
   emojify(el);
@@ -18029,7 +18045,8 @@ async function clearChannelFlow(s, chId) {
   } else await confirmBox({ title: `Clear #${c.name}?`, text, ok: "Clear channel", run, fb });
 }
 // the event, then the real delete where the database can do it
-async function clearChannel(s, chId) {
+// upto: the cut to ask for (encrypting an open channel: the switch's row id); else the newest row I know of
+async function clearChannel(s, chId, { upto: cutAt = 0 } = {}) {
   const c = s.channels.get(chId);
   if (!c) throw quietError("the channel is gone");
   if (!mayClear(s, chId)) throw quietError("you need Manage messages in this channel");
@@ -18041,7 +18058,7 @@ async function clearChannel(s, chId) {
     await loadOlder(s, chId);
     if (box.firstId === was) break; // couldn't load (it said so): the threads it knows are all it can delete
   }
-  const upto = clearUpto(s, chId);
+  const upto = cutAt || clearUpto(s, chId);
   if (!(upto > clearCut(s, chId))) throw quietError("there's nothing new to clear");
   const row = await sendGov(s, { k: "channel-clear", id: chId, upto });
   const cut = Math.min(upto, Number(row.id));
@@ -18082,6 +18099,207 @@ async function demoChannelClear(db, a, srv, mayManage) {
 }
 
 if (DEMO) window.hiveClear = { CLR, clearCut, clearedId, clearPurge, clearChannelFlow, clearChannel, mayClear, createServer, joinSecret }; // test handle
+
+// ---------- encrypting an open (Claude) channel ----------
+// Open channels ("New Claude channel", c.plain) keep their messages as plain JSON (iv "plaintext"): anyone with the
+// app's public key (it is in config.js) reads them. They only existed because the old Claude tools couldn't encrypt;
+// the MCP server and the Claude bot read and post in "AI + users" channels now. So an open channel can be turned into
+// an encrypted one, and making new ones is hidden (localStorage["hive-allow-plain"] = "1", set by hand in the
+// browser console, brings the menu items and the "Open" choice back).
+//   {k:"channel-encrypt", id, ai: "members" | "none"}   in the settings log, signed. Manage channels in that channel,
+//     protected servers only, only while the channel is still open. Replayed in row order like every setting
+//     (authorize at its row), so a reload, another device and someone who joins later get the same switch.
+// From the event's row id (c.encAt, g.chans' encAt) on, the channel is an ordinary encrypted channel with that AI mode:
+// rows of its room and of its threads' rooms with a higher id must be sealed (server key; a user-only one gets its
+// own key at once, ckDue), plain rows after it are dropped (rowPlain). Rows before it stay plain: shown with a small
+// open lock ("sent before encryption") and a line "Alice encrypted #claude" where the switch was (encLog), unless
+// they are deleted. Encrypted rows that arrive while the channel still looks open here (the switch not seen yet) are
+// held (encHold) and handled again once it is (encPurge), like rows sealed with a key I don't have yet.
+// History (encryptChannelFlow): "Delete the old unencrypted messages" (ticked by default) runs the clear path right
+// after the event: {k:"channel-clear", id, upto: the switch's row id} plus hive_channel_clear (setup-clear.sql) with
+// the manage token over the channel's room and its threads' rooms. That needs Manage messages and the moderator key
+// on this device too; without them the box is off and says why, and the old rows stay (readable with the public key).
+// Files posted while it was open are plain files in the storage bucket: the public key can't delete them (the bucket
+// is insert-only), so the dialog lists them afterwards, for a manual delete in Supabase (Storage → hive).
+// Older apps don't know the event: they keep treating the channel as open, so they see none of the new (encrypted)
+// messages and what they post there is dropped by every app of this version and the MCP server. So right after the
+// switch the converting app posts one more PLAIN row: every app of this version ignores it (it is after the switch),
+// older apps and plaintext readers (tools/claude-channel.mjs without the MCP config) show it:
+//   {k:"msg", t: "🔒 #claude is encrypted now…", ch, enc: {ai, at: the switch's row id}}
+// Issue statuses, pins, reactions and edits of old messages stay (new ones are encrypted rows like any other) unless
+// the history is deleted; threads started before the switch go on, encrypted from the switch on.
+const allowPlain = () => { try { return localStorage.getItem("hive-allow-plain") === "1"; } catch { return false; } };
+const rowPlain = (c, id) => !!c && (c.plain || (c.encAt > 0 && Number(id) < c.encAt));
+const encAtOf = (s, m) => { const c = s && m && m.vch ? s.channels.get(m.vch) : null; return (c && c.encAt) || 0; };
+const ENC = { held: 0 }; // rows held back (encHold), for the test handle
+// authorize's part
+function encWhy(s, g, m, actor) {
+  if (s.dm) return "not in direct messages";
+  if (!g.prot) return "only in a protected server";
+  const c = typeof m.id === "string" ? s.channels.get(m.id) : null;
+  if (!c) return "no such channel";
+  if (!c.plain) return "the channel is encrypted already";
+  if (m.ai !== "members" && m.ai !== "none") return "bad AI mode";
+  return permsIn(g, actor, m.id) & P.MANAGE_CHANNELS ? null : "missing Manage channels";
+}
+// applyGov's part
+function encApply(s, g, e, actor) {
+  const m = e.m, c = s.channels.get(m.id);
+  c.plain = false; c.encAt = e.id;
+  setChan(g, m.id, { plain: false, ai: m.ai, encAt: e.id, aiAt: e.id, aiBy: actor }); // the AI notice shows (AI + users)
+  g.encLog.push({ ch: m.id, id: e.id, at: e.at, by: actor, n: clean(m.n, 30) || "someone", enc: m.ai });
+}
+// an encrypted row in a channel that is still open here: the switch may just not be known yet (protected servers:
+// only members can post at all). Handled again by encPurge once it is; a few hundred per channel at most
+function encHold(s, c, row, box) {
+  if (!c.plain || !s.g || !s.g.prot || row.iv === PLAIN_IV || (box.encHeld || 0) >= 300) return;
+  box.encHeld = (box.encHeld || 0) + 1; ENC.held++;
+  holdRow(s, row);
+}
+// govChanged's part: loaded plain rows from after a switch go; held encrypted rows come in
+function encPurge(s) {
+  const g = s.g;
+  if (!g || !g.encLog || !g.encLog.length) return;
+  s.encDone ||= new Set();
+  let fresh = false, hit = false;
+  for (const n of g.encLog) {
+    const c = s.channels.get(n.ch);
+    if (!c || !c.encAt) continue;
+    const sweep = (box) => {
+      for (let i = box.rows.length - 1; i >= 0; i--) {
+        const m = box.rows[i];
+        if (m.pt && !m.local && Number(m.id) > c.encAt) { box.rows.splice(i, 1); box.byId.delete(m.id); hit = true; }
+      }
+    };
+    if (s.msgs.has(n.ch)) sweep(s.msgs.get(n.ch));
+    if (s.thr) for (const t of s.thr.byId.values()) if (t.chId === n.ch) sweep(t.box);
+    if (!s.encDone.has(n.ch + "@" + c.encAt)) { s.encDone.add(n.ch + "@" + c.encAt); fresh = true; }
+  }
+  if (fresh && s.locked && s.locked.length) enqueue(s, () => unlockRows(s));
+  if ((hit || fresh) && S.current === s.id) { renderSide(); renderHead(); scheduleRender(); if (curThread()) { renderThreadHead(); scheduleThreadRender(); } }
+}
+// may I encrypt this channel (the UI)? null, or why not
+function encWhyNot(s, chId) {
+  const c = s && s.channels.get(chId);
+  if (!c || !c.plain) return "This channel is encrypted already.";
+  if (s.dm) return "Direct messages are always encrypted.";
+  if (!s.g || !s.g.prot) return "Only a protected server's channels can be encrypted: protect the server first (Server settings → Overview → Protection), or make a new server.";
+  if (s.g.deleted) return "This server was deleted.";
+  if (!iCan(s, P.MANAGE_CHANNELS, chId)) return "Someone with Manage channels can encrypt it (Channel settings → AI).";
+  return null;
+}
+const mayEncrypt = (s, chId) => !encWhyNot(s, chId);
+// every page of the channel's history (so every thread start and every file), as far as it goes
+async function encLoadAll(s, chId) {
+  const box = boxFor(s, chId);
+  if (!box.loaded) await loadChannel(s, chId);
+  for (let i = 0; box.more && i < 30; i++) { const was = box.firstId; await loadOlder(s, chId); if (box.firstId === was) break; }
+  return box;
+}
+// the plain files of the channel and of its threads that are loaded here (stored unencrypted in the bucket)
+function encPlainFiles(s, chId) {
+  const out = [], seen = new Set(), boxes = [boxFor(s, chId), ...(s.thr ? [...s.thr.byId.values()].filter((t) => t.chId === chId).map((t) => t.box) : [])];
+  for (const b of boxes) for (const m of b.rows) if (m.pt && !m.local) for (const f of m.files || []) if (!f.iv && !seen.has(f.p)) { seen.add(f.p); out.push({ p: f.p, name: f.name }); }
+  return out;
+}
+// Channel settings → AI, the banner, the channel menu: the dialog
+async function encryptChannelFlow(s, chId) {
+  closeMenu();
+  const c = s && s.channels.get(chId);
+  const why = encWhyNot(s, chId);
+  if (why) return toast(why);
+  const box = boxFor(s, chId);
+  if (!box.loaded) await loadChannel(s, chId);
+  const auth = s.g.prot && (s.ks.m[s.g.epoch] || s.ks.o);
+  const delWhy = !mayClear(s, chId) ? "You need Manage messages in #" + c.name + " to delete them." : !auth ? "This device doesn't have the server's moderator key." : CLR.sql === false ? "The database doesn't have setup-clear.sql." : "";
+  const n = box.rows.filter((m) => !m.local).length, nt = threadsIn(s, chId).length;
+  const count = box.more ? "Every message" : n === 1 ? "The 1 message" : n + " messages", anyFiles = box.more || encPlainFiles(s, chId).length > 0;
+  const name = "encai" + rand(4);
+  let pick = null, del = null, result = null;
+  const radio = (v, l, d) => mkEl("label", { class: "check" }, mkEl("input", { type: "radio", name, value: v, checked: v === "members" }),
+    mkEl("span", {}, mkEl("b", { itext: l }), mkEl("br"), mkEl("small", { class: "muted", text: d })));
+  await confirmBox({
+    title: `Encrypt #${c.name}?`,
+    text: `From now on everything new in #${c.name} (messages, files, reactions, threads) is end-to-end encrypted, like any other channel: the app's public key can't read it anymore. This can't be undone.`,
+    ok: "Encrypt channel",
+    extra: () => {
+      pick = mkEl("fieldset", { class: "ai-pick" }, mkEl("legend", { text: "Who can read it" }),
+        radio("members", "🤖 AI + users (recommended)", "Claude and this server's other AI members keep reading and posting here, encrypted. Everyone sees that AI can read it."),
+        radio("none", "🛡 User only", "No AI can read it anymore, Claude included."));
+      del = mkEl("input", { type: "checkbox", checked: !delWhy, disabled: !!delWhy });
+      const exp = mkEl("button", { type: "button", class: "linkish", text: "Export the messages first…", onclick: () => { $("dlgConfirmCancel").click(); exportChannelFlow(s, chId); } });
+      return mkEl("div", { class: "enc-extra" }, pick,
+        mkEl("label", { class: "check" + (delWhy ? " off" : "") }, del, mkEl("span", {}, mkEl("b", { text: "Delete the old unencrypted messages from the database (can't be undone)" }), mkEl("br"),
+          mkEl("small", { class: "muted", text: delWhy ? delWhy + " They stay: readable here (marked as sent before encryption) and in the database, for anyone with the app's public key."
+            : `${count}${nt ? `, ${nt} thread${nt === 1 ? "" : "s"}` : ""}, their reactions and pins go, for everyone. Untick to keep them: they stay readable here (marked as sent before encryption), and in the database for anyone with the app's public key.` }))),
+        anyFiles && mkEl("p", { class: "muted small", text: "Files posted here while it was open are plain files in the file storage. Hive can't delete those (only the Supabase dashboard can): you get a list of them afterwards." }),
+        mkEl("p", { class: "muted small", text: "Everyone needs this version of Hive (a reload): older versions keep treating the channel as open, can't read the new messages, and what they post here is hidden." }),
+        exp);
+    },
+    run: async () => { result = await encryptChannel(s, chId, { ai: (pick.querySelector("input:checked") || {}).value || "members", del: !!(del && del.checked && !del.disabled) }); return "Encrypted"; },
+    fb: { busy: "Encrypting…", done: "Encrypted", fail: "Not encrypted" },
+  });
+  if (!result) return;
+  if (CS.s === s) renderChannelSettings();
+  if (result.cleared && result.cleared !== true) toast(`#${c.name} is encrypted, but deleting the old messages failed: ${result.cleared}`);
+  if (result.files.length) encFilesDialog(s, c, result.files);
+}
+// the switch, the notice for older apps, the delete
+async function encryptChannel(s, chId, { ai = "members", del = false } = {}) {
+  const why = encWhyNot(s, chId);
+  if (why) throw quietError(why);
+  const c = s.channels.get(chId);
+  await encLoadAll(s, chId); // every thread start (the delete takes their rooms too) and every file (the list)
+  const files = encPlainFiles(s, chId);
+  const row = await sendGov(s, { k: "channel-encrypt", id: chId, ai: ai === "none" ? "none" : "members" });
+  const at = Number(row.id);
+  // for older apps and plaintext readers: one last plain row, after the switch, so every app of this version ignores it
+  const t = `🔒 #${c.name} is encrypted now. Reload Hive to update it: older versions can't read the new messages here, and what they post in this channel isn't shown to anyone.`;
+  try { await sendSealed(s, c.room, await signEvent(s, c.room, { k: "msg", t, n: S.name, s: s.me, ch: c.name, enc: { ai: ai === "none" ? "none" : "members", at } }), "plain"); }
+  catch (e) { console.warn("encrypt: the notice for older apps wasn't posted", e); }
+  let cleared = false;
+  if (del) {
+    try { await clearChannel(s, chId, { upto: at }); cleared = true; } // the clear path: the event, then hive_channel_clear
+    catch (e) { cleared = fbText(e, "not deleted"); }
+  }
+  ckSoon(s, 300); // a user-only channel gets its own key right away (ckDue)
+  return { at, files, cleared };
+}
+// the plain files nobody can delete from here
+function encFilesDialog(s, c, files) {
+  const dlg = cfDialog("dlgEncFiles");
+  const list = files.map((f) => `hive/${f.p}  (${f.name})`).join("\n");
+  const done = () => { if (dlg.open) dlg.close(); };
+  dlg.oncancel = done;
+  dlg.append(mkEl("form", { method: "dialog", onsubmit: (e) => { e.preventDefault(); done(); } },
+    mkEl("h3", { ico: "unlock", text: `${files.length} unencrypted file${files.length === 1 ? " stays" : "s stay"} in the storage` }),
+    mkEl("p", { text: `These were posted in #${c.name} while it was open. They are plain files: anyone with the app's public key who knows a path can download them. Hive can't delete them (the storage only takes new files from the app). To remove them: Supabase dashboard → Storage → hive → the folder ${s.id.slice(0, 8)}…, select them, Delete.` }),
+    Object.assign(mkEl("textarea", { class: "enc-files", readonly: true, rows: Math.min(10, files.length + 1) }), { value: list }),
+    mkEl("p", { class: "muted small", text: "Files in threads are only listed when the thread was loaded on this device." }),
+    mkEl("div", { class: "row end" },
+      mkEl("button", { type: "button", text: "Copy the list", onclick: () => copy(list, "Copied") }),
+      mkEl("button", { type: "submit", class: "primary", text: "Done" }))));
+  dlg.showModal();
+}
+// renderHead's part: the open channel's banner gets "Encrypt it" for people who may
+function encBanner(s, c) {
+  const b = $("plainBanner");
+  if (!b) return;
+  let btn = b.querySelector(".enc-btn");
+  const on = !!(c && c.plain && mayEncrypt(s, c.id));
+  if (!on) { if (btn) btn.remove(); return; }
+  if (!btn) { btn = mkEl("button", { type: "button", class: "enc-btn small primary", ico: "lock", text: "Encrypt it" }); b.append(" ", btn); }
+  btn.onclick = () => { const sv = cur(), ch = curChannel(); if (sv && ch) encryptChannelFlow(sv, ch.id); };
+}
+// Channel settings → AI, for an open channel
+function encCard(s, c) {
+  const why = encWhyNot(s, c.id);
+  return mkEl("div", { class: "enc-card" },
+    mkEl("p", { class: "muted small", text: "This channel isn't encrypted: anyone with the app's public key can read it. Encrypt it to make it an AI + users channel (Claude keeps working) or a user-only one." }),
+    why ? mkEl("p", { class: "muted small", text: why })
+      : mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "primary", ico: "lock", text: "Encrypt this channel…", onclick: () => encryptChannelFlow(s, c.id) })));
+}
+if (DEMO) window.hiveEnc ={ ENC, rowPlain, encWhy, encWhyNot, mayEncrypt, encryptChannel, encryptChannelFlow, encPlainFiles, allowPlain }; // test handle
 
 // ---------- custom server emoji ----------
 // A server's own emoji, Discord style: Server settings → Emoji uploads, renames and deletes them (up to CEMO_MAX).
