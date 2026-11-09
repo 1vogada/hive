@@ -12405,6 +12405,46 @@ function shortcutSheet() {
   dlg.showModal();
   ok.focus();
 }
+// Escape closes only the TOPMOST modal dialog. The browser's own Escape (close watchers) closes every dialog of one
+// "group", and dialogs opened without a click or key press in between (after an await, from a timer) share a group,
+// so a confirm over Server settings could take both with it. We cancel the key and send the top dialog its cancel
+// event ourselves: its oncancel handlers run as before, and preventDefault there still keeps it open. Things that
+// handle Escape themselves (menus, the emoji picker, popups, the image viewer) preventDefault first or are skipped.
+const DLG_STACK = [];
+function topDialog() {
+  for (let i = DLG_STACK.length - 1; i >= 0; i--) {
+    const d = DLG_STACK[i];
+    let modal = false;
+    try { modal = d.open && d.isConnected && d.matches(":modal"); } catch { modal = d.open && d.isConnected; }
+    if (modal && !d.hasAttribute("data-m-ghost")) return d;
+    DLG_STACK.splice(i, 1);
+  }
+  const a = document.activeElement;
+  return (a && a.closest && a.closest("dialog[open]:not([data-m-ghost])")) || null;
+}
+function wireDialogEsc() {
+  const DP = window.HTMLDialogElement && HTMLDialogElement.prototype;
+  if (!DP || !DP.showModal || DP.showModal.escStack) return;
+  const real = DP.showModal;
+  DP.showModal = function (...args) {
+    const res = real.apply(this, args);
+    const i = DLG_STACK.indexOf(this);
+    if (i >= 0) DLG_STACK.splice(i, 1);
+    DLG_STACK.push(this);
+    return res;
+  };
+  DP.showModal.escStack = true;
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+    if (menuEl || $("viewer") || document.querySelector(".ctx:not([aria-hidden=true])")) return; // a menu / picker / viewer over the dialog: theirs (a fading one is gone)
+    const d = topDialog();
+    if (!d) return;
+    e.preventDefault(); // no native close request: it could close more than this one
+    const ev = new Event("cancel", { cancelable: true });
+    d.dispatchEvent(ev);
+    if (!ev.defaultPrevented && d.open) d.close();
+  });
+}
 function wireShortcuts() {
   document.addEventListener("keydown", (e) => {
     if (e.defaultPrevented || e.isComposing) return;
@@ -12643,6 +12683,7 @@ function wireComfort() {
   setInterval(() => refreshStatus(), 30000);
   renderMyStatus();
   wireShortcuts();
+  wireDialogEsc(); // Escape closes only the top dialog
   applyLook();
   wireRailDrag();
   addEventListener("pagehide", () => settingsSync.flush());
@@ -13700,6 +13741,7 @@ function applyChat(redraw = true) {
   if (!c.slash) { hideSlash("main"); hideSlash("thread"); }
   cbChips();
   updatePreview("main"); updatePreview("thread");
+  cbFitSoon("main"); cbFitSoon("thread"); // the buttons that show changed: what fits in the box (composer overflow)
   if (redraw) { if (cur()) renderLog({ keep: true }); if (curThread()) renderThread({ keep: true }); }
 }
 function wireChatbox() {
@@ -13711,8 +13753,114 @@ function wireChatbox() {
     ta.after(chip);
   }
   wireAi(); // the ✨ buttons (AI helper)
+  wireComposerMore(); // the ⋯ More button: the rarer buttons go into it when the box is narrow
   applyChat(false);
-  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { applyChat, setChat, setPv, pvOn, emoticonize, gtOf, cbOut, sendKey, applySynced, normPrefs });
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { applyChat, setChat, setPv, pvOn, emoticonize, gtOf, cbOut, sendKey, applySynced, normPrefs, cbFit, CB_OVF });
+}
+
+// ---- composer overflow: the ⋯ More button
+// Attach, GIF, emoji and Send always stay in the message box. The rarer buttons stay there too while the text has
+// room (CB_TA_MIN px), and otherwise move, one by one in CB_OVF's order, into one ⋯ menu that opens upward, so a wide
+// window looks as before and a narrow one keeps room to type. Measured on resize (ResizeObserver) and whenever a
+// button comes, goes or changes (MutationObserver), also after the Chat box settings (applyChat). A button switched
+// off there (cb-no-*), hidden by its own code ([hidden]: no AI helper here, no voice target…) or by a phone rule
+// is not in the menu either: only buttons that would show are moved. Moved = class cb-ovf (display: none); the
+// button keeps its id, handlers and state, and the menu item clicks it (menus it opens start at ⋯: cbAnchor).
+const CB_OVF = { // first to move → last
+  main: ["previewBtn", "plComposerBtn", "aiBtn", "pollBtn", "disappearBtn", "voiceBtn"],
+  thread: ["tPreviewBtn", "tAiBtn", "tPollBtn", "tDisappearBtn", "tVoiceBtn"],
+};
+const CB_TA_MIN = { main: 240, thread: 170 };
+const CB_FIT = { main: { w: -1, due: false, open: false }, thread: { w: -1, due: false, open: false } };
+const cbAnchor = (b) => (b && b.classList.contains("cb-ovf") && b.parentNode && b.parentNode.querySelector(".cb-more")) || b;
+function cbMoreLabel(b) {
+  const id = b.id.replace(/^t(?=[A-Z])/, "").replace(/^./, (c) => c.toLowerCase());
+  const on = b.classList.contains("on") || b.getAttribute("aria-pressed") === "true";
+  if (id === "voiceBtn") return "Voice message";
+  if (id === "pollBtn") return "Poll";
+  if (id === "previewBtn") return on ? "Hide formatting preview" : "Formatting preview";
+  if (id === "plComposerBtn") return "Plugins";
+  if (id === "disappearBtn") { const l = b.querySelector(".dis-left"); return on && l && l.textContent ? `Disappearing message (${l.textContent})` : "Disappearing message"; }
+  if (id === "aiBtn") return b.classList.contains("busy") ? "Stop the AI" : "Write with AI";
+  return b.getAttribute("aria-label") || b.title || "…";
+}
+function cbFit(k) {
+  const st = CB_FIT[k], ta = $(CMP[k].ta), box = ta && ta.closest(".input-box"), more = box && box.querySelector(".cb-more");
+  if (!box || !more) return;
+  if (!box.clientWidth) { st.w = -1; return; } // not shown (the thread pane closed): again when it is
+  const btns = CB_OVF[k].map((id) => $(id)).filter((b) => b && b.parentNode === box);
+  for (const b of btns) b.classList.remove("cb-ovf");
+  more.hidden = true;
+  const shown = (b) => !b.hidden && getComputedStyle(b).display !== "none";
+  const kids = () => [...box.children].filter((c) => c !== ta && c.tagName === "BUTTON" && shown(c));
+  // the thread box under 420 px puts the text on its own row (style.css): then only the buttons' row must fit
+  const fits = () => {
+    const row = kids();
+    if (!row.length) return true;
+    if (ta.offsetTop + ta.offsetHeight <= row[0].offsetTop + 1) return row.every((c) => c.offsetTop === row[0].offsetTop);
+    return ta.getBoundingClientRect().width >= Math.min(CB_TA_MIN[k], box.clientWidth * 0.5);
+  };
+  // a button that is on (⏱ set, preview on, the AI writing: its Stop) moves last, so it stays in sight if it can
+  const act = (b) => b.classList.contains("on") || b.classList.contains("busy") || b.getAttribute("aria-pressed") === "true";
+  const can = btns.filter(shown).sort((a, b) => act(a) - act(b));
+  if (can.length && !fits()) {
+    more.hidden = false;
+    for (const b of can) { b.classList.add("cb-ovf"); if (fits()) break; }
+  }
+  const out = can.filter((b) => b.classList.contains("cb-ovf"));
+  more.hidden = !out.length;
+  more.classList.toggle("on", out.some(act));
+  more.setAttribute("aria-expanded", String(more.classList.contains("menu-open")));
+  if (st.open && !more.classList.contains("menu-open")) { // its menu closed: after Escape or a pick, focus goes back
+    st.open = false;
+    const a = document.activeElement;
+    if (st.back && (!a || a === document.body) && !more.hidden) more.focus({ preventScroll: true });
+    st.back = false;
+  }
+  more.title = "More: " + cbDocOrder(out).map((b) => cbMoreLabel(b).replace(/ \(.*\)$/, "")).join(", ");
+  if (document.activeElement && out.includes(document.activeElement)) more.focus({ preventScroll: true });
+  st.w = box.clientWidth;
+  if (st.mo) st.mo.takeRecords(); // our own changes don't ask for another round
+}
+const cbDocOrder = (list) => list.slice().sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1)); // as they'd sit in the box
+function cbFitSoon(k) { // once per batch of changes, before the next paint (a microtask, not a frame: no flash)
+  const st = CB_FIT[k];
+  if (st.due) return;
+  st.due = true;
+  queueMicrotask(() => { st.due = false; cbFit(k); });
+}
+function cbMoreMenu(k, more) {
+  if (menuEl && menuOwner === more) { closeMenu(); return; } // a second click closes it
+  const items = cbDocOrder(CB_OVF[k].map((id) => $(id)).filter((b) => b && b.classList.contains("cb-ovf") && !b.hidden)).map((b) => {
+    const ico = b.querySelector(".ui-ico");
+    return { label: cbMoreLabel(b), icon: ico ? ico.dataset.ico : null, disabled: b.disabled, tip: b.disabled ? b.title : "", run: () => { if (!b.disabled) b.click(); } };
+  });
+  if (!items.length) return;
+  const r = more.getBoundingClientRect();
+  openMenu(r.left, r.top - 4, items, more);
+  more.setAttribute("aria-expanded", "true");
+  const st = CB_FIT[k];
+  Object.assign(st, { open: true, back: false });
+  if (menuEl) {
+    menuEl.addEventListener("keydown", (e) => { if (e.key === "Escape") st.back = true; });
+    menuEl.addEventListener("click", () => { st.back = true; });
+  }
+}
+function wireComposerMore() {
+  for (const k of ["main", "thread"]) {
+    const ta = $(CMP[k].ta), box = ta && ta.closest(".input-box");
+    if (!box || box.querySelector(".cb-more")) continue;
+    const more = mkEl("button", { type: "button", class: "icon-btn cb-more", id: k === "thread" ? "tMoreBtn" : "moreBtn", hidden: true,
+      "aria-label": "More message options", "aria-haspopup": "menu", "aria-expanded": "false", ico: "more" });
+    more.onclick = () => cbMoreMenu(k, more);
+    more.onkeydown = (e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); cbMoreMenu(k, more); } };
+    box.append(more);
+    const st = CB_FIT[k];
+    if (window.ResizeObserver) new ResizeObserver(() => { if (box.clientWidth !== st.w) cbFit(k); }).observe(box);
+    st.mo = new MutationObserver(() => cbFitSoon(k));
+    st.mo.observe(box, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "class", "aria-pressed", "disabled"] });
+    cbFitSoon(k);
+  }
 }
 
 // ---- Settings → Chat box
@@ -13776,8 +13924,8 @@ function usChatbox(el) {
     sw("bAttach", "Add files button", "Pasting and dropping files works either way."),
     sw("bGif", "GIF button", ""),
     sw("bEmoji", "Emoji button", ""),
-    sw("bPoll", "Poll button", "Wide screens only; /poll works either way."),
-    sw("bFmt", "Formatting preview button", "Wide screens only."),
+    sw("bPoll", "Poll button", "In the ⋯ More menu when the box is narrow; /poll works either way."),
+    sw("bFmt", "Formatting preview button", "In the ⋯ More menu when the box is narrow."),
     sw("bSend", "Send button", "On touch screens it always shows."),
     sw("bAi", "AI button", "Writes a draft for you with your own AI key (Settings → AI helper). /ai works either way."));
   const fid = usId(), hid = usId();
@@ -14165,7 +14313,7 @@ function disDraw(k) {
   b.title = sec ? `Your next message disappears after ${fmtTtl(sec)}. Click to change` : "Send a disappearing message (or type /disappear 1h …)";
 }
 function disMenu(k, b) {
-  const r = b.getBoundingClientRect(), now = DIS.next[k];
+  const r = cbAnchor(b).getBoundingClientRect(), now = DIS.next[k]; // (composer overflow: from ⋯ when it's in there)
   const pick = (v) => { DIS.next[k] = v; disDraw(k); $(CMP[k].ta).focus(); };
   openMenu(r.left, r.top - 4, [
     { title: "Next message disappears after" },
@@ -19643,7 +19791,7 @@ function plComposerBtn() {
   if (!b) {
     if (!any) return;
     b = mkEl("button", { type: "button", class: "icon-btn", id: "plComposerBtn", title: "Plugins", "aria-label": "Plugin actions", ico: "puzzle" });
-    b.onclick = () => { const rr = b.getBoundingClientRect(); plComposerMenu(rr.left, rr.top - 8); };
+    b.onclick = () => { const rr = cbAnchor(b).getBoundingClientRect(); plComposerMenu(rr.left, rr.top - 8); };
     const before = $("emojiBtn");
     if (before && before.parentNode === box) before.before(b); else box.append(b);
   }
@@ -21200,15 +21348,37 @@ function issueHead(s, c) {
   const sig = [s.id, c.id, f, n.all, n.open, n.doing, n.done, n.wontfix, n.arch].join("|");
   if (bar && ISS.sig === sig) return;
   ISS.sig = sig;
-  if (!bar) { bar = mkEl("div", { id: "issueBar", class: "iss-bar", role: "toolbar", "aria-label": "Issues" }); $("log").parentElement.before(bar); }
+  if (!bar) {
+    bar = mkEl("div", { id: "issueBar", class: "iss-bar", role: "toolbar", "aria-label": "Issues" });
+    $("log").parentElement.before(bar);
+    if (window.ResizeObserver) new ResizeObserver(() => issFade(bar.querySelector(".iss-chips"))).observe(bar);
+  }
   const chip = (k, label) => mkEl("button", { type: "button", class: "iss-chip" + (k !== "all" ? " iss-" + k : "") + (f === k ? " on" : ""), "aria-pressed": String(f === k),
-    title: k === "all" ? "Every message" : `Only ${label} issues`, onclick: () => issueSetFilter(s, c.id, k) },
+    "data-k": k, title: k === "all" ? "Every message" : `Only ${label} issues`, onclick: () => issueSetFilter(s, c.id, k) },
     k !== "all" ? mkEl("i", { class: "iss-dot", "aria-hidden": "true" }) : null, mkEl("span", { text: label }), mkEl("span", { class: "n", text: String(n[k]) }));
+  // the chips scroll sideways in their own strip (no scrollbar, faded edges where there's more); View archived stays
+  // outside it, so it never covers a chip. Redrawn on every filter change: keep the scroll position and the focus.
+  const old = bar.querySelector(".iss-chips"), left = old ? old.scrollLeft : 0;
+  const had = bar.contains(document.activeElement) && document.activeElement.dataset.k;
+  const strip = mkEl("div", { class: "iss-chips", onscroll: () => issFade(strip) }, chip("all", "All"), ...ISS_ORDER.map((k) => chip(k, ISS_ST[k].label)));
+  strip.addEventListener("wheel", (e) => { // a mouse wheel scrolls it sideways
+    if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault(); strip.scrollLeft += e.deltaY;
+  }, { passive: false });
   bar.textContent = "";
-  bar.append(chip("all", "All"), ...ISS_ORDER.map((k) => chip(k, ISS_ST[k].label)), mkEl("span", { class: "spacer" }),
-    mkEl("button", { type: "button", id: "issueArchBtn", class: "iss-chip iss-arch-btn", title: "Archived issues of this channel", onclick: () => openIssueArchive() },
+  bar.append(strip,
+    mkEl("button", { type: "button", id: "issueArchBtn", class: "iss-chip iss-arch-btn", title: "Archived issues of this channel", "aria-label": `View archived (${n.arch})`, onclick: () => openIssueArchive() },
       mkEl("span", { ico: "archive" }), mkEl("span", { class: "hide-sm", text: "View archived" }), mkEl("span", { class: "n", text: String(n.arch) })));
   emojify(bar);
+  strip.scrollLeft = left;
+  if (had) { const b = strip.querySelector(`[data-k="${had}"]`); if (b) b.focus({ preventScroll: true }); }
+  issFade(strip);
+}
+function issFade(strip) {
+  if (!strip) return;
+  const max = strip.scrollWidth - strip.clientWidth;
+  strip.classList.toggle("fade-l", max > 1 && strip.scrollLeft > 1);
+  strip.classList.toggle("fade-r", max > 1 && strip.scrollLeft < max - 1);
 }
 // 🗄 View archived: a read-only list (status, jump, Unarchive); the loaded messages, "Load older" for more
 function openIssueArchive() {
