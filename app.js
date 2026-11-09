@@ -3777,8 +3777,11 @@ async function protectServer(s) {
 }
 
 // --- invites
-const INV_EXP = [[1800, "30 minutes"], [3600, "1 hour"], [21600, "6 hours"], [43200, "12 hours"], [86400, "1 day"], [604800, "7 days"], [0, "Never"]];
-const INV_MAX = [[0, "No limit"], [1, "1 use"], [5, "5 uses"], [10, "10 uses"], [25, "25 uses"], [50, "50 uses"], [100, "100 uses"]];
+// the invite dialog's choices (setup-servers.sql allows 1 minute to 30 days or never, 1 to 1000 uses or no limit).
+// The defaults (7 days, no limit) are what the quick "copy a link" paths make.
+const INV_EXP = [[1800, "30 min"], [3600, "1 hour"], [21600, "6 hours"], [43200, "12 hours"], [86400, "1 day"], [604800, "7 days"], [2592000, "30 days"], [0, "Never"]];
+const INV_MAX = [[1, "1"], [5, "5"], [10, "10"], [25, "25"], [50, "50"], [100, "100"], [0, "No limit"]];
+const INV_DEF = { exp: 604800, max: 0 };
 async function inviteKeys(raw) {
   const open = await hkdfHex(raw, "hive/invite/open/v1");
   return { open, id: await sha256hex(open), key: await aesKey(await hkdfRaw(raw, "hive/invite/key/v1")), revoke: await hkdfHex(raw, "hive/invite/revoke/v1") };
@@ -3814,13 +3817,13 @@ async function revokeInvite(s, inv) {
 // the copy-invite buttons: a legacy server's secret link, or a new 7-day invite
 async function copyInvite(s) {
   if (!gated(s)) return copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately");
-  try { copy(await createInvite(s, 604800, 0), "Invite link copied: it works for 7 days (more options in Server settings → Invites)"); }
+  try { copy(await createInvite(s, INV_DEF.exp, INV_DEF.max), "Invite link copied: it works for 7 days, no use limit (click Invite for more options)"); }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "No invite made")); }
 }
 // the same, as a QR code to scan
 async function showInviteQr(s) {
   if (!gated(s)) return qrDialog(s, inviteUrl(s.secret), "Anyone who scans this can join and read everything in the server. Only show it to people you trust.");
-  try { qrDialog(s, await createInvite(s, 604800, 0), "Anyone who scans this can ask to join. This invite works for 7 days (more options in Server settings → Invites)."); }
+  try { qrDialog(s, await createInvite(s, INV_DEF.exp, INV_DEF.max), "Anyone who scans this can ask to join. This invite works for 7 days, with no use limit (click Invite for more options)."); }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "No invite made")); }
 }
 // an invite link as a QR code. qr.js draws it in the page: the link is the key, so no QR service ever sees it
@@ -3851,10 +3854,143 @@ function saveQr(m, name) {
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }, "image/png");
 }
-// what the QR dialog says about one invite from Server settings → Invites
+// what the QR dialog says about one invite (the invite dialog, Server settings → Invites)
 function invQrNote(inv) {
-  const until = inv.exp ? `It works until ${new Date(inv.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : "It doesn't expire";
-  return `Anyone who scans this can ask to join. ${until}${inv.max ? `, for up to ${inv.max} ${inv.max === 1 ? "person" : "people"}` : ""}, unless it's revoked.`;
+  return `Anyone who scans this can ask to join until the invite is revoked. ${invTerms(inv)}.`;
+}
+// One wording for an invite's terms, in the invite dialog and in Server settings → Invites:
+// "Expires 16 Nov, 14:30 · up to 10 people"; with joined: "… · 3 of 10 joined · 7 left" (dead: no "left").
+function invWhen(t) {
+  const d = new Date(t), o = { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" };
+  if (d.getFullYear() !== new Date().getFullYear()) o.year = "numeric";
+  return d.toLocaleString([], o);
+}
+function invTerms(inv, joined = null, dead = false) {
+  const exp = !inv.exp ? "Never expires" : (inv.exp <= Date.now() ? "Expired " : "Expires ") + invWhen(inv.exp);
+  const ppl = (n) => `${n} ${n === 1 ? "person" : "people"}`;
+  const uses = joined == null ? (inv.max ? "up to " + ppl(inv.max) : "no limit on people")
+    : inv.max ? `${joined} of ${inv.max} joined` + (dead ? "" : ` · ${Math.max(0, inv.max - joined)} left`) : `${joined} joined` + (dead ? "" : " · no limit");
+  return exp + " · " + uses;
+}
+
+// ---- the invite dialog: every invite button opens it (the header's Invite, the server menu, a channel's
+// "Invite to this channel…", Server settings → Invites). People who may create invites pick how long the link
+// works, how many people it lets in and (protected servers) which channel it opens; then the same dialog
+// shows the link with Copy, QR code and Share. A legacy server only has its one secret link: that's shown.
+// What hive_invites can't hold (a label, a role on join, approval per invite) isn't offered.
+// opt.ch: the channel to start on (a channel invite).
+function openInviteDialog(s, opt = {}) {
+  if (!s || s.dm) return;
+  let dlg = $("dlgInvite");
+  if (!dlg) {
+    dlg = mkEl("dialog", { id: "dlgInvite", class: "inv-dlg", "aria-labelledby": "invDlgTitle", "aria-describedby": "invDlgLead" });
+    document.body.append(dlg);
+  }
+  const name = s.name || "Hive server", prot = gated(s);
+  const st = { exp: INV_DEF.exp, max: INV_DEF.max, ch: opt.ch && s.channels.has(opt.ch) ? opt.ch : "", customExp: false, customMax: false, days: 3, uses: 3 };
+  fbReset("inv-dlg-make"); fbReset("inv-dlg-quick");
+  const head = (lead) => [mkEl("h3", { id: "invDlgTitle", itext: "🔗 Invite people to " + name }), mkEl("p", { id: "invDlgLead", class: "muted", itext: lead })];
+  const done = () => mkEl("button", { type: "button", class: "primary", text: "Done", onclick: () => dlg.close() });
+  const show = (...kids) => { dlg.textContent = ""; dlg.append(...kids.flat().filter(Boolean)); if (!dlg.open) dlg.showModal(); };
+  const chName = (id) => (id && s.channels.has(id) ? s.channels.get(id).name : "");
+
+  // the link, with Copy, QR code, Share and Done (after creating; a legacy server's one link)
+  const linkView = (link, lead, note, terms, qrNote = note) => {
+    const box = mkEl("input", { readOnly: true, value: link, "aria-label": "Invite link", onclick: () => box.select() });
+    const status = mkEl("p", { class: "muted small inv-copied", role: "status" });
+    const share = typeof navigator.share === "function" && mkEl("button", { type: "button", ico: "external", text: "Share", onclick: async () => {
+      try { await navigator.share({ title: "Join " + name + " on Hive", text: "Join " + name + " on Hive", url: link }); }
+      catch (e) { if (e && e.name !== "AbortError") { console.error(e); toast("Couldn't share it. Copy the link instead"); } }
+    } });
+    show(head(lead),
+      terms && mkEl("p", { class: "inv-sum", text: terms }),
+      mkEl("div", { class: "inv-out" }, box),
+      status,
+      note && mkEl("p", { class: "muted small", text: note }),
+      mkEl("div", { class: "row end" },
+        mkEl("button", { type: "button", ico: "copy", text: "Copy", onclick: () => copy(link, "Invite link copied") }),
+        mkEl("button", { type: "button", ico: "qr", text: "QR code", title: "Show a QR code of this invite", onclick: () => qrDialog(s, link, qrNote) }),
+        share,
+        prot && mkEl("button", { type: "button", class: "ghost", text: "New invite", onclick: () => openInviteDialog(s, { ch: st.ch || null }) }),
+        done()));
+    box.focus(); box.select();
+    return status;
+  };
+  // a link made just now: copied straight away too (the old one-click behaviour), quietly if the browser won't
+  const made = (link, inv) => {
+    if (!dlg.open) return copy(link, "Invite link copied");
+    const status = linkView(link, "Your invite link is ready.", "Whoever opens it asks to join. You can revoke it any time in Server settings → Invites.",
+      invTerms(inv) + (chName(inv.ch) ? " · opens #" + chName(inv.ch) : ""), invQrNote(inv));
+    Promise.resolve().then(() => navigator.clipboard.writeText(link))
+      .then(() => { status.textContent = "Copied to your clipboard."; }, () => {});
+  };
+
+  if (!iCan(s, P.CREATE_INVITE)) return show(head("You don't have Create invite in this server. Ask someone who does for a link."), mkEl("div", { class: "row end" }, done()));
+  if (locked(s)) return show(head("🔒 This device doesn't have the server's current key, so it can't make invites. Someone in the server gives it to you when they're online."), mkEl("div", { class: "row end" }, done()));
+  if (!prot) {
+    linkView(inviteUrl(s.secret), "This server has one invite link. Anyone who has it can join and read everything, and it can't expire or be revoked.",
+      isOwner(s) ? "Protect the server (Server settings → Overview) to get invites that expire, have a use limit and can be revoked."
+        : "Once its owner protects the server there are invites that expire and can be revoked. Until then, only share this link with people you trust.",
+      null, "Anyone who scans this can join and read everything in the server. Only show it to people you trust.");
+    return;
+  }
+
+  // the form: chips for the presets, Custom opens a number box
+  let sync = () => {};
+  const chips = (group, legend, list, key, customKey, numKey, unit, lo, hi) => {
+    const fs = mkEl("fieldset", { class: "inv-pick" }, mkEl("legend", { text: legend }));
+    const wrap = mkEl("div", { class: "inv-chips" });
+    const num = mkEl("input", { type: "number", min: String(lo), max: String(hi), step: "1", value: String(st[numKey]), "aria-label": `${legend}: ${unit} (${lo} to ${hi})`,
+      oninput: () => { st[numKey] = num.value; sync(); } });
+    const custom = mkEl("label", { class: "inv-custom", hidden: true }, num, mkEl("span", { text: unit }));
+    const pick = (v, isCustom) => { st[customKey] = isCustom; if (!isCustom) st[key] = v; sync(); };
+    for (const [v, l] of list) wrap.append(mkEl("label", { class: "inv-chip" }, mkEl("input", { type: "radio", name: group, value: String(v), checked: v === st[key], onchange: () => pick(v, false) }), mkEl("span", { text: l })));
+    wrap.append(mkEl("label", { class: "inv-chip" }, mkEl("input", { type: "radio", name: group, value: "custom", onchange: () => { pick(null, true); num.focus(); num.select(); } }), mkEl("span", { text: "Custom" })));
+    fs.append(wrap, custom);
+    fs._custom = custom;
+    return fs;
+  };
+  const expF = chips("invExp", "Valid for", INV_EXP, "exp", "customExp", "days", "days", 1, 30);
+  const maxF = chips("invMax", "Max uses", INV_MAX, "max", "customMax", "uses", "people", 1, 1000);
+  // which channel it opens once they're in (the blob's ch; without one, where the server usually opens)
+  const chans = sideGroups(s).flatMap((x) => x.chs).filter((id) => s.channels.has(id));
+  const chSel = chans.length > 1 && mkEl("select", { id: "invDlgCh", onchange: () => { st.ch = chSel.value; sync(); } },
+    mkEl("option", { value: "", text: "Where the server usually opens" }),
+    chans.map((id) => mkEl("option", { value: id, text: "#" + chName(id) + (chanPrivate(s.g, id) ? " (private)" : ""), selected: id === st.ch })));
+  const chF = chSel && mkEl("div", { class: "srv-field inv-ch" }, mkEl("label", { for: "invDlgCh", text: "Opens channel" }), chSel);
+  const appr = mkEl("p", { class: "muted small", itext: s.g.approval === "manual"
+    ? "🛡 Join requests wait for a moderator in this server (Server settings → Invites)."
+    : "🛡 People with a valid link are let in automatically by any member's Hive (Server settings → Invites)." });
+  const sum = mkEl("p", { class: "inv-sum", role: "status", "aria-live": "polite" });
+  const make = mkEl("button", { type: "button", class: "primary", text: "Create link", "data-fb": "inv-dlg-make" });
+  const quick = mkEl("button", { type: "button", class: "ghost", text: "Copy default link", "data-fb": "inv-dlg-quick", title: "Make a 7-day link with no use limit and copy it" });
+  // the chosen terms in seconds / uses, or why they don't work
+  const chosen = () => {
+    let exp = st.exp, max = st.max;
+    if (st.customExp) { const d = Number(st.days); if (!Number.isInteger(d) || d < 1 || d > 30) return { err: "Valid for: pick 1 to 30 days." }; exp = d * 86400; }
+    if (st.customMax) { const n = Number(st.uses); if (!Number.isInteger(n) || n < 1 || n > 1000) return { err: "Max uses: pick 1 to 1000 people." }; max = n; }
+    return { exp, max, ch: st.ch || null };
+  };
+  sync = () => {
+    expF._custom.hidden = !st.customExp; maxF._custom.hidden = !st.customMax;
+    const p = chosen();
+    make.disabled = !!p.err;
+    sum.classList.toggle("err", !!p.err);
+    sum.textContent = p.err || invTerms({ exp: p.exp ? Date.now() + p.exp * 1000 : null, max: p.max }) + (chName(p.ch) ? " · opens #" + chName(p.ch) : "");
+  };
+  const create = async (btn, p) => {
+    let link = null;
+    await withFeedback(btn, async () => { link = await createInvite(s, p.exp, p.max, p.ch); }, { busy: "Creating…", done: "Created", fail: "No invite made" });
+    if (link) made(link, { exp: p.exp ? Date.now() + p.exp * 1000 : null, max: p.max, ch: p.ch });
+  };
+  make.onclick = () => { const p = chosen(); if (!p.err) create(make, p); };
+  quick.onclick = () => create(quick, { exp: INV_DEF.exp, max: INV_DEF.max, ch: st.ch || null });
+  show(head("Whoever opens the link asks to join. It works until it expires, is used up or is revoked (Server settings → Invites)."),
+    expF, maxF, chF, appr, sum,
+    mkEl("div", { class: "row end" }, quick, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), make));
+  sync();
+  const first = expF.querySelector("input:checked");
+  if (first) first.focus();
 }
 // a lobby per invite: rows there are join requests and grants
 async function deriveLobbies(s) {
@@ -5614,11 +5750,9 @@ function postRoleCard(s, c) {
     g.roleOrder.length ? mkEl("div", { class: "row" }, pick, mkEl("button", { type: "button", disabled: !manage, text: "Posting requires this role", "data-fb": "ch-postrole:" + c.id, onclick: (e) => set(pick.value, e.currentTarget) })) : mkEl("p", { class: "muted small", text: "Make a role first (Server settings → Roles)." }),
     locked0 && mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "ghost", disabled: !manage, text: "Let everyone post again", "data-fb": "ch-postall:" + c.id, onclick: (e) => set(null, e.currentTarget) })));
 }
-// channel invites (protected servers): an invite whose link opens that channel after joining
-async function channelInvite(s, chId) {
-  try { copy(await createInvite(s, 604800, 0, chId), `Invite link to #${s.channels.get(chId).name} copied: it works for 7 days`); }
-  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "No invite made")); }
-}
+// channel invites (protected servers): an invite whose link opens that channel after joining (the invite
+// dialog, with that channel picked)
+function channelInvite(s, chId) { openInviteDialog(s, { ch: chId }); }
 
 // Overview: protected or not, and the way there
 function protCard(s) {
@@ -5657,14 +5791,14 @@ function protCard(s) {
   return card;
 }
 
-const invJustMade = new Map(); // server id -> {link, exp, max, at}: the invite this tab made last (srvInvites)
 function srvInvites(s, el) {
   const g = s.g;
   if (!g.prot) {
     el.append(srvCard("Invite link",
       mkEl("p", { text: "This server has one invite link. Anyone who has it can read everything and join, and that can't be taken back: there's no way to revoke it or to remove someone for real." }),
       mkEl("p", { class: "muted", text: isOwner(s) ? "Protect the server (Overview) to get invites that expire or can be revoked, and kicks and bans that lock people out for real." : "Once the server is protected (by its owner, in Overview) there are invites that expire, and kicks and bans that lock people out for real. Until then, only share the link with people you trust." }),
-      iCan(s, P.CREATE_INVITE) ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Copy invite link", onclick: () => copyInvite(s) }),
+      iCan(s, P.CREATE_INVITE) ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Invite people…", onclick: () => openInviteDialog(s) }),
+        mkEl("button", { type: "button", text: "Copy invite link", onclick: () => copyInvite(s) }),
         mkEl("button", { type: "button", text: "Show QR code", onclick: () => showInviteQr(s) }))
         : mkEl("p", { class: "muted", text: "You don't have Create invite." })));
     return;
@@ -5673,34 +5807,9 @@ function srvInvites(s, el) {
   const mod = isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER);
   // a new invite
   if (iCan(s, P.CREATE_INVITE)) {
-    const opt = (list, v) => list.map(([x, l]) => mkEl("option", { value: String(x), text: l, selected: x === v }));
-    const exp = mkEl("select", { "aria-label": "Expire after" }, opt(INV_EXP, 604800));
-    const max = mkEl("select", { "aria-label": "Max uses" }, opt(INV_MAX, 0));
-    const outEl = mkEl("div", { class: "inv-out", hidden: true });
-    // the link just made, shown under the button. createInvite's settings event redraws this page
-    // (maybe a moment later), so it's remembered per server and every redraw shows it again.
-    const fill = (out, f) => {
-      out.hidden = false; out.textContent = "";
-      const box = mkEl("input", { readOnly: true, value: f.link, "aria-label": "Invite link", onclick: () => box.select() });
-      out.append(box, mkEl("button", { type: "button", text: "Copy", onclick: () => copy(f.link, "Invite link copied") }),
-        mkEl("button", { type: "button", text: "QR code", title: "Show a QR code of this invite", onclick: () => qrDialog(s, f.link, invQrNote({ exp: f.exp, max: f.max })) }));
-    };
-    const fresh = invJustMade.get(s.id);
-    if (fresh && Date.now() - fresh.at < 10 * 60 * 1000) fill(outEl, fresh);
-    const make = mkEl("button", { type: "button", class: "primary", text: "Create invite link", "data-fb": "inv-make", onclick: async () => {
-      let link = null;
-      const e = Number(exp.value), n = Number(max.value);
-      await withFeedback(make, async () => { link = await createInvite(s, e, n); }, { busy: "Creating…", done: "Created and copied", fail: "No invite made" });
-      if (!link) return;
-      const f = { link, exp: e ? Date.now() + e * 1000 : null, max: n, at: Date.now() };
-      invJustMade.set(s.id, f);
-      const out = document.querySelector(".inv-out") || outEl; // this page's box, or the redrawn one
-      fill(out, f);
-      copy(link, "Invite link copied");
-    } });
+    // the invite dialog (how long, how many people, which channel; then the link, QR code, Share)
     el.append(srvCard("Create an invite", mkEl("p", { class: "muted", text: "Whoever opens the link asks to join; a member's Hive lets them in (or a moderator, with manual approval). The link only works until it expires, is used up or revoked." }),
-      mkEl("div", { class: "inv-opts" }, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Expire after" }), exp), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Max uses" }), max)),
-      mkEl("div", { class: "row" }, make), outEl));
+      mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", ico: "link", text: "Create invite…", onclick: () => openInviteDialog(s) }))));
   }
   // join requests
   const manual = g.approval === "manual", reqs = openJoins(s);
@@ -5745,12 +5854,14 @@ function srvInvites(s, el) {
     const db = stats.get(inv.id), joined = (g.admits.get(inv.id) || new Set()).size;
     const expired = (inv.exp && inv.exp <= Date.now()) || (db && db.expires_at && Date.parse(db.expires_at) <= Date.now()), usedUp = inv.max && joined >= inv.max;
     const state = inv.revoked || (db && db.revoked) ? "revoked" : expired ? "expired" : usedUp ? "used up" : "";
-    const exp = inv.exp ? (expired ? "expired " : "expires ") + new Date(inv.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) : "never expires";
-    const uses = `${joined} joined` + (inv.max ? ` of ${inv.max}` : "") + (db ? ` · opened ${db.uses}×` : "");
+    // the invite dialog's wording ("Expires 16 Nov, 14:30 · 3 of 10 joined · 7 left"), plus how often it was opened
+    const head = state && state !== "expired" ? state[0].toUpperCase() + state.slice(1) : ""; // "Revoked", "Used up" ("Expired …" is in the terms)
+    const dbExp = db && db.expires_at ? Date.parse(db.expires_at) : null, until = inv.exp && dbExp ? Math.min(inv.exp, dbExp) : inv.exp || dbExp;
+    const uses = invTerms({ exp: until, max: inv.max }, joined, !!state) + (db ? ` · opened ${db.uses}×` : "");
     const mayRevoke = !state && (inv.by === s.me || iCan(s, P.MANAGE_SERVER));
     tbl.append(mkEl("div", { class: "mem-row inv-row" + (state ? " dead" : "") }, memberAvatar(nameOf(s, inv.by), inv.by, "avatar sm", s),
       mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: nameOf(s, inv.by) }), " · ", mkEl("span", { class: "muted", text: fmtDate(inv.at) })),
-        mkEl("div", { class: "muted small", text: [state, exp, uses].filter(Boolean).join(" · ") })),
+        mkEl("div", { class: "muted small", text: [head, uses].filter(Boolean).join(" · ") })),
       mkEl("div", {}),
       mkEl("div", { class: "row" },
         !state && mkEl("button", { type: "button", text: "Copy", onclick: () => copy(inviteLink(inv.i), "Invite link copied") }),
@@ -9115,7 +9226,7 @@ function channelMenu(s, chId, x, y) {
     { label: "Channel settings", icon: "⚙", run: () => openChannelSettings(s, chId) },
     { label: "Channel info", icon: "ℹ️", run: async () => { if (S.current !== s.id || s.current !== chId) await openServer(s.id, chId); if (curChannel() && curChannel().id === chId) openChanInfo(); } }, // (channel features)
     mc && { label: "Clone channel", icon: "⧉", run: () => cloneChannelFlow(s, chId) },
-    s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { label: "Invite to this channel", icon: "🔗", run: () => channelInvite(s, chId) },
+    s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { label: "Invite to this channel…", icon: "🔗", run: () => channelInvite(s, chId) },
     mc && { label: c.topic ? "Change topic" : "Set topic", icon: "💬", run: () => setTopic(s, chId) },
     mc && { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
     mayClear(s, chId) && { label: "Clear channel…", icon: "🧹", danger: true, run: () => clearChannelFlow(s, chId) }, // (clearing a channel)
@@ -9240,8 +9351,8 @@ function serverMenuAt(s, x, y) {
     { label: "Server settings", icon: "⚙", run: () => openServerSettings(s) },
     splList(s).length > 0 && { label: "Plugins in this server…", icon: "puzzle", run: () => splDialog(s) }, // (plugins)
     mayClaim(s) && { label: "Claim ownership…", icon: "👑", run: () => claimFlow(s) },
-    iCan(s, P.CREATE_INVITE) && !locked(s) && { label: gated(s) ? "Invite people (copy a 7-day link)" : "Copy invite link", icon: "🔗", run: () => copyInvite(s) },
-    iCan(s, P.CREATE_INVITE) && !locked(s) && { label: "Show invite QR code", icon: "▦", run: () => showInviteQr(s) },
+    iCan(s, P.CREATE_INVITE) && !locked(s) && { label: "Invite people…", icon: "🔗", run: () => openInviteDialog(s) },
+    iCan(s, P.CREATE_INVITE) && !locked(s) && { label: gated(s) ? "Show invite QR code (7-day link)" : "Show invite QR code", icon: "▦", run: () => showInviteQr(s) },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New channel", icon: "+", run: () => { if (S.current !== s.id) openServer(s.id); addChannelFlow(s); } },
     iCan(s, P.MANAGE_CHANNELS) && { label: "New category", icon: "▤", run: () => { if (S.current !== s.id) openServer(s.id); addCategoryFlow(s); } },
     levelMenuItem("s", s, s.id, x, y),
@@ -11053,7 +11164,7 @@ if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, se
 if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, SEEN, seenPlaces, seenStore, seenReack, deliveryOf, askAcks, ackLoaded };
 // demo only: protected servers, for tests (demoInsert: a direct insert with the public key, past the gate)
-if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, copyInvite, catchUp, readMeta, makeWraps, unwrapFrom, skidOf, epochKey, hasKey };
+if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, copyInvite, openInviteDialog, invTerms, catchUp, readMeta, makeWraps, unwrapFrom, skidOf, epochKey, hasKey };
 
 // demo only: what an old client sends (unsigned), to test legacy servers and claims
 async function rawMeta(s, obj) {
@@ -19983,13 +20094,15 @@ async function main() {
   $("addChannel").onclick = () => { if (S.home) return groupCreateFlow(); const s = cur(); if (!s) return; const r = $("addChannel").getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4); };
   $("dmMenuBtn").onclick = () => { const s = cur(); if (!s || !s.dm) return; const r = $("dmMenuBtn").getBoundingClientRect(); dmMenu(s, r.left, r.bottom + 4); };
   wireSideDrag();
-  $("invite").onclick = () => { const s = cur(); if (s) copyInvite(s); };
-  // right-click (a long press on phones): copy or show it as a QR code
+  $("invite").onclick = () => { const s = cur(); if (s) openInviteDialog(s); }; // the invite dialog
+  // right-click (a long press on phones): the dialog, or the quick ways (a 7-day link copied, or as a QR code)
   $("invite").oncontextmenu = (e) => {
     e.preventDefault();
     const s = cur(); if (!s) return;
-    const r = $("invite").getBoundingClientRect();
-    openMenu(r.left, r.bottom + 4, [{ label: "Copy invite link", icon: "🔗", run: () => copyInvite(s) }, { label: "Show QR code", icon: "▦", run: () => showInviteQr(s) }]);
+    const r = $("invite").getBoundingClientRect(), may = iCan(s, P.CREATE_INVITE) && !locked(s);
+    openMenu(r.left, r.bottom + 4, [{ label: "Invite people…", icon: "🔗", run: () => openInviteDialog(s) },
+      may && { label: gated(s) ? "Copy a 7-day link" : "Copy invite link", icon: "⧉", run: () => copyInvite(s) },
+      may && { label: "Show QR code", icon: "▦", run: () => showInviteQr(s) }]);
   };
   $("bell").onclick = askNotify;
   // ⚙ and your name open Settings; right-click ⚙ for the quick menu (the avatar keeps the status menu)

@@ -575,6 +575,34 @@ dialog.profile-dlg { width: min(360px, calc(100vw - 24px)); }
 dialog.qr-dlg { width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
 .qr-box { width: min(100%, 340px, max(180px, calc(100dvh - 250px))); margin: 6px auto 12px; border-radius: 8px; overflow: hidden; }
 .qr-box svg { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+/* the invite dialog (openInviteDialog): preset chips (radios), Custom opens a number box, then the link */
+dialog.inv-dlg { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+dialog.inv-dlg h3 { display: flex; align-items: center; gap: 6px; }
+.inv-pick { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
+.inv-pick legend, .inv-ch > label { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.inv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.inv-chip { position: relative; display: inline-flex; cursor: pointer; }
+dialog.inv-dlg .inv-chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.inv-chip span { padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: var(--bg); white-space: nowrap; }
+.inv-chip:hover span { border-color: var(--muted); }
+.inv-chip input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.inv-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inv-custom { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--muted); }
+.inv-custom[hidden] { display: none; }
+dialog.inv-dlg .inv-custom input { width: 96px; margin: 0; padding: 6px 9px; }
+.inv-ch { margin-bottom: 14px; }
+.inv-ch select { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+dialog.inv-dlg p.small { margin-bottom: 10px; }
+.inv-sum { margin: 0 0 14px; padding: 8px 11px; border-radius: 8px; background: var(--accent-soft); font-size: 14px; font-weight: 600; }
+.inv-sum.err { background: transparent; border: 1px solid var(--bad); color: var(--bad); font-weight: 400; }
+dialog.inv-dlg .inv-out input { margin-bottom: 6px; }
+dialog.inv-dlg p.inv-copied { min-height: 1em; margin-bottom: 8px; }
+dialog.inv-dlg .row.end button .ui-ico { vertical-align: -2px; }
+@media (max-width: 520px) {
+  dialog.inv-dlg { padding: 16px; }
+  dialog.inv-dlg .row.end { justify-content: stretch; }
+  dialog.inv-dlg .row.end > button { flex: 1 1 auto; }
+}
 @media (max-width: 520px) {
   .mem-row.inv-row, .mem-row.inv-req { grid-template-columns: auto minmax(0, 1fr); }
   .mem-row.inv-row > .row, .mem-row.inv-req > .row { grid-column: 1 / -1; justify-content: flex-start; }
