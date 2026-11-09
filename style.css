@@ -542,6 +542,18 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .member-list li.mempty { justify-content: center; text-align: center; color: var(--muted); font-size: 13px; padding: 18px 8px; cursor: default; }
 .member-list li.mempty:hover { background: none; }
 @media (forced-colors: active) { .mem-tab.on { border-bottom-color: Highlight; } .mem-tab .mt-n { border: 1px solid CanvasText; } }
+/* Add to / Remove from #channel on a member row (chanAccBtn): on hover / focus, always on touch screens */
+.member-list li .mem-acc { margin-left: auto; padding: 3px 6px; opacity: 0; }
+.member-list li:hover .mem-acc, .member-list li:focus-within .mem-acc, .member-list li .mem-acc:focus-visible { opacity: 1; }
+.member-list li .mem-acc:hover { color: var(--accent); }
+.member-list li .mem-acc.rm:hover { color: var(--bad); }
+.member-list li .mem-acc.off { opacity: 0; color: var(--muted); }
+.member-list li:hover .mem-acc.off, .member-list li:focus-within .mem-acc.off { opacity: .5; }
+.member-list li .mem-acc[aria-disabled=true] { cursor: not-allowed; }
+.member-list li .mem-acc.off:hover { color: var(--muted); background: var(--hover); }
+@media (hover: none) { .member-list li .mem-acc { opacity: 1; } .member-list li .mem-acc.off { opacity: .5; } }
+.ctx button.dis { opacity: .55; }
+.chan-acc-opts { display: grid; gap: 6px; margin: 4px 0 8px; }
 dialog.profile-dlg { width: min(360px, calc(100vw - 24px)); }
 .profile-top { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
 .profile-top h3 { margin: 0; }

@@ -6358,6 +6358,7 @@ function profileModItems(s, uid, shown) {
     ...memberRoleItems(s, uid), // Roles ▸ and Edit roles…
     { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
     ...aiMemberItems(s, uid), // Mark as bot / Remove bot tag (AI modes)
+    ...chanAccItems(s, uid), // Add to / Remove from #channel
     ...modItems(s, uid, shown),
   ].filter(Boolean);
 }
@@ -8651,7 +8652,7 @@ function renderMembers() {
   groups = groups || memberGroups(s); // hoisted roles, Online, Offline
   for (const g of groups) {
     if (groups.length > 1 || g.title !== "Online") ul.append(mkEl("li", { class: "mgroup", text: `${g.title} — ${g.list.length}` }));
-    for (const m of g.list) ul.append(memberRow(s, m));
+    for (const m of g.list) { const li = memberRow(s, m), b = c && chanAccBtn(s, m.s); if (b) li.append(b); ul.append(li); } // Add to / Remove from #channel
   }
 }
 
@@ -8691,6 +8692,101 @@ function memTabsDraw(c, tab, nIn, nOut) {
   };
   if (keep) { const b = $("memTab-" + keep); if (b) b.focus(); }
 }
+
+// --- let a member into the open channel, or out of it, in one click (member list tabs, member menu, profile ⋯).
+// A member override (channel-perms, t "m") on top of what they already have there: Add allows View channel and
+// clears its deny (plus Send messages / Add reactions, ticked by default); Remove denies View channel. Who may:
+// Manage channels in that channel, and only members below their top role (the owner: anyone), like chPermsTab's
+// canTarget; the bits must all be ones they have (checkOverride). Not for the owner or Administrators (they always
+// see it), not for an AI member in a user-only channel (aiShut: refused, with the way to change the mode). A private
+// channel's own key reaches them through ckTick (ckAllowed follows View channel), the next Hive online that has it.
+const chanAccOw = (g, ch, uid) => ((chanOf(g, ch) || { ow: { m: new Map() } }).ow.m.get(uid) || [0, 0]);
+// would uid see ch with this member override? (minimum role, bans, AI modes all count: permsIn on a copy)
+function chanAccSees(g, ch, uid, a, d) {
+  const x = { ...g, chans: new Map(g.chans) }, c = chanOf(g, ch), m = new Map(c ? c.ow.m : []);
+  if (a || d) m.set(uid, [a, d]); else m.delete(uid);
+  setChan(x, ch, { ow: { r: c ? c.ow.r : new Map(), m } });
+  return !!(permsIn(x, uid, ch, Date.now()) & P.VIEW_CHANNEL);
+}
+// what I may do for uid in the open channel: null (nothing to offer) or {add, c, uid, label, o, why?, link?}
+//   why: shown disabled with that reason; link: the Channel settings tab the reason points to
+function chanAccOf(s, uid) {
+  const c = memTabChan(s), g = s && s.g;
+  if (!c || !g || !g.secured || !UID_RE.test(uid || "") || uid === s.me || g.bans.has(uid) || !iCan(s, P.MANAGE_CHANNELS, c.id)) return null;
+  const owner = isOwner(s), V = P.VIEW_CHANNEL, ch = "#" + c.name;
+  if (!owner && (uid === g.owner || topPos(g, uid) >= topPos(g, s.me))) return null; // not mine to change (canTarget)
+  const add = !canSee(s, c.id, uid), o = chanAccOw(g, c.id, uid), mine = owner ? P_ALL : permsIn(g, s.me);
+  const r = { add, c, uid, label: (add ? "Add to " : "Remove from ") + ch, o };
+  if (add) {
+    if (aiShut(g, uid, c.id)) return { ...r, why: "User-only channel: AI can't be added. Switch the channel to AI + users in Channel settings → AI", link: "ai" };
+    if (!chanAccSees(g, c.id, uid, o[0] | V, o[1] & ~V)) {
+      const min = (chanOf(g, c.id) || {}).minRole;
+      return min ? { ...r, why: `${ch} has a minimum role (${(g.roles.get(min) || {}).name || "a deleted role"}): change it in Channel settings → Access`, link: "access" }
+        : { ...r, why: `Even with an override they wouldn't see ${ch}. See Channel settings → Permissions`, link: "perms" };
+    }
+  } else {
+    if (uid === g.owner || (permsIn(g, uid) & P.ADMIN)) return { ...r, why: `${uid === g.owner ? "The server owner sees" : "Administrators see"} every channel: they can't be removed from ${ch}` };
+    if (chanAccSees(g, c.id, uid, o[0] & ~V, o[1] | V)) return { ...r, why: `They'd still see ${ch}. See Channel settings → Permissions`, link: "perms" };
+  }
+  if ((o[0] | o[1]) & ~V & ~mine) return { ...r, why: `Their override in ${ch} has permissions you don't have: change it in Channel settings → Permissions`, link: "perms" };
+  return r;
+}
+function chanAccLink(s, x) {
+  if (!x.link) return null;
+  return () => {
+    const pc = $("dlgProfile");
+    if (pc && pc.open) pc.close();
+    openChannelSettings(s, x.c.id, x.link);
+    if (x.link === "perms") { CS.target = { t: "m", tid: x.uid }; CS.draft = null; renderChannelSettings(); } // their override, open
+  };
+}
+// the member menu's and the profile ⋯ menu's item (a disabled one says why; with a link it opens that settings tab)
+function chanAccItems(s, uid) {
+  const x = chanAccOf(s, uid);
+  if (!x || (x.why && !x.link)) return []; // the owner / Administrators: only the hover button says why
+  const ico = x.add ? "user-plus" : "user-minus";
+  return [x.why ? { label: x.label, icon: ico, disabled: true, tip: x.why + " (click to open it)", run: chanAccLink(s, x) }
+    : { label: x.label + "…", icon: ico, danger: !x.add, run: () => chanAccFlow(s, uid) }];
+}
+// the hover / focus button on a member list row (renderMembers)
+function chanAccBtn(s, uid) {
+  const x = chanAccOf(s, uid);
+  if (!x) return null;
+  const name = dispName(s, uid, nameOf(s, uid)), run = x.why ? chanAccLink(s, x) : () => chanAccFlow(s, uid);
+  const tip = x.why ? x.why + (run ? " (click to open it)" : "") : `${x.label}: ${x.add ? name + " can see it then" : name + " won't see it anymore"}`;
+  return mkEl("button", { type: "button", class: "icon-btn mem-acc" + (x.add ? "" : " rm") + (x.why ? " off" : ""), ico: x.add ? "user-plus" : "user-minus", title: tip,
+    "aria-label": `${x.label} (${name})` + (x.why ? ": " + x.why : ""), "aria-disabled": x.why && !run ? "true" : null,
+    onclick: (e) => { e.stopPropagation(); if (run) run(); } });
+}
+async function chanAccFlow(s, uid) {
+  const x = chanAccOf(s, uid);
+  if (!x || x.why) { if (x) toast(x.why); return; }
+  const pc = $("dlgProfile");
+  if (pc && pc.open) pc.close();
+  const g = s.g, c = x.c, ch = "#" + c.name, name = dispName(s, uid, nameOf(s, uid)), V = P.VIEW_CHANNEL, o = x.o;
+  const own = g.prot && !c.plain && !!ckCur(g, c.id), mine = isOwner(s) ? P_ALL : permsIn(g, s.me);
+  const boxes = x.add ? [[P.SEND, "send messages"], [P.REACT, "add reactions"]].map(([bit, l]) => {
+    const ok = !!(mine & bit), cb = mkEl("input", { type: "checkbox", checked: ok, disabled: !ok });
+    return { bit, cb, el: mkEl("label", { class: "check", title: ok ? null : "You don't have this permission yourself, so you can't give it" }, cb, mkEl("span", { text: "Also let them " + l })) };
+  }) : [];
+  await confirmBox({
+    title: x.add ? `Add ${name} to ${ch}?` : `Remove ${name} from ${ch}?`,
+    text: x.add ? `${name} gets their own permission in ${ch}: View channel allowed.` + (own ? ` ${ch} has its own key: the next Hive online that has it shares it with ${name}, history included.` : "")
+      : `${name} gets their own permission in ${ch}: View channel denied. They stop seeing it and its threads.` + (own ? ` ${ch} gets a new key without them; what they already read, they keep.` : ""),
+    ok: x.add ? "Add to " + ch : "Remove from " + ch,
+    extra: boxes.length ? () => mkEl("div", { class: "chan-acc-opts" }, boxes.map((b) => b.el)) : null,
+    run: () => {
+      let a, d;
+      if (x.add) {
+        const more = boxes.reduce((n, b) => (b.cb.checked ? n | b.bit : n), 0);
+        a = o[0] | V | more; d = o[1] & ~(V | more);
+      } else { a = o[0] & ~V; d = o[1] | V; }
+      return sendGov(s, { k: "channel-perms", id: c.id, t: "m", tid: uid, a, d });
+    },
+    fb: x.add ? { busy: "Adding…", done: "Added", fail: "Not added" } : { busy: "Removing…", done: "Removed", fail: "Not removed" },
+  });
+}
+if (DEMO) window.hiveChanAcc = { chanAccOf, chanAccSees, chanAccItems, chanAccFlow }; // test handle
 
 function renderTyping() {
   const s = cur();
@@ -8930,7 +9026,7 @@ function closeMenu() {
   if (menuOwner) { menuOwner.classList.remove("menu-open"); menuOwner = null; }
   menuOpener = null;
 }
-// items: {label, icon, run, danger} | "-" | {title} | {emojis: [...], pick(e), grid}
+// items: {label, icon, run, danger, disabled, tip} | "-" | {title} | {emojis: [...], pick(e), grid}
 function openMenu(x, y, items, owner) {
   closeMenu();
   const m = document.createElement("div");
@@ -8954,6 +9050,8 @@ function openMenu(x, y, items, owner) {
     const b = document.createElement("button");
     b.setAttribute("role", "menuitem");
     if (it.danger) b.className = "danger";
+    if (it.disabled) { b.classList.add("dis"); b.setAttribute("aria-disabled", "true"); } // still hoverable: tip says why; a run makes it a link
+    if (it.tip) b.title = it.tip;
     const ico = document.createElement("span"); ico.className = "ico"; if (it.icon) ico.append(icon(it.icon)); // (UI icons)
     const lab = document.createElement("span"); lab.textContent = it.label;
     b.append(ico, lab);
@@ -8964,7 +9062,7 @@ function openMenu(x, y, items, owner) {
       if (!isTouch) b.onmouseenter = () => openSub(b, it, false);
       b.onkeydown = (e) => { if (e.key === "ArrowRight") { e.preventDefault(); openSub(b, it, true); } };
     } else {
-      b.onclick = () => { closeMenu(); it.run(); };
+      b.onclick = () => { if (it.disabled && !it.run) return; closeMenu(); it.run(); };
       if (!isTouch) b.onmouseenter = () => { if (menuSub) closeSub(); };
     }
     m.append(b);
@@ -9643,6 +9741,7 @@ function memberMenu(s, member, x, y) {
     ...socialMemberItems(s, member.s, member.n), // Message, Add friend, Block (friends and direct messages)
     ...memberRoleItems(s, member.s), // Roles ▸ and Edit roles…
     ...aiMemberItems(s, member.s), // Mark as AI member (AI modes)
+    ...chanAccItems(s, member.s), // Add to / Remove from #channel
     ...(UID_RE.test(member.s) ? modItems(s, member.s, member.n) : []),
   ]);
 }
