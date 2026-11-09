@@ -1035,6 +1035,44 @@ Discord-style reaction roles + onboarding. README "Role picker", mcp/README "Rol
   server key hand-out for a private channel when no manager is online (same path as member-roles); threads (the card
   works there, `/rolepicker` refuses in threads); the post dialog's actual post (same `rpPost` as the slash command).
 
+### 9 Nov, work PC: pretty, themeable scrollbars (branch `scrollbars`, from main 94c8515, not merged, not pushed)
+
+Ivo: the chat log's grey Windows scrollbar with arrow buttons looked out of place on a pink theme. README line under
+Themes. No SQL, no app.js logic outside Appearance.
+- **CSS** (style.css "scrollbars", at the end): `::-webkit-scrollbar*` for Chrome/Edge/Brave/Safari (thin, rounded
+  thumb inset by a 3 px transparent border, no buttons, transparent track, stronger + wider on hover/drag);
+  `scrollbar-width`/`scrollbar-color` only inside `@supports not selector(::-webkit-scrollbar)` (Firefox), because
+  in Chromium ≥ 121 those switch the webkit pseudo-elements off (and keep Windows' arrow buttons). All inside
+  `@media (forced-colors: none)`: Windows high-contrast keeps system scrollbars. `prefers-contrast: more`: the
+  hover colour all the time + a track. Areas with `scrollbar-width: none` (issue chips, picker tabs) stay hidden.
+- **Tokens** (theme.js VARS): `--scroll-thumb`, `--scroll-thumb-hover`, `--scroll-track`, `--scroll-size` (10/14 px),
+  `--scroll-radius` (99px/2px), `--scroll-fx` (Firefox keyword). `derive(b, over, scroll)`: thumb = bg→text 30 %,
+  pushed to ≥ 2:1 on bg; hover ≥ 3:1; or the theme's own `c.sb` (hover = 35 % toward text). style.css :root and
+  dark blocks hold the same values for light/dark/system. High contrast preset: #bdbdbd / white, visible track,
+  normal width (`PRESETS.contrast.scroll`). `checks()` lists "Scrollbar against the background" (aim 2:1).
+- **Custom themes**: `c.sb` (optional colour, "" = automatic) and `scroll: {size: thin|normal, shape: round|square,
+  show: always|scrolling}` (`normScroll`, `SCROLL_DEFAULT`, `scrollOf`). Editor: "Scrollbars" block (Thumb with
+  "Automatic", Width, Style, Show); `usMini` draws a scrollbar in the preview (striped = only while scrolling).
+  Saved in the theme, not in prefs.look: it belongs to the look and travels with the share code. Presets use the
+  defaults (start a custom theme from one to change them).
+- **Only while scrolling**: `html.sb-auto` (theme.js `apply`); a capture `scroll` listener in theme.js puts
+  `.sb-on` on the scrolling element for 1 s; the thumb shows on `:hover`, `:focus-within`, `.sb-on`. Webkit can't
+  fade a scrollbar, so it appears/disappears; Firefox fades (.25 s, off with reduced motion).
+- **Share codes**: flag 8 = thumb colour (3 bytes after the box colours), flag 16 = one options byte (1 normal,
+  2 square, 4 only while scrolling; 0 refused) before the name; CODE_RE up to 116 characters. Default scrollbars →
+  exactly the old code (older Hive imports it); with flags 8/16 an older Hive says "isn't a Hive theme code".
+- **Sync**: an older Hive's normThemes drops `c.sb` and `scroll`. `applySynced` (NEWER_PREFS idea, per theme): a
+  synced theme without a `scroll` key keeps this device's `c.sb`/`scroll` for the same id (the new Hive always
+  writes `scroll`).
+- Tests: `node mcp/test.mjs --offline` 286/286, check-sandbox ok; a node script (not committed) on theme.js:
+  old codes → new decode, default-scroll code == main's code, main refuses 8/16, every option + 60-byte name round
+  trip, 20 000 random codes never throw. Demo (alice, port 8800, Chromium pane): before/after on Light, Blossom,
+  Dark, Ocean (emoji picker, code block sideways bar), High contrast, Paper, Midnight, Grape, a custom pink theme
+  (thumb colour, normal width, saved, reload keeps it), only-while-scrolling (hidden → shows on scroll → hides),
+  phone 375 px (log + editor, no overflow), emoji icons.
+- Not tested: Firefox and Safari (by reading only), Windows high-contrast mode, a real older Hive syncing,
+  plugin frames' own content (sandbox.html is the plugins agent's; their host panels are styled).
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

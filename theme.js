@@ -45,11 +45,23 @@ const VARS = {
   // the message box (composer): its own background, border (idle / while typing) and text
   box: "--box", boxLine: "--box-line", boxFocus: "--box-focus", boxText: "--box-text", boxMuted: "--box-muted",
   greentext: "--greentext", // 4chan-style ">" lines (chat box settings in app.js)
+  // scrollbars (style.css "scrollbars"): thumb, thumb while hovered / dragged, track, thickness, corner
+  // radius, and Firefox's scrollbar-width keyword ("thin" | "auto")
+  scrollThumb: "--scroll-thumb", scrollHover: "--scroll-thumb-hover", scrollTrack: "--scroll-track",
+  scrollSize: "--scroll-size", scrollRadius: "--scroll-radius", scrollFx: "--scroll-fx",
 };
+// A theme's scrollbar options (its thumb colour is c.sb, with the other colours): size "thin" |
+// "normal", shape "round" | "square", show "always" | "scrolling" (the thumb shows only while that
+// area scrolls, is hovered or has the focus)
+const SCROLL_DEFAULT = { size: "thin", shape: "round", show: "always" };
+function normScroll(o) {
+  o = o && typeof o === "object" ? o : {};
+  return { size: o.size === "normal" ? "normal" : "thin", shape: o.shape === "square" ? "square" : "round", show: o.show === "scrolling" ? "scrolling" : "always" };
+}
 // A full token set from a few base colours: bg, panel, text, accent and (optional) on = text on
 // the accent. Everything else is worked out so text stays readable: muted text, links and the
 // good/bad colours are pushed toward the text colour until they reach 4.5:1.
-function derive(b, over) {
+function derive(b, over, scroll) {
   const dark = lum(b.bg) < lum(b.text);
   const t = { dark, bg: b.bg, panel: b.panel, text: b.text, accent: b.accent };
   t.rail = dark ? mix(b.bg, "#000000", 0.35) : mix(b.bg, b.text, 0.065);
@@ -79,6 +91,20 @@ function derive(b, over) {
   t.boxLine = isHex(b.boxLine) ? mix(b.boxLine, t.box, 0.45) : t.line;
   t.boxText = isHex(b.box) ? ensure(t.text, [t.box], 4.5, ink(t.box)) : t.text;
   t.boxMuted = isHex(b.box) ? ensure(t.muted, [t.box], 4.5, ink(t.box)) : t.muted;
+  // Scrollbars: b.sb is optional ("" = worked out). The worked-out thumb sits between the background
+  // and the text, at least 2:1 against the background; hovered or dragged it moves further toward the
+  // text (3:1). A preset's `over` may set its own (style.css's light and dark, high contrast).
+  if (isHex(b.sb)) { t.scrollThumb = b.sb; t.scrollHover = mix(b.sb, t.text, 0.35); }
+  else {
+    if (!t.scrollThumb) t.scrollThumb = ensure(mix(t.bg, t.text, 0.3), [t.bg], 2, t.text);
+    if (!t.scrollHover) t.scrollHover = ensure(mix(t.bg, t.text, 0.5), [t.bg], 3, t.text);
+  }
+  if (!t.scrollTrack) t.scrollTrack = "transparent";
+  const s = normScroll(scroll);
+  t.scroll = s;
+  t.scrollSize = s.size === "normal" ? "14px" : "10px";
+  t.scrollFx = s.size === "normal" ? "auto" : "thin";
+  t.scrollRadius = s.shape === "square" ? "2px" : "99px";
   return t;
 }
 
@@ -97,7 +123,10 @@ const PRESETS = {
     over: { rail: "#e6d9bd", side: "#ede3cc", line: "#dccdab" } },
   contrast: { name: "High contrast", desc: "Pure white on black, strong lines", b: { bg: "#000000", panel: "#0a0a0a", text: "#ffffff", accent: "#ffd60a", on: "#000000" },
     over: { rail: "#000000", side: "#000000", muted: "#d4d4d4", line: "#8f8f8f", hover: "rgba(255,255,255,.12)", active: "rgba(255,255,255,.2)",
-      accentSoft: "rgba(255,214,10,.22)", link: "#ffd60a", ok: "#4ade80", onOk: "#000000", warn: "#ffd60a", bad: "#ff6b6b", badge: "#ff6b6b", onBad: "#000000", code: "rgba(255,255,255,.14)" } },
+      accentSoft: "rgba(255,214,10,.22)", link: "#ffd60a", ok: "#4ade80", onOk: "#000000", warn: "#ffd60a", bad: "#ff6b6b", badge: "#ff6b6b", onBad: "#000000", code: "rgba(255,255,255,.14)",
+      // scrollbars that stay clearly visible: a light grey thumb (11:1), white while held, a visible track
+      scrollThumb: "#bdbdbd", scrollHover: "#ffffff", scrollTrack: "rgba(255,255,255,.14)" },
+    scroll: { size: "normal" } },
   ocean: { name: "Deep sea", desc: "Navy with a bright blue", b: { bg: "#0d1b2a", panel: "#15273b", text: "#e2ecf6", accent: "#4cb1ff" },
     over: { rail: "#08121d" } },
   forest: { name: "Forest", desc: "Dark pine and moss green", b: { bg: "#111a14", panel: "#1a271e", text: "#e1eadc", accent: "#7cc47f" },
@@ -108,10 +137,12 @@ const PRESETS = {
     over: { rail: "#f1dfe3", side: "#f6e8eb", line: "#ecd3d9" } },
 };
 const PRESET_ORDER = ["system", "light", "dark", "midnight", "paper", "contrast", "ocean", "forest", "grape", "blossom"];
-const presetTokens = (k) => { const p = PRESETS[k]; return p.t || (p.t = derive(p.b, p.over)); };
+const presetTokens = (k) => { const p = PRESETS[k]; return p.t || (p.t = derive(p.b, p.over, p.scroll)); };
 
 // ---------- custom themes ----------
-// prefs.themes: [{id, name, c: {bg, panel, text, accent, on}}]; on: "" = picked automatically.
+// prefs.themes: [{id, name, c: {bg, panel, text, accent, on, box, boxLine, sb}, scroll}]; the optional
+// colours are "" = picked automatically; scroll: normScroll's options. An older Hive keeps only the
+// colours it knows and drops scroll (app.js applySynced puts this device's back).
 // Theme ids in hive-theme: a preset key, "system", or "c:" + a custom theme's id.
 const MAX_THEMES = 20;
 // 30 characters (whole ones: an emoji isn't cut in half), trimmed again after the cut so that
@@ -121,7 +152,7 @@ function normColors(c) {
   if (!c || typeof c !== "object") return null;
   const out = {};
   for (const k of ["bg", "panel", "text", "accent"]) { if (!isHex(c[k])) return null; out[k] = c[k].toLowerCase(); }
-  for (const k of ["on", "box", "boxLine"]) out[k] = isHex(c[k]) ? c[k].toLowerCase() : ""; // optional
+  for (const k of ["on", "box", "boxLine", "sb"]) out[k] = isHex(c[k]) ? c[k].toLowerCase() : ""; // optional
   return out;
 }
 function normThemes(l) {
@@ -132,7 +163,7 @@ function normThemes(l) {
     const c = normColors(x.c);
     if (!c) continue;
     seen.add(x.id);
-    out.push({ id: x.id, name: cleanName(x.name) || "My theme", c });
+    out.push({ id: x.id, name: cleanName(x.name) || "My theme", c, scroll: normScroll(x.scroll) });
     if (out.length >= MAX_THEMES) break;
   }
   return out;
@@ -143,7 +174,7 @@ const sysDark = () => { try { return matchMedia("(prefers-color-scheme: dark)").
 // → {id, name, css, t (tokens)}; anything unknown is "system"
 function resolve(id, themes) {
   const c = customOf(id, themes);
-  if (c) return { id, name: c.name, css: false, t: derive(c.c) };
+  if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll) };
   if (id !== "system" && own(PRESETS, id)) return { id, name: PRESETS[id].name, css: !!PRESETS[id].css, t: presetTokens(id) };
   return { id: "system", name: "Match my system", css: true, t: presetTokens(sysDark() ? "dark" : "light") };
 }
@@ -152,15 +183,22 @@ function baseOf(id, themes) {
   const c = customOf(id, themes);
   if (c) return { ...c.c };
   const r = resolve(id, themes);
-  return { bg: r.t.bg, panel: r.t.panel, text: r.t.text, accent: r.t.accent, on: "", box: "", boxLine: "" };
+  return { bg: r.t.bg, panel: r.t.panel, text: r.t.text, accent: r.t.accent, on: "", box: "", boxLine: "", sb: "" };
 }
+// and its scrollbar options
+const scrollOf = (id, themes) => ({ ...resolve(id, themes).t.scroll });
 
 // share codes: "hive-theme:" + base64url of [version 1, flags (1: text-on-accent, 2: message box,
-// 4: message box border), bg, panel, text, accent, then the flagged ones in that order, 3 bytes
-// each, then the name in UTF-8]. Only colours and a name can come out of one, whatever is pasted.
-// Codes without the box colours are the same as before, so older codes still import.
-const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,112})$/; // up to 2 + 7*3 + 60 bytes = 111 characters
-const OPT = [["on", 1], ["box", 2], ["boxLine", 4]];
+// 4: message box border, 8: scrollbar thumb, 16: scrollbar options), bg, panel, text, accent, then
+// the flagged colours in that order, 3 bytes each, then (16) one byte of scrollbar options (1: normal
+// width, 2: square, 4: only while scrolling), then the name in UTF-8]. Only colours, those three
+// choices and a name can come out of one, whatever is pasted.
+// Codes without the box colours are the same as before, so older codes still import. A theme with
+// the default scrollbars gets the same code as before (so Hive from before scrollbars imports it);
+// flags 8 / 16 are refused there.
+const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,116})$/; // up to 2 + 8*3 + 1 + 60 bytes = 116 characters
+const OPT = [["on", 1], ["box", 2], ["boxLine", 4], ["sb", 8]];
+const SCROLL_BITS = [["size", "normal", 1], ["shape", "square", 2], ["show", "scrolling", 4]];
 function b64u(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
 function encode(th) {
   const c = normColors(th && th.c);
@@ -170,9 +208,11 @@ function encode(th) {
   let nm = "", len = 0;
   for (const ch of cleanName(th.name)) { const l = te.encode(ch).length; if (len + l > 60) break; nm += ch; len += l; }
   const name = te.encode(cleanName(nm));
-  const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0)];
+  const sc = normScroll(th.scroll), sbits = SCROLL_BITS.reduce((f, [k, v, bit]) => (sc[k] === v ? f | bit : f), 0);
+  const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0) | (sbits ? 16 : 0)];
   for (const k of ["bg", "panel", "text", "accent"]) bytes.push(...rgb(c[k]));
   for (const [k] of OPT) if (c[k]) bytes.push(...rgb(c[k]));
+  if (sbits) bytes.push(sbits);
   return "hive-theme:" + b64u([...bytes, ...name]);
 }
 function decode(code) {
@@ -180,16 +220,22 @@ function decode(code) {
   if (!m) return null;
   let b;
   try { const s = atob(m[1].replace(/-/g, "+").replace(/_/g, "/") + "===".slice((m[1].length + 3) % 4)); b = Uint8Array.from(s, (ch) => ch.charCodeAt(0)); } catch { return null; }
-  if (b[0] !== 1 || b.length < 2 || (b[1] & ~7)) return null;
-  const has = OPT.filter(([, bit]) => b[1] & bit), end = 2 + (4 + has.length) * 3;
+  if (b[0] !== 1 || b.length < 2 || (b[1] & ~31)) return null;
+  const has = OPT.filter(([, bit]) => b[1] & bit), sbAt = 2 + (4 + has.length) * 3, end = sbAt + (b[1] & 16 ? 1 : 0);
   if (b.length < end || b.length > end + 60) return null;
   const col = (i) => toHex([b[2 + i * 3], b[3 + i * 3], b[4 + i * 3]]);
   let name;
   try { name = new TextDecoder("utf-8", { fatal: true }).decode(b.slice(end)); } catch { return null; }
   if (name !== cleanName(name)) return null; // control characters or padding: not one we made
-  const c = { bg: col(0), panel: col(1), text: col(2), accent: col(3), on: "", box: "", boxLine: "" };
+  const c = { bg: col(0), panel: col(1), text: col(2), accent: col(3), on: "", box: "", boxLine: "", sb: "" };
   has.forEach(([k], i) => { c[k] = col(4 + i); });
-  return { name: name || "Shared theme", c };
+  const scroll = { ...SCROLL_DEFAULT };
+  if (b[1] & 16) {
+    const v = b[sbAt];
+    if (!v || (v & ~7)) return null; // flag 16 is only set for options that aren't all the default
+    for (const [k, val, bit] of SCROLL_BITS) if (v & bit) scroll[k] = val;
+  }
+  return { name: name || "Shared theme", c, scroll };
 }
 // what the contrast warning lists: [label, ratio, minimum]
 function checks(t) {
@@ -200,6 +246,7 @@ function checks(t) {
     ["Text on the accent", contrast(t.onAccent, t.accent), 4.5],
     ["Accent against the background", contrast(t.accent, t.bg), 3],
     ...(t.box !== t.panel ? [["Text in the message box", contrast(t.boxText, t.box), 4.5]] : []),
+    ["Scrollbar against the background", contrast(t.scrollThumb, t.bg), 2],
   ];
 }
 
@@ -366,6 +413,7 @@ function apply(theme, themes, wall) {
   if (r.css) { if (r.id === "system") root.removeAttribute("data-theme"); else root.setAttribute("data-theme", r.id); }
   else { root.setAttribute("data-theme", r.t.dark ? "dark" : "light"); setVars(root, r.t); }
   root.setAttribute("data-theme-id", r.id);
+  root.classList.toggle("sb-auto", r.t.scroll.show === "scrolling");
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.content = r.t.bg;
   shown = { r, floor: 0, dim: 0 };
@@ -400,6 +448,20 @@ function applyWall() {
   root.style.setProperty("--wall-bg", rgba(t.bg, op));
 }
 
+// Scrollbars shown "only while scrolling" (html.sb-auto): an area that scrolls gets the class sb-on
+// for a second (style.css shows its thumb then, and while it is hovered or holds the focus). The class
+// is only added and removed, never on every scroll event, so it costs nothing worth measuring.
+const sbTimers = new WeakMap();
+document.addEventListener("scroll", (e) => {
+  const root = document.documentElement;
+  if (!root.classList.contains("sb-auto")) return;
+  const el = e.target === document ? document.scrollingElement : e.target;
+  if (!el || !el.classList) return;
+  if (!el.classList.contains("sb-on")) el.classList.add("sb-on");
+  clearTimeout(sbTimers.get(el));
+  sbTimers.set(el, setTimeout(() => el.classList.remove("sb-on"), 1000));
+}, { capture: true, passive: true });
+
 // boot: straight from storage, before app.js has run
 try {
   let p = null;
@@ -409,8 +471,8 @@ try {
 } catch (e) { console.error(e); }
 
 window.HiveTheme = {
-  guest: GUEST, PRESETS, PRESET_ORDER, GRADS, VARS, MAX_THEMES, MAX_IMGS, WALL_DEFAULT,
-  isHex, mix, contrast, derive, resolve, known, baseOf, customOf, presetTokens, normThemes, normColors, normWall, cleanName,
+  guest: GUEST, PRESETS, PRESET_ORDER, GRADS, VARS, MAX_THEMES, MAX_IMGS, WALL_DEFAULT, SCROLL_DEFAULT,
+  isHex, mix, contrast, derive, resolve, known, baseOf, scrollOf, normScroll, customOf, presetTokens, normThemes, normColors, normWall, cleanName,
   encode, decode, checks, gradCss, wallCss, dimFloor, wallSamples, setVars,
   apply, current: () => ({ ...cur, shown }), loadImg, listImgs, addImg, delImg, dropAllImgs,
 };
