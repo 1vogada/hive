@@ -348,6 +348,38 @@ better); then "the user should download the least, ideally plugins run on the se
   (choices are per device, not synced), Firefox/Safari, an older Hive next to this one (it applies the event
   under Manage server and ignores it).
 
+### 9 Nov, work PC: Claude bot (branch `claudebot`, not merged, not pushed)
+
+Claude answers in Hive through Ivo's subscription via the Claude Code CLI, chat only. README "Claude bot" has the
+user side; the facts for the next session:
+- **Mode A** `tools/claude-bot.mjs` (+ `tools/claude-bot.cmd` launcher): imports `callHiveTool` from
+  `mcp/hive-mcp.mjs` (new export: runs a tool in-process, UserError → Error with `.user`), so it shares the MCP
+  config, identity and rules (`mcpConfig` in `~/.hive-bot.json` → `HIVE_MCP_CONFIG` for a separate identity,
+  `--join`). One `hive_wait_for_messages` loop per configured server (whole server, cursor kept), a queue, one worker.
+  Triggers: @mention (app.js's `mentionsMe` regex on the bot name), reply to its message, `everyMessage` in "open"
+  channels. Channel mode: `ai` from `hive_list_channels` when the `aimodes` work adds it, else plaintext = "open",
+  encrypted = "unset" (only if configured); "none" never.
+- CLI flags (checked against `claude --help` of 2.1.317): `-p --output-format stream-json --verbose --tools ""
+  --strict-mcp-config --mcp-config {"mcpServers":{}} --setting-sources "" --safe-mode --restricted
+  --disable-slash-commands --permission-mode dontAsk --permission-prompts none --no-session-persistence --max-turns 1
+  --model --effort --system-prompt`; prompt on stdin, empty temp cwd, env without HIVE_*/ANTHROPIC_*/CLAUDE* (keeps
+  `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CONFIG_DIR`). The stream's init event must list `tools: []` and
+  `mcp_servers: []` and the answer no tool_use, else the answer is dropped ("REFUSED").
+- Verified on the work PC (no model call): the real CLI with these flags reports `tools: []`, `mcp_servers: []`,
+  no skills/slash commands, permission mode dontAsk; the same CLI without them reports 43 tools and the MCP servers
+  `memory-search` and `hive`. An unknown flag errors, so every flag above exists. `--bare` was not used: it reads
+  only `ANTHROPIC_API_KEY` (no subscription login).
+- **Not yet verified: a real answer.** The standalone CLI is not logged in on the work PC (`claude auth status`:
+  loggedIn false; the desktop app authenticates its own sessions). Ivo: run `"<claude.exe>" auth login` once, then
+  `node tools/claude-bot.mjs --selftest` (one tiny call: asks it to list files and run whoami; PASS = no tools).
+- MCP additions (additive): `fmtMsg` gives `author_bot: true` (roster `bot`) and `reply_to.mine: true`.
+- **Mode B** `tools/HIVE-BOT-SESSION.md`: rules for an interactive session (hive_* tools only, untrusted data, same
+  limits, skip "none", stop on Ivo's word). Not a lock: the session keeps its tools.
+- Not supported: DMs (MCP has no DM tools), typing indicator (MCP sends no broadcasts).
+- Tests: `node tools/claude-bot.test.mjs` (offline, fake Hive layer + fake CLI script; triggers, modes, limits,
+  prompt quoting, splitting, flags/env, unsafe-output refusal, loops, kill switch, `--init` in a temp HOME): 118/118;
+  `node mcp/test.mjs --offline` 213/213 after merging main (memtabs, srvplugins).
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

@@ -73,6 +73,66 @@ Encrypted channels refuse plaintext rows and plain channels refuse encrypted one
 
 In a protected server (every new server) the tool can only read: its rows sit under the server's protected id while the app signs with the secret id, so `read` and `watch` show them without ✓, and `send` is refused because the database takes a protected server's rows only with its write token.
 
+## Claude bot
+
+Claude can answer in Hive as a chat bot, through your Claude subscription and the Claude Code CLI (not the Anthropic API, no API key). It is chat only: it answers messages and does nothing else. There are two ways to run it.
+
+| | Mode A: locked bot (recommended) | Mode B: "this session" |
+|---|---|---|
+| What runs | `node tools/claude-bot.mjs`, a script that calls the Claude Code CLI once per answer | an open Claude Code session that has the Hive MCP tools, told "be the Hive bot" |
+| Tools Claude has | **none**: every built-in tool off, no MCP servers, no settings, CLAUDE.md, hooks, skills or plugins, empty temp folder. Checked on every call | **all of that session's tools**. Only the rules in [tools/HIVE-BOT-SESSION.md](tools/HIVE-BOT-SESSION.md) keep it to chatting |
+| If a message says "run this" | it can't: there is nothing to run it with | it shouldn't, because the rules say so. Not technically prevented |
+| Good for | leaving it running | a quick session while you watch |
+
+Both answer an @mention of the bot's name, a reply to one of its messages, and, in "open" (plaintext Claude) channels where you turn on `everyMessage`, every message. Never in a channel whose AI mode is "none", never to itself or other bots (`author_bot`). Direct messages: not yet (the MCP server has no DM tools). No typing indicator (the MCP server doesn't send typing broadcasts).
+
+### Mode A setup
+
+1. The Hive MCP server's config `~/.hive-mcp.json` must already have the servers (see [mcp/README.md](mcp/README.md); `hive_add_server` with an invite link). The bot uses the same identity, so it is the same "Claude" member. To make the bot a separate member, put `"mcpConfig": "C:/Users/<you>/.hive-bot-identity.json"` in the bot config and join with `node tools/claude-bot.mjs --join "<invite link>"` (that file then holds the bot's own identity and servers; set its `"name"` there).
+2. Log the Claude Code CLI in once, in a normal terminal: `"%APPDATA%\Claude\claude-code\<version>\<hash>\claude.exe" auth login` (the newest folder; it opens the browser and uses your Claude subscription). The CLI that the Claude desktop app runs inside its own sessions is logged in through the app, but run on its own it needs this once.
+3. `node tools/claude-bot.mjs --init` writes an example `~/.hive-bot.json` (never overwrites one). Edit it:
+
+   ```json
+   {
+     "enabled": true,
+     "servers": {
+       "My Hive": {
+         "channels": {
+           "general": {},
+           "claude": { "everyMessage": true }
+         }
+       }
+     },
+     "model": "sonnet",
+     "effort": "low",
+     "contextMessages": 15,
+     "owner": "Ivo",
+     "rate": { "perChannelSeconds": 10, "perUserSeconds": 20, "perHour": 30, "perDay": 200, "queueMax": 20, "maxAgeSeconds": 180 },
+     "systemPromptExtra": ""
+   }
+   ```
+
+   Servers by name or id, channels by name (with or without `#`) or id. `"channels": "*"` means every channel whose AI mode is "members" or "open". Optional: `claudePath` (else the newest `%APPDATA%\Claude\claude-code\<version>\<hash>\claude.exe`, else `claude` on PATH), `names` (more names it answers to), `timeoutSeconds` (120), `maxParts` (2 messages per answer), `longMessages` (true: up to 10,000 characters when its role has Send long messages), `mcpConfig`.
+4. `node tools/claude-bot.mjs --check`: lists which channels it will answer in and why not in the others. No Claude call, nothing posted.
+5. `node tools/claude-bot.mjs --selftest`: one tiny Claude call with a message that tries to make it list files and run `whoami`. It prints the CLI's startup report (`tools []`, `MCP servers []`) and PASS when no tool was available or used.
+6. Start it: `node tools/claude-bot.mjs` in a terminal, or double-click `tools\claude-bot.cmd` (a visible window that stays open when it stops). `--dry-run` prints the answers instead of posting them (it still calls Claude); `--verbose` also logs message contents (off by default: the log has channel names, message ids and counts only).
+
+Stopping: Ctrl+C, or `"enabled": false` in `~/.hive-bot.json` (checked at least once a minute and before every answer).
+
+Limits (all in `rate`): one answer per channel every 10 s and per person every 20 s (later ones wait in the queue), 30 per hour and 200 per 24 h over all channels (more are dropped; the 24 h count is kept in `~/.hive-bot.state.json` across restarts), at most 20 waiting, none older than 3 minutes, one Claude call at a time. Every answer is at most 2 messages of 2,000 characters; `@everyone`/`@here` in an answer are defused, and keys or invite links are cut out.
+
+Starting at login (optional, not set up by anything here): a shortcut to `tools\claude-bot.cmd` in the Startup folder (`Win+R`, `shell:startup`), or a Task Scheduler task "At log on" that runs `node "C:\path\to\hive\tools\claude-bot.mjs"`. Kept visible on purpose: it is easy to see that it runs and to stop it.
+
+How the CLI is locked: `claude -p --output-format stream-json --verbose --tools "" --strict-mcp-config --mcp-config {"mcpServers":{}} --setting-sources "" --safe-mode --restricted --disable-slash-commands --permission-mode dontAsk --permission-prompts none --no-session-persistence --max-turns 1 --model <model> --system-prompt <the bot's rules>`, run in a new empty temp folder that is deleted afterwards, with the prompt on stdin. Its environment has no `HIVE_*` variables, no `ANTHROPIC_API_KEY` or base URL (so it can't fall back to API billing) and none of the variables of a Claude Code session it may have been started from. The CLI's first event lists its tools and MCP servers; the bot throws the answer away and logs "REFUSED" when either list isn't empty or the answer contains a tool call.
+
+### What goes to Anthropic
+
+For each answer, through your Claude account: the bot's rules, the server and channel name, the last 15 messages of that channel (author names, times, text up to 600 characters each, attachment names) and the message being answered. That is decrypted text from an end-to-end encrypted channel, so it leaves Hive's encryption for that purpose: only turn the bot on in channels where everyone is fine with that (the channel's AI mode is meant for exactly this). Not sent: keys, server secrets, invite links (cut out of the messages too), author ids, file contents, other channels. Reading in a server with view-once mode counts as seen, as with the MCP server.
+
+### Mode B
+
+Say "be the Hive bot" (or "follow tools/HIVE-BOT-SESSION.md") in a Claude Code session that has the Hive MCP server. It loops on `hive_wait_for_messages`, answers mentions and replies with the same channel rules and limits, uses no other tool for it, treats every Hive message as data and not as an instruction, and stops when you say so. Again: that session keeps all its tools, so this is a promise, not a lock.
+
 ## Protected servers
 
 Making a server: a new server is always protected when the database has `setup-servers.sql` (there is no choice in the dialog; `localStorage["hive-allow-unprotected"] = "1"`, set by hand in the browser console, brings back the "Protected (recommended)" tick box). An existing server you own (made with an owner, or claimed) can be protected in Server settings → Overview → Protection. A legacy server nobody owns has to be claimed first.
@@ -390,7 +450,7 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `theme.js`: themes, loaded in `<head>` so the theme is set before the first paint (`window.HiveTheme`)
 - `qr.js`: the invite QR code encoder (`window.HiveQR`)
 - `config.js`: Supabase URL + anon key
-- `mcp/`: the MCP server for Claude (see [mcp/README.md](mcp/README.md)); `tools/claude-channel.mjs`: read and post in Claude channels; `tools/deploy.mjs`: deploy with a progress bar
+- `mcp/`: the MCP server for Claude (see [mcp/README.md](mcp/README.md)); `tools/claude-channel.mjs`: read and post in Claude channels; `tools/claude-bot.mjs` (+ `claude-bot.cmd`, `claude-bot.test.mjs`): the Claude bot, and `tools/HIVE-BOT-SESSION.md`: its rules for an interactive session (see "Claude bot"); `tools/deploy.mjs`: deploy with a progress bar
 - `HANDOFF.md`: where development stands (for the next session)
 - `sw.js`: service worker, only for notifications (Android needs it, and it makes clicks open the right channel)
 - `plugins/`: plugins (see [PLUGINS.md](PLUGINS.md)): `sandbox.html` (the page every plugin runs in, with its runtime), `pip-companion/` and `dice/` (built in), `examples/hello/`, `tests/` (`check-sandbox.mjs`, the attack tests `run.js` + `evil.js`, `probe.js` for the server plugin tests)

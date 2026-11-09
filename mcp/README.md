@@ -123,6 +123,12 @@ Long messages: compressed rows are inflated (at most 256 KB), and a message is c
 - Claude can read everything in the servers you configure. Only add servers where that's OK.
 - stdout carries only the protocol. Diagnostics go to stderr. Secrets and the private key are never logged.
 
+## Claude bot
+
+[tools/claude-bot.mjs](../tools/claude-bot.mjs) runs Claude as a chat bot in Hive on top of this server's code (`callHiveTool`, exported for it: a tool call in-process, same config, identity and rules). It answers @mentions and replies with the Claude Code CLI, every tool off. Setup, the safer locked mode and the "this session" mode ([tools/HIVE-BOT-SESSION.md](../tools/HIVE-BOT-SESSION.md)): README "Claude bot".
+
+For it, messages from `hive_read`, `hive_search` and `hive_wait_for_messages` carry `author_bot: true` when the author's roster entry says `bot: true`, and `reply_to.mine: true` when the message replies to one of this MCP server's own.
+
 ## Test
 
 ```bash
