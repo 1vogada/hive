@@ -909,6 +909,46 @@ Ivo: "Send later" that works without the sender being online. README "Send later
   200-row history limit; a phone; hidden-tab timer delays (Chrome throttles to ~1 min; visibilitychange re-checks);
   claude-channel's no-config path (doesn't know `at`).
 
+### 9 Nov, work PC: role picker / self-assignable roles (branch `rolepick`, from main 75196c7, not merged, not pushed)
+
+Discord-style reaction roles + onboarding. README "Role picker", mcp/README "Role picker". No SQL.
+- **Events** (governance, both in LOCKED_KINDS + GOV_KINDS; `role-self` in AUTH_KINDS):
+  `{k:"role-pick", groups:[{id (RP_GID), name, one, roles:[rid]}]}` (Manage roles, whole list, ≤ 10 groups × 25 roles,
+  a role in one group at most, roles that join/leave below the sender unless owner) → `g.pick`, `g.pickSince` (row of
+  the first non-empty list); `{k:"role-self", add:[rid], rm:[rid]}` signed by the member → `rsApply` (pick-one: the
+  group's other pick-safe roles go). Not in DMs. Audit lines in `describeMeta`.
+- **Safety**: `rpSafe(g, rid)` = perms ⊆ `SELF_SAFE` (Send/React/Attach/Create invite/View channel) AND no channel
+  override allowing more (Manage messages/threads). Checked on role-pick (refused) and on every role-self (a listed role
+  that later gets a dangerous bit is just unpickable). `selfable`/`checkWelcome` (the older welcome list) use `rpSafe` now too.
+  role-self refuses: not in roster/left, timed out (row time), banned (authorize), any role not pickable *now* (also for
+  `rm`, so nobody can drop e.g. a "Muted" role), two adds in one pick-one group, empty, same role in add and rm.
+- **Code**: app.js "role picker: self-assignable roles (rules)" (pure `rpSafe/rpGroups/rpWhy/rpNorm/rsWhy/rsApply`,
+  ends at the marker "role picker rules end": mcp/test.mjs slices that block) and "role picker (UI)" after the welcome
+  section: `rpLive` (pickable groups now), `rpChips`, `rpSend` (diff → one role-self), `openRolePicker` (server menu
+  "Pick your roles…", `rpOffered`), `rpOfferStep` (composerExtras: newcomers who joined after `pickSince`, hold none,
+  once per browser via `hive-rolepick-seen-<sid>` in RESET_WIPE), welcome screen uses `rpChips`/`rpSend` (and sets the
+  seen key), role picker messages `{k:"msg", t, rp:{g: gid|"*"}}` (`cleanRp` in msgExtras, only if the signed sender had
+  Manage roles at the row; `rpCard` replaces the text in appendMessage, buttons `rpToggle` with withFeedback key
+  `rp:<msg>:<rid>`; no Edit for them), `/rolepicker [group]` (SLASH, `rpGroupWhy` red hint), `rpPostDialog`, role editor
+  section `rpEditorSection` (draft `d.pk`, saved by `rpEditSave` after the role in `saveRole`), `rpSummary` under the
+  role list. The welcome screen's older `welcome.roles` count as an implicit group id "welcome" while it is on (rpGroups);
+  the Welcome tab now points to Roles and folds the older list. CSS "role picker" at the end of style.css.
+  Demo handle `window.hiveRolePick` (`gov(ev)` sends a settings event in the open server, `state()`).
+- **MCP**: same rules (exported `rpSafe/rpGroups/rpWhy/rsWhy/rsApply`, `govReplay(entries)` for tests), role names kept
+  in `normRole`, `hive_read` → `role_picker` + text from the current groups. No `hive_pick_role`.
+- **Tests**: `node mcp/test.mjs --offline` 286/286 (13 new: section 1d replay rules + app.js parity on every
+  role-pick/role-self of a scripted log, every bit beyond SELF_SAFE unpickable; hive_read card vs a forged one from
+  Mallory). claude-bot 213/213, check-sandbox ok.
+- Demo-tested (alice owner, bob, carol on mobile 375 px, port 8796): role-pick with a Kick role refused; bob's join step
+  (Games pick any / Pronouns pick one, swap inside the dialog), private #minecraft (VIEW_CHANNEL override for the role)
+  appeared at once with the @Minecraft mention highlighted, dropping Minecraft from the server menu hid it at once,
+  name colour followed; `/rolepicker zzz` red hint, `/rolepicker` card, clicks with "✓ You have Valorant now", pick-one
+  swap on the card; role editor tick + group "Notifications" saved, card and summary updated live; Mods (Kick) greyed
+  out with the reason; Post a role picker dialog; carol gated by a welcome screen got the groups there, no second step.
+- Not tested: real Supabase; an older app next to it (it ignores both kinds: picked roles don't exist there); protected
+  server key hand-out for a private channel when no manager is online (same path as member-roles); threads (the card
+  works there, `/rolepicker` refuses in threads); the post dialog's actual post (same `rpPost` as the slash command).
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

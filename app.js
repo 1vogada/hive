@@ -2440,9 +2440,9 @@ const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config"]); // need an owner first (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self"]); // need an owner first (role picker: role-pick, role-self; (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // change who may do what (protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: what a bot may do)
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "role-self", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // change who may do what (role-self: role picker; protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: what a bot may do)
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -2451,7 +2451,7 @@ function govDefaults() {
   return {
     seen: 0, v2: false, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
-    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, nicks: new Map(), timeouts: new Map(), chans: new Map(),
+    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, pick: [], pickSince: 0, nicks: new Map(), timeouts: new Map(), chans: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
     moved: new Map(), // old uid -> new uid, from rekeys
     // protected servers: prot {pid, at: row id of the protect event}, the key version in force and
@@ -2650,6 +2650,8 @@ function authorize(s, e, actor) {
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
   if (k === "welcome") return checkWelcome(g, actor, m);
   if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
+  if (k === "role-pick") return s.dm ? "not in direct messages" : rpWhy(g, actor, m); // (role picker)
+  if (k === "role-self") return s.dm ? "not in direct messages" : rsWhy(g, actor, m, Date.parse(e.at) || 0);
   if (PROT_KINDS.has(k)) return protWhy(s, g, e, actor);
   if (k === "chan-keys") return chanKeyWhy(s, g, e, actor); // private channels' keys (channel features)
   if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
@@ -2675,17 +2677,99 @@ function checkMod(g, actor, m, at) {
 }
 const modReason = (m) => clean(m.reason, 200);
 const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL; // what a self-assignable role may carry
-const selfable = (g, rid) => g.welcome.roles.includes(rid) && g.roles.has(rid) && !(g.roles.get(rid).perms & ~SELF_SAFE);
+const selfable = (g, rid) => g.welcome.roles.includes(rid) && rpSafe(g, rid); // (role picker: rpSafe also looks at channel overrides)
 function checkWelcome(g, actor, m) {
   if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
   if (typeof m.on !== "boolean" || (m.rules != null && typeof m.rules !== "string") || !Array.isArray(m.roles) || m.roles.length > 25) return "bad welcome screen";
   for (const rid of m.roles) {
     const r = g.roles.get(rid);
-    if (!r || rid === "everyone" || (r.perms & ~SELF_SAFE)) return "a role can't be self-assignable";
+    if (!r || rid === "everyone" || !rpSafe(g, rid)) return "a role can't be self-assignable";
     if (actor !== g.owner && rolePos(g, rid) >= topPos(g, actor)) return "role isn't below theirs";
   }
   return null;
 }
+// ---------- role picker: self-assignable roles (rules) ----------
+// Admins (Manage roles) say which roles members may pick themselves, in groups:
+//   {k:"role-pick", groups:[{id, name, one, roles:[rid]}]}   the whole list (it replaces the last one), ≤ RP_GROUPS
+//   groups of ≤ RP_ROLES roles; one: true = "pick one" (picking a role drops the group's others). A role is in one
+//   group at most. Every role must be pick-safe (rpSafe) and, unless the owner sends it, a role that joins or leaves
+//   the list must be below the sender's top role.
+// A member picks for themselves (no Manage roles needed): {k:"role-self", add:[rid], rm:[rid]}, signed by them.
+// Accepted only while every role in it is pickable at that row (in a group, and pick-safe right then), the sender is
+// in the roster (not left, kicked or banned) and not timed out, and add has at most one role of each pick-one group.
+// Roles carrying anything beyond SELF_SAFE, or with a channel override that allows more than SELF_SAFE (Manage
+// messages / threads somewhere), are never pickable: refused in role-pick, and a role that gets such a permission
+// later stops being pickable (role-self refused) though the group still lists it.
+// The welcome screen's older list (welcome.roles, {k:"self-roles"}) still works; while the welcome screen is on its
+// roles that aren't in a group count as one more "pick any" group, id "welcome" (rpGroups).
+// The rules here are pure (g, actor, m) functions; mcp/hive-mcp.mjs has the same ones, and mcp/test.mjs runs both.
+const RP_GROUPS = 10, RP_ROLES = 25, RP_GID = /^[A-Za-z0-9_-]{4,24}$/;
+function rpSafe(g, rid) {
+  const r = g.roles.get(rid);
+  if (!r || rid === "everyone" || (r.perms & ~SELF_SAFE)) return false;
+  for (const c of g.chans.values()) { const o = c.ow && c.ow.r.get(rid); if (o && (o[0] & ~SELF_SAFE)) return false; }
+  return true;
+}
+// the groups members pick from now: the role-pick list (deleted roles left out) + the welcome screen's older roles
+function rpGroups(g) {
+  const out = (g.pick || []).map((x) => ({ ...x, roles: x.roles.filter((rid) => g.roles.has(rid)) }));
+  if (g.welcome && g.welcome.on) {
+    const inGroup = new Set(out.flatMap((x) => x.roles)), old = g.welcome.roles.filter((rid) => g.roles.has(rid) && !inGroup.has(rid));
+    if (old.length) out.push({ id: "welcome", name: "Roles", one: false, roles: old });
+  }
+  return out.filter((x) => x.roles.length);
+}
+const rpGroupOf = (g, rid) => rpGroups(g).find((x) => x.roles.includes(rid)) || null;
+const rpPickable = (g, rid) => !!rpGroupOf(g, rid) && rpSafe(g, rid);
+function rpWhy(g, actor, m) {
+  if (!(permsIn(g, actor) & P.MANAGE_ROLES)) return "missing Manage roles";
+  if (!Array.isArray(m.groups) || m.groups.length > RP_GROUPS) return "bad role picker";
+  const ids = new Set(), seen = new Set(), owner = actor === g.owner, top = topPos(g, actor);
+  for (const x of m.groups) {
+    if (!x || typeof x !== "object" || typeof x.id !== "string" || !RP_GID.test(x.id) || x.id === "welcome" || ids.has(x.id)) return "bad role picker";
+    if ((x.name != null && typeof x.name !== "string") || ("one" in x && typeof x.one !== "boolean") || !Array.isArray(x.roles) || x.roles.length > RP_ROLES) return "bad role picker";
+    ids.add(x.id);
+    for (const rid of x.roles) {
+      if (typeof rid !== "string" || seen.has(rid) || !g.roles.has(rid) || rid === "everyone") return "bad role picker";
+      seen.add(rid);
+      if (!rpSafe(g, rid)) return "a role with strong permissions can't be self-assignable";
+    }
+  }
+  if (!owner) {
+    const before = new Set((g.pick || []).flatMap((x) => x.roles));
+    for (const rid of new Set([...before, ...seen])) if (before.has(rid) !== seen.has(rid) && g.roles.has(rid) && rolePos(g, rid) >= top) return "role isn't below theirs";
+  }
+  return null;
+}
+const rpNorm = (m) => m.groups.map((x) => ({ id: x.id, name: clean(x.name, 40) || "Roles", one: x.one === true, roles: [...x.roles] }));
+function rsWhy(g, actor, m, at) {
+  const r = g.roster.get(actor);
+  if (!r || r.left) return "not a member";
+  const to = g.timeouts.get(actor);
+  if (to && at < to.until) return "timed out";
+  const add = m.add ?? [], rm = m.rm ?? [];
+  if (!Array.isArray(add) || !Array.isArray(rm) || add.length > RP_ROLES || rm.length > RP_ROLES || !(add.length + rm.length)) return "bad role pick";
+  const once = new Set();
+  for (const rid of [...add, ...rm]) {
+    if (typeof rid !== "string" || once.has(rid)) return "bad role pick";
+    once.add(rid);
+    if (!rpPickable(g, rid)) return "role isn't self-assignable";
+  }
+  const ones = new Set();
+  for (const rid of add) { const x = rpGroupOf(g, rid); if (x.one) { if (ones.has(x.id)) return "pick one role in " + x.name; ones.add(x.id); } }
+  return null;
+}
+function rsApply(g, actor, m) {
+  const add = m.add ?? [], rm = new Set(m.rm ?? []);
+  let mine = (g.memberRoles.get(actor) || []).filter((rid) => !rm.has(rid));
+  for (const rid of add) {
+    const x = rpGroupOf(g, rid);
+    if (x && x.one) mine = mine.filter((o) => o === rid || !x.roles.includes(o) || !rpSafe(g, o)); // pick one: the group's other pickable roles go
+    if (!mine.includes(rid)) mine.push(rid);
+  }
+  g.memberRoles.set(actor, normRoleList(g, mine));
+}
+// ---------- role picker rules end ----------
 const SLOW_STEPS = [0, 5, 10, 30, 60, 300, 900, 3600];
 function checkChan(s, g, actor, m) {
   if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
@@ -2816,6 +2900,8 @@ function applyGov(s, e, actor) {
       g.memberRoles.set(actor, normRoleList(g, [...keep, ...want]));
       break;
     }
+    case "role-pick": g.pick = rpNorm(m); if (!g.pickSince && g.pick.length) g.pickSince = e.id; break; // (role picker)
+    case "role-self": rsApply(g, actor, m); break;
     case "channel-perms": {
       const old = chanOf(g, m.id), ow = { r: new Map(old ? old.ow.r : []), m: new Map(old ? old.ow.m : []) }, map = m.t === "r" ? ow.r : ow.m;
       if (m.a || m.d) map.set(m.tid, [m.a, m.d]); else map.delete(m.tid);
@@ -3016,6 +3102,8 @@ function describeMeta(s, m) {
       return `set ${ch(m.id)}: ${parts.join(", ") || "no change"}`;
     }
     case "welcome": return m.on ? "updated the welcome screen and rules" : "turned the welcome screen off";
+    case "role-pick": return Array.isArray(m.groups) && m.groups.length ? "set the role picker: " + m.groups.map((x) => clean(x.name, 40) + (x.one ? " (pick one)" : "") + ": " + (Array.isArray(x.roles) ? x.roles : []).map(role).join(", ")).join("; ") : "turned the role picker off"; // (role picker)
+    case "role-self": { const a = (Array.isArray(m.add) ? m.add : []).map(role), r = (Array.isArray(m.rm) ? m.rm : []).map(role); return [a.length && "picked " + a.join(", "), r.length && "dropped " + r.join(", ")].filter(Boolean).join(" and ") || "picked no roles"; }
     case "self-roles": { const l = (Array.isArray(m.roles) ? m.roles : []).filter((rid) => selfable(g, rid)).map(role); return l.length ? `picked their roles: ${l.join(", ")}` : "cleared their self-assigned roles"; }
     case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
     case "ban": return `banned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
@@ -3249,6 +3337,7 @@ function composerExtras(s, c) {
     if (!s.welcomeShown) { s.welcomeShown = true; setTimeout(() => { if (cur() === s && needsWelcome(s)) openWelcome(s); }, 50); }
     return;
   }
+  rpOfferStep(s, c); // newcomers: Pick your roles, once (role picker)
   const ch = c && s && s.g ? chanOf(s.g, c.id) : null;
   if (!ch || !ch.slow || !s.g.secured) { el.hidden = true; return; }
   const draw = () => {
@@ -4555,22 +4644,13 @@ function openWelcome(s) {
   const g = s.g, w = g.welcome, gated = needsWelcome(s);
   const dlg = cfDialog("dlgWelcome");
   dlg.classList.add("welcome-dlg");
-  const mine = new Set(g.memberRoles.get(s.me) || []), pick = new Set([...mine].filter((rid) => selfable(g, rid)));
+  const pick = rpHeld(s); // the role picker's groups (the older welcome list is one of them)
   const head = mkEl("div", { class: "wel-head" });
   if (g.profile.banner) { const b = mkEl("div", { class: "wel-banner" }); paintImg(b, s, g.profile.banner); head.append(b); }
   const ic = mkEl("div", { class: "inv-icon", text: initials(s.name) }); paintImg(ic, s, g.profile.icon);
   head.append(mkEl("div", { class: "inv-row" }, ic, mkEl("span", { class: "inv-text" }, mkEl("small", { text: "Welcome to" }), mkEl("b", { text: s.name }), g.profile.desc ? mkEl("small", { class: "muted", text: clean(g.profile.desc, 200) }) : null)));
-  const roles = w.roles.filter((rid) => selfable(g, rid));
-  const chips = mkEl("div", { class: "chips wel-roles" });
-  const drawChips = () => {
-    chips.textContent = "";
-    for (const rid of roles) {
-      const r = g.roles.get(rid), on = pick.has(rid);
-      chips.append(mkEl("button", { type: "button", class: "role-chip pick" + (on ? " on" : ""), "aria-pressed": String(on), onclick: () => { if (on) pick.delete(rid); else pick.add(rid); drawChips(); } },
-        mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), (on ? "✓ " : "") + r.name));
-    }
-  };
-  drawChips();
+  const roles = rpOffered(s) ? rpLive(g) : []; // (a newcomer may not be in the roster yet: their join row is on its way)
+  const chips = roles.length ? rpChips(s, pick, roles) : null;
   const agree = mkEl("input", { type: "checkbox", checked: !gated });
   const go = mkEl("button", { type: "submit", class: "primary", text: gated ? "Accept and start chatting" : "Save" });
   const sync = () => { go.disabled = !agree.checked; };
@@ -4586,11 +4666,12 @@ function openWelcome(s) {
     e.preventDefault();
     if (!agree.checked) return;
     store.set(rulesOkKey(s), "1");
-    const before = [...mine].filter((rid) => selfable(g, rid)).sort().join(), after = [...pick].sort().join();
-    if (before !== after) {
+    store.set(rpSeenKey(s), "1"); // the roles were on this screen: no separate step after it (role picker)
+    if (roles.length) {
       if (cur() === s) renderHead(); // the rules count as accepted either way
-      if (!(await withFeedback(go, () => sendGov(s, { k: "self-roles", roles: [...pick] }), { done: "Saved", fail: "Roles not changed" }))) return;
-      await new Promise((r) => setTimeout(r, 600));
+      let sent = false;
+      if (!(await withFeedback(go, async () => { sent = await rpSend(s, pick); return sent ? "Saved" : "OK"; }, { done: "Saved", fail: "Roles not changed" }))) return;
+      if (sent) await new Promise((r) => setTimeout(r, 600));
     }
     dlg.close();
     if (cur() === s) renderHead();
@@ -4624,9 +4705,246 @@ function srvWelcome(s, el) {
     srvCard("Welcome screen", mkEl("label", { class: "check" }, on, mkEl("span", { text: "Show new members a welcome screen with the rules. They accept the rules before they can chat." })),
       mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Rules" }), rules),
       mkEl("p", { class: "muted small", text: "Kept by up-to-date Hive apps: someone on an old version, or a modified one, can still post without accepting." })),
-    srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Members can pick these on the welcome screen and later from the server menu." }), list),
+    srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Set them up in Roles: open a role and tick “Members can pick this role themselves”, in a group (pick any or pick one). Members pick them on this welcome screen, from the server menu and on role picker messages." }),
+      mkEl("button", { type: "button", class: "ghost", text: "Open Roles", onclick: () => { SD.tab = "roles"; renderServerSettings(); } }),
+      w.roles.length ? mkEl("details", {}, mkEl("summary", { text: "Older list (welcome screen only)" }), mkEl("p", { class: "muted small", text: "Roles ticked here count as one more group, “Roles”, while the welcome screen is on." }), list) : null), // (role picker)
     manage ? mkEl("div", { class: "row end sticky" }, mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
 }
+// ---------- role picker (UI): Pick your roles…, the join step, role picker messages ----------
+// The rules are in "role picker: self-assignable roles (rules)". Here: the chips members pick with (the server menu's
+// "Pick your roles…", the welcome screen, a one-time step for newcomers), the role editor's "Members can pick this
+// role themselves" (Server settings → Roles), and role picker messages.
+// A role picker message: {k:"msg", t: plain-text fallback, rp: {g: group id | "*" (every group)}}, posted with
+// /rolepicker [group] or Server settings → Roles → Post a role picker. It only counts as a card when its signed sender
+// had Manage roles at that row (msgExtras); the card is drawn from the CURRENT groups (renders follow govChanged), and
+// each button sends role-self for me (save feedback on the button). Older apps and the MCP show the text.
+const rpSeenKey = (s) => "hive-rolepick-seen-" + s.id; // the newcomer step was shown (in RESET_WIPE)
+// the groups I can pick from right now, with only the pick-safe roles
+const rpLive = (g) => rpGroups(g).map((x) => ({ ...x, roles: x.roles.filter((rid) => rpSafe(g, rid)) })).filter((x) => x.roles.length);
+const rpOffered = (s) => !!s && !!s.g && s.g.secured && !s.dm && rpLive(s.g).length > 0;
+// why I can't pick right now ("" when I can)
+function rpBlock(s) {
+  const g = s.g, r = g.roster.get(s.me);
+  if (!r || r.left) return "Join the server first";
+  const to = g.timeouts.get(s.me);
+  if (to && Date.now() < to.until) return "You're timed out";
+  return "";
+}
+// newcomers (joined after the groups were set up), once per server and browser, when they hold none of them
+function rpNewcomer(s) {
+  if (!rpOffered(s) || isOwner(s) || store.get(rpSeenKey(s)) || rpBlock(s)) return false;
+  const g = s.g, r = g.roster.get(s.me), mine = new Set(g.memberRoles.get(s.me) || []);
+  return r.joinedId > g.pickSince && !rpLive(g).some((x) => x.roles.some((rid) => mine.has(rid)));
+}
+// the chips: pick: a Set of role ids (changed in place); every click redraws
+function rpChips(s, pick, groups = rpLive(s.g)) {
+  const g = s.g, wrap = mkEl("div", { class: "rp-groups" });
+  const draw = () => {
+    wrap.textContent = "";
+    for (const x of groups) {
+      const chips = mkEl("div", { class: "chips wel-roles", role: x.one ? "radiogroup" : "group", "aria-label": x.name });
+      for (const rid of x.roles) {
+        const r = g.roles.get(rid), on = pick.has(rid);
+        chips.append(mkEl("button", { type: "button", class: "role-chip pick" + (on ? " on" : ""), [x.one ? "aria-checked" : "aria-pressed"]: String(on), role: x.one ? "radio" : null,
+          onclick: () => { if (on) pick.delete(rid); else { if (x.one) for (const o of x.roles) pick.delete(o); pick.add(rid); } draw(); } },
+          mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), (on ? "✓ " : "") + r.name));
+      }
+      wrap.append(mkEl("div", { class: "rp-group" }, mkEl("div", { class: "rp-gname" }, mkEl("b", { text: x.name }), mkEl("small", { class: "muted", text: x.one ? " · pick one" : " · pick any" })), chips));
+    }
+  };
+  draw();
+  return wrap;
+}
+// what I hold now among the pickable roles
+const rpHeld = (s) => { const live = new Set(rpLive(s.g).flatMap((x) => x.roles)); return new Set((s.g.memberRoles.get(s.me) || []).filter((rid) => live.has(rid))); };
+// send the difference between pick and what I hold; false when there's none
+async function rpSend(s, pick) {
+  const held = rpHeld(s), add = [...pick].filter((rid) => !held.has(rid)), rm = [...held].filter((rid) => !pick.has(rid));
+  if (!add.length && !rm.length) return false;
+  await sendGov(s, { k: "role-self", add, rm });
+  return true;
+}
+// Pick your roles… (server menu, and the newcomer step: first)
+function openRolePicker(s, { first = false } = {}) {
+  if (!rpOffered(s)) return toast("This server has no roles to pick");
+  const why = rpBlock(s);
+  if (why) return toast(why);
+  const dlg = cfDialog("dlgRolePick");
+  dlg.classList.add("welcome-dlg", "rp-pick-dlg");
+  const pick = rpHeld(s);
+  const go = mkEl("button", { type: "submit", class: "primary", text: "Save", "data-fb": "rp-save:" + s.id });
+  const form = mkEl("form", { noValidate: true },
+    mkEl("h3", { itext: "🏷 Pick your roles" }),
+    mkEl("p", { class: "muted small", text: (first ? `Optional: what you're into in ${s.name}. ` : "") + "Roles can show you more channels, give you a colour and let people @mention you by them. You can change them any time from the server menu." }),
+    rpChips(s, pick),
+    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: first ? "Skip" : "Cancel", onclick: () => dlg.close() }), go));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    let sent = false;
+    if (!(await withFeedback(go, async () => { sent = await rpSend(s, pick); return sent ? "Saved" : "No changes"; }, { done: "Saved", fail: "Roles not changed" }))) return;
+    if (sent) await new Promise((r) => setTimeout(r, 600));
+    dlg.close();
+  };
+  dlg.append(form);
+  emojify(dlg);
+  dlg.showModal();
+}
+// composerExtras' hook: the newcomer step opens by itself once (after the rules, if the server has a welcome screen)
+function rpOfferStep(s, c) {
+  if (!c || !rpNewcomer(s) || s.rpShown) return;
+  s.rpShown = true;
+  setTimeout(() => {
+    if (cur() !== s || !rpNewcomer(s) || document.querySelector("dialog[open]")) { s.rpShown = false; return; } // another dialog: next time
+    store.set(rpSeenKey(s), "1");
+    openRolePicker(s, { first: true });
+  }, 400);
+}
+
+// --- role picker messages
+// a received rp field: {g: group id | "*"}, else null
+const cleanRp = (x) => (x && typeof x === "object" && typeof x.g === "string" && (x.g === "*" || x.g === "welcome" || RP_GID.test(x.g)) ? { g: x.g } : null);
+const rpOf = (m) => m.rp || (m.local && m.send && cleanRp(m.send.payload.rp)) || null;
+const rpGroupsOf = (g, rp) => rpLive(g).filter((x) => rp.g === "*" || x.id === rp.g);
+// the plain-text fallback (older apps, the MCP, notifications): the groups as they are when it's posted
+function rpText(g, rp) {
+  const gs = rpGroupsOf(g, rp);
+  return "🏷 Pick your roles" + (gs.length ? "\n" + gs.map((x) => `${x.name}${x.one ? " (pick one)" : ""}: ${x.roles.map((rid) => g.roles.get(rid).name).join(", ")}`).join("\n") : "")
+    + "\n(server menu → Pick your roles…)";
+}
+// the card that replaces the text of a role picker message (appendMessage)
+function rpCard(s, m, rp) {
+  const g = s.g, gs = g && g.secured ? rpGroupsOf(g, rp) : [];
+  const card = mkEl("div", { class: "rp-card" }, mkEl("div", { class: "rp-title", itext: "🏷 Pick your roles" }));
+  if (!gs.length) { card.append(mkEl("p", { class: "muted small", text: "This role picker has no roles to pick any more." })); return card; }
+  const why = rpBlock(s), held = rpHeld(s);
+  for (const x of gs) {
+    const row = mkEl("div", { class: "rp-btns" });
+    for (const rid of x.roles) {
+      const r = g.roles.get(rid), on = held.has(rid);
+      row.append(mkEl("button", { type: "button", class: "rp-btn" + (on ? " on" : ""), "aria-pressed": String(on), disabled: !!m.local || !!why, title: why || (on ? `Drop ${r.name}` : `Take ${r.name}`),
+        "data-fb": `rp:${m.id}:${rid}`, onclick: (e) => { e.stopPropagation(); rpToggle(s, rid, !on, e.currentTarget); } },
+        mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), (on ? "✓ " : "") + r.name));
+    }
+    card.append(mkEl("div", { class: "rp-group" }, mkEl("div", { class: "rp-gname" }, mkEl("b", { text: x.name }), mkEl("small", { class: "muted", text: x.one ? " · pick one" : " · pick any" })), row));
+  }
+  if (why) card.append(mkEl("p", { class: "muted small", text: why }));
+  return card;
+}
+async function rpToggle(s, rid, on, btn) {
+  const r = s.g.roles.get(rid), name = r ? r.name : "role";
+  await withFeedback(btn, () => sendGov(s, on ? { k: "role-self", add: [rid], rm: [] } : { k: "role-self", add: [], rm: [rid] }),
+    { busy: on ? "Adding…" : "Removing…", done: on ? `You have ${name} now` : `${name} removed`, fail: on ? `${name} not added` : `${name} not removed` });
+}
+// /rolepicker [group]: posts a picker for one group (by name, or the start of it) or every group (nothing, or "all")
+function rpGroupWhy(v, partial) {
+  const s = cur(), n = String(v || "").trim().toLowerCase();
+  if (!s || !s.g || !n || rpFindGroup(s, n) || (partial && rpLive(s.g).some((x) => x.name.toLowerCase().startsWith(n)))) return "";
+  return `No role group "${v}": ${["all", ...rpLive(s.g).map((x) => x.name)].join(", ")}`;
+}
+const rpPre = () => { const s = cur(); return !s || !s.g || !s.g.secured || s.dm ? "Only in servers with an owner" : !iCan(s, P.MANAGE_ROLES) ? "Needs Manage roles" : !rpLive(s.g).length ? "No self-assignable roles yet: Server settings → Roles" : ""; };
+function rpFindGroup(s, name) {
+  const n = String(name || "").trim().toLowerCase();
+  if (!n || n === "all") return "*";
+  const gs = rpLive(s.g), x = gs.find((y) => y.name.toLowerCase() === n) || gs.find((y) => y.name.toLowerCase().startsWith(n));
+  return x ? x.id : null;
+}
+async function rpPost(s, chId, gid, btn = null) {
+  const rp = { g: gid };
+  return withFeedback(btn, () => sendEvent(s, chId, { k: "msg", t: rpText(s.g, rp), rp }), { busy: "Posting…", done: "Posted", fail: "Not posted" });
+}
+function slashRolePicker(k, arg) {
+  const s = cur(), why = rpPre();
+  if (why) return toast(why);
+  if (k !== "main") return toast("Post a role picker in the channel itself, not in a thread");
+  const gid = rpFindGroup(s, arg);
+  if (!gid) return toast(`No role group called "${arg}"`);
+  rpPost(s, s.current, gid);
+}
+// Server settings → Roles → Post a role picker…: which channel, which group
+function rpPostDialog(s) {
+  const dlg = cfDialog("dlgRpPost");
+  const chs = s.chOrder.filter((id) => canSee(s, id) && iCan(s, P.SEND, id));
+  const ch = mkEl("select", { class: "cf-select", "aria-label": "Channel" }, chs.map((id) => mkEl("option", { value: id, text: "#" + s.channels.get(id).name, selected: id === s.current })));
+  const grp = mkEl("select", { class: "cf-select", "aria-label": "Roles" }, mkEl("option", { value: "*", text: "Every group" }), rpLive(s.g).map((x) => mkEl("option", { value: x.id, text: x.name })));
+  const go = mkEl("button", { type: "submit", class: "primary", text: "Post", "data-fb": "rp-post:" + s.id });
+  const form = mkEl("form", { noValidate: true, class: "rp-post-form" }, mkEl("h3", { itext: "🏷 Post a role picker" }),
+    mkEl("p", { class: "muted small", text: "A message with a button per role: members click to take or drop a role. It always shows the roles as they are set up now." }),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Channel" }), ch), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Roles" }), grp),
+    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), go));
+  if (!chs.length) go.disabled = true;
+  form.onsubmit = async (e) => { e.preventDefault(); if (await rpPost(s, ch.value, grp.value, go)) setTimeout(() => dlg.close(), 700); };
+  dlg.append(form);
+  emojify(dlg);
+  dlg.showModal();
+}
+
+// --- Server settings → Roles: the role editor's "Members can pick this role themselves", and the summary card
+// d.pk: {on, group (name), one} in the role editor's draft; saveRole sends role-pick when it changed (rpEditSave)
+function rpDraft(g, rid) {
+  const x = (g.pick || []).find((y) => y.roles.includes(rid));
+  return x ? { on: true, group: x.name, one: x.one } : { on: false, group: "", one: false };
+}
+// the whole list after this role's change (null: no change). Roles that stopped being pick-safe drop out.
+function rpEditList(g, rid, pk) {
+  const was = rpDraft(g, rid), name = clean(pk.group, 40) || "Roles";
+  if (was.on === pk.on && (!pk.on || (was.group === name && was.one === pk.one))) return null;
+  const groups = (g.pick || []).map((x) => ({ ...x, roles: x.roles.filter((r) => r !== rid && g.roles.has(r) && rpSafe(g, r)) }));
+  if (pk.on) {
+    let x = groups.find((y) => y.name.toLowerCase() === name.toLowerCase());
+    if (!x) { x = { id: rand(9), name, one: pk.one, roles: [] }; groups.push(x); }
+    x.one = pk.one;
+    x.roles.push(rid);
+  }
+  return groups.filter((x) => x.roles.length).slice(0, RP_GROUPS);
+}
+const selfSafeNames = () => PERM_INFO.filter(([k]) => SELF_SAFE & P[k]).map(([, n]) => n).join(", ");
+// what makes a role unpickable ("" when it's pick-safe), for the editor (perms: the draft's)
+function rpUnsafeWhy(s, rid, perms) {
+  const extra = PERM_INFO.filter(([k]) => perms & ~SELF_SAFE & P[k]).map(([, n]) => n);
+  if (extra.length) return `It has ${extra.slice(0, 3).join(", ")}${extra.length > 3 ? "…" : ""}: only roles with nothing beyond ${selfSafeNames()} can be self-assignable.`;
+  for (const [id, c] of s.g.chans) { const o = c.ow && c.ow.r.get(rid); if (o && (o[0] & ~SELF_SAFE)) return `A channel override in #${(s.channels.get(id) || {}).name || "a channel"} gives it more than ${selfSafeNames()}, so it can't be self-assignable.`; }
+  return "";
+}
+function rpEditorSection(s, d, editable) {
+  const g = s.g, rid = d.id;
+  if (!d.pk) d.pk = rpDraft(g, rid);
+  const pk = d.pk, legacy = g.welcome.on && g.welcome.roles.includes(rid) && !(g.pick || []).some((x) => x.roles.includes(rid));
+  const unsafe = rpUnsafeWhy(s, rid, d.perms);
+  const names = [...new Set((g.pick || []).map((x) => x.name))];
+  const dl = mkEl("datalist", { id: "rpGroupNames" }, names.map((n) => mkEl("option", { value: n })));
+  const off = () => !editable || !pk.on || !!unsafe;
+  const mode = mkEl("select", { "aria-label": "Group mode", disabled: off(), onchange: () => { pk.one = mode.value === "one"; } },
+    mkEl("option", { value: "any", text: "pick any of them" }), mkEl("option", { value: "one", text: "pick one of them" }));
+  mode.value = pk.one ? "one" : "any";
+  const grp = mkEl("input", { value: pk.group, maxLength: 40, placeholder: "Roles", "aria-label": "Group", disabled: off(),
+    oninput: () => { pk.group = grp.value; const x = (g.pick || []).find((y) => y.name.toLowerCase() === clean(grp.value, 40).toLowerCase()); if (x) { pk.one = x.one; mode.value = x.one ? "one" : "any"; } } });
+  grp.setAttribute("list", "rpGroupNames");
+  const on = mkEl("input", { type: "checkbox", checked: (pk.on || legacy) && !unsafe, disabled: !editable || !!unsafe || legacy,
+    onchange: () => { pk.on = on.checked; grp.disabled = mode.disabled = off(); } });
+  return mkEl("div", { class: "rp-edit" }, mkEl("h4", { itext: "🏷 Self-assignable" }),
+    mkEl("label", { class: "check" }, on, mkEl("span", { text: "Members can pick this role themselves" })),
+    unsafe ? mkEl("p", { class: "small warn-text", text: unsafe + (pk.on ? " Saving takes it out of the role picker." : "") }) : null,
+    legacy ? mkEl("p", { class: "muted small", text: "Picked on the welcome screen's older list (Server settings → Welcome)." }) : null,
+    mkEl("div", { class: "rp-edit-row" }, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Group (optional)" }), grp, dl), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Members in this group" }), mode)),
+    mkEl("p", { class: "muted small", text: "Members pick from the server menu (Pick your roles…), when they join, and on role picker messages. A group's mode is the same for all its roles." }));
+}
+// saveRole's hook, after the role itself is saved: the role picker list, when this role's part changed
+async function rpEditSave(s, d) {
+  if (!d.pk || d.id === "everyone") return;
+  const pk = { ...d.pk, on: d.pk.on && !rpUnsafeWhy(s, d.id, d.perms) };
+  const groups = rpEditList(s.g, d.id, pk);
+  if (groups) await sendGov(s, { k: "role-pick", groups });
+}
+// the Roles tab's card under the list: the groups, Post a role picker…
+function rpSummary(s) {
+  const g = s.g, gs = rpLive(g);
+  return mkEl("div", { class: "rp-summary" }, mkEl("h4", { itext: "🏷 Role picker" }),
+    gs.length ? mkEl("ul", { class: "rp-sum-list" }, gs.map((x) => mkEl("li", {}, mkEl("b", { text: x.name }), mkEl("small", { class: "muted", text: (x.one ? " · pick one: " : " · pick any: ") + x.roles.map((rid) => g.roles.get(rid).name).join(", ") }))))
+      : mkEl("p", { class: "muted small", text: "No self-assignable roles yet. Open a role and tick “Members can pick this role themselves”." }),
+    gs.length && iCan(s, P.MANAGE_ROLES) ? mkEl("button", { type: "button", class: "ghost", itext: "🏷 Post a role picker…", onclick: () => rpPostDialog(s) }) : null);
+}
+if (DEMO) window.hiveRolePick = { rpGroups, rpLive, rpSafe, rpWhy, rsWhy, rpNewcomer, openRolePicker, rpText, rpEditList, gov: (ev) => sendGov(cur(), ev).then(() => true), state: () => cur() && cur().g }; // test handle (gov: a settings event in the open server)
+
 // an expected refusal (slowmode, no permission): a toast, not a console error
 const quietError = (msg) => Object.assign(new Error(msg), { quiet: true });
 function fmtLeft(ms) { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), sec = t % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}` : `${m}:${String(sec).padStart(2, "0")}`; }
@@ -6040,7 +6358,8 @@ function srvRoles(s, el) {
   const left = mkEl("div", { class: "role-col" },
     manage && mkEl("button", { type: "button", class: "primary", text: "+ Create role", onclick: () => createRoleFlow(s) }),
     list,
-    mkEl("p", { class: "muted small", text: "Higher roles outrank lower ones. You can only edit, hand out and move roles below your own top role." }));
+    mkEl("p", { class: "muted small", text: "Higher roles outrank lower ones. You can only edit, hand out and move roles below your own top role." }),
+    rpSummary(s)); // (role picker)
   el.append(mkEl("div", { class: "roles-grid" }, left, roleEditor(s)));
 }
 function roleEditor(s) {
@@ -6072,6 +6391,7 @@ function roleEditor(s) {
     perms.append(mkEl("label", { class: "perm" + (key === "ADMIN" ? " admin" : "") }, mkEl("span", {}, mkEl("b", { text: label }), mkEl("small", { class: "muted", text: hint })), cb));
   }
   box.append(mkEl("h4", { text: "Permissions" }), perms);
+  if (!every && !s.dm) box.append(rpEditorSection(s, d, editable)); // (role picker)
   if (!every) {
     const holders = rosterAll(s).filter((m) => (g.memberRoles.get(m.uid) || []).includes(rid));
     const canGive = editable && (owner || !(r.perms & ~mine));
@@ -6120,7 +6440,7 @@ async function saveRole(s, btn) {
   if (!d) return;
   const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1 }
     : { k: "role", rid: d.id, name: clean(d.name, 40) || "new role", color: d.color, perms: d.perms, pv: 1, hoist: !!d.hoist, mentionable: !!d.mentionable };
-  if (await withFeedback(btn, () => sendGov(s, ev), { done: "Saved", fail: "Not saved" }) && SD.draft === d) { SD.draft = null; renderServerSettings(); }
+  if (await withFeedback(btn, async () => { await sendGov(s, ev); await rpEditSave(s, d); }, { done: "Saved", fail: "Not saved" }) && SD.draft === d) { SD.draft = null; renderServerSettings(); } // (role picker: rpEditSave)
 }
 async function deleteRoleFlow(s, rid) {
   const r = s.g.roles.get(rid);
@@ -9067,10 +9387,11 @@ function appendMessage(s, box, m, logEl) {
   }
   const pinned = box.pins.has(m.id);
   const dice = diceOf(m); // a /roll result: the card instead of its text (dice)
+  const rpk = !dice && rpOf(m); // a role picker message: its card (role picker)
   let text = null;
   if (m.t || m.edited || pinned) {
     text = document.createElement("div"); text.className = "text";
-    if (dice) text.append(diceCard(m, dice)); else
+    if (dice) text.append(diceCard(m, dice)); else if (rpk) text.append(rpCard(s, m, rpk)); else
     fillText(text, m.t, msgFmt(s, box, m)); // greentext, markdown on/off (chat box settings)
     if (!mine && highlightKeywords(text)) row.classList.add("keyword");
     text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
@@ -9655,7 +9976,7 @@ function messageMenu(s, m, x, y) {
     { label: "Reply", icon: "↩", run: () => startReply(m) },
     thread && { label: `Open thread: ${thread.name}`, icon: "🧵", run: () => openThread(s, thread.id) },
     !m.th && !thread && canStartThread(s, s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
-    mine && m.t && !diceOf(m) && { label: "Edit message", icon: "✎", run: () => startEdit(m) }, // (dice)
+    mine && m.t && !diceOf(m) && !rpOf(m) && { label: "Edit message", icon: "✎", run: () => startEdit(m) }, // (dice)
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
     prefs.chat.gt && { label: "Quote as >>" + m.id, icon: "»", run: () => gtQuote(m) }, // greentext post link (chat box settings)
     ...msgMenuExtras(s, m), // copy message link, forward, save
@@ -10260,7 +10581,8 @@ function serverMenuAt(s, x, y) {
     levelMenuItem("s", s, s.id, x, y),
     pvMenuItem(s), // preview before sending (chat box settings)
     folderMenuItem(s, x, y),
-    s.g && s.g.secured && s.g.welcome.on && (needsWelcome(s) || s.g.welcome.roles.some((rid) => selfable(s.g, rid))) && { label: needsWelcome(s) ? "Read the rules…" : "Pick your roles…", icon: "📜", run: () => openWelcome(s) },
+    s.g && s.g.secured && needsWelcome(s) && { label: "Read the rules…", icon: "📜", run: () => openWelcome(s) },
+    !needsWelcome(s) && rpOffered(s) && { label: "Pick your roles…", icon: "tag", run: () => openRolePicker(s) }, // (role picker)
     canManageServer(s, s.me) && { label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) },
     s.vo && { label: "View-once mode is on", icon: "👁", run: () => openServerSettings(s, "viewonce") },
     iCan(s, P.MANAGE_SERVER) && { label: "Rename server", icon: "✎", run: () => renameServer(s) },
@@ -15704,6 +16026,8 @@ const SLASH = [
     args: [{ n: "time", o: DIS_OPTS, req: true, chk: disWhy }, { n: "message", rest: true, req: true }] },
   { c: "later", a: "<when> <message>", d: "Send it later: posted now, shown to everyone at that time", keep: true, // (send later)
     args: [{ n: "when", o: LATER_OPTS, req: true, chk: laterWhy }, { n: "message", rest: true, req: true }] },
+  { c: "rolepicker", a: "[group]", d: "Post a message members click to pick their roles", run: (k, arg) => slashRolePicker(k, arg), pre: () => rpPre(), show: () => !rpPre(), // (role picker)
+    args: [{ n: "group", rest: true, req: false, chk: (v, partial) => rpGroupWhy(v, partial) }] },
   { c: "clear", a: "", d: "Clear every message in this channel, for everyone", args: [], run: (k) => slashClear(k), show: (k) => k === "main" && mayClear(cur(), cur() && cur().current) }, // (clearing a channel)
   { c: "ai", a: "<what to write>", d: "Let the AI write a draft (your own API key)", args: REST("what to write", false), run: (k, arg) => aiRun(k, arg), pre: (k) => aiHelperWhy(k) || "" }, // (AI helper; AI modes: off in this channel → pre says why)
 
@@ -16115,6 +16439,8 @@ function msgExtras(s, msg, p, live) {
   const fw = cleanFw(p.fw);
   if (fw) msg.fw = fw;
   const dice = cleanDice(p.dice); // a /roll result (dice)
+  const rp = cleanRp(p.rp); // a role picker message: only from someone with Manage roles at that row (role picker)
+  if (rp && msg.v && msg.sec && can(s, msg.s, P.MANAGE_ROLES)) msg.rp = rp;
   if (dice) { msg.dice = dice; diceArrived(msg, live); }
   inboxSoon(); // debounced badge recount (history loads count too: older than "read" just isn't new)
 }
@@ -22881,7 +23207,7 @@ const RESET_WIPE = {
       "hive-seen-", // how far people have read (seen heads)
       "hive-ai-ok-", // "AI can read this channel" notices dismissed (AI modes)
       "hive-board-", // which issue-mode channels show as a board (issue board)
-      "hive-dmreg-"], // a DM's write gate registered (friends and direct messages; DMs' own keys are in hive-keys-, hive-me-, hive-read-...)
+      "hive-dmreg-", "hive-rolepick-seen-"], // a DM's write gate registered (friends and direct messages; DMs' own keys are in hive-keys-, hive-me-, hive-read-...)
     // and inside hive-prefs / hive-profile: see resetWipe
   },
   setup: { keys: [SETUP_DONE, SETUP_STEP] }, // the setup wizard runs again
