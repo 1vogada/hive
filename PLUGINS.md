@@ -321,6 +321,17 @@ hive.on("command", (c) => {           // {name, args: "what was typed after the 
   - A refused answer (`bad_args`...) doesn't use the token up, so the plugin can still answer with a notice; a
     second answer after one that went through is `expired`. No answer in 4 s: Hive says "Dice didn't answer /roll".
   - Plain text messages still go through `messages.send` (permission, question and limits as always).
+- **When the plugin isn't there** (plugins hosted with Hive list their commands in `PLUGIN_BUILTIN_REG`, `cmds`):
+  typing `/roll` where Dice isn't running with `ui:command` still lists it, greyed, with one line saying why and a
+  button that fixes it: "turn it on" (Settings → Plugins; for admins also "For everyone" → Server settings → Plugins),
+  "ask an admin", "an admin needs to allow Add slash commands" (admins get "Allow"), "you turned it off for this
+  server", "was stopped" (Start again) or "still starting". Sending it then posts nothing: the text stays and a notice
+  says the same, like a wrong argument. No formatting preview for commands (`/ro` being typed included).
+- **New permissions in an update** of a plugin hosted with Hive (`since` in `PLUGIN_BUILTIN_REG`, e.g. Dice 1.1.0's
+  `ui:command`): the code always comes fresh from Hive's site, but a new permission is never given silently. A user
+  plugin asks once ("Dice 1.1.0 can now add slash commands (/roll). Allow it?", `rec.asked`); a server plugin asks
+  each admin once per device (`hive-plugin-srv` … `asked`) and shows "New in …: Allow" on its card in Server settings
+  → Plugins; members see "this server doesn't allow that yet" on the plugin's card.
 
 ### Dice messages
 

@@ -14512,7 +14512,12 @@ function updatePreview(k) {
   btn.setAttribute("aria-pressed", String(mdPreview.on));
   btn.title = mdPreview.on ? "Hide the formatting preview" : "Show a formatting preview";
   let text = ta.value.trim();
-  if (!editingIn(k)) { const r = slashCommand(text, k); if (r && r.text != null) text = r.text; else if (r) text = ""; }
+  if (!editingIn(k)) {
+    const r = slashCommand(text, k);
+    if (r && r.text != null) text = r.text;
+    else if (r) text = ""; // a command (also a wrong one, or a plugin's that isn't on here): nothing to preview
+    else if (/^\/[a-z0-9]{0,16}$/i.test(text) && slashStarts(text.slice(1).toLowerCase(), k)) text = ""; // "/ro": a command being typed
+  }
   const dm = DISAPPEAR_RE.exec(text);
   if (dm) text = (dm[2] || "").trim();
   text = text.replace(SILENT_RE, "").replace(IMPORTANT_RE, "");
@@ -14597,6 +14602,13 @@ function slashAll(k) {
   return own.concat(pl);
 }
 const slashFind = (name, k) => slashAll(k).find((x) => x.c === name.toLowerCase()) || null;
+// a command a plugin hosted with Hive would add, while that plugin isn't running with it here: why, and how to get it
+const slashMissing = (name, k) => (typeof plCmdMissing === "function" && !slashFind(name, k) ? plCmdMissing(name, k) : null);
+// the known plugin commands that start like q but aren't available here (the list shows them, marked)
+const slashMissingAll = (q, k) => PLUGIN_BUILTIN.flatMap((id) => Object.keys(PLUGIN_BUILTIN_REG[id].cmds || {}))
+  .filter((c) => c.startsWith(q)).map((c) => slashMissing(c, k)).filter(Boolean);
+// some command (listed here, or a known plugin's) starts like q
+const slashStarts = (q, k) => slashAll(k).some((x) => x.c.startsWith(q) && slashListed(x, k)) || slashMissingAll(q, k).length > 0;
 const slashListed = (x, k) => !x.show || x.show(k);
 const SLASH_NAME = /^\/([a-z][a-z0-9]{0,15})(?=\s|$)/i;
 // the usage line's parts: [{text, i (argument index) | -1}]
@@ -14650,6 +14662,7 @@ function slashProblem(cmd, text) {
 function slashCommand(text, k = "main") {
   const t = String(text || "").trim(), m = t.match(/^\/([a-z][a-z0-9]{0,15})(?:\s+([\s\S]*))?$/i);
   const cmd = m && slashFind(m[1], k);
+  if (!cmd && m) { const miss = slashMissing(m[1], k); if (miss) return { err: miss.line, miss }; } // a plugin's command, plugin not running here (plCmdMissing)
   if (!cmd || cmd.keep) return null;
   const arg = (m[2] || "").trim();
   if (cmd.bare && arg) return null; // "/done with the fix" is a message, not the command (issue mode)
@@ -14673,15 +14686,17 @@ function updateSlash(k) {
   const ok = caret === ta.selectionEnd && !editingIn(k) && (nl < 0 || caret <= nl);
   const before = ta.value.slice(0, caret);
   const m = ok && nl < 0 ? before.match(/^\/([a-z][a-z0-9]{0,15})?$/i) : null;
-  let p = null;
+  let p = null, miss = null;
   if (ok && !m) {
     const n = SLASH_NAME.exec(ta.value), cmd = n && ta.value.length > n[0].length && slashFind(n[1], k);
     if (cmd && slashListed(cmd, k) && caret > n[0].length) p = slashParse(cmd, ta.value, caret);
+    else if (n && !cmd && caret > n[0].length) miss = slashMissing(n[1], k); // "/roll 2d6" without Dice here: why
   }
-  if (!m && !p) slash.dismissed = "";
-  if ((!m && !p) || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
+  if (!m && !p && !miss) slash.dismissed = "";
+  if ((!m && !p && !miss) || slash.dismissed === k + ":" + ta.value) return hideSlash(k);
   if (m) slashCmds(k, pop, (m[1] || "").toLowerCase());
-  else slashArgs(k, pop, p);
+  else if (p) slashArgs(k, pop, p);
+  else slashMiss(k, pop, miss);
   const sel = pop.querySelector('[role="option"][aria-selected="true"]');
   ta.setAttribute("aria-controls", pop.id);
   ta.setAttribute("aria-autocomplete", "list");
@@ -14702,17 +14717,44 @@ function slashOption(pop, i, kids, onpick) {
 }
 // "/is": the commands that start like that
 function slashCmds(k, pop, q) {
-  const list = slashAll(k).filter((x) => x.c.startsWith(q) && slashListed(x, k));
+  // what works here, then the known plugin commands that don't (yet): marked, with why under the list when picked
+  const list = slashAll(k).filter((x) => x.c.startsWith(q) && slashListed(x, k))
+    .concat(slashMissingAll(q, k).map((x) => ({ c: x.c, a: x.a, d: x.d, miss: x })));
   if (!list.length) return hideSlash(k);
   slashSel(k, "cmd", list.map((x) => x.c).join(), list);
   const box = mfEl("div", { className: "slash-list" });
   box.setAttribute("role", "listbox");
   box.setAttribute("aria-label", "Commands");
-  list.forEach((x, i) => box.append(slashOption(pop, i, [mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }),
-    mfEl("span", { className: "slash-arg", textContent: x.args ? slashUsage(x) : x.a }),
-    mfEl("span", { className: "slash-desc", textContent: x.d + (x.plugin ? " · " + x.plugin : "") })], () => acceptSlash(k))));
-  pop.replaceChildren(mfEl("div", { className: "slash-title", textContent: "Commands" }), box);
+  list.forEach((x, i) => {
+    const o = slashOption(pop, i, [mfEl("span", { className: "slash-cmd", textContent: "/" + x.c }),
+      mfEl("span", { className: "slash-arg", textContent: x.args ? slashUsage(x) : x.a }),
+      mfEl("span", { className: "slash-desc", textContent: x.d + (x.plugin ? " · " + x.plugin : x.miss ? " · " + plName(x.miss.id) + " (not available here)" : "") })], () => acceptSlash(k));
+    if (x.miss) o.classList.add("slash-off");
+    box.append(o);
+  });
+  const sel = list[slash.sel];
+  pop.replaceChildren(mfEl("div", { className: "slash-title", textContent: "Commands" }), box, ...(sel && sel.miss ? [slashMissNote(k, sel.miss)] : []));
   pop.classList.remove("slash-args");
+  pop.hidden = false;
+}
+// a known plugin command that isn't available here: why, in one line, and the buttons that fix it
+function slashMissNote(k, miss) {
+  const note = mfEl("div", { className: "slash-note slash-miss" }, icon("puzzle"), mfEl("span", { className: "slash-why", textContent: miss.line }));
+  for (const a of miss.acts) {
+    const b = mfEl("button", { type: "button", className: "slash-fix", textContent: a.label });
+    b.onmousedown = (e) => e.preventDefault(); // (the text box keeps the focus)
+    b.onclick = () => { hideSlash(k); Promise.resolve(a.run()).catch(() => {}); };
+    note.append(b);
+  }
+  return note;
+}
+// "/roll 2d6" while Dice isn't running here with its commands: the usage line, and why with the fix
+function slashMiss(k, pop, miss) {
+  const usage = mfEl("div", { className: "slash-usage", id: pop.id + "-usage" }, mfEl("span", { className: "slash-cmd", textContent: "/" + miss.c }), " ", mfEl("span", { className: "slash-u", textContent: miss.a }));
+  slashSel(k, "arg", "miss|" + miss.c, []);
+  slash.tok = null;
+  pop.replaceChildren(usage, mfEl("div", { className: "slash-d", textContent: miss.d + " · " + plName(miss.id) }), slashMissNote(k, miss));
+  pop.classList.add("slash-args");
   pop.hidden = false;
 }
 // "/issue d": the usage line (the argument at the caret highlighted, wrong ones red), what's wrong, and the values
@@ -14813,7 +14855,11 @@ function wrapComposer(k) {
     e.preventDefault();
     if (!editingIn(k)) {
       const r = slashCommand(ta.value, k);
-      if (r && r.err) { toast(r.err); updateSlash(k); return; } // a wrong or missing argument: the text stays (slash commands)
+      if (r && r.err) { // a wrong or missing argument, or a plugin's command without the plugin here: the text stays (slash commands)
+        const a = r.miss && r.miss.acts[0];
+        toast(r.err, a ? { action: a.label, run: () => Promise.resolve(a.run()).catch(() => {}), ms: 7000 } : r.miss ? { ms: 6000 } : undefined);
+        updateSlash(k); return;
+      }
       if (r && r.run) { ta.value = ""; ta.dispatchEvent(new Event("input")); stashDraft(k); r.run(k); return; }
       if (r) { if (!r.text.trim()) return toast(r.usage); ta.value = r.text; }
     }
@@ -18320,9 +18366,13 @@ const PLUGIN_DATA = "hive-plugin-data-";
 // Plugins hosted with Hive: folders under plugins/ on Hive's own site (manifest.json + the manifest's entry), fetched
 // only when something needs them (HTTP cache, revalidated). scopes: where each may run ("user": Settings → Plugins;
 // "server": an admin turns it on for a server). name: for the audit log before the manifest is loaded.
+// cmds: the /commands it adds ({name: {a: usage, d: description}}), so Hive can say where /roll comes from and how to
+// get it while the plugin isn't running here (plCmdMissing). since: permissions a later version added ({perm:
+// version}); an update asks for those once (user plugins: the person, plAskNew; server plugins: the admins, splAskNew).
+// The code itself is never pinned for these: every start fetches the current version from this site.
 const PLUGIN_BUILTIN_REG = {
   "pip-companion": { scopes: ["user"], name: "PiP companion" },
-  dice: { scopes: ["user", "server"], name: "Dice and word count" },
+  dice: { scopes: ["user", "server"], name: "Dice and word count", cmds: { roll: { a: "[dice]", d: "Roll dice for everyone to see" } }, since: { "ui:command": "1.1.0" } },
 };
 const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG);
 const PLUGIN_SRV = "hive-plugin-srv", PLUGIN_SDATA = "hive-plugin-sdata-";
@@ -18496,6 +18546,33 @@ function plStart(id) {
   if (!src) { if (rec.src === "builtin" && !PL.built.has(id)) plLoadBuiltin(id).then((b) => { if (b) plStart(id); }); return; }
   if (rec.src === "builtin" && rec.hash !== src.hash) { rec.hash = src.hash; plSave(); } // a Hive update; new permissions still wait for an OK
   plLaunch({ key: id, sid: null, rec, src, dataKey: PLUGIN_DATA + id });
+  plAskNew(rec, src.man);
+}
+// a permission as one line, with the commands it brings ("add slash commands (/roll)")
+const plPermText = (id, p) => PLUGIN_PERMS[p].label.toLowerCase() + (p === "ui:command" && Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id) && PLUGIN_BUILTIN_REG[id].cmds
+  ? " (" + Object.keys(PLUGIN_BUILTIN_REG[id].cmds).map((c) => "/" + c).join(", ") + ")" : "");
+// a built-in user plugin that's on asks for more since a Hive update (Dice 1.1.0: ui:command): ask once, with a
+// notice that can allow it right away (careful ones go through the review), instead of the new feature just missing.
+// rec.asked: what was asked already (Settings → Plugins keeps showing "It asks for more than before").
+function plAskNew(rec, man) {
+  if (rec.src !== "builtin") return;
+  const neu = man.permissions.filter((p) => !(rec.seen || []).includes(p) && !(rec.asked || []).includes(p));
+  if (!neu.length) return;
+  rec.asked = [...new Set([...(rec.asked || []), ...neu])];
+  plSave();
+  const easy = neu.every((p) => PLUGIN_PERMS[p].risk < 2);
+  setTimeout(() => toast(`${man.name} ${man.version} can now ${neu.map((p) => plPermText(rec.id, p)).join(", ")}. Allow it?`,
+    { action: easy ? "Allow" : "Review…", ms: 15000, run: () => (easy ? plGrant(rec.id, neu) : plPermsFlow(rec.id)) }), 1200);
+}
+// allow these (harmless or "sees some of your things") permissions for a user plugin, and restart it with them
+function plGrant(id, perms) {
+  const rec = plReg().list[id];
+  if (!rec) return;
+  rec.granted = [...new Set([...rec.granted, ...perms])];
+  rec.seen = [...new Set([...(rec.seen || []), ...perms])];
+  plSave();
+  plRestart(id);
+  toast(`${plName(id)}: allowed`);
 }
 // one running instance: key (PL.run, PL.stopped), sid (a server plugin's server, else null), sig (what it was
 // started with: a change restarts it), dataKey (its storage on this device)
@@ -18505,7 +18582,7 @@ function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
     commands: new Map(), cmdTokens: new Map(), cmdRegs: [] }; // (plugin commands)
   PL.run.set(key, r);
   plFrame(r, "background", plHostBox());
-  plToolbar(); plComposerBtn();
+  plToolbar(); plComposerBtn(); plSlashChanged();
   return r;
 }
 function plStop(key, why) {
@@ -18517,7 +18594,7 @@ function plStop(key, why) {
   for (const fr of r.frames) plDropFrame(fr);
   r.frames.clear(); r.actions.clear();
   if (why) { PL.stopped.set(key, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
-  plToolbar(); plComposerBtn();
+  plToolbar(); plComposerBtn(); plSlashChanged();
 }
 function plHostBox() {
   let el = $("plHost");
@@ -18853,10 +18930,11 @@ const PLUGIN_RPC = {
       const args = plCmdArgs(a.args);
       if (!args) throw plErr("bad_args");
       r.commands.set(a.name, { name: a.name, desc: plLine(a.description, 80), args });
+      plSlashChanged();
       return true;
     },
   },
-  "commands.unregister": { perm: "ui:command", args: { name: "str:16" }, run(r, fr, a) { return r.commands.delete(a.name); } },
+  "commands.unregister": { perm: "ui:command", args: { name: "str:16" }, run(r, fr, a) { const had = r.commands.delete(a.name); plSlashChanged(); return had; } },
   "commands.reply": {
     perm: "ui:command", surface: ["background"], args: { token: "str:32", dice: "str?:16", notice: "str?:200" },
     run(r, fr, a) {
@@ -18949,6 +19027,64 @@ function plSlash(k) {
     }
   }
   return [...out.values()];
+}
+// A command a plugin hosted with Hive offers (PLUGIN_BUILTIN_REG cmds), in a box where no running plugin has it right
+// now: {id, c, a, d, line: why and how to get it (one line), acts: [{label, run}]}, else null. slashCommand turns it
+// into an error (the text stays, nothing is posted), updateSlash shows it in the list and under the usage line, and
+// updatePreview shows no preview for it. Order: the server's plugin (turned off for me, not allowed to add commands,
+// stopped, starting), then my own (not allowed, stopped, starting, off or never turned on).
+function plCmdMissing(name, k) {
+  name = String(name || "").toLowerCase();
+  const id = PLUGIN_BUILTIN.find((x) => PLUGIN_BUILTIN_REG[x].cmds && Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG[x].cmds, name));
+  if (!id) return null;
+  const reg = PLUGIN_BUILTIN_REG[id], spec = reg.cmds[name], pn = plName(id);
+  const out = (line, acts = []) => ({ id, c: name, a: spec.a, d: spec.d, line, acts });
+  const from = `/${name} comes from the ${pn} plugin`;
+  const where = k === "thread" ? T.s : cur();
+  const inSrv = !!where && !where.dm && !!where.g && where.g.secured && !where.g.deleted && reg.scopes.includes("server");
+  const admin = inSrv && iCan(where, P.MANAGE_PLUGINS);
+  const e = inSrv ? splEntry(where, id) : null;
+  if (e) {
+    const key = splKey(where.id, id), r = PL.run.get(key);
+    if (splMine(where.id, id).off) return out(`${from}: you turned it off for this server`, [{ label: "Turn on", run: () => splSetMine(where.id, id, { off: false }) }]);
+    if (!e.perms.includes("ui:command")) return admin
+      ? out(`${from}: it's on here, but not allowed to add slash commands yet`, [{ label: "Allow", run: () => splAllow(where, id, ["ui:command"]) }])
+      : out(`${from}: it's on here, but an admin needs to allow "Add slash commands" for it (Server settings → Plugins)`, [{ label: "Details", run: () => splDialog(where) }]);
+    if (PL.stopped.has(key)) return out(`${pn} was stopped: ${PL.stopped.get(key)}`, [{ label: "Start again", run: () => { PL.stopped.delete(key); splSync(); } }]);
+    if (!r || !r.commands.size) return out(`${pn} is still starting: try again in a moment`);
+  }
+  const rec = reg.scopes.includes("user") ? plReg().list[id] : null;
+  if (rec && rec.on) {
+    const b = PL.built.get(id), man = b && b.man;
+    if (man && man.permissions.includes("ui:command") && !rec.granted.includes("ui:command"))
+      return out(`${from}: you haven't allowed it to add slash commands yet`, [{ label: "Allow", run: () => plGrant(id, ["ui:command"]) }]);
+    if (PL.stopped.has(id)) return out(`${pn} was stopped: ${PL.stopped.get(id)}`, [{ label: "Start again", run: () => { PL.stopped.delete(id); plStart(id); } }]);
+    if (!e) return out(`${pn} is still starting: try again in a moment`);
+  }
+  if (e) return null; // (both: the server's is starting, said above)
+  // (turned on from here: the point is the command, so an older permission set gets it too; a first install shows the review)
+  const turnOn = { label: "Turn on", run: async () => {
+    const had = !!plReg().list[id];
+    await plSetOn(id, true);
+    const r2 = plReg().list[id];
+    if (had && r2 && r2.on && !r2.granted.includes("ui:command")) plGrant(id, ["ui:command"]);
+  } };
+  if (admin) return out(`${from}: turn it on for yourself (Settings → Plugins) or for everyone here (Server settings → Plugins)`,
+    [turnOn, { label: "For everyone", run: () => openServerSettings(where, "plugins") }]);
+  if (inSrv) return out(`${from}: turn it on in Settings → Plugins, or ask an admin to turn it on for this server`, [turnOn]);
+  return out(`${from}: turn it on in Settings → Plugins`, [turnOn]);
+}
+// the plugins' commands changed (registered, removed, a plugin started or stopped): the open list and preview follow
+function plSlashChanged() {
+  clearTimeout(PL.slashT);
+  PL.slashT = setTimeout(() => {
+    for (const k of ["main", "thread"]) {
+      const ta = $(CMP[k].ta);
+      if (!ta || !/^\s*\//.test(ta.value)) continue;
+      if (document.activeElement === ta) updateSlash(k);
+      updatePreview(k);
+    }
+  }, 30);
 }
 // the person sent /name args: the plugin gets them and a token for its one answer
 function plRunCommand(r, name, k, arg) {
@@ -19472,6 +19608,47 @@ function splSetMine(sid, id, patch) {
   splSavePrefs();
   splSync();
 }
+// permissions a newer version of a plugin hosted with Hive added (PLUGIN_BUILTIN_REG since) that server s doesn't
+// give it yet (Dice 1.1.0's "Add slash commands" in a server that turned Dice on before)
+function splNewPerms(s, id) {
+  const e = splEntry(s, id), b = PL.built.get(id), since = Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id) && PLUGIN_BUILTIN_REG[id].since;
+  if (!e || !since || !b || !b.man) return [];
+  return b.man.permissions.filter((p) => Object.prototype.hasOwnProperty.call(since, p) && !e.perms.includes(p));
+}
+// an admin's one click: the server's grant plus these (a signed settings event like Save in Server settings → Plugins)
+async function splAllow(s, id, perms) {
+  const e = splEntry(s, id);
+  if (!e || !iCan(s, P.MANAGE_PLUGINS)) { toast("You need Manage plugins to change this"); return false; }
+  let ok = true;
+  try {
+    await sendGov(s, { k: "server-plugin", id, on: true, perms: [...new Set([...e.perms, ...perms])] });
+    splMarkSeen(s);
+    splSetAsked(s, id, perms);
+    toast(`${plName(id)} may now ${perms.map((p) => plPermText(id, p)).join(", ")} in ${s.name}`);
+  } catch (err) { ok = false; toast("Not saved: " + (err.refusal || err.message || err), { ms: 5000 }); }
+  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
+  return ok;
+}
+// admins (Manage plugins), once per server, plugin and permission on this device: "Dice now offers slash commands:
+// allow?", instead of the new feature silently missing. mine.asked: what was asked (Save in Server settings marks all).
+function splAskNew(s) {
+  if (!iCan(s, P.MANAGE_PLUGINS)) return;
+  for (const e of splList(s)) {
+    if (!plServerable(e.id)) continue;
+    const mine = splMine(s.id, e.id), asked = Array.isArray(mine.asked) ? mine.asked : [];
+    const neu = splNewPerms(s, e.id).filter((p) => !asked.includes(p));
+    if (!neu.length) continue;
+    splSetAsked(s, e.id, neu);
+    const b = PL.built.get(e.id);
+    return void setTimeout(() => toast(`${plName(e.id)} ${b.man.version} can now ${neu.map((p) => plPermText(e.id, p)).join(", ")}. Allow it for everyone in ${s.name}?`,
+      { action: "Allow", ms: 15000, run: () => splAllow(s, e.id, neu) }), 1200);
+  }
+}
+function splSetAsked(s, id, perms) {
+  const m = splMine(s.id, id, true);
+  m.asked = [...new Set([...(Array.isArray(m.asked) ? m.asked : []), ...perms])];
+  splSavePrefs();
+}
 // what it may do in server s: the server's grant ∩ what it asks for ∩ (careful ones) what I allowed
 function splPerms(s, id, man) {
   const e = splEntry(s, id);
@@ -19523,6 +19700,7 @@ function splSync() {
       rec: { id: e.id, src: "builtin", granted: w.perms, salt: splMine(here.id, e.id, true).salt, sendOk: false, on: true } });
   }
   splNotice(here);
+  splAskNew(here);
 }
 // the first time I open a server with plugins (and whenever the list or their permissions change): a notice
 const splSig = (list) => list.map((e) => e.id + "=" + e.perms.join(",")).join(";");
@@ -19584,15 +19762,25 @@ function srvPlugins(s, el) {
       if ((!cur0 && !want) || (cur0 && cur0.on === want && (!want || (cur0.perms.length === perms.length && perms.every((p) => cur0.perms.includes(p)))))) return "No change";
       await sendGov(s, { k: "server-plugin", id, on: want, perms });
       splMarkSeen(s);
+      if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // decided here: no "allow?" notice later
       setTimeout(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); }, 50);
       return want ? (cur0 && cur0.on ? "Saved" : "Turned on") : "Turned off";
     }, { busy: "Saving…", fail: "Not saved" });
     const state = e ? `${on ? "On" : "Off"} for this server · ${on ? "turned on" : "turned off"} by ${e.by ? nameOf(s, e.by) : "someone"} · ${fmtDate(on ? e.since || e.at : e.at)}` : "Off for this server";
+    // a newer version asks for more than this server gives it (Dice 1.1.0: slash commands): say so, with one click
+    const neu = on ? splNewPerms(s, id) : [];
+    let newBox = null;
+    if (neu.length) {
+      const allow = mkEl("button", { type: "button", class: "primary", text: "Allow", "data-fb": fid + "-new", hidden: !may });
+      allow.onclick = () => withFeedback(allow, async () => { if (!(await splAllow(s, id, neu))) throw new Error("Not saved"); return "Allowed"; }, { busy: "Saving…", fail: "Not saved" });
+      newBox = mkEl("div", { class: "spl-new" }, mkEl("p", { class: "pl-warn", text: `New in ${man.name} ${man.version}: it can ${neu.map((p) => plPermText(id, p)).join(", ")}. Not allowed here yet${may ? "" : " (someone with Manage plugins can allow it)"}.` }), may && allow);
+    }
     el.append(srvCard(null,
       mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { ico: "puzzle", text: man.name }), mkEl("span", { class: "us-pill", text: "v" + man.version }), on && mkEl("span", { class: "us-pill ok", text: "On" })),
         mkEl("label", { class: "spl-on", for: onBox.id }, onBox, mkEl("span", { text: "On for everyone here" }))),
       man.description && mkEl("p", { class: "muted", text: man.description }),
       mkEl("p", { class: "muted small", text: state }),
+      newBox,
       mkEl("p", { class: "muted small pl-fp-line", title: b.hash, text: `Comes with Hive (plugins/${id}/) · fingerprint ${plFp(b.hash)}…` }),
       mkEl("h4", { class: "spl-h4", text: "What it may do here" }), list,
       may && mkEl("div", { class: "row end" }, save)));
@@ -19638,11 +19826,13 @@ function splMemberCard(s, e, redraw) {
     } else list.append(mkEl("div", { class: "pl-perm spl-perm" }, mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: d.label }), mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
   }
   if (!perms.length) list.append(usP("The server lets it do nothing."));
+  const neu = known ? splNewPerms(s, id) : []; // (a newer version's permission the server hasn't given yet)
   return mkEl("div", { class: "us-card pl-card spl-card" },
     mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("b", { text: plName(id) }), ...pills), sw),
     man && man.description && usP(man.description),
     usP(`Turned on for ${s.name} by ${e.by ? nameOf(s, e.by) : "someone"}${e.since ? " · " + fmtDate(e.since) : ""} · comes with Hive, nothing to install`),
     perms.length > 0 && usP("What it may do here:"), list,
+    neu.length > 0 && mkEl("p", { class: "pl-warn", text: `Version ${man.version} can also ${neu.map((p) => plPermText(id, p)).join(", ")}, but this server doesn't allow that yet. ${iCan(s, P.MANAGE_PLUGINS) ? "You can allow it in Server settings → Plugins." : "An admin can allow it in Server settings → Plugins."}` }),
     b && b.hash && mkEl("p", { class: "us-desc pl-fp-line", title: b.hash, text: "Fingerprint " + plFp(b.hash) + "…" }));
 }
 // Server menu → Plugins in this server

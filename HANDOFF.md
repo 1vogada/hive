@@ -552,6 +552,32 @@ README (feature list), PLUGINS.md ("Commands", "Dice messages", tests).
   this one (sees the text), screen readers (only the ARIA attributes checked), Firefox/Safari, the system's
   prefers-reduced-motion media query (Hive's own class tested), touch.
 
+### 9 Nov, work PC: "/roll does nothing" (branch `rollhint`, from main a708c69, not merged, not pushed)
+
+Ivo typed `/roll` on the live site: no command list, the formatting preview showed "/roll". Cause: `/roll` only exists
+while Dice runs **with `ui:command`**, and nothing said why it was missing. Three silent cases, all reproduced in demo:
+Dice not on at all (Ivo's case most likely: the MCP's `hive_list_servers` shows no plugins in Imkershop REBORN!!!, so
+not a server plugin there), a server that turned Dice on before 1.1.0 (grant without `ui:command`), a user plugin
+installed before 1.1.0 (the code updates itself from Pages, but the new permission waited, unasked, in Settings).
+Typing `/` or `/ro` and lazy loading were fine (the server plugin starts with its server open).
+- `PLUGIN_BUILTIN_REG` got `cmds` (roll) and `since` (`ui:command`: "1.1.0"). `plCmdMissing` (plugin commands section):
+  why `/roll` isn't here + fix buttons; `slashMissing` / `slashMissingAll` / `slashStarts` (slash section);
+  `slashCommand` → `{err, miss}` (text stays, the notice has the button); `slashCmds` lists it greyed with the note,
+  `slashMiss` for `/roll 2d6`; `updatePreview` shows nothing for commands and `/ro` being typed. `plSlashChanged`
+  (from register/unregister, plLaunch, plStop) refreshes an open list, so commands appear the moment a plugin boots.
+- Updates: `plAskNew` (user plugin, once, `rec.asked`, Allow → `plGrant`), `splAskNew` / `splNewPerms` / `splAllow` /
+  `splSetAsked` (admins, once per device; Save marks all asked), a "New in Dice 1.1.0 … Allow" box on the card in
+  Server settings → Plugins, a line on the member's card. CSS: "slash commands: argument hints" block.
+- Demo-tested (port 8788, alice owner + bob): all three cases + everything right; hint text and buttons for each
+  (Turn on → install review → `/ro` lists it; Allow as user; Allow as admin from the hint, from the toast and from
+  Server settings; bob: "an admin needs to allow", then the list updates live when alice allows; "turned off for this
+  server" → Turn on); sending `/roll` without Dice keeps the text, posts nothing, notice with button; preview hidden
+  for `/`, `/ro`, `/roll`, `/roll 2d6`, `/poll`, shown for normal text and `/foo`; bob's `/roll 2d6` posts; phone
+  width 375 (popup fits). `mcp/test.mjs --offline` 231 passed; attack suite 274 passed; `check-sandbox.mjs` ok.
+- Not tested: the thread panel box (same code), DMs (user plugin path only), a real Supabase, Firefox/Safari.
+- **What Ivo/admins do**: nothing to set up. Typing `/roll` now says how to get it; admins of servers that had Dice
+  before 1.1.0 get one "Allow?" notice.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
