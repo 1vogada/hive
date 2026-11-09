@@ -40,7 +40,7 @@ junk arguments that make each function raise; `PGRST202` would mean missing). No
 | 10 | `setup-friends.sql` | `hive_directory`, `hive_dir_publish/unpublish/lookup` | applied (`hive_dir_lookup` → "signed out") |
 | 11 | `setup-block.sql` | `hive_server_set_tokens` | applied |
 | 12 | `setup-clear.sql` | `hive_channel_clear` | applied |
-| 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | **unknown, Ivo to confirm.** It adds no callable function. Check in the SQL editor: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` = applied |
+| 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | applied (Ivo ran it on 9 Nov). To re-check: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` |
 
 Each file's header says whether it is safe to run again. What breaks without each one: README → Setup.
 
@@ -286,6 +286,68 @@ The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring ap
   `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
   Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
 
+### 9 Nov: member list tabs (merged from `memtabs`)
+
+Ivo: two tabs on the member list, "people who can see the channel" and "everyone else".
+- `#memTabs` (index.html, role=tablist) above `#memberList`: **In #channel** / **Others**, each with a count. Who's in which:
+  `canSee(s, s.current, uid)` (VIEW_CHANNEL with the channel's overrides, minimum role, owner / Administrators always),
+  so it matches the sidebar's hiding. Each tab keeps the usual groups (hoisted roles, Online, Offline), rows, crown,
+  right-click menu and profile click. An empty Others says "Everyone here can see #x" (the tabs always show in a
+  server channel, so they don't jump in and out between channels). Not in DMs / group DMs (no channel tabs); a thread
+  follows its channel. Legacy unowned servers: everyone sees everything, so Others is always empty there.
+- Code: `memTab`, `memTabChan`, `memTabSet`, `memTabsDraw` (after renderMembers); `memberGroups(s, keep)` got an
+  optional filter (an online member filtered out isn't listed as offline); `renderMembers` draws the tabs;
+  `openChannel` now calls `renderMembers` (it didn't before, the tabs name the channel). Live updates come from
+  `govChanged` → renderMembers (overrides, roles, minimum role). CSS: "member list tabs" in style.css (theme vars,
+  forced-colors). ← → / Home / End switch and move focus; redraws (presence) keep the focus on the tab.
+- localStorage `hive-memtab` ("in" | "out"): a device UI pref, the same in every server, not in RESET_WIPE.
+- Demo-tested (alice/bob, port 8783): private channel via an @everyone View deny (bob → Others), a member allow
+  override for bob (moves to In, Others shows the empty text) and back, #general (Others 0), offline grouping inside
+  a tab, right-click menu from the Others tab, keyboard, dark / high contrast, Emoji icon look, 375 px drawer.
+  `mcp/test.mjs --offline` 213 passed. Not tested: roles with hoisting inside the tabs, minimum role, a channel rename
+  while open (the tab label updates on the next member redraw), group DMs by eye, Safari/Firefox.
+
+### 9 Nov: server plugins (branch `srvplugins`, from main c7715fd, not merged, not pushed)
+
+Ivo: "can the plugins be moved to servers? and also have them isolated? like we can have both" (PiP fits the user
+better); then "the user should download the least, ideally plugins run on the server / Pages". Details in
+[PLUGINS.md](PLUGINS.md) ("User plugins and server plugins"); code in app.js's "plugins" section, new part "server plugins".
+
+- **Two scopes.** User plugins as before. Server plugins: `{k:"server-plugin", id, on, perms}` in the signed settings
+  log (`splWhy` / `splApply` / `splDesc`, `g.plugins` in govDefaults), permission `P.MANAGE_PLUGINS = 1 << 19`,
+  `P_ALL = (1 << 20) - 1` (also in the MCP). Owned servers only, never DMs; events with `code` refused (custom
+  uploaded server plugins are the documented next step, not built). Only plugins hosted with Hive:
+  `PLUGIN_BUILTIN_REG` (`scopes`), Dice is "user" + "server", PiP "user".
+- **Lazy, from Pages.** Built-ins and the sandbox page are fetched only when needed (a user plugin that's on,
+  Settings → Plugins, a server that uses one), `cache: "no-cache"`. Nothing fetched for a person who uses none.
+- **Isolation.** Instances keyed `s:<sid>:<id>` (user: the id). `splSync` (from `pluginsView`, i.e. every render
+  hook) starts the open server's plugins and stops all others; `plPermsOf` / `plRpc` / `plCurrent(r)` /
+  `plOnline(r)` / `pluginMsgLive` / the menus all check the scope live. Storage `hive-plugin-sdata-<sid>:<id>`,
+  member choices `hive-plugin-srv` (both in RESET_WIPE; `pluginsServerLeft` from `leaveServer` wipes them).
+- **Member side.** Notice once per change ("This server uses a plugin: … Details"; not for the admin's own change),
+  Server menu → "Plugins in this server…" (`splDialog`), Settings → Plugins split into "Your plugins" / "Server
+  plugins" (`usServerPlugins`, `splMemberCard`). Careful permissions (risk 2) need the member's own tick;
+  server plugins always ask before sending (no sendOk).
+- **Admin side.** Server settings → Plugins (`srvPlugins`): on switch, permission ticks, Save (`withFeedback` +
+  `sendGov`), who turned it on, "Changes" (audit entries, with View audit log). Role editor: "Manage plugins".
+- MCP: replays `server-plugin` (same checks) and `hive_list_servers` shows `plugins: [{id, permissions}]` for
+  servers that have some (read-only, never runs them). No new MCP tests: `node mcp/test.mjs --offline` 213/213.
+- Changed existing functions (one line each): P, P_ALL, PERM_INFO, GOV_KINDS, govDefaults, authorize, applyGov,
+  describeMeta, SRV_TABS, serverMenuAt, leaveServer, RESET_WIPE; in the plugins section: plStart/plStop (keys),
+  plFrame, plRpc, plRate, plCurrent, plOnline, plPresence, plViewNow, pluginMsgLive, the RPC methods that read the
+  channel, storage (`r.dataKey`), plChrome, the toolbar/composer/message menus, usPlugins, plCard, plSetOn,
+  pluginsInit (lazy). style.css: switches in `.spl-dlg` / `.srv-card`, a "server plugins" block.
+- Tests: attack suite 231 passed, 0 failed (98 new server plugin checks, `plugins/tests/probe.js`);
+  `check-sandbox.mjs` ok (runtime untouched). Demo (port 8782): alice turns Dice on for Alpha only; bob sees it
+  in Alpha (composer roll works), not in Beta, turns it off/on for himself, can't change it (refused "missing
+  Manage plugins", tab read-only); PiP companion as bob's user plugin keeps running across servers; reload;
+  late joiner carol gets the notice and the plugin; phone width (settings, server settings, dialog); Hive icons
+  and Emoji icons; role editor lists Manage plugins.
+- **Not tested:** a DM in the isolation test (the tab had none; same check as another server), a real Document
+  PiP window from a server plugin (no server plugin uses ui:pip yet), real Supabase, two devices of one account
+  (choices are per device, not synced), Firefox/Safari, an older Hive next to this one (it applies the event
+  under Manage server and ignores it).
+
 ### 9 Nov, work PC: Claude bot (branch `claudebot`, not merged, not pushed)
 
 Claude answers in Hive through Ivo's subscription via the Claude Code CLI, chat only. README "Claude bot" has the
@@ -315,8 +377,8 @@ user side; the facts for the next session:
   limits, skip "none", stop on Ivo's word). Not a lock: the session keeps its tools.
 - Not supported: DMs (MCP has no DM tools), typing indicator (MCP sends no broadcasts).
 - Tests: `node tools/claude-bot.test.mjs` (offline, fake Hive layer + fake CLI script; triggers, modes, limits,
-  prompt quoting, splitting, flags/env, unsafe-output refusal, loops, kill switch, `--init` in a temp HOME);
-  `node mcp/test.mjs --offline` still passes.
+  prompt quoting, splitting, flags/env, unsafe-output refusal, loops, kill switch, `--init` in a temp HOME): 118/118;
+  `node mcp/test.mjs --offline` 213/213 after merging main (memtabs, srvplugins).
 
 ## 4. Branches
 

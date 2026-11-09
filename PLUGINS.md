@@ -2,15 +2,21 @@
 
 Plugins add features to Hive without changing Hive itself. Each plugin is a small JavaScript file that
 runs in its own sandbox and talks to Hive through a narrow, versioned message API. It only gets what
-the person allowed it to have.
+it was allowed to have.
 
-- Settings → **Plugins**: the list, on/off, permissions, remove, developer mode.
-- Built in (in `plugins/`, part of Hive, sandboxed all the same):
-  - **PiP companion** (`plugins/pip-companion/`): the open channel, live, in a small window that stays
-    on top of other apps, with a reply box.
-  - **Dice and word count** (`plugins/dice/`): an example of the menu extension points.
-- From a link or a file: only with **developer mode** on ("Allow plugins from outside Hive", off by default,
-  turning it on asks "I understand the risks").
+There are two kinds (see "User plugins and server plugins"):
+
+- **Your plugins** (user plugins): your own choice, on this device. Settings → **Plugins** → "Your plugins":
+  the list, on/off, permissions, remove, developer mode.
+- **Server plugins**: a server's admins turn them on for everyone in that server (Server settings →
+  **Plugins**). Every member's Hive runs them while that server is open. Members install nothing; each can
+  turn one off for themselves (Server menu → "Plugins in this server…", or Settings → Plugins → "Server plugins").
+- Hosted with Hive (in `plugins/`, served by GitHub Pages with the app, part of Hive, sandboxed all the same):
+  - **PiP companion** (`plugins/pip-companion/`, user plugin): the open channel, live, in a small window that
+    stays on top of other apps, with a reply box.
+  - **Dice and word count** (`plugins/dice/`, user or server plugin): an example of the menu extension points.
+- From a link or a file (user plugins only): only with **developer mode** on ("Allow plugins from outside
+  Hive", off by default, turning it on asks "I understand the risks").
 
 Code: the "plugins" section of `app.js` (search for `---------- plugins ----------`), with one-line hooks
 marked `// (plugins)`; the sandbox page `plugins/sandbox.html`; styles at the end of `style.css`.
@@ -39,6 +45,90 @@ marked `// (plugins)`; the sandbox page `plugins/sandbox.html`; styles at the en
 - Everything stays on this device (`localStorage["hive-plugins"]`, `hive-plugin-data-<id>`); nothing syncs
   with the account. A Hive reset wipes both (`RESET_WIPE.plugins`).
 
+## User plugins and server plugins
+
+| | Your plugins (user) | Server plugins |
+|---|---|---|
+| Who turns it on | you, in Settings → Plugins | someone with **Manage plugins** in that server |
+| Where it runs | your Hive, everywhere you are, as far as its permissions go | every member's Hive, only while that server is the open one |
+| What it sees | what you allowed (the open channel or DM, or every new message) | only that server: its channels, messages, presence. Never other servers, DMs, Home or the account |
+| Permissions | what you tick | what the server allows **and**, for "careful" ones, what you allow yourself |
+| Code | hosted with Hive, or from a link / file (developer mode) | hosted with Hive only (for now) |
+| Storage | `hive-plugin-data-<id>` | `hive-plugin-sdata-<server id>:<id>`, wiped when you leave the server |
+| Turn it off | its switch | the server's admins for everyone; you for yourself |
+
+### Server plugins: how they work
+
+- **The setting travels with the server, encrypted and signed.** Turning one on or off, or changing what it
+  may do, posts `{k: "server-plugin", id, on: true|false, perms: ["ui:composer", ...]}` in the server's settings
+  log (the meta room, sealed with the server key like every setting). Every member's app replays the log in
+  row order and ends up with the same list. Who may: **Manage plugins** (`P.MANAGE_PLUGINS`, permission bit 19,
+  in the role editor; the owner and Administrators have it). Only in servers with an owner (all new servers are
+  protected), never in DMs or group DMs. An unsigned, forged, tampered or unauthorized event is ignored by every
+  app and shows in the audit log as ignored. The audit log and Server settings → Plugins → "Changes" say who
+  turned what on, with which permissions.
+- **Which code.** Only plugins hosted with Hive, named by id. The event carries no code, so a member's Hive
+  always runs the code that came with its own copy of Hive, from Hive's own site. An event with a `code` field
+  is refused (see "Next step: custom server plugins").
+- **Nothing to install.** Members never download, upload or approve anything: an admin turning a plugin on is
+  all it takes. The first time you open a server that uses plugins (and when the list or the permissions
+  change) a notice says "This server uses a plugin: …" with **Details** (the "Plugins in this server" list:
+  who turned it on, what it may do, its fingerprint, your switch). The code is fetched from Hive's site the
+  first time a server that uses it is opened, then from the browser's cache (revalidated with the site, so a
+  Hive update shows at once). The service worker caches nothing, for the app or for plugins.
+- **Careful permissions need your own OK.** "Read new messages everywhere" (here: everywhere in this server) and
+  "Send messages as you" are off for you until you tick them in "Plugins in this server"; a server plugin that
+  sends still asks you before every message (there is no "don't ask" for server plugins).
+- **You can turn any server plugin off for yourself.** It stops at once and stays off for you in that server.
+
+### Isolation (enforced in app.js, tested in `plugins/tests/run.js`)
+
+- **One instance per server.** A server plugin runs as its own set of sandbox frames for one server, keyed
+  `s:<server id>:<plugin id>` (a user plugin is keyed by its id; ids can't contain ":"), so a user plugin and a
+  server plugin with the same id, or the same plugin in two servers, never share frames, MessagePorts, storage,
+  salts, menu entries, rate limits or "stopped" state.
+- **Only while its server is open.** `splSync` runs from the render hooks: switching to another server, Home or a
+  DM stops the instance (its windows close); coming back starts a fresh one. On top of that every check is live:
+  `plPermsOf` gives a server plugin no permission at all unless its server is the open one and it is still on (for
+  the server and for you), and `plRpc` refuses every call from it otherwise. So a revoke, a "turn off for me" or a
+  server switch counts from that instant, before the instance is even stopped.
+- **Only its server's data.** `plCurrent(r)` returns null outside its server; `message` events from any other
+  server or DM are never sent to it; `presence` is its server's; message menu entries only show on its server's
+  messages; message box entries only while in its server.
+- **Its own storage**, `hive-plugin-sdata-<server id>:<id>`, 256 KB, deleted when you leave the server (or are
+  kicked, or it's deleted) and on a Hive reset (`RESET_WIPE.plugins`). Your choices (on/off, careful OKs, its salt)
+  are in `hive-plugin-srv`, per server, deleted the same way.
+- **Salted ids per plugin and server** (a random salt per server and plugin on this device): the same channel or
+  person has different ids for the user and server instance, and in every server.
+- Windows are titled "Server plugin · name"; menu entries say "(server)".
+
+### Next step: custom server plugins (not built)
+
+An admin's own plugin for a server would be: the code uploaded as an encrypted attachment in the server (like a
+file), the event carrying `code: {sha256, file ref}`, every member's Hive downloading it, checking the hash and
+showing "a server plugin by <admin>" with its permissions for a one-time approval per server and per code hash
+(a new hash asks again), then running it in exactly the same per-server sandbox. Today's Hive refuses events with
+`code`, so an older Hive never runs code it can't check.
+
+### Why plugins don't run "on the server"
+
+Hive has no backend of its own: GitHub Pages serves static files and Supabase stores encrypted rows. A plugin
+that ran server-side would need the server key to read anything, which would break the end-to-end encryption.
+So plugins run in each member's browser, from code that Pages serves with the app. For something that has to
+run all the time (a bot, a reminder service), the way is a member with its own identity, like the MCP server
+(`mcp/hive-mcp.mjs`): it joins with an invite, holds the key like any member, and can only do what its roles allow.
+
+### Adding a plugin hosted with Hive
+
+1. A folder `plugins/<id>/` with `manifest.json` (see "Writing a plugin"; `id` = the folder name) and its entry script.
+2. An entry in `PLUGIN_BUILTIN_REG` in app.js: `"<id>": { scopes: ["user"], ["server"] or both, name: "Its name" }`
+   (the name is for the audit log before the manifest has loaded).
+3. Deploy. A user plugin shows under Settings → Plugins → "Built into Hive"; a server plugin under every
+   server's Server settings → Plugins. Nothing else to change: no CSP change (it's this site), no install step.
+4. Changing its code later changes its fingerprint; user plugins and server plugins both pick it up on the next
+   load. A user plugin's new permissions still wait for the person's OK; a server plugin's new permissions need an
+   admin to tick them (until then it gets the ones already allowed that it still asks for).
+
 ## The PiP companion
 
 Opens from the 🧩 button in the channel header → "PiP companion: floating window".
@@ -62,7 +152,7 @@ Opens from the 🧩 button in the channel header → "PiP companion: floating wi
 | Permission | What the plugin gets | Risk |
 |---|---|---|
 | `messages:read:current` | Messages, names and times of the channel or DM you have open, while it is open: `messages.list`, `channel.current`, the `channel`, `messages` and `message` events | reads |
-| `messages:read:all` | Every new message in every server and DM, as it arrives (`message` events, no history) | careful |
+| `messages:read:all` | Every new message in every server and DM, as it arrives (`message` events, no history). A server plugin: only its server's | careful |
 | `messages:send` | `messages.send`: text in the open channel, as you, after a confirmation (unless turned off) | careful |
 | `presence:read` | Names of the people online in the open server: `presence.online`, the `presence` event | reads |
 | `ui:message` | Entries in the message menu; picking one gives the plugin that message | reads (what you pick) |
@@ -70,7 +160,7 @@ Opens from the 🧩 button in the channel header → "PiP companion: floating wi
 | `ui:panel` | A floating panel inside Hive | none |
 | `ui:pip` | An always-on-top picture-in-picture window (a panel where the browser has none) | none |
 | `notifications` | Notices with its name on them; system notifications while Hive is in the background and allowed to notify | none |
-| `storage` | Its own key/value storage on this device, 256 KB | none |
+| `storage` | Its own key/value storage on this device, 256 KB (a server plugin: per server) | none |
 
 What no plugin ever gets, whatever it is allowed: server secrets and invite links, server keys, write or
 manage tokens, the identity's private keys, the account's session token or vault key, database ids of
@@ -142,7 +232,7 @@ plugin's own frame is the plugin's problem, but it's good manners.
 |---|---|
 | `hive.api` | `1` |
 | `hive.surface` | `"background"`, `"panel"` or `"pip"` |
-| `hive.plugin` | `{id, name, version}` |
+| `hive.plugin` | `{id, name, version, scope}` (`scope`: `"user"` or `"server"`) |
 | `hive.permissions`, `hive.has(p)` | what the person allowed (may be less than asked) |
 | `hive.theme` | Hive's colours; also CSS variables `--hive-bg`, `--hive-panel`, `--hive-text`, `--hive-muted`, `--hive-line`, `--hive-accent`, `--hive-on-accent`, `--hive-hover`, `--hive-ok`, `--hive-bad`, `--hive-link`, `--hive-code` |
 | `hive.on(event, fn)`, `hive.off(event, fn)` | events, below |
@@ -273,3 +363,14 @@ plugin with no permissions can do nothing but draw in its own frame.
   composer writes without a click; the storage quota; flooding (stopped, page responsive); reloading its
   frame (stopped). 9 Nov 2026, after merging main (AI helper, issue mode, UI icons): 134 passed, 0 failed (Claude desktop's browser pane, Chromium). The network
   log showed no request to the attack hosts.
+- Server plugins (`runServer` in the same file, run by `run()`; needs two servers where you have Manage plugins):
+  the same id (`plugins/tests/probe.js`) as a user plugin and as a server plugin; it runs in server A and not in B;
+  its channel is A's; ids salted differently from the user instance; separate instances, frames, ports, storage and
+  menu entries; a message in B (and a DM, when the tab has one) never reaches it, one in A does; switching to B
+  stops it and the old instance gets no permission or channel; turned on in B too: B's instance doesn't see A's
+  storage; nothing runs on Home; a `server-plugin` event signed by a stranger (no Manage plugins) and one changed
+  after signing are ignored; an event with `code` (a code hash) is refused; careful permissions (send, read all)
+  not given until the member allows them, then a restart with them, and a send still asks (Cancel: nothing sent);
+  turning it off for me stops it at once; the server turning it off removes its permissions at once and stops it;
+  every evil.js attack again as a server plugin; leaving the server wipes its data. 9 Nov 2026: 231 passed,
+  0 failed (98 of them server plugin checks), alice's tab with two protected servers.
