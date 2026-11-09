@@ -22,6 +22,8 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Mute a server or channel (mentions like `@name` still notify)
 - `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, ```` ```code blocks``` ````, clickable links
 - Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
+- File previews: `.txt`, `.log`, `.md`, `.json`, `.csv`/`.tsv` (a small table) and code files show their first lines under the message (Show more), audio files get a player, videos (mp4, webm, mov where the browser plays them) a muted player, PDFs an "Open PDF" button. See "File previews" below
+- AI helper with your own API key (Settings → AI helper): ✨ in the message box or `/ai <what to write>` puts a draft in your message box. See "AI helper" below
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, channel search, channel topics, "new" line, jump to present, away status, sound, light/dark theme
@@ -125,7 +127,8 @@ Settings → Chat box. Everything is in `hive-prefs` → `chat` (synced with you
   not in code, off by default), slash command hints (commands work either way), spellcheck, keep drafts per channel (off:
   the box empties on a switch and saved drafts are deleted), the formatting preview.
 - **Message box:** show/hide 📎, GIF, emoji, poll, 👁 and Send (Send always shows on touch screens); text size; height.
-- **Messages, for you:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds.
+- **Messages, for you:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds
+  (off: uploaded videos are plain files too), file previews.
 - Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
   (also `dmFrom` / `frFrom`) keeps this device's. Unknown keys inside `chat` from a newer Hive are kept.
 
@@ -306,6 +309,43 @@ An app tab of an OLDER version that stays open through a reset doesn't know abou
 In demo mode `hiveReset.demoReset("note")` in the console does the same to the demo database (`hive-demo-reset` holds the count), `hiveReset.demoMissing()` plays a database without `setup-reset.sql`.
 
 Partial resets (only accounts, or only servers) aren't built: the reset record has a `scope` (always `"all"` now), and `resetGroups` in `app.js` is where the app would wipe only part.
+
+## File previews
+
+Every file is decrypted in your browser, as before; nothing new is stored or sent. Files are treated as hostile:
+
+- **Text-like** (`.txt .log .md .json .csv .tsv` and code: `.js .ts .py .c .css .html .sql .svg .sh .yaml` and more, or a
+  `text/*` type): only ever put in the page as text. Code (HTML and SVG included) is shown, never run or rendered. Markdown
+  goes through Hive's own message formatter (no HTML, no pictures; links work like in messages), up to 40 KB, then plain.
+  At most the first 200 KB is decoded; files that look binary get no preview. Folded to 12 lines with Show more.
+- **Lazy:** text files up to 256 KB decrypt when they scroll into view; bigger ones only after "Show a preview".
+  Audio, video and PDF only on a click.
+- **Audio** (mp3, ogg/opus, wav, m4a/aac, flac, webm, if the browser can play it) and **video**: a `blob:` URL whose type
+  comes from Hive's own list, never the sender's type string. Videos start muted. One player at a time.
+- **PDF:** must start with `%PDF-`, then opens in a new tab in the browser's own PDF viewer (`application/pdf` blob).
+- Settings → Chat box: "File previews" off → every file is a download card; "Video embeds" off → no video players.
+- Video links: a link whose file name has a broken `%` escape (like `%E0`) used to throw and blank the whole channel; it
+  now stays a plain link (security audit, 8 Nov).
+
+## AI helper (your own API key)
+
+Settings → AI helper: pick Anthropic (Claude Haiku 5.5 by default, or Sonnet 5.5 / Opus 5.5), OpenAI or OpenRouter,
+paste your own key and pick a model. Then ✨ in the message box (also in threads), or `/ai give me a funny greentext`.
+
+- **The key stays on this device.** It's in localStorage (`hive-ai`; in a guest tab only that tab), not in your settings,
+  so it is never synced to your account, never in a settings export, never sent to Supabase and never logged.
+  "Remove key" and "Clear local data" delete it. Requests go straight from the browser to the provider
+  (`index.html`'s CSP allows exactly `api.anthropic.com`, `api.openai.com` and `openrouter.ai`); Anthropic needs the
+  `anthropic-dangerous-direct-browser-access` header for that. Anyone using the browser profile could read the key.
+- **Never sent by itself:** the answer streams into the message box as a draft (read-only while it writes, ■ stops it;
+  Undo puts back what was there). You edit and send it yourself.
+- **Context only when you ask:** "Include the last N messages here" in the ✨ dialog is unticked every time (N: 10/20/50
+  in settings), and `/ai` never sends any. Ticked, those messages (names and text) leave the encrypted chat and go to the
+  provider; disappearing, view-once and blocked people's messages never do. The channel name only goes along with them.
+- With greentext on (Chat box), the system prompt says `>` lines are greentext.
+- Errors in plain words (bad key, model not found, rate limit, overloaded, no connection, declined). Sonnet/Opus ask for
+  Anthropic's server-side fallback (`server-side-fallback-2026-07-01`); a key without it is retried without.
+- No key: ✨ opens the settings page (on phones it only shows once a key is set). Chat box → "✨ AI button" off hides it.
 
 ## Notifications
 

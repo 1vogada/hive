@@ -323,6 +323,38 @@ app.js (before "Hive resets"), plus one-line hooks marked "(clearing a channel)"
   key, private channel with its own key, phone width. Test handle: `window.hiveClear`.
 - Not tested: real Supabase (the SQL file has never run), an unowned server, guest tabs, an older app next to a new one.
 
+## File previews and AI helper (branch `embedsai`, not merged, not pushed)
+
+From #improvements (#609 file embedding, #613 AI with your own key). README "File previews" and "AI helper" have the
+behaviour; the code is the "file previews" and "AI helper" sections of app.js (before "Hive resets"). No SQL, no new
+synced data.
+
+- **File previews:** `renderFiles` → `filePreview` (else `fileCard`, the old download card). `fpKind` picks text / md /
+  json / csv / code / audio / video / pdf from the name or type; blob types only from `FP_AUDIO*` / `FP_VIDEO` /
+  `application/pdf` (`fpUrl`), text only via textContent or `fillText`. Lazy: `fpWatch` (IntersectionObserver) for text
+  ≤ `FP_AUTO`, else a button. `fpDone` / `fpOpen` keep results and Show more over redraws; audio reuses `videoEls`.
+  Prefs: `prefs.chat.files` (new), `prefs.chat.embeds` now also covers uploaded videos; uploaded videos start muted
+  (`videoBox` opt). Test handle `window.hiveFp`.
+- **Audit fix:** `linkVideo` no longer throws on a malformed `%` escape (it blanked the channel); `renderEmbeds` is
+  wrapped in try/catch. It was the only `decodeURIComponent` on message content; every `new URL()` there was already guarded.
+- **AI helper:** Settings tab `ai` (`usAi`), store key `hive-ai` (device only, NOT in RESET_WIPE: a Hive reset keeps
+  it; "Clear local data" removes it). `aiGenerate` streams (Anthropic SSE `content_block_delta` / OpenAI-style
+  `choices[].delta`), `aiRun` writes into the box (read-only meanwhile, Stop, Undo, aborts on a channel switch: that path is untested),
+  `aiDialog` (context tick box), `/ai` in SLASH, `prefs.chat.bAi`, `wireAi` from `wireChatbox`. CSP connect-src gained
+  `https://api.anthropic.com https://api.openai.com https://openrouter.ai`. Test handle `window.hiveAi`.
+- Changed existing functions: renderFiles, renderEmbeds, linkVideo, videoBox, videoFile, renderMsgExtras, voiceToggle,
+  CHAT_DEF, applyChat, wireChatbox, usChatbox, US_TABS, SLASH; index.html (CSP only); style.css (appended).
+- Demo-tested (alice, port 8778): txt/md/json/csv/js/svg/html/binary/300 KB log/zip previews (no `<script>`/`<img>`
+  made from file content, md `![x](url)` stays a link), Show more over redraws, PDF open + fake-PDF refused, wav player
+  (play stubbed and muted; seek kept over a redraw), video by extension (unsupported .mov → card), both toggles,
+  `%E0.mp4` link, phone width. AI with a mocked fetch only (no real key, no real call): streaming into the box, headers
+  and body (`anthropic-version: 2026-10-21`, browser-access header, effort low, no temperature), never auto-sent, Undo,
+  Stop, context only when ticked, greentext line, `/ai`, Sonnet fallback header + retry without it, OpenAI provider,
+  401/404/400/429/500/529, network error, mid-stream error, refusal, key not in prefs / sync snapshot, Remove key.
+- Not tested: a real API call with a real key (the browser-access header / CORS against the live API), OpenRouter,
+  real audio/video playback with sound, another person (bob) previewing (same `fileBytes` path as images), real
+  Supabase, Safari/Firefox PDF viewers, touch.
+
 ## Unfinished work (pushed as branches, not merged)
 
 | Branch | What | State |
