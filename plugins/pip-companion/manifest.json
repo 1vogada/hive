@@ -1,0 +1,10 @@
+{
+  "id": "pip-companion",
+  "name": "PiP companion",
+  "version": "1.0.0",
+  "api": 1,
+  "description": "The channel you have open, live, in a small window that stays on top of your other apps, with a box to reply.",
+  "author": "Hive",
+  "permissions": ["messages:read:current", "messages:send", "ui:pip"],
+  "entry": "plugin.js"
+}

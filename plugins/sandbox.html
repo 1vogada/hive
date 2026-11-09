@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- The page every Hive plugin runs in (see PLUGINS.md). Hive fetches it once and loads it as the srcdoc of an iframe with
+     sandbox="allow-scripts" and NOT allow-same-origin, so it has an opaque origin: no access to
+     Hive's page, storage, cookies or keys. This policy also takes the network away: nothing can be
+     fetched, posted, loaded or framed. Scripts: only the runtime below (allowed by its hash, see
+     plugins/tests/check-sandbox.mjs) and the plugin's own code, which the runtime turns into a blob: URL. Hive sets the same policy again on the iframe (csp=). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-liaFRyhHjkgbo4t4xTSbunlQU0M9BVk/TytxnxOZuAY=' 'sha256-t+GtMz5dMULOm0GHwqJxJayT009zszNovIczWxnfDug=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="x-dns-prefetch-control" content="off">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hive plugin</title>
+<script>
+// Hive plugin runtime: runs inside this page (an opaque-origin iframe), before the plugin's code.
+// It waits for Hive's one "init" message, which brings a MessagePort, then gives the plugin
+// `window.hive`: a thin wrapper around that port. Everything the plugin can do goes through
+// Hive's checks on the other end (permissions, schemas, rate limits); this script is only
+// convenience, and the plugin could replace it without gaining anything. See PLUGINS.md.
+(() => {
+  "use strict";
+
+  // Best effort, not a wall (PLUGINS.md, "What the sandbox can't stop"): the frame's Content
+  // Security Policy blocks fetch, XHR, WebSocket, images, forms and navigation away, but no browser
+  // lets a page policy block WebRTC. Take the constructors away before any plugin code runs.
+  for (const k of ["RTCPeerConnection", "webkitRTCPeerConnection", "RTCDataChannel", "RTCIceCandidate", "RTCSessionDescription", "RTCRtpSender", "RTCRtpReceiver"]) {
+    try { Object.defineProperty(window, k, { value: undefined, writable: false, configurable: false }); } catch {}
+  }
+
+  let started = false;
+  // Only the frame's own parent (Hive's page, or Hive's picture-in-picture window) can start it:
+  // e.source can't be faked, so another plugin's frame posting a fake "init" is ignored.
+  function onInit(e) {
+    if (started || e.source !== window.parent) return;
+    const d = e.data;
+    if (!d || typeof d !== "object" || d.hive !== "init" || !e.ports || e.ports.length !== 1) return;
+    started = true;
+    removeEventListener("message", onInit);
+    boot(e.ports[0], d);
+  }
+  addEventListener("message", onInit);
+
+  function boot(port, d) {
+    const pending = new Map();
+    const handlers = new Map();
+    let seq = 0;
+
+    port.onmessage = (e) => {
+      const m = e.data;
+      if (!m || typeof m !== "object") return;
+      if (typeof m.r === "number") {
+        const p = pending.get(m.r);
+        if (!p) return;
+        pending.delete(m.r);
+        if (m.ok) p.res(m.v);
+        else p.rej(Object.assign(new Error(String(m.err || "error")), { code: String(m.err || "error") }));
+      } else if (typeof m.ev === "string") {
+        for (const fn of [...(handlers.get(m.ev) || [])]) {
+          try { fn(m.d); } catch (err) { report("error", err); }
+        }
+      }
+    };
+
+    const call = (method, args) => new Promise((res, rej) => {
+      const id = ++seq;
+      pending.set(id, { res, rej });
+      port.postMessage({ id, m: String(method), a: args == null ? {} : args });
+    });
+    const report = (level, err) => {
+      const text = err && err.stack ? String(err.stack) : String(err);
+      try { port.postMessage({ id: ++seq, m: "log", a: { level, text: text.slice(0, 2000) } }); } catch {}
+    };
+
+    // Hive's colours as CSS variables (--hive-bg, --hive-text, --hive-accent...) and a plain base style
+    const root = document.documentElement;
+    const theme = d.theme && typeof d.theme === "object" ? d.theme : {};
+    for (const [k, v] of Object.entries(theme)) {
+      if (/^[a-z][a-z-]{0,20}$/.test(k) && typeof v === "string" && v.length < 120) root.style.setProperty("--hive-" + k, v);
+    }
+    root.style.colorScheme = theme.dark === "1" ? "dark" : "light";
+    const base = document.createElement("style");
+    base.textContent = "[hidden]{display:none!important}html,body{margin:0;height:100%}body{display:flow-root;background:var(--hive-bg,#fff);color:var(--hive-text,#111);" +
+      "font:14px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}button,input,textarea{font:inherit;color:inherit}";
+    document.head.append(base);
+
+    const freeze = (o) => Object.freeze(o);
+    const hive = freeze({
+      api: d.api,
+      surface: String(d.surface || "background"),     // "background" | "pip" | "panel"
+      plugin: freeze({ ...(d.plugin || {}) }),        // {id, name, version}
+      permissions: freeze([...(d.granted || [])]),    // what the person allowed (may be less than asked)
+      has: (perm) => (d.granted || []).includes(perm),
+      theme: freeze({ ...theme }),
+      call,
+      on(ev, fn) { if (typeof fn !== "function") return; if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); },
+      off(ev, fn) { const h = handlers.get(ev); if (h) h.delete(fn); },
+      channel: freeze({ current: () => call("channel.current") }),
+      messages: freeze({
+        list: (o) => call("messages.list", o || {}),
+        send: (o) => call("messages.send", typeof o === "string" ? { text: o } : o || {}),
+      }),
+      presence: freeze({ online: () => call("presence.online") }),
+      composer: freeze({ insert: (text) => call("composer.insert", { text: String(text) }) }),
+      ui: freeze({
+        addAction: (o) => call("ui.addAction", o || {}),
+        removeAction: (id) => call("ui.removeAction", { id: String(id) }),
+        toast: (text) => call("ui.toast", { text: String(text) }),
+        close: () => call("ui.close"),
+        pip: freeze({ open: (o) => call("ui.pip.open", o || {}), close: () => call("ui.pip.close") }),
+        panel: freeze({ open: () => call("ui.panel.open"), close: () => call("ui.panel.close") }),
+      }),
+      notify: (o) => call("notify", o || {}),
+      storage: freeze({
+        get: (key) => call("storage.get", { key: String(key) }),
+        set: (key, value) => call("storage.set", { key: String(key), value }),
+        remove: (key) => call("storage.remove", { key: String(key) }),
+        keys: () => call("storage.keys"),
+      }),
+      log: (...a) => call("log", { level: "info", text: a.map(String).join(" ").slice(0, 2000) }).catch(() => {}),
+    });
+    Object.defineProperty(window, "hive", { value: hive, writable: false, configurable: false, enumerable: true });
+
+    addEventListener("error", (e) => report("error", e.error || e.message));
+    addEventListener("unhandledrejection", (e) => report("error", e.reason));
+
+    // the plugin's own code, as a script from a blob: URL (the policy allows this runtime, by its hash, and blob:; no other inline code, no eval)
+    const code = String(d.code || "");
+    const url = URL.createObjectURL(new Blob([code + "\n//# sourceURL=hive-plugin/" + String((d.plugin || {}).id || "plugin") + ".js\n"], { type: "text/javascript" }));
+    const s = document.createElement("script");
+    s.src = url;
+    s.onload = () => URL.revokeObjectURL(url);
+    s.onerror = () => report("error", "the plugin's code didn't load");
+    document.head.append(s);
+  }
+})();
+</script>
+</head>
+<body></body>
+</html>
