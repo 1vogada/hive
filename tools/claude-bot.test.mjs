@@ -582,6 +582,13 @@ section("13. forget command (admins only)");
   await bot2.onMessages("Test", [msg({ id: "506", text: "@Claude plan?", author_id: "pleb3" })]);
   await bot2.step();
   check("the wipe survives a restart", prompts.length === 2 && !prompts[1].includes("pancakes"));
+  await bot2.onMessages("Test", [msg({ id: "507", text: "/forget", author_id: "boss", verified: true, author_admin: true })]);
+  await bot2.step();
+  check("a bare /forget (no mention) works too", bot2.forget["Test|general"] === "507" && /Memory wiped/.test(hive.sent.at(-1).text));
+  const before = hive.sent.length;
+  await bot2.onMessages("Test", [msg({ id: "508", text: "/forget it", author_id: "boss", verified: true, author_admin: true }), msg({ id: "509", text: "/forget", channel: "#quiet", author_id: "boss", verified: true, author_admin: true })]);
+  await bot2.step();
+  check("not for other text or in channels the bot doesn't answer in", hive.sent.length === before && bot2.forget["Test|general"] === "507");
 }
 
 rmSync(tmp, { recursive: true, force: true });

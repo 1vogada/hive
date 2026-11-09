@@ -242,6 +242,7 @@ export function isForgetCommand(text, names) {
   t = t.trim().toLowerCase().replace(/[.!?]+$/, "");
   return /^[\/!]?(forget|forget everything|wipe (your )?memory|clear (your )?memory|reset (your )?memory)$/.test(t);
 }
+export const isBareForget = (m) => !!m && !m.mine && !m.author_bot && /^[\/!]forget[.!]?$/i.test(String(m.text || "").trim());
 // is this message's author allowed to wipe the bot's memory? The server's owner or an Administrator
 // (author_admin from the MCP server: signed messages in owned servers only), or an id in the config's admins.
 export const isBotAdmin = (m, admins = []) => !!m && m.verified === true && (m.author_admin === true || admins.includes(String(m.author_id || "")));
@@ -726,7 +727,9 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
       if (!p) { list = await channels(server, { force: true }); p = plan(server, list).find((x) => x.ch.key === key); } // a new channel
       if (!p || !p.allowed) continue;
       if (me && m.author_id === me) continue;
-      const kind = triggerOf(m, { names, mode: p.mode, everyMessage: p.everyMessage, wasOpen: p.wasOpen, sentIds });
+      let kind = triggerOf(m, { names, mode: p.mode, everyMessage: p.everyMessage, wasOpen: p.wasOpen, sentIds });
+      // a bare "/forget" or "!forget" (no mention) in a channel the bot answers in is for the bot too
+      if ((!kind || kind === "every") && isBareForget(m)) kind = "mention";
       if (!kind) continue;
       const g = guard.check(server + "|" + (m.author_id || m.author), m.text, { id: m.author_id, name: m.author });
       if (!g.ok) {
