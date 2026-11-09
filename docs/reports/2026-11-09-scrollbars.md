@@ -3,7 +3,7 @@ date: 2026-11-09
 branch: scrollbars
 base: 94c8515
 commit: ee693ac
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-09 into main (5c823ed)
 task: "Pretty, themeable scrollbars"
 status: done
 pc: work PC
