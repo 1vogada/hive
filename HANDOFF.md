@@ -552,6 +552,54 @@ README (feature list), PLUGINS.md ("Commands", "Dice messages", tests).
   this one (sees the text), screen readers (only the ARIA attributes checked), Firefox/Safari, the system's
   prefers-reduced-motion media query (Hive's own class tested), touch.
 
+### 9 Nov, work PC: encrypting open channels (branch `encchan`, from main a708c69, not merged, not pushed)
+
+Ivo: plaintext ("open", Claude) channels can be read by anyone with the public key from `config.js`; they only existed
+because the old Claude tools couldn't encrypt. README "Encrypting an open channel" (under "Claude channels"), mcp/README
+"AI modes". Code: app.js section "encrypting an open (Claude) channel" (after "clearing a channel"), hooks marked
+"(encrypting an open channel)"; MCP: `rowPlain` / `encWhy` next to the AI modes.
+
+- Format: `{k:"channel-encrypt", id, ai: "members"|"none"}` in the settings log (LOCKED + AUTH + GOV kind; Manage channels in
+  the channel, protected servers only, only while `c.plain`). Apply: `c.plain = false`, `c.encAt = row id`, `g.chans`
+  `{plain: false, ai, encAt, aiAt, aiBy}`, `g.encLog` (the "Alice encrypted #x" line). `rowPlain(c, id)` decides per row
+  (channel rows and thread rows): plain before `encAt`, sealed after; plain rows after it are dropped, sealed ones before it
+  too. Messages get `pt` (stored plain); the open-lock tag shows on `pt` messages of a converted channel.
+- History: the dialog (`encryptChannelFlow`: banner button `encBanner`, AI tab `encCard`, channel menu) offers AI + users
+  (default) / user only and "Delete the old unencrypted messages from the database" (ticked by default; off with the
+  reason without Manage messages, the moderator key or setup-clear.sql). Delete = `clearChannel(s, chId, {upto: switch row})`
+  (the existing clear path; `clearChannel` got an optional `upto`). Kept = plain rows stay, readable in the DB. No new SQL.
+- Files: plain files can't be deleted with the anon key (bucket insert-only): `encFilesDialog` lists their paths afterwards
+  (threads only when loaded on that device).
+- Older apps: the converting app posts one last plain row after the switch, `{k:"msg", t: "🔒 #x is encrypted now. Reload
+  Hive…", ch, enc: {ai, at}}`: ignored by this version and the MCP (after the switch), shown by older apps and plaintext
+  readers. Older apps keep treating the channel as open (see nothing new; what they post is dropped by everyone else).
+- Encrypted rows that arrive while the channel still looks open here are held (`encHold` → `holdRow`, 300 per channel,
+  protected servers only) and replayed by `encPurge` (govChanged) once the switch is known; `encPurge` also drops loaded
+  plain rows after the switch.
+- Hidden creation: `allowPlain()` = `localStorage["hive-allow-plain"] === "1"` gates both "New Claude channel" menu items and
+  the "Open" choice in `aiPicker`.
+- MCP: replay ported (`encWhy`, apply in `applyGov`), `decodeRow` uses `rowPlain` (ev.pt), `before_encryption: true` in
+  `hive_read`, `was_open` + `encrypted_since` in `hive_list_channels`, `channelInfo` export, `channelPost` drops `ch` from
+  encrypted payloads. claude-channel: `encMark` (the notice row) → list / read / watch / send say "was encrypted on …: read it
+  through the MCP config"; with the MCP config a converted channel is read with every row through `channelMessages`
+  (user only: refused); without a marker `read` notes newer sealed rows. claude-bot: `everyMessage` also in a `members`
+  channel with `was_open` (triggerOf `wasOpen`).
+- Tests: `node mcp/test.mjs --offline` 246/246 (15 new at the end of 2c: open → forged/repeated switches ignored → AI + users;
+  old history + reaction + issue status changed after the switch; stale plain rows and the notice dropped; hive_send /
+  hive_react / hive_wait encrypted; claude-bot answers (every message kept) through the MCP tools; claude-channel with and
+  without the MCP config; the delete; a user-only switch refused everywhere). `tools/claude-bot.test.mjs` 120/120 (2 new).
+  check-sandbox ok (index.html not changed).
+- Demo-tested (alice owner, bob, robo marked bot; port 8785): banner "Encrypt it" only for alice; dialog (light, dark,
+  375 px); keep history → old messages with the lock tag, the line, the notice row and a stale plain post from robo not
+  shown, bob's new message sealed, robo reads #ideas; issue counts kept; reload replays the same; delete + user only on
+  #notes → old row gone from the demo DB, own key v1 without robo, robo doesn't see the channel; files dialog with the
+  path; "Export the messages first…" opens the export; a thread started while open gets an encrypted reply after the
+  switch (the plain one keeps its tag); bob's forged switch refused ("missing Manage channels"); menu items and the
+  "Open" choice hidden without the localStorage switch, back with it.
+- Not tested: real Supabase (hive_channel_clear for real, Storage), an actual older Hive next to this one (the notice
+  row), the hold path for a sealed row that arrives before the switch event (needs out-of-order delivery), the
+  unprotected-server / no-moderator-key branches of the dialog by eye, claude-channel `watch` across a switch.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

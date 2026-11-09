@@ -102,6 +102,7 @@ section("1. trigger detection");
   check("mode none: never, not even a mention", T({ text: "@Claude hi" }, { mode: "none" }) === null);
   check("everyMessage in an open channel: every message", T({ text: "just talking" }, { mode: "open", everyMessage: true }) === "every");
   check("everyMessage ignored in a members (encrypted) channel", T({ text: "just talking" }, { mode: "members", everyMessage: true }) === null);
+  check("everyMessage in an open channel that was encrypted as AI + users (was_open): every message; not once it is user only", T({ text: "just talking" }, { mode: "members", everyMessage: true, wasOpen: true }) === "every" && T({ text: "just talking" }, { mode: "none", everyMessage: true, wasOpen: true }) === null);
   check("attachment-only message (empty text): nothing", T({ text: "  ", attachments: [{ name: "a.png" }] }, { mode: "open", everyMessage: true }) === null);
   check("extra names from the config", B.triggerOf(msg({ text: "@bot hi" }), { names: ["Claude", "bot"], mode: "members" }) === "mention");
 }
@@ -125,6 +126,8 @@ section("2. channel AI modes");
   check("plan: #quiet (ai none, configured) no", !p["#quiet"].allowed);
   check("plan: #members (not configured) no", !p["#members"].allowed);
   check("plan: #secretroom (no key) no", !p["#secretroom"].allowed);
+  const pe = bot.plan("Test", [{ name: "#claude", id: "c2", encrypted: true, ai: "members", was_open: true, key: "claude" }, { name: "#claude2", id: "c6", encrypted: true, ai: "none", was_open: true, key: "claude" }]);
+  check("plan: #claude encrypted as AI + users (was_open): still every message; encrypted as user only: no", pe[0].allowed && pe[0].everyMessage && pe[0].wasOpen && pe[0].mode === "members" && !pe[1].allowed && !pe[1].everyMessage, pe);
   const w = makeBot({ cfgRaw: { servers: { Test: { channels: "*" } } }, hive: fakeHive({ channels: CHANNELS }), ask: async () => ({ text: "x" }), clock: { t: 0 } });
   const pw = Object.fromEntries(w.bot.plan("Test", CHANNELS.map((c) => ({ ...c, key: B.chanKey(c.name) }))).map((x) => [x.ch.name, x.allowed]));
   check("plan with \"*\": #members and #claude yes; #general (unset), #quiet (none) no", pw["#members"] && pw["#claude"] && !pw["#general"] && !pw["#quiet"], pw);

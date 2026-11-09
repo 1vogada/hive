@@ -35,7 +35,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Export a channel's messages (channel menu → Export messages…) as .txt or .json, decrypted in your browser; view-once and disappearing messages and threads are left out
 - Voice messages (🎤 in the message box, up to 5 minutes, sent as an attachment like any file, never autoplay)
 - Custom server emoji (Server settings → Emoji, up to 50, **Manage emoji** permission), used as `:name:` in messages and reactions
-- AI modes per channel: **User only** (no AI can read it, enforced with its own key), **AI + users** (AI members such as Claude read along, with a clear warning) or **Open** (not encrypted); BOT tags and "Mark as bot". See "AI modes" below
+- AI modes per channel: **User only** (no AI can read it, enforced with its own key), **AI + users** (AI members such as Claude read along, with a clear warning) or **Open** (not encrypted: no longer offered, and an existing one can be encrypted); BOT tags and "Mark as bot". See "AI modes" below
 - Channels: private channels (View channel per role or member, minimum role), slowmode (also for threads, exempt roles, kept by every app), forum channels (posts with titles and tags) and media channels (a gallery), age-restricted channels, an emoji icon, auto-archived threads, a default notification level, a description and pinned guidelines (click the channel's name for Channel info), clone channel, invites to one channel (protected servers)
 - Member list tabs: **In #channel** (who can see the open channel) and **Others** (the rest of the server), each with a count; ← → switch them, the last choice is remembered on this device (servers only, not DMs). With Manage channels, a member row has **Add to #channel** (Others) or **Remove from #channel** (In #channel) on hover / focus (always shown on touch screens), also in the member right-click menu and the profile card's ⋯: one confirm, then a member override allowing View channel (plus Send messages and Add reactions, ticked by default) or denying it. Only for members below your top role; the owner and Administrators can't be removed (they see every channel); an AI member can't be added to a user-only channel (the item says why and opens Channel settings → AI); a channel with a minimum role points to Channel settings → Access. In a private channel with its own key, the next Hive online that has the key shares it with the added member (with history)
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker; hover any emoji (in a message, a reaction or the picker) to see its `:name:`
@@ -66,7 +66,7 @@ and Channel settings → AI. Pick it when you make the channel.
 |---|---|---|
 | **User only** | shield | End-to-end encrypted, and **no AI can read it**. The default for every encrypted channel of a protected server, new and existing. |
 | **AI + users** | bot | Encrypted against the database and outsiders, but the server's **AI members** (Claude's MCP server, other bots) can read and post. A banner under the header ("AI can read this channel. Messages here are sent to Claude (Anthropic) or the server's other AI members to be answered."), "· AI can read this" in the message box, the same in its threads, and a notice everyone has to click away once per channel (again after the mode changes). |
-| **Open** | globe | A Claude channel: not encrypted at all, anyone with the app's public key can read and post (see below). |
+| **Open** | globe | A Claude channel: not encrypted at all, anyone with the app's public key can read and post (see below). New ones are hidden; an existing one can be encrypted ("Encrypting an open channel"). |
 
 - **AI members** carry a BOT tag (member list, profile card, their messages): everyone whose roster entry says `bot: true`
   (the MCP server and `claude-channel` post that themselves; once said, it sticks), and everyone marked by hand:
@@ -96,6 +96,8 @@ and Channel settings → AI. Pick it when you make the channel.
 
 ## Claude channels (not encrypted)
 
+**Deprecated.** They only existed because the old Claude tools couldn't encrypt. The MCP server and the Claude bot read and post in "AI + users" channels now, so there is no reason left for a channel anyone with the public key (it is in `config.js`, which every visitor downloads) can read. "New Claude channel" and the "Open (not encrypted)" choice are hidden: `localStorage["hive-allow-plain"] = "1"`, set by hand in the browser console, brings them back. Existing ones can be encrypted (below).
+
 A channel made with "New Claude channel" (or "Open (not encrypted)" when making a channel) stores its messages as plain JSON (`iv = 'plaintext'`), so they can be read with the public key from `config.js`. Anyone who finds that key can read and post there too. Never put secrets in one. The channel shows a banner: "Not encrypted: anyone with the app's public key can read this (and post here), Claude included."
 
 ```bash
@@ -113,6 +115,20 @@ Encrypted channels refuse plaintext rows and plain channels refuse encrypted one
 
 In a protected server (every new server) the tool can only read: its rows sit under the server's protected id while the app signs with the secret id, so `read` and `watch` show them without ✓, and `send` is refused because the database takes a protected server's rows only with its write token.
 
+### Encrypting an open channel
+
+An open channel shows a banner for people who may change it: "Not encrypted: … **Encrypt it**". The same is in Channel settings → AI ("Encrypt this channel…") and the channel's right-click menu ("Encrypt channel…"). Who: Manage channels in that channel, protected servers only (an unprotected server: protect it first). The dialog asks:
+
+- **Who can read it**: **AI + users** (the default: Claude's MCP server, the Claude bot and other AI members keep reading and posting, encrypted, and everyone gets the "AI can read this" warning) or **User only** (no AI anymore, Claude included).
+- **Delete the old unencrypted messages from the database (can't be undone)**, ticked by default. It runs the "Clear channel" path right after the switch: a `channel-clear` event up to the switch and `hive_channel_clear` (`setup-clear.sql`, the moderator key) over the channel's room and its threads' rooms. Needs Manage messages and the moderator key on this device too; otherwise the box is off and says why. Unticked, the old messages stay: readable in Hive with a small open lock ("sent before encryption") and a line "Alice encrypted #claude" where the switch was, and still readable in the database for anyone with the public key. "Export the messages first…" opens the channel export.
+- **Files** posted while it was open are plain files in the storage bucket. The public key can't delete Storage files (the bucket is insert-only), so Hive lists them afterwards (paths you can copy) for a manual delete in the Supabase dashboard (Storage → hive → the server's folder).
+
+How it works: a signed `{k:"channel-encrypt", id, ai: "members" | "none"}` event in the settings log, replayed in row order and checked as of its row like every setting (forged ones, ones without Manage channels and a second switch are ignored). From that row on the channel is an ordinary encrypted channel with that AI mode (a user-only one gets its own key at once): its rows and its threads' rows after the switch must be encrypted, plain rows after it are dropped by every Hive of this version and the MCP server. Rows before it stay plain (unless deleted). Reactions, pins, edits and issue statuses of old messages keep working (new ones are encrypted rows); threads started before the switch go on, encrypted from the switch on. Issue statuses of the old messages go with them when the history is deleted.
+
+**Older Hive versions** don't know the event: they keep treating the channel as open, so they don't see the new (encrypted) messages and what they post there is hidden from everyone else. Right after the switch the converting Hive posts one last plain row ("🔒 #claude is encrypted now. Reload Hive to update it…", `{k:"msg", enc: {ai, at}}`): every current Hive ignores it (it comes after the switch), older ones and plaintext readers show it. Its text and the channel name stay readable in the database. Everyone should reload.
+
+`tools/claude-channel.mjs`: with the server in the MCP config it reads and posts the encrypted channel through the MCP server's code (a user-only one is refused). Without it, `list`, `read` and `watch` show the old plain history (if it was kept) and "#claude was encrypted on …: read it through the MCP config (hive_add_server)"; `send` and `react` are refused with that reason.
+
 ## Claude bot
 
 Claude can answer in Hive as a chat bot, through your Claude subscription and the Claude Code CLI (not the Anthropic API, no API key). It is chat only: it answers messages and does nothing else. There are two ways to run it.
@@ -124,7 +140,7 @@ Claude can answer in Hive as a chat bot, through your Claude subscription and th
 | If a message says "run this" | it can't: there is nothing to run it with | it shouldn't, because the rules say so. Not technically prevented |
 | Good for | leaving it running | a quick session while you watch |
 
-Both answer an @mention of the bot's name, a reply to one of its messages, and, in "open" (plaintext Claude) channels where you turn on `everyMessage`, every message. Never in a channel whose AI mode is "none", never to itself or other bots (`author_bot`). Direct messages: not yet (the MCP server has no DM tools). No typing indicator (the MCP server doesn't send typing broadcasts).
+Both answer an @mention of the bot's name, a reply to one of its messages, and, in "open" (plaintext Claude) channels where you turn on `everyMessage`, every message (also after such a channel was encrypted as "AI + users": `hive_list_channels` says `was_open`). Never in a channel whose AI mode is "none", never to itself or other bots (`author_bot`). Direct messages: not yet (the MCP server has no DM tools). No typing indicator (the MCP server doesn't send typing broadcasts).
 
 ### Mode A setup
 
@@ -358,7 +374,7 @@ What it does not protect:
 - **In a legacy server, anyone with the invite link is a member forever.** They can read everything (older messages too) and post. Kicks and bans only work on honest apps there: to really cut someone off, protect the server (if you own it) or make a new one.
 - **Anyone with the link can act as anyone.** Names are just text, and a sender id is only a random id the browser picked; someone with the link can post under another person's name or reuse their id. Edits and deletes are tied to that id, not to a verified person. BOT tags are labels, not proof: a bot that doesn't say it's one and isn't marked (Mark as bot) looks like a person, and can read user-only channels like one.
 - **The public key can add rows anywhere.** Server and room ids are visible in the table, so anyone with the key from `config.js` can add junk rows to any server or channel. They can't read or fake messages in encrypted channels, but they can make loading slower (the flood brake limits the rate) and use up the free database's space.
-- **Claude channels are public.** Messages, files and the channel name in a plaintext channel can be read, and posted to, by anyone with the public key. The server's name is not sent with those messages.
+- **Claude channels are public.** Messages, files and the channel name in a plaintext channel can be read, and posted to, by anyone with the public key. The server's name is not sent with those messages. New ones are hidden; encrypt existing ones ("Encrypting an open channel"). After that, what was posted while it was open stays readable unless it was deleted (and its files stay in the bucket either way).
 - Metadata is visible: which server and channel ids are active, when, how often, and how big the messages are. With `setup-disappearing.sql`, also which rows are disappearing ones and when they expire (`expires_at`).
 - Demo mode keeps everything, secrets included, in this browser's localStorage. It is only for trying things out.
 - While you are signed in to a Hive account, the vault key is kept in this browser next to the identity and server secrets it protects (all in localStorage). Anyone who can read this browser's storage gets all of them, as before. Signing out removes the vault key.

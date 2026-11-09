@@ -316,7 +316,7 @@ const mock = createServer(async (req, res) => {
   for (const [k, v] of u.searchParams) {
     if (["select", "order", "limit"].includes(k)) continue;
     const [op, ...rest] = v.split("."); const val = rest.join(".");
-    const f = { eq: (x) => String(x) === val, gt: (x) => String(x) > val, gte: (x) => String(x) >= val, lt: (x) => String(x) < val, lte: (x) => String(x) <= val, in: (x) => val.replace(/^\(|\)$/g, "").split(",").includes(String(x)) }[op];
+    const f = { eq: (x) => String(x) === val, neq: (x) => String(x) !== val, gt: (x) => String(x) > val, gte: (x) => String(x) >= val, lt: (x) => String(x) < val, lte: (x) => String(x) <= val, in: (x) => val.replace(/^\(|\)$/g, "").split(",").includes(String(x)) }[op];
     if (!f) return send(400, { message: "op " + op });
     list = list.filter((r) => f(r[k]));
   }
@@ -1449,6 +1449,115 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     check("claude-channel read: verified ✓ in a protected server, expired and timed-out messages hidden", c.code === 0 && /Claude ✓ \(you\): cli in a protected server/.test(c.out) && /fresh plain/.test(c.out) && !/GONE plain|TIMED OUT plain/.test(c.out), c.out);
     c = await cli(["read", plabel, "50"], { HIVE_MCP_CONFIG: noCfg, HIVE_CHANNEL_CONFIG: chanCfg2 });
     check("claude-channel read without the MCP config: the expired exp still hidden", c.code === 0 && /fresh plain/.test(c.out) && !/GONE plain/.test(c.out), c.out);
+
+    // ---- encrypting an open channel (app.js "encrypting an open channel"): #ideas was open (plain), with history,
+    // reactions and issue statuses; {k:"channel-encrypt", ai: "members"} makes it AI + users from that row on. The MCP
+    // reads the old plain history (marked before_encryption) and what is encrypted after the switch, never a plain row
+    // after it (the converting app's notice for older apps, a stale app's post); posts and reacts encrypted; the bot
+    // answers there; claude-channel says why its plaintext path stopped. Then the old history is cleared (the delete
+    // option), and a second open channel becomes user only.
+    const IDEAS = "protIdeas001", NOTES = "protNotes001";
+    for (const id of [IDEAS, NOTES]) room[id] = await sim.roomFor(id);
+    await gov(ivo, { k: "channel", id: IDEAS, name: "ideas", plain: true });
+    await gov(ivo, { k: "channel", id: NOTES, name: "notes", plain: true });
+    await gov(ivo, { k: "channel-settings", id: IDEAS, issues: true });
+    const o1 = await say(ivo, room[IDEAS], { k: "msg", t: "OLD plain idea", ch: "ideas" }, "plain");
+    await say(carol, room[IDEAS], { k: "react", ref: String(o1.id), e: "👍" }, "plain");
+    await say(ivo, room[IDEAS], { k: "issue", ref: String(o1.id), st: "doing" }, "plain");
+    await say(ivo, room[NOTES], { k: "msg", t: "OLD plain note", ch: "notes" }, "plain");
+    await sleep(META_WAIT);
+    r = await pm.call("hive_list_channels");
+    let chE = Object.fromEntries((r.data?.channels || []).map((c) => [c.name, c]));
+    check("encrypt: before the switch #ideas is open (plain)", chE["#ideas"]?.ai === "open" && chE["#ideas"].encrypted === false && !chE["#ideas"].was_open, r.text);
+    await gov(carol, { k: "channel-encrypt", id: IDEAS, ai: "none" }); // no Manage channels: ignored
+    await gov(ivo, { k: "channel-encrypt", id: GENP, ai: "none" }); // not an open channel: ignored
+    const sw = await gov(ivo, { k: "channel-encrypt", id: IDEAS, ai: "members" });
+    await gov(ivo, { k: "channel-encrypt", id: IDEAS, ai: "none" }); // encrypted already: ignored (the mode is changed with channel-settings)
+    // after the switch: the app's plain notice for older apps, a stale (older) app's plain post, then encrypted rows
+    await say(ivo, room[IDEAS], { k: "msg", t: "NOTICE #ideas is encrypted now", ch: "ideas", enc: { ai: "members", at: Number(sw.id) } }, "plain");
+    await say(carol, room[IDEAS], { k: "msg", t: "STALE plain after the switch", ch: "ideas" }, "plain");
+    await say(carol, room[IDEAS], { k: "react", ref: String(o1.id), e: "🙈" }, "plain"); // a stale plain reaction: dropped too
+    const n1 = await say(ivo, room[IDEAS], { k: "msg", t: "NEW encrypted idea" });
+    await say(ivo, room[IDEAS], { k: "issue", ref: String(o1.id), st: "done" }); // an old message's status, changed after the switch (encrypted)
+    await sleep(META_WAIT);
+    r = await pm.call("hive_list_channels");
+    chE = Object.fromEntries((r.data?.channels || []).map((c) => [c.name, c]));
+    check("encrypt: hive_list_channels: #ideas is AI + users, encrypted, was_open, encrypted_since = the switch's row; forged / repeated switches ignored",
+      chE["#ideas"]?.ai === "members" && chE["#ideas"].encrypted === true && chE["#ideas"].was_open === true && chE["#ideas"].encrypted_since === String(sw.id) && chE["#general"]?.ai === "members" && chE["#notes"]?.ai === "open", r.text);
+    r = await pm.call("hive_read", { channel: "ideas", limit: 50 });
+    let im = r.data?.messages || [];
+    const old1 = im.find((m) => m.text === "OLD plain idea"), new1 = im.find((m) => m.text === "NEW encrypted idea");
+    check("encrypt: hive_read: the old plain history (before_encryption, its reaction, its issue status changed after the switch) and the encrypted message; no plain row after the switch",
+      !r.isError && im.map((m) => m.text).join("|") === "OLD plain idea|NEW encrypted idea" && old1.before_encryption === true && !new1.before_encryption
+      && old1.reactions?.length === 1 && old1.reactions[0].emoji === "👍" && old1.issue?.status === "done" && new1.issue?.status === "open" && !/NOTICE|STALE/.test(r.text), r.text);
+    let nE = db.inserts.length;
+    r = await pm.call("hive_send", { channel: "ideas", text: "hello encrypted ideas", reply_to: String(n1.id) });
+    ins = db.inserts.at(-1); body = ins && await openP(ins);
+    check("encrypt: hive_send in the converted channel: sealed (not plaintext), no channel name inside, through hive_post, valid for app.js",
+      !r.isError && db.inserts.length === nE + 1 && ins.iv !== "plaintext" && ins.via === "hive_post" && ins.room === room[IDEAS] && body.t === "hello encrypted ideas" && !("ch" in body) && (await A.verifyRow(vs(), lastRow(), body)).uid === PME, r.text);
+    r = await pm.call("hive_react", { channel: "ideas", message_id: String(o1.id), emoji: "✅" });
+    ins = db.inserts.at(-1); body = await openP(ins);
+    check("encrypt: hive_react on an old (plain) message: an encrypted reaction", !r.isError && ins.iv !== "plaintext" && body.k === "react" && body.ref === String(o1.id), r.text);
+    // hive_wait_for_messages: a new encrypted message comes, a stale plain one doesn't
+    let since = (await pm.call("hive_wait_for_messages", { channel: "ideas", timeout_seconds: 1 })).data?.cursor;
+    setTimeout(() => say(carol, room[IDEAS], { k: "msg", t: "STALE again", ch: "ideas" }, "plain").then(() => say(carol, room[IDEAS], { k: "msg", t: "carol encrypted" })), 300);
+    r = await pm.call("hive_wait_for_messages", { channel: "ideas", timeout_seconds: 10, ...(since ? { since } : {}) }, { timeout: 30000 });
+    check("encrypt: hive_wait_for_messages: the encrypted message, not the stale plain one", r.data?.messages?.length === 1 && r.data.messages[0].text === "carol encrypted", r.text);
+    // the Claude bot (tools/claude-bot.mjs on these same MCP tools): answers there; everyMessage carries over (was_open)
+    {
+      const Bot = await import("../tools/claude-bot.mjs");
+      const callTool = async (name, args) => { const x = await pm.call(name, args, { timeout: 30000 }); if (x.isError) { const e = new Error(x.text); e.user = true; throw e; } return x.data; };
+      const { cfg: bcfg } = Bot.normalizeConfig({ servers: { "Prot Hive": { channels: { ideas: { everyMessage: true } } } }, contextMessages: 5 });
+      const asked = [];
+      const bot = Bot.createBot({ hive: Bot.hiveLayer(callTool), ask: async ({ user }) => { asked.push(user); return { text: "bot answer in ideas" }; }, cfg: bcfg });
+      await bot.start();
+      const pl = bot.plan("Prot Hive", await bot.channels("Prot Hive", { force: true })).find((x) => x.ch.name === "#ideas");
+      const trig = await say(carol, room[IDEAS], { k: "msg", t: "an idea without a mention" });
+      const tm = ((await pm.call("hive_read", { channel: "ideas", limit: 5 })).data?.messages || []).find((m) => m.id === String(trig.id));
+      await bot.onMessages("Prot Hive", tm ? [{ ...tm, channel: "#ideas" }] : []);
+      const kind = bot.queue[0]?.kind;
+      nE = db.inserts.length;
+      await bot.step();
+      ins = db.inserts.at(-1); body = db.inserts.length > nE ? await openP(ins) : null;
+      check("encrypt: claude-bot answers in the converted channel (mode members, everyMessage kept), encrypted, as a reply",
+        pl?.allowed && pl.mode === "members" && pl.everyMessage === true && kind === "every" && body?.t === "bot answer in ideas" && body.re === String(trig.id) && ins.iv !== "plaintext" && /an idea without a mention/.test(asked[0] || ""), { pl, kind, body, asked: asked.length });
+    }
+    // claude-channel: without the MCP config it reads only the plain history and says why it stopped; with it, the encrypted channel
+    const ilabel = "server " + sim.pid.slice(0, 6) + "/ideas", chanCfg3 = join(tmp, "channel-id-3.json");
+    let cE = await cli(["read", ilabel, "50"], { HIVE_MCP_CONFIG: noCfg, HIVE_CHANNEL_CONFIG: chanCfg3 });
+    check("encrypt: claude-channel read without the MCP config: the old plain history, then 'was encrypted … read it through the MCP config (hive_add_server)'; no stale or notice rows",
+      cE.code === 0 && /OLD plain idea/.test(cE.out) && /ideas was encrypted on .*AI \+ users/.test(cE.out) && /hive_add_server/.test(cE.out) && !/STALE|NOTICE|NEW encrypted/.test(cE.out), cE.out);
+    cE = await cli(["list"], { HIVE_MCP_CONFIG: noCfg, HIVE_CHANNEL_CONFIG: chanCfg3 });
+    check("encrypt: claude-channel list says it was encrypted", cE.code === 0 && /ideas .*encrypted on/.test(cE.out) && !/notes .*encrypted/.test(cE.out), cE.out);
+    nE = db.inserts.length;
+    cE = await cli(["send", ilabel, "plain from the cli?"], { HIVE_MCP_CONFIG: noCfg, HIVE_CHANNEL_CONFIG: chanCfg3 });
+    check("encrypt: claude-channel send without the MCP config: refused with the reason, nothing written", cE.code !== 0 && /was encrypted/.test(cE.out) && db.inserts.length === nE, cE.out);
+    cE = await cli(["read", ilabel, "50"], { HIVE_MCP_CONFIG: pCfg, HIVE_CHANNEL_CONFIG: chanCfg3 });
+    check("encrypt: claude-channel read with the MCP config: the encrypted channel through the MCP's code (old history + new messages, no stale rows)",
+      cE.code === 0 && /read through the MCP config/.test(cE.out) && /OLD plain idea/.test(cE.out) && /NEW encrypted idea/.test(cE.out) && /hello encrypted ideas/.test(cE.out) && !/STALE|NOTICE/.test(cE.out), cE.out);
+    cE = await cli(["send", ilabel, "cli into encrypted ideas"], { HIVE_MCP_CONFIG: pCfg, HIVE_CHANNEL_CONFIG: chanCfg3 });
+    ins = db.inserts.at(-1); body = await openP(ins);
+    check("encrypt: claude-channel send with the MCP config: sealed, through hive_post", cE.code === 0 && ins.iv !== "plaintext" && ins.via === "hive_post" && body.t === "cli into encrypted ideas" && !("ch" in body), cE.out);
+    // the delete option: the app's {k:"channel-clear", upto: the switch} + hive_channel_clear (rows up to the switch go)
+    await gov(ivo, { k: "channel-clear", id: IDEAS, upto: Number(sw.id) });
+    db.rows = db.rows.filter((x) => !(x.room === room[IDEAS] && x.id <= Number(sw.id))); // what setup-clear.sql deletes
+    await sleep(META_WAIT);
+    r = await pm.call("hive_read", { channel: "ideas", limit: 50 });
+    im = r.data?.messages || [];
+    check("encrypt + delete the old history: only what came after the switch, no old message, no before_encryption", !r.isError && !im.some((m) => /OLD/.test(m.text) || m.before_encryption) && im.some((m) => m.text === "NEW encrypted idea") && !/STALE|NOTICE/.test(r.text), r.text);
+    cE = await cli(["read", ilabel, "50"], { HIVE_MCP_CONFIG: noCfg, HIVE_CHANNEL_CONFIG: chanCfg3 });
+    check("encrypt + delete: claude-channel without the MCP config still finds the channel (the notice row) and says it was encrypted", cE.code === 0 && !/OLD plain idea/.test(cE.out) && /ideas was encrypted on/.test(cE.out), cE.out);
+    // a user-only switch: refused everywhere for the MCP; plain history included
+    await gov(ivo, { k: "channel-encrypt", id: NOTES, ai: "none" });
+    await say(ivo, room[NOTES], { k: "msg", t: "NOTICE notes encrypted", ch: "notes", enc: { ai: "none", at: 1 } }, "plain");
+    await sleep(META_WAIT);
+    nE = db.inserts.length;
+    r = await pm.call("hive_list_channels");
+    chE = Object.fromEntries((r.data?.channels || []).map((c) => [c.name, c]));
+    const rr = await pm.call("hive_read", { channel: "notes" }), rs = await pm.call("hive_send", { channel: "notes", text: "may I?" });
+    cE = await cli(["read", "server " + sim.pid.slice(0, 6) + "/notes"], { HIVE_MCP_CONFIG: pCfg, HIVE_CHANNEL_CONFIG: chanCfg3 });
+    check("encrypt as user only: ai none; hive_read / hive_send / claude-channel (MCP config) refuse it, the old plain history isn't shown, nothing written",
+      chE["#notes"]?.ai === "none" && chE["#notes"].was_open === true && rr.isError === true && /user-only/.test(rr.text) && !rr.text.includes("OLD plain note") && rs.isError === true && cE.code !== 0 && /user-only/.test(cE.out) && !/OLD plain note/.test(cE.out) && db.inserts.length === nE, [r.text, rr.text, cE.out]);
 
     check("2c: stdout carried only JSON-RPC; no secret or private key on stderr", pm.badStdout.length === 0 && !pm.stderr.includes(sim.secret) && !pm.stderr.includes(cfg.identity.priv.d) && !pm.stderr.includes(cfg.identity.epriv.d), pm.stderr);
   } catch (e) {
