@@ -49,7 +49,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 | Tool | What it does |
 |---|---|
 | `hive_list_servers` | Servers from the config, with their channels |
-| `hive_list_channels(server)` | Channels: name, id, topic, encrypted or not |
+| `hive_list_channels(server)` | Channels: name, id, topic, encrypted or not, and `ai`: `"none"` (user only: never touched), `"members"` (AI + users) or `"open"` (not encrypted), with `ai_note`; `ai_helper: true` where the app's AI helper is allowed |
 | `hive_read(server, channel, limit=30, before?)` | Latest messages, oldest first, with edits, deletes and reactions applied. Includes reply snippets, attachment names and pins. `unreadable_rows` counts rows sealed with a key this identity doesn't have |
 | `hive_send(server, channel, text, reply_to?, disappear_after_seconds?)` | Post a message (2000 characters; up to 10000 with a role that has Send long messages, else Hive cuts it to 2000). `disappear_after_seconds` (60 to 604800) makes it a disappearing message; in a channel with a disappearing-messages timer the shorter of the two applies |
 | `hive_react(server, channel, message_id, emoji, on=true)` | Add or remove a reaction |
@@ -91,7 +91,7 @@ Every new Hive server is protected (`setup-servers.sql`): its rows only go in th
 - **Private channels**: their own key (`chan-keys`, rows `c<v>:`) when it was shared with this identity; otherwise `hive_read` reports `unreadable_rows` and `hive_send` says the key is missing.
 - **Posting**: `hive_post` (`hive_post2` for disappearing messages, plain `hive_post` without `setup-disappearing.sql`) with the write token of the current version. When the database says the key changed, it reads the settings log again and retries with the new key, like the app's `sendSealed`.
 - **Kicked or left out**: kicked or banned, every write tool says so. A key change that left it out while it is still in the roster (an app that didn't know its key yet): it posts a knock in the server's knock room (at most every 10 minutes per version), says it asked, and any member's Hive that is open shares the key.
-- `hive_list_servers` shows `protected`, `key_version`, `cannot_post` (why not) and `pending_joins`; `hive_list_channels` shows `private`, `no_key` and `hidden` (no View channel).
+- `hive_list_servers` shows `protected`, `key_version`, `cannot_post` (why not) and `pending_joins`; `hive_list_channels` shows `private`, `no_key`, `hidden` (no View channel) and `ai` (see "AI modes").
 - Not done here (the app's job, since it needs someone online): letting others in, answering knocks, sharing keys, rotating private channels' keys.
 
 ### Giving Claude access to a protected server
@@ -99,6 +99,24 @@ Every new Hive server is protected (`setup-servers.sql`): its rows only go in th
 1. In Hive: Server settings → Invites (or the invite button) → make an invite. One use and a short expiry are enough.
 2. Tell Claude: "add this Hive server: <invite link>" (it runs `hive_add_server`). Keep Hive open on one of your devices so it can let Claude in; that happens on its own within seconds.
 3. Claude is then a member like anyone else (a BOT-labelled roster entry). Give its identity roles as usual (`my_id` in `hive_list_servers` is its user id), and kick it to take access away: the key changes and Claude can't read or post anything new.
+
+## AI modes: user-only channels
+
+Every channel has an AI mode (main README "AI modes"): `"none"` (user only), `"members"` (AI + users) or `"open"` (a
+plain channel). In a protected server an encrypted channel without `{k: "channel-settings", id, ai: "members"}` is user
+only; an unprotected server's encrypted channels count as `"members"` (anyone with the link reads them).
+
+- This MCP server is an AI member (its roster entry says `bot: true`), so the app never gives it a user-only channel's
+  key, and drops what it would post there. On top of that, belt and braces: every channel tool (`hive_read`, `hive_send`,
+  `hive_search`, `hive_react`, `hive_edit`, `hive_delete`, `hive_get_attachment`, `hive_wait_for_messages` with a channel,
+  the issue tools, `claude-channel` through the MCP config) refuses a user-only channel with the reason, writes nothing and
+  shows nothing; `hive_wait_for_messages` without a channel skips its rows; a user-only channel's key is dropped after
+  every replay however it came; channel keys are only taken from authorized key events (an older app's grant to an AI
+  member is refused); and it never walks a `prev` chain into a key version made while the channel was user only.
+- In `"members"` and `"open"` channels it works as before. `channelAi(srv, ch)` (exported) gives the mode for other code
+  built on this module (e.g. a chat bot that only answers where AI is allowed).
+- The replay ports app.js's rules exactly (`aiModeOf`, `aiShut` in `permsIn` / `ckAllowed`, `ckDue`, `chanKeyWhy`,
+  `bot-mark`); `mcp/test.mjs` cross-checks them against app.js's own code on the same states.
 
 ## Issue tracking
 
@@ -120,7 +138,7 @@ Long messages: compressed rows are inflated (at most 256 KB), and a message is c
 ## Notes
 
 - Messages show up under the name from the config.
-- Claude can read everything in the servers you configure. Only add servers where that's OK.
+- Claude can read everything in the servers you configure except user-only channels (protected servers; see "AI modes"). Only add servers where that's OK.
 - stdout carries only the protocol. Diagnostics go to stderr. Secrets and the private key are never logged.
 
 ## Test

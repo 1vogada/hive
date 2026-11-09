@@ -590,9 +590,9 @@ const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const KEY_KINDS = new Set(["protect", "keys"]);
 const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys"]);
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark"]);
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", ...SELF_KINDS, ...LOCKED_KINDS]);
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS]);
+const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "channel", ...CHAN_KINDS, "protect", "bot-mark"]); // protect, bot-mark: AI modes
 const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
 const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;
 const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
@@ -615,6 +615,7 @@ function govDefaults() {
     roles: new Map([["everyone", { perms: P_DEFAULT }]]), roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(),
     welcome: { on: false, roles: [] }, timeouts: new Map(), chans: new Map(), moved: new Map(),
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
+    botSelf: new Set(), botMark: new Map(), // AI members (AI modes)
   };
 }
 // --- permissions (permsIn / chanPerms in app.js)
@@ -622,6 +623,7 @@ function permsIn(a, uid, ch = null, at = a.now ?? Date.now()) {
   if (!a.secured) return P_ALL;
   if (!uid) return 0;
   if (a.moved && a.moved.has(uid)) return 0;
+  if (ch && aiShut(a, uid, ch)) return 0; // an AI member in a user-only channel: nothing there (AI modes)
   if (uid === a.owner) return P_ALL;
   if (a.bans && a.bans.has(uid)) return 0;
   let p = a.roles.get("everyone").perms;
@@ -655,7 +657,52 @@ function authAt(srv, rowId) {
   return best < 0 ? LEGACY_AUTH : h[best];
 }
 function authSnap(g, id) {
-  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved) };
+  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
+    prot: !!g.prot, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark) }; // (AI modes)
+}
+// ---------- AI modes (app.js "AI modes": the same rules) ----------
+// A channel's mode: "none" (user only: no AI member may read it; a protected server's encrypted channel without
+// {k:"channel-settings", ai: "members"}), "members" (AI + users), "open" (plain), "legacy" (an unprotected
+// server's encrypted channel: anyone with the link reads it, AI included). AI members: roster entries that ever
+// said bot: true, and members marked with {k:"bot-mark", uid, on}. This MCP server is an AI member itself: it never
+// reads or posts in a "none" channel, even with a key (aiRefuse).
+function isBotIn(a, uid) { return !!a && !!uid && !!((a.botSelf && a.botSelf.has(uid)) || (a.botMark && a.botMark.has(uid))); }
+function aiModeOf(a, ch) {
+  const c = a && a.chans ? a.chans.get(ch) : null;
+  if (c && c.plain) return "open";
+  if (!a || !a.prot) return "legacy";
+  return c && c.ai === "members" ? "members" : "none";
+}
+function aiShut(a, uid, ch) { return !!ch && isBotIn(a, uid) && aiModeOf(a, ch) === "none"; }
+function aiNewVer(g, ch, cur) { return !!cur && cur.ai === "none" && aiModeOf(g, ch) !== "none"; }
+const helperOnly = (m) => "aiHelper" in m && !("ttl" in m) && !("slow" in m) && !("ann" in m) && !("ai" in m);
+function aiSettingWhy(srv, g, m) {
+  if ("ai" in m) {
+    if (m.ai !== "none" && m.ai !== "members") return "bad AI mode";
+    const c = srv.channels.get(m.id);
+    if (!c || c.plain) return "a channel that isn't encrypted is open to everyone";
+    if (m.ai === "none" && !g.prot) return "user-only channels need a protected server";
+  }
+  if ("aiHelper" in m && typeof m.aiHelper !== "boolean") return "bad AI helper setting";
+  return null;
+}
+function botMarkWhy(g, actor, m) {
+  if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || typeof m.on !== "boolean") return "bad member";
+  if (m.on && m.uid === actor) return null;
+  const mine = permsIn(g, actor);
+  if (m.on ? !(mine & (P.ADMIN | P.MANAGE_SERVER | P.KICK)) : !(mine & P.ADMIN)) return m.on ? "missing Kick members, Manage server or Administrator" : "only the owner or an Administrator can take an AI mark away";
+  if (m.uid === g.owner) return "can't do that to the owner";
+  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  return null;
+}
+// what hive_list_channels shows (and other code that answers in channels, e.g. a chat bot bridge): "none" | "members" | "open"
+// (an unprotected server's encrypted channel counts as "members": anyone with its link reads it)
+export function channelAi(srv, ch) { const m = aiModeOf(srv.g, typeof ch === "string" ? ch : ch.id); return m === "legacy" ? "members" : m; }
+// for mcp/test.mjs: the same rules as app.js, cross-checked there
+export const aiRules = { aiModeOf, aiShut, aiNewVer, isBotIn, botMarkWhy, permsIn: (...a) => permsIn(...a), ckDue: (...a) => ckDue(...a), ckAllowed: (...a) => ckAllowed(...a) };
+// every tool that reads or writes a channel: never in a user-only one
+function aiRefuse(srv, ch) {
+  if (channelAi(srv, ch) === "none") fail(`#${ch.name} in "${srv.name || "this server"}" is a user-only channel: end-to-end encrypted for people only, no AI may read or post there. This MCP server doesn't touch it (someone with Manage channels can make it "AI + users" in Channel settings → AI).`);
 }
 // may I (this MCP server) do perm in channel ch, now?
 const iCan = (srv, perm, ch = null) => (permsIn(srv.g, srv.me, ch, nowSrv()) & perm) === perm;
@@ -713,7 +760,7 @@ function checkChan(srv, g, actor, m) {
     if ("type" in m && !CH_TYPES.has(m.type)) return "bad channel type";
     if ("issues" in m && typeof m.issues !== "boolean") return "bad issue mode"; // (issue mode)
     if ("issueTriage" in m && m.issueTriage !== null && m.issueTriage !== "everyone") return "bad issue triage";
-    return null;
+    return aiSettingWhy(srv, g, m); // (AI modes)
   }
   return checkOverride(g, actor, m);
 }
@@ -830,6 +877,8 @@ function rekeyState(g, from, rk) {
     setChan(g, id, { ow: { r: c.ow.r, m: mm } });
   }
   for (const ck of g.ckeys.values()) if (ck.access.has(from)) { ck.access.set(to, Math.max(ck.access.get(to) ?? -1, ck.access.get(from))); ck.access.delete(from); }
+  if (g.botSelf.has(from)) g.botSelf.add(to); // (AI modes)
+  if (g.botMark.has(from)) g.botMark.set(to, g.botMark.get(from));
 }
 // --- protected servers: which key layer a settings row may use, and who may post key events
 function protLayerWhy(g, e) {
@@ -887,6 +936,7 @@ const ckCur = (g, ch) => { const c = ckOf(g, ch); return c && c.vers.length ? c.
 function ckAt(g, ch, id) { const c = ckOf(g, ch); let v = 0; if (c) for (const x of c.vers) { if (x.at < id) v = x.v; else break; } return v; }
 function ckAllowed(g, uid, ch) {
   if (!uid || g.bans.has(uid) || g.moved.has(uid)) return false;
+  if (aiShut(g, uid, ch)) return false; // (AI modes)
   if (uid === g.owner) return true;
   const r = g.roster.get(uid);
   return !!r && !r.left && !!(permsIn(g, uid, ch) & P.VIEW_CHANNEL);
@@ -894,7 +944,8 @@ function ckAllowed(g, uid, ch) {
 const ckMembers = (g) => [...g.roster.values()].filter((r) => !r.left && !g.bans.has(r.uid) && !g.moved.has(r.uid));
 function ckDue(g, ch) {
   const cur = ckCur(g, ch);
-  if (!cur) return ckMembers(g).some((r) => !ckAllowed(g, r.uid, ch));
+  if (!cur) return aiModeOf(g, ch) === "none" || ckMembers(g).some((r) => !ckAllowed(g, r.uid, ch)); // (AI modes)
+  if (aiNewVer(g, ch, cur)) return true;
   for (const [u, v] of ckOf(g, ch).access) if (v >= cur.v && !ckAllowed(g, u, ch)) return true;
   return false;
 }
@@ -905,6 +956,7 @@ function chanKeyWhy(srv, g, e, actor) {
   if (typeof m.id !== "string" || !c || c.plain) return "no such channel";
   if (!Number.isInteger(m.cv) || m.cv < 1 || !Array.isArray(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
   if (!ckAllowed(g, actor, m.id)) return "can't see the channel";
+  if (m.w.slice(0, 5000).some((w) => w && aiShut(g, w.u, m.id))) return "wraps the key to an AI member of a user-only channel"; // (AI modes)
   const cur = ckCur(g, m.id), v0 = cur ? cur.v : 0;
   if (m.rot) {
     if (m.cv !== v0 + 1) return "not the next channel key version";
@@ -916,7 +968,7 @@ function chanKeyWhy(srv, g, e, actor) {
 function applyChanKeys(g, e) {
   const m = e.m, old = ckOf(g, m.id) || { vers: [], access: new Map() };
   const prev = m.prev && typeof m.prev.iv === "string" && typeof m.prev.ct === "string" ? { iv: m.prev.iv, ct: m.prev.ct } : null;
-  const ck = { vers: m.rot ? [...old.vers, { v: m.cv, at: e.id, kid: m.kid, prev }] : old.vers, access: new Map(old.access) };
+  const ck = { vers: m.rot ? [...old.vers, { v: m.cv, at: e.id, kid: m.kid, prev, ai: aiModeOf(g, m.id) }] : old.vers, access: new Map(old.access) }; // ai: (AI modes)
   for (const w of m.w.slice(0, 5000)) if (w && UID_RE.test(w.u)) ck.access.set(w.u, Math.max(ck.access.get(w.u) ?? -1, m.cv));
   g.ckeys.set(m.id, ck);
 }
@@ -937,6 +989,7 @@ function authorize(srv, e, actor) {
   if (!g.secured) {
     if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
     if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !srv.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
+    if (k === "channel-settings" && helperOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !srv.channels.has(m.id) ? "no such channel" : typeof m.aiHelper === "boolean" ? null : "bad AI helper setting"; // (AI modes)
     if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
     return null; // old rules: anyone may change anything
   }
@@ -954,6 +1007,7 @@ function authorize(srv, e, actor) {
   if (k === "self-roles") return Array.isArray(m.roles) && g.welcome.on && g.roster.has(actor) && !g.roster.get(actor).left ? null : "no self-assignable roles here";
   if (PROT_KINDS.has(k)) return protWhy(srv, g, e, actor);
   if (k === "chan-keys") return chanKeyWhy(srv, g, e, actor);
+  if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(srv, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
@@ -993,6 +1047,8 @@ function applyGov(srv, e, actor) {
       if ("issueTriage" in m) patch.issueTriage = m.issueTriage || null;
       if ("minRole" in m) patch.minRole = m.minRole || null;
       if ("sx" in m) patch.sx = [...new Set(m.sx)];
+      if ("ai" in m) patch.ai = m.ai; // (AI modes)
+      if ("aiHelper" in m) patch.aiHelper = m.aiHelper;
       setChan(g, m.id, patch);
       break;
     }
@@ -1013,8 +1069,10 @@ function applyGov(srv, e, actor) {
         joinedId: back ? e.id : old.joinedId, // the row of the latest (re)join (view-once: who has to see what)
         bot: has("bot") ? m.bot === true : !!(old && old.bot),
         ek: has("ek") ? (typeof m.ek === "string" && EK_RE.test(m.ek) ? m.ek : null) : (old && old.ek) || null });
+      if (m.bot === true) g.botSelf.add(actor); // once an AI member, always one here (AI modes)
       break;
     }
+    case "bot-mark": if (m.on) g.botMark.set(m.uid, actor); else g.botMark.delete(m.uid); break; // (AI modes)
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
@@ -1033,6 +1091,7 @@ async function applyMeta(srv, m, e) {
     srv.chOrder.push(m.id);
     srv.rooms.set(room, m.id);
     if (m.ann === true) setChan(srv.g, m.id, { ann: true });
+    if (m.plain === true || m.ai === "members") setChan(srv.g, m.id, m.plain === true ? { plain: true } : { ai: "members" }); // (AI modes)
     if (m.type === "forum" || m.type === "media") setChan(srv.g, m.id, { type: m.type });
   } else if (m.k === "rename-channel") {
     const c = srv.channels.get(m.id);
@@ -1060,10 +1119,12 @@ async function applyEntry(srv, e) {
   g.now = Date.parse(e.at) || 0; // timeouts are judged by the row's time, so a replay gives the same state
   const why = authorize(srv, e, actor);
   if (why) { g.ignored++; delete g.now; return; }
+  const bots0 = g.botSelf.size;
   if (GOV_KINDS.has(m.k)) applyGov(srv, e, actor); else await applyMeta(srv, m, e);
   if (KEY_KINDS.has(m.k)) await absorbKeys(srv, e); // the keys it wraps to me count now that it's authorized
+  if (m.k === "chan-keys" && e.ep !== "x") await absorbChanKeys(srv, m); // a channel's key: only from an authorized event too (AI modes: an older app's grant to an AI member is refused)
   delete g.now;
-  if (AUTH_KINDS.has(m.k)) srv.authHist.push(authSnap(g, e.id));
+  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0) srv.authHist.push(authSnap(g, e.id)); // (AI modes: a new AI member)
 }
 
 // --- keys (app.js: hasKey, epochKey, learnKey, absorbKeys, walkPrev, writeToken, openRow, rowAllowed)
@@ -1165,6 +1226,7 @@ async function walkChanPrev(srv) {
     for (let i = ck.vers.length - 1; i > 0; i--) {
       const x = ck.vers[i], y = ck.vers[i - 1];
       if (!x.prev || !ckHave(srv, ch, x.kid) || ckHave(srv, ch, y.kid)) continue;
+      if (y.ai === "none") continue; // a version made while the channel was user only: never, whatever a prev offers (AI modes)
       try {
         const p = await unseal(await ckKey(srv, ch, x.kid), "hive/chprev|" + srv.id + "|" + ch + "|" + x.v, x.prev.iv, x.prev.ct);
         if (p && B64K.test(String(p.k)) && (await kidOf(p.k)) === y.kid) srv.ks.c[ch][y.kid] = p.k;
@@ -1219,13 +1281,13 @@ async function replayMeta(srv) {
       const o = await openMeta(srv, row);
       if (!o) continue;
       if (o.locked != null) { held++; continue; }
-      if (o.p.k === "chan-keys" && o.L !== "x") await absorbChanKeys(srv, o.p);
       await applyEntry(srv, { id: Number(row.id), at: row.created_at, m: o.p, ver: await verifyRow(srv, row, o.p), ep: o.L, srv: row.server || null, rk: o.rk });
     }
     await walkChanPrev(srv);
     srv.metaHeld = held;
     if (!srv.keyGot || !held) break;
   }
+  for (const c of srv.channels.values()) if (aiModeOf(srv.g, c.id) === "none") { delete srv.ks.c[c.id]; for (const k of [...srv.ckc.keys()]) if (k.startsWith(c.id + "|")) srv.ckc.delete(k); } // a user-only channel's key: never kept, however it came (AI modes)
   for (const c of srv.channels.values()) { const x = chanOf(srv.g, c.id) || {}; c.ttl = x.ttl || 0; c.issues = x.issues === true; c.clearTo = srv.g.clears.get(c.id) || 0; }
 }
 
@@ -1291,6 +1353,7 @@ function findChannel(srv, spec) {
 async function resolve(ctx, args, signal, { channel = true } = {}) {
   const srv = await findServer(ctx, args.server, signal);
   const ch = channel ? findChannel(srv, args.channel) : null;
+  if (ch) aiRefuse(srv, ch); // a user-only channel: no tool reads or writes it (AI modes)
   return { srv, ch };
 }
 
@@ -1932,6 +1995,11 @@ function channelFlags(srv, c) {
   const cl = !c.plain && chanLayer(srv, c.id);
   if (cl) { o.private = true; if (!ckHave(srv, c.id, cl.kid)) o.no_key = "A private channel with its own key, not shared with this MCP server: it can't read new messages there or post."; }
   if (srv.g.secured && !iCan(srv, P.VIEW_CHANNEL, c.id)) o.hidden = "This MCP server may not see this channel.";
+  o.ai = channelAi(srv, c); // (AI modes)
+  if (o.ai === "none") { delete o.no_key; delete o.private; o.ai_note = "User only: no AI may read or post here. This MCP server doesn't touch it."; }
+  else if (o.ai === "members" && !srv.g.prot && !c.plain) o.ai_note = "An unprotected server: anyone with its link can read this channel, AI included.";
+  else if (o.ai === "members") o.ai_note = "AI + users: people see that AI can read this channel.";
+  if ((chanOf(srv.g, c.id) || {}).aiHelper === true) o.ai_helper = true;
   return o;
 }
 
@@ -2189,6 +2257,7 @@ const TOOLS = [
     async run(ctx, a, { signal, progress }) {
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       const ch = a.channel != null && a.channel !== "" ? findChannel(srv, a.channel) : null;
+      if (ch) aiRefuse(srv, ch); // (AI modes)
       const timeout = intArg(a.timeout_seconds, 60, 1, 120);
       const scope = ch ? `room=eq.${ch.room}` : `server=in.(${srv.id},${srv.pid})`;
       let since = await timeArg(ctx, srv, ch, a.since, "since", signal) || (ch ? srv.cursors.get(ch.room) : srv.cursorAll);
@@ -2215,7 +2284,7 @@ const TOOLS = [
         const got = [];
         for (const r of found) {
           const c = srv.channels.get(srv.rooms.get(r.room));
-          if (!c) continue;
+          if (!c || channelAi(srv, c) === "none") continue; // never a user-only channel (AI modes)
           const ev = await decodeRow(srv, c, r);
           if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
           const m = toMsg(srv, c, ev);
@@ -2434,7 +2503,7 @@ export async function configuredServer(publicId) {
   }
   return null;
 }
-const roomChannel = (srv, room) => { const ch = srv.channels.get(srv.rooms.get(room)); if (!ch) fail("That channel isn't in the server's channel list anymore (deleted?)."); return ch; };
+const roomChannel = (srv, room) => { const ch = srv.channels.get(srv.rooms.get(room)); if (!ch) fail("That channel isn't in the server's channel list anymore (deleted?)."); aiRefuse(srv, ch); return ch; };
 // post a message ({k:"msg", t}) or reaction ({k:"react", ref, e}) in a channel of a configured server
 export async function channelPost({ ctx, srv }, room, payload) {
   const ch = roomChannel(srv, room), react = payload.k === "react";

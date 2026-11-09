@@ -72,7 +72,8 @@
     </header>
     <div id="demo" class="banner warn" hidden>Demo mode: no Supabase set up in config.js, so this only works between tabs in this browser.</div>
     <div id="claimBanner" class="banner claim" hidden><span><span class="ui-ico" data-ico="crown" aria-hidden="true"></span> You made this server before Hive had owners. Claim it, so only you (and people you give roles to) can change it.</span><button type="button" class="primary" id="claimBtn">Claim ownership</button><button type="button" class="ghost" id="claimLater">Later</button></div>
-    <div id="plainBanner" class="banner warn" hidden><span class="ui-ico" data-ico="unlock" aria-hidden="true"></span> Not encrypted. Anyone who has this site's public key can read and post here, Claude included. Don't put secrets in this channel.</div>
+    <div id="plainBanner" class="banner warn" hidden><span class="ui-ico" data-ico="globe" aria-hidden="true"></span> <b>Not encrypted:</b> anyone with the app's public key can read this (and post here), Claude included. Don't put secrets in this channel.</div>
+    <div id="aiBanner" class="banner ai" role="note" hidden><span class="ui-ico" data-ico="bot" aria-hidden="true"></span> <b>AI can read this channel.</b> Messages here are sent to Claude (Anthropic) or the server's other AI members to be answered.</div>
 
     <section id="welcome" class="welcome" hidden>
       <h2>Welcome to Hive</h2>
@@ -129,7 +130,8 @@
       <button class="icon-btn thread-close-btn" id="threadCloseBtn" hidden><span class="ui-ico" data-ico="lock" aria-hidden="true"></span> Close</button>
       <button class="icon-btn hide-sm" id="threadX" title="Close the panel" aria-label="Close the panel"><span class="ui-ico" data-ico="x" aria-hidden="true"></span></button>
     </header>
-    <div id="threadPlain" class="banner warn" hidden><span class="ui-ico" data-ico="unlock" aria-hidden="true"></span> Not encrypted, like its channel.</div>
+    <div id="threadPlain" class="banner warn" hidden><span class="ui-ico" data-ico="globe" aria-hidden="true"></span> Not encrypted, like its channel: anyone with the app's public key can read this.</div>
+    <div id="threadAi" class="banner ai" role="note" hidden><span class="ui-ico" data-ico="bot" aria-hidden="true"></span> <b>AI can read this thread</b>, like its channel: messages are sent to Claude (Anthropic) or the server's other AI members.</div>
     <div class="log-wrap">
       <div id="threadLog" class="log"></div>
     </div>

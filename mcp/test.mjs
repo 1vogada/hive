@@ -1033,7 +1033,9 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
   await keyEv(ivo, { k: "protect", pid: sim.pid }, 0, [{ u: ivo.uid, ek: ivo.ek, x: { e: 0, m: sim.M[0], o: sim.O } }]);
   await gov(ivo, { k: "server", name: "Prot Hive" });
   const GENP = "protGeneral1", PLAINP = "protClaude01", NEWS = "protNews0001", IMPR = "protImprove1", PRIV = "protSecret01", HID = "protHidden01";
-  for (const [id, name, extra] of [[GENP, "general"], [PLAINP, "claude", { plain: true }], [NEWS, "news", { ann: true }], [IMPR, "improvements"]]) await gov(ivo, { k: "channel", id, name, ...(extra || {}) });
+  // ai: "members": AI + users, so the MCP (an AI member) may read and post there; without it a protected server's
+  // channel is user only (AI modes, tested below with #people)
+  for (const [id, name, extra] of [[GENP, "general"], [PLAINP, "claude", { plain: true }], [NEWS, "news", { ann: true }], [IMPR, "improvements"]]) await gov(ivo, { k: "channel", id, name, ...(extra || {}), ...(extra && extra.plain ? {} : { ai: "members" }) });
   await gov(ivo, { k: "channel-settings", id: IMPR, issues: true });
   for (const p of [ivo, bob, carol]) await gov(p, { k: "member", name: p.name, ek: p.ek });
   const room = {};
@@ -1135,8 +1137,8 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     check("hive_list_servers: protected, key version 2, may post", r.data?.servers?.[0]?.protected === true && r.data.servers[0].key_version === 2 && !r.data.servers[0].cannot_post && r.data.my_id === PME, r.text);
 
     // ---- private channels: their own keys
-    await gov(ivo, { k: "channel", id: PRIV, name: "secret" });
-    await gov(ivo, { k: "channel", id: HID, name: "hidden" });
+    await gov(ivo, { k: "channel", id: PRIV, name: "secret", ai: "members" });
+    await gov(ivo, { k: "channel", id: HID, name: "hidden", ai: "members" });
     await gov(ivo, { k: "channel-perms", id: HID, t: "m", tid: PME, a: 0, d: 1 << 16 }); // the MCP may not see #hidden
     await chanKey(PRIV, [ivo, carol, mcpP]);
     await chanKey(HID, [ivo, carol]);
@@ -1157,6 +1159,120 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     r = await pm.call("hive_list_channels");
     const chs = Object.fromEntries((r.data?.channels || []).map((c) => [c.name, c]));
     check("hive_list_channels: issue mode, private channels and their key state", chs["#improvements"]?.issues === true && chs["#secret"]?.private === true && !chs["#secret"].no_key && !!chs["#hidden"]?.no_key && !!chs["#hidden"].hidden && !chs["#general"].issues, r.text);
+
+    // ---- AI modes: a user-only channel (no ai setting: the default in a protected server). The app's ckRotate
+    // wraps its key only to people who aren't AI members; the MCP posted bot: true in its roster entry.
+    const PPL = "protPeople01";
+    room[PPL] = await sim.roomFor(PPL); ckByRoom.set(room[PPL], PPL);
+    await gov(ivo, { k: "channel", id: PPL, name: "people" });
+    await chanKey(PPL, [ivo, carol]); // version 1, before the first message (ckDue: due at once for a user-only channel)
+    await say(ivo, room[PPL], { k: "msg", t: "PEOPLE ONLY v1" }, { c: PPL });
+    await say(carol, room[PPL], { k: "msg", t: "PEOPLE ONLY server key" }); // sealed with the server key after its first own key: dropped by every app
+    await sleep(META_WAIT);
+    r = await pm.call("hive_list_channels");
+    const chs2 = Object.fromEntries((r.data?.channels || []).map((c) => [c.name, c]));
+    check("AI modes: hive_list_channels says ai none / members / open", chs2["#people"]?.ai === "none" && chs2["#general"]?.ai === "members" && chs2["#claude"]?.ai === "open" && chs2["#secret"]?.ai === "members" && /User only/.test(chs2["#people"].ai_note || ""), r.text);
+    nB = db.inserts.length;
+    const refusedAll = [];
+    for (const [tool, args] of [["hive_read", { channel: "people" }], ["hive_send", { channel: "people", text: "may I?" }], ["hive_search", { channel: "people", query: "PEOPLE" }],
+      ["hive_react", { channel: "people", message_id: "1", emoji: "✅" }], ["hive_wait_for_messages", { channel: "people", timeout_seconds: 1 }], ["hive_issues", { channel: "people" }]]) {
+      const x = await pm.call(tool, args);
+      refusedAll.push(x.isError === true && /user-only channel/.test(x.text) && !x.text.includes("PEOPLE ONLY") ? "ok" : tool + ": " + x.text);
+    }
+    check("AI modes: every channel tool refuses a user-only channel with the reason, nothing written, nothing shown", refusedAll.every((x) => x === "ok") && db.inserts.length === nB, refusedAll);
+    await pm.call("hive_wait_for_messages", { timeout_seconds: 1 }); // catch up first
+    const posting = sleep(300).then(async () => { await say(ivo, room[PPL], { k: "msg", t: "PEOPLE ONLY while waiting" }, { c: PPL }); await say(ivo, room[GENP], { k: "msg", t: "general while waiting" }); });
+    r = await pm.call("hive_wait_for_messages", { timeout_seconds: 8 });
+    await posting;
+    if (!r.data?.messages?.some((m) => m.text === "general while waiting")) { const r4 = await pm.call("hive_wait_for_messages", { timeout_seconds: 4 }); r = { ...r4, data: { messages: [...(r.data?.messages || []), ...(r4.data?.messages || [])] }, text: r.text + r4.text }; }
+    check("AI modes: hive_wait_for_messages server-wide skips the user-only channel", r.data?.messages?.some((m) => m.text === "general while waiting") && !r.text.includes("PEOPLE ONLY"), r.text);
+    // cryptographically: with everything the MCP has (its ECDH key, every server key version), nothing of #people opens
+    {
+      const me = await mine.loadIdentity(pCfg, { create: false, ecdh: true });
+      const ctxP = sim.pid + "|ch|" + PPL, opened = [];
+      for (const x of db.rows.filter((y) => y.room === sim.metaRoom && y.server === sim.pid)) {
+        let p; try { const l = A.layerOf(x.iv); if (l.L === "x") continue; p = await A.unseal(await sim.keyOf(l.L), sim.metaRoom, l.iv, x.ct); } catch { continue; }
+        if (p.k !== "chan-keys" || p.id !== PPL) continue;
+        for (const w of p.w) { const got = await mine.unwrapFrom(me, ctxP, p.epk, w) || await mine.unwrapFrom(me, ctxP, p.epk, { ...w, u: PME }); if (got) opened.push(got); }
+      }
+      let readable = 0, rows = 0;
+      for (const x of db.rows.filter((y) => y.room === room[PPL])) {
+        const l = A.layerOf(x.iv);
+        if (l.L !== "c") continue;
+        rows++;
+        for (let e = 0; e <= sim.epoch; e++) { try { await A.unseal(await sim.keyOf(e), x.room, l.iv, x.ct); readable++; } catch {} }
+      }
+      check("AI modes: the MCP's own ECDH key opens no wrap of #people's key, and no server key opens its rows", opened.length === 0 && rows === 2 && readable === 0, { opened: opened.length, rows, readable });
+    }
+    // an older app (no AI modes) grants the key to the MCP: every app of this version and the MCP refuse that event,
+    // and the MCP still doesn't read the channel (even if it had absorbed the key, it drops it)
+    {
+      const ck = sim.CK.get(PPL).at(-1);
+      const { epk, w } = await carol.A.makeWraps(sim.pid + "|ch|" + PPL, [{ u: PME, ek: PEK, x: { v: ck.v, k: ck.k } }]);
+      await gov(carol, { k: "chan-keys", id: PPL, cv: ck.v, kid: ck.kid, epk, w });
+      await sleep(META_WAIT);
+      nB = db.inserts.length;
+      r = await pm.call("hive_read", { channel: "people" });
+      const r3 = await pm.call("hive_list_channels");
+      const pc = (r3.data?.channels || []).find((c) => c.name === "#people");
+      check("AI modes: an older app's grant to the AI member is refused, the MCP still refuses to read, nothing written", r.isError === true && /user-only/.test(r.text) && !r.text.includes("PEOPLE ONLY") && pc?.ai === "none" && db.inserts.length === nB, [r.text, pc]);
+    }
+    // app.js and the MCP judge the same states the same way (aiModeOf, aiShut, permsIn, ckAllowed, ckDue, botMarkWhy)
+    {
+      const src = readFileSync(join(here, "..", "app.js"), "utf8");
+      const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
+      const appAi = new Function([
+        "const UID_RE = /^[A-Za-z0-9_-]{22}$/;", cut("const P = {", "const PERM_INFO"), cut("function permsIn(a, uid", "function authAt("), cut("function rolePos(a, rid)", "const rolesOf"),
+        "const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;", cut("const ckOf = ", "function chanKeyWhy("), cut("function isBotIn(a, uid)", "const chanAi ="),
+        "return { aiModeOf, aiShut, aiNewVer, isBotIn, botMarkWhy, permsIn, ckDue, ckAllowed };"].join("\n"))();
+      const U = (c) => c.repeat(22), O = U("o"), H = U("h"), B = U("b"), M = U("m"), ADM = U("a");
+      const mk = (o = {}) => ({ secured: true, prot: { pid: "x", at: 1 }, owner: O, roles: new Map([["everyone", { perms: (1 << 12) | (1 << 13) | (1 << 14) | (1 << 8) | (1 << 16) }], ["adminRole1", { perms: 1 }], ["kickRole01", { perms: 1 << 4 }]]),
+        roleOrder: ["adminRole1", "kickRole01"], memberRoles: new Map([[ADM, ["adminRole1"]], [M, ["kickRole01"]]]), bans: new Map(), timeouts: new Map(), moved: new Map(),
+        chans: new Map([["cPpl", { ow: { r: new Map(), m: new Map() } }], ["cAi", { ai: "members", ow: { r: new Map(), m: new Map() } }], ["cOpen", { plain: true, ow: { r: new Map(), m: new Map() } }]]),
+        roster: new Map([O, H, B, M, ADM].map((u) => [u, { uid: u, left: false }])), botSelf: new Set([B]), botMark: new Map(), ckeys: new Map(), ...o });
+      const cases = [
+        ["user only, no key yet", mk()], ["legacy server", mk({ prot: null })], ["owner marked as AI", mk({ botMark: new Map([[O, ADM]]) })],
+        ["admin bot", mk({ botSelf: new Set([ADM]) })], ["key v1 held by people only", mk({ ckeys: new Map([["cPpl", { vers: [{ v: 1, ai: "none" }], access: new Map([[O, 1], [H, 1]]) }]]) })],
+        ["key v1 held by someone marked later", mk({ botMark: new Map([[H, O]]), ckeys: new Map([["cPpl", { vers: [{ v: 1, ai: "none" }], access: new Map([[O, 1], [H, 1]]) }]]) })],
+        ["switched to AI + users after a user-only key", mk({ chans: new Map([["cPpl", { ai: "members", ow: { r: new Map(), m: new Map() } }]]), ckeys: new Map([["cPpl", { vers: [{ v: 1, ai: "none" }], access: new Map([[O, 1]]) }]]) })],
+      ];
+      const sig = (R, g) => JSON.stringify(["cPpl", "cAi", "cOpen"].map((ch) => [R.aiModeOf(g, ch), R.ckDue(g, ch), [O, H, B, M, ADM].map((u) => [R.aiShut(g, u, ch), R.ckAllowed(g, u, ch), R.permsIn(g, u, ch) & (1 << 16)])])
+        .concat([[R.botMarkWhy(g, M, { uid: H, on: true }), R.botMarkWhy(g, M, { uid: H, on: false }), R.botMarkWhy(g, ADM, { uid: H, on: false }), R.botMarkWhy(g, H, { uid: H, on: true }), R.botMarkWhy(g, H, { uid: M, on: true }), R.botMarkWhy(g, ADM, { uid: O, on: true })]]));
+      const diff = cases.filter(([, g]) => sig(appAi, g) !== sig(mine.aiRules, g)).map(([n]) => n);
+      const g0 = cases[0][1], g4 = cases[4][1], g5 = cases[5][1], g6 = cases[6][1], g2 = cases[2][1], gl = cases[1][1];
+      check("AI modes: app.js and the MCP agree on every rule (modes, permissions, keys, bot marks)", !diff.length, diff);
+      check("AI modes (app.js rules): user only: a bot gets no key and no View channel, a person does; AI + users and open: the bot may",
+        appAi.aiModeOf(g0, "cPpl") === "none" && !appAi.ckAllowed(g0, B, "cPpl") && appAi.ckAllowed(g0, H, "cPpl") && !(appAi.permsIn(g0, B, "cPpl") & (1 << 16)) && !!(appAi.permsIn(g0, B, "cAi") & (1 << 16)) && appAi.aiModeOf(g0, "cOpen") === "open" && appAi.ckAllowed(g0, B, "cAi"));
+      check("AI modes (app.js rules): a user-only channel's key is due at once; not again while people hold it; again once a holder is marked AI or the channel became AI + users",
+        appAi.ckDue(g0, "cPpl") === true && appAi.ckDue(g4, "cPpl") === false && appAi.ckDue(g5, "cPpl") === true && appAi.ckDue(g6, "cPpl") === true && appAi.aiNewVer(g6, "cPpl", g6.ckeys.get("cPpl").vers[0]) === true && appAi.ckDue(g0, "cAi") === false);
+      check("AI modes (app.js rules): even the owner, once marked AI, and a bot with Administrator get nothing in a user-only channel; an unprotected server can't enforce it",
+        !appAi.ckAllowed(g2, O, "cPpl") && appAi.permsIn(g2, O, "cPpl") === 0 && appAi.permsIn(cases[3][1], ADM, "cPpl") === 0 && appAi.aiModeOf(gl, "cPpl") === "legacy" && appAi.ckAllowed(gl, B, "cPpl"));
+      check("AI modes (app.js rules): bot marks: Kick members may mark, only Administrators unmark, anyone marks themselves, never the owner",
+        appAi.botMarkWhy(g0, M, { uid: H, on: true }) === null && !!appAi.botMarkWhy(g0, M, { uid: H, on: false }) && appAi.botMarkWhy(g0, ADM, { uid: H, on: false }) === null && appAi.botMarkWhy(g0, H, { uid: H, on: true }) === null && !!appAi.botMarkWhy(g0, H, { uid: M, on: true }) && !!appAi.botMarkWhy(g0, ADM, { uid: O, on: true }));
+    }
+    // switched to AI + users: a new key version WITHOUT prev (aiNewVer), wrapped to the MCP too: it reads from the switch on, never the user-only history
+    await gov(ivo, { k: "channel-settings", id: PPL, ai: "members" });
+    await chanKey(PPL, [ivo, carol, mcpP]); // version 2 (the test's chanKey sends no prev, like ckRotate1 after a user-only version)
+    await say(ivo, room[PPL], { k: "msg", t: "AI may read v2" }, { c: PPL });
+    await sleep(META_WAIT);
+    r = await pm.call("hive_read", { channel: "people", limit: 50 });
+    const pt = (r.data?.messages || []).map((m) => m.text);
+    check("AI modes: switched to AI + users: the MCP reads what came after the switch, not the user-only history", !r.isError && pt.join() === "AI may read v2" && /row/.test(r.data.unreadable_rows || ""), r.text);
+    r = await pm.call("hive_send", { channel: "people", text: "hello after the switch" });
+    ins = db.inserts.at(-1);
+    check("AI modes: ...and posts there with the new channel key (c2:)", !r.isError && ins.iv.startsWith("c2:") && (await openP(ins)).t === "hello after the switch", r.text);
+    // and back to user only: refused again at once (the app makes a new version without the MCP)
+    await gov(ivo, { k: "channel-settings", id: PPL, ai: "none" });
+    await sleep(META_WAIT);
+    nB = db.inserts.length;
+    r = await pm.call("hive_send", { channel: "people", text: "still?" });
+    check("AI modes: back to user only: refused again, nothing written", r.isError === true && /user-only/.test(r.text) && db.inserts.length === nB, r.text);
+    await gov(carol, { k: "channel-settings", id: GENP, ai: "none" }); // no Manage channels: ignored
+    await gov(ivo, { k: "channel-settings", id: PLAINP, ai: "none" }); // a plain channel stays open
+    await sleep(META_WAIT);
+    r = await pm.call("hive_list_channels");
+    const chs3 = Object.fromEntries((r.data?.channels || []).map((c) => [c.name, c]));
+    check("AI modes: a member without Manage channels can't change the mode; a plain channel stays open", chs3["#general"]?.ai === "members" && chs3["#claude"]?.ai === "open", r.text);
 
     // ---- issue mode: the app's rules (author: open/done/wontfix on their own; Manage messages: anything; triage "everyone")
     const i1 = await say(ivo, room[IMPR], { k: "msg", t: "Dark mode toggle" });

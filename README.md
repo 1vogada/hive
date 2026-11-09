@@ -23,7 +23,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, ```` ```code blocks``` ````, clickable links
 - Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
 - File previews: `.txt`, `.log`, `.md`, `.json`, `.csv`/`.tsv` (a small table) and code files show their first lines under the message (Show more), audio files get a player, videos (mp4, webm, mov where the browser plays them) a muted player, PDFs an "Open PDF" button. See "File previews" below
-- AI helper with your own API key (Settings → AI helper): ✨ in the message box or `/ai <what to write>` puts a draft in your message box. See "AI helper" below
+- AI helper with your own API key (Settings → AI helper): ✨ in the message box (hidden by default) or `/ai <what to write>` puts a draft in your message box, in channels that allow it (off by default). See "AI helper" below
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, saved messages, channel search, channel topics, "new" line, jump to present, away status, sound
@@ -35,6 +35,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Export a channel's messages (channel menu → Export messages…) as .txt or .json, decrypted in your browser; view-once and disappearing messages and threads are left out
 - Voice messages (🎤 in the message box, up to 5 minutes, sent as an attachment like any file, never autoplay)
 - Custom server emoji (Server settings → Emoji, up to 50, **Manage emoji** permission), used as `:name:` in messages and reactions
+- AI modes per channel: **User only** (no AI can read it, enforced with its own key), **AI + users** (AI members such as Claude read along, with a clear warning) or **Open** (not encrypted); BOT tags and "Mark as bot". See "AI modes" below
 - Channels: private channels (View channel per role or member, minimum role), slowmode (also for threads, exempt roles, kept by every app), forum channels (posts with titles and tags) and media channels (a gallery), age-restricted channels, an emoji icon, auto-archived threads, a default notification level, a description and pinned guidelines (click the channel's name for Channel info), clone channel, invites to one channel (protected servers)
 - `||spoilers||` and `> quotes`, @mention suggestions, emoji picker; hover any emoji (in a message, a reaction or the picker) to see its `:name:`
 - Messages up to 2,000 characters; roles with **Send long messages** (and the owner and admins) up to 10,000 in owned servers, and everyone in DMs and group DMs. Every app checks the limit when a message arrives, so a longer one from someone without the permission is cut to 2,000. Rows that would not fit the database's 12,000-character `ct` are compressed before encryption; versions of Hive from before this can't read those and skip them
@@ -51,9 +52,46 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 
 Settings → Plugins. Each plugin runs in a sandboxed iframe with an opaque origin and no network, and talks to Hive only through a checked, rate-limited message API (version 1). It gets nothing but what its permissions say: never keys, secrets, tokens, the account or Hive's page. You grant permissions per plugin when you turn it on, and can change them; a plugin asks before every message it sends unless you allow otherwise. Built-in plugins live in `plugins/`; plugins from a link (https, from this site or cdn.jsdelivr.net) or a file need developer mode, show a SHA-256 fingerprint and are pinned until you approve an update. Plugins and their data stay on this device and a Hive reset wipes them. The API, the permissions, how to write one and the threat model (including what a sandbox can't stop, like WebRTC) are in [PLUGINS.md](PLUGINS.md).
 
+## AI modes: who can read a channel
+
+Every channel says who can read it, with a small icon in the channel list (hover for the words), a line in Channel info,
+and Channel settings → AI. Pick it when you make the channel.
+
+| Mode | Icon | What it means |
+|---|---|---|
+| **User only** | shield | End-to-end encrypted, and **no AI can read it**. The default for every encrypted channel of a protected server, new and existing. |
+| **AI + users** | bot | Encrypted against the database and outsiders, but the server's **AI members** (Claude's MCP server, other bots) can read and post. A banner under the header ("AI can read this channel. Messages here are sent to Claude (Anthropic) or the server's other AI members to be answered."), "· AI can read this" in the message box, the same in its threads, and a notice everyone has to click away once per channel (again after the mode changes). |
+| **Open** | globe | A Claude channel: not encrypted at all, anyone with the app's public key can read and post (see below). |
+
+- **AI members** carry a BOT tag (member list, profile card, their messages): everyone whose roster entry says `bot: true`
+  (the MCP server and `claude-channel` post that themselves; once said, it sticks), and everyone marked by hand:
+  right-click a member, or the ⋯ on their profile card → **Mark as bot** (`{k:"bot-mark", uid, on: true}`: the owner,
+  Administrators, Manage server or Kick members, for someone below them; anyone may mark themselves). **Remove bot tag**
+  (`on: false`) needs the owner or an Administrator, and only takes the mark away: a bot that says it's one itself stays
+  one (an admin's mark on top of that just keeps it a bot if it ever stops saying so).
+- **How "User only" is enforced (protected servers):** the channel always has its own key (like a private channel's, made
+  before its first message), wrapped only to members who aren't AI members. An AI member has no permissions in it at all,
+  whatever its roles (also as owner or Administrator): it doesn't see the channel, what it posts there is dropped by every
+  app, it can't hand out or change the key, and key events that wrap the key to it are refused. When a member who had the
+  key becomes an AI member, the channel gets a new key without them. Switching to **AI + users** makes a new key *without*
+  the old one inside: AI members read from the switch on, never what was written while it was user only (people let in
+  later read from the switch on too). Switching back makes a new key without the AI members.
+- `{k:"channel-settings", id, ai: "none" | "members"}` (Manage channels) changes the mode; `{k:"channel", …, ai: "members"}`
+  makes an AI + users channel. Without `ai`, an encrypted channel of a protected server is user only.
+- **Unprotected (legacy) servers can't enforce it:** anyone with the invite link has the key to every channel, AI included.
+  There the choice is greyed out and the channel says so; protect the server to get user-only channels.
+- DMs and groups have no AI modes (no AI members there).
+- Not covered: messages from before a channel got its own key (an existing channel, from before this version) stay sealed
+  with the server key, which AI members have. An older Hive app doesn't know any of this: it can hand a user-only key to
+  an AI member (every app of this version and the MCP server refuse that event, but a dishonest bot keeps what it got) and
+  may post there with the server key (dropped by every app, but readable with the server key). Keep everyone on the
+  current version. What an AI member read while it could, it keeps.
+- The MCP server never reads or posts in a user-only channel, even if it somehow got a key; `hive_list_channels` shows each
+  channel's `ai` (see [mcp/README.md](mcp/README.md)).
+
 ## Claude channels (not encrypted)
 
-A channel made with "New Claude channel" stores its messages as plain JSON (`iv = 'plaintext'`), so they can be read with the public key from `config.js`. Anyone who finds that key can read and post there too. Never put secrets in one.
+A channel made with "New Claude channel" (or "Open (not encrypted)" when making a channel) stores its messages as plain JSON (`iv = 'plaintext'`), so they can be read with the public key from `config.js`. Anyone who finds that key can read and post there too. Never put secrets in one. The channel shows a banner: "Not encrypted: anyone with the app's public key can read this (and post here), Claude included."
 
 ```bash
 node tools/claude-channel.mjs list
@@ -253,7 +291,7 @@ What this version protects (every server):
 What it does not protect:
 
 - **In a legacy server, anyone with the invite link is a member forever.** They can read everything (older messages too) and post. Kicks and bans only work on honest apps there: to really cut someone off, protect the server (if you own it) or make a new one.
-- **Anyone with the link can act as anyone.** Names are just text, and a sender id is only a random id the browser picked; someone with the link can post under another person's name or reuse their id. Edits and deletes are tied to that id, not to a verified person. BOT tags are labels, not proof (encrypted channels show none for now).
+- **Anyone with the link can act as anyone.** Names are just text, and a sender id is only a random id the browser picked; someone with the link can post under another person's name or reuse their id. Edits and deletes are tied to that id, not to a verified person. BOT tags are labels, not proof: a bot that doesn't say it's one and isn't marked (Mark as bot) looks like a person, and can read user-only channels like one.
 - **The public key can add rows anywhere.** Server and room ids are visible in the table, so anyone with the key from `config.js` can add junk rows to any server or channel. They can't read or fake messages in encrypted channels, but they can make loading slower (the flood brake limits the rate) and use up the free database's space.
 - **Claude channels are public.** Messages, files and the channel name in a plaintext channel can be read, and posted to, by anyone with the public key. The server's name is not sent with those messages.
 - Metadata is visible: which server and channel ids are active, when, how often, and how big the messages are. With `setup-disappearing.sql`, also which rows are disappearing ones and when they expire (`expires_at`).
@@ -375,7 +413,16 @@ paste your own key and pick a model. Then ✨ in the message box (also in thread
 - With greentext on (Chat box), the system prompt says `>` lines are greentext.
 - Errors in plain words (bad key, model not found, rate limit, overloaded, no connection, declined). Sonnet/Opus ask for
   Anthropic's server-side fallback (`server-side-fallback-2026-07-01`); a key without it is retried without.
-- No key: ✨ opens the settings page (on phones it only shows once a key is set). Chat box → "✨ AI button" off hides it.
+- No key: ✨ opens the settings page (on phones it only shows once a key is set).
+- **The ✨ button is hidden by default** (Chat box → "✨ AI button", or Settings → AI helper, turns it on); `/ai` works
+  either way.
+- **Only in channels that allow it.** Channel settings → AI → "Allow the AI helper" (Manage channels), off by default in
+  every channel, new and existing; threads follow their channel; in DMs the ⋯ menu (1-on-1: either of you; groups: the
+  owner). Elsewhere ✨ doesn't show and `/ai` says why. `{k:"channel-settings", id, aiHelper: true|false}`.
+- **Never context from a user-only channel** (see "AI modes"): there the dialog has no "Include the last messages" box
+  and the helper only gets what you type into it.
+- These two rules are kept by every Hive app of this version, not by encryption: older Hive apps don't know the setting and
+  still offer the helper everywhere, and a modified app could copy what it shows anyway.
 
 ## Notifications
 

@@ -286,6 +286,51 @@ The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring ap
   `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
   Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
 
+### 9 Nov, work PC: AI modes, BOT tags, AI helper per channel (branch `aimodes`, not merged, not pushed)
+
+Ivo: three clearly labelled kinds of channel (user only / AI + users / open), "user only" enforced, not just a flag;
+admins can tag bots; the AI helper per channel, off by default, ✨ hidden by default. README "AI modes" and "AI helper",
+mcp/README "AI modes". Code: the "AI modes" section of app.js (before "profiles"), hooks marked "(AI modes)".
+
+- Formats: `{k:"channel-settings", id, ai: "none"|"members"}` (Manage channels; "none" only in a protected server, not on
+  plain channels), `{k:"channel", ..., ai: "members"}`, `{k:"channel-settings", id, aiHelper: true|false}` (also alone in a
+  server nobody owns, like the timer), `{k:"bot-mark", uid, on}` (on: owner/Admin/Manage server/Kick, below them, or
+  yourself; off: owner/Admin; LOCKED + AUTH kind). g: `botSelf` (roster ever said `bot: true`, sticky), `botMark`, both in
+  `authSnap` with `prot`, `dm`; a snapshot also after `protect` and after a new self-declared bot. `g.chans` entries get
+  `plain` (at creation), `ai`, `aiHelper`, `aiAt`/`aiBy` (last mode change: the notice shows again).
+- **Migration:** a protected server's encrypted channel without `ai` is user only (new AND existing channels: privacy
+  first; the MCP's protected-server support isn't live yet, so no AI member should be in one). Every app of this version
+  makes such a channel's own key on its next visit (one `chan-keys` row per channel, then grants for each later member).
+  Messages from before that key stay under the server key (an AI member that joins later could read those). Unprotected
+  servers: "legacy", nothing to choose (anyone with the link reads), no badge. DMs/groups: "dm", no modes.
+- Enforcement: `aiShut` in `permsIn` (before the owner/Admin shortcuts) and `ckAllowed`; `ckDue` is true for a user-only
+  channel without a key and when the current version was made while user only (`vers[].ai`) but the channel isn't anymore
+  (`aiNewVer`: `ckRotate1` then sends no `prev`); `chanKeyWhy` refuses any wrap to an AI member of a user-only channel.
+- UI: sidebar badge `aiBadge` (shield / bot / globe; the private-channel lock stays the lock), `#aiBanner` / `#threadAi`,
+  placeholders, `aiIntro`, the one-time notice (`aiNoticeMaybe`, dismissals in `hive-ai-ok-<server id>`, in RESET_WIPE),
+  create dialog `aiPicker` (`ask()` got `extra`), Channel settings → AI tab (`chAiTab`), Channel info lines, BOT tag
+  (`aiMemberTag`, profile card `info.bot`, messages via `isBot`), member menu + profile ⋯ (`aiMemberItems`), audit text.
+- AI helper: `aiHelperWhy(k)` (off unless the channel's `aiHelper`; threads follow their channel; DM ⋯ menu item),
+  `aiCtxOk(k)` (never context in a user-only channel), ✨ hidden there; `CHAT_DEF.bAi` now false. The AI helper wasn't
+  live yet, so nobody had a saved `bAi: true` worth keeping (normChat writes every default, so they couldn't be told
+  apart anyway); everyone gets the new default.
+- MCP: same rules ported; `channelAi` and `aiRules` exported; refusals in `resolve`, `roomChannel`, wait-for skip;
+  channel keys now only absorbed from authorized `chan-keys` events (was: before authorization); user-only keys dropped
+  after each replay; no `prev` walk into a user-only version. `hive_list_channels` shows `ai`, `ai_note`, `ai_helper`.
+- Tests: `node mcp/test.mjs --offline` 227/227 (14 new in 2c: list, every tool refused, wait skip, the MCP's own ECDH key
+  opens no wrap and no server key opens a user-only row, an older app's grant refused, app.js vs MCP rules on 7 states,
+  switch to AI + users reads only after the switch, back to user only, a member can't change the mode). Existing 2c
+  channels are now made with `ai: "members"`.
+- Demo-tested (alice owner, robo with `bot: true` in `hive-profile`, bob; port 8783): new protected server's #general gets
+  key v1 at once; robo joins: doesn't see #general, has no key, `openRow` of its row → locked; robo's own forged
+  server-key row in #general dropped for alice; bob joins and gets the key by grant; Mark as bot (member menu) → v2
+  without bob, bob can't open the new row; switch #general to AI + users (AI tab, confirm) → v3 without prev, robo reads
+  only the v3 message; banner, placeholder, the notice (robo, alice once on creation), BOT tag in messages / member list /
+  profile card, profile ⋯ "Mark as bot (it says it's one too)…", create dialog with the three choices, Channel info lines,
+  `/ai` with the helper off → note, ✨ dialog in a user-only channel without the context box, with it in AI + users.
+- Not tested: an unprotected server's AI tab and create dialog by eye, the DM ⋯ helper toggle, phone width, threads'
+  banner by eye, "Remove bot tag" end to end (key back to the person), an older Hive next to this one, real Supabase.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
