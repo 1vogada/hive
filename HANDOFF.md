@@ -286,6 +286,27 @@ The MCP server (`mcp/hive-mcp.mjs`) now works in protected servers, mirroring ap
   `claude mcp remove hive` then `claude mcp add hive -- node "C:/Claude 2/hive/mcp/hive-mcp.mjs"` (forward slashes).
   Also: that clone needs this branch merged and pulled, and `~/.hive-mcp.json` has no servers since the 6 Nov reset.
 
+### 9 Nov: member list tabs (branch `memtabs`, not merged, not pushed)
+
+Ivo: two tabs on the member list, "people who can see the channel" and "everyone else".
+- `#memTabs` (index.html, role=tablist) above `#memberList`: **In #channel** / **Others**, each with a count. Who's in which:
+  `canSee(s, s.current, uid)` (VIEW_CHANNEL with the channel's overrides, minimum role, owner / Administrators always),
+  so it matches the sidebar's hiding. Each tab keeps the usual groups (hoisted roles, Online, Offline), rows, crown,
+  right-click menu and profile click. An empty Others says "Everyone here can see #x" (the tabs always show in a
+  server channel, so they don't jump in and out between channels). Not in DMs / group DMs (no channel tabs); a thread
+  follows its channel. Legacy unowned servers: everyone sees everything, so Others is always empty there.
+- Code: `memTab`, `memTabChan`, `memTabSet`, `memTabsDraw` (after renderMembers); `memberGroups(s, keep)` got an
+  optional filter (an online member filtered out isn't listed as offline); `renderMembers` draws the tabs;
+  `openChannel` now calls `renderMembers` (it didn't before, the tabs name the channel). Live updates come from
+  `govChanged` → renderMembers (overrides, roles, minimum role). CSS: "member list tabs" in style.css (theme vars,
+  forced-colors). ← → / Home / End switch and move focus; redraws (presence) keep the focus on the tab.
+- localStorage `hive-memtab` ("in" | "out"): a device UI pref, the same in every server, not in RESET_WIPE.
+- Demo-tested (alice/bob, port 8783): private channel via an @everyone View deny (bob → Others), a member allow
+  override for bob (moves to In, Others shows the empty text) and back, #general (Others 0), offline grouping inside
+  a tab, right-click menu from the Others tab, keyboard, dark / high contrast, Emoji icon look, 375 px drawer.
+  `mcp/test.mjs --offline` 213 passed. Not tested: roles with hoisting inside the tabs, minimum role, a channel rename
+  while open (the tab label updates on the next member redraw), group DMs by eye, Safari/Firefox.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
