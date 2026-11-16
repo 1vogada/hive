@@ -3,7 +3,7 @@ date: 2026-11-16
 branch: nickperms
 base: 0a6de9f
 commit: 74543ba
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-16 into main (c7d80e3)
 task: "Nickname permissions: reset, own-nickname toggle, same/higher role scopes"
 status: done
 pc: work PC

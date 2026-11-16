@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-16 [nickperms](2026-11-16-nickperms.md): Reset nickname, a Change nickname permission, same/higher role scopes for Manage nicknames. done, merged into main.
 - 2026-11-16 [botpresence](2026-11-16-botpresence.md): bots show online / idle / do not disturb from their real state (signed presence); people's presence is signed too. done, merged into main.
 - 2026-11-16 [pippet](2026-11-16-pippet.md): Pip, Ivan's pixel companion, drawn by Hive on top of the chat (ui:overlay, activity:read); PiP companion renamed Mini chat window. done, merged into main.
 - 2026-11-16 [plperms](2026-11-16-plperms.md): Android-style plugin permissions: required/optional, Allow / While open / Ask / Deny, runtime prompts, permission manager, privacy dot. done, merged into main.

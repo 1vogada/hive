@@ -1228,7 +1228,7 @@ has the behaviour and the status table; tools/HIVE-BOT-SESSION.md "Presence" the
   timeout for a dead connection, Firefox/Safari, phones.
 - Report: [docs/reports/2026-11-16-botpresence.md](docs/reports/2026-11-16-botpresence.md)
 
-### 16 Nov, work PC: nickname permissions (branch `nickperms`, from main 0a6de9f, not merged, not pushed)
+### 16 Nov, work PC: nickname permissions (merged from `nickperms`)
 
 Ivo: admins change and clear nicknames of lower roles, a role toggle for changing your own, and drop-downs for the
 same role and higher roles. README "Nicknames" has the behaviour and the clicks.
