@@ -3,7 +3,7 @@ date: 2026-11-16
 branch: demousers
 base: 1c1f827
 commit: 902fdb9
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-16 into main (9f2bd49)
 task: "Demo users for test servers"
 status: done
 pc: work PC

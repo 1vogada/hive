@@ -1381,6 +1381,20 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Not done: thread tools, moderator deletes of others' messages, icon/banner/emoji.
 - Report: [docs/reports/2026-11-16-mcptools.md](docs/reports/2026-11-16-mcptools.md)
 
+### 16 Nov, work PC: demo people for test servers (merged from `demousers`)
+
+- `tools/demo-users.mjs` (`join`, `post`, `status`, `leave`) + `tools/demo-users.json` (the conversation) +
+  `tools/demo-users.test.mjs` (offline, 41). README "Demo people for a test server" has the commands.
+- Five made-up people, names ending "(demo)", not bots, bio "Demo account for testing. Not a real person.";
+  identities in `~/.hive-demo-users/` (never in the repo). The invite comes from `--invite` / `HIVE_DEMO_INVITE`, never saved or logged.
+- Reuses the MCP module's exports but does its own join (the MCP's join always posts `bot: true`) and unwraps
+  user-only channel keys itself. Reads some internal fields of the module's server state: if those are renamed,
+  its test fails and shows where.
+- Their identity files can read the whole server while they're members: kick them afterwards (a leave alone
+  doesn't change the key).
+- Used on 16 Nov in Imkershop Test: 85 messages, 19 reactions in all user-only channels.
+- Report: [docs/reports/2026-11-16-demousers.md](docs/reports/2026-11-16-demousers.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
