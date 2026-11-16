@@ -1228,6 +1228,31 @@ has the behaviour and the status table; tools/HIVE-BOT-SESSION.md "Presence" the
   timeout for a dead connection, Firefox/Safari, phones.
 - Report: [docs/reports/2026-11-16-botpresence.md](docs/reports/2026-11-16-botpresence.md)
 
+### 16 Nov, work PC: nickname permissions (branch `nickperms`, from main 0a6de9f, not merged, not pushed)
+
+Ivo: admins change and clear nicknames of lower roles, a role toggle for changing your own, and drop-downs for the
+same role and higher roles. README "Nicknames" has the behaviour and the clicks.
+
+- **`P.CHANGE_NICKNAME = 1 << 20`**, `P_ALL = (1 << 21) - 1` (app.js and mcp/hive-mcp.mjs), in `P_DEFAULT` (@everyone on)
+  and in `SELF_SAFE` (a role carrying it can still be self-assignable). PERM_INFO "Change nickname" sits above Manage nicknames.
+- **Role fields** `nickSame` / `nickHigher` and marker `pn: 1` on `{k:"role"}`: `normRole` keeps bit 20 and both scopes from
+  the old role when `pn` is missing (an older app), like `pv` for View channels; scopes are forced off without Manage
+  nicknames or Administrator. The role editor sends `pn: 1` (saveRole, createRoleFlow).
+- **Rule** `nickWhy(g, actor, uid, at)` (checkNick in the replay, `nickWhyMe` / `mayNick` in the UI, `nickWhy` exported from
+  the MCP): own = Change nickname; others = owner always, never the owner's, else Manage nicknames + below, or same top
+  position with `nickScope().same`, or above with `.higher` (from a role with Manage nicknames or Administrator).
+  Administrator alone doesn't widen it. Granting: `nickScopeWhy` in checkRoles (role edit and member-roles).
+- **UI**: `nickItems(s, uid)` in the three member menus (memberActions, profileModItems, memberMenu): Change… / Reset (only
+  while a nickname exists, `nickReset` sends `nick: null` through withFeedback), greyed with `refusalText` when not
+  allowed; others' items are left out without Manage nicknames. `nickScopeEditor` (role editor, `.perm-sub` in style.css),
+  Edit profile nickname field greyed with `[data-nick-why]`. REFUSALS has the new reasons. Audit: "reset … nickname",
+  role updates list nickname-right changes.
+- Tests: `node mcp/test.mjs --offline` 325 (25 new in 1f: every rule, forged/unsigned/stale, old roles, app vs module on
+  61 entries and nickWhy on every pair), `node tools/claude-bot.test.mjs` 252, check-sandbox ok. Demo (alice owner, bob +
+  dave Mods, carol Seniors, erin no role, port 8801): menus, reasons, set/reset with toast and audit, role editor
+  drop-downs (also at 375 px), granting refused, @everyone toggle, Edit profile field.
+- Report: [docs/reports/2026-11-16-nickperms.md](docs/reports/2026-11-16-nickperms.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

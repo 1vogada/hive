@@ -269,7 +269,14 @@ const REFUSALS = {
   "unsigned": "it wasn't signed",
   "banned": "you're banned from this server",
   "this key was replaced by a newer one": "this device's key was replaced. Reload the page",
-  "a role can't be self-assignable": "a role with more than Send, React, Attach and Invite can't be self-assignable",
+  "a role can't be self-assignable": "a role with more than Send, React, Attach, Invite, View channels and Change nickname can't be self-assignable",
+  // nicknames (checkNick)
+  "missing Change nickname": "your roles don't let you change your own nickname here (Change nickname is off)",
+  "missing Manage nicknames": "you need Manage nicknames to change other members' nicknames",
+  "member has the same top role": "that member has the same top role as you. Your role needs \"Members with the same top role: Can change\" (Server settings → Roles)",
+  "member is above them": "that member's top role is above yours. Your role needs \"Members with a higher role: Can change\" (Server settings → Roles)",
+  "only the owner changes the owner's nickname": "only the owner can change the owner's nickname",
+  "can't grant nickname scopes they don't have": "you can't let a role change same-role or higher members' nicknames unless one of your own roles can",
   "no self-assignable roles here": "this server has no self-assignable roles",
   "the server already has an owner": "the server already has an owner",
 };
@@ -2400,7 +2407,10 @@ function sideGroups(s, all = false) {
 //   {k:"unban", uid}, {k:"timeout", uid, until: ms (in the past = lifted), reason}. Need KICK / BAN / TIMEOUT
 //   and the target below the actor's top role (never the owner). Banned: everything they send after the
 //   ban row is dropped and their joins are refused. Timed out (until > the row's time): no permissions.
-// Nicknames: {k:"nick", uid, nick}
+// Nicknames: {k:"nick", uid, nick} (nick empty or null: reset). Rules in checkNick / nickWhy: your own with Change
+//   nickname; someone else's with Manage nicknames when they're below you, at your top role only with a role's
+//   nickSame, above you only with nickHigher; the owner's only by the owner. Roles carry nickSame / nickHigher
+//   ({k:"role", ..., pn: 1, nickSame, nickHigher}; see normRole).
 // Welcome screen (Manage server): {k:"welcome", on, rules (2000 chars), roles: [self-assignable rid]}; a role
 //   only qualifies when it's below the actor and carries nothing beyond Send/React/Attach/Create invite.
 //   {k:"self-roles", roles} (signed by the member): their self-assignable roles become exactly these.
@@ -2432,9 +2442,10 @@ const P = {
   LONG_MESSAGES: 1 << 17, // messages up to LONG_MAX instead of MAX_LEN (see long messages)
   MANAGE_EMOJI: 1 << 18, // the server's custom emoji (see custom server emoji)
   MANAGE_PLUGINS: 1 << 19, // turn the server's plugins on and off, and what they may do (see plugins, "server plugins")
+  CHANGE_NICKNAME: 1 << 20, // set and reset your own nickname; on for @everyone by default (see nicknames, checkNick)
 };
-const P_ALL = (1 << 20) - 1;
-const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
+const P_ALL = (1 << 21) - 1;
+const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL | P.CHANGE_NICKNAME;
 const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
   ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
   ["MANAGE_SERVER", "Manage server", "Rename the server, change its description and settings."],
@@ -2455,7 +2466,8 @@ const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists th
   ["KICK", "Kick members", "Remove members below their own top role (they can come back with the invite link)."],
   ["BAN", "Ban members", "Ban and unban members below their own top role: what they send afterwards is hidden, and they can't rejoin."],
   ["TIMEOUT", "Timeout members", "Stop members below their own top role from chatting, reacting and starting threads for a while."],
-  ["MANAGE_NICKNAMES", "Manage nicknames", "Change other members' nicknames (below their own top role). Everyone can set their own."],
+  ["CHANGE_NICKNAME", "Change nickname", "Set and reset their own nickname in this server. On for @everyone unless you turn it off."],
+  ["MANAGE_NICKNAMES", "Manage nicknames", "Change and reset other members' nicknames below their own top role (the two options below can widen that). Only the owner changes the owner's nickname."],
 ];
 // which permission each settings event needs (unknown kinds: MANAGE_SERVER)
 const META_NEED = {
@@ -2704,7 +2716,7 @@ function checkMod(g, actor, m, at) {
   return null;
 }
 const modReason = (m) => clean(m.reason, 200);
-const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL; // what a self-assignable role may carry
+const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL | P.CHANGE_NICKNAME; // what a self-assignable role may carry
 const selfable = (g, rid) => g.welcome.roles.includes(rid) && rpSafe(g, rid); // (role picker: rpSafe also looks at channel overrides)
 function checkWelcome(g, actor, m) {
   if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
@@ -2827,16 +2839,41 @@ function checkOverride(g, actor, m) {
 // g.chans entries are replaced, never changed in place (snapshots in authHist share them)
 function setChan(g, id, patch) { g.chans.set(id, { slow: 0, ann: false, ttl: 0, ow: { r: new Map(), m: new Map() }, ...g.chans.get(id), ...patch }); }
 const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;
-// {k:"nick", uid, nick}: your own any time (signed); someone else's with Manage nicknames, below you
+// {k:"nick", uid, nick}: who may change (or reset) whose nickname, judged at the event's row (nickWhy)
 function checkNick(g, actor, m) {
   if (!actor) return "unsigned";
   if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || (m.nick != null && typeof m.nick !== "string")) return "bad nickname";
-  if (m.uid === actor) return null;
-  if (!g.secured) return "nobody owns the server yet";
-  if (actor === g.owner) return null;
-  if (!(permsIn(g, actor) & P.MANAGE_NICKNAMES)) return "missing Manage nicknames";
-  return m.uid !== g.owner && topPos(g, m.uid) < topPos(g, actor) ? null : "member isn't below them";
+  return nickWhy(g, actor, m.uid);
 }
+// null when actor may change uid's nickname, else why not. The same rule for the replay and the UI (mayNick,
+// at = now). In a server nobody owns: your own only (old rules). Your own: Change nickname (owner and
+// Administrators have it; a timeout or ban takes it away). Someone else's: never the owner's (unless you're the
+// owner); Manage nicknames, and the member below your top role, or at it with nickSame, or above it with
+// nickHigher on one of your roles that has Manage nicknames or Administrator. Administrator alone doesn't widen it.
+function nickWhy(g, actor, uid, at) {
+  if (!g.secured) return uid === actor ? null : "nobody owns the server yet";
+  if (uid === actor) return permsIn(g, actor, null, at) & P.CHANGE_NICKNAME ? null : "missing Change nickname";
+  if (actor === g.owner) return null;
+  if (uid === g.owner) return "only the owner changes the owner's nickname";
+  if (!(permsIn(g, actor, null, at) & P.MANAGE_NICKNAMES)) return "missing Manage nicknames";
+  const t = topPos(g, uid), me = topPos(g, actor);
+  if (t < me) return null;
+  const sc = nickScope(g, actor);
+  if (t === me) return sc.same ? null : "member has the same top role";
+  return sc.higher ? null : "member is above them";
+}
+// what actor's roles add to Manage nicknames: {same, higher} (the owner: both)
+function nickScope(g, actor) {
+  if (actor === g.owner) return { same: true, higher: true };
+  let same = false, higher = false;
+  for (const rid of ["everyone", ...(g.memberRoles.get(actor) || [])]) {
+    const r = g.roles.get(rid);
+    if (r && (r.perms & (P.MANAGE_NICKNAMES | P.ADMIN))) { same = same || r.nickSame === true; higher = higher || r.nickHigher === true; }
+  }
+  return { same, higher };
+}
+// a role (or giving it) that widens nicknames beyond what actor has: refused (checkRoles)
+const nickScopeWhy = (g, actor, r, old) => { const sc = nickScope(g, actor); return (r.nickSame && !(old && old.nickSame) && !sc.same) || (r.nickHigher && !(old && old.nickHigher) && !sc.higher) ? "can't grant nickname scopes they don't have" : null; };
 function checkRoles(g, actor, m) {
   const owner = actor === g.owner, mine = permsIn(g, actor), top = topPos(g, actor);
   if (!(mine & P.MANAGE_ROLES)) return "missing Manage roles";
@@ -2847,8 +2884,9 @@ function checkRoles(g, actor, m) {
     if (old && !below(m.rid)) return "role isn't below theirs";
     if (!old && !owner && top < 1) return "needs a role to make roles";
     if (!old && g.roleOrder.length >= 250) return "too many roles";
-    const add = normRole(m.rid, m, old).perms & ~(old ? old.perms : 0);
-    return !owner && (add & ~mine) ? "can't grant permissions they don't have" : null;
+    const nr = normRole(m.rid, m, old), add = nr.perms & ~(old ? old.perms : 0);
+    if (owner) return null;
+    return add & ~mine ? "can't grant permissions they don't have" : nickScopeWhy(g, actor, nr, old);
   }
   if (m.k === "role-delete") return g.roles.has(m.rid) && m.rid !== "everyone" && below(m.rid) ? null : "can't delete that role";
   if (m.k === "role-order") {
@@ -2869,6 +2907,7 @@ function checkRoles(g, actor, m) {
       if (before.has(rid) === after.has(rid)) continue;
       if (!below(rid)) return "role isn't below theirs";
       if (after.has(rid) && (g.roles.get(rid).perms & ~mine)) return "can't grant permissions they don't have";
+      if (after.has(rid) && nickScopeWhy(g, actor, g.roles.get(rid), null)) return "can't grant nickname scopes they don't have";
     }
     return null;
   }
@@ -2877,14 +2916,22 @@ function checkRoles(g, actor, m) {
 function normRole(rid, m, old) {
   // View channels (bit 16) is newer than roles: an event without pv: 1 (older apps) keeps what the role had
   // (@everyone: on), so an older app saving a role can neither hide nor show channels
-  const keepView = (old ? old.perms : rid === "everyone" ? P_DEFAULT : 0) & P.VIEW_CHANNEL;
+  const base = old ? old.perms : rid === "everyone" ? P_DEFAULT : 0;
+  const keepView = base & P.VIEW_CHANNEL;
   const viewed = m.pv === 1 && Number.isInteger(m.perms);
-  const perms = ((Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL & ~(viewed ? 0 : P.VIEW_CHANNEL)) | (viewed ? 0 : keepView);
-  if (rid === "everyone") return { id: "everyone", name: "@everyone", color: null, perms, hoist: false, mentionable: false };
+  // Change nickname (bit 20) and the nickname scopes are newer still: likewise, without pn: 1 the role keeps its
+  // bit 20 (@everyone: on) and its nickSame / nickHigher, so older apps saving a role change neither
+  const named = m.pn === 1 && Number.isInteger(m.perms);
+  const perms = ((Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL & ~(viewed ? 0 : P.VIEW_CHANNEL) & ~(named ? 0 : P.CHANGE_NICKNAME))
+    | (viewed ? 0 : keepView) | (named ? 0 : base & P.CHANGE_NICKNAME);
+  // the scopes only mean something on a role with Manage nicknames or Administrator: without either they're off
+  const nm = !!(perms & (P.MANAGE_NICKNAMES | P.ADMIN));
+  const nickSame = nm && (named ? m.nickSame === true : !!(old && old.nickSame)), nickHigher = nm && (named ? m.nickHigher === true : !!(old && old.nickHigher));
+  if (rid === "everyone") return { id: "everyone", name: "@everyone", color: null, perms, hoist: false, mentionable: false, nickSame, nickHigher };
   return {
     id: rid, name: clean(m.name, 40).replace(/^@+/, "") || "new role",
     color: typeof m.color === "string" && /^#[0-9a-f]{6}$/i.test(m.color) ? m.color.toLowerCase() : null,
-    perms, hoist: m.hoist === true, mentionable: m.mentionable === true,
+    perms, hoist: m.hoist === true, mentionable: m.mentionable === true, nickSame, nickHigher,
   };
 }
 function normOrder(g, ids) {
@@ -3139,10 +3186,18 @@ function describeMeta(s, m) {
     case "timeout": return typeof m.until === "number" && m.until > (m.ts || 0)
       ? `timed out ${nameOf(s, m.uid)} until ${new Date(m.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` + (modReason(m) ? `: ${modReason(m)}` : "")
       : `removed ${nameOf(s, m.uid)}'s timeout`;
-    case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "removed their nickname" : `removed ${nameOf(s, m.uid)}'s nickname`; }
+    case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "reset their nickname" : `reset ${nameOf(s, m.uid)}'s nickname`; }
     case "owner": return `transferred ownership to ${nameOf(s, m.uid)}`;
     case "delete-server": return "deleted the server";
-    case "role": return g.roles.has(m.rid) ? `updated the role ${role(m.rid)}` : `created the role ${clean(m.name, 40) || "new role"}`;
+    case "role": {
+      const old = g.roles.get(m.rid);
+      if (!old) return `created the role ${clean(m.name, 40) || "new role"}`;
+      const nr = normRole(m.rid, m, old), nk = []; // nickname rights are spelled out (who may rename whom)
+      if ((nr.perms ^ old.perms) & P.CHANGE_NICKNAME) nk.push(nr.perms & P.CHANGE_NICKNAME ? "may change their own nickname" : "may no longer change their own nickname");
+      if (!!nr.nickSame !== !!old.nickSame) nk.push(nr.nickSame ? "may change nicknames of members with the same top role" : "may no longer change nicknames of members with the same top role");
+      if (!!nr.nickHigher !== !!old.nickHigher) nk.push(nr.nickHigher ? "may change nicknames of members with a higher role" : "may no longer change nicknames of members with a higher role");
+      return `updated the role ${role(m.rid)}` + (nk.length ? ": " + nk.join(", ") : "");
+    }
     case "role-delete": return `deleted the role ${role(m.rid)}`;
     case "role-order": return "reordered the roles";
     case "member-roles": {
@@ -6412,11 +6467,13 @@ function roleEditor(s) {
       mkEl("label", { class: "check" }, ment, mkEl("span", { text: "Let anyone @mention this role" })));
   }
   const perms = mkEl("div", { class: "perm-list" });
+  const nickBox = nickScopeEditor(s, d, editable); // the two "Manage nicknames" drop-downs, under that permission
   for (const [key, label, hint] of PERM_INFO) {
     const bit = P[key];
     const grantable = editable && (owner || (mine & bit) || (d.perms & bit));
-    const cb = mkEl("input", { type: "checkbox", "aria-label": label, checked: !!(d.perms & bit), disabled: !grantable, onchange: () => { d.perms = cb.checked ? d.perms | bit : d.perms & ~bit; } });
+    const cb = mkEl("input", { type: "checkbox", "aria-label": label, checked: !!(d.perms & bit), disabled: !grantable, onchange: () => { d.perms = cb.checked ? d.perms | bit : d.perms & ~bit; nickBox.sync(); } });
     perms.append(mkEl("label", { class: "perm" + (key === "ADMIN" ? " admin" : "") }, mkEl("span", {}, mkEl("b", { text: label }), mkEl("small", { class: "muted", text: hint })), cb));
+    if (key === "MANAGE_NICKNAMES") perms.append(nickBox.el);
   }
   box.append(mkEl("h4", { text: "Permissions" }), perms);
   if (!every && !s.dm) box.append(rpEditorSection(s, d, editable)); // (role picker)
@@ -6450,12 +6507,30 @@ function roleEditor(s) {
   }
   return box;
 }
+// Manage nicknames' reach (d.nickSame / d.nickHigher on the role draft): only shown while the draft has Manage
+// nicknames or Administrator. A scope I don't have myself (nickScope) can't be turned on, only off.
+function nickScopeEditor(s, d, editable) {
+  const g = s.g, sc = nickScope(g, s.me), el = mkEl("div", { class: "perm-sub", "data-nick-scope": "" });
+  const row = (key, label, mineOk) => {
+    const sel = mkEl("select", { "aria-label": label, "data-nick-scope": key, disabled: !editable || (!mineOk && !d[key]),
+      title: !mineOk && editable ? "You can only give this if one of your own roles can do it" : "",
+      onchange: () => { d[key] = sel.value === "1"; } },
+      mkEl("option", { value: "0", text: "Can't change" }), mkEl("option", { value: "1", text: "Can change", disabled: !mineOk && !d[key] }));
+    sel.value = d[key] ? "1" : "0";
+    return mkEl("label", { class: "srv-field perm-scope" }, mkEl("span", { text: label }), sel);
+  };
+  el.append(mkEl("small", { class: "muted", text: "Members below this role: Can change. Never the owner's nickname." }),
+    row("nickSame", "Members with the same top role", sc.same), row("nickHigher", "Members with a higher role", sc.higher));
+  const sync = () => { el.hidden = !(d.perms & (P.MANAGE_NICKNAMES | P.ADMIN)); };
+  sync();
+  return { el, sync };
+}
 async function createRoleFlow(s) {
   const rid = rand(9);
   const n = await ask({ title: "Create role", placeholder: "Role name", value: "new role", ok: "Create", max: 40,
     run: async (v) => {
       if (!clean(v, 40)) throw quietError("give it a name");
-      await sendGov(s, { k: "role", rid, name: clean(v, 40), color: null, perms: 0, pv: 1, hoist: false, mentionable: false });
+      await sendGov(s, { k: "role", rid, name: clean(v, 40), color: null, perms: 0, pv: 1, pn: 1, hoist: false, mentionable: false });
     }, fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
   if (n === null) return;
   if (s.g.roles.has(rid)) { SD.role = rid; SD.draft = null; }
@@ -6466,8 +6541,9 @@ async function createRoleFlow(s) {
 async function saveRole(s, btn) {
   const d = SD.draft;
   if (!d) return;
-  const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1 }
-    : { k: "role", rid: d.id, name: clean(d.name, 40) || "new role", color: d.color, perms: d.perms, pv: 1, hoist: !!d.hoist, mentionable: !!d.mentionable };
+  const nk = { pn: 1, nickSame: !!d.nickSame, nickHigher: !!d.nickHigher }; // pn: 1 = this app knows Change nickname and the nickname scopes (normRole)
+  const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1, ...nk }
+    : { k: "role", rid: d.id, name: clean(d.name, 40) || "new role", color: d.color, perms: d.perms, pv: 1, ...nk, hoist: !!d.hoist, mentionable: !!d.mentionable };
   if (await withFeedback(btn, async () => { await sendGov(s, ev); await rpEditSave(s, d); }, { done: "Saved", fail: "Not saved" }) && SD.draft === d) { SD.draft = null; renderServerSettings(); } // (role picker: rpEditSave)
 }
 async function deleteRoleFlow(s, rid) {
@@ -6548,7 +6624,7 @@ function memberActions(s, m, x, y) {
   openMenu(x, y, [
     { title: m.name },
     { label: "View profile", icon: "👤", run: () => openProfile(s, m.uid, m.name) },
-    mayNick(s, m.uid) && { label: m.uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, m.uid) },
+    ...nickItems(s, m.uid), // Change nickname… / Reset nickname
     ...memberRoleItems(s, m.uid, { edit: false }), // Roles ▸ (a tick box per role)
     "-",
     { label: "Copy user id", icon: "⧉", run: () => copy(m.uid, "User id copied") },
@@ -6807,7 +6883,7 @@ function wireProfiles() {
 // the card's ⋯ menu: what I may do to this member (moderation slots in here)
 function profileModItems(s, uid, shown) {
   return [
-    mayNick(s, uid) && { label: uid === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, uid) },
+    ...nickItems(s, uid), // Change nickname… / Reset nickname
     ...memberRoleItems(s, uid), // Roles ▸ and Edit roles…
     { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
     ...aiMemberItems(s, uid), // Mark as bot / Remove bot tag (AI modes)
@@ -6862,12 +6938,32 @@ async function modFlow(s, uid, name, kind) {
   }
   if (SD.s === s) renderServerSettings();
 }
-const mayNick = (s, uid) => !!s.g && (uid === s.me || (s.g.secured && (isOwner(s) || (iCan(s, P.MANAGE_NICKNAMES) && uid !== s.g.owner && topPos(s.g, uid) < topPos(s.g, s.me)))));
+// the replay's own rule (nickWhy), for me now: null = may, else the refusal
+const nickWhyMe = (s, uid) => !s || !s.g ? "no server" : nickWhy(s.g, s.me, uid, Date.now());
+const mayNick = (s, uid) => !nickWhyMe(s, uid);
 async function nickFlow(s, uid) {
   const now = nickOf(s, uid), who = uid === s.me ? "your" : nameOf(s, uid) + "'s";
-  await ask({ title: `Change ${who} nickname`, hint: `Only in ${s.name}. Leave it empty to remove it.`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX,
+  await ask({ title: `Change ${who} nickname`, hint: `Only in ${s.name}. Leave it empty to reset it.`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX,
     run: async (n) => { if (clean(n, NICK_MAX) !== now) await sendGov(s, { k: "nick", uid, nick: clean(n, NICK_MAX) }); },
     fb: { done: "Saved", fail: "Nickname not changed" } });
+}
+async function nickReset(s, uid) {
+  const self = uid === s.me, who = self ? "Your" : nameOf(s, uid) + "'s";
+  await withFeedback(null, () => sendGov(s, { k: "nick", uid, nick: null }), { done: `${who} nickname was reset`, fail: "Nickname not reset" });
+}
+// Change nickname… / Reset nickname for a member menu. Shown: my own always (greyed with the reason when my roles
+// don't allow it), someone else's when I have Manage nicknames (greyed when their role is out of my reach), else
+// left out. Reset only while there is a nickname.
+function nickItems(s, uid) {
+  if (!s || !s.g || !UID_RE.test(uid || "")) return [];
+  const self = uid === s.me, why = nickWhyMe(s, uid);
+  if (why && !self && !(s.g.secured && iCan(s, P.MANAGE_NICKNAMES))) return [];
+  const tip = why ? refusalText(why).replace(/^./, (c) => c.toUpperCase()) : "";
+  const has = !!nickOf(s, uid);
+  return [
+    { label: self ? "Change my nickname…" : "Change nickname…", icon: "✎", disabled: !!why, tip, run: why ? null : () => nickFlow(s, uid) },
+    has && { label: self ? "Reset my nickname" : "Reset nickname", icon: "undo", disabled: !!why, tip, run: why ? null : () => nickReset(s, uid) },
+  ].filter(Boolean);
 }
 // @name in a message opens that member's card (nickname or name, as typed)
 function memberByName(s, name) {
@@ -7828,11 +7924,13 @@ function imgPicker(d, key, label, crop, draw) {
 function editProfileExtras(s, d, draw) {
   if (!s || !s.g) return null;
   d.srv = s; d.sav = normImg(store.json("hive-sav-" + s.id, null)); d.nick = nickOf(s, s.me);
-  const nick = mkEl("input", { value: d.nick, maxLength: NICK_MAX, placeholder: d.name || "nickname", "aria-label": "Nickname in " + s.name, oninput: () => { d.nick = clean(nick.value, NICK_MAX); draw(); } });
+  const nw = nickWhyMe(s, s.me); // Change nickname off for my roles: the field stays, greyed, with the reason
+  const nick = mkEl("input", { value: d.nick, maxLength: NICK_MAX, placeholder: d.name || "nickname", "aria-label": "Nickname in " + s.name, disabled: !!nw, title: nw ? refusalText(nw) : "", oninput: () => { d.nick = clean(nick.value, NICK_MAX); draw(); } });
   return mkEl("div", { class: "pe-server" },
     mkEl("h4", { text: "Only in " + s.name }),
     mkEl("p", { class: "muted small", text: "Shown instead of your name and picture in this server." }),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Nickname" }), nick),
+    nw && mkEl("p", { class: "muted small", "data-nick-why": "", text: refusalText(nw).replace(/^./, (c) => c.toUpperCase()) + "." }),
     imgPicker(d, "sav", "Server picture", { w: 256, h: 256, round: true, title: "Crop your picture for " + s.name }, draw));
 }
 let justSavedProfile = null; // {at}: the editor shows this device's saved copy for a while after Save
@@ -7858,7 +7956,7 @@ async function saveProfileExtras(d) {
   let sav = d.sav || null;
   if (typeof sav === "string") sav = await uploadImage(s, new Uint8Array(await d.savBlob.arrayBuffer()), true);
   if (sav) store.set("hive-sav-" + s.id, JSON.stringify(sav)); else store.del("hive-sav-" + s.id);
-  if ((d.nick || "") !== nickOf(s, s.me)) await sendGov(s, { k: "nick", uid: s.me, nick: d.nick || "" });
+  if ((d.nick || "") !== nickOf(s, s.me) && mayNick(s, s.me)) await sendGov(s, { k: "nick", uid: s.me, nick: d.nick || "" });
 }
 
 // appendMessage's hook: role color on the name, and the "unverified" mark once the server has an owner
@@ -10644,7 +10742,7 @@ function memberMenu(s, member, x, y) {
     UID_RE.test(member.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, member.s, member.n) },
     member.s !== s.me && { label: `Mention ${member.n}`, icon: "@", run: () => insertMention(member.n) },
     { label: "Copy name", icon: "⧉", run: () => copy(member.n, "Copied") },
-    UID_RE.test(member.s) && mayNick(s, member.s) && { label: member.s === s.me ? "Change my nickname…" : "Change nickname…", icon: "✎", run: () => nickFlow(s, member.s) },
+    ...nickItems(s, member.s), // Change nickname… / Reset nickname
     member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     ...socialMemberItems(s, member.s, member.n), // Message, Add friend, Block (friends and direct messages)
     ...memberRoleItems(s, member.s), // Roles ▸ and Edit roles…
