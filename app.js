@@ -17722,11 +17722,13 @@ function videoFile(s, f, getSrc = () => fileUrl(s, f)) { return videoBox("f:" + 
 // attachment (encrypted like every file, see uploadAttachments; the channel's or the message's exp like
 // any message, see sendOptimistic) whose file entry also carries
 //   voice: {d: seconds (0.1 steps, ≤ VOICE_MAX + 5), w: [1..128 integers 0..255]: the waveform's peaks}
-// checked strictly on receive (cleanVoice); older apps just see an audio file. A voice message shows as a
+// checked strictly on receive (cleanVoice); older apps just see an audio file. Since 16 Nov 2026 it may also carry
+//   tx: the sender's transcript (text, ≤ VOICE_TX_MAX characters; see "voice message transcripts" below)
+// which older apps drop. A voice message shows as a
 // small player that downloads and decrypts only when you press play (never by itself); one plays at a time.
 // Hooks: composerExtras / renderThreadHead (voiceSync), uploadAttachments, cleanFiles (voiceKeep),
 // reuploadFiles (forwarding), renderFiles, snippet.
-const VOICE_MAX = 300, VOICE_PEAKS = 64, VOICE_SPEEDS = [1, 1.5, 2];
+const VOICE_MAX = 300, VOICE_PEAKS = 64, VOICE_SPEEDS = [1, 1.5, 2], VOICE_TX_MAX = 4000;
 const VOICE_TYPES = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm", "audio/ogg;codecs=opus"];
 let vrec = null; // the recording: {id, k, s, chId, t, state: asking|rec|saving|ready, stream, mr, ctx, an, ...}
 const vplay = new Map(); // player key (file path, or "rec:<id>" for the preview) -> state, shared by its redraws
@@ -17738,12 +17740,24 @@ function cleanVoice(v, type) {
   const { d, w } = v;
   if (typeof d !== "number" || !Number.isFinite(d) || d <= 0 || d > VOICE_MAX + 5) return null;
   if (!Array.isArray(w) || !w.length || w.length > 128 || !w.every((x) => Number.isInteger(x) && x >= 0 && x <= 255)) return null;
-  return { d: Math.max(0.1, Math.round(d * 10) / 10), w: w.slice() };
+  const out = { d: Math.max(0.1, Math.round(d * 10) / 10), w: w.slice() };
+  // tx (voice transcripts): text only, control and direction characters out, at most VOICE_TX_MAX characters; else dropped
+  if (typeof v.tx === "string") {
+    const t = v.tx.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").trim().slice(0, VOICE_TX_MAX);
+    if (t) out.tx = t;
+  }
+  return out;
 }
 // cleanFiles hook: a valid voice field stays on the cleaned file entry
 function voiceKeep(src, dst) { const v = src && dst && cleanVoice(src.voice, dst.type); if (v) dst.voice = v; }
-// renderFiles hook
-function voiceFile(s, f) { return voicePlayer(f.p, f.voice, () => fileBytes(s, f).then((b) => URL.createObjectURL(new Blob([b], { type: f.type })))); }
+// renderFiles hook: the player, and under it the transcript (voice transcripts: vtxDraw; empty and hidden without one)
+function voiceFile(s, f) {
+  const p = voicePlayer(f.p, f.voice, () => fileBytes(s, f).then((b) => URL.createObjectURL(new Blob([b], { type: f.type }))));
+  const tx = mkEl("div", { class: "vtx", hidden: true });
+  tx._vtx = { s, f };
+  vtxDraw(tx);
+  return mkEl("div", { class: "voice-box" }, p, tx);
+}
 
 // where a voice message from this message box would go, or null (no box, can't post, can't attach)
 function voiceTarget(k) {
@@ -17813,6 +17827,7 @@ async function voiceStart(k) {
   r.tick = setInterval(() => voiceTick(r), 60);
   r.cap = setTimeout(() => { if (vrec === r && r.state === "rec") { voiceStop(); toast("Voice messages can be 5 minutes at most"); } }, VOICE_MAX * 1000);
   voicePanel(r);
+  vtxRecStart(r).catch((e) => console.warn("transcript:", e && e.name)); // (voice transcripts: only with voice:attach)
 }
 function voiceTick(r) {
   if (vrec !== r || r.state !== "rec") return;
@@ -17841,6 +17856,7 @@ function voiceStop() {
   if (!r || r.state !== "rec") return;
   r.elapsed = (performance.now() - r.t0) / 1000;
   r.state = "saving";
+  if (r.tx) r.tx.stop(); // (voice transcripts) the last words still come in
   try { if (r.mr.state !== "inactive") r.mr.stop(); else voiceStopped(r); } catch { voiceStopped(r); }
   voiceRelease(r);
   voicePanel(r);
@@ -17861,6 +17877,7 @@ async function voiceStopped(r) {
   if (blob.size > MAX_FILE) { voiceDiscard(true); return toast("That recording is over 10 MB"); }
   const voice = await voiceAnalyze(blob, r.live, r.elapsed || 0);
   if (vrec !== r) return;
+  if (r.tx) { r.txText = await vtxRecEnd(r); if (vrec !== r) return; } // (voice transcripts)
   if (voice.d < 0.5) { voiceDiscard(true); return toast("That was too short to send"); }
   r.blob = blob; r.voice = voice; r.url = URL.createObjectURL(blob);
   r.state = "ready";
@@ -17906,6 +17923,8 @@ function voiceDiscard(quiet = false) {
   if (!r) return;
   vrec = null;
   voiceRelease(r);
+  if (r.tx) r.tx.abort(); // (voice transcripts)
+  if (r.txEl) r.txEl.remove();
   try { if (r.mr && r.mr.state !== "inactive") r.mr.stop(); } catch {}
   const st = vplay.get("rec:" + r.id);
   if (st) { if (st.audio) { st.audio.pause(); st.audio.removeAttribute("src"); } if (vNow === st) vNow = null; vplay.delete(st.key); }
@@ -17948,6 +17967,7 @@ function voicePanel(r) {
   }
   const send = mkEl("button", { type: "button", class: "primary voice-send", text: "Send", "aria-label": "Send the voice message", onclick: () => voiceSend() });
   p.append(x, voicePlayer("rec:" + r.id, r.voice, async () => r.url), send);
+  vtxRecEditor(r); // (voice transcripts)
   send.focus();
 }
 async function voiceSend() {
@@ -17966,7 +17986,7 @@ async function voiceSend() {
   const comp = composeOf(k);
   if (comp && comp.mode === "reply") { payload.re = comp.id; replyExp(t ? t.box : boxFor(s, chId), payload); }
   const ext = { "audio/mp4": "m4a", "audio/aac": "aac", "audio/mpeg": "mp3", "audio/ogg": "ogg" }[r.type] || "webm";
-  const a = { file: r.blob, name: "voice-message." + ext, type: r.type, size: r.blob.size, url: null, w: 0, h: 0, voice: r.voice };
+  const a = { file: r.blob, name: "voice-message." + ext, type: r.type, size: r.blob.size, url: null, w: 0, h: 0, voice: vtxRecVoice(r) }; // (voice transcripts: with tx)
   try { sendOptimistic(s, t ? { t } : { chId }, payload, [a]); }
   catch (e) { if (!e || !e.quiet) console.error(e); return toast(e && e.quiet ? e.message : "Couldn't send the voice message"); }
   if (t) lastSentThread.set(t.id, Date.now()); else lastSent.set(chId, Date.now());
@@ -18075,6 +18095,277 @@ function voiceSeek(st, sec) {
   else st.pos = sec; // not loaded yet: it starts there when you press play
   voicePaint(st);
 }
+
+// ---------- voice message transcripts (plugin permissions voice:transcribe, voice:attach; since 16 Nov 2026) ----------
+// PLUGINS.md "Voice transcripts". Hive does the work; the plugin (hive-plugins voice-transcripts) only switches it on for
+// me, holds the language (voice.setup) and has the settings panel. The plugin never gets the audio or the text.
+// Engine: the browser's own speech recognition, ON THE DEVICE ONLY: the Web Speech API with processLocally = true
+// (Chrome 139+ on a computer). Hive never starts a recognizer without processLocally (Chrome's default sends the audio
+// to Google), never where the browser lacks it (vtxSR) or ignores the audio track it is given (vtxTrackOk: it would
+// listen to the microphone instead), and only once SpeechRecognition.available() says the language pack is on the
+// device. The pack is downloaded by the browser itself, once, after Hive asked (vtxInstall). Nothing goes to Hive's
+// site, the database or an AI provider, so the channel's AI switch doesn't come into it. An engine that sends audio off
+// the device (an AI provider's speech-to-text with the person's key) would have to obey aiHelperWhyAt and say so in
+// its permission's reason; none is built (see the report of 16 Nov, "voicetx").
+//   voice:transcribe  a "Transcript" button under every voice message: the clip is decrypted (only on that click) and
+//                     played SILENTLY into the recognizer (Web Audio: buffer → MediaStreamAudioDestination only, never
+//                     the speakers), at normal speed, so a 1-minute clip takes about a minute. The text stays in this
+//                     tab's memory (vtxMem, by file path), is never stored and never sent.
+//   voice:attach      while I record, the recognizer also listens to the recording's microphone track; the preview
+//                     shows the text above the message box, I can correct or remove it, and Send puts it into the voice
+//                     field as tx (encrypted with the message like everything in it; cleanVoice: text, ≤ VOICE_TX_MAX).
+//                     Older Hives drop tx and show the voice message as before.
+// A transcript that came with a message (voice.tx) shows for everyone, collapsed, plugin or not: it is part of the
+// message the sender chose to send.
+const VTX_LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,2}$/;
+const vtxMem = new Map(); // file path -> {st: run|done|err, text, why, open, pos, d, partial, stop}
+const vtxOpen = new Set(); // file paths whose transcript (sent with it, or made here) is unfolded
+const VTX = { track: null, avail: new Map(), busy: null, t: 0 }; // track: start(track) works here (null: not checked)
+const vtxSR = () => { const SR = window.SpeechRecognition; return typeof SR === "function" && "processLocally" in SR.prototype && typeof SR.available === "function" ? SR : null; };
+// does start(track) take the track? A track that has ended must make it throw InvalidStateError; a browser that
+// ignores the argument would start listening to the microphone instead, so it is stopped at once and counts as no.
+function vtxTrackOk() {
+  if (VTX.track !== null) return VTX.track;
+  const SR = vtxSR();
+  if (!SR) return (VTX.track = false);
+  let ctx = null;
+  try {
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const t = ctx.createMediaStreamDestination().stream.getAudioTracks()[0];
+    t.stop();
+    const rec = new SR();
+    rec.processLocally = true;
+    try { rec.start(t); try { rec.abort(); } catch {} VTX.track = false; }
+    catch (e) { VTX.track = !!e && e.name === "InvalidStateError"; }
+  } catch { VTX.track = false; }
+  if (ctx) ctx.close().catch(() => {});
+  return VTX.track;
+}
+// the user plugin that turns on the Transcript button / transcripts while recording, or null
+const vtxPlugin = (perm = "voice:transcribe") => { for (const r of PL.run.values()) if (!r.sid && plGranted(r, perm)) return r; return null; };
+const vtxLangOf = (r) => { const l = (r && r.vtxLang) || navigator.language || "en-US"; return VTX_LANG.test(l) ? l : "en-US"; };
+function vtxLangName(l) { try { return new Intl.DisplayNames([navigator.language || "en"], { type: "language" }).of(l) || l; } catch { return l; } }
+// "available" | "downloadable" | "downloading" | "unavailable" | "unsupported" (cached 30 s)
+async function vtxAvail(lang, fresh = false) {
+  const SR = vtxSR();
+  if (!SR) return "unsupported";
+  const c = VTX.avail.get(lang);
+  if (c && !fresh && Date.now() - c.at < 30000) return c.v;
+  let v = "unavailable";
+  try { v = String(await SR.available({ langs: [lang], processLocally: true })); } catch {}
+  VTX.avail.set(lang, { v, at: Date.now() });
+  return v;
+}
+function vtxWhy(v, lang) {
+  if (v === "unsupported") return "This browser can't turn speech into text on this device. Chrome 139 or newer on a computer can. (Hive never uses the online kind, which sends the audio away.)";
+  if (v === "downloadable" || v === "downloading") return `Your browser needs its speech pack for ${vtxLangName(lang)} first.`;
+  return `Your browser has no on-device speech pack for ${vtxLangName(lang)}. Try another language in the Voice transcripts panel (🧩 in the channel header); some browsers have none at all.`;
+}
+// what the plugin may know (never any text)
+async function vtxStatus(r) {
+  const lang = vtxLangOf(r), v = await vtxAvail(lang, true);
+  const ok = v !== "unsupported" && vtxTrackOk();
+  return { engine: ok ? "on-device" : null, lang, pack: ok ? v : null, why: ok && v === "available" ? null : vtxWhy(ok ? v : "unsupported", lang),
+    transcribe: plGranted(r, "voice:transcribe"), attach: plGranted(r, "voice:attach"), attachState: plQuery(r, "voice:attach") };
+}
+// the browser downloads its speech pack, after Hive asked
+async function vtxInstall(lang) {
+  const SR = vtxSR();
+  if (!SR || typeof SR.install !== "function" || !vtxTrackOk()) { toast(vtxWhy("unsupported", lang), { ms: 8000 }); return false; }
+  const ok = await confirmBox({ title: `Download the speech pack for ${vtxLangName(lang)}?`, ok: "Download",
+    text: "Your browser downloads it once from its maker (for Chrome: Google) and keeps it for every site; it can be tens of MB. After that, voice messages are written down on this device, without sending the audio anywhere." });
+  if (!ok) return false;
+  toast("Your browser is downloading the speech pack…");
+  let done = false;
+  try { done = !!(await SR.install({ langs: [lang], processLocally: true })); } catch (e) { console.warn("speech pack:", e && e.name); }
+  VTX.avail.delete(lang);
+  toast(done ? "Speech pack ready" : "Your browser couldn't download that speech pack");
+  return done;
+}
+const vtxErr = (code) => Object.assign(new Error({
+  "language-not-supported": "Your browser has no on-device speech pack for this language.",
+  "service-not-allowed": "Your browser doesn't allow speech recognition on this site.", "not-allowed": "Your browser doesn't allow speech recognition on this site.",
+  "audio-capture": "Couldn't read the audio.", network: "The browser wanted to go online for this, so it was stopped.",
+}[code] || "The speech recognition failed."), { vtx: true });
+const vtxClean = (t) => String(t || "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "").replace(/[ \t]+/g, " ").trim().slice(0, VOICE_TX_MAX);
+// one on-device recognition over a live audio track: onText(all text so far) while it listens; stop() ends it (the last
+// words still come in), abort() drops it. done → the text (an Error with a sentence when nothing came and it failed).
+function vtxListen(track, lang, onText) {
+  const SR = vtxSR();
+  let prev = "", fin = "", want = true, rec = null, restarts = 0, fail = null, ok, no;
+  const done = new Promise((a, b) => { ok = a; no = b; });
+  const start = () => {
+    rec = new SR();
+    rec.lang = lang; rec.processLocally = true; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+    fin = "";
+    rec.onresult = (e) => {
+      let f = "", t = "";
+      for (let i = 0; i < e.results.length; i++) { const x = e.results[i]; if (x.isFinal) f += " " + x[0].transcript; else t += " " + x[0].transcript; }
+      fin = f;
+      try { onText(vtxClean(prev + " " + f + " " + t)); } catch {}
+    };
+    rec.onerror = (e) => { if (e.error !== "no-speech" && e.error !== "aborted") fail = e.error; };
+    rec.onend = () => {
+      prev = vtxClean(prev + " " + fin);
+      fin = "";
+      // on-device recognizers end by themselves after a pause: go on while the audio does
+      if (want && !fail && track.readyState === "live" && restarts++ < 40) { try { start(); return; } catch { fail = "start"; } }
+      want = false;
+      if (fail && !prev) no(vtxErr(fail)); else ok(prev);
+    };
+    rec.start(track);
+  };
+  try { start(); } catch (e) { const d = Promise.reject(vtxErr(e && e.name)); d.catch(() => {}); return { done: d, stop() {}, abort() {} }; }
+  return { done, stop() { want = false; try { rec.stop(); } catch {} }, abort() { want = false; try { rec.abort(); } catch {} } };
+}
+
+// ---- voice:transcribe: the Transcript button under a voice message
+// the plugin started, stopped or its permissions changed: redraw; turned off, transcripts made here go (a running one stops)
+function vtxSoon() {
+  if (VTX.t) return;
+  VTX.t = setTimeout(() => {
+    VTX.t = 0;
+    if (!vtxPlugin()) { for (const m of vtxMem.values()) if (m.stop) m.stop(); vtxMem.clear(); }
+    for (const el of document.querySelectorAll(".vtx")) vtxDraw(el);
+  }, 50);
+}
+function vtxPaint(key) { for (const el of document.querySelectorAll(".vtx")) if (el._vtx && el._vtx.f.p === key) vtxDraw(el); }
+function vtxDraw(el) {
+  if (!el._vtx) return;
+  const { f } = el._vtx, key = f.p, tx = f.voice && f.voice.tx, m = vtxMem.get(key), r = vtxPlugin();
+  el.textContent = "";
+  if (!tx && !m && !r) { el.hidden = true; return; }
+  el.hidden = false;
+  const open = vtxOpen.has(key), text = tx || (m && m.text) || "";
+  const tid = "vtx-" + key.replace(/[^\w-]/g, "_");
+  const head = mkEl("div", { class: "vtx-head" });
+  el.append(head);
+  if (m && m.st === "run") {
+    head.append(mkEl("span", { class: "vtx-run", role: "status", text: `Transcribing on this device… ${fmtVoice(m.pos)} / ${fmtVoice(m.d)}` }),
+      mkEl("button", { type: "button", class: "vtx-stop", text: "Stop", onclick: (e) => { e.stopPropagation(); if (m.stop) m.stop(); } }));
+    if (text) el.append(mkEl("div", { class: "vtx-text live", id: tid, text }));
+    return;
+  }
+  if (tx || (m && m.st === "done" && m.text)) {
+    const b = mkEl("button", { type: "button", class: "vtx-btn", "aria-expanded": String(open), "aria-controls": tid }, mkEl("span", { class: "vtx-chev", "aria-hidden": "true" }), "Transcript");
+    b.onclick = (e) => { e.stopPropagation(); if (vtxOpen.has(key)) vtxOpen.delete(key); else vtxOpen.add(key); vtxPaint(key); };
+    head.append(b);
+    if (open) {
+      el.append(mkEl("div", { class: "vtx-text", id: tid, text }),
+        mkEl("div", { class: "vtx-note", text: tx ? "Written by the sender's device and sent with the voice message." : "Written on this device" + (m.partial ? " (stopped early)" : "") + ". Only you see it; it isn't saved." }));
+    }
+    return;
+  }
+  const b = mkEl("button", { type: "button", class: "vtx-btn", ico: "mic", text: m && m.st === "err" ? "Transcript: try again" : "Transcript",
+    title: "Write it down on this device (nothing is sent)", onclick: (e) => { e.stopPropagation(); vtxClip(el._vtx.s, f); } });
+  head.append(b);
+  if (m && (m.st === "err" || (m.st === "done" && !m.text))) el.append(mkEl("div", { class: "vtx-note", role: "status", text: m.why || "No words found in it." }));
+}
+// decrypt the clip (only now), play it silently into the on-device recognizer, show what it hears
+async function vtxClip(s, f) {
+  const key = f.p, r = vtxPlugin();
+  if (!r) return;
+  const old = vtxMem.get(key);
+  if (old && old.st === "run") return;
+  if (VTX.busy) return toast("One voice message at a time: wait for the other transcript, or stop it");
+  const lang = vtxLangOf(r);
+  const fail = (why) => { vtxMem.set(key, { st: "err", why }); vtxPaint(key); };
+  if (!vtxSR() || !vtxTrackOk()) return fail(vtxWhy("unsupported", lang));
+  let v = await vtxAvail(lang, true);
+  if (v === "downloadable" || v === "downloading") { if (!(await vtxInstall(lang))) return fail(vtxWhy(v, lang)); v = await vtxAvail(lang, true); }
+  if (v !== "available") return fail(vtxWhy(v, lang));
+  if (VTX.busy) return;
+  const m = { st: "run", text: "", why: "", pos: 0, d: f.voice.d, partial: false, stop: null };
+  vtxMem.set(key, m); VTX.busy = m;
+  vtxOpen.add(key);
+  vtxPaint(key);
+  let ctx = null, track = null, tick = 0;
+  try {
+    m.stop = () => { m.partial = true; m.cancel = true; };
+    const bytes = await fileBytes(s, f);
+    if (m.cancel) throw Object.assign(new Error("Stopped."), { vtx: true });
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const ab = bytes.buffer.byteLength === bytes.byteLength ? bytes.buffer : bytes.slice().buffer;
+    const buf = await ctx.decodeAudioData(ab.slice(0));
+    const src = ctx.createBufferSource(), dest = ctx.createMediaStreamDestination();
+    src.buffer = buf;
+    src.connect(dest); // into the recognizer only, never ctx.destination: nothing is heard
+    await ctx.resume();
+    track = dest.stream.getAudioTracks()[0];
+    const job = vtxListen(track, lang, (t) => { m.text = t; vtxPaint(key); });
+    m.stop = () => { m.partial = true; job.stop(); try { src.stop(); } catch {} };
+    src.onended = () => setTimeout(() => job.stop(), 1500); // the last words
+    const t0 = ctx.currentTime;
+    src.start();
+    plUse(r, "voice:transcribe");
+    tick = setInterval(() => { m.pos = Math.min(buf.duration, ctx.currentTime - t0); r.useAt["voice:transcribe"] = Date.now(); plPrivacySoon(); vtxPaint(key); }, 500);
+    m.text = await job.done;
+    m.st = "done";
+    if (!m.text) m.why = "No words found in it" + (lang ? ` (listening for ${vtxLangName(lang)}).` : ".");
+  } catch (e) {
+    console.warn("transcript:", e && (e.vtx ? e.message : e.name));
+    m.st = "err"; m.why = e && e.vtx ? e.message : "Couldn't transcribe that voice message.";
+  } finally {
+    clearInterval(tick);
+    if (track) track.stop();
+    if (ctx) ctx.close().catch(() => {});
+    m.stop = null;
+    if (VTX.busy === m) VTX.busy = null;
+    vtxPaint(key);
+  }
+}
+
+// ---- voice:attach: a transcript while I record (hooks in voiceStart, voiceStop, voiceStopped, voicePanel, voiceSend, voiceDiscard)
+async function vtxRecStart(rr) {
+  const r = vtxPlugin("voice:attach");
+  if (!r || !rr.stream) return;
+  if (!vtxSR() || !vtxTrackOk()) { rr.txWhy = vtxWhy("unsupported", vtxLangOf(r)); return; } // (said in the preview)
+  const lang = vtxLangOf(r), v = await vtxAvail(lang);
+  if (vrec !== rr || rr.state !== "rec" || !rr.stream) return;
+  if (v !== "available") { rr.txWhy = vtxWhy(v, lang); return; }
+  const track = rr.stream.getAudioTracks()[0];
+  if (!track) return;
+  rr.txText = "";
+  rr.tx = vtxListen(track, lang, (t) => { rr.txText = t; plUse(r, "voice:attach"); });
+  rr.tx.done.catch((e) => { rr.txWhy = e && e.vtx ? e.message : "The speech recognition failed."; });
+  plUse(r, "voice:attach");
+  const meter = rr.panel && rr.panel.querySelector(".voice-meter");
+  if (meter) meter.before(mkEl("span", { class: "voice-txon", text: "Aa", title: "Writing down what you say, on this device", "aria-label": "Writing a transcript on this device" }));
+}
+// the last words, at most 4 s after Stop
+async function vtxRecEnd(rr) {
+  if (!rr.tx) return "";
+  let tm = 0;
+  const late = new Promise((ok) => { tm = setTimeout(ok, 4000); }).then(() => { if (rr.tx) rr.tx.abort(); return rr.txText || ""; });
+  const t = await Promise.race([rr.tx.done.catch(() => rr.txText || ""), late]);
+  clearTimeout(tm);
+  return vtxClean(t);
+}
+// the preview's transcript, above the message box: correct it, or remove it (then none is sent)
+function vtxRecEditor(rr) {
+  if (rr.txEl) rr.txEl.remove();
+  rr.txEl = null;
+  if (!rr.tx && !rr.txWhy) return;
+  const box = rr.panel && rr.panel.closest(".input-box");
+  if (!box) return;
+  const id = "vtxEdit" + rr.id;
+  const ta = mkEl("textarea", { id, class: "voice-tx-in", rows: "2", maxlength: String(VOICE_TX_MAX), placeholder: "No words were recognized. Type the transcript, or leave it empty to send none.", spellcheck: "true" });
+  ta.value = rr.txText || "";
+  const rm = mkEl("button", { type: "button", class: "icon-btn voice-tx-x", title: "Don't send a transcript", "aria-label": "Don't send a transcript", ico: "x", onclick: () => { rr.txOff = true; vtxRecEditor(rr); } });
+  rr.txEl = rr.txOff || !rr.tx
+    ? mkEl("div", { class: "voice-tx-edit off" }, mkEl("span", { class: "voice-tx-note", text: rr.txOff ? "No transcript will be sent." : rr.txWhy || "" }),
+      rr.txOff && mkEl("button", { type: "button", class: "ghost", text: "Send one after all", onclick: () => { rr.txOff = false; vtxRecEditor(rr); } }))
+    : mkEl("div", { class: "voice-tx-edit" }, mkEl("div", { class: "voice-tx-head" }, mkEl("label", { for: id, text: "Transcript, sent with it (encrypted)" }), rm), ta);
+  rr.txInput = rr.txOff || !rr.tx ? null : ta;
+  ta.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); } };
+  box.append(rr.txEl);
+}
+// the voice field to send: with tx when there is one to send
+function vtxRecVoice(rr) {
+  const t = rr.txInput && !rr.txOff ? vtxClean(rr.txInput.value) : "";
+  return t ? { ...rr.voice, tx: t } : rr.voice;
+}
+if (DEMO) window.hiveVoiceTx = { vtxSR, vtxTrackOk, vtxAvail, vtxStatus, vtxListen, vtxClip, vtxPlugin, vtxMem, vtxOpen, VTX, vtxClean, vtxSoon, cleanVoice, get userOnly() { return PL_USER_ONLY; } }; // tests: plugins/tests/voicetx.js
 
 // ---- messageMenu hook
 function msgMenuExtras(s, m) {
@@ -20942,7 +21233,7 @@ const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame'
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
 // A srcdoc frame keeps this page's policy too, so index.html's script-src lists the same (the frames
 // get the intersection: these, nothing else). plugins/tests/check-sandbox.mjs keeps the hashes right.
-const PLUGIN_SCRIPTS = "'sha256-70klAXtLA5ANqjgTET1BvU1UwYdkkatuWdTPDK5LWk0=' 'sha256-dFpLdXKSJ8R20dOSic8aYauscHLwN4vkN8TOin/Q/64=' blob:";
+const PLUGIN_SCRIPTS = "'sha256-OgJH68/cjOCYXFV/IhAHTrvh+THSWzNCO5dz7oTYL8M=' 'sha256-+3vDS8H1T0XAeN5a/rjouw0UbImUUYkOJFKjmnREBCE=' blob:";
 // sandbox.html's own policy, set again on the iframe (csp=, Chrome's embedded enforcement)
 const PLUGIN_CSP = "default-src 'none'; script-src " + PLUGIN_SCRIPTS + "; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 const PLUGIN_ALLOW = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'; usb 'none'; fullscreen 'none'";
@@ -20965,6 +21256,9 @@ const PLUGIN_PERMS = {
   "ui:banner": { risk: 0, label: "Show a bar above the messages", desc: "A small bar with its name above the messages of the channel you have open (it goes when you switch), and entries in the channel menu." },
   "ui:overlay": { risk: 0, label: "Draw on top of the chat", desc: "Its own small pictures over the messages of the channel you have open, never over the message box, menus, dialogs or Settings. It only gets clicks on itself, never what's under it. You can hide it (its menu, or Settings → Plugins)." },
   "activity:read": { risk: 1, label: "Know when things happen", desc: "That you sent a message, that one arrived here or for you, that someone is typing, that you are typing or away, that a message couldn't be sent. Never the text, names or channels. It may give Hive a few words to watch for in your message box, and hears only that one came up." },
+  // (voice transcripts) Hive does the listening, with the browser's on-device speech recognition only; the plugin never gets the audio or the text
+  "voice:transcribe": { risk: 1, label: "Transcribe voice messages on this device", desc: "Adds a Transcript button to voice messages. When you press it, your browser's own speech recognition writes the voice message down on this device: the audio never leaves it, nothing is saved, and the plugin never hears the audio or sees the text. Only in browsers that can do this on the device (Chrome 139 or newer on a computer)." },
+  "voice:attach": { risk: 1, label: "Send transcripts with your voice messages", desc: "While you record, your browser writes down what you say, on this device. You see the text before you send and can correct or remove it; it goes with the voice message, encrypted like the message. The plugin never sees it." },
   "ai:generate": { risk: 2, label: "Use your AI key", desc: "Sends text it chooses to your AI provider with your own key (Settings → AI keys) and gets the answer: what you type for it, and the messages it may read here if you allowed that. Only where the channel allows the AI helper, never in user-only channels. It never sees the key." },
 };
 // (permissions, Android-style; PLUGINS.md "Permissions") per permission: its icon, what the runtime question says ("Allow
@@ -20985,6 +21279,8 @@ const PL_PERM_UI = {
   "storage": { ico: "archive", ask: "keep its own data on this device" },
   "ui:banner": { ico: "megaphone", ask: "show a bar above the messages" },
   "ai:generate": { ico: "sparkle", ask: "use your AI key in {here}", inUse: true, sens: true },
+  "voice:transcribe": { ico: "mic", ask: "transcribe voice messages on this device", sens: true }, // (voice transcripts)
+  "voice:attach": { ico: "mic", ask: "write down your voice messages on this device and send the text with them", sens: true },
   // (ui:overlay) drawing alone isn't a use the dot is for; it has no window, so no "only while its window is open"
   "ui:overlay": { ico: "image", ask: "draw on top of the chat" },
   // (activity:read) logged and shown by the dot when Hive's thinking watch tells it about your message box
@@ -21492,7 +21788,7 @@ function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
   PL.run.set(key, r);
   r.permSig = plPermsOf(r).join(",");
   plFrame(r, "background", plHostBox());
-  plToolbar(); plComposerBtn(); plSlashChanged();
+  plToolbar(); plComposerBtn(); plSlashChanged(); vtxSoon(); // (voice transcripts)
   return r;
 }
 function plStop(key, why) {
@@ -21510,7 +21806,7 @@ function plStop(key, why) {
   r.frames.clear(); r.actions.clear();
   plNotesGone(r); // (ui:note)
   if (why) { PL.stopped.set(key, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
-  plToolbar(); plComposerBtn(); plSlashChanged();
+  plToolbar(); plComposerBtn(); plSlashChanged(); vtxSoon(); // (voice transcripts)
 }
 function plHostBox() {
   let el = $("plHost");
@@ -22018,6 +22314,21 @@ const PLUGIN_RPC = {
     },
   },
   // activity:read (16 Nov 2026): what happens, never what it says (see "activity:read" below)
+  // (voice transcripts) the language Hive's recognizer uses for this plugin, whether this browser can, the speech pack
+  "voice.status": { perm: ["voice:transcribe", "voice:attach"], use: false, run(r) { if (r.sid) throw plErr("denied"); return vtxStatus(r); } },
+  "voice.setup": { perm: ["voice:transcribe", "voice:attach"], use: false, args: { lang: "str?:35" },
+    run(r, fr, a) {
+      if (r.sid) throw plErr("denied");
+      if (a.lang != null) { if (a.lang && !VTX_LANG.test(a.lang)) throw plErr("bad_args", "That isn't a language tag like en-US."); r.vtxLang = a.lang; vtxSoon(); }
+      return vtxStatus(r);
+    } },
+  "voice.install": { perm: ["voice:transcribe", "voice:attach"], use: false,
+    async run(r, fr) {
+      if (r.sid) throw plErr("denied");
+      if (!plGesture(r, fr)) throw plErr("needs_click", "Only right after you click something in the plugin's panel.");
+      await vtxInstall(vtxLangOf(r));
+      return vtxStatus(r);
+    } },
   "activity.watch": { perm: "activity:read", args: { words: "json?" }, run(r, fr, a) { if (r.sid) throw plErr("denied"); return plActWatch(r, a.words || []); } },
   // ai:generate (10 Nov 2026): the person's own AI provider, through Hive. See "AI for plugins" below.
   "ai.status": { perm: "ai:generate", use: false, run(r) { return plAiStatus(r); } },
@@ -22461,7 +22772,7 @@ function plBannersDraw() {
 // Chromium 152 the frame's event loop stalls right after its first commit (tested 16 Nov 2026); drawing here also lets
 // Hive cap what is drawn. User plugins only (PL_USER_ONLY).
 const OV = { fps: 30, sheets: 48, sheetEdge: 4096, sheetPx: 1 << 20, ops: 700, /* (a message holds at most 5,000 values) */ edge: 320, blit: 160000, rect: 60000, glows: 4, glowA: 0.22, glowR: 720, hits: 4, hitEdge: 256, hitArea: 80000, items: 32 };
-const PL_USER_ONLY = new Set(["ai:generate", "ui:overlay", "activity:read"]); // never for a server plugin (splPerms)
+const PL_USER_ONLY = new Set(["ai:generate", "ui:overlay", "activity:read", "voice:transcribe", "voice:attach"]); // never for a server plugin (splPerms)
 const OV_COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]{5,40}\))$/i, OV_RGB = /^\d{1,3},\d{1,3},\d{1,3}$/;
 const plOvOff = (r) => !!(r.rec && r.rec.ovOff);
 // where the layer goes now ({left, top, w, h, floor} in #main's coordinates), or {why} it isn't shown
@@ -23305,7 +23616,7 @@ function plPermsChanged(r) {
   if (sig === r.permSig) return;
   r.permSig = sig;
   for (const fr of r.frames) plPost(fr, { ev: "permissions", d: { granted: list } });
-  plToolbar(); plComposerBtn(); plSlashChanged();
+  plToolbar(); plComposerBtn(); plSlashChanged(); vtxSoon(); // (voice transcripts)
 }
 
 // --- recent use (the last 50 sensitive uses per plugin, at most one per permission every 15 s) and the privacy dot
@@ -23340,7 +23651,7 @@ function plUseForget(pred) {
   for (const k of Object.keys(log)) if (pred(k)) { delete log[k]; any = true; }
   if (any) store.set(PLUGIN_USE, JSON.stringify(log));
 }
-const PL_ACT = { "messages:read:current": "reading messages", "messages:read:all": "reading messages", "messages:send": "sending as you", "presence:read": "seeing who's online", "ai:generate": "using your AI key", "ui:pip": "floating window open", "activity:read": "watching your message box for its words" };
+const PL_ACT = { "messages:read:current": "reading messages", "messages:read:all": "reading messages", "messages:send": "sending as you", "presence:read": "seeing who's online", "ai:generate": "using your AI key", "ui:pip": "floating window open", "activity:read": "watching your message box for its words", "voice:transcribe": "transcribing a voice message on this device", "voice:attach": "writing down your voice message on this device" };
 // what r is doing right now that the dot is for: a sensitive permission used in the last 15 s, an AI request, its
 // floating window
 function plActive(r) {

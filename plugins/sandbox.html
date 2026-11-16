@@ -7,7 +7,7 @@
      Hive's page, storage, cookies or keys. This policy also takes the network away: nothing can be
      fetched, posted, loaded or framed. Scripts: only the runtime below (allowed by its hash, see
      plugins/tests/check-sandbox.mjs) and the plugin's own code, which the runtime turns into a blob: URL. Hive sets the same policy again on the iframe (csp=). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-70klAXtLA5ANqjgTET1BvU1UwYdkkatuWdTPDK5LWk0=' 'sha256-dFpLdXKSJ8R20dOSic8aYauscHLwN4vkN8TOin/Q/64=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-OgJH68/cjOCYXFV/IhAHTrvh+THSWzNCO5dz7oTYL8M=' 'sha256-+3vDS8H1T0XAeN5a/rjouw0UbImUUYkOJFKjmnREBCE=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -158,6 +158,8 @@
       }),
       // activity:read: what happens in Hive (the "activity" event), never what it says; watch({words}) once, for the thinking beats
       activity: freeze({ watch: (o) => call("activity.watch", o || {}) }),
+      // voice:transcribe / voice:attach: Hive transcribes on this device; the plugin sets the language and sees the status, never audio or text
+      voice: freeze({ status: () => call("voice.status"), setup: (o) => call("voice.setup", o || {}), install: () => call("voice.install") }),
       notify: (o) => call("notify", o || {}),
       storage: freeze({
         get: (key) => call("storage.get", { key: String(key) }),

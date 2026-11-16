@@ -124,6 +124,9 @@ section("1. crypto vs app.js");
   // voice messages: a valid voice {d, w} on an audio file stays (d to 0.1 s); anything off is dropped and it is a plain audio file
   const vw = Array.from({ length: 64 }, (_, i) => i * 4), vf = (voice, type = "audio/webm") => ({ p: path, iv: ef.iv, name: "voice-message.webm", type, size: 9, voice });
   const vOut = app.cleanFiles([vf({ d: 12.34, w: vw, x: 1 }), vf({ d: 3, w: vw }, "image/png"), vf({ d: 400, w: vw }), vf({ d: 3, w: [1, 256] }), vf({ d: 3, w: [1.5] }), vf({ d: "3", w: vw }), vf({ d: 3, w: [] }), vf([3, vw])], false, a.id);
+  // voice transcripts (16 Nov 2026): tx is clean text of at most 4,000 characters, or it goes
+  const tOut = app.cleanFiles([vf({ d: 3, w: vw, tx: " hi‮ there " }), vf({ d: 3, w: vw, tx: 5 }), vf({ d: 3, w: vw, tx: "y".repeat(5000) })], false, a.id);
+  check("cleanFiles keeps a voice transcript (tx) as clean text, cut at 4,000 characters; drops one that isn't text", tOut[0].voice.tx === "hi there" && !("tx" in tOut[1].voice) && tOut[2].voice.tx.length === 4000, tOut.map((f) => f.voice && f.voice.tx && f.voice.tx.length));
   check("cleanFiles keeps a valid voice field, drops bad ones", JSON.stringify(vOut[0].voice) === JSON.stringify({ d: 12.3, w: vw }) && vOut.slice(1).every((f) => !("voice" in f)) && vOut.length === 8, vOut.map((f) => f.voice));
   const link = "https://1vogada.github.io/hive/#" + secret;
   check("secretFrom(link) same as app", mine.secretFrom(link) === app.secretFrom(link) && mine.secretFrom(link) === secret);

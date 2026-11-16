@@ -1946,6 +1946,38 @@ button.pv-discard { color: var(--bad); }
   .voice-stop { padding: 0 10px; }
   .voice { gap: 6px; }
 }
+/* voice message transcripts (vtxDraw: the Transcript button and text under a player; the transcript above the message
+   box while previewing a recording, vtxRecEditor) */
+.voice-box { display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; width: 100%; max-width: 360px; min-width: 0; }
+.voice-box > .voice { max-width: none; }
+.vtx[hidden] { display: none; }
+.vtx { padding: 0 6px; min-width: 0; }
+.vtx-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vtx-btn { display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px; margin-left: -6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.vtx-btn:hover { color: var(--text); background: var(--hover); }
+.vtx-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vtx-btn svg { width: 14px; height: 14px; }
+.vtx-chev { width: 5px; height: 5px; margin: 0 6px 3px 3px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .15s; }
+.vtx-btn[aria-expanded="false"] .vtx-chev { margin: 0 6px 0 1px; transform: rotate(-45deg); }
+.vtx-run { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vtx-stop { flex: none; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+.vtx-stop:hover { color: var(--text); }
+.vtx-text { margin: 2px 0 0; padding: 6px 10px; border-left: 3px solid var(--line); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vtx-text.live { color: var(--muted); }
+.vtx-note { margin-top: 2px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .vtx-chev { transition: none; } }
+.voice-txon { flex: none; padding: 1px 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 10px; font-weight: 700; color: var(--box-muted, var(--muted)); }
+.voice-tx-edit { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 3; display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px rgba(0, 0, 0, .18); }
+.voice-tx-edit.off { flex-direction: row; align-items: center; gap: 8px; }
+.voice-tx-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.voice-tx-head label { flex: 1; min-width: 0; }
+.voice-tx-x { width: 26px; height: 26px; }
+.voice-tx-note { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); }
+.voice-tx-in { box-sizing: border-box; width: 100%; min-height: 44px; max-height: 30vh; resize: vertical; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.voice-tx-in:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 /* custom server emoji: Server settings → Emoji, and the pictures in messages (cemoImg; sizes come from img.emoji) */
 img.emoji.cemoji { object-fit: contain; }
 .cemo-up { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
