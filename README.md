@@ -23,7 +23,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, ```` ```code blocks``` ````, clickable links
 - Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
 - File previews: `.txt`, `.log`, `.md`, `.json`, `.csv`/`.tsv` (a small table) and code files show their first lines under the message (Show more), audio files get a player, videos (mp4, webm, mov where the browser plays them) a muted player, PDFs an "Open PDF" button. See "File previews" below
-- AI helper, a plugin (Browse plugins → AI helper) using your own API key (Settings → AI keys): ✨ in the message box or `/ai <what to write>` writes a draft for your message box, and "Catch up (N new)" / `/catchup [n]` / the channel menu's "Catch up…" summarizes what you missed with jump links. Only in channels that allow the AI helper (off by default), never in user-only channels. Without the plugin Hive shows no AI at all. See "AI helper" below
+- AI helper, a plugin (Browse plugins → AI helper) using your own API key (Settings → AI keys): ✨ in the message box or `/ai <what to write>` writes a draft for your message box, and "Catch up (N new)" / `/catchup [n]` / the channel menu's "Catch up…" summarizes what you missed with jump links, and **Translate** in the message menu (right-click or ⋯) shows a message in your language under it, only for you, on this device (nothing posted or saved; optional Auto-translate in the channel menu's "AI helper settings…"). Only in channels that allow the AI helper (off by default), never in user-only channels. Without the plugin Hive shows no AI at all. See "AI helper" below
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, saved messages, channel search, channel topics, "new" line, jump to present, away status, sound
@@ -667,6 +667,15 @@ note after the update: "The AI helper is now a plugin: Browse plugins to turn it
   (the unread ones), `/catchup 50` (the last 50, 1–200) and **Catch up…** in the channel menu: 3–8 bullets in the panel,
   each with jump links, plus Mark as read and Stop. Not in threads any more (the old thread bar went with the core code).
   The panel's footer turns the bar off.
+- **Translate** (1.2.0): right-click a message (or its ⋯ menu) → **Translate · AI helper**. Only that message's text goes to
+  your provider; the translation appears under the message, small, marked "Translated from <language> · AI helper · Hide
+  translation", only for you, on this device: never posted, never saved, gone on reload (cached for the session, so a
+  second Translate is instant). Where the AI helper is off, or in a user-only channel, the entry is greyed out with the
+  reason and nothing is sent. **AI helper settings…** (channel menu, or the panel's footer → Settings…): **Translate to**
+  (default: the browser's language) and **Auto-translate new messages that aren't in my language** (off by default; only
+  where the AI helper is on, only messages that arrive while the channel is open, picked by a quick guess on this device;
+  needs "Read the channel you have open"). Built on the plugin API's `ui:note` and `ai: true` message entries (PLUGINS.md,
+  "Translate and notes under messages"). Not the Claude bot's `/claude translate`, which posts in the channel.
 
 - **The key stays on this device.** It's in localStorage (`hive-ai`; in a guest tab only that tab), not in your settings,
   so it is never synced to your account, never in a settings export, never sent to Supabase and never logged.

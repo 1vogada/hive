@@ -2378,6 +2378,15 @@ dialog.later-dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100dv
 .pl-store-text p { margin: 2px 0 0; }
 .us-card.pl-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .us-card.pl-empty p { margin: 0; }
+/* a plugin's note under a message (ui:note: a translation), only on this device */
+.pl-notes { display: grid; gap: 4px; margin: 3px 0 2px; }
+.pl-note { border-left: 2px solid var(--accent-soft); padding: 1px 0 1px 8px; font-size: 13px; min-width: 0; }
+.pl-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pl-note-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; font-size: 11px; color: var(--muted); }
+.pl-note-who { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
+.pl-note-who .ui-ico { font-size: 11px; }
+.pl-note .linkish { background: none; border: 0; padding: 0; color: var(--link); cursor: pointer; font: inherit; }
+.pl-note .linkish:hover, .pl-note .linkish:focus-visible { text-decoration: underline; }
 
 
 /* ---------- plugin gallery (Settings / Server settings → Plugins → Browse plugins; app.js "the plugin gallery") ---------- */

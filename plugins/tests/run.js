@@ -112,6 +112,10 @@ export async function run({ log = true, server = true } = {}) {
   // 8. ai:generate and ui:banner: the key stays in Hive, the channel rules, limits, the bar
   try { await runAi({ check, until, log: false }); }
   catch (e) { check("ai tests ran", false, String((e && e.stack) || e)); }
+  // 8b. ui:note and AI message entries (the AI helper's Translate): offered only where the AI may be used, notes only
+  // under messages it was handed, as text with its name, gone when it stops
+  try { await runNote({ check, until, log: false }); }
+  catch (e) { check("note tests ran", false, String((e && e.stack) || e)); }
 
   // 9. permissions, Android-style: required / optional, states, Hive's question, only while open, server limits, migration
   try { await runPerms({ check, until }); }
@@ -502,7 +506,7 @@ export async function runAi({ check = null, until = null, log = true } = {}) {
   };
   const sent = [], realPost = MessagePort.prototype.postMessage;
   MessagePort.prototype.postMessage = function (m, ...rest) { try { sent.push(JSON.stringify(m)); } catch { sent.push("?"); } return realPost.call(this, m, ...rest); };
-  const setKey = (k) => { const c = A.aiConf(); if (k) c.keys.anthropic = k; else delete c.keys.anthropic; A.aiSave(c); };
+  const setKey = (k) => { const c = A.aiConf(); c.p = "anthropic"; if (k) c.keys.anthropic = k; else delete c.keys.anthropic; A.aiSave(c); };
 
   const reps = new Map(), prev = H.PL.testLog;
   H.PL.testLog = (key, text) => {
@@ -684,6 +688,139 @@ export async function runAi({ check = null, until = null, log = true } = {}) {
   return finish();
   function finish() {
     if (log && rows.length) { const f = rows.filter((x) => !x.ok); console.table(rows); console.log(`ai tests: ${rows.length - f.length} passed, ${f.length} failed`); }
+    return { passed: rows.filter((x) => x.ok).length, failed: rows.filter((x) => !x.ok).length, rows };
+  }
+}
+
+// --- ui:note and message entries with ai: true (16 Nov 2026, the AI helper's Translate): an AI entry only where the
+// plugin may use the AI for that message (greyed out with the reason elsewhere, and then it gets nothing); a note only
+// under a message the plugin was handed (or may read), drawn as text with the plugin's name, gone when it stops.
+// Needs a protected server I own open (it reuses / adds the channels ai-test-on / ai-test-off / ai-test-useronly and
+// posts one test message in each).
+export async function runNote({ check = null, until = null, log = true } = {}) {
+  const rows = [];
+  check = check || ((name, ok, detail = "", from = "host") => rows.push({ from, name, ok: !!ok, detail: String(detail) }));
+  until = until || (async (fn, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await wait(100); } return false; });
+  const H = window.hivePlugins, A = window.hiveAi, T = window.hiveTest, C = window.hiveChan, ck = (name, ok, detail = "") => check(name, ok, detail, "note");
+  const S = T.S, s = S.servers.get(S.current);
+  if (!s || s.dm || S.home || !s.g || !s.g.prot || s.g.owner !== s.me) { ck("needs a protected server I own, open", false, s ? s.name : "none"); return finish(); }
+  const startCh = s.current;
+  const rid = () => [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const chan = async (name, members, helper) => {
+    let c = [...s.channels.values()].find((x) => x.name === name);
+    if (!c) { const id = rid(); await H.sendGov(s, { k: "channel", id, name, ...(members ? { ai: "members" } : {}) }); await until(() => s.channels.has(id), 8000); c = s.channels.get(id); }
+    if ((A.aiHelperWhyAt(s, c.id) === null) !== helper || helper) await H.sendGov(s, { k: "channel-settings", id: c.id, aiHelper: helper });
+    await wait(200);
+    return c.id;
+  };
+  const ON = await chan("ai-test-on", true, true), OFF = await chan("ai-test-off", true, false), UO = await chan("ai-test-useronly", false, true);
+  const open = async (id) => { await C.openChannel(s, id); await wait(300); };
+  const post = async (chId, t) => {
+    await open(chId);
+    await C.sendEvent(s, chId, { k: "msg", t });
+    await until(() => C.boxFor(s, chId).rows.some((m) => m.t === t && !m.local), 8000);
+    return C.boxFor(s, chId).rows.filter((m) => m.t === t && !m.local).pop();
+  };
+  const reps = new Map(), evs = {}, prev = H.PL.testLog;
+  H.PL.testLog = (key, text) => {
+    if (prev) prev(key, text);
+    const m = /^N\|([^|]*)\|(.*)$/s.exec(text);
+    if (!m) return;
+    let v = null; try { v = JSON.parse(m[2]); } catch {}
+    if (m[1] === "action" || m[1] === "note") (evs[key] || (evs[key] = [])).push({ k: m[1], v });
+    else reps.set(key + "|" + m[1], v);
+  };
+  const ids = ["note-probe", "note-noai", "note-nonote"];
+  const cmdName = (id) => id.replace(/[^a-z0-9]/g, "").slice(0, 16);
+  let seq = 0;
+  const call = async (id, m, a) => {
+    const tag = "t" + (++seq), r = H.PL.run.get(id);
+    if (!r) return { missing: id };
+    H.plRunCommand(r, cmdName(id), "main", `${tag} call ${JSON.stringify({ m, a })}`);
+    await until(() => reps.has(id + "|" + tag), 10000);
+    return reps.get(id + "|" + tag);
+  };
+  const items = (m) => H.pluginMsgItems(s, m).filter((x) => x && x.label);
+  const entry = (m, id, label) => items(m).find((x) => x.label === `${label} · Note ${id}`);
+  const noteEl = (m) => document.querySelector(`#log .msg[data-id="${CSS.escape(String(m.id))}"] .pl-note`);
+  const evCount = (id, k) => (evs[id] || []).filter((x) => x.k === k).length;
+  try {
+    const code = await (await fetch(new URL("note.js", import.meta.url), { cache: "no-store" })).text();
+    const man = (id, permissions) => ({ id, name: "Note " + id, version: "1.0.0", api: 1, permissions, entry: "plugin.js", description: "note tests" });
+    const perms = { "note-probe": ["ai:generate", "ui:message", "ui:note", "ui:command", "ui:composer"], "note-noai": ["ui:message", "ui:note", "ui:command", "ui:composer"], "note-nonote": ["ai:generate", "ui:message", "ui:command", "ui:composer"] };
+    for (const id of ids) await H.testInstall(man(id, perms[id]), code, perms[id]);
+    ck("the note probes started", await until(() => ids.every((id) => reps.has(id + "|ready")), 15000), [...reps.keys()].join(" "));
+    ck("ai: true is for message entries only (a composer one: bad_args)", ids.every((id) => JSON.stringify(reps.get(id + "|ready")) === '["ok","ok","bad_args"]'), ids.map((id) => JSON.stringify(reps.get(id + "|ready"))).join(" "));
+
+    const tag = rid();
+    const mOn = await post(ON, `Hallo <b id="plnoteinj">zusammen</b> ${tag}`), mOff = await post(OFF, `Guten Tag ${tag}`), mUo = await post(UO, `Nur Menschen ${tag}`);
+    ck("test messages posted", !!(mOn && mOff && mUo), [!!mOn, !!mOff, !!mUo].join());
+
+    // where the AI helper is on: offered to plugins that may use the AI, never to one that may not
+    await open(ON);
+    const pOn = entry(mOn, "note-probe", "Probe translate");
+    ck("AI entry offered where the AI helper is on", !!pOn && !pOn.disabled, pOn ? pOn.tip || "" : "missing");
+    ck("a plugin without ai:generate gets no AI entry (its plain one stays)", !entry(mOn, "note-noai", "Probe translate") && !!entry(mOn, "note-noai", "Probe plain"), items(mOn).map((x) => x.label).join(" / "));
+
+    // where it's off or user only: greyed out with the reason, a click hands nothing over
+    await open(OFF);
+    const pOff = entry(mOff, "note-probe", "Probe translate");
+    ck("AI entry greyed out where the AI helper is off, with the reason", !!pOff && pOff.disabled && /off in/.test(pOff.tip || ""), pOff ? pOff.tip : "missing");
+    const before = evCount("note-probe", "action");
+    if (pOff) pOff.run();
+    await wait(600);
+    ck("... and clicking it gives the plugin nothing", evCount("note-probe", "action") === before, evCount("note-probe", "action") - before);
+    const nOff = await call("note-probe", "ui.note.show", { id: String(mOff.id), text: "x" });
+    ck("no note under a message it wasn't handed (and can't read)", nOff && !nOff.ok && nOff.code === "not_found", JSON.stringify(nOff));
+    await open(UO);
+    const pUo = entry(mUo, "note-probe", "Probe translate");
+    ck("AI entry greyed out in a user-only channel, with the reason", !!pUo && pUo.disabled && /user-only/.test(pUo.tip || ""), pUo ? pUo.tip : "missing");
+
+    // a click on the entry where it's on: that one message, then a note under it
+    await open(ON);
+    const n0 = await call("note-probe", "ui.note.show", { id: String(mOn.id), text: "x" });
+    ck("before the click: no note (not handed, no read permission)", n0 && !n0.ok && n0.code === "not_found", JSON.stringify(n0));
+    entry(mOn, "note-probe", "Probe translate").run();
+    await until(() => evCount("note-probe", "action") > before, 5000);
+    const ev = (evs["note-probe"] || []).filter((x) => x.k === "action").pop();
+    ck("the click hands over that one message", ev && ev.v.id === "tr" && ev.v.where === "message" && ev.v.message && ev.v.message.text === mOn.t, JSON.stringify(ev && ev.v).slice(0, 200));
+    const n1 = await call("note-probe", "ui.note.show", { id: String(mOn.id), text: "<b id=\"plnoteinj2\">Hello</b>‮evil", title: "Translated from German", close: "Hide it" });
+    await wait(200);
+    const el = noteEl(mOn);
+    ck("the note shows under that message", n1 && n1.ok && !!el, JSON.stringify(n1));
+    ck("... as text (no HTML), without bidi overrides", !!el && !document.getElementById("plnoteinj2") && el.textContent.includes("<b") && !el.textContent.includes("‮"), el ? el.textContent.slice(0, 120) : "");
+    ck("... marked with the plugin's name and its title", !!el && /Translated from German · Note note-probe/.test(el.textContent), el ? el.textContent : "");
+    ck("the message's own text is untouched", (document.querySelector(`#log .msg[data-id="${CSS.escape(String(mOn.id))}"] .text`) || {}).textContent.startsWith("Hallo"), "");
+    const closeBtn = el && el.querySelector(".pl-note-close");
+    if (closeBtn) closeBtn.click();
+    await until(() => evCount("note-probe", "note") > 0, 3000);
+    ck("its link closes it and tells the plugin", !noteEl(mOn) && (evs["note-probe"] || []).some((x) => x.k === "note" && x.v.id === String(mOn.id) && x.v.action === "close"), JSON.stringify(evs["note-probe"] || []).slice(-160));
+    await call("note-probe", "ui.note.show", { id: String(mOn.id), text: "again" });
+    const h = await call("note-probe", "ui.note.hide", { id: String(mOn.id) });
+    await wait(150);
+    ck("ui.note.hide takes it away", h && h.ok && h.v === true && !noteEl(mOn), JSON.stringify(h));
+    const e1 = await call("note-probe", "ui.note.show", { id: String(mOn.id) });
+    ck("an empty note is refused", e1 && !e1.ok && e1.code === "empty", JSON.stringify(e1));
+    entry(mOn, "note-nonote", "Probe translate").run();
+    await wait(300);
+    const nn = await call("note-nonote", "ui.note.show", { id: String(mOn.id), text: "x" });
+    ck("without ui:note: denied, even for a message it was handed", nn && !nn.ok && nn.code === "denied", JSON.stringify(nn));
+    await call("note-probe", "ui.note.show", { id: String(mOn.id), text: "stays until the plugin stops" });
+    await open(OFF); await open(ON);
+    ck("the note is still there after switching channels (memory, this session)", !!noteEl(mOn), "");
+    H.testRemove("note-probe");
+    await wait(150);
+    ck("when the plugin stops, its notes go", !noteEl(mOn), "");
+  } catch (e) {
+    ck("note tests ran", false, String((e && e.stack) || e));
+  } finally {
+    for (const id of ids) H.testRemove(id);
+    H.PL.testLog = prev;
+    if (s.channels.has(startCh)) await C.openChannel(s, startCh);
+  }
+  return finish();
+  function finish() {
+    if (log && rows.length) { const f = rows.filter((x) => !x.ok); console.table(rows); console.log(`note tests: ${rows.length - f.length} passed, ${f.length} failed`); }
     return { passed: rows.filter((x) => x.ok).length, failed: rows.filter((x) => !x.ok).length, rows };
   }
 }
