@@ -3,7 +3,7 @@ date: 2026-11-16
 branch: mcpmanage
 base: 1931766
 commit: f776576
-merged: no
+merged: 2026-11-16 into main (f92bfad)
 task: "MCP server management with approvals"
 status: done
 pc: work PC

@@ -1344,6 +1344,29 @@ Server settings → Bots apply). Plugins can't do this (sandboxed, no network, o
 - **Not tested**: a real Atlassian site and a real Hive server. Setup steps: README "Jira and Confluence bot".
 - Report: [docs/reports/2026-11-16-jirabot.md](docs/reports/2026-11-16-jirabot.md)
 
+### 16 Nov, work PC: MCP server management with approvals (merged from `mcpmanage`)
+
+The MCP can manage a server now, but every change waits for a person unless the bot's "Apply without approval" is on.
+
+- **15 new MCP tools** (29 in all): `hive_manage_info`, `hive_channel_create` / `_edit` / `_delete`, `hive_category`,
+  `hive_channel_permissions`, `hive_role_create` / `_edit` / `_delete`, `hive_member_roles`, `hive_moderate`,
+  `hive_invite_create` / `_revoke`, `hive_proposals`, `hive_proposal_withdraw`. Each posts
+  `{k:"bot-proposal", acts:[<the app's own events>], why}` and returns `pending`; `hive_wait_for_messages` returns
+  early with `proposals_decided`.
+- **Approval**: Server settings → Bot approvals (Waiting / History, 7-day expiry, red number on the server name and
+  the entry for people who can approve). Approve = the approver's app posts the real events signed by them, plus
+  `{k:"bot-proposal-done", ref, ok, note?, rows?}`. Reject takes an optional note.
+- **Bots page**: "Management (risky)" abilities (Manage channels, Manage roles, Moderate members, Create invites),
+  all off by default, and "Apply without approval" (`direct: true` in bot-config), off by default with a warning.
+  Always approval-only: protected-server kicks/bans, AI mode changes, open channels, the bot's own roles.
+- **Behaviour change**: without the bypass, apps of this version ignore a bot's own settings events (`botGovWhy` in
+  `authorize`, same block of code in app.js and mcp/hive-mcp.mjs). Older apps still accept them, so only a modified
+  bot could use that gap until everyone updates.
+- Any member with Create invite (@everyone by default) can approve an invite request.
+- Tests: `node mcp/test.mjs --offline` 376 (28 new, 1h), claude-bot 252, jira-bot 104, check-sandbox ok. Restart the
+  Hive MCP server after pulling to get the new tools.
+- Report: [docs/reports/2026-11-16-mcpmanage.md](docs/reports/2026-11-16-mcpmanage.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
