@@ -2,6 +2,10 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-16 [voicetx](2026-11-16-voicetx.md): voice message transcripts (on-device speech recognition, Voice transcripts plugin). done, merged into main.
+- 2026-11-16 [aitranslate](2026-11-16-aitranslate.md): inline translate in the AI helper plugin (ui:note, ai-gated message entries). done, merged into main.
+- 2026-11-16 [vofile](2026-11-16-vofile.md): view-once attachments (per photo/video/text file, gone after everyone opened it, 7 days at the latest). done, merged into main.
+- 2026-11-16 [checklist](2026-11-16-checklist.md): checklist messages anyone can tick (signed check events). done, merged into main.
 - 2026-11-16 [pollanon](2026-11-16-pollanon.md): anonymous polls (a one-off key per voter and poll, honest labels). done, merged into main.
 - 2026-11-16 [edithist](2026-11-16-edithist.md): edit history as a server setting, off by default, with privacy warnings. done, merged into main.
 - 2026-11-16 [nickperms](2026-11-16-nickperms.md): Reset nickname, a Change nickname permission, same/higher role scopes for Manage nicknames. done, merged into main.

@@ -1279,6 +1279,54 @@ Ivo dislikes this feature on privacy grounds, so it is gated hard: a server sett
 - **MCP** `hive_read` gains a `poll` field (counts, %; names only for normal polls). Tests 330 (6 new poll checks).
 - Report: [docs/reports/2026-11-16-pollanon.md](docs/reports/2026-11-16-pollanon.md)
 
+### 16 Nov, work PC: checklist messages (merged from `checklist`)
+
+- **Where**: ☑ after the Poll button (⋯ → Checklist when narrow; Settings → Chat box → "Checklist button"), thread
+  panel too, `/checklist [title]` with Tab completion. Search `has:checklist`.
+- **Format**: the message carries `cl` (title, items, "others can add"); `{k:"check", ...}` events tick, untick, add and
+  remove items, signed, replayed in row order (`onCheck`, `clState`). Ticking needs Send messages; removing: author or
+  Manage messages; added items are keyed by their add event's row id. Older apps see plain text "☑️ title / ☐ item".
+- **MCP** `hive_read`: `checklist: {title, others_can_add, done, total, items[...]}`, text = the list as it is now.
+  Read-only. Tests: section 1g compares app.js's rules and the module's on the same events.
+- Report: [docs/reports/2026-11-16-checklist.md](docs/reports/2026-11-16-checklist.md)
+
+### 16 Nov, work PC: view-once attachments (merged from `vofile`)
+
+- **Where**: attach a picture, video or text file → first tray tile "1 View once" (off by default, resets after each
+  message; greyed with the reason in open channels and for other file types; Send later refuses it).
+- **Format**: files go in `vf` instead of `f` (no existing file code sees them; older apps show only the text).
+  Opening posts a signed `{k:"seen", ids, exp, o:1}`; this browser also keeps `hive-vof-opened`. Gone 30 s after the
+  last member who can see the channel opened it (bots not counted), at the latest 7 days; reuses view-once mode
+  (voState, voCheck, voAsk, `hive_expire_early*`) and `expires_at`. No new SQL.
+- **Storage**: the encrypted file stays in the bucket (the public key can't delete; would need an Edge Function).
+- **Permission gap closed**: `vf` needs Attach files (app and MCP, `anyFiles`). MCP never fetches or marks them.
+- Report: [docs/reports/2026-11-16-vofile.md](docs/reports/2026-11-16-vofile.md)
+
+### 16 Nov, work PC: inline translate (merged from `aitranslate`; hive-plugins AI helper 1.2.0)
+
+- **Where**: needs AI helper 1.2.0 (Settings → Plugins → AI helper → Update, reload). Right-click a message (or ⋯) →
+  "Translate · AI helper"; greyed with the reason where the channel's AI helper switch is off, user-only channels,
+  disappearing / view-once messages. AI helper settings: Translate to, Auto-translate (off by default).
+- **Host pieces** (PLUGINS.md "Translate and notes under messages"): message entries with `ai: true` (Hive decides where
+  they are offered, same check as `ai:generate`; a greyed click gives the plugin nothing) and the new permission
+  `ui:note` (plain-text note under a message, memory only, marked with the plugin's name; the original is never hidden).
+- Demo-only fake AI provider (Settings → AI keys, `?demo` only).
+- Report: [docs/reports/2026-11-16-aitranslate.md](docs/reports/2026-11-16-aitranslate.md)
+
+### 16 Nov, work PC: voice message transcripts (merged from `voicetx`; hive-plugins Voice transcripts 1.0.0)
+
+- **Where**: Browse plugins → "Voice transcripts" → Turn on for me. Then a Transcript button under each voice message;
+  panel via channel header → 🧩. Optional "Send transcripts" (Ask every time by default) adds an editable card after
+  recording.
+- **Engine**: the browser's Web Speech API with `processLocally = true` only (Chrome 139+ on a computer); Hive never
+  starts it without on-device mode, asks before the browser downloads a speech pack, plays clips silently into it.
+  Nothing leaves the device, so the AI switch doesn't apply. Other browsers: the button explains why not.
+- **Format**: a sent transcript is `voice: {d, w, tx}` (max 4,000 chars, encrypted with the message), shown folded to
+  everyone. Permissions `voice:transcribe` (required), `voice:attach` (optional).
+- **Open for Ivo**: sent transcripts for everyone or only plugin users; Whisper for other browsers (CSP + model
+  hosting); an off-device engine gated by the AI switch.
+- Report: [docs/reports/2026-11-16-voicetx.md](docs/reports/2026-11-16-voicetx.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

@@ -3,7 +3,7 @@ date: 2026-11-16
 branch: aitranslate
 base: 37d664b
 commit: 74ddf5e
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-16 into main (8cfeefb)
 task: "Inline translate (ai-helper)"
 status: done
 pc: work PC

@@ -3,7 +3,7 @@ date: 2026-11-16
 branch: checklist
 base: 37d664b
 commit: 3fc2e8e
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-16 into main (2380f0e)
 task: "Checklist messages"
 status: done
 pc: work PC
