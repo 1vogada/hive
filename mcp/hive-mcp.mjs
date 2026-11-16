@@ -625,7 +625,7 @@ function govDefaults() {
     welcome: { on: false, roles: [] }, pick: [], pickSince: 0, timeouts: new Map(), chans: new Map(), moved: new Map(),
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
     botSelf: new Set(), botMark: new Map(), // AI members (AI modes)
-    plugins: new Map(), // server plugins (app.js "server plugins"): id -> {on, perms}; listed, never run here
+    plugins: new Map(), // server plugins (app.js "server plugins"): id -> {on, perms, req}; listed, never run here
     botCfg: new Map(), // bot settings (app.js "bot settings"): bot uid -> {on, abl, cmd, ch, rate, word, by, at, id}
   };
 }
@@ -1223,7 +1223,7 @@ function applyGov(srv, e, actor) {
     case "claim": g.secured = true; g.owner = actor; g.securedAt = e.id; break;
     case "owner": g.owner = m.uid; break;
     case "delete-server": g.deleted = true; break;
-    case "server-plugin": g.plugins.set(m.id, { on: m.on, perms: [...new Set(m.perms)] }); break;
+    case "server-plugin": { const perms = [...new Set(m.perms)]; g.plugins.set(m.id, { on: m.on, perms, req: Array.isArray(m.req) ? [...new Set(m.req.filter((p) => typeof p === "string" && perms.includes(p)))].slice(0, 30) : [] }); break; } // req: app.js splApply
     case "kick": case "ban": {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: "#" + m.uid.slice(0, 6) };
       const why = { id: e.id, by: actor, reason: clean(m.reason, 200), e: g.epoch };
@@ -2283,7 +2283,7 @@ function serverFlags(s) {
     if (why) o.cannot_post = why;
     else if (!(inRoster(s) && (g.roster.get(s.me) || {}).ek === s.who.ek)) o.note = "Not in the roster with its ECDH key yet: the next key change would leave this MCP server out. Its first post (or hive_add_server with the link again) fixes that.";
   } else if (g.secured) { const why = accessWhy(s); if (why) o.cannot_post = why; }
-  const pl = g.secured && g.plugins ? [...g.plugins].filter(([, x]) => x.on).map(([id, x]) => ({ id, permissions: x.perms })) : [];
+  const pl = g.secured && g.plugins ? [...g.plugins].filter(([, x]) => x.on).map(([id, x]) => ({ id, permissions: x.perms, ...(x.req && x.req.length ? { required: x.req } : {}) })) : [];
   if (pl.length) o.plugins = pl; // server plugins its members' Hive runs (read-only here; the MCP never runs plugins)
   return o;
 }

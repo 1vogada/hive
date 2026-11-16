@@ -113,7 +113,10 @@ export async function run({ log = true, server = true } = {}) {
   try { await runAi({ check, until, log: false }); }
   catch (e) { check("ai tests ran", false, String((e && e.stack) || e)); }
 
-  // 9. ui:overlay and activity:read: drawn by Hive under its menus and dialogs, clicks only on the hit areas, frames only
+  // 9. permissions, Android-style: required / optional, states, Hive's question, only while open, server limits, migration
+  try { await runPerms({ check, until }); }
+  catch (e) { check("permission tests ran", false, String((e && e.stack) || e)); }
+  // 10. ui:overlay and activity:read: drawn by Hive under its menus and dialogs, clicks only on the hit areas, frames only
   // while shown, no message box text in any message to a plugin (plugins/tests/overlay.js)
   try { await runOverlay({ check, until, log: false }); }
   catch (e) { check("overlay tests ran", false, String((e && e.stack) || e)); }
@@ -319,7 +322,8 @@ async function runGallery({ check, until }) {
   await until(() => di && di.naturalWidth > 0, 3000);
   ck("the gallery lists the plugin list's plugins with their checked icons", !!di && di.src.startsWith("blob:") && di.naturalWidth > 0 && [...g.querySelectorAll("img")].every((i) => i.src.startsWith("blob:")), di ? di.src : "no icon");
   const careful = g.querySelector('[data-plg="pip-companion"] .pl-risk.r2');
-  ck("a card says what's new and marks careful permissions in words", !!dc && /What's new in 1\.1\.0/.test(dc.textContent) && !!careful && /careful/.test(careful.textContent), "");
+  const dv = (H.PL.regx.list && H.PL.regx.list.dice && H.PL.regx.list.dice.version) || "?"; // (the list's version: 1.2.0 since permissions)
+  ck("a card says what's new and marks careful permissions in words", !!dc && dc.textContent.includes("What's new in " + dv) && !!careful && /careful/.test(careful.textContent), dv);
   const cards = () => [...g.querySelectorAll(".pl-g-card")].map((c) => c.dataset.plg).join();
   const q = g.querySelector("#plgQ"), fr = g.querySelector("#plgFree"), sc = g.querySelector("#plgScope");
   q.value = "/roll"; q.dispatchEvent(new Event("input"));
@@ -350,7 +354,7 @@ async function runGallery({ check, until }) {
     srvBtn.click();
     await until(() => document.querySelector("dialog.spl-review[open]"), 8000);
     const rv = document.querySelector("dialog.spl-review[open]");
-    ck("Turn on for this server shows what it may do there first", !!rv && rv.querySelectorAll("input[type=checkbox]").length === d.permissions.length, rv ? rv.querySelector("h3").textContent : "no review");
+    ck("Turn on for this server shows what it may do there first", !!rv && rv.querySelectorAll("input[type=checkbox]").length === d.permissions.length + (d.optional || []).length, rv ? rv.querySelector("h3").textContent : "no review");
     if (rv) [...rv.querySelectorAll("button")].find((x) => x.textContent === "Cancel").click();
     await wait(600);
     ck("Cancel turns nothing on for the server", s.g.audit.length === n0 && !H.splList(s).some((e) => e.id === "dice"), "");
@@ -907,4 +911,323 @@ export async function runServer({ log = true, rows = [] } = {}) {
     if (log) { console.table(rows); console.log(`server plugin tests: ${rows.length - failed.length} passed, ${failed.length} failed`); }
     return { passed: rows.length - failed.length, failed: failed.length, rows };
   }
+}
+
+// --- permissions, Android-style (app.js "permissions, Android-style"; PLUGINS.md "Permissions"): required and optional
+// permissions, the states, Hive's runtime question (gesture, rate limit, Deny twice), only while its window is open, a
+// server member's limits, migration of old records, recent use, the privacy dot and the permission manager. The probe
+// (perm.js) is driven by posting onto its frames' ports. Needs a channel open; the server part needs a server where I
+// have Manage plugins.
+export async function runPerms({ check = null, until = null, log = true } = {}) {
+  const H = window.hivePlugins, G = window.hiveGov, T = window.hiveTest;
+  if (!H || !T) throw new Error("not a demo tab");
+  const rows = [];
+  const ck = (name, ok, detail = "") => (check ? check(name, ok, detail, "permissions") : rows.push({ from: "permissions", name, ok: !!ok, detail: String(detail) }));
+  until = until || (async (fn, ms = 8000) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await wait(100); } return false; });
+  const code = await (await fetch(new URL("perm.js", import.meta.url), { cache: "no-store" })).text();
+  const reps = [], prevLog = H.PL.testLog;
+  H.PL.testLog = (key, text) => {
+    if (prevLog) prevLog(key, text);
+    const m = /^Q\|([^|]*)\|([^|]*)\|(.*)$/s.exec(text);
+    if (!m) return;
+    let v = null; try { v = JSON.parse(m[3]); } catch {}
+    reps.push({ key, surf: m[1], tag: m[2], v });
+  };
+  const got = (key, tag, surf = null) => reps.filter((x) => x.key === key && x.tag === tag && (!surf || x.surf === surf)).map((x) => x.v);
+  let n = 0;
+  // ask the probe (key, surface) to do something; resolves with its answer
+  const ask = async (key, data, surf = "background", ms = 8000) => {
+    const tag = "t" + ++n, r = H.PL.run.get(key), fr = r && [...r.frames].find((f) => f.surface === surf && f.port);
+    if (!fr) return { none: true };
+    fr.port.postMessage({ ev: "post", d: { from: "test", data: { probe: true, tag, ...data } } });
+    await until(() => got(key, tag).length > 0, ms);
+    return got(key, tag)[0] || { timeout: true };
+  };
+  const call = (key, m, a, surf) => ask(key, { what: "call", m, a }, surf);
+  const askDlg = () => document.querySelector("dialog.pl-perm-ask[open]");
+  const press = async (v, never = false) => {
+    await until(() => askDlg(), 4000);
+    const d = askDlg();
+    if (!d) return false;
+    const b = d.querySelector(`[data-pl-ask="${v}"]`);
+    await until(() => b && !b.disabled, 2000);
+    if (never) { const c = d.querySelector(".pl-ask-never input"); if (c) c.checked = true; }
+    b.click();
+    return true;
+  };
+  const gesture = (key) => { const r = H.PL.run.get(key); if (r) r.clickUntil = Date.now() + 30000; };
+  const ID = "perm-probe", LEG = "perm-legacy";
+  const man = { id: ID, name: "Perm probe", version: "1.0.0", api: 1, entry: "plugin.js", description: "permission tests",
+    permissions: ["storage", "ui:panel"], optionalPermissions: ["messages:read:current", "presence:read", "ui:message", "notifications", "made:up", "storage"],
+    reasons: { "messages:read:current": "<img src=x id=plpinj> to test", "presence:read": "Who's around", "nope:x": "dropped" } };
+  try {
+    // 1. the manifest: optional permissions and reasons checked; old fingerprints unchanged
+    const pm = H.plManifest(man);
+    ck("manifest: optionalPermissions kept apart from the required ones (a name in both counts as required)", JSON.stringify(pm.optional) === JSON.stringify(["messages:read:current", "presence:read", "ui:message", "notifications"]) && JSON.stringify(pm.permissions) === JSON.stringify(["storage", "ui:panel"]), JSON.stringify([pm.permissions, pm.optional]));
+    ck("manifest: unknown optional permissions listed as not supported", pm.unknown.includes("made:up"), pm.unknown.join(","));
+    ck("manifest: reasons only for declared permissions, as plain text", pm.reasons["messages:read:current"] === "<img src=x id=plpinj> to test" && !("nope:x" in pm.reasons), JSON.stringify(pm.reasons));
+    const plain = { id: "x-old", name: "Old", version: "1.0.0", api: 1, permissions: ["storage"], entry: "plugin.js", description: "d", author: "a" };
+    const pm0 = H.plManifest(plain);
+    const oldHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([pm0.id, pm0.name, pm0.version, pm0.api, pm0.permissions, pm0.entry, pm0.description, pm0.author]) + "\n" + "code")))].map((b) => b.toString(16).padStart(2, "0")).join("");
+    ck("a manifest without optional permissions keeps the fingerprint it had before", (await H.plHash(pm0, "code")) === oldHash, "");
+    ck("optional permissions and reasons change the fingerprint", (await H.plHash(pm, "code")) !== (await H.plHash({ ...pm, optional: [], reasons: {} }, "code")), "");
+    // the plugin list: an older Hive reads only "permissions", so an optional one is never in what it grants
+    if (!H.PL.regx.list) await H.plRefreshRegistry().catch(() => {});
+    const ai = H.PL.regx.list && H.PL.regx.list["ai-helper"];
+    ck("the plugin list (hive-plugins) was reachable for these checks", !!ai, H.PL.regx.err || "");
+    if (ai) ck("ai-helper on the plugin list: reading the channel is optional, not in the required list an older Hive reads", !ai.permissions.includes("messages:read:current") && (ai.optional || []).includes("messages:read:current"), JSON.stringify([ai.permissions, ai.optional]));
+    if (ai) {
+      let err = "";
+      try { await H.plFetchEntry({ ...ai, optional: [] }, H.PL.regx.src); } catch (e) { err = String(e.message || e); }
+      ck("a plugin list entry whose optional permissions differ from the manifest's is refused", /optional/.test(err), err);
+    }
+
+    // 2. install with states: read Denied, presence Ask, message menu Allowed, notices only while open
+    H.testRemove(ID); H.testRemove(LEG);
+    await H.testInstall(man, code, ["storage", "ui:panel", "ui:message"], { states: { "messages:read:current": "deny", "presence:read": "ask", "ui:message": "allow", "notifications": "open" } });
+    await until(() => got(ID, "ready").length > 0);
+    const r0 = H.PL.run.get(ID), t = r0 && H.plTargetOf(r0);
+    ck("it starts with the required ones and the Allowed optional one", JSON.stringify((got(ID, "ready")[0] || {}).list) === JSON.stringify(["storage", "ui:panel", "ui:message"]), JSON.stringify(got(ID, "ready")[0]));
+    const den = await call(ID, "messages.list", {});
+    ck("a denied optional permission refuses the call with a \"permission\" error saying which and that it can't ask", !den.ok && den.code === "permission" && den.perm === "messages:read:current" && den.state === "denied", JSON.stringify(den));
+    const pres = await call(ID, "presence.online", {});
+    ck("an \"ask every time\" one not asked yet: \"permission\", state prompt", !pres.ok && pres.code === "permission" && pres.state === "prompt", JSON.stringify(pres));
+    const st = await call(ID, "storage.keys", {});
+    ck("a required one works", st.ok, JSON.stringify(st));
+    const qs = {};
+    for (const p of ["messages:read:current", "presence:read", "ui:message", "notifications", "messages:send", "nonsense"]) qs[p] = (await ask(ID, { what: "query", name: p })).v;
+    // (notifications was stored as "open", which notices can't be: Hive reads it as Ask every time)
+    ck("permissions.query: denied / prompt / granted / prompt (a state it can't have counts as Ask) / denied (not declared) / denied (unknown)", JSON.stringify(Object.values(qs)) === JSON.stringify(["denied", "prompt", "granted", "prompt", "denied", "denied"]), JSON.stringify(qs));
+    const hs = await ask(ID, { what: "has", name: "ui:message" });
+    ck("the runtime's hive.permissions has .query and .request", hs.has === true && hs.fns === "function,function", JSON.stringify(hs));
+    // a plugin without optional permissions keeps the old error
+    await H.testInstall({ ...man, id: LEG, name: "Legacy probe", permissions: ["storage", "ui:panel"], optionalPermissions: undefined, reasons: undefined }, code, ["storage", "ui:panel"]);
+    await until(() => got(LEG, "ready").length > 0);
+    const leg = await call(LEG, "presence.online", {});
+    ck("a permission it doesn't declare is still plain \"denied\" (old plugins see no change)", !leg.ok && leg.code === "denied", JSON.stringify(leg));
+    const legReq = await ask(LEG, { what: "request", name: "presence:read" });
+    ck("asking for a permission it doesn't declare: denied, no question", legReq.v === "denied" && !askDlg(), JSON.stringify(legReq));
+
+    // 3. no question without a click in its own things
+    const ng = await ask(ID, { what: "request", name: "presence:read" });
+    ck("a request without a click is refused (needs_click), no question shown", !ng.ok && ng.code === "needs_click" && !askDlg(), JSON.stringify(ng));
+    const r1 = H.PL.run.get(ID);
+    r1.prompts.length = 0;
+    // 4. the question: Hive's, with the reasons as text; Allow
+    gesture(ID);
+    const pAllow = ask(ID, { what: "request", name: "presence:read", reason: "<b id=plpinj2>bold</b> please" });
+    await until(() => askDlg(), 4000);
+    const dlg = askDlg();
+    ck("Hive shows its own question naming the plugin and what it wants", !!dlg && /Allow Perm probe to see who's online in/.test(dlg.textContent), dlg ? dlg.querySelector(".pl-ask-head").textContent : "no question");
+    ck("... with the manifest's reason and the plugin's words as text (no element made)", !!dlg && dlg.textContent.includes("Who's around") && dlg.textContent.includes("<b id=plpinj2>") && !document.getElementById("plpinj2"), "");
+    ck("... its buttons can't be pressed at once (0.7 s)", !!dlg && dlg.querySelector('[data-pl-ask="allow"]').disabled, "");
+    ck("... no \"Don't ask again\" before a first Deny", !!dlg && !dlg.querySelector(".pl-ask-never"), "");
+    const busy = await ask(ID, { what: "request", name: "presence:read" });
+    ck("a second request while the question is open is refused (busy)", !busy.ok && busy.code === "busy", JSON.stringify(busy));
+    await press("allow");
+    const al = await pAllow;
+    ck("Allow: granted, saved as Allowed", al.v === "granted" && H.plRecState(H.plReg().list[ID], H.PL.run.get(ID).man, "presence:read") === "allow", JSON.stringify(al));
+    const po = await call(ID, "presence.online", {});
+    ck("... and the call works now, without a restart", po.ok && H.PL.run.get(ID) === r1, JSON.stringify(po).slice(0, 100));
+    await until(() => got(ID, "perm-ev").some((x) => x.granted.includes("presence:read")), 3000);
+    ck("... the plugin got a \"permissions\" event (hive.has follows)", got(ID, "perm-ev").some((x) => x.granted.includes("presence:read")) && (await ask(ID, { what: "has", name: "presence:read" })).has === true, JSON.stringify(got(ID, "perm-ev").slice(-1)));
+    // 5. rate limit: one every 5 s, 10 an hour
+    H.plSetPerm(t, "messages:read:current", "ask", { restart: false });
+    gesture(ID);
+    const rl = await ask(ID, { what: "request", name: "messages:read:current" });
+    ck("another question within 5 s is refused (rate_limited)", !rl.ok && rl.code === "rate_limited" && !askDlg(), JSON.stringify(rl));
+    r1.prompts.length = 0; for (let i = 0; i < 10; i++) r1.prompts.push(Date.now() - 3000e3 + i * 1000);
+    gesture(ID);
+    const rl2 = await ask(ID, { what: "request", name: "messages:read:current" });
+    ck("more than 10 questions an hour are refused (rate_limited)", !rl2.ok && rl2.code === "rate_limited" && !askDlg(), JSON.stringify(rl2));
+    // 6. Only this time: until it stops
+    r1.prompts.length = 0; gesture(ID);
+    const pOnce = ask(ID, { what: "request", name: "messages:read:current" });
+    await press("once");
+    const on1 = await pOnce;
+    const ml = await call(ID, "messages.list", { limit: 5 });
+    ck("Only this time: granted now, still \"Ask every time\" in the settings", on1.v === "granted" && ml.ok && H.plRecState(H.plReg().list[ID], r1.man, "messages:read:current") === "ask", JSON.stringify(on1));
+    H.plRestart(ID);
+    await until(() => got(ID, "ready").length > 1);
+    const q2 = await ask(ID, { what: "query", name: "messages:read:current" });
+    ck("... and gone once the plugin starts again (prompt again)", q2.v === "prompt", JSON.stringify(q2));
+    // 7. Deny counts: twice, and it stops asking; Don't ask again
+    const r2 = H.PL.run.get(ID);
+    gesture(ID);
+    const pD1 = ask(ID, { what: "request", name: "messages:read:current" });
+    await press("deny");
+    const d1 = await pD1;
+    ck("Deny: denied, still Ask every time after one Deny", d1.v === "denied" && H.plRecState(H.plReg().list[ID], r2.man, "messages:read:current") === "ask", JSON.stringify(d1));
+    r2.prompts.length = 0; gesture(ID);
+    const pD2 = ask(ID, { what: "request", name: "messages:read:current" });
+    await until(() => askDlg(), 4000);
+    ck("after a Deny the question offers \"Don't ask again\"", !!(askDlg() && askDlg().querySelector(".pl-ask-never")), "");
+    await press("deny");
+    const d2 = await pD2;
+    ck("a second Deny: Denied from now on", d2.v === "denied" && H.plRecState(H.plReg().list[ID], r2.man, "messages:read:current") === "deny", JSON.stringify(d2));
+    r2.prompts.length = 0; gesture(ID);
+    const d3 = await ask(ID, { what: "request", name: "messages:read:current" });
+    ck("... no more questions: denied at once", d3.v === "denied" && !askDlg(), JSON.stringify(d3));
+    H.plSetPerm(t, "presence:read", "ask", { restart: false });
+    const rec = H.plReg().list[ID]; rec.denials = { ...(rec.denials || {}), "presence:read": 1 }; H.plSave();
+    r2.prompts.length = 0; gesture(ID);
+    const pN = ask(ID, { what: "request", name: "presence:read" });
+    await press("deny", true);
+    await pN;
+    ck("Deny with \"Don't ask again\": Denied", H.plRecState(H.plReg().list[ID], r2.man, "presence:read") === "deny", H.plRecState(H.plReg().list[ID], r2.man, "presence:read"));
+    // Escape: no answer, nothing counted
+    H.plSetPerm(t, "presence:read", "ask", { restart: false });
+    delete H.plReg().list[ID].denials["presence:read"];
+    r2.prompts.length = 0; gesture(ID);
+    const pE = ask(ID, { what: "request", name: "presence:read" });
+    await until(() => askDlg(), 4000);
+    if (askDlg()) askDlg().dispatchEvent(new Event("cancel", { cancelable: true }));
+    const e1 = await pE;
+    ck("closing the question (Escape) answers denied and counts no Deny", e1.v === "denied" && !(H.plReg().list[ID].denials || {})["presence:read"], JSON.stringify(e1));
+
+    // 8. only while its window is open
+    H.plSetPerm(t, "messages:read:current", "open", { restart: false });
+    const c1 = await call(ID, "messages.list", { limit: 3 });
+    ck("\"only while its window is open\": refused while it has none", !c1.ok && c1.code === "permission", JSON.stringify(c1));
+    H.plOpenPanel(H.PL.run.get(ID), "panel");
+    await until(() => got(ID, "ready", "panel").length > 0, 6000);
+    const c2 = await call(ID, "messages.list", { limit: 3 });
+    const c2p = await call(ID, "messages.list", { limit: 3 }, "panel");
+    ck("... allowed while its panel is open (background and panel)", c2.ok && c2p.ok, JSON.stringify([c2.code, c2p.code]));
+    H.plCloseSurface(H.PL.run.get(ID), "panel");
+    await wait(200);
+    const c3 = await call(ID, "messages.list", { limit: 3 });
+    ck("... and stops the moment the panel closes", !c3.ok && c3.code === "permission", JSON.stringify(c3));
+    ck("... the plugin was told both times (permissions events)", got(ID, "perm-ev").some((x) => x.granted.includes("messages:read:current")) && !got(ID, "perm-ev").slice(-1)[0].granted.includes("messages:read:current"), JSON.stringify(got(ID, "perm-ev").slice(-2)));
+
+    // 9. recent use and the privacy dot
+    H.plSetPerm(t, "messages:read:current", "allow", { restart: false });
+    await call(ID, "messages.list", { limit: 2 });
+    await wait(1000);
+    const lg = (H.plUseLog()[ID] || []).filter((e) => e.p === "messages:read:current");
+    ck("recent use: the read is logged with time and channel", lg.length > 0 && lg[lg.length - 1].at > Date.now() - 60000 && /^#/.test(lg[lg.length - 1].ch), JSON.stringify(lg.slice(-1)));
+    ck("... and nothing else (no message content)", (H.plUseLog()[ID] || []).every((e) => Object.keys(e).sort().join() === "at,ch,p"), JSON.stringify((H.plUseLog()[ID] || []).slice(-1)));
+    const useKey = Object.keys(localStorage).find((k) => k.endsWith("hive-plugin-use"));
+    ck("... stored on this device, at most 50 per plugin", !!useKey && !!JSON.parse(localStorage.getItem(useKey) || "{}")[ID] && (H.plUseLog()[ID] || []).length <= 50, useKey || "no key");
+    H.plPrivacyDraw();
+    const dot = document.getElementById("plPrivacyBtn");
+    ck("the privacy dot shows while it reads, naming it", !!dot && !dot.hidden && /Perm probe/.test(dot.getAttribute("aria-label")) && /reading messages/.test(dot.getAttribute("aria-label")), dot ? dot.getAttribute("aria-label") : "no dot");
+    if (dot) {
+      dot.click();
+      await wait(200);
+      const stop = [...document.querySelectorAll(".ctx button")].find((b) => /^Stop Perm probe/.test(b.textContent));
+      ck("its menu says which plugin, with Stop", !!stop, [...document.querySelectorAll(".ctx button")].map((b) => b.textContent).join(" | "));
+      if (stop) stop.click();
+      await wait(300);
+      ck("... Stop stops it", !H.PL.run.has(ID) && H.PL.stopped.has(ID), H.PL.stopped.get(ID) || "running");
+      H.plPrivacyDraw();
+      const d2b = document.getElementById("plPrivacyBtn");
+      ck("... and it leaves the dot", !d2b || d2b.hidden || !/Perm probe/.test(d2b.getAttribute("aria-label") || ""), d2b ? d2b.getAttribute("aria-label") : "");
+    }
+    H.PL.stopped.delete(ID); H.plStart(ID);
+    await until(() => H.PL.run.has(ID));
+
+    // 10. the permission manager
+    H.plPermManager({ key: ID });
+    await wait(300);
+    const pmD = document.querySelector("dialog.plm-dlg[open]"), card = pmD && pmD.querySelector(`[data-plm="${ID}"]`);
+    ck("the permission manager opens on the plugin, a row per permission", !!card && card.querySelectorAll(".plm-row").length === 6, card ? card.querySelectorAll(".plm-row").length : "no card");
+    const row = card && card.querySelector('[data-plm-perm="presence:read"] select');
+    ck("an optional one has the four states", !!row && [...row.options].map((o) => o.value).join() === "allow,open,ask,deny", row ? [...row.options].map((o) => o.value).join() : "");
+    const rowN = card && card.querySelector('[data-plm-perm="ui:message"] select');
+    ck("... a menu entry permission has no \"only while open\"", !!rowN && ![...rowN.options].some((o) => o.value === "open"), "");
+    ck("... the reason shows as text", !!card && card.textContent.includes("<img src=x id=plpinj>") && !document.getElementById("plpinj"), "");
+    if (row) { row.value = "deny"; row.dispatchEvent(new Event("change")); }
+    ck("changing it there saves it", H.plRecState(H.plReg().list[ID], H.PL.run.get(ID).man, "presence:read") === "deny", "");
+    const pd = document.querySelector("dialog.plm-dlg[open]");
+    const reqSw = pd && pd.querySelector(`[data-plm="${ID}"] [data-plm-perm="storage"] input[type=checkbox]`);
+    ck("a required one is a switch that's on", !!reqSw && reqSw.checked, "");
+    if (reqSw) {
+      reqSw.checked = false; reqSw.dispatchEvent(new Event("change"));
+      await wait(300);
+      const cb = [...document.querySelectorAll("dialog[open]")].find((d) => /needs this/.test(d.textContent));
+      ck("turning it off offers to turn the plugin off instead", !!cb && /Turn off the plugin/.test(cb.textContent), cb ? cb.textContent.slice(0, 120) : "no question");
+      if (cb) { const c = [...cb.querySelectorAll("button")].find((b) => /Cancel/.test(b.textContent)); if (c) c.click(); }
+      await wait(300);
+      ck("... Cancel keeps the plugin on with it", H.plReg().list[ID].on && H.plPermsOf(H.PL.run.get(ID)).includes("storage"), "");
+    }
+    const tab = (k) => { const b = pd && pd.querySelector(`[data-plm-tab="${k}"]`); if (b) b.click(); };
+    tab("perm");
+    const byp = pd && pd.querySelector('[data-plm-p="messages:read:current"]');
+    ck("By permission: Read the channel you have open lists the plugin with its state", !!byp && byp.textContent.includes("Perm probe") && !!byp.querySelector("select"), "");
+    tab("use");
+    ck("Recent use lists what it used", !!pd && !!pd.querySelector(`[data-plm="${ID}"] .plm-log li`), "");
+    tab("never");
+    ck("Never available: a list, nothing to switch", !!pd && pd.querySelectorAll(".plm-never li").length >= 5 && !pd.querySelector(".plm-body input, .plm-body select"), "");
+    if (pd) { pd.close(); pd.remove(); }
+
+    // 11. migration: a record from before (no states) keeps what it had
+    H.testRemove(ID);
+    const pmM = H.plManifest({ ...man, optionalPermissions: ["messages:read:current", "presence:read"], permissions: ["storage", "ui:panel", "notifications"] });
+    const old = { id: ID, src: "file", file: "test", manifest: pmM, code, hash: await H.plHash(pmM, code), granted: ["storage", "ui:panel", "messages:read:current"], seen: ["storage", "ui:panel", "notifications", "messages:read:current", "presence:read"], on: true, sendOk: false, salt: "x", at: Date.now() };
+    const readyN = got(ID, "ready").length;
+    H.plReg().list[ID] = old; H.plSave(); H.plStart(ID);
+    await until(() => H.PL.run.has(ID) && got(ID, "ready").length > readyN, 6000);
+    const st3 = ["storage", "notifications", "messages:read:current", "presence:read"].map((p) => H.plRecState(old, pmM, p));
+    ck("migration: granted ones are Allowed (required and optional), a required one turned off before stays off, an optional one never granted is Ask", st3.join() === "allow,off,allow,ask", st3.join());
+    const ml3 = await call(ID, "messages.list", { limit: 2 }), nt3 = await call(ID, "notify", { title: "x" });
+    ck("... and it runs with exactly that (reads; the one turned off before still refused, as before)", ml3.ok && !nt3.ok && nt3.code === "denied", JSON.stringify([ml3.ok, nt3.code]));
+  } finally {
+    H.testRemove(ID); H.testRemove(LEG);
+    for (const d of document.querySelectorAll("dialog.pl-perm-ask, dialog.plm-dlg")) { if (d.open) d.close(); d.remove(); }
+  }
+
+  // 12. server plugins: the admins' grant is the ceiling; a member can deny optional ones, never required ones
+  const S = T.S, P = H.P;
+  const srv = G && [...S.servers.values()].find((s) => !s.dm && s.g && s.g.secured && !s.g.deleted && G.iCan(s, P.MANAGE_PLUGINS));
+  if (!srv) ck("server part needs a server where I have Manage plugins", false, "none");
+  else {
+    const SID = "perm-srv", key = H.splKey(srv.id, SID), back = S.current;
+    const sman = { id: SID, name: "Perm server probe", version: "1.0.0", api: 1, entry: "plugin.js", description: "server permission tests",
+      permissions: ["storage", "ui:panel"], optionalPermissions: ["presence:read", "ui:message", "messages:read:current", "messages:send"] };
+    try {
+      await H.testServerPlugin(sman, code);
+      await G.openServer(srv.id); await wait(150);
+      await H.sendGov(srv, { k: "server-plugin", id: SID, on: true, perms: ["storage", "ui:panel", "presence:read", "ui:message", "messages:send"], req: ["ui:message", "storage", "not-given", 5] });
+      await until(() => got(key, "ready").length > 0);
+      const e = srv.g.plugins.get(SID);
+      ck("server: \"required here\" kept for permissions it allows, odd entries dropped, the event applied", !!e && e.on && JSON.stringify(e.req) === JSON.stringify(["ui:message", "storage"]), JSON.stringify(e && e.req));
+      const r = H.PL.run.get(key);
+      const cfg = r ? Object.fromEntries(H.splCfg(srv, SID, r.man, { all: true }).map((x) => [x.p, x.st + (x.req ? "/req" : "") + (x.srvReq ? "/here" : "")])) : {};
+      ck("server: required, required here, optional (allowed), careful (my OK), not given by the server", cfg.storage === "allow/req" && cfg["ui:message"] === "allow/req/here" && cfg["presence:read"] === "allow" && cfg["messages:send"] === "ask" && cfg["messages:read:current"] === "nosrv", JSON.stringify(cfg));
+      const ts = r && H.plTargetOf(r);
+      ck("a member can't deny a required permission", !!ts && !H.plSetPerm(ts, "storage", "deny") && H.plPermsOf(H.PL.run.get(key)).includes("storage"), r ? H.plPermsOf(H.PL.run.get(key)).join() : "not running");
+      H.splSetMine(srv.id, SID, { st: { storage: "deny", "ui:message": "deny" } });
+      await wait(200);
+      ck("... not even by writing it into their choices", H.PL.run.has(key) && ["storage", "ui:message"].every((p) => H.plPermsOf(H.PL.run.get(key)).includes(p)), H.PL.run.has(key) ? H.plPermsOf(H.PL.run.get(key)).join() : "not running");
+      ck("... nor one the admins made required here", !!ts && !H.plSetPerm(ts, "ui:message", "deny"), "");
+      H.splSetMine(srv.id, SID, { st: {} });
+      await until(() => H.PL.run.has(key));
+      const ok1 = await call(key, "presence.online", {});
+      ck("server: an optional one works while allowed", ok1.ok, JSON.stringify(ok1).slice(0, 80));
+      ck("a member can deny an optional one for themselves", H.PL.run.has(key) && H.plSetPerm(H.plTargetOf(H.PL.run.get(key)), "presence:read", "deny"), "");
+      const no1 = await call(key, "presence.online", {});
+      ck("... and its calls are refused (permission, denied)", !no1.ok && no1.code === "permission" && no1.state === "denied", JSON.stringify(no1));
+      const ns = await ask(key, { what: "request", name: "messages:read:current" });
+      ck("a permission the server doesn't give: denied, no question (the admins' grant is the ceiling)", ns.v === "denied" && !askDlg(), JSON.stringify(ns));
+      const qs1 = await ask(key, { what: "query", name: "messages:send" });
+      ck("a careful one needs my own OK (prompt)", qs1.v === "prompt", JSON.stringify(qs1));
+      gesture(key);
+      const pS = ask(key, { what: "request", name: "messages:send" });
+      await until(() => askDlg(), 4000);
+      ck("... the question says it's a server plugin", !!askDlg() && /\(server plugin\)/.test(askDlg().textContent), askDlg() ? askDlg().querySelector(".pl-ask-head").textContent : "none");
+      await press("allow");
+      const sA = await pS;
+      ck("... Allow gives it, saved in my choices for that server, no restart", sA.v === "granted" && (H.splMine(srv.id, SID).ok || []).includes("messages:send") && H.PL.run.get(key) === H.PL.run.get(key) && H.PL.run.has(key), JSON.stringify(sA));
+    } finally {
+      await H.sendGov(srv, { k: "server-plugin", id: SID, on: false, perms: [] }).catch(() => {});
+      H.testServerForget(SID);
+      if (H.PL.srv && H.PL.srv[srv.id]) { delete H.PL.srv[srv.id][SID]; H.splSavePrefs(); }
+      for (const d of document.querySelectorAll("dialog.pl-perm-ask")) { if (d.open) d.close(); d.remove(); }
+      if (back && back !== srv.id) await G.openServer(back);
+    }
+  }
+  H.PL.testLog = prevLog;
+  if (!check && log) { console.table(rows); console.log(`permission tests: ${rows.filter((x) => x.ok).length} passed, ${rows.filter((x) => !x.ok).length} failed`); }
+  return check ? null : { passed: rows.filter((x) => x.ok).length, failed: rows.filter((x) => !x.ok).length, rows };
 }

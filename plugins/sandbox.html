@@ -7,7 +7,7 @@
      Hive's page, storage, cookies or keys. This policy also takes the network away: nothing can be
      fetched, posted, loaded or framed. Scripts: only the runtime below (allowed by its hash, see
      plugins/tests/check-sandbox.mjs) and the plugin's own code, which the runtime turns into a blob: URL. Hive sets the same policy again on the iframe (csp=). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-S93QEOGQ3B+vRylB5sMqpznUWMj1F5PcqTBf3cVwjDQ=' 'sha256-xv+n+O43uPXA1WuJKtkHTRIkpraXqolCEE9MlGNIf6E=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-D4bYrKwQQyVQsAJpiAAHMIGV4Q5wFn9O5r3P+YYrCTg=' 'sha256-ltVX6xZGtyN9TzFzeOPYs58PTBMS4iTUJQQcek+5R4c=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -45,6 +45,7 @@
     const pending = new Map();
     const handlers = new Map();
     let seq = 0;
+    let granted = Array.isArray(d.granted) ? d.granted.map(String) : []; // what it holds now: Hive's "permissions" event keeps it current
 
     port.onmessage = (e) => {
       const m = e.data;
@@ -54,8 +55,10 @@
         if (!p) return;
         pending.delete(m.r);
         if (m.ok) p.res(m.v);
-        else p.rej(Object.assign(new Error(String(m.msg || m.err || "error")), { code: String(m.err || "error") })); // msg: Hive's sentence, if it has one
+        else p.rej(Object.assign(new Error(String(m.msg || m.err || "error")), { code: String(m.err || "error") }, // msg: Hive's sentence, if it has one
+          typeof m.perm === "string" ? { permission: m.perm, state: String(m.state || "") } : {})); // "permission": which one, and "prompt" or "denied"
       } else if (typeof m.ev === "string") {
+        if (m.ev === "permissions" && m.d && Array.isArray(m.d.granted)) granted = m.d.granted.map(String);
         for (const fn of [...(handlers.get(m.ev) || [])]) {
           try { fn(m.d); } catch (err) { report("error", err); }
         }
@@ -91,8 +94,17 @@
       api: d.api,
       surface: String(d.surface || "background"),     // "background" | "pip" | "panel"
       plugin: freeze({ ...(d.plugin || {}) }),        // {id, name, version}
-      permissions: freeze([...(d.granted || [])]),    // what the person allowed (may be less than asked)
-      has: (perm) => (d.granted || []).includes(perm),
+      // what it holds right now (may be less than asked; changes while it runs: the "permissions" event), with
+      // .query(name) → "granted" | "denied" | "prompt" and .request(name, {reason}) → "granted" | "denied" (Hive asks you)
+      get permissions() {
+        const a = [...granted];
+        Object.defineProperties(a, {
+          query: { value: (name) => call("permissions.query", { name: String(name) }) },
+          request: { value: (name, o) => call("permissions.request", o && o.reason != null ? { name: String(name), reason: String(o.reason).slice(0, 200) } : { name: String(name) }) },
+        });
+        return freeze(a);
+      },
+      has: (perm) => granted.includes(perm),
       theme: freeze({ ...theme }),
       call,
       on, off,

@@ -20067,7 +20067,7 @@ const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame'
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
 // A srcdoc frame keeps this page's policy too, so index.html's script-src lists the same (the frames
 // get the intersection: these, nothing else). plugins/tests/check-sandbox.mjs keeps the hashes right.
-const PLUGIN_SCRIPTS = "'sha256-S93QEOGQ3B+vRylB5sMqpznUWMj1F5PcqTBf3cVwjDQ=' 'sha256-xv+n+O43uPXA1WuJKtkHTRIkpraXqolCEE9MlGNIf6E=' blob:";
+const PLUGIN_SCRIPTS = "'sha256-D4bYrKwQQyVQsAJpiAAHMIGV4Q5wFn9O5r3P+YYrCTg=' 'sha256-ltVX6xZGtyN9TzFzeOPYs58PTBMS4iTUJQQcek+5R4c=' blob:";
 // sandbox.html's own policy, set again on the iframe (csp=, Chrome's embedded enforcement)
 const PLUGIN_CSP = "default-src 'none'; script-src " + PLUGIN_SCRIPTS + "; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 const PLUGIN_ALLOW = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'; usb 'none'; fullscreen 'none'";
@@ -20091,6 +20091,40 @@ const PLUGIN_PERMS = {
   "activity:read": { risk: 1, label: "Know when things happen", desc: "That you sent a message, that one arrived here or for you, that someone is typing, that you are typing or away, that a message couldn't be sent. Never the text, names or channels. It may give Hive a few words to watch for in your message box, and hears only that one came up." },
   "ai:generate": { risk: 2, label: "Use your AI key", desc: "Sends text it chooses to your AI provider with your own key (Settings → AI keys) and gets the answer: what you type for it, and the messages it may read here if you allowed that. Only where the channel allows the AI helper, never in user-only channels. It never sees the key." },
 };
+// (permissions, Android-style; PLUGINS.md "Permissions") per permission: its icon, what the runtime question says ("Allow
+// AI helper to <ask>?", {here} = the open channel), whether it can be "only while its window is open" (inUse: things a
+// plugin reads or does as you), and whether a use counts for the privacy dot and the recent-use log (sens)
+const PL_PERM_UI = {
+  "messages:read:current": { ico: "chat", ask: "read the messages in {here}", inUse: true, sens: true },
+  "messages:read:all": { ico: "inbox", ask: "read new messages everywhere you are", inUse: true, sens: true },
+  "messages:send": { ico: "send", ask: "send messages as you in {here}", inUse: true, sens: true },
+  "presence:read": { ico: "users", ask: "see who's online in {server}", inUse: true, sens: true },
+  "ui:message": { ico: "more", ask: "add entries to your message menu" },
+  "ui:command": { ico: "keyboard", ask: "add slash commands to your message box" },
+  "ui:composer": { ico: "edit", ask: "add entries to your message box" },
+  "ui:panel": { ico: "list", ask: "show a panel" },
+  "ui:pip": { ico: "pip", ask: "open a floating window", sens: true },
+  "notifications": { ico: "bell", ask: "show you notices" },
+  "storage": { ico: "archive", ask: "keep its own data on this device" },
+  "ui:banner": { ico: "megaphone", ask: "show a bar above the messages" },
+  "ai:generate": { ico: "sparkle", ask: "use your AI key in {here}", inUse: true, sens: true },
+  // (ui:overlay) drawing alone isn't a use the dot is for; it has no window, so no "only while its window is open"
+  "ui:overlay": { ico: "image", ask: "draw on top of the chat" },
+  // (activity:read) logged and shown by the dot when Hive's thinking watch tells it about your message box
+  "activity:read": { ico: "eye", ask: "know when things happen in Hive (never what anyone writes)", sens: true },
+};
+// the four states of an optional permission (and of a careful one in a server plugin): allow, open (only while its panel
+// or floating window is open), ask (not until it asks and you say yes; "Only this time" lasts until it stops), deny
+const PL_STATES = { allow: "Allowed", open: "Only while its window is open", ask: "Ask every time", deny: "Denied" };
+// what no plugin can ever get, whatever anyone allows: not permissions, so never a switch (PLUGINS.md "Never available")
+const PL_NEVER = [
+  ["Your keys and secrets", "The identity's private keys, server keys and secrets, invite links, write and manage tokens."],
+  ["Your account", "The account's session token, vault key, password and recovery code."],
+  ["Raw data", "Database rows, server and room ids, other plugins' data, Hive's page, storage and cookies."],
+  ["The network", "No plugin frame can download or upload anything (its AI requests go through Hive, with your key kept in Hive)."],
+  ["Other servers (server plugins)", "A server plugin only ever sees its own server: never your other servers, DMs, Home or your account."],
+  ["Your AI key (server plugins)", "Only plugins you install yourself may use your AI key."],
+];
 const PL = {
   reg: null,              // the stored registry
   run: new Map(),         // id → running plugin {rec, man, code, frames: Set, actions: Map, bucket, ...}
@@ -20131,9 +20165,32 @@ const plErr = (code, msg = "") => Object.assign(new Error(code), { plCode: code,
 // what a running instance may do right now: a user plugin what the person ticked; a server plugin what the server
 // allows AND I allowed, and nothing at all while its server isn't the one open (checked live, so a revoke or a
 // switch counts at once, before the instance is stopped)
-const plPermsOf = (r) => !r ? [] : r.sid ? (splHere(r) ? splPerms(S.servers.get(r.sid), r.man.id, r.man) : [])
-  : r.rec.granted.filter((p) => (r.man.permissions || []).includes(p));
+// (permissions, Android-style) What it holds now comes from plCfg(r), one {p, req, st} per permission it declares:
+// st "allow" counts; "open" only while one of its windows (panel, floating window) is open; "ask" only after a yes to
+// its runtime question ("Only this time": r.once, until it stops); "deny" / "off" (a required one turned off before
+// required existed) never.
+const plPermsOf = (r) => !r ? [] : plCfg(r).filter((x) => x.st === "allow" || (x.st === "open" && plOpenNow(r)) || (x.st === "ask" && r.once && r.once.has(x.p))).map((x) => x.p);
 const plGranted = (r, perm) => plPermsOf(r).includes(perm);
+const plOpenNow = (r) => !!(r && (r.pip || r.panel));
+// required (manifest "permissions") and optional ("optionalPermissions", API 1 since 16 Nov 2026) permissions
+const plOptOf = (man) => (man && Array.isArray(man.optional) ? man.optional : []);
+const plDeclared = (man) => (man ? [...(man.permissions || []), ...plOptOf(man)] : []);
+const plIsOpt = (man, p) => plOptOf(man).includes(p);
+const plStateOk = (p, st) => typeof st === "string" && hasOwn(PL_STATES, st) && (st !== "open" || !!(PL_PERM_UI[p] && PL_PERM_UI[p].inUse));
+// a user plugin's setting for p. Required: allowed (on while the plugin is on), or "off" for a record from before
+// required existed in which it was unticked (kept as it was: migration). Optional: rec.states, else from rec.granted
+// (an install from before: what was granted is Allowed), else "ask".
+function plRecState(rec, man, p) {
+  const g = Array.isArray(rec.granted) && rec.granted.includes(p);
+  if (!plIsOpt(man, p)) return g ? "allow" : "off";
+  const st = rec.states && typeof rec.states === "object" && hasOwn(rec.states, p) ? rec.states[p] : null;
+  return plStateOk(p, st) ? st : g ? "allow" : "ask";
+}
+// r's permissions as the person set them (a server plugin: nothing while its server isn't the open one)
+function plCfg(r) {
+  if (r.sid) return splHere(r) ? splCfg(S.servers.get(r.sid), r.man.id, r.man) : [];
+  return plDeclared(r.man).filter((p) => hasOwn(PLUGIN_PERMS, p)).map((p) => ({ p, req: !plIsOpt(r.man, p), st: plRecState(r.rec, r.man, p) }));
+}
 const plCanRead = (r) => plGranted(r, "messages:read:current") || plGranted(r, "messages:read:all");
 // control characters (but tab and newline) and bidi overrides out of text that goes into Hive's own UI or messages
 const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, "").slice(0, max);
@@ -20152,14 +20209,30 @@ function plManifest(o) {
   if (!PLUGIN_APIS.includes(api)) throw new Error(`This plugin is made for plugin API ${o.api}; this Hive has API ${PLUGIN_APIS.join(", ")}`);
   const perms = Array.isArray(o.permissions) ? o.permissions.map(String).slice(0, 30) : [];
   const known = [...new Set(perms.filter((p) => PLUGIN_PERMS[p]))];
-  const unknown = [...new Set(perms.filter((p) => !PLUGIN_PERMS[p]))].map((p) => plLine(p, 40));
+  // (permissions, Android-style) optionalPermissions: it works without them and asks at run time; a Hive from before
+  // ignores the field, so it never grants one of them (silently or otherwise). reasons: {permission: why it asks}, text.
+  // ("optional": the same list in a manifest this Hive already checked and stored, e.g. the saved copy of a plugin)
+  const optSrc = Array.isArray(o.optionalPermissions) ? o.optionalPermissions : Array.isArray(o.optional) ? o.optional : [];
+  const optRaw = optSrc.map(String).slice(0, 30);
+  const optional = [...new Set(optRaw.filter((p) => PLUGIN_PERMS[p] && !known.includes(p)))];
+  const unknown = [...new Set([...perms, ...optRaw].filter((p) => !PLUGIN_PERMS[p]))].map((p) => plLine(p, 40));
+  const reasons = {};
+  if (o.reasons && typeof o.reasons === "object" && !Array.isArray(o.reasons)) {
+    for (const [k, v] of Object.entries(o.reasons).slice(0, 40)) { const t = plLine(v, 200); if (t && (known.includes(k) || optional.includes(k))) reasons[k] = t; }
+  }
   const entry = o.entry == null ? "" : String(o.entry);
   if (entry && !/^(?!.*\.\.)(?!\/)[\w\-./]{1,100}\.js$/.test(entry)) throw new Error("The manifest's entry must be a relative path to a .js file");
-  return { id, name, version, api, permissions: known, unknown, entry,
+  return { id, name, version, api, permissions: known, optional, reasons, unknown, entry,
     description: plLine(o.description, 300), author: plLine(o.author, 60), homepage: /^https:\/\/[^\s]{1,200}$/.test(String(o.homepage || "")) ? String(o.homepage) : "" };
 }
-// the fingerprint shown at install: SHA-256 over the checked manifest and the exact code
-const plHash = (man, code) => sha256hex(JSON.stringify([man.id, man.name, man.version, man.api, man.permissions, man.entry, man.description, man.author]) + "\n" + code);
+// the fingerprint shown at install: SHA-256 over the checked manifest and the exact code (optional permissions and
+// reasons only when a manifest has them, so every fingerprint from before stays the same)
+const plHash = (man, code) => {
+  const opt = plOptOf(man), why = man.reasons && typeof man.reasons === "object" ? man.reasons : {};
+  const x = [man.id, man.name, man.version, man.api, man.permissions, man.entry, man.description, man.author];
+  if (opt.length || Object.keys(why).length) x.push(opt, Object.keys(why).sort().map((k) => [k, why[k]]));
+  return sha256hex(JSON.stringify(x) + "\n" + code);
+};
 const plFp = (h) => String(h || "").slice(0, 32).replace(/(.{4})/g, "$1 ").trim();
 
 async function plFetchText(url, max, ours = false) {
@@ -20241,10 +20314,22 @@ function plRegistryParse(text) {
     out[id] = { id, name: plLine(p.name, 40) || id, version, api: Number(p.api), scopes, files, cmds, since,
       commands: Object.entries(cmds).map(([name, c]) => ({ name, usage: c.a, description: c.d })),
       permissions: (Array.isArray(p.permissions) ? p.permissions : []).filter((x) => typeof x === "string" && hasOwn(PLUGIN_PERMS, x)),
+      ...plRegOptional(p),
       description: plLine(p.description, 300), changes: plLine(p.changes, 600), updated: plLine(p.updated, 40),
       ...plGalleryFields(p, files) };
   }
   return out;
+}
+// (permissions, Android-style) a registry entry's optionalPermissions and reasons (both optional; older Hives ignore them)
+function plRegOptional(p) {
+  const req = Array.isArray(p.permissions) ? p.permissions : [];
+  const raw = Array.isArray(p.optionalPermissions) ? p.optionalPermissions : Array.isArray(p.optional) ? p.optional : []; // (optional: the list as this Hive stored it)
+  const optional = [...new Set(raw.slice(0, 30).filter((x) => typeof x === "string" && hasOwn(PLUGIN_PERMS, x) && !req.includes(x)))];
+  const reasons = {};
+  if (p.reasons && typeof p.reasons === "object" && !Array.isArray(p.reasons)) {
+    for (const [k, v] of Object.entries(p.reasons).slice(0, 40)) { const t = plLine(v, 200); if (t && hasOwn(PLUGIN_PERMS, k)) reasons[k] = t; }
+  }
+  return { optional, reasons };
 }
 // The gallery's fields of a registry entry (all optional; an odd one is dropped, never the entry): icon and screenshots
 // must be pictures listed in files (so pinned by their SHA-256 like the code), homepage https only, the rest plain text
@@ -20312,6 +20397,7 @@ async function plFetchEntry(e, src) {
   const man = plManifest(JSON.parse(await get("manifest.json", PLUGIN_MAX_MANIFEST)));
   if (man.id !== e.id || man.version !== e.version) throw new Error(`${e.id}/manifest.json says ${man.id} ${man.version}, the plugin list ${e.id} ${e.version}: refused`);
   if (JSON.stringify([...man.permissions].sort()) !== JSON.stringify([...e.permissions].sort())) throw new Error(`${e.id}: its manifest and the plugin list ask for different permissions: refused`);
+  if (JSON.stringify([...plOptOf(man)].sort()) !== JSON.stringify([...(e.optional || [])].sort())) throw new Error(`${e.id}: its manifest and the plugin list ask for different optional permissions: refused`);
   const code = await get(man.entry || "plugin.js", PLUGIN_MAX_CODE);
   return { man, code, hash: await plHash(man, code), version: man.version, files: { ...e.files }, src };
 }
@@ -20522,8 +20608,10 @@ function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
   const r = { key, sid, sig, dataKey, rec, man: src.man, code: src.code, frames: new Set(), actions: new Map(), bucket: 80, bucketAt: Date.now(),
     strikes: 0, strikeAt: Date.now(), last: {}, cw: null, clickUntil: 0, sending: false, sent: [], pip: null, panel: null,
     commands: new Map(), cmdTokens: new Map(), cmdRegs: [], // (plugin commands)
-    banner: null, ai: null, aiRuns: [] }; // (ui:banner, ai:generate)
+    banner: null, ai: null, aiRuns: [], // (ui:banner, ai:generate)
+    once: new Set(), prompts: [], asking: null, useAt: {}, permSig: "" }; // (permissions: "Only this time", its questions, last uses)
   PL.run.set(key, r);
+  r.permSig = plPermsOf(r).join(",");
   plFrame(r, "background", plHostBox());
   plToolbar(); plComposerBtn(); plSlashChanged();
   return r;
@@ -20533,6 +20621,8 @@ function plStop(key, why) {
   if (!r) return;
   PL.run.delete(key);
   if (r.askClose) r.askClose(); // a send question still open: the answer is no
+  if (r.asking) r.asking(null); // (permissions) its permission question goes too
+  plPrivacySoon();
   if (r.ai) r.ai.ctl.abort(); // (ai:generate) its request stops
   if (r.banner) { r.banner = null; plBannersDraw(); } // (ui:banner)
   plOvClose(r); // (ui:overlay)
@@ -20668,11 +20758,21 @@ async function plRpc(r, fr, msg) {
   const a = plArgs(msg.a, spec.args || {});
   if (!a) return reply(false, "bad_args");
   const need = typeof spec.perm === "function" ? spec.perm(a, r) : spec.perm;
-  if (need && ![].concat(need).some((p) => plGranted(r, p))) {
+  const held = need ? [].concat(need).filter((p) => plGranted(r, p)) : [];
+  if (need && !held.length) {
     if (plEvery(r, "deny:" + msg.m, 5000)) console.info(`[plugin ${r.man.id}] denied ${msg.m}: needs ${[].concat(need).join(" or ")}`);
+    // (permissions) an optional permission it doesn't hold right now: "permission", with which one and whether it may
+    // ask for it (state "prompt") or not ("denied"); anything else stays "denied", as it always was
+    const opt = [].concat(need).find((p) => plIsOpt(r.man, p) && plCfg(r).some((x) => x.p === p));
+    if (opt) {
+      const state = plQuery(r, opt);
+      return id != null && r.frames.has(fr) && plPost(fr, { r: id, ok: false, err: "permission", perm: opt, state,
+        msg: `${r.man.name} may not ${plAskText(r, opt)} right now (${state === "prompt" ? "it can ask you" : "Settings → Plugins → Permissions"})` });
+    }
     return reply(false, "denied");
   }
   if (spec.surface && !spec.surface.includes(fr.surface)) return reply(false, "wrong_surface");
+  if (spec.use !== false) for (const p of held) if (PL_PERM_UI[p] && PL_PERM_UI[p].sens) { plUse(r, p); break; } // (permissions) recent use, the privacy dot (use: false: holds it, doesn't use it)
   try { reply(true, await spec.run(r, fr, a)); }
   catch (e) { if (!e.plCode) console.error(e); reply(false, e.plCode || "failed", e.plMsg || ""); }
 }
@@ -20749,13 +20849,13 @@ function pluginMsgLive(s, chId, m) {
   const x = plCurrent(), open = !!x && x.s === s && x.c.id === chId;
   plEmit("message", (r) => (r.sid && r.sid !== s.id ? undefined // a server plugin: its own server's messages only
     : !plVisible(s, m, r) ? undefined // (ai:generate: no disappearing or not-yet-posted ones)
-    : plGranted(r, "messages:read:all") || (open && plGranted(r, "messages:read:current")) ? { channel: plChanInfo(r, s, c), message: plMsg(r, s, m) } : undefined));
+    : plGranted(r, "messages:read:all") || (open && plGranted(r, "messages:read:current")) ? (plUse(r, plGranted(r, "messages:read:all") ? "messages:read:all" : "messages:read:current", { s, c }), { channel: plChanInfo(r, s, c), message: plMsg(r, s, m) }) : undefined));
   plActMsg(s, chId, m, open); // (activity:read)
 }
 
 // ---- the methods (API 1). Add new ones here; never change what an existing one means (PLUGINS.md, "Versions").
 const PLUGIN_RPC = {
-  "channel.current": { perm: ["messages:read:current", "messages:read:all"], run(r) { const x = plCurrent(r); return x ? plChanInfo(r, x.s, x.c) : null; } },
+  "channel.current": { perm: ["messages:read:current", "messages:read:all"], use: false, run(r) { const x = plCurrent(r); return x ? plChanInfo(r, x.s, x.c) : null; } },
   "messages.list": {
     // unread: only the messages that came in since I last read this channel (not mine, not thread replies; none when
     // this device never read it: the same as the red "new" line). limit 1-200 (100 before 10 Nov 2026).
@@ -20772,7 +20872,7 @@ const PLUGIN_RPC = {
     },
   },
   "messages.jump": { // scroll Hive to one of the open channel's messages (an id it got from messages.list or an event)
-    perm: "messages:read:current", args: { id: "str:64" },
+    perm: "messages:read:current", use: false, args: { id: "str:64" },
     run(r, fr, a) {
       const x = plCurrent(r);
       if (!x) throw plErr("no_channel");
@@ -20784,7 +20884,7 @@ const PLUGIN_RPC = {
     },
   },
   "channel.markRead": { // "Mark as read" for the open channel: only right after a click (its panel, its bar, its entries)
-    perm: "messages:read:current",
+    perm: "messages:read:current", use: false,
     run(r, fr) {
       const x = plCurrent(r);
       if (!x) throw plErr("no_channel");
@@ -20931,7 +21031,7 @@ const PLUGIN_RPC = {
       return plOpenPip(r, a);
     },
   },
-  "ui.pip.close": { perm: "ui:pip", run(r) { plCloseSurface(r, "pip"); return true; } },
+  "ui.pip.close": { perm: "ui:pip", use: false, run(r) { plCloseSurface(r, "pip"); return true; } },
   "ui.panel.open": { perm: "ui:panel", run(r) { return plOpenPanel(r, "panel"); } },
   "ui.panel.close": { perm: "ui:panel", run(r) { plCloseSurface(r, "panel"); return true; } },
   "ui.close": { surface: ["pip", "panel"], run(r, fr) { plCloseSurface(r, fr.surface); return true; } },
@@ -21030,16 +21130,22 @@ const PLUGIN_RPC = {
   // activity:read (16 Nov 2026): what happens, never what it says (see "activity:read" below)
   "activity.watch": { perm: "activity:read", args: { words: "json?" }, run(r, fr, a) { if (r.sid) throw plErr("denied"); return plActWatch(r, a.words || []); } },
   // ai:generate (10 Nov 2026): the person's own AI provider, through Hive. See "AI for plugins" below.
-  "ai.status": { perm: "ai:generate", run(r) { return plAiStatus(r); } },
+  "ai.status": { perm: "ai:generate", use: false, run(r) { return plAiStatus(r); } },
   "ai.generate": {
     perm: "ai:generate", args: { system: "str?:8000", prompt: "str?:" + AI_MAX_IN, messages: "json?", maxTokens: "int?:16:8000", job: "str?:32" },
     run(r, fr, a) { return plAiGenerate(r, fr, a); },
   },
-  "ai.stop": { perm: "ai:generate", args: { job: "str?:32" }, run(r, fr, a) { const j = r.ai; if (!j || (a.job && j.job !== a.job)) return false; j.ctl.abort(); return true; } },
+  "ai.stop": { perm: "ai:generate", use: false, args: { job: "str?:32" }, run(r, fr, a) { const j = r.ai; if (!j || (a.job && j.job !== a.job)) return false; j.ctl.abort(); return true; } },
   "ai.settings": { // Settings → AI keys (where the key is added), only right after a click
-    perm: "ai:generate",
+    perm: "ai:generate", use: false,
     run(r, fr) { if (!plClicked(r, fr)) throw plErr("needs_click"); openUserSettings("ai"); return true; },
   },
+  // (permissions, 16 Nov 2026) "granted" | "denied" | "prompt" (it may ask: permissions.request after a click of yours)
+  "permissions.query": { args: { name: "str:40" }, run(r, fr, a) { return plQuery(r, a.name); } },
+  // Hive's own question, like Android's: Allow / Only this time / Deny (+ Don't ask again). Only right after a click
+  // in the plugin's own things, one at a time, at most one every 5 s and 10 an hour per plugin; after 2 Denys it stops
+  // asking (the state becomes Denied until the person changes it in Settings). Returns "granted" or "denied".
+  "permissions.request": { args: { name: "str:40", reason: "str?:200" }, run(r, fr, a) { return plRequest(r, fr, a); } },
   "log": {
     args: { level: ["info", "warn", "error"], text: "str:2000" },
     run(r, fr, a) { if (DEMO && PL.testLog) PL.testLog(r.key, a.text); if (plEvery(r, "log", 200)) (console[a.level || "info"] || console.info)(`[plugin ${r.man.id}${r.sid ? " (server plugin)" : ""}]`, plText(a.text, 2000)); return true; },
@@ -21313,7 +21419,12 @@ function plSurfaceGone(r, surface) {
   if (PL.pipOwner === r && surface === "pip") PL.pipOwner = null;
   plEmitSurface(r);
 }
-function plEmitSurface(r) { const d = { pip: !!r.pip, panel: !!r.panel, pipMode: r.pip ? r.pip.mode : null }; for (const fr of r.frames) plPost(fr, { ev: "surface", d }); }
+function plEmitSurface(r) {
+  const d = { pip: !!r.pip, panel: !!r.panel, pipMode: r.pip ? r.pip.mode : null };
+  for (const fr of r.frames) plPost(fr, { ev: "surface", d });
+  if (PL.run.get(r.key) === r) plPermsChanged(r); // (permissions) "only while its window is open" starts or ends here
+  plPrivacySoon();
+}
 
 // ---- extension points in Hive's UI
 // the 🧩 button in the channel header: open a plugin's window or panel
@@ -21711,7 +21822,8 @@ function plOvMenu(r, raw) {
   if (!ov || !ov.shown || !ov.menuXY || Date.now() - ov.menuAt > 1500) throw plErr("needs_click");
   if (!Array.isArray(raw) || raw.length > OV.items) throw plErr("bad_args");
   const items = [{ title: r.man.name + " (plugin)" }];
-  const pick = (id) => () => { if (PL.run.get(r.key) === r && r.ov) plPost(r.ov.fr, { ev: "overlay.menu", d: { id } }); };
+  // a pick is a click on the plugin's own thing: for 10 s it may ask for an optional permission (plGesture) or open its window
+  const pick = (id) => () => { if (PL.run.get(r.key) === r && r.ov) { r.clickUntil = Date.now() + 10000; plPost(r.ov.fr, { ev: "overlay.menu", d: { id } }); } };
   for (const it of raw) {
     if (it === "-") { items.push("-"); continue; }
     if (!it || typeof it !== "object" || Array.isArray(it) || Object.keys(it).some((k) => !["id", "label", "title", "checked", "disabled"].includes(k))) throw plErr("bad_args");
@@ -21753,7 +21865,11 @@ const ACT = { on: false, typing: -1, comp: false, compAt: 0, last: Date.now(), i
 const TH = { pause: 2000, stir: [14000, 38000, 80000], grace: 7000, scratch: 3, cool: 20000, expire: 180000 };
 const plActOn = (r) => !r.sid && plGranted(r, "activity:read");
 const plActAny = () => { for (const r of PL.run.values()) if (plActOn(r)) return true; return false; };
-function plActEmit(d, only = null) { plEmit("activity", (r) => ((!only || r === only) && plActOn(r) ? d : undefined)); }
+function plActEmit(d, only = null) {
+  plEmit("activity", (r) => ((!only || r === only) && plActOn(r) ? d : undefined));
+  // the privacy dot and the recent-use log: a thinking beat is the one signal about my message box (the rest is timing)
+  if (d.kind === "thinking" && only && plActOn(only)) plUse(only, "activity:read");
+}
 function plActInit() {
   if (ACT.on) return;
   ACT.on = true;
@@ -21889,24 +22005,37 @@ function plReview(info, { title, ok, old = null } = {}) {
     const dlg = mkEl("dialog", { class: "pl-dlg", "aria-label": title });
     const outside = info.src !== "builtin";
     const from = info.src === "builtin" ? "Hosted with Hive: " + (plSource().url || "") + man.id + "/ (checked against the plugin list's fingerprints)" : info.src === "url" ? "From " + info.url : "From the file " + (info.file || "");
-    const checks = new Map();
+    // (permissions, Android-style) required ones: shown, locked on (no means Cancel); optional ones: a state each
+    // (careful ones start at "Ask every time", the rest Allowed, or asked for plugins from outside Hive)
+    const states = new Map();
     const permList = mkEl("div", { class: "pl-perm-list" });
+    const why = (p) => man.reasons && man.reasons[p] ? mkEl("span", { class: "us-desc plm-why", text: "Why: " + man.reasons[p] }) : null;
     for (const p of man.permissions) {
       const d = PLUGIN_PERMS[p];
-      const id = "plp-" + p.replace(/[^a-z]/g, "-");
-      const was = old ? old.granted.includes(p) : null;
       const isNew = old && !(old.seen || []).includes(p);
-      const c = mkEl("input", { type: "checkbox", id });
-      c.checked = was != null && !isNew ? was : !(outside && d.risk >= 2);
-      checks.set(p, c);
-      permList.append(mkEl("label", { class: "pl-perm", for: id }, c,
+      permList.append(mkEl("div", { class: "pl-perm pl-perm-req", "data-plp": p }, mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[p] || {}).ico || "puzzle", "aria-hidden": "true" }),
         mkEl("span", { class: "pl-perm-text" },
-          mkEl("span", { class: "pl-perm-label", text: d.label }, d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful" }), isNew && mkEl("span", { class: "us-pill warn", text: "new" })),
-          mkEl("span", { class: "us-desc", text: d.desc }))));
+          mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill", text: "required" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful" }), isNew && mkEl("span", { class: "us-pill warn", text: "new" })),
+          why(p), mkEl("span", { class: "us-desc", text: d.desc }))));
     }
-    if (!man.permissions.length) permList.append(usP("It asks for no permissions."));
+    for (const p of plOptOf(man)) {
+      const d = PLUGIN_PERMS[p];
+      const isNew = old && !(old.seen || []).includes(p);
+      const id = "plp-" + p.replace(/[^a-z]/g, "-");
+      // (what it reads or does as you starts at Ask every time, like a phone's runtime permissions; menu entries and other
+      // harmless ones Allowed, unless it comes from outside Hive)
+      const st0 = old && !isNew ? plRecState(old, man, p) : d.risk >= 2 || (PL_PERM_UI[p] && PL_PERM_UI[p].sens) || (outside && d.risk >= 1) ? "ask" : "allow";
+      const sel = usSelect(id, Object.entries(PL_STATES).filter(([k]) => plStateOk(p, k)), st0 === "off" ? "ask" : st0, () => {});
+      states.set(p, sel);
+      permList.append(mkEl("div", { class: "pl-perm pl-perm-opt", "data-plp": p }, mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[p] || {}).ico || "puzzle", "aria-hidden": "true" }),
+        mkEl("span", { class: "pl-perm-text" },
+          mkEl("label", { class: "pl-perm-label", for: id, text: d.label }, mkEl("span", { class: "us-pill", text: "optional" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful" }), isNew && mkEl("span", { class: "us-pill warn", text: "new" })),
+          why(p), mkEl("span", { class: "us-desc", text: d.desc })), sel));
+    }
+    if (!plDeclared(man).length) permList.append(usP("It asks for no permissions."));
+    else if (man.permissions.length) permList.prepend(usP(plOptOf(man).length ? "Required: it can't work without these (to say no, Cancel). Optional: yours to set, now and later in Permissions." : "It needs all of these to work: to say no, Cancel. You can turn it off or remove it at any time.", "us-desc small"));
     let askSend = null;
-    if (man.permissions.includes("messages:send")) {
+    if (plDeclared(man).includes("messages:send")) {
       askSend = mkEl("input", { type: "checkbox", id: "plp-asksend" });
       askSend.checked = !(old && old.sendOk);
       permList.append(mkEl("label", { class: "pl-perm pl-sub", for: "plp-asksend" }, askSend,
@@ -21917,14 +22046,17 @@ function plReview(info, { title, ok, old = null } = {}) {
     const done = (v) => { if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
     cancel.onclick = () => done(null);
     dlg.oncancel = (e) => { e.preventDefault(); done(null); };
-    okB.onclick = () => done({ granted: man.permissions.filter((p) => checks.get(p).checked), sendOk: askSend ? !askSend.checked : false });
+    okB.onclick = () => {
+      const st = Object.fromEntries([...states].map(([p, s]) => [p, s.value]));
+      done({ granted: [...man.permissions, ...plOptOf(man).filter((p) => st[p] === "allow")], states: st, sendOk: askSend ? !askSend.checked : false });
+    };
     const changed = old && old.hash && old.hash !== info.hash;
     dlg.append(...[
       mkEl("h3", { text: title }),
       mkEl("div", { class: "pl-dlg-meta" }, mkEl("b", { text: man.name }), ` ${man.version}`, man.author ? ` · by ${man.author}` : ""),
       man.description && mkEl("p", { class: "us-desc", text: man.description }),
       mkEl("p", { class: "us-desc pl-from", text: from }),
-      outside && mkEl("p", { class: "pl-warn", itext: "⚠ This plugin's code does not come from Hive. It runs walled off from your keys, account and the rest of Hive, and can only use what you tick below. Still, anything you let it read it could try to pass on, so only install plugins from people you trust." }),
+      outside && mkEl("p", { class: "pl-warn", itext: "⚠ This plugin's code does not come from Hive. It runs walled off from your keys, account and the rest of Hive, and can only use what you allow below. Still, anything you let it read it could try to pass on, so only install plugins from people you trust." }),
       mkEl("div", { class: "pl-fp" }, mkEl("span", { class: "us-desc", text: changed ? "New code fingerprint (SHA-256):" : "Code fingerprint (SHA-256):" }), mkEl("code", { text: info.hash })),
       changed && mkEl("p", { class: "us-desc", text: "Was: " + old.hash }),
       outside && mkEl("p", { class: "us-desc", text: "Hive keeps this exact code on this device. It never updates by itself: a new version shows a new fingerprint and needs your OK again." }),
@@ -21944,8 +22076,9 @@ async function plInstall(info) {
   if (!ans) return false;
   plStop(info.man.id);
   PL.stopped.delete(info.man.id);
-  const rec = { id: info.man.id, src: info.src, manifest: info.man, hash: info.hash, granted: ans.granted, seen: info.man.permissions.slice(),
+  const rec = { id: info.man.id, src: info.src, manifest: info.man, hash: info.hash, granted: ans.granted, states: ans.states || {}, seen: plDeclared(info.man),
     on: true, sendOk: ans.sendOk, salt: (old && old.salt) || plSalt(), at: Date.now() };
+  if (old && old.denials) rec.denials = old.denials; // (permissions) Denys so far stay
   rec.code = info.code; // pinned: what I approved is what runs (plugins hosted with Hive too: updates go through plApplyUpdate)
   if (info.src === "builtin") { rec.ver = info.man.version; rec.files = { ...(info.files || {}) }; }
   if (info.url) rec.url = info.url;
@@ -21955,16 +22088,8 @@ async function plInstall(info) {
   plStart(rec.id);
   return true;
 }
-async function plPermsFlow(id) {
-  const rec = plReg().list[id];
-  const src = rec && plSourceOf(rec);
-  if (!src) return;
-  const ans = await plReview({ man: src.man, hash: src.hash, src: rec.src, url: rec.url, file: rec.file }, { title: `Permissions for "${src.man.name}"`, ok: "Save", old: { ...rec, hash: src.hash } });
-  if (!ans) return;
-  rec.granted = ans.granted; rec.sendOk = ans.sendOk; rec.seen = src.man.permissions.slice();
-  plSave();
-  plRestart(id);
-}
+// (permissions, Android-style) a plugin card's Permissions: the permission manager, on that plugin
+function plPermsFlow(id) { plPermManager({ key: id }); }
 function plRestart(id) { const was = PL.run.has(id); plStop(id); PL.stopped.delete(id); if (was || plMayRun(plReg().list[id])) plStart(id); usRefresh(); }
 async function plSetOn(id, on) {
   const reg = plReg();
@@ -21991,6 +22116,7 @@ async function plRemove(id) {
   delete plReg().list[id];
   plSave();
   store.del(PLUGIN_DATA + id);
+  plUseForget((k) => k === id); // (permissions) its recent use goes too
   usRefresh();
 }
 async function plCheckUpdate(id) {
@@ -22002,6 +22128,404 @@ async function plCheckUpdate(id) {
   if (!(await plInstall(info))) return "Not updated";
   return "Updated";
 }
+// ---- permissions, Android-style (PLUGINS.md "Permissions"): required and optional permissions, the states (Allowed,
+// Only while its window is open, Ask every time, Denied), Hive's runtime question, the permission manager, recent use
+// and the privacy dot. Stored (this device only): a user plugin's record keeps rec.granted (what is Allowed; what every
+// Hive before this one reads), rec.states {optional permission: state} and rec.denials {permission: Denys so far}; a
+// server plugin's are in my choices for it (hive-plugin-srv: st, denials, and ok as before for careful ones). The last
+// 50 uses of sensitive permissions per plugin: "hive-plugin-use" {key: [{p, at, ch}]} (no message content).
+const PLUGIN_USE = "hive-plugin-use", PL_USE_MAX = 50, PL_USE_GAP = 15000, PL_LIVE_MS = 15000;
+const PL_ASK_GAP = 5000, PL_ASK_HOUR = 10, PL_DENY_MAX = 2;
+// a click of the person's in r's own things: its entry, bar or command (r.clickUntil), or in this very frame (its panel
+// or window has the focus and the browser says there was a click: a click elsewhere in Hive doesn't count)
+const plGesture = (r, fr) => Date.now() <= r.clickUntil || !!(fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f);
+// the question's wording for p, with the open channel and server filled in
+function plAskText(r, p) {
+  const x = plCurrent(r), here = x ? (x.s.dm ? dmTitle(x.s) : "#" + x.c.name) : "the channel you have open";
+  const srv = x && !x.s.dm ? x.s.name : "the server you have open";
+  const t = r.sid && p === "messages:read:all" ? "read new messages in every channel of {server}" : (PL_PERM_UI[p] && PL_PERM_UI[p].ask) || PLUGIN_PERMS[p].label.toLowerCase();
+  return t.replace("{here}", here).replace("{server}", srv);
+}
+// "granted" | "prompt" (it may ask) | "denied" (not declared, not allowed by the server, Denied, or only while its window
+// is open and none is)
+function plQuery(r, p) {
+  if (!hasOwn(PLUGIN_PERMS, p) || !plDeclared(r.man).includes(p)) return "denied";
+  if (plGranted(r, p)) return "granted";
+  const x = plCfg(r).find((y) => y.p === p);
+  return x && x.st === "ask" ? "prompt" : "denied";
+}
+async function plRequest(r, fr, a) {
+  const p = a.name, q = plQuery(r, p);
+  if (q !== "prompt") return q;
+  // no question out of the blue: only right after a click in its own things (its panel or window, its entry, bar or
+  // command), one at a time (on the whole page), at most one every 5 s and 10 an hour per plugin
+  if (!plGesture(r, fr)) throw plErr("needs_click", "Hive only asks you right after you click something of the plugin's own");
+  if (r.asking || PL.asking) throw plErr("busy");
+  const now = Date.now();
+  r.prompts = r.prompts.filter((t) => now - t < 3600e3);
+  if (r.prompts.length >= PL_ASK_HOUR || (r.prompts.length && now - r.prompts[r.prompts.length - 1] < PL_ASK_GAP)) throw plErr("rate_limited");
+  r.prompts.push(now);
+  const t = plTargetOf(r);
+  const ans = await plAskPerm(r, fr, p, plLine(a.reason, 200), plDenials(t, p));
+  if (PL.run.get(r.key) !== r) return "denied";
+  if (plQuery(r, p) !== "prompt") return plQuery(r, p) === "granted" ? "granted" : "denied"; // changed meanwhile (Settings)
+  if (ans === "allow") plSetPerm(t, p, "allow", { restart: false });
+  else if (ans === "once") { r.once.add(p); plPermsChanged(r); }
+  else if (ans === "deny" || ans === "never") { if (plDenials(t, p, 1) >= PL_DENY_MAX || ans === "never") plSetPerm(t, p, "deny", { restart: false }); }
+  // (no answer: closed with Escape or ✕, the plugin stopped; nothing is counted)
+  return plQuery(r, p) === "granted" ? "granted" : "denied";
+}
+// Hive's question, drawn by Hive (in the plugin's window when it came from there, else a dialog on the page): what,
+// where, the plugin's reasons as text, Allow / Only this time / Deny, and after one Deny "Don't ask again". The buttons
+// wait 0.7 s, like the send question, so a plugin can't time one of your clicks onto them.
+function plAskPerm(r, fr, p, reason, denied) {
+  const surf = fr.surface === "pip" ? r.pip : fr.surface === "panel" ? r.panel : null;
+  const d = PLUGIN_PERMS[p], ui = PL_PERM_UI[p] || {}, why = (r.man.reasons && r.man.reasons[p]) || "", risk = PL_RISK[d.risk] || PL_RISK[1];
+  const title = `Allow ${r.man.name}${r.sid ? " (server plugin)" : ""} to ${plAskText(r, p)}?`;
+  return new Promise((resolve) => {
+    let done = false, tidy = () => {};
+    const finish = (v) => { if (done) return; done = true; r.asking = null; if (PL.asking === r) PL.asking = null; tidy(); resolve(v); };
+    r.asking = finish; PL.asking = r;
+    const box = (doc) => {
+      const never = denied >= 1 ? mkElIn(doc, "input", { type: "checkbox", id: "plAskNever" + ++PL.seq }) : null;
+      const b = (text, cls, v) => { const x = mkElIn(doc, "button", { type: "button", class: cls, text, disabled: true, "data-pl-ask": v }); x.onclick = () => finish(v === "deny" && never && never.checked ? "never" : v); return x; };
+      const btns = [b("Deny", "ghost", "deny"), b("Only this time", "", "once"), b("Allow", "primary", "allow")];
+      setTimeout(() => { for (const x of btns) x.disabled = false; }, 700);
+      const parts = [
+        mkElIn(doc, "div", { class: "pl-ask-head", ico: ui.ico || "puzzle", text: title }),
+        mkElIn(doc, "div", { class: "pl-ask-pills" }, mkElIn(doc, "span", { class: "pl-risk " + risk.cls, ico: risk.ico, text: risk.text }), mkElIn(doc, "span", { class: "us-pill", text: d.label })),
+        why && mkElIn(doc, "p", { class: "pl-ask-why", text: "Why it asks: " + why }),
+        reason && mkElIn(doc, "p", { class: "pl-ask-why", text: `${r.man.name} says: “${reason}”` }),
+        mkElIn(doc, "p", { class: "us-desc", text: r.sid ? splDescOf(p) : d.desc }),
+        never && mkElIn(doc, "label", { class: "pl-ask-never", for: never.id }, never, mkElIn(doc, "span", { text: "Don't ask again" })),
+        mkElIn(doc, "div", { class: "pl-ask-btns" }, ...btns),
+      ].filter(Boolean);
+      return { parts, first: btns[0] };
+    };
+    if (surf && surf.ask && surf.ask.hidden) {
+      const { parts, first } = box(surf.ask.ownerDocument);
+      surf.ask.textContent = "";
+      surf.ask.setAttribute("aria-label", title);
+      surf.ask.append(...parts);
+      surf.ask.hidden = false;
+      const was = surf.onClose;
+      surf.onClose = () => finish(null);
+      first.focus();
+      tidy = () => { surf.ask.hidden = true; surf.ask.textContent = ""; surf.onClose = was || null; };
+    } else {
+      const dlg = mkEl("dialog", { class: "pl-ask-dlg pl-perm-ask", "aria-label": title });
+      const { parts, first } = box(document);
+      dlg.append(...parts);
+      dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
+      document.body.append(dlg);
+      dlg.showModal();
+      first.focus();
+      tidy = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+    }
+  });
+}
+// a plugin as the permission manager sees it: {key, id, sid, s, man, name, on, scope}
+const plRecMan = (rec) => (rec.src === "builtin" && typeof rec.code !== "string" ? (PL.built.get(rec.id) && PL.built.get(rec.id).man) || rec.manifest : rec.manifest);
+const plTargetOf = (r) => ({ key: r.key, id: r.man.id, sid: r.sid, s: r.sid ? S.servers.get(r.sid) : null, man: r.man, name: r.man.name });
+function plTargets() {
+  const out = [];
+  for (const rec of Object.values(plReg().list)) {
+    const man = plRecMan(rec);
+    if (man) out.push({ key: rec.id, id: rec.id, sid: null, s: null, man, name: man.name, on: !!rec.on, scope: "Your plugin" });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  for (const sid of S.order) {
+    const s = S.servers.get(sid);
+    for (const e of splList(s)) {
+      if (!plServerable(e.id)) continue;
+      const b = PL.built.get(e.id);
+      if (!b) { plLoadBuiltin(e.id).then(plmRedraw); continue; }
+      if (b.man) out.push({ key: splKey(sid, e.id), id: e.id, sid, s, man: b.man, name: b.man.name, on: !splMine(sid, e.id).off, scope: "Server plugin · " + s.name });
+    }
+  }
+  return out;
+}
+// every permission it declares with my setting; a server plugin also lists what the server doesn't give it ("nosrv")
+// and what no server plugin ever gets ("never"), shown but never a switch
+function plTargetCfg(t) {
+  if (t.sid) return t.s ? splCfg(t.s, t.id, t.man, { all: true }) : [];
+  const rec = plReg().list[t.id];
+  return rec ? plDeclared(t.man).filter((p) => hasOwn(PLUGIN_PERMS, p)).map((p) => ({ p, req: !plIsOpt(t.man, p), st: plRecState(rec, t.man, p), careful: PLUGIN_PERMS[p].risk >= 2 })) : [];
+}
+// Denys so far for p (add: count one more)
+function plDenials(t, p, add = 0) {
+  const o = t.sid ? splMine(t.sid, t.id, true) : plReg().list[t.id];
+  if (!o) return 0;
+  if (!o.denials || typeof o.denials !== "object") o.denials = {};
+  if (add) { o.denials[p] = (Number(o.denials[p]) || 0) + add; if (t.sid) splSavePrefs(); else plSave(); }
+  return Number(o.denials[p]) || 0;
+}
+// set my state for p. Required ones can only be allowed (turning one off is turning the plugin off: plmControl); careful
+// ones in a server plugin are always mine to decide. A running plugin gets the new set at once (the "permissions"
+// event); one that loses a ui: permission (its menu entries, commands, bar) starts again unless restart is false.
+function plSetPerm(t, p, st, { restart = true } = {}) {
+  if (!hasOwn(PLUGIN_PERMS, p) || !plStateOk(p, st)) return false;
+  if (t.sid) {
+    const x = t.s && splCfg(t.s, t.id, t.man, { all: true }).find((y) => y.p === p);
+    if (!x || x.st === "never" || x.st === "nosrv" || (x.req && !x.careful)) return false; // the server's, or required: not mine to change
+    const mine = splMine(t.sid, t.id, true);
+    mine.st = { ...(mine.st && typeof mine.st === "object" ? mine.st : {}), [p]: st };
+    if (x.careful) { const ok = new Set(Array.isArray(mine.ok) ? mine.ok : []); if (st === "allow" || st === "open") ok.add(p); else ok.delete(p); mine.ok = [...ok]; }
+    if (st !== "deny" && mine.denials) delete mine.denials[p];
+    splSavePrefs();
+  } else {
+    const rec = plReg().list[t.id];
+    if (!rec) return false;
+    if (!plIsOpt(t.man, p)) {
+      if (st !== "allow") return false;
+      rec.granted = [...new Set([...rec.granted, p])];
+    } else {
+      rec.states = { ...(rec.states && typeof rec.states === "object" ? rec.states : {}), [p]: st };
+      rec.granted = st === "allow" ? [...new Set([...rec.granted, p])] : rec.granted.filter((x) => x !== p);
+      if (st !== "deny" && rec.denials) delete rec.denials[p];
+    }
+    rec.seen = [...new Set([...(rec.seen || []), p])];
+    plSave();
+  }
+  const r = PL.run.get(t.key);
+  if (r) {
+    const before = r.permSig.split(",").filter(Boolean);
+    if (t.sid) { const w = splWant(t.s, t.id); if (w) r.sig = w.sig; } // (no restart by splSync for this)
+    plPermsChanged(r);
+    const after = plPermsOf(r);
+    if (restart && before.some((x) => x.startsWith("ui:") && !after.includes(x))) { if (t.sid) { plStop(r.key); splSoon(); } else plRestart(t.id); }
+  } else if (t.sid) splSoon();
+  plmRedraw();
+  if (usIsOpen()) usRefresh();
+  return true;
+}
+// what r holds changed (a state, an answer, its window opened or closed): its frames get {granted} (hive.permissions and
+// hive.has follow), Hive's menus, buttons and commands are drawn again
+function plPermsChanged(r) {
+  const list = plPermsOf(r), sig = list.join(",");
+  if (sig === r.permSig) return;
+  r.permSig = sig;
+  for (const fr of r.frames) plPost(fr, { ev: "permissions", d: { granted: list } });
+  plToolbar(); plComposerBtn(); plSlashChanged();
+}
+
+// --- recent use (the last 50 sensitive uses per plugin, at most one per permission every 15 s) and the privacy dot
+function plUseLog() {
+  if (!PL.use) { const o = store.json(PLUGIN_USE, null); PL.use = o && typeof o === "object" && !Array.isArray(o) ? o : {}; }
+  return PL.use;
+}
+const plUseSave = () => { clearTimeout(PL.useT); PL.useT = setTimeout(() => store.set(PLUGIN_USE, JSON.stringify(plUseLog())), 800); };
+function plUse(r, p, at = null) {
+  const now = Date.now();
+  r.useAt[p] = now;
+  plPrivacySoon();
+  if (!r.logAt) r.logAt = {};
+  if (now - (r.logAt[p] || 0) < PL_USE_GAP) return;
+  r.logAt[p] = now;
+  const x = at || plCurrent(r);
+  const ch = x ? (x.s.dm ? (x.s.dm.kind === "group" ? "a group DM" : "a direct message") : `#${x.c.name} · ${x.s.name}`) : "";
+  const log = plUseLog();
+  if (!Array.isArray(log[r.key])) log[r.key] = [];
+  log[r.key].push({ p, at: now, ch: plLine(ch, 120) });
+  if (log[r.key].length > PL_USE_MAX) log[r.key].splice(0, log[r.key].length - PL_USE_MAX);
+  plUseSave();
+}
+function plLastUse(key, p) {
+  const r = PL.run.get(key), live = r && r.useAt[p] ? r.useAt[p] : 0, l = plUseLog()[key];
+  if (Array.isArray(l)) for (let i = l.length - 1; i >= 0; i--) if (l[i] && l[i].p === p) return Math.max(live, Number(l[i].at) || 0);
+  return live;
+}
+function plUseForget(pred) {
+  const log = plUseLog();
+  let any = false;
+  for (const k of Object.keys(log)) if (pred(k)) { delete log[k]; any = true; }
+  if (any) store.set(PLUGIN_USE, JSON.stringify(log));
+}
+const PL_ACT = { "messages:read:current": "reading messages", "messages:read:all": "reading messages", "messages:send": "sending as you", "presence:read": "seeing who's online", "ai:generate": "using your AI key", "ui:pip": "floating window open", "activity:read": "watching your message box for its words" };
+// what r is doing right now that the dot is for: a sensitive permission used in the last 15 s, an AI request, its
+// floating window
+function plActive(r) {
+  const now = Date.now(), out = [];
+  if (r.ai) out.push(PL_ACT["ai:generate"]);
+  for (const [p, at] of Object.entries(r.useAt)) if (now - at < PL_LIVE_MS && hasOwn(PL_ACT, p) && p !== "ui:pip") out.push(PL_ACT[p]);
+  if (r.pip) out.push(PL_ACT["ui:pip"]);
+  return [...new Set(out)];
+}
+function plPrivacySoon() { if (PL.privT) return; PL.privT = setTimeout(() => { PL.privT = 0; plPrivacyDraw(); }, 150); }
+// the dot in the channel header (like a phone's camera / microphone dot): which plugin is using what, click → Stop
+function plPrivacyDraw() {
+  clearTimeout(PL.privT2);
+  const live = [...PL.run.values()].map((r) => ({ r, act: plActive(r) })).filter((x) => x.act.length);
+  let b = $("plPrivacyBtn");
+  if (!b) {
+    if (!live.length) return;
+    const anchor = $("plToolbarBtn") || $("dmMenuBtn");
+    if (!anchor) return;
+    b = mkEl("button", { type: "button", class: "pl-privacy", id: "plPrivacyBtn" }, mkEl("span", { class: "pl-privacy-dot", "aria-hidden": "true" }), mkEl("span", { class: "pl-privacy-text" }));
+    b.onclick = () => { const rr = b.getBoundingClientRect(); plPrivacyMenu(rr.left, rr.bottom + 4); };
+    anchor.before(b);
+  }
+  b.hidden = !live.length;
+  if (!live.length) return;
+  const what = live.map((x) => `${x.r.man.name}${x.r.sid ? " (server)" : ""}: ${x.act.join(", ")}`).join("; ");
+  b.querySelector(".pl-privacy-text").textContent = live[0].r.man.name + (live.length > 1 ? ` +${live.length - 1}` : "");
+  b.title = "Plugins using your things now: " + what;
+  b.setAttribute("aria-label", "Plugins in use: " + what);
+  b.classList.toggle("ai", live.some((x) => x.r.ai));
+  PL.privT2 = setTimeout(plPrivacyDraw, 2000); // (goes out by itself once nothing was used for 15 s)
+}
+function plPrivacyMenu(x, y) {
+  const items = [{ title: "Plugins using your things now" }];
+  for (const r of PL.run.values()) {
+    const act = plActive(r);
+    if (!act.length) continue;
+    const nm = r.man.name + (r.sid ? " (server)" : "");
+    items.push({ label: `${nm}: ${act.join(", ")}`, icon: "puzzle", disabled: true, tip: "What it did in the last 15 seconds" });
+    items.push({ label: `Stop ${nm}`, icon: "stop", danger: true, run: () => plStop(r.key, "you stopped it") });
+  }
+  items.push("-", { label: "Permission manager", icon: "shield", run: () => plPermManager({ tab: "use" }) });
+  openMenu(x, y, items, $("plPrivacyBtn"));
+}
+
+// --- the permission manager: Settings → Plugins → Permission manager, a plugin card's Permissions, the dot's menu
+// By plugin (each permission: icon, plain name, risk, its reason, required / optional, my setting, last use), By
+// permission (Android's: "Read the channel you have open" → which plugins have what), Recent use, Never available.
+const PLM = { tab: "plugin", focus: "" };
+function plmRedraw() { const d = document.querySelector("dialog.plm-dlg"); if (d && d.redraw) d.redraw(); }
+function plPermManager({ key = "", tab = "" } = {}) {
+  const old = document.querySelector("dialog.plm-dlg");
+  if (old) { if (old.open) old.close(); old.remove(); }
+  PLM.focus = key || "";
+  PLM.tab = tab || (key ? "plugin" : PLM.tab);
+  const dlg = mkEl("dialog", { class: "pl-dlg plm-dlg", "aria-label": "Plugin permissions" });
+  const tabs = mkEl("div", { class: "plm-tabs", role: "tablist", "aria-label": "Show permissions" });
+  const body = mkEl("div", { class: "plm-body", role: "tabpanel" });
+  const TABS = [["plugin", "By plugin"], ["perm", "By permission"], ["use", "Recent use"], ["never", "Never available"]];
+  let first = true;
+  const draw = () => {
+    if (!dlg.isConnected) return;
+    const fx = document.activeElement && dlg.contains(document.activeElement) ? document.activeElement.getAttribute("data-plm-ctl") : null;
+    tabs.textContent = "";
+    for (const [k, label] of TABS) {
+      const b = mkEl("button", { type: "button", role: "tab", class: "plm-tab" + (PLM.tab === k ? " on" : ""), "aria-selected": String(PLM.tab === k), "data-plm-tab": k, text: label });
+      b.onclick = () => { PLM.tab = k; PLM.focus = ""; draw(); };
+      tabs.append(b);
+    }
+    body.textContent = "";
+    const ts = plTargets();
+    if (PLM.tab === "plugin") plmByPlugin(body, ts, draw);
+    else if (PLM.tab === "perm") plmByPerm(body, ts, draw);
+    else if (PLM.tab === "use") plmRecent(body, ts, draw);
+    else plmNever(body);
+    if (fx) { const n = body.querySelector(`[data-plm-ctl="${CSS.escape(fx)}"]`); if (n) n.focus({ preventScroll: true }); }
+    if (first && PLM.focus) { const c = body.querySelector(`[data-plm="${CSS.escape(PLM.focus)}"]`); if (c) setTimeout(() => c.scrollIntoView({ block: "start" }), 30); }
+    first = false;
+  };
+  dlg.redraw = draw;
+  const done = mkEl("button", { type: "button", class: "primary", text: "Done" });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  done.onclick = close;
+  dlg.oncancel = (ev) => { ev.preventDefault(); close(); };
+  dlg.append(mkEl("h3", { ico: "shield", text: "Plugin permissions" }),
+    usP("What each plugin may do, like the permissions of apps on a phone. Required ones are what a plugin can't work without: to take one away, turn the plugin off. Optional ones are yours to set: Allowed, Only while its window is open, Ask every time (the plugin asks you when it needs it) or Denied."),
+    tabs, body, mkEl("div", { class: "row end" }, done));
+  document.body.append(dlg);
+  dlg.showModal();
+  draw();
+}
+const plmStateText = (x) => (x.st === "off" ? "Off (turned off before)" : x.st === "never" ? "Never for server plugins" : x.st === "nosrv" ? "Not allowed by the server" : PL_STATES[x.st] || x.st);
+function plmBadge(t, x) {
+  if (x.st === "never" || x.st === "nosrv") return usPill(x.st === "never" ? "Never here" : "Server: not allowed");
+  if (x.srvReq) return usPill("Required here", "warn");
+  return x.req ? usPill(x.careful && t.sid ? "Required · your OK" : "Required", "warn") : usPill("Optional");
+}
+// the control for one permission of one plugin: required → a switch that, turned off, offers to turn the plugin off
+// instead; optional (and careful ones of a server plugin) → the states; the server's or Hive's limits → text only
+function plmControl(t, x, draw) {
+  const label = `${PLUGIN_PERMS[x.p].label} for ${t.name}${t.sid ? " in " + t.s.name : ""}`, ctl = t.key + "|" + x.p;
+  if (x.st === "never" || x.st === "nosrv") return mkEl("span", { class: "plm-fixed", text: plmStateText(x) });
+  if (x.req && !(t.sid && x.careful)) {
+    const sw = usSwitch(usId(), x.st === "allow", async (v) => {
+      if (v) { plSetPerm(t, x.p, "allow"); return draw(); }
+      const ok = await confirmBox({ title: `${t.name} needs this`, ok: "Turn off the plugin", text: `"${PLUGIN_PERMS[x.p].label}" is required: ${t.name} can't work without it. Turn off the plugin instead${t.sid ? " (for you, in " + t.s.name + ")" : ""}?` });
+      if (ok) { if (t.sid) splSetMine(t.sid, t.id, { off: true }); else await plSetOn(t.id, false); }
+      draw();
+    });
+    sw.setAttribute("aria-label", label + (x.st === "allow" ? " (required: on while the plugin is on)" : ""));
+    sw.setAttribute("data-plm-ctl", ctl);
+    return mkEl("span", { class: "plm-sw" }, sw, mkEl("span", { class: "us-desc", text: x.st === "allow" ? "On" : "Off" }));
+  }
+  const opts = Object.entries(PL_STATES).filter(([k]) => plStateOk(x.p, k));
+  const sel = usSelect(usId(), opts, x.st, (v) => { plSetPerm(t, x.p, v); draw(); });
+  sel.setAttribute("aria-label", label);
+  sel.setAttribute("data-plm-ctl", ctl);
+  return sel;
+}
+function plmRow(t, x, draw, { name = false } = {}) {
+  const d = PLUGIN_PERMS[x.p], ui = PL_PERM_UI[x.p] || {}, risk = PL_RISK[d.risk] || PL_RISK[1];
+  const why = t.man.reasons && t.man.reasons[x.p], used = plLastUse(t.key, x.p);
+  return mkEl("div", { class: "plm-row", "data-plm-perm": x.p },
+    mkEl("span", { class: "plm-ico", ico: name ? "puzzle" : ui.ico || "puzzle", "aria-hidden": "true" }),
+    mkEl("div", { class: "plm-text" },
+      mkEl("div", { class: "plm-label" }, mkEl("b", { text: name ? t.name : d.label }), name && mkEl("span", { class: "us-desc", text: t.scope }),
+        !name && mkEl("span", { class: "pl-risk " + risk.cls, ico: risk.ico, text: risk.text }), plmBadge(t, x)),
+      why && mkEl("p", { class: "us-desc plm-why", text: "Why: " + why }),
+      !name && mkEl("details", { class: "plm-more" }, mkEl("summary", { text: "What this means" }), mkEl("p", { text: t.sid ? splDescOf(x.p) : d.desc })),
+      mkEl("p", { class: "us-desc small plm-used", text: (used ? "Used " + fmtAgo(used) : ui.sens ? "Not used yet" : "") + (x.st === "ask" && plDenials(t, x.p) ? ` · denied ${plDenials(t, x.p)}×` : "") })),
+    plmControl(t, x, draw));
+}
+function plmCardHead(t) {
+  const running = PL.run.has(t.key), stopped = PL.stopped.get(t.key);
+  return mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" },
+    plIconEl(plRegEntry(t.id), "sm"), mkEl("b", { text: t.name }), usPill(t.scope),
+    !t.on ? usPill(t.sid ? "Off for you" : "Off") : stopped ? usPill("Stopped", "bad") : running ? usPill("Running", "ok") : null));
+}
+function plmByPlugin(body, ts, draw) {
+  if (!ts.length) return body.append(usP("No plugins yet: none installed, and none on in your servers."));
+  for (const t of ts) {
+    const cfg = plTargetCfg(t);
+    const card = mkEl("div", { class: "us-card plm-card", "data-plm": t.key }, plmCardHead(t));
+    if (!cfg.length) card.append(usP("It asks for no permissions."));
+    for (const x of cfg.filter((y) => y.req)) card.append(plmRow(t, x, draw));
+    for (const x of cfg.filter((y) => !y.req)) card.append(plmRow(t, x, draw));
+    if (t.sid) card.append(usP(`What ${t.s.name}'s admins allow is the most it can get. Careful ones also need your own OK; you can deny optional ones for yourself.`, "us-desc small"));
+    body.append(card);
+  }
+}
+function plmByPerm(body, ts, draw) {
+  const unused = [];
+  for (const p of Object.keys(PLUGIN_PERMS)) {
+    const rows = ts.map((t) => [t, plTargetCfg(t).find((x) => x.p === p)]).filter((e) => e[1]);
+    if (!rows.length) { unused.push(PLUGIN_PERMS[p].label); continue; }
+    const d = PLUGIN_PERMS[p], risk = PL_RISK[d.risk] || PL_RISK[1];
+    body.append(mkEl("div", { class: "us-card plm-card", "data-plm-p": p },
+      mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[p] || {}).ico || "puzzle", "aria-hidden": "true" }), mkEl("b", { text: d.label }), mkEl("span", { class: "pl-risk " + risk.cls, ico: risk.ico, text: risk.text }))),
+      usP(d.desc),
+      ...rows.map(([t, x]) => plmRow(t, x, draw, { name: true }))));
+  }
+  if (unused.length) body.append(usP("No plugin asks for: " + unused.join(", ") + "."));
+}
+function plmRecent(body, ts, draw) {
+  let any = false;
+  for (const t of ts) {
+    const l = plUseLog()[t.key];
+    if (!Array.isArray(l) || !l.length) continue;
+    any = true;
+    const clear = usBtn("Clear", () => { plUseForget((k) => k === t.key); draw(); }, "ghost");
+    clear.setAttribute("aria-label", `Clear the recent use of ${t.name}`);
+    body.append(mkEl("div", { class: "us-card plm-card", "data-plm": t.key }, plmCardHead(t),
+      mkEl("ul", { class: "plm-log" }, ...l.slice().reverse().map((e) => mkEl("li", { title: new Date(e.at).toLocaleString() },
+        mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[e.p] || {}).ico || "puzzle", "aria-hidden": "true" }),
+        mkEl("span", { text: `${hasOwn(PLUGIN_PERMS, e.p) ? PLUGIN_PERMS[e.p].label : e.p} · ${fmtAgo(e.at)}${e.ch ? " · " + e.ch : ""}` })))),
+      mkEl("div", { class: "row end" }, clear)));
+  }
+  if (!any) body.append(usP("Nothing yet. Each time a plugin reads messages, sees who's online, sends as you, uses your AI key or opens a floating window, it shows here (the last 50 per plugin, on this device, no message content)."));
+}
+function plmNever(body) {
+  body.append(usP("These are never permissions: no plugin can get them, whatever you, an admin or the plugin say, so there is nothing to switch."),
+    mkEl("ul", { class: "plm-never" }, ...PL_NEVER.map(([a, b]) => mkEl("li", {}, mkEl("span", { class: "plm-ico", ico: "lock", "aria-hidden": "true" }), mkEl("span", {}, mkEl("b", { text: a + ": " }), mkEl("span", { text: b }))))));
+}
+
 // ---- updates of the plugins hosted with Hive (plugin source)
 // What the plugin site has for my user plugin id, against the version I approved: null (nothing else) or
 // {id, from, to, down (older than mine), newPerms (asks for more than I've seen), gone (no longer asks for), changes, b}
@@ -22010,8 +22534,10 @@ function plUpdateInfo(id) {
   if (!rec || rec.src !== "builtin" || typeof rec.code !== "string" || !b || !b.man || b.stale || b.hash === rec.hash) return null;
   const from = rec.ver || (rec.manifest && rec.manifest.version) || "?", seen = rec.seen || [];
   return { id, from, to: b.man.version, down: plVerCmp(b.man.version, from) < 0, b,
-    newPerms: b.man.permissions.filter((p) => !seen.includes(p)),
-    gone: ((rec.manifest && rec.manifest.permissions) || []).filter((p) => !b.man.permissions.includes(p)),
+    // (permissions) required ones it didn't ask for before, or that were optional and not allowed; new optional ones
+    // aren't "more": they start at Ask every time and the plugin asks when it needs them
+    newPerms: b.man.permissions.filter((p) => !seen.includes(p) || (plIsOpt(rec.manifest, p) && !rec.granted.includes(p))),
+    gone: plDeclared(rec.manifest).filter((p) => !plDeclared(b.man).includes(p)),
     changes: (PL.regx.list && hasOwn(PL.regx.list, id) && PL.regx.list[id].changes) || "" };
 }
 const plPending = () => Object.values(plReg().list).map((rec) => plUpdateInfo(rec.id)).filter(Boolean);
@@ -22023,15 +22549,19 @@ async function plApplyUpdate(id, { down = false, quiet = false } = {}) {
   if (u.down && !down) throw new Error(`The plugin site has an older version (${u.to}) than yours (${u.from}): not installed`);
   if (u.down && !(await confirmBox({ title: `Go back to ${u.b.man.name} ${u.to}?`, ok: "Install older version",
     text: `You have ${u.from}. Only do this if the newer one has a problem: the older one may lack fixes.` }))) return "Not changed";
-  let granted = rec.granted.filter((p) => u.b.man.permissions.includes(p)), sendOk = rec.sendOk;
+  // (permissions) what was allowed stays allowed, each optional one keeps its state (one that was required before:
+  // Allowed if it was granted, else Ask every time)
+  const decl = plDeclared(u.b.man);
+  let granted = rec.granted.filter((p) => decl.includes(p)), sendOk = rec.sendOk;
+  let states = Object.fromEntries(plOptOf(u.b.man).map((p) => [p, plRecState(rec, { permissions: [], optional: [p] }, p)]));
   if (u.newPerms.length) {
     const ans = await plReview({ man: u.b.man, hash: u.b.hash, src: "builtin" }, { title: `Update "${u.b.man.name}" to ${u.to}?`, ok: "Update", old: { ...rec } });
     if (!ans) return "Not updated";
-    granted = ans.granted; sendOk = ans.sendOk;
+    granted = ans.granted; sendOk = ans.sendOk; states = ans.states || {};
   }
   plPin(rec, u.b);
-  rec.granted = granted; rec.sendOk = sendOk;
-  rec.seen = [...new Set([...(rec.seen || []), ...u.b.man.permissions])];
+  rec.granted = granted; rec.sendOk = sendOk; rec.states = states;
+  rec.seen = [...new Set([...(rec.seen || []), ...decl])];
   plSave();
   if (PL.run.has(id) || plMayRun(rec)) plRestart(id); else usRefresh();
   if (!quiet) toast(`${u.b.man.name}: ${u.to} installed`);
@@ -22144,6 +22674,7 @@ function usPlugins(el) {
       mkEl("p", { class: "us-desc", text: "Every plugin hosted with Hive, with what it may do. Turn one on there and it shows up here." })),
     mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", "data-plg-open": "user", onclick: () => plGallery() }))); // (the gallery)
   el.append(usP("Plugins add features to Hive. Each one runs walled off in a sandbox: it never sees your keys, your account, your servers' secrets or the rest of the page, and has no internet access. It only gets what it's allowed."));
+  el.append(mkEl("div", { class: "us-btns" }, mkEl("button", { type: "button", ico: "shield", text: "Permission manager", "data-plm-open": "1", onclick: () => plPermManager() }))); // (permissions)
   el.append(mkEl("h2", { class: "us-h pl-scope-h", ico: "puzzle", text: "Your plugins" }));
   el.append(usP("Your own choice, on this device: they work wherever you are (every server and DM), as far as you allow. They and their data stay on this device."));
   const hosted = Object.values(reg.list).filter((r) => r.src === "builtin");
@@ -22189,9 +22720,12 @@ function plCard(id, rec) {
   if (stopped) pills.push(mkEl("span", { class: "us-pill bad", text: "Stopped: " + stopped }));
   else if (on && running) pills.push(mkEl("span", { class: "us-pill ok", text: "Running" }));
   else if (on && rec.src !== "builtin" && !plReg().dev) pills.push(mkEl("span", { class: "us-pill", text: "Off while developer mode is off" }));
-  const granted = rec ? rec.granted.filter((p) => man.permissions.includes(p)) : [];
+  // (permissions) what it holds as I set it: Allowed (and only while its window is open), the ones it asks for first
+  const cfg = rec ? plDeclared(man).filter((p) => hasOwn(PLUGIN_PERMS, p)).map((p) => [p, plRecState(rec, man, p)]) : [];
+  const granted = cfg.filter(([, st]) => st === "allow" || st === "open").map(([p]) => p);
+  const asks = cfg.filter(([, st]) => st === "ask").map(([p]) => PLUGIN_PERMS[p].label), denied = cfg.filter(([, st]) => st === "deny" || st === "off").map(([p]) => PLUGIN_PERMS[p].label);
   const waiting = rec ? man.permissions.filter((p) => !(rec.seen || []).includes(p)) : [];
-  const perms = mkEl("ul", { class: "pl-granted" }, ...granted.map((p) => mkEl("li", { text: PLUGIN_PERMS[p].label + (p === "messages:send" ? (rec.sendOk ? " (without asking)" : " (asks each time)") : "") })));
+  const perms = mkEl("ul", { class: "pl-granted" }, ...granted.map((p) => mkEl("li", { text: PLUGIN_PERMS[p].label + (plRecState(rec, man, p) === "open" ? " (only while its window is open)" : "") + (plIsOpt(man, p) ? " · optional" : "") + (p === "messages:send" ? (rec.sendOk ? " (without asking)" : " (asks each time)") : "") })));
   const btns = mkEl("div", { class: "us-btns" });
   let upBox = null;
   if (up) { // a newer (or, explicitly, an older) version on the plugin site: what changes, what it asks for, one button
@@ -22204,7 +22738,7 @@ function plCard(id, rec) {
       up.gone.length > 0 && mkEl("p", { class: "us-desc", text: "No longer asks for: " + up.gone.map((p) => PLUGIN_PERMS[p].label).join(", ") }),
       mkEl("div", { class: "us-btns" }, ub));
   }
-  if (rec) btns.append(usBtn("Permissions…", () => plPermsFlow(id)));
+  if (rec) { const pb = usBtn("Permissions", () => plPermsFlow(id)); pb.setAttribute("aria-label", `Permissions of ${man.name}`); btns.append(pb); }
   if (rec && rec.src === "url") { const u = usBtn("Check for update", null); u.onclick = () => withFeedback(u, () => plCheckUpdate(id), { busy: "Checking…", fail: "Couldn't check" }); btns.append(u); }
   if (rec) btns.append(usBtn("Remove", () => plRemove(id)));
   if (stopped && rec && rec.on) btns.append(usBtn("Start again", () => { PL.stopped.delete(id); plStart(id); usRefresh(); }));
@@ -22215,7 +22749,9 @@ function plCard(id, rec) {
       desc: "Over the messages of the channel you have open. Not on Home or while the tab is in the background.", ctl: usSwitch("pl-ov-" + id, !rec.ovOff, (v) => plOvSetOff(id, !v)) }),
     mkEl("p", { class: "us-desc", text: [man.author && "By " + man.author, rec && rec.url && "From " + rec.url, rec && rec.file && "From the file " + rec.file].filter(Boolean).join(" · ") }),
     rec && (granted.length ? mkEl("div", {}, mkEl("div", { class: "us-desc", text: "Allowed:" }), perms) : mkEl("p", { class: "us-desc", text: "Allowed: nothing" })),
-    waiting.length > 0 && mkEl("p", { class: "pl-warn", text: "It asks for more than before: " + waiting.map((p) => PLUGIN_PERMS[p].label).join(", ") + ". Open Permissions… to decide." }),
+    asks.length > 0 && mkEl("p", { class: "us-desc", text: "Asks you first: " + asks.join(", ") }),
+    denied.length > 0 && mkEl("p", { class: "us-desc", text: "Denied: " + denied.join(", ") }),
+    waiting.length > 0 && mkEl("p", { class: "pl-warn", text: "It asks for more than before: " + waiting.map((p) => PLUGIN_PERMS[p].label).join(", ") + ". Open Permissions to decide." }),
     upBox,
     rec && rec.hash && mkEl("p", { class: "us-desc pl-fp-line", title: rec.hash, text: "Fingerprint " + plFp(rec.hash) + "…" }),
     btns);
@@ -22256,6 +22792,8 @@ const SPL_DESC = {
   "storage": "Up to 256 KB on each member's device, for this server only (deleted when they leave it).",
   "ui:banner": "A small bar with its name above the messages of this server's channel a member has open, and entries in this server's channel menus.",
   "ai:generate": "Never given to a server plugin: a member's own AI key is only for plugins they install themselves.",
+  "ui:overlay": "Never given to a server plugin: only plugins a member installs themselves may draw on top of their chat.",
+  "activity:read": "Never given to a server plugin: only plugins a member installs themselves may know what they do in Hive.",
 };
 const splDescOf = (p) => SPL_DESC[p] || PLUGIN_PERMS[p].desc;
 const SPL_PERM = /^[a-z]+(:[a-z]+){0,3}$/;
@@ -22274,7 +22812,10 @@ function splWhy(s, g, m, actor) {
 // applyGov's part (each event replaces the entry)
 function splApply(s, g, e, actor) {
   const m = e.m, old = g.plugins.get(m.id);
-  g.plugins.set(m.id, { id: m.id, on: m.on, perms: [...new Set(m.perms)], by: actor, at: e.at, since: m.on ? (old && old.on ? old.since : e.at) : null });
+  // req (permissions, 16 Nov 2026): optional permissions the admins made required here, a subset of perms (anything
+  // else in it is dropped, never the event: a Hive from before ignores the field, and only uses perms)
+  const perms = [...new Set(m.perms)], req = Array.isArray(m.req) ? [...new Set(m.req.filter((p) => typeof p === "string" && perms.includes(p)))].slice(0, 30) : [];
+  g.plugins.set(m.id, { id: m.id, on: m.on, perms, req, by: actor, at: e.at, since: m.on ? (old && old.on ? old.since : e.at) : null });
   splSoon();
 }
 // the audit log's line (before it's applied)
@@ -22282,7 +22823,8 @@ function splDesc(s, m) {
   const old = s.g.plugins.get(m.id), name = plName(clean(m.id, 40));
   if (m.on === false) return `turned off the plugin ${name}`;
   const perms = Array.isArray(m.perms) ? m.perms.map((p) => (PLUGIN_PERMS[p] ? PLUGIN_PERMS[p].label.toLowerCase() : clean(p, 40))) : [];
-  return `${old && old.on ? "changed what the plugin" : "turned on the plugin"} ${name}${old && old.on ? " may do" : ""}: ${perms.length ? perms.join("; ") : "nothing"}`;
+  const req = Array.isArray(m.req) ? m.req.filter((p) => Array.isArray(m.perms) && m.perms.includes(p)).map((p) => (PLUGIN_PERMS[p] ? PLUGIN_PERMS[p].label.toLowerCase() : clean(p, 40))) : [];
+  return `${old && old.on ? "changed what the plugin" : "turned on the plugin"} ${name}${old && old.on ? " may do" : ""}: ${perms.length ? perms.join("; ") : "nothing"}${req.length ? " (required here: " + req.join("; ") + ")" : ""}`;
 }
 // the server's entry for a plugin that's on (owned servers only), or null
 function splEntry(s, id) {
@@ -22325,7 +22867,7 @@ async function splAllow(s, id, perms) {
   if (!e || !iCan(s, P.MANAGE_PLUGINS)) { toast("You need Manage plugins to change this"); return false; }
   let ok = true;
   try {
-    await sendGov(s, { k: "server-plugin", id, on: true, perms: [...new Set([...e.perms, ...perms])] });
+    await sendGov(s, { k: "server-plugin", id, on: true, perms: [...new Set([...e.perms, ...perms])], req: e.req || [] });
     splMarkSeen(s);
     splSetAsked(s, id, perms);
     toast(`${plName(id)} may now ${perms.map((p) => plPermText(id, p)).join(", ")} in ${s.name}`);
@@ -22353,15 +22895,32 @@ function splSetAsked(s, id, perms) {
   m.asked = [...new Set([...(Array.isArray(m.asked) ? m.asked : []), ...perms])];
   splSavePrefs();
 }
-// what it may do in server s: the server's grant ∩ what it asks for ∩ (careful ones) what I allowed
-function splPerms(s, id, man) {
+// (permissions, Android-style) what it may do in server s, one {p, req, srvReq, st, careful} per permission it declares:
+// the server's grant is the ceiling (e.perms); required ones (the plugin's, or optional ones the admins made required
+// here, e.req) are on while it's on for me; optional ones are mine to set (Allowed by default); careful ones (risk 2)
+// always need my own OK, required or not (mine.ok, as before: Ask every time until I allow them). all: also the ones
+// the server doesn't give ("nosrv") and ai:generate ("never"), for the permission manager.
+function splCfg(s, id, man, { all = false } = {}) {
   const e = splEntry(s, id);
   if (!e || !man || !plServerable(id)) return [];
   const mine = splMine(s.id, id);
-  if (mine.off) return [];
-  const ok = Array.isArray(mine.ok) ? mine.ok : [];
-  return man.permissions.filter((p) => !PL_USER_ONLY.has(p) && e.perms.includes(p) && PLUGIN_PERMS[p] && (PLUGIN_PERMS[p].risk < 2 || ok.includes(p))); // (a member's own AI key: never for a server plugin)
+  if (mine.off && !all) return [];
+  const ok = Array.isArray(mine.ok) ? mine.ok : [], st0 = mine.st && typeof mine.st === "object" ? mine.st : {}, req = Array.isArray(e.req) ? e.req : [];
+  const out = [];
+  for (const p of plDeclared(man)) {
+    if (!hasOwn(PLUGIN_PERMS, p)) continue;
+    const opt = plIsOpt(man, p), careful = PLUGIN_PERMS[p].risk >= 2;
+    if (PL_USER_ONLY.has(p)) { if (all) out.push({ p, req: !opt, st: "never", careful }); continue; } // (a member's own AI key, drawing on the chat, activity: never for a server plugin)
+    if (!e.perms.includes(p)) { if (all) out.push({ p, req: !opt, st: "nosrv", careful }); continue; }
+    const srvReq = opt && req.includes(p), mineSt = hasOwn(st0, p) && plStateOk(p, st0[p]) ? st0[p] : null;
+    const st = careful ? (ok.includes(p) ? (mineSt === "open" ? "open" : "allow") : mineSt === "deny" ? "deny" : "ask")
+      : !opt || srvReq ? "allow" : mineSt || "allow";
+    out.push({ p, req: !opt || srvReq, srvReq, st, careful });
+  }
+  return out;
 }
+// what it may do there whatever its windows (Allowed): splWant's signature, the member cards
+const splPerms = (s, id, man) => splCfg(s, id, man).filter((x) => x.st === "allow").map((x) => x.p);
 // is r's server the open one, and is it still on there (for me)?
 function splHere(r) {
   const s = cur();
@@ -22431,6 +22990,7 @@ function pluginsServerLeft(sid) {
   for (const k of store.keys(PLUGIN_SDATA + sid + ":")) store.del(k);
   const all = splPrefs();
   if (Object.prototype.hasOwnProperty.call(all, sid)) { delete all[sid]; splSavePrefs(); }
+  plUseForget((k) => k.startsWith(splKey(sid, ""))); // (permissions) and what they used there
 }
 // --- Server settings → Plugins (Manage plugins changes them; everyone sees them)
 function srvPlugins(s, el) {
@@ -22453,22 +23013,35 @@ function srvPlugins(s, el) {
     const man = b.man, on = !!(e && e.on), fid = "spl-" + id;
     const onBox = mkEl("input", { type: "checkbox", id: fid + "-on", class: "us-switch", role: "switch", disabled: !may, "aria-label": `${man.name} on for this server` });
     onBox.checked = on;
-    const checks = new Map(), list = mkEl("div", { class: "pl-perm-list" });
-    for (const p of man.permissions) {
-      const d = PLUGIN_PERMS[p], c = mkEl("input", { type: "checkbox", id: fid + "-" + p.replace(/[^a-z]/g, "-"), disabled: !may });
+    // (permissions) the plugin's required and optional ones; an optional one that's allowed here can be made
+    // "required here" (members can't deny it for themselves; careful ones still need each member's OK)
+    const checks = new Map(), reqs = new Map(), list = mkEl("div", { class: "pl-perm-list" });
+    for (const p of plDeclared(man)) {
+      const d = PLUGIN_PERMS[p], opt = plIsOpt(man, p), c = mkEl("input", { type: "checkbox", id: fid + "-" + p.replace(/[^a-z]/g, "-"), disabled: !may });
       c.checked = e ? e.perms.includes(p) : d.risk < 2;
       checks.set(p, c);
-      list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
-        mkEl("span", { class: "pl-perm-label", text: d.label }, d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
-        mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
+      let rq = null;
+      if (opt && !PL_USER_ONLY.has(p)) {
+        rq = mkEl("input", { type: "checkbox", id: c.id + "-req", disabled: !may || !c.checked, "data-spl-req": p });
+        rq.checked = !!(e && Array.isArray(e.req) && e.req.includes(p));
+        reqs.set(p, rq);
+        c.addEventListener("change", () => { rq.disabled = !may || !c.checked; if (!c.checked) rq.checked = false; });
+      }
+      const why = man.reasons && man.reasons[p];
+      list.append(mkEl("div", { class: "pl-perm spl-adm-perm" }, c, mkEl("span", { class: "pl-perm-text" },
+        mkEl("label", { class: "pl-perm-label", for: c.id, text: d.label }, mkEl("span", { class: "us-pill", text: opt ? "optional" : "required" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
+        why && mkEl("span", { class: "us-desc plm-why", text: "Why: " + why }),
+        mkEl("span", { class: "us-desc", text: splDescOf(p) }),
+        rq && mkEl("label", { class: "spl-req", for: rq.id }, rq, mkEl("span", { text: "Required for this server (members can't deny it for themselves)" })))));
     }
-    if (!man.permissions.length) list.append(mkEl("p", { class: "muted", text: "It asks for no permissions." }));
+    if (!plDeclared(man).length) list.append(mkEl("p", { class: "muted", text: "It asks for no permissions." }));
     const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": fid, hidden: !may });
     save.onclick = () => withFeedback(save, async () => {
-      const perms = man.permissions.filter((p) => checks.get(p).checked), want = onBox.checked;
-      const cur0 = s.g.plugins.get(id);
-      if ((!cur0 && !want) || (cur0 && cur0.on === want && (!want || (cur0.perms.length === perms.length && perms.every((p) => cur0.perms.includes(p)))))) return "No change";
-      await sendGov(s, { k: "server-plugin", id, on: want, perms });
+      const perms = plDeclared(man).filter((p) => checks.get(p).checked), want = onBox.checked;
+      const req = [...reqs].filter(([p, x]) => x.checked && perms.includes(p)).map(([p]) => p);
+      const cur0 = s.g.plugins.get(id), same = (a, b) => a.length === b.length && a.every((p) => b.includes(p));
+      if ((!cur0 && !want) || (cur0 && cur0.on === want && (!want || (same(cur0.perms, perms) && same(cur0.req || [], req))))) return "No change";
+      await sendGov(s, { k: "server-plugin", id, on: want, perms, req });
       splMarkSeen(s);
       if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // decided here: no "allow?" notice later
       setTimeout(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); }, 50);
@@ -22497,7 +23070,7 @@ function srvPlugins(s, el) {
   // on in this server, but this Hive doesn't have it (a newer Hive turned it on)
   for (const e of splList(s).filter((x) => !ids.includes(x.id))) {
     const off = mkEl("button", { type: "button", text: "Turn off", "data-fb": "spl-off-" + e.id, hidden: !may });
-    off.onclick = () => withFeedback(off, async () => { await sendGov(s, { k: "server-plugin", id: e.id, on: false, perms: [] }); setTimeout(() => renderServerSettings(), 50); return "Turned off"; }, { busy: "Saving…", fail: "Not saved" });
+    off.onclick = () => withFeedback(off, async () => { await sendGov(s, { k: "server-plugin", id: e.id, on: false, perms: [], req: [] }); setTimeout(() => renderServerSettings(), 50); return "Turned off"; }, { busy: "Saving…", fail: "Not saved" });
     el.append(srvCard(e.id, mkEl("p", { class: "muted", text: "On for this server, but this version of Hive doesn't have this plugin, so it doesn't run here." }), may && mkEl("div", { class: "row end" }, off)));
   }
   if (iCan(s, P.VIEW_AUDIT_LOG)) {
@@ -22520,7 +23093,8 @@ function splMemberCard(s, e, redraw) {
   else if (PL.stopped.get(key)) pills.push(mkEl("span", { class: "us-pill bad", text: "Stopped: " + PL.stopped.get(key) }));
   else if (PL.run.has(key)) pills.push(mkEl("span", { class: "us-pill ok", text: "Running" }));
   else if (S.current !== s.id || S.home) pills.push(mkEl("span", { class: "us-pill", text: "Runs while this server is open" }));
-  const perms = (man ? man.permissions : Object.keys(PLUGIN_PERMS)).filter((p) => e.perms.includes(p) && PLUGIN_PERMS[p]);
+  const perms = (man ? plDeclared(man) : Object.keys(PLUGIN_PERMS)).filter((p) => e.perms.includes(p) && PLUGIN_PERMS[p]);
+  const cfg = man ? splCfg(s, id, man, { all: true }) : [], badge = (p) => { const x = cfg.find((y) => y.p === p); return x ? mkEl("span", { class: "us-pill" + (x.req ? " warn" : ""), text: x.srvReq ? "required here" : x.req ? "required" : `optional · ${(PL_STATES[x.st] || x.st).toLowerCase()}` }) : null; }; // (permissions)
   const ok = Array.isArray(mine.ok) ? mine.ok : [];
   const list = mkEl("div", { class: "pl-perm-list" });
   for (const p of perms) {
@@ -22530,9 +23104,9 @@ function splMemberCard(s, e, redraw) {
       c.checked = ok.includes(p);
       c.onchange = () => { const set = new Set(splMine(s.id, id, true).ok || []); if (c.checked) set.add(p); else set.delete(p); splSetMine(s.id, id, { ok: [...set] }); redraw(); };
       list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
-        mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill bad", text: "careful" })),
+        mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill bad", text: "careful" }), badge(p)),
         mkEl("span", { class: "us-desc", text: splDescOf(p) + " The server allows it, but it only gets this when you tick it." }))));
-    } else list.append(mkEl("div", { class: "pl-perm spl-perm" }, mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: d.label }), mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
+    } else list.append(mkEl("div", { class: "pl-perm spl-perm" }, mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: d.label }, badge(p)), mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
   }
   if (!perms.length) list.append(usP("The server lets it do nothing."));
   const neu = known ? splNewPerms(s, id) : []; // (a newer version's permission the server hasn't given yet)
@@ -22542,7 +23116,10 @@ function splMemberCard(s, e, redraw) {
     usP(`Turned on for ${s.name} by ${e.by ? nameOf(s, e.by) : "someone"}${e.since ? " · " + fmtDate(e.since) : ""} · comes with Hive, nothing to install`),
     perms.length > 0 && usP("What it may do here:"), list,
     neu.length > 0 && mkEl("p", { class: "pl-warn", text: `Version ${man.version} can also ${neu.map((p) => plPermText(id, p)).join(", ")}, but this server doesn't allow that yet. ${iCan(s, P.MANAGE_PLUGINS) ? "You can allow it in Server settings → Plugins." : "An admin can allow it in Server settings → Plugins."}` }),
-    b && b.hash && mkEl("p", { class: "us-desc pl-fp-line", title: b.hash, text: "Fingerprint " + plFp(b.hash) + "…" }));
+    b && b.hash && mkEl("p", { class: "us-desc pl-fp-line", title: b.hash, text: "Fingerprint " + plFp(b.hash) + "…" }),
+    known && man && mkEl("div", { class: "us-btns" }, // (permissions) the manager on this one; a plugin I stopped can start again
+      mkEl("button", { type: "button", text: "Permissions", "aria-label": `Permissions of ${man.name} in ${s.name}`, onclick: () => plPermManager({ key }) }),
+      PL.stopped.get(key) && mkEl("button", { type: "button", text: "Start again", onclick: () => { PL.stopped.delete(key); splSync(); redraw(); } })));
 }
 // Server menu → Plugins in this server
 function splDialog(s) {
@@ -22627,7 +23204,7 @@ function plGallery({ s = null, list = null } = {}) {
     const all = Object.values(entries);
     const shown = all.filter((e) => {
       if (PLG.scope !== "all" && !e.scopes.includes(PLG.scope)) return false;
-      if (PLG.free && e.permissions.length) return false;
+      if (PLG.free && (e.permissions.length || (e.optional || []).length)) return false;
       if (PLG.inst && !plgRec(e.id) && !(srv && splEntry(srv, e.id))) return false;
       const hay = [e.id, e.name, e.description, e.author, ...e.tags, ...e.commands.map((c) => "/" + c.name)].join(" ").toLowerCase();
       return words.every((w) => hay.includes(w));
@@ -22670,13 +23247,14 @@ function plgCard(e, srv, redraw, closeGallery) {
   const homepage = e.homepage ? mkEl("a", { href: e.homepage, target: "_blank", rel: "noopener noreferrer nofollow", referrerpolicy: "no-referrer", class: "pl-g-link", text: (() => { try { return new URL(e.homepage).host; } catch { return "Homepage"; } })() }) : null;
   // what it may do: plain words with the risk marked (in words too, not only a colour)
   const perms = mkEl("ul", { class: "pl-g-perms" });
-  for (const p of e.permissions) {
-    const d = PLUGIN_PERMS[p], r = PL_RISK[d.risk] || PL_RISK[1];
-    perms.append(mkEl("li", {}, mkEl("details", {},
-      mkEl("summary", { title: "Show what this means" }, mkEl("span", { class: "pl-g-plabel", text: d.label }), mkEl("span", { class: "pl-risk " + r.cls, ico: r.ico, text: r.text })),
+  for (const p of [...e.permissions, ...(e.optional || [])]) { // (permissions: required, then optional, with its reason)
+    const d = PLUGIN_PERMS[p], r = PL_RISK[d.risk] || PL_RISK[1], opt = (e.optional || []).includes(p), why = e.reasons && e.reasons[p];
+    perms.append(mkEl("li", { "data-plg-perm": p }, mkEl("details", {},
+      mkEl("summary", { title: "Show what this means" }, mkEl("span", { class: "pl-g-plabel", text: d.label }), opt && mkEl("span", { class: "us-pill", text: "optional" }), mkEl("span", { class: "pl-risk " + r.cls, ico: r.ico, text: r.text })),
+      why && mkEl("p", { class: "us-desc plm-why", text: "Why: " + why }),
       mkEl("p", { class: "us-desc", text: forUser ? d.desc : splDescOf(p) }))));
   }
-  if (!e.permissions.length) perms.append(mkEl("li", { class: "pl-g-none" }, mkEl("span", { class: "pl-g-plabel", text: "Asks for no permissions" }), mkEl("span", { class: "pl-risk r0", ico: "check", text: "harmless" })));
+  if (!e.permissions.length && !(e.optional || []).length) perms.append(mkEl("li", { class: "pl-g-none" }, mkEl("span", { class: "pl-g-plabel", text: "Asks for no permissions" }), mkEl("span", { class: "pl-risk r0", ico: "check", text: "harmless" })));
   // what's new: this version's line, then the earlier ones
   const vers = Object.keys(e.changelog || {}).sort((a, b) => plVerCmp(b, a));
   const latest = (e.changelog && hasOwn(e.changelog, e.version) && e.changelog[e.version]) || (!vers.length && e.changes) || "";
@@ -22788,7 +23366,7 @@ async function splTurnOffFlow(s, id) {
   const e = splEntry(s, id);
   if (!e) return;
   if (!(await confirmBox({ title: `Turn ${plName(id)} off for everyone in ${s.name}?`, text: "It stops for every member at once. You can turn it on again later.", ok: "Turn off" }))) return;
-  await sendGov(s, { k: "server-plugin", id, on: false, perms: e.perms });
+  await sendGov(s, { k: "server-plugin", id, on: false, perms: e.perms, req: e.req || [] });
   if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
 }
 // the admin's review: a tick per permission, as each reads for a server plugin. Resolves to the permissions or null.
@@ -22797,18 +23375,20 @@ function splReview(s, b) {
   return new Promise((resolve) => {
     const dlg = mkEl("dialog", { class: "pl-dlg spl-review", "aria-label": `Turn on ${man.name} for ${s.name}` });
     const checks = new Map(), list = mkEl("div", { class: "pl-perm-list" });
-    for (const p of man.permissions) {
+    for (const p of plDeclared(man).filter((x) => !PL_USER_ONLY.has(x))) { // (permissions: optional ones too; never the user-only ones: the AI key, ui:overlay, activity:read)
       const d = PLUGIN_PERMS[p], c = mkEl("input", { type: "checkbox", id: "splr-" + p.replace(/[^a-z]/g, "-") });
       c.checked = d.risk < 2;
       checks.set(p, c);
+      const why = man.reasons && man.reasons[p];
       list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
-        mkEl("span", { class: "pl-perm-label", text: d.label }, d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
+        mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill", text: plIsOpt(man, p) ? "optional" : "required" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
+        why && mkEl("span", { class: "us-desc plm-why", text: "Why: " + why }),
         mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
     }
-    if (!man.permissions.length) list.append(usP("It asks for no permissions."));
+    if (!checks.size) list.append(usP("It asks for no permissions."));
     const done = (v) => { if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
     const cancel = mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => done(null) });
-    const ok = mkEl("button", { type: "button", class: "primary", text: "Turn on for everyone", onclick: () => done(man.permissions.filter((p) => checks.get(p).checked)) });
+    const ok = mkEl("button", { type: "button", class: "primary", text: "Turn on for everyone", onclick: () => done([...checks].filter(([, c]) => c.checked).map(([p]) => p)) });
     dlg.oncancel = (ev) => { ev.preventDefault(); done(null); };
     dlg.append(mkEl("h3", { text: `Turn on "${man.name}" for ${s.name}?` }),
       mkEl("div", { class: "pl-dlg-meta" }, mkEl("b", { text: man.name }), ` ${man.version}`, man.author ? ` · by ${man.author}` : ""),
@@ -22856,7 +23436,7 @@ if (DEMO) window.hivePlugins = { PL, PLUGIN_RPC, pluginMsgItems, plComposerMenu,
     const man = plManifest(manifest), hash = await plHash(man, code);
     plStop(man.id); PL.stopped.delete(man.id);
     plReg().dev = true;
-    plReg().list[man.id] = { id: man.id, src: "file", file: "test", manifest: man, code, hash, granted, seen: man.permissions.slice(), on: true, sendOk: !!extra.sendOk, salt: plSalt(), at: Date.now() };
+    plReg().list[man.id] = { id: man.id, src: "file", file: "test", manifest: man, code, hash, granted, states: extra.states || {}, seen: plDeclared(man), on: true, sendOk: !!extra.sendOk, salt: plSalt(), at: Date.now() };
     plSave(); plStart(man.id);
     return PL.run.get(man.id);
   },
@@ -22870,6 +23450,7 @@ if (DEMO) window.hivePlugins = { PL, PLUGIN_RPC, pluginMsgItems, plComposerMenu,
   plSlash, plRunCommand, slashAll, slashCommand, slashParse, // (plugin commands)
   plVisible, plBannersDraw, // (ui:banner, ai:generate: plugins/tests/run.js "runAi")
   OV, plOvPlace, plOvBox, plOvStep, plOvSetOff, plOvMenu, plActDraft, plActSent, plActErr, plActTyping, // (ui:overlay, activity:read: "runOverlay")
+  plCfg, splCfg, plQuery, plSetPerm, plTargetOf, plTargets, plRecState, plUseLog, plLastUse, plPermManager, plPrivacyDraw, plActive, plCloseSurface, splSavePrefs, // (permissions: "runPerms")
 };
 // ---------- file previews ----------
 // Attachments other than pictures, voice messages and typed videos get a preview under the message, decrypted in
@@ -24178,7 +24759,7 @@ const RESET_WIPE = {
     // and inside hive-prefs / hive-profile: see resetWipe
   },
   setup: { keys: [SETUP_DONE, SETUP_STEP] }, // the setup wizard runs again
-  plugins: { keys: ["hive-plugins", "hive-plugin-srv", "hive-plugin-registry", "hive-plugin-source"], prefixes: ["hive-plugin-data-", "hive-plugin-sdata-", "hive-plugin-code-"] }, // installed plugins (code from outside Hive too) and their data; my choices about server plugins, and their data per server (plugins)
+  plugins: { keys: ["hive-plugins", "hive-plugin-srv", "hive-plugin-registry", "hive-plugin-source", "hive-plugin-use"], prefixes: ["hive-plugin-data-", "hive-plugin-sdata-", "hive-plugin-code-"] }, // installed plugins (code from outside Hive too) and their data; my choices about server plugins, and their data per server (plugins)
 };
 // the groups a reset of this scope wipes. Only "all" exists so far (reset-everything.sql); a scope this
 // version doesn't know counts as "all". Partial resets would branch here, for example
