@@ -104,7 +104,7 @@ export function normalizeConfig(raw) {
   const cfg = { ...DEFAULTS, rate: { ...RATE_DEFAULTS } };
   cfg.enabled = r.enabled !== false;
   cfg.presence = r.presence !== false; // (bot presence) "presence": false: never shows as online
-  const num =(v, def, min, max, what) => {
+  const num = (v, def, min, max, what) => {
     if (v == null) return def;
     const n = Number(v);
     if (!Number.isFinite(n) || n < min || n > max) { errors.push(`${what} must be a number from ${min} to ${max}`); return def; }
