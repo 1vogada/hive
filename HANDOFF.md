@@ -1395,6 +1395,29 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Used on 16 Nov in Imkershop Test: 85 messages, 19 reactions in all user-only channels.
 - Report: [docs/reports/2026-11-16-demousers.md](docs/reports/2026-11-16-demousers.md)
 
+### 16 Nov, home PC: message box feature drawer (merged from `cbdrawer`, built on the work PC)
+
+- A ^ button in the message box (right of the text, left of 🎤 GIF 😊) opens a small drawer of the rarer buttons
+  (poll, checklist, ⏱, ⏰, 👁 preview, 🧩 and plugins' pinned buttons). Drag icons between bar and drawer, or
+  right-click / Shift+F10 an icon → Move…; Ctrl+Shift+arrows. Layout in `prefs.chat.cbLay` (synced, "" = default).
+- Settings → Chat box → Message box → "Buttons: the bar and the drawer": tiles for both rows, Reset to default.
+  Tiles are `touch-action: pan-y` (home PC fix): a swipe on them scrolls, a 350 ms hold picks one up.
+- Replaces the old "⋯ More" overflow (`CB_OVF` is gone; `cbFit` now spills to the drawer's top row on narrow boxes).
+- Not tested: a real finger on a phone (only synthetic touch events), screen readers.
+- Report: [docs/reports/2026-11-16-cbdrawer.md](docs/reports/2026-11-16-cbdrawer.md)
+
+### 16 Nov, home PC: grouped context menus (merged from `ctxgroups`)
+
+- Settings → Appearance → Menus → "Group long menus" (also right-click ⚙ → Appearance…). Off by default (old
+  prefs: off). On: right-click menus with 6+ entries in 2+ groups become collapsible sections (Actions,
+  Notifications, Organise, Edit & settings, Copy & share, Plugins, Danger zone last and closed). Open sections are
+  remembered per menu kind and synced (`prefs.menus = {grouped, open}`, `normMenus`); "Reset open sections".
+- All in `openMenu` (5th argument = kind: channel, category, message, member, server, dm, friend, plugin);
+  an item's group comes from its `group`, its danger flag, then `MENU_RULES` label patterns. Menus without a kind,
+  short ones and ones with their own headings stay flat. Off = the same flat menus as before.
+- Not tested: a real screen reader, a real phone, two signed-in devices syncing.
+- Report: [docs/reports/2026-11-16-ctxgroups.md](docs/reports/2026-11-16-ctxgroups.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

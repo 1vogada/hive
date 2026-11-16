@@ -3,7 +3,7 @@ date: 2026-11-16
 branch: ctxgroups
 base: a06beaf
 commit: 25beffb
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-16 into main (4606fc4)
 task: "Grouped context menus"
 status: done
 pc: home PC
