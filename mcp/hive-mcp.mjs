@@ -1635,6 +1635,8 @@ async function gateRow(srv, row, p, chId = null) {
   const ver = await verifyRow(srv, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
   const a = authAt(srv, Number(row.id)), kind = p.k || "msg";
+  // a vote in an anonymous poll (an: 1): signed by a one-off key that is nobody's identity, so only the signature counts
+  if (kind === "vote" && p.an === 1) return ver.ok ? { ok: true, sec: !!a.secured, anon: true, mm: false, lm: false } : null;
   if (!a.secured) return { ok: ver.ok, sec: false, mm: false, lm: false };
   if (!ver.ok) return null;
   if (a.bans && a.bans.has(ver.uid)) return null;
@@ -1669,6 +1671,57 @@ export function cleanDice(x) {
   const total = x.rolls.reduce((a, b) => a + b, 0) + mod;
   return x.total === total ? { spec: x.spec, sides, rolls: x.rolls.slice(), mod, total } : null;
 }
+// polls (app.js "5. polls"): {q, a: [2-10 answers], multi, end: ms|null, anon?: true}; votes {k:"vote", ref, answers,
+// an?: 1}. Per sender the latest vote (highest row id) from before the end counts, [] takes it back. An anonymous
+// poll's votes are signed with a one-off key per voter and poll and carry no name: nobody, this tool included, can
+// tell who cast them, so an anonymous poll counts only those (an: 1) and a normal poll only the others.
+const POLL_MAX = 10, POLL_GRACE = 5000;
+export function cleanPoll(p) {
+  if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
+  const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));
+  if (a.length < 2 || a.some((x) => !x)) return null;
+  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null, ...(p.anon === true ? { anon: true } : {}) };
+}
+// one vote event into votes (Map ref -> Map sender -> [{a, id, at, n, an}])
+function addVote(votes, ev) {
+  const p = ev.p, ref = String(p.ref || ""), sender = String(p.s || "");
+  if (!/^\d{1,18}$/.test(ref) || !sender) return;
+  const an = !!(ev.gate && ev.gate.anon);
+  const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [];
+  let per = votes.get(ref);
+  if (!per) votes.set(ref, (per = new Map()));
+  const list = per.get(sender) || [];
+  list.push({ a: answers, id: Number(ev.id), at: ev.at, n: an ? "" : clean(p.n, 30) || "someone", an });
+  list.sort((x, y) => x.id - y.id);
+  per.set(sender, list.slice(-50));
+}
+// the results: {total, counts, voters (names; empty lists in an anonymous poll), mine (answer indexes)}
+export function pollTally(poll, per, me) {
+  const counts = poll.a.map(() => 0), voters = poll.a.map(() => []), anon = !!poll.anon;
+  let total = 0, mine = [];
+  if (per) for (const [sender, list] of per) {
+    let v = null;
+    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && (!poll.end || Date.parse(list[i].at) <= poll.end + POLL_GRACE)) v = list[i];
+    if (!v) continue;
+    let a = v.a.filter((i) => i < poll.a.length);
+    if (!poll.multi) a = a.slice(0, 1);
+    if (!a.length) continue;
+    total++;
+    for (const i of a) { counts[i]++; if (!anon) voters[i].push(v.n); }
+    if (!anon && sender === me) mine = a;
+  }
+  return { total, counts, voters, mine };
+}
+// hive_read's poll field
+function pollOut(poll, r) {
+  const ended = !!poll.end && Date.now() >= poll.end;
+  return {
+    question: poll.q, ...(poll.anon ? { anonymous: true, note: "Anonymous poll: each vote is signed with a one-off key, so who voted is not known (to this tool either); only the counts." } : {}),
+    multiple_answers: poll.multi, ...(poll.end ? { ends_at: new Date(poll.end).toISOString() } : {}), ended, total_votes: r.total,
+    answers: poll.a.map((text, i) => ({ text, votes: r.counts[i], percent: r.total ? Math.round((r.counts[i] * 100) / r.total) : 0,
+      ...(poll.anon ? {} : { by: r.voters[i] }), ...(r.mine.includes(i) ? { mine: true } : {}) })),
+  };
+}
 // a role picker message's rp field: {g: group id | "*" (every group)}, else null
 const cleanRp = (x) => (x && typeof x === "object" && typeof x.g === "string" && (x.g === "*" || x.g === "welcome" || RP_GID.test(x.g)) ? { g: x.g } : null);
 // the picker as it is now (the app draws the card from the current groups too): [{group, pick_one, roles: [{name, mine?}]}]
@@ -1689,6 +1742,8 @@ function toMsg(srv, ch, ev) {
     pre: !!(ev.pt && ch.encAt) }; // sent while the channel was open (before it was encrypted): plain text in the database
   const dice = cleanDice(p.dice);
   if (dice) m.dice = dice; // a /roll result
+  const poll = cleanPoll(p.poll);
+  if (poll) m.poll = poll;
   const rp = cleanRp(p.rp); // a role picker message (app.js "role picker (UI)"): only from someone with Manage roles at that row
   if (rp && gate.ok && gate.sec && (permsIn(authAt(srv, Number(ev.id)), String(p.s || ""), null, Date.parse(ev.at) || Date.now()) & P.MANAGE_ROLES)) m.rp = rp;
   m.exp0 = m.exp; // before "seen" shortened it
@@ -1814,7 +1869,7 @@ function archiveWhy(srv, ch, m) {
 
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
-  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), iss = { st: new Map(), arch: new Map() };
+  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), iss = { st: new Map(), arch: new Map() }, votes = new Map();
   const cut = ch.clearTo || 0, cleared = (x) => /^\d{1,18}$/.test(String(x ?? "")) && Number(x) <= cut;
   for (const ev of events) {
     const p = ev.p;
@@ -1847,6 +1902,8 @@ export function buildChannel(srv, ch, events) {
       byId.set(m.id, m);
       const fx = pendingFx.get(m.id);
       if (fx) { pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
+    } else if (ev.kind === "vote") {
+      addVote(votes, ev); // poll votes, counted below
     } else if (ev.kind === "issue" || ev.kind === "issue-archive") {
       issueEvent(srv, ch, ev, iss); // issue mode: kept, judged against its message below
     } else if (ev.kind === "pin") {
@@ -1875,6 +1932,7 @@ export function buildChannel(srv, ch, events) {
     if (due && (!m.exp || due < m.exp)) m.exp = due;
     if (expired(m.exp)) { msgs.splice(i, 1); byId.delete(m.id); }
   }
+  for (const m of msgs) if (m.poll) m.pollRes = pollTally(m.poll, votes.get(m.id), srv.me);
   const on = issueOn(srv, ch); // issue mode: {status, archived} on every message (m.iss also when it is off: hive_issues)
   for (const m of msgs) { m.iss = issueState(m, iss); if (on) m.issue = { status: m.iss.status, archived: m.iss.archived }; }
   return { msgs, byId, pins };
@@ -1914,6 +1972,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
   if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text is its plain-text version)
+  if (m.poll && m.pollRes) o.poll = pollOut(m.poll, m.pollRes); // a poll: answers with counts (and who, unless it's anonymous)
   if (m.rp) { // a role picker message: the groups as they are now, as text too (in the app: a card with a button per role)
     o.role_picker = rpView(srv, m.rp);
     o.text = "[role picker] " + (o.role_picker.length ? o.role_picker.map((x) => `${x.group}${x.pick_one ? " (pick one)" : ""}: ${x.roles.map((r) => r.name + (r.mine ? " (yours)" : "")).join(", ")}`).join("; ") : "no roles to pick any more") + ". Members pick in the app (server menu → Pick your roles…).";
@@ -2417,7 +2476,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A poll has poll: {question, multiple_answers, ends_at?, ended, total_votes, answers: [{text, votes, percent, by (voters' names), mine?}]}; an anonymous poll has anonymous: true and no names at all (nobody can tell who voted, this tool included). Voting isn't possible from here. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {

@@ -1127,6 +1127,9 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; }
 .poll-num { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .poll-foot { font-size: 12px; color: var(--muted); }
 .poll-foot .link-btn { font-size: 12px; }
+.poll-anon { font-size: 11.5px; color: var(--muted); line-height: 1.35; padding-top: 6px; border-top: 1px dashed var(--line); }
+.poll.anon .poll-tag { color: var(--accent); }
+.poll-dlg .check small { font-size: 12px; line-height: 1.35; }
 .poll-dlg .poll-answer { display: flex; gap: 4px; align-items: center; }
 .poll-dlg .poll-answer input { margin-bottom: 6px !important; }
 .poll-dlg .poll-answer .icon-btn { margin-bottom: 6px; }

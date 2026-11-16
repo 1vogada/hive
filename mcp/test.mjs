@@ -75,7 +75,7 @@ function loadAppFunctions() {
     between("const kidOf = ", "async function ckKey("),
     between("// ---------- dice ----------", "const DICE = {"), // /roll: diceParse, diceRoll, diceText, cleanDice
     "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA, presenceSigOk,"
-      + " sha256hex, hkdfHex, aesKey, skidOf, kidOf, writeToken, layerOf, makeWraps, unwrapFrom, inviteKeys, lobbyKeys, inviteFrom, diceParse, diceRoll, diceText, cleanDice };",
+      + " sha256hex, hkdfHex, aesKey, skidOf, kidOf, writeToken, layerOf, makeWraps, unwrapFrom, inviteKeys, lobbyKeys, inviteFrom, diceParse, diceRoll, diceText, cleanDice, anonVoteKey };",
   ].join("\n");
   return new Function(body)();
 }
@@ -993,6 +993,38 @@ try {
   check("hive_read: a role picker from someone without Manage roles stays plain text", rpf && !rpf.role_picker && rpf.text === "FAKE picker", rpf);
   await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(rpMsg.id) }));
   await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(rpFake.id) }, mallory));
+  // polls: a normal one (names per answer) and an anonymous one (votes signed with app.js's one-off key per voter and
+  // poll, anonVoteKey): counts only, no names or ids anywhere in its poll field; a named vote in the anonymous poll,
+  // an anonymous one in the normal poll, a tampered and an unsigned anonymous vote are ignored; a changed vote counts once
+  const pollN = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "📊 Lunch?", poll: { q: "Lunch?", a: ["Pizza", "Soup"], multi: false, end: null } }));
+  const pollA = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "📊 Secret?", poll: { q: "Secret?", a: ["Yes", "No"], multi: false, end: null, anon: true } }));
+  const ivoId = { uid: app.ID.uid, priv: app.ID.priv };
+  const kIvo = await app.anonVoteKey(O.id, String(pollA.id), ivoId), kMal = await app.anonVoteKey(O.id, String(pollA.id), mallory);
+  const kIvo2 = await app.anonVoteKey(O.id, String(pollN.id), ivoId);
+  check("anonVoteKey: one key per person and poll, not the identity, unlinkable across polls", kIvo.uid !== app.ID.uid && kIvo.uid !== kMal.uid && kIvo2.uid !== kIvo.uid
+    && (await app.anonVoteKey(O.id, String(pollA.id), { uid: "other cache key", priv: app.ID.priv })).uid === kIvo.uid);
+  const anonSays = (k, body) => app.signEvent(ivoS, lobby, body, k);
+  const av = (ref, answers) => ({ k: "vote", ref: String(ref), answers, an: 1 });
+  const ivoAnon = await anonSays(kIvo, av(pollA.id, [0]));
+  check("an anonymous vote checks out with app.js's verifyEvent and carries no name", (await app.verifyEvent(verState(O.id), { id: 1, room: lobby, created_at: new Date(Date.now() + app.CLOCK.off).toISOString() }, ivoAnon)).ok === true
+    && !("n" in ivoAnon) && !("lme" in ivoAnon) && ivoAnon.s === kIvo.uid && !JSON.stringify(ivoAnon).includes(app.ID.uid));
+  await seal(lobby, await ivoSays(lobby, { k: "vote", ref: String(pollN.id), answers: [0] }));
+  await seal(lobby, await ivoSays(lobby, { k: "vote", ref: String(pollN.id), answers: [1] }, mallory));
+  await seal(lobby, await anonSays(kMal, av(pollN.id, [0]))); // anonymous vote in a normal poll: ignored
+  await seal(lobby, ivoAnon);
+  await seal(lobby, await anonSays(kMal, av(pollA.id, [1])));
+  await seal(lobby, await anonSays(kMal, av(pollA.id, [0]))); // Mallory changes her vote
+  await seal(lobby, await ivoSays(lobby, { k: "vote", ref: String(pollA.id), answers: [1] })); // named vote (an old app): not counted here
+  await seal(lobby, { ...(await anonSays(kIvo, av(pollA.id, [0]))), answers: [1] }); // tampered
+  await seal(lobby, { k: "vote", ref: String(pollA.id), answers: [1], an: 1, s: "unsignedVoter01xxxxxxx" }); // unsigned
+  await new Promise((ok) => setTimeout(ok, 2100));
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 10 });
+  const pn = r.data?.messages?.find((m) => m.id === String(pollN.id))?.poll, pa = r.data?.messages?.find((m) => m.id === String(pollA.id))?.poll;
+  check("hive_read: a normal poll with counts and voters' names", pn && !pn.anonymous && pn.total_votes === 2 && pn.answers.map((x) => `${x.text}:${x.votes}:${x.percent}:${x.by.join("+")}`).join() === "Pizza:1:50:Ivo,Soup:1:50:Mallory", pn);
+  check("hive_read: an anonymous poll counts only valid anonymous votes, latest per key", pa?.anonymous === true && pa.total_votes === 2 && pa.answers.map((x) => x.votes).join() === "2,0" && pa.answers[0].percent === 100, pa);
+  const paJson = JSON.stringify(pa || {});
+  check("hive_read: no names or ids in an anonymous poll", pa && pa.answers.every((x) => !("by" in x) && !("mine" in x)) && !/Ivo|Mallory/.test(paJson)
+    && ![app.ID.uid, mallory.uid, kIvo.uid, kMal.uid].some((u) => paJson.includes(u)), paJson);
   await mcp.call("hive_delete", { server: "Owned Hive", channel: "lobby", message_id: longId });
   const plainLong = '"quoted" \\path\\\n'.repeat(700).slice(0, 9500);
   r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: plainLong });
