@@ -23274,7 +23274,15 @@ function plGallery({ s = null, list = null } = {}) {
   q.focus();
   draw();
   if (list) { entries = list; draw(); }
-  else plRegistryReady().catch(() => PL.regx).then((x) => { entries = x.list; err = x.list ? "" : x.err || "no list"; draw(); });
+  else {
+    // the store shows the stored list at once, and fetches the current one whenever that's over a minute old (the
+    // 6-hour automatic check is for updates; the store must show new plugins as soon as they're published)
+    const use = (x) => { entries = x.list || entries; err = entries ? "" : x.err || "no list"; draw(); };
+    plRegistryReady().catch(() => PL.regx).then((x) => {
+      use(x);
+      if (x.list && Date.now() - (x.at || 0) > 60e3) plRefreshRegistry().catch(() => PL.regx).then(use);
+    });
+  }
   return dlg;
 }
 // one plugin's card
