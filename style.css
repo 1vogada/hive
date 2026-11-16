@@ -2289,7 +2289,14 @@ dialog .bot-search { width: 100%; margin: 0; }
 .srv-content .bot-card input.bot-num, .srv-content .bot-card input.bot-word { margin: 0; padding: 6px 8px; }
 .bot-card { gap: 12px; }
 .bot-card.bot-nomatch { display: none; }
-.bot-head { display: flex; align-items: center; gap: 10px; }
+.bot-head { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.bot-head .bot-who { flex: 1; min-width: 0; }
+.bot-fold { flex: none; }
+.bot-fold .caret { display: inline-block; font-size: 16px; line-height: 1; transition: transform 0.15s ease; }
+.bot-folded .bot-fold .caret { transform: rotate(-90deg); }
+.bot-folded .bot-preview { cursor: pointer; }
+.bot-body[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .bot-fold .caret { transition: none; } }
 .bot-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .bot-name { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .bot-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }

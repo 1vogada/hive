@@ -7630,7 +7630,26 @@ function botFilter(el) {
   const q = BD.q.trim().toLowerCase();
   for (const row of el.querySelectorAll(".bot-row")) row.hidden = !!q && !row.dataset.q.includes(q);
   for (const sec of el.querySelectorAll(".bot-sec")) sec.hidden = !!q && ![...sec.querySelectorAll(".bot-row")].some((r) => !r.hidden);
-  for (const card of el.querySelectorAll(".bot-card")) { const none = !!q && ![...card.querySelectorAll(".bot-row")].some((r) => !r.hidden); card.classList.toggle("bot-nomatch", none); }
+  for (const card of el.querySelectorAll(".bot-card")) {
+    const none = !!q && ![...card.querySelectorAll(".bot-row")].some((r) => !r.hidden);
+    card.classList.toggle("bot-nomatch", none);
+    if (card.botFold) card.botFold(!!q && !none); // a filter opens the cards that match, without remembering it
+  }
+}
+// folded bot cards: "server id|uid" of the ones opened by hand in this browser (hive-bot-open) and of the ones
+// folded by hand (hive-bot-shut); a card nobody touched is open when it's the only bot, else folded
+const BOT_OPEN = "hive-bot-open", BOT_SHUT = "hive-bot-shut";
+function botOpenOf(key, only) {
+  if (store.json(BOT_OPEN, []).includes(key)) return true;
+  if (store.json(BOT_SHUT, []).includes(key)) return false;
+  return only;
+}
+function botOpenSet(key, open) {
+  for (const [k, want] of [[BOT_OPEN, open], [BOT_SHUT, !open]]) {
+    const l = store.json(k, []).filter((x) => x !== key);
+    if (want) l.push(key);
+    store.set(k, JSON.stringify(l.slice(-200)));
+  }
 }
 function botCard(s, r, bots) {
   const g = s.g, uid = r.uid, key = s.id + "|" + uid, saved = botCfgOf(s, uid);
@@ -7693,7 +7712,8 @@ function botCard(s, r, bots) {
       mkEl("div", { class: "bot-name" }, mkEl("b", { text: name }), mkEl("span", { class: "tag bot-tag", text: "BOT" }), mkEl("span", { class: "muted small bot-uid", text: uidTag(uid), title: "Its id in this server: " + uid }), pill,
         twin && mkEl("span", { class: "us-pill warn", text: "same name as another bot", title: "Two bots with this name: tell them apart by the #id" })),
       status),
-    mkEl("label", { class: "spl-on bot-master", for: master.id }, master, mkEl("span", { text: "Active" })));
+    mkEl("label", { class: "spl-on bot-master", for: master.id }, master, mkEl("span", { text: "Active" })),
+    mkEl("button", { type: "button", class: "icon-btn bot-fold", id: fid + "-fold", "aria-controls": fid + "-body" }, mkEl("span", { class: "caret", "aria-hidden": "true", text: "▾" })));
 
   // --- abilities, by group
   const groups = [...new Set(BOT_ABL_INFO.map((x) => x.group))];
@@ -7773,14 +7793,32 @@ function botCard(s, r, bots) {
   }, { busy: "Saving…", fail: "Not saved" });
   const log = iCan(s, P.VIEW_AUDIT_LOG) ? g.audit.filter((a) => a.k === "bot-config" && a.target === uid).slice(-10).reverse() : [];
 
-  const card = mkEl("div", { class: "srv-card bot-card" + (d.on ? "" : " bot-paused") }, head, preview,
+  const body = mkEl("div", { class: "bot-body", id: fid + "-body" },
     !may && mkEl("p", { class: "muted small", text: why === "missing Manage server" ? "You need Manage server to change this bot." : why === "member isn't below them" ? "This bot's role is at or above yours: only someone above it can change its settings." : why === "bots can't change bot settings" ? "Bots can't change bot settings." : "You can't change this bot: " + refusalText(why) + "." }),
     sameWord() ? mkEl("p", { class: "pl-warn bot-warn", text: "" }) : null,
     abl, cmds, where,
     log.length > 0 && mkEl("details", { class: "bot-log" }, mkEl("summary", { text: `Changes (${log.length})` }),
       mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))),
     may && mkEl("div", { class: "row end sticky bot-foot" }, dirtyNote, reset, save));
+  const card = mkEl("div", { class: "srv-card bot-card" + (d.on ? "" : " bot-paused") }, head, preview, body);
   const warn = card.querySelector(".bot-warn");
+
+  // --- folding: the ▾ button or a click on the head (not on its switch); unsaved changes keep it open
+  const fold = head.querySelector(".bot-fold");
+  let open = BD.drafts.has(key) || botOpenOf(key, bots.length === 1);
+  const showOpen = (o) => {
+    body.hidden = !o;
+    card.classList.toggle("bot-folded", !o);
+    fold.setAttribute("aria-expanded", o ? "true" : "false");
+    fold.setAttribute("aria-label", (o ? "Fold " : "Open ") + name + "'s settings");
+    fold.title = o ? "Fold" : "Open the settings";
+  };
+  const toggle = () => { open = !open; botOpenSet(key, open); showOpen(open); };
+  fold.onclick = (e) => { e.stopPropagation(); toggle(); };
+  head.onclick = (e) => { if (!e.target.closest("label, input, button, a")) toggle(); };
+  preview.onclick = () => { if (!open) toggle(); };
+  card.botFold = (byFilter) => showOpen(open || byFilter);
+  showOpen(open);
 
   function paint() {
     const dirty = !saved || !botSame(d, saved);
