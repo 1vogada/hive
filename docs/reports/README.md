@@ -1,0 +1,43 @@
+# Agent reports
+
+Reports from Claude agents, newest first; each one is committed with its work.
+
+- 2026-11-09 [scrollbars](2026-11-09-scrollbars.md): thin themed scrollbars everywhere, customizable in custom themes (colour, width, style, auto-hide). done, merged into main.
+- 2026-11-09 [reports-backfill](2026-11-09-reports-backfill.md): reports backfilled for every branch from 6 and 9 Nov, this index, HANDOFF links. done, merged into main.
+- 2026-11-09 [rolepick](2026-11-09-rolepick.md): role picker; members pick harmless roles in groups, Pick your roles, /rolepicker cards. done, merged into main.
+- 2026-11-09 [plgallery](2026-11-09-plgallery.md): Browse plugins gallery with icons, changelog and tags from the registry, checked by hash. done, merged into main.
+- 2026-11-09 [catchup](2026-11-09-catchup.md): Catch up, an AI summary of unread messages with your own key, only where the AI helper is allowed. done, merged into main.
+- 2026-11-09 [sendlater](2026-11-09-sendlater.md): scheduled messages (posted now, shown at their time), /later, Scheduled list, MCP send_at. done, merged into main.
+- 2026-11-09 [issueboard](2026-11-09-issueboard.md): Kanban board view for issue channels, drag or keyboard to change status. done, merged into main.
+- 2026-11-09 [botopts](2026-11-09-botopts.md): Server settings → Bots (abilities, member commands, channels, rate, pause), merged with the other session's bot commands. done, merged into main.
+- 2026-11-09 [uipolish](2026-11-09-uipolish.md): composer ⋯ overflow menu, issue bar strip, Esc closes only the top dialog, narrow header. done, merged into main.
+- 2026-11-09 [main](2026-11-09-main.md): home PC bot work on main: API backend, abuse guard, Jev gate, forget, commands, DeepSeek bot. done, on main (another session).
+- 2026-11-09 [invitesafe](2026-11-09-invitesafe.md): invite links ask before joining and are removed from the address bar. done, merged into main.
+- 2026-11-09 [installbtn](2026-11-09-installbtn.md): install button pinned to the bottom of the server rail, hidden in the installed app. done, merged into main.
+- 2026-11-09 [rollhint](2026-11-09-rollhint.md): /roll explains why it's unavailable; plugins load from the hive-plugins repo (registry + SHA-256), Check for updates / Sync. done, merged into main.
+- 2026-11-09 [encchan](2026-11-09-encchan.md): encrypt an open (Claude) channel in place, optionally deleting the plaintext history; new open channels hidden. done, merged into main (another session).
+- 2026-11-09 [dicecmds](2026-11-09-dicecmds.md): /roll with a dice animation, slash commands for plugins, Tab completions with argument hints. done, merged into main.
+- 2026-11-09 [chanadd](2026-11-09-chanadd.md): Add to / Remove from #channel in one click from the member list and menus. done, merged into main (another session).
+- 2026-11-09 [seenfix](2026-11-09-seenfix.md): seen heads move when the window is visible but unfocused, receipts are resent after a reconnect, acks are faster. done, merged into main.
+- 2026-11-09 [aimodes](2026-11-09-aimodes.md): channel AI modes (user only / AI + users / open) with key separation, BOT tags, AI helper per channel. done, merged into main (another session).
+- 2026-11-09 [invitedlg](2026-11-09-invitedlg.md): one "Create invite" dialog (valid for, max uses, channel) from every invite button. done, merged into main.
+- 2026-11-09 [claudebot](2026-11-09-claudebot.md): locked Claude Code CLI chat bot for Hive and rules for a session acting as the bot. done, merged into main (another session).
+- 2026-11-09 [skintone](2026-11-09-skintone.md): skin tones in their own small pop-up in the emoji picker. done, merged into main.
+- 2026-11-09 [srvplugins](2026-11-09-srvplugins.md): admins turn on plugins that ship with Hive per server, each copy isolated to its own server. done, merged into main.
+- 2026-11-09 [memtabs](2026-11-09-memtabs.md): member list tabs, "In #channel" and "Others". done, merged into main.
+- 2026-11-09 [mcpprot](2026-11-09-mcpprot.md): the MCP server and claude-channel work in protected servers (invite join, every key version, write gate), plus issue tools. done, merged into main.
+- 2026-11-09 [plugins](2026-11-09-plugins.md): sandboxed plugin system (permissions, review, PLUGINS.md), PiP companion, dice/word count. done, merged into main.
+- 2026-11-09 [uiicons](2026-11-09-uiicons.md): Hive's own SVG icons for the UI, with an Emoji look in Settings → Appearance; thread message box no longer squeezed. done, merged into main.
+- 2026-11-09 [issues](2026-11-09-issues.md): issue mode for channels (statuses, filter bar, /done, /issue, /archive done, View archived). done, merged into main.
+- 2026-11-09 [embedsai](2026-11-09-embedsai.md): file previews (text, CSV, audio, video, PDF) and an AI helper with your own key; a broken video link no longer blanks a channel. done, merged into main.
+- 2026-11-06 [chatbox](2026-11-06-chatbox.md): Chat box settings tab, greentext, preview before sending per server. done, merged into main.
+- 2026-11-06 [rxseen](2026-11-06-rxseen.md): delivered/seen from history loads, reactions and replies; acks asked again after reconnects. done, merged into main.
+- 2026-11-06 [purge](2026-11-06-purge.md): moderators clear a whole channel (/clear, menu, settings) with a confirm; real deletes in protected servers. done, merged into main.
+- 2026-11-06 [seenheads](2026-11-06-seenheads.md): seen status as little profile pictures (Messenger style). done, merged into main.
+- 2026-11-06 [dmbubbles](2026-11-06-dmbubbles.md): unread DMs as bubbles on the rail; emoji :name: on hover. done, merged into main.
+- 2026-11-06 [dms](2026-11-06-dms.md): friends, DMs, group DMs, and blocking enforced by the database. done, merged into main.
+- 2026-11-06 [fb2](2026-11-06-fb2.md): save feedback on every button, sticky Save bar, right-click Roles ▸. done, merged into main.
+- 2026-11-06 [seenmode](2026-11-06-seenmode.md): view-once mode, messages disappear after everyone has seen them. done, merged into main.
+- 2026-11-06 [channels](2026-11-06-channels.md): private channels, thread slowmode, forum and media channels, channel options and info panel. done, merged into main.
+- 2026-11-06 [disappear](2026-11-06-disappear.md): disappearing messages (channel timer, per-message timer, database sweep). done, merged into main.
+- 2026-11-06 [reset](2026-11-06-reset.md): Hive reset (wipe the database, tell people, keep their look). done, merged into main.

@@ -13491,6 +13491,15 @@ function applySynced(v) {
     // the same for prefs added later (an older Hive's normPrefs leaves them out): keep this device's
     const miss = v.prefs && typeof v.prefs === "object" ? NEWER_PREFS.filter((k) => !(k in v.prefs)) : [];
     if (miss.length) v = { ...v, prefs: { ...v.prefs, ...Object.fromEntries(miss.map((k) => [k, prefs[k]])) } };
+    // and inside custom themes: an older Hive's normThemes keeps only the colours it knows and no
+    // scroll (scrollbars), so a theme saved there without scroll keeps this device's thumb and options
+    if (v.prefs && typeof v.prefs === "object" && Array.isArray(v.prefs.themes)) {
+      const mine = new Map(prefs.themes.map((x) => [x.id, x]));
+      v = { ...v, prefs: { ...v.prefs, themes: v.prefs.themes.map((x) => {
+        const m = x && typeof x === "object" && !("scroll" in x) && mine.get(x.id);
+        return m && x.c && typeof x.c === "object" ? { ...x, c: { ...x.c, sb: m.c.sb }, scroll: m.scroll } : x;
+      }) } };
+    }
     if (HiveTheme.known(v.theme, HiveTheme.normThemes(v.prefs && v.prefs.themes))) { S.theme = v.theme; store.set("hive-theme", v.theme); }
     if (PACK_KEYS.has(v.emoji)) { S.emoji = v.emoji; store.set("hive-emoji", v.emoji); }
     if (typeof v.emojiMine === "boolean") { S.emojiMine = v.emojiMine; store.set("hive-emoji-mode", v.emojiMine ? "mine" : "sender"); }
@@ -13930,7 +13939,9 @@ function usMini(t, w) {
     if (w.all) box.style.setProperty("--mini-op", w.op + "%");
   }
   main.append(mkEl("div", { class: "us-mini-head", text: "# hive-talk" }), usPreview(),
-    mkEl("div", { class: "us-mini-cmp" }, mkEl("span", { text: "Message #hive-talk" }), mkEl("span", { class: "us-mini-send", ico: "send" })));
+    mkEl("div", { class: "us-mini-cmp" }, mkEl("span", { text: "Message #hive-talk" }), mkEl("span", { class: "us-mini-send", ico: "send" })),
+    // the chat's scrollbar (striped and faint: "only while scrolling")
+    mkEl("div", { class: "us-mini-sb" + (t.scroll && t.scroll.show === "scrolling" ? " auto" : "") }, mkEl("i")));
   box.append(mkEl("div", { class: "us-mini-rail" }, mkEl("i", { class: "on" }), mkEl("i"), mkEl("i")),
     mkEl("div", { class: "us-mini-side" }, mkEl("b", { text: "The Apiary" }), ["general", "hive-talk", "honey"].map((n) => mkEl("span", { class: n === "hive-talk" ? "on" : "", text: "# " + n }))),
     main);
@@ -13950,12 +13961,12 @@ function usThemeName(name, skipId = "") {
   if (!used.has(base.toLowerCase())) return base;
   for (let i = 2; ; i++) { const n = HiveTheme.cleanName(base.slice(0, 26) + " " + i); if (!used.has(n.toLowerCase())) return n; }
 }
-// th: {id, name, c}; id "" adds a new one. Returns the saved id, or "" when the list is full.
+// th: {id, name, c, scroll}; id "" adds a new one. Returns the saved id, or "" when the list is full.
 function saveCustomTheme(th) {
   const list = prefs.themes.slice(), i = th.id ? list.findIndex((x) => x.id === th.id) : -1;
   if (i < 0 && list.length >= HiveTheme.MAX_THEMES) return "";
   const id = i < 0 ? usThemeId() : th.id;
-  const item = { id, name: usThemeName(th.name, id), c: th.c };
+  const item = { id, name: usThemeName(th.name, id), c: th.c, scroll: HiveTheme.normScroll(th.scroll) };
   if (i < 0) list.push(item); else list[i] = item;
   prefs.themes = HiveTheme.normThemes(list);
   savePrefs();
@@ -14046,7 +14057,7 @@ function usAppearance(el) {
   }
   grid.append(mkEl("button", { type: "button", class: "us-tcard us-tnew", onclick: () => {
     if (prefs.themes.length >= HiveTheme.MAX_THEMES) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
-    usThemeEditor(ed, { id: "", name: usThemeName("My theme"), c: HiveTheme.baseOf(S.theme, prefs.themes) });
+    usThemeEditor(ed, { id: "", name: usThemeName("My theme"), c: HiveTheme.baseOf(S.theme, prefs.themes), scroll: HiveTheme.scrollOf(S.theme, prefs.themes) });
   } }, mkEl("span", { class: "us-tnew-plus", "aria-hidden": "true", text: "+" }), mkEl("span", { class: "us-tcard-name", text: "New theme" })));
   const fs = mkEl("fieldset", { class: "us-radios" }, mkEl("legend", { class: "us-h", text: "Theme" }), grid);
   fs.addEventListener("change", () => { for (const c of grid.querySelectorAll(".us-tcard")) { const i = c.querySelector("input"); c.classList.toggle("on", !!(i && i.checked)); } });
@@ -14060,7 +14071,7 @@ function usAppearance(el) {
     e.preventDefault();
     const th = HiveTheme.decode(code.value);
     if (!th) { err.textContent = "That isn't a Hive theme code. Codes start with hive-theme: and hold only colours and a name."; err.hidden = false; return; }
-    const id = saveCustomTheme({ id: "", name: th.name, c: th.c });
+    const id = saveCustomTheme({ id: "", name: th.name, c: th.c, scroll: th.scroll });
     if (!id) { err.textContent = `You have ${HiveTheme.MAX_THEMES} themes: delete one first.`; err.hidden = false; return; }
     toast(`Theme "${themeName("c:" + id)}" added`);
     usRenderSection({ keepScroll: true });
@@ -14093,9 +14104,10 @@ function usAppearance(el) {
 }
 
 // The custom theme editor, in box: a few base colours, everything else derived (theme.js), with a
-// live preview and the contrast checks. th: {id ("" = new), name, c: {bg, panel, text, accent, on}}
+// live preview and the contrast checks. th: {id ("" = new), name, c: {bg, panel, text, accent, on, box,
+// boxLine, sb}, scroll: {size, shape, show}}
 function usThemeEditor(box, th) {
-  const st = { name: th.name, c: { ...th.c } };
+  const st = { name: th.name, c: { ...th.c }, scroll: HiveTheme.normScroll(th.scroll) };
   box.textContent = "";
   box.hidden = false;
   const nid = usId();
@@ -14106,7 +14118,7 @@ function usThemeEditor(box, th) {
   const rows = mkEl("div", { class: "us-ted-cols" });
   const autoRows = []; // optional colours: while "automatic", their picker shows what's used instead
   const draw = () => {
-    const t = HiveTheme.derive(st.c);
+    const t = HiveTheme.derive(st.c, null, st.scroll);
     pv.textContent = ""; pv.append(usMini(t, null));
     for (const r of autoRows) if (!st.c[r.k]) r.set(r.shown(t));
     report.textContent = "";
@@ -14149,10 +14161,21 @@ function usThemeEditor(box, th) {
     colorRow("on", "Text on the accent", ["Pick automatically", (t) => t.onAccent]),
     colorRow("box", "Message box", ["Same as panels", (t) => t.box]),
     colorRow("boxLine", "Message box border", ["Same as the accent", (t) => t.boxFocus]));
+  // Scrollbars: the thumb's colour, then width, shape and when it shows (theme.js normScroll)
+  const sbOpt = (k, label, opts) => {
+    const id = usId();
+    return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }),
+      usSelect(id, opts, st.scroll[k], (v) => { st.scroll[k] = v; draw(); }));
+  };
+  rows.append(mkEl("h4", { class: "us-ted-sub", text: "Scrollbars" }),
+    colorRow("sb", "Thumb", ["Automatic (from the text and background)", (t) => t.scrollThumb]),
+    sbOpt("size", "Width", [["thin", "Thin"], ["normal", "Normal"]]),
+    sbOpt("shape", "Style", [["round", "Rounded"], ["square", "Square"]]),
+    sbOpt("show", "Show", [["always", "Always"], ["scrolling", "Only while scrolling or pointed at"]]));
   const close = () => { box.hidden = true; box.textContent = ""; };
   const btns = mkEl("div", { class: "us-btns" },
     usBtn(th.id ? "Save and use" : "Create and use", () => {
-      const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c });
+      const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c, scroll: st.scroll });
       if (!id) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
       // the page redraws right away, so the outcome is a toast: kept only if the browser really stored it
       if (store.get(PREFS_KEY) !== JSON.stringify(prefs)) return toast("Not saved: this browser's storage is full. It's in use until you reload");
@@ -14160,7 +14183,7 @@ function usThemeEditor(box, th) {
       usRenderSection({ keepScroll: true });
     }, "primary"),
     usBtn("Cancel", close, "ghost"),
-    usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c }), "Theme code copied: paste it to a friend")),
+    usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c, scroll: st.scroll }), "Theme code copied: paste it to a friend")),
     th.id && usBtn("Delete", async () => {
       if (!(await confirmBox({ title: `Delete "${th.name}"?`, text: "It goes on all your devices. Anyone you shared its code with keeps their copy.", ok: "Delete" }))) return;
       deleteCustomTheme(th.id);
@@ -14170,7 +14193,7 @@ function usThemeEditor(box, th) {
   box.append(mkEl("h3", { class: "us-h", text: th.id ? "Edit theme" : "New theme" }),
     mkEl("div", { class: "us-ted-grid" },
       mkEl("div", {}, mkEl("label", { class: "us-row-title", for: nid, text: "Name" }), nameIn, rows,
-        usP("Muted text, lines, hover and the red and green are worked out from these, so they stay readable.")),
+        usP("Muted text, lines, hover, the red and green and the scrollbars are worked out from these, so they stay readable.")),
       mkEl("div", {}, pv, report)),
     btns);
   draw();
