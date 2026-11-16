@@ -1253,6 +1253,19 @@ same role and higher roles. README "Nicknames" has the behaviour and the clicks.
   drop-downs (also at 375 px), granting refused, @everyone toggle, Edit profile field.
 - Report: [docs/reports/2026-11-16-nickperms.md](docs/reports/2026-11-16-nickperms.md)
 
+### 16 Nov, work PC: edit history (merged from `edithist`)
+
+Ivo dislikes this feature on privacy grounds, so it is gated hard: a server setting, off by default.
+
+- **Event** `{k:"server-setting", key:"edithist", value:"on"|"off"}`: Manage server, signed, audit-logged; owned servers
+  only, never DMs/groups. `s.eh` (latest wins), `s.ehLog` (every change with its settings row id).
+- **Rule**: only while on NOW; an edit shows what it replaced only if its row came after a change to "on" (`ehAt`).
+  Edits made while off never show. Deleted messages show nothing. It changes what Hive SHOWS, not what is stored.
+- **UI**: Server settings → Edit history (warning, confirm with a required tick box), "(edited)" becomes a button
+  (`ehTag` / `ehOpen`), message menu "Edit history", header chip "✎ Edit history visible" (`ehHead`).
+- MCP shows no earlier versions (unchanged). Not tested: a second member's view, unowned servers.
+- Report: [docs/reports/2026-11-16-edithist.md](docs/reports/2026-11-16-edithist.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
