@@ -372,6 +372,7 @@ only changes the name). Opens from the 🧩 button in the channel header → "Mi
 | `messages:send` | `messages.send`: text in the open channel, as you, after a confirmation (unless turned off) | careful |
 | `presence:read` | Names of the people online in the open server: `presence.online`, the `presence` event | reads |
 | `ui:message` | Entries in the message menu; picking one gives the plugin that message | reads (what you pick) |
+| `ui:note` | A small note under a message, drawn by Hive with the plugin's name, only on this device, gone on reload (`ui.note.*`, the `note` event): only under a message it got through its own message entry, or one of the open channel's it may read anyway. See "Translate and notes under messages" | none |
 | `ui:composer` | Entries in the message box's 🧩 menu; picking one gives it the box's text, and for 30 s `composer.insert` may add text (you still press Send) | reads (what you pick) |
 | `ui:command` | Its own `/commands` in the message box (`commands.*`); sending one gives it what you typed after the name, and it may answer once: a dice roll Hive makes and posts as you, or a notice only you see (see "Commands") | reads (what you type after its command), posts a dice roll you asked for |
 | `ui:panel` | A floating panel inside Hive | none |
@@ -617,7 +618,7 @@ is off here) the Error's `message` is that sentence; otherwise it is the code, a
 | `hive.channel.markRead()` (`channel.markRead`, only right after a click: its panel, bar, entries) | read:current | `true`; `needs_click` |
 | `hive.messages.send({text, replyTo?})` (`messages.send`) | send | `{ok: true}` once Hive has queued it |
 | `hive.presence.online()` (`presence.online`) | presence:read | names |
-| `hive.ui.addAction({id, where, label, icon?, pin?})` (`ui.addAction`, `where`: `"message"`, `"composer"` or `"channel"` (the channel menu; picking it opens that channel first), at most 8; `pin: true` (composer only, one per plugin): its own button in the message box instead of an entry in the 🧩 menu) | ui:message / ui:composer / ui:banner | `true` |
+| `hive.ui.addAction({id, where, label, icon?, pin?, ai?})` (`ui.addAction`, `where`: `"message"`, `"composer"` or `"channel"` (the channel menu; picking it opens that channel first), at most 8; `pin: true` (composer only, one per plugin): its own button in the message box instead of an entry in the 🧩 menu; `ai: true` (message only, since 16 Nov 2026): an entry that sends the message to the AI, offered only where the plugin may use the AI for it, see "Translate and notes under messages") | ui:message / ui:composer / ui:banner | `true` |
 | `hive.ui.removeAction(id)` (`ui.removeAction`) | | `true` |
 | `hive.composer.insert(text)` (`composer.insert`, up to 10,000 characters; within 30 s of a click on its entry or pinned button, of sending one of its /commands (into that box: the thread's too), of a click on its bar's button, or right after a click in its own panel / window; refused (`no_channel`) once that box writes to another conversation. An `ai.generate` started in such a window keeps it open until 30 s after its answer) | ui:composer | `true` |
 | `hive.commands.register({name, description?, args?})` (`commands.register`, background only, at most 5, 20 calls a minute; again with the same name replaces it) | ui:command | `true` |
@@ -630,6 +631,7 @@ is off here) the Error's `message` is that sentence; otherwise it is the code, a
 | `hive.ui.close()` (`ui.close`, from a panel or pip surface: closes itself) | | `true` |
 | `hive.ui.post(data, to?)` (`ui.post`, `to`: `"background"`, `"panel"`, `"pip"`, else all its other frames) | | how many frames got it (the `post` event `{from, data}`) |
 | `hive.ui.banner.show({text, button?, icon?})` / `.hide()` (`ui.banner.*`, text ≤ 160, one bar per plugin, for the open channel only) | ui:banner | `true` |
+| `hive.ui.note.show({id, text?, title?, close?})` / `.hide(id)` (`ui.note.*`, since 16 Nov 2026: a note under message `id`, text ≤ 4,000, title ≤ 80, `close` the label of its link (default "Hide"), ≤ 24; the same id again replaces it; refused `not_found` for a message it wasn't handed and can't read, `empty` without text and title) | ui:note | `true` / whether it had one |
 | `hive.ai.status()` (`ai.status`) | ai:generate | `{key, provider, model, allowed, why, busy}` (never the key itself) |
 | `hive.ai.generate({system?, prompt \| messages, maxTokens?, job?, onText?})` (`ai.generate`; see "AI for plugins") | ai:generate | `{text, provider, model}` |
 | `hive.ai.stop(job?)` (`ai.stop`) / `hive.ai.settings()` (`ai.settings`: Settings → AI keys, only right after a click) | ai:generate | `true` / `false` |
@@ -659,6 +661,7 @@ or the DM's name; `plain`: a not-encrypted Claude channel).
 | `surface` | | `{pip, panel, pipMode}`: its windows opened or closed |
 | `post` | | `{from, data}`: another of its own frames sent `ui.post` |
 | `banner` | ui:banner | `{action: "button" \| "close"}`: the person clicked its bar's button or ✕ (background only) |
+| `note` | ui:note | `{id, action: "close"}`: the person clicked the link of its note under message `id` (background only) |
 | `ai.chunk` | ai:generate | `{job, text}`: the answer so far (to the frame that asked; at most every 80 ms, the last one is the whole text) |
 | `ai` | ai:generate | `ai.status()`'s result: the key or model changed in Settings → AI keys |
 | `overlay` | ui:overlay | `{shown, why, w, h, dpr, floor, dark, theme, reducedMotion}`: its layer changed |
@@ -750,6 +753,32 @@ if (st.allowed && st.key) {
   const { text } = await hive.ai.generate({ system: "Answer in one line.", prompt: "Say hi", onText: (t) => (out.textContent = t) });
 }
 ```
+
+### Translate and notes under messages (`ui:note`, `ai: true` entries, API 1, added 16 Nov 2026)
+
+The AI helper's **Translate** (1.2.0) is built from two small host pieces, so the AI never sees a message the person
+didn't pick, and Hive, not the plugin, decides where it may be offered:
+
+- **A message entry with `ai: true`** (`ui.addAction({id, where: "message", label, ai: true})`, needs `ui:message`). Hive lists it
+  only for a plugin that holds `ai:generate`, and only enabled where the AI may be used for that message: the channel's
+  AI helper switch is on (threads follow their channel; DMs: the ⋯ menu), it isn't user only, and the message is one a
+  plugin holding `ai:generate` may see (no disappearing, unsent, view-once, blocked people's, folded bot or not-yet-due
+  messages; it has text). Elsewhere it is greyed out with the reason as its tooltip, and a click only shows that reason:
+  the plugin gets nothing. A click where it is allowed sends the plugin the usual `action` event with that one message
+  (`{id, where: "message", message}`), counts as a click on its own thing for 10 s (`plGesture`), and lets the plugin put a
+  note under that message. The plugin then calls `ai.generate` as always (Hive checks the place again).
+- **A note under a message** (`ui.note.show({id, text, title, close})`, needs `ui:note`). Hive draws it under the message
+  text: the text (as text, `dir="auto"`, no HTML, no control or bidi override characters), then a small line "<title> ·
+  <plugin name> · <close link>", with a tooltip saying only you see it. It lives in this tab's memory only (`PL.notes`,
+  at most 300 messages): never posted, never stored, gone on reload, gone when the plugin stops, dropped when the message
+  is edited. Clicking the link removes it and sends the plugin `note {id, action: "close"}`. A plugin may only put one
+  under a message it got through its own message entry in this run (Hive remembers the last 200), or under one of the
+  open channel's messages it may read anyway (`messages:read:current` / `read:all`). The original message is never hidden
+  or changed: a plugin can add a marked note, never replace what someone wrote.
+- An older Hive refuses `ai: true` (`bad_args`) and has no `ui.note` (`unknown_method`), and ignores `ui:note` in a manifest
+  (listed as not supported), so a plugin built on them simply has no entry there.
+- Demo mode only: Settings → AI keys has a provider "Demo (fake answers, nothing sent)" with no key, which streams a
+  marked fake answer from the browser itself (`aiFake`), so the AI helper can be clicked through without a key.
 
 ### Dice messages
 

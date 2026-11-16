@@ -9618,6 +9618,7 @@ function appendMessage(s, box, m, logEl) {
   if (m.files && m.files.length) renderFiles(s, m, body);
   if (m.vf && m.vf.length) vofCard(s, box, m, body); // a placeholder until it's opened (view-once attachments)
   renderMsgExtras(s, box, m, body, text, log); // forwarded header, poll, video embeds
+  if (PL.notes.size) { const pn = plNotesEl(s, m); if (pn) body.append(pn); } // a plugin's note under it, only here (ui:note)
 
   if (m.reacts && m.reacts.size) {
     const rx = document.createElement("div"); rx.className = "reacts";
@@ -20941,7 +20942,7 @@ const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame'
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
 // A srcdoc frame keeps this page's policy too, so index.html's script-src lists the same (the frames
 // get the intersection: these, nothing else). plugins/tests/check-sandbox.mjs keeps the hashes right.
-const PLUGIN_SCRIPTS = "'sha256-D4bYrKwQQyVQsAJpiAAHMIGV4Q5wFn9O5r3P+YYrCTg=' 'sha256-ltVX6xZGtyN9TzFzeOPYs58PTBMS4iTUJQQcek+5R4c=' blob:";
+const PLUGIN_SCRIPTS = "'sha256-70klAXtLA5ANqjgTET1BvU1UwYdkkatuWdTPDK5LWk0=' 'sha256-dFpLdXKSJ8R20dOSic8aYauscHLwN4vkN8TOin/Q/64=' blob:";
 // sandbox.html's own policy, set again on the iframe (csp=, Chrome's embedded enforcement)
 const PLUGIN_CSP = "default-src 'none'; script-src " + PLUGIN_SCRIPTS + "; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 const PLUGIN_ALLOW = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'; usb 'none'; fullscreen 'none'";
@@ -20954,6 +20955,7 @@ const PLUGIN_PERMS = {
   "messages:send": { risk: 2, label: "Send messages as you", desc: "Post text in the channel you have open, under your name. Hive shows you each message first and asks, unless you turn that off below." },
   "presence:read": { risk: 1, label: "See who's online", desc: "The names of the people online in the server you have open." },
   "ui:message": { risk: 1, label: "Add entries to the message menu", desc: "When you pick one of its entries on a message, the plugin gets that one message." },
+  "ui:note": { risk: 0, label: "Show notes under messages", desc: "Small text under a message, only on this device and only for you, marked with the plugin's name (for example a translation). Never posted or saved on the server; gone when you reload." },
   "ui:command": { risk: 1, label: "Add slash commands", desc: "Its own /commands in the message box. When you send one, the plugin gets what you typed after it and may answer once: a dice roll that Hive makes and posts as you, or a notice only you see." },
   "ui:composer": { risk: 1, label: "Add entries to the message box", desc: "When you pick one of its entries, the plugin sees what you've typed and may put text in the box. You still press Send." },
   "ui:panel": { risk: 0, label: "Show a panel", desc: "A small floating window inside Hive, marked with the plugin's name." },
@@ -20974,6 +20976,7 @@ const PL_PERM_UI = {
   "messages:send": { ico: "send", ask: "send messages as you in {here}", inUse: true, sens: true },
   "presence:read": { ico: "users", ask: "see who's online in {server}", inUse: true, sens: true },
   "ui:message": { ico: "more", ask: "add entries to your message menu" },
+  "ui:note": { ico: "globe", ask: "show notes under messages" }, // (ui:note)
   "ui:command": { ico: "keyboard", ask: "add slash commands to your message box" },
   "ui:composer": { ico: "edit", ask: "add entries to your message box" },
   "ui:panel": { ico: "list", ask: "show a panel" },
@@ -21016,6 +21019,7 @@ const PL = {
   regx: { src: "", at: 0, ok: true, err: "", list: null }, // the plugin list ("plugin source"): where from, when checked, what failed
   regP: null, checkP: null, slashT: 0,
   seq: 0,
+  notes: new Map(),       // (ui:note) "<server id>|<message id>" → the plugins' notes under that message (memory only)
 };
 const plReg = () => {
   if (PL.reg) return PL.reg;
@@ -21483,6 +21487,7 @@ function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
     strikes: 0, strikeAt: Date.now(), last: {}, cw: null, clickUntil: 0, sending: false, sent: [], pip: null, panel: null,
     commands: new Map(), cmdTokens: new Map(), cmdRegs: [], // (plugin commands)
     banner: null, ai: null, aiRuns: [], // (ui:banner, ai:generate)
+    handed: new Map(), // (ui:note) "<server id>|<message id>" → {s, m}: the messages it got through its message entries
     once: new Set(), prompts: [], asking: null, useAt: {}, permSig: "" }; // (permissions: "Only this time", its questions, last uses)
   PL.run.set(key, r);
   r.permSig = plPermsOf(r).join(",");
@@ -21503,6 +21508,7 @@ function plStop(key, why) {
   plCloseSurface(r, "pip"); plCloseSurface(r, "panel");
   for (const fr of r.frames) plDropFrame(fr);
   r.frames.clear(); r.actions.clear();
+  plNotesGone(r); // (ui:note)
   if (why) { PL.stopped.set(key, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
   plToolbar(); plComposerBtn(); plSlashChanged();
 }
@@ -21809,19 +21815,29 @@ const PLUGIN_RPC = {
     // where "channel" (10 Nov 2026): an entry in the channel menu (ui:banner). pin (composer only, one per plugin): its
     // own button in the message box instead of an entry in the 🧩 menu
     perm: (a) => (a.where === "message" ? "ui:message" : a.where === "channel" ? "ui:banner" : "ui:composer"),
-    args: { id: "str:32", where: ["message", "composer", "channel"], label: "str:40", icon: "str?:8", pin: "bool?" },
+    // ai (message only, 16 Nov 2026, ui:note): an entry that sends the message to the person's AI provider (Translate).
+    // Hive offers it only where the plugin may use the AI for that message (it holds ai:generate, the channel's AI
+    // helper switch is on, not user only, not a disappearing message); elsewhere it shows greyed out with the reason
+    // and the plugin never gets the message.
+    args: { id: "str:32", where: ["message", "composer", "channel"], label: "str:40", icon: "str?:8", pin: "bool?", ai: "bool?" },
     run(r, fr, a) {
       if (!/^[\w-]{1,32}$/.test(a.id)) throw plErr("bad_args");
       if (!r.actions.has(a.id) && r.actions.size >= 8) throw plErr("too_many");
       const label = plLine(a.label, 40);
-      if (!label || (a.pin && a.where !== "composer")) throw plErr("bad_args");
+      if (!label || (a.pin && a.where !== "composer") || (a.ai && a.where !== "message")) throw plErr("bad_args");
       if (a.pin && [...r.actions.values()].some((x) => x.pin && x.id !== a.id)) throw plErr("too_many");
-      r.actions.set(a.id, { id: a.id, where: a.where, label, icon: plLine(a.icon, 8) || "puzzle", pin: !!a.pin });
+      r.actions.set(a.id, { id: a.id, where: a.where, label, icon: plLine(a.icon, 8) || "puzzle", pin: !!a.pin, ai: !!a.ai });
       plComposerBtn();
       return true;
     },
   },
   "ui.removeAction": { args: { id: "str:32" }, run(r, fr, a) { r.actions.delete(a.id); plComposerBtn(); return true; } },
+  // ui:note (16 Nov 2026): a small note under one message, drawn by Hive, only on this device, gone on reload
+  "ui.note.show": {
+    perm: "ui:note", args: { id: "str:64", text: "str?:4000", title: "str?:80", close: "str?:24" },
+    run(r, fr, a) { return plNoteShow(r, a); },
+  },
+  "ui.note.hide": { perm: "ui:note", args: { id: "str:64" }, run(r, fr, a) { return plNoteHide(r, a.id); } },
   // ui:banner (10 Nov 2026): one small bar above the open channel's messages, Hive's own frame around its text
   "ui.banner.show": {
     perm: "ui:banner", args: { text: "str:160", button: "str?:24", icon: "str?:8" },
@@ -22864,10 +22880,119 @@ function pluginMsgItems(s, m) {
     if (!plGranted(r, "ui:message")) continue;
     for (const a of r.actions.values()) {
       if (a.where !== "message") continue;
-      out.push({ label: `${a.label} · ${r.man.name}${r.sid ? " (server)" : ""}`, icon: a.icon, run: () => plEmit("action", (x) => (x === r && plGranted(r, "ui:message") ? { id: a.id, where: "message", message: plMsg(r, s, m) } : undefined), { bgOnly: true }) });
+      const label = `${a.label} · ${r.man.name}${r.sid ? " (server)" : ""}`;
+      if (a.ai) { // (ui:note) an entry that sends the message to the AI: only where this plugin may do that with it
+        if (!plGranted(r, "ai:generate")) continue;
+        const why = plMsgAiWhy(r, s, m);
+        if (why) { out.push({ label, icon: a.icon, disabled: true, tip: why, run: () => toast(why, { ms: 7000 }) }); continue; }
+      }
+      out.push({ label, icon: a.icon, run: () => plMsgPick(r, a, s, m) });
     }
   }
   return out.length ? ["-", ...out] : [];
+}
+// why plugin r may not send message m to the AI from its message entry (null: it may). The channel's AI helper switch
+// (threads follow their channel), never user only, and the message API's AI rule (no disappearing or unsent ones).
+function plMsgAiWhy(r, s, m) {
+  if (!plVisible(s, m, r)) return "Disappearing messages and messages that aren't sent yet never go to an AI.";
+  if (!String(m.t || "").trim()) return "This message has no text.";
+  return aiHelperWhyAt(s, whereOf(s, m).ch);
+}
+// a click on one of its message entries: the plugin gets that one message (and may put a note under it, ui:note)
+function plMsgPick(r, a, s, m) {
+  if (PL.run.get(r.key) !== r || !plGranted(r, "ui:message") || r.actions.get(a.id) !== a) return;
+  if (a.ai) { const why = !plGranted(r, "ai:generate") ? "It may not use your AI key." : plMsgAiWhy(r, s, m); if (why) return toast(why, { ms: 7000 }); }
+  const k = s.id + "|" + m.id;
+  r.handed.delete(k); r.handed.set(k, { s, m });
+  while (r.handed.size > 200) r.handed.delete(r.handed.keys().next().value);
+  r.clickUntil = Date.now() + 10000; // its own entry: a click on its thing (plGesture)
+  plEmit("action", (x) => (x === r && plGranted(r, "ui:message") ? { id: a.id, where: "message", message: plMsg(r, s, m) } : undefined), { bgOnly: true });
+}
+
+// ---- ui:note: a plugin's small note under a message (a translation), drawn by Hive, on this device only
+// PL.notes: "<server id>|<message id>" → Map(instance key → {r, title, text, close, t0}). Memory only: gone on reload,
+// never posted, never stored. A plugin may put one under a message it got through its own message entry, or under one
+// of the open channel's messages it may read anyway. A note goes when its plugin stops or the message is edited.
+const PL_NOTES_MAX = 300;
+function plNoteTarget(r, id) {
+  let h = null;
+  for (const v of r.handed.values()) if (String(v.m.id) === id) h = v;
+  if (h && r.sid && h.s.id !== r.sid) h = null;
+  if (!h && plCanRead(r)) {
+    const x = plCurrent(r), m = x && boxFor(x.s, x.c.id).byId.get(id);
+    if (m) h = { s: x.s, m };
+  }
+  if (!h || h.m.deleted || h.m.local || !plVisible(h.s, h.m, r)) throw plErr("not_found", "That isn't a message this plugin was given.");
+  return h;
+}
+function plNoteShow(r, a) {
+  const { s, m } = plNoteTarget(r, a.id);
+  const text = plText(a.text || "", 4000).trim(), title = plLine(a.title || "", 80);
+  if (!text && !title) throw plErr("empty");
+  const k = s.id + "|" + m.id, per = PL.notes.get(k) || new Map();
+  per.set(r.key, { r, title, text, close: plLine(a.close || "", 24) || "Hide", t0: String(m.t || "") });
+  PL.notes.delete(k); PL.notes.set(k, per); // the newest last; the oldest go first
+  while (PL.notes.size > PL_NOTES_MAX) PL.notes.delete(PL.notes.keys().next().value);
+  plNoteDraw(s, m);
+  return true;
+}
+function plNoteHide(r, id) {
+  let hit = false;
+  for (const [k, per] of PL.notes) {
+    if (!k.endsWith("|" + id) || !per.has(r.key)) continue;
+    const n = per.get(r.key);
+    per.delete(r.key); hit = true;
+    if (!per.size) PL.notes.delete(k);
+    const h = [...r.handed.values()].find((v) => String(v.m.id) === id), x = plCurrent(r);
+    const s = h ? h.s : x && x.s, m = h ? h.m : x && boxFor(x.s, x.c.id).byId.get(id);
+    if (s && m && n) plNoteDraw(s, m);
+  }
+  return hit;
+}
+// plStop's hook: its notes go (the ones on screen too)
+function plNotesGone(r) {
+  r.handed.clear();
+  let any = false;
+  for (const [k, per] of PL.notes) if (per.delete(r.key)) { any = true; if (!per.size) PL.notes.delete(k); }
+  if (any) for (const el of document.querySelectorAll(".pl-note")) if (el.dataset.key === r.key) { const box = el.parentElement; el.remove(); if (box && !box.childElementCount) box.remove(); }
+}
+// appendMessage's hook: the notes under m, or null
+function plNotesEl(s, m) {
+  const k = s.id + "|" + m.id, per = PL.notes.get(k);
+  if (!per) return null;
+  const box = mkEl("div", { class: "pl-notes" });
+  for (const [key, n] of [...per]) {
+    if (PL.run.get(key) !== n.r || n.t0 !== String(m.t || "")) { per.delete(key); continue; } // stopped, or the message was edited
+    const close = mkEl("button", { type: "button", class: "linkish pl-note-close", text: n.close, onclick: (e) => {
+      e.stopPropagation();
+      per.delete(key);
+      if (!per.size) PL.notes.delete(k);
+      plNoteDraw(s, m);
+      plEmit("note", (x) => (x === n.r ? { id: String(m.id), action: "close" } : undefined), { bgOnly: true });
+    } });
+    const el = mkEl("div", { class: "pl-note", title: `Only you see this, on this device. From the plugin ${n.r.man.name}; not posted, not saved.` },
+      n.text && mkEl("div", { class: "pl-note-text", dir: "auto", text: n.text }),
+      mkEl("div", { class: "pl-note-foot" }, mkEl("span", { class: "pl-note-who", ico: "puzzle", text: [n.title, n.r.man.name + (n.r.sid ? " (server)" : "")].filter(Boolean).join(" · ") }),
+        mkEl("span", { "aria-hidden": "true", text: "·" }), close));
+    el.dataset.key = key;
+    box.append(el);
+  }
+  if (!per.size) PL.notes.delete(k);
+  return box.childElementCount ? box : null;
+}
+// one message's notes again, where it is on screen (the channel and the thread panel)
+function plNoteDraw(s, m) {
+  for (const [log, here] of [[$("log"), cur() === s], [$("threadLog"), T.s === s]]) {
+    const row = here && log && log.querySelector(`.msg[data-id="${CSS.escape(String(m.id))}"]`);
+    const body = row && row.querySelector(":scope > .body");
+    if (!body) continue;
+    const old = body.querySelector(":scope > .pl-notes"), el = plNotesEl(s, m);
+    if (old) { if (el) old.replaceWith(el); else old.remove(); continue; }
+    if (!el) continue;
+    const before = body.querySelector(":scope > .reacts, :scope > .thread-bar, :scope > .dstat, :scope > .seen-heads");
+    if (before) before.before(el); else body.append(el);
+    emojify(el);
+  }
 }
 
 // ---- installing, permissions, removing
@@ -23658,6 +23783,7 @@ const SPL_DESC = {
   "messages:send": "Post text as the member in the channel they have open here. Hive asks them before each message.",
   "presence:read": "The names of the people online in this server.",
   "ui:message": "Entries in the menu of this server's messages; picking one gives the plugin that one message.",
+  "ui:note": "Small text under this server's messages on each member's own device, marked with the plugin's name. Never posted or saved.",
   "ui:composer": "Entries in the message box's plugin menu while in this server; picking one gives it what the member typed, and it may put text in the box (they still press Send).",
   "ui:command": "Its own /commands in the member's message box while in this server. When they send one, it gets what they typed after it and may answer once: a dice roll that Hive makes and posts as them, or a notice only they see.",
   "ui:panel": "A small floating window inside Hive, marked with the plugin's name, while this server is open.",
@@ -24606,6 +24732,9 @@ const AI_PROVIDERS = {
   openai: { label: "OpenAI", url: "https://api.openai.com/v1/chat/completions", host: "api.openai.com", hint: "sk-…" },
   openrouter: { label: "OpenRouter (OpenAI-compatible)", url: "https://openrouter.ai/api/v1/chat/completions", host: "openrouter.ai", hint: "sk-or-…" },
 };
+// demo mode only (?demo): a fake provider, so the AI helper can be clicked through without a key. Nothing leaves the
+// browser and every answer says it is fake (aiFake).
+if (DEMO) AI_PROVIDERS.demo = { label: "Demo (fake answers, nothing sent)", fake: true, hint: "", models: [["demo-fake", "Fake model (demo)"]] };
 const AI_RATE = { min: 6, hour: 60 }; // ai.generate requests per plugin
 const AI_MOVED = "hive-ai-moved"; // this device was told once that the AI helper is a plugin now
 // {p, key, model, keys, models}: the provider in use, its key and model; keys/models per provider
@@ -24621,6 +24750,7 @@ function aiConf() {
     if (m && m.length <= 120 && /^[\w.:/@+-]+$/.test(m)) models[id] = m;
   }
   if (!AI_PROVIDERS.anthropic.models.some(([id]) => id === models.anthropic)) models.anthropic = AI_PROVIDERS.anthropic.models[0][0];
+  if (AI_PROVIDERS[p].fake) return { p, key: "demo", model: AI_PROVIDERS[p].models[0][0], keys, models }; // (demo mode: no key at all)
   return { p, key: keys[p] || "", model: models[p] || "", keys, models };
 }
 function aiSave(c) {
@@ -24648,6 +24778,7 @@ function aiStatusText(st, msg, P) {
 // text, or [{role: "user" | "assistant", content}] (starts with "user")
 async function aiGenerate(conf, system, input, onText, signal, { maxTokens = 8000, noFallback = false } = {}) {
   const P = AI_PROVIDERS[conf.p], anth = conf.p === "anthropic";
+  if (P.fake) return aiFake(system, input, onText, signal); // (demo mode only)
   const msgs = typeof input === "string" ? [{ role: "user", content: input }] : input;
   const headers = anth
     ? { "content-type": "application/json", "x-api-key": conf.key, "anthropic-version": "2026-10-21", "anthropic-dangerous-direct-browser-access": "true" }
@@ -24701,6 +24832,20 @@ async function aiGenerate(conf, system, input, onText, signal, { maxTokens = 800
     if (buf.length > 1e6) throw aiErr("The AI's answer was too big.");
   }
   if (stop === "refusal" || stop === "content_filter") throw aiErr("The AI declined to write that. Try asking differently.");
+  return text;
+}
+// demo mode's fake provider: a made-up answer, streamed in pieces, clearly marked, nothing sent anywhere. A system
+// prompt that asks for a "FROM:" first line (the AI helper's Translate) gets one, so that flow can be clicked through.
+async function aiFake(system, input, onText, signal) {
+  const last = typeof input === "string" ? input : input[input.length - 1].content;
+  const src = String(last).replace(/\s+/g, " ").trim().slice(0, 400);
+  const out = /\bFROM:/.test(system || "") ? `FROM: Demo language\n[fake translation, demo mode] ${src}` : `[Fake AI answer, demo mode: nothing was sent] ${src.slice(0, 200)}`;
+  let text = "";
+  for (const w of out.split(/(?<=\s)/)) {
+    await new Promise((ok) => setTimeout(ok, 20));
+    if (signal && signal.aborted) throw new DOMException("Stopped", "AbortError");
+    text += w; onText(text);
+  }
   return text;
 }
 // may the AI be used for channel chId of s? null: yes, else why not (AI modes). named: say the channel's name
@@ -24827,7 +24972,8 @@ function usAi(el) {
     mkEl("p", { class: "us-desc", text: "What a plugin sends with it leaves the encrypted chat and goes to the provider: what you type for it, and the messages it may read if you allowed that." })));
   const pid = usId();
   el.append(usHr(), usRow({ title: "Provider", id: pid, ctl: usSelect(pid, Object.entries(AI_PROVIDERS).map(([id, p]) => [id, p.label]), c.p, (v) => { c.p = v; save(); }) }));
-  if (c.keys[c.p]) {
+  if (P.fake) el.append(usRow({ title: "API key", desc: "None: demo mode makes up a marked fake answer in this browser. Nothing is sent anywhere." })); // (demo mode only)
+  else if (c.keys[c.p]) {
     const k = c.keys[c.p];
     el.append(usRow({ title: "API key", desc: `Saved on this device: ${k.slice(0, Math.min(7, k.length - 4))}…${k.slice(-4)}`,
       ctl: usBtn("Remove key", () => { delete c.keys[c.p]; aiSave(c); usRenderSection({ keepScroll: true }); toast("Key removed from this device"); }, "us-danger") }));
@@ -24847,7 +24993,7 @@ function usAi(el) {
       ctl: mkEl("div", { class: "ai-key-row" }, inp, usBtn("Save", add, "primary")) }));
   }
   const mid = usId();
-  if (P.models) el.append(usRow({ title: "Model", id: mid, desc: "Haiku is fast and cheap, and plenty for chat messages.", ctl: usSelect(mid, P.models, c.model, (v) => { c.models[c.p] = v; save(); }) }));
+  if (P.models) el.append(usRow({ title: "Model", id: mid, desc: P.fake ? "" : "Haiku is fast and cheap, and plenty for chat messages.", ctl: usSelect(mid, P.models, c.model, (v) => { c.models[c.p] = v; save(); }) }));
   else {
     const inp = mkEl("input", { id: mid, class: "us-input", value: c.model, placeholder: "model id", autocomplete: "off", spellcheck: "false" });
     inp.onchange = () => { const v = inp.value.trim(); if (v && !/^[\w.:/@+-]{1,120}$/.test(v)) { toast("That isn't a model id"); return; } c.models[c.p] = v; aiSave(c); };
