@@ -1367,6 +1367,20 @@ The MCP can manage a server now, but every change waits for a person unless the 
   Hive MCP server after pulling to get the new tools.
 - Report: [docs/reports/2026-11-16-mcpmanage.md](docs/reports/2026-11-16-mcpmanage.md)
 
+### 16 Nov, work PC: MCP tools for every user action (merged from `mcptools`)
+
+- **39 tools** (10 new): `hive_channel_settings` (issue mode, AI mode, notifications, disappearing timer, slowmode,
+  type, AI helper, minimum role, private to roles), `hive_order`, `hive_server_settings` (edit history always waits
+  for a person and carries the privacy warning), `hive_role_picker`, `hive_nickname`, `hive_pin`, `hive_poll`,
+  `hive_checklist`, `hive_layout_export` / `hive_layout_apply` (dry run, idempotent by name, split into parts).
+- **User-only channels**: `chanMgrPerms` (app + MCP) judges a bot's Manage channels there as if the channel weren't
+  user only, for settings and overrides only; AI mode / AI helper changes stay with people; keys untouched.
+- **Apply without approval** applies what the bot may do and puts the rest into ONE proposal (max 30 steps).
+- **No self-raise** (`selfRaiseWhy`, app + MCP, checked by the MCP, by every app on replay and again at Approve).
+- New Bots ability "Manage server settings" (off by default). Restart the Hive MCP server after pulling.
+- Not done: thread tools, moderator deletes of others' messages, icon/banner/emoji.
+- Report: [docs/reports/2026-11-16-mcptools.md](docs/reports/2026-11-16-mcptools.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

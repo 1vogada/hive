@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-16 [mcptools](2026-11-16-mcptools.md): MCP tools for every user action, layout export/apply, no self-raise for bots. done, merged into main.
 - 2026-11-16 [mcpmanage](2026-11-16-mcpmanage.md): MCP server management tools (channels, roles, moderation, invites) with a Bot approvals page and an Apply-without-approval switch. done, merged into main.
 - 2026-11-16 [jirabot](2026-11-16-jirabot.md): Jira and Confluence bot: polls Atlassian read-only and posts updates into channels as its own bot member. done, merged into main.
 - 2026-11-16 [voicetx](2026-11-16-voicetx.md): voice message transcripts (on-device speech recognition, Voice transcripts plugin). done, merged into main.
