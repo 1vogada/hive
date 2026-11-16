@@ -1179,6 +1179,55 @@ section, new part "permissions, Android-style" (before "updates of the plugins h
 - New user-only permissions: `ui:overlay` (Hive draws the plugin's frames itself from a capped list of drawing steps inside `#main`, under every menu/dialog; clicks only on up to 4 reported hit areas; ≤30 fps; nothing while hidden) and `activity:read` (coarse events; Hive matches the plugin's thinking words in the message box itself, no draft text reaches the sandbox). OffscreenCanvas transfer into the sandboxed frame stopped the frame after its first draw in Chromium 152, hence host-side drawing.
 - Where to find it: Settings → Plugins → Browse plugins → Pip → Turn on for me → Install; it stands on the message box after every reload. Hide: its right-click menu → Hide Pip, Settings → Plugins → Pip → Show on the chat, or 🧩 in the channel header. Not shown on Home/welcome, while hidden, in a background tab, or when the message area is under 160×120 px.
 
+### 16 Nov, work PC: bots show online when they're available (merged from `botpresence`)
+
+- Report: [docs/reports/2026-11-16-botpresence.md](docs/reports/2026-11-16-botpresence.md)
+
+Ivo: the member list had "OFFLINE: Claude BOT, DeepSeek BOT" while both bots were answering. Cause: presence only came
+from apps joining the Realtime presence channel; the bot and the MCP server only poll over REST. README "Bots online"
+has the behaviour and the status table; tools/HIVE-BOT-SESSION.md "Presence" the bot side.
+
+- **tools/bot-presence.mjs** (new): `presenceStatus(info, {backendDown})` (the status table), `RealtimeChannel` (minimal
+  Phoenix client on Node's built-in WebSocket: `<url>/realtime/v1/websocket?apikey=…&vsn=1.0.0`, `phx_join` on
+  `realtime:hive:<id[0:24]>` with `config.presence.key` = a random per-run key, `access_token` = the publishable key, like
+  realtime-js with no session; `presence` track/untrack; heartbeat on `phoenix` every 25 s, an unanswered one = dead
+  socket; reconnect backoff 1, 2, 5, 10, 30, 60 s; `stop()` = untrack + `phx_leave` + close), `createBotPresence`
+  (one channel per server, re-seals on a status change (15 s tick, plus nudges) and every 10 min).
+- **mcp/hive-mcp.mjs** (additive, section "presence, for tools/claude-bot.mjs"): `sealPresence` (payload `{n, idle, st,
+  cs?}` signed with `signEvent(…, "presence", …)`, sealed with the current key version, AAD `presence:<server id>`),
+  `presenceFor(server, {st, cs})` → `{url, apikey, topic, epoch, iv, ct}` or `{skip}` (banned, left/kicked, no current
+  key). The stdio MCP server opens no socket: Mode B sessions don't show online (on purpose, documented).
+- **tools/claude-bot.mjs** (additive, every hunk marked "(bot presence)"; the other session's lines untouched except the
+  `return {…}` of createBot, which got `presenceInfo, setPresenceHook, health` appended): `health` (`model` / `gate`: last
+  failure `{at, why, code}`, set by wrapping `ask` / `gate` at the top of createBot, cleared by a call that works; unsafe
+  refusals don't count), `loopErr` (wait failures per server, shown from the 2nd), `presenceInfo(server)`, nudges on
+  /pause, /resume, Bots page changes, health changes. `cfg.presence` (`"presence": false` = off). main(): after the
+  channel check, `createBotPresence` with `presenceFor` (not in `--dry-run` / `--check`), an extra SIGINT/SIGTERM
+  listener that leaves, `await leave()` after the loops end.
+- **app.js** (signed presence, block `// >>> presence signatures` after verifyEvent): `presenceSigOk(serverId, p, now,
+  cache)` (v 2, uid = hash(pk), ECDSA over `canon(payload without sig) + "|" + server id + "|presence"`, |now − ts| ≤
+  `PRES_FRESH` 40 min; `PRES_CACHE` by sig). trackMe signs (`signEvent(s, "presence", …)`, `s.trackedAt`); refreshStatus
+  (30 s timer) re-tracks after `PRES_RESIGN` 10 min. onPresence: decrypts and checks all entries first, drops bad/stale
+  ones, signed first; an unsigned entry is dropped for a bot (`isBotIn`) or a uid seen signed before (`s.presSigned`);
+  `s.presSeq` lets the newest sync win. Member list, BOT tags and the online count needed no change (they never dropped
+  bots; the bots simply weren't in presence).
+- **Compatibility:** older apps show the bot's presence (they read `n/st/cs`, ignore the rest) but don't check
+  signatures. Presence from older apps still shows for people (unsigned), never for bots.
+- **Restart needed:** every bot process after this lands (both PCs, Claude and DeepSeek); the MCP server doesn't need it
+  for this. Steps in the report.
+- Tests: `node mcp/test.mjs --offline` 300 (14 new: 1e app.js vs module, presenceFor against the fake Supabase, protected
+  server e2:, kicked → skip), `node tools/claude-bot.test.mjs` 252 (39 new in section 16: statuses, presenceInfo, nudges, a throwing status,
+  a hand-written in-process WebSocket/Phoenix server: join format, track after join, heartbeats, reconnect after a silent
+  heartbeat / dropped socket / refused join, untrack, clean leave, a SIGKILLed child process), check-sandbox ok.
+  Demo (alice + bob tabs, port 8796): the bot's own payloads from `sealPresence` injected into the demo presence channel:
+  Claude Online "Answering @mentions" + BOT, DeepSeek Do not disturb "Backend unavailable" + BOT, "Members · 3 online";
+  Claude Idle "Paused by an admin"; payloads stopped → both back to Offline within 20 s; an unsigned and a forged
+  (Mallory-signed) presence for the bot's uid ignored; unsigned presence of an "older app" person shown, an unsigned one
+  claiming Bob (signed before) ignored; alice and bob see each other (signed app presence both ways).
+- Not tested: the real Supabase Realtime server (by design: no test connects to the real database), Realtime's own
+  timeout for a dead connection, Firefox/Safari, phones.
+- Report: [docs/reports/2026-11-16-botpresence.md](docs/reports/2026-11-16-botpresence.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
@@ -1239,6 +1288,9 @@ section, new part "permissions, Android-style" (before "updates of the plugins h
   `expires_at`. Plain (Claude) channels are readable and writable by design.
 - Unprotected (legacy) servers: the link is read access forever and anyone with the key can add rows (flood brake).
   New servers are always protected now.
+- Presence is signed since `botpresence` (16 Nov): before it, any member with the server key could make anyone look
+  online (presence was only sealed). A captured signed payload can still be replayed for up to 40 minutes; unsigned
+  presence of people on older apps still shows.
 - Open items: section 5, points 5 and 6.
 
 ## 7. Things Ivo asked for that are easy to forget

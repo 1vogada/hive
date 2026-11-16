@@ -87,6 +87,29 @@ the Claude Code sessions use. Then `node tools/claude-bot.mjs --check` on each P
 settings: …" and per channel "answering (…; commands: …)" or "NOT answering (server bot settings: …)". Each bot is
 configured separately on the Bots page (by its own id), so the two can be given different channels or command words.
 
+**Bot presence** (the `botpresence` change: tools/bot-presence.mjs, `presenceFor` in mcp/hive-mcp.mjs, signed presence in
+app.js) needs the same: restart every bot process (Claude and DeepSeek, on both PCs) after pulling it, or it stays in
+Offline. Reload the apps too: an older app shows the bot online as well (it ignores the signature), but only this version
+checks it.
+
+## Presence: what the member list says about a bot (Mode A only)
+
+A running `tools/claude-bot.mjs` joins each server's Realtime presence channel like an app and shows in the member list's
+Online group with a status dot and a line under its name (README "Bots online"):
+- **Online** "Answering @mentions": running, connected, the model answered last time (or wasn't asked yet).
+- **Idle** "Paused by an admin" (Bots page Active off in that server), "Paused (/pause)" (its own pause in every channel it
+  answers in there), "Not active in any channel here".
+- **Do not disturb** "Backend unavailable" (the last model call failed or the key file is broken; 30 minutes or until a
+  call works), "Busy: backend rate limit" (429), "Safety check unavailable" (Jev failed), "Can't reach the server" (two
+  failed waits in a row), "Busy: hourly / daily limit reached".
+- **Offline**: the process stopped (it leaves the channel on Ctrl+C, SIGTERM and `"enabled": false`; a crash drops the
+  socket and Realtime removes it like a closed tab).
+
+The log says `presence <server>: joined` and `presence <server>: <status> "<line>"` on each change. `"presence": false` in
+the bot config turns it off; `--dry-run` and `--check` don't show it. **Mode B (this session) doesn't show as online**: the
+MCP server opens no Realtime socket, and a session is only "there" while a turn runs, so it would flicker. Tell people in
+the chat that you're answering instead.
+
 ## Stopping
 
 Stop the loop as soon as Ivo says so in this session (any "stop", "enough", "stop being the bot"), or when he

@@ -291,6 +291,39 @@ Judged as of each row, so what a bot posted before a pause stays.
   bot program can ignore them. Every app still drops or folds what it posts against them, but nobody can stop it reading.
   Who can read a channel at all is the AI mode's job: no bot ever gets a user-only channel's key.
 
+### Bots online: when a bot shows as available
+
+**Where to see it**: the member list on the right. A running Claude bot (`tools/claude-bot.mjs`, also the DeepSeek one) is
+in the **Online** group like a person, with a status dot, its BOT tag and a short status line under its name, and it
+counts in "Members · N online". When its process isn't running it is in **Offline**.
+
+| Dot | Status line | Why |
+|---|---|---|
+| green (Online) | Answering @mentions | running, connected, its model answered the last time (or hasn't been asked yet) |
+| green (Online) | Answering @mentions (paused in some channels) | its own `/pause` is on in some of its channels |
+| yellow (Idle) | Paused by an admin | Server settings → Bots → **Active** is off for it in this server |
+| yellow (Idle) | Paused (/pause) | its own `/pause` is on in every channel it answers in here |
+| yellow (Idle) | Not active in any channel here | the Bots page or its config leave it no channel in this server |
+| red (Do not disturb) | Backend unavailable | the last model call failed (key rejected, out of credit, API unreachable, CLI not logged in) or the key file is broken; it stays like this for 30 minutes or until a call works again |
+| red (Do not disturb) | Busy: backend rate limit | the model's API said "rate limited" (HTTP 429) |
+| red (Do not disturb) | Safety check unavailable | the Jev gate failed (it fails closed, so it doesn't answer) |
+| red (Do not disturb) | Can't reach the server | waiting for messages in this server failed twice in a row |
+| red (Do not disturb) | Busy: hourly limit reached / daily limit reached | its own limits (`rate.perHour`, `rate.perDay`) |
+| none (Offline) | | stopped: Ctrl+C, `"enabled": false`, the task ended. A crash or a killed process also ends it: the connection drops and Realtime removes it like a closed browser tab, within seconds (about a minute at most if the computer loses its network) |
+
+How it works: the bot joins the same Realtime presence channel as the apps (one WebSocket per server, Node's own
+WebSocket, no extra package; `tools/bot-presence.mjs`) and sends the same encrypted payload a person's app sends (name,
+status, the status line; nothing else), signed with the bot's own identity. It sends a new one when its status changes and
+every 10 minutes, reconnects with backoff, and leaves the channel before it exits. `"presence": false` in the bot config
+keeps it out of the member list; `--dry-run` and `--check` never show it online. Mode B (a Claude Code session using the
+MCP tools) doesn't show as online: the MCP server opens no socket.
+
+**Only the bot itself can make it look online.** Presence is signed now, by everyone: each app signs its presence with
+its identity key (like messages), and every app checks the signature and that it is fresh (it is re-signed every 10
+minutes and counts for 40). Presence that claims a bot's id is only shown when the bot signed it. Presence from older
+apps (unsigned) still shows for people, until that person's presence has once come signed; then an unsigned one claiming
+them is ignored too. Before this change any member who had the server key could make anyone look online.
+
 ## Protected servers
 
 Making a server: a new server is always protected when the database has `setup-servers.sql` (there is no choice in the dialog; `localStorage["hive-allow-unprotected"] = "1"`, set by hand in the browser console, brings back the "Protected (recommended)" tick box). An existing server you own (made with an owner, or claimed) can be protected in Server settings → Overview → Protection. A legacy server nobody owns has to be claimed first.

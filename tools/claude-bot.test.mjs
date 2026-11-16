@@ -787,6 +787,235 @@ section("15. the server's bot settings (Server settings → Bots) and commands")
   }
 }
 
+// ======================================================================
+section("16. bot presence: status, the Realtime presence channel (in-process WebSocket server), leave, reconnect, crash");
+{
+  const P = await import("./bot-presence.mjs");
+  const { createServer } = await import("node:http");
+  const { createHash } = await import("node:crypto");
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const waitFor = async (fn, ms = 3000) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await pause(10); } return !!fn(); };
+
+  // --- presenceStatus: what the member list says
+  {
+    const T = 10_000_000, ok = { botCfg: { configured: true, paused: false }, active: 2, pausedAll: false, pausedSome: false, health: { model: null, gate: null }, loopError: null, limit: null };
+    const st = (o, opt = {}) => { const r = P.presenceStatus(o, { now: T, ...opt }); return r.st + ": " + r.cs.t; };
+    check("status: running, connected, backend fine -> Online \"Answering @mentions\"", st(ok) === "online: Answering @mentions" && st(null) === "online: Answering @mentions");
+    check("status: paused on the Bots page -> Idle \"Paused by an admin\" (wins over a failing backend)", st({ ...ok, botCfg: { paused: true }, health: { model: { at: T } } }) === "idle: Paused by an admin");
+    check("status: its own /pause in every channel -> Idle \"Paused (/pause)\"; in some -> Online, says so", st({ ...ok, pausedAll: true, pausedSome: true }) === "idle: Paused (/pause)" && st({ ...ok, pausedSome: true }) === "online: Answering @mentions (paused in some channels)");
+    check("status: no channel to answer in -> Idle", st({ ...ok, active: 0 }) === "idle: Not active in any channel here" && st({ ...ok, active: null }) === "online: Answering @mentions");
+    check("status: the model call failed -> Do not disturb \"Backend unavailable\" for 30 min, 429 -> \"Busy: backend rate limit\"",
+      st({ ...ok, health: { model: { at: T - 60e3, code: 401 } } }) === "dnd: Backend unavailable" && st({ ...ok, health: { model: { at: T - 60e3, code: 429 } } }) === "dnd: Busy: backend rate limit"
+        && st({ ...ok, health: { model: { at: T - 31 * 60e3, code: 401 } } }) === "online: Answering @mentions");
+    check("status: broken key file -> Do not disturb; Jev failing -> \"Safety check unavailable\"; wait loop failing -> \"Can't reach the server\"",
+      st(ok, { backendDown: "key file" }) === "dnd: Backend unavailable" && st({ ...ok, health: { gate: { at: T } } }) === "dnd: Safety check unavailable" && st({ ...ok, loopError: { n: 2 } }) === "dnd: Can't reach the server");
+    check("status: its own hourly / daily limit -> Do not disturb \"Busy: …\"", st({ ...ok, limit: "hour" }) === "dnd: Busy: hourly limit reached" && st({ ...ok, limit: "day" }) === "dnd: Busy: daily limit reached");
+    const r = P.presenceStatus(ok, { now: T });
+    check("status: the custom status has the app's shape {t, e, until} (no expiry, no emoji)", r.cs.e === "" && r.cs.until === 0 && r.cs.t.length <= 80 && Object.values(P.PRESENCE_TEXT).every((t) => t.length <= 80));
+  }
+
+  // --- the bot's side: what presenceInfo sees, and when it nudges the presence
+  {
+    const clock = { t: 7_000_000_000_000 };
+    const hive = fakeHive({ channels: CHANNELS });
+    let mode = "fail";
+    const ask = async () => { if (mode === "fail") throw new Error("API error 401: invalid x-api-key (the key was rejected: check the key file)"); if (mode === "unsafe") throw Object.assign(new Error("refused: tool calls"), { unsafe: true }); return { text: "fine" }; };
+    const { cfg } = B.normalizeConfig({ ...baseCfg, rate: { perChannelSeconds: 0, perUserSeconds: 0, perHour: 5 } });
+    const bot = B.createBot({ hive, ask, cfg, now: () => clock.t, log: () => {} });
+    const hooks = [];
+    bot.setPresenceHook((s) => hooks.push(s));
+    await bot.start(); await bot.channels("Test", { force: true });
+    const stOf = () => P.presenceStatus(bot.presenceInfo("Test"), { now: clock.t });
+    check("bot: presenceInfo of a running bot: 2 channels it answers in, nothing failing -> Online", bot.presenceInfo("Test").active === 2 && stOf().st === "online", bot.presenceInfo("Test"));
+    const run = async (o) => { await bot.onMessages("Test", [msg(o)]); await bot.step(); clock.t += 1000; };
+    await run({ text: "@Claude hello" });
+    check("bot: a failed model call (key rejected) -> health noted with the HTTP code, presence nudged -> Do not disturb", bot.health.model?.code === 401 && hooks.includes(null) && stOf().st === "dnd" && stOf().cs.t === "Backend unavailable", bot.health);
+    mode = "unsafe"; hooks.length = 0;
+    await run({ text: "@Claude again" });
+    check("bot: an unsafe answer refused doesn't count as the backend failing", bot.health.model?.code === 401 && !hooks.length);
+    mode = "ok";
+    await run({ text: "@Claude and now" });
+    check("bot: the next call that works clears it -> Online again, nudged", bot.health.model === null && hooks.includes(null) && stOf().st === "online");
+    hooks.length = 0;
+    await run({ text: "@Claude pause", author_admin: true, author_id: "boss" });
+    check("bot: own /pause in one of two channels -> still Online (\"paused in some channels\"), nudged for that server", stOf().st === "online" && /some channels/.test(stOf().cs.t) && hooks.includes("Test"));
+    await run({ text: "@Claude pause", channel: "#claude", author_admin: true, author_id: "boss" });
+    check("bot: own /pause in every channel it answers in -> Idle \"Paused (/pause)\"", stOf().st === "idle" && stOf().cs.t === "Paused (/pause)");
+    await run({ text: "@Claude resume", channel: "#claude", author_admin: true, author_id: "boss" });
+    hooks.length = 0;
+    bot.noteBotCfg("Test", { configured: true, paused: true, word: "claude", rate: 6, channels: null, abilities: {}, commands: {} });
+    check("bot: paused on the Bots page -> nudged, Idle \"Paused by an admin\"", hooks.includes("Test") && stOf().st === "idle" && stOf().cs.t === "Paused by an admin");
+    bot.noteBotCfg("Test", { configured: true, paused: false, word: "claude", rate: 6, channels: null, abilities: {}, commands: {} });
+    for (let i = 0; i < 5; i++) bot.limiter.note("Test|x" + i, null);
+    check("bot: its hourly limit reached -> Do not disturb \"Busy: hourly limit reached\"", stOf().st === "dnd" && stOf().cs.t === "Busy: hourly limit reached");
+    // the wait loop failing twice in a row -> "Can't reach the server"; working again clears it
+    const h2 = fakeHive({ channels: CHANNELS });
+    let fails = 2;
+    h2.wait = async () => { if (fails > 0) { fails--; throw new Error("Couldn't reach the Hive database (timeout)."); } await pause(5); return { messages: [], cursor: "c" }; };
+    const bot2 = B.createBot({ hive: h2, ask, cfg, log: () => {}, sleep: () => pause(5) });
+    const seen2 = [];
+    bot2.setPresenceHook(() => seen2.push(P.presenceStatus(bot2.presenceInfo("Test")).cs.t));
+    await bot2.start();
+    const loop = bot2.serverLoop("Test");
+    await waitFor(() => seen2.length >= 2);
+    bot2.stop("test"); await loop;
+    check("bot: waiting fails twice -> \"Can't reach the server\", then back to Online when it works", seen2[0] === "Can't reach the server" && seen2[1] === "Answering @mentions", seen2);
+    const off = B.normalizeConfig({ ...baseCfg, presence: false }).cfg, on = B.normalizeConfig(baseCfg).cfg;
+    check("config: presence is on unless \"presence\": false", on.presence === true && off.presence === false);
+  }
+
+  // --- a minimal Realtime server: WebSocket handshake + frames (RFC 6455), Phoenix replies. In-process, port 0, no real Supabase.
+  function fakeRealtime() {
+    const rt = { conns: [], urls: [], noHeartbeat: false, refuseJoin: 0 };
+    const frame = (op, buf) => { const n = buf.length, h = n < 126 ? Buffer.from([0x80 | op, n]) : Buffer.from([0x80 | op, 126, n >> 8, n & 255]); return Buffer.concat([h, buf]); };
+    const srv = createServer((req, res) => { res.writeHead(426); res.end(); });
+    srv.on("upgrade", (req, sock) => {
+      rt.urls.push(req.url);
+      const accept = createHash("sha1").update(req.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
+      sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`);
+      const c = { sock, msgs: [], closed: false, open: true };
+      rt.conns.push(c);
+      const send = (o) => { if (c.open) sock.write(frame(1, Buffer.from(JSON.stringify(o)))); };
+      c.send = send;
+      let buf = Buffer.alloc(0);
+      sock.on("data", (d) => {
+        buf = Buffer.concat([buf, d]);
+        while (buf.length >= 2) {
+          const op = buf[0] & 15; let len = buf[1] & 127, off = 2;
+          if (len === 126) { if (buf.length < 4) return; len = buf.readUInt16BE(2); off = 4; } else if (len === 127) { if (buf.length < 10) return; len = Number(buf.readBigUInt64BE(2)); off = 10; }
+          const masked = buf[1] & 128, need = off + (masked ? 4 : 0) + len;
+          if (buf.length < need) return;
+          const mask = masked ? buf.subarray(off, off + 4) : null, data = Buffer.from(buf.subarray(off + (masked ? 4 : 0), need));
+          if (mask) for (let i = 0; i < data.length; i++) data[i] ^= mask[i & 3];
+          buf = buf.subarray(need);
+          if (op === 8) { c.closed = true; if (c.open) { c.open = false; sock.write(frame(8, data.subarray(0, 2))); sock.end(); } return; }
+          if (op === 9) { sock.write(frame(10, data)); continue; }
+          if (op !== 1) continue;
+          const m = JSON.parse(data.toString("utf8"));
+          c.msgs.push(m);
+          if (m.event === "phx_join") send({ topic: m.topic, event: "phx_reply", ref: m.ref, join_ref: m.join_ref, payload: rt.refuseJoin > 0 && rt.refuseJoin-- ? { status: "error", response: { reason: "Unauthorized" } } : { status: "ok", response: {} } });
+          else if (m.event === "heartbeat" && !rt.noHeartbeat) send({ topic: "phoenix", event: "phx_reply", ref: m.ref, payload: { status: "ok", response: {} } });
+          else if (m.event === "presence" || m.event === "phx_leave") send({ topic: m.topic, event: "phx_reply", ref: m.ref, payload: { status: "ok", response: {} } });
+        }
+      });
+      sock.on("close", () => { c.open = false; c.gone = true; });
+      sock.on("error", () => {});
+    });
+    return new Promise((ok) => srv.listen(0, "127.0.0.1", () => { rt.url = "http://127.0.0.1:" + srv.address().port; rt.close = () => { for (const c of rt.conns) c.sock.destroy(); return new Promise((k) => srv.close(k)); }; ok(rt); }));
+  }
+  const rt = await fakeRealtime();
+  const evs = (c, pred) => (c ? c.msgs.filter(pred) : []);
+  const isTrack = (m) => m.event === "presence" && m.payload?.event === "track", isUntrack = (m) => m.event === "presence" && m.payload?.event === "untrack";
+  try {
+    const logs = [];
+    const ch = new P.RealtimeChannel({ url: rt.url, apikey: "sb_publishable_test", topic: "hive:0123456789abcdef01234567", key: "bot-k1", heartbeatMs: 60, backoff: [20, 40], log: (s) => logs.push(s) });
+    ch.setPayload({ iv: "iv1", ct: "ct1" }); // before the socket is up: sent after the join
+    ch.start();
+    await waitFor(() => evs(rt.conns[0], isTrack).length === 1);
+    const c0 = rt.conns[0], jn = c0 && c0.msgs[0];
+    check("socket: Node's own WebSocket to <url>/realtime/v1/websocket?apikey=…&vsn=1.0.0", rt.urls[0] === "/realtime/v1/websocket?apikey=sb_publishable_test&vsn=1.0.0", rt.urls);
+    check("socket: phx_join like realtime-js: topic realtime:hive:…, presence key, broadcast self off, no postgres_changes, the key as access token",
+      jn?.event === "phx_join" && jn.topic === "realtime:hive:0123456789abcdef01234567" && jn.ref === jn.join_ref && jn.payload.config.presence.key === "bot-k1" && jn.payload.config.presence.enabled === true
+        && jn.payload.config.broadcast.self === false && Array.isArray(jn.payload.config.postgres_changes) && !jn.payload.config.postgres_changes.length && jn.payload.access_token === "sb_publishable_test", jn);
+    const t1 = evs(c0, isTrack)[0];
+    check("socket: track only after the join reply, with exactly {iv, ct}", c0.msgs.indexOf(t1) === 1 && JSON.stringify(t1.payload.payload) === '{"iv":"iv1","ct":"ct1"}' && t1.join_ref === jn.join_ref && ch.joined, t1);
+    ch.setPayload({ iv: "iv1", ct: "ct1" });
+    ch.setPayload({ iv: "iv2", ct: "ct2" });
+    await waitFor(() => evs(c0, isTrack).length === 2);
+    check("socket: a new payload is tracked again, the same one isn't", evs(c0, isTrack).length === 2 && evs(c0, isTrack)[1].payload.payload.iv === "iv2");
+    await waitFor(() => evs(c0, (m) => m.event === "heartbeat").length >= 2, 1000);
+    const hb = evs(c0, (m) => m.event === "heartbeat");
+    check("socket: heartbeats on topic phoenix, answered (no reconnect)", hb.length >= 2 && hb.every((m) => m.topic === "phoenix" && JSON.stringify(m.payload) === "{}") && rt.conns.length === 1);
+    // no heartbeat reply -> dead socket -> a new one, tracked again
+    rt.noHeartbeat = true;
+    await waitFor(() => rt.conns.length === 2 && evs(rt.conns[1], isTrack).length === 1, 2000);
+    rt.noHeartbeat = false;
+    check("reconnect: a heartbeat left unanswered closes the socket; the new one joins and tracks the same payload again",
+      rt.conns.length === 2 && evs(rt.conns[1], isTrack)[0]?.payload.payload.iv === "iv2" && logs.some((l) => /no heartbeat reply/.test(l)), logs);
+    // the server drops the connection (network blip, Realtime restart)
+    rt.conns[1].sock.destroy();
+    await waitFor(() => rt.conns.length === 3 && evs(rt.conns[2], isTrack).length === 1, 2000);
+    check("reconnect: a dropped connection comes back (backoff) and tracks again", rt.conns.length === 3 && evs(rt.conns[2], isTrack).length === 1);
+    // join refused once -> no track on that socket, tried again
+    rt.refuseJoin = 1;
+    rt.conns[2].sock.destroy();
+    await waitFor(() => rt.conns.length === 5 && evs(rt.conns[4], isTrack).length === 1, 3000);
+    check("reconnect: a refused join sends nothing else on that socket and is tried again", evs(rt.conns[3], isTrack).length === 0 && evs(rt.conns[4], isTrack).length === 1 && logs.some((l) => /join refused \(Unauthorized\)/.test(l)), logs.slice(-4));
+    ch.setPayload(null);
+    await waitFor(() => evs(rt.conns[4], isUntrack).length === 1);
+    check("socket: no payload (e.g. lost the key) -> untrack", evs(rt.conns[4], isUntrack).length === 1);
+    ch.setPayload({ iv: "iv3", ct: "ct3" });
+    await waitFor(() => evs(rt.conns[4], isTrack).length === 2);
+    const n = rt.conns.length;
+    await ch.stop();
+    const c4 = rt.conns[4], last = c4.msgs.slice(-2).map((m) => m.event === "presence" ? m.payload.event : m.event);
+    await waitFor(() => c4.gone, 1000);
+    await pause(120);
+    check("leave on exit: untrack, phx_leave, close frame; nothing after it (no reconnect)", last.join() === "untrack,phx_leave" && c4.closed && c4.gone && rt.conns.length === n && !ch.ws, last);
+    let noWs = "";
+    try { new P.RealtimeChannel({ url: rt.url, apikey: "k", topic: "t", key: "k", WebSocketImpl: null }); } catch (e) { noWs = e.message; }
+    check("socket: a Node without WebSocket says so (needs Node 22+)", /Node 22/.test(noWs) && typeof globalThis.WebSocket === "function");
+
+    // --- createBotPresence: re-seals on a status change and every resealMs, untracks on skip, survives a failing seal, leaves on stop
+    const base = rt.conns.length;
+    let status = { st: "online", cs: { t: "Answering @mentions", e: "", until: 0 } }, sealed = [], skip = null, boom = false;
+    const seal = async (server, s) => { if (boom) { boom = false; throw new Error("Couldn't reach the Hive database (timeout)."); } sealed.push([server, s.st, s.cs.t]); return skip ? { skip } : { url: rt.url, apikey: "sb_publishable_test", topic: "hive:aaaaaaaaaaaaaaaaaaaaaaaa", iv: "s" + sealed.length, ct: "c" + sealed.length }; };
+    const plogs = [];
+    const bp = P.createBotPresence({ servers: ["Test"], seal, status: () => status, log: (s) => plogs.push(s), tickMs: 30, resealMs: 400, heartbeatMs: 1000, backoff: [20] }).start();
+    await waitFor(() => rt.conns.length === base + 1 && evs(rt.conns[base], isTrack).length === 1);
+    const cb = rt.conns[base];
+    check("bot presence: one socket per server, joined with a random per-run key, tracks the sealed payload",
+      evs(cb, isTrack)[0]?.payload.payload.iv === "s1" && /^bot-/.test(cb.msgs[0].payload.config.presence.key) && sealed[0].join() === "Test,online,Answering @mentions" && bp.state("Test").joined, sealed);
+    await pause(100);
+    check("bot presence: same status -> not sealed again before resealMs", sealed.length === 1, sealed.length);
+    status = { st: "dnd", cs: { t: "Backend unavailable", e: "", until: 0 } };
+    await bp.refresh("Test");
+    await waitFor(() => evs(cb, isTrack).length === 2);
+    check("bot presence: a status change -> sealed again at once and tracked (Do not disturb)", sealed.at(-1).join() === "Test,dnd,Backend unavailable" && evs(cb, isTrack)[1].payload.payload.iv === "s" + sealed.length && plogs.some((l) => /presence Test: dnd "Backend unavailable"/.test(l)), plogs);
+    const k = sealed.length;
+    await waitFor(() => sealed.length > k, 1500);
+    check("bot presence: sealed again after resealMs anyway (a fresh signature, a new key version)", sealed.length > k);
+    boom = true;
+    status = { st: "idle", cs: { t: "Paused by an admin", e: "", until: 0 } };
+    await bp.refresh("Test");
+    check("bot presence: a seal that fails is logged and tried again on the next tick", plogs.some((l) => /couldn't build it/.test(l)));
+    await waitFor(() => sealed.at(-1)[1] === "idle" && evs(cb, isTrack).at(-1).payload.payload.iv === "s" + sealed.length, 1000);
+    check("bot presence: ... and then goes through (Idle \"Paused by an admin\")", sealed.at(-1).join() === "Test,idle,Paused by an admin");
+    skip = "banned in Test";
+    status = { st: "online", cs: { t: "Answering @mentions", e: "", until: 0 } };
+    await bp.refresh("Test");
+    await waitFor(() => evs(cb, isUntrack).length === 1);
+    check("bot presence: not allowed to show there (banned / kicked / no key) -> untracked, logged once", evs(cb, isUntrack).length === 1 && plogs.filter((l) => /not shown \(banned in Test\)/.test(l)).length === 1);
+    skip = null;
+    await bp.refresh("Test", true);
+    await waitFor(() => evs(cb, isTrack).at(-1).payload.payload.iv === "s" + sealed.length);
+    await bp.stop();
+    await waitFor(() => cb.gone, 1000);
+    const nAfter = rt.conns.length;
+    await pause(100);
+    check("bot presence: stop() leaves every server (untrack, phx_leave, close) and nothing reconnects", cb.msgs.slice(-1)[0].event === "phx_leave" && cb.gone && rt.conns.length === nAfter);
+    const bad = P.createBotPresence({ servers: ["X"], seal, status: () => { throw new Error("no channels yet"); }, log: (s) => plogs.push(s) });
+    await bad.refresh();
+    check("bot presence: a status that throws is logged, never an unhandled rejection (that would end the bot)", plogs.some((l) => /presence X: no status \(no channels yet\)/.test(l)) && !bad.state("X").ch);
+    await bad.stop();
+
+    // --- a crash: the process dies without leaving -> the socket closes, which is what drops a closed browser tab
+    const child = join(tmp, "presence-child.mjs");
+    writeFileSync(child, `import { RealtimeChannel } from ${JSON.stringify(new URL("./bot-presence.mjs", import.meta.url).href)};
+const ch = new RealtimeChannel({ url: process.argv[2], apikey: "k", topic: "hive:crash", key: "bot-crash" }).start();
+ch.setPayload({ iv: "x", ct: "y" });
+setInterval(() => {}, 1000);`);
+    const before = rt.conns.length;
+    const { spawn } = await import("node:child_process");
+    const p = spawn(process.execPath, [child, rt.url], { stdio: "ignore" });
+    await waitFor(() => rt.conns.length === before + 1 && evs(rt.conns[before], isTrack).length === 1, 5000);
+    const cc = rt.conns[before];
+    p.kill("SIGKILL");
+    await waitFor(() => cc && cc.gone, 5000);
+    check("crash: a killed bot process (no leave sent) drops its socket, so Realtime removes it like a closed tab", !!cc && cc.gone && !cc.msgs.some((m) => m.event === "phx_leave"), cc && cc.msgs.map((m) => m.event));
+  } finally { await rt.close(); }
+}
+
 rmSync(tmp, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

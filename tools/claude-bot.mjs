@@ -32,6 +32,8 @@
 // config: it answers only where BOTH allow it. The MCP server refuses the same things again (botRefuse).
 // DMs: not supported (the MCP server has no DM tools). Typing indicator: not supported (the MCP server
 // doesn't send typing broadcasts).
+// Presence (bot presence): while it runs it is in the member list's Online group with a status (Online / Idle when paused /
+// Do not disturb when the backend fails or a limit is reached), through tools/bot-presence.mjs; "presence": false turns it off.
 
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, statSync, renameSync, rmSync, realpathSync } from "node:fs";
@@ -101,6 +103,7 @@ export function normalizeConfig(raw) {
   const r = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : (errors.push("the config must be a JSON object"), {});
   const cfg = { ...DEFAULTS, rate: { ...RATE_DEFAULTS } };
   cfg.enabled = r.enabled !== false;
+  cfg.presence = r.presence !== false; // (bot presence) "presence": false: never shows as online
   const num = (v, def, min, max, what) => {
     if (v == null) return def;
     const n = Number(v);
@@ -855,6 +858,29 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
   let names = [...cfg.names], me = null, stopped = null, dropNoticeAt = { hour: 0, day: 0 };
   const stats = { answered: 0, dropped: 0, refused: 0, errors: 0, guarded: 0, gated: 0 };
   const where = (j) => `${j.server}/#${j.channel}`;
+  // (bot presence) what the member list should say about it (tools/bot-presence.mjs presenceStatus): the model backend's
+  // and the Jev gate's last failure ({at, why, code}; null after a call that worked), wait loops that keep failing
+  const health = { model: null, gate: null }, loopErr = new Map(); // server -> {n, at}
+  let presenceHook = () => {};
+  const nudge = (server = null) => { try { presenceHook(server); } catch {} };
+  const failOf = (e) => { const m = /API error (\d{3})/.exec(String(e && e.message)); return { at: now(), why: String(e && e.message || e).slice(0, 200), code: m ? Number(m[1]) : null }; };
+  function presenceInfo(server) {
+    const list = (chans.get(server) || {}).list || [];
+    const act = plan(server, list).filter((p) => p.allowed);
+    const isPaused = (p) => !!paused[server + "|" + p.ch.name.replace(/^#/, "")];
+    limiter.prune();
+    const t = now(), r = cfg.rate;
+    const limit = limiter.answers.length >= r.perDay ? "day" : limiter.answers.filter((x) => x > t - 3600e3).length >= r.perHour ? "hour" : null;
+    const le = loopErr.get(server);
+    return { botCfg: botCfgs.get(server) || null, active: chans.has(server) ? act.length : null, pausedAll: act.length > 0 && act.every(isPaused), pausedSome: act.some(isPaused),
+      health: { ...health }, loopError: le && le.n >= 2 ? le : null, limit };
+  }
+  { // the model and the gate, wrapped to note how their last call went (a refused unsafe answer means it works)
+    const ask0 = ask, gate0 = gate;
+    const note = (k, v) => { const was = !!health[k]; health[k] = v; if (was !== !!v) nudge(); };
+    if (ask0) ask = async (o) => { try { const r = await ask0(o); note("model", null); return r; } catch (e) { if (!stopped && !e.unsafe) note("model", failOf(e)); throw e; } };
+    if (gate0) gate = async (o) => { try { const r = await gate0(o); note("gate", null); return r; } catch (e) { if (!stopped) note("gate", failOf(e)); throw e; } };
+  }
 
   async function start() {
     const ls = await hive.listServers();
@@ -1075,6 +1101,7 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
         text = had ? `✅ ${me_()} pardoned ${name.slice(0, 40)}: strikes and block cleared.` : `${name.slice(0, 40)} had no strikes or block with ${me_()}.`;
       }
     }
+    if (admin && (j.cmd === "pause" || j.cmd === "resume")) nudge(j.server); // (bot presence) Idle "Paused (/pause)" when every channel is
     if (dryRun) { out(`--- would post in ${where(j)}: ${text}`); return; }
     try { const r = await hive.send(j.server, j.channel, sanitizeReply(text), j.msg.id); if (r && r.id) sentIds.add(String(r.id)); }
     catch (e) { log(`couldn't post in ${where(j)}: ${e.message}`); }
@@ -1174,8 +1201,10 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
         if (r && r.bot_config && typeof r.bot_config === "object") noteBotCfg(server, r.bot_config);
         await onMessages(server, (r && r.messages) || []);
         backoff = 5000;
+        if (loopErr.delete(server)) nudge(server); // (bot presence)
       } catch (e) {
         if (stopped) break;
+        { const n = ((loopErr.get(server) || {}).n || 0) + 1; loopErr.set(server, { n, at: now(), why: String(e.message).slice(0, 200) }); if (n === 2) nudge(server); } // (bot presence) "Can't reach the server" from the 2nd failure
         log(`waiting in ${server} failed: ${e.message} (again in ${Math.round(backoff / 1000)} s)`);
         await sleep(backoff, ac.signal);
         backoff = Math.min(backoff * 2, 120e3);
@@ -1187,9 +1216,11 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
     const old = botCfgs.get(server), sig = (x) => JSON.stringify(x ? { ...x, set_at: null } : null);
     botCfgs.set(server, bc);
     if (old && sig(old) !== sig(bc)) log(`${server}: the server's bot settings changed: ${botCfgLine(bc, names[0])}`);
+    if (!old || sig(old) !== sig(bc)) nudge(server); // (bot presence) paused / resumed on the Bots page
   }
   function stop(why) { if (stopped) return; stopped = why || "stopped"; log("stopping: " + stopped); ac.abort(); }
-  return { start, channels, plan, onMessages, step, worker, serverLoop, stop, queue, sentIds, limiter, guard, forget, paused, stats, botCfgs, noteBotCfg, wordOf, get tokens() { return tokens; }, get stopped() { return stopped; }, get names() { return names; } };
+  return { start, channels, plan, onMessages, step, worker, serverLoop, stop, queue, sentIds, limiter, guard, forget, paused, stats, botCfgs, noteBotCfg, wordOf, get tokens() { return tokens; }, get stopped() { return stopped; }, get names() { return names; },
+    presenceInfo, setPresenceHook(f) { presenceHook = typeof f === "function" ? f : () => {}; }, health }; // (bot presence)
 }
 
 // ---------- --check: what it would do, per server and channel (the home PC's setup relies on this output) ----------
@@ -1380,10 +1411,25 @@ async function main() {
   if (api) { const k = readApiKey(keyFile, keyKind); if (k.state !== "ok") { log(`not starting: ${ds ? "DeepSeek" : "Anthropic"} key ${keyProblem(k.state)} (${keyFile})`); process.exit(1); } }
   if (cfg.jev.enabled) { const k = readApiKey(jevKeyFile, "typesafe"); if (k.state !== "ok") { log(`not starting: TypeSafe key ${keyProblem(k.state)} (${jevKeyFile})`); process.exit(1); } }
   if (!active.length) { log("no channel to answer in; see the lines above and the bot config"); process.exit(1); }
+  // (bot presence) online in the member list while it runs, with a status (tools/bot-presence.mjs); "presence": false turns it off
+  let presence = null;
+  if (cfg.presence && !opt.dryRun) {
+    const { presenceFor } = await import("../mcp/hive-mcp.mjs");
+    const { createBotPresence, presenceStatus } = await import("./bot-presence.mjs");
+    const backendDown = () => (api && readApiKey(keyFile, keyKind).state !== "ok") || (cfg.jev.enabled && readApiKey(jevKeyFile, "typesafe").state !== "ok") ? "key file" : null;
+    try {
+      presence = createBotPresence({ servers: active, log, seal: (server, s) => presenceFor(server, s), status: (server) => presenceStatus(bot.presenceInfo(server), { backendDown: backendDown() }) });
+      bot.setPresenceHook((server) => presence.refresh(server).catch(() => {}));
+      presence.start();
+    } catch (e) { log("presence off: " + e.message); presence = null; }
+  }
+  const leave = () => (presence ? presence.stop().catch(() => {}) : Promise.resolve());
+  process.on("SIGINT", leave); process.on("SIGTERM", leave); // (bot presence) leave the presence channel before the exit below
   const onSig = () => { bot.stop("Ctrl+C"); setTimeout(() => process.exit(0), 3000).unref(); };
   process.on("SIGINT", onSig); process.on("SIGTERM", onSig);
   log(`running (Ctrl+C or "enabled": false in ${path} stops it)`);
   await Promise.all([bot.worker(), ...active.map((s) => bot.serverLoop(s))]);
+  await leave(); // (bot presence) offline at once, not after Realtime's timeout
   log(`stopped. answered ${bot.stats.answered}, dropped ${bot.stats.dropped}, refused ${bot.stats.refused}, errors ${bot.stats.errors}`);
   process.exit(0);
 }
