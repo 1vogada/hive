@@ -7,6 +7,8 @@
 // 1. Crypto: the browser app's own functions (sliced out of ../app.js, not re-implemented) against this module's.
 // 1b. Signatures: app.js's canon / signEvent / verifyRow, sliced out the same way, against this module's
 //    identity file, signing and verification (both directions, plus tampered / stale / replayed events).
+// 1f. Nicknames: Change nickname, Manage nicknames below / same / higher, the owner exempt, granting; the module's
+//    replay against app.js's checkNick / checkRoles / normRole, sliced out.
 // 2. Protocol + tools: spawns hive-mcp.mjs and drives it over stdio against an in-process fake Supabase
 //    (REST + storage, its clock 25 minutes ahead) that records every insert, then decrypts those inserts
 //    with app.js's unseal and checks their signatures with app.js's verifyRow. Includes an owned server
@@ -516,9 +518,147 @@ section("1d. role picker: replay rules, module vs app.js");
   check(`app.js agrees with the module on every role-pick / role-self (${agree})`, !differ.length && agree >= 20, differ);
   const g0 = mine.govReplay(log.slice(0, at.pickOk), { channels: ["chan0001", "chan0002"] }).g;
   const bad = Object.values(P).filter((bit) => bit & ~rpApp.SELF_SAFE);
-  check("every permission beyond Send / React / Attach / Create invite / View channels makes a role unpickable (app and module)",
+  check("every permission beyond Send / React / Attach / Create invite / View channels / Change nickname makes a role unpickable (app and module)",
     bad.length === 15 && bad.every((bit) => { g0.roles.set("probe001", { perms: bit }); return !rpApp.rpSafe(g0, "probe001") && !mine.rpSafe(g0, "probe001"); })
     && (g0.roles.set("probe001", { perms: rpApp.SELF_SAFE }), rpApp.rpSafe(g0, "probe001") && mine.rpSafe(g0, "probe001")));
+}
+
+// ---------- 1f. nicknames: who may change or reset whose nickname ----------
+// A scripted settings log through the module's replay (govReplay); at every nick / role / member-roles entry the
+// app's own rules (sliced out of app.js) judge the same state and must give the same verdict, and normRole the same role.
+section("1f. nicknames: Change nickname, Manage nicknames' reach, module vs app.js");
+{
+  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
+  const nk = new Function([
+    between("function clean(s, max)", "function channelSlug"),
+    between("const UID_RE = ", "\n") + "\n",
+    between("const RID_RE = ", "\n") + "\n",
+    between("const P = {", "const PERM_INFO"),
+    between("function permsIn(a, uid", "function authAt("),
+    between("function rolePos(a, rid)", "const rolesOf"),
+    between("// {k:\"nick\", uid, nick}: who may change", "function checkRoles("),
+    between("function checkRoles(", "function normOrder("),
+    between("function normOrder(", "function applyGov"),
+    "const aiShut = () => false;",
+    "return { P, P_ALL, P_DEFAULT, checkNick, nickWhy, nickScope, checkRoles, normRole };",
+  ].join("\n"))();
+  const { P } = nk, T0 = Date.parse("2026-11-16T10:00:00Z");
+  check("app.js and the module have the same permission bits (Change nickname = 1 << 20, everything = 2^21 - 1)",
+    JSON.stringify(Object.entries(P).sort()) === JSON.stringify(Object.entries(mine.P).sort()) && P.CHANGE_NICKNAME === 1 << 20 && nk.P_ALL === (1 << 21) - 1
+      && (nk.P_DEFAULT & P.CHANGE_NICKNAME) !== 0, [Object.keys(P).length, Object.keys(mine.P).length]);
+  const u = (c) => (c + "Uid").padEnd(21, "0") + c; // 22-character ids
+  const O = u("O"), H = u("H"), A = u("A"), B = u("B"), L = u("L"), E = u("E"), D = u("D"), F = u("F"), MAL = u("M");
+  const log = [], at = {};
+  const ev = (who, m, ver) => log.push({ id: 100 + log.length, at: new Date(T0 + log.length * 1000).toISOString(), m, ver: ver || (who ? { ok: true, uid: who } : { ok: false, why: "unsigned" }) });
+  const mark = (name) => { at[name] = log.length - 1; };
+  const nick = (who, uid, n, name) => { ev(who, { k: "nick", uid, nick: n }); mark(name); };
+  const roleEv = (m, name, who = O) => { ev(who, { k: "role", pv: 1, ...m }); if (name) mark(name); };
+  const EV_OFF = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL; // @everyone without Change nickname
+  ev(O, { k: "genesis", name: "Nick test" });
+  // created top to bottom: Seniors > Admins > Mods > Juniors > Scoped (a role's position = how early it was made)
+  roleEv({ rid: "senior01", name: "Seniors", perms: 0, pn: 1 });
+  roleEv({ rid: "admin001", name: "Admins", perms: P.ADMIN, pn: 1 });
+  roleEv({ rid: "mods0001", name: "Mods", perms: P.MANAGE_NICKNAMES | P.MANAGE_ROLES, pn: 1 });
+  roleEv({ rid: "junior01", name: "Juniors", perms: 0, pn: 1 });
+  roleEv({ rid: "scoped01", name: "Scoped", perms: P.MANAGE_NICKNAMES, pn: 1, nickSame: true }); mark("ownerMakesScoped");
+  for (const [x, n] of [[H, "Hal"], [A, "Ada"], [B, "Bea"], [L, "Lou"], [E, "Eve"], [D, "Dee"], [F, "Fay"]]) ev(x, { k: "member", name: n });
+  for (const [x, r] of [[H, "senior01"], [A, "mods0001"], [B, "mods0001"], [L, "junior01"], [D, "admin001"], [F, "admin001"]]) ev(O, { k: "member-roles", uid: x, roles: [r] });
+  // own nickname: on by default, an older app's role save keeps it, pn: 1 turns it off
+  nick(E, E, "Evie", "ownDefault");
+  roleEv({ rid: "everyone", perms: EV_OFF }, "oldAppSave"); // no pn: an app from before Change nickname
+  nick(E, E, "Evie2", "ownAfterOldSave");
+  roleEv({ rid: "everyone", perms: EV_OFF, pn: 1 }, "everyoneOff");
+  nick(E, E, "Evie3", "ownOff"); nick(E, E, null, "ownResetOff");
+  nick(O, O, "Boss", "ownerOwn"); nick(D, D, "Dee!", "adminOwn"); // owner and Administrators have every permission
+  roleEv({ rid: "junior01", name: "Juniors", perms: P.CHANGE_NICKNAME, pn: 1 }, "juniorsMayNick");
+  nick(L, L, "Lulu", "ownViaRole"); nick(L, L, null, "ownReset");
+  nick(A, A, "Ada!", "modOwnWithout"); // Manage nicknames alone isn't Change nickname
+  // someone else's: below / same / higher / the owner
+  nick(A, L, "Junior", "modLower"); nick(A, L, null, "modResetLower"); nick(A, E, "Newbie", "modNoRoles");
+  nick(A, B, "Peer", "modSameNo"); nick(A, H, "Boss2", "modHigherNo"); nick(A, O, "x", "modOwnerNo");
+  nick(L, E, "x", "noManage"); nick(E, L, "x", "noManage2");
+  nick(D, A, "Moddy", "adminLower"); nick(D, F, "x", "adminSameNo"); nick(D, H, "x", "adminHigherNo"); // Administrator alone doesn't widen it
+  ev(MAL, { k: "nick", uid: L, nick: "pwned" }, { ok: false, why: "bad" }); mark("forged");
+  ev(null, { k: "nick", uid: L, nick: "pwned" }); mark("unsignedNick");
+  ev(A, { k: "nick", uid: L, nick: "x" }, { ok: false, why: "stale" }); mark("staleNick");
+  ev(MAL, { k: "nick", uid: L, nick: "outsider" }); mark("outsider"); // signed, but no roles at all
+  // granting the scopes: only what you have, only roles below you
+  roleEv({ rid: "junior01", name: "Juniors", perms: P.CHANGE_NICKNAME | P.MANAGE_NICKNAMES, pn: 1, nickSame: true }, "grantSameNo", A);
+  roleEv({ rid: "junior01", name: "Juniors", perms: P.CHANGE_NICKNAME | P.MANAGE_NICKNAMES, pn: 1 }, "grantManageOk", A);
+  ev(A, { k: "member-roles", uid: L, roles: ["junior01", "scoped01"] }); mark("giveScopedNo");
+  roleEv({ rid: "mods0001", name: "Mods", perms: P.MANAGE_NICKNAMES | P.MANAGE_ROLES, pn: 1, nickSame: true }, "modsSameBySelf", A); // their own top role: not below them
+  roleEv({ rid: "mods0001", name: "Mods", perms: P.MANAGE_NICKNAMES | P.MANAGE_ROLES, pn: 1, nickSame: true }, "ownerGivesSame");
+  nick(A, B, "Peer", "modSameYes"); nick(A, H, "Boss2", "modHigherStillNo");
+  ev(A, { k: "member-roles", uid: L, roles: ["junior01", "scoped01"] }); mark("giveScopedYes");
+  roleEv({ rid: "junior01", name: "Juniors", perms: P.CHANGE_NICKNAME | P.MANAGE_NICKNAMES, pn: 1, nickSame: true, nickHigher: true }, "grantHigherNo", A);
+  roleEv({ rid: "mods0001", name: "Mods", perms: P.MANAGE_NICKNAMES | P.MANAGE_ROLES, pn: 1, nickSame: true, nickHigher: true }, "ownerGivesHigher");
+  nick(A, H, "Boss2", "modHigherYes"); nick(A, O, "x", "modOwnerStillNo"); nick(A, D, "x", "modAboveAdminYes");
+  roleEv({ rid: "mods0001", name: "Mods renamed", perms: P.MANAGE_NICKNAMES | P.MANAGE_ROLES }, "oldAppSavesMods"); // no pn: scopes kept
+  nick(A, H, "Boss3", "modHigherAfterOldSave");
+  roleEv({ rid: "mods0001", name: "Mods", perms: P.MANAGE_ROLES, pn: 1, nickSame: true, nickHigher: true }, "modsLoseManage"); // the scopes need Manage nicknames
+  nick(A, L, "x", "modNoManageNow");
+  roleEv({ rid: "admin001", name: "Admins", perms: P.ADMIN, pn: 1, nickSame: true }, "adminsSame");
+  nick(D, F, "Fifi", "adminSameYes");
+  // a timeout or a ban takes your own nickname away too
+  roleEv({ rid: "everyone", perms: EV_OFF | P.CHANGE_NICKNAME, pn: 1 }, "everyoneOn");
+  nick(E, E, "Eve again", "ownOnAgain");
+  ev(O, { k: "timeout", uid: E, until: T0 + 3600e3 * 5, reason: "" });
+  nick(E, E, "x", "ownTimedOut");
+  ev(O, { k: "ban", uid: B, reason: "" });
+  nick(B, B, "x", "ownBanned");
+
+  const full = mine.govReplay(log), v = (n) => full.verdicts[at[n]];
+  const all = (...ns) => ns.every((n) => v(n) === null);
+  check("own nickname: on for @everyone by default; owner and Administrators always", all("ownDefault", "ownerOwn", "adminOwn"), [v("ownDefault"), v("ownerOwn"), v("adminOwn")]);
+  check("own nickname: an older app saving @everyone (no pn) keeps Change nickname on", v("oldAppSave") === null && v("ownAfterOldSave") === null, [v("oldAppSave"), v("ownAfterOldSave")]);
+  check("own nickname: Change nickname off for @everyone -> setting and resetting your own is ignored", v("everyoneOff") === null && v("ownOff") === "missing Change nickname" && v("ownResetOff") === "missing Change nickname", [v("ownOff"), v("ownResetOff")]);
+  check("own nickname: a role with Change nickname brings it back (set and reset); Manage nicknames alone doesn't", all("juniorsMayNick", "ownViaRole", "ownReset") && v("modOwnWithout") === "missing Change nickname", [v("ownViaRole"), v("ownReset"), v("modOwnWithout")]);
+  check("Manage nicknames: members below (a lower role, no roles) can be changed and reset", all("modLower", "modResetLower", "modNoRoles", "adminLower"), [v("modLower"), v("modResetLower"), v("modNoRoles"), v("adminLower")]);
+  check("Manage nicknames: same top role and higher roles refused without the scopes", v("modSameNo") === "member has the same top role" && v("modHigherNo") === "member is above them", [v("modSameNo"), v("modHigherNo")]);
+  check("Administrator alone doesn't widen it (same / higher refused)", v("adminSameNo") === "member has the same top role" && v("adminHigherNo") === "member is above them", [v("adminSameNo"), v("adminHigherNo")]);
+  check("nobody but the owner changes the owner's nickname, not even with 'higher'", v("modOwnerNo") === "only the owner changes the owner's nickname" && v("modOwnerStillNo") === "only the owner changes the owner's nickname", [v("modOwnerNo"), v("modOwnerStillNo")]);
+  check("without Manage nicknames: someone else's nickname refused", v("noManage") === "missing Manage nicknames" && v("noManage2") === "missing Manage nicknames" && v("outsider") === "missing Manage nicknames", [v("noManage"), v("noManage2"), v("outsider")]);
+  check("forged, unsigned and stale nickname events ignored", v("forged") === "signature bad" && v("unsignedNick") === "unsigned" && v("staleNick") === "signature stale", [v("forged"), v("unsignedNick"), v("staleNick")]);
+  check("granting: a scope you don't have can't be put on a role, or given with a role; Manage nicknames itself can", v("grantSameNo") === "can't grant nickname scopes they don't have" && v("grantManageOk") === null && v("giveScopedNo") === "can't grant nickname scopes they don't have", [v("grantSameNo"), v("grantManageOk"), v("giveScopedNo")]);
+  check("granting: your own top role isn't below you (can't give yourself the scope)", v("modsSameBySelf") === "role isn't below theirs", v("modsSameBySelf"));
+  check("'Members with the same top role: Can change' (from the owner): same allowed, higher still not", all("ownerGivesSame", "modSameYes") && v("modHigherStillNo") === "member is above them", [v("modSameYes"), v("modHigherStillNo")]);
+  check("with the same-role scope, it can be passed on (a role that has it, to someone below); 'higher' can't", v("giveScopedYes") === null && v("grantHigherNo") === "can't grant nickname scopes they don't have", [v("giveScopedYes"), v("grantHigherNo")]);
+  check("'Members with a higher role: Can change': higher roles allowed (also Administrators above)", all("ownerGivesHigher", "modHigherYes", "modAboveAdminYes"), [v("modHigherYes"), v("modAboveAdminYes")]);
+  check("an older app saving the role (no pn) keeps the scopes", v("oldAppSavesMods") === null && v("modHigherAfterOldSave") === null, [v("oldAppSavesMods"), v("modHigherAfterOldSave")]);
+  check("taking Manage nicknames away: no nicknames, and the scopes are dropped", v("modsLoseManage") === null && v("modNoManageNow") === "missing Manage nicknames"
+    && full.g.roles.get("mods0001").nickSame === false && full.g.roles.get("mods0001").nickHigher === false, [v("modNoManageNow"), full.g.roles.get("mods0001")]);
+  check("an Administrator role with the same-role scope may change another Administrator", v("adminsSame") === null && v("adminSameYes") === null, [v("adminsSame"), v("adminSameYes")]);
+  check("a timeout or a ban takes away your own nickname too", v("ownOnAgain") === null && v("ownTimedOut") === "missing Change nickname" && v("ownBanned") === "missing Change nickname", [v("ownOnAgain"), v("ownTimedOut"), v("ownBanned")]);
+  check("old events stay as judged at their row (Eve's first nickname counted, @everyone lost the bit later)", v("ownDefault") === null && v("ownOff") !== null);
+  check("roles from before Change nickname: @everyone has it, other roles don't", (mine.govReplay(log.slice(0, at.ownerMakesScoped + 1)).g.roles.get("everyone").perms & P.CHANGE_NICKNAME) !== 0
+    && (mine.govReplay([log[0], { ...log[0], id: 999, m: { k: "role", rid: "legacy01", name: "Old", perms: P.SEND | P.CHANGE_NICKNAME, pv: 1 } }]).g.roles.get("legacy01").perms & P.CHANGE_NICKNAME) === 0);
+  // a server nobody owns: your own only (old rules)
+  const lg = [{ id: 1, at: new Date(T0).toISOString(), m: { k: "member", name: "Eve" }, ver: { ok: true, uid: E } }, { id: 2, at: new Date(T0 + 1e3).toISOString(), m: { k: "nick", uid: E, nick: "Evie" }, ver: { ok: true, uid: E } },
+    { id: 3, at: new Date(T0 + 2e3).toISOString(), m: { k: "nick", uid: L, nick: "x" }, ver: { ok: true, uid: E } }];
+  const lr = mine.govReplay(lg);
+  check("a server nobody owns: your own nickname yes, someone else's no", lr.verdicts[1] === null && lr.verdicts[2] === "nobody owns the server yet", lr.verdicts);
+  // the app's rules on every step's state
+  let agree = 0; const differ = [];
+  for (let i = 0; i < log.length; i++) {
+    const e = log[i], k = e.m.k;
+    if (k !== "nick" && k !== "role" && k !== "member-roles") continue;
+    const before = mine.govReplay(log.slice(0, i)).g, actor = e.ver.ok ? e.ver.uid : null;
+    if (!actor || before.bans.has(actor)) { agree++; continue; } // authorize's own checks, before these rules
+    before.now = Date.parse(e.at);
+    const appWhy = k === "nick" ? nk.checkNick(before, actor, e.m) : nk.checkRoles(before, actor, e.m);
+    if (appWhy !== full.verdicts[i]) { differ.push([i, k, appWhy, full.verdicts[i]]); continue; }
+    if (k === "role" && !appWhy) {
+      const a = nk.normRole(e.m.rid, e.m, before.roles.get(e.m.rid)), b = mine.govReplay(log.slice(0, i + 1)).g.roles.get(e.m.rid);
+      if (a.perms !== b.perms || a.nickSame !== b.nickSame || a.nickHigher !== b.nickHigher) { differ.push([i, "normRole", a, b]); continue; }
+    }
+    agree++;
+  }
+  check(`app.js agrees with the module on every nick / role / member-roles entry (${agree})`, !differ.length && agree >= 50, differ);
+  // the UI's check (mayNick = nickWhy with now) is the replay's rule
+  const g1 = full.g, now = T0 + 3600e3 * 6;
+  check("app.js nickWhy (the menus) = the module's nickWhy on the final state, for every pair of members",
+    [O, H, A, B, L, E, D, F].every((x) => [O, H, A, B, L, E, D, F].every((y) => nk.nickWhy(g1, x, y, now) === mine.nickWhy(g1, x, y, now))));
 }
 
 // ---------- 2. protocol + tools against the fake ----------

@@ -584,9 +584,10 @@ export const P = {
   MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
   MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
   VIEW_CHANNEL: 1 << 16, LONG_MESSAGES: 1 << 17, MANAGE_EMOJI: 1 << 18, MANAGE_PLUGINS: 1 << 19,
+  CHANGE_NICKNAME: 1 << 20, // own nickname (app.js "nicknames"); on for @everyone by default
 };
-const P_ALL = (1 << 20) - 1;
-const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
+const P_ALL = (1 << 21) - 1;
+const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL | P.CHANGE_NICKNAME;
 const META_NEED = {
   server: P.MANAGE_SERVER, "rename-server": P.MANAGE_SERVER, "server-profile": P.MANAGE_SERVER, "server-setting": P.MANAGE_SERVER,
   channel: P.MANAGE_CHANNELS, "rename-channel": P.MANAGE_CHANNELS, topic: P.MANAGE_CHANNELS, "delete-channel": P.MANAGE_CHANNELS,
@@ -611,7 +612,7 @@ const KID_RE = /^[0-9a-f]{16}$/;
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const SLOW_STEPS = [0, 5, 10, 30, 60, 300, 900, 3600];
 const OW_BITS = P.VIEW_CHANNEL | P.SEND | P.REACT | P.ATTACH | P.MANAGE_MESSAGES | P.MANAGE_THREADS;
-const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL;
+const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL | P.CHANGE_NICKNAME;
 const TIMEOUT_MAX = 8 * 86400e3;
 const LEGACY_AUTH = { secured: false };
 const CH_TYPES = new Set(["text", "forum", "media"]);
@@ -963,19 +964,43 @@ function checkOverride(g, actor, m) {
   if (m.t === "m" && m.tid !== actor && (m.tid === g.owner || topPos(g, m.tid) >= top)) return "member isn't below them";
   return null;
 }
+// {k:"nick", uid, nick}: app.js checkNick / nickWhy / nickScope, the same rules (compared in mcp/test.mjs 1f)
 function checkNick(g, actor, m) {
   if (!actor) return "unsigned";
   if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || (m.nick != null && typeof m.nick !== "string")) return "bad nickname";
-  if (m.uid === actor) return null;
-  if (!g.secured) return "nobody owns the server yet";
-  if (actor === g.owner) return null;
-  if (!(permsIn(g, actor) & P.MANAGE_NICKNAMES)) return "missing Manage nicknames";
-  return m.uid !== g.owner && topPos(g, m.uid) < topPos(g, actor) ? null : "member isn't below them";
+  return nickWhy(g, actor, m.uid);
 }
+export function nickWhy(g, actor, uid, at) {
+  if (!g.secured) return uid === actor ? null : "nobody owns the server yet";
+  if (uid === actor) return permsIn(g, actor, null, at) & P.CHANGE_NICKNAME ? null : "missing Change nickname";
+  if (actor === g.owner) return null;
+  if (uid === g.owner) return "only the owner changes the owner's nickname";
+  if (!(permsIn(g, actor, null, at) & P.MANAGE_NICKNAMES)) return "missing Manage nicknames";
+  const t = topPos(g, uid), me = topPos(g, actor);
+  if (t < me) return null;
+  const sc = nickScope(g, actor);
+  if (t === me) return sc.same ? null : "member has the same top role";
+  return sc.higher ? null : "member is above them";
+}
+function nickScope(g, actor) {
+  if (actor === g.owner) return { same: true, higher: true };
+  let same = false, higher = false;
+  for (const rid of ["everyone", ...(g.memberRoles.get(actor) || [])]) {
+    const r = g.roles.get(rid);
+    if (r && (r.perms & (P.MANAGE_NICKNAMES | P.ADMIN))) { same = same || r.nickSame === true; higher = higher || r.nickHigher === true; }
+  }
+  return { same, higher };
+}
+const nickScopeWhy = (g, actor, r, old) => { const sc = nickScope(g, actor); return (r.nickSame && !(old && old.nickSame) && !sc.same) || (r.nickHigher && !(old && old.nickHigher) && !sc.higher) ? "can't grant nickname scopes they don't have" : null; };
 function normRole(rid, m, old) {
-  const keepView = (old ? old.perms : rid === "everyone" ? P_DEFAULT : 0) & P.VIEW_CHANNEL;
+  const base = old ? old.perms : rid === "everyone" ? P_DEFAULT : 0;
+  const keepView = base & P.VIEW_CHANNEL;
   const viewed = m.pv === 1 && Number.isInteger(m.perms);
-  return { perms: ((Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL & ~(viewed ? 0 : P.VIEW_CHANNEL)) | (viewed ? 0 : keepView),
+  const named = m.pn === 1 && Number.isInteger(m.perms); // Change nickname and the nickname scopes: without pn: 1 kept from before (app.js normRole)
+  const perms = ((Number.isInteger(m.perms) ? m.perms : old ? old.perms : 0) & P_ALL & ~(viewed ? 0 : P.VIEW_CHANNEL) & ~(named ? 0 : P.CHANGE_NICKNAME))
+    | (viewed ? 0 : keepView) | (named ? 0 : base & P.CHANGE_NICKNAME);
+  const nm = !!(perms & (P.MANAGE_NICKNAMES | P.ADMIN));
+  return { perms, nickSame: nm && (named ? m.nickSame === true : !!(old && old.nickSame)), nickHigher: nm && (named ? m.nickHigher === true : !!(old && old.nickHigher)),
     name: rid === "everyone" ? "@everyone" : clean(m.name, 40).replace(/^@+/, "") || "new role" }; // name: the role picker's text
 }
 function normOrder(g, ids) {
@@ -994,8 +1019,9 @@ function checkRoles(g, actor, m) {
     if (old && !below(m.rid)) return "role isn't below theirs";
     if (!old && !owner && top < 1) return "needs a role to make roles";
     if (!old && g.roleOrder.length >= 250) return "too many roles";
-    const add = normRole(m.rid, m, old).perms & ~(old ? old.perms : 0);
-    return !owner && (add & ~mine) ? "can't grant permissions they don't have" : null;
+    const nr = normRole(m.rid, m, old), add = nr.perms & ~(old ? old.perms : 0);
+    if (owner) return null;
+    return add & ~mine ? "can't grant permissions they don't have" : nickScopeWhy(g, actor, nr, old);
   }
   if (m.k === "role-delete") return g.roles.has(m.rid) && m.rid !== "everyone" && below(m.rid) ? null : "can't delete that role";
   if (m.k === "role-order") {
@@ -1015,6 +1041,7 @@ function checkRoles(g, actor, m) {
       if (before.has(rid) === after.has(rid)) continue;
       if (!below(rid)) return "role isn't below theirs";
       if (after.has(rid) && (g.roles.get(rid).perms & ~mine)) return "can't grant permissions they don't have";
+      if (after.has(rid) && nickScopeWhy(g, actor, g.roles.get(rid), null)) return "can't grant nickname scopes they don't have";
     }
     return null;
   }

@@ -523,6 +523,11 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .perm small { font-size: 12px; }
 .perm input { width: 18px; height: 18px; flex: none; }
 .perm.admin b { color: var(--bad); }
+/* Manage nicknames' two drop-downs (nickScopeEditor), indented under that permission */
+.perm-sub { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 10px 12px; border-bottom: 1px solid var(--line); border-left: 2px solid var(--line); margin-left: 4px; }
+.perm-sub .perm-scope { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0; }
+.perm-sub .perm-scope > span { font-size: 13px; }
+.perm-sub select { min-width: 140px; max-width: 100%; }
 .role-members, .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .role-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 12px; padding: 1px 8px; font-size: 12px; background: var(--bg); max-width: 100%; }
 .role-chip .x { border: 0; background: none; padding: 0 0 0 2px; color: var(--muted); font-size: 11px; }
