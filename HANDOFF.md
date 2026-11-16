@@ -777,13 +777,13 @@ shares name, profile and public keys, Not now focused) and only Join calls `join
 
 ### 9 Nov: UI polish (branch `uipolish`, not merged, not pushed)
 
-- **Composer ⋯ More** (app.js "composer overflow", `cbFit`, `CB_OVF`, `CB_TA_MIN`): attach, GIF, emoji and Send always
-  stay; the rarer buttons (in moving order: preview, 🧩 plugins, AI, poll, ⏱, 🎤) stay inline while the text keeps
-  ≥ 240 px (thread 170, at most half the box), otherwise they get `cb-ovf` and show in one ⋯ menu that opens upward.
-  ResizeObserver + MutationObserver (+ `applyChat`), so wide screens look as before. Chat box toggles, `[hidden]` and
-  the phone `ai-nokey` rule still hide a button completely (not in the menu either). A button that is on (⏱ set,
-  preview on, AI Stop) moves last; while one is in the menu ⋯ gets a dot. Menus those buttons open start at ⋯
-  (`cbAnchor`). Poll/preview lost `hide-sm`: on phones they're in ⋯ now. Empty-box placeholder stays on one line.
+- **Composer ⋯ More**: replaced by the message box feature drawer (branch `cbdrawer`, report
+  [docs/reports/2026-11-16-cbdrawer.md](docs/reports/2026-11-16-cbdrawer.md)). The ⋯ menu, `cb-ovf` and `CB_OVF` are
+  gone; app.js "composer drawer" has a ^ button with a Windows-tray-style drawer, and the layout (which buttons sit in
+  the bar, which in the drawer) is `prefs.chat.cbLay`. `cbFit` now places every button in the bar or the drawer and,
+  on a narrow box, spills the bar's last buttons into the drawer's top row while the text keeps `CB_TA_MIN` (240 px,
+  thread 170); a button that is on (⏱ set, preview on) spills last and ^ gets a dot. Menus those buttons open start at
+  ^ (`cbAnchor`). Chat box toggles and `[hidden]` still hide a button completely. Empty-box placeholder stays on one line.
 - **Escape closes only the top dialog** (`wireDialogEsc`, `DLG_STACK`): Chrome's close watchers close a whole group,
   and dialogs opened without a click in between share one (repro: open Server settings, then a confirm from code →
   one Esc closed both). Now keydown Esc on an open modal is cancelled and the top one gets a synthetic `cancel`

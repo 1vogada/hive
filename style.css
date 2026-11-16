@@ -2264,12 +2264,58 @@ html.reduce-motion .dice-card.rolling .die-face:not(:last-child) { display: none
 .dice-card.rolling.dice-one .die-face:last-child .die-num { animation: dice-pop 320ms cubic-bezier(.3,1.6,.5,1) both; animation-delay: calc(var(--dice-off, 0ms) + var(--dice-ms) - 60ms); }
 .slash-args .slash-list button { padding: 4px 10px; }
 
-/* composer overflow (app.js cbFit): the rarer buttons move into the ⋯ More menu when the text would get too narrow */
-.input-box .cb-ovf { display: none !important; }
-.cb-more[hidden] { display: none; }
-.cb-more { position: relative; }
-.cb-more.on::after { content: ""; position: absolute; top: 9px; right: 5px; width: 7px; height: 7px; border-radius: 50%; background: var(--link); box-shadow: 0 0 0 2px var(--box, var(--panel)); }
-.cb-more.menu-open { color: var(--box-text, var(--text)); background: var(--hover); }
+/* composer drawer (app.js "composer drawer", cbFit): the message box's buttons in the bar after the ^, or in the drawer
+   above it (like the hidden icons next to the Windows clock); a narrow box spills the bar's last ones into it */
+.input-box .cb-bar { display: flex; align-items: flex-end; flex: none; min-width: 0; }
+.cb-chev { position: relative; }
+.cb-chev.open { color: var(--box-text, var(--text)); background: var(--hover); }
+.cb-chev.on::after { content: ""; position: absolute; top: 8px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--link); box-shadow: 0 0 0 2px var(--box, var(--panel)); }
+.cb-chev.open::after { box-shadow: 0 0 0 2px var(--panel); }
+.cb-drawer {
+  position: absolute; z-index: 45; padding: 4px; min-width: 44px; max-width: calc(100vw - 16px);
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--menu-shadow);
+  transform-origin: 50% 100%;
+}
+.cb-dr-grid, .cb-dr-spill { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(36px, auto)); gap: 2px; justify-content: start; }
+.cb-dr-spill:empty, .cb-dr-grid:empty { display: none; }
+.cb-dr-spill:not(:empty) + .cb-dr-grid:not(:empty) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.cb-drawer .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 36px; min-width: 36px; padding: 0 6px;
+  border-radius: 8px; color: var(--muted); font-size: 17px; }
+.cb-drawer .icon-btn:hover, .cb-drawer .icon-btn:focus-visible { background: var(--hover); color: var(--text); }
+.cb-drawer .icon-btn.on, .cb-drawer .icon-btn[aria-pressed="true"] { color: var(--link); background: var(--accent-soft); }
+.cb-drawer .later-btn .later-at { display: inline; } /* in the drawer there is room for the time */
+.cb-drawer .later-btn .later-at:empty { display: none; }
+.cb-dr-empty { margin: 4px 6px; max-width: 170px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+.cb-slot { touch-action: none; -webkit-touch-callout: none; user-select: none; }
+html.m-ready .cb-drawer:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), scale var(--m-in) var(--m-ease); }
+@starting-style { html.m-ready .cb-drawer:not([hidden]) { opacity: 0; scale: .94; } }
+/* dragging (cbDragWire): the button stays faint where it was, a copy follows the pointer, a line shows where it lands */
+.cb-dragging { opacity: .35; }
+.cb-ghost { position: fixed !important; left: 0; top: 0; z-index: 2147483000; margin: 0; pointer-events: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; box-sizing: border-box; font-size: 17px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--accent); border-radius: 8px; box-shadow: var(--menu-shadow); opacity: .95; }
+.cb-drop-mark { position: fixed; z-index: 2147483001; width: 3px; border-radius: 2px; background: var(--accent); pointer-events: none; box-shadow: 0 0 0 1px var(--panel); }
+.cb-drawer.cb-drop-on, .cb-lay-list.cb-drop-on { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.input-box.cb-drop-on { border-color: var(--accent); }
+html.cb-drag-on, html.cb-drag-on * { cursor: grabbing !important; }
+/* Settings → Chat box: the same layout as tiles (cbLayEditor) */
+.cb-lay-title { margin: 6px 0 2px; }
+.cb-lay { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 14px; }
+.cb-lay-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin-bottom: 4px; }
+.cb-lay-list { display: flex; flex-wrap: wrap; gap: 6px; min-height: 48px; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); align-items: center; }
+.cb-tile { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px 0 8px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--text); font-size: 13px; user-select: none; -webkit-touch-callout: none; cursor: grab;
+  touch-action: pan-y; } /* a swipe on a tile scrolls Settings; a 350 ms hold picks it up (cbDragWire) */
+.cb-tile:hover { border-color: var(--accent); }
+.cb-tile.menu-open { border-color: var(--accent); background: var(--accent-soft); }
+.cb-tile-ico { display: inline-flex; font-size: 16px; color: var(--muted); }
+.cb-tile-gif { font-size: 10px; font-weight: 800; letter-spacing: .02em; }
+.cb-tile-name { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.cb-lay-empty { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.cb-lay-off { margin: 0; }
+.cb-lay-btns { display: flex; gap: 8px; }
+.cb-lay-reset:disabled { opacity: .55; cursor: default; }
+.cb-ghost .cb-tile-name { max-width: none; }
 /* an empty box shows its placeholder on one line (cut with …) instead of wrapping it onto a second one */
 .composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* phones: the channel header has up to 8 buttons; tighter ones leave the channel name more than a letter or two */
