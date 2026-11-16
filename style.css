@@ -1118,6 +1118,29 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; }
 .poll-dlg .poll-answer .icon-btn { margin-bottom: 6px; }
 .poll-dlg .poll-answer .icon-btn:disabled { opacity: .3; cursor: default; }
 .poll-dlg .acc-field { margin-bottom: 10px; }
+/* checklists (app.js "checklists"): the card in a message, its dialogs */
+.checklist { max-width: min(100%, 440px); margin: 4px 0 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
+.cl-title { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.cl-items { display: flex; flex-direction: column; gap: 2px; }
+.cl-item { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 6px; margin: 0 -6px; border-radius: 6px; }
+.cl-item:hover { background: var(--bg); }
+.cl-check { flex: none; width: 20px; height: 20px; padding: 0; border: 2px solid var(--muted); border-radius: 5px; background: transparent; display: grid; place-items: center; color: transparent; cursor: pointer; }
+.cl-check .ui-ico, .cl-check svg { width: 14px; height: 14px; }
+.cl-check:not(:disabled):hover { border-color: var(--accent); }
+.cl-check:disabled { cursor: default; opacity: .6; }
+.cl-item.done .cl-check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.cl-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.cl-item.done .cl-label { text-decoration: line-through; color: var(--muted); }
+.cl-by { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 40%; font-size: 12px; color: var(--muted); cursor: default; }
+.cl-by-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cl-av.avatar { width: 16px; height: 16px; font-size: 8px; font-weight: 700; flex: none; }
+.cl-rm { flex: none; width: 22px; height: 22px; padding: 2px; opacity: 0; }
+.cl-item:hover .cl-rm, .cl-rm:focus-visible { opacity: .7; }
+@media (hover: none) { .cl-rm { opacity: .5; } }
+.cl-empty { font-size: 13px; color: var(--muted); }
+.checklist .poll-foot .link-btn { font-size: 12px; }
+.cl-dlg .cl-hint { font-size: 12px; margin: 4px 0 8px; }
+.cl-dlg .cl-add-ta { width: 100%; box-sizing: border-box; resize: vertical; margin-bottom: 8px; }
 .mf-select { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); }
 
 /* YouTube and videos */
@@ -1814,7 +1837,7 @@ button.post-tag { cursor: pointer; }
 .gt-link:hover { text-decoration-thickness: 2px; }
 .composer textarea { font-size: var(--cb-font, inherit); max-height: var(--cb-maxh, 180px); }
 .cb-no-attach #attachBtn, .cb-no-attach #tAttachBtn, .cb-no-gif #gifBtn, .cb-no-gif #tGifBtn, .cb-no-emoji #emojiBtn, .cb-no-emoji #tEmojiBtn,
-.cb-no-poll #pollBtn, .cb-no-poll #tPollBtn, .cb-no-fmt #previewBtn, .cb-no-fmt #tPreviewBtn { display: none; }
+.cb-no-poll #pollBtn, .cb-no-poll #tPollBtn, .cb-no-check #checklistBtn, .cb-no-check #tChecklistBtn, .cb-no-fmt #previewBtn, .cb-no-fmt #tPreviewBtn { display: none; }
 @media (hover: hover) and (pointer: fine) { .cb-no-send .composer .send { display: none; } } /* touch screens keep it */
 .input-box .pv-chip { display: inline-flex; align-items: center; gap: 4px; align-self: center; height: 26px; margin: 0 2px; padding: 0 8px;
   font-size: 12px; font-weight: 600; color: var(--link); background: var(--accent-soft); border-radius: 13px; }

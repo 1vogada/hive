@@ -661,6 +661,62 @@ section("1f. nicknames: Change nickname, Manage nicknames' reach, module vs app.
     [O, H, A, B, L, E, D, F].every((x) => [O, H, A, B, L, E, D, F].every((y) => nk.nickWhy(g1, x, y, now) === mine.nickWhy(g1, x, y, now))));
 }
 
+// ---------- 1g. checklists: app.js's rules (sliced out) against the module's, on the same events ----------
+section("1g. checklists: rules, module vs app.js");
+const appCl = (() => {
+  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
+  return new Function([between("function clean(s, max)", "function channelSlug"), between("function mayEdit(msg, f)", "// role mentions"),
+    between("// >>> checklist rules", "// <<< checklist rules"), "return { cleanChecklist, clText, clNowText, clEvent, clState, CL_MAX };"].join("\n"))();
+})();
+{
+  const AU = "author000000000000000a", B = "bobbob00000000000000bb", C = "carol0000000000000000c", MOD = "moder000000000000000mm";
+  const msg = { id: "10", v: true, s: AU }; // a signed checklist by AU
+  const signed = (s, mm = false) => ({ v: true, sec: true, mm, lme: null, s });
+  const raw = [ // [payload, row id, gate fields]
+    [{ ref: "10", s: B, n: "Bob", i: "1", on: true }, 11, signed(B)],
+    [{ ref: "10", s: B, n: "Bob", add: ["by bob"] }, 12, signed(B)], // not the author, list not open: ignored (unless open)
+    [{ ref: "10", s: AU, n: "Au", add: ["d", "  e  ", ""] }, 13, signed(AU)], // keys 13.0, 13.1 ("" dropped)
+    [{ ref: "10", s: B, n: "Bob", i: "13.1", on: true }, 14, signed(B)],
+    [{ ref: "10", s: B, n: "Bob", rm: ["0"] }, 15, signed(B)], // not allowed to remove
+    [{ ref: "10", s: MOD, n: "Mod", rm: ["2", "2", "nope"] }, 16, signed(MOD, true)], // Manage messages: removed
+    [{ ref: "10", s: B, n: "Bob", i: "2", on: true }, 17, signed(B)], // a removed item: ignored
+    [{ ref: "10", s: C, n: "Carol", i: "1", on: false }, 18, signed(C)], // anyone may untick
+    [{ ref: "10", s: AU, n: "Au", add: ["forged"] }, 19, { v: false, sec: true, mm: false, lme: null, s: AU }], // unsigned, claims the author
+    [{ ref: "10", s: B, n: "Bob", i: "13.0", on: true }, 20, signed(B)],
+    [{ ref: "21", s: B, n: "Bob", i: "0", on: true }, 21, signed(B)], // about a later row: null
+    [{ ref: "10", s: B, n: "Bob", i: "x", on: true }, 22, signed(B)], // bad key: null
+    [{ ref: "10", s: B, n: "Bob", i: "0" }, 23, signed(B)], // no on: null
+    [{ ref: "10", s: B, n: "Bob", add: [" ", 5] }, 24, signed(B)], // nothing to add: null
+    [{ ref: "10", n: "Nobody", i: "0", on: true }, 25, signed("")], // no sender: null
+  ];
+  const evs = (X) => raw.map(([p, rid, f]) => X.clEvent(p, rid, "2026-11-16T10:00:" + String(rid).padStart(2, "0") + "Z", f)).filter(Boolean);
+  const run = (X, cl) => X.clState(msg, X.cleanChecklist(cl), evs(X).reverse()); // order doesn't matter
+  const closed = { t: "Trip", i: ["a", "b", "c"] }, open = { ...closed, open: true };
+  const big = { t: "Big", i: Array.from({ length: 25 }, (_, i) => "i" + i), open: true };
+  const bigEvs = (X) => [0, 1, 2].map((k) => X.clEvent({ ref: "10", s: B, n: "Bob", add: Array.from({ length: 10 }, (_, j) => `n${k}.${j}`) }, 30 + k, "", signed(B))).concat(
+    [X.clEvent({ ref: "10", s: AU, n: "Au", rm: ["0"] }, 40, "", signed(AU)), X.clEvent({ ref: "10", s: B, n: "Bob", add: ["after rm"] }, 41, "", signed(B))]);
+  const same = (f) => JSON.stringify(f(appCl)) === JSON.stringify(f(mine));
+  check("checklists: app.js and the module agree on cleanChecklist, clText, clEvent and clState (closed, open, full list)",
+    same((X) => [null, {}, { i: [] }, { i: ["", "a"] }, { i: ["a"], t: "", open: "yes" }, { t: "x".repeat(300), i: Array.from({ length: 40 }, (_, i) => " item\n" + i + " ") }].map(X.cleanChecklist))
+    && same((X) => X.clText(X.cleanChecklist({ t: "T", i: Array.from({ length: 30 }, () => "y".repeat(100)) })))
+    && same((X) => evs(X)) && same((X) => run(X, closed)) && same((X) => run(X, open))
+    && same((X) => X.clState(msg, X.cleanChecklist(big), bigEvs(X))) && same((X) => X.clNowText(X.cleanChecklist(closed), run(X, closed))));
+  const st = run(appCl, closed), keys = st.map((x) => x.key);
+  check("checklists (app.js rules): the author adds, others don't on a closed list; Manage messages removes, others don't; ticks by anyone, latest wins, with who",
+    keys.join() === "0,1,13.0,13.1" && st.every((x) => x.t !== "by bob" && x.t !== "forged") && st[1].done === false && st[1].by === null
+      && st[3].done === true && st[3].by.n === "Bob" && st[3].add.n === "Au" && st[3].t === "e" && st[2].done && !st[0].done, st);
+  const so = run(appCl, open);
+  check("checklists (app.js rules): an open list takes anyone's items (also an unsigned one: only a server nobody owns lets those through the gate)",
+    so.map((x) => x.t).join() === "a,b,by bob,d,e,forged" && so[2].key === "12.0" && so[2].add.n === "Bob" && so[5].key === "19.0", so);
+  const sb = appCl.clState(msg, appCl.cleanChecklist(big), bigEvs(appCl));
+  check(`checklists (app.js rules): at most ${appCl.CL_MAX} items; adds past that are dropped, room made by a removal is used by later adds`,
+    sb.length === 30 && sb.at(-2).t === "n0.4" && sb.at(-1).t === "after rm" && !sb.some((x) => x.t === "i0"), sb.map((x) => x.t));
+  check("checklists: the plain-text fallback (older apps), cut to 2,000 characters; the as-it-is-now text",
+    appCl.clText({ t: "Trip", i: ["a", "b"] }) === "☑️ Trip\n☐ a\n☐ b" && appCl.clText({ t: "T", i: Array.from({ length: 30 }, () => "y".repeat(100)) }).length === 2000
+      && appCl.clNowText(appCl.cleanChecklist(closed), st) === "☑️ Trip\n☐ a\n☐ b\n✅ d\n✅ e");
+}
+
 // ---------- 2. protocol + tools against the fake ----------
 section("2. MCP over stdio against a fake Supabase");
 const SECRET = newSecret();
@@ -1237,6 +1293,29 @@ try {
   check("without setup-disappearing.sql: sent without expires_at, exp still in the signed payload, a note says so", !r.isError && !("expires_at" in lastInsert())
     && Math.abs(nb.exp - (DB_NOW() + 120e3)) < 15000 && /setup-disappearing/.test(r.data?.note || "") && (await app.verifyRow(ov, db.insertRows.at(-1), nb)).ok === true, r.text);
   db.expiresCol = true;
+
+  // checklists in hive_read (a channel of their own, so the counts above stay as they are): Ivo's checklist (made with
+  // app.js's clText), his tick and his added item count; Bob's add on the closed list doesn't, his tick on Ivo's item does
+  {
+    const LISTS = "listsChan001", listsRoom = await D.roomFor(LISTS);
+    await meta({ k: "channel", id: LISTS, name: "lists" });
+    const cl = { t: "Groceries", i: ["Bread", "Eggs", "Tea"], open: false };
+    const clMsg = await post(listsRoom, { k: "msg", t: appCl.clText(cl), cl, n: "Ivo", s: IVO });
+    const ref = String(clMsg.id);
+    await post(listsRoom, { k: "check", ref, i: "0", on: true, n: "Ivo", s: IVO });
+    await post(listsRoom, { k: "check", ref, add: ["Bob's beer"], n: "Bob", s: "bobSender01" });
+    const added = await post(listsRoom, { k: "check", ref, add: ["Milk"], n: "Ivo", s: IVO });
+    await post(listsRoom, { k: "check", ref, i: added.id + ".0", on: true, n: "Bob", s: "bobSender01" });
+    await post(listsRoom, { k: "check", ref, i: "2", on: true, n: "Bob", s: "bobSender01" });
+    await post(listsRoom, { k: "check", ref, i: "2", on: false, n: "Ivo", s: IVO });
+    await new Promise((ok) => setTimeout(ok, 2100)); // the MCP re-reads the settings log at most every 2 s
+    const lr = await mcp.call("hive_read", { server: "Test Hive", channel: "lists" });
+    const lm = lr.data?.messages?.find((m) => m.id === ref), c = lm?.checklist;
+    check("hive_read: a checklist comes with its items as they are now (ticks, who, added items), the text says the same",
+      !lr.isError && c?.title === "Groceries" && c.others_can_add === false && c.total === 4 && c.done === 2
+        && c.items.map((x) => x.text).join() === "Bread,Eggs,Tea,Milk" && c.items[0].by === "Ivo" && c.items[3].by === "Bob" && c.items[3].added_by === "Ivo" && c.items[3].key === added.id + ".0"
+        && !c.items[2].done && !("by" in c.items[2]) && lm.text === "☑️ Groceries\n✅ Bread\n☐ Eggs\n☐ Tea\n✅ Milk" && lr.data.messages.length === 1, lr.text);
+  }
 
   check("stdout carried only JSON-RPC", mcp.badStdout.length === 0, mcp.badStdout);
   check("secrets and the private key never logged to stderr", !mcp.stderr.includes(SECRET) && !mcp.stderr.includes(other) && !mcp.stderr.includes(OSECRET) && !mcp.stderr.includes(ident.priv.d), mcp.stderr);
@@ -2068,7 +2147,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
         ];
         const ev = (o) => ({ k: "bot-config", uid: B, on: true, abilities: { react: false }, commands: { ask: { on: true, channels: ["cA"] } }, channels: null, rate: 5, ...o });
         const sig = (X, g) => JSON.stringify([
-          ...["msg", "react", "vote", "edit", "del", "issue", "issue-archive", "thread", "read", "attachment", "disappear", "everyone", "seen", "pin", "wait"].flatMap((k) => [null, "cA", "cB"].map((c) => [X.botWhy(g, B, k, c), X.botWhy(g, B, k, c, { thread: true, files: true }), X.botWhy(g, H, k, c)])),
+          ...["msg", "react", "vote", "check", "edit", "del", "issue", "issue-archive", "thread", "read", "attachment", "disappear", "everyone", "seen", "pin", "wait"].flatMap((k) => [null, "cA", "cB"].map((c) => [X.botWhy(g, B, k, c), X.botWhy(g, B, k, c, { thread: true, files: true }), X.botWhy(g, H, k, c)])),
           ...["mention", "ask", "tldr", "summarize", "extra"].flatMap((k) => [null, "cA", "cB"].map((c) => X.botCmdWhy(g, B, k, c))),
           [O, M, ADM, H, B, B2].map((a) => X.botCfgWhy(g, a, ev())), X.botCfgWhy(g, O, ev({ uid: H })), X.botCfgWhy(g, M, ev({ uid: B2 })), X.botCfgWhy(g, O, ev({ uid: B2 })),
           X.botCfgWhy(g, O, ev({ rate: 61 })), X.botCfgWhy(g, O, ev({ word: "Claude" })), X.botCfgWhy(g, O, ev({ word: "cl" })), X.botCfgWhy(g, O, ev({ channels: [1] })), X.botCfgWhy(g, O, ev({ commands: { ask: { on: "y" } } })), X.botCfgWhy(g, O, ev({ abilities: { "Bad Key": true } })),

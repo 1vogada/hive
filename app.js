@@ -1029,6 +1029,7 @@ const ICON_SVG = {
   puzzle: '<path d="M3.75 7.75h4.25a2.5 2.5 0 1 1 4 0h4.25V12a2.5 2.5 0 1 1 0 4v4.25H3.75z"/>', // plugins
   pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect class="f" x="12" y="12" width="6.5" height="4.5" rx="1"/>', // a plugin's floating window
   board: '<rect x="3.5" y="4" width="4.5" height="16" rx="1"/><rect x="9.75" y="4" width="4.5" height="10" rx="1"/><rect x="16" y="4" width="4.5" height="13" rx="1"/>', // the issue board (List | Board)
+  checklist: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><path d="M5.3 7.1l1.5 1.5 3.4-3.7M13.5 7h7M13.5 17h7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/>', // checklist messages, /checklist
   dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle class="f" cx="8.5" cy="8.5" r="1.4"/><circle class="f" cx="12" cy="12" r="1.4"/><circle class="f" cx="15.5" cy="15.5" r="1.4"/>', // dice messages, /roll
 };
 // the "Emoji" look: what each icon was before (typographic ones stay text, as they were)
@@ -1044,7 +1045,7 @@ const ICON_EMOJI = {
   bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", moon: "🌙", sun: "☀️", monitor: "🖥", globe: "🌐",
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
-  "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋",
+  "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋", checklist: "☑️",
 };
 // other glyphs the code used for the same things
 const ICON_ALIAS = {
@@ -3303,7 +3304,7 @@ async function gateEvent(s, row, p, chId = null) {
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null; // can't see the channel: nothing they send there counts
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
-    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
+    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" || kind === "check" ? P.SEND : 0; // check: checklists
   if ((perms & need) !== need) return null;
   // a bot's settings (bot settings): what they don't allow is ignored; a message is kept but folded (gate.bot = why)
   const bot = botWhy(a, ver.uid, kind, chId, { thread: !!chId && s.rooms.get(row.room) !== chId, files: kind === "msg" && Array.isArray(p.f) && p.f.length > 0 });
@@ -7236,7 +7237,7 @@ const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize:
 const BOT_RATE = 6, BOT_RATE_MAX = 60;
 const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
 // the ability each kind of channel event (or MCP action) needs
-const BOT_NEED = { msg: "post", react: "react", vote: "react", edit: "edit", del: "edit", issue: "issues", "issue-archive": "archive",
+const BOT_NEED = { msg: "post", react: "react", vote: "react", check: "post", edit: "edit", del: "edit", issue: "issues", "issue-archive": "archive",
   thread: "threads", "thread-name": "threads", "thread-state": "threads", "thread-tags": "threads",
   read: "read", attachment: "files", disappear: "disappear", everyone: "everyone" };
 const BOT_NO = { post: "may not post messages", react: "may not react", edit: "may not edit or delete its messages", threads: "may not post in threads",
@@ -8136,6 +8137,7 @@ async function handleRowInner(s, row, live) {
   }
 
   if (kind === "vote") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onVote(box, row, p) && viewing && !box.batch) scheduleRender(); return; } // poll votes
+  if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate) && viewing && !box.batch) scheduleRender(); return; } // checklist ticks and items
 
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, null); return; } // view-once: signed only
 
@@ -10633,6 +10635,7 @@ async function exportChannelFlow(s, chId) {
           ...(m.files && m.files.length ? { files: m.files.map((f) => ({ name: f.name, type: f.type, size: f.size })) } : {}),
           ...(m.fw ? { forwardedFrom: { channel: m.fw.dm ? "a direct message" : "#" + m.fw.ch, from: m.fw.n, at: m.fw.at } } : {}),
           ...(m.poll ? { poll: { question: m.poll.q, answers: m.poll.a } } : {}),
+          ...(m.cl ? { checklist: { title: m.cl.t, items: clState(m, m.cl, (box.checks && box.checks.get(m.id)) || []).map((x) => ({ text: x.t, done: x.done, ...(x.by ? { by: x.by.n, at: x.by.at } : {}) })) } } : {}),
         })) };
         blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
       } else {
@@ -10646,6 +10649,7 @@ async function exportChannelFlow(s, chId) {
           const text = (m.t || "").replace(/\r?\n/g, "\n    ");
           lines.push(`[${when(m.at)}] ${m.n}: ${text}${m.edited ? " (edited)" : ""}`);
           if (m.poll) lines.push(`    📊 ${m.poll.q}: ${m.poll.a.join(" / ")}`);
+          if (m.cl) for (const x of clState(m, m.cl, (box.checks && box.checks.get(m.id)) || [])) lines.push(`    ${x.done ? "✅" : "☐"} ${x.t}${x.by ? " (" + x.by.n + ")" : ""}`);
           for (const f of m.files || []) lines.push(`    📎 ${f.name} (${fmtSize(f.size || 0)})`);
         }
         blob = new Blob([lines.join("\r\n") + "\r\n"], { type: "text/plain;charset=utf-8" });
@@ -11396,6 +11400,7 @@ async function handleThreadRow(s, t, row, live) {
   }
 
   if (kind === "vote") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onVote(box, row, p) && draw) scheduleThreadRender(); return; } // poll votes
+  if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate) && draw) scheduleThreadRender(); return; } // checklist ticks and items
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, t); return; } // view-once: signed only
 
   if (kind === "edit" || kind === "del" || kind === "react") {
@@ -12105,7 +12110,7 @@ function adoptLocal(s, box, msg, cn) {
   const log = m.th ? $("threadLog") : $("log");
   const el = log.querySelector(`.msg[data-id="${CSS.escape(oldId)}"]`);
   if (!el) return true;
-  if (hadFiles || fx || box.rows[box.rows.length - 1] !== m || (!m.th && issueMode(s, m.vch))) { if (m.th) scheduleThreadRender(); else scheduleRender(); return true; } // (issue mode: the pill, the counts)
+  if (hadFiles || fx || m.cl || box.rows[box.rows.length - 1] !== m || (!m.th && issueMode(s, m.vch))) { if (m.th) scheduleThreadRender(); else scheduleRender(); return true; } // (issue mode: the pill, the counts; a checklist: its buttons)
   // text only and still the last one: same element, no redraw
   el.dataset.id = m.id;
   el.classList.remove("pending", "failed");
@@ -12702,7 +12707,7 @@ function normPrefs(o) {
 const CHAT_DEF = {
   gt: false, gtView: "sender", enter: "send", md: true, jumbo: true, embeds: true,
   mention: true, emojiSug: true, emojiType: true, slash: true, emoticons: false, spell: true, typing: true, drafts: true,
-  long: 0, font: 0, maxH: 180, bAttach: true, bGif: true, bEmoji: true, bPoll: true, bFmt: true, bSend: true, pv: {},
+  long: 0, font: 0, maxH: 180, bAttach: true, bGif: true, bEmoji: true, bPoll: true, bCheck: true, bFmt: true, bSend: true, pv: {},
   files: true, // files: file previews (bAi and cu, the old ✨ button and Catch up switches, went with the AI helper plugin)
 };
 const CHAT_LONG = [0, 500, 1000, 1500];
@@ -14762,7 +14767,7 @@ function setChat(key, v, redraw = false) {
 function applyChat(redraw = true) {
   const c = prefs.chat, app = $("app");
   if (!app) return;
-  for (const [key, cls] of [["bAttach", "attach"], ["bGif", "gif"], ["bEmoji", "emoji"], ["bPoll", "poll"], ["bFmt", "fmt"], ["bSend", "send"]]) app.classList.toggle("cb-no-" + cls, !c[key]);
+  for (const [key, cls] of [["bAttach", "attach"], ["bGif", "gif"], ["bEmoji", "emoji"], ["bPoll", "poll"], ["bCheck", "check"], ["bFmt", "fmt"], ["bSend", "send"]]) app.classList.toggle("cb-no-" + cls, !c[key]);
   app.style.setProperty("--cb-maxh", c.maxH + "px");
   if (c.font) app.style.setProperty("--cb-font", c.font + "px"); else app.style.removeProperty("--cb-font");
   for (const id of ["text", "tText"]) { const ta = $(id); if (ta) { ta.spellcheck = c.spell; growTa(ta); } }
@@ -14796,8 +14801,8 @@ function wireChatbox() {
 // is not in the menu either: only buttons that would show are moved. Moved = class cb-ovf (display: none); the
 // button keeps its id, handlers and state, and the menu item clicks it (menus it opens start at ⋯: cbAnchor).
 const CB_OVF = { // first to move → last
-  main: ["previewBtn", "plComposerBtn", "pollBtn", "disappearBtn", "voiceBtn"], // (+ plugins' pinned buttons, .pl-pin: cbOvfBtns)
-  thread: ["tPreviewBtn", "tPollBtn", "tDisappearBtn", "tVoiceBtn"],
+  main: ["previewBtn", "plComposerBtn", "pollBtn", "checklistBtn", "disappearBtn", "voiceBtn"], // (+ plugins' pinned buttons, .pl-pin: cbOvfBtns)
+  thread: ["tPreviewBtn", "tPollBtn", "tChecklistBtn", "tDisappearBtn", "tVoiceBtn"],
 };
 const CB_TA_MIN = { main: 240, thread: 170 };
 // the buttons of box k that may move: CB_OVF's, then the plugins' pinned ones (plComposerBtn)
@@ -14809,6 +14814,7 @@ function cbMoreLabel(b) {
   const on = b.classList.contains("on") || b.getAttribute("aria-pressed") === "true";
   if (id === "voiceBtn") return "Voice message";
   if (id === "pollBtn") return "Poll";
+  if (id === "checklistBtn") return "Checklist";
   if (id === "previewBtn") return on ? "Hide formatting preview" : "Formatting preview";
   if (id === "plComposerBtn") return "Plugins";
   if (id === "disappearBtn") { const l = b.querySelector(".dis-left"); return on && l && l.textContent ? `Disappearing message (${l.textContent})` : "Disappearing message"; }
@@ -14956,6 +14962,7 @@ function usChatbox(el) {
     sw("bGif", "GIF button", ""),
     sw("bEmoji", "Emoji button", ""),
     sw("bPoll", "Poll button", "In the ⋯ More menu when the box is narrow; /poll works either way."),
+    sw("bCheck", "Checklist button", "In the ⋯ More menu when the box is narrow; /checklist works either way."),
     sw("bFmt", "Formatting preview button", "In the ⋯ More menu when the box is narrow."),
     sw("bSend", "Send button", "On touch screens it always shows."));
   const fid = usId(), hid = usId();
@@ -16084,8 +16091,8 @@ const mfEl = (tag, props = {}, ...kids) => {
 };
 // the two composers: the channel's and the thread panel's
 const CMP = {
-  main: { ta: "text", form: "composer", pop: "slashPop", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn" },
-  thread: { ta: "tText", form: "tComposer", pop: "tSlashPop", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn" },
+  main: { ta: "text", form: "composer", pop: "slashPop", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", cl: "checklistBtn" },
+  thread: { ta: "tText", form: "tComposer", pop: "tSlashPop", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn", cl: "tChecklistBtn" },
 };
 const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
 const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };
@@ -16183,6 +16190,7 @@ const issPre = (k) => { const s = cur(); return !s || issueTarget(s, s.current) 
 const REST = (n, req = true) => [{ n, rest: true, req }];
 const SLASH = [
   { c: "poll", a: "[question]", d: "Create a poll", args: REST("question", false), run: (k, arg) => openPollDialog(k, arg) },
+  { c: "checklist", a: "[title]", d: "Create a checklist everyone here can tick", args: REST("title", false), run: (k, arg) => openChecklistDialog(k, arg) },
   { c: "gif", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
   { c: "giphy", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
   { c: "me", a: "<action>", d: "Say what you're doing, in italics", args: REST("action"), tf: (x) => perLine(x, (l) => "*" + l.replace(/\*/g, "") + "*") },
@@ -16512,6 +16520,7 @@ function wrapComposer(k) {
   }, true);
   $(c.btn).onclick = togglePreview;
   $(c.poll).onclick = () => openPollDialog(k, "");
+  $(c.cl).onclick = () => openChecklistDialog(k, "");
 }
 
 // ---- 3. message links: <page>#msg=<first 16 hex of the server id>.<channel id>.<message id>[.<thread id>]
@@ -16605,6 +16614,8 @@ function msgLinkFromHash() {
 function msgExtras(s, msg, p, live) {
   const poll = cleanPoll(p.poll);
   if (poll) msg.poll = poll;
+  const cl = cleanChecklist(p.cl); // a checklist (checklists)
+  if (cl) msg.cl = cl;
   const fw = cleanFw(p.fw);
   if (fw) msg.fw = fw;
   const dice = cleanDice(p.dice); // a /roll result (dice)
@@ -16631,6 +16642,8 @@ function renderMsgExtras(s, box, m, body, text, log) {
   if (m.fw) renderFwHead(s, m, body, text);
   const poll = m.poll || (m.local && m.send && cleanPoll(m.send.payload.poll));
   if (poll) renderPoll(s, box, m, poll, body, text, log);
+  const cl = !poll && (m.cl || (m.local && m.send && cleanChecklist(m.send.payload.cl)));
+  if (cl) renderChecklist(s, box, m, cl, body, text);
   if (m.t && prefs.chat.embeds) { try { renderEmbeds(m, body); } catch (e) { console.warn("embeds:", e); } } // one odd link must never blank the channel
 }
 
@@ -16741,6 +16754,7 @@ async function forwardFlow(s, m) {
     if (lost) fw.lost = lost;
     let t = m.t || "";
     if (m.poll) t = "📊 " + m.poll.q + "\n" + m.poll.a.map((x) => "- " + x).join("\n"); // a poll goes as text, without the voting
+    if (m.cl) t = clNowText(m.cl, clItemsOf(s, m)); // a checklist too, as it is now (✅ ticked, ☐ not)
     const lim = myMaxLen(dst, pick.chId), cut = t.length > lim; // long messages stay long where I may send them
     const payload = { k: "msg", t: t.slice(0, lim), fw };
     if (m.exp) payload.exp = m.exp; // a disappearing message's copy disappears with it
@@ -16908,6 +16922,268 @@ function openPollDialog(k, question) {
   document.body.append(dlg);
   dlg.showModal();
   (qIn.value ? answers.querySelector("input") : qIn).focus();
+}
+
+// ---- 5b. checklists (Telegram-style): {k:"msg", t: clText(cl), cl:{t: title, i: [1-30 item texts], open: true|false}}
+// t is the plain-text fallback ("☑️ title" and a "☐ item" line per item) that older apps and the MCP's older versions
+// show; this version draws a card from cl instead. Changes are events in the same room as the message (its channel's,
+// or its thread's), signed and gated like every other row (gateEvent: Send messages at that row), and every app
+// replays them in row-id order, so a reload or someone who joins later gets the same list:
+//   {k:"check", ref, i: item key, on: true|false}  tick / untick an item. Anyone who may post there; the latest row
+//                                                  per item wins, and it names who ticked it (shown on the item)
+//   {k:"check", ref, add: [1-10 texts]}            new items at the end. The checklist's author, anyone with Manage
+//                                                  messages, or (cl.open, "Anyone here can add items") anyone who
+//                                                  may post there
+//   {k:"check", ref, rm: [item keys]}              items removed: the author or Manage messages (mayDelete's rule)
+// Item keys: "0".."n-1" for the message's own items, "<row id of the add>.<j>" for added ones, so nobody can pick a
+// key that lands on someone else's item. At most CL_MAX items are on the list at once; adds past that are ignored.
+// Older apps ignore "check" rows (an unknown kind), so they keep showing the items as posted, unticked.
+// Not scheduled (send later) and not editable as a list: the message's text edit only changes the fallback.
+// >>> checklist rules (mcp/test.mjs slices this out and compares it with mcp/hive-mcp.mjs's copy)
+const CL_MAX = 30, CL_ITEM = 100, CL_TITLE = 200, CL_ADD = 10;
+const CL_KEY = /^(\d{1,2}|\d{1,18}\.\d{1,2})$/;
+function cleanChecklist(x) {
+  if (!x || typeof x !== "object" || !Array.isArray(x.i)) return null;
+  const i = x.i.slice(0, CL_MAX).map((y) => clean(y, CL_ITEM));
+  if (!i.length || i.some((y) => !y)) return null;
+  return { t: clean(x.t, CL_TITLE) || "Checklist", i, open: x.open === true };
+}
+// the message text that goes with it (2,000 characters at most: what every app shows of a message)
+const clText = (cl) => ("☑️ " + cl.t + "\n" + cl.i.map((x) => "☐ " + x).join("\n")).slice(0, 2000);
+// the list as it is now, as text (forwarding, the MCP's text)
+const clNowText = (cl, items) => "☑️ " + cl.t + "\n" + items.map((x) => (x.done ? "✅ " : "☐ ") + x.t).join("\n");
+// one "check" row (p: its payload; rid, at: its row id and created_at; f: govFx's {v, sec, mm, lme}) -> what of it
+// counts, or null: {ref, rid, at, s, n, v, sec, mm, lme, op: "tick" | "add" | "rm", key + on | add | rm}
+function clEvent(p, rid, at, f) {
+  const ref = String(p.ref ?? ""), id = Number(rid);
+  if (!/^\d{1,18}$/.test(ref) || !Number.isFinite(id) || Number(ref) >= id) return null; // only about an earlier row
+  const e = { ref, rid: id, at: String(at || ""), s: String(p.s || ""), n: clean(p.n, 30) || "someone", v: !!f.v, sec: !!f.sec, mm: !!f.mm, lme: f.lme || null };
+  if (!e.s) return null;
+  if (typeof p.i === "string" && CL_KEY.test(p.i) && typeof p.on === "boolean") return { ...e, op: "tick", key: p.i, on: p.on };
+  if (Array.isArray(p.add)) {
+    const add = p.add.slice(0, CL_ADD).filter((y) => typeof y === "string").map((y) => clean(y, CL_ITEM)).filter(Boolean);
+    return add.length ? { ...e, op: "add", add } : null;
+  }
+  if (Array.isArray(p.rm)) {
+    const rm = [...new Set(p.rm.slice(0, CL_MAX * 2).filter((y) => typeof y === "string" && CL_KEY.test(y)))];
+    return rm.length ? { ...e, op: "rm", rm } : null;
+  }
+  return null;
+}
+// msg: the checklist's message (govMsg's v, s, ls), cl: its cleanChecklist, evs: its clEvents in any order ->
+// [{key, t, done, by: {s, n, at} (who ticked it) | null, add: {s, n, at} (who added it later) | null}]
+function clState(msg, cl, evs) {
+  const items = cl.i.map((t, j) => ({ key: String(j), t, done: false, by: null, add: null }));
+  const byKey = new Map(items.map((x) => [x.key, x])), gone = new Set();
+  let live = items.length;
+  for (const e of [...evs].sort((a, b) => a.rid - b.rid)) {
+    if (e.op === "tick") {
+      const x = byKey.get(e.key);
+      if (x && !gone.has(x.key)) { x.done = e.on; x.by = e.on ? { s: e.s, n: e.n, at: e.at } : null; }
+    } else if (e.op === "add") {
+      if (!cl.open && !mayDelete(msg, e)) continue; // mayDelete: the author (mayEdit), or Manage messages
+      e.add.forEach((t, j) => {
+        if (live >= CL_MAX) return;
+        const x = { key: e.rid + "." + j, t, done: false, by: null, add: { s: e.s, n: e.n, at: e.at } };
+        items.push(x); byKey.set(x.key, x); live++;
+      });
+    } else if (e.op === "rm" && mayDelete(msg, e)) {
+      for (const k of e.rm) if (byKey.has(k) && !gone.has(k)) { gone.add(k); live--; }
+    }
+  }
+  return items.filter((x) => !gone.has(x.key));
+}
+// <<< checklist rules
+// handleRow / handleThreadRow hook for {k:"check"}: kept per message (box.checks: ref -> clEvents), judged when drawn,
+// so it doesn't matter whether the message or the event loads first. true when it changed something
+function onCheck(box, row, p, gate) {
+  const f = {};
+  govFx(f, gate, p);
+  const e = clEvent(p, row.id, row.created_at, f);
+  if (!e) return false;
+  if (!box.checks) box.checks = new Map();
+  let l = box.checks.get(e.ref);
+  if (!l) { if (box.checks.size > 5000) return false; l = []; box.checks.set(e.ref, l); }
+  if (l.length >= 3000 || l.some((x) => x.rid === e.rid)) return false;
+  l.push(e);
+  return true;
+}
+// where message m lives: its thread (or null) and channel
+function clWhere(s, m) {
+  const t = m.th ? (s.thr && s.thr.byId.get(m.th)) || null : null;
+  return { t, chId: t ? t.chId : m.vch || s.current };
+}
+const clItemsOf = (s, m) => { const { t, chId } = clWhere(s, m), box = t ? t.box : boxFor(s, chId); return clState(m, m.cl, (box && box.checks && box.checks.get(m.id)) || []); };
+// my next "check" row as the others will judge it (govFx's fields): signed; Manage messages only counts in an owned server
+function clMe(s, chId) {
+  const sec = !!(s.g && s.g.secured);
+  return { s: s.me, v: true, sec, mm: sec && iCan(s, P.MANAGE_MESSAGES, chId), lme: s.lme || null };
+}
+// may I post there now (the composer's rules: timeouts, rules to accept, a closed thread, a DM block…)
+function clCanPost(s, m) {
+  if (m.local) return false;
+  const { t, chId } = clWhere(s, m), c = s.channels.get(chId);
+  if (!c || composerBlock(s, c)) return false;
+  return m.th ? !!t && canPostInThread(s, t, s.me) : true;
+}
+function renderChecklist(s, box, m, cl, body, text) {
+  const items = clState(m, cl, (box.checks && box.checks.get(m.id)) || []);
+  const me = clMe(s, clWhere(s, m).chId), post = clCanPost(s, m);
+  const mayAdd = post && (cl.open || mayDelete(m, me)), mayRm = post && mayDelete(m, me);
+  const done = items.filter((x) => x.done).length;
+  const card = mfEl("div", { className: "checklist" + (items.length && done === items.length ? " all-done" : "") });
+  const title = mfEl("div", { className: "cl-title" });
+  fillInline(title, cl.t);
+  card.append(mfEl("div", { className: "poll-tag" }, icon("checklist"), " Checklist"), title);
+  const list = mfEl("div", { className: "cl-items" });
+  list.setAttribute("role", "list");
+  for (const x of items) {
+    const row = mfEl("div", { className: "cl-item" + (x.done ? " done" : "") });
+    row.setAttribute("role", "listitem");
+    const cb = mfEl("button", { type: "button", className: "cl-check", disabled: !post && !m.local }, icon("check"));
+    cb.setAttribute("role", "checkbox");
+    cb.setAttribute("aria-checked", String(x.done));
+    cb.setAttribute("aria-label", x.t);
+    cb.title = m.local ? "Still being sent" : !post ? "You can't post here, so you can't tick items" : x.done ? "Untick" : "Tick";
+    cb.onclick = (e) => {
+      e.stopPropagation();
+      if (m.local) return toast("The checklist is still being sent"); // the local copy turns into the real one in place
+      clSend(s, m, { i: x.key, on: !x.done }, cb);
+    };
+    const lab = mfEl("span", { className: "cl-label" });
+    fillInline(lab, x.t);
+    if (x.add) lab.title = "Added by " + dispName(s, x.add.s, x.add.n) + " · " + seenFmt(x.add.at);
+    row.append(cb, lab);
+    if (x.by) {
+      const nm = dispName(s, x.by.s, x.by.n);
+      row.append(mfEl("span", { className: "cl-by", title: "Ticked by " + nm + " · " + seenFmt(x.by.at) },
+        memberAvatar(nm, x.by.s, "avatar cl-av", s), mfEl("span", { className: "cl-by-name", textContent: nm })));
+    }
+    if (mayRm) {
+      const rm = mfEl("button", { type: "button", className: "icon-btn cl-rm", title: "Remove this item" }, icon("x"));
+      rm.setAttribute("aria-label", "Remove " + x.t);
+      rm.onclick = (e) => { e.stopPropagation(); clSend(s, m, { rm: [x.key] }, rm); };
+      row.append(rm);
+    }
+    list.append(row);
+  }
+  if (!items.length) list.append(mfEl("div", { className: "cl-empty", textContent: "No items left" }));
+  card.append(list);
+  const foot = mfEl("div", { className: "poll-foot", textContent: `${done} of ${items.length} done` });
+  if (mayAdd && items.length < CL_MAX) {
+    const add = mfEl("button", { type: "button", className: "link-btn cl-add", textContent: "+ Add items" });
+    add.onclick = (e) => { e.stopPropagation(); openChecklistAdd(s, m, CL_MAX - items.length); };
+    foot.append(" · ", add);
+  }
+  card.append(foot);
+  if (text && text.parentNode) { for (const tag of text.querySelectorAll(":scope > .edited")) foot.append(tag); text.replaceWith(card); }
+  else body.append(card);
+}
+async function clSend(s, m, ev, btn) {
+  if (btn) btn.disabled = true; // until the row comes back and the card is drawn again
+  try { await sendFor(s, m, { k: "check", ref: m.id, ...ev }); }
+  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not saved")); }
+  finally { if (btn && btn.isConnected) btn.disabled = false; }
+}
+// the items of a list being written: a textarea or several lines pasted into one item become one item per line
+const clLines = (text) => String(text || "").split(/\r?\n/).map((x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM)).filter(Boolean);
+function openChecklistDialog(k, title) {
+  const thread = k === "thread";
+  const s = thread ? T.s : cur();
+  const t = thread ? curThread() : null;
+  if (!s || (thread ? !t : !s.current)) return;
+  if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
+  const dlg = mfEl("dialog", { className: "mf-dlg poll-dlg cl-dlg" });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  dlg.oncancel = (e) => { e.preventDefault(); close(); };
+  const form = mfEl("form", { noValidate: true });
+  const tIn = mfEl("input", { placeholder: "What is the list for?", maxLength: CL_TITLE, value: title || "", autocomplete: "off" });
+  const items = mfEl("div", { className: "poll-answers" });
+  const addBtn = mfEl("button", { type: "button", className: "link-btn", textContent: "+ Add an item" });
+  const err = mfEl("p", { className: "acc-err", hidden: true });
+  const sync = () => {
+    addBtn.hidden = items.children.length >= CL_MAX;
+    for (const b of items.querySelectorAll(".icon-btn")) b.disabled = items.children.length <= 1;
+  };
+  const row = (v = "", after = null) => {
+    const inp = mfEl("input", { placeholder: "Item", maxLength: CL_ITEM, value: v, autocomplete: "off" });
+    const x = mfEl("button", { type: "button", className: "icon-btn", title: "Remove this item" }, icon("x"));
+    x.onclick = () => { if (items.children.length > 1) { x.parentElement.remove(); sync(); } };
+    // Enter on the last item adds the next one; pasting several lines makes one item of each
+    inp.onkeydown = (e) => { if (e.key === "Enter" && inp.value.trim() && inp.parentElement === items.lastElementChild && items.children.length < CL_MAX) { e.preventDefault(); addBtn.click(); } };
+    inp.onpaste = (e) => {
+      const lines = clLines(e.clipboardData && e.clipboardData.getData("text"));
+      if (lines.length < 2) return;
+      e.preventDefault();
+      inp.value = lines[0];
+      let at = inp.parentElement;
+      for (const l of lines.slice(1)) { if (items.children.length >= CL_MAX) break; at = row(l, at).parentElement; }
+      sync();
+    };
+    const r = mfEl("div", { className: "poll-answer" }, inp, x);
+    if (after) after.after(r); else items.append(r);
+    return inp;
+  };
+  addBtn.onclick = () => { row().focus(); sync(); };
+  row(); row(); sync();
+  const open = mfEl("input", { type: "checkbox", checked: true });
+  const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
+  cancel.onclick = close;
+  form.append(
+    mfEl("h3", { textContent: "Create a checklist" }),
+    mfEl("label", { className: "acc-field" }, mfEl("span", { textContent: "Title" }), tIn),
+    mfEl("div", { className: "acc-field" }, mfEl("span", { textContent: `Items (1 to ${CL_MAX})` }), items, addBtn),
+    mfEl("label", { className: "check" }, open, mfEl("span", { textContent: "Anyone who can post here can add items" })),
+    mfEl("p", { className: "muted cl-hint", textContent: "Everyone who can post here can tick and untick items. You and people with Manage messages can always add and remove items." }),
+    err,
+    mfEl("div", { className: "row end" }, cancel, mfEl("button", { className: "primary", type: "submit", textContent: "Post checklist" })),
+  );
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const ttl = clean(tIn.value, CL_TITLE);
+    const list = [...items.querySelectorAll("input")].map((i) => clean(i.value, CL_ITEM)).filter(Boolean).slice(0, CL_MAX);
+    const say = (msg) => { err.textContent = msg; err.hidden = false; };
+    if (!ttl) return say("Give the checklist a title.");
+    if (!list.length) return say("Write at least one item.");
+    if (!(await ensureName())) return;
+    const cl = { t: ttl, i: list, open: open.checked };
+    close();
+    const t2 = thread ? curThread() : null;
+    if (thread ? t2 !== t : (cur() !== s || !s.current)) return toast("The channel changed, checklist not sent");
+    sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: clText(cl), cl });
+  };
+  dlg.append(form);
+  document.body.append(dlg);
+  dlg.showModal();
+  (tIn.value ? items.querySelector("input") : tIn).focus();
+}
+// "+ Add items": one per line, up to room more (the list's room left), in rows of CL_ADD
+function openChecklistAdd(s, m, room) {
+  const dlg = mfEl("dialog", { className: "mf-dlg cl-dlg" });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  dlg.oncancel = (e) => { e.preventDefault(); close(); };
+  const form = mfEl("form", { noValidate: true });
+  const ta = mfEl("textarea", { rows: 4, placeholder: "One item per line", className: "cl-add-ta" });
+  const err = mfEl("p", { className: "acc-err", hidden: true });
+  const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
+  cancel.onclick = close;
+  ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } };
+  form.append(mfEl("h3", { textContent: "Add items" }), mfEl("p", { className: "muted", textContent: `To "${m.cl.t}". One item per line, ${room} more at most.` }),
+    ta, err, mfEl("div", { className: "row end" }, cancel, mfEl("button", { className: "primary", type: "submit", textContent: "Add" })));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const lines = clLines(ta.value);
+    const say = (msg) => { err.textContent = msg; err.hidden = false; };
+    if (!lines.length) return say("Write an item.");
+    if (lines.length > room) return say(`The list has room for ${room} more item${room === 1 ? "" : "s"}.`);
+    close();
+    try { for (let i = 0; i < lines.length; i += CL_ADD) await sendFor(s, m, { k: "check", ref: m.id, add: lines.slice(i, i + CL_ADD) }); }
+    catch (e2) { if (!e2.quiet) console.error(e2); toast(fbText(e2, "Items not added")); }
+  };
+  dlg.append(form);
+  document.body.append(dlg);
+  dlg.showModal();
+  ta.focus();
 }
 
 // ---- 6. YouTube and video embeds (click to play; nothing loads from YouTube or a video host before that)
@@ -17645,9 +17921,9 @@ function drawInbox(p) {
 }
 
 // ---- 10. search: the whole server (every channel, plus open threads), loaded + fetched history.
-// Filters: from:<name> in:#channel has:image|file|link|gif|poll|video|embed before:/after:/during:YYYY-MM-DD
+// Filters: from:<name> in:#channel has:image|file|link|gif|poll|checklist|video|embed before:/after:/during:YYYY-MM-DD
 // mentions:<name>, and free text (every word must match). "quotes" keep spaces: from:"Ivo P"
-const SEARCH_HAS = ["image", "file", "link", "gif", "poll", "video", "embed"];
+const SEARCH_HAS = ["image", "file", "link", "gif", "poll", "checklist", "video", "embed"];
 function parseSearch(q) {
   const f = { from: [], in: [], has: [], mentions: [], before: null, after: null, words: [] };
   const day = (v) => { const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(v); if (!m) return null; const d = new Date(+m[1], +m[2] - 1, +m[3]); return isNaN(d) ? null : d; };
@@ -17673,6 +17949,7 @@ function msgHas(m, what) {
   if (what === "link") return urls.length > 0;
   if (what === "gif") return gifUrlsIn(m.t).length > 0 || files.some((x) => x.type === "image/gif");
   if (what === "poll") return !!m.poll;
+  if (what === "checklist") return !!m.cl;
   if (what === "video") return files.some(isVideo) || urls.some((u) => YT_RE.test(u) || VIDEO_URL.test(u.split(/[?#]/)[0]));
   if (what === "embed") return urls.some((u) => YT_RE.test(u));
   return false;
@@ -17698,7 +17975,7 @@ function openSearchPanel(prefill) {
   p._server = s.id;
   const input = mfEl("input", { type: "search", className: "mf-search", placeholder: "Search  (from: in:#channel has:image before:2026-01-31 …)", value: prefill ?? S.lastSearch ?? "", autocomplete: "off" });
   const help = mfEl("div", { className: "mf-help" });
-  for (const tip of ["from:", "in:#", "has:image", "has:file", "has:link", "has:gif", "has:poll", "has:video", "mentions:", "before:", "after:", "during:"]) {
+  for (const tip of ["from:", "in:#", "has:image", "has:file", "has:link", "has:gif", "has:poll", "has:checklist", "has:video", "mentions:", "before:", "after:", "during:"]) {
     const b = mfEl("button", { type: "button", className: "mf-chip", textContent: tip });
     b.onclick = () => {
       const v = input.value;
@@ -17795,7 +18072,7 @@ function wireMsgExtras() {
   document.addEventListener("visibilitychange", () => { if (document.hidden) keep(); });
   updatePreview("main"); updatePreview("thread");
   renderInboxBadge();
-  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { parseMsgLink, msgLinkUrl, jumpToMessage, savedMsgs, inboxItems, parseSearch, slashCommand, cleanPoll, pollTally, sendEvent, boxFor });
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { parseMsgLink, msgLinkUrl, jumpToMessage, savedMsgs, inboxItems, parseSearch, slashCommand, cleanPoll, pollTally, sendEvent, boxFor, cleanChecklist, clEvent, clState, clText });
 }
 // ---------- end of messaging extras ----------
 
