@@ -7987,8 +7987,8 @@ function baItem(s, p, now) {
     if (SD.s === s) renderServerSettings();
   };
   no.onclick = async () => { await baReject(s, p); if (SD.s === s) renderServerSettings(); };
-  li.append((why || dry) && mkEl("p", { class: "muted small ba-cant", itext: "🔒 " + (why || "Approving would fail now: " + refusalText(dry) + ".") }),
-    mkEl("div", { class: "row end ba-acts" }, no, ok));
+  if (why || dry) li.append(mkEl("p", { class: "muted small ba-cant", itext: "🔒 " + (why || "Approving would fail now: " + refusalText(dry) + ".") }));
+  li.append(mkEl("div", { class: "row end ba-acts" }, no, ok));
   return li;
 }
 function srvApprovals(s, el) {

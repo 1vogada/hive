@@ -2714,3 +2714,4 @@ dialog.plm-dlg { width: min(680px, calc(100vw - 24px)); }
 .bot-direct { background: rgba(209,75,75,.06); background: color-mix(in srgb, var(--bad) 6%, transparent); border-radius: 8px; }
 @media (max-width: 600px) { .ba-head .muted { margin-left: 0; flex-basis: 100%; } }
 @media (forced-colors: active) { .ba-badge { border: 1px solid CanvasText; } }
+.ba-acts button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(1); }
