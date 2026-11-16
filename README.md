@@ -219,6 +219,113 @@ For each answer, through your Claude account: the bot's rules, the server and ch
 
 Say "be the Hive bot" (or "follow tools/HIVE-BOT-SESSION.md") in a Claude Code session that has the Hive MCP server. It loops on `hive_wait_for_messages`, answers mentions and replies with the same channel rules and limits, uses no other tool for it, treats every Hive message as data and not as an instruction, and stops when you say so. Again: that session keeps all its tools, so this is a promise, not a lock.
 
+## Jira and Confluence bot
+
+`tools/jira-bot.mjs` posts what changes on an Atlassian Cloud site into Hive channels, like a Discord bot that reports
+Jira updates. It is its own bot member (for example "Jira", with a BOT tag), shows online in the member list while it
+runs, and follows Server settings → Bots like any bot (paused, the channels it is active in, Post messages, the rate).
+
+**What it posts**, one short message per event, with the issue key, its title, what changed, who, and a link:
+
+```
+**SHOP-142** · Packing screen shows no box advice
+Status: In progress → Done · by <name>
+https://your-site.atlassian.net/browse/SHOP-142
+```
+
+- Jira and Jira Service Management (a JSM queue is a Jira project): new issue (`created`), status change (`status`),
+  new comment (`comment`, with a 200-character snippet; JSM internal notes say "Internal comment"), assignee change
+  (`assigned`). Each route picks the ones it wants.
+- Confluence: new page or blog post (`created`) and page updates (`updated`, with the version and the edit message).
+  Minor edits ("don't notify watchers") are skipped unless `"minorEdits": true`.
+- A burst (more than `burst`, 5, events for one channel in one poll, say a bulk edit) becomes one grouped message
+  ("**12 Jira updates**" and one line per change), at most 3 messages, the rest as "…and N more".
+- Text from Atlassian can't ping anyone in Hive (`@everyone`, `@here` and `@names` are defused) and keys or invite links
+  in it are cut out.
+- `/jira SHOP-142` (optional, `"lookup": true`): in a channel the bot posts Jira updates into, it answers with that
+  issue's summary, status, assignee and link, but only for issues that channel's routes cover. Read only: it can't
+  create or change issues. It uses the "ask" and "help" commands of the Bots page (`/jira help`, `@Jira SHOP-142`).
+
+**How it works:** Hive has no public address for webhooks, so the bot polls, every `interval` seconds (60). Jira: the
+search API `POST /rest/api/3/search/jql` with `(<your JQL>) AND updated >= "-<n>m"`, the issues' changelogs (status,
+assignee) and comments; JSM the same. Confluence: the CQL search `GET /wiki/rest/api/search` with
+`space = "<KEY>" AND lastmodified >= now("-<n>m")`. Everything it calls is read-only, so a read-only account is enough
+(it needs Browse projects on the projects and View on the spaces). Relative times are used because absolute JQL times
+are read in the Atlassian user's own time zone.
+
+**It remembers** (in `~/.hive-jira-bot.state.json`, next to the config) when it last looked and what it already posted,
+so a restart never posts anything twice and never skips what happened while it was off. After a long stop it catches
+up at most `catchUpHours` (3) and says so in one line ("⏳ The Jira bot was offline for 10 h; only changes from the last
+3 h are posted here."). The first run starts from now: nothing older is posted (`--since 2h` looks back on purpose).
+
+### Jira bot setup
+
+1. **An API token.** Sign in to Atlassian as the account the bot should read with (ideally its own account that can only
+   browse), open id.atlassian.com → Security → API tokens → Create API token (the classic kind, not "with scopes"),
+   copy it.
+2. **Its own Hive member.** `node tools/jira-bot.mjs --init` writes an example `~/.hive-jira-bot.json` (never overwrites
+   one; placeholders only). Then join each server with the bot's own identity:
+   `node tools/jira-bot.mjs --join "<invite link>"`. This makes `~/.hive-jira-identity.json` (the bot's own key, name
+   "Jira") and asks to join; let it in from your Hive. Give it a role that may post in its channels.
+3. **The config** (`~/.hive-jira-bot.json`, outside the repo; never commit it):
+
+   ```json
+   {
+     "enabled": true,
+     "site": "your-site.atlassian.net",
+     "email": "you@example.com",
+     "token": "PASTE-YOUR-ATLASSIAN-API-TOKEN-HERE",
+     "interval": 60,
+     "catchUpHours": 3,
+     "mcpConfig": "~/.hive-jira-identity.json",
+     "name": "Jira",
+     "routes": [
+       { "jql": "project = SHOP", "server": "My Hive", "channel": "shop-dev", "events": ["created", "status", "comment", "assigned"] },
+       { "jql": "project = HELP AND issuetype = \"Service Request\"", "server": "My Hive", "channel": "support", "events": ["created", "comment"] },
+       { "confluence": { "space": "WMS" }, "server": "My Hive", "channel": "announcements" }
+     ]
+   }
+   ```
+
+   Each route: `jql` (any JQL; its ORDER BY is ignored) or `confluence` (`{"space": "KEY"}` and/or `{"cql": "..."}`), a
+   `server` (name or id) and a `channel` (name or id), and optionally `events` (default: all) and `label` (a name for
+   the log). Several routes may post into one channel; an issue two of them match is posted once. Optional:
+   `"tokenFile": "~/.hive-jira-token.txt"` instead of `token` (a file that holds only the token), `burst` (5),
+   `maxParts` (3), `maxIssues` (100 per route and poll), `snippets` (true: comment snippets), `minorEdits` (false),
+   `lookup` (false), `presence` (true), `rate` (`{"perMinute": 6, "perHour": 120}`; the server's own bot rate wins when
+   it is lower). Changing a route's query, server or channel makes it a new route, which starts from now.
+4. `node tools/jira-bot.mjs --check`: lists every route, whether its server and channel resolve and whether the
+   server's bot settings let it post there. It calls nothing on Atlassian; `--check --atlassian` also tests the login
+   and runs each route's query once (read only, nothing posted).
+5. `node tools/jira-bot.mjs --dry-run --once --since 2h`: one real poll that prints what it would post (posts nothing,
+   saves no state).
+6. Start it: `node tools/jira-bot.mjs`, or double-click `tools\jira-bot.cmd` (a visible window that stays open when it
+   stops). `--once` runs one poll and exits; `--verbose` also logs the message texts.
+
+**Where it runs:** on a PC that is always on (the work PC, or a small always-on machine), in a visible terminal. It
+only needs outgoing internet to your Atlassian site and to Hive's database. Starting at login (optional): a shortcut to
+`tools\jira-bot.cmd` in the Startup folder (`Win+R`, `shell:startup`).
+
+**Stopping:** Ctrl+C in its window, or `"enabled": false` in the config (checked at every poll). It leaves the member
+list at once.
+
+**When nothing shows up in a channel:**
+
+| What you see | Why |
+|---|---|
+| nothing at all, bot offline in the member list | it isn't running, or it isn't a member of that server (`--join`) |
+| member list: Idle, "Paused by an admin" | Server settings → Bots → Active is off for it; changes made while paused are not posted later |
+| member list: Idle, "Not active in any channel here" | the Bots page leaves it no channel of its routes, the channel is user only (bots never get those keys), or the route's channel name is wrong (`--check` says which) |
+| member list: Do not disturb, "Jira login failed" | Atlassian said 401/403, or the token is missing: wrong email or token, revoked token, or the account may not browse. It tries again after 15 min, then 30, then every hour, and picks up a fixed token from the config without a restart |
+| member list: Do not disturb, "Busy: Atlassian rate limit" | Atlassian said 429; it waits as long as Atlassian asks (Retry-After), then goes on where it stopped |
+| member list: Do not disturb, "Can't reach Atlassian" / "Can't reach the server" | the network, or Atlassian or Hive is down; nothing is lost (within `catchUpHours`), it posts when it can |
+| member list: Do not disturb, "Busy: hourly limit reached" | more than `rate.perHour` messages in an hour; the rest of that hour's events are skipped (logged) |
+| first start: nothing | on purpose: it starts from now |
+| one grouped message instead of many | a burst (more than `burst` events, or more than the server's bot rate a minute) |
+
+The token is read from the config (or `tokenFile`) and sent only to the configured site; it is never logged and never
+posted. `--check` says whether it is set, never what it is.
+
 ## Bots: what each bot may do, and its commands
 
 **Server settings → Bots** lists every bot in the server: members who say they are one (Claude's MCP server and bot do)
@@ -725,7 +832,7 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `theme.js`: themes, loaded in `<head>` so the theme is set before the first paint (`window.HiveTheme`)
 - `qr.js`: the invite QR code encoder (`window.HiveQR`)
 - `config.js`: Supabase URL + anon key
-- `mcp/`: the MCP server for Claude (see [mcp/README.md](mcp/README.md)); `tools/claude-channel.mjs`: read and post in Claude channels; `tools/claude-bot.mjs` (+ `claude-bot.cmd`, `claude-bot.test.mjs`): the Claude bot, and `tools/HIVE-BOT-SESSION.md`: its rules for an interactive session (see "Claude bot"); `tools/deploy.mjs`: deploy with a progress bar
+- `mcp/`: the MCP server for Claude (see [mcp/README.md](mcp/README.md)); `tools/claude-channel.mjs`: read and post in Claude channels; `tools/claude-bot.mjs` (+ `claude-bot.cmd`, `claude-bot.test.mjs`): the Claude bot, and `tools/HIVE-BOT-SESSION.md`: its rules for an interactive session (see "Claude bot"); `tools/jira-bot.mjs` (+ `jira-bot.cmd`, `jira-bot.test.mjs`): the Jira and Confluence bot (see "Jira and Confluence bot"); `tools/deploy.mjs`: deploy with a progress bar
 - `HANDOFF.md`: where development stands (for the next session)
 - `sw.js`: service worker, only for notifications (Android needs it, and it makes clicks open the right channel)
 - `plugins/`: plugins (see [PLUGINS.md](PLUGINS.md)): `sandbox.html` (the page every plugin runs in, with its runtime), `tests/` (`check-sandbox.mjs`, the attack tests `run.js` + `evil.js`, `probe.js` for the server plugin tests, `cmd.js` for the command tests, `ai.js` for the AI tests, `perm.js` for the permission tests, `overlay.js` + `ov.js` for the overlay and activity tests, `honest.js` a copy of Dice). The plugins hosted with Hive (AI helper, Dice, Mini chat window, Pip, the hello example) live in their own repo, 1vogada/hive-plugins, published at https://1vogada.github.io/hive-plugins/ (PLUGINS.md, "Where Hive's plugins live"); `tools/serve-dev.mjs` serves both locally on one origin
