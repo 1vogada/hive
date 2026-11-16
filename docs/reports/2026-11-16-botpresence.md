@@ -3,7 +3,7 @@ date: 2026-11-16
 branch: botpresence
 base: 06ecd11
 commit: f6960cc
-merged: no
+merged: 2026-11-16 into main (92f9554)
 task: "Bots show online when they're available"
 status: done
 pc: work PC
