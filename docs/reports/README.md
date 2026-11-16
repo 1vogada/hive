@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-16 [plstore](2026-11-16-plstore.md): built-in plugins only via the store; the AI helper and Catch up became the ai-helper plugin (ai:generate through Hive). done, merged into main.
 - 2026-11-09 [scrollbars](2026-11-09-scrollbars.md): thin themed scrollbars everywhere, customizable in custom themes (colour, width, style, auto-hide). done, merged into main.
 - 2026-11-09 [reports-backfill](2026-11-09-reports-backfill.md): reports backfilled for every branch from 6 and 9 Nov, this index, HANDOFF links. done, merged into main.
 - 2026-11-09 [rolepick](2026-11-09-rolepick.md): role picker; members pick harmless roles in groups, Pick your roles, /rolepicker cards. done, merged into main.

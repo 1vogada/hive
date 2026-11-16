@@ -1113,7 +1113,9 @@ Themes. No SQL, no app.js logic outside Appearance.
 - Not tested: Firefox and Safari (by reading only), Windows high-contrast mode, a real older Hive syncing,
   plugin frames' own content (sandbox.html is the plugins agent's; their host panels are styled).
 
-### 16 Nov, work PC: plugin store, AI as a plugin (branch `plstore`, from main 94c8515, merged main df41c30, not merged, not pushed)
+### 16 Nov, work PC: plugin store, AI as a plugin (merged from `plstore`)
+
+- Report: [docs/reports/2026-11-16-plstore.md](docs/reports/2026-11-16-plstore.md)
 
 - Report: [docs/reports/2026-11-16-plstore.md](docs/reports/2026-11-16-plstore.md) (formats, code map, tests, push order)
 
