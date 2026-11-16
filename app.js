@@ -21976,7 +21976,7 @@ function srvPlugins(s, el) {
   const missing = ids.filter((id) => !PL.built.has(id));
   if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); });
   el.append(srvCard("Plugins",
-    mkEl("p", { class: "muted", text: "Plugins add features for everyone in this server. They come with Hive: nobody downloads or installs anything, turning one on here is all it takes. Each member's Hive runs it walled off in a sandbox, only while they have this server open. It only sees this server (never other servers, direct messages or anyone's account), and only what you allow below." }),
+    mkEl("p", { class: "muted", text: "Plugins add features for everyone in this server. They come with Hive: nobody downloads or installs anything, turning one on (Browse plugins) is all it takes. Each member's Hive runs it walled off in a sandbox, only while they have this server open. It only sees this server (never other servers, direct messages or anyone's account), and only what you allow. Only the ones that are on are listed here." }),
     mkEl("p", { class: "muted", text: "Members can turn a plugin off for themselves. \"Careful\" permissions (reading everything, sending messages as the member) also need each member's own OK." }),
     !may && mkEl("p", { class: "muted", text: "You need Manage plugins to change these." }),
     mkEl("div", { class: "us-btns" }, mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", "data-plg-open": "server", onclick: () => plGallery({ s }) })), // (the gallery)

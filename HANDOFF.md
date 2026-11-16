@@ -1113,6 +1113,26 @@ Themes. No SQL, no app.js logic outside Appearance.
 - Not tested: Firefox and Safari (by reading only), Windows high-contrast mode, a real older Hive syncing,
   plugin frames' own content (sandbox.html is the plugins agent's; their host panels are styled).
 
+### 16 Nov, work PC: plugin store, AI as a plugin (branch `plstore`, from main 94c8515, merged main df41c30, not merged, not pushed)
+
+- Report: [docs/reports/2026-11-16-plstore.md](docs/reports/2026-11-16-plstore.md) (formats, code map, tests, push order)
+
+Ivo: "have the built-in plugins be in the store instead" and "make the AI a plugin as well".
+- **Store:** Settings → Plugins lists only installed plugins (a "Browse plugins" card on top, "No plugins yet" empty
+  state); Server settings → Plugins only the ones that are on. Migration in `plReg` (`v: 2`): built-in records never turned
+  on are dropped. `/roll` & co. point at Browse plugins.
+- **AI helper plugin** (hive-plugins `ai-helper/` 1.0.0): ✨ (a pinned composer button), `/ai`, the Write with AI panel,
+  the Catch up bar (`ui:banner`), `/catchup`, "Catch up…" in the channel menu, the summary panel. The old core AI UI
+  (aiRun/aiDialog/✨ buttons, the whole "catch up" section, SLASH ai/catchup, `prefs.chat.bAi`/`cu`) is gone.
+- **Core keeps** "AI provider (your own API key), for plugins": Settings → **AI keys** (`hive-ai`), `aiGenerate`,
+  `aiHelperWhyAt`, and permission `ai:generate` (RPC `ai.status/generate/stop/settings`, events `ai.chunk`, `ai`;
+  `plAiGenerate` enforces key, place, user plugins only, busy, 6/min + 60/h, 48k chars). New API v1 bits: `ui:banner`
+  (`ui.banner.*`, `ui.addAction` where "channel"), `ui.addAction` `pin`, `ui.post`, `messages.jump`, `channel.markRead`,
+  `messages.list` `unread` + limit 200, `commands.reply` `done`, error `msg` sentences; `composer.insert` windows (command,
+  bar, panel click, extended while an `ai.generate` runs). Runtime changed: check-sandbox `--fix` done.
+- One-time note on devices with a key (`hive-ai-moved`): "The AI helper is now a plugin: Browse plugins to turn it on".
+- **Push order:** hive-plugins first (registry with `ai-helper`), check `/hive-plugins/registry.json` lists it, then Hive.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

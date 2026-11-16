@@ -6,6 +6,8 @@ it was allowed to have.
 
 There are two kinds (see "User plugins and server plugins"):
 
+- **Browse plugins** (the plugin store; Settings → Plugins, top) is where plugins are found and turned on. Nothing is
+  pre-installed: Settings → Plugins lists only what you installed, and Server settings → Plugins only what's on there.
 - **Your plugins** (user plugins): your own choice, on this device. Settings → **Plugins** → "Your plugins":
   the list, on/off, permissions, remove, developer mode.
 - **Server plugins**: a server's admins turn them on for everyone in that server (Server settings →
@@ -14,6 +16,9 @@ There are two kinds (see "User plugins and server plugins"):
 - Hosted with Hive (in their own repo, [1vogada/hive-plugins](https://github.com/1vogada/hive-plugins), published at
   https://1vogada.github.io/hive-plugins/ on Hive's own origin, each file checked against its SHA-256 in the plugin
   list; see "Where Hive's plugins live"; sandboxed all the same):
+  - **AI helper** (`ai-helper/`, user plugin, since 16 Nov 2026): ✨ Write with AI, `/ai`, the Catch up bar, `/catchup`
+    and Catch up… in the channel menu, with your own AI key through Hive (see "AI for plugins"). Everything about the AI
+    that used to be in Hive's own code.
   - **PiP companion** (`pip-companion/`, user plugin): the open channel, live, in a small window that
     stays on top of other apps, with a reply box.
   - **Dice and word count** (`dice/`, user or server plugin): `/roll [dice]` (see "Commands" and "Dice
@@ -28,8 +33,8 @@ hive-plugins repo.
 
 ## Using plugins
 
-- **Browse plugins** (Settings → Plugins, and Server settings → Plugins for admins): every plugin hosted with Hive
-  as a card, with what it may do, what's new and whether it's on; turning one on from there goes through the same
+- **Browse plugins** (Settings → Plugins, at the top and in its "No plugins yet" card; Server settings → Plugins): every
+  plugin hosted with Hive as a card, with what it may do, what's new and whether it's on; turning one on from there goes through the same
   review. See "The plugin gallery".
 - **Turning one on** shows what it is, where it comes from, its code fingerprint (SHA-256 over the
   checked manifest and the exact code) and one tick box per permission, each explained in plain words.
@@ -258,6 +263,8 @@ Opens from the 🧩 button in the channel header → "PiP companion: floating wi
 | `ui:pip` | An always-on-top picture-in-picture window (a panel where the browser has none) | none |
 | `notifications` | Notices with its name on them; system notifications while Hive is in the background and allowed to notify | none |
 | `storage` | Its own key/value storage on this device, 256 KB (a server plugin: per server) | none |
+| `ui:banner` | One small bar above the open channel's messages (`ui.banner.*`, the `banner` event) and entries in the channel menu (`ui.addAction` where `"channel"`) | none |
+| `ai:generate` | Your own AI provider through Hive (`ai.*`, the `ai.chunk` and `ai` events): Hive keeps the key and makes the request; see "AI for plugins". Never for server plugins | careful |
 
 What no plugin ever gets, whatever it is allowed: server secrets and invite links, server keys, write or
 manage tokens, the identity's private keys, the account's session token or vault key, database ids of
@@ -339,25 +346,34 @@ Every method returns a promise. Failures reject with an `Error` whose `code` is 
 not granted), `unknown_method`, `bad_args`, `bad_message`, `too_big` (over 64 KB), `rate_limited`,
 `wrong_surface`, `needs_click`, `no_channel`, `cant_send`, `slowmode`, `too_long`, `empty`, `busy`, `cancelled`,
 `no_name`, `too_many`, `quota`, `failed`, `taken` (a command name Hive or another plugin has), `expired` (a command
-answer without a valid, unused token from the last 15 s).
+answer without a valid, unused token from the last 15 s), and since 16 Nov 2026 `not_found`, `no_key`, `ai_off`, `moved`
+(the person switched conversations), `ai_failed`. Where Hive has a plain sentence for it (the AI's errors, why the AI
+is off here) the Error's `message` is that sentence; otherwise it is the code, as before.
 
 | Helper (method) | Permission | Returns |
 |---|---|---|
 | `hive.channel.current()` (`channel.current`) | read:current or read:all | `Channel` or `null` |
-| `hive.messages.list({limit})` (`messages.list`, limit 1-100, default 50) | read:current | `Message[]`, oldest first |
+| `hive.messages.list({limit, unread})` (`messages.list`, limit 1-200 (100 before 16 Nov 2026), default 50; `unread: true`: only what came in since you last read the channel, not yours, as the red "new" line) | read:current | `Message[]`, oldest first |
+| `hive.messages.jump(id)` (`messages.jump`, an id from the open channel) | read:current | `true`; `not_found` |
+| `hive.channel.markRead()` (`channel.markRead`, only right after a click: its panel, bar, entries) | read:current | `true`; `needs_click` |
 | `hive.messages.send({text, replyTo?})` (`messages.send`) | send | `{ok: true}` once Hive has queued it |
 | `hive.presence.online()` (`presence.online`) | presence:read | names |
-| `hive.ui.addAction({id, where, label, icon?})` (`ui.addAction`, `where`: `"message"` or `"composer"`, at most 8) | ui:message / ui:composer | `true` |
+| `hive.ui.addAction({id, where, label, icon?, pin?})` (`ui.addAction`, `where`: `"message"`, `"composer"` or `"channel"` (the channel menu; picking it opens that channel first), at most 8; `pin: true` (composer only, one per plugin): its own button in the message box instead of an entry in the 🧩 menu) | ui:message / ui:composer / ui:banner | `true` |
 | `hive.ui.removeAction(id)` (`ui.removeAction`) | | `true` |
-| `hive.composer.insert(text)` (`composer.insert`, within 30 s of a click on its entry) | ui:composer | `true` |
+| `hive.composer.insert(text)` (`composer.insert`, up to 10,000 characters; within 30 s of a click on its entry or pinned button, of sending one of its /commands (into that box: the thread's too), of a click on its bar's button, or right after a click in its own panel / window; refused (`no_channel`) once that box writes to another conversation. An `ai.generate` started in such a window keeps it open until 30 s after its answer) | ui:composer | `true` |
 | `hive.commands.register({name, description?, args?})` (`commands.register`, background only, at most 5, 20 calls a minute; again with the same name replaces it) | ui:command | `true` |
 | `hive.commands.unregister(name)` (`commands.unregister`) | ui:command | whether it had it |
-| `hive.commands.reply({token, dice} \| {token, notice})` (`commands.reply`, background only, once per command, within 15 s) | ui:command | dice: `{spec, rolls, mod, total}`; notice: `true` |
+| `hive.commands.reply({token, dice} \| {token, notice} \| {token, done: true})` (`commands.reply`, background only, once per command, within 15 s; `done`: handled, nothing to show) | ui:command | dice: `{spec, rolls, mod, total}`; notice / done: `true` |
 | `hive.ui.toast(text)` (`ui.toast`, ≤ 200 chars, one per 1.5 s) | | `true` |
 | `hive.notify({title, body?})` (`notify`, one per 3 s) | notifications | `"toast"` or `"system"` |
 | `hive.ui.pip.open({width?, height?})` / `.close()` (`ui.pip.*`, open only right after a click) | ui:pip | `{mode: "pip" \| "panel"}` |
 | `hive.ui.panel.open()` / `.close()` (`ui.panel.*`) | ui:panel | `{mode: "panel"}` |
 | `hive.ui.close()` (`ui.close`, from a panel or pip surface: closes itself) | | `true` |
+| `hive.ui.post(data, to?)` (`ui.post`, `to`: `"background"`, `"panel"`, `"pip"`, else all its other frames) | | how many frames got it (the `post` event `{from, data}`) |
+| `hive.ui.banner.show({text, button?, icon?})` / `.hide()` (`ui.banner.*`, text ≤ 160, one bar per plugin, for the open channel only) | ui:banner | `true` |
+| `hive.ai.status()` (`ai.status`) | ai:generate | `{key, provider, model, allowed, why, busy}` (never the key itself) |
+| `hive.ai.generate({system?, prompt \| messages, maxTokens?, job?, onText?})` (`ai.generate`; see "AI for plugins") | ai:generate | `{text, provider, model}` |
+| `hive.ai.stop(job?)` (`ai.stop`) / `hive.ai.settings()` (`ai.settings`: Settings → AI keys, only right after a click) | ai:generate | `true` / `false` |
 | `hive.storage.get/set/remove(key[, value])`, `hive.storage.keys()` (`storage.*`, keys `[A-Za-z0-9_.:-]{1,64}`, JSON values, 256 KB in all) | storage | value / `true` / keys |
 | `hive.log(...)` (`log`) | | prints `[plugin <id>]` in Hive's console |
 
@@ -375,6 +391,10 @@ or the DM's name; `plain`: a not-encrypted Claude channel).
 | `action` | (the entry's) | `{id, where, message?, composer?: {text}}`: the person picked one of its entries (background surface only) |
 | `command` | ui:command | `{name, args, token}`: the person sent `/name args` (background surface only; only the plugin that owns the command) |
 | `surface` | | `{pip, panel, pipMode}`: its windows opened or closed |
+| `post` | | `{from, data}`: another of its own frames sent `ui.post` |
+| `banner` | ui:banner | `{action: "button" \| "close"}`: the person clicked its bar's button or ✕ (background only) |
+| `ai.chunk` | ai:generate | `{job, text}`: the answer so far (to the frame that asked; at most every 80 ms, the last one is the whole text) |
+| `ai` | ai:generate | `ai.status()`'s result: the key or model changed in Settings → AI keys |
 
 ### Commands (`ui:command`, API 1, added 9 Nov 2026)
 
@@ -427,6 +447,37 @@ hive.on("command", (c) => {           // {name, args: "what was typed after the 
   plugin asks once ("Dice 1.1.0 can now add slash commands (/roll). Allow it?", `rec.asked`); a server plugin asks
   each admin once per device (`hive-plugin-srv` … `asked`) and shows "New in …: Allow" on its card in Server settings
   → Plugins; members see "this server doesn't allow that yet" on the plugin's card.
+
+### AI for plugins (`ai:generate`, API 1, added 16 Nov 2026)
+
+The AI that used to be in Hive (the ✨ button, `/ai`, Catch up) is the **AI helper** plugin now (hive-plugins `ai-helper/`);
+Hive keeps only the provider service: the person's own key (Settings → **AI keys**, `hive-ai` in this browser only, never
+synced), the provider and model, the request, and these rules, all checked by Hive on every call:
+
+- **The key never enters a sandbox.** No method or event carries it; errors are Hive's own sentences; Hive makes the
+  request (`api.anthropic.com`, `api.openai.com`, `openrouter.ai`, which a plugin frame can't reach anyway).
+- **Only with a key** (`no_key`, plus a notice with a Settings button), **only for user plugins** (a server plugin never gets
+  `ai:generate`, whatever the server and the member allow).
+- **Only where the plugin's channel allows it:** the open channel (or the thread its /command came from); its
+  `aiHelper` switch must be on (Channel settings → AI; DMs: the ⋯ menu) and it must not be user only (`ai_off`, with the
+  reason). Hive checks the place, not what the plugin says, and stops the request (`moved`) when the person switches away.
+- **Limits:** one request at a time per plugin (`busy`), 6 a minute and 60 an hour (`rate_limited`), `system` ≤ 8,000 and
+  everything together ≤ 48,000 characters (`too_big`), `maxTokens` 16-8000 (default 4000), `messages` ≤ 40 turns of
+  `{role: "user" | "assistant", content}` starting with `user`.
+- **What it may send:** what the person types for it, and messages it may read (`messages:read:current`, which the person
+  allowed in the review). For a plugin holding `ai:generate`, Hive's message API also leaves out disappearing messages and
+  messages not posted yet, on top of what every plugin never gets (view-once, blocked people's, folded bot, not-yet-due
+  scheduled, deleted).
+- **The answer is untrusted text:** it comes back to the plugin; it reaches Hive's UI only through `composer.insert`'s rules
+  (as text, after a click or the plugin's /command, never sent by itself).
+- Streaming: `hive.ai.generate({..., onText})` (the runtime turns the `ai.chunk` events into `onText(textSoFar)`).
+
+```js
+const st = await hive.ai.status();               // {key, provider, model, allowed, why, busy}
+if (st.allowed && st.key) {
+  const { text } = await hive.ai.generate({ system: "Answer in one line.", prompt: "Say hi", onText: (t) => (out.textContent = t) });
+}
+```
 
 ### Dice messages
 
@@ -486,7 +537,8 @@ plugin with no permissions can do nothing but draw in its own frame.
   send confirmation, messages it sends) goes in with `textContent`, control characters and bidi overrides
   stripped. Messages it sends go through the normal renderer like anything you type.
 - **Least data.** Plugins get display names, text and times; salted ids; never secrets, keys, tokens,
-  raw rows or database ids. View-once, blocked, disappeared and hidden messages are filtered out.
+  raw rows or database ids. View-once, blocked, disappeared, folded bot, not-yet-due scheduled and hidden messages are
+  filtered out; for a plugin that may use the AI key also disappearing and not-yet-posted ones.
 - **The person decides.** Permissions are granted per plugin and can be revoked. Sending asks each time by
   default. Windows only open after a click. Plugins from outside Hive need developer mode, show their
   source and fingerprint, are pinned (stored as downloaded) and only change after a new review.
@@ -547,6 +599,19 @@ plugin with no permissions can do nothing but draw in its own frame.
   command only in its server, a late answer from server A while B is open posts nothing, gone when turned off (for me
   or by the server). 9 Nov 2026, branch `dicecmds` after merging main d849c7a: 274 passed, 0 failed (alice's tab,
   two protected servers).
+- AI and the bar (`runAi`, probe `plugins/tests/ai.js`; needs a protected server I own open; makes the channels
+  ai-test-on / ai-test-off / ai-test-useronly once; a fake provider replaces `fetch` for the AI hosts, no real key or call):
+  a plugin without `ai:generate` gets nothing from `ai.*` (nor the bar, channel entries, jump, mark read without their
+  permissions); no key → `no_key` and nothing sent; with a key it streams (`ai.chunk`, the last one the whole text) and
+  Hive's request carries the key, the system text and `maxTokens`; refused where the switch is off and in a user-only
+  channel with the switch on (and nothing reached the provider); one at a time, Stop, a channel switch stops it; size and
+  shape caps; 6 a minute; the answer goes into the box right after the plugin's /command, not without; AI plugins don't
+  get disappearing or unsent messages, nobody gets folded bot or not-yet-due ones; `messages.list` unread and 200;
+  `messages.jump` `not_found`; Mark as read / AI keys need a click; the bar shows its text as text with the plugin's name,
+  its button tells the plugin, it goes with the channel; channel entries and one pinned composer button; `ui.post`; a
+  server plugin never gets `ai:generate`; the key is in none of the messages Hive sent to plugin frames (every
+  MessagePort message recorded) nor in any srcdoc. 16 Nov 2026, branch `plstore`: the whole suite 391 passed, 0 failed
+  (34 of them `runAi`).
 - Gallery (`runGallery`, needs the hive-plugins site: `node tools/serve-dev.mjs`): an icon with a wrong or missing
   SHA-256, an icon over 64 KB (while downloading, and with a matching hash), a screenshot over 512 KB, PNG bytes named
   .svg, SVG text named .png, an HTML page named .svg, an SVG with a DOCTYPE / entities, other file kinds: all refused;

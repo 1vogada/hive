@@ -318,7 +318,7 @@ async function runGallery({ check, until }) {
   const q = g.querySelector("#plgQ"), fr = g.querySelector("#plgFree"), sc = g.querySelector("#plgScope");
   q.value = "/roll"; q.dispatchEvent(new Event("input"));
   ck("search finds the plugin with /roll", cards() === "dice", cards());
-  q.value = "productivity"; q.dispatchEvent(new Event("input"));
+  q.value = "window"; q.dispatchEvent(new Event("input")); // (pip-companion's tag; "productivity" is the AI helper's too)
   ck("search looks at tags", cards() === "pip-companion", cards());
   q.value = ""; q.dispatchEvent(new Event("input"));
   fr.checked = true; fr.dispatchEvent(new Event("change"));
