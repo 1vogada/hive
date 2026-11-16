@@ -1266,6 +1266,19 @@ Ivo dislikes this feature on privacy grounds, so it is gated hard: a server sett
 - MCP shows no earlier versions (unchanged). Not tested: a second member's view, unowned servers.
 - Report: [docs/reports/2026-11-16-edithist.md](docs/reports/2026-11-16-edithist.md)
 
+### 16 Nov, work PC: anonymous polls (merged from `pollanon`)
+
+- **Create a poll → Anonymous poll** (off by default, not in 1:1 DMs). Card shows "🔒 Anonymous poll" and what is and
+  isn't hidden (names hidden; arrival time visible; one vote per person relies on normal apps).
+- **Design**: a one-off P-256 key per voter and poll, derived from the voter's identity key + server + poll id (same on
+  every device of that identity, so a changed vote replaces the old one; unlinkable across polls). Vote
+  `{k:"vote", ref, answers, an:1}` signed with that key, no name. `gateEvent` accepts it on its signature alone.
+  Anonymous polls count only anonymous votes, normal polls only named ones.
+- **Limits**: a modified app can vote many times; roles, bans and timeouts can't be checked for an anonymous vote.
+  Older apps show a plain poll and list anonymous voters as "someone"; totals can differ between versions.
+- **MCP** `hive_read` gains a `poll` field (counts, %; names only for normal polls). Tests 330 (6 new poll checks).
+- Report: [docs/reports/2026-11-16-pollanon.md](docs/reports/2026-11-16-pollanon.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

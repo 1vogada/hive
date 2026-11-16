@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-16 [pollanon](2026-11-16-pollanon.md): anonymous polls (a one-off key per voter and poll, honest labels). done, merged into main.
 - 2026-11-16 [edithist](2026-11-16-edithist.md): edit history as a server setting, off by default, with privacy warnings. done, merged into main.
 - 2026-11-16 [nickperms](2026-11-16-nickperms.md): Reset nickname, a Change nickname permission, same/higher role scopes for Manage nicknames. done, merged into main.
 - 2026-11-16 [botpresence](2026-11-16-botpresence.md): bots show online / idle / do not disturb from their real state (signed presence); people's presence is signed too. done, merged into main.
