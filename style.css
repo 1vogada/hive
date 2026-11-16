@@ -945,6 +945,20 @@ img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit:
 .vostat .vo-left { font-variant-numeric: tabular-nums; font-weight: 600; }
 .msg.vo-fading .body { opacity: .35; transition: opacity 2.5s linear; }
 .vo-toggle { margin-bottom: 10px; }
+/* edit history (a server setting, off by default): the "(edited)" button, the header chip, the dialog */
+.edited.eh-link { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 2px; }
+.edited.eh-link:hover, .edited.eh-link:focus-visible { color: var(--text); }
+.chan-head .chan-eh { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 7px; border-radius: 10px; color: var(--warn); border: 1px solid currentColor; cursor: pointer; white-space: nowrap; flex: 1000 1 0; max-width: max-content; min-width: 28px; overflow: hidden; } /* takes only the room that is left: the channel name never gives way to it */
+.chan-head .chan-eh .eh-txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.chan-head .chan-eh[hidden] { display: none; }
+@media (max-width: 600px) { .chan-head .chan-eh .eh-txt { display: none; } }
+.eh-dlg { max-width: 560px; }
+.eh-list { list-style: none; margin: 10px 0 14px; padding: 0; max-height: 55vh; overflow-y: auto; }
+.eh-ver { padding: 8px 10px; border-left: 3px solid var(--line); margin-bottom: 8px; background: var(--active); border-radius: 0 6px 6px 0; overflow-wrap: anywhere; }
+.eh-ver:last-child { border-left-color: var(--link); }
+.eh-when { margin-bottom: 2px; }
+.eh-confirm { margin: 6px 0 10px; padding-left: 20px; font-size: 13px; }
+.eh-confirm li { margin-bottom: 4px; }
 
 /* ===== comfort: status, custom status ===== */
 .me .avatar { position: relative; cursor: pointer; }
