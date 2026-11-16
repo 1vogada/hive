@@ -6710,7 +6710,7 @@ function memberActions(s, m, x, y) {
     { label: "Copy user id", icon: "⧉", run: () => copy(m.uid, "User id copied") },
     ...modItems(s, m.uid, m.name),
     owner && m.uid !== s.me && { label: "Transfer ownership to " + m.name, icon: "👑", danger: true, run: () => transferTo(s, m.uid) },
-  ]);
+  ], null, "member");
 }
 // --- roles from a member's menu: right-click a member (member list, a name, picture or @mention in a message,
 // the profile card's ⋯) → Roles ▸, a tick box per role. A toggle sends the member's new role list
@@ -6780,6 +6780,8 @@ function openMemberRoles(s, uid) {
   if (!m) return;
   memberActions(s, m, r.left, r.bottom + 4);
   const it = menuEl && menuEl.querySelector("button.has-sub");
+  const sec = it && it.closest(".ctx-g[hidden]"); // (grouped menus) its section closed: open it first, without remembering that
+  if (sec && sec.previousElementSibling && sec.previousElementSibling._set) sec.previousElementSibling._set(true, false);
   if (it) it.click();
 }
 async function transferFlow(s) {
@@ -6933,7 +6935,7 @@ function openProfile(s, uid, name, anchor) {
         : mkEl("button", { type: "button", class: "primary", text: "Mention", onclick: () => { dlg.close(); insertMention(shown, !!(anchor && anchor.closest && anchor.closest("#threadPane"))); } }),
       uid !== s.me && mkEl("button", { type: "button", text: "Message", onclick: () => { dlg.close(); dmOpenFrom(s, uid); } }),
       uid !== s.me && friendCardBtn(s, uid, () => dlg.close()),
-      mod.length && mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "More", "aria-label": "More options", onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: shown }, ...mod]); } })));
+      mod.length && mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "More", "aria-label": "More options", onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: shown }, ...mod], null, "member"); } })));
   card.querySelector(".pc-banner").append(mkEl("button", { type: "button", class: "pc-x", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: () => dlg.close() }));
   dlg.textContent = "";
   dlg.append(card);
@@ -10580,46 +10582,22 @@ function closeMenu() {
   if (menuOwner) { menuOwner.classList.remove("menu-open"); menuOwner = null; }
   menuOpener = null;
 }
-// items: {label, icon, run, danger, disabled, tip} | "-" | {title} | {emojis: [...], pick(e), grid}
-function openMenu(x, y, items, owner) {
+// items: {label, icon, run, danger, disabled, tip, group} | "-" | {title} | {emojis: [...], pick(e), grid}
+// kind: what the menu is about ("channel", "message", ...): with Settings → Appearance → "Group long menus" on,
+// a long menu of a known kind is drawn in collapsible sections (see "grouped menus" below). Without it: flat.
+function openMenu(x, y, items, owner, kind) {
   closeMenu();
   const m = document.createElement("div");
   m.className = "ctx";
   m.setAttribute("role", "menu");
-  for (const it of items) {
+  const grouped = menuGroups(items, kind);
+  if (grouped) menuFillGrouped(m, grouped, kind);
+  else for (const it of items) {
     if (!it) continue;
     if (it === "-") { const d = document.createElement("div"); d.className = "sep"; m.append(d); continue; }
     if (it.title) { const d = document.createElement("div"); d.className = "label"; d.textContent = it.title; m.append(d); continue; }
-    if (it.emojis) {
-      const row = document.createElement("div"); row.className = "emojis" + (it.grid ? " grid" : "");
-      for (const e of it.emojis) {
-        const b = document.createElement("button"); b.textContent = e; b.title = e;
-        if (e === "…") b.title = "More emoji"; else b.dataset.e = e; // :name: on hover (emojiHover)
-        b.onclick = () => { const keep = it.pick(e); if (!keep) closeMenu(); };
-        row.append(b);
-      }
-      m.append(row);
-      continue;
-    }
-    const b = document.createElement("button");
-    b.setAttribute("role", "menuitem");
-    if (it.danger) b.className = "danger";
-    if (it.disabled) { b.classList.add("dis"); b.setAttribute("aria-disabled", "true"); } // still hoverable: tip says why; a run makes it a link
-    if (it.tip) b.title = it.tip;
-    const ico = document.createElement("span"); ico.className = "ico"; if (it.icon) ico.append(icon(it.icon)); // (UI icons)
-    const lab = document.createElement("span"); lab.textContent = it.label;
-    b.append(ico, lab);
-    if (it.sub) { // a submenu (Roles ▸): opens beside it on hover, click, → or Enter
-      b.classList.add("has-sub"); b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
-      b.append(mkEl("span", { class: "sub-arrow", "aria-hidden": "true", text: "▸" }));
-      b.onclick = () => openSub(b, it, true);
-      if (!isTouch) b.onmouseenter = () => openSub(b, it, false);
-      b.onkeydown = (e) => { if (e.key === "ArrowRight") { e.preventDefault(); openSub(b, it, true); } };
-    } else {
-      b.onclick = () => { if (it.disabled && !it.run) return; closeMenu(); it.run(); };
-      if (!isTouch) b.onmouseenter = () => { if (menuSub) closeSub(); };
-    }
-    m.append(b);
+    if (it.emojis) { m.append(menuEmojiRow(it)); continue; }
+    m.append(menuItemBtn(it));
   }
   emojify(m);
   ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(m);
@@ -10632,15 +10610,161 @@ function openMenu(x, y, items, owner) {
   menuOpenedAt = Date.now();
   menuOpener = clickBtn;
   if (owner) { menuOwner = owner; owner.classList.add("menu-open"); }
-  const first = m.querySelector("button");
+  // grouped: an emoji row first as before, else the first item of the first open section, else the first header
+  const first = grouped ? m.querySelector(".emojis button") || m.querySelector(".ctx-g:not([hidden]) > button") || m.querySelector(".ctx-gh") : m.querySelector("button");
   if (first && !isTouch) first.focus({ preventScroll: true });
   m.addEventListener("keydown", (e) => {
-    const btns = [...m.querySelectorAll("button")];
+    const btns = [...m.querySelectorAll("button")].filter((b) => !grouped || !b.closest(".ctx-g[hidden]"));
     const i = btns.indexOf(document.activeElement);
     if (e.key === "ArrowDown") { e.preventDefault(); btns[(i + 1) % btns.length].focus(); }
     else if (e.key === "ArrowUp") { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length].focus(); }
+    else if (grouped && (e.key === "ArrowLeft" || e.key === "ArrowRight") && !e.defaultPrevented) {
+      // ← closes the section the focus is in (and goes to its header), → on a header opens it
+      const a = document.activeElement, sec = a && a.closest(".ctx-g");
+      const h = a && a.classList.contains("ctx-gh") ? a : sec && sec.previousElementSibling;
+      if (!h || !h._set) return;
+      e.preventDefault();
+      if (e.key === "ArrowLeft") { h._set(false); h.focus({ preventScroll: true }); }
+      else if (a === h) h._set(true);
+    }
   });
 }
+function menuEmojiRow(it) {
+  const row = document.createElement("div"); row.className = "emojis" + (it.grid ? " grid" : "");
+  for (const e of it.emojis) {
+    const b = document.createElement("button"); b.textContent = e; b.title = e;
+    if (e === "…") b.title = "More emoji"; else b.dataset.e = e; // :name: on hover (emojiHover)
+    b.onclick = () => { const keep = it.pick(e); if (!keep) closeMenu(); };
+    row.append(b);
+  }
+  return row;
+}
+function menuItemBtn(it) {
+  const b = document.createElement("button");
+  b.setAttribute("role", "menuitem");
+  if (it.danger) b.className = "danger";
+  if (it.disabled) { b.classList.add("dis"); b.setAttribute("aria-disabled", "true"); } // still hoverable: tip says why; a run makes it a link
+  if (it.tip) b.title = it.tip;
+  const ico = document.createElement("span"); ico.className = "ico"; if (it.icon) ico.append(icon(it.icon)); // (UI icons)
+  const lab = document.createElement("span"); lab.textContent = it.label;
+  b.append(ico, lab);
+  if (it.sub) { // a submenu (Roles ▸): opens beside it on hover, click, → or Enter
+    b.classList.add("has-sub"); b.setAttribute("aria-haspopup", "menu"); b.setAttribute("aria-expanded", "false");
+    b.append(mkEl("span", { class: "sub-arrow", "aria-hidden": "true", text: "▸" }));
+    b.onclick = () => openSub(b, it, true);
+    if (!isTouch) b.onmouseenter = () => openSub(b, it, false);
+    b.onkeydown = (e) => { if (e.key === "ArrowRight") { e.preventDefault(); openSub(b, it, true); } };
+  } else {
+    b.onclick = () => { if (it.disabled && !it.run) return; closeMenu(); it.run(); };
+    if (!isTouch) b.onmouseenter = () => { if (menuSub) closeSub(); };
+  }
+  return b;
+}
+
+// ---------- grouped menus ----------
+// Settings → Appearance → Menus → "Group long menus" (prefs.menus: {grouped, open: {kind: {group: open?}}}, synced).
+// Off (the default, also for settings saved before it existed): every menu is the flat list above, unchanged.
+// On: a menu opened with a kind (openMenu's 5th argument) that has MENU_MIN items or more in two groups or more
+// is drawn as one collapsible section per group, in MENU_GROUPS order (Danger zone always last); the "-"
+// separators go, a leading {title} and emoji rows stay on top. A menu with a {title} between its items (it has
+// its own sections) stays flat, and so do short ones. An item's group: its own `group`, else "danger" for a danger
+// item, else the first MENU_RULES pattern its label matches, else "main". Which sections are open is remembered
+// per kind; before the first toggle the MENU_OPEN[kind] groups are open and the rest closed (if none of them is in this
+// menu: the first one). Headers are menuitems (a role="menu" may only hold menu items and groups) with aria-expanded and
+// aria-controls; each section is a role="group" labelled by its header. Keys: ↑/↓ over the headers and the open
+// items, Enter/Space on a header toggles it, ← closes the section the focus is in, → on a header opens it.
+const MENU_GROUPS = [["main", "Actions"], ["notify", "Notifications"], ["org", "Organise"], ["edit", "Edit & settings"], ["share", "Copy & share"], ["plugin", "Plugins"], ["danger", "Danger zone"]];
+const MENU_GROUP_IDS = new Set(MENU_GROUPS.map(([k]) => k));
+const MENU_OPEN = { channel: ["notify"], category: ["org"], message: ["main", "edit", "share"], member: ["main"], server: ["notify", "edit"], dm: ["main"], friend: ["main"], plugin: ["main"] };
+const MENU_MIN = 6;
+const MENU_RULES = [
+  ["danger", /^(delete|clear|kick|ban\b|leave|block\b|remove friend|remove someone|transfer ownership|timeout\b|stop\b)/i],
+  ["notify", /^(notify me|notification|mark (all )?(as )?read|mark unread|mute|unmute|remind me|change reminder)/i],
+  ["org", /^(move|pin\b|unpin|folder|add to folder|new\b|collapse|expand|clone|save message|remove from saved|(add|remove) gif|issue status)/i],
+  ["share", /^(copy|invite|show invite|show qr|export|forward|open link|save\b)/i],
+  ["plugin", /^plugins? in this server/i],
+  ["edit", /(settings\b|^rename|^change|^set topic|^edit|^reset|nickname|^roles$|\bbot\b|^encrypt|view-once|ai helper|claim ownership|^add people|^(add to|remove from) #|message receipts|disappearing|preview before sending|remove timeout)/i],
+];
+function menuGroupOf(it) {
+  if (MENU_GROUP_IDS.has(it.group)) return it.group;
+  if (it.danger) return "danger";
+  const label = String(it.label || "").replace(/^[✓\s]+/, "");
+  for (const [g, re] of MENU_RULES) if (re.test(label)) return g;
+  return "main";
+}
+// null: draw it flat. Else {head: [title / emoji rows], groups: [{k, label, items}]}
+function menuGroups(items, kind) {
+  if (!kind || !prefs.menus.grouped) return null;
+  const head = [], by = new Map();
+  let n = 0;
+  for (const it of items) {
+    if (!it || it === "-") continue;
+    if (it.title) { if (n) return null; head.push(it); continue; }
+    if (it.emojis) { head.push(it); continue; }
+    const g = menuGroupOf(it);
+    if (!by.has(g)) by.set(g, []);
+    by.get(g).push(it);
+    n++;
+  }
+  if (n < MENU_MIN || by.size < 2) return null;
+  return { head, groups: MENU_GROUPS.filter(([k]) => by.has(k)).map(([k, label]) => ({ k, label, items: by.get(k) })) };
+}
+// which of these sections start open in a menu of this kind
+function menuOpenState(kind, keys) {
+  const saved = prefs.menus.open[kind] || {}, st = {};
+  for (const k of keys) st[k] = k in saved ? saved[k] : (MENU_OPEN[kind] || []).includes(k);
+  if (!keys.some((k) => st[k]) && !keys.some((k) => k in saved)) { const f = keys.find((k) => k !== "danger"); if (f) st[f] = true; }
+  return st;
+}
+let menuSeq = 0;
+function menuFillGrouped(m, { head, groups }, kind) {
+  m.classList.add("ctx-grouped");
+  m.dataset.kind = kind;
+  for (const it of head) {
+    if (it.title) m.append(mkEl("div", { class: "label", text: it.title }));
+    else m.append(menuEmojiRow(it));
+  }
+  const st = menuOpenState(kind, groups.map((g) => g.k));
+  groups.forEach((g, i) => {
+    if (i || head.some((it) => it.emojis)) m.append(mkEl("div", { class: "sep" }));
+    const id = "ctxg" + ++menuSeq, n = g.items.length;
+    const h = mkEl("button", { type: "button", role: "menuitem", class: "ctx-gh" + (g.k === "danger" ? " danger" : ""), id: id + "h", "aria-controls": id, "data-g": g.k,
+      "aria-label": `${g.label}, ${n} item${n === 1 ? "" : "s"}` },
+    mkEl("span", { class: "ctx-chev", "aria-hidden": "true" }), mkEl("span", { class: "ctx-gl", text: g.label }), mkEl("span", { class: "ctx-gn", "aria-hidden": "true", text: String(n) }));
+    const box = mkEl("div", { class: "ctx-g", role: "group", id, "aria-labelledby": id + "h", "data-g": g.k });
+    for (const it of g.items) box.append(menuItemBtn(it));
+    h._set = (open, save = true) => {
+      h.setAttribute("aria-expanded", String(open));
+      box.hidden = !open;
+      if (!save) return;
+      closeSub();
+      prefs.menus.open[kind] = { ...(prefs.menus.open[kind] || {}), [g.k]: open };
+      savePrefs();
+      // keep it on screen: up as far as needed, then the opened section scrolled into the menu
+      const r = m.getBoundingClientRect();
+      if (r.bottom > innerHeight - 8) m.style.top = Math.max(8, innerHeight - r.height - 8) + "px";
+      if (open) { const mr = m.getBoundingClientRect(), br = box.getBoundingClientRect(); if (br.bottom > mr.bottom) m.scrollTop += Math.min(br.bottom - mr.bottom, br.top - mr.top - h.offsetHeight - 4); }
+    };
+    h._set(!!st[g.k], false);
+    h.onclick = () => h._set(box.hidden);
+    if (!isTouch) h.onmouseenter = () => { if (menuSub) closeSub(); };
+    m.append(h, box);
+  });
+}
+// prefs.menus; open: unknown kinds and groups (from a newer Hive) are kept when they look like ours
+function normMenus(o) {
+  o = o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  const open = {};
+  if (o.open && typeof o.open === "object" && !Array.isArray(o.open)) for (const [k, v] of Object.entries(o.open).slice(0, 40)) {
+    if (!/^[a-z]{1,20}$/.test(k) || !v || typeof v !== "object" || Array.isArray(v)) continue;
+    const g = {};
+    for (const [gk, b] of Object.entries(v).slice(0, 20)) if (/^[a-z]{1,20}$/.test(gk) && typeof b === "boolean") g[gk] = b;
+    if (Object.keys(g).length) open[k] = g;
+  }
+  return { grouped: o.grouped === true, open };
+}
+function setMenusGrouped(on) { prefs.menus.grouped = !!on; savePrefs(); closeMenu(); }
+function resetMenuSections() { prefs.menus.open = {}; savePrefs(); }
 
 function messageMenu(s, m, x, y) {
   if (m.local) return localMenu(s, m, x, y);
@@ -10688,7 +10812,7 @@ function messageMenu(s, m, x, y) {
     UID_RE.test(m.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, m.s, m.n) },
     (mine || mod) && "-",
     (mine || mod) && { label: "Delete message", icon: "🗑", danger: true, run: () => deleteMessage(s, m) },
-  ], owner);
+  ], owner, "message");
 }
 
 function emojiMenu(s, m, x, y) {
@@ -11151,7 +11275,7 @@ function channelMenu(s, chId, x, y) {
     mc && { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
     mayClear(s, chId) && { label: "Clear channel…", icon: "🧹", danger: true, run: () => clearChannelFlow(s, chId) }, // (clearing a channel)
     mc && { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
-  ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`));
+  ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`), "channel");
 }
 
 // ---- export a channel: every message I can read, decrypted in this browser, to a .txt or .json file.
@@ -11251,7 +11375,7 @@ function categoryMenu(s, catId, x, y) {
     mc && i < s.catOrder.length - 1 && { label: "Move category down", icon: "↓", run: () => moveCategory(s, catId, 1) },
     mc && { label: "Rename category", icon: "✎", run: () => renameCategory(s, catId) },
     mc && { label: "Delete category", icon: "🗑", danger: true, run: () => deleteCategory(s, catId) },
-  ], $("channelList").querySelector(`li[data-cat="${CSS.escape(catId)}"]`));
+  ], $("channelList").querySelector(`li[data-cat="${CSS.escape(catId)}"]`), "category");
 }
 
 function newChannelMenu(s, x, y, catId = null) {
@@ -11289,7 +11413,7 @@ function serverMenuAt(s, x, y) {
     iCan(s, P.MANAGE_SERVER) && { label: "Rename server", icon: "✎", run: () => renameServer(s) },
     "-",
     { label: "Leave server", icon: "⎋", danger: true, run: () => leaveFlow(s) },
-  ]);
+  ], null, "server");
 }
 
 function memberMenu(s, member, x, y) {
@@ -11305,7 +11429,7 @@ function memberMenu(s, member, x, y) {
     ...aiMemberItems(s, member.s), // Mark as AI member (AI modes)
     ...chanAccItems(s, member.s), // Add to / Remove from #channel
     ...(UID_RE.test(member.s) ? modItems(s, member.s, member.n) : []),
-  ]);
+  ], null, "member");
 }
 
 function addMenu(x, y) {
@@ -13207,6 +13331,7 @@ async function legacyServer(name) {
 //   dmFrom: "servers" | "friends" | "none"   who can start a DM with me (friends and direct messages)
 //   frFrom: "everyone" | "fof" | "servers" | "none"   who can send me friend requests
 //   chat: {...CHAT_DEF}          the message box (Settings → Chat box, see "chat box settings")
+//   menus: {grouped: bool, open: {kind: {group: bool}}}  right-click menus in sections (see "grouped menus")
 // Theme, emoji style and sound keep their own older keys (hive-theme...). Mute data stays in
 // hive-mute-s-/hive-mute-c- too: "none" and a mute flag are the same thing.
 const PREFS_KEY = "hive-prefs";
@@ -13254,6 +13379,7 @@ function normPrefs(o) {
     frFrom: ["everyone", "fof", "servers", "none"].includes(o.frFrom) ? o.frFrom : "everyone", // (FR_FROM)
     chat: normChat(o.chat), // (chat box settings)
     icons: o.icons === "emoji" ? "emoji" : "hive", // (UI icons)
+    menus: normMenus(o.menus), // (grouped menus)
   };
 }
 // prefs.chat. gt: my ">" lines go out as greentext (the flag travels with the message); gtView: how I see
@@ -14081,6 +14207,9 @@ function applyLook() {
 }
 function setLook(k, v) { prefs.look[k] = v; savePrefs(); applyLook(); }
 function resetLook() { prefs.look = { ...LOOK_DEFAULT }; savePrefs(); applyLook(); }
+// (grouped menus) for tests: the toggle, the classifier and the menus that use it
+if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { menuGroups, menuGroupOf, menuOpenState, normMenus, setMenusGrouped, resetMenuSections, openMenu, closeMenu,
+  channelMenu, categoryMenu, messageMenu, memberMenu, memberActions, serverMenuAt, dmMenu, MENU_GROUPS, MENU_OPEN, MENU_MIN, menuEl: () => menuEl });
 function appearanceDialog() {
   const dlg = cfDialog("dlgLook");
   const field = (label, ctl, extra) => elt("label", { className: "cf-field" }, elt("span", { textContent: label }), elt("span", { className: "cf-ctl" }, ctl, extra));
@@ -14107,6 +14236,7 @@ function appearanceDialog() {
   const [font, fontOut] = range(12, 20, prefs.look.font, (v) => look("font", v));
   const [gap, gapOut] = range(0, 24, prefs.look.spacing, (v) => look("spacing", v));
   const motion = select([["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => look("motion", v));
+  const menus = check(prefs.menus.grouped, setMenusGrouped); // (grouped menus)
   const done = elt("button", { className: "primary", type: "button", textContent: "Done" });
   const reset = elt("button", { className: "ghost", type: "button", textContent: "Reset layout" });
   done.onclick = () => dlg.close();
@@ -14124,6 +14254,7 @@ function appearanceDialog() {
     field("Chat font size", font, fontOut),
     field("Space between message groups", gap, gapOut),
     field("Animations", motion),
+    field("Group long right-click menus into sections", menus),
     elt("div", { className: "row end" }, reset, done),
   );
   dlg.showModal();
@@ -14252,7 +14383,7 @@ function applySynced(v) {
   usRefresh();
 }
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
-const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons"];
+const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus"];
 
 // extra items for the ⚙ settings menu
 function comfortMenuItems() {
@@ -14821,6 +14952,12 @@ function usAppearance(el) {
     usRow({ title: "Space between message groups", id: sid, desc: "Extra room above each new sender.", ctl: usRange(sid, 0, 24, prefs.look.spacing, "px", (v) => setLook("spacing", v)) }),
     usRow({ title: "Animations", id: mid, desc: "\"Match my system\" follows your device's reduced-motion setting.",
       ctl: usSelect(mid, [["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => setLook("motion", v)) }));
+  // right-click menus in sections (grouped menus)
+  const gid = usId();
+  el.append(usHr(), usH("Menus"),
+    usRow({ title: "Group long menus", id: gid, desc: "Long right-click menus (channel, category, message, member, server, DM, friend, plugin) get sections you open and close: Actions, Notifications, Organise, Edit & settings, Copy & share, Plugins, and Danger zone last. Each kind of menu remembers which sections you left open. Short menus stay as they are.",
+      ctl: usSwitch(gid, prefs.menus.grouped, (on) => { setMenusGrouped(on); usRenderSection({ keepScroll: true }); }) }));
+  if (prefs.menus.grouped && Object.keys(prefs.menus.open).length) el.append(mkEl("div", { class: "us-btns" }, usBtn("Reset open sections", () => { resetMenuSections(); usRenderSection({ keepScroll: true }); toast("Menus open their usual sections again"); })));
   el.append(usHr());
   // UI icons: Hive's own, or the emoji Hive had before (in the emoji style below)
   const icoRow = (mode) => mkEl("span", { class: "us-ico-row", "aria-hidden": "true" }, ["thread", "search", "pin", "bell", "gear", "attach", "smile", "lock"].map((n) => icon(n, { mode })));
@@ -20891,7 +21028,7 @@ function dmBubbleMenu(s, x, y) {
     "-",
     one ? { label: "Close conversation", icon: "✕", run: () => dmClose(s) } : { label: "Leave group", icon: "⎋", danger: true, run: () => groupLeave(s) },
     { label: "More…", icon: "⋯", run: () => dmMenu(s, x, y) },
-  ]);
+  ], null, "dm");
 }
 // renderSide's hook: the DM list instead of channels while Home is open
 function homeSide() {
@@ -20971,7 +21108,7 @@ function dmMenu(s, x, y) {
     items.push({ label: s.vo ? "Turn off view-once mode" : "Turn on view-once mode", icon: "👁", run: () => dmViewOnce(s, !s.vo) });
   }
   items.push("-", one ? { label: "Close conversation", icon: "✕", run: () => dmClose(s) } : { label: "Leave group", icon: "⎋", danger: true, run: () => groupLeave(s) });
-  openMenu(x, y, items.filter(Boolean));
+  openMenu(x, y, items.filter(Boolean), null, "dm");
 }
 function dmTtlMenu(s, x, y) {
   const ch = dmChan(s), now = chanTtl(s, ch);
@@ -21065,12 +21202,12 @@ function friendRow(r) {
   if (r.blk) acts.append(act("↺", "Unblock", () => socialDo(null, () => friendUnblock(uid))));
   else if (r.st === "in") acts.append(act("✓", "Accept", () => socialDo(null, () => friendAccept(uid), { fail: "Not accepted" }), "ok"), act("✕", "Ignore", () => socialDo(null, () => friendDrop(uid, "decline")), "no"));
   else if (r.st === "out") acts.append(act("✕", "Cancel request", () => socialDo(null, () => friendDrop(uid, "cancel"), { fail: "Not cancelled" }), "no"));
-  else acts.append(act("💬", "Message", () => dmOpenWith(uid)), act("⋯", "More", (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: name }, ...friendItems(uid, name, r.ek)]); }));
+  else acts.append(act("💬", "Message", () => dmOpenWith(uid)), act("⋯", "More", (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: name }, ...friendItems(uid, name, r.ek)], null, "friend"); }));
   const text = mkEl("div", { class: "fr-text" }, mkEl("div", { class: "fr-name" }, name, mkEl("span", { class: "fr-tag", text: uidTag(uid) })), mkEl("div", { class: "fr-sub", text: st }));
   if (pres && pres.cs && !r.blk && r.st === "friend") text.append(customLine(pres.cs));
   const li = mkEl("li", { class: "fr-row", "data-uid": uid }, peerAvatarEl(uid, "avatar"), text, acts);
   if (r.st === "friend" && !r.blk) { li.onclick = () => dmOpenWith(uid); li.tabIndex = 0; li.onkeydown = (e) => { if (e.key === "Enter") dmOpenWith(uid); }; }
-  li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY, [{ title: name }, r.st === "friend" && !r.blk && { label: "Message", icon: "💬", run: () => dmOpenWith(uid) }, ...friendItems(uid, name, r.ek)].filter(Boolean)); };
+  li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); openMenu(e.clientX, e.clientY, [{ title: name }, r.st === "friend" && !r.blk && { label: "Message", icon: "💬", run: () => dmOpenWith(uid) }, ...friendItems(uid, name, r.ek)].filter(Boolean), null, "friend"); };
   return li;
 }
 function homeAdd(body) {
@@ -23558,7 +23695,7 @@ function plToolbarMenu(x, y) {
     if (!r.sid && plGranted(r, "ui:overlay")) items.push({ label: plOvOff(r) ? `Show ${nm} on the chat` : `Hide ${nm}`, icon: "eye", run: () => plOvSetOff(r.key, !plOvOff(r)) }); // (ui:overlay)
   }
   items.push("-", { label: "Plugin settings", icon: "gear", run: () => openUserSettings("plugins") });
-  openMenu(x, y, items, $("plToolbarBtn"));
+  openMenu(x, y, items, $("plToolbarBtn"), "plugin");
 }
 // the 🧩 button in the message box: the plugins' message box entries
 function plComposerBtn() {
@@ -23622,7 +23759,7 @@ function pluginChanItems(s, chId) {
     if (!plGranted(r, "ui:banner")) continue;
     for (const a of r.actions.values()) {
       if (a.where !== "channel") continue;
-      out.push({ label: `${a.label} · ${r.man.name}${r.sid ? " (server)" : ""}`, icon: a.icon, run: async () => {
+      out.push({ label: `${a.label} · ${r.man.name}${r.sid ? " (server)" : ""}`, icon: a.icon, group: "plugin", run: async () => {
         if (S.current !== s.id || S.home) await openServer(s.id, chId);
         else if (s.current !== chId) await openChannel(s, chId);
         if (S.current !== s.id || s.current !== chId || PL.run.get(r.key) !== r || !plGranted(r, "ui:banner")) return;
@@ -23942,7 +24079,7 @@ function plOvMenu(r, raw) {
   }
   ov.menuAt = 0;
   items.push("-", { label: `Hide ${r.man.name}`, icon: "eye", run: () => plOvSetOff(r.key, true) }, { label: "Plugin settings", icon: "gear", run: () => plgOpenUser(r.key, () => {}) });
-  openMenu(ov.menuXY[0], ov.menuXY[1], items, ov.hits.values().next().value || null);
+  openMenu(ov.menuXY[0], ov.menuXY[1], items, ov.hits.values().next().value || null, "plugin");
   return true;
 }
 // hide / show a user plugin's layer (Settings → Plugins → "Show on the chat", the 🧩 menu, its own menu's "Hide")
@@ -24102,9 +24239,9 @@ function pluginMsgItems(s, m) {
       if (a.ai) { // (ui:note) an entry that sends the message to the AI: only where this plugin may do that with it
         if (!plGranted(r, "ai:generate")) continue;
         const why = plMsgAiWhy(r, s, m);
-        if (why) { out.push({ label, icon: a.icon, disabled: true, tip: why, run: () => toast(why, { ms: 7000 }) }); continue; }
+        if (why) { out.push({ label, icon: a.icon, group: "plugin", disabled: true, tip: why, run: () => toast(why, { ms: 7000 }) }); continue; }
       }
-      out.push({ label, icon: a.icon, run: () => plMsgPick(r, a, s, m) });
+      out.push({ label, icon: a.icon, group: "plugin", run: () => plMsgPick(r, a, s, m) });
     }
   }
   return out.length ? ["-", ...out] : [];
@@ -24601,7 +24738,7 @@ function plPrivacyMenu(x, y) {
     items.push({ label: `Stop ${nm}`, icon: "stop", danger: true, run: () => plStop(r.key, "you stopped it") });
   }
   items.push("-", { label: "Permission manager", icon: "shield", run: () => plPermManager({ tab: "use" }) });
-  openMenu(x, y, items, $("plPrivacyBtn"));
+  openMenu(x, y, items, $("plPrivacyBtn"), "plugin");
 }
 
 // --- the permission manager: Settings → Plugins → Permission manager, a plugin card's Permissions, the dot's menu
