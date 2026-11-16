@@ -21,6 +21,8 @@
 // 2c. Protected servers: made by app.js code against a fake setup-servers.sql; the MCP joins with an invite
 //    (lobby, grant), reads every key version, posts through hive_post, survives forged key events, is kicked,
 //    let in again, knocks after a missed key change; private channels, issue tools, claude-channel.
+// 1h. Bot approvals: proposals, decisions, the bypass row by row; app.js's rules (sliced out) against the module's replay.
+//    Management tools (2c): each tool's proposal, approve / reject / withdraw by the app's events, the bypass on and off.
 // 3. Real endpoint, read-only: a freshly generated secret (a server nobody has used) -> no rows, no writes.
 
 import { spawn, execFile } from "node:child_process";
@@ -723,6 +725,141 @@ const appCl = (() => {
       && appCl.clNowText(appCl.cleanChecklist(closed), st) === "☑️ Trip\n☐ a\n☐ b\n✅ d\n✅ e");
 }
 
+// ---------- 1h. bot approvals: proposals, decisions, the bypass, module vs app.js ----------
+// The rules block is the same text in both files; a scripted settings log through the module's replay (govReplay) gets
+// the verdicts the plan says, and at every bot / proposal entry app.js's own rules (sliced out) judge the same state the same way.
+section("1h. bot approvals: proposals, approve / reject / expire / withdraw, bypass at the right rows, module vs app.js");
+{
+  const src = readFileSync(join(here, "..", "app.js"), "utf8").replace(/\r\n/g, "\n"), msrc = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
+  const cutOf = (s) => (from, to) => { const a = s.indexOf(from), b = s.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("changed: can't find " + from); return s.slice(a, b); };
+  const between = cutOf(src), mbetween = cutOf(msrc);
+  check("the bot approvals rules and the bot settings rules are the same text in app.js and the module",
+    between("// >>> bot approvals rules", "// <<< bot approvals rules") === mbetween("// >>> bot approvals rules", "// <<< bot approvals rules")
+    && between("// >>> bot settings rules", "// <<< bot settings rules") === mbetween("// >>> bot settings rules", "// <<< bot settings rules"));
+  const ap = new Function([
+    between("function clean(s, max)", "function channelSlug"),
+    between("const UID_RE = ", "\n") + "\n", between("const RID_RE = ", "\n") + "\n",
+    between("const P = {", "const PERM_INFO"), between("// which permission each settings event needs", "const SELF_KINDS"),
+    between("function permsIn(a, uid", "function authAt("), between("function rolePos(a, rid)", "const rolesOf"),
+    between("const MOD_NEED = ", "const modReason"),
+    between("// {k:\"nick\", uid, nick}: who may change", "function checkRoles("), between("function checkRoles(", "function normOrder("), between("function normOrder(", "function applyGov"),
+    between("function isBotIn(a, uid)", "\n") + "\n", "const aiShut = () => false;",
+    between("// >>> bot settings rules", "// <<< bot settings rules"), between("// >>> bot approvals rules", "// <<< bot approvals rules"),
+    "return { P, META_NEED, permsIn, checkMod, checkRoles, botGovWhy, botDirectNo, propWhy, propDoneWhy, propActWhy, propNeed, propState, PROP_TTL, PROP_MAX };",
+  ].join("\n"))();
+  const { P } = ap, T0 = Date.parse("2026-11-16T10:00:00Z"), DAY = 86400e3;
+  const u = (c) => (c + "Uid").padEnd(21, "0") + c;
+  const O = u("O"), H = u("H"), B = u("B"), L = u("L"), M = u("M"), C = u("C");
+  const log = [], at = {};
+  let t = T0;
+  const ev = (who, m, o = {}) => { t = o.at ?? t + 1000; log.push({ id: 100 + log.length, at: new Date(t).toISOString(), m, ver: who ? { ok: true, uid: who } : { ok: false, why: "unsigned" } }); if (o.name) at[o.name] = log.length - 1; return 100 + log.length - 1; };
+  const BCF = (o = {}, abl = {}) => ({ k: "bot-config", uid: B, on: true, abilities: { channels: false, roles: false, moderate: false, invites: false, ...abl }, commands: {}, channels: null, rate: 6, ...o });
+  const chA = (id, name = "jira-updates") => ({ k: "channel", id, name });
+  ev(O, { k: "genesis", name: "Approvals" });
+  ev(O, { k: "role", rid: "mods00001", name: "Mods", perms: P.MANAGE_CHANNELS | P.KICK | P.TIMEOUT | P.VIEW_AUDIT_LOG, pv: 1, pn: 1 });
+  ev(O, { k: "role", rid: "botmgr001", name: "Bot managers", perms: P.MANAGE_CHANNELS | P.TIMEOUT, pv: 1, pn: 1 });
+  ev(O, { k: "role", rid: "low000001", name: "Low", perms: 0, pv: 1, pn: 1 });
+  for (const [x, n, bot] of [[H, "Hal"], [B, "Claude", true], [L, "Lou"], [M, "Mia"], [C, "Cleo", true]]) ev(x, { k: "member", name: n, ...(bot ? { bot: true } : {}) });
+  ev(O, { k: "member-roles", uid: H, roles: ["mods00001"] }); ev(O, { k: "member-roles", uid: L, roles: ["low000001"] });
+  ev(B, chA("direct0001"), { name: "directNotSetUp" });
+  ev(B, { k: "bot-proposal", acts: [chA("prop000001")] }, { name: "propNotSetUp" });
+  ev(O, BCF({}, { channels: true, moderate: true }), { name: "cfgOn" });
+  const P1 = ev(B, { k: "bot-proposal", acts: [chA("prop000001"), { k: "topic", id: "prop000001", topic: "news" }], why: "for the Jira bot" }, { name: "p1" });
+  ev(B, { k: "bot-proposal", acts: [{ k: "role", rid: "newrole01", name: "X", perms: 0 }] }, { name: "propRolesOff" });
+  ev(B, { k: "bot-proposal", acts: [{ ...chA("prop000002"), plain: true }] }, { name: "propPlain" });
+  ev(B, { k: "bot-proposal", acts: [{ k: "invite", exp: 3600, max: 0, i: "x" }] }, { name: "propInvSecret" });
+  ev(B, { k: "bot-proposal", acts: [] }, { name: "propEmpty" });
+  ev(H, { k: "bot-proposal", acts: [chA("prop000003")] }, { name: "propHuman" });
+  ev(M, { k: "bot-proposal-done", ref: P1, ok: true }, { name: "doneNoPerm" });
+  ev(C, { k: "bot-proposal-done", ref: P1, ok: true }, { name: "doneOtherBot" });
+  ev(B, { k: "bot-proposal-done", ref: P1, ok: true }, { name: "doneBotOk" });
+  ev(B, { k: "bot-proposal-done", ref: P1, ok: false }, { name: "doneBotRejectOwn" }); // a bot can't reject, only withdraw
+  ev(L, { k: "bot-proposal-done", ref: P1, ok: false, w: 1 }, { name: "withdrawNotMine" });
+  const r1 = ev(H, chA("prop000001"), { name: "approverPosts" });
+  ev(H, { k: "topic", id: "prop000001", topic: "news" });
+  ev(H, { k: "bot-proposal-done", ref: P1, ok: true, rows: [r1, r1 + 1] }, { name: "approved" });
+  ev(O, { k: "bot-proposal-done", ref: P1, ok: false }, { name: "twice" });
+  ev(H, { k: "bot-proposal-done", ref: 99999, ok: true }, { name: "noSuch" });
+  ev(H, { k: "bot-proposal-done", ref: P1 + 0.5, ok: true }, { name: "badRef" });
+  const P2 = ev(B, { k: "bot-proposal", acts: [{ k: "kick", uid: L, reason: "spam" }] }, { name: "p2" });
+  ev(B, { k: "bot-proposal-done", ref: P2, ok: false, w: 1 }, { name: "withdrawn" });
+  ev(H, { k: "bot-proposal-done", ref: P2, ok: true }, { name: "afterWithdraw" });
+  const P3 = ev(B, { k: "bot-proposal", acts: [{ k: "timeout", uid: L, dur: 600000 }] }, { name: "p3" });
+  const P4 = ev(B, { k: "bot-proposal", acts: [{ k: "kick", uid: L }] }, { name: "p4" });
+  ev(M, { k: "bot-proposal-done", ref: P4, ok: false, note: "no" }, { name: "rejectNoPerm" });
+  ev(H, { k: "bot-proposal-done", ref: P4, ok: false, note: "not now" }, { name: "rejected" });
+  ev(H, { k: "bot-proposal-done", ref: P3, ok: true }, { name: "expired", at: t + 7 * DAY + 1000 });
+  // the bypass: off -> ignored; on, without the role -> missing permission; with the role -> counts; off again -> ignored
+  ev(B, chA("direct0002"), { name: "directOff" });
+  ev(O, BCF({ direct: true }, { channels: true, moderate: true }), { name: "bypassOn" });
+  ev(B, chA("direct0003"), { name: "directNoRole" });
+  ev(O, { k: "member-roles", uid: B, roles: ["botmgr001"] });
+  ev(B, chA("direct0004"), { name: "directOk" });
+  ev(B, { k: "rename-channel", id: "direct0004", name: "renamed" }, { name: "directRename" });
+  ev(B, { k: "timeout", uid: L, until: t + 60e3 }, { name: "directTimeout" });
+  ev(B, { k: "kick", uid: L }, { name: "directKickNoPerm" }); // the role has no Kick
+  ev(B, { k: "role", rid: "newrole02", name: "Y", perms: 0, pv: 1, pn: 1 }, { name: "directRoleOff" });
+  ev(B, { k: "channel-settings", id: "direct0004", ai: "members" }, { name: "directAi" });
+  ev(B, { k: "channel-perms", id: "direct0004", t: "m", tid: B, a: P.SEND, d: 0 }, { name: "directSelfPerms" });
+  ev(B, { k: "emoji", id: "x", name: "x" }, { name: "directEmoji" });
+  ev(B, { k: "nick", uid: B, nick: "Clawd" }, { name: "ownNick" });
+  ev(B, { k: "profile", name: "Claude", bot: true }, { name: "ownProfile" });
+  ev(O, BCF({ direct: true, on: false }, { channels: true }), { name: "paused" });
+  ev(B, chA("direct0005"), { name: "directPaused" });
+  ev(B, { k: "bot-proposal", acts: [chA("prop000004")] }, { name: "propPaused" });
+  ev(O, BCF({}, { channels: true }), { name: "bypassOff" });
+  ev(B, chA("direct0006"), { name: "directOffAgain" });
+  for (let i = 0; i < 26; i++) ev(B, { k: "bot-proposal", acts: [chA("many" + String(i).padStart(6, "0"))] }, { name: "many" + i });
+
+  const full = mine.govReplay(log, { channels: ["direct0004", "prop000001"] }), v = (n) => full.verdicts[at[n]], st = (id) => mine.approvalRules.propState(full.g.props.get(id), t);
+  const want = {
+    directNotSetUp: /needs a person's approval \(its bot settings aren't saved/, propNotSetUp: /settings aren't saved/, cfgOn: null, p1: null, propRolesOff: /may not manage roles/,
+    propPlain: /unexpected field in channel/, propInvSecret: /unexpected field in invite/, propEmpty: /bad proposal/, propHuman: /only bots make proposals/,
+    doneNoPerm: /missing the permission/, doneOtherBot: /bots can't approve/, doneBotOk: /bots can't approve/, doneBotRejectOwn: /bots can't approve/, withdrawNotMine: /only the bot that proposed it/,
+    approverPosts: null, approved: null, twice: /already decided/, noSuch: /no such proposal/, badRef: /bad decision/,
+    p2: null, withdrawn: null, afterWithdraw: /already decided/, p3: null, p4: null, rejectNoPerm: /missing the permission/, rejected: null, expired: /^expired$/,
+    directOff: /Apply without approval is off/, bypassOn: null, directNoRole: /^missing permission$/, directOk: null, directRename: null, directTimeout: null, directKickNoPerm: /^missing permission$/,
+    directRoleOff: /may not manage roles/, directAi: /AI mode/, directSelfPerms: /its own roles or permissions/, directEmoji: /bots can't change that/, ownNick: null, ownProfile: null,
+    paused: null, directPaused: /paused/, propPaused: /paused/, bypassOff: null, directOffAgain: /Apply without approval is off/,
+  };
+  const bad = Object.entries(want).filter(([n, re]) => (re === null ? v(n) !== null : !re.test(v(n) || ""))).map(([n]) => [n, v(n)]);
+  check("replay: every proposal, decision and bot event gets the verdict it should (" + Object.keys(want).length + " cases)", !bad.length, bad);
+  check("states: approved (by Hal, with its rows), withdrawn, rejected (with the note), expired after 7 days; nothing a bot did without approval counted",
+    st(P1) === "approved" && full.g.props.get(P1).done.by === H && full.g.props.get(P1).done.rows.join() === [r1, r1 + 1].join() && st(P2) === "withdrawn" && st(P4) === "rejected"
+      && full.g.props.get(P4).done.note === "not now" && st(P3) === "expired" && mine.approvalRules.propState(full.g.props.get(P3), Date.parse(log[at.p3].at) + 1000) === "pending", [st(P1), st(P2), st(P3), st(P4)]);
+  check("bypass judged at each row: Lou's timeout from the bot counted (bypass on, its role has Timeout); its later off doesn't undo it",
+    full.g.timeouts.has(L) && v("directTimeout") === null && v("directOffAgain") !== null);
+  check("a bot has at most 25 open proposals (the 26th is refused)", v("many24") === null && /too many open proposals/.test(v("many25") || ""), [v("many24"), v("many25")]);
+  check("botDirectNo: kicks and bans in a protected server always wait for a person; not in an unprotected one",
+    /protected server/.test(ap.botDirectNo({ prot: { pid: "x" } }, B, { k: "kick", uid: L })) && /protected server/.test(ap.botDirectNo({ prot: { pid: "x" } }, B, { k: "ban", uid: L })) && ap.botDirectNo({ prot: null }, B, { k: "kick", uid: L }) === null
+      && ap.botDirectNo({ prot: { pid: "x" } }, B, { k: "timeout", uid: L, until: 1 }) === null && /own roles/.test(ap.botDirectNo({}, B, { k: "member-roles", uid: B, roles: [] })));
+  check("propNeed: the approver needs every step's permission", ap.propNeed([{ k: "channel" }, { k: "kick" }]) === (P.MANAGE_CHANNELS | P.KICK) && ap.propNeed([{ k: "invite" }]) === P.CREATE_INVITE
+    && ap.propNeed([{ k: "ban" }, { k: "unban" }, { k: "timeout" }, { k: "member-roles" }]) === (P.BAN | P.TIMEOUT | P.MANAGE_ROLES));
+  check("propActWhy: invites carry no secret, timeouts a duration (not a time), only the known fields",
+    ap.propActWhy({ k: "invite", exp: 0, max: 0 }) === null && ap.propActWhy({ k: "invite", exp: 30, max: 0 }) === "bad invite" && ap.propActWhy({ k: "timeout", uid: L, until: 5 }) === "unexpected field in timeout"
+      && ap.propActWhy({ k: "timeout", uid: L, dur: 9 * DAY }) === "bad timeout" && ap.propActWhy({ k: "owner", uid: L }) === "not a management action" && ap.propActWhy({ k: "channel", id: "bad id!", name: "x" }) === "bad channel");
+  // app.js's rules on each state, for every entry by a bot or about a proposal
+  let agree = 0; const differ = [];
+  for (let i = 0; i < log.length; i++) {
+    const e = log[i], k = e.m.k, actor = e.ver.ok ? e.ver.uid : null;
+    if (!actor || !(k.startsWith("bot-proposal") || [B, C].includes(actor))) continue;
+    const pre = mine.govReplay(log.slice(0, i), { channels: ["direct0004", "prop000001"] }), g = pre.g, atMs = Date.parse(e.at);
+    g.now = atMs;
+    let appWhy = ap.botGovWhy(g, actor, e.m);
+    if (!appWhy) {
+      if (k === "bot-proposal") appWhy = ap.propWhy(g, actor, e.m, atMs);
+      else if (k === "bot-proposal-done") appWhy = ap.propDoneWhy(g, actor, e.m, atMs);
+      else if (["kick", "ban", "unban", "timeout"].includes(k)) appWhy = ap.checkMod(g, actor, e.m, atMs);
+      else if (["role", "role-delete", "role-order", "member-roles"].includes(k)) appWhy = ap.checkRoles(g, actor, e.m);
+      else if (ap.META_NEED[k]) appWhy = ap.permsIn(g, actor) & ap.META_NEED[k] ? null : "missing permission";
+      else if (["nick", "profile", "member", "channel-settings", "channel-perms"].includes(k)) appWhy = full.verdicts[i]; // their own checks (1f, 2c); the gate above already agreed
+      else appWhy = "(not compared)";
+    }
+    if (appWhy !== full.verdicts[i]) differ.push([i, k, appWhy, full.verdicts[i]]); else agree++;
+  }
+  check(`app.js agrees with the module on every bot and proposal entry (${agree})`, !differ.length && agree >= 50, differ);
+}
+
 // ---------- 2. protocol + tools against the fake ----------
 section("2. MCP over stdio against a fake Supabase");
 const SECRET = newSecret();
@@ -779,7 +916,7 @@ try {
   const tl = await mcp.rpc("tools/list", {});
   const names = tl.result.tools.map((t) => t.name);
   console.log("       tools: " + names.join(", "));
-  check("tools/list has 14 tools with object schemas + descriptions", names.length === 14 && tl.result.tools.every((t) => t.inputSchema?.type === "object" && t.description.length > 40));
+  check("tools/list has 29 tools (15 of them management, bot approvals) with object schemas + descriptions", names.length === 29 && tl.result.tools.every((t) => t.inputSchema?.type === "object" && t.description.length > 40));
 
   let r = await mcp.call("hive_list_servers");
   check("hive_list_servers", r.data?.servers?.[0]?.name === "Test Hive" && r.data.servers[0].channels.join() === "#claude,#general" && /entries 2/.test(r.data.warning || ""), r.text);
@@ -2264,6 +2401,129 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
         check("bot settings (app.js rules): commands off, or only in some channels; the word from the name",
           appBot.botCmdWhy(g4, B, "ask", "cA") === "turned off" && appBot.botCmdWhy(g4, B, "tldr", "cA") === "turned off in this channel" && appBot.botCmdWhy(g4, B, "tldr", "cB") === null && appBot.botWordOf("Claude") === "claude" && appBot.botWordOf("x") === "bot");
       }
+    }
+
+    // ---- server management with approvals (bot approvals): every management tool posts a proposal; Ivo's app approves
+    // (posting the very events, signed by Ivo) or rejects; the MCP withdraws; with "Apply without approval" it posts directly,
+    // judged row by row; kicks and bans of a protected server always wait for a person
+    {
+      const R = mine.botRules, AP = mine.P;
+      const BCM = (o = {}, abl = {}) => ({ k: "bot-config", uid: PME, on: true, abilities: { ...R.BOT_ABL, ...abl }, commands: Object.fromEntries(Object.keys(R.BOT_CMD).map((k) => [k, { on: true, channels: null }])), channels: null, rate: 30, ...o });
+      const ALL = { channels: true, roles: true, moderate: true, invites: true };
+      const props = async (o = {}) => (await pm.call("hive_proposals", { ...o })).data;
+      const chNames = async () => ((await pm.call("hive_list_channels")).data?.channels || []).map((c) => c.name);
+      let nB = db.inserts.length;
+      let x = await pm.call("hive_channel_create", { name: "jira-updates", why: "for the Jira bot" });
+      check("management: abilities off (the default) -> every tool refuses with the reason (Management (risky)), nothing written",
+        x.isError && /may not manage channels/.test(x.text) && /Management \(risky\)/.test(x.text) && db.inserts.length === nB, x.text);
+      await gov(ivo, { k: "category", id: "catDev000001", name: "Dev" });
+      await gov(ivo, { k: "role", rid: "devRole00001", name: "Development", perms: 0, pv: 1, pn: 1 });
+      await gov(ivo, BCM({}, { channels: true }));
+      await sleep(META_WAIT);
+      x = await pm.call("hive_role_create", { name: "Helpers" });
+      check("management: only Manage channels on -> a role tool is still refused", x.isError && /may not manage roles/.test(x.text), x.text);
+      nB = db.inserts.length;
+      x = await pm.call("hive_channel_create", { name: "Jira Updates", category: "dev", topic: "Jira news", ai: "ai_and_users", visible_to: ["Development"], why: "for the Jira bot" });
+      const P1 = x.data?.proposal_id, ins1 = db.inserts.slice(nB).find((y) => y.room === sim.metaRoom), b1 = ins1 && (await openP(ins1));
+      const v1 = ins1 && (await A.verifyRow(vs(), db.insertRows[db.inserts.indexOf(ins1)], b1));
+      check("hive_channel_create: status pending with a proposal id and the steps in words; one signed bot-proposal with the app's exact events (channel, topic, @everyone can't see, Development can)",
+        x.data?.status === "pending" && /^\d+$/.test(P1 || "") && /Create channel #jira-updates in category Dev, AI \+ users/.test(x.data.steps[0]) && /Manage channels/.test(x.data.note)
+          && b1?.k === "bot-proposal" && b1.why === "for the Jira bot" && v1?.uid === PME && b1.acts.length === 4 && b1.acts[0].k === "channel" && b1.acts[0].name === "jira-updates" && b1.acts[0].cat === "catDev000001" && b1.acts[0].ai === "members"
+          && b1.acts[1].k === "topic" && b1.acts[2].tid === "everyone" && b1.acts[2].d === AP.VIEW_CHANNEL && b1.acts[3].tid === "devRole00001" && b1.acts[3].a === AP.VIEW_CHANNEL && db.inserts.length === nB + 1, [x.text, b1]);
+      check("nothing changed yet: no #jira-updates; hive_proposals lists it pending (needs Manage channels, expires in 7 days)",
+        !(await chNames()).includes("#jira-updates") && (await props()).proposals?.[0]?.status === "pending" && (await props()).proposals[0].needs.includes("Manage channels")
+          && Math.abs(Date.parse((await props()).proposals[0].expires_at) - DB_NOW() - 7 * 86400e3) < 120e3, await props());
+      // Bob (no Manage channels) "approves", carol (a bot) too: ignored; Ivo approves: posts the events himself, then the decision
+      await gov(bob, { k: "bot-proposal-done", ref: Number(P1), ok: true });
+      await gov(carol, { k: "bot-proposal-done", ref: Number(P1), ok: true });
+      await sleep(META_WAIT);
+      check("an approval from someone without the permission, or from another bot: ignored (still pending)", (await props({ id: P1 })).proposal?.status === "pending");
+      const rows = [];
+      for (const a of b1.acts) rows.push(Number((await gov(ivo, a)).id));
+      await gov(ivo, { k: "bot-proposal-done", ref: Number(P1), ok: true, rows });
+      await sleep(META_WAIT);
+      const pr1 = (await props({ id: P1 })).proposal, chs = (await pm.call("hive_list_channels")).data?.channels || [], jc = chs.find((c) => c.name === "#jira-updates");
+      check("approved by Ivo: hive_proposals says approved, by Ivo, when; the channel exists (AI + users, topic) once Ivo's app posted it",
+        pr1?.status === "approved" && pr1.decided_by === "Ivo" && !!pr1.decided_at && jc?.ai === "members" && jc.topic === "Jira news", [pr1, jc]);
+      // a decision ends hive_wait_for_messages; a rejection carries the note
+      x = await pm.call("hive_channel_edit", { channel: "jira-updates", name: "jira", slowmode_seconds: 30, why: "shorter" });
+      const P2 = x.data?.proposal_id;
+      setTimeout(() => gov(ivo, { k: "bot-proposal-done", ref: Number(P2), ok: false, note: "keep the name" }), 800);
+      const t0 = Date.now(), w = await pm.call("hive_wait_for_messages", { channel: "general", timeout_seconds: 20 }, { timeout: 40000 });
+      check("hive_wait_for_messages: a person rejecting one of its proposals ends the wait (proposals_decided: rejected, the note)",
+        w.data?.proposals_decided?.[0]?.id === P2 && w.data.proposals_decided[0].status === "rejected" && w.data.proposals_decided[0].note === "keep the name" && Date.now() - t0 < 15000, w.text);
+      check("rejected: nothing changed (still #jira-updates)", (await chNames()).includes("#jira-updates"));
+      // withdraw
+      x = await pm.call("hive_channel_delete", { channel: "jira-updates", why: "not needed" });
+      const P3 = x.data?.proposal_id, wd = await pm.call("hive_proposal_withdraw", { id: P3 });
+      await gov(ivo, { k: "bot-proposal-done", ref: Number(P3), ok: true });
+      await sleep(META_WAIT);
+      check("hive_proposal_withdraw: withdrawn; an approval after that is ignored (still withdrawn)", wd.data?.ok === true && (await props({ id: P3 })).proposal?.status === "withdrawn", [wd.text, (await props({ id: P3 }))]);
+      // the other tools: each posts the proposal it should
+      await gov(ivo, BCM({}, ALL));
+      await sleep(META_WAIT);
+      const one = async (tool, args) => { const n = db.inserts.length, r = await pm.call(tool, args), i = db.inserts.slice(n).find((y) => y.room === sim.metaRoom); return { r, acts: i ? (await openP(i)).acts : null }; };
+      const shapes = {};
+      let o = await one("hive_category", { action: "create", name: "Ops" }); shapes.category = o.acts?.[0]?.k === "category" && o.acts[0].name === "Ops" && o.r.data?.status === "pending";
+      o = await one("hive_channel_permissions", { channel: "general", role: "Development", send: "deny", react: "allow" }); shapes.perms = o.acts?.[0]?.k === "channel-perms" && o.acts[0].d === AP.SEND && o.acts[0].a === AP.REACT && o.acts[0].tid === "devRole00001";
+      o = await one("hive_role_create", { name: "Helpers", color: "#3366FF", permissions: ["Send messages", "MANAGE_MESSAGES"], hoist: true }); shapes.role = o.acts?.[0]?.k === "role" && o.acts[0].color === "#3366ff" && o.acts[0].perms === (AP.SEND | AP.MANAGE_MESSAGES) && o.acts[0].pv === 1 && o.acts[0].hoist === true;
+      o = await one("hive_role_edit", { role: "Development", add_permissions: ["Attach files"], color: "#00aa00" }); shapes.roleEdit = o.acts?.[0]?.rid === "devRole00001" && o.acts[0].perms === AP.ATTACH && o.acts[0].name === "Development" && o.acts[0].color === "#00aa00";
+      o = await one("hive_member_roles", { member: "Bob", add: ["Development"] }); shapes.memberRoles = o.acts?.[0]?.k === "member-roles" && o.acts[0].uid === bob.uid && o.acts[0].roles.join() === "devRole00001";
+      o = await one("hive_moderate", { member: "Bob", action: "timeout", minutes: 5, reason: "cool down" }); shapes.timeout = o.acts?.[0]?.k === "timeout" && o.acts[0].dur === 300000 && !("until" in o.acts[0]) && o.acts[0].reason === "cool down";
+      o = await one("hive_moderate", { member: "Bob", action: "ban" }); shapes.ban = o.acts?.[0]?.k === "ban" && o.acts[0].uid === bob.uid;
+      o = await one("hive_invite_create", { valid_hours: 24, max_uses: 5 }); shapes.invite = o.acts?.[0]?.k === "invite" && o.acts[0].exp === 86400 && o.acts[0].max === 5 && !("i" in o.acts[0]);
+      const PINV = o.r.data?.proposal_id;
+      o = await one("hive_channel_edit", { channel: "general", category: "Dev", position: 1 }); shapes.move = o.acts?.[0]?.k === "channel-category" && o.acts[0].cat === "catDev000001" && o.acts[1]?.k === "order" && o.acts[1].ids.indexOf(GENP) + 1 === o.acts[1].ids.indexOf(jc.id); // first in Dev, before #jira-updates
+      check("every management tool posts the app's own events as a proposal (category, channel permissions, role create / edit, member roles, timeout as a duration, ban, invite without a secret, move)",
+        Object.values(shapes).every(Boolean), shapes);
+      // an approved invite: the bot gets its link from hive_proposals
+      {
+        const I = crypto.getRandomValues(new Uint8Array(32)), G = crypto.getRandomValues(new Uint8Array(32)), ik = await A.inviteKeys(I), lob = await A.lobbyKeys(G);
+        const blob = await A.seal(ik.key, "hive/invite/" + ik.id, { v: 1, pid: sim.pid, g: A.b64u(G), n: "Prot Hive", o: ivo.uid });
+        fakeRpc("hive_invite_create", { p_server: sim.pid, p_token: await sim.wt(sim.epoch), p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: sha(lob.token), p_revoke_hash: sha(ik.revoke), p_expires_in: 86400, p_max_uses: 5 });
+        const ir = await gov(ivo, { k: "invite", id: ik.id, i: A.b64u(I), g: A.b64u(G), exp: DB_NOW() + 86400e3, max: 5 });
+        await gov(ivo, { k: "bot-proposal-done", ref: Number(PINV), ok: true, rows: [Number(ir.id)] });
+        await sleep(META_WAIT);
+        const pi = (await props({ id: PINV })).proposal;
+        check("an approved invite proposal: hive_proposals gives the bot the link Ivo's app made", pi?.status === "approved" && pi.invites?.[0]?.id === ik.id && pi.invites[0].link.endsWith("#i." + A.b64u(I)), pi && { ...pi, invites: pi.invites && pi.invites.length });
+      }
+      // a bot's own settings event without the bypass: ignored by the replay (carol is a bot, she has no settings)
+      await gov(carol, { k: "channel", id: "carolDirect1", name: "carols" });
+      await sleep(META_WAIT);
+      check("without Apply without approval: a bot's own channel event is ignored (no #carols)", !(await chNames()).includes("#carols"));
+      // the bypass: on, but no role with the permission -> still a proposal, saying why
+      await gov(ivo, BCM({ direct: true }, ALL));
+      await sleep(META_WAIT);
+      x = await pm.call("hive_channel_create", { name: "bypass-one" });
+      check("Apply without approval on, but its roles lack Manage channels: a proposal after all, with the reason", x.data?.status === "pending" && /Apply without approval" is on, but this can't be applied directly: missing permission/.test(x.data.note), x.text);
+      await gov(ivo, { k: "role", rid: "botMgr000001", name: "Bot managers", perms: AP.MANAGE_CHANNELS | AP.CREATE_INVITE | AP.TIMEOUT | AP.KICK, pv: 1, pn: 1 });
+      await gov(ivo, { k: "member-roles", uid: PME, roles: ["botMgr000001"] });
+      await sleep(META_WAIT);
+      nB = db.inserts.length;
+      x = await pm.call("hive_channel_create", { name: "bypass-two", topic: "made directly" });
+      const insB = db.inserts.slice(nB).filter((y) => y.room === sim.metaRoom), bB = await Promise.all(insB.map(openP));
+      const lc = (await pm.call("hive_list_channels")).data?.channels || [];
+      check("Apply without approval on, with the role: applied directly (the channel and its topic, signed by the MCP, no proposal)",
+        x.data?.status === "applied" && bB.map((y) => y.k).join() === "channel,topic" && lc.find((c) => c.name === "#bypass-two")?.topic === "made directly", [x.text, bB.map((y) => y.k)]);
+      x = await pm.call("hive_moderate", { member: "Carol", action: "timeout", minutes: 5 });
+      const mi = (await pm.call("hive_manage_info")).data, cInfo = mi?.members?.find((y) => y.id === carol.uid);
+      check("bypass: a timeout is applied directly (hive_manage_info shows Carol timed out)", x.data?.status === "applied" && !!cInfo?.timed_out_until && mi.me.management.apply_without_approval === true, [x.text, cInfo]);
+      x = await pm.call("hive_moderate", { member: "Bob", action: "kick", reason: "test" });
+      check("bypass: a kick in a protected server still waits for a person (the server key has to change), and says so", x.data?.status === "pending" && /protected server change the server key/.test(x.data.note), x.text);
+      nB = db.rpcs.length;
+      x = await pm.call("hive_invite_create", { valid_hours: 1, max_uses: 1 });
+      const made = db.rpcs.slice(nB).find((y) => y.fn === "hive_invite_create");
+      check("bypass: an invite is made directly (hive_invite_create with the write token, then the invite event) and its link comes back",
+        x.data?.status === "applied" && /#i\.[A-Za-z0-9_-]{43}$/.test(x.data.invites?.[0]?.link || "") && !!made && db.invites[made.args.p_id]?.server === sim.pid && made.args.p_expires_in === 3600 && made.args.p_max_uses === 1, [x.data?.status, !!made]);
+      // off again: the next change is a proposal again; what was applied stays (judged row by row)
+      await gov(ivo, BCM({}, ALL));
+      await sleep(META_WAIT);
+      x = await pm.call("hive_channel_edit", { channel: "bypass-two", topic: "changed" });
+      check("bypass off again: a proposal again; the channel made while it was on stays", x.data?.status === "pending" && (await chNames()).includes("#bypass-two"), x.text);
+      const all = await props({ status: "pending" });
+      check("hive_proposals status pending: only the open ones, newest first", all.proposals?.every((p) => p.status === "pending") && all.pending === all.proposals.length && Number(all.proposals[0].id) > Number(all.proposals.at(-1).id), all);
+      await gov(ivo, { k: "member-roles", uid: PME, roles: [] });
+      await gov(ivo, BCM({}, {}));
     }
 
     check("2c: stdout carried only JSON-RPC; no secret or private key on stderr", pm.badStdout.length === 0 && !pm.stderr.includes(sim.secret) && !pm.stderr.includes(cfg.identity.priv.d) && !pm.stderr.includes(cfg.identity.epriv.d), pm.stderr);
