@@ -2006,16 +2006,7 @@ dialog.spl-dlg .spl-list { display: flex; flex-direction: column; gap: 8px; marg
 .fp-hint { font-size: 13px; color: var(--muted); }
 a.fp-open, button.fp-open { display: inline-block; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--link); text-decoration: none; }
 
-/* AI helper */
-.cb-no-ai #aiBtn, .cb-no-ai #tAiBtn { display: none; }
-.ai-btn.busy { color: var(--bad); }
-@media (max-width: 680px) { .ai-btn.ai-nokey { display: none; } }
-.ai-dlg form { display: flex; flex-direction: column; gap: 10px; }
-.ai-dlg h3, .ai-dlg p { margin: 0; }
-.ai-dlg textarea { width: 100%; min-height: 72px; resize: vertical; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); color: var(--text); font: inherit; box-sizing: border-box; }
-.ai-dlg .check { margin: 0; align-items: center; }
-.ai-warn { color: var(--warn, var(--bad)); }
-.ai-err { color: var(--bad); font-size: 13px; }
+/* AI keys (Settings; the AI UI itself is the AI helper plugin) */
 .ai-privacy { flex-direction: column; align-items: flex-start; gap: 6px; }
 .ai-privacy p { margin: 0; }
 .ai-key-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
@@ -2357,27 +2348,23 @@ dialog.later-dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100dv
 .later-acts button { padding: 4px 10px; font-size: 13px; }
 .later-empty { padding: 8px 0; }
 @media (max-width: 900px) { .later-btn .later-at { display: none; } } /* the box needs the room; the button's colour says it's on */
-/* ---------- catch up: summarize what I missed ---------- */
-.cu-pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--text); font: inherit; font-size: 12px; font-weight: 600; text-transform: none; line-height: 1.5; cursor: pointer; white-space: nowrap; }
-.cu-pill:hover, .cu-pill:focus-visible { background: var(--accent); color: var(--on-accent); }
-.new-line .cu-pill span { background: none; color: inherit; border-radius: 0; padding: 0; } /* .new-line span is the red "new" label */
-.cu-bar { display: flex; justify-content: flex-end; padding: 4px 12px; border-bottom: 1px solid var(--line); }
-.cu-bar[hidden], .cu-panel[hidden] { display: none; }
-.cu-panel { border-bottom: 1px solid var(--line); background: var(--panel); padding: 8px 16px 10px; max-height: 45vh; overflow-y: auto; font-size: 14px; }
-.cu-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cu-title { white-space: nowrap; }
-.cu-sub { flex: 1; min-width: 120px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-.cu-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-.cu-acts button:not(.icon-btn) { padding: 3px 10px; font-size: 12px; }
-.cu-note { margin: 4px 0 6px; color: var(--muted); font-size: 12px; }
-.cu-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
-.cu-list li { overflow-wrap: anywhere; }
-.cu-text { margin-right: 4px; }
-.cu-jump { display: inline; margin: 0 4px 0 0; padding: 0 6px; border: 1px solid var(--line); border-radius: 999px; background: none; color: var(--link); font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; }
-.cu-jump:hover, .cu-jump:focus-visible { background: var(--hover); }
-.cu-wait { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
-.cu-err { margin: 6px 0 0; color: var(--bad); font-size: 13px; }
-@media (max-width: 680px) { .cu-panel { padding: 8px 12px; max-height: 50vh; } .cu-sub { flex-basis: 100%; order: 3; } }
+/* ---------- plugin bars (ui:banner) above the messages, pinned plugin buttons, the store's way in (app.js plugins) ---------- */
+.pl-banners { display: grid; gap: 0; border-bottom: 1px solid var(--line); }
+.pl-banners[hidden] { display: none; }
+.pl-banner { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 14px; background: var(--accent-soft); font-size: 13px; min-width: 0; }
+.pl-banner + .pl-banner { border-top: 1px solid var(--line); }
+.pl-banner-ico { color: var(--accent); display: inline-flex; flex: none; }
+.pl-banner-who { color: var(--muted); white-space: nowrap; flex: none; }
+.pl-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.pl-banner-btn { flex: none; padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 999px; border: 1px solid var(--accent); background: var(--panel); color: var(--text); cursor: pointer; }
+.pl-banner-btn:hover, .pl-banner-btn:focus-visible { background: var(--accent); color: var(--on-accent); }
+.pl-banner-x { flex: none; }
+@media (max-width: 680px) { .pl-banner-who { display: none; } }
+.us-card.pl-store { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: var(--accent); }
+.pl-store-text { flex: 1; min-width: 200px; }
+.pl-store-text p { margin: 2px 0 0; }
+.us-card.pl-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.us-card.pl-empty p { margin: 0; }
 
 
 /* ---------- plugin gallery (Settings / Server settings → Plugins → Browse plugins; app.js "the plugin gallery") ---------- */

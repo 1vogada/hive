@@ -23,8 +23,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - `**bold**`, `*italic*`, `~~strike~~`, `` `code` ``, ```` ```code blocks``` ````, clickable links
 - Paste screenshots, drag and drop or 📎 files (encrypted, up to 10 MB each, needs `setup-storage.sql`)
 - File previews: `.txt`, `.log`, `.md`, `.json`, `.csv`/`.tsv` (a small table) and code files show their first lines under the message (Show more), audio files get a player, videos (mp4, webm, mov where the browser plays them) a muted player, PDFs an "Open PDF" button. See "File previews" below
-- AI helper with your own API key (Settings → AI helper): ✨ in the message box (hidden by default) or `/ai <what to write>` puts a draft in your message box, in channels that allow it (off by default). See "AI helper" below
-- Catch up with your own API key: "✨ Catch up (N new)" on the new-messages line (15 or more unread), `/catchup [n]` or the channel menu summarizes what you missed in 3–8 bullets with jump links; same rules as the AI helper, never in user-only channels, never posted or saved. See "Catch up" below
+- AI helper, a plugin (Browse plugins → AI helper) using your own API key (Settings → AI keys): ✨ in the message box or `/ai <what to write>` writes a draft for your message box, and "Catch up (N new)" / `/catchup [n]` / the channel menu's "Catch up…" summarizes what you missed with jump links. Only in channels that allow the AI helper (off by default), never in user-only channels. Without the plugin Hive shows no AI at all. See "AI helper" below
 - GIFs: paste a KLIPY/Giphy link, or search with the GIF button (KLIPY and Giphy tabs, `klipyKey` / `giphyKey` in `config.js`)
 - Emoji styles per person (settings ⚙): your system's, iOS, or Discord (Twemoji)
 - Pins, saved messages, channel search, channel topics, "new" line, jump to present, away status, sound
@@ -51,15 +50,15 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Dice: `/roll`, `/roll d20`, `/roll 2d6+3`, `/roll 4d6` (up to 20 dice of 4, 6, 8, 10, 12, 20 or 100 sides, ± a bonus) wherever the Dice plugin is on, as your plugin or a server plugin. Your Hive rolls (crypto random numbers) and posts one signed message with the result, so everyone sees the same roll and it can't be re-rolled or edited. It tumbles for about a second when it arrives (not when you scroll back or reload; not at all with Appearance → Animations "Reduce" or the system's reduced motion), then shows each die and the total. Older apps and the MCP see the text "🎲 2d6+3 → 4 + 6 + 3 = 13" (the MCP also gets `dice: {spec, sides, rolls, mod, total}`)
 - Role picker: admins make roles self-assignable in groups (pick any / pick one); members pick them from the server menu, when they join, or on a role picker message (`/rolepicker`). Never roles with strong permissions. See "Role picker" below
 - Clear a channel: moderators remove every message of a channel at once (right-click the channel → Clear channel…, Channel settings, or `/clear`). See "Clearing a channel" below
-- Plugins: sandboxed add-ons. **Your plugins** (Settings → Plugins, with permissions you grant) and **server plugins** (Server settings → Plugins: an admin turns one on for everyone in the server, members install nothing and can turn it off for themselves). Hosted with Hive: **PiP companion** (the open channel live in an always-on-top picture-in-picture window, with a reply box) and **Dice and word count** (`/roll`, also as a server plugin). Others from a link or a file with developer mode on. **Browse plugins** (Settings → Plugins; Server settings → Plugins for admins) shows every plugin on the list as a card: icon, author, what it may do with the risk marked, what's new, whether it's on, search and filters, one-click on / off. See "Plugins" below and [PLUGINS.md](PLUGINS.md)
+- Plugins: sandboxed add-ons, found in **Browse plugins** (the plugin store: Settings → Plugins, top). **Your plugins** (Settings → Plugins lists only what you installed, with permissions you grant) and **server plugins** (Server settings → Plugins: an admin turns one on for everyone in the server, members install nothing and can turn it off for themselves). Hosted with Hive: **AI helper** (drafts and Catch up with your own AI key), **PiP companion** (the open channel live in an always-on-top picture-in-picture window, with a reply box) and **Dice and word count** (`/roll`, also as a server plugin). None is pre-installed. Others from a link or a file with developer mode on. **Browse plugins** (Settings → Plugins; Server settings → Plugins for admins) shows every plugin on the list as a card: icon, author, what it may do with the risk marked, what's new, whether it's on, search and filters, one-click on / off. See "Plugins" below and [PLUGINS.md](PLUGINS.md)
 - Installable as an app: the install button at the bottom of the server rail (always there in a browser tab, gone in the installed app) runs the browser's install prompt or says how to install in this browser
 - Works down to about 240px wide
 
 ## Plugins
 
-Settings → Plugins. Each plugin runs in a sandboxed iframe with an opaque origin and no network, and talks to Hive only through a checked, rate-limited message API (version 1). It gets nothing but what its permissions say: never keys, secrets, tokens, the account or Hive's page. You grant permissions per plugin when you turn it on, and can change them; a plugin asks before every message it sends unless you allow otherwise. Plugins hosted with Hive come from their own repo (1vogada/hive-plugins, published at https://1vogada.github.io/hive-plugins/, Hive's own origin), each file checked against the SHA-256 in its plugin list; Settings → Plugins has Check for updates, Sync, Update / Update all and automatic updates (only for versions that ask for nothing new), and they keep running from the last checked copy when the site can't be reached. Plugins from a link (https, from this site or cdn.jsdelivr.net) or a file need developer mode, show a SHA-256 fingerprint and are pinned until you approve an update. Plugins and their data stay on this device and a Hive reset wipes them.
+Settings → Plugins lists the plugins you installed; **Browse plugins** at its top (and its "No plugins yet" card) is where you find and turn them on. Each plugin runs in a sandboxed iframe with an opaque origin and no network, and talks to Hive only through a checked, rate-limited message API (version 1). It gets nothing but what its permissions say: never keys, secrets, tokens, the account or Hive's page. You grant permissions per plugin when you turn it on, and can change them; a plugin asks before every message it sends unless you allow otherwise. Plugins hosted with Hive come from their own repo (1vogada/hive-plugins, published at https://1vogada.github.io/hive-plugins/, Hive's own origin), each file checked against the SHA-256 in its plugin list; Settings → Plugins has Check for updates, Sync, Update / Update all and automatic updates (only for versions that ask for nothing new), and they keep running from the last checked copy when the site can't be reached. Plugins from a link (https, from this site or cdn.jsdelivr.net) or a file need developer mode, show a SHA-256 fingerprint and are pinned until you approve an update. Plugins and their data stay on this device and a Hive reset wipes them.
 
-**Server plugins**: someone with **Manage plugins** (a new role permission; owners and Administrators have it) turns a plugin hosted with Hive on for a whole server in Server settings → Plugins and picks what it may do. The setting is a signed, encrypted settings event (`{k:"server-plugin", id, on, perms}`) like every other server setting, so forged ones are ignored. Every member's Hive then runs it in its own sandbox, only while that server is open, fed only that server's channels and messages, with its own storage per server (deleted when you leave). Members see a notice the first time and the list under Server menu → "Plugins in this server…" or Settings → Plugins → "Server plugins", can turn each off for themselves, and must allow "careful" permissions (reading everything, sending as them) themselves. The API, the permissions, how to write one and the threat model (including what a sandbox can't stop, like WebRTC) are in [PLUGINS.md](PLUGINS.md).
+**Server plugins**: someone with **Manage plugins** (a new role permission; owners and Administrators have it) turns a plugin hosted with Hive on for a whole server from Browse plugins (Server settings → Plugins lists only the ones that are on there) and picks what it may do. The setting is a signed, encrypted settings event (`{k:"server-plugin", id, on, perms}`) like every other server setting, so forged ones are ignored. Every member's Hive then runs it in its own sandbox, only while that server is open, fed only that server's channels and messages, with its own storage per server (deleted when you leave). Members see a notice the first time and the list under Server menu → "Plugins in this server…" or Settings → Plugins → "Server plugins", can turn each off for themselves, and must allow "careful" permissions (reading everything, sending as them) themselves. The API, the permissions, how to write one and the threat model (including what a sandbox can't stop, like WebRTC) are in [PLUGINS.md](PLUGINS.md).
 
 **Browse plugins** (the plugin gallery): every plugin on the list with its icon, name, version, author, description, tags, where it runs, what it may do in plain words with the risk marked (harmless / sees some / careful), "What's new" for its version and its state here (Installed, Update available, On / Off in this server). Search and filters (For me / For servers, No permissions, Installed). "Turn on for me" goes through the usual permission review; admins get "Turn on for this server" (what it may do there first, then the usual signed server setting); once on, "Open settings" and "Turn off". The list's text is shown as text, links are https only, and icons and screenshots are pinned by SHA-256 in the list like the code, size-checked and shown only as pictures Hive made from the checked bytes (PLUGINS.md, "The plugin gallery").
 
@@ -387,7 +386,6 @@ Settings → Chat box. Everything is in `hive-prefs` → `chat` (synced with you
   not in code, off by default), slash command hints and argument suggestions (commands work either way), spellcheck, keep drafts per channel (off:
   the box empties on a switch and saved drafts are deleted), the formatting preview.
 - **Message box:** show/hide 📎, GIF, emoji, poll, 👁 and Send (Send always shows on touch screens); text size; height.
-- **Catch up:** "Show Catch up" (on by default; only matters with an AI key): the ✨ Catch up pill on the new-messages line and the channel menu item (see "Catch up").
 - **Messages, for you:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds
   (off: uploaded videos are plain files too), file previews.
 - Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
@@ -602,57 +600,51 @@ Every file is decrypted in your browser, as before; nothing new is stored or sen
 - Video links: a link whose file name has a broken `%` escape (like `%E0`) used to throw and blank the whole channel; it
   now stays a plain link (security audit, 8 Nov).
 
-## AI helper (your own API key)
+## AI helper (a plugin, your own API key)
 
-Settings → AI helper: pick Anthropic (Claude Haiku 5.5 by default, or Sonnet 5.5 / Opus 5.5), OpenAI or OpenRouter,
-paste your own key and pick a model. Then ✨ in the message box (also in threads), or `/ai give me a funny greentext`.
+Since 16 Nov 2026 the AI helper is a plugin, **AI helper** in Browse plugins (hive-plugins repo, `ai-helper/`). Without
+it Hive shows no AI at all: no ✨ button, no `/ai`, no Catch up. Hive itself keeps only **Settings → AI keys**: pick
+Anthropic (Claude Haiku 5.5 by default, or Sonnet 5.5 / Opus 5.5), OpenAI or OpenRouter, paste your own key, pick a model.
+Then ✨ in the message box, or `/ai give me a funny greentext` (also in threads). A device that had a key set gets one
+note after the update: "The AI helper is now a plugin: Browse plugins to turn it on" (nothing is installed by itself).
+
+- **The plugin never sees the key.** Hive keeps it and makes the request (permission "Use your AI key", `ai:generate`,
+  PLUGINS.md "AI for plugins"); the plugin only gets the answer. Hive checks every request itself: a key is set, the
+  plugin's channel allows the AI helper and isn't user only, one request at a time, at most 6 a minute and 60 an hour per
+  plugin, about 48,000 characters in. Server plugins never get it.
+- **Write with AI:** ✨ (or `/ai` alone) opens the plugin's panel: what to write, "Include the last N messages here"
+  (unticked every time; the plugin reads them through Hive, which leaves out disappearing, view-once, blocked people's,
+  folded bot and not-yet-due messages). The draft streams in the panel and then goes into your message box; you edit it
+  and send it yourself. `/ai <text>` writes at once, without context.
+- **Catch up:** a bar "N new messages since you last read #x · Catch up" above the messages when 15 or more came in, `/catchup`
+  (the unread ones), `/catchup 50` (the last 50, 1–200) and **Catch up…** in the channel menu: 3–8 bullets in the panel,
+  each with jump links, plus Mark as read and Stop. Not in threads any more (the old thread bar went with the core code).
+  The panel's footer turns the bar off.
 
 - **The key stays on this device.** It's in localStorage (`hive-ai`; in a guest tab only that tab), not in your settings,
   so it is never synced to your account, never in a settings export, never sent to Supabase and never logged.
   "Remove key" and "Clear local data" delete it. Requests go straight from the browser to the provider
   (`index.html`'s CSP allows exactly `api.anthropic.com`, `api.openai.com` and `openrouter.ai`); Anthropic needs the
   `anthropic-dangerous-direct-browser-access` header for that. Anyone using the browser profile could read the key.
-- **Never sent by itself:** the answer streams into the message box as a draft (read-only while it writes, ■ stops it;
-  Undo puts back what was there). You edit and send it yourself.
-- **Context only when you ask:** "Include the last N messages here" in the ✨ dialog is unticked every time (N: 10/20/50
-  in settings), and `/ai` never sends any. Ticked, those messages (names and text) leave the encrypted chat and go to the
-  provider; disappearing, view-once and blocked people's messages never do. The channel name only goes along with them.
-- With greentext on (Chat box), the system prompt says `>` lines are greentext.
+- **The key stays on this device.** It's in localStorage (`hive-ai`; in a guest tab only that tab), not in your settings,
+  so it is never synced to your account, never in a settings export, never sent to Supabase and never logged.
+  "Remove key" and "Clear local data" delete it. Requests go straight from the browser to the provider
+  (`index.html`'s CSP allows exactly `api.anthropic.com`, `api.openai.com` and `openrouter.ai`); Anthropic needs the
+  `anthropic-dangerous-direct-browser-access` header for that. Anyone using the browser profile could read the key.
+- **Never sent by itself, shown as text:** the AI's answer is untrusted text. It reaches Hive only as text in your message
+  box (composer.insert, right after your click or command), and the plugin shows it with textContent.
+- **What goes to the provider:** what you type for the plugin and, when you ticked it or use Catch up, the messages it read
+  (names, times, text, "replying to …", the channel name and your display name). Never disappearing, view-once, blocked
+  people's, folded bot or not-yet-due scheduled messages. Catch up sends at most the newest 200 messages or about 30,000
+  characters. Nothing is posted or saved; the summary goes with the panel.
 - Errors in plain words (bad key, model not found, rate limit, overloaded, no connection, declined). Sonnet/Opus ask for
   Anthropic's server-side fallback (`server-side-fallback-2026-07-01`); a key without it is retried without.
-- No key: ✨ opens the settings page (on phones it only shows once a key is set).
-- **The ✨ button is hidden by default** (Chat box → "✨ AI button", or Settings → AI helper, turns it on); `/ai` works
-  either way.
 - **Only in channels that allow it.** Channel settings → AI → "Allow the AI helper" (Manage channels), off by default in
   every channel, new and existing; threads follow their channel; in DMs the ⋯ menu (1-on-1: either of you; groups: the
-  owner). Elsewhere ✨ doesn't show and `/ai` says why. `{k:"channel-settings", id, aiHelper: true|false}`.
-- **Never context from a user-only channel** (see "AI modes"): there the dialog has no "Include the last messages" box
-  and the helper only gets what you type into it.
-- These two rules are kept by every Hive app of this version, not by encryption: older Hive apps don't know the setting and
-  still offer the helper everywhere, and a modified app could copy what it shows anyway.
-
-## Catch up (summarize what you missed)
-
-With your own AI key (Settings → AI helper), Hive can summarize a channel or thread you were away from.
-
-- **Where:** "✨ Catch up (N new)" on the red "new" line when 15 or more messages came in since you last read the channel
-  (in a thread: a small bar over the thread when you open it with 15 or more unread). Also `/catchup` (the unread ones),
-  `/catchup 50` (the last 50 messages, read or not; 1–200, Tab completes), and **Catch up…** in a channel's right-click menu.
-- **Only where the AI helper is allowed** (Channel settings → AI → "Allow the AI helper", off by default; DMs and groups:
-  the ⋯ menu) and **never in a user-only channel**. Elsewhere the pill doesn't show and the command says why.
-- **No key, no nagging:** without a key there's no pill and `/catchup` isn't in the command list. Only the channel menu
-  item stays; it says how to add a key. Chat box → "Show Catch up" (on by default) hides the pill and the menu item.
-- **What goes to the provider:** the messages this device already decrypted (names, times, text, file names, "replying
-  to …"), the channel or thread name and your display name. Never deleted, disappearing, view-once, blocked people's or
-  not-yet-shown scheduled messages. At most the newest 200 messages or about 30,000 characters; the panel says when it
-  was cut, and when older unread messages aren't loaded. The panel says that they were sent to your provider.
-- **The summary:** 3–8 bullets (decisions, questions for you, who said what, links and files), streamed into a panel
-  above the messages, each with jump links to the messages it's based on. The model gets numbers instead of message ids;
-  only numbers Hive sent become links. Shown as plain text (never as HTML). **Copy**, **Mark as read**, **Stop**, ✕.
-- **Never posted, never saved:** it lives in the panel until you close it or switch channels. Nothing is written to your
-  settings, the database or browser storage.
-- Kept by every Hive app of this version, like the AI helper's rules: older apps don't know the switch, and a modified
-  app could send what it shows anyway.
+  owner). `{k:"channel-settings", id, aiHelper: true|false}`. **Never in a user-only channel** (see "AI modes"), whatever
+  the switch says: Hive refuses the request.
+- These rules are kept by every Hive app of this version, not by encryption: older Hive apps don't know the setting, and a
+  modified app could copy what it shows anyway.
 
 ## Notifications
 
@@ -667,7 +659,7 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `mcp/`: the MCP server for Claude (see [mcp/README.md](mcp/README.md)); `tools/claude-channel.mjs`: read and post in Claude channels; `tools/claude-bot.mjs` (+ `claude-bot.cmd`, `claude-bot.test.mjs`): the Claude bot, and `tools/HIVE-BOT-SESSION.md`: its rules for an interactive session (see "Claude bot"); `tools/deploy.mjs`: deploy with a progress bar
 - `HANDOFF.md`: where development stands (for the next session)
 - `sw.js`: service worker, only for notifications (Android needs it, and it makes clicks open the right channel)
-- `plugins/`: plugins (see [PLUGINS.md](PLUGINS.md)): `sandbox.html` (the page every plugin runs in, with its runtime), `tests/` (`check-sandbox.mjs`, the attack tests `run.js` + `evil.js`, `probe.js` for the server plugin tests, `cmd.js` for the command tests, `honest.js` a copy of Dice). The plugins hosted with Hive (Dice, PiP companion, the hello example) live in their own repo, 1vogada/hive-plugins, published at https://1vogada.github.io/hive-plugins/ (PLUGINS.md, "Where Hive's plugins live"); `tools/serve-dev.mjs` serves both locally on one origin
+- `plugins/`: plugins (see [PLUGINS.md](PLUGINS.md)): `sandbox.html` (the page every plugin runs in, with its runtime), `tests/` (`check-sandbox.mjs`, the attack tests `run.js` + `evil.js`, `probe.js` for the server plugin tests, `cmd.js` for the command tests, `ai.js` for the AI tests, `honest.js` a copy of Dice). The plugins hosted with Hive (AI helper, Dice, PiP companion, the hello example) live in their own repo, 1vogada/hive-plugins, published at https://1vogada.github.io/hive-plugins/ (PLUGINS.md, "Where Hive's plugins live"); `tools/serve-dev.mjs` serves both locally on one origin
 - `PLUGINS.md`: the plugin API, permissions and security model
 - `setup.sql`: database table, policies and realtime
 - `setup-storage.sql`: optional file bucket

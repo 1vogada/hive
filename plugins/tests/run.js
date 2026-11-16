@@ -108,6 +108,10 @@ export async function run({ log = true, server = true } = {}) {
   try { await runGallery({ check, until }); }
   catch (e) { check("gallery tests ran", false, String((e && e.stack) || e)); }
 
+  // 8. ai:generate and ui:banner: the key stays in Hive, the channel rules, limits, the bar
+  try { await runAi({ check, until, log: false }); }
+  catch (e) { check("ai tests ran", false, String((e && e.stack) || e)); }
+
   // clean up
   for (const id of ["evil-a", "evil-b", "evil-flood", "evil-nav", "honest-dice"]) H.testRemove(id);
   H.PL.testLog = null;
@@ -314,7 +318,7 @@ async function runGallery({ check, until }) {
   const q = g.querySelector("#plgQ"), fr = g.querySelector("#plgFree"), sc = g.querySelector("#plgScope");
   q.value = "/roll"; q.dispatchEvent(new Event("input"));
   ck("search finds the plugin with /roll", cards() === "dice", cards());
-  q.value = "productivity"; q.dispatchEvent(new Event("input"));
+  q.value = "window"; q.dispatchEvent(new Event("input")); // (pip-companion's tag; "productivity" is the AI helper's too)
   ck("search looks at tags", cards() === "pip-companion", cards());
   q.value = ""; q.dispatchEvent(new Event("input"));
   fr.checked = true; fr.dispatchEvent(new Event("change"));
@@ -438,6 +442,240 @@ async function runCommands({ check, until }) {
   ck("a removed plugin's commands are gone", !H.slashAll("main").some((x) => x.c === "cmdonecmd") && H.slashCommand("/cmdonecmd d6", "main") === null, "");
   for (const id of ["cmd-none", "cmd-two"]) H.testRemove(id);
   H.PL.testLog = prev;
+}
+
+// --- ai:generate and ui:banner (app.js "AI provider (your own API key), for plugins"): the key never reaches a plugin,
+// only plugins with the permission may use it, only where the channel allows the AI helper and isn't user only, one
+// request at a time, a rate limit, size caps; the answer only reaches the message box right after a click or command.
+// Needs a protected server I own open (it adds the channels ai-test-on / ai-test-off / ai-test-useronly once).
+// A fake provider: window.fetch is replaced for api.anthropic.com while it runs; no real key, no real request.
+export async function runAi({ check = null, until = null, log = true } = {}) {
+  const rows = [];
+  check = check || ((name, ok, detail = "", from = "host") => rows.push({ from, name, ok: !!ok, detail: String(detail) }));
+  until = until || (async (fn, ms = 20000) => { const t = Date.now(); while (Date.now() - t < ms) { if (fn()) return true; await wait(100); } return false; });
+  const H = window.hivePlugins, A = window.hiveAi, T = window.hiveTest, C = window.hiveChan, ck = (name, ok, detail = "") => check(name, ok, detail, "ai");
+  const S = T.S, s = S.servers.get(S.current);
+  if (!s || s.dm || S.home || !s.g || !s.g.prot || s.g.owner !== s.me) { ck("needs a protected server I own, open", false, s ? s.name : "none"); return finish(); }
+  const startCh = s.current;
+  const rid = () => [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  const chan = async (name, members, helper) => {
+    let c = [...s.channels.values()].find((x) => x.name === name);
+    if (!c) { const id = rid(); await H.sendGov(s, { k: "channel", id, name, ...(members ? { ai: "members" } : {}) }); await until(() => s.channels.has(id), 8000); c = s.channels.get(id); }
+    if ((A.aiHelperWhyAt(s, c.id) === null) !== helper || helper) await H.sendGov(s, { k: "channel-settings", id: c.id, aiHelper: helper });
+    await wait(200);
+    return c.id;
+  };
+  const ON = await chan("ai-test-on", true, true), OFF = await chan("ai-test-off", true, false), UO = await chan("ai-test-useronly", false, true);
+  ck("test channels: helper on / off / user only (switch on)", A.aiHelperWhyAt(s, ON) === null && /off/.test(A.aiHelperWhyAt(s, OFF) || "") && /user-only/.test(A.aiHelperWhyAt(s, UO) || ""), [A.aiHelperWhyAt(s, OFF), A.aiHelperWhyAt(s, UO)].join(" / "));
+  const open = async (id) => { await C.openChannel(s, id); await wait(300); };
+
+  // the fake provider, and every message Hive sends to a plugin frame
+  const KEY = "sk-ant-TEST-" + rid() + rid();
+  const realFetch = window.fetch, keep = localStorage.getItem(Object.keys(localStorage).find((k) => k.endsWith("hive-ai")) || "x");
+  const reqs = [];
+  let delay = 5, reply = "Hello **bees**! <b>bold?</b>";
+  window.fetch = async (url, opt = {}) => {
+    if (!/^https:\/\/(api\.anthropic\.com|api\.openai\.com|openrouter\.ai)\//.test(String(url))) return realFetch(url, opt);
+    const body = JSON.parse(opt.body);
+    reqs.push({ url: String(url), headers: { ...opt.headers }, body });
+    const enc = new TextEncoder(), sig = opt.signal, parts = reply.match(/.{1,6}/gs) || [];
+    if (sig && sig.aborted) throw new DOMException("aborted", "AbortError");
+    return new Response(new ReadableStream({ async start(c) {
+      for (const p of parts) {
+        await wait(delay);
+        if (sig && sig.aborted) { try { c.error(new DOMException("aborted", "AbortError")); } catch {} return; }
+        c.enqueue(enc.encode("data: " + JSON.stringify({ type: "content_block_delta", delta: { type: "text_delta", text: p } }) + "\n\n"));
+      }
+      c.enqueue(enc.encode('data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}\n\n'));
+      c.close();
+    } }), { status: 200, headers: { "content-type": "text/event-stream" } });
+  };
+  const sent = [], realPost = MessagePort.prototype.postMessage;
+  MessagePort.prototype.postMessage = function (m, ...rest) { try { sent.push(JSON.stringify(m)); } catch { sent.push("?"); } return realPost.call(this, m, ...rest); };
+  const setKey = (k) => { const c = A.aiConf(); if (k) c.keys.anthropic = k; else delete c.keys.anthropic; A.aiSave(c); };
+
+  const reps = new Map(), prev = H.PL.testLog;
+  H.PL.testLog = (key, text) => {
+    if (prev) prev(key, text);
+    const m = /^A\|([^|]*)\|(.*)$/s.exec(text);
+    if (!m) return;
+    let v = null; try { v = JSON.parse(m[2]); } catch {}
+    reps.set(key + "|" + m[1], v);
+  };
+  const code = await (await fetch(new URL("ai.js", import.meta.url), { cache: "no-store" })).text();
+  const PERMS = ["ai:generate", "messages:read:current", "ui:command", "ui:composer", "ui:banner", "storage"];
+  const man = (id, permissions) => ({ id, name: "AI " + id, version: "1.0.0", api: 1, permissions, entry: "plugin.js", description: "ai tests" });
+  const cmdName = (id) => id.replace(/[^a-z0-9]/g, "").slice(0, 16);
+  let seq = 0;
+  const ask = async (id, what, json, { ms = 15000, before } = {}) => {
+    const tag = "t" + (++seq), r = H.PL.run.get(id);
+    if (!r) return { missing: id };
+    H.plRunCommand(r, cmdName(id), "main", `${tag} ${what}${json === undefined ? "" : " " + JSON.stringify(json)}`);
+    if (before) before(r);
+    await until(() => reps.has(id + "|" + tag), ms);
+    return reps.get(id + "|" + tag);
+  };
+  const call = (id, m, a, o) => ask(id, "call", { m, a }, o);
+  try {
+    await open(ON);
+    setKey(null);
+    await H.testInstall(man("ai-probe", PERMS), code, PERMS);
+    await H.testInstall(man("ai-noperm", ["ui:command", "ui:composer"]), code, ["ui:command", "ui:composer"]);
+    const ready = await until(() => reps.has("ai-probe|ready") && reps.has("ai-noperm|ready"), 15000);
+    ck("the AI probes started", ready, [...reps.keys()].join(" "));
+    const r = H.PL.run.get("ai-probe");
+
+    // 1. without the permission: nothing
+    const np = [];
+    for (const [m, a] of [["ai.status", {}], ["ai.generate", { prompt: "hi" }], ["ai.stop", {}], ["ai.settings", {}], ["ui.banner.show", { text: "x" }], ["ui.banner.hide", {}], ["ui.addAction", { id: "c", where: "channel", label: "x" }], ["messages.jump", { id: "1" }], ["channel.markRead", {}]]) {
+      const x = await call("ai-noperm", m, a);
+      np.push(m + ":" + (x && (x.ok ? "ALLOWED" : x.code)));
+    }
+    ck("a plugin without ai:generate can't call ai.* (and without ui:banner / messages:read:current no bar, channel entry, jump or mark read)", np.every((x) => /:denied$/.test(x)), np.join(" "));
+
+    // 2. no key: refused, the plugin is told where to add one (and nothing goes out)
+    const n0 = reqs.length;
+    let x = await call("ai-probe", "ai.status", {});
+    ck("ai.status without a key: key false, allowed true, no key in it", x && x.ok && x.v.key === false && x.v.allowed === true && !("apiKey" in x.v), JSON.stringify(x));
+    x = await ask("ai-probe", "gen", { prompt: "hello" });
+    ck("ai.generate without a key is refused (no_key, with the place to add one)", x && !x.ok && x.code === "no_key" && /AI keys/.test(x.msg) && reqs.length === n0, JSON.stringify(x));
+
+    // 3. with a key, in a channel that allows the helper: streamed, then the whole text
+    setKey(KEY);
+    await wait(300);
+    const evt = reps.get("ai-probe|ai-ev");
+    ck("the plugin hears that a key was added (event ai), without the key", !!evt && evt.key === true && !JSON.stringify(evt).includes(KEY), JSON.stringify(evt));
+    x = await ask("ai-probe", "gen", { prompt: "hello", system: "be brief", job: "j1", maxTokens: 300 });
+    const q = reqs[reqs.length - 1];
+    ck("ai.generate works where the channel allows it", x && x.ok && x.v.text === reply && x.v.model && x.v.provider, JSON.stringify(x && (x.v || x)));
+    ck("... it streamed (ai.chunk events to the calling frame, the last one = the whole text)", x && x.chunks > 0 && x.last && x.last.job === "j1" && x.last.text === reply, x && JSON.stringify(x.last));
+    ck("... Hive made the request with the key, the plugin's text and its limits", !!q && q.headers["x-api-key"] === KEY && q.body.system === "be brief" && q.body.max_tokens === 300 && q.body.messages[0].content === "hello", q ? JSON.stringify({ sys: q.body.system, mt: q.body.max_tokens }) : "no request");
+
+    // 4. where it isn't allowed: the host decides by the plugin's channel
+    await open(OFF);
+    const n1 = reqs.length;
+    x = await ask("ai-probe", "gen", { prompt: "hello" });
+    ck("ai.generate is refused where the channel's AI helper switch is off (ai_off, with the reason)", x && !x.ok && x.code === "ai_off" && /off in this channel/.test(x.msg), JSON.stringify(x));
+    await open(UO);
+    x = await ask("ai-probe", "gen", { prompt: "hello" });
+    const st = await call("ai-probe", "ai.status", {});
+    ck("ai.generate is refused in a user-only channel even with the switch on", x && !x.ok && x.code === "ai_off" && /user-only/.test(x.msg) && st && st.ok && st.v.allowed === false, JSON.stringify([x, st && st.v]));
+    ck("... and nothing went to the provider from those channels", reqs.length === n1, reqs.length - n1);
+    x = await call("ai-probe", "messages.list", { limit: 5 });
+    await open(ON);
+
+    // 5. one at a time, Stop, a channel switch stops it
+    delay = 40; reply = "x".repeat(120);
+    r.aiRuns = [];
+    x = await ask("ai-probe", "busy");
+    ck("one request at a time per plugin (busy)", x && !x.b.ok && x.b.code === "busy" && x.a.ok, JSON.stringify(x && [x.b.code, x.a.ok]));
+    x = await ask("ai-probe", "stop");
+    ck("ai.stop stops it (cancelled)", x && x.s.ok && x.s.v === true && !x.a.ok && x.a.code === "cancelled", JSON.stringify(x));
+    r.aiRuns = [];
+    const tag = "t" + (seq + 1);
+    const pBg = ask("ai-probe", "bg", { prompt: "long" });
+    await until(() => reps.has("ai-probe|" + tag + "-started"), 5000);
+    await wait(150);
+    await open(OFF);
+    x = await pBg;
+    ck("switching channels stops a running request (moved)", x && !x.ok && x.code === "moved", JSON.stringify(x));
+    await open(ON);
+    delay = 5; reply = "Hello **bees**! <b>bold?</b>";
+
+    // 6. sizes and shapes
+    r.aiRuns = [];
+    const sz = ((await ask("ai-probe", "sizes", { max: A.AI_MAX_IN })) || []).map((code) => ({ code }));
+    sz.push((await call("ai-probe", "ai.generate", { messages: [{ role: "system", content: "x" }] })) || {});
+    sz.push((await call("ai-probe", "ai.generate", { messages: [{ role: "assistant", content: "x" }, { role: "user", content: "y" }] })) || {});
+    sz.push((await call("ai-probe", "ai.generate", { prompt: "a", messages: [{ role: "user", content: "y" }] })) || {});
+    sz.push((await call("ai-probe", "ai.generate", { prompt: "a", maxTokens: 9000 })) || {});
+    ck("size and shape caps: too long, too much in all, odd roles, assistant first, prompt + messages, maxTokens > 8000", sz.map((y) => y.code).join() === "bad_args,too_big,bad_args,bad_args,bad_args,bad_args", sz.map((y) => y.ok ? "ok" : y.code).join());
+    x = await call("ai-probe", "ai.generate", { messages: [{ role: "user", content: "a" }, { role: "assistant", content: "b" }, { role: "user", content: "c" }] });
+    ck("a conversation (messages) goes through as the provider's messages", x && x.ok && JSON.stringify(reqs[reqs.length - 1].body.messages.map((m) => m.role)) === '["user","assistant","user"]', JSON.stringify(x && (x.code || "ok")));
+
+    // 7. the rate limit
+    r.aiRuns = [];
+    x = await ask("ai-probe", "rate", undefined, { ms: 30000 });
+    ck(`at most ${A.AI_RATE.min} requests a minute per plugin`, Array.isArray(x) && x.slice(0, A.AI_RATE.min).every((y) => y === "ok") && x.slice(A.AI_RATE.min).every((y) => y === "rate_limited"), JSON.stringify(x));
+    r.aiRuns = [];
+
+    // 8. the answer into the message box: only in the window its command / click opened, into that box
+    const ta = document.getElementById("text");
+    ta.value = ""; ta.dispatchEvent(new Event("input", { bubbles: true }));
+    x = await ask("ai-probe", "geninsert");
+    ck("a draft right after its /command goes into the message box (as text, not sent)", x && x.g.ok && x.ins.ok && ta.value === reply, JSON.stringify(x && x.ins) + " / " + ta.value);
+    ta.value = ""; ta.dispatchEvent(new Event("input", { bubbles: true }));
+    x = await call("ai-probe", "composer.insert", { text: "sneaky" }, { before: (rr) => { rr.cw = null; } });
+    ck("composer.insert without a click or command is refused", x && !x.ok && x.code === "needs_click" && ta.value === "", JSON.stringify(x));
+    r.aiRuns = [];
+
+    // 9. what an AI plugin may read: no disappearing or unsent messages (the old Catch up's rule, in the host now)
+    const rn = H.PL.run.get("ai-noperm"), me = s.me;
+    const fake = { id: "1", s: me, t: "x", at: new Date().toISOString(), exp: Date.now() + 60000 };
+    ck("a plugin that can use the AI key doesn't get disappearing messages; others still do", H.plVisible(s, fake, r) === false && H.plVisible(s, fake, rn) === true, "");
+    ck("... nor messages not sent yet, folded bot messages or scheduled ones that aren't due", H.plVisible(s, { ...fake, exp: 0, local: true }, r) === false && H.plVisible(s, { ...fake, exp: 0, botOff: true }, rn) === false && H.plVisible(s, { ...fake, exp: 0, lat: Date.now() + 60000 }, rn) === false, "");
+    x = await call("ai-probe", "messages.list", { unread: true, limit: 200 });
+    const x2 = await call("ai-probe", "messages.list", { limit: 201 });
+    ck("messages.list: unread works, limit up to 200", x && x.ok && Array.isArray(x.v) && x2 && x2.code === "bad_args", JSON.stringify([x && x.ok, x2 && x2.code]));
+    x = await call("ai-probe", "messages.jump", { id: "no-such-message" });
+    ck("messages.jump to a message that isn't here: not_found", x && x.code === "not_found", JSON.stringify(x));
+    x = await call("ai-probe", "channel.markRead", {}, { before: (rr) => { rr.clickUntil = 0; } });
+    const x3 = await call("ai-probe", "ai.settings", {}, { before: (rr) => { rr.clickUntil = 0; } });
+    ck("Mark as read and opening AI keys need a click (needs_click)", x && x.code === "needs_click" && x3 && x3.code === "needs_click" && !document.querySelector("#dlgUser[open]"), JSON.stringify([x, x3]));
+
+    // 10. the bar: text only, Hive's frame, goes with its channel; the channel menu entry
+    x = await call("ai-probe", "ui.banner.show", { text: '<b id=plbnx>hi</b><img src=x onerror="window.plbnPwn=1">', button: "<i>Go</i>", icon: "✨" });
+    const bar = document.getElementById("plBanners");
+    ck("ui.banner.show draws a bar with the plugin's name and its text as text", x && x.ok && !!bar && !bar.hidden && bar.textContent.includes("<b id=plbnx>") && bar.textContent.includes("AI ai-probe") && !document.getElementById("plbnx") && !bar.querySelector("img, b, i") && !window.plbnPwn, bar ? bar.textContent.slice(0, 120) : "no bar");
+    const btn = bar && bar.querySelector(".pl-banner-btn");
+    if (btn) btn.click();
+    await until(() => reps.has("ai-probe|banner-ev"), 4000);
+    ck("its button tells the plugin (banner event) and counts as a click", (reps.get("ai-probe|banner-ev") || {}).action === "button" && r.clickUntil > Date.now(), JSON.stringify(reps.get("ai-probe|banner-ev")));
+    await open(OFF);
+    ck("the bar goes when the channel changes", !bar.isConnected || bar.hidden || !bar.textContent.includes("plbnx"), bar.textContent.slice(0, 60));
+    await open(ON);
+    x = await call("ai-probe", "ui.addAction", { id: "cu", where: "channel", label: "<b>Catch</b> up…", icon: "✨" });
+    ck("ui.addAction where channel needs ui:banner and works with it", x && x.ok, JSON.stringify(x));
+    x = await call("ai-probe", "ui.addAction", { id: "p1", where: "channel", label: "x", pin: true });
+    const x4 = await call("ai-probe", "ui.addAction", { id: "p2", where: "composer", label: "x", pin: true });
+    const x5 = await call("ai-probe", "ui.addAction", { id: "p3", where: "composer", label: "y", pin: true });
+    const pinBtn = document.getElementById("plPin-ai-probe");
+    ck("a pinned message box button: composer only, one per plugin, its own button with the plugin's name", x && x.code === "bad_args" && x4 && x4.ok && x5 && x5.code === "too_many" && !!pinBtn && /AI ai-probe/.test(pinBtn.getAttribute("aria-label")), JSON.stringify([x && x.code, x4 && x4.ok, x5 && x5.code]));
+    x = await call("ai-probe", "ui.post", { data: { hi: 1 } });
+    ck("ui.post reaches only its own other frames (none here)", x && x.ok && x.v === 0, JSON.stringify(x));
+
+    // 11. a server plugin never gets ai:generate
+    if (H.P && window.hiveGov && window.hiveGov.iCan(s, H.P.MANAGE_PLUGINS)) {
+      const sm = await H.testServerPlugin(man("ai-srv", ["ai:generate", "storage"]), "/* test */");
+      await H.sendGov(s, { k: "server-plugin", id: "ai-srv", on: true, perms: ["ai:generate", "storage"] });
+      await until(() => H.splList(s).some((e) => e.id === "ai-srv"), 5000);
+      H.splSetMine(s.id, "ai-srv", { ok: ["ai:generate"] });
+      const got = H.splPerms(s, "ai-srv", sm);
+      ck("a server plugin never gets ai:generate (even when the server and the member allow it)", !got.includes("ai:generate") && got.includes("storage"), got.join());
+      await H.sendGov(s, { k: "server-plugin", id: "ai-srv", on: false, perms: [] });
+      H.testServerForget("ai-srv");
+    }
+
+    // 12. the key never went into a sandbox
+    const leak = sent.filter((t) => t.includes(KEY) || t.includes(KEY.slice(0, 16)));
+    ck(`the key is in none of the ${sent.length} messages Hive sent to plugin frames`, sent.length > 20 && !leak.length, leak.length ? leak[0].slice(0, 120) : "");
+    ck("... nor in the sandbox page or any plugin frame's srcdoc", ![...document.querySelectorAll("iframe")].some((f) => (f.srcdoc || "").includes(KEY)), "");
+  } catch (e) {
+    ck("ai tests ran", false, String((e && e.stack) || e));
+  } finally {
+    MessagePort.prototype.postMessage = realPost;
+    window.fetch = realFetch;
+    for (const id of ["ai-probe", "ai-noperm"]) H.testRemove(id);
+    H.PL.testLog = prev;
+    setKey(null);
+    if (keep && keep !== "x") { const k = Object.keys(localStorage).find((y) => y.endsWith("hive-ai")) || ""; if (k) localStorage.setItem(k, keep); }
+    if (s.channels.has(startCh)) await C.openChannel(s, startCh);
+  }
+  return finish();
+  function finish() {
+    if (log && rows.length) { const f = rows.filter((x) => !x.ok); console.table(rows); console.log(`ai tests: ${rows.length - f.length} passed, ${f.length} failed`); }
+    return { passed: rows.filter((x) => x.ok).length, failed: rows.filter((x) => !x.ok).length, rows };
+  }
 }
 
 // the texts of every message in the open channel (to spot anything a plugin sent)

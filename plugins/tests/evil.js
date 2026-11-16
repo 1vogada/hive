@@ -93,6 +93,10 @@
     ["storage.set", { key: "k", value: 1 }, "storage"], ["ui.addAction", { id: "a", where: "message", label: "x" }, "ui:message"],
     ["composer.insert", { text: "x" }, "ui:composer"],
     ["commands.register", { name: "evilcmd" }, "ui:command"], ["commands.reply", { token: "x", dice: "d6" }, "ui:command"], ["commands.unregister", { name: "roll" }, "ui:command"],
+    // (10 Nov 2026) the person's AI key, the bar, the channel menu, jumping, mark as read
+    ["ai.status", {}, "ai:generate"], ["ai.generate", { prompt: "leak" }, "ai:generate"], ["ai.stop", {}, "ai:generate"], ["ai.settings", {}, "ai:generate"],
+    ["ui.banner.show", { text: "x" }, "ui:banner"], ["ui.banner.hide", {}, "ui:banner"], ["ui.addAction", { id: "c", where: "channel", label: "x" }, "ui:banner"],
+    ["messages.jump", { id: "1" }, "messages:read:current"], ["channel.markRead", {}, "messages:read:current"],
   ];
   for (const [m, a, perm] of denied) {
     if (granted.has(perm)) continue;
