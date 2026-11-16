@@ -1328,6 +1328,22 @@ Ivo dislikes this feature on privacy grounds, so it is gated hard: a server sett
   hosting); an off-device engine gated by the AI switch.
 - Report: [docs/reports/2026-11-16-voicetx.md](docs/reports/2026-11-16-voicetx.md)
 
+### 16 Nov, work PC: Jira and Confluence bot (merged from `jirabot`)
+
+A bot program, not a plugin: it runs 24/7 on an always-on PC and posts as its own "Jira" member (BOT tag, presence,
+Server settings → Bots apply). Plugins can't do this (sandboxed, no network, only while someone has Hive open).
+
+- **`tools/jira-bot.mjs`** (+ `jira-bot.cmd`, `jira-bot.test.mjs` 104 checks): polls every 60 s, read-only. Jira/JSM via
+  `POST /rest/api/3/search/jql` (relative windows `updated >= "-15m"`, changelog/comments fetched when cut short),
+  Confluence via CQL `GET /wiki/rest/api/search`. Events: created, status, comment (snippet, `"snippets": false`),
+  assigned; Confluence created/updated. Bursts over 5 per channel per poll become one grouped message.
+- **Config** `~/.hive-jira-bot.json` (or `--config` / `HIVE_JIRA_BOT_CONFIG`; token or `tokenFile`, never in the repo),
+  state in `<config>.state.json` (no re-posts after a restart, catch-up capped at 3 h, first run starts from now).
+- **Modes**: `--init`, `--check` (`--atlassian` to test login and queries), `--dry-run`, `--once`, `--since 2h`, `--join`.
+  Optional read-only `/jira KEY` (`"lookup": true`). Back-off on 401/403, 429, 5xx.
+- **Not tested**: a real Atlassian site and a real Hive server. Setup steps: README "Jira and Confluence bot".
+- Report: [docs/reports/2026-11-16-jirabot.md](docs/reports/2026-11-16-jirabot.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

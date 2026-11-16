@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-16 [jirabot](2026-11-16-jirabot.md): Jira and Confluence bot: polls Atlassian read-only and posts updates into channels as its own bot member. done, merged into main.
 - 2026-11-16 [voicetx](2026-11-16-voicetx.md): voice message transcripts (on-device speech recognition, Voice transcripts plugin). done, merged into main.
 - 2026-11-16 [aitranslate](2026-11-16-aitranslate.md): inline translate in the AI helper plugin (ui:note, ai-gated message entries). done, merged into main.
 - 2026-11-16 [vofile](2026-11-16-vofile.md): view-once attachments (per photo/video/text file, gone after everyone opened it, 7 days at the latest). done, merged into main.
