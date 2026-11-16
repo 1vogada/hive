@@ -1323,7 +1323,8 @@ Ivo dislikes this feature on privacy grounds, so it is gated hard: a server sett
   Nothing leaves the device, so the AI switch doesn't apply. Other browsers: the button explains why not.
 - **Format**: a sent transcript is `voice: {d, w, tx}` (max 4,000 chars, encrypted with the message), shown folded to
   everyone. Permissions `voice:transcribe` (required), `voice:attach` (optional).
-- **Open for Ivo**: sent transcripts for everyone or only plugin users; Whisper for other browsers (CSP + model
+- **Decided 16 Nov**: sent transcripts show for everyone (as built).
+- **Open for Ivo**: Whisper for other browsers (CSP + model
   hosting); an off-device engine gated by the AI switch.
 - Report: [docs/reports/2026-11-16-voicetx.md](docs/reports/2026-11-16-voicetx.md)
 
