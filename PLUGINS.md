@@ -382,6 +382,8 @@ only changes the name). Opens from the 🧩 button in the channel header → "Mi
 | `ai:generate` | Your own AI provider through Hive (`ai.*`, the `ai.chunk` and `ai` events): Hive keeps the key and makes the request; see "AI for plugins". Never for server plugins | careful |
 | `ui:overlay` | Its own pictures on top of the open channel's messages, drawn by Hive within budgets, clicks only on its own hit areas, its menu as Hive's menu (`ui.overlay.*`, the `overlay`, `overlay.tick`, `overlay.input`, `overlay.menu` events); see "Pip and overlay plugins". Never for server plugins | none |
 | `activity:read` | What happens, never what it says: sent, a message here or for you, typing, composing, errors, idle, focus, the thinking beats (`activity.watch`, the `activity` event). Never for server plugins | reads (when, not what) |
+| `voice:transcribe` | A Transcript button under voice messages; Hive writes them down with the browser's **on-device** speech recognition. The plugin gets neither audio nor text (`voice.status`, `voice.setup`, `voice.install`); see "Voice transcripts". Never for server plugins | reads (on this device; nothing to the plugin) |
+| `voice:attach` | While you record, the same recognizer writes down what you say; you see and can correct or remove it, then it goes with the voice message, encrypted. The plugin never sees it. Never for server plugins | reads (on this device; nothing to the plugin) |
 
 What no plugin ever gets, whatever it is allowed: see "Never available to plugins" below.
 
@@ -750,6 +752,35 @@ if (st.allowed && st.key) {
   const { text } = await hive.ai.generate({ system: "Answer in one line.", prompt: "Say hi", onText: (t) => (out.textContent = t) });
 }
 ```
+
+### Voice transcripts (`voice:transcribe`, `voice:attach`, API 1, added 16 Nov 2026)
+
+The **Voice transcripts** plugin (hive-plugins `voice-transcripts/`) turns this on; Hive does all of it (app.js, "voice
+message transcripts"), so the plugin never gets audio or text:
+
+- **Engine: the browser's own speech recognition, on the device only.** The Web Speech API with `processLocally = true`
+  (Chrome 139 or newer on a computer). Hive never starts a recognizer without `processLocally` (Chrome's default sends the
+  audio to Google), never on a browser that lacks it or ignores the audio track it is given, and only after
+  `SpeechRecognition.available()` says the language pack is there. If it isn't, Hive asks ("Download the speech pack for
+  English?") and the browser downloads it itself, once. Nothing goes to Hive's site, the database or an AI provider, so
+  the channel's AI switch doesn't apply. (An engine that sends audio away would have to obey that switch and say so in
+  its permission's reason; none exists.)
+- **Transcript button** (`voice:transcribe`): under every voice message while the plugin runs. A click decrypts the clip and
+  plays it **silently** into the recognizer (Web Audio into a MediaStream track, never to the speakers) at normal speed:
+  a minute of audio takes about a minute, with progress and Stop. The text stays in that tab's memory, is never stored or
+  sent, and goes when the plugin is turned off. One at a time.
+- **Sending a transcript** (`voice:attach`, optional, Ask every time by default): while recording, the recognizer listens to
+  the recording's microphone track. The preview shows the text above the message box (correct it, or × to send none);
+  Send puts it in the voice field: `voice: {d, w, tx}`, `tx` text of at most 4,000 characters, encrypted with the message.
+  `cleanVoice` keeps `tx` only as clean text; older Hives drop it.
+- **A transcript sent with a message shows for everyone**, collapsed ("Transcript"), plugin or not: it is part of the message.
+- **Methods:** `voice.status()` → `{engine: "on-device" | null, lang, pack: "available" | "downloadable" | "downloading" |
+  "unavailable" | null, why, transcribe, attach, attachState}`; `voice.setup({lang})` (a BCP 47 tag like `nl-NL`, `""` for
+  the browser's language; kept for that run, so the plugin sets it again at start); `voice.install()` (only right after a
+  click in the plugin's own panel or entry; Hive asks before the browser downloads). Runtime: `hive.voice.status/setup/install`.
+- **Privacy dot / recent use:** "transcribing a voice message on this device", "writing down your voice message on this device".
+- Tests: `plugins/tests/voicetx.js` (`runVoiceTx()` in a demo tab; it replaces the microphone with a generated tone and the
+  recognizer with a fake one, so it checks Hive's side, not real recognition).
 
 ### Dice messages
 
