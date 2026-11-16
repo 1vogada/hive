@@ -1198,6 +1198,10 @@ Ivo: "have the built-in plugins be in the store instead" and "make the AI a plug
 
 ## 7. Things Ivo asked for that are easy to forget
 
+- **Say where to find it.** "It's live" is not done until Ivo can find it. Every report and every "live" message says
+  the exact clicks from a fresh page load and every condition that hides it (lesson of 16 Nov: PiP lived behind a 🧩
+  in the channel header that only appears while a plugin is running; Ivo couldn't find it). Check it after a reload,
+  not only right after turning it on. A feature without a visible entry point is a bug.
 - Real work goes to background agents so the main chat stays free for status reports; tiny tasks inline after
   saying so.
 - Deploy with `node tools/deploy.mjs` in a visible terminal tab (progress bar). A hung Pages deployment (status never
