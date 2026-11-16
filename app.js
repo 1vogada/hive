@@ -1092,7 +1092,7 @@ const ICON_EMOJI = {
   chat: "💬", thread: "🧵", search: "🔎", pin: "📌", bookmark: "🔖", inbox: "📥", link: "🔗", users: "👥", user: "👤",
   "user-x": "👢", "user-plus": "➕", "user-minus": "➖", plus: "+", minus: "−", more: "⋯", bell: "🔔", "bell-off": "🔕",
   gear: "⚙", download: "⤓", upload: "⤒", menu: "☰", hash: "#", x: "✕", check: "✓", attach: "📎", smile: "😀",
-  poll: "📊", eye: "👁", send: "➤", back: "←", up: "↑", down: "↓", chevup: "🔼", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
+  poll: "📊", eye: "👁", send: "➤", back: "←", up: "↑", down: "↓", chevup: "⌃", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
   shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", hourglass: "⏳", slow: "🐢", broom: "🧹",
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
@@ -14219,6 +14219,9 @@ function applySynced(v) {
     // the same for prefs added later (an older Hive's normPrefs leaves them out): keep this device's
     const miss = v.prefs && typeof v.prefs === "object" ? NEWER_PREFS.filter((k) => !(k in v.prefs)) : [];
     if (miss.length) v = { ...v, prefs: { ...v.prefs, ...Object.fromEntries(miss.map((k) => [k, prefs[k]])) } };
+    // chat saved by a Hive from before the composer drawer has no cbLay (this one always writes it, "" for the default):
+    // keep this device's layout instead of falling back to the default
+    if (v.prefs && v.prefs.chat && typeof v.prefs.chat === "object" && !("cbLay" in v.prefs.chat)) v = { ...v, prefs: { ...v.prefs, chat: { ...v.prefs.chat, cbLay: prefs.chat.cbLay } } };
     // and inside custom themes: an older Hive's normThemes keeps only the colours it knows and no
     // scroll (scrollbars), so a theme saved there without scroll keeps this device's thumb and options
     if (v.prefs && typeof v.prefs === "object" && Array.isArray(v.prefs.themes)) {
@@ -15514,13 +15517,13 @@ function cbDrawerShow(k, open, focus = false) {
   if (open) { cbDrawerPlace(k); if (focus) cbDrawerFocus(k, 0); }
   else if (ui.dr.contains(document.activeElement)) ui.chev.focus({ preventScroll: true });
 }
-// above the ^, centred on it, inside the form
+// above the message box, centred on the ^ (the thread box may have the text on a row of its own above it), in the form
 function cbDrawerPlace(k) {
-  const ui = CB_FIT[k].ui, form = ui.dr.parentNode;
-  if (ui.chev.hidden || !form) return;
-  const fr = form.getBoundingClientRect(), cr = ui.chev.getBoundingClientRect(), w = ui.dr.offsetWidth;
+  const ui = CB_FIT[k].ui, form = ui.dr.parentNode, box = ui.bar.parentNode;
+  if (ui.chev.hidden || !form || !box) return;
+  const fr = form.getBoundingClientRect(), cr = ui.chev.getBoundingClientRect(), br = box.getBoundingClientRect(), w = ui.dr.offsetWidth;
   ui.dr.style.left = Math.round(Math.max(4, Math.min(cr.left + cr.width / 2 - w / 2 - fr.left, fr.width - w - 4))) + "px";
-  ui.dr.style.bottom = Math.round(fr.bottom - cr.top + 6) + "px";
+  ui.dr.style.bottom = Math.round(fr.bottom - Math.min(cr.top, br.top) + 6) + "px";
 }
 function cbDrawerFocus(k, i) {
   const l = cbDrBtns(CB_FIT[k].ui);

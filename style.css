@@ -2313,6 +2313,7 @@ html.cb-drag-on, html.cb-drag-on * { cursor: grabbing !important; }
 .cb-lay-empty { font-size: 12px; color: var(--muted); padding: 0 4px; }
 .cb-lay-off { margin: 0; }
 .cb-lay-btns { display: flex; gap: 8px; }
+.cb-lay-reset:disabled { opacity: .55; cursor: default; }
 .cb-ghost .cb-tile-name { max-width: none; }
 /* an empty box shows its placeholder on one line (cut with …) instead of wrapping it onto a second one */
 .composer textarea:placeholder-shown { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
