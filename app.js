@@ -16086,7 +16086,7 @@ if (DEMO) window.hiveVo = { VO, voAt, voNeed, voState, voCheck, voRecheck, voEve
 // apps don't know vf and show only the text (a message without text doesn't show there at all). Everything that
 // reads m.files (inline images, the image viewer's ⤓ Save, right-click Save, file previews, search by file name,
 // forwarding, export, plugins, embeds, the MCP's attachments) never sees these files; snippet() says
-// "📷 Photo · view once" (notifications, reply lines, DM bubbles, pins, the inbox).
+// "📷 Photo · view once" (notifications, reply lines, the DM list, pins, the inbox).
 // Receivers get a placeholder card (nothing is downloaded before the click). A click decrypts the file into memory
 // (fileBytes, no cache) and shows it full-screen (#viewer, so Esc and the motion work) without Save, copy, drag or a
 // context menu; its blob: URL is revoked when it closes. Once it is on screen, my app posts a signed
