@@ -2869,6 +2869,38 @@ export async function isProtected(sb, publicId) {
 }
 export const nowDb = () => nowSrv();
 
+// ---------- presence, for tools/claude-bot.mjs (bot presence) ----------
+// The member list's Online group comes from the Realtime presence channel every app joins for a server
+// ("hive:" + the server id's first 24 characters, app.js supabaseConn). This builds the same payload app.js's trackMe
+// sends: {n, idle, st, cs?} signed like an event with room "presence" (s, v, nc, ts, pk, sig; app.js presenceSigOk
+// checks it, so only this identity can claim to be online as itself) and sealed like sealLive (the current key
+// version of a protected server, "e<version>:" before the iv; AAD "presence:" + server id). Same fields as a person's,
+// nothing more. tools/bot-presence.mjs sends it over its own WebSocket; this file opens no socket.
+const PRES_STATES = new Set(["online", "idle", "dnd"]);
+export async function sealPresence({ serverId, key, epoch = 0, who, name, st = "online", cs = null }) {
+  const state = PRES_STATES.has(st) ? st : "online";
+  const body = { n: clean(name, 30) || "Claude", idle: state === "idle", st: state };
+  const t = cs && typeof cs === "object" ? clean(cs.t, 80) : "";
+  if (t) body.cs = { t, e: "", until: 0 };
+  const signed = await signEvent({ id: serverId, lme: null }, "presence", body, who);
+  const r = await seal(key, "presence:" + serverId, signed);
+  return { iv: (epoch ? "e" + epoch + ":" : "") + r.iv, ct: r.ct };
+}
+// a configured server (name or id, like the tools' server argument) -> {url, apikey, topic, server, epoch, iv, ct},
+// or {skip: why} where it shouldn't show as online (banned, left or kicked, no current key of a protected server)
+export async function presenceFor(spec, { st = "online", cs = null, signal } = {}) {
+  const ctx = context();
+  let srv;
+  try { srv = await findServer(ctx, spec, signal); } catch (e) { if (e instanceof UserError) { const x = new Error(e.message); x.user = true; throw x; } throw e; }
+  const r = srv.g.roster.get(srv.me);
+  if (srv.g.bans.has(srv.me)) return { skip: "banned in " + label(srv) };
+  if (r && r.left) return { skip: "not a member of " + label(srv) + " anymore" };
+  const e = curEpoch(srv), key = locked(srv) ? null : await epochKey(srv, e);
+  if (!key) return { skip: "no current key for " + label(srv) };
+  const p = await sealPresence({ serverId: srv.id, key, epoch: e, who: srv.who, name: ctx.name, st, cs });
+  return { url: ctx.sb.url, apikey: ctx.sb.key, topic: "hive:" + srv.id.slice(0, 24), server: label(srv), epoch: e, ...p };
+}
+
 // ---------- for tools/claude-bot.mjs ----------
 // Runs one of the tools above in-process, the way tools/call does, and returns its result object (what the
 // tool would have sent as JSON text). Errors a tool reports to the client (UserError) are thrown as an Error

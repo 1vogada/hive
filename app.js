@@ -527,6 +527,34 @@ async function verifyEvent(s, row, p) {
   s.nonces.set(p.nc, id);
   return { ok: true, uid: p.s };
 }
+// >>> presence signatures (bot presence)
+// A presence payload (trackMe; the bots: mcp/hive-mcp.mjs sealPresence) is signed like an event, with room
+// "presence": {n, s, idle, st, cs?, v: 2, nc, ts, pk, sig}, sig over canon(payload without sig) + "|" + server id +
+// "|presence". Apps re-sign it every PRES_RESIGN (refreshStatus), so a captured one counts for PRES_FRESH at most.
+// Unsigned presence (apps from before this) still shows for people, never for a bot or for someone whose presence
+// came signed before (onPresence). cache: Map "server|sig" -> Promise<bool> (one ECDSA check per payload).
+const PRES_FRESH = 40 * 60e3, PRES_RESIGN = 10 * 60e3;
+const PRES_CACHE = new Map();
+// {ok: true, uid} | {ok: false, why: "unsigned" | "bad" | "stale"}
+async function presenceSigOk(serverId, p, now, cache = null) {
+  if (!p || typeof p !== "object" || p.sig == null) return { ok: false, why: "unsigned" };
+  if (p.v !== 2 || typeof p.sig !== "string" || typeof p.pk !== "string" || typeof p.s !== "string" || !UID_RE.test(p.s) || typeof p.ts !== "number" || typeof p.nc !== "string") return { ok: false, why: "bad" };
+  if (!(Math.abs(now - p.ts) <= PRES_FRESH)) return { ok: false, why: "stale" };
+  const check = async () => {
+    const k = await importPk(p.pk);
+    if (!k || k.uid !== p.s) return false;
+    const { sig, ...rest } = p;
+    try { return await crypto.subtle.verify(ECDSA_SIG, k.key, unb64u(sig), enc.encode(canon(rest) + "|" + serverId + "|presence")); } catch { return false; }
+  };
+  let good;
+  if (cache) {
+    const key = serverId + "|" + p.sig;
+    if (!cache.has(key)) { if (cache.size > 2000) cache.clear(); cache.set(key, check()); }
+    good = await cache.get(key);
+  } else good = await check();
+  return good ? { ok: true, uid: p.s } : { ok: false, why: "bad" };
+}
+// <<< presence signatures
 
 // ---------- transport ----------
 // One connection per server. Handlers: row(row), presence([{key,iv,ct}]), typing({iv,ct}), status(s)
@@ -8151,23 +8179,40 @@ async function catchUp(s) {
 
 // ---------- presence + typing ----------
 async function trackMe(s) {
+  s.trackedAt = Date.now(); // (bot presence) re-signed every PRES_RESIGN (refreshStatus)
   if (myStatus() === "invisible") { if (s.conn.untrack) s.conn.untrack(); return; } // not in presence at all
-  const sl = await sealLive(s, "presence:" + s.id, { n: S.name || "someone", s: s.me, ...presenceExtra() });
+  // signed by me (bot presence: presenceSigOk), so nobody else can claim it
+  const sl = await sealLive(s, "presence:" + s.id, await signEvent(s, "presence", { n: S.name || "someone", ...presenceExtra() }));
   if (!sl) { if (s.conn.untrack) s.conn.untrack(); return; } // protected and I don't have its key
   s.conn.track(sl.iv, sl.ct);
 }
 async function onPresence(s, list) {
   s.lastPresence = list; // to redraw after my own status changes
+  const seq = (s.presSeq = (s.presSeq || 0) + 1); // a newer sync that finishes first wins (bot presence)
   const out = [], seen = new Set();
   const invisible = myStatus() === "invisible";
+  // (bot presence) decrypt and check every entry first: signed ones count first, and once a uid's presence came signed
+  // (s.presSigned) an unsigned one claiming it is ignored; a bot's (AI member's) only counts signed
+  const got = [], now = Date.now() + CLOCK.off;
+  s.presSigned ||= new Set();
   for (const p of list) {
     try {
       const m = await unsealLive(s, "presence:" + s.id, p.iv, p.ct);
-      if (seen.has(m.s) || (invisible && m.s === s.me)) continue;
-      seen.add(m.s);
-      out.push({ s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) });
+      if (!m || typeof m.s !== "string") continue;
+      const v = await presenceSigOk(s.id, m, now, PRES_CACHE);
+      if (!v.ok && v.why !== "unsigned") continue; // forged, someone else's key, or too old
+      if (v.ok) s.presSigned.add(m.s);
+      got.push({ m, signed: v.ok });
     } catch {}
   }
+  got.sort((a, b) => b.signed - a.signed);
+  for (const { m, signed } of got) {
+    if (!signed && (s.presSigned.has(m.s) || isBotIn(s.g, m.s))) continue;
+    if (seen.has(m.s) || (invisible && m.s === s.me)) continue;
+    seen.add(m.s);
+    out.push({ s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) });
+  }
+  if (seq !== s.presSeq) return;
   out.sort((a, b) => (a.idle - b.idle) || a.n.localeCompare(b.n));
   if (invisible) out.push({ s: s.me, n: S.name || "someone", st: "invisible", idle: false, cs: prefs.custom }); // only I see me
   const had = new Set((s.members || []).map((x) => x.s));
@@ -12618,6 +12663,7 @@ function refreshStatus(force) {
   activity.auto = auto;
   if (prefs.custom && prefs.custom.until && prefs.custom.until <= Date.now()) { prefs.custom = null; savePrefs(); changed = true; }
   if (changed || force) { retrackAll(); renderMe(); }
+  else for (const s of S.servers.values()) if (s.ready && s.trackedAt && Date.now() - s.trackedAt >= PRES_RESIGN) trackMe(s).catch((e) => console.error(e)); // (bot presence) a fresh signature
 }
 function bumpActivity() {
   activity.last = Date.now();

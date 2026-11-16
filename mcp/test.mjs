@@ -72,7 +72,7 @@ function loadAppFunctions() {
     between("function inviteFrom(text)", "// exp: seconds"),
     between("const kidOf = ", "async function ckKey("),
     between("// ---------- dice ----------", "const DICE = {"), // /roll: diceParse, diceRoll, diceText, cleanDice
-    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA,"
+    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA, presenceSigOk,"
       + " sha256hex, hkdfHex, aesKey, skidOf, kidOf, writeToken, layerOf, makeWraps, unwrapFrom, inviteKeys, lobbyKeys, inviteFrom, diceParse, diceRoll, diceText, cleanDice };",
   ].join("\n");
   return new Function(body)();
@@ -373,6 +373,44 @@ function startMcp(env) {
   return api;
 }
 
+// ---------- 1e. bot presence: the module's sealed, signed presence against app.js's presenceSigOk ----------
+section("1e. bot presence vs app.js");
+{
+  const idPath = join(tmp, "identity-presence.json");
+  writeFileSync(idPath, JSON.stringify({ name: "Claude", servers: [] }));
+  const who = await mine.loadIdentity(idPath);
+  const secret = newSecret(), d = await mine.deriveServer(secret), a = await app.deriveServer(secret);
+  const now = Date.now();
+  const sp = await mine.sealPresence({ serverId: d.id, key: d.key, who, name: "Claude", st: "dnd", cs: { t: "Backend unavailable", e: "🤖", until: 5 } });
+  const m = await app.unseal(a.key, "presence:" + a.id, sp.iv, sp.ct);
+  check("presence: app.js opens the module's payload (AAD presence:<server id>) with the person fields only",
+    m.n === "Claude" && m.s === who.uid && m.st === "dnd" && m.idle === false && m.cs.t === "Backend unavailable" && m.cs.e === "" && m.cs.until === 0
+      && Object.keys(m).sort().join() === "cs,idle,n,nc,pk,s,sig,st,ts,v", m);
+  let v = await app.presenceSigOk(a.id, m, now);
+  check("presence: app.js presenceSigOk accepts it as the bot's own (uid = hash of its key)", v.ok === true && v.uid === who.uid, v);
+  const cache = new Map();
+  v = await app.presenceSigOk(a.id, m, now, cache); const v2 = await app.presenceSigOk(a.id, m, now, cache);
+  check("presence: cached check gives the same answer (one ECDSA check per payload)", v.ok && v2.ok && cache.size === 1);
+  check("presence: a changed status is refused", (await app.presenceSigOk(a.id, { ...m, st: "online" }, now)).why === "bad");
+  check("presence: another server's id is refused (signature bound to the server)", (await app.presenceSigOk("ab".repeat(32), m, now)).why === "bad");
+  check("presence: too old / too far ahead is stale (40 min)", (await app.presenceSigOk(a.id, m, now + 41 * 60e3)).why === "stale" && (await app.presenceSigOk(a.id, m, now - 41 * 60e3)).why === "stale"
+    && (await app.presenceSigOk(a.id, m, now + 30 * 60e3)).ok);
+  check("presence: unsigned (an older app) is 'unsigned', not 'bad'", (await app.presenceSigOk(a.id, { n: "Claude", s: who.uid, st: "online", idle: false }, now)).why === "unsigned");
+  // someone else claiming the bot's uid: their own key, the bot's uid
+  const kp = await crypto.subtle.generateKey(app.ECDSA, true, ["sign", "verify"]);
+  const raw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+  const mallory = { uid: await app.uidOf(raw), pk: app.b64u(raw), priv: kp.privateKey };
+  const forged = await mine.signEvent({ id: d.id, lme: null }, "presence", { n: "Claude", idle: false, st: "online" }, mallory);
+  check("presence: signed by another key is refused for the bot's uid, counts only as that key's own", (await app.presenceSigOk(a.id, { ...forged, s: who.uid }, now)).why === "bad"
+    && (await app.presenceSigOk(a.id, forged, now)).uid === mallory.uid);
+  check("presence: an event signature (a row) doesn't pass as presence", (await app.presenceSigOk(a.id, await mine.signEvent({ id: d.id, lme: null }, "cd".repeat(32), { n: "Claude", idle: false, st: "online" }, who), now)).why === "bad");
+  const ep = await mine.sealPresence({ serverId: d.id, key: d.key, epoch: 3, who, name: "x".repeat(50), st: "weird" });
+  const lp = app.layerOf(ep.iv);
+  const m3 = await app.unseal(a.key, "presence:" + a.id, lp.iv, ep.ct);
+  check("presence: a protected server's key version goes before the iv (e3:), unknown states become online, the name is cut to 30, no cs without text",
+    lp.L === 3 && m3.st === "online" && m3.n.length === 30 && !("cs" in m3) && (await app.presenceSigOk(a.id, m3, now)).ok, [lp, m3]);
+}
+
 // ---------- 1c. dice (/roll) ----------
 section("1c. dice messages vs app.js");
 {
@@ -547,6 +585,24 @@ try {
   const ident = JSON.parse(readFileSync(cfgPath, "utf8")).identity;
   ME = ident && (await uidOfJwk(ident.pub));
   check("first use made an identity in the config file; my_id = its uid", !!ME && r.data.my_id === ME && r.data.servers[0].owned === false, r.text);
+  { // bot presence: presenceFor in-process (what tools/claude-bot.mjs calls), against the same fake, with the same config
+    const keep = { c: process.env.HIVE_MCP_CONFIG, u: process.env.HIVE_SUPABASE_URL, k: process.env.HIVE_SUPABASE_KEY };
+    Object.assign(process.env, { HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY });
+    try {
+      const before = db.inserts.length;
+      const pf = await mine.presenceFor("test hive", { st: "idle", cs: { t: "Paused by an admin" } });
+      const pm = pf.iv && (await app.unseal(D.key, "presence:" + D.id, pf.iv, pf.ct));
+      const pv = pm && (await app.presenceSigOk(D.id, pm, Date.now()));
+      check("presence: presenceFor gives the apps' topic and a payload app.js opens and accepts as this identity's (idle, custom text), nothing written",
+        pf.topic === "hive:" + D.id.slice(0, 24) && pf.url === MOCK_URL && pf.apikey === KEY && pf.epoch === 0 && pm.st === "idle" && pm.idle === true && pm.cs.t === "Paused by an admin" && pm.n === "Claude"
+          && pv.ok && pv.uid === ME && db.inserts.length === before, { pf: { ...pf, ct: undefined }, pm, pv });
+      let unk = "";
+      try { await mine.presenceFor("no such server"); } catch (e) { unk = e.user ? e.message : "not a user error"; }
+      check("presence: an unknown server is a plain error (the bot logs it)", /No server "no such server"/.test(unk), unk);
+    } finally {
+      for (const [k, v] of [["HIVE_MCP_CONFIG", keep.c], ["HIVE_SUPABASE_URL", keep.u], ["HIVE_SUPABASE_KEY", keep.k]]) if (v == null) delete process.env[k]; else process.env[k] = v;
+    }
+  }
 
   r = await mcp.call("hive_list_channels", { server: "test hive" });
   const chs = r.data?.channels || [];
@@ -1307,6 +1363,19 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     const texts = (r.data?.messages || []).map((m) => m.text);
     check("after the kick: version 2 read; the kicked member's old-key row and the forged-key row aren't shown", texts.includes("from version 2") && !texts.some((t) => /BOB|FORGED/.test(t)) && /1 row/.test(r.data.unreadable_rows || ""), r.text);
     r = await pm.call("hive_send", { channel: "general", text: "still here at version 2" });
+    // bot presence: presenceFor in-process with this MCP's config (what tools/claude-bot.mjs does)
+    const presIn = async () => {
+      const keep = { c: process.env.HIVE_MCP_CONFIG, u: process.env.HIVE_SUPABASE_URL, k: process.env.HIVE_SUPABASE_KEY };
+      Object.assign(process.env, { HIVE_MCP_CONFIG: pCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY });
+      try { return await mine.presenceFor(null, { st: "online", cs: { t: "Answering @mentions" } }); }
+      finally { for (const [k, v] of [["HIVE_MCP_CONFIG", keep.c], ["HIVE_SUPABASE_URL", keep.u], ["HIVE_SUPABASE_KEY", keep.k]]) if (v == null) delete process.env[k]; else process.env[k] = v; }
+    };
+    {
+      const pf = await presIn(), l = pf.iv ? A.layerOf(pf.iv) : {};
+      const pm2 = pf.iv && (await A.unseal(await sim.keyOf(2), "presence:" + sim.id, l.iv, pf.ct));
+      check("presence in a protected server: sealed with the current key version (e2:), topic of the public id, signed by the MCP's identity",
+        l.L === 2 && pf.topic === "hive:" + sim.id.slice(0, 24) && pm2 && pm2.s === PME && (await A.presenceSigOk(sim.id, pm2, Date.now())).ok, { ...pf, ct: undefined });
+    }
     ins = db.inserts.at(-1);
     check("forged key events ignored: the MCP posts with the real version 2 (the database takes its token)", !r.isError && ins.iv.startsWith("e2:") && (await openP(ins)).t === "still here at version 2", r.text);
     r = await pm.call("hive_list_servers");
@@ -1545,6 +1614,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     r = await pm.call("hive_read", { channel: "general" });
     check("kicked: version 3 isn't readable", !r.text.includes("from version 3") && /row/.test(r.data?.unreadable_rows || ""), r.text);
     r = await pm.call("hive_list_servers");
+    { const pf = await presIn(); check("presence: kicked from the protected server -> not shown (skip), no socket", !!pf.skip && !pf.iv, pf); }
     check("hive_list_servers says it can't post (kicked)", /kicked/.test(r.data?.servers?.[0]?.cannot_post || ""), r.text);
     // let in again with a new invite
     inv = await invite(ivo);

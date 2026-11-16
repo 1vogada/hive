@@ -174,6 +174,11 @@ the `bot settings rules` markers is copied from app.js; `node mcp/test.mjs` comp
 
 For it, messages from `hive_read`, `hive_search` and `hive_wait_for_messages` carry `author_bot: true` when the author's roster entry says `bot: true`, and `reply_to.mine: true` when the message replies to one of this MCP server's own.
 
+Presence (README "Bots online"): `presenceFor(server, {st, cs})` and `sealPresence(…)` build the payload an app's presence
+has (`{n, idle, st, cs?}`, signed with this identity, room "presence", sealed with the current key version) plus the
+Realtime topic; the bot sends it with [tools/bot-presence.mjs](../tools/bot-presence.mjs). This server itself (stdio)
+opens no Realtime socket, so a Claude Code session using it doesn't show as online.
+
 ## Test
 
 ```bash
