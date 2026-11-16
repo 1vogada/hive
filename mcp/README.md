@@ -61,7 +61,11 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 | `hive_issues(server, channel, status?, include_archived?)` | Issues of an issue-mode channel with their latest status, newest first. `status: "none"` lists messages without one |
 | `hive_issue_set(server, channel, message_id, status)` | Sets `open`, `doing`, `done` or `wontfix` (`none` clears it) |
 | `hive_issue_archive(server, channel, message_ids \| "done", unarchive?)` | Archives issues (or brings them back); `"done"` takes every done issue |
-| `hive_manage_info`, `hive_channel_create`, `hive_channel_edit`, `hive_channel_delete`, `hive_category`, `hive_channel_permissions`, `hive_role_create`, `hive_role_edit`, `hive_role_delete`, `hive_member_roles`, `hive_moderate`, `hive_invite_create`, `hive_invite_revoke`, `hive_proposals`, `hive_proposal_withdraw` | Server management: **every change waits for a person's approval** in the app unless the server turned on Apply without approval for this bot. See "Server management" below |
+| `hive_manage_info`, `hive_channel_create`, `hive_channel_edit`, `hive_channel_settings`, `hive_channel_delete`, `hive_category`, `hive_channel_permissions`, `hive_order`, `hive_role_create`, `hive_role_edit`, `hive_role_delete`, `hive_member_roles`, `hive_role_picker`, `hive_moderate`, `hive_nickname`, `hive_server_settings`, `hive_invite_create`, `hive_invite_revoke`, `hive_proposals`, `hive_proposal_withdraw` | Server management: **every change waits for a person's approval** in the app unless the server turned on Apply without approval for this bot, and **never raises this bot's own rights**. See "Server management" below |
+| `hive_layout_export(server)`, `hive_layout_apply(server, layout, dry_run?, parts?, why?)` | Copy a server's structure (roles, categories, channels with their settings and who may see them, role picker, welcome screen, a few server settings) to another server, through the same approvals. See "Layouts" below |
+| `hive_pin(server, channel, message_id, on=true)` | Pin or unpin a message (Manage messages in an owned server) |
+| `hive_poll(server, channel, action, ...)` | `create` a poll (question, 2-10 answers, multiple, ends_in_hours, anonymous) or `vote` (answers by text or number; `[]` takes it back). In an anonymous poll the vote is signed with the app's one-off key for this identity and poll, so nobody can tell it came from here |
+| `hive_checklist(server, channel, action, ...)` | `create` a checklist (title, items, others_can_add), `tick` / `untick` / `remove` items (by key from `hive_read`, or text), `add` items, with the app's rules (author, Manage messages, others_can_add) |
 
 `hive_read`, `hive_search` and `hive_wait_for_messages` are marked as not read-only: in a server with view-once mode on, reading posts a small signed "seen" row (that is what makes view-once messages go). `hive_list_servers` finishes joins that were let in meanwhile (a roster entry). Nothing they write changes anyone's messages.
 
@@ -141,9 +145,9 @@ Disappearing messages: a message whose `exp` (in its signed payload, or its chan
 
 Send later: a message row can carry `at` (epoch ms, the database's clock) in its signed payload, the time it shows (`send_at` in `hive_send`; `/later` and ⏰ in the app). The signed `ts` stays the posting time. Until `at`, others' scheduled messages are not returned by `hive_read`, `hive_search` or `hive_wait_for_messages`, and can't be reacted or replied to; this MCP server's own come back with `scheduled_for` (`hive_delete` cancels one, `hive_edit` changes its text). From `at` on they are ordinary messages whose `time` is `at`. `hive_wait_for_messages` returns one when it becomes due if this process saw its row (in that tool or in `hive_read`); otherwise it only shows up in `hive_read`. Disappearing timers count from `at`; `send_at` is refused in view-once servers and when `at` plus the timer is more than 30 days away. An `at` that isn't after the row's `created_at` or is more than 30 days (+ 10 minutes) after it is ignored. `tools/claude-channel.mjs` hides them too when it reads through the MCP config; its plain fallback (no config) doesn't know `at`.
 
-Checklists (main README "Features"): a message with `cl: {t, i: [items], open}` comes back with `checklist: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?}]}`, the items as they are now, and `text` says the same ("☑️ title", then "✅ item" or "☐ item" per line). Its `{k:"check", ref, i, on}` (tick: anyone who may post there; the latest per item wins), `{k:"check", ref, add}` (the author, Manage messages, or anyone when `open`) and `{k:"check", ref, rm}` (the author or Manage messages) rows are judged with the same rules as app.js's "checklists" section (`mcp/test.mjs` 1g runs both on the same events). There is no tool to tick items yet.
+Checklists (main README "Features"): a message with `cl: {t, i: [items], open}` comes back with `checklist: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?}]}`, the items as they are now, and `text` says the same ("☑️ title", then "✅ item" or "☐ item" per line). Its `{k:"check", ref, i, on}` (tick: anyone who may post there; the latest per item wins), `{k:"check", ref, add}` (the author, Manage messages, or anyone when `open`) and `{k:"check", ref, rm}` (the author or Manage messages) rows are judged with the same rules as app.js's "checklists" section (`mcp/test.mjs` 1g runs both on the same events). `hive_checklist` ticks, unticks, adds and removes items (it checks the same rules first and refuses with the reason).
 
-Role picker (main README "Role picker"): the settings replay knows `{k:"role-pick", groups:[{id, name, one, roles}]}` (Manage roles; only pick-safe roles: nothing beyond Send / React / Attach / Create invite / View channels, no channel override giving more; roles that join or leave the list below the sender's top role) and `{k:"role-self", add, rm}` (the member, for themselves; every role in it pickable at that row, in the roster, not timed out or banned, at most one added per pick-one group). The rules (`rpSafe`, `rpGroups`, `rpWhy`, `rsWhy`, `rsApply`) are the same as app.js's "role picker" section, and `mcp/test.mjs` (1d) runs both on one log. A message with `rp: {g}` from someone with Manage roles at its row comes back from `hive_read` with `role_picker: [{group, pick_one, roles: [{name, mine?}]}]` (the groups as they are now) and text saying the same. There is no tool to pick roles.
+Role picker (main README "Role picker"): the settings replay knows `{k:"role-pick", groups:[{id, name, one, roles}]}` (Manage roles; only pick-safe roles: nothing beyond Send / React / Attach / Create invite / View channels, no channel override giving more; roles that join or leave the list below the sender's top role) and `{k:"role-self", add, rm}` (the member, for themselves; every role in it pickable at that row, in the roster, not timed out or banned, at most one added per pick-one group). The rules (`rpSafe`, `rpGroups`, `rpWhy`, `rsWhy`, `rsApply`) are the same as app.js's "role picker" section, and `mcp/test.mjs` (1d) runs both on one log. A message with `rp: {g}` from someone with Manage roles at its row comes back from `hive_read` with `role_picker: [{group, pick_one, roles: [{name, mine?}]}]` (the groups as they are now) and text saying the same. There is no tool to pick roles: a bot never takes roles for itself ("Server management" below), and every app of this version ignores a bot's role pick that adds one.
 
 View-once mode (a server setting, see the main README): messages sent while it was on come back with `view_once: true` and `seen_by` (names; `you` for this MCP server). Reading them with `hive_read`, `hive_search` or `hive_wait_for_messages` counts as seeing them: one small signed `{k:"seen", ids, exp}` row per channel is posted (so these tools do write in such servers), and the message disappears for this MCP server 10 s to 5 min later (its `disappears_at` says when). A message is not returned once everyone in the roster other than its sender (not left, joined before it) has seen it plus that time, or once its fallback time (1 or 7 days) has passed. `hive_send` sends with the fallback as `exp` and says so in `view_once`. The setting is taken from authorized `server-setting` events (Manage server once the server has an owner), and who still has to see a message is the roster minus who left, was banned or can't see the channel, like the app. Asking the database to delete seen rows early (`setup-viewonce.sql`) is left to the apps.
 
@@ -191,25 +195,84 @@ when one of its pending proposals was approved, rejected or withdrawn.
   (no permission, a kick or ban in a protected server, an AI mode change, its own roles), it falls back to a proposal and
   says why in `note`. Every app checks each such event against the bypass, the ability and the roles as of its row.
 - What it refuses before posting: the fields the rules don't allow (`propActWhy`), unknown channels, categories, roles,
-  members or invites, more than 6 steps.
+  members or invites, more than 30 steps in one proposal (the layout tool splits bigger changes into parts).
+- **Partly direct**: with Apply without approval, the steps are applied one by one while the replay would take each from
+  this identity; at the first one it can't (say, an override for a role above its own), that step and the rest go out as
+  **one** proposal (`status: "partly applied"`, `applied`, `not_applied`, `stopped_because`, `proposal_id`).
+- **Never its own rights** (`selfRaiseWhy` in the shared rules, README "Bot approvals"): no tool, no proposal and no
+  direct event may give this bot more than it has: a role for itself, more permissions for @everyone or for a role it has,
+  a channel override that lets it do more (also in a channel the same proposal makes), a lower minimum role or an
+  announcement channel opened up where that lets it in, a higher rank among the roles (moving roles around it), lifting
+  its own timeout or ban, or roles and member overrides that give another bot more. The tools refuse with the reason
+  before anything is written; every app ignores such a proposal or direct event; and the app's Approve button checks
+  again on the state at that moment (a request that was harmless when it was made but would now raise the bot's rights
+  can't be approved). It never takes self-assignable roles either.
+- **User-only channels** (AI modes): this bot never gets their key and never reads or posts there. It may still manage
+  them with Manage channels (its server-wide permission and the channel's overrides, as if the channel weren't user only):
+  who sees them (`visible_to`, overrides), slowmode, the disappearing timer, issue mode, notifications. Never what decides
+  whether AI may read a channel: an AI mode change always waits for a person, and turning AI on in a user-only channel
+  (user_only -> ai_and_users) is refused outright: a person does that in Channel settings → AI. Its AI helper switch is a
+  person's too. Like a person, once the bot has made a channel private to roles it doesn't have, it can't see it, so it
+  can't change it any more either.
+- **Server settings** need a fifth ability, **Manage server settings** (Bots → Management (risky), off by default); the
+  approver needs Manage server. Edit history always waits for a person, even with the bypass, and its step carries the
+  app's privacy warning. Join approval (auto / manual) isn't offered to bots.
 
 | Tool | What it proposes |
 |---|---|
 | `hive_manage_info(server)` | Read-only: roles (id, name, colour, position, permissions, member count), categories with their channels, members (id, name, roles, bot, timed out, banned), open invites, this identity's permissions, its management abilities and `apply_without_approval`, its pending proposals |
-| `hive_channel_create(name, category?, topic?, type?, ai?, slowmode_seconds?, visible_to?, why?)` | A channel (text, announcement, forum, media; `ai`: `user_only` / `ai_and_users` in protected servers), with its topic, slowmode, and `visible_to` roles (@everyone can't see it, those roles can). Returns `channel_id` |
+| `hive_channel_create(name, category?, topic?, type?, ai?, slowmode_seconds?, disappear_seconds?, issue_mode?, issue_triage?, notifications?, ai_helper?, min_role?, visible_to?, why?)` | A channel (text, announcement, forum, media; `ai`: `user_only` / `ai_and_users` in protected servers), with its topic, settings, and `visible_to` roles (up to 20: those roles can see it, then @everyone can't). Returns `channel_id` |
 | `hive_channel_edit(channel, name?, topic?, slowmode_seconds?, category?, position?, why?)` | Rename, topic (`""` clears), slowmode, move to a category (`"none"`: out) and position (1 = first there) |
+| `hive_channel_settings(channel, issue_mode?, issue_triage?, ai?, notifications?, disappear_seconds?, slowmode_seconds?, type?, ai_helper?, min_role?, visible_to?, why?)` | Everything Channel settings has: issue mode (and who triages), AI mode (`user_only` / `ai_and_users`, see above), notifications (normal / silent / important), the disappearing-messages timer, slowmode, text / announcement, AI helper, minimum role, and `visible_to` (private to these roles; `["@everyone"]` public again). Only what differs is sent |
+| `hive_order(what, order, why?)` | Reorder `channels`, `categories` or `roles`: the listed ones keep their places among themselves, in the given order |
 | `hive_channel_delete(channel, why?)` | Delete a channel |
 | `hive_category(action, category?, name?, why?)` | `create`, `rename` or `delete` a category |
 | `hive_channel_permissions(channel, role, view?, send?, react?, attach?, manage_messages?, manage_threads?, why?)` | A role's override in one channel: `allow`, `deny` or `default` per permission |
 | `hive_role_create(name, color?, permissions?, hoist?, mentionable?, why?)` | A role; permissions by name ("Send messages", "MANAGE_MESSAGES"). Returns `role_id` |
 | `hive_role_edit(role, name?, color?, add_permissions?, remove_permissions?, hoist?, mentionable?, why?)` | Change a role (or @everyone's permissions) |
 | `hive_role_delete(role, why?)` | Delete a role |
-| `hive_member_roles(member, add?, remove?, why?)` | Give a member roles or take them away |
+| `hive_member_roles(member, add?, remove?, why?)` | Give a member roles or take them away (never this bot itself) |
+| `hive_role_picker(groups, why?)` | The role picker's groups `[{name, pick_one, roles}]` (only pick-safe roles; `[]` turns it off) |
+| `hive_nickname(nickname, member?, why?)` | Its own nickname: at once (Change nickname). Someone else's: a proposal (Moderate members; the approver needs Manage nicknames) |
+| `hive_server_settings(name?, description?, view_once?, view_once_grace_seconds?, view_once_max_seconds?, receipts?, edit_history?, welcome?, welcome_rules?, self_assignable_roles?, why?)` | Server name, description, view-once mode, message receipts, edit history (always a person, with the warning), the welcome screen. Ability: Manage server settings |
 | `hive_moderate(member, action, minutes?, reason?, why?)` | `timeout` (minutes, up to 8 days, counted from the approval), `remove_timeout`, `kick`, `ban`, `unban` |
 | `hive_invite_create(valid_hours?, max_uses?, channel?, why?)` | An invite (protected servers). Once approved, `hive_proposals` shows its `link` (only to this bot) |
 | `hive_invite_revoke(invite, why?)` | Revoke an invite (its id or 8+ first characters) |
 | `hive_proposals(server, status?, id?, all_bots?, limit?)` | Read-only: its proposals with `status` (pending, approved, rejected, withdrawn, expired), `steps`, `why`, `decided_by`, `decided_at`, `note`; pending ones with `needs` and `expires_at`; an approved invite with `invites: [{id, link}]` |
 | `hive_proposal_withdraw(server, id)` | Takes back one of its pending proposals |
+
+## Layouts: copying a server's structure
+
+`hive_layout_export(server)` returns a server's structure as JSON (`hive_layout: 1`), read-only and without any management
+ability: `roles` (top first: name, colour, permission names, hoist, mentionable, nickname scopes), `everyone`
+(@everyone's permissions), `channels` (no category) and `categories` (`{name, channels}`), each channel with `type`,
+`topic`, `ai` (`user_only`, `ai_and_users`, `open`), `slowmode_seconds`, `disappear_seconds`, `issue_mode`,
+`issue_triage`, `notifications`, `ai_helper`, `min_role` and `permissions` (`[{role, allow, deny}]`, roles by name,
+@everyone last), `role_picker`, `welcome`, and `server` (description, view-once mode, receipts, edit history). Never in
+it: messages, members or their roles and nicknames, bans, invites, keys, secrets, ids, member-specific overrides, pictures
+(icon, banner, emoji), plugins and bot settings, the server's name (`left_out` says so).
+
+`hive_layout_apply(server, layout, dry_run?, parts?, why?)` builds such a layout (or a hand-written one in the same
+shape; `visible_to` works there too) in a server, in this order: roles (new ones below the existing ones, in the
+layout's order), categories, channels (each with its topic, settings and overrides, role overrides first, @everyone last),
+the order of categories and channels, the role picker, the welcome screen, server settings, edit history last.
+
+- **Idempotent**: roles, categories and channels that exist by name are skipped (`skipped`), never changed or deleted;
+  a role picker or welcome screen the server already has is left alone; what this bot's pending proposals already ask
+  for is not asked again (`already_waiting`). Applying the same layout twice does nothing the second time.
+- **dry_run: true** returns `would_do` (each part's steps in words), `skipped`, `refused` (with why) and `how` (directly,
+  or how many proposals), and writes nothing.
+- Otherwise it goes through the approval system like every management tool: with Apply without approval (and this
+  bot's roles allowing it) as much as possible is applied directly; the rest waits as proposals, one if it fits (30 steps,
+  6000 characters), else parts whose reason says which proposal to approve first. A later part's Approve is greyed in
+  Bot approvals until the earlier part is approved (its roles and channels don't exist yet).
+- **Refused, never asked** (`refused`): anything that would raise this bot's own rights (more for @everyone or a role it
+  has), open channels (only a person makes those), overrides or picker entries for roles it can't find, parts whose
+  management ability is off (Manage roles for roles and the role picker, Manage channels for categories, channels and the
+  order, Manage server settings for the server part and the welcome screen), bad entries.
+- `parts`: only some of `server`, `roles`, `channels`, `order`, `role_picker`, `welcome`.
+
+Example: "Export the layout of Ivo's test server and apply it to Team Hive, dry run first."
 
 ## Claude bot
 
