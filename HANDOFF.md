@@ -1299,6 +1299,10 @@ has the behaviour and the status table; tools/HIVE-BOT-SESSION.md "Presence" the
   the exact clicks from a fresh page load and every condition that hides it (lesson of 16 Nov: PiP lived behind a 🧩
   in the channel header that only appears while a plugin is running; Ivo couldn't find it). Check it after a reload,
   not only right after turning it on. A feature without a visible entry point is a bug.
+- **Check it the way Ivo has it, not in a fresh profile.** Ivo's devices carry caches (plugin list, settings, old
+  service worker / app version). Lesson of 16 Nov: Pip was in the live store for a fresh profile but not for Ivo,
+  whose stored plugin list was from before Pip (the store only re-fetched every 6 h; fixed in d1d9f0d). After
+  publishing a plugin or anything cached, check in a profile that already used the feature before.
 - Real work goes to background agents so the main chat stays free for status reports; tiny tasks inline after
   saying so.
 - Deploy with `node tools/deploy.mjs` in a visible terminal tab (progress bar). A hung Pages deployment (status never
