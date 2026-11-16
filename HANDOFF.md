@@ -1134,7 +1134,9 @@ Ivo: "have the built-in plugins be in the store instead" and "make the AI a plug
 - One-time note on devices with a key (`hive-ai-moved`): "The AI helper is now a plugin: Browse plugins to turn it on".
 - **Push order:** hive-plugins first (registry with `ai-helper`), check `/hive-plugins/registry.json` lists it, then Hive.
 
-### 16 Nov, work PC: Android-style plugin permissions (branch `plperms`, from main dfff0b9, not merged, not pushed)
+### 16 Nov, work PC: Android-style plugin permissions (merged from `plperms`)
+
+- Report: [docs/reports/2026-11-16-plperms.md](docs/reports/2026-11-16-plperms.md)
 
 Ivo: "turning permissions on and off for the plugins, like an Android phone with camera, contacts, GPS ... and also
 have some that are mandatory". PLUGINS.md "Required and optional permissions" (model, states, Android table, Hive's
