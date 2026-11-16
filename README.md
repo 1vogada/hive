@@ -30,6 +30,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Own line icons for buttons and menus (Settings → Appearance → UI icons). Pick "Emoji" there for the old emoji look; those emoji then follow your emoji style. Messages, reactions, names and the emoji picker always keep their emoji
 - Themes (presets and your own, shareable as a `hive-theme:` code) and backgrounds (colour, gradient or your own picture, kept only in this browser): Settings → Appearance
 - Thin, rounded scrollbars in the theme's colours everywhere (no grey arrow buttons); a custom theme can set the thumb colour, width (thin / normal), style (rounded / square) and "only while scrolling or pointed at" (Settings → Appearance → New theme / Edit → Scrollbars; saved in the theme and its share code). High contrast gets a wider, light thumb on a visible track; Windows high-contrast mode keeps the system's own
+- Grouped right-click menus (Settings → Appearance → Menus → Group long menus, off by default): long menus get sections you open and close (Actions, Notifications, Organise, Edit & settings, Copy & share, Plugins, Danger zone), and each kind of menu remembers which ones you left open. See [Grouped menus](#grouped-menus)
 - A setup wizard on the first visit (account, sign in, this device only or guest; name; theme; join or create), guest tabs that keep nothing after the tab closes, and invite QR codes
 - Forward messages to a channel, a DM or a group DM. Messages from people you blocked fold into one "N blocked messages · Show" line
 - Remind me… on a message (quick times or a date; kept with your saved messages, pops up while Hive is open)
@@ -670,6 +671,35 @@ Settings → Chat box. Everything is in `hive-prefs` → `chat` (synced with you
   (off: uploaded videos are plain files too), file previews.
 - Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
   (also `dmFrom` / `frFrom`) keeps this device's. Unknown keys inside `chat` from a newer Hive are kept.
+
+## Grouped menus
+
+Settings → Appearance → Menus → **Group long menus** (also a tick box in the quick Appearance dialog: right-click ⚙ →
+Appearance…). Off by default; off, every menu is exactly the flat list it always was. Stored in `hive-prefs` → `menus`
+(`{grouped, open}`) and synced with your account like the other settings.
+
+- **Which menus.** The right-click (or long-press) menus of a channel, category, message, member (also the member's ⋯
+  in Server settings → Members), server (the rail icon or the server name), a DM in the DM list, and friend, and the plugin menus (🧩 in the channel header, a plugin's own menu on the chat, the
+  "plugins in use" chip). A menu is grouped only when it has 6 entries or more in 2 sections or more; shorter menus,
+  and menus that already have their own headings (⚙ quick settings, sound, threads list, issue board), stay flat. There
+  is no thread right-click menu in Hive today (threads have header buttons; right-clicking a message in a thread gives
+  the message menu).
+- **Sections, in this order:** Actions (Reply, View profile, Message, Mention…), Notifications (Notify me, Notification
+  type, Mark as read / unread, Mute, Remind me), Organise (Move…, Pin, Save, folders, New channel…, Collapse), Edit &
+  settings (Settings, Rename, Topic, Nickname, Roles, receipts, Preview before sending, disappearing messages,
+  view-once), Copy & share (Copy…, Invite, QR code, Export, Forward, Open link), Plugins (entries plugins add), and
+  **Danger zone** last (Delete, Clear, Leave, Kick, Ban, Timeout, Block, Remove friend, Transfer ownership, every red
+  entry). Empty sections are left out; the number on a header says how many entries it holds.
+- **Open or closed is remembered per kind of menu** (channel, message, member…). Until you change it: channel menus open
+  Notifications, category menus Organise, message menus Actions, Edit & settings and Copy & share, server menus
+  Notifications and Edit & settings, the others Actions; Danger zone always starts closed. "Reset open sections" (under
+  the switch, shown once you've changed one) goes back to that.
+- **Keyboard:** ↑/↓ move over the headers and the entries of open sections, Enter or Space on a header opens or closes it,
+  ← closes the section you're in (focus goes to its header), → on a header opens it; Enter on an entry, → on a ▸ entry,
+  Escape work as before. Screen readers hear each header as a menu item with expanded / collapsed and its count; each
+  section is a group named after its header.
+- Follows the theme (light, dark, presets, your own) and Animations → Reduce motion (the arrow doesn't turn). On touch
+  screens the headers are taller (40 px). Settings saved by an older Hive (without `menus`) keep this device's choice.
 
 ## Clearing a channel
 
