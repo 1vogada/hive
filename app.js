@@ -484,6 +484,60 @@ async function signEvent(s, room, body, who = null) {
   o.sig = b64u(new Uint8Array(sig));
   return o;
 }
+// >>> anonymous poll keys (polls)
+// A vote in an anonymous poll is signed with a one-off key for that poll instead of my identity: its private
+// scalar = HKDF(my identity's private key, "hive-anon-vote|" + server id + "|" + poll id), so every device of the
+// same identity gets the same key (changing a vote replaces it), and without my private key nobody can tell
+// that key from anyone else's or link two of my polls. WebCrypto can't make a P-256 key from given bytes
+// without its public point, so the point is computed here (BigInt, affine; once per poll, cached).
+const P256 = { p: 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn, n: 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n,
+  gx: 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n, gy: 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n };
+const ecMod = (a, m = P256.p) => ((a % m) + m) % m;
+function ecInv(a, m = P256.p) {
+  let r0 = ecMod(a, m), r1 = m, s0 = 1n, s1 = 0n;
+  while (r1) { const q = r0 / r1; [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; }
+  return ecMod(s0, m);
+}
+function ecAdd(A, B) {
+  if (!A) return B;
+  if (!B) return A;
+  let l;
+  if (A[0] === B[0]) {
+    if (ecMod(A[1] + B[1]) === 0n) return null;
+    l = ecMod((3n * A[0] * A[0] - 3n) * ecInv(2n * A[1]));
+  } else l = ecMod((B[1] - A[1]) * ecInv(B[0] - A[0]));
+  const x = ecMod(l * l - A[0] - B[0]);
+  return [x, ecMod(l * (A[0] - x) - A[1])];
+}
+function ecMulG(k) {
+  let R = null, Q = [P256.gx, P256.gy];
+  for (; k > 0n; k >>= 1n) { if (k & 1n) R = ecAdd(R, Q); Q = ecAdd(Q, Q); }
+  return R;
+}
+const big32 = (x) => { const h = x.toString(16).padStart(64, "0"), b = new Uint8Array(32); for (let i = 0; i < 32; i++) b[i] = parseInt(h.slice(i * 2, i * 2 + 2), 16); return b; };
+const ANON_KEYS = new Map(); // "uid|server|poll" -> Promise<{uid, pk, priv}>, with .v once it's ready
+// who: whose identity ({uid, priv}, the private key extractable); mine unless given
+function anonVoteKey(serverId, pollId, who = null) {
+  const k = (who ? who.uid : ID.uid) + "|" + serverId + "|" + pollId;
+  let p = ANON_KEYS.get(k);
+  if (!p) {
+    p = (async () => {
+      if (!who) { await loadIdentity(); who = ID; }
+      const jwk = await crypto.subtle.exportKey("jwk", who.priv);
+      const seed = await hkdfRaw(unb64u(jwk.d), "hive-anon-vote|" + serverId + "|" + pollId);
+      const d = ecMod(BigInt("0x" + hex(seed)), P256.n - 1n) + 1n, [x, y] = ecMulG(d);
+      const priv = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", d: b64u(big32(d)), x: b64u(big32(x)), y: b64u(big32(y)), ext: false }, ECDSA, false, ["sign"]);
+      const raw = new Uint8Array(65);
+      raw[0] = 4; raw.set(big32(x), 1); raw.set(big32(y), 33);
+      return { uid: await uidOf(raw), pk: b64u(raw), priv };
+    })();
+    if (ANON_KEYS.size > 500) ANON_KEYS.clear();
+    ANON_KEYS.set(k, p);
+    p.then((v) => { p.v = v; }, () => ANON_KEYS.delete(k)); // renderPoll reads p.v without waiting
+  }
+  return p;
+}
+// <<< anonymous poll keys
 function noteClock(row, t0) {
   const at = row && Date.parse(row.created_at);
   if (!at) return;
@@ -3293,6 +3347,9 @@ async function gateEvent(s, row, p, chId = null) {
   const ver = await verifyRow(s, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
   const a = authAt(s, Number(row.id)), kind = p.k || "msg";
+  // a vote in an anonymous poll (an: 1) is signed by a one-off key that is nobody's identity (anonVoteKey): there
+  // is no one to check roles, bans, timeouts or bot settings against, so it only has to be signed (polls)
+  if (kind === "vote" && p.an === 1) return ver.ok ? { ok: true, sec: !!a.secured, anon: true, ev: false, mm: false, lm: false } : null;
   const dmLong = !!s.dm && ver.ok; // DMs and group DMs: long messages for everyone in them (signed)
   if (s.dm && !ver.ok) return null; // DMs and groups: an unsigned row never counts (it could claim to be anyone)
   if (!a.secured) return { ok: ver.ok, sec: false, ev: true, mm: false, lm: dmLong };
@@ -8135,7 +8192,7 @@ async function handleRowInner(s, row, live) {
     return;
   }
 
-  if (kind === "vote") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onVote(box, row, p) && viewing && !box.batch) scheduleRender(); return; } // poll votes
+  if (kind === "vote") { if (gate.ok && !gate.anon) fxNote(box, p.s, id, p.n); if (onVote(box, row, p, gate) && viewing && !box.batch) scheduleRender(); return; } // poll votes
 
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, null); return; } // view-once: signed only
 
@@ -10632,7 +10689,7 @@ async function exportChannelFlow(s, chId) {
           id: m.id, at: m.at, from: m.n, uid: m.v ? m.s : null, text: m.t || "", edited: !!m.edited, ...(m.re ? { replyTo: m.re } : {}),
           ...(m.files && m.files.length ? { files: m.files.map((f) => ({ name: f.name, type: f.type, size: f.size })) } : {}),
           ...(m.fw ? { forwardedFrom: { channel: m.fw.dm ? "a direct message" : "#" + m.fw.ch, from: m.fw.n, at: m.fw.at } } : {}),
-          ...(m.poll ? { poll: { question: m.poll.q, answers: m.poll.a } } : {}),
+          ...(m.poll ? { poll: { question: m.poll.q, answers: m.poll.a, ...(m.poll.anon ? { anonymous: true } : {}) } } : {}),
         })) };
         blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
       } else {
@@ -11395,7 +11452,7 @@ async function handleThreadRow(s, t, row, live) {
     return;
   }
 
-  if (kind === "vote") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onVote(box, row, p) && draw) scheduleThreadRender(); return; } // poll votes
+  if (kind === "vote") { if (gate.ok && !gate.anon) fxNote(box, p.s, id, p.n); if (onVote(box, row, p, gate) && draw) scheduleThreadRender(); return; } // poll votes
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, t); return; } // view-once: signed only
 
   if (kind === "edit" || kind === "del" || kind === "react") {
@@ -16751,18 +16808,23 @@ async function forwardFlow(s, m) {
   } catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not forwarded")); }
 }
 
-// ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null}}
+// ---- 5. polls: {k:"msg", t:"📊 <question>", poll:{q, a:[2-10 answers], multi, end: ms|null, anon?: true}}
 // Votes: {k:"vote", ref: poll message id, answers:[answer indexes]} in the same room; per sender the
 // latest vote (highest row id) from before the end counts; [] takes the vote back.
+// Anonymous polls (anon: true): votes are {k:"vote", ref, answers, an: 1} without a name, signed with a one-off
+// key for that poll (anonVoteKey), so neither the app nor the stored rows say who voted. They pass the gate on
+// their signature alone (gateEvent), so one vote per person rests on honest apps deriving one key per person.
+// An anonymous poll counts only an: 1 votes, a normal one only the others. Older apps read anon as a normal
+// poll: they count the anonymous votes (as "someone") and their own named votes, which newer apps ignore.
 const POLL_MAX = 10, POLL_GRACE = 5000; // a vote clicked just before the end may get its row a moment later
 function cleanPoll(p) {
   if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
   const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));
   if (a.length < 2 || a.some((x) => !x)) return null;
-  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null };
+  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null, ...(p.anon === true ? { anon: true } : {}) };
 }
 // handleRow / handleThreadRow hook for {k:"vote"}: true when it changed something
-function onVote(box, row, p) {
+function onVote(box, row, p, gate = null) {
   const ref = String(p.ref || ""), sender = String(p.s || "");
   if (!/^\d{1,18}$/.test(ref) || !sender) return false;
   const answers = Array.isArray(p.answers) ? [...new Set(p.answers.filter((x) => Number.isInteger(x) && x >= 0 && x < POLL_MAX))] : [];
@@ -16771,26 +16833,28 @@ function onVote(box, row, p) {
   if (!per) { if (box.votes.size > 5000) return false; per = new Map(); box.votes.set(ref, per); }
   const list = per.get(sender) || [];
   if (list.length >= 50) list.shift();
-  list.push({ a: answers, rid: Number(row.id), at: row.created_at, n: clean(p.n, 30) || "someone" });
+  const an = !!(gate && gate.anon); // an anonymous poll's vote: no name kept
+  list.push({ a: answers, rid: Number(row.id), at: row.created_at, n: an ? "" : clean(p.n, 30) || "someone", an });
   list.sort((x, y) => x.rid - y.rid);
   per.set(sender, list);
   return true;
 }
 const pollEnded = (poll) => !!poll.end && Date.now() >= poll.end;
-function pollTally(s, box, m, poll) {
+// me: whose vote is "mine" (an anonymous poll: my key for it, see renderPoll); voters stays empty in an anonymous poll
+function pollTally(s, box, m, poll, me = s.me) {
   const counts = poll.a.map(() => 0), voters = poll.a.map(() => []);
   let total = 0, mine = [];
-  const per = box.votes && box.votes.get(m.id);
+  const per = box.votes && box.votes.get(m.id), anon = !!poll.anon;
   if (per) for (const [sender, list] of per) {
     let v = null;
-    for (let i = list.length - 1; i >= 0 && !v; i--) if (!poll.end || new Date(list[i].at).getTime() <= poll.end + POLL_GRACE) v = list[i];
+    for (let i = list.length - 1; i >= 0 && !v; i--) if (!!list[i].an === anon && (!poll.end || new Date(list[i].at).getTime() <= poll.end + POLL_GRACE)) v = list[i];
     if (!v) continue;
     let a = v.a.filter((i) => i < poll.a.length);
     if (!poll.multi) a = a.slice(0, 1);
     if (!a.length) continue;
     total++;
-    for (const i of a) { counts[i]++; voters[i].push(v.n); }
-    if (sender === s.me) mine = a;
+    for (const i of a) { counts[i]++; if (!anon) voters[i].push(v.n); }
+    if (me && sender === me) mine = a;
   }
   return { counts, voters, total, mine };
 }
@@ -16803,11 +16867,19 @@ function fmtUntil(ms) {
 const pollTimers = new Map();
 function renderPoll(s, box, m, poll, body, text, log) {
   const ended = pollEnded(poll);
-  const { counts, voters, total, mine } = pollTally(s, box, m, poll);
-  const card = mfEl("div", { className: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") });
+  // anonymous: my vote is the one signed with my key for this poll; until that key is worked out (a few ms, once)
+  // nothing shows as mine, then it draws again
+  let me = s.me;
+  if (poll.anon) {
+    const ak = m.local ? null : anonVoteKey(s.id, m.id);
+    me = ak && ak.v ? ak.v.uid : null;
+    if (ak && !ak.v) ak.then(() => (m.th ? scheduleThreadRender() : scheduleRender()), () => {});
+  }
+  const { counts, voters, total, mine } = pollTally(s, box, m, poll, me);
+  const card = mfEl("div", { className: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") + (poll.anon ? " anon" : "") });
   const q = mfEl("div", { className: "poll-q" });
   fillInline(q, poll.q);
-  card.append(mfEl("div", { className: "poll-tag" }, icon("poll"), " Poll"), q,
+  card.append(poll.anon ? mfEl("div", { className: "poll-tag", title: POLL_ANON_INFO }, icon("lock"), " Anonymous poll") : mfEl("div", { className: "poll-tag" }, icon("poll"), " Poll"), q,
     mfEl("div", { className: "poll-sub", textContent: ended ? "Final results" : poll.multi ? "Select one or more answers" : "Select one answer" }));
   poll.a.forEach((ans, i) => {
     const pct = total ? Math.round((counts[i] * 100) / total) : 0;
@@ -16818,7 +16890,7 @@ function renderPoll(s, box, m, poll, body, text, log) {
     const lab = mfEl("span", { className: "poll-label" });
     fillInline(lab, ans);
     b.append(bar, mfEl("span", { className: "poll-check", textContent: chosen ? "✓" : "" }), lab, mfEl("span", { className: "poll-num", textContent: `${counts[i]} · ${pct}%` }));
-    b.title = voters[i].length ? voters[i].join(", ") : "No votes yet";
+    b.title = poll.anon ? `${counts[i]} vote${counts[i] === 1 ? "" : "s"} (anonymous: no names)` : voters[i].length ? voters[i].join(", ") : "No votes yet";
     b.onclick = (e) => {
       e.stopPropagation();
       if (m.local) return toast("The poll is still being sent"); // the local copy turns into the real one in place, same object
@@ -16834,6 +16906,7 @@ function renderPoll(s, box, m, poll, body, text, log) {
     foot.append(" · ", undo);
   }
   card.append(foot);
+  if (poll.anon) card.append(mfEl("div", { className: "poll-anon", textContent: POLL_ANON_LINE, title: POLL_ANON_INFO }));
   if (text && text.parentNode) { for (const tag of text.querySelectorAll(":scope > .edited")) foot.append(tag); text.replaceWith(card); }
   else body.append(card);
   // redraw when it ends (timers past ~24 days would overflow)
@@ -16842,8 +16915,28 @@ function renderPoll(s, box, m, poll, body, text, log) {
   }
 }
 async function castVote(s, m, answers) {
-  try { await sendFor(s, m, { k: "vote", ref: m.id, answers }); }
+  try { await (m.poll && m.poll.anon ? sendAnonVote(s, m, answers) : sendFor(s, m, { k: "vote", ref: m.id, answers })); }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); }
+}
+// what an anonymous poll hides and what it doesn't: on the card, its badge's hover and in the poll dialog
+const POLL_ANON_LINE = "Names aren't shown or stored with the votes. Not hidden: when a vote comes in. One vote per person is up to each app.";
+const POLL_ANON_INFO = "Each vote is signed with a one-off key made for this poll from your own key, so neither Hive nor the stored data shows who voted, "
+  + "and your votes in different polls can't be linked. Still visible: the time each vote arrives (if only one person is online, that gives it away). "
+  + "Roles, bans and timeouts can't be checked for an anonymous vote, and someone running a modified app could vote more than once. "
+  + "Older versions of Hive show it as a normal poll; votes made there are not anonymous and don't count here.";
+// a vote in an anonymous poll: like sendFor, but signed with my key for this poll and without my name or id
+async function sendAnonVote(s, m, answers) {
+  const t = m.th ? s.thr && s.thr.byId.get(m.th) : null;
+  if (m.th && !t) throw new Error("no thread");
+  const chId = t ? t.chId : s.current, c = s.channels.get(chId);
+  if (!c) throw new Error("no channel");
+  const room = t ? t.room : c.room;
+  await ckBeforeSend(s, chId); // private channel: a new key first when one is due
+  const key = await anonVoteKey(s.id, m.id);
+  const body = { k: "vote", ref: m.id, answers, an: 1 }; // signEvent adds s = the poll key's id, never mine
+  outExp(s, chId, t, body);
+  const row = await sendSealed(s, room, await signEvent(s, room, body, key), c.plain ? "plain" : { c: chId });
+  await enqueue(s, () => handleRow(s, row, false));
 }
 function openPollDialog(k, question) {
   const thread = k === "thread";
@@ -16877,6 +16970,7 @@ function openPollDialog(k, question) {
   for (const [v, label] of [[0, "Never ends"], [1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "24 hours"], [72, "3 days"], [168, "1 week"]]) dur.append(mfEl("option", { value: String(v), textContent: label }));
   dur.value = "24";
   const multi = mfEl("input", { type: "checkbox" });
+  const anon = mfEl("input", { type: "checkbox", className: "poll-anon-box" }); // off by default; not in a 1:1 DM (the other one would know)
   const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
   cancel.onclick = close;
   form.append(
@@ -16885,6 +16979,8 @@ function openPollDialog(k, question) {
     mfEl("div", { className: "acc-field" }, mfEl("span", { textContent: "Answers (2 to 10)" }), answers, addBtn),
     mfEl("label", { className: "acc-field poll-dur" }, mfEl("span", { textContent: "Ends after" }), dur),
     mfEl("label", { className: "check" }, multi, mfEl("span", { textContent: "Allow more than one answer" })),
+    s.dm && s.dm.kind === "dm" ? null : mfEl("label", { className: "check", title: POLL_ANON_INFO }, anon, mfEl("span", {}, mfEl("b", { textContent: "Anonymous poll" }), mfEl("br"),
+      mfEl("small", { className: "muted", textContent: POLL_ANON_LINE + " Can't be changed after posting." }))),
     err,
     mfEl("div", { className: "row end" }, cancel, mfEl("button", { className: "primary", type: "submit", textContent: "Post poll" })),
   );
@@ -16898,7 +16994,7 @@ function openPollDialog(k, question) {
     if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) return say("Two answers are the same.");
     if (!(await ensureName())) return;
     const hours = Number(dur.value);
-    const poll = { q, a, multi: multi.checked, end: hours ? Date.now() + hours * 3600e3 : null };
+    const poll = { q, a, multi: multi.checked, end: hours ? Date.now() + hours * 3600e3 : null, ...(anon.checked ? { anon: true } : {}) };
     close();
     const t2 = thread ? curThread() : null;
     if (thread ? t2 !== t : (cur() !== s || !s.current)) return toast("The channel changed, poll not sent");
