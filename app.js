@@ -15694,7 +15694,10 @@ function wireComposerDrawer() {
 // and touch share it (touch: hold first, so a swipe still scrolls). o: {zones() → [{side, el, items, end}] (the first
 // zone under the pointer wins; end: the slot id that "at the end" means before, null: the very end), drop(id, side,
 // before), menu(el) (a touch hold let go without moving), start(d), end(d, target)}. Esc cancels.
+// Touch: the finger may move CB_SLOP px while the 350 ms hold runs; more is a swipe (the hold is dropped and the page
+// scrolls: the Settings tiles are touch-action: pan-y). Once the hold fires, touchmove is cancelled so the page stays.
 const CBD = { arm: null, drag: null, dropAt: 0 };
+const CB_SLOP = 8;
 function cbDragWire(el, o) {
   const had = !!el._cbd;
   el._cbd = o;
@@ -15709,7 +15712,7 @@ function cbDragWire(el, o) {
       d.x = ev.clientX; d.y = ev.clientY;
       if (!d.on) {
         const far = Math.hypot(d.x - d.x0, d.y - d.y0);
-        if (d.touch) { if (far > 10) cbDisarm(); return; } // a swipe, not a hold
+        if (d.touch) { if (far > CB_SLOP) cbDisarm(); return; } // a swipe, not a hold: let the page scroll
         if (far < 6) return;
         cbDragStart(d);
       }
@@ -15794,7 +15797,7 @@ function cbDragEnd(d, drop) {
   if (d.zone) d.zone.classList.remove("cb-drop-on");
   d.el.classList.remove("cb-dragging");
   document.documentElement.classList.remove("cb-drag-on");
-  const held = drop && d.touch && Math.hypot(d.x - d.x0, d.y - d.y0) < 10; // held and let go: the menu
+  const held = drop && d.touch && Math.hypot(d.x - d.x0, d.y - d.y0) <= CB_SLOP; // held and let go: the menu
   const t = drop && !held ? d.t : null;
   if (d.o.end) d.o.end(d, t);
   if (held) d.o.menu(d.el);
