@@ -37,10 +37,13 @@ hive-plugins repo.
   plugin hosted with Hive as a card, with what it may do, what's new and whether it's on; turning one on from there goes through the same
   review. See "The plugin gallery".
 - **Turning one on** shows what it is, where it comes from, its code fingerprint (SHA-256 over the
-  checked manifest and the exact code) and one tick box per permission, each explained in plain words.
-  Permissions that can read a lot or act as you are marked "careful", and for plugins from outside Hive
-  they start unticked.
-- **Permissions…** changes the ticks at any time. The plugin restarts with the new set.
+  checked manifest and the exact code) and each permission explained in plain words, with the plugin's reason:
+  the **required** ones (accept them or Cancel) and the **optional** ones, each with its state (Allowed, Only while its
+  window is open, Ask every time, Denied). Permissions that can read a lot or act as you are marked "careful". See
+  "Required and optional permissions".
+- **Permissions** (on its card) and **Settings → Plugins → Permission manager** change them at any time; a plugin asks
+  for an optional one with Hive's own question when it needs it. A small dot in the channel header shows which plugin
+  is using a sensitive permission right now, with **Stop**.
 - **Sending**: a plugin with "Send messages as you" asks every time, in the window the request came from
   (the floating window, the panel, or a dialog on the page). The text is shown as plain text, and **Send**
   can't be pressed for the first 0.7 s, so a plugin can't time one of your clicks onto it. "Ask me before
@@ -243,8 +246,8 @@ Opens from the 🧩 button in the channel header → "PiP companion: floating wi
 - The reply box posts in that channel, as you, after Hive's confirmation (in the floating window itself).
   It hides when you can't post there (permissions, timeout, announcement channel) or when sending isn't
   allowed for the plugin.
-- Permissions: `messages:read:current`, `messages:send`, `ui:pip`. Untick "Send messages as you" for a
-  read-only companion.
+- Permissions: `messages:read:current`, `ui:pip` (required) and `messages:send` (optional since 1.1.0): set "Send
+  messages as you" to Denied for a read-only companion (the reply box goes at once).
 - Never shown: view-once messages, blocked people's messages, messages that disappeared, age-restricted
   channels you haven't clicked through, channels you can't see.
 
@@ -266,9 +269,136 @@ Opens from the 🧩 button in the channel header → "PiP companion: floating wi
 | `ui:banner` | One small bar above the open channel's messages (`ui.banner.*`, the `banner` event) and entries in the channel menu (`ui.addAction` where `"channel"`) | none |
 | `ai:generate` | Your own AI provider through Hive (`ai.*`, the `ai.chunk` and `ai` events): Hive keeps the key and makes the request; see "AI for plugins". Never for server plugins | careful |
 
-What no plugin ever gets, whatever it is allowed: server secrets and invite links, server keys, write or
-manage tokens, the identity's private keys, the account's session token or vault key, database ids of
-servers and rooms, raw rows, other plugins' data, Hive's page (DOM), storage or cookies, the network.
+What no plugin ever gets, whatever it is allowed: see "Never available to plugins" below.
+
+### Required and optional permissions (since 16 Nov 2026)
+
+Plugin permissions work like app permissions on an Android phone: some a plugin can't work without, others it asks for
+when it needs them, and you can change them at any time.
+
+- **Required** (`permissions` in the manifest, as always): what the plugin can't work without. You accept them when you
+  turn it on (to say no, Cancel), and they stay on while the plugin is on. In the permission manager a required one is a
+  switch that is on; turning it off asks "*name* can't work without it. Turn off the plugin instead?". A manifest from
+  before (no `optionalPermissions`) has only required permissions, so old plugins behave exactly as before.
+- **Optional** (`optionalPermissions`, new): the plugin works without them and must cope with "no". Each one is yours
+  to set: **Allowed**, **Only while its window is open**, **Ask every time** or **Denied**.
+- **Reasons** (`reasons`, new, optional): one line per permission saying why the plugin wants it ("Reads the open channel
+  to summarize it"). Shown as plain text in the review, the gallery, the permission manager and Hive's question. They are
+  the plugin's own words (untrusted), and covered by its fingerprint.
+
+| State | What the plugin gets | Like Android's |
+|---|---|---|
+| Allowed | the permission, whenever it is running | Allow / Allow all the time |
+| Only while its window is open | the permission only while its panel or floating window is open; the moment the last one closes, calls are refused again (all its frames, background too). Only for what it reads or does as you (read the channel, read everything, see who's online, send, use your AI key) | Allow only while using the app |
+| Ask every time | nothing, until it asks with `permissions.request` and you say yes in Hive's question: **Allow** (it becomes Allowed), **Only this time** (until the plugin stops: a reload, turning it off, Sync) or **Deny** | Ask every time / Only this time |
+| Denied | nothing, and no questions | Don't allow |
+| Required | on while the plugin is on; off = the plugin off | (an app's install-time permissions) |
+
+Defaults when you turn a plugin on: optional permissions that read or act as you (and careful ones) start at **Ask
+every time**, the harmless ones (menu entries, a panel...) at **Allowed**; for plugins from outside Hive everything
+that isn't harmless starts at Ask every time. The review shows each one with its state, so you can change it there.
+
+### Hive's question (runtime requests)
+
+```js
+// in a click handler of the plugin's own panel (or right after one of its menu entries, bar or command)
+const st = await hive.permissions.query("messages:read:current"); // "granted" | "prompt" | "denied"
+if (st === "prompt") {
+  const ok = await hive.permissions.request("messages:read:current", { reason: "To summarize what you missed" });
+  if (ok !== "granted") return showWhyNot(); // "denied": work without it
+}
+const msgs = await hive.messages.list({ unread: true });
+```
+
+- `permissions.query(name)` → `"granted"`, `"prompt"` (it may ask) or `"denied"` (Denied, not declared, not allowed by
+  the server, or Only while its window is open and none is).
+- `permissions.request(name, {reason?})` → `"granted"` or `"denied"`. Hive draws the question itself, in the plugin's
+  window when the request came from there, else as a dialog: "Allow *AI helper* to read the messages in #general?", the
+  risk, the manifest's reason, the plugin's `reason` (≤ 200 characters, as text), what the permission means, and
+  **Deny / Only this time / Allow**. The buttons wait 0.7 s (like the send question), so a plugin can't time your click.
+- **No spam:** only right after a click of yours in the plugin's own things: its panel or window (the click must be in
+  that frame), or within 30 s of picking its menu entry, its pinned button or its bar's button (`needs_click` otherwise).
+  One question at a time on the whole page (`busy`), at most one every 5 s and 10 an hour per plugin (`rate_limited`).
+- **Deny counts:** after the first Deny the question also offers **Don't ask again**; the second Deny (or Deny with
+  Don't ask again) makes it **Denied**, and later requests answer `"denied"` without asking until you change it in
+  Settings. Closing the question (Escape) answers `"denied"` and counts nothing.
+- **A call that needs an optional permission it doesn't hold** fails with the error code **`permission`** (new) and
+  `e.permission` (which one) and `e.state` (`"prompt"`: it may ask; `"denied"`: it may not), so the plugin can ask or
+  explain. Calls that need a required permission it doesn't hold, or one it never declared, still fail with `denied`, as
+  before.
+- **Live changes:** when what it holds changes while it runs (an answer, Only while open starting or ending, a change in
+  Settings), each of its frames gets the event **`permissions`** `{granted: [...]}`, and `hive.permissions` /
+  `hive.has()` follow. Taking away one of its `ui:` permissions (menu entries, commands, the bar) in Settings restarts
+  it, as before.
+
+### The permission manager
+
+**Settings → Plugins → Permission manager** (also **Permissions** on each plugin's card in Settings → Plugins, on each
+server plugin's card in "Plugins in this server", and in the privacy dot's menu):
+
+- **By plugin**: every plugin you installed and every server plugin of your servers; each permission with its icon, its
+  name in plain words, its risk (harmless / sees some / careful), the plugin's reason, **Required** / **Optional** /
+  **Required here**, your setting, "Used 3m ago", and how many times you denied it.
+- **By permission** (Android's "Permission manager"): e.g. "Read the channel you have open" → each plugin that asks for
+  it, with its state and the same control.
+- **Recent use**: per plugin, its last 50 uses of sensitive permissions (reading messages, seeing who's online, sending
+  as you, your AI key, a floating window): which permission, when, and where (`#channel · Server`, or just "a direct
+  message"); never any message content. On this device only (`hive-plugin-use`), at most one entry per permission every
+  15 s, Clear per plugin, wiped with the plugin, when you leave a server (its server plugins' entries) and on a reset.
+- **Never available**: what no plugin can get (below).
+
+**The privacy dot**: while a plugin is reading messages, seeing who's online, sending, using your AI key (also while a
+request runs) or has a floating window open (in the last 15 s), a small chip with a dot and its name shows in the
+channel header, next to the 🧩 button (like a phone's camera / microphone dot). Click it: which plugin is doing what,
+with **Stop** (it stops for this session; "Start again" on its card) and the permission manager.
+
+### Server plugins
+
+- **The admins' grant is the ceiling.** Server settings → Plugins lists required and optional permissions; what the
+  admins don't tick, no member's Hive gives it (shown to members as "Not allowed by the server"; a request answers
+  `"denied"` without a question).
+- **"Required for this server"**: an admin can make an optional permission the plugin declares (and the server allows)
+  required there. The signed `server-plugin` event carries it as `req: [...]` (a subset of `perms`; anything else in it
+  is dropped, never the event). An older Hive ignores `req`.
+- **Members** can't turn off required ones (the plugin's, or required here) other than by turning the whole plugin off
+  for themselves (as before). Optional ones are theirs (Allowed by default: the admins chose them). **Careful** ones
+  (read everything, send as you) always need each member's own OK, required or not, as before: Ask every time until they
+  allow it (in the manager, the member card's tick, or Hive's question).
+- A server plugin's question says "(server plugin)"; the answers are stored in my choices for that server
+  (`hive-plugin-srv`), wiped when I leave it.
+
+### Never available to plugins
+
+Not permissions, so never a switch: no plugin can get them, whatever you, an admin or the plugin ask.
+
+- Your keys and secrets: the identity's private keys, server keys and secrets, invite links, write and manage tokens.
+- Your account: the session token, the vault key, password and recovery code.
+- Raw data: database rows, server and room ids (plugins get salted ids), other plugins' data, Hive's page (DOM), its
+  storage and cookies.
+- The network: a plugin frame can't download or upload anything (AI requests go through Hive, the key stays in Hive).
+- For server plugins: other servers, DMs, Home, the account; and your AI key (`ai:generate` is never given to one).
+
+### Older Hives and new manifests
+
+A Hive from before 16 Nov 2026 reads only `permissions`. It ignores `optionalPermissions` and `reasons` (`plManifest`
+keeps only the fields it knows, and the plugin list's `permissions` holds only the required ones), so it **never grants
+an optional permission, silently or otherwise**: the plugin just runs without it, there is no `permissions.request`
+(`unknown_method`), and a call needing it fails with `denied`. Plugins must cope with that (the ones hosted with Hive do:
+the AI helper's Catch up then says where to allow it, PiP companion is read-only, Dice has no Count words). Fingerprints
+of manifests without optional permissions or reasons are unchanged; one with them hashes differently in an older Hive
+(it doesn't see those fields), which there shows as an update to the same version and installs itself.
+
+### What changed for the plugins hosted with Hive (hive-plugins)
+
+| Plugin | Version | Optional now | Without it |
+|---|---|---|---|
+| AI helper | 1.1.0 | `messages:read:current` | the prompt-only draft works; Catch up and "Include the last N messages" ask first |
+| Dice and word count | 1.2.0 | `ui:message` | the dice work; no Count words (the entry comes back when allowed) |
+| PiP companion | 1.1.0 | `messages:send` | a read-only window |
+
+Existing installs keep what they had: what was granted is Allowed (so an AI helper that could read keeps reading), and a
+required permission that was unticked before (an old PiP companion without send, say) stays off.
+
 
 Ids a plugin sees (channels, authors) are salted per plugin: stable for that plugin, useless anywhere
 else, and never a database id. Message ids are the row ids (already visible to anyone with the public key).
@@ -285,14 +415,20 @@ A plugin is a manifest and one script.
   "api": 1,
   "description": "Counts the messages arriving in the channel you have open.",
   "author": "You",
-  "permissions": ["messages:read:current", "ui:panel", "storage"],
+  "permissions": ["ui:panel", "storage"],
+  "optionalPermissions": ["messages:read:current"],
+  "reasons": { "messages:read:current": "Counts the messages arriving in the channel you have open" },
   "entry": "plugin.js"
 }
 ```
 
 - `id`: 2-40 characters, `a-z 0-9 -`. The built-in ids can't be used.
 - `version`: `1.2.3`. `api`: the plugin API version it was written for (this Hive: `1`).
-- `permissions`: the ones it asks for. Unknown ones (from a newer Hive) are listed and ignored.
+- `permissions`: the ones it can't work without (required). Unknown ones (from a newer Hive) are listed and ignored.
+- `optionalPermissions` (since 16 Nov 2026): the ones it works without and asks for at run time
+  (`hive.permissions.request`). A Hive from before ignores them (never grants them). See "Required and optional permissions".
+- `reasons` (optional): `{"messages:read:current": "Reads the open channel to count its messages"}`, at most 200 characters
+  each, only for permissions it declares; shown as text.
 - `entry`: a relative path to the script, next to the manifest (no `..`, same site).
 
 The script (a shorter `examples/hello/plugin.js` in the hive-plugins repo):
@@ -337,7 +473,7 @@ plugin's own frame is the plugin's problem, but it's good manners.
 | `hive.api` | `1` |
 | `hive.surface` | `"background"`, `"panel"` or `"pip"` |
 | `hive.plugin` | `{id, name, version, scope}` (`scope`: `"user"` or `"server"`) |
-| `hive.permissions`, `hive.has(p)` | what the person allowed (may be less than asked) |
+| `hive.permissions`, `hive.has(p)` | what it holds right now (may be less than asked; follows the `permissions` event). Since 16 Nov 2026 also `hive.permissions.query(p)` and `hive.permissions.request(p, {reason})` (see "Hive's question") |
 | `hive.theme` | Hive's colours; also CSS variables `--hive-bg`, `--hive-panel`, `--hive-text`, `--hive-muted`, `--hive-line`, `--hive-accent`, `--hive-on-accent`, `--hive-hover`, `--hive-ok`, `--hive-bad`, `--hive-link`, `--hive-code` |
 | `hive.on(event, fn)`, `hive.off(event, fn)` | events, below |
 | `hive.call(method, args)` | any method by name; the helpers below wrap it |
@@ -347,7 +483,8 @@ not granted), `unknown_method`, `bad_args`, `bad_message`, `too_big` (over 64 KB
 `wrong_surface`, `needs_click`, `no_channel`, `cant_send`, `slowmode`, `too_long`, `empty`, `busy`, `cancelled`,
 `no_name`, `too_many`, `quota`, `failed`, `taken` (a command name Hive or another plugin has), `expired` (a command
 answer without a valid, unused token from the last 15 s), and since 16 Nov 2026 `not_found`, `no_key`, `ai_off`, `moved`
-(the person switched conversations), `ai_failed`. Where Hive has a plain sentence for it (the AI's errors, why the AI
+(the person switched conversations), `ai_failed`, and `permission` (an optional permission it doesn't hold now; the Error
+also has `permission` (which one) and `state` (`"prompt"` or `"denied"`), see "Hive's question"). Where Hive has a plain sentence for it (the AI's errors, why the AI
 is off here) the Error's `message` is that sentence; otherwise it is the code, as before.
 
 | Helper (method) | Permission | Returns |
@@ -375,6 +512,8 @@ is off here) the Error's `message` is that sentence; otherwise it is the code, a
 | `hive.ai.generate({system?, prompt \| messages, maxTokens?, job?, onText?})` (`ai.generate`; see "AI for plugins") | ai:generate | `{text, provider, model}` |
 | `hive.ai.stop(job?)` (`ai.stop`) / `hive.ai.settings()` (`ai.settings`: Settings → AI keys, only right after a click) | ai:generate | `true` / `false` |
 | `hive.storage.get/set/remove(key[, value])`, `hive.storage.keys()` (`storage.*`, keys `[A-Za-z0-9_.:-]{1,64}`, JSON values, 256 KB in all) | storage | value / `true` / keys |
+| `hive.permissions.query(name)` (`permissions.query`) | | `"granted"` / `"prompt"` / `"denied"` |
+| `hive.permissions.request(name, {reason?})` (`permissions.request`, only right after a click in its own things, one at a time, one every 5 s, 10 an hour) | | `"granted"` / `"denied"`; `needs_click`, `busy`, `rate_limited` |
 | `hive.log(...)` (`log`) | | prints `[plugin <id>]` in Hive's console |
 
 `Channel`: `{id, name, title, server, kind: "channel" | "dm" | "group", canSend, plain}` (`title` is `#name`
@@ -395,6 +534,7 @@ or the DM's name; `plain`: a not-encrypted Claude channel).
 | `banner` | ui:banner | `{action: "button" \| "close"}`: the person clicked its bar's button or ✕ (background only) |
 | `ai.chunk` | ai:generate | `{job, text}`: the answer so far (to the frame that asked; at most every 80 ms, the last one is the whole text) |
 | `ai` | ai:generate | `ai.status()`'s result: the key or model changed in Settings → AI keys |
+| `permissions` | | `{granted: [...]}`: what it holds changed while it runs (an answer to Hive's question, its window opened or closed for "only while open", a change in Settings) |
 
 ### Commands (`ui:command`, API 1, added 9 Nov 2026)
 
@@ -501,7 +641,9 @@ way for as long as it can. A plugin can feature-test with `hive.call("x").catch(
    The dispatcher already does the size, shape, permission and rate checks; throw `plErr("code")` to fail.
 2. An event: call `plEmit(name, (r) => payload-or-undefined)` from a one-line hook in the app; return
    `undefined` for plugins that may not have it.
-3. A permission: an entry in `PLUGIN_PERMS` with a plain-language label and description, and a risk.
+3. A permission: an entry in `PLUGIN_PERMS` with a plain-language label and description, and a risk, and one in
+   `PL_PERM_UI` (icon, the question's wording, `inUse`: may be "only while its window is open", `sens`: counts for recent
+   use and the privacy dot). A method that holds a sensitive permission without using it (a status call) sets `use: false`.
 4. A helper in the runtime (`plugins/sandbox.html`), then `node plugins/tests/check-sandbox.mjs --fix`
    (the runtime is allowed by its hash in three places).
 5. A row in the tables above, and an attack in `plugins/tests/evil.js` if it opens anything new.
@@ -539,7 +681,8 @@ plugin with no permissions can do nothing but draw in its own frame.
 - **Least data.** Plugins get display names, text and times; salted ids; never secrets, keys, tokens,
   raw rows or database ids. View-once, blocked, disappeared, folded bot, not-yet-due scheduled and hidden messages are
   filtered out; for a plugin that may use the AI key also disappearing and not-yet-posted ones.
-- **The person decides.** Permissions are granted per plugin and can be revoked. Sending asks each time by
+- **The person decides.** Permissions are granted per plugin and can be revoked; optional ones can be Allowed, Only
+  while its window is open, Ask every time or Denied, and a plugin asks for them only through Hive's own question. Sending asks each time by
   default. Windows only open after a click. Plugins from outside Hive need developer mode, show their
   source and fingerprint, are pinned (stored as downloaded) and only change after a new review.
 
@@ -621,3 +764,22 @@ plugin with no permissions can do nothing but draw in its own frame.
   isn't shown; the real gallery (checked icons, what's new, careful marker, search, filters); Turn on for me and Turn
   on for this server open their review first and Cancel changes nothing. 9 Nov 2026, branch `plgallery`: 330 passed,
   0 failed in all (alice's tab, two protected servers).
+- Permissions (`runPerms`, probe `plugins/tests/perm.js`, driven by posting onto its frames' ports; needs a channel open
+  and, for the server part, a server where I have Manage plugins; `await (await import("./plugins/tests/run.js")).runPerms()`
+  runs it alone): optional permissions and reasons in the manifest (unknown ones listed, reasons as text, a name in both
+  lists counts as required); fingerprints of manifests without them unchanged; the real plugin list keeps AI helper's
+  read permission out of `permissions` (what an older Hive reads); a list entry whose optional permissions differ from
+  the manifest's is refused; a denied optional permission refuses calls with `permission` + which + `denied`, an "ask"
+  one with `prompt`, required ones work, undeclared ones stay `denied`; `permissions.query` answers; no question without a
+  click (`needs_click`); Hive's question names the plugin and what it wants, shows the reasons as text (no element made),
+  buttons wait 0.7 s, one at a time (`busy`), Allow saves it and works without a restart (`permissions` event), one every
+  5 s and 10 an hour (`rate_limited`), Only this time lasts until a restart, Deny twice → Denied (no more questions), Don't
+  ask again, Escape counts nothing; "only while its window is open" works while the panel is open and stops the moment it
+  closes; recent use logged with time and channel and nothing else; the privacy dot names the plugin and Stop stops it;
+  the permission manager (rows, the four states, no "only while open" for menu entries, reasons as text, changes saved, a
+  required switch offers to turn the plugin off, By permission, Recent use, Never available); migration of a record from
+  before; server plugins: "required here" kept and odd entries dropped, required / required here / optional / careful /
+  not given by the server, a member can't deny required ones (not even in their stored choices) but can deny optional
+  ones, the server's grant is the ceiling (no question), a careful one asks, the question says "(server plugin)", Allow
+  saved per server without a restart. 16 Nov 2026, branch `plperms`: the whole suite 462 passed, 0 failed (71 of them
+  `runPerms`), alice's demo tab with two protected servers.

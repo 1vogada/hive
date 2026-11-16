@@ -1134,6 +1134,42 @@ Ivo: "have the built-in plugins be in the store instead" and "make the AI a plug
 - One-time note on devices with a key (`hive-ai-moved`): "The AI helper is now a plugin: Browse plugins to turn it on".
 - **Push order:** hive-plugins first (registry with `ai-helper`), check `/hive-plugins/registry.json` lists it, then Hive.
 
+### 16 Nov, work PC: Android-style plugin permissions (branch `plperms`, from main dfff0b9, not merged, not pushed)
+
+Ivo: "turning permissions on and off for the plugins, like an Android phone with camera, contacts, GPS ... and also
+have some that are mandatory". PLUGINS.md "Required and optional permissions" (model, states, Android table, Hive's
+question, manager, privacy dot, server plugins, never available, older Hives); README "Plugins". Code: app.js plugins
+section, new part "permissions, Android-style" (before "updates of the plugins hosted with Hive"), marked "(permissions)".
+
+- **Model:** manifest `permissions` = required, new `optionalPermissions` + `reasons` (API 1, `plManifest`, `plHash`
+  only changes when a manifest has them, registry `optionalPermissions` / `reasons` via `plRegOptional`, `plFetchEntry`
+  compares them). States per optional permission: allow / open (only while its panel or PiP is open) / ask / deny
+  (`PL_STATES`, `PL_PERM_UI`); `plCfg(r)` → `plPermsOf` is the one place that decides (live: `r.once`, `plOpenNow`).
+  User records: `rec.granted` (still = Allowed, what old Hives read), `rec.states`, `rec.denials`; legacy required
+  unticked = "off" (kept).
+- **Runtime:** RPC `permissions.query` / `permissions.request` (`plQuery`, `plRequest`, `plAskPerm`: Hive-drawn question,
+  `plGesture` = its entry/bar within 30 s or a click in that very frame, one at a time, 5 s / 10 per hour, 2 Denys →
+  deny, Don't ask again); error `permission` (+ `perm`, `state`) for optional ones only; event `permissions`
+  `{granted}` (`plPermsChanged`). Runtime (`sandbox.html`): `hive.permissions` live, `.query` / `.request`; check-sandbox
+  `--fix` done (new hashes in sandbox.html, app.js, index.html).
+- **UI:** review (required locked, optional with a state), Permission manager (`plPermManager`: By plugin / By permission
+  / Recent use / Never available), plugin card "Permissions", member card "Permissions" + Start again, privacy dot
+  (`plPrivacyDraw`, `#plPrivacyBtn` before the 🧩 header button, menu with Stop), recent use (`plUse`,
+  `hive-plugin-use`, in RESET_WIPE; methods that only hold a permission have `use: false`).
+- **Server plugins:** `splCfg` (admins' grant = ceiling, `req` "required for this server" in the `server-plugin` event,
+  sanitized in `splApply`, MCP keeps it and lists `required`), careful ones always need the member's OK; Server
+  settings → Plugins has "Required for this server" per optional permission.
+- **hive-plugins** (local commits, not pushed): AI helper 1.1.0 (`messages:read:current` optional; Catch up / context ask
+  for it), Dice 1.2.0 (`ui:message` optional), PiP companion 1.1.0 (`messages:send` optional), reasons, changelog,
+  `build-registry.mjs` checks/copies the new fields, registry rebuilt.
+- Tests: attack suite **462 passed, 0 failed** (71 new `runPerms`, probe `plugins/tests/perm.js`), `mcp/test.mjs
+  --offline` 286, `claude-bot.test.mjs` 213, check-sandbox ok.
+- **Push order:** Hive first (merge `plperms`, deploy), then hive-plugins. An older Hive ignores `optionalPermissions`
+  and never grants them, so the other order is safe too, but tabs still on the old Hive would lose the AI helper's
+  Catch up / PiP's reply box / Dice's Count words until they reload.
+- Not tested: a real click inside a plugin frame starting the question (the browser pane's clicks don't reach sandboxed
+  frames; tested with the entry/bar path), a real Document PiP window, Firefox/Safari, real Supabase.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
