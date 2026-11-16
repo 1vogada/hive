@@ -741,7 +741,7 @@ const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize:
 const BOT_RATE = 6, BOT_RATE_MAX = 60;
 const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
 // the ability each kind of channel event (or MCP action) needs
-const BOT_NEED = { msg: "post", react: "react", vote: "react", edit: "edit", del: "edit", issue: "issues", "issue-archive": "archive",
+const BOT_NEED = { msg: "post", react: "react", vote: "react", check: "post", edit: "edit", del: "edit", issue: "issues", "issue-archive": "archive",
   thread: "threads", "thread-name": "threads", "thread-state": "threads", "thread-tags": "threads",
   read: "read", attachment: "files", disappear: "disappear", everyone: "everyone" };
 const BOT_NO = { post: "may not post messages", react: "may not react", edit: "may not edit or delete its messages", threads: "may not post in threads",
@@ -1643,7 +1643,7 @@ async function gateRow(srv, row, p, chId = null) {
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null;
   const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
-    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
+    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" || kind === "check" ? P.SEND : 0; // check: checklists
   if ((perms & need) !== need) return null;
   // a bot's settings (bot settings): what they don't allow is ignored; its messages are folded in the apps, left out here
   if (botWhy(a, ver.uid, kind, chId, { thread: !!chId && srv.rooms.get(row.room) !== chId, files: kind === "msg" && Array.isArray(p.f) && p.f.length > 0 })) return null;
@@ -1730,6 +1730,63 @@ export function rpView(srv, rp) {
   return rpGroups(g).filter((x) => rp.g === "*" || x.id === rp.g).map((x) => ({ group: x.name, pick_one: x.one,
     roles: x.roles.filter((rid) => rpSafe(g, rid)).map((rid) => ({ name: g.roles.get(rid).name, ...(mine.has(rid) ? { mine: true } : {}) })) })).filter((x) => x.roles.length);
 }
+// Checklists (app.js "checklists"): {k:"msg", t: "☑️ title\n☐ item…" (the plain-text fallback), cl:{t, i: [1-30 items],
+// open}} and, in the same room, {k:"check", ref, i: item key, on} (tick / untick: anyone who may post there, the
+// latest per item wins), {k:"check", ref, add: [1-10 texts]} (the author, Manage messages, or anyone when cl.open)
+// and {k:"check", ref, rm: [item keys]} (the author or Manage messages). Keys: "0".."n-1", then "<add row id>.<j>".
+// The rules below are app.js's ">>> checklist rules" (mcp/test.mjs runs both on the same events and compares).
+const CL_MAX = 30, CL_ITEM = 100, CL_TITLE = 200, CL_ADD = 10;
+const CL_KEY = /^(\d{1,2}|\d{1,18}\.\d{1,2})$/;
+export function cleanChecklist(x) {
+  if (!x || typeof x !== "object" || !Array.isArray(x.i)) return null;
+  const i = x.i.slice(0, CL_MAX).map((y) => clean(y, CL_ITEM));
+  if (!i.length || i.some((y) => !y)) return null;
+  return { t: clean(x.t, CL_TITLE) || "Checklist", i, open: x.open === true };
+}
+export const clText = (cl) => ("☑️ " + cl.t + "\n" + cl.i.map((x) => "☐ " + x).join("\n")).slice(0, 2000);
+export const clNowText = (cl, items) => "☑️ " + cl.t + "\n" + items.map((x) => (x.done ? "✅ " : "☐ ") + x.t).join("\n");
+export function clEvent(p, rid, at, f) {
+  const ref = String(p.ref ?? ""), id = Number(rid);
+  if (!/^\d{1,18}$/.test(ref) || !Number.isFinite(id) || Number(ref) >= id) return null; // only about an earlier row
+  const e = { ref, rid: id, at: String(at || ""), s: String(p.s || ""), n: clean(p.n, 30) || "someone", v: !!f.v, sec: !!f.sec, mm: !!f.mm, lme: f.lme || null };
+  if (!e.s) return null;
+  if (typeof p.i === "string" && CL_KEY.test(p.i) && typeof p.on === "boolean") return { ...e, op: "tick", key: p.i, on: p.on };
+  if (Array.isArray(p.add)) {
+    const add = p.add.slice(0, CL_ADD).filter((y) => typeof y === "string").map((y) => clean(y, CL_ITEM)).filter(Boolean);
+    return add.length ? { ...e, op: "add", add } : null;
+  }
+  if (Array.isArray(p.rm)) {
+    const rm = [...new Set(p.rm.slice(0, CL_MAX * 2).filter((y) => typeof y === "string" && CL_KEY.test(y)))];
+    return rm.length ? { ...e, op: "rm", rm } : null;
+  }
+  return null;
+}
+export function clState(msg, cl, evs) {
+  const items = cl.i.map((t, j) => ({ key: String(j), t, done: false, by: null, add: null }));
+  const byKey = new Map(items.map((x) => [x.key, x])), gone = new Set();
+  let live = items.length;
+  for (const e of [...evs].sort((a, b) => a.rid - b.rid)) {
+    if (e.op === "tick") {
+      const x = byKey.get(e.key);
+      if (x && !gone.has(x.key)) { x.done = e.on; x.by = e.on ? { s: e.s, n: e.n, at: e.at } : null; }
+    } else if (e.op === "add") {
+      if (!cl.open && !mayDelete(msg, e)) continue;
+      e.add.forEach((t, j) => {
+        if (live >= CL_MAX) return;
+        const x = { key: e.rid + "." + j, t, done: false, by: null, add: { s: e.s, n: e.n, at: e.at } };
+        items.push(x); byKey.set(x.key, x); live++;
+      });
+    } else if (e.op === "rm" && mayDelete(msg, e)) {
+      for (const k of e.rm) if (byKey.has(k) && !gone.has(k)) { gone.add(k); live--; }
+    }
+  }
+  return items.filter((x) => !gone.has(x.key));
+}
+// what hive_read shows: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?}]}
+function clView(srv, cl, items) {
+  return { title: cl.t, others_can_add: cl.open, done: items.filter((x) => x.done).length, total: items.length,
+    items: items.map((x) => ({ key: x.key, text: x.t, done: x.done, ...(x.by ? { by: x.by.s === srv.me ? "you" : x.by.n, by_id: x.by.s, at: x.by.at } : {}), ...(x.add ? { added_by: x.add.s === srv.me ? "you" : x.add.n } : {}) })) };
+}
 function toMsg(srv, ch, ev) {
   const p = ev.p, gate = ev.gate || LEGACY_GATE;
   const files = cleanFiles(p.f, ev.pt ?? ch.plain, srv.id);
@@ -1746,6 +1803,8 @@ function toMsg(srv, ch, ev) {
   if (poll) m.poll = poll;
   const rp = cleanRp(p.rp); // a role picker message (app.js "role picker (UI)"): only from someone with Manage roles at that row
   if (rp && gate.ok && gate.sec && (permsIn(authAt(srv, Number(ev.id)), String(p.s || ""), null, Date.parse(ev.at) || Date.now()) & P.MANAGE_ROLES)) m.rp = rp;
+  const cl = cleanChecklist(p.cl); // a checklist: its items as they are now come from its "check" events (buildChannel)
+  if (cl) m.cl = cl;
   m.exp0 = m.exp; // before "seen" shortened it
   govMsg(srv, m, gate);
   return m;
@@ -1869,7 +1928,7 @@ function archiveWhy(srv, ch, m) {
 
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
-  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), iss = { st: new Map(), arch: new Map() }, votes = new Map();
+  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), iss = { st: new Map(), arch: new Map() }, votes = new Map(), checks = new Map();
   const cut = ch.clearTo || 0, cleared = (x) => /^\d{1,18}$/.test(String(x ?? "")) && Number(x) <= cut;
   for (const ev of events) {
     const p = ev.p;
@@ -1906,6 +1965,11 @@ export function buildChannel(srv, ch, events) {
       addVote(votes, ev); // poll votes, counted below
     } else if (ev.kind === "issue" || ev.kind === "issue-archive") {
       issueEvent(srv, ch, ev, iss); // issue mode: kept, judged against its message below
+    } else if (ev.kind === "check") { // checklists: kept per message, judged against it below (clState)
+      const f = {};
+      govFx(f, ev.gate || LEGACY_GATE, p);
+      const e = clEvent(p, ev.id, ev.at, f);
+      if (e) { const l = checks.get(e.ref) || []; if (l.length < 3000) l.push(e); checks.set(e.ref, l); }
     } else if (ev.kind === "pin") {
       const ref = String(p.ref || "");
       if (!ref) continue;
@@ -1933,6 +1997,7 @@ export function buildChannel(srv, ch, events) {
     if (expired(m.exp)) { msgs.splice(i, 1); byId.delete(m.id); }
   }
   for (const m of msgs) if (m.poll) m.pollRes = pollTally(m.poll, votes.get(m.id), srv.me);
+  for (const m of msgs) if (m.cl) m.clItems = clState(m, m.cl, checks.get(m.id) || []); // checklists: the items as they are now
   const on = issueOn(srv, ch); // issue mode: {status, archived} on every message (m.iss also when it is off: hive_issues)
   for (const m of msgs) { m.iss = issueState(m, iss); if (on) m.issue = { status: m.iss.status, archived: m.iss.archived }; }
   return { msgs, byId, pins };
@@ -1976,6 +2041,10 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.rp) { // a role picker message: the groups as they are now, as text too (in the app: a card with a button per role)
     o.role_picker = rpView(srv, m.rp);
     o.text = "[role picker] " + (o.role_picker.length ? o.role_picker.map((x) => `${x.group}${x.pick_one ? " (pick one)" : ""}: ${x.roles.map((r) => r.name + (r.mine ? " (yours)" : "")).join(", ")}`).join("; ") : "no roles to pick any more") + ". Members pick in the app (server menu → Pick your roles…).";
+  }
+  if (m.cl && m.clItems) { // a checklist: the items as they are now (the message's own text only has them as posted, unticked)
+    o.checklist = clView(srv, m.cl, m.clItems);
+    o.text = clNowText(m.cl, m.clItems);
   }
   if (m.pre) o.before_encryption = true; // sent while the channel was open: stored as plain text
   if (m.issue) o.issue = m.issue; // issue mode: {status: "open"|"doing"|"done"|"wontfix"|null (not an issue), archived}
