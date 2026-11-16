@@ -9502,11 +9502,11 @@ function renderMembers() {
   let groups = null;
   if (c) { // two tabs: who can see the open channel (canSee) and everyone else, each grouped as before
     const seen = new Map(), sees = (m) => { if (!seen.has(m.s)) seen.set(m.s, canSee(s, s.current, m.s)); return seen.get(m.s); };
-    const gin = memberGroups(s, sees), gout = memberGroups(s, (m) => !sees(m));
+    const gin = memberGroups(s, sees), gout = memberGroups(s, (m) => !sees(m)), gall = memberGroups(s);
     const count = (gs) => gs.reduce((n, g) => n + g.list.length, 0);
     const tab = memTab();
-    memTabsDraw(c, tab, count(gin), count(gout));
-    groups = tab === "out" ? gout : gin;
+    memTabsDraw(c, tab, count(gin), count(gout), count(gall));
+    groups = tab === "out" ? gout : tab === "all" ? gall : gin;
     if (!groups.length) ul.append(mkEl("li", { class: "mempty", text: tab === "out" ? `Everyone here can see #${c.name}` : `Nobody can see #${c.name}` }));
   } else memTabsDraw(null);
   if (!s) return;
@@ -9520,9 +9520,10 @@ function renderMembers() {
 // --- member list tabs: "In #channel" (members who can see the open channel, canSee: View channel with
 // the channel's overrides, its minimum role, the owner and Administrators always) and "Others" (the rest
 // of the server). Servers only, not DMs / group DMs; a thread follows its channel (s.current). The tab is
-// a device UI pref (hive-memtab: "in" | "out"), the same in every server.
+// a device UI pref (hive-memtab: "in" | "out" | "all"), the same in every server. "All" lists every member.
 let memTabV = null;
-const memTab = () => (memTabV ??= store.get("hive-memtab") === "out" ? "out" : "in");
+const MEM_TABS = ["in", "out", "all"];
+const memTab = () => (memTabV ??= MEM_TABS.includes(store.get("hive-memtab")) ? store.get("hive-memtab") : "in");
 const memTabChan = (s) => (s && !s.dm && s.current && s.channels.get(s.current)) || null;
 function memTabSet(id) {
   const bar = $("memTabs"), had = bar.contains(document.activeElement);
@@ -9532,21 +9533,22 @@ function memTabSet(id) {
   $("memberList").scrollTop = 0;
   if (had) { const b = $("memTab-" + id); if (b) b.focus(); }
 }
-function memTabsDraw(c, tab, nIn, nOut) {
+function memTabsDraw(c, tab, nIn, nOut, nAll) {
   const bar = $("memTabs");
   bar.hidden = !c;
   const a = document.activeElement, keep = bar.contains(a) ? a.dataset.tab : null; // redraws (presence) keep the focus
   bar.textContent = "";
   if (!c) return;
-  for (const [id, label, n, tip] of [["in", "In #" + c.name, nIn, `Members who can see #${c.name}`], ["out", "Others", nOut, `Members who can't see #${c.name}`]]) {
+  for (const [id, label, n, tip] of [["in", "#" + c.name, nIn, `Members who can see #${c.name}`], ["out", "Others", nOut, `Members who can't see #${c.name}`], ["all", "All", nAll, "Every member of this server"]]) {
     const on = id === tab;
     const b = mkEl("button", { type: "button", id: "memTab-" + id, class: "mem-tab" + (on ? " on" : ""), role: "tab", "aria-selected": String(on), "aria-controls": "memberList", tabindex: on ? "0" : "-1", title: tip, onclick: () => memTabSet(id) },
       mkEl("span", { class: "mt-label", text: label }), mkEl("span", { class: "mt-n", text: String(n), "aria-label": `${n} member${n === 1 ? "" : "s"}` }));
     b.dataset.tab = id;
     bar.append(b);
   }
-  bar.onkeydown = (e) => { // ← → (two tabs: either one flips), Home, End: move to the tab and show it
-    const k = e.key, to = k === "Home" ? "in" : k === "End" ? "out" : k === "ArrowLeft" || k === "ArrowRight" ? (memTab() === "in" ? "out" : "in") : null;
+  bar.onkeydown = (e) => { // ← → move between the tabs (wrapping), Home, End: move to the tab and show it
+    const k = e.key, i = MEM_TABS.indexOf(memTab()), n = MEM_TABS.length;
+    const to = k === "Home" ? MEM_TABS[0] : k === "End" ? MEM_TABS[n - 1] : k === "ArrowRight" ? MEM_TABS[(i + 1) % n] : k === "ArrowLeft" ? MEM_TABS[(i + n - 1) % n] : null;
     if (!to || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault();
     memTabSet(to);
