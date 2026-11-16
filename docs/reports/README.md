@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-16 [pippet](2026-11-16-pippet.md): Pip, Ivan's pixel companion, drawn by Hive on top of the chat (ui:overlay, activity:read); PiP companion renamed Mini chat window. done, merged into main.
 - 2026-11-16 [plperms](2026-11-16-plperms.md): Android-style plugin permissions: required/optional, Allow / While open / Ask / Deny, runtime prompts, permission manager, privacy dot. done, merged into main.
 - 2026-11-16 [plstore](2026-11-16-plstore.md): built-in plugins only via the store; the AI helper and Catch up became the ai-helper plugin (ai:generate through Hive). done, merged into main.
 - 2026-11-09 [scrollbars](2026-11-09-scrollbars.md): thin themed scrollbars everywhere, customizable in custom themes (colour, width, style, auto-hide). done, merged into main.

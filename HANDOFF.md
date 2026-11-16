@@ -1172,6 +1172,13 @@ section, new part "permissions, Android-style" (before "updates of the plugins h
 - Not tested: a real click inside a plugin frame starting the question (the browser pane's clicks don't reach sandboxed
   frames; tested with the entry/bar path), a real Document PiP window, Firefox/Safari, real Supabase.
 
+### 16 Nov, work PC: Pip, Ivan's pixel companion, as a native overlay plugin (merged from `pippet`)
+
+- Report: [docs/reports/2026-11-16-pippet.md](docs/reports/2026-11-16-pippet.md)
+- Pip = `dsh-works/dsh-plugin-pip` (MIT, Ivan Iliev), ported as plugin `pip` in hive-plugins (`pip/build.mjs --from <checkout>` copies the generated blocks from his client.js). Earlier "PiP companion" (the floating mini chat) was a misreading of Ivan's request; it is now "Mini chat window" (id `pip-companion` kept).
+- New user-only permissions: `ui:overlay` (Hive draws the plugin's frames itself from a capped list of drawing steps inside `#main`, under every menu/dialog; clicks only on up to 4 reported hit areas; ≤30 fps; nothing while hidden) and `activity:read` (coarse events; Hive matches the plugin's thinking words in the message box itself, no draft text reaches the sandbox). OffscreenCanvas transfer into the sandboxed frame stopped the frame after its first draw in Chromium 152, hence host-side drawing.
+- Where to find it: Settings → Plugins → Browse plugins → Pip → Turn on for me → Install; it stands on the message box after every reload. Hide: its right-click menu → Hide Pip, Settings → Plugins → Pip → Show on the chat, or 🧩 in the channel header. Not shown on Home/welcome, while hidden, in a background tab, or when the message area is under 160×120 px.
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
