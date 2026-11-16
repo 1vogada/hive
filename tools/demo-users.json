@@ -1,0 +1,139 @@
+{
+  "_note": "Script for tools/demo-users.mjs. Made-up people and a made-up day at a beekeeping webshop. Order numbers DEMO-24xxx and tickets DEMO-1xx are fake. reply_to is the index of an earlier message in the same channel; react adds reactions to that message. A channel with optional: true is skipped quietly when the demo people may not post there.",
+  "about": "Demo account for testing. Not a real person.",
+  "people": [
+    { "id": "sanne", "name": "Sanne (demo)", "job": "packing" },
+    { "id": "jeroen", "name": "Jeroen (demo)", "job": "customer service" },
+    { "id": "fleur", "name": "Fleur (demo)", "job": "goods intake" },
+    { "id": "daan", "name": "Daan (demo)", "job": "developer" },
+    { "id": "noor", "name": "Noor (demo)", "job": "management" }
+  ],
+  "channels": [
+    { "channel": "announcements", "optional": true, "messages": [
+      { "by": "noor", "text": "Welcome to the test server, everyone! The people with (demo) after their name are demo accounts, so don't worry if they're a bit too cheerful 🐝" }
+    ] },
+    { "channel": "welcome", "messages": [
+      { "by": "noor", "text": "Hi all, this is where new people say hello. Tell us who you are and what you do 👋" },
+      { "by": "sanne", "text": "Hi! Sanne, packing station. If a box leaves the warehouse, I've probably taped it.", "react": [{ "by": "noor", "emoji": "👋" }] },
+      { "by": "jeroen", "text": "Jeroen here, customer service. I answer the mails about queen cages so you don't have to." },
+      { "by": "fleur", "text": "Fleur, goods intake. I count jars, frames and pallets all day 📦" },
+      { "by": "daan", "text": "Daan, developer. I break the checkout so I can fix it again.", "react": [{ "by": "sanne", "emoji": "😂" }] },
+      { "by": "noor", "text": "Welcome all of you, happy to have the whole hive in one place.", "reply_to": 0 }
+    ] },
+    { "channel": "general", "messages": [
+      { "by": "noor", "text": "Good morning! Busy day ahead: spring orders are picking up." },
+      { "by": "fleur", "text": "Morning! The pallet with 12 starter kits for DEMO-24821 arrived, checking it in now." },
+      { "by": "sanne", "text": "Nice, I'll keep the big boxes free for that one.", "reply_to": 1 },
+      { "by": "jeroen", "text": "Coffee is on, someone brought stroopwafels ☕", "react": [{ "by": "daan", "emoji": "❤️" }, { "by": "fleur", "emoji": "🙌" }] },
+      { "by": "daan", "text": "Reminder: test env deploy at 14:00, I'll post in #deploys." },
+      { "by": "noor", "text": "Thanks all. Let's keep it buzzing 🐝", "react": [{ "by": "sanne", "emoji": "🐝" }] }
+    ] },
+    { "channel": "off-topic", "messages": [
+      { "by": "daan", "text": "Why do bees have sticky hair? Because they use honeycombs 🐝" },
+      { "by": "sanne", "text": "Daan, it's not even ten o'clock.", "reply_to": 0, "react": [{ "by": "fleur", "emoji": "😂" }] },
+      { "by": "fleur", "text": "Saw a swarm in the park this weekend, someone already had a box under it." },
+      { "by": "jeroen", "text": "That's the most beekeeper weekend story ever.", "reply_to": 2 },
+      { "by": "noor", "text": "Team lunch on Friday? Pancakes are on me." },
+      { "by": "sanne", "text": "Yes please 🥞", "reply_to": 4, "react": [{ "by": "daan", "emoji": "👍" }, { "by": "jeroen", "emoji": "👍" }] }
+    ] },
+    { "channel": "packing", "messages": [
+      { "by": "sanne", "text": "Which box for 2 honey extractors? The selector says the medium one but they don't fit." },
+      { "by": "daan", "text": "That's DEMO-101, the wrong box suggestion. Use the large one for now, fix is coming.", "reply_to": 0 },
+      { "by": "sanne", "text": "Large it is. Extra bubble wrap around the handles 👍", "reply_to": 1 },
+      { "by": "fleur", "text": "Hive kits: put the frames in first and the lid on top, otherwise the lid scratches." },
+      { "by": "sanne", "text": "Good tip. Also: honey jars always upright, with a divider between them.", "react": [{ "by": "fleur", "emoji": "✅" }] },
+      { "by": "noor", "text": "How many parcels so far today?" },
+      { "by": "sanne", "text": "46 out the door, 20 to go before pickup.", "reply_to": 5 }
+    ] },
+    { "channel": "goods-intake", "messages": [
+      { "by": "fleur", "text": "DEMO-24821: pallet with 12 starter kits checked in, all complete." },
+      { "by": "fleur", "text": "Varroa treatment strips arrived, 30 boxes. Put them on shelf B3." },
+      { "by": "sanne", "text": "Thanks! I had three orders waiting for those.", "reply_to": 1 },
+      { "by": "fleur", "text": "One box of 500 g jars had two broken ones, the rest are fine. Photos are in the supplier folder." },
+      { "by": "noor", "text": "I'll ask the supplier for a credit.", "reply_to": 3, "react": [{ "by": "fleur", "emoji": "🙏" }] }
+    ] },
+    { "channel": "stock-shortages", "messages": [
+      { "by": "fleur", "text": "Low on queen cages: 8 left." },
+      { "by": "jeroen", "text": "Two customers asked about them this morning. When is the next batch?", "reply_to": 0 },
+      { "by": "fleur", "text": "Supplier says Thursday.", "reply_to": 1 },
+      { "by": "fleur", "text": "Out of 250 g jars. 450 g jars are fine." },
+      { "by": "noor", "text": "Let's set the 250 g jars to backorder in the shop until they're in.", "reply_to": 3, "react": [{ "by": "daan", "emoji": "👍" }] }
+    ] },
+    { "channel": "shipping", "messages": [
+      { "by": "sanne", "text": "Carrier pickup is at 16:00 today, not 17:00." },
+      { "by": "jeroen", "text": "DEMO-24790, 24793 and 24799 are stuck at the German hub. Any news?" },
+      { "by": "noor", "text": "Carrier says one day of delay, they should move tonight.", "reply_to": 1 },
+      { "by": "jeroen", "text": "Thanks, I'll let the customers know.", "reply_to": 2 },
+      { "by": "sanne", "text": "Pickup done, 66 parcels on the truck 🚚", "react": [{ "by": "noor", "emoji": "🎉" }, { "by": "fleur", "emoji": "👏" }] }
+    ] },
+    { "channel": "orders", "messages": [
+      { "by": "jeroen", "text": "DEMO-24816: payment failed, the customer is trying again." },
+      { "by": "daan", "text": "Checked the logs, the bank refused it. Nothing wrong on our side.", "reply_to": 0 },
+      { "by": "jeroen", "text": "Second try went through ✅", "reply_to": 0 },
+      { "by": "noor", "text": "Big one in: DEMO-24821, 12 starter kits for a beekeeping club." },
+      { "by": "sanne", "text": "Packing it first thing tomorrow, it's all ready.", "reply_to": 3, "react": [{ "by": "noor", "emoji": "🙌" }] }
+    ] },
+    { "channel": "customer-service", "messages": [
+      { "by": "jeroen", "text": "Customer asks if the queen cage comes with candy in the plug. Does it?" },
+      { "by": "fleur", "text": "Yes, the plastic ones have a candy plug. The wooden ones don't.", "reply_to": 0 },
+      { "by": "jeroen", "text": "Perfect, thanks!", "reply_to": 1 },
+      { "by": "jeroen", "text": "Someone asks which varroa treatment to use in autumn. Do we have a standard answer?" },
+      { "by": "noor", "text": "Point them to the product page and the advice page. We don't give medical advice for their hives.", "reply_to": 3 },
+      { "by": "jeroen", "text": "Mail about the German parcels sent. People were nice about it 🙂" }
+    ] },
+    { "channel": "returns", "messages": [
+      { "by": "jeroen", "text": "Return for DEMO-24799: one honey jar broke on the way back." },
+      { "by": "sanne", "text": "Oh no. Was it packed in the original box?", "reply_to": 0 },
+      { "by": "jeroen", "text": "No, a thin envelope 🙈 I'll refund the rest and explain how to pack it next time.", "reply_to": 1 },
+      { "by": "fleur", "text": "Unused hive frames from a return are back on the shelf." },
+      { "by": "noor", "text": "Thanks. Let's add a packing tip to the returns page.", "reply_to": 2, "react": [{ "by": "jeroen", "emoji": "👍" }] }
+    ] },
+    { "channel": "dev", "messages": [
+      { "by": "daan", "text": "Working on DEMO-103 today: new honey jar sizes in the shop." },
+      { "by": "noor", "text": "Which sizes?", "reply_to": 0 },
+      { "by": "daan", "text": "125 g and 1 kg. The product pages are ready, the box sizes still need checking.", "reply_to": 1 },
+      { "by": "sanne", "text": "1 kg jars won't fit in the small boxes. Let me know and I'll measure.", "reply_to": 2 },
+      { "by": "daan", "text": "Will do. DEMO-97, the Belgian postcode bug, is done by the way.", "react": [{ "by": "jeroen", "emoji": "🎉" }] }
+    ] },
+    { "channel": "wms-packing-app", "messages": [
+      { "by": "sanne", "text": "The scanner beeps twice for the same order. Is that normal?" },
+      { "by": "daan", "text": "Second beep means the label printed. I can make that clearer on screen.", "reply_to": 0 },
+      { "by": "sanne", "text": "That would help 🙏", "reply_to": 1 },
+      { "by": "daan", "text": "The test env now shows the suggested box with a picture next to it." },
+      { "by": "sanne", "text": "Tried it, looks good. Faster than reading the code.", "reply_to": 3, "react": [{ "by": "daan", "emoji": "🙌" }] }
+    ] },
+    { "channel": "checkout-project", "messages": [
+      { "by": "daan", "text": "Checkout bug: the house number goes into the street field when someone types an addition like 12A." },
+      { "by": "jeroen", "text": "Ah, that explains the two mails I had last week.", "reply_to": 0 },
+      { "by": "daan", "text": "Fix is on the test env. Can someone try a few addresses? Made-up ones please, no real customers." },
+      { "by": "fleur", "text": "Tried 12A, 12-B and 12 bis. All fine ✅", "reply_to": 2, "react": [{ "by": "daan", "emoji": "🙏" }] },
+      { "by": "noor", "text": "Great, let's ship it after the weekend." }
+    ] },
+    { "channel": "deploys", "messages": [
+      { "by": "daan", "text": "Deploying to the test env: box selector fix (DEMO-101) and address fix." },
+      { "by": "daan", "text": "Test env deploy done ✅" },
+      { "by": "sanne", "text": "Box selector now says large box for 2 extractors 👍", "reply_to": 1, "react": [{ "by": "daan", "emoji": "🎉" }] },
+      { "by": "noor", "text": "Nice work. Live on Monday morning?" },
+      { "by": "daan", "text": "Monday 9:00, before the first pickup.", "reply_to": 3 }
+    ] },
+    { "channel": "bugs", "messages": [
+      { "by": "sanne", "text": "Packing app froze once after scanning a hive kit. Restarting it fixed it." },
+      { "by": "daan", "text": "Do you remember which order? I'll look in the logs.", "reply_to": 0 },
+      { "by": "sanne", "text": "One of the starter kits for DEMO-24821.", "reply_to": 1 },
+      { "by": "jeroen", "text": "Small one: the order mail says 'honey jar's' with an apostrophe 🐝" },
+      { "by": "daan", "text": "Ha, fixed in the template.", "reply_to": 3, "react": [{ "by": "jeroen", "emoji": "😄" }] }
+    ] },
+    { "channel": "improvements", "messages": [
+      { "by": "sanne", "text": "Idea: print a little 'thank you' note for orders over 100 euro." },
+      { "by": "jeroen", "text": "Idea: a FAQ page about queen cages, I get the same three questions every week." },
+      { "by": "fleur", "text": "Idea: show the stock level next to the shelf code at goods intake." },
+      { "by": "noor", "text": "Love these. Let's go through them on Friday.", "react": [{ "by": "sanne", "emoji": "❤️" }, { "by": "fleur", "emoji": "👍" }] }
+    ] },
+    { "channel": "management", "messages": [
+      { "by": "noor", "text": "Week so far: orders up compared to last week, mostly starter kits and varroa treatment." },
+      { "by": "noor", "text": "Plan for next week: new jar sizes live, and a second packing table for the spring rush." },
+      { "by": "daan", "text": "The jar sizes can go live Wednesday if Sanne's box check is done.", "reply_to": 1 },
+      { "by": "noor", "text": "Sounds good. Thanks for the great week, team 🐝", "react": [{ "by": "daan", "emoji": "🐝" }] }
+    ] }
+  ]
+}
