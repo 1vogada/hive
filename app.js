@@ -2370,6 +2370,7 @@ async function applyMeta(s, m) {
     setChannelMode(s.channels.get(m.id), m.mode);
     s.created.push(m.id);
     if (typeof m.cat === "string") s.chCat.set(m.id, m.cat);
+    if (s.g) setChan(s.g, m.id, {}); // every channel has its entry, so the rules tell a known channel from one a proposal makes (bot approvals)
     if (m.ann === true && s.g) setChan(s.g, m.id, { ann: true }); // announcement channel
     if (s.g && (m.plain === true || m.ai === "members")) setChan(s.g, m.id, m.plain === true ? { plain: true } : { ai: "members" }); // AI modes: open, or AI + users from the start
     if ((m.type === "forum" || m.type === "media") && s.g) setChan(s.g, m.id, { type: m.type }); // forum / media channel (channel features)
@@ -2872,9 +2873,17 @@ function rsApply(g, actor, m) {
 }
 // ---------- role picker rules end ----------
 const SLOW_STEPS = [0, 5, 10, 30, 60, 300, 900, 3600];
+// Manage channels for a channel's settings and overrides (checkChan). An AI member has no permissions inside a user-only
+// channel (aiShut), but it may still say who sees the channel and set its slowmode, timer and modes, judged by its server-wide
+// Manage channels and the channel's overrides as if the channel weren't user only: none of that hands it the channel's key
+// or a message. What decides whether AI may read it (ai, aiHelper) is judged as before, so it stays with people.
+function chanMgrPerms(g, actor, m) {
+  if (!aiShut(g, actor, m.id) || "ai" in m || "aiHelper" in m) return permsIn(g, actor, m.id);
+  return permsIn({ ...g, botSelf: new Set(), botMark: new Map() }, actor, m.id);
+}
 function checkChan(s, g, actor, m) {
   if (typeof m.id !== "string" || !s.channels.has(m.id)) return "no such channel";
-  if (!(permsIn(g, actor, m.id) & P.MANAGE_CHANNELS)) return "missing Manage channels"; // (and View channel there)
+  if (!(chanMgrPerms(g, actor, m) & P.MANAGE_CHANNELS)) return "missing Manage channels"; // (and View channel there)
   if (m.k === "channel-settings") {
     if ("slow" in m && !SLOW_STEPS.includes(m.slow)) return "bad slowmode";
     if ("ann" in m && typeof m.ann !== "boolean") return "bad channel type";
@@ -7302,7 +7311,7 @@ if (DEMO) window.hiveAiModes = { aiModeOf, isBotIn, aiShut, chanAi, aiBots, ckDu
 
 // >>> bot settings rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
 const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false,
-  channels: false, roles: false, moderate: false, invites: false }; // management (bot approvals): off until someone turns it on
+  channels: false, roles: false, moderate: false, invites: false, server: false }; // management (bot approvals): off until someone turns it on
 const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize: true, tldr: true, translate: true, issues: true, help: true };
 const BOT_RATE = 6, BOT_RATE_MAX = 60;
 const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
@@ -7380,33 +7389,95 @@ const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace
 //   and botDirectNo doesn't keep it for a person. Without that, and for every other kind (BOT_SELF_GOV aside: its own
 //   roster entry, nickname, keys and proposals), a bot's settings event is ignored by every app of this version.
 //   Owned servers only; a server nobody owns keeps its old rules.
+// Never its own rights (selfRaiseWhy): no act may give the bot that proposes or posts it more than it has now: a role, a
+//   permission (server-wide or in a channel: overrides, @everyone, a role it holds, a channel's minimum role, announcement
+//   or AI mode), a higher rank among the roles, its own timeout, kick, ban or unban; nor roles or member overrides that give
+//   another AI member more. Proposals with such an act don't count (propWhy), its own direct events neither (botDirectNo),
+//   and the app's Approve checks it again on the state at that moment (propSelfWhy). A bot never takes self-assignable
+//   roles either (role-self / self-roles that add one).
 const BOT_MGMT = { channel: "channels", "rename-channel": "channels", topic: "channels", "delete-channel": "channels", order: "channels", "channel-category": "channels",
   "channel-mode": "channels", "channel-settings": "channels", "channel-perms": "channels", category: "channels", "rename-category": "channels", "delete-category": "channels",
-  "category-order": "channels", role: "roles", "role-delete": "roles", "role-order": "roles", "member-roles": "roles",
-  timeout: "moderate", kick: "moderate", ban: "moderate", unban: "moderate", invite: "invites", "invite-revoke": "invites" };
-const BOT_MGMT_NO = { channels: "may not manage channels", roles: "may not manage roles", moderate: "may not moderate members", invites: "may not create or revoke invites" };
+  "category-order": "channels", role: "roles", "role-delete": "roles", "role-order": "roles", "member-roles": "roles", "role-pick": "roles",
+  timeout: "moderate", kick: "moderate", ban: "moderate", unban: "moderate", nick: "moderate", invite: "invites", "invite-revoke": "invites",
+  "rename-server": "server", "server-profile": "server", "server-setting": "server", welcome: "server" };
+const BOT_MGMT_NO = { channels: "may not manage channels", roles: "may not manage roles", moderate: "may not moderate members", invites: "may not create or revoke invites", server: "may not change the server's settings" };
 const BOT_SELF_GOV = new Set(["member", "profile", "leave", "rekey", "keys", "chan-keys", "self-roles", "role-self", "bot-proposal", "bot-proposal-done"]);
-const PROP_TTL = 7 * 86400e3, PROP_ACTS = 6, PROP_MAX = 25, PROP_LEN = 6000, PROP_WHY = 300;
+const PROP_TTL = 7 * 86400e3, PROP_ACTS = 30, PROP_MAX = 25, PROP_LEN = 6000, PROP_WHY = 300;
 const PROP_FIELDS = { channel: ["id", "name", "cat", "ai", "ann", "type", "mode"], "rename-channel": ["id", "name"], topic: ["id", "topic"], "delete-channel": ["id"], order: ["ids"],
-  "channel-category": ["id", "cat"], "channel-mode": ["id", "mode"], "channel-settings": ["id", "slow", "ttl", "ann", "ai", "aiHelper", "issues", "minRole"], "channel-perms": ["id", "t", "tid", "a", "d"],
+  "channel-category": ["id", "cat"], "channel-mode": ["id", "mode"], "channel-settings": ["id", "slow", "ttl", "ann", "ai", "aiHelper", "issues", "issueTriage", "minRole"], "channel-perms": ["id", "t", "tid", "a", "d"],
   category: ["id", "name"], "rename-category": ["id", "name"], "delete-category": ["id"], "category-order": ["ids"],
-  role: ["rid", "name", "color", "perms", "pv", "pn", "hoist", "mentionable", "nickSame", "nickHigher"], "role-delete": ["rid"], "role-order": ["ids"], "member-roles": ["uid", "roles"],
-  timeout: ["uid", "dur", "reason"], kick: ["uid", "reason"], ban: ["uid", "reason"], unban: ["uid"], invite: ["exp", "max", "ch"], "invite-revoke": ["id"] };
-// what the approver needs for each ability's acts (moderation: MOD_NEED per kind)
-const PROP_PERM = { channels: P.MANAGE_CHANNELS, roles: P.MANAGE_ROLES, invites: P.CREATE_INVITE };
-const propNeed = (acts) => acts.reduce((p, a) => p | (PROP_PERM[BOT_MGMT[a.k]] || MOD_NEED[a.k] || 0), 0);
+  role: ["rid", "name", "color", "perms", "pv", "pn", "hoist", "mentionable", "nickSame", "nickHigher"], "role-delete": ["rid"], "role-order": ["ids"], "member-roles": ["uid", "roles"], "role-pick": ["groups"],
+  timeout: ["uid", "dur", "reason"], kick: ["uid", "reason"], ban: ["uid", "reason"], unban: ["uid"], nick: ["uid", "nick"], invite: ["exp", "max", "ch"], "invite-revoke": ["id"],
+  "rename-server": ["name"], "server-profile": ["desc"], "server-setting": ["key", "value", "grace", "max"], welcome: ["on", "rules", "roles"] };
+const PROP_SETTINGS = ["viewonce", "edithist", "receipts"]; // the server settings a bot may ask for (not join approval)
+// what the approver needs for each ability's acts (moderation: MOD_NEED per kind; nicknames: Manage nicknames)
+const PROP_PERM = { channels: P.MANAGE_CHANNELS, roles: P.MANAGE_ROLES, invites: P.CREATE_INVITE, server: P.MANAGE_SERVER };
+const propNeed = (acts) => acts.reduce((p, a) => p | (a.k === "nick" ? P.MANAGE_NICKNAMES : PROP_PERM[BOT_MGMT[a.k]] || MOD_NEED[a.k] || 0), 0);
 // what only a person's app can do, even with bypass on (null: a bot may do it directly)
 function botDirectNo(g, actor, m) {
   if ((m.k === "kick" || m.k === "ban") && g.prot) return "kicks and bans in a protected server change the server key: a person has to approve them";
   if (m.k === "channel" && m.plain === true) return "bots can't make open (not encrypted) channels";
   if (m.k === "channel-settings" && "ai" in m) return "who can read a channel (its AI mode) is changed only by a person";
-  if ((m.k === "member-roles" && m.uid === actor) || (m.k === "channel-perms" && m.t === "m" && m.tid === actor)) return "a bot can't change its own roles or permissions";
-  return null;
+  if (m.k === "server-setting" && m.key === "edithist") return "edit history shows earlier versions of edited messages (a privacy risk): only a person with Manage server changes it";
+  if (m.k === "server-setting" && !PROP_SETTINGS.includes(m.key)) return "a bot can't change that server setting";
+  return selfRaiseWhy(g, actor, m);
 }
+// what act a would do to the parts of state g that decide someone's rights (null: nothing that matters here)
+function raiseSim(g, a) {
+  const blank = { slow: 0, ann: false, ttl: 0, ow: { r: new Map(), m: new Map() } };
+  switch (a.k) {
+    case "role": { const old = g.roles.get(a.rid); return old ? { ...g, roles: new Map(g.roles).set(a.rid, normRole(a.rid, a, old)) } : null; } // a new role: nobody has it yet
+    case "role-delete": {
+      if (!g.roles.has(a.rid) || a.rid === "everyone") return null;
+      const roles = new Map(g.roles); roles.delete(a.rid);
+      return { ...g, roles, roleOrder: g.roleOrder.filter((x) => x !== a.rid), memberRoles: new Map([...g.memberRoles].map(([u, l]) => [u, l.filter((x) => x !== a.rid)])) };
+    }
+    case "role-order": return Array.isArray(a.ids) ? { ...g, roleOrder: normOrder(g, a.ids) } : null;
+    case "member-roles": return typeof a.uid === "string" ? { ...g, memberRoles: new Map(g.memberRoles).set(a.uid, normRoleList(g, a.roles)) } : null;
+    case "channel-perms": {
+      const c = chanOf(g, a.id) || blank, ow = { r: new Map(c.ow.r), m: new Map(c.ow.m) }, map = a.t === "r" ? ow.r : ow.m;
+      if (a.a || a.d) map.set(a.tid, [a.a | 0, a.d | 0]); else map.delete(a.tid);
+      return { ...g, chans: new Map(g.chans).set(a.id, { ...blank, ...c, ow }) };
+    }
+    case "channel-settings": {
+      const p = {};
+      for (const f of ["ann", "minRole", "ai"]) if (f in a) p[f] = f === "minRole" ? a.minRole || null : a[f];
+      return { ...g, chans: new Map(g.chans).set(a.id, { ...blank, ...(chanOf(g, a.id) || {}), ...p }) };
+    }
+    default: return null;
+  }
+}
+// does uid have more in state b than in a: a permission (server-wide or in any channel) or a higher rank among the roles?
+function rightsUp(a, b, uid) {
+  if (permsIn(b, uid) & ~permsIn(a, uid)) return true;
+  for (const id of new Set([...a.chans.keys(), ...b.chans.keys()])) if (permsIn(b, uid, id) & ~permsIn(a, uid, id)) return true;
+  const t0 = topPos(a, uid), t1 = topPos(b, uid);
+  if (t0 !== Infinity) for (const rid of a.roleOrder) if (b.roles.has(rid) && rolePos(a, rid) >= t0 && rolePos(b, rid) < t1) return true;
+  return false;
+}
+// would act a raise bot's own rights (or another AI member's, through roles or a member override)? null, or why
+function selfRaiseWhy(g, bot, a) {
+  if (!botObj(a) || !g || !bot) return null;
+  if ((a.k === "member-roles" && a.uid === bot) || (a.k === "channel-perms" && a.t === "m" && a.tid === bot)) return "a bot can't change its own roles or permissions";
+  if (MOD_NEED[a.k] && a.uid === bot) return "a bot can't moderate itself";
+  if (!g.secured || bot === g.owner || !g.chans) return null; // the owner has everything already
+  if (a.k === "channel-settings" && a.ai === "members" && g.chans.has(a.id) && aiModeOf(g, a.id) === "none") return "only a person lets AI into a user-only channel (Channel settings → AI)"; // whether or not the bot could see it now
+  // a channel the state doesn't know yet (made by an earlier step of the same proposal): judged as a new AI + users channel
+  const base = (a.k === "channel-perms" || a.k === "channel-settings") && typeof a.id === "string" && !g.chans.has(a.id) ? { ...g, chans: new Map(g.chans).set(a.id, { slow: 0, ann: false, ttl: 0, ow: { r: new Map(), m: new Map() }, ai: "members" }) } : g;
+  const after = raiseSim(base, a);
+  if (!after) return null;
+  if (rightsUp(base, after, bot)) return "it would give the bot itself more rights: a person does that in the app";
+  const other = a.k === "member-roles" ? a.uid : a.k === "channel-perms" && a.t === "m" ? a.tid : null;
+  return other && isBotIn(g, other) && rightsUp(base, after, other) ? "a bot can't give another bot more rights: a person does that in the app" : null;
+}
+// every act of a proposal by bot: the first reason one would raise its rights, or null (the app's Approve asks this again)
+const propSelfWhy = (g, bot, acts) => { for (const a of Array.isArray(acts) ? acts : []) { const w = selfRaiseWhy(g, bot, a); if (w) return w; } return null; };
 // authorize's part, before the kind's own checks: null, or why a bot's settings event doesn't count
 function botGovWhy(g, actor, m) {
-  if (!g.secured || !actor || !isBotIn(g, actor) || BOT_SELF_GOV.has(m.k) || m.k === "bot-config") return null; // bot-config: botCfgWhy says bots can't
-  if ((m.k === "nick" || m.k === "bot-mark") && m.uid === actor) return null; // its own nickname; saying it's a bot
+  if (!g.secured || !actor || !isBotIn(g, actor) || m.k === "bot-config") return null; // bot-config: botCfgWhy says bots can't
+  if (m.k === "role-self" ? Array.isArray(m.add) && m.add.length > 0 : m.k === "self-roles" && Array.isArray(m.roles) && m.roles.some((r) => !(g.memberRoles.get(actor) || []).includes(r))) return "a bot can't give itself roles";
+  if (BOT_SELF_GOV.has(m.k)) return null;
+  if ((m.k === "nick" && m.uid === actor) || (m.k === "bot-mark" && m.uid === actor && m.on === true)) return null; // its own nickname; saying it's a bot
   const need = BOT_MGMT[m.k];
   if (!need) return "bots can't change that";
   const c = g.botCfg.get(actor);
@@ -7424,6 +7495,8 @@ function propActWhy(a) {
   if (a.k === "role" && (typeof a.rid !== "string" || (a.rid !== "everyone" && !RID_RE.test(a.rid)))) return "bad role id";
   if (a.k === "invite") return Number.isInteger(a.exp) && (a.exp === 0 || (a.exp >= 60 && a.exp <= 2592000)) && Number.isInteger(a.max) && a.max >= 0 && a.max <= 1000 && (a.ch == null || typeof a.ch === "string") ? null : "bad invite";
   if (a.k === "timeout") return typeof a.uid === "string" && UID_RE.test(a.uid) && Number.isInteger(a.dur) && a.dur >= 0 && a.dur <= TIMEOUT_MAX ? null : "bad timeout";
+  if (a.k === "server-setting") return PROP_SETTINGS.includes(a.key) ? null : "a bot can't ask for that server setting";
+  if (a.k === "nick") return typeof a.uid === "string" && UID_RE.test(a.uid) && (a.nick == null || typeof a.nick === "string") ? null : "bad nickname";
   return null;
 }
 // authorize's part for bot-proposal (at: the row's time)
@@ -7437,6 +7510,8 @@ function propWhy(g, actor, m, at) {
     const w = propActWhy(a);
     if (w) return w;
     if (!c.abl[BOT_MGMT[a.k]]) return "the bot " + BOT_MGMT_NO[BOT_MGMT[a.k]] + " (bot settings)";
+    const sw = selfRaiseWhy(g, actor, a); // never its own rights, not even through a person (bot approvals)
+    if (sw) return sw;
   }
   let n = 0;
   for (const p of g.props.values()) if (p.by === actor && !p.done && at < p.at + PROP_TTL) n++;
@@ -7445,7 +7520,7 @@ function propWhy(g, actor, m, at) {
 // authorize's part for bot-proposal-done
 function propDoneWhy(g, actor, m, at) {
   if (!Number.isInteger(m.ref) || typeof m.ok !== "boolean" || (m.note != null && (typeof m.note !== "string" || m.note.length > PROP_WHY))) return "bad decision";
-  if (m.rows != null && (!Array.isArray(m.rows) || m.rows.length > 20 || !m.rows.every(Number.isInteger))) return "bad decision";
+  if (m.rows != null && (!Array.isArray(m.rows) || m.rows.length > PROP_ACTS || !m.rows.every(Number.isInteger))) return "bad decision";
   const p = g.props.get(m.ref);
   if (!p) return "no such proposal";
   if (p.done) return "already decided";
@@ -7483,6 +7558,7 @@ const BOT_ABL_INFO = [
   { k: "channels", group: "Management (risky)", ico: "hash", label: "Manage channels", short: "ask to manage channels", at: "app", desc: "Ask to create, rename, move and delete channels and categories, set topics and slowmode, and a role's permissions in a channel.", risk: "A request it gets approved can delete channels or hide them from people.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Manage channels, unless \"Apply without approval\" below is on." },
   { k: "roles", group: "Management (risky)", ico: "tag", label: "Manage roles", short: "ask to manage roles", at: "app", desc: "Ask to create, edit and delete roles (name, colour, permissions) and to give members roles or take them away.", risk: "Roles decide who may do what: an approved request can hand out permissions.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Manage roles, unless \"Apply without approval\" below is on." },
   { k: "moderate", group: "Management (risky)", ico: "hammer", label: "Moderate members", short: "ask to moderate", at: "app", desc: "Ask to time out, kick, ban and unban members.", risk: "An approved request removes people from the server.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Timeout members, Kick members or Ban members, unless \"Apply without approval\" below is on." },
+  { k: "server", group: "Management (risky)", ico: "gear", label: "Manage server settings", short: "ask to change server settings", at: "app", desc: "Ask to rename the server, change its description, view-once mode, message receipts, edit history and the welcome screen.", risk: "Server settings change what everyone sees: an approved request can turn on view-once mode or edit history.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Manage server, unless \"Apply without approval\" below is on. Edit history always waits for a person, with its privacy warning." },
   { k: "invites", group: "Management (risky)", ico: "link", label: "Create invites", short: "ask for invites", at: "app", desc: "Ask for invite links (how long they work, how many people) and to revoke them. Once one is approved, the bot gets the link.", risk: "Whoever gets an invite link can join the server.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Create invite, unless \"Apply without approval\" below is on." },
 ];
 // the Claude bot's commands (tools/claude-bot.mjs). use(w, n): how to call it; ex: an example; needs: the ability it uses
@@ -7862,7 +7938,7 @@ function botDirectRow(s, d, fid, may, touch, name) {
 // the pending count on the server name and in the server menu, and the audit log's lines.
 // Pending: everyone who sees the page; Approve / Reject only with every permission the steps need (else greyed, with
 // why). History (decided, expired, and what bots did directly with "Apply without approval"): View audit log.
-const BA_ANY = P.MANAGE_CHANNELS | P.MANAGE_ROLES | P.KICK | P.BAN | P.TIMEOUT | P.MANAGE_SERVER;
+const BA_ANY = P.MANAGE_CHANNELS | P.MANAGE_ROLES | P.KICK | P.BAN | P.TIMEOUT | P.MANAGE_SERVER | P.MANAGE_NICKNAMES;
 const baNow = () => Date.now() + CLOCK.off; // proposals expire by the database's clock (their row's time)
 const baAll = (s) => (s && s.g && s.g.props ? [...s.g.props.values()] : []);
 const baPending = (s) => { const now = baNow(); return baAll(s).filter((p) => propState(p, now) === "pending"); };
@@ -7902,6 +7978,7 @@ function baStep(s, a, made = {}) {
       if ("ai" in a) p.push(a.ai === "members" ? "AI + users (bots can read new messages)" : "user only (no bot can read it)");
       if ("aiHelper" in a) p.push(a.aiHelper ? "AI helper allowed" : "AI helper off");
       if ("issues" in a) p.push(a.issues ? "issue mode on" : "issue mode off");
+      if ("issueTriage" in a) p.push(a.issueTriage === "everyone" ? "everyone may set issue statuses" : "only Manage messages sets issue statuses");
       if ("minRole" in a) p.push(a.minRole ? "only " + role(a.minRole) + " and above see it" : "no minimum role");
       return T(`Set ${ch(a.id)}: ${p.join(", ") || "no change"}`, "ai" in a);
     }
@@ -7938,6 +8015,16 @@ function baStep(s, a, made = {}) {
     case "unban": return T(`Unban ${who(a.uid)}`);
     case "invite": return T(`Create an invite: ${a.exp ? "works for " + fmtTtl(a.exp) : "never expires"} · ${a.max ? "up to " + a.max + (a.max === 1 ? " person" : " people") : "no use limit"}${a.ch ? " · opens " + ch(a.ch) : ""}. The bot gets the link.`);
     case "invite-revoke": { const inv = g.invites.get(a.id); return T(`Revoke ${inv && inv.by ? who(inv.by) + "'s" : "an"} invite${inv && inv.exp ? " (expires " + fmtDate(inv.exp) + ")" : ""}`); }
+    case "nick": return T(clean(a.nick, 32) ? `Change ${who(a.uid)}'s nickname to “${clean(a.nick, 32)}”` : `Reset ${who(a.uid)}'s nickname`);
+    case "role-pick": return T(`Set the role picker: ${(Array.isArray(a.groups) ? a.groups : []).map((x) => `${clean(x && x.name, 40) || "Roles"}${x && x.one ? " (pick one)" : ""}: ${(x && Array.isArray(x.roles) ? x.roles : []).map(role).join(", ")}`).join(" · ") || "no groups (turns it off)"}`);
+    case "rename-server": return T(`Rename the server to “${clean(a.name, 60)}”`);
+    case "server-profile": return T(clean(a.desc, 1000) ? `Set the server description to “${clean(a.desc, 200)}”` : "Clear the server description");
+    case "server-setting":
+      if (a.key === "edithist") return T(a.value === "on" ? "Turn edit history ON. " + EH_WARN : "Turn edit history off (earlier versions are hidden again)", a.value === "on");
+      if (a.key === "viewonce") return T(a.value === "on" ? `Turn view-once mode on: messages disappear ${fmtTtl(a.grace || 30)} after everyone has seen them, at the latest after ${fmtTtl(a.max || 86400)}` : "Turn view-once mode off", a.value === "on");
+      if (a.key === "receipts") return T(a.value === "read" ? "Message receipts: also show who read a message" : "Message receipts: only show that a message was delivered");
+      return T(`Server setting ${clean(a.key, 30)}`);
+    case "welcome": return T(a.on ? `Turn on the welcome screen${clean(a.rules, 2000) ? " with rules" : ""}${Array.isArray(a.roles) && a.roles.length ? " · self-assignable roles: " + a.roles.map(role).join(", ") : ""}` : "Turn off the welcome screen");
     default: return T(clean(a.k, 30));
   }
 }
@@ -7977,6 +8064,8 @@ function baDryAll(s, p) {
 }
 // Approve: each step as me (sendGov waits until the replay took it), then the decision with the steps' row ids
 async function baApprove(s, p) {
+  const self = propSelfWhy(s.g, p.by, p.acts); // never more rights for the bot, also when its request looked harmless when it was made
+  if (self) throw Object.assign(new Error("Can't be approved: " + self), { quiet: true });
   const rows = [];
   let stop = null, keyNote = "";
   for (let i = 0; i < p.acts.length && !stop; i++) {
@@ -8004,7 +8093,7 @@ async function baReject(s, p) {
 const baAgo = (ms) => { const d = Math.round((ms - baNow()) / 3600e3); return d >= 48 ? `in ${Math.round(d / 24)} days` : d >= 1 ? `in ${d} hours` : "within the hour"; };
 function baItem(s, p, now) {
   const st = propState(p, now), steps = baSteps(s, p.acts), bot = dispName(s, p.by, nameOf(s, p.by));
-  const why = st === "pending" ? baDecideWhy(s, p) : null, dry = st === "pending" && !why ? baDryAll(s, p) : null;
+  const why = st === "pending" ? baDecideWhy(s, p) : null, self = st === "pending" && !why ? propSelfWhy(s.g, p.by, p.acts) : null, dry = st === "pending" && !why && !self ? baDryAll(s, p) : null;
   const li = mkEl("li", { class: "ba-item ba-" + st, "data-prop": String(p.id) },
     mkEl("div", { class: "ba-head" }, memberAvatar(bot, p.by, "avatar sm", s), mkEl("b", { text: bot }), mkEl("span", { class: "tag bot-tag", text: "BOT" }),
       mkEl("span", { class: "us-pill " + (st === "approved" ? "ok" : st === "pending" ? "warn" : st === "rejected" ? "bad" : ""), text: { pending: "Waiting", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn", expired: "Expired" }[st] }),
@@ -8016,7 +8105,7 @@ function baItem(s, p, now) {
     li.append(mkEl("p", { class: "muted small", text: `${d.w ? "Withdrawn by the bot" : (d.ok ? "Approved" : "Rejected") + " by " + nameOf(s, d.by)} · ${new Date(d.at - CLOCK.off).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}${d.note ? " · " + d.note : ""}` }));
   }
   if (st !== "pending") return li;
-  const ok = mkEl("button", { type: "button", class: "primary", text: "Approve", disabled: !!(why || dry), title: why || (dry ? "Approving would fail now: " + refusalText(dry) : "Do this now, as you") });
+  const ok = mkEl("button", { type: "button", class: "primary", text: "Approve", disabled: !!(why || self || dry), title: why || (self ? "Can't be approved: " + self : dry ? "Approving would fail now: " + refusalText(dry) : "Do this now, as you") });
   const no = mkEl("button", { type: "button", text: "Reject", disabled: !!why, title: why || "Turn it down (the bot sees it)" });
   ok.onclick = async () => {
     if (steps.some((x) => x.danger) && !(await confirmBox({ title: `Approve ${bot}'s request?`, text: "This happens as you, with your permissions:", ok: "Approve",
@@ -8025,7 +8114,7 @@ function baItem(s, p, now) {
     if (SD.s === s) renderServerSettings();
   };
   no.onclick = async () => { await baReject(s, p); if (SD.s === s) renderServerSettings(); };
-  if (why || dry) li.append(mkEl("p", { class: "muted small ba-cant", itext: "🔒 " + (why || "Approving would fail now: " + refusalText(dry) + ".") }));
+  if (why || self || dry) li.append(mkEl("p", { class: "muted small ba-cant", itext: "🔒 " + (why || (self ? `Can't be approved: ${self}. A bot never gets more rights through an approval; reject it.` : "Approving would fail now: " + refusalText(dry) + ".")) }));
   li.append(mkEl("div", { class: "row end ba-acts" }, no, ok));
   return li;
 }
@@ -8033,8 +8122,8 @@ function srvApprovals(s, el) {
   const g = s.g, now = baNow(), audit = iCan(s, P.VIEW_AUDIT_LOG);
   const direct = aiBots(s).filter((r) => { const c = botCfgOf(s, r.uid); return c && c.on && c.direct; });
   el.append(srvCard("Bot approvals",
-    mkEl("p", { class: "muted", text: "Bots can't change this server by themselves. When a bot (like Claude's MCP server) wants to create or change channels, categories or roles, give or take roles, time out, kick or ban someone, or make an invite, its request waits here. Approving does it as you: your app posts each step, signed by you, with your permissions." }),
-    mkEl("p", { class: "muted small", text: "Who may approve: whoever has the permission every step needs (Manage channels, Manage roles, Kick / Ban / Timeout members, Create invite). Requests expire after 7 days. What bots may ask for at all: Server settings → Bots → Management (risky)." }),
+    mkEl("p", { class: "muted", text: "Bots can't change this server by themselves. When a bot (like Claude's MCP server) wants to create or change channels, categories or roles, give or take roles, time out, kick or ban someone, change a nickname or the server's settings, or make an invite, its request waits here. Approving does it as you: your app posts each step, signed by you, with your permissions." }),
+    mkEl("p", { class: "muted small", text: "Who may approve: whoever has the permission every step needs (Manage channels, Manage roles, Kick / Ban / Timeout members, Manage nicknames, Manage server, Create invite). Requests expire after 7 days. A request that would give the bot itself more rights can't be approved. What bots may ask for at all: Server settings → Bots → Management (risky)." }),
     direct.length > 0 && mkEl("p", { class: "pl-warn", itext: `⚠ "Apply without approval" is on for ${direct.map((r) => dispName(s, r.uid, r.name)).join(", ")}: its changes happen at once (only with its own roles' permissions) and only show in the history below.` })));
   const pend = baAll(s).filter((p) => propState(p, now) === "pending").reverse();
   const list = mkEl("ol", { class: "ba-list" }, ...pend.map((p) => baItem(s, p, now)));
