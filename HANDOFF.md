@@ -1367,6 +1367,34 @@ The MCP can manage a server now, but every change waits for a person unless the 
   Hive MCP server after pulling to get the new tools.
 - Report: [docs/reports/2026-11-16-mcpmanage.md](docs/reports/2026-11-16-mcpmanage.md)
 
+### 16 Nov, work PC: MCP tools for every user action (merged from `mcptools`)
+
+- **39 tools** (10 new): `hive_channel_settings` (issue mode, AI mode, notifications, disappearing timer, slowmode,
+  type, AI helper, minimum role, private to roles), `hive_order`, `hive_server_settings` (edit history always waits
+  for a person and carries the privacy warning), `hive_role_picker`, `hive_nickname`, `hive_pin`, `hive_poll`,
+  `hive_checklist`, `hive_layout_export` / `hive_layout_apply` (dry run, idempotent by name, split into parts).
+- **User-only channels**: `chanMgrPerms` (app + MCP) judges a bot's Manage channels there as if the channel weren't
+  user only, for settings and overrides only; AI mode / AI helper changes stay with people; keys untouched.
+- **Apply without approval** applies what the bot may do and puts the rest into ONE proposal (max 30 steps).
+- **No self-raise** (`selfRaiseWhy`, app + MCP, checked by the MCP, by every app on replay and again at Approve).
+- New Bots ability "Manage server settings" (off by default). Restart the Hive MCP server after pulling.
+- Not done: thread tools, moderator deletes of others' messages, icon/banner/emoji.
+- Report: [docs/reports/2026-11-16-mcptools.md](docs/reports/2026-11-16-mcptools.md)
+
+### 16 Nov, work PC: demo people for test servers (merged from `demousers`)
+
+- `tools/demo-users.mjs` (`join`, `post`, `status`, `leave`) + `tools/demo-users.json` (the conversation) +
+  `tools/demo-users.test.mjs` (offline, 41). README "Demo people for a test server" has the commands.
+- Five made-up people, names ending "(demo)", not bots, bio "Demo account for testing. Not a real person.";
+  identities in `~/.hive-demo-users/` (never in the repo). The invite comes from `--invite` / `HIVE_DEMO_INVITE`, never saved or logged.
+- Reuses the MCP module's exports but does its own join (the MCP's join always posts `bot: true`) and unwraps
+  user-only channel keys itself. Reads some internal fields of the module's server state: if those are renamed,
+  its test fails and shows where.
+- Their identity files can read the whole server while they're members: kick them afterwards (a leave alone
+  doesn't change the key).
+- Used on 16 Nov in Imkershop Test: 85 messages, 19 reactions in all user-only channels.
+- Report: [docs/reports/2026-11-16-demousers.md](docs/reports/2026-11-16-demousers.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
