@@ -16,6 +16,8 @@
 //    tools/claude-channel.mjs pointed at the same fake.
 // 2b. Hive reset: hive_reset_info on the fake (missing, epoch 0, then resets 1 and 2) -> the MCP server drops
 //    its configured servers once, keeps its identity, says so once in hive_list_servers; claude-channel too.
+//    View-once attachments (vf): never downloaded, refused by hive_get_attachment, not searchable by file name, no
+//    seen row from reading them; opened rows (o: 1) of members count, bots don't have to open them; vf needs Attach files.
 // 2c. Protected servers: made by app.js code against a fake setup-servers.sql; the MCP joins with an invite
 //    (lobby, grant), reads every key version, posts through hive_post, survives forged key events, is kicked,
 //    let in again, knocks after a missed key change; private channels, issue tools, claude-channel.
@@ -202,7 +204,7 @@ const KEY = "test-publishable-key";
 // skew: the fake database's clock runs 25 minutes ahead of this machine (in created_at and the Date
 // header), so signed events only land inside the app's 10-minute window when the clock correction works
 const SKEW = 25 * 60e3;
-const db = { reset: null, rows: [], files: new Map(), inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW, expiresCol: true, servers: {}, invites: {}, rpcs: [], noPost2: false };
+const db = { reset: null, rows: [], files: new Map(), fileGets: 0, inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW, expiresCol: true, servers: {}, invites: {}, rpcs: [], noPost2: false };
 function stamp() {
   db.lastMs = Math.max(Date.now() + db.skew, db.lastMs + 1);
   return isoAt(db.lastMs);
@@ -269,6 +271,7 @@ const mock = createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
   const send = (code, body, type = "application/json") => { res.writeHead(code, { "Content-Type": type, Date: new Date(Date.now() + db.skew).toUTCString() }); res.end(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body)); };
   if (u.pathname.startsWith("/storage/v1/object/public/hive/")) {
+    db.fileGets++; // (view-once attachments: never downloaded)
     const f = db.files.get(u.pathname.slice("/storage/v1/object/public/hive/".length));
     return f ? send(200, f, "application/octet-stream") : send(404, { error: "not found" });
   }
@@ -1226,6 +1229,66 @@ try {
   await new Promise((ok) => setTimeout(ok, 2100));
   r = await mcp.call("hive_send", { server: "Owned Hive", channel: "bots", text: "VO off again" });
   check("view-once off: new messages are normal again", !r.isError && !r.data.view_once && !("exp" in JSON.parse(lastInsert().ct)), r.text);
+
+  // ---- view-once attachments: {k:"msg", vf:[file]}; opened rows {k:"seen", ids, o: 1} ----
+  {
+    const vfMeta = async (name, type, bytes) => {
+      const p = `${O.id}/${app.b64u(crypto.getRandomValues(new Uint8Array(18)))}`;
+      const { iv, data } = await app.encryptFile({ key: O.key }, p, new Uint8Array(bytes));
+      db.files.set(p, Buffer.from(data));
+      return { p, iv, name, type, size: bytes.length, w: 1, h: 1 };
+    };
+    const vexp = DB_NOW() + 7 * 86400e3;
+    const vPhoto = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "", vf: [await vfMeta("secret-beach.png", "image/png", PNG)], exp: vexp }));
+    const vCap = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "caption stays", vf: [await vfMeta("a.png", "image/png", PNG), await vfMeta("b.png", "image/png", PNG)], exp: vexp }));
+    const g0 = db.fileGets;
+    n1 = db.inserts.length;
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 50 });
+    const vp = r.data?.messages?.find((m) => m.id === String(vPhoto.id)), vc = r.data?.messages?.find((m) => m.id === String(vCap.id));
+    check("view-once attachment: hive_read says what it is (view_once_attachment, \"[view-once photo: …]\"), no attachments, no file name; the channel's 1-hour timer beats the 7 days",
+      vp?.view_once_attachment?.what === "view-once photo" && vp.view_once_attachment.count === 1 && vp.view_once_attachment.opened_by.length === 0 && /^\[view-once photo: /.test(vp.text)
+      && !vp.attachments && !r.text.includes("secret-beach") && Math.abs(Date.parse(vp.disappears_at) - (Date.parse(vPhoto.created_at) + 3600e3)) < 5000, vp);
+    check("view-once attachment: a caption is kept, two photos say so", vc?.text?.startsWith("caption stays\n[view-once 2 photos") && vc.view_once_attachment.count === 2, vc);
+    check("view-once attachment: reading it downloads nothing and posts nothing", db.fileGets === g0 && db.inserts.length === n1, [db.fileGets - g0, db.inserts.length - n1]);
+    r = await mcp.call("hive_get_attachment", { server: "Owned Hive", channel: "lobby", message_id: String(vPhoto.id) });
+    check("view-once attachment: hive_get_attachment refuses it, downloads nothing", r.isError === true && /view-once photo/.test(r.text) && /only be opened once/.test(r.text) && db.fileGets === g0, r.text);
+    r = await mcp.call("hive_search", { server: "Owned Hive", channel: "lobby", query: "secret-beach" });
+    check("view-once attachment: its file name isn't searchable", r.data?.total_matches === 0, r.text);
+    // who opened it: only signed opened rows count; a plain seen row isn't an opening; the MCP (a bot) doesn't have to
+    const forgedO = addRow({ server: O.id, room: lobby, ...(await app.seal(O.key, lobby, { k: "seen", ids: [Number(vPhoto.id)], o: 1, n: "Mallory", s: mallory.uid })) });
+    await seal(lobby, await ivoSays(lobby, { k: "seen", ids: [Number(vPhoto.id)], exp: vexp }, mallory));
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 50 });
+    check("view-once attachment: an unsigned opened row and a plain seen row don't count as opened", r.data?.messages?.find((m) => m.id === String(vPhoto.id))?.view_once_attachment?.opened_by?.length === 0, r.text.slice(-400));
+    const opened = await seal(lobby, await ivoSays(lobby, { k: "seen", ids: [Number(vPhoto.id)], exp: vexp, o: 1 }, mallory));
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 50 });
+    const vo2 = r.data?.messages?.find((m) => m.id === String(vPhoto.id));
+    check("view-once attachment: Mallory's signed opened row -> opened_by Mallory; everyone (bots aside) opened it -> gone 30 s later",
+      vo2?.view_once_attachment?.opened_by?.join() === "Mallory" && Math.abs(Date.parse(vo2.disappears_at) - (Date.parse(opened.created_at) + 30e3)) < 50, vo2);
+    backdate(opened, 40e3);
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 50 });
+    check("view-once attachment: 30 s after the last opening it isn't returned anymore", !r.isError && !r.data?.messages?.some((m) => m.id === String(vPhoto.id)) && r.data.messages.some((m) => m.id === String(vCap.id)), r.text.slice(-400));
+    backdate(opened, -40e3);
+    void forgedO;
+    // in a server with view-once mode on, reading a view-once attachment still posts no seen row
+    await ometa({ k: "server-setting", key: "viewonce", value: "on", grace: 10, max: 86400 });
+    await new Promise((ok) => setTimeout(ok, 2100));
+    const vBots = addRow({ server: O.id, room: bots, iv: "plaintext", ct: JSON.stringify(await ivoSays(bots, { k: "msg", t: "", vf: [{ p: `${O.id}/plainVofFile01`, name: "p.png", type: "image/png", size: 10 }], exp: DB_NOW() + 86400e3 })) });
+    n1 = db.inserts.length;
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "bots" });
+    const vb = r.data?.messages?.find((m) => m.id === String(vBots.id));
+    check("view-once attachment in a view-once-mode server: no seen row for it, fallback = the mode's 1 day", vb?.view_once_attachment?.what === "view-once photo" && !vb.view_once && db.inserts.length === n1
+      && Math.abs(Date.parse(vb.disappears_at) - (Date.parse(vBots.created_at) + 86400e3)) < 5000, [vb, db.inserts.length - n1]);
+    await ometa({ k: "server-setting", key: "viewonce", value: "off" });
+    // vf needs Attach files, like f
+    await ometa({ k: "role", rid: "everyone", perms: mine.P.SEND | mine.P.REACT | mine.P.CREATE_INVITE | mine.P.VIEW_CHANNEL | mine.P.CHANGE_NICKNAME, pv: 1, pn: 1 });
+    const noAtt = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "VF without attach", vf: [await vfMeta("x.png", "image/png", PNG)] }, mallory));
+    const noAttTxt = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "text is fine" }, mallory));
+    await ometa({ k: "role", rid: "everyone", perms: mine.P.SEND | mine.P.REACT | mine.P.ATTACH | mine.P.CREATE_INVITE | mine.P.VIEW_CHANNEL | mine.P.CHANGE_NICKNAME, pv: 1, pn: 1 });
+    await new Promise((ok) => setTimeout(ok, 2100));
+    r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 50 });
+    check("view-once attachment: needs Attach files (a message with vf from someone without it is ignored)", !r.data?.messages?.some((m) => m.id === String(noAtt.id)) && r.data.messages.some((m) => m.id === String(noAttTxt.id)), r.text.slice(-400));
+    check("view-once attachment: vofKinds / vofText", mine.vofText(mine.vofKinds([{ type: "video/mp4", name: "a" }])) === "view-once video" && mine.vofText(mine.vofKinds([{ type: "image/png", name: "a" }, { type: "text/plain", name: "b.txt" }])) === "view-once 2 files");
+  }
 
   // ---- clearing a channel: {k:"channel-clear", id, upto} in the settings log, Manage messages or the owner ----
   await ometa({ k: "channel", id: "wipeChan0001", name: "wipe" });

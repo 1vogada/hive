@@ -3362,11 +3362,11 @@ async function gateEvent(s, row, p, chId = null) {
   if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null; // can't see the channel: nothing they send there counts
-  const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
+  const need = kind === "msg" ? P.SEND | (anyFiles(p) ? P.ATTACH : 0) // (view-once attachments: vf counts too)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" || kind === "check" ? P.SEND : 0; // check: checklists
   if ((perms & need) !== need) return null;
   // a bot's settings (bot settings): what they don't allow is ignored; a message is kept but folded (gate.bot = why)
-  const bot = botWhy(a, ver.uid, kind, chId, { thread: !!chId && s.rooms.get(row.room) !== chId, files: kind === "msg" && Array.isArray(p.f) && p.f.length > 0 });
+  const bot = botWhy(a, ver.uid, kind, chId, { thread: !!chId && s.rooms.get(row.room) !== chId, files: kind === "msg" && anyFiles(p) });
   if (bot && kind !== "msg") return null;
   return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE) && !botWhy(a, ver.uid, "everyone"), mm: !!(perms & P.MANAGE_MESSAGES), lm: dmLong || !!(perms & P.LONG_MESSAGES), bot };
 }
@@ -8143,10 +8143,10 @@ async function handleRowInner(s, row, live) {
   if (kind !== "msg" && clearedId(s, chId, p.ref)) return; // a pin, reaction, edit or thread of a cleared message
 
   if (kind === "msg") {
-    const files = cleanFiles(p.f, pt, s.id);
+    const files = cleanFiles(p.f, pt, s.id), vf = cleanFiles(p.vf, pt, s.id); // vf: view-once attachments
     const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
-    if (!t.trim() && !files.length) return;
-    if (chanOf(authAt(s, Number(row.id)), chId)?.type === "media" && !files.some((f) => isImage(f) || isVideo(f))) return; // media channel: a picture or video, or nothing
+    if (!t.trim() && !files.length && !vf.length) return;
+    if (chanOf(authAt(s, Number(row.id)), chId)?.type === "media" && ![...files, ...vf].some((f) => isImage(f) || isVideo(f))) return; // media channel: a picture or video, or nothing
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
@@ -8159,6 +8159,7 @@ async function handleRowInner(s, row, live) {
       iss0: !p.re && issueModeAt(s, chId, Number(row.id)), // issue mode as of its row: a new top-level message is an open issue (issue mode)
       pt, // stored as plain text (an open channel's, or one from before the channel was encrypted)
     };
+    vofMsg(s, msg, vf); // view-once attachments: m.vf and their rules (m.vo)
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // a bot's message its settings don't allow: folded (bot settings)
@@ -8474,6 +8475,7 @@ function snippet(m, max) {
   let t = (m.t || "").replace(/\s+/g, " ").trim();
   t = cemoPlain(t); // <:name:id> → :name: (custom server emoji)
   if (!t && m.files && m.files.length === 1 && m.files[0].voice) t = "🎤 Voice message"; // (voice messages)
+  if (!t && m.vf && m.vf.length && !(m.files && m.files.length)) t = vofSnippet(m); // "📷 Photo · view once" (view-once attachments)
   if (!t && m.files && m.files.length) t = m.files.length === 1 ? (isImage(m.files[0]) ? "📷 Image" : "📎 " + m.files[0].name) : `📎 ${m.files.length} files`;
   return t.length > max ? t.slice(0, max) + "…" : t;
 }
@@ -8592,7 +8594,7 @@ function openViewer(s, f) {
   document.body.append(box);
   fileUrl(s, f).then((u) => { img.src = u; }).catch(() => { name.textContent = "Couldn't load image"; });
 }
-function closeViewer() { const v = $("viewer"); if (v) motion.out(v); }
+function closeViewer() { const v = $("viewer"); if (!v) return; if (v.vofDone) { const d = v.vofDone; v.vofDone = null; d(); } motion.out(v); } // vofDone: view-once attachments
 
 // ---------- composer attachments ----------
 async function shrinkImage(file) {
@@ -8649,6 +8651,7 @@ function renderTray(tray = $("tray"), list = S.attach) {
     item.append(nm, x);
     tray.append(item);
   });
+  vofTray(tray, list); // the "view once" toggle (view-once attachments)
 }
 async function uploadAttachments(s, c, list = S.attach) {
   const out = [];
@@ -9613,6 +9616,7 @@ function appendMessage(s, box, m, logEl) {
   if (long) collapseLong(m, text);
   if (m.t) renderGifs(m, body, text);
   if (m.files && m.files.length) renderFiles(s, m, body);
+  if (m.vf && m.vf.length) vofCard(s, box, m, body); // a placeholder until it's opened (view-once attachments)
   renderMsgExtras(s, box, m, body, text, log); // forwarded header, poll, video embeds
 
   if (m.reacts && m.reacts.size) {
@@ -11197,6 +11201,7 @@ async function submitComposer(text) {
   if (c && c.mode === "reply") { payload.re = c.id; replyExp(boxFor(s, s.current), payload); }
   gtMark(payload); // greentext (chat box settings)
   if (payload.at) laterCheck(s, "main", chId, null, payload); // (send later)
+  vofOut(s, chId, S.attach, payload); // the tray's "view once" (view-once attachments)
   await sendCheck(s, "main", { payload, files: S.attach, box: boxFor(s, chId), chId }); // preview before sending (chat box settings)
   lastSent.set(s.current, Date.now());
   // shows right away as "sending"; uploads and the insert carry on in the background (see sendOptimistic)
@@ -11424,9 +11429,9 @@ async function handleThreadRow(s, t, row, live) {
   if (expGoneOnArrival(s, id, kind, p, exp)) return;
 
   if (kind === "msg") {
-    const files = cleanFiles(p.f, pt, s.id);
+    const files = cleanFiles(p.f, pt, s.id), vf = cleanFiles(p.vf, pt, s.id); // vf: view-once attachments
     const text = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
-    if (!text.trim() && !files.length) return;
+    if (!text.trim() && !files.length && !vf.length) return;
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t: text, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
@@ -11436,6 +11441,7 @@ async function handleThreadRow(s, t, row, live) {
       exp0: exp, vo: voAt(s, Number(row.id)), vch: t.chId, // view-once (see the channel's handleRowInner)
       pt, // plain text (see the channel's)
     };
+    vofMsg(s, msg, vf); // (view-once attachments)
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // (bot settings)
@@ -11653,6 +11659,7 @@ async function submitThread(text) {
   if (st && st.mode === "reply") { payload.re = st.id; replyExp(t.box, payload); }
   gtMark(payload); // (chat box settings)
   if (payload.at) laterCheck(s, "thread", t.chId, t, payload); // (send later)
+  vofOut(s, t.chId, T.attach, payload); // (view-once attachments)
   await sendCheck(s, "thread", { payload, files: T.attach, box: t.box, chId: t.chId, t }); // preview before sending
   lastSentThread.set(t.id, Date.now());
   const files = T.attach.splice(0);
@@ -12112,9 +12119,9 @@ async function deliverLocal(s, m) {
   const { where, payload, attach } = m.send;
   try {
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
-    if (attach.length && !payload.f) {
+    if (attach.length && !payload.f && !payload.vf) {
       await ckBeforeSend(s, where.t ? where.t.chId : where.chId); // files go under the channel's newest key
-      try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); }
+      try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); vofMove(payload); } // (view-once attachments: f → vf)
       catch (e) {
         const msg = String(e && (e.message || e.error) || e);
         throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
@@ -12397,7 +12404,7 @@ function scanReads() {
       if (e.bottom < r.top || e.top > r.bottom) continue;
       const m = box.byId.get(el.dataset.id);
       if (!m || m.local || m.s === s.me) continue;
-      if (vo && m.vo && !voSeenBy(box, m.id, s.me)) voSeenQueue(s, box, m, chId, t);
+      if (vo && m.vo && !m.vf && !voSeenBy(box, m.id, s.me)) voSeenQueue(s, box, m, chId, t); // (view-once attachments: opened, not seen)
       if (!rm || readSent.has(m.id) || (m.vo && !focused)) continue;
       if (!focused) {
         const since = RX.dwell.get(m.id) || now;
@@ -15199,6 +15206,7 @@ function outExp(s, chId, t, body) {
     const ttl = chanTtl(s, chId), base = laterBase(body); // send later: timers count from its time
     if (ttl) min(base + ttl * 1000);
     if (s.vo) min(base + s.vo.max * 1000); // view-once mode: gone at the latest after its fallback time
+    if (body.vo1) min(base + vofMax() * 1000); // a view-once attachment: at the latest after 7 days (view-once attachments)
   } else if (k === "seen" || k === "issue-archive") {
     min(expField(body.exp)); // view-once: the latest expiry of the messages it names (voSeenFlush); issue mode: the same for archived issues
   } else if (k === "thread-name" || k === "thread-state") {
@@ -15921,6 +15929,7 @@ function voNeed(s, m, chId) {
     if (r.left || r.uid === m.s || (m.ls && r.uid === m.ls) || g.bans.has(r.uid) || g.moved.has(r.uid)) continue;
     if (r.joinedId && r.joinedId > Number(m.id)) continue; // joined after it was sent
     if (!canSee(s, chId, r.uid)) continue;                  // private channel: only who has access
+    if (m.vf && isBotUid(s, r.uid)) continue;               // a view-once attachment: bots can't open it (view-once attachments)
     out.push(r.uid);
   }
   return out;
@@ -15928,7 +15937,8 @@ function voNeed(s, m, chId) {
 const voSeenBy = (box, id, uid) => !!(box.seenBy && box.seenBy.get(id) && box.seenBy.get(id).has(uid));
 // {by: uid -> seen at (ms), need: [uid], all: when the last needed one saw it (0/null: not everyone), mine}
 function voState(s, box, m) {
-  const by = (box.seenBy && box.seenBy.get(m.id)) || new Map(), need = voNeed(s, m, m.vch);
+  const seen = m.vf ? box.openBy : box.seenBy; // a view-once attachment: who has opened it (view-once attachments)
+  const by = (seen && seen.get(m.id)) || new Map(), need = voNeed(s, m, m.vch);
   let all = need.length ? 0 : null;
   for (const u of need) { const at = by.get(u); if (!at) { all = null; break; } if (at > all) all = at; }
   return { by, need, all, mine: m.s !== s.me ? by.get(s.me) || 0 : 0 };
@@ -15938,7 +15948,7 @@ function voCheck(s, box, m) {
   if (!m.vo || m.local || !m.vch) return false;
   const st = voState(s, box, m), gr = m.vo.grace * 1000;
   let due = st.all ? st.all + gr : 0;
-  if (st.mine && (!due || st.mine + gr < due)) due = st.mine + gr; // gone from my screens after I saw it
+  if (st.mine && !m.vf && (!due || st.mine + gr < due)) due = st.mine + gr; // gone from my screens after I saw it (an opened view-once attachment stays as "Opened")
   const x = due && (!m.exp0 || due < m.exp0) ? due : m.exp0 || 0;
   if (x !== m.exp) { m.exp = x; expTrack(x); }
   // the sender's app and the app of whoever completed it bring the rows' expiry forward
@@ -15958,7 +15968,7 @@ function voRedraw(s, box, t) {
 }
 // roster or access changed: everything loaded again
 function voRecheck(s) {
-  if (!voEver(s)) return;
+  if (!voEver(s) && !s.vofAny) return; // (vofAny: view-once attachments loaded)
   const each = (box, t) => { let ch = false; for (const m of box.rows) if (m.vo && voCheck(s, box, m)) ch = true; if (ch) voRedraw(s, box, t); };
   for (const box of s.msgs.values()) each(box, null);
   if (s.thr) for (const t of s.thr.byId.values()) each(t.box, t);
@@ -15971,12 +15981,13 @@ function voSeenRow(s, box, row, p, t) {
   const ids = [];
   for (const x of p.ids.slice(0, 200)) { const id = String(x); if (/^\d{1,18}$/.test(id) && Number(id) < rid && !ids.includes(id)) ids.push(id); }
   if (!ids.length) return;
-  box.seenBy ||= new Map(); box.seenRows ||= new Map();
+  box.seenBy ||= new Map(); box.seenRows ||= new Map(); box.openBy ||= new Map();
   box.seenRows.set(String(rid), ids);
+  const into = p.o === 1 ? box.openBy : box.seenBy; // o: 1: opened a view-once attachment (view-once attachments)
   let redraw = false;
   for (const id of ids) {
-    let by = box.seenBy.get(id);
-    if (!by) box.seenBy.set(id, (by = new Map()));
+    let by = into.get(id);
+    if (!by) into.set(id, (by = new Map()));
     if (!(by.get(uid) <= at)) by.set(uid, at); // the first time counts
     const m = box.byId.get(id);
     if (m && voCheck(s, box, m)) redraw = true;
@@ -16080,6 +16091,7 @@ function voNote() {
 
 // --- drawing: "👁 Seen by …" under a view-once message, with a countdown (the ticker below)
 function voLine(s, box, m) {
+  if (m.vf) return vofLine(s, box, m); // (view-once attachments)
   const st = voState(s, box, m), mine = m.s === s.me, nm = (u) => (u === s.me ? "you" : nameOf(s, u));
   const seen = st.need.filter((u) => st.by.has(u)), wait = st.need.filter((u) => !st.by.has(u));
   const list = (l) => (l.length <= 3 ? l.map(nm).join(", ") : `${l.length} people`);
@@ -16277,6 +16289,205 @@ function ehConfirm(s) {
     fb: { busy: "Turning on…", done: "On", fail: "Not turned on" } });
 }
 if (DEMO) window.hiveEh = { ehAt, ehVersions, ehOpen };
+// ---------- view-once attachments ("view once" on a picture, video or text file) ----------
+// The attach tray has a "1 View once" toggle (off by default, per message: it resets once the tray is empty).
+// On, the message carries its files in vf instead of f: {k:"msg", t, vf: [the same file meta as f], exp}. Older
+// apps don't know vf and show only the text (a message without text doesn't show there at all). Everything that
+// reads m.files (inline images, the image viewer's ⤓ Save, right-click Save, file previews, search by file name,
+// forwarding, export, plugins, embeds, the MCP's attachments) never sees these files; snippet() says
+// "📷 Photo · view once" (notifications, reply lines, the DM list, pins, the inbox).
+// Receivers get a placeholder card (nothing is downloaded before the click). A click decrypts the file into memory
+// (fileBytes, no cache) and shows it full-screen (#viewer, so Esc and the motion work) without Save, copy, drag or a
+// context menu; its blob: URL is revoked when it closes. Once it is on screen, my app posts a signed
+// {k:"seen", ids: [id], exp, o: 1} ("opened") row in its room (older apps take it for a view-once mode "seen" row,
+// which only matters for messages they can't show anyway) and keeps "server id|message id" in this browser
+// (hive-vof-opened), so a failed send or a reload can't open it twice. Closing the viewer leaves an "Opened" card.
+// The sender can't open it again and sees who has opened it (vofLine, under the card).
+// Who has to open it: view-once mode's rule (voNeed) minus bots, which can't (the MCP refuses these files).
+// When it goes, on view-once mode's machinery (m.vo = {grace: VOF_GRACE, max, vof: true}; box.openBy, not seenBy):
+//   VOF_GRACE after the last one opened it: the sender's app and the last opener's app ask hive_expire_early
+//     (voAsk, setup-viewonce.sql) to bring the rows' expires_at forward; hive_sweep deletes them.
+//   at the latest VOF_MAX after it was sent: exp in the payload = expires_at (setup-disappearing.sql). 7 days: the
+//     longest /disappear and view-once mode's longer fallback, enough for someone away for a week. A channel timer,
+//     the composer's ⏱ or view-once mode's 1-day fallback win when they are earlier. Receivers cap it at that too.
+// Without setup-disappearing.sql the row has no expires_at: every app hides it on time, the row stays. Without
+// setup-viewonce.sql it is hidden on time and its rows are deleted at the 7-day fallback. The encrypted file stays
+// in the storage bucket either way (the public key can only add files, setup-storage.sql); once the row is gone,
+// nobody without a copy of the message has its path and iv. Not in open (unencrypted) channels: anyone with the
+// app's public key can read those rows and files. Screenshots can't be stopped and a modified app can keep a copy:
+// the toggle's and the card's tooltips say so.
+const VOF_GRACE = 30;              // gone for everyone this long after the last one opened it
+const VOF_MAX = 7 * 86400;         // at the latest: 7 days after it was sent
+const VOF_KEY = "hive-vof-opened"; // this browser: "server id|message id" of what I opened
+const VOF_LIMITS = "Screenshots and photos of the screen can't be stopped, and a modified Hive app could keep a copy.";
+// demo mode only: localStorage hive-demo-vof-max = seconds, a shorter fallback for trying it out
+const vofMax = () => { const d = DEMO ? Number(store.get("hive-demo-vof-max")) : 0; return d > 0 ? Math.min(d, VOF_MAX) : VOF_MAX; };
+const anyFiles = (p) => (Array.isArray(p.f) && p.f.length > 0) || (Array.isArray(p.vf) && p.vf.length > 0); // gateEvent: Attach files
+// what the viewer can show: img | video | text, or null
+function vofKind(f) {
+  if (!f || f.voice) return null;
+  if (isImage(f)) return "img";
+  const k = fpKind(f);
+  if (isVideo(f) || (k && k.k === "video")) return "video";
+  return k && ["text", "md", "json", "csv", "code"].includes(k.k) ? "text" : null;
+}
+function vofLabel(list) {
+  const kinds = list.map(vofKind), n = list.length;
+  if (n === 1) return kinds[0] === "img" ? "Photo" : kinds[0] === "video" ? "Video" : "File";
+  return kinds.every((k) => k === "img") ? n + " photos" : kinds.every((k) => k === "video") ? n + " videos" : n + " files";
+}
+const vofSnippet = (m) => (m.vf.every(isImage) ? "📷 " : m.vf.every((f) => vofKind(f) === "video") ? "🎬 " : "📎 ") + vofLabel(m.vf) + " · view once";
+const vofOpenedHere = (s, m) => store.json(VOF_KEY, []).includes(s.id + "|" + m.id);
+function vofKeep(s, m) {
+  const k = s.id + "|" + m.id, l = store.json(VOF_KEY, []).filter((x) => x !== k);
+  l.push(k);
+  store.set(VOF_KEY, JSON.stringify(l.slice(-500)));
+}
+// have I opened it (on any of my devices: my opened row; or in this browser)
+const vofOpened = (s, box, m) => m.s !== s.me && (!!voState(s, box, m).mine || vofOpenedHere(s, m));
+
+// --- in: handleRowInner / handleThreadRow, right after the msg is built
+function vofMsg(s, msg, vf) {
+  if (!vf.length) return;
+  msg.vf = vf;
+  s.vofAny = true; // voRecheck: roster changes count
+  const max = Math.min(vofMax(), msg.vo ? msg.vo.max : Infinity); // view-once mode's fallback when it is shorter
+  msg.vo = { grace: VOF_GRACE, max, vof: true };
+  const cap = (Date.parse(msg.at) || nowSrv()) + max * 1000;
+  if (!msg.exp || msg.exp > cap) msg.exp = msg.exp0 = cap;
+}
+
+// --- out: the composers (payload.vo1 until the upload, then the files go to vf: vofMove in deliverLocal)
+function vofOut(s, chId, list, payload) {
+  if (!list.vo1 || !list.length) return;
+  const c = s.channels.get(chId), bad = list.find((a) => !vofKind(a));
+  if (c && c.plain) throw quietError("View once isn't available in open (unencrypted) channels");
+  if (payload.at) throw quietError("A view-once attachment can't be sent later");
+  if (bad) throw quietError(`View once works for pictures, videos and text files, not ${bad.name}`);
+  payload.vo1 = true; // outExp: exp = at the latest 7 days from now
+}
+function vofMove(p) { if (p.vo1) { p.vf = p.f; delete p.f; delete p.vo1; } }
+
+// --- the toggle, first in the attach tray (renderTray's hook)
+function vofTray(tray, list) {
+  tray.classList.remove("vof-on");
+  if (!list.length) { list.vo1 = false; return; }
+  const s = cur(), t = tray.id === "tTray" ? curThread() : null, chId = t ? t.chId : s && s.current;
+  const c = s && chId ? s.channels.get(chId) : null, bad = list.find((a) => !vofKind(a));
+  const why = c && c.plain ? "View once isn't available in open (unencrypted) channels: anyone with the app's public key can read them."
+    : bad ? `View once works for pictures, videos and text files, not ${bad.name}.` : "";
+  if (why) list.vo1 = false;
+  const on = !!list.vo1;
+  tray.classList.toggle("vof-on", on);
+  const b = mkEl("button", { type: "button", class: "vof-tog" + (on ? " on" : ""), "aria-pressed": on ? "true" : "false", "aria-disabled": why ? "true" : null,
+    title: why || (on ? "View once is on: each person can open it one time, it's gone for them when they close it, and for everyone once all have opened it (at the latest after 7 days). "
+      : "View once: each person can open it one time only. ") + (why ? "" : VOF_LIMITS) },
+    mkEl("span", { class: "vof-one", "aria-hidden": "true", text: "1" }), mkEl("span", { class: "vof-tog-txt", text: on ? "View once: on" : "View once" }));
+  b.onclick = () => { if (why) return toast(why); list.vo1 = !list.vo1; renderTray(tray, list); };
+  tray.prepend(b);
+}
+
+// --- the card in the message (appendMessage's hook) and the line under it (voLine's hook)
+function vofCard(s, box, m, body) {
+  const mine = m.s === s.me, opened = vofOpened(s, box, m), what = vofLabel(m.vf), can = !mine && !opened;
+  const b = mkEl("button", { type: "button", class: "vof-card" + (opened ? " opened" : "") + (mine ? " mine" : ""), "aria-disabled": can ? null : "true",
+    "aria-label": opened ? `Opened: ${what}, view once` : `${what}, view once` + (can ? ": open it" : ""),
+    title: (can ? "Opens full-screen. Once you close it, it's gone for you. " : mine ? "You can't open your own view-once attachment after sending it. " : "") + VOF_LIMITS },
+    mkEl("span", { class: "vof-ico", "aria-hidden": "true" }, icon(m.vf.every(isImage) ? "image" : "file"), mkEl("span", { class: "vof-one", text: "1" })),
+    mkEl("span", { class: "file-txt" },
+      mkEl("b", { text: opened ? "Opened" : what + " · view once" }),
+      mkEl("small", { text: opened ? what + " · view once" : mine ? "View once · you can't open it again" : "Click to open · gone for you once you close it" })));
+  if (can) b.onclick = (e) => { e.stopPropagation(); vofOpen(s, box, m); };
+  body.append(mkEl("div", { class: "files vof-files" }, b));
+}
+function vofLine(s, box, m) {
+  const st = voState(s, box, m), mine = m.s === s.me, nm = (u) => (u === s.me ? "you" : nameOf(s, u));
+  const done = st.need.filter((u) => st.by.has(u)), wait = st.need.filter((u) => !st.by.has(u));
+  const list = (l) => (l.length <= 3 ? l.map(nm).join(", ") : `${l.length} people`);
+  let text;
+  if (st.all) text = "Opened by everyone · disappears in ";
+  else if (!mine) text = "View once · gone for everyone once all have opened it, at the latest in ";
+  else if (!st.need.length) text = "Nobody else can open it yet · gone at the latest in ";
+  else if (done.length) text = `Opened by ${list(done)} · waiting for ${list(wait)} · gone at the latest in `;
+  else text = "Not opened yet · gone at the latest in ";
+  const left = mkEl("span", { class: "vo-left" });
+  left.dataset.exp = String(m.exp || 0);
+  const el = mkEl("div", { class: "vostat vofstat" + (st.all ? " due" : "") }, mkEl("span", { class: "vo-ico", ico: "eye" }), mkEl("span", { text: " " + text }), left);
+  const when = (u) => nm(u) + " " + fmtTime(new Date(st.by.get(u) - CLOCK.off));
+  el.title = [`View once: gone ${fmtTtl(VOF_GRACE)} after everyone who can see this channel has opened it, at the latest ${fmtTtl(m.vo.max)} after it was sent.`,
+    mine && done.length && "Opened by " + done.map(when).join(", "), mine && wait.length && "Not opened yet by " + wait.map(nm).join(", ")].filter(Boolean).join("\n");
+  voLeftText(left);
+  return el;
+}
+
+// --- opening it: full-screen, one time
+function vofMarkOpened(s, box, m, t) {
+  vofKeep(s, m);
+  box.openBy ||= new Map();
+  let by = box.openBy.get(m.id);
+  if (!by) box.openBy.set(m.id, (by = new Map()));
+  if (!by.has(s.me)) by.set(s.me, nowSrv());
+  voCheck(s, box, m); // the last one to open it: the database is asked to delete it soon (voAsk)
+  const body = { k: "seen", ids: [Number(m.id)], exp: m.exp0, o: 1 };
+  (t ? sendThreadEvent(s, t, body) : sendEvent(s, m.vch, body)).catch((e) => console.warn("couldn't send the opened row:", (e && e.message) || e));
+}
+async function vofLoad(s, f) {
+  const kind = vofKind(f), b = await fileBytes(s, f);
+  if (b.length > MAX_FILE + 1024) throw quietError("That file is bigger than Hive allows");
+  if (kind === "img") return { url: URL.createObjectURL(new Blob([b], { type: f.type })) };
+  if (kind === "video") return { url: URL.createObjectURL(new Blob([b], { type: VIDEO_TYPES.has(f.type) ? f.type : fpKind(f).mime })), video: true };
+  if (kind === "text") { const r = fpDecode(b); return r.bin ? { none: "This file doesn't look like text, so it can't be shown." } : { text: r.text, cut: r.cut }; }
+  return { none: "This kind of file can't be shown in the view-once viewer." };
+}
+function vofOpen(s, box, m) {
+  if (m.s === s.me || m.local || vofOpened(s, box, m)) return;
+  closeViewer();
+  const files = m.vf.slice(), got = [], t = m.th && s.thr ? s.thr.byId.get(m.th) || null : null;
+  let i = 0, marked = false;
+  const stage = mkEl("div", { class: "vof-stage" });
+  const what = mkEl("span", { class: "vof-what" });
+  const step = (d) => mkEl("button", { type: "button", "aria-label": d < 0 ? "Previous" : "Next", text: d < 0 ? "‹" : "›", onclick: (e) => { e.stopPropagation(); show(i + d); } });
+  const x = mkEl("button", { type: "button", "aria-label": "Close", ico: "x", onclick: (e) => { e.stopPropagation(); closeViewer(); } });
+  const bar = mkEl("div", { class: "viewer-bar" }, what, files.length > 1 && step(-1), files.length > 1 && step(1), x);
+  const note = mkEl("div", { class: "vof-note", text: "View once: gone for you when you close this. " + VOF_LIMITS });
+  const v = mkEl("div", { class: "viewer vof-viewer", id: "viewer", role: "dialog", "aria-modal": "true", "aria-label": vofLabel(files) + ", view once" }, stage, bar, note);
+  const no = (e) => e.preventDefault(); // no context menu (Save image as…), dragging out, copying or selecting
+  for (const ev of ["contextmenu", "dragstart", "copy", "cut", "selectstart"]) v.addEventListener(ev, no);
+  v.onclick = (e) => { if (e.target === v || e.target === stage) closeViewer(); };
+  const keys = (e) => { if (files.length > 1 && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); show(i + (e.key === "ArrowLeft" ? -1 : 1)); } };
+  document.addEventListener("keydown", keys);
+  v.vofDone = () => { // closeViewer: forget the file, then the card says "Opened"
+    document.removeEventListener("keydown", keys);
+    for (const g of got) if (g && g.url) URL.revokeObjectURL(g.url);
+    got.length = 0;
+    stage.textContent = "";
+    if (marked) voRedraw(s, box, t);
+  };
+  const wait = (text) => { stage.textContent = ""; stage.append(mkEl("div", { class: "vof-wait", text })); };
+  async function show(k) {
+    const me = (i = (k + files.length) % files.length);
+    what.textContent = vofLabel(files) + " · view once" + (files.length > 1 ? ` · ${me + 1} / ${files.length}` : "");
+    let g = got[me];
+    if (!g) {
+      wait("Opening…");
+      try { g = await vofLoad(s, files[me]); }
+      catch (e) { console.warn("view-once attachment:", (e && e.message) || e); if (v.vofDone && i === me) wait("Couldn't open it. Close this and try again."); return; }
+      if (!v.vofDone) { if (g.url) URL.revokeObjectURL(g.url); return; } // closed meanwhile
+      got[me] = g;
+    }
+    if (i !== me) return;
+    if (!marked) { marked = true; vofMarkOpened(s, box, m, t); }
+    stage.textContent = "";
+    if (g.video) stage.append(mkEl("video", { src: g.url, controls: true, playsInline: true, disablePictureInPicture: true, controlsList: "nodownload noplaybackrate noremoteplayback", preload: "metadata" }));
+    else if (g.url) { const img = mkEl("img", { src: g.url, alt: "View-once photo" }); img.draggable = false; stage.append(img); }
+    else if (g.text != null) stage.append(mkEl("pre", { class: "vof-text", text: g.text + (g.cut ? "\n…" : "") }));
+    else wait(g.none);
+  }
+  document.body.append(v);
+  x.focus();
+  show(0);
+}
+if (DEMO) window.hiveVof = { vofKind, vofMax, vofOpened, VOF_KEY };
 
 // ---------- messaging extras ----------
 // Composer extras (formatting preview, slash commands, drafts), message links, forwarding, polls,
