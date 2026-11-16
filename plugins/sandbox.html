@@ -7,7 +7,7 @@
      Hive's page, storage, cookies or keys. This policy also takes the network away: nothing can be
      fetched, posted, loaded or framed. Scripts: only the runtime below (allowed by its hash, see
      plugins/tests/check-sandbox.mjs) and the plugin's own code, which the runtime turns into a blob: URL. Hive sets the same policy again on the iframe (csp=). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-NwbwqIDjZcG/V8/pgXQwrinK7f5FS2MjxK5aCZ6sodA=' 'sha256-/wnShBcKaDrY/oLpiPU1gnI+rSYCGJ2AT/U8/1mePM8=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-jC9xv+o1e0IVRngfHiRUaUUFEQYf97Zl7UXIWd+AXZo=' 'sha256-ZT/QxCZuy1RnrfMlLAHg09sexUF22SzHkVEKGeBGnBc=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -54,7 +54,7 @@
         if (!p) return;
         pending.delete(m.r);
         if (m.ok) p.res(m.v);
-        else p.rej(Object.assign(new Error(String(m.err || "error")), { code: String(m.err || "error") }));
+        else p.rej(Object.assign(new Error(String(m.msg || m.err || "error")), { code: String(m.err || "error") })); // msg: Hive's sentence, if it has one
       } else if (typeof m.ev === "string") {
         for (const fn of [...(handlers.get(m.ev) || [])]) {
           try { fn(m.d); } catch (err) { report("error", err); }
@@ -62,6 +62,8 @@
       }
     };
 
+    const on = (ev, fn) => { if (typeof fn !== "function") return; if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); };
+    const off = (ev, fn) => { const h = handlers.get(ev); if (h) h.delete(fn); };
     const call = (method, args) => new Promise((res, rej) => {
       const id = ++seq;
       pending.set(id, { res, rej });
@@ -93,12 +95,26 @@
       has: (perm) => (d.granted || []).includes(perm),
       theme: freeze({ ...theme }),
       call,
-      on(ev, fn) { if (typeof fn !== "function") return; if (!handlers.has(ev)) handlers.set(ev, new Set()); handlers.get(ev).add(fn); },
-      off(ev, fn) { const h = handlers.get(ev); if (h) h.delete(fn); },
-      channel: freeze({ current: () => call("channel.current") }),
+      on, off,
+      channel: freeze({ current: () => call("channel.current"), markRead: () => call("channel.markRead") }),
       messages: freeze({
         list: (o) => call("messages.list", o || {}),
         send: (o) => call("messages.send", typeof o === "string" ? { text: o } : o || {}),
+        jump: (id) => call("messages.jump", { id: String(id) }),
+      }),
+      // ai:generate: the person's own AI provider through Hive (Hive keeps the key). onText(all text so far) while it streams
+      ai: freeze({
+        status: () => call("ai.status"),
+        generate(o) {
+          const a = { ...(o || {}) }, onText = typeof a.onText === "function" ? a.onText : null;
+          delete a.onText;
+          if (!a.job) a.job = "j" + (++seq);
+          const h = (d) => { if (onText && d && d.job === a.job) { try { onText(String(d.text || "")); } catch (err) { report("error", err); } } };
+          on("ai.chunk", h);
+          return call("ai.generate", a).finally(() => off("ai.chunk", h));
+        },
+        stop: (job) => call("ai.stop", job ? { job: String(job) } : {}),
+        settings: () => call("ai.settings"),
       }),
       presence: freeze({ online: () => call("presence.online") }),
       composer: freeze({ insert: (text) => call("composer.insert", { text: String(text) }) }),
@@ -112,6 +128,8 @@
         removeAction: (id) => call("ui.removeAction", { id: String(id) }),
         toast: (text) => call("ui.toast", { text: String(text) }),
         close: () => call("ui.close"),
+        post: (data, to) => call("ui.post", to ? { data, to } : { data }),
+        banner: freeze({ show: (o) => call("ui.banner.show", typeof o === "string" ? { text: o } : o || {}), hide: () => call("ui.banner.hide") }),
         pip: freeze({ open: (o) => call("ui.pip.open", o || {}), close: () => call("ui.pip.close") }),
         panel: freeze({ open: () => call("ui.panel.open"), close: () => call("ui.panel.close") }),
       }),
