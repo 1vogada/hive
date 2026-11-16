@@ -385,6 +385,18 @@ export function cleanFiles(list, plain, serverId) {
   }
   return out;
 }
+// view-once attachments (app.js "view-once attachments"): {k:"msg", vf: [file meta]}. Never downloaded or decrypted
+// here; a message keeps only what kind each one is ("photo" | "video" | "file"). Opened rows {k:"seen", ids, o: 1}
+// say who opened one; it is gone VOF_GRACE after every member who can see the channel (bots aside) opened it, at the
+// latest VOF_MAX after it was sent.
+const VOF_GRACE = 30, VOF_MAX = 7 * 86400;
+const VOF_VIDEO = /^video\/|\.(mp4|m4v|webm|mov|ogv)$/i;
+export const vofKinds = (list) => list.map((f) => (/^image\/(png|jpeg|gif|webp|avif|bmp)$/.test(f.type) ? "photo" : VOF_VIDEO.test(f.type) || VOF_VIDEO.test(f.name) ? "video" : "file"));
+export function vofText(kinds) {
+  const n = kinds.length, one = kinds.every((k) => k === kinds[0]) ? kinds[0] : "file";
+  return "view-once " + (n === 1 ? one : n + " " + one + "s");
+}
+const anyFiles = (p) => (Array.isArray(p.f) && p.f.length > 0) || (Array.isArray(p.vf) && p.vf.length > 0);
 // what the bytes really are (the type in a message is whatever the sender claimed)
 function sniffImage(b) {
   if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";
@@ -1640,11 +1652,11 @@ async function gateRow(srv, row, p, chId = null) {
   if (a.bans && a.bans.has(ver.uid)) return null;
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null;
-  const need = kind === "msg" ? P.SEND | (Array.isArray(p.f) && p.f.length ? P.ATTACH : 0)
+  const need = kind === "msg" ? P.SEND | (anyFiles(p) ? P.ATTACH : 0) // (view-once attachments: vf counts too)
     : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" ? P.SEND : 0;
   if ((perms & need) !== need) return null;
   // a bot's settings (bot settings): what they don't allow is ignored; its messages are folded in the apps, left out here
-  if (botWhy(a, ver.uid, kind, chId, { thread: !!chId && srv.rooms.get(row.room) !== chId, files: kind === "msg" && Array.isArray(p.f) && p.f.length > 0 })) return null;
+  if (botWhy(a, ver.uid, kind, chId, { thread: !!chId && srv.rooms.get(row.room) !== chId, files: kind === "msg" && anyFiles(p) })) return null;
   return { ok: true, sec: true, mm: !!(perms & P.MANAGE_MESSAGES), lm: !!(perms & P.LONG_MESSAGES) };
 }
 // gate a batch, lowest row id first (the lowest id keeps a nonce); drops what fails
@@ -1680,9 +1692,11 @@ export function rpView(srv, rp) {
 function toMsg(srv, ch, ev) {
   const p = ev.p, gate = ev.gate || LEGACY_GATE;
   const files = cleanFiles(p.f, ev.pt ?? ch.plain, srv.id);
+  const vof = vofKinds(cleanFiles(p.vf, ev.pt ?? ch.plain, srv.id)); // view-once attachments: only what kind they are
   const t = typeof p.t === "string" ? p.t.slice(0, textLimit(gate)) : "";
-  if (!t.trim() && !files.length) return null;
-  const vo = voAt(srv, Number(ev.id)), lat = laterOf(ev.at, p); // (send later)
+  if (!t.trim() && !files.length && !vof.length) return null;
+  let vo = voAt(srv, Number(ev.id)), lat = laterOf(ev.at, p); // (send later)
+  if (vof.length) vo = { grace: VOF_GRACE, max: Math.min(VOF_MAX, vo ? vo.max : Infinity), vof: true }; // app.js vofMsg
   const m = { id: ev.id, at: lat ? new Date(lat).toISOString() : ev.at, lat, s: String(p.s || ""), n: clean(p.n, 30) || "someone", t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, editAt: null, reacts: new Map(),
     exp: msgExp(srv, ch, ev, vo), rex: expField(p.rex), vo, gt: p.gt === true,
     iss0: !p.re && issueModeAt(srv, ch, Number(ev.id)), // issue mode as of its row: a new top-level message is an open issue
@@ -1691,6 +1705,7 @@ function toMsg(srv, ch, ev) {
   if (dice) m.dice = dice; // a /roll result
   const rp = cleanRp(p.rp); // a role picker message (app.js "role picker (UI)"): only from someone with Manage roles at that row
   if (rp && gate.ok && gate.sec && (permsIn(authAt(srv, Number(ev.id)), String(p.s || ""), null, Date.parse(ev.at) || Date.now()) & P.MANAGE_ROLES)) m.rp = rp;
+  if (vof.length) m.vof = vof;
   m.exp0 = m.exp; // before "seen" shortened it
   govMsg(srv, m, gate);
   return m;
@@ -1709,18 +1724,19 @@ function msgExp(srv, ch, ev, vo = null) {
 // (voNeed in app.js): the roster, not left, banned or replaced, joined before it, can see the channel, not the sender
 function voDue(srv, ch, m, by) {
   const g = srv.g, gr = m.vo.grace * 1000, need = [];
-  for (const [u, r] of g.roster) if (!r.left && !g.bans.has(u) && !g.moved.has(u) && u !== m.s && !(r.joinedId > Number(m.id)) && (permsIn(g, u, ch.id) & P.VIEW_CHANNEL)) need.push(u);
+  for (const [u, r] of g.roster) if (!r.left && !g.bans.has(u) && !g.moved.has(u) && u !== m.s && !(r.joinedId > Number(m.id)) && (permsIn(g, u, ch.id) & P.VIEW_CHANNEL)
+    && !(m.vof && (r.bot || isBotIn(g, u)))) need.push(u); // a view-once attachment: bots can't open it
   let all = need.length ? 0 : null;
   for (const u of need) { const at = by.get(u); if (!at) { all = null; break; } if (at > all) all = at; }
   let due = all ? all + gr : 0;
-  const mine = m.s !== srv.me ? by.get(srv.me) : 0;
+  const mine = m.s !== srv.me && !m.vof ? by.get(srv.me) : 0;
   if (mine && (!due || mine + gr < due)) due = mine + gr;
   return due;
 }
 // hive_read / hive_wait_for_messages: what was returned counts as seen (one signed seen row per channel).
 // Returns nothing; the messages' exp (disappears_at) is updated to this server's own "gone for me" time.
 async function markSeen(ctx, srv, ch, list, signal) {
-  const ms = list.filter((m) => m.vo && m.s !== srv.me && !(m.seenBy && m.seenBy.has(srv.me))).slice(-200);
+  const ms = list.filter((m) => m.vo && !m.vof && m.s !== srv.me && !(m.seenBy && m.seenBy.has(srv.me))).slice(-200); // (a view-once attachment counts when opened in the app)
   const exp = Math.max(0, ...ms.map((m) => m.exp0 || 0));
   if (!ms.length || !(exp > nowSrv() + 5000)) return;
   try {
@@ -1814,19 +1830,19 @@ function archiveWhy(srv, ch, m) {
 
 // events (oldest first, gated by gateEvents) -> visible chat, the way handleRow in app.js builds it
 export function buildChannel(srv, ch, events) {
-  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), iss = { st: new Map(), arch: new Map() };
+  const msgs = [], byId = new Map(), pendingFx = new Map(), pins = new Map(), gone = new Set(), seenBy = new Map(), openBy = new Map(), iss = { st: new Map(), arch: new Map() };
   const cut = ch.clearTo || 0, cleared = (x) => /^\d{1,18}$/.test(String(x ?? "")) && Number(x) <= cut;
   for (const ev of events) {
     const p = ev.p;
     if (cut && (cleared(ev.id) || (ev.kind !== "msg" && cleared(p.ref)))) continue; // the channel was cleared after it
     if (ev.kind === "seen") { // view-once: signed only, only for earlier rows; the first time counts
       if (!ev.gate || !ev.gate.ok || !Array.isArray(p.ids)) continue;
-      const at = Date.parse(ev.at), uid = String(p.s || "");
+      const at = Date.parse(ev.at), uid = String(p.s || ""), into = p.o === 1 ? openBy : seenBy; // o: 1: opened a view-once attachment
       for (const x of p.ids.slice(0, 200)) {
         const id = String(x);
         if (!/^\d{1,18}$/.test(id) || Number(id) >= Number(ev.id)) continue;
-        let by = seenBy.get(id);
-        if (!by) seenBy.set(id, (by = new Map()));
+        let by = into.get(id);
+        if (!by) into.set(id, (by = new Map()));
         if (!(by.get(uid) <= at)) by.set(uid, at);
       }
       continue;
@@ -1870,7 +1886,7 @@ export function buildChannel(srv, ch, events) {
   for (let i = msgs.length - 1; i >= 0; i--) {
     const m = msgs[i];
     if (!m.vo) continue;
-    m.seenBy = seenBy.get(m.id) || new Map();
+    m.seenBy = (m.vof ? openBy : seenBy).get(m.id) || new Map(); // a view-once attachment: who opened it
     const due = voDue(srv, ch, m, m.seenBy);
     if (due && (!m.exp || due < m.exp)) m.exp = due;
     if (expired(m.exp)) { msgs.splice(i, 1); byId.delete(m.id); }
@@ -1883,6 +1899,7 @@ export function buildChannel(srv, ch, events) {
 function snippet(m, max) {
   let t = (m.t || "").replace(/\s+/g, " ").trim();
   if (!t && m.files.length) t = m.files.length === 1 ? "[attachment: " + m.files[0].name + "]" : `[${m.files.length} attachments]`;
+  if (!t && m.vof) t = "[" + vofText(m.vof) + "]";
   return t.length > max ? t.slice(0, max) + "…" : t;
 }
 function fmtMsg(srv, m, { byId, pins, channel } = {}) {
@@ -1904,7 +1921,11 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   }
   if (m.sched) o.scheduled_for = new Date(m.lat).toISOString(); // send later: mine, posted already, shown to the others at that time (time is when it shows)
   if (m.exp) o.disappears_at = new Date(m.exp).toISOString(); // a disappearing message: gone for everyone then
-  if (m.vo) { // view-once mode: gone once seen; who has seen it (besides the sender)
+  if (m.vof) { // view-once attachments: never fetched or shown here, only what they are and who opened them
+    o.text = (m.t ? m.t + "\n" : "") + `[${vofText(m.vof)}: it can only be opened once, in the Hive app; not available here]`;
+    o.view_once_attachment = { what: vofText(m.vof), count: m.vof.length,
+      opened_by: [...(m.seenBy || new Map()).keys()].filter((u) => u !== m.s).map((u) => (u === srv.me ? "you" : (srv.g.roster.get(u) || {}).name || "#" + u.slice(0, 6))) };
+  } else if (m.vo) { // view-once mode: gone once seen; who has seen it (besides the sender)
     o.view_once = true;
     o.seen_by = [...(m.seenBy || new Map()).keys()].filter((u) => u !== m.s).map((u) => (u === srv.me ? "you" : (srv.g.roster.get(u) || {}).name || "#" + u.slice(0, 6)));
   }
@@ -2417,7 +2438,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). A view-once attachment (a photo, video or file sent with \"view once\" in the app) is never fetched or shown here: the message has view_once_attachment: {what, count, opened_by} and its text says \"[view-once photo: …]\"; it is gone once everyone has opened it in the app, at the latest 7 days after it was sent. In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2664,7 +2685,7 @@ const TOOLS = [
   },
   {
     name: "hive_get_attachment", title: "Get attachment",
-    description: "Download and decrypt one attachment of a message. Images (PNG/JPEG/GIF/WebP up to 5 MB) come back as an image you can look at; text files (code, logs, CSV, JSON…) as text. Other files can be written to disk with save_to.",
+    description: "Download and decrypt one attachment of a message (not view-once attachments: those can only be opened in the Hive app). Images (PNG/JPEG/GIF/WebP up to 5 MB) come back as an image you can look at; text files (code, logs, CSV, JSON…) as text. Other files can be written to disk with save_to.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2679,6 +2700,7 @@ const TOOLS = [
       const { srv, ch } = await resolve(ctx, a, signal);
       botRefuse(srv, "attachment", ch); // (bot settings)
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
+      if (!m.files.length && m.vof) fail(`Message ${m.id} has a ${vofText(m.vof)}: it can only be opened once, by a person in the Hive app, so this tool doesn't fetch it.`);
       if (!m.files.length) fail(`Message ${m.id} has no attachments.`);
       const i = intArg(a.index, 0, 0, MAX_FILES - 1);
       const f = m.files[i];

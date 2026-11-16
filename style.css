@@ -2590,3 +2590,28 @@ dialog.plm-dlg { width: min(680px, calc(100vw - 24px)); }
 .plm-more p { margin: 2px 0 0; }
 .plm-card { align-items: stretch; text-align: left; flex-wrap: nowrap; gap: 0; margin: 0; }
 .plm-card > * { align-self: stretch; }
+
+/* view-once attachments: the tray's toggle, the placeholder card, the viewer */
+.vof-tog { flex: none; width: 72px; height: 72px; padding: 6px 4px; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: var(--panel); border: 1px dashed var(--line); color: var(--muted); font-size: 11px; line-height: 1.2; text-align: center; }
+.vof-tog:hover { color: var(--text); border-color: var(--muted); }
+.vof-tog.on { background: var(--accent); border: 1px solid var(--accent); color: var(--on-accent); }
+.vof-tog[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
+.vof-one { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 2px solid currentColor; border-radius: 50%; font-weight: 700; font-size: 12px; line-height: 1; flex: none; }
+.tray.vof-on .tray-item img { filter: blur(6px) saturate(.7); }
+.files .vof-card { display: flex; align-items: center; gap: 12px; width: min(100%, 320px); min-height: 64px; padding: 12px 14px; text-align: left; border: 1px solid var(--line); border-radius: 10px;
+  color: var(--text); cursor: pointer;
+  background: radial-gradient(circle at 18% 30%, var(--accent-soft), transparent 60%), radial-gradient(circle at 85% 75%, rgba(127,127,127,.18), transparent 55%), var(--panel); }
+.files .vof-card:hover:not([aria-disabled="true"]) { border-color: var(--accent); }
+.files .vof-card[aria-disabled="true"] { cursor: default; }
+.files .vof-card.opened { background: var(--panel); }
+.files .vof-card.opened .file-txt b { color: var(--muted); }
+.vof-ico { position: relative; display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 50%; background: var(--side); color: var(--link); font-size: 20px; }
+.vof-ico .vof-one { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; font-size: 10px; border-width: 2px; background: var(--panel); }
+.vof-card.opened .vof-ico { color: var(--muted); }
+.vof-viewer .vof-stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; user-select: none; -webkit-user-select: none; }
+.vof-viewer .vof-stage img, .vof-viewer .vof-stage video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+.vof-viewer .vof-stage img { pointer-events: none; -webkit-user-drag: none; -webkit-touch-callout: none; }
+.vof-viewer .vof-text { max-width: min(100%, 900px); max-height: 100%; overflow: auto; margin: 0; padding: 16px; border-radius: 8px; background: var(--panel); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
+.vof-viewer .vof-wait { color: #ddd; font-size: 14px; }
+.vof-viewer .vof-note { margin-top: 6px; color: #bbb; font-size: 12px; text-align: center; max-width: 560px; }
