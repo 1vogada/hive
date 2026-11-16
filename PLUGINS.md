@@ -19,8 +19,10 @@ There are two kinds (see "User plugins and server plugins"):
   - **AI helper** (`ai-helper/`, user plugin, since 16 Nov 2026): ✨ Write with AI, `/ai`, the Catch up bar, `/catchup`
     and Catch up… in the channel menu, with your own AI key through Hive (see "AI for plugins"). Everything about the AI
     that used to be in Hive's own code.
-  - **PiP companion** (`pip-companion/`, user plugin): the open channel, live, in a small window that
-    stays on top of other apps, with a reply box.
+  - **Pip** (`pip/`, user plugin, since 16 Nov 2026): Ivan Iliev's pixel companion, drawn by Hive on top of the chat
+    (see "Pip and overlay plugins").
+  - **Mini chat window** (`pip-companion/`, user plugin; called "PiP companion" until 16 Nov 2026, same id): the open
+    channel, live, in a small window that stays on top of other apps, with a reply box.
   - **Dice and word count** (`dice/`, user or server plugin): `/roll [dice]` (see "Commands" and "Dice
     messages"), "Roll a d20 / 2d6" in the message box's 🧩 menu (puts `/roll d20` in the box), "Count words" on a message.
 - From a link or a file (user plugins only): only with **developer mode** on ("Allow plugins from outside
@@ -233,9 +235,119 @@ In the hive-plugins repo these come from each `manifest.json` (`icon`, `screensh
 attributes or outside links), hashes the pictures into `files`, and writes the old one-line `changes` from the
 changelog for older Hives.
 
-## The PiP companion
+## Pip and overlay plugins (`ui:overlay`, `activity:read`, since 16 Nov 2026)
 
-Opens from the 🧩 button in the channel header → "PiP companion: floating window".
+**Pip** (hive-plugins `pip/`, user plugin) is Ivan Iliev's pixel companion from his DeepSeek Harness plugin
+(dsh-plugin-pip, MIT): a 32 × 32 pixel creature that lives at the bottom of the chat. It walks, sits, naps, smokes (and
+hides from the police), hops when a message lands, looks puzzled when one of yours can't be sent, leans in while someone
+types, thinks along when you type "hmm" or "I wonder" in the message box, and is pleased when you send the thought. Click
+it to say hello (it finds repeated pokes funnier), drag it anywhere over the messages, pull its antenna, right-click it
+for its menu. It is not a window: Hive draws it on top of the chat.
+
+### Where to find it
+
+- **Turn it on:** Settings (the ⚙ next to your name) → **Plugins** → **Browse plugins** → the **Pip** card → **Turn on for
+  me** → the review ("Draw on top of the chat", "Know when things happen", "Keep its own data on this device") →
+  **Install**. Close Settings: Pip stands at the bottom right of the messages, on top of the message box, and says hello
+  the first time. It is there again after every reload, in every channel and DM you open.
+- **Its menu:** right-click Pip (or focus it with Tab and press the menu key / Shift+F10): size (96, 128, 160, 192 px;
+  only the sizes that fit 30 % of the message area's height), Speak up, Animate, Wander about, Show status (the pill on
+  hover), what you've been through together (messages landed, best streak, hellos, first met), Forget everything, the
+  developer line and "Show antenna handle", then Hive's own **Hide Pip** and **Plugin settings**.
+- **Hide / show:** its menu's **Hide Pip** (a notice says where to bring it back, with Undo), or Settings → Plugins → the
+  Pip card → **Show on the chat** (a switch), or the 🧩 button in the channel header → **Hide Pip** / **Show Pip on the
+  chat**. Hidden stays hidden after a reload. Turning the plugin off (its switch) or removing it takes Pip away too.
+- **When it isn't there:** on Home (friends, DMs list), on the welcome page (no server yet), while the person hid it,
+  while the tab is in the background or the window is covered (no frames at all then), when the message area is smaller
+  than 160 × 120 px. It is there on phones (sizes 96-160 on a usual phone), under the channel list drawer, the member
+  list, the thread pane, menus, popups, toasts and every dialog. While Settings or another dialog is open it is behind it.
+
+### How the overlay works (Hive's side)
+
+- **Hive's own layer.** `hive.ui.overlay.open()` (background frame only) makes a `<canvas>` inside the chat area
+  (`#main`), from the top of the messages to the top of the message box, `pointer-events: none`, z-index 4: under the
+  jump button, the message box's popups (40), menus (100), toasts (150) and dialogs (the top layer). The message box,
+  the header, the side bars and Settings are never under it.
+- **Hive draws it.** The plugin describes each frame and Hive draws it with `image-rendering: pixelated` and no
+  smoothing (whole-number scales stay crisp). A frame is a list of ops: `["s", sheet, sx, sy, sw, sh, dx, dy, scale,
+  flip]` (part of a PNG sheet the plugin handed over with `hive.ui.overlay.sheet(id, "data:image/png;base64,...")`: PNG
+  bytes only, decoded by Hive, at most 4096 px a side and 1 M pixels, 48 sheets), `["r", colour, x, y, w, h]` (a
+  rectangle, `#rgb(a)` / `rgb(a)()` only), `["a", alpha]`, `["g", x, y, radius, "r,g,b", alpha]` (a soft round glow,
+  alpha ≤ 0.22, 4 a frame) and `["T", cx, cy, degrees]` / `["T"]` (turn what follows about a point). **Budgets per frame**
+  keep it creature-sized, so a plugin can't paint a fake dialog or a fake message over the chat: rectangles and sheets
+  at most 320 px a side, 60,000 px² of rectangles and 160,000 px² of sheets in all, 700 ops (one message holds at most 5,000 values). No text op: text is
+  whatever the plugin draws into its own sheets, within the same budget.
+- **Frames only when shown.** Hive sends `overlay.tick` ({t, n}) at most 30 times a second from its own
+  requestAnimationFrame, one at a time; `hive.ui.overlay.draw(ops, hit)` answers it (`draw()` with nothing: the same
+  picture). A draw Hive didn't ask for is refused (`rate_limited`); an answer doesn't count against the 40 calls a
+  second. No ticks while the tab is hidden, the window is covered (no animation frames), no channel is open or the
+  person hid it: the plugin hears `overlay` with `shown: false` and `why` (`tab`, `nochat`, `off`, `small`).
+- **`overlay` event**: `{shown, why, w, h, dpr, floor: {left, right} | null (the message box's x range under the
+  layer's bottom edge), dark, theme, reducedMotion}`, again whenever one of them changes (resizes, theme, the system's
+  reduced-motion setting).
+- **Clicks only on its hit areas.** Each frame may carry `hit: [{id, x, y, w, h, cursor?}]`: at most 4, 256 × 256 each,
+  80,000 px² in all, cut to the layer (so never over the message box). Only those take the pointer; everywhere else
+  clicks, scrolling and selection reach Hive as if the layer weren't there. `overlay.input` brings what happened on a
+  hit area, in layer coordinates: `down` / `move` / `up` / `cancel` (pointer captured while pressed), `click`,
+  `enter` / `leave`, `menu` (right-click), `key` (← → while its first hit area has focus; Enter / Space are a
+  `click`). Never what's under it, never anything outside it.
+- **Its menu is Hive's.** `hive.ui.overlay.menu(items)` only within 1.5 s of a `menu` input: Hive's own menu at the
+  pointer, titled "<name> (plugin)", with its items as text (`{id, label, checked?, disabled?}`, `{title}`, `"-"`, 32 at
+  most), then Hive's **Hide <name>** and **Plugin settings**, which a plugin can't leave out. A pick comes back as
+  `overlay.menu` ({id}).
+- `hive.ui.overlay.set({label?, say?, hide?})`: `label` names its first hit area for screen readers ("Pip (plugin):
+  mellow"), `say` is read out politely (a live region; one every 1.5 s), `hide: true` hides it (only the person shows it
+  again). `hive.ui.overlay.close()` removes the layer.
+- **Why Hive draws and not the plugin.** The first plan was a `<canvas>` handed to the plugin's frame as an
+  OffscreenCanvas (`transferControlToOffscreen` over its MessagePort). The transfer into the opaque-origin sandbox works
+  in Chromium 152, but the frame's event loop stalls right after its first drawing is committed (its timers and messages
+  never run again; tested 16 Nov 2026 in the Claude desktop browser pane, hidden and visible frames, timers and
+  requestAnimationFrame). Drawing from a list of ops also lets Hive enforce the budgets above, which a canvas in the
+  plugin's hands couldn't.
+
+### activity:read: what happens, never what it says
+
+`activity` events, to user plugins with the permission: `{kind: "sent"}` (I sent from the main message box),
+`{kind: "message", here, forMe}` (someone else's, live; `here`: in the open channel; elsewhere only when it's for me: a
+DM, a mention, a reply to me), `{kind: "typing", n}` (others typing in the open channel), `{kind: "compose", state:
+"typing" | "cleared"}` (me, at most every 5 s), `{kind: "error"}` (a message of mine couldn't be sent), `idle` / `back` (no
+input for 90 s, then the first input), `focus` / `blur` (the window), `channel` (the open channel changed), and
+`{kind: "thinking", beat}`. No text, names, ids or channels.
+
+**The thinking watch** (`hive.activity.watch({words})`, once per start): up to 40 words of letters (a letter followed by
+`+` means "one or more": `h+m+` is hm, hmm, hmmm), matched as whole words in the main message box by Hive. The plugin
+hears only the beats of Pip's thinking along (after Ivan's `thinking.js`): `start` (a word appeared), `stir` (still
+pausing at 14, 38 and 80 s), `aha` (typing again after a 2 s pause), `nevermind` (3+ characters deleted within 7 s of
+the aha), `stop`, `expire` (3 minutes alone), `reward` (sent while thinking, or the sent text had a word). The draft
+never leaves Hive. What it can learn: that one of its (at most 40, fixed) words is in the box, and when you pause or
+delete. That's why the words can't change while it runs.
+
+**With the permission manager** (see "Permissions"): both are user-only (`PL_USER_ONLY`, with `ai:generate`): never in a
+server plugin's lists, shown as "never" there. Neither has "Only while its window is open" (an overlay has no window).
+`ui:overlay` is harmless and never lights the privacy dot (the drawing is visible by itself); `activity:read` ("sees
+some") is logged in Recent use and lights the dot only when Hive's thinking watch tells the plugin a beat about your
+message box. A pick in an overlay plugin's menu counts as a click on its own thing for 10 s, so an overlay plugin may
+ask for an optional permission (`permissions.request`) right after one, like after a click in its panel.
+
+### What Pip makes of it (Hive's mapping of DeepSeek Harness)
+
+| In DeepSeek Harness | In Hive |
+|---|---|
+| a session is running (the working lean) | someone else is typing in the channel you have open |
+| a turn settled cleanly (the hop, "That landed") | a message from someone else landed in the open channel (at most one hop every 20 s) |
+| a failed turn / `api-session/error` (puzzled) | a message of yours couldn't be sent |
+| a prompt is waiting on you (curious) / you answered it | a message for you elsewhere (DM, mention, reply) / you sent one |
+| the composer watch, the send echo | Hive's thinking watch (the beats above) and "sent" |
+| turns finished, best streak (its memory) | messages landed, best streak of them |
+
+Left out: approvals, plans and questions as kinds of prompt (Hive has none), the developer slot's session status. Pip's
+own agenda (walks, naps, the toke, the raid, pokes, the antenna) is Ivan's, unchanged. Its preferences and memory are in
+its plugin storage on this device (`hive-plugin-data-pip`), so a Hive reset or Remove forgets them.
+
+## The Mini chat window (was "PiP companion")
+
+Renamed on 16 Nov 2026 so nobody mixes it up with Pip; the id is still `pip-companion`, so installs keep working (1.1.1
+only changes the name). Opens from the 🧩 button in the channel header → "Mini chat window: floating window".
 
 - With **Document Picture-in-Picture** (Chrome and Edge 116+ on desktop) it is a real always-on-top window
   that stays over other apps. Elsewhere (Firefox, Safari, phones, embedded browsers) it is a floating
@@ -268,6 +380,8 @@ Opens from the 🧩 button in the channel header → "PiP companion: floating wi
 | `storage` | Its own key/value storage on this device, 256 KB (a server plugin: per server) | none |
 | `ui:banner` | One small bar above the open channel's messages (`ui.banner.*`, the `banner` event) and entries in the channel menu (`ui.addAction` where `"channel"`) | none |
 | `ai:generate` | Your own AI provider through Hive (`ai.*`, the `ai.chunk` and `ai` events): Hive keeps the key and makes the request; see "AI for plugins". Never for server plugins | careful |
+| `ui:overlay` | Its own pictures on top of the open channel's messages, drawn by Hive within budgets, clicks only on its own hit areas, its menu as Hive's menu (`ui.overlay.*`, the `overlay`, `overlay.tick`, `overlay.input`, `overlay.menu` events); see "Pip and overlay plugins". Never for server plugins | none |
+| `activity:read` | What happens, never what it says: sent, a message here or for you, typing, composing, errors, idle, focus, the thinking beats (`activity.watch`, the `activity` event). Never for server plugins | reads (when, not what) |
 
 What no plugin ever gets, whatever it is allowed: see "Never available to plugins" below.
 
@@ -348,7 +462,9 @@ server plugin's card in "Plugins in this server", and in the privacy dot's menu)
 - **Never available**: what no plugin can get (below).
 
 **The privacy dot**: while a plugin is reading messages, seeing who's online, sending, using your AI key (also while a
-request runs) or has a floating window open (in the last 15 s), a small chip with a dot and its name shows in the
+request runs), has a floating window open, or (`activity:read`) has just been told a thinking beat from Hive's watch of
+your message box (in the last 15 s; the other activity events are timing only and don't light it, and drawing on the
+chat, `ui:overlay`, never does: Pip being visible is its own indicator), a small chip with a dot and its name shows in the
 channel header, next to the 🧩 button (like a phone's camera / microphone dot). Click it: which plugin is doing what,
 with **Stop** (it stops for this session; "Start again" on its card) and the permission manager.
 
@@ -376,7 +492,8 @@ Not permissions, so never a switch: no plugin can get them, whatever you, an adm
 - Raw data: database rows, server and room ids (plugins get salted ids), other plugins' data, Hive's page (DOM), its
   storage and cookies.
 - The network: a plugin frame can't download or upload anything (AI requests go through Hive, the key stays in Hive).
-- For server plugins: other servers, DMs, Home, the account; and your AI key (`ai:generate` is never given to one).
+- For server plugins: other servers, DMs, Home, the account; your AI key (`ai:generate`), drawing on top of the chat
+  (`ui:overlay`) and what you do in Hive (`activity:read`): never given to one.
 
 ### Older Hives and new manifests
 
@@ -384,7 +501,7 @@ A Hive from before 16 Nov 2026 reads only `permissions`. It ignores `optionalPer
 keeps only the fields it knows, and the plugin list's `permissions` holds only the required ones), so it **never grants
 an optional permission, silently or otherwise**: the plugin just runs without it, there is no `permissions.request`
 (`unknown_method`), and a call needing it fails with `denied`. Plugins must cope with that (the ones hosted with Hive do:
-the AI helper's Catch up then says where to allow it, PiP companion is read-only, Dice has no Count words). Fingerprints
+the AI helper's Catch up then says where to allow it, the Mini chat window is read-only, Dice has no Count words). Fingerprints
 of manifests without optional permissions or reasons are unchanged; one with them hashes differently in an older Hive
 (it doesn't see those fields), which there shows as an update to the same version and installs itself.
 
@@ -394,10 +511,15 @@ of manifests without optional permissions or reasons are unchanged; one with the
 |---|---|---|---|
 | AI helper | 1.1.0 | `messages:read:current` | the prompt-only draft works; Catch up and "Include the last N messages" ask first |
 | Dice and word count | 1.2.0 | `ui:message` | the dice work; no Count words (the entry comes back when allowed) |
-| PiP companion | 1.1.0 | `messages:send` | a read-only window |
+| Mini chat window (was PiP companion) | 1.1.0 (1.1.1: the new name) | `messages:send` | a read-only window |
+| Pip | 1.0.0 | none (`ui:overlay`, `activity:read`, `storage` required) | (see below) |
+
+Pip keeps `activity:read` required on purpose: Pip without it would walk and nap but never react to the chat, and an
+optional permission starts as "Ask every time", so turning Pip on would mean a question after a click on it before it
+does what its card says. Its review lists all three; untick nothing and it works at once (no question, no pop-up).
 
 Existing installs keep what they had: what was granted is Allowed (so an AI helper that could read keeps reading), and a
-required permission that was unticked before (an old PiP companion without send, say) stays off.
+required permission that was unticked before (an old Mini chat window without send, say) stays off.
 
 
 Ids a plugin sees (channels, authors) are salted per plugin: stable for that plugin, useless anywhere
@@ -511,6 +633,11 @@ is off here) the Error's `message` is that sentence; otherwise it is the code, a
 | `hive.ai.status()` (`ai.status`) | ai:generate | `{key, provider, model, allowed, why, busy}` (never the key itself) |
 | `hive.ai.generate({system?, prompt \| messages, maxTokens?, job?, onText?})` (`ai.generate`; see "AI for plugins") | ai:generate | `{text, provider, model}` |
 | `hive.ai.stop(job?)` (`ai.stop`) / `hive.ai.settings()` (`ai.settings`: Settings → AI keys, only right after a click) | ai:generate | `true` / `false` |
+| `hive.ui.overlay.open()` / `.close()` (`ui.overlay.*`, background only) | ui:overlay | the `overlay` state / `true` |
+| `hive.ui.overlay.sheet(id, png)` (`ui.overlay.sheet`: a PNG data URL ≤ 64 KB, ≤ 4096 px a side, 48 sheets; the same id replaces it) | ui:overlay | `{w, h}` |
+| `hive.ui.overlay.draw(ops?, hit?)` (`ui.overlay.draw`, only as the answer to an `overlay.tick`) | ui:overlay | `true` |
+| `hive.ui.overlay.menu(items)` (`ui.overlay.menu`, within 1.5 s of its right-click) / `.set({label?, say?, hide?})` | ui:overlay | `true` |
+| `hive.activity.watch({words?})` (`activity.watch`, once per start) | activity:read | `true` |
 | `hive.storage.get/set/remove(key[, value])`, `hive.storage.keys()` (`storage.*`, keys `[A-Za-z0-9_.:-]{1,64}`, JSON values, 256 KB in all) | storage | value / `true` / keys |
 | `hive.permissions.query(name)` (`permissions.query`) | | `"granted"` / `"prompt"` / `"denied"` |
 | `hive.permissions.request(name, {reason?})` (`permissions.request`, only right after a click in its own things, one at a time, one every 5 s, 10 an hour) | | `"granted"` / `"denied"`; `needs_click`, `busy`, `rate_limited` |
@@ -534,6 +661,11 @@ or the DM's name; `plain`: a not-encrypted Claude channel).
 | `banner` | ui:banner | `{action: "button" \| "close"}`: the person clicked its bar's button or ✕ (background only) |
 | `ai.chunk` | ai:generate | `{job, text}`: the answer so far (to the frame that asked; at most every 80 ms, the last one is the whole text) |
 | `ai` | ai:generate | `ai.status()`'s result: the key or model changed in Settings → AI keys |
+| `overlay` | ui:overlay | `{shown, why, w, h, dpr, floor, dark, theme, reducedMotion}`: its layer changed |
+| `overlay.tick` | ui:overlay | `{t, n}`: Hive wants a frame (answer with `ui.overlay.draw`) |
+| `overlay.input` | ui:overlay | `{type, target, x, y, button, buttons, shift, pointer, id?, key?}`: on one of its hit areas |
+| `overlay.menu` | ui:overlay | `{id}`: the person picked one of its menu items |
+| `activity` | activity:read | `{kind, ...}`: see "activity:read" |
 | `permissions` | | `{granted: [...]}`: what it holds changed while it runs (an answer to Hive's question, its window opened or closed for "only while open", a change in Settings) |
 
 ### Commands (`ui:command`, API 1, added 9 Nov 2026)
@@ -742,6 +874,19 @@ plugin with no permissions can do nothing but draw in its own frame.
   command only in its server, a late answer from server A while B is open posts nothing, gone when turned off (for me
   or by the server). 9 Nov 2026, branch `dicecmds` after merging main d849c7a: 274 passed, 0 failed (alice's tab,
   two protected servers).
+- Overlay and activity (`runOverlay` in `plugins/tests/overlay.js`, probe `plugins/tests/ov.js`; any channel open; drives
+  the frames itself, so it also runs in a background tab): nothing without the permissions; the layer sits in `#main`
+  between the header and the message box, `pointer-events: none`, z-index 4; a draw nobody asked for is refused, one
+  answering a tick is drawn; over-budget rectangles, sheets, glows and hit areas, unregistered or out-of-bounds sheets,
+  odd colours, unknown ops, SVG / GIF / links as sheets, a 4097 px sheet: all refused; a hit area is cut at the layer's
+  bottom; `elementFromPoint`: the hit area takes the pointer, the rest of the layer and the message box don't; a click
+  outside never reaches the plugin, one on it does in layer coordinates; the menu only after a right-click, its labels as
+  text, Hive's Hide and Plugin settings added, the menu and a modal dialog are above the layer; the label is text; a
+  hidden tab gets no ticks and can't draw, back in view it does; hidden by the person, shown again; the watch's words
+  (once, letters only, 40); every activity kind arrives, without text, names or ids; the message box's text (with
+  "hmm") is in none of the messages Hive sent to any plugin frame; a plugin without activity:read hears nothing; a server
+  plugin never gets a layer. 16 Nov 2026, branch `pippet`: 45 passed, 0 failed on its own; in the whole suite see the
+  report.
 - AI and the bar (`runAi`, probe `plugins/tests/ai.js`; needs a protected server I own open; makes the channels
   ai-test-on / ai-test-off / ai-test-useronly once; a fake provider replaces `fetch` for the AI hosts, no real key or call):
   a plugin without `ai:generate` gets nothing from `ai.*` (nor the bar, channel entries, jump, mark read without their

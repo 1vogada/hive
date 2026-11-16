@@ -7,7 +7,7 @@
      Hive's page, storage, cookies or keys. This policy also takes the network away: nothing can be
      fetched, posted, loaded or framed. Scripts: only the runtime below (allowed by its hash, see
      plugins/tests/check-sandbox.mjs) and the plugin's own code, which the runtime turns into a blob: URL. Hive sets the same policy again on the iframe (csp=). -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-+D06CbALdNi5bOtXholmu1DtxCFZXo3N3WDc4d1+fv4=' 'sha256-be86cao25cztqzVXCWzd8VZPK9LlHYf/4o+cN2aECns=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-D4bYrKwQQyVQsAJpiAAHMIGV4Q5wFn9O5r3P+YYrCTg=' 'sha256-ltVX6xZGtyN9TzFzeOPYs58PTBMS4iTUJQQcek+5R4c=' blob:; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
 <meta http-equiv="x-dns-prefetch-control" content="off">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -144,7 +144,18 @@
         banner: freeze({ show: (o) => call("ui.banner.show", typeof o === "string" ? { text: o } : o || {}), hide: () => call("ui.banner.hide") }),
         pip: freeze({ open: (o) => call("ui.pip.open", o || {}), close: () => call("ui.pip.close") }),
         panel: freeze({ open: () => call("ui.panel.open"), close: () => call("ui.panel.close") }),
+        // ui:overlay: Hive draws the frames this describes on top of the chat (events "overlay", "overlay.tick", "overlay.input", "overlay.menu")
+        overlay: freeze({
+          open: () => call("ui.overlay.open"),
+          close: () => call("ui.overlay.close"),
+          sheet: (id, png) => call("ui.overlay.sheet", { id: String(id), png: String(png) }),
+          draw: (ops, hit) => call("ui.overlay.draw", ops == null ? (hit ? { hit } : {}) : hit ? { ops, hit } : { ops }),
+          menu: (items) => call("ui.overlay.menu", { items }),
+          set: (o) => call("ui.overlay.set", o || {}),
+        }),
       }),
+      // activity:read: what happens in Hive (the "activity" event), never what it says; watch({words}) once, for the thinking beats
+      activity: freeze({ watch: (o) => call("activity.watch", o || {}) }),
       notify: (o) => call("notify", o || {}),
       storage: freeze({
         get: (key) => call("storage.get", { key: String(key) }),

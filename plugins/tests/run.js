@@ -5,6 +5,7 @@
 // attack did (from inside the sandbox) and checks Hive's side (page, toasts, menus, messages sent,
 // other plugins still working), then (runServer) the same id as a user plugin and a server plugin in two servers I
 // manage. Everything it installs is removed again. Returns {passed, failed, rows}.
+import { runOverlay } from "./overlay.js"; // ui:overlay and activity:read (Pip)
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function run({ log = true, server = true } = {}) {
@@ -115,6 +116,10 @@ export async function run({ log = true, server = true } = {}) {
   // 9. permissions, Android-style: required / optional, states, Hive's question, only while open, server limits, migration
   try { await runPerms({ check, until }); }
   catch (e) { check("permission tests ran", false, String((e && e.stack) || e)); }
+  // 10. ui:overlay and activity:read: drawn by Hive under its menus and dialogs, clicks only on the hit areas, frames only
+  // while shown, no message box text in any message to a plugin (plugins/tests/overlay.js)
+  try { await runOverlay({ check, until, log: false }); }
+  catch (e) { check("overlay tests ran", false, String((e && e.stack) || e)); }
 
   // clean up
   for (const id of ["evil-a", "evil-b", "evil-flood", "evil-nav", "honest-dice"]) H.testRemove(id);

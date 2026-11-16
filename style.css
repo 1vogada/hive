@@ -1923,6 +1923,14 @@ img.emoji.cemoji { object-fit: contain; }
 /* ---------- plugins (PLUGINS.md) ---------- */
 #plHost { position: fixed; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 #plHost iframe { width: 0; height: 0; border: 0; }
+/* ui:overlay (Pip): Hive's canvas over the open channel's messages, under the jump button, popups, menus, toasts and dialogs;
+   only the hit areas the plugin reports take the pointer */
+.pl-ov { position: absolute; z-index: 4; pointer-events: none; overflow: hidden; contain: strict; }
+.pl-ov[hidden], .pl-ov-hit[hidden] { display: none; }
+.pl-ov-cv { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: crisp-edges; image-rendering: pixelated; pointer-events: none; }
+.pl-ov-hit { position: absolute; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; }
+.pl-ov-hit:focus-visible { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.pl-ov-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* a plugin's window: Hive's own title bar (so nobody mistakes plugin content for Hive), a slot for Hive's questions, the frame */
 .pl-win { display: flex; flex-direction: column; background: var(--bg); color: var(--text); min-width: 0; min-height: 0; }
 .pl-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; background: var(--rail); border-bottom: 1px solid var(--line); font-size: 13px; user-select: none; flex: none; }

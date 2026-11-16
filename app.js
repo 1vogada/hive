@@ -9650,8 +9650,9 @@ if (DEMO) window.hiveChanAcc = { chanAccOf, chanAccSees, chanAccItems, chanAccFl
 function renderTyping() {
   const s = cur();
   const el = $("typing");
-  if (!s || !s.current) { el.textContent = ""; return; }
+  if (!s || !s.current) { el.textContent = ""; plActTyping(0); return; } // (plugins)
   const names = [...s.typing.values()].filter((t) => t.c === s.current).map((t) => t.n);
+  plActTyping(names.length); // (plugins)
   el.textContent = !names.length ? "" : names.length === 1 ? `${names[0]} is typing…`
     : names.length === 2 ? `${names[0]} and ${names[1]} are typing…` : "Several people are typing…";
 }
@@ -11911,6 +11912,7 @@ async function deliverLocal(s, m) {
     if (!e || !e.quiet) console.error(e);
     if (!m.local) return; // the row got in after all
     m.state = "failed";
+    plActErr(); // (plugins)
     m.error = String(e && (e.message || e.error) || e || "error").slice(0, 300);
     drawLocal(s, m, false);
     if (/upload|set up|too long/i.test(m.error)) toast(m.error);
@@ -20055,7 +20057,8 @@ const PLUGIN_DATA = "hive-plugin-data-";
 // how to get it while the plugin isn't running here (plCmdMissing). since: permissions a later version added ({perm:
 // version}); an update asks for those once (user plugins: the person, plAskNew; server plugins: the admins, splAskNew).
 const PLUGIN_BUILTIN_REG = {
-  "pip-companion": { scopes: ["user"], name: "PiP companion" },
+  "pip-companion": { scopes: ["user"], name: "Mini chat window" }, // (was "PiP companion" until 16 Nov 2026; the id stays so installs keep working)
+  pip: { scopes: ["user"], name: "Pip" }, // Ivan's pixel companion (ui:overlay)
   dice: { scopes: ["user", "server"], name: "Dice and word count", cmds: { roll: { a: "[dice]", d: "Roll dice for everyone to see" } }, since: { "ui:command": "1.1.0" } },
 };
 const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG); // (kept in step with PLUGIN_BUILTIN_REG by plRegUse)
@@ -20064,7 +20067,7 @@ const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame'
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
 // A srcdoc frame keeps this page's policy too, so index.html's script-src lists the same (the frames
 // get the intersection: these, nothing else). plugins/tests/check-sandbox.mjs keeps the hashes right.
-const PLUGIN_SCRIPTS = "'sha256-+D06CbALdNi5bOtXholmu1DtxCFZXo3N3WDc4d1+fv4=' 'sha256-be86cao25cztqzVXCWzd8VZPK9LlHYf/4o+cN2aECns=' blob:";
+const PLUGIN_SCRIPTS = "'sha256-D4bYrKwQQyVQsAJpiAAHMIGV4Q5wFn9O5r3P+YYrCTg=' 'sha256-ltVX6xZGtyN9TzFzeOPYs58PTBMS4iTUJQQcek+5R4c=' blob:";
 // sandbox.html's own policy, set again on the iframe (csp=, Chrome's embedded enforcement)
 const PLUGIN_CSP = "default-src 'none'; script-src " + PLUGIN_SCRIPTS + "; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 const PLUGIN_ALLOW = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'; usb 'none'; fullscreen 'none'";
@@ -20084,6 +20087,8 @@ const PLUGIN_PERMS = {
   "notifications": { risk: 0, label: "Show notices", desc: "Short notices with the plugin's name on them, also as system notifications when Hive may show those." },
   "storage": { risk: 0, label: "Keep its own data on this device", desc: "Up to 256 KB for this plugin only, deleted when you remove it." },
   "ui:banner": { risk: 0, label: "Show a bar above the messages", desc: "A small bar with its name above the messages of the channel you have open (it goes when you switch), and entries in the channel menu." },
+  "ui:overlay": { risk: 0, label: "Draw on top of the chat", desc: "Its own small pictures over the messages of the channel you have open, never over the message box, menus, dialogs or Settings. It only gets clicks on itself, never what's under it. You can hide it (its menu, or Settings → Plugins)." },
+  "activity:read": { risk: 1, label: "Know when things happen", desc: "That you sent a message, that one arrived here or for you, that someone is typing, that you are typing or away, that a message couldn't be sent. Never the text, names or channels. It may give Hive a few words to watch for in your message box, and hears only that one came up." },
   "ai:generate": { risk: 2, label: "Use your AI key", desc: "Sends text it chooses to your AI provider with your own key (Settings → AI keys) and gets the answer: what you type for it, and the messages it may read here if you allowed that. Only where the channel allows the AI helper, never in user-only channels. It never sees the key." },
 };
 // (permissions, Android-style; PLUGINS.md "Permissions") per permission: its icon, what the runtime question says ("Allow
@@ -20103,6 +20108,10 @@ const PL_PERM_UI = {
   "storage": { ico: "archive", ask: "keep its own data on this device" },
   "ui:banner": { ico: "megaphone", ask: "show a bar above the messages" },
   "ai:generate": { ico: "sparkle", ask: "use your AI key in {here}", inUse: true, sens: true },
+  // (ui:overlay) drawing alone isn't a use the dot is for; it has no window, so no "only while its window is open"
+  "ui:overlay": { ico: "image", ask: "draw on top of the chat" },
+  // (activity:read) logged and shown by the dot when Hive's thinking watch tells it about your message box
+  "activity:read": { ico: "eye", ask: "know when things happen in Hive (never what anyone writes)", sens: true },
 };
 // the four states of an optional permission (and of a careful one in a server plugin): allow, open (only while its panel
 // or floating window is open), ask (not until it asks and you say yes; "Only this time" lasts until it stops), deny
@@ -20616,6 +20625,7 @@ function plStop(key, why) {
   plPrivacySoon();
   if (r.ai) r.ai.ctl.abort(); // (ai:generate) its request stops
   if (r.banner) { r.banner = null; plBannersDraw(); } // (ui:banner)
+  plOvClose(r); // (ui:overlay)
   plCloseSurface(r, "pip"); plCloseSurface(r, "panel");
   for (const fr of r.frames) plDropFrame(fr);
   r.frames.clear(); r.actions.clear();
@@ -20731,7 +20741,8 @@ function plEvery(r, key, ms) { const now = Date.now(); if (now - (r.last[key] ||
 async function plRpc(r, fr, msg) {
   if (PL.run.get(r.key) !== r || !r.frames.has(fr)) return;
   fr.calls = (fr.calls || 0) + 1;
-  if (!plRate(r)) {
+  fr.ovFrame = !!(msg && msg.m === "ui.overlay.draw" && plOvTicket(r, fr)); // (ui:overlay) the answer to a tick: outside the call budget
+  if (!fr.ovFrame && !plRate(r)) {
     if (r.strikes < 20 && msg && Number.isInteger(msg.id)) plPost(fr, { r: msg.id, ok: false, err: "rate_limited" });
     return;
   }
@@ -20800,6 +20811,7 @@ function plMsg(r, s, m) {
 function pluginsView(what = "log") {
   splSync(); // server plugins follow the open server (cheap when nothing changed)
   if (!PL.run.size) return;
+  plOvSoon(); // (ui:overlay) the layer follows the chat
   if (what === "members") { clearTimeout(PL.presT); PL.presT = setTimeout(plPresence, 250); return; }
   clearTimeout(PL.viewT);
   PL.viewT = setTimeout(plViewNow, 120);
@@ -20811,6 +20823,7 @@ function plViewNow() {
     PL.ctx = key;
     plBannersGone(); // (ui:banner) a bar belongs to the channel it was shown in
     plAiMoved(); // (ai:generate) a request for another channel stops
+    plActChan(); // (activity:read)
     plEmit("channel", (r) => { if (!plCanRead(r)) return undefined; const y = plCurrent(r); return y ? plChanInfo(r, y.s, y.c) : null; });
     plPresence();
   }
@@ -20837,6 +20850,7 @@ function pluginMsgLive(s, chId, m) {
   plEmit("message", (r) => (r.sid && r.sid !== s.id ? undefined // a server plugin: its own server's messages only
     : !plVisible(s, m, r) ? undefined // (ai:generate: no disappearing or not-yet-posted ones)
     : plGranted(r, "messages:read:all") || (open && plGranted(r, "messages:read:current")) ? (plUse(r, plGranted(r, "messages:read:all") ? "messages:read:all" : "messages:read:current", { s, c }), { channel: plChanInfo(r, s, c), message: plMsg(r, s, m) }) : undefined));
+  plActMsg(s, chId, m, open); // (activity:read)
 }
 
 // ---- the methods (API 1). Add new ones here; never change what an existing one means (PLUGINS.md, "Versions").
@@ -21073,6 +21087,48 @@ const PLUGIN_RPC = {
       return { spec: roll.spec, rolls: roll.rolls, mod: roll.mod, total: roll.total };
     },
   },
+  // ui:overlay (16 Nov 2026): drawn on top of the chat by Hive, from the plugin's frames (see "ui:overlay" below)
+  "ui.overlay.open": { perm: "ui:overlay", surface: ["background"], run(r, fr) { return plOvOpen(r, fr); } },
+  "ui.overlay.close": { perm: "ui:overlay", run(r) { if (r.ov) { r.ov.el.remove(); r.ov = null; } return true; } },
+  "ui.overlay.sheet": {
+    perm: "ui:overlay", args: { id: "str:32", png: "str:" + PLUGIN_MAX_MSG },
+    async run(r, fr, a) {
+      if (!/^[\w.:-]{1,32}$/.test(a.id)) throw plErr("bad_args");
+      if (!r.ovSheets) r.ovSheets = new Map();
+      if (!r.ovSheets.has(a.id) && r.ovSheets.size >= OV.sheets) throw plErr("too_many");
+      const m = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(a.png);
+      if (!m) throw plErr("bad_args");
+      let bytes;
+      try { bytes = Uint8Array.from(atob(m[1]), (ch) => ch.charCodeAt(0)); } catch { throw plErr("bad_args"); }
+      if (!PL_MAGIC.png.every((x, i) => bytes[i] === x)) throw plErr("bad_args"); // PNG bytes only, decoded by Hive
+      let img;
+      try { img = await createImageBitmap(new Blob([bytes], { type: "image/png" })); } catch { throw plErr("bad_args"); }
+      if (img.width > OV.sheetEdge || img.height > OV.sheetEdge || img.width * img.height > OV.sheetPx || PL.run.get(r.key) !== r) { img.close(); throw plErr("too_big"); }
+      const old = r.ovSheets.get(a.id);
+      if (old) old.close();
+      r.ovSheets.set(a.id, img);
+      if (r.ov) plOvPaint(r);
+      return { w: img.width, h: img.height };
+    },
+  },
+  "ui.overlay.draw": { // one frame, only as the answer to an "overlay.tick"
+    perm: "ui:overlay", args: { ops: "json?", hit: "json?" },
+    run(r, fr, a) { if (!fr.ovFrame) throw plErr("rate_limited"); return plOvDraw(r, a.ops, a.hit); },
+  },
+  "ui.overlay.menu": { perm: "ui:overlay", args: { items: "json" }, run(r, fr, a) { return plOvMenu(r, a.items); } },
+  "ui.overlay.set": {
+    perm: "ui:overlay", args: { label: "str?:80", say: "str?:200", hide: [true] },
+    run(r, fr, a) {
+      const ov = r.ov;
+      if (!ov) throw plErr("bad_args");
+      if (a.label != null) { ov.label = plLine(a.label, 80); plOvHits(r); }
+      if (a.say != null && ov.shown && plEvery(r, "ov-say", 1500)) ov.live.textContent = plLine(a.say, 200); // for screen readers
+      if (a.hide) plOvSetOff(r.key, true);
+      return true;
+    },
+  },
+  // activity:read (16 Nov 2026): what happens, never what it says (see "activity:read" below)
+  "activity.watch": { perm: "activity:read", args: { words: "json?" }, run(r, fr, a) { if (r.sid) throw plErr("denied"); return plActWatch(r, a.words || []); } },
   // ai:generate (10 Nov 2026): the person's own AI provider, through Hive. See "AI for plugins" below.
   "ai.status": { perm: "ai:generate", use: false, run(r) { return plAiStatus(r); } },
   "ai.generate": {
@@ -21374,7 +21430,7 @@ function plEmitSurface(r) {
 // the 🧩 button in the channel header: open a plugin's window or panel
 function plToolbar() {
   let b = $("plToolbarBtn");
-  const list = [...PL.run.values()].filter((r) => plGranted(r, "ui:pip") || plGranted(r, "ui:panel"));
+  const list = [...PL.run.values()].filter((r) => plGranted(r, "ui:pip") || plGranted(r, "ui:panel") || (!r.sid && plGranted(r, "ui:overlay")));
   if (!b) {
     if (!list.length) return;
     b = mkEl("button", { type: "button", class: "icon-btn", id: "plToolbarBtn", title: "Plugins", "aria-label": "Plugins", ico: "puzzle" });
@@ -21390,6 +21446,7 @@ function plToolbarMenu(x, y) {
     const nm = r.man.name + (r.sid ? " (server)" : "");
     if (plGranted(r, "ui:pip")) items.push({ label: r.pip ? `Close ${nm}` : `${nm}: floating window`, icon: "pip", run: () => (r.pip ? plCloseSurface(r, "pip") : plOpenPip(r)) });
     if (plGranted(r, "ui:panel")) items.push({ label: r.panel ? `Close ${nm} panel` : `${nm}: panel`, icon: "list", run: () => (r.panel ? plCloseSurface(r, "panel") : plOpenPanel(r, "panel")) });
+    if (!r.sid && plGranted(r, "ui:overlay")) items.push({ label: plOvOff(r) ? `Show ${nm} on the chat` : `Hide ${nm}`, icon: "eye", run: () => plOvSetOff(r.key, !plOvOff(r)) }); // (ui:overlay)
   }
   items.push("-", { label: "Plugin settings", icon: "gear", run: () => openUserSettings("plugins") });
   openMenu(x, y, items, $("plToolbarBtn"));
@@ -21497,6 +21554,418 @@ function plBannersDraw() {
     } }));
     return mkEl("div", { class: "pl-banner", role: "status" }, ...kids);
   }));
+}
+// ---- ui:overlay: a plugin drawn on top of the chat (Pip), since 16 Nov 2026 (PLUGINS.md, "Overlay plugins")
+// The layer is Hive's own <canvas> inside #main, over the open channel's messages: from the top of the messages down
+// to the top of the message box. The message box, the header, the side bars, the jump button, menus, popups, toasts,
+// dialogs and Settings are never under it (z-index 4, below all of them). Hive draws it: the plugin only describes
+// each frame (plOvDraw), as blits of PNG sheets it handed over (ui.overlay.sheet: PNG bytes, decoded by Hive), plain
+// rectangles, a few soft glows, an alpha and a rotation, within budgets (OV) that keep it creature-sized, so a plugin
+// can't paint a fake dialog over the chat. The layer has pointer-events: none except on the hit areas the plugin sends
+// with each frame (at most 4, 256 × 256 each): input there goes to the plugin as "overlay.input" (where on its layer,
+// never what's under it); its right-click menu is Hive's menu, built from its items, with Hive's "Hide" at the end.
+// Frames: Hive asks for one ("overlay.tick", at most OV.fps a second) only while the layer is shown, so nothing runs
+// while the tab is hidden, no channel is open (Home, the welcome page) or the person hid it (rec.ovOff, Settings →
+// Plugins → "Show on the chat"). A frame Hive asked for doesn't count against the 40 calls a second.
+// Why not an OffscreenCanvas handed to the plugin's frame: the transfer into the opaque-origin sandbox works, but in
+// Chromium 152 the frame's event loop stalls right after its first commit (tested 16 Nov 2026); drawing here also lets
+// Hive cap what is drawn. User plugins only (PL_USER_ONLY).
+const OV = { fps: 30, sheets: 48, sheetEdge: 4096, sheetPx: 1 << 20, ops: 700, /* (a message holds at most 5,000 values) */ edge: 320, blit: 160000, rect: 60000, glows: 4, glowA: 0.22, glowR: 720, hits: 4, hitEdge: 256, hitArea: 80000, items: 32 };
+const PL_USER_ONLY = new Set(["ai:generate", "ui:overlay", "activity:read"]); // never for a server plugin (splPerms)
+const OV_COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,%]{5,40}\))$/i, OV_RGB = /^\d{1,3},\d{1,3},\d{1,3}$/;
+const plOvOff = (r) => !!(r.rec && r.rec.ovOff);
+// where the layer goes now ({left, top, w, h, floor} in #main's coordinates), or {why} it isn't shown
+function plOvBox() {
+  if (document.hidden) return { why: "tab" };
+  const main = $("main"), wrap = main && main.querySelector(".log-wrap"), log = $("log");
+  if (!main || !wrap || !log || log.hidden || !plCurrent()) return { why: "nochat" };
+  const m = main.getBoundingClientRect(), w = wrap.getBoundingClientRect(), cp = $("composer");
+  const cr = cp && !cp.hidden ? cp.getBoundingClientRect() : null;
+  const bottom = cr && cr.height ? Math.max(w.top, cr.top) : w.bottom;
+  const box = { left: Math.round(w.left - m.left), top: Math.round(w.top - m.top), w: Math.round(w.width), h: Math.round(bottom - w.top), floor: null };
+  if (box.w < 160 || box.h < 120) return { why: "small" };
+  const ib = cr && cp.querySelector(".input-box"), ir = ib && ib.getBoundingClientRect();
+  if (ir && ir.width) box.floor = { left: Math.round(ir.left - w.left), right: Math.round(ir.right - w.left) }; // the message box under its floor
+  return box;
+}
+function plOvState(r) {
+  const ov = r.ov, th = plTheme();
+  return { shown: ov.shown, why: ov.why, w: ov.w, h: ov.h, dpr: ov.dpr, floor: ov.floor, dark: th.dark === "1", theme: th,
+    reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches };
+}
+function plOvSoon() { if (!PL.ovPlaceT) PL.ovPlaceT = requestAnimationFrame(() => { PL.ovPlaceT = 0; plOvPlace(); }); }
+function plOvPlace() {
+  if (PL.ovPlaceT) { cancelAnimationFrame(PL.ovPlaceT); PL.ovPlaceT = 0; }
+  const list = [...PL.run.values()].filter((r) => r.ov);
+  if (!list.length) return;
+  const b = plOvBox(), main = $("main");
+  for (const r of list) {
+    const ov = r.ov, off = plOvOff(r) || !plGranted(r, "ui:overlay"), shown = !!b.w && !off;
+    if (shown) {
+      if (ov.el.parentNode !== main) main.append(ov.el);
+      Object.assign(ov.el.style, { left: b.left + "px", top: b.top + "px", width: b.w + "px", height: b.h + "px" });
+      const dpr = Math.min(3, Math.max(1, devicePixelRatio || 1)), pw = Math.round(b.w * dpr), ph = Math.round(b.h * dpr);
+      if (ov.cv.width !== pw || ov.cv.height !== ph) { ov.cv.width = pw; ov.cv.height = ph; } // (clears it: repainted below)
+      ov.w = b.w; ov.h = b.h; ov.dpr = dpr; ov.floor = b.floor;
+    }
+    ov.el.hidden = !shown;
+    if (!shown) ov.wait = false;
+    ov.shown = shown; ov.why = shown ? "" : off ? "off" : b.why;
+    const st = plOvState(r), sig = JSON.stringify(st);
+    if (sig !== ov.sig) { ov.sig = sig; plPost(ov.fr, { ev: "overlay", d: st }); }
+    if (shown) plOvPaint(r);
+  }
+  plOvLoop();
+}
+// one rAF loop for every shown layer: a tick per frame Hive wants (≤ OV.fps), one outstanding at a time
+function plOvLoop() {
+  if (PL.ovRaf || ![...PL.run.values()].some((r) => r.ov && r.ov.shown)) return;
+  const step = (now) => { PL.ovRaf = 0; if (plOvStep(now)) PL.ovRaf = requestAnimationFrame(step); };
+  PL.ovRaf = requestAnimationFrame(step); // (no frames while the browser doesn't draw the page: a hidden tab, an occluded window)
+}
+function plOvStep(now) {
+  let more = false;
+  for (const r of PL.run.values()) {
+    const ov = r.ov;
+    if (!ov || !ov.shown || document.hidden) continue;
+    more = true;
+    if (now - ov.at < 1000 / OV.fps - 3 || (ov.wait && now - ov.at < 1000)) continue; // too soon, or the last one isn't answered yet
+    ov.wait = true; ov.at = now; ov.ticks++;
+    plPost(ov.fr, { ev: "overlay.tick", d: { t: Math.round(now), n: ov.ticks } });
+  }
+  return more;
+}
+// in plRpc: is this draw the answer to a tick? (then it's outside the call budget)
+function plOvTicket(r, fr) { const ov = r.ov; if (!ov || ov.fr !== fr || !ov.wait || !ov.shown) return false; ov.wait = false; return true; }
+function plOvOpen(r, fr) {
+  if (r.sid) throw plErr("denied");
+  if (!r.ov) {
+    const el = mkEl("div", { class: "pl-ov", "data-ov": r.man.id }), cv = mkEl("canvas", { class: "pl-ov-cv", "aria-hidden": "true" });
+    const live = mkEl("span", { class: "pl-ov-live", role: "status", "aria-live": "polite" });
+    el.append(cv, live);
+    el.hidden = true;
+    r.ov = { fr, el, cv, g: cv.getContext("2d"), live, hits: new Map(), frame: null, wait: false, at: 0, ticks: 0, draws: 0, menuAt: 0, menuXY: null,
+      label: "", sayAt: 0, w: 0, h: 0, dpr: 1, floor: null, shown: false, why: "", sig: "" };
+    if (!r.ovSheets) r.ovSheets = new Map();
+    plOvWatch();
+  }
+  r.ov.fr = fr;
+  r.ov.sig = "";
+  plOvPlace();
+  return plOvState(r);
+}
+function plOvClose(r) {
+  if (r.ov) { r.ov.el.remove(); r.ov = null; }
+  if (r.ovSheets) { for (const b of r.ovSheets.values()) try { b.close(); } catch {} r.ovSheets.clear(); }
+  if (r.watch) r.watch = null; // (activity:read: its words)
+}
+// what moves the layer: the window, #main, the message box (ResizeObserver), the tab, the theme, reduced motion
+function plOvWatch() {
+  if (PL.ovWatch) return;
+  PL.ovWatch = true;
+  const ro = new ResizeObserver(plOvSoon);
+  for (const id of ["main", "composer", "log"]) if ($(id)) ro.observe($(id));
+  addEventListener("resize", plOvSoon);
+  document.addEventListener("visibilitychange", plOvSoon);
+  new MutationObserver(plOvSoon).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "style", "class"] });
+  matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", plOvSoon);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", plOvSoon);
+  setInterval(() => { if ([...PL.run.values()].some((r) => r.ov)) plOvPlace(); }, 1500); // banners, the typing line...: cheap
+}
+// a frame: checked op by op, then drawn (and kept, to repaint after a resize). ops: [["s", sheet, sx, sy, sw, sh, dx, dy,
+// scale, flip], ["r", colour, x, y, w, h], ["a", alpha], ["g", x, y, radius, "r,g,b", alpha], ["T", cx, cy, degrees] | ["T"]]
+function plOvDraw(r, ops, hit) {
+  const ov = r.ov;
+  if (!ov) throw plErr("bad_args");
+  if (ops === undefined) { // the same picture as before (only the hit areas may move)
+    if (hit !== undefined) { ov.frame = { ops: ov.frame ? ov.frame.ops : [], hit: plOvHitCheck(ov, hit) }; plOvHits(r); }
+    return true;
+  }
+  if (!Array.isArray(ops) || ops.length > OV.ops) throw plErr("too_big");
+  const num = (v, lo = -4000, hi = 8000) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi;
+  const snap = (v) => Math.round(v * ov.dpr) / ov.dpr;
+  let blit = 0, rect = 0, glows = 0;
+  const out = [];
+  for (const o of ops) {
+    if (!Array.isArray(o)) throw plErr("bad_args");
+    const k = o[0];
+    if (k === "a") { if (o.length !== 2 || !num(o[1], 0, 1)) throw plErr("bad_args"); out.push(["a", o[1]]); }
+    else if (k === "r") {
+      const [, c, x, y, w, h] = o;
+      if (o.length !== 6 || typeof c !== "string" || !OV_COLOR.test(c) || !num(x) || !num(y) || !num(w, 0, OV.edge) || !num(h, 0, OV.edge)) throw plErr("bad_args");
+      rect += w * h;
+      out.push(["r", c, snap(x), snap(y), snap(w) || w, snap(h) || h]);
+    } else if (k === "s") {
+      const [, id, sx, sy, sw, sh, dx, dy, sc, flip] = o, img = r.ovSheets && r.ovSheets.get(id);
+      // sc: how many layer pixels per sheet pixel (whole numbers keep pixel art crisp; 1/2, 1/3 draw a sheet made at 2x, 3x)
+      if (o.length !== 10 || !img || ![sx, sy, sw, sh].every(Number.isInteger) || sx < 0 || sy < 0 || sw < 1 || sh < 1 || sx + sw > img.width || sy + sh > img.height
+        || !num(sc, 0.25, 8) || sw * sc > OV.edge || sh * sc > OV.edge || !num(dx) || !num(dy) || (flip !== 0 && flip !== 1)) throw plErr("bad_args");
+      blit += sw * sc * sh * sc;
+      out.push(["s", id, sx, sy, sw, sh, snap(dx), snap(dy), sc, flip]);
+    } else if (k === "g") {
+      const [, x, y, rad, c, a] = o;
+      if (o.length !== 6 || !num(x) || !num(y) || !num(rad, 1, OV.glowR) || typeof c !== "string" || !OV_RGB.test(c) || !num(a, 0, OV.glowA) || ++glows > OV.glows) throw plErr("bad_args");
+      out.push(["g", x, y, rad, c, a]);
+    } else if (k === "T") {
+      if (o.length === 1) out.push(["T"]);
+      else if (o.length === 4 && num(o[1]) && num(o[2]) && num(o[3], -720, 720)) out.push(["T", o[1], o[2], o[3]]);
+      else throw plErr("bad_args");
+    } else throw plErr("bad_args");
+  }
+  if (blit > OV.blit || rect > OV.rect) throw plErr("too_big");
+  ov.frame = { ops: out, hit: hit === undefined ? (ov.frame ? ov.frame.hit : []) : plOvHitCheck(ov, hit) };
+  ov.draws++;
+  plOvPaint(r);
+  plOvHits(r);
+  return true;
+}
+function plOvHitCheck(ov, hit) {
+  if (!Array.isArray(hit) || hit.length > OV.hits) throw plErr("bad_args");
+  let area = 0;
+  const seen = new Set(), out = [];
+  for (const h of hit) {
+    if (!h || typeof h !== "object" || Object.keys(h).some((k) => !["id", "x", "y", "w", "h", "cursor"].includes(k))) throw plErr("bad_args");
+    const { id, cursor = "" } = h;
+    if (typeof id !== "string" || !/^[\w-]{1,16}$/.test(id) || seen.has(id) || !["", "grab", "grabbing", "pointer", "default"].includes(cursor)) throw plErr("bad_args");
+    if (![h.x, h.y, h.w, h.h].every((v) => typeof v === "number" && Number.isFinite(v)) || h.w < 0 || h.h < 0 || h.w > OV.hitEdge || h.h > OV.hitEdge) throw plErr("bad_args");
+    seen.add(id);
+    // inside the layer: a hit area is cut to it (so it can never reach the message box or the header)
+    const x = Math.max(0, Math.round(h.x)), y = Math.max(0, Math.round(h.y));
+    const w = Math.max(0, Math.min(ov.w, Math.round(h.x + h.w)) - x), hh = Math.max(0, Math.min(ov.h, Math.round(h.y + h.h)) - y);
+    area += w * hh;
+    out.push({ id, x, y, w, h: hh, cursor });
+  }
+  if (area > OV.hitArea) throw plErr("too_big");
+  return out;
+}
+function plOvPaint(r) {
+  const ov = r.ov, g = ov && ov.g, f = ov && ov.frame;
+  if (!g || !ov.shown) return;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
+  g.clearRect(0, 0, ov.cv.width, ov.cv.height);
+  if (!f) return;
+  const d = ov.dpr;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  g.imageSmoothingEnabled = false;
+  for (const o of f.ops) {
+    if (o[0] === "a") g.globalAlpha = o[1];
+    else if (o[0] === "r") { g.fillStyle = o[1]; g.fillRect(o[2], o[3], o[4], o[5]); }
+    else if (o[0] === "s") {
+      const [, id, sx, sy, sw, sh, dx, dy, sc, flip] = o, img = r.ovSheets.get(id), dw = sw * sc, dh = sh * sc;
+      if (!img) continue;
+      if (flip) { g.save(); g.translate(dx + dw, dy); g.scale(-1, 1); g.drawImage(img, sx, sy, sw, sh, 0, 0, dw, dh); g.restore(); }
+      else g.drawImage(img, sx, sy, sw, sh, dx, dy, dw, dh);
+    } else if (o[0] === "g") {
+      const [, x, y, rad, c, a] = o, gr = g.createRadialGradient(x, y, 0, x, y, rad);
+      gr.addColorStop(0, `rgba(${c},${a})`); gr.addColorStop(1, `rgba(${c},0)`);
+      g.fillStyle = gr; g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+    } else if (o[0] === "T") {
+      g.setTransform(d, 0, 0, d, 0, 0);
+      if (o.length > 1) { g.translate(o[1], o[2]); g.rotate((o[3] * Math.PI) / 180); g.translate(-o[1], -o[2]); }
+    }
+  }
+  g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1;
+}
+// the hit areas: the only parts of the layer that take the pointer. The first one is the keyboard's (a button).
+function plOvHits(r) {
+  const ov = r.ov, list = (ov.frame && ov.frame.hit) || [], ids = new Set(list.map((h) => h.id));
+  for (const [id, el] of ov.hits) if (!ids.has(id)) { el.remove(); ov.hits.delete(id); }
+  list.forEach((h, i) => {
+    let el = ov.hits.get(h.id);
+    if (!el) { el = plOvHitEl(r, h.id); ov.hits.set(h.id, el); ov.el.append(el); }
+    Object.assign(el.style, { left: h.x + "px", top: h.y + "px", width: h.w + "px", height: h.h + "px", cursor: h.cursor, zIndex: String(i + 1) });
+    el.hidden = !h.w || !h.h;
+    const main = i === 0;
+    el.tabIndex = main ? 0 : -1;
+    if (main) { el.setAttribute("role", "button"); el.setAttribute("aria-label", `${r.man.name} (plugin)${ov.label ? ": " + ov.label : ""}`); el.removeAttribute("aria-hidden"); }
+    else { el.removeAttribute("role"); el.removeAttribute("aria-label"); el.setAttribute("aria-hidden", "true"); }
+  });
+}
+function plOvHitEl(r, id) {
+  const el = mkEl("div", { class: "pl-ov-hit" });
+  let cap = null, moveAt = 0;
+  const send = (type, e, extra = {}) => {
+    const ov = r.ov;
+    if (PL.run.get(r.key) !== r || !ov || !ov.shown) return;
+    const c = ov.cv.getBoundingClientRect();
+    plPost(ov.fr, { ev: "overlay.input", d: { type, target: id, x: e ? Math.round(e.clientX - c.left) : 0, y: e ? Math.round(e.clientY - c.top) : 0,
+      button: e && typeof e.button === "number" ? e.button : 0, buttons: (e && e.buttons) || 0, shift: !!(e && e.shiftKey), pointer: (e && e.pointerType) || "", ...extra } });
+  };
+  const menuAt = (x, y) => { if (r.ov) { r.ov.menuAt = Date.now(); r.ov.menuXY = [x, y]; } };
+  el.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    try { el.setPointerCapture(e.pointerId); } catch {}
+    cap = e.pointerId;
+    send("down", e, { id: e.pointerId });
+  });
+  el.addEventListener("pointermove", (e) => { if (cap !== e.pointerId) return; const t = performance.now(); if (t - moveAt < 12) return; moveAt = t; send("move", e, { id: e.pointerId }); });
+  el.addEventListener("pointerup", (e) => { if (cap !== e.pointerId) return; cap = null; send("up", e, { id: e.pointerId }); });
+  const lost = (e) => { if (cap !== e.pointerId) return; cap = null; send("cancel", e, { id: e.pointerId }); };
+  el.addEventListener("pointercancel", lost);
+  el.addEventListener("lostpointercapture", lost);
+  el.addEventListener("pointerenter", (e) => send("enter", e));
+  el.addEventListener("pointerleave", (e) => send("leave", e));
+  el.addEventListener("click", (e) => send("click", e));
+  el.addEventListener("contextmenu", (e) => { e.preventDefault(); menuAt(e.clientX, e.clientY); send("menu", e); });
+  el.addEventListener("keydown", (e) => {
+    const k = e.key;
+    if (k === "ArrowLeft" || k === "ArrowRight") { e.preventDefault(); send("key", null, { key: k, shift: e.shiftKey }); }
+    else if (k === "Enter" || k === " ") { e.preventDefault(); send("click", null, { key: k }); }
+    else if (k === "ContextMenu" || (k === "F10" && e.shiftKey)) { e.preventDefault(); const b = el.getBoundingClientRect(); menuAt(b.left + b.width / 2, b.top + b.height / 2); send("menu", null, { key: k }); }
+  });
+  return el;
+}
+// its right-click menu: Hive's menu with its items (as text), within 1.5 s of the right-click; Hive adds "Hide" and settings
+function plOvMenu(r, raw) {
+  const ov = r.ov;
+  if (!ov || !ov.shown || !ov.menuXY || Date.now() - ov.menuAt > 1500) throw plErr("needs_click");
+  if (!Array.isArray(raw) || raw.length > OV.items) throw plErr("bad_args");
+  const items = [{ title: r.man.name + " (plugin)" }];
+  // a pick is a click on the plugin's own thing: for 10 s it may ask for an optional permission (plGesture) or open its window
+  const pick = (id) => () => { if (PL.run.get(r.key) === r && r.ov) { r.clickUntil = Date.now() + 10000; plPost(r.ov.fr, { ev: "overlay.menu", d: { id } }); } };
+  for (const it of raw) {
+    if (it === "-") { items.push("-"); continue; }
+    if (!it || typeof it !== "object" || Array.isArray(it) || Object.keys(it).some((k) => !["id", "label", "title", "checked", "disabled"].includes(k))) throw plErr("bad_args");
+    if (it.title != null) { const t = plLine(it.title, 60); if (t) items.push({ title: t }); continue; }
+    const id = String(it.id || ""), label = plLine(it.label, 60);
+    if (!/^[\w.:-]{1,32}$/.test(id) || !label) throw plErr("bad_args");
+    items.push({ label, icon: it.checked === true ? "check" : null, disabled: it.disabled === true, run: it.disabled === true ? null : pick(id) });
+  }
+  ov.menuAt = 0;
+  items.push("-", { label: `Hide ${r.man.name}`, icon: "eye", run: () => plOvSetOff(r.key, true) }, { label: "Plugin settings", icon: "gear", run: () => plgOpenUser(r.key, () => {}) });
+  openMenu(ov.menuXY[0], ov.menuXY[1], items, ov.hits.values().next().value || null);
+  return true;
+}
+// hide / show a user plugin's layer (Settings → Plugins → "Show on the chat", the 🧩 menu, its own menu's "Hide")
+function plOvSetOff(id, off) {
+  const rec = plReg().list[id];
+  if (!rec || !!rec.ovOff === !!off) return;
+  rec.ovOff = !!off;
+  plSave();
+  plOvPlace();
+  plToolbar();
+  if (usIsOpen()) usRefresh();
+  const nm = plName(id);
+  if (off) toast(`${nm} is hidden. Settings → Plugins → ${nm} → Show on the chat brings it back.`, { action: "Undo", ms: 8000, run: () => plOvSetOff(id, false) });
+}
+
+// ---- activity:read: what happens, never what it says (PLUGINS.md, "Overlay plugins"). Events "activity": {kind}
+//   sent (I sent a message from the main message box), message {here, forMe} (someone else's, live: here = in the open
+//   channel; elsewhere only when it's for me: a DM, a mention, a reply to me), typing {n} (how many others type in the
+//   open channel), compose {state: "typing" | "cleared"} (me, in the main message box; at most every 5 s), error (a
+//   message of mine couldn't be sent), idle / back (no input on the page for 90 s, and the first after that), focus /
+//   blur (the window), channel (the open channel changed), thinking {beat} (below). No text, names, ids or channels.
+// The thinking watch (Pip's "thinking along", after thinking.js in dsh-plugin-pip, © Ivan Iliev, MIT): the plugin hands
+// Hive up to 40 words once (activity.watch); Hive watches the main message box for them and sends only the beats:
+// start (a word appeared), stir (still pausing: 14 s, 38 s, 80 s), aha (typing again after a 2 s pause), nevermind (3+
+// characters deleted within 7 s of the aha), stop, expire (3 min alone), reward (sent while thinking, or the sent text
+// had a word). The draft itself never leaves Hive.
+const ACT = { on: false, typing: -1, comp: false, compAt: 0, last: Date.now(), idle: false };
+const TH = { pause: 2000, stir: [14000, 38000, 80000], grace: 7000, scratch: 3, cool: 20000, expire: 180000 };
+const plActOn = (r) => !r.sid && plGranted(r, "activity:read");
+const plActAny = () => { for (const r of PL.run.values()) if (plActOn(r)) return true; return false; };
+function plActEmit(d, only = null) {
+  plEmit("activity", (r) => ((!only || r === only) && plActOn(r) ? d : undefined));
+  // the privacy dot and the recent-use log: a thinking beat is the one signal about my message box (the rest is timing)
+  if (d.kind === "thinking" && only && plActOn(only)) plUse(only, "activity:read");
+}
+function plActInit() {
+  if (ACT.on) return;
+  ACT.on = true;
+  const input = () => { ACT.last = Date.now(); if (ACT.idle) { ACT.idle = false; plActEmit({ kind: "back" }); } };
+  for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) addEventListener(ev, input, { capture: true, passive: true });
+  let mv = 0;
+  addEventListener("pointermove", () => { const t = Date.now(); if (t - mv > 1000) { mv = t; input(); } }, { capture: true, passive: true });
+  addEventListener("focus", () => plActEmit({ kind: "focus" }));
+  addEventListener("blur", () => plActEmit({ kind: "blur" }));
+  setInterval(() => {
+    if (!plActAny()) return;
+    if (!ACT.idle && Date.now() - ACT.last > 90000) { ACT.idle = true; plActEmit({ kind: "idle" }); }
+    const now = Date.now();
+    for (const r of PL.run.values()) if (r.watch && plActOn(r)) for (const beat of thAdvance(r.watch, now)) plActEmit({ kind: "thinking", beat }, r);
+  }, 1000);
+}
+// the thinking watch, one per plugin: {re, st}
+const thNew = (draft = "", cool = 0) => ({ phase: "idle", draft, at: 0, stir: 0, aha: 0, del: 0, cool });
+const thActive = (st) => st.phase === "pondering" || st.phase === "aha";
+function thObserve(w, text, now) {
+  const st = w.st, has = (t) => w.re.test(t);
+  if (text === st.draft) return [];
+  if (!text) { const was = thActive(st); w.st = thNew(""); return was ? ["stop"] : []; }
+  if (st.phase === "idle") {
+    if (now >= st.cool && has(text) && !has(st.draft)) { w.st = { ...thNew(text), phase: "pondering", at: now }; return ["start"]; }
+    st.draft = text;
+    return [];
+  }
+  if (st.phase === "pondering") {
+    if (!has(text)) { w.st = thNew(text); return ["stop"]; }
+    if (text.length < st.draft.length) { Object.assign(st, { draft: text, at: now, stir: 0 }); return []; }
+    if (now - st.at >= TH.pause) { Object.assign(st, { phase: "aha", draft: text, at: now, aha: now, del: 0 }); return ["aha"]; }
+    Object.assign(st, { draft: text, at: now, stir: 0 });
+    return [];
+  }
+  if (text.length < st.draft.length) {
+    st.del += st.draft.length - text.length;
+    if (st.del >= TH.scratch && now - st.aha <= TH.grace) { w.st = thNew(text, now + TH.cool); return ["nevermind", "stop"]; }
+  }
+  st.draft = text;
+  return [];
+}
+function thAdvance(w, now) {
+  const st = w.st;
+  if (st.phase === "pondering") {
+    if (now - st.at >= TH.expire) { w.st = thNew(st.draft); return ["expire"]; }
+    let n = st.stir;
+    while (n < TH.stir.length && now - st.at >= TH.stir[n]) n++;
+    if (n > st.stir) { st.stir = n; return ["stir"]; }
+  } else if (st.phase === "aha" && now - st.aha >= TH.grace) { w.st = thNew(st.draft, now + TH.cool); return ["stop"]; }
+  return [];
+}
+// hooks: the main message box's input event, a send from it, a failed send, renderTyping, a live message
+function plActDraft(text) {
+  if (!PL.run.size || !plActAny()) return;
+  const now = Date.now(), t = String(text || "");
+  if (t && (!ACT.comp || now - ACT.compAt > 5000)) { ACT.compAt = now; plActEmit({ kind: "compose", state: "typing" }); }
+  else if (!t && ACT.comp) plActEmit({ kind: "compose", state: "cleared" });
+  ACT.comp = !!t;
+  for (const r of PL.run.values()) if (r.watch && plActOn(r)) for (const beat of thObserve(r.watch, t, now)) plActEmit({ kind: "thinking", beat }, r);
+}
+function plActSent(text) {
+  if (!PL.run.size || !plActAny()) return;
+  ACT.comp = false;
+  plActEmit({ kind: "sent" });
+  for (const r of PL.run.values()) {
+    if (!r.watch || !plActOn(r)) continue;
+    const was = thActive(r.watch.st), beats = was || r.watch.re.test(String(text || "")) ? ["reward"] : [];
+    if (was) beats.push("stop");
+    r.watch.st = thNew("");
+    for (const beat of beats) plActEmit({ kind: "thinking", beat }, r);
+  }
+}
+function plActErr() { if (PL.run.size && plActAny()) plActEmit({ kind: "error" }); }
+function plActTyping(n) { if (n === ACT.typing) return; ACT.typing = n; if (PL.run.size && plActAny()) plActEmit({ kind: "typing", n }); }
+function plActMsg(s, chId, m, open) {
+  if (!plActAny() || m.s === s.me) return; // my own: "sent"
+  const re = m.re && boxFor(s, chId).byId.get(m.re);
+  const forMe = (!!s.dm && s.dm.kind === "dm") || mentionsMe(m.t, true, s) || (!!re && re.s === s.me);
+  if (open || forMe) plActEmit({ kind: "message", here: !!open, forMe: !!forMe });
+}
+function plActChan() {
+  if (!plActAny()) return;
+  const ta = $("text"), t = ta ? ta.value : "";
+  ACT.comp = !!t;
+  for (const r of PL.run.values()) if (r.watch) { const was = thActive(r.watch.st); r.watch.st = thNew(t); if (was) plActEmit({ kind: "thinking", beat: "stop" }, r); }
+  plActEmit({ kind: "channel" });
+}
+function plActWatch(r, words) {
+  if (r.watch) throw plErr("too_many"); // once per start: a plugin can't probe the draft by changing its words
+  if (!Array.isArray(words) || words.length > 40 || words.some((w) => typeof w !== "string" || !/^(?:[a-z]\+?){2,24}$/i.test(w))) throw plErr("bad_args");
+  plActInit();
+  // whole words, any case; a letter followed by + is "one or more" ("h+m+": hm, hmm, hmmm); nothing else is a pattern
+  const ta = $("text");
+  r.watch = { re: words.length ? new RegExp("(?:^|[^\\p{L}\\p{N}_])(?:" + words.join("|") + ")(?![\\p{L}\\p{N}_])", "iu") : /(?!)/, st: thNew(ta ? ta.value : "") };
+  return true;
 }
 function plComposerMenu(x, y) {
   const items = [];
@@ -21872,7 +22341,7 @@ function plUseForget(pred) {
   for (const k of Object.keys(log)) if (pred(k)) { delete log[k]; any = true; }
   if (any) store.set(PLUGIN_USE, JSON.stringify(log));
 }
-const PL_ACT = { "messages:read:current": "reading messages", "messages:read:all": "reading messages", "messages:send": "sending as you", "presence:read": "seeing who's online", "ai:generate": "using your AI key", "ui:pip": "floating window open" };
+const PL_ACT = { "messages:read:current": "reading messages", "messages:read:all": "reading messages", "messages:send": "sending as you", "presence:read": "seeing who's online", "ai:generate": "using your AI key", "ui:pip": "floating window open", "activity:read": "watching your message box for its words" };
 // what r is doing right now that the dot is for: a sensitive permission used in the last 15 s, an AI request, its
 // floating window
 function plActive(r) {
@@ -22276,6 +22745,8 @@ function plCard(id, rec) {
   return mkEl("div", { class: "us-card pl-card", "data-pl": id },
     mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(!rec || rec.src === "builtin" ? plRegEntry(id) : null, "sm"), mkEl("b", { text: man.name }), ...pills), sw),
     man.description && mkEl("p", { class: "us-desc", text: man.description }),
+    rec && granted.includes("ui:overlay") && usRow({ title: "Show on the chat", id: "pl-ov-" + id, cls: "pl-ov-row", // (ui:overlay)
+      desc: "Over the messages of the channel you have open. Not on Home or while the tab is in the background.", ctl: usSwitch("pl-ov-" + id, !rec.ovOff, (v) => plOvSetOff(id, !v)) }),
     mkEl("p", { class: "us-desc", text: [man.author && "By " + man.author, rec && rec.url && "From " + rec.url, rec && rec.file && "From the file " + rec.file].filter(Boolean).join(" · ") }),
     rec && (granted.length ? mkEl("div", {}, mkEl("div", { class: "us-desc", text: "Allowed:" }), perms) : mkEl("p", { class: "us-desc", text: "Allowed: nothing" })),
     asks.length > 0 && mkEl("p", { class: "us-desc", text: "Asks you first: " + asks.join(", ") }),
@@ -22321,6 +22792,8 @@ const SPL_DESC = {
   "storage": "Up to 256 KB on each member's device, for this server only (deleted when they leave it).",
   "ui:banner": "A small bar with its name above the messages of this server's channel a member has open, and entries in this server's channel menus.",
   "ai:generate": "Never given to a server plugin: a member's own AI key is only for plugins they install themselves.",
+  "ui:overlay": "Never given to a server plugin: only plugins a member installs themselves may draw on top of their chat.",
+  "activity:read": "Never given to a server plugin: only plugins a member installs themselves may know what they do in Hive.",
 };
 const splDescOf = (p) => SPL_DESC[p] || PLUGIN_PERMS[p].desc;
 const SPL_PERM = /^[a-z]+(:[a-z]+){0,3}$/;
@@ -22437,7 +22910,7 @@ function splCfg(s, id, man, { all = false } = {}) {
   for (const p of plDeclared(man)) {
     if (!hasOwn(PLUGIN_PERMS, p)) continue;
     const opt = plIsOpt(man, p), careful = PLUGIN_PERMS[p].risk >= 2;
-    if (p === "ai:generate") { if (all) out.push({ p, req: !opt, st: "never", careful }); continue; } // (a member's own AI key: never for a server plugin)
+    if (PL_USER_ONLY.has(p)) { if (all) out.push({ p, req: !opt, st: "never", careful }); continue; } // (a member's own AI key, drawing on the chat, activity: never for a server plugin)
     if (!e.perms.includes(p)) { if (all) out.push({ p, req: !opt, st: "nosrv", careful }); continue; }
     const srvReq = opt && req.includes(p), mineSt = hasOwn(st0, p) && plStateOk(p, st0[p]) ? st0[p] : null;
     const st = careful ? (ok.includes(p) ? (mineSt === "open" ? "open" : "allow") : mineSt === "deny" ? "deny" : "ask")
@@ -22548,7 +23021,7 @@ function srvPlugins(s, el) {
       c.checked = e ? e.perms.includes(p) : d.risk < 2;
       checks.set(p, c);
       let rq = null;
-      if (opt && p !== "ai:generate") {
+      if (opt && !PL_USER_ONLY.has(p)) {
         rq = mkEl("input", { type: "checkbox", id: c.id + "-req", disabled: !may || !c.checked, "data-spl-req": p });
         rq.checked = !!(e && Array.isArray(e.req) && e.req.includes(p));
         reqs.set(p, rq);
@@ -22902,7 +23375,7 @@ function splReview(s, b) {
   return new Promise((resolve) => {
     const dlg = mkEl("dialog", { class: "pl-dlg spl-review", "aria-label": `Turn on ${man.name} for ${s.name}` });
     const checks = new Map(), list = mkEl("div", { class: "pl-perm-list" });
-    for (const p of plDeclared(man).filter((x) => x !== "ai:generate")) { // (permissions: optional ones too; never the AI key)
+    for (const p of plDeclared(man).filter((x) => !PL_USER_ONLY.has(x))) { // (permissions: optional ones too; never the user-only ones: the AI key, ui:overlay, activity:read)
       const d = PLUGIN_PERMS[p], c = mkEl("input", { type: "checkbox", id: "splr-" + p.replace(/[^a-z]/g, "-") });
       c.checked = d.risk < 2;
       checks.set(p, c);
@@ -22976,6 +23449,7 @@ if (DEMO) window.hivePlugins = { PL, PLUGIN_RPC, pluginMsgItems, plComposerMenu,
   openHome, signEvent, sendMeta, sendGov, metaVerdict, splSync, splMine, splSetMine, splPerms, splList, splKey, splHere, splDialog, srvPlugins, pluginsServerLeft, pluginMsgLive, plPermsOf, plCurrent, plData, P,
   plSlash, plRunCommand, slashAll, slashCommand, slashParse, // (plugin commands)
   plVisible, plBannersDraw, // (ui:banner, ai:generate: plugins/tests/run.js "runAi")
+  OV, plOvPlace, plOvBox, plOvStep, plOvSetOff, plOvMenu, plActDraft, plActSent, plActErr, plActTyping, // (ui:overlay, activity:read: "runOverlay")
   plCfg, splCfg, plQuery, plSetPerm, plTargetOf, plTargets, plRecState, plUseLog, plLastUse, plPermManager, plPrivacyDraw, plActive, plCloseSurface, splSavePrefs, // (permissions: "runPerms")
 };
 // ---------- file previews ----------
@@ -24656,7 +25130,7 @@ async function main() {
 
   const ta = $("text");
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight, prefs.chat.maxH) + "px"; };
-  ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); });
+  ta.addEventListener("input", (ev) => { shortcodeTyped(ev); grow(); updateMention(); updateEmojiSug(); ta.closest(".input-box").classList.toggle("silent", SILENT_RE.test(ta.value)); ta.closest(".input-box").classList.toggle("important", IMPORTANT_RE.test(ta.value)); if (ta.value.trim() && !(S.compose && S.compose.mode === "edit")) sendTyping(); plActDraft(ta.value); /* (plugins) */ });
   ta.addEventListener("click", () => { updateMention(); updateEmojiSug(); });
   ta.addEventListener("blur", () => setTimeout(() => { $("mentionPop").hidden = true; $("emojiPop").hidden = true; }, 150));
   ta.addEventListener("keydown", (e) => {
@@ -24701,8 +25175,8 @@ async function main() {
     const btn = $("composer").querySelector(".send");
     btn.disabled = true;
     if (S.attach.length && !editing) btn.classList.add("busy");
-    try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); }
-    catch (err) { if (err.keep) return; if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
+    try { await submitComposer(text); ta.value = ""; grow(); lastTyping = 0; ta.closest(".input-box").classList.remove("silent", "important"); if (!editing) plActSent(text); /* (plugins) */ }
+    catch (err) { if (err.keep) return; plActErr(); /* (plugins) */ if (!err.quiet) console.error(err); toast(/upload|set up|too many messages|slowmode|permission|disappear|too long|send later/i.test(err.message || "") ? err.message : "Couldn't send, check your connection"); }
     finally { sending = false; btn.disabled = false; btn.classList.remove("busy"); ta.focus(); }
   };
   wireMsgExtras(); // after both composers: slash commands, preview, drafts, saved, inbox, message links
