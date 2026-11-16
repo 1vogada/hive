@@ -61,6 +61,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 | `hive_issues(server, channel, status?, include_archived?)` | Issues of an issue-mode channel with their latest status, newest first. `status: "none"` lists messages without one |
 | `hive_issue_set(server, channel, message_id, status)` | Sets `open`, `doing`, `done` or `wontfix` (`none` clears it) |
 | `hive_issue_archive(server, channel, message_ids \| "done", unarchive?)` | Archives issues (or brings them back); `"done"` takes every done issue |
+| `hive_manage_info`, `hive_channel_create`, `hive_channel_edit`, `hive_channel_delete`, `hive_category`, `hive_channel_permissions`, `hive_role_create`, `hive_role_edit`, `hive_role_delete`, `hive_member_roles`, `hive_moderate`, `hive_invite_create`, `hive_invite_revoke`, `hive_proposals`, `hive_proposal_withdraw` | Server management: **every change waits for a person's approval** in the app unless the server turned on Apply without approval for this bot. See "Server management" below |
 
 `hive_read`, `hive_search` and `hive_wait_for_messages` are marked as not read-only: in a server with view-once mode on, reading posts a small signed "seen" row (that is what makes view-once messages go). `hive_list_servers` finishes joins that were let in meanwhile (a roster entry). Nothing they write changes anyone's messages.
 
@@ -171,6 +172,44 @@ the `bot settings rules` markers is copied from app.js; `node mcp/test.mjs` comp
   minute in one channel; reading history, searching and listing issues (Read the channel); `hive_get_attachment` (Open
   attachments); waiting on one channel while paused or not active there. A server-wide wait skips those channels.
 - Other bots' rows that the apps ignore or fold are left out of `hive_read` & co.
+
+## Server management (waits for a person's approval)
+
+The management tools never change a server by themselves (README "Bot approvals"). Each one builds the settings events
+the app itself posts and sends one signed `{k:"bot-proposal", acts, why}`; nothing changes until a person with the
+permission approves it in the app (Server settings → Bot approvals), whose app then posts those events signed by them.
+The tools return `status: "pending"`, `proposal_id`, `steps` (in words), `needs` (the permissions an approver needs) and
+`expires_at` (7 days). Follow up with `hive_proposals`; `hive_wait_for_messages` returns early with `proposals_decided`
+when one of its pending proposals was approved, rejected or withdrawn.
+
+- Needs an owned server and the matching ability under Server settings → Bots → this bot → **Management (risky)**
+  (Manage channels, Manage roles, Moderate members, Create invites; all off by default, also while the bot's settings were
+  never saved). Otherwise the tool is refused with the reason and nothing is written.
+- **Apply without approval** (`direct` in the bot settings, off by default): the tool posts the events itself when the
+  replay would take the first one from this identity now (its own roles need the permission). Then `status: "applied"`
+  (invites: with their `link`), or `"partly applied"` with `stopped_because` when a later step was refused. When it can't
+  (no permission, a kick or ban in a protected server, an AI mode change, its own roles), it falls back to a proposal and
+  says why in `note`. Every app checks each such event against the bypass, the ability and the roles as of its row.
+- What it refuses before posting: the fields the rules don't allow (`propActWhy`), unknown channels, categories, roles,
+  members or invites, more than 6 steps.
+
+| Tool | What it proposes |
+|---|---|
+| `hive_manage_info(server)` | Read-only: roles (id, name, colour, position, permissions, member count), categories with their channels, members (id, name, roles, bot, timed out, banned), open invites, this identity's permissions, its management abilities and `apply_without_approval`, its pending proposals |
+| `hive_channel_create(name, category?, topic?, type?, ai?, slowmode_seconds?, visible_to?, why?)` | A channel (text, announcement, forum, media; `ai`: `user_only` / `ai_and_users` in protected servers), with its topic, slowmode, and `visible_to` roles (@everyone can't see it, those roles can). Returns `channel_id` |
+| `hive_channel_edit(channel, name?, topic?, slowmode_seconds?, category?, position?, why?)` | Rename, topic (`""` clears), slowmode, move to a category (`"none"`: out) and position (1 = first there) |
+| `hive_channel_delete(channel, why?)` | Delete a channel |
+| `hive_category(action, category?, name?, why?)` | `create`, `rename` or `delete` a category |
+| `hive_channel_permissions(channel, role, view?, send?, react?, attach?, manage_messages?, manage_threads?, why?)` | A role's override in one channel: `allow`, `deny` or `default` per permission |
+| `hive_role_create(name, color?, permissions?, hoist?, mentionable?, why?)` | A role; permissions by name ("Send messages", "MANAGE_MESSAGES"). Returns `role_id` |
+| `hive_role_edit(role, name?, color?, add_permissions?, remove_permissions?, hoist?, mentionable?, why?)` | Change a role (or @everyone's permissions) |
+| `hive_role_delete(role, why?)` | Delete a role |
+| `hive_member_roles(member, add?, remove?, why?)` | Give a member roles or take them away |
+| `hive_moderate(member, action, minutes?, reason?, why?)` | `timeout` (minutes, up to 8 days, counted from the approval), `remove_timeout`, `kick`, `ban`, `unban` |
+| `hive_invite_create(valid_hours?, max_uses?, channel?, why?)` | An invite (protected servers). Once approved, `hive_proposals` shows its `link` (only to this bot) |
+| `hive_invite_revoke(invite, why?)` | Revoke an invite (its id or 8+ first characters) |
+| `hive_proposals(server, status?, id?, all_bots?, limit?)` | Read-only: its proposals with `status` (pending, approved, rejected, withdrawn, expired), `steps`, `why`, `decided_by`, `decided_at`, `note`; pending ones with `needs` and `expires_at`; an approved invite with `invites: [{id, link}]` |
+| `hive_proposal_withdraw(server, id)` | Takes back one of its pending proposals |
 
 ## Claude bot
 

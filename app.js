@@ -2535,7 +2535,7 @@ const SELF_KINDS = new Set(["member", "profile", "leave"]);
 const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self"]); // need an owner first (role picker: role-pick, role-self; (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self", "bot-proposal", "bot-proposal-done"]); // need an owner first (bot approvals: bot-proposal(-done); role picker: role-pick, role-self; (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "role-self", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // change who may do what (role-self: role picker; protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: what a bot may do)
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
@@ -2560,7 +2560,8 @@ function govDefaults() {
     encLog: [], // open channels that were encrypted: their lines {ch, id, at, by, n, enc: the AI mode} (encrypting an open channel)
     botSelf: new Set(), botMark: new Map(), // AI members: uids whose roster entry ever said bot: true; uid -> who marked them (AI modes)
     plugins: new Map(), // server plugins: id -> {id, on, perms, by, at, since} (plugins, "server plugins")
-    botCfg: new Map(), // bot settings: bot uid -> {on, abl, cmd, ch, rate, word, by, at, id} (bot settings)
+    botCfg: new Map(), // bot settings: bot uid -> {on, abl, cmd, ch, rate, word, direct, by, at, id} (bot settings)
+    props: new Map(), // bots' proposals: row id -> {id, by, at, acts, why, done} (bot approvals)
   };
 }
 // addServer's hook, right after the server object exists
@@ -2701,7 +2702,7 @@ async function applyEntry(s, e) {
     delete g.now;
     return;
   }
-  const desc = describeMeta(s, m), bots0 = g.botSelf.size;
+  const desc = describeMeta(s, m) + (g.secured && actor && BOT_MGMT[m.k] && isBotIn(g, actor) ? " · applied directly by the bot (Apply without approval)" : ""), bots0 = g.botSelf.size; // (bot approvals)
   if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
   if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
   delete g.now;
@@ -2721,6 +2722,8 @@ function authorize(s, e, actor) {
   if (lw) return lw;
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
   if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
+  const bw = botGovWhy(g, actor, m); // a bot: management only through a person, or with "Apply without approval" (bot approvals)
+  if (bw) return bw;
   if (k === "rekey") return rekeyWhy(g, e, actor);
   if (k === "nick") return checkNick(g, actor, m);
   if (k === "channel-clear") return clearWhy(s, g, m, actor); // also in a server nobody owns (clearing a channel)
@@ -2752,6 +2755,8 @@ function authorize(s, e, actor) {
   if (k === "chan-keys") return chanKeyWhy(s, g, e, actor); // private channels' keys (channel features)
   if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
   if (k === "bot-config") return s.dm ? "not in direct messages" : botCfgWhy(g, actor, m); // (bot settings)
+  if (k === "bot-proposal") return s.dm ? "not in direct messages" : propWhy(g, actor, m, Date.parse(e.at) || 0); // (bot approvals)
+  if (k === "bot-proposal-done") return s.dm ? "not in direct messages" : propDoneWhy(g, actor, m, Date.parse(e.at) || 0);
   if (k === "channel-encrypt") return encWhy(s, g, m, actor); // (encrypting an open channel)
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
@@ -3082,6 +3087,7 @@ function applyGov(s, e, actor) {
     }
     case "bot-mark": if (m.on) g.botMark.set(m.uid, actor); else g.botMark.delete(m.uid); break; // (AI modes)
     case "bot-config": g.botCfg.set(m.uid, { ...botCfgNorm(m), by: actor, at: e.at, id: e.id }); break; // (bot settings)
+    case "bot-proposal": case "bot-proposal-done": propApply(g, e, actor); break; // (bot approvals)
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
@@ -3193,6 +3199,7 @@ function describeMeta(s, m) {
   if (m.k === "emoji" || m.k === "emoji-delete") return cemoDesc(s, m); // (custom server emoji)
   if (m.k === "server-plugin") return splDesc(s, m); // (plugins)
   if (m.k === "bot-config") return botCfgDesc(s, m); // (bot settings)
+  if (m.k === "bot-proposal" || m.k === "bot-proposal-done") return baDesc(s, m); // (bot approvals)
   switch (m.k) {
     case "genesis": return `created the server "${clean(m.name, 60)}"`;
     case "server": return `named the server "${clean(m.name, 60)}"`;
@@ -3284,7 +3291,7 @@ function describeMeta(s, m) {
 function govChanged(s) {
   if (s.g.deleted) return serverGone(s);
   if (selfRemoved(s)) return;
-  if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); }
+  if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); baBadge(s); }
   if (SD.s === s) refreshServerSettings();
   if (CS.s === s) refreshChannelSettings();
   rosterSync(s); // e.g. a server that got an owner before I had a roster entry
@@ -4058,7 +4065,7 @@ function inviteFrom(text) {
   try { return unb64u(I).length === 32 ? I : null; } catch { return null; }
 }
 // exp: seconds (0 = never), max: uses (0 = no limit). Returns the link.
-async function createInvite(s, exp, max, chId = null) {
+async function createInvite(s, exp, max, chId = null, out = null) { // out.row: the invite event's row (bot approvals)
   if (locked(s)) throw new Error("You don't have this server's current key");
   const I = crypto.getRandomValues(new Uint8Array(32)), G = crypto.getRandomValues(new Uint8Array(32));
   const ik = await inviteKeys(I), lob = await lobbyKeys(G);
@@ -4068,7 +4075,8 @@ async function createInvite(s, exp, max, chId = null) {
     p_server: s.pid, p_token: wt, p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: await tokenHash(lob.token),
     p_revoke_hash: await tokenHash(ik.revoke), p_expires_in: exp || null, p_max_uses: max || null,
   }));
-  await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null });
+  const row = await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null });
+  if (out) out.row = row;
   return inviteLink(b64u(I));
 }
 async function revokeInvite(s, inv) {
@@ -5103,6 +5111,7 @@ const SRV_TABS = [
   { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm }, // (custom server emoji)
   { id: "plugins", label: "Plugins", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured }, // (plugins)
   { id: "bots", label: "Bots", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured }, // everyone sees them; Manage server changes them (bot settings)
+  { id: "approvals", label: "Bot approvals", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s) }, // what bots ask to change (bot approvals)
   { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER) },
   { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN) },
   { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG) },
@@ -5191,7 +5200,7 @@ function renderServerSettings() {
   d.textContent = "";
   const nav = mkEl("nav", { class: "srv-nav" },
     mkEl("div", { class: "srv-nav-title", text: s.name }),
-    tabs.map((t) => mkEl("button", { type: "button", class: t.id === SD.tab ? "on" : "", text: t.label, onclick: () => { SD.tab = t.id; renderServerSettings(); } })));
+    tabs.map((t) => { const n = t.badge ? t.badge(s) : 0; return mkEl("button", { type: "button", class: t.id === SD.tab ? "on" : "", text: t.label, onclick: () => { SD.tab = t.id; renderServerSettings(); } }, n > 0 && mkEl("span", { class: "ba-badge", text: n > 9 ? "9+" : String(n), title: n + " waiting for you" })); }));
   const body = mkEl("section", { class: "srv-body" },
     mkEl("header", {}, mkEl("h2", { text: tab.label }), mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", ico: "x", onclick: closeServerSettings })),
   );
@@ -7292,7 +7301,8 @@ if (DEMO) window.hiveAiModes = { aiModeOf, isBotIn, aiShut, chanAi, aiBots, ckDu
 //     Who can read a channel at all is the AI mode's job (user only = no key for any bot).
 
 // >>> bot settings rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
-const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false };
+const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false,
+  channels: false, roles: false, moderate: false, invites: false }; // management (bot approvals): off until someone turns it on
 const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize: true, tldr: true, translate: true, issues: true, help: true };
 const BOT_RATE = 6, BOT_RATE_MAX = 60;
 const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
@@ -7320,6 +7330,7 @@ function botCfgWhy(g, actor, m) {
   if (!botChOk(m.channels ?? null)) return "bad channel list";
   if (!Number.isInteger(m.rate) || m.rate < 1 || m.rate > BOT_RATE_MAX) return "bad rate limit";
   if (m.word != null && (typeof m.word !== "string" || !BOT_WORD_RE.test(m.word))) return "bad command word";
+  if (m.direct != null && typeof m.direct !== "boolean") return "bad bot settings"; // Apply without approval (bot approvals)
   return null;
 }
 // what's kept of an (authorized) event
@@ -7327,7 +7338,7 @@ function botCfgNorm(m) {
   const abl = {}, cmd = {};
   for (const k of Object.keys(BOT_ABL)) abl[k] = typeof m.abilities[k] === "boolean" ? m.abilities[k] : BOT_ABL[k];
   for (const k of Object.keys(BOT_CMD)) { const c = botObj(m.commands[k]) ? m.commands[k] : null; cmd[k] = { on: c ? c.on : BOT_CMD[k], ch: c ? botChList(c.channels) : null }; }
-  return { on: m.on, abl, cmd, ch: botChList(m.channels), rate: m.rate, word: typeof m.word === "string" ? m.word : null };
+  return { on: m.on, abl, cmd, ch: botChList(m.channels), rate: m.rate, word: typeof m.word === "string" ? m.word : null, direct: m.direct === true };
 }
 // why bot uid's event of this kind doesn't count (a: the state as of its row), or null. o.thread: posted in a thread;
 // o.files: carries files. A bot without settings, and a member who isn't a bot: null
@@ -7353,6 +7364,105 @@ function botCmdWhy(a, uid, name, chId = null) {
 // the command word of a bot called name, when its settings don't give one: "Claude" -> "claude"
 const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^[0-9]+/, "").slice(0, 16); return w.length >= 2 ? w : "bot"; };
 // <<< bot settings rules
+// >>> bot approvals rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
+// A bot never changes the server by itself: it proposes, and a person approves (Server settings → Bot approvals).
+//   {k:"bot-proposal", acts: [1–PROP_ACTS management events], why?: the bot's reason}  signed by a bot (isBotIn). Nothing
+//     changes yet. acts are the very settings events the app posts (BOT_MGMT kinds, only PROP_FIELDS), except: an invite
+//     is {k:"invite", exp: seconds (0: never), max: uses (0: no limit), ch?} (the approver's app makes the secret), and a
+//     timeout carries dur (ms; 0 lifts it) instead of until (counted from the approval).
+//   {k:"bot-proposal-done", ref: the proposal's row id, ok, note?, rows?: [row ids of the events it posted], w?: 1}
+//     ok true / false: a person (never a bot) with every permission the acts need (propNeed) approved / rejected it. On
+//     approval their app first posts the acts itself, signed by them, so every normal check applies to the approver.
+//     w: 1 = the bot that proposed it withdrew it (ok: false). PROP_TTL after its row's time a proposal has expired.
+//   Proposals need the bot's settings (as of that row) to be saved, active, with the ability of every act on.
+// Bypass ("Apply without approval", bot-config direct: true): a bot's own event of a BOT_MGMT kind counts only while, as of
+//   its row, the bot is active, the matching ability is on, direct is on, its roles allow it (the normal checks after this)
+//   and botDirectNo doesn't keep it for a person. Without that, and for every other kind (BOT_SELF_GOV aside: its own
+//   roster entry, nickname, keys and proposals), a bot's settings event is ignored by every app of this version.
+//   Owned servers only; a server nobody owns keeps its old rules.
+const BOT_MGMT = { channel: "channels", "rename-channel": "channels", topic: "channels", "delete-channel": "channels", order: "channels", "channel-category": "channels",
+  "channel-mode": "channels", "channel-settings": "channels", "channel-perms": "channels", category: "channels", "rename-category": "channels", "delete-category": "channels",
+  "category-order": "channels", role: "roles", "role-delete": "roles", "role-order": "roles", "member-roles": "roles",
+  timeout: "moderate", kick: "moderate", ban: "moderate", unban: "moderate", invite: "invites", "invite-revoke": "invites" };
+const BOT_MGMT_NO = { channels: "may not manage channels", roles: "may not manage roles", moderate: "may not moderate members", invites: "may not create or revoke invites" };
+const BOT_SELF_GOV = new Set(["member", "profile", "leave", "rekey", "keys", "chan-keys", "self-roles", "role-self", "bot-proposal", "bot-proposal-done"]);
+const PROP_TTL = 7 * 86400e3, PROP_ACTS = 6, PROP_MAX = 25, PROP_LEN = 6000, PROP_WHY = 300;
+const PROP_FIELDS = { channel: ["id", "name", "cat", "ai", "ann", "type", "mode"], "rename-channel": ["id", "name"], topic: ["id", "topic"], "delete-channel": ["id"], order: ["ids"],
+  "channel-category": ["id", "cat"], "channel-mode": ["id", "mode"], "channel-settings": ["id", "slow", "ttl", "ann", "ai", "aiHelper", "issues", "minRole"], "channel-perms": ["id", "t", "tid", "a", "d"],
+  category: ["id", "name"], "rename-category": ["id", "name"], "delete-category": ["id"], "category-order": ["ids"],
+  role: ["rid", "name", "color", "perms", "pv", "pn", "hoist", "mentionable", "nickSame", "nickHigher"], "role-delete": ["rid"], "role-order": ["ids"], "member-roles": ["uid", "roles"],
+  timeout: ["uid", "dur", "reason"], kick: ["uid", "reason"], ban: ["uid", "reason"], unban: ["uid"], invite: ["exp", "max", "ch"], "invite-revoke": ["id"] };
+// what the approver needs for each ability's acts (moderation: MOD_NEED per kind)
+const PROP_PERM = { channels: P.MANAGE_CHANNELS, roles: P.MANAGE_ROLES, invites: P.CREATE_INVITE };
+const propNeed = (acts) => acts.reduce((p, a) => p | (PROP_PERM[BOT_MGMT[a.k]] || MOD_NEED[a.k] || 0), 0);
+// what only a person's app can do, even with bypass on (null: a bot may do it directly)
+function botDirectNo(g, actor, m) {
+  if ((m.k === "kick" || m.k === "ban") && g.prot) return "kicks and bans in a protected server change the server key: a person has to approve them";
+  if (m.k === "channel" && m.plain === true) return "bots can't make open (not encrypted) channels";
+  if (m.k === "channel-settings" && "ai" in m) return "who can read a channel (its AI mode) is changed only by a person";
+  if ((m.k === "member-roles" && m.uid === actor) || (m.k === "channel-perms" && m.t === "m" && m.tid === actor)) return "a bot can't change its own roles or permissions";
+  return null;
+}
+// authorize's part, before the kind's own checks: null, or why a bot's settings event doesn't count
+function botGovWhy(g, actor, m) {
+  if (!g.secured || !actor || !isBotIn(g, actor) || BOT_SELF_GOV.has(m.k) || m.k === "bot-config") return null; // bot-config: botCfgWhy says bots can't
+  if ((m.k === "nick" || m.k === "bot-mark") && m.uid === actor) return null; // its own nickname; saying it's a bot
+  const need = BOT_MGMT[m.k];
+  if (!need) return "bots can't change that";
+  const c = g.botCfg.get(actor);
+  if (!c || !c.on) return "a bot's change needs a person's approval (its bot settings aren't saved, or it's paused)";
+  if (!c.abl[need]) return "the bot " + BOT_MGMT_NO[need] + " (bot settings)";
+  if (!c.direct) return "a bot's change needs a person's approval (Apply without approval is off)";
+  return botDirectNo(g, actor, m);
+}
+// one act of a proposal: null, or why not
+function propActWhy(a) {
+  if (!botObj(a) || typeof a.k !== "string" || !BOT_MGMT[a.k]) return "not a management action";
+  const ok = PROP_FIELDS[a.k];
+  if (Object.keys(a).some((f) => f !== "k" && !ok.includes(f))) return "unexpected field in " + a.k;
+  if (a.k === "channel" && (typeof a.id !== "string" || !RID_RE.test(a.id) || typeof a.name !== "string")) return "bad channel";
+  if (a.k === "role" && (typeof a.rid !== "string" || (a.rid !== "everyone" && !RID_RE.test(a.rid)))) return "bad role id";
+  if (a.k === "invite") return Number.isInteger(a.exp) && (a.exp === 0 || (a.exp >= 60 && a.exp <= 2592000)) && Number.isInteger(a.max) && a.max >= 0 && a.max <= 1000 && (a.ch == null || typeof a.ch === "string") ? null : "bad invite";
+  if (a.k === "timeout") return typeof a.uid === "string" && UID_RE.test(a.uid) && Number.isInteger(a.dur) && a.dur >= 0 && a.dur <= TIMEOUT_MAX ? null : "bad timeout";
+  return null;
+}
+// authorize's part for bot-proposal (at: the row's time)
+function propWhy(g, actor, m, at) {
+  if (!isBotIn(g, actor)) return "only bots make proposals";
+  const c = g.botCfg.get(actor);
+  if (!c || !c.on) return "the bot's settings aren't saved, or it's paused";
+  if (!Array.isArray(m.acts) || !m.acts.length || m.acts.length > PROP_ACTS) return "bad proposal";
+  if (JSON.stringify(m.acts).length > PROP_LEN || (m.why != null && (typeof m.why !== "string" || m.why.length > PROP_WHY))) return "proposal too long";
+  for (const a of m.acts) {
+    const w = propActWhy(a);
+    if (w) return w;
+    if (!c.abl[BOT_MGMT[a.k]]) return "the bot " + BOT_MGMT_NO[BOT_MGMT[a.k]] + " (bot settings)";
+  }
+  let n = 0;
+  for (const p of g.props.values()) if (p.by === actor && !p.done && at < p.at + PROP_TTL) n++;
+  return n >= PROP_MAX ? "too many open proposals" : null;
+}
+// authorize's part for bot-proposal-done
+function propDoneWhy(g, actor, m, at) {
+  if (!Number.isInteger(m.ref) || typeof m.ok !== "boolean" || (m.note != null && (typeof m.note !== "string" || m.note.length > PROP_WHY))) return "bad decision";
+  if (m.rows != null && (!Array.isArray(m.rows) || m.rows.length > 20 || !m.rows.every(Number.isInteger))) return "bad decision";
+  const p = g.props.get(m.ref);
+  if (!p) return "no such proposal";
+  if (p.done) return "already decided";
+  if (at >= p.at + PROP_TTL) return "expired";
+  if (m.w === 1) return actor === p.by && !m.ok ? null : "only the bot that proposed it can withdraw it";
+  if (isBotIn(g, actor)) return "bots can't approve or reject";
+  const need = propNeed(p.acts);
+  return (permsIn(g, actor) & need) === need ? null : "missing the permission this needs";
+}
+function propApply(g, e, actor) {
+  const m = e.m, at = Date.parse(e.at) || 0;
+  if (m.k === "bot-proposal") g.props.set(e.id, { id: e.id, by: actor, at, acts: JSON.parse(JSON.stringify(m.acts)), why: typeof m.why === "string" ? m.why : "", done: null });
+  else g.props.set(m.ref, { ...g.props.get(m.ref), done: { ok: m.ok, w: m.w === 1, by: actor, at, id: e.id, note: typeof m.note === "string" ? m.note : "", rows: Array.isArray(m.rows) ? m.rows : [] } });
+}
+// "pending" | "approved" | "rejected" | "withdrawn" | "expired" (now: ms)
+const propState = (p, now) => (p.done ? (p.done.w ? "withdrawn" : p.done.ok ? "approved" : "rejected") : now >= p.at + PROP_TTL ? "expired" : "pending");
+// <<< bot approvals rules
 
 // --- what the settings page lists. at: how it's enforced ("app": every Hive app ignores or folds it; "bot": only the
 // bot's own tools refuse it, apps can't see it happen)
@@ -7369,6 +7479,11 @@ const BOT_ABL_INFO = [
   { k: "everyone", group: "Writing", ico: "megaphone", label: "Ping @everyone, @here and roles", short: "ping everyone", at: "app", desc: "Its @everyone, @here and role mentions notify people (it also needs Mention @everyone).", risk: "One message can notify the whole server." },
   { k: "issues", group: "Issues (moderation)", ico: "issue", label: "Change issue statuses", short: "issue statuses", at: "app", desc: "Set issues to open, in progress, done or won't fix, with its own rights in issue mode.", risk: "With Manage messages it can close anyone's issue." },
   { k: "archive", group: "Issues (moderation)", ico: "archive", label: "Archive issues", short: "archive issues", at: "app", desc: "Move done issues out of the issue list (they stay in the channel).", risk: "Archived issues leave the main view for everyone." },
+  // management (bot approvals): what it may ask for; each request waits for a person unless "Apply without approval" is on
+  { k: "channels", group: "Management (risky)", ico: "hash", label: "Manage channels", short: "ask to manage channels", at: "app", desc: "Ask to create, rename, move and delete channels and categories, set topics and slowmode, and a role's permissions in a channel.", risk: "A request it gets approved can delete channels or hide them from people.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Manage channels, unless \"Apply without approval\" below is on." },
+  { k: "roles", group: "Management (risky)", ico: "tag", label: "Manage roles", short: "ask to manage roles", at: "app", desc: "Ask to create, edit and delete roles (name, colour, permissions) and to give members roles or take them away.", risk: "Roles decide who may do what: an approved request can hand out permissions.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Manage roles, unless \"Apply without approval\" below is on." },
+  { k: "moderate", group: "Management (risky)", ico: "hammer", label: "Moderate members", short: "ask to moderate", at: "app", desc: "Ask to time out, kick, ban and unban members.", risk: "An approved request removes people from the server.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Timeout members, Kick members or Ban members, unless \"Apply without approval\" below is on." },
+  { k: "invites", group: "Management (risky)", ico: "link", label: "Create invites", short: "ask for invites", at: "app", desc: "Ask for invite links (how long they work, how many people) and to revoke them. Once one is approved, the bot gets the link.", risk: "Whoever gets an invite link can join the server.", more: "Off: the bot can't even ask. On: it can ask, and every request waits in Server settings → Bot approvals for a person who has Create invite, unless \"Apply without approval\" below is on." },
 ];
 // the Claude bot's commands (tools/claude-bot.mjs). use(w, n): how to call it; ex: an example; needs: the ability it uses
 const BOT_CMD_INFO = [
@@ -7385,10 +7500,10 @@ const BOT_CMD_INFO = [
 const BOT_AT = { app: "Every Hive app checks this: what it does against it is ignored or folded away.", bot: "Only the bot's own tools check this (Hive's MCP server and the Claude bot): no app can see a bot read or open something." };
 const botCfgOf = (s, uid) => (s && s.g && s.g.botCfg ? s.g.botCfg.get(uid) || null : null);
 const botWordFor = (s, uid) => { const c = botCfgOf(s, uid); return (c && c.word) || botWordOf((s.g.roster.get(uid) || {}).name); };
-function botDefaults() { return { on: true, abl: { ...BOT_ABL }, cmd: Object.fromEntries(Object.keys(BOT_CMD).map((k) => [k, { on: BOT_CMD[k], ch: null }])), ch: null, rate: BOT_RATE, word: null }; }
-const botClone = (c) => ({ on: c.on, abl: { ...c.abl }, cmd: Object.fromEntries(Object.entries(c.cmd).map(([k, v]) => [k, { on: v.on, ch: v.ch ? [...v.ch] : null }])), ch: c.ch ? [...c.ch] : null, rate: c.rate, word: c.word || null });
+function botDefaults() { return { on: true, abl: { ...BOT_ABL }, cmd: Object.fromEntries(Object.keys(BOT_CMD).map((k) => [k, { on: BOT_CMD[k], ch: null }])), ch: null, rate: BOT_RATE, word: null, direct: false }; }
+const botClone = (c) => ({ on: c.on, abl: { ...c.abl }, cmd: Object.fromEntries(Object.entries(c.cmd).map(([k, v]) => [k, { on: v.on, ch: v.ch ? [...v.ch] : null }])), ch: c.ch ? [...c.ch] : null, rate: c.rate, word: c.word || null, direct: !!c.direct });
 function botEvent(uid, d) {
-  return { k: "bot-config", uid, on: d.on, abilities: { ...d.abl }, commands: Object.fromEntries(Object.entries(d.cmd).map(([k, v]) => [k, { on: v.on, channels: v.ch }])), channels: d.ch, rate: d.rate, ...(d.word ? { word: d.word } : {}) };
+  return { k: "bot-config", uid, on: d.on, abilities: { ...d.abl }, commands: Object.fromEntries(Object.entries(d.cmd).map(([k, v]) => [k, { on: v.on, channels: v.ch }])), channels: d.ch, rate: d.rate, ...(d.word ? { word: d.word } : {}), ...(d.direct ? { direct: true } : {}) }; // direct: Apply without approval (bot approvals)
 }
 const botSame = (a, b) => JSON.stringify(botEvent("", a)) === JSON.stringify(botEvent("", b));
 // "Claude can: read, post, react · Commands: @mention, replies, /claude ask, /claude summarize"
@@ -7397,7 +7512,8 @@ function botSummary(d, word, name, s = null) {
   const can = BOT_ABL_INFO.filter((x) => d.abl[x.k]).map((x) => x.short);
   const cmds = BOT_CMD_INFO.filter((x) => d.cmd[x.k] && d.cmd[x.k].on).map((x) => (x.k === "mention" ? "@mention" : x.k === "reply" ? "replies" : x.k === "every" ? "every message" : `/${word} ${x.k}`));
   const where = d.ch ? ` · in ${d.ch.length === 1 && s && s.channels.get(d.ch[0]) ? "#" + s.channels.get(d.ch[0]).name : d.ch.length + " channels"}` : "";
-  return `${name} can: ${can.join(", ") || "nothing"} · Commands: ${cmds.join(", ") || "none"}${where} · at most ${d.rate} a minute per channel`;
+  const direct = d.direct && BOT_ABL_INFO.some((x) => x.group === "Management (risky)" && d.abl[x.k]) ? " · applies management changes WITHOUT approval" : "";
+  return `${name} can: ${can.join(", ") || "nothing"} · Commands: ${cmds.join(", ") || "none"}${where} · at most ${d.rate} a minute per channel${direct}`;
 }
 // the audit log's line
 function botCfgDesc(s, m) {
@@ -7587,7 +7703,8 @@ function botCard(s, r, bots) {
     for (const x of BOT_ABL_INFO.filter((y) => y.group === gname)) list.append(row({ id: `${fid}-a-${x.k}`, ico: x.ico, label: x.label, desc: x.desc, on: d.abl[x.k], set: (v) => (d.abl[x.k] = v), risk: !!x.risk,
       more: [x.more && mkEl("p", { class: "muted small", text: x.more }), x.risk && mkEl("p", { class: "muted small bot-risk", itext: "⚠ " + x.risk }), mkEl("p", { class: "muted small", text: BOT_AT[x.at] }),
         mkEl("p", { class: "muted small", text: `Default: ${BOT_ABL[x.k] ? "on" : "off"}.` })] }));
-    abl.append(mkEl("div", { class: "bot-group" }, mkEl("div", { class: "bot-group-h", text: gname }), list));
+    if (gname === "Management (risky)") list.append(botDirectRow(s, d, fid, may, touch, name)); // (bot approvals)
+    abl.append(mkEl("div", { class: "bot-group" + (gname === "Management (risky)" ? " bot-mgmt" : ""), "aria-label": gname }, mkEl("div", { class: "bot-group-h", text: gname }), list));
   }
 
   // --- commands (the Claude bot's)
@@ -7679,6 +7796,243 @@ function botCard(s, r, bots) {
   paint();
   return card;
 }
+// "Apply without approval" (bot-config direct): off by default; turning it on asks first, with the warning
+function botDirectRow(s, d, fid, may, touch, name) {
+  const id = fid + "-direct", sw = mkEl("input", { type: "checkbox", id, class: "us-switch", role: "switch", disabled: !may, "aria-describedby": id + "-d" });
+  sw.checked = !!d.direct;
+  sw.onchange = async () => {
+    if (sw.checked && !(await confirmBox({ title: `Let ${name} change the server without approval?`, ok: "Turn on",
+      text: `From now on ${name} applies the management changes it may ask for (the switches above) at once, with its own roles' permissions, without anyone approving them. Only turn this on for an AI workflow you trust; it shows in Bot approvals → History and the audit log.` }))) { sw.checked = false; return; }
+    d.direct = sw.checked; touch();
+  };
+  return mkEl("div", { class: "bot-row bot-direct", "data-q": "apply without approval bypass direct management" },
+    mkEl("span", { class: "bot-row-ico", ico: "alert" }),
+    mkEl("div", { class: "bot-row-text" },
+      mkEl("label", { class: "bot-row-title", for: id }, mkEl("span", { text: "Apply without approval" }), mkEl("span", { class: "us-pill bad", text: "risky" })),
+      mkEl("p", { class: "us-desc", id: id + "-d", text: "Off (default): every change this bot asks for waits in Server settings → Bot approvals. On: it makes them itself, at once, as far as its own roles allow." }),
+      mkEl("details", { class: "bot-more" }, mkEl("summary", { text: "Details" }),
+        mkEl("p", { class: "muted small bot-risk", itext: "⚠ Nobody checks its changes before they happen. A bot that misunderstands a request, or a prompt someone sneaks into a channel it reads, can delete channels, take roles away or kick people." }),
+        mkEl("p", { class: "muted small", text: "Always waits for a person, even when this is on: kicks and bans in a protected server (the server key has to change, which only a person's app can do), changing who can read a channel (its AI mode), open (not encrypted) channels, and its own roles or permissions." }),
+        mkEl("p", { class: "muted small", text: BOT_AT.app + " Every app checks, as of each change, that this switch, the ability above and the bot's own roles allowed it." }),
+        mkEl("p", { class: "muted small", text: "Default: off." }))),
+    sw);
+}
+// ---------- bot approvals: what bots ask to change, approved or rejected by a person ----------
+// Server settings → Bot approvals (srvApprovals; README "Bot approvals"). The rules (bot-proposal, bot-proposal-done, the
+// bypass) are in "bot approvals rules" next to the bot settings rules. Here: the page, the plain-words preview of each
+// step (baStep), approving (baApprove: this app posts the steps itself, signed by me, then the decision), rejecting,
+// the pending count on the server name and in the server menu, and the audit log's lines.
+// Pending: everyone who sees the page; Approve / Reject only with every permission the steps need (else greyed, with
+// why). History (decided, expired, and what bots did directly with "Apply without approval"): View audit log.
+const BA_ANY = P.MANAGE_CHANNELS | P.MANAGE_ROLES | P.KICK | P.BAN | P.TIMEOUT | P.MANAGE_SERVER;
+const baNow = () => Date.now() + CLOCK.off; // proposals expire by the database's clock (their row's time)
+const baAll = (s) => (s && s.g && s.g.props ? [...s.g.props.values()] : []);
+const baPending = (s) => { const now = baNow(); return baAll(s).filter((p) => propState(p, now) === "pending"); };
+const permNamesOf = (bits) => PERM_INFO.filter(([k]) => bits & P[k]).map(([, n]) => n);
+// may I approve / reject it? null, or why not (for the greyed buttons)
+function baDecideWhy(s, p) {
+  if (isBotIn(s.g, s.me)) return "Bots can't approve or reject.";
+  const need = propNeed(p.acts), have = permsIn(s.g, s.me, null, Date.now());
+  return (have & need) === need ? null : `You need ${permNamesOf(need & ~have).join(" and ")} to approve or reject this.`;
+}
+const baCount = (s) => (s && !s.dm && s.g && s.g.secured ? baPending(s).filter((p) => !baDecideWhy(s, p)).length : 0);
+const baShow = (s) => !s.dm && s.g.secured && (iCan(s, P.VIEW_AUDIT_LOG) || (permsIn(s.g, s.me, null, Date.now()) & BA_ANY) !== 0 || baPending(s).length > 0);
+// one step in plain words: {text, danger}. made: names of channels / roles / categories earlier steps create
+function baStep(s, a, made = {}) {
+  const g = s.g, ch = (id) => (made[id] ? "#" + made[id] : s.channels.get(id) ? "#" + s.channels.get(id).name : "a deleted channel");
+  const cat = (id) => (made[id] || (s.cats.get(id) ? s.cats.get(id).name : "a deleted category"));
+  const role = (rid) => (rid === "everyone" ? "@everyone" : made[rid] || (g.roles.get(rid) ? g.roles.get(rid).name : "a deleted role"));
+  const who = (uid) => nameOf(s, uid), why = a.reason ? ` (reason: ${clean(a.reason, 200)})` : "", T = (text, danger = false) => ({ text, danger });
+  const bits = (x) => OW_INFO.filter(([b]) => x & b).map(([, l]) => l).join(", ");
+  switch (a.k) {
+    case "channel": {
+      made[a.id] = channelSlug(a.name);
+      const kind = a.ann ? "announcement channel" : a.type === "forum" || a.type === "media" ? a.type + " channel" : "channel";
+      return T(`Create ${kind} #${channelSlug(a.name)}${typeof a.cat === "string" ? " in category " + cat(a.cat) : ""}${g.prot ? (a.ai === "members" ? " · AI + users (bots can read it)" : " · user only (no bot can read it)") : ""}`);
+    }
+    case "rename-channel": return T(`Rename ${ch(a.id)} to #${channelSlug(a.name)}`);
+    case "topic": return T(clean(a.topic, 200) ? `Set the topic of ${ch(a.id)} to “${clean(a.topic, 200)}”` : `Clear the topic of ${ch(a.id)}`);
+    case "delete-channel": return T(`Delete ${ch(a.id)} for everyone`, true);
+    case "order": return T(`Reorder the channels: ${(Array.isArray(a.ids) ? a.ids : []).filter((id) => s.channels.has(id) || made[id]).slice(0, 8).map(ch).join(", ")}${Array.isArray(a.ids) && a.ids.length > 8 ? ", …" : ""}`);
+    case "channel-category": return T(typeof a.cat === "string" ? `Move ${ch(a.id)} to category ${cat(a.cat)}` : `Move ${ch(a.id)} out of its category`);
+    case "channel-mode": return T(`Make ${ch(a.id)} ${((MODE_INFO[a.mode] || MODE_INFO.normal).label || a.mode).toLowerCase()}`);
+    case "channel-settings": {
+      const p = [];
+      if ("slow" in a) p.push(a.slow ? `slowmode ${fmtSlow(a.slow)}` : "slowmode off");
+      if ("ttl" in a) p.push(a.ttl ? `disappearing messages ${fmtTtl(a.ttl)}` : "disappearing messages off");
+      if ("ann" in a) p.push(a.ann ? "an announcement channel" : "a normal text channel");
+      if ("ai" in a) p.push(a.ai === "members" ? "AI + users (bots can read new messages)" : "user only (no bot can read it)");
+      if ("aiHelper" in a) p.push(a.aiHelper ? "AI helper allowed" : "AI helper off");
+      if ("issues" in a) p.push(a.issues ? "issue mode on" : "issue mode off");
+      if ("minRole" in a) p.push(a.minRole ? "only " + role(a.minRole) + " and above see it" : "no minimum role");
+      return T(`Set ${ch(a.id)}: ${p.join(", ") || "no change"}`, "ai" in a);
+    }
+    case "channel-perms": {
+      const t = a.t === "r" ? role(a.tid) : who(a.tid);
+      return T(!a.a && !a.d ? `In ${ch(a.id)}: ${t} back to the default permissions` : `In ${ch(a.id)}, ${t}:${a.a ? " allow " + bits(a.a) : ""}${a.a && a.d ? " ·" : ""}${a.d ? " deny " + bits(a.d) : ""}`);
+    }
+    case "category": made[a.id] = catName(a.name); return T(`Create category ${catName(a.name)}`);
+    case "rename-category": return T(`Rename category ${cat(a.id)} to ${catName(a.name)}`);
+    case "delete-category": return T(`Delete category ${cat(a.id)} (its channels stay, without a category)`, true);
+    case "category-order": return T("Reorder the categories");
+    case "role": {
+      const old = g.roles.get(a.rid), nr = normRole(a.rid, a, old);
+      if (!old) { made[a.rid] = nr.name; return T(`Create role ${nr.name}${nr.color ? " (colour " + nr.color + ")" : ""} with ${permNamesOf(nr.perms).join(", ") || "no permissions"}`, !!(nr.perms & (P.ADMIN | P.MANAGE_SERVER | P.MANAGE_ROLES))); }
+      const p = [], add = nr.perms & ~old.perms, del = old.perms & ~nr.perms;
+      if (a.rid !== "everyone" && nr.name !== old.name) p.push("rename to " + nr.name);
+      if (a.rid !== "everyone" && nr.color !== old.color) p.push(nr.color ? "colour " + nr.color : "no colour");
+      if (add) p.push("add " + permNamesOf(add).join(", "));
+      if (del) p.push("remove " + permNamesOf(del).join(", "));
+      if (a.rid !== "everyone" && nr.hoist !== !!old.hoist) p.push(nr.hoist ? "show its members separately" : "don't show its members separately");
+      if (a.rid !== "everyone" && nr.mentionable !== !!old.mentionable) p.push(nr.mentionable ? "anyone may @mention it" : "not @mentionable");
+      return T(`Change role ${role(a.rid)}: ${p.join(", ") || "no change"}`, !!(add & (P.ADMIN | P.MANAGE_SERVER | P.MANAGE_ROLES)));
+    }
+    case "role-delete": return T(`Delete role ${role(a.rid)}`, true);
+    case "role-order": return T(`Reorder the roles (top first): ${(Array.isArray(a.ids) ? a.ids : []).map(role).join(", ")}`);
+    case "member-roles": {
+      const before = new Set(g.memberRoles.get(a.uid) || []), after = new Set(Array.isArray(a.roles) ? a.roles : []);
+      const add = [...after].filter((r) => !before.has(r)).map(role), del = [...before].filter((r) => !after.has(r)).map(role);
+      return T(`${who(a.uid)}: ${[add.length && "give " + add.join(", "), del.length && "take away " + del.join(", ")].filter(Boolean).join(" · ") || "no role change"}`);
+    }
+    case "timeout": return T(a.dur ? `Time out ${who(a.uid)} for ${fmtTtl(Math.round(a.dur / 1000))}${why}` : `Lift ${who(a.uid)}'s timeout`, !!a.dur);
+    case "kick": return T(`Kick ${who(a.uid)}${why}${g.prot ? " · the server key changes" : ""}`, true);
+    case "ban": return T(`Ban ${who(a.uid)}${why}${g.prot ? " · the server key changes" : ""}`, true);
+    case "unban": return T(`Unban ${who(a.uid)}`);
+    case "invite": return T(`Create an invite: ${a.exp ? "works for " + fmtTtl(a.exp) : "never expires"} · ${a.max ? "up to " + a.max + (a.max === 1 ? " person" : " people") : "no use limit"}${a.ch ? " · opens " + ch(a.ch) : ""}. The bot gets the link.`);
+    case "invite-revoke": { const inv = g.invites.get(a.id); return T(`Revoke ${inv && inv.by ? who(inv.by) + "'s" : "an"} invite${inv && inv.exp ? " (expires " + fmtDate(inv.exp) + ")" : ""}`); }
+    default: return T(clean(a.k, 30));
+  }
+}
+const baSteps = (s, acts) => { const made = {}; return (Array.isArray(acts) ? acts : []).map((a) => baStep(s, a, made)); };
+const baLine = (s, acts) => baSteps(s, acts).map((x) => x.text.charAt(0).toLowerCase() + x.text.slice(1)).join("; ");
+// the audit log's lines (describeMeta)
+function baDesc(s, m) {
+  if (m.k === "bot-proposal") return "asked for approval: " + baLine(s, m.acts) + (typeof m.why === "string" && m.why ? ` (“${clean(m.why, PROP_WHY)}”)` : "");
+  const p = s.g.props.get(m.ref), what = p ? baLine(s, p.acts) : "a request", bot = p ? nameOf(s, p.by) : "a bot";
+  if (m.w === 1) return "withdrew its request: " + what;
+  return `${m.ok ? "approved" : "rejected"} ${bot}'s request: ${what}` + (typeof m.note === "string" && m.note ? ` (${clean(m.note, PROP_WHY)})` : "");
+}
+// the event this app posts for a step (only the fields the rules allow; a timeout counted from now)
+function baEvent(a, dry = false) {
+  if (a.k === "timeout") return { k: "timeout", uid: a.uid, until: a.dur ? Date.now() + CLOCK.off + a.dur : 0, ...(a.reason ? { reason: clean(a.reason, 200) } : {}) };
+  if (a.k === "invite" && dry) return { k: "invite", id: "0".repeat(64), i: "A".repeat(43), g: "A".repeat(43), exp: a.exp ? Date.now() + a.exp * 1000 : null, max: a.max || null };
+  const ev = { k: a.k };
+  for (const f of PROP_FIELDS[a.k] || []) if (f in a) ev[f] = a[f];
+  return ev;
+}
+// would the replay take this event from me now? null, or why not (the same authorize every app runs)
+function baDry(s, ev) {
+  const g = s.g, keep = g.now;
+  const e = { id: s.metaApplied + 0.5, at: new Date(Date.now() + CLOCK.off).toISOString(), m: { ...ev, s: s.me }, ver: { ok: true, uid: s.me }, ep: g.prot ? g.epoch : 0, srv: g.prot ? g.prot.pid : null };
+  g.now = Date.now();
+  try { return authorize(s, e, s.me); } finally { if (keep === undefined) delete g.now; else g.now = keep; }
+}
+// every step against the state now; a step about something an earlier step creates is only checked when it runs
+function baDryAll(s, p) {
+  const made = new Set();
+  for (const a of p.acts) {
+    const refs = [a.id, a.rid, a.tid, a.cat].filter((x) => typeof x === "string");
+    if (!refs.some((x) => made.has(x))) { const w = baDry(s, baEvent(a, true)); if (w) return w; }
+    for (const x of [a.k === "channel" || a.k === "category" ? a.id : null, a.k === "role" ? a.rid : null]) if (x) made.add(x);
+  }
+  return null;
+}
+// Approve: each step as me (sendGov waits until the replay took it), then the decision with the steps' row ids
+async function baApprove(s, p) {
+  const rows = [];
+  let stop = null, keyNote = "";
+  for (let i = 0; i < p.acts.length && !stop; i++) {
+    const a = p.acts[i];
+    try {
+      if (a.k === "invite") { const out = {}; await createInvite(s, a.exp, a.max, a.ch && s.channels.has(a.ch) ? a.ch : null, out); if (out.row) rows.push(Number(out.row.id)); }
+      else if (a.k === "invite-revoke") { const inv = s.g.invites.get(a.id); if (!inv) throw quietError("that invite is gone"); await revokeInvite(s, inv); }
+      else {
+        const row = await sendGov(s, baEvent(a));
+        rows.push(Number(row.id));
+        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { try { await rotateKey(s); } catch (e) { console.error(e); keyNote = ` The server key didn't change (${e.message}): Server settings → Overview → Reset server key.`; } }
+        if (a.k === "channel-settings" && "ai" in a) ckSoon(s, 300); // a new channel key for the new AI mode (AI modes)
+      }
+    } catch (e) { stop = { i, why: e.refusal ? refusalText(e.refusal) : e.message || String(e) }; }
+  }
+  if (stop && !rows.length && stop.i === 0) throw Object.assign(new Error(stop.why), { quiet: true }); // nothing happened: it stays pending
+  const note = stop ? `Partly applied: step ${stop.i + 1} of ${p.acts.length} failed (${stop.why}).` : "";
+  await sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: true, rows, ...(note ? { note: note.slice(0, PROP_WHY) } : {}) });
+  return (note || "Approved and applied.") + keyNote;
+}
+async function baReject(s, p) {
+  await ask({ title: `Reject ${nameOf(s, p.by)}'s request?`, hint: "The bot sees that it was rejected, and your note.", placeholder: "Note for the bot (optional)", ok: "Reject", max: PROP_WHY, danger: true,
+    run: (v) => sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: false, ...(clean(v, PROP_WHY) ? { note: clean(v, PROP_WHY) } : {}) }), fb: { busy: "Rejecting…", done: "Rejected", fail: "Not rejected" } });
+}
+const baAgo = (ms) => { const d = Math.round((ms - baNow()) / 3600e3); return d >= 48 ? `in ${Math.round(d / 24)} days` : d >= 1 ? `in ${d} hours` : "within the hour"; };
+function baItem(s, p, now) {
+  const st = propState(p, now), steps = baSteps(s, p.acts), bot = dispName(s, p.by, nameOf(s, p.by));
+  const why = st === "pending" ? baDecideWhy(s, p) : null, dry = st === "pending" && !why ? baDryAll(s, p) : null;
+  const li = mkEl("li", { class: "ba-item ba-" + st, "data-prop": String(p.id) },
+    mkEl("div", { class: "ba-head" }, memberAvatar(bot, p.by, "avatar sm", s), mkEl("b", { text: bot }), mkEl("span", { class: "tag bot-tag", text: "BOT" }),
+      mkEl("span", { class: "us-pill " + (st === "approved" ? "ok" : st === "pending" ? "warn" : st === "rejected" ? "bad" : ""), text: { pending: "Waiting", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn", expired: "Expired" }[st] }),
+      mkEl("span", { class: "muted small", text: `asked ${new Date(p.at - CLOCK.off).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}${st === "pending" ? " · expires " + baAgo(p.at + PROP_TTL) : ""}` })),
+    p.why && mkEl("p", { class: "ba-why-text", text: "“" + p.why + "”" }),
+    mkEl("ol", { class: "ba-steps" }, ...steps.map((x) => mkEl("li", { class: x.danger ? "ba-danger" : "", text: x.text }))));
+  if (p.done) {
+    const d = p.done;
+    li.append(mkEl("p", { class: "muted small", text: `${d.w ? "Withdrawn by the bot" : (d.ok ? "Approved" : "Rejected") + " by " + nameOf(s, d.by)} · ${new Date(d.at - CLOCK.off).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}${d.note ? " · " + d.note : ""}` }));
+  }
+  if (st !== "pending") return li;
+  const ok = mkEl("button", { type: "button", class: "primary", text: "Approve", disabled: !!(why || dry), title: why || (dry ? "Approving would fail now: " + refusalText(dry) : "Do this now, as you") });
+  const no = mkEl("button", { type: "button", text: "Reject", disabled: !!why, title: why || "Turn it down (the bot sees it)" });
+  ok.onclick = async () => {
+    if (steps.some((x) => x.danger) && !(await confirmBox({ title: `Approve ${bot}'s request?`, text: "This happens as you, with your permissions:", ok: "Approve",
+      extra: () => mkEl("ul", { class: "ba-steps" }, ...steps.map((x) => mkEl("li", { class: x.danger ? "ba-danger" : "", text: x.text }))) }))) return;
+    await withFeedback(ok, () => baApprove(s, p), { busy: "Applying…", fail: "Not approved" });
+    if (SD.s === s) renderServerSettings();
+  };
+  no.onclick = async () => { await baReject(s, p); if (SD.s === s) renderServerSettings(); };
+  if (why || dry) li.append(mkEl("p", { class: "muted small ba-cant", itext: "🔒 " + (why || "Approving would fail now: " + refusalText(dry) + ".") }));
+  li.append(mkEl("div", { class: "row end ba-acts" }, no, ok));
+  return li;
+}
+function srvApprovals(s, el) {
+  const g = s.g, now = baNow(), audit = iCan(s, P.VIEW_AUDIT_LOG);
+  const direct = aiBots(s).filter((r) => { const c = botCfgOf(s, r.uid); return c && c.on && c.direct; });
+  el.append(srvCard("Bot approvals",
+    mkEl("p", { class: "muted", text: "Bots can't change this server by themselves. When a bot (like Claude's MCP server) wants to create or change channels, categories or roles, give or take roles, time out, kick or ban someone, or make an invite, its request waits here. Approving does it as you: your app posts each step, signed by you, with your permissions." }),
+    mkEl("p", { class: "muted small", text: "Who may approve: whoever has the permission every step needs (Manage channels, Manage roles, Kick / Ban / Timeout members, Create invite). Requests expire after 7 days. What bots may ask for at all: Server settings → Bots → Management (risky)." }),
+    direct.length > 0 && mkEl("p", { class: "pl-warn", itext: `⚠ "Apply without approval" is on for ${direct.map((r) => dispName(s, r.uid, r.name)).join(", ")}: its changes happen at once (only with its own roles' permissions) and only show in the history below.` })));
+  const pend = baAll(s).filter((p) => propState(p, now) === "pending").reverse();
+  const list = mkEl("ol", { class: "ba-list" }, ...pend.map((p) => baItem(s, p, now)));
+  if (!pend.length) list.append(mkEl("li", { class: "muted", text: "Nothing is waiting. When a bot asks to change something, it shows here." }));
+  el.append(srvCard(`Waiting for approval (${pend.length})`, list));
+  if (!audit) { el.append(srvCard("History", mkEl("p", { class: "muted", text: "You need View audit log to see what was approved, rejected or done by bots before." }))); return; }
+  const hist = baAll(s).filter((p) => propState(p, now) !== "pending").map((p) => ({ at: p.done ? p.done.at : p.at + PROP_TTL, el: () => baItem(s, p, now) }));
+  for (const a of g.audit) if (a.actor && BOT_MGMT[a.k] && isBotIn(g, a.actor)) hist.push({ at: Date.parse(a.at) || 0, el: () => mkEl("li", { class: "ba-item ba-direct" },
+    mkEl("div", { class: "ba-head" }, memberAvatar(nameOf(s, a.actor), a.actor, "avatar sm", s), mkEl("b", { text: nameOf(s, a.actor) }), mkEl("span", { class: "tag bot-tag", text: "BOT" }),
+      mkEl("span", { class: "us-pill warn", text: "Applied directly" }), mkEl("span", { class: "muted small", text: new Date(a.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) })),
+    mkEl("p", { class: "ba-why-text", text: a.desc })) });
+  hist.sort((x, y) => y.at - x.at);
+  const hl = mkEl("ol", { class: "ba-list" }, ...hist.slice(0, 200).map((x) => x.el()));
+  if (!hist.length) hl.append(mkEl("li", { class: "muted", text: "Nothing yet." }));
+  el.append(srvCard(`History (${hist.length})`, hl));
+}
+// the pending count on the server name (approvers only); renderSide and govChanged call it
+function baBadge(s) {
+  const btn = $("serverMenu");
+  if (!btn) return;
+  let b = btn.querySelector(".ba-badge");
+  const n = s && !S.home ? baCount(s) : 0;
+  if (!n) { if (b) b.remove(); return; }
+  if (!b) { b = mkEl("span", { class: "ba-badge" }); btn.querySelector(".chev") ? btn.querySelector(".chev").before(b) : btn.append(b); }
+  b.textContent = n > 9 ? "9+" : String(n);
+  b.title = `${n} bot request${n === 1 ? "" : "s"} waiting for your approval (Server settings → Bot approvals)`;
+}
+if (DEMO) window.hiveApprovals = { // demo hooks: a tab that marked itself as a bot proposes, withdraws and posts directly like the MCP server does
+  beBot: (s = cur()) => sendGov(s, { k: "bot-mark", uid: s.me, on: true }),
+  propose: (acts, why = "", s = cur()) => sendGov(s, { k: "bot-proposal", acts, ...(why ? { why } : {}) }),
+  withdraw: (ref, s = cur()) => sendGov(s, { k: "bot-proposal-done", ref, ok: false, w: 1 }),
+  direct: (ev, s = cur()) => sendGov(s, ev),
+  list: (s = cur()) => baAll(s).map((p) => ({ ...p, state: propState(p, baNow()), steps: baSteps(s, p.acts).map((x) => x.text) })),
+  count: (s = cur()) => baCount(s), dry: (p, s = cur()) => baDryAll(s, p), approve: (ref, s = cur()) => baApprove(s, s.g.props.get(ref)),
+};
+
 if (DEMO) window.hiveBots = { BOT_ABL, BOT_CMD, botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf, botEvent, botDefaults, botSlash, botCmdMissing, botSummary, BD, sendGov: (...a) => sendGov(...a) };
 
 // ---------- profiles: picture, banner, about me, pronouns ----------
@@ -8977,6 +9331,7 @@ function renderSide() {
   if (homeSide()) return; // Home: the DM list (friends and direct messages)
   const s = cur();
   $("serverName").textContent = s ? s.name : "No server";
+  baBadge(s); // bot requests waiting for me (bot approvals)
   renderServerBanner(s);
   $("serverMenu").disabled = !s;
   $("addChannel").hidden = !s || !iCan(s, P.MANAGE_CHANNELS);
@@ -10788,6 +11143,7 @@ function serverMenuAt(s, x, y) {
     { title: s.name },
     unreadOf(s) && { label: "Mark all as read", icon: "✓", run: () => markRead(s) },
     { label: "Server settings", icon: "⚙", run: () => openServerSettings(s) },
+    baCount(s) > 0 && { label: `Bot approvals (${baCount(s)} waiting)`, icon: "bot", run: () => openServerSettings(s, "approvals") }, // (bot approvals)
     splList(s).length > 0 && { label: "Plugins in this server…", icon: "puzzle", run: () => splDialog(s) }, // (plugins)
     mayClaim(s) && { label: "Claim ownership…", icon: "👑", run: () => claimFlow(s) },
     iCan(s, P.CREATE_INVITE) && !locked(s) && { label: "Invite people…", icon: "🔗", run: () => openInviteDialog(s) },

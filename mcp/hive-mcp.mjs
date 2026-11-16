@@ -612,7 +612,7 @@ const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const KEY_KINDS = new Set(["protect", "keys"]);
 const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self"]); // role-pick, role-self: role picker; channel-encrypt: an open channel encrypted; bot-config: bot settings
+  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self", "bot-proposal", "bot-proposal-done"]); // bot-proposal(-done): bot approvals; role-pick, role-self: role picker; channel-encrypt: an open channel encrypted; bot-config: bot settings
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]);
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "role-self", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // role-self: role picker; protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: bot settings
 const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
@@ -639,7 +639,8 @@ function govDefaults() {
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
     botSelf: new Set(), botMark: new Map(), // AI members (AI modes)
     plugins: new Map(), // server plugins (app.js "server plugins"): id -> {on, perms, req}; listed, never run here
-    botCfg: new Map(), // bot settings (app.js "bot settings"): bot uid -> {on, abl, cmd, ch, rate, word, by, at, id}
+    botCfg: new Map(), // bot settings (app.js "bot settings"): bot uid -> {on, abl, cmd, ch, rate, word, direct, by, at, id}
+    props: new Map(), // bots' proposals (app.js "bot approvals"): row id -> {id, by, at, acts, why, done}
   };
 }
 // --- permissions (permsIn / chanPerms in app.js)
@@ -748,7 +749,8 @@ function aiRefuse(srv, ch) {
 // Bots (Manage server). This MCP server is a bot: it refuses what its own settings don't allow (botRefuse), with the reason,
 // and drops other bots' rows that the apps ignore or fold (gateRow). No settings saved for it: nothing extra is restricted.
 // >>> bot settings rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
-const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false };
+const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false,
+  channels: false, roles: false, moderate: false, invites: false }; // management (bot approvals): off until someone turns it on
 const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize: true, tldr: true, translate: true, issues: true, help: true };
 const BOT_RATE = 6, BOT_RATE_MAX = 60;
 const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
@@ -776,6 +778,7 @@ function botCfgWhy(g, actor, m) {
   if (!botChOk(m.channels ?? null)) return "bad channel list";
   if (!Number.isInteger(m.rate) || m.rate < 1 || m.rate > BOT_RATE_MAX) return "bad rate limit";
   if (m.word != null && (typeof m.word !== "string" || !BOT_WORD_RE.test(m.word))) return "bad command word";
+  if (m.direct != null && typeof m.direct !== "boolean") return "bad bot settings"; // Apply without approval (bot approvals)
   return null;
 }
 // what's kept of an (authorized) event
@@ -783,7 +786,7 @@ function botCfgNorm(m) {
   const abl = {}, cmd = {};
   for (const k of Object.keys(BOT_ABL)) abl[k] = typeof m.abilities[k] === "boolean" ? m.abilities[k] : BOT_ABL[k];
   for (const k of Object.keys(BOT_CMD)) { const c = botObj(m.commands[k]) ? m.commands[k] : null; cmd[k] = { on: c ? c.on : BOT_CMD[k], ch: c ? botChList(c.channels) : null }; }
-  return { on: m.on, abl, cmd, ch: botChList(m.channels), rate: m.rate, word: typeof m.word === "string" ? m.word : null };
+  return { on: m.on, abl, cmd, ch: botChList(m.channels), rate: m.rate, word: typeof m.word === "string" ? m.word : null, direct: m.direct === true };
 }
 // why bot uid's event of this kind doesn't count (a: the state as of its row), or null. o.thread: posted in a thread;
 // o.files: carries files. A bot without settings, and a member who isn't a bot: null
@@ -809,13 +812,112 @@ function botCmdWhy(a, uid, name, chId = null) {
 // the command word of a bot called name, when its settings don't give one: "Claude" -> "claude"
 const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^[0-9]+/, "").slice(0, 16); return w.length >= 2 ? w : "bot"; };
 // <<< bot settings rules
+// >>> bot approvals rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
+// A bot never changes the server by itself: it proposes, and a person approves (Server settings → Bot approvals).
+//   {k:"bot-proposal", acts: [1–PROP_ACTS management events], why?: the bot's reason}  signed by a bot (isBotIn). Nothing
+//     changes yet. acts are the very settings events the app posts (BOT_MGMT kinds, only PROP_FIELDS), except: an invite
+//     is {k:"invite", exp: seconds (0: never), max: uses (0: no limit), ch?} (the approver's app makes the secret), and a
+//     timeout carries dur (ms; 0 lifts it) instead of until (counted from the approval).
+//   {k:"bot-proposal-done", ref: the proposal's row id, ok, note?, rows?: [row ids of the events it posted], w?: 1}
+//     ok true / false: a person (never a bot) with every permission the acts need (propNeed) approved / rejected it. On
+//     approval their app first posts the acts itself, signed by them, so every normal check applies to the approver.
+//     w: 1 = the bot that proposed it withdrew it (ok: false). PROP_TTL after its row's time a proposal has expired.
+//   Proposals need the bot's settings (as of that row) to be saved, active, with the ability of every act on.
+// Bypass ("Apply without approval", bot-config direct: true): a bot's own event of a BOT_MGMT kind counts only while, as of
+//   its row, the bot is active, the matching ability is on, direct is on, its roles allow it (the normal checks after this)
+//   and botDirectNo doesn't keep it for a person. Without that, and for every other kind (BOT_SELF_GOV aside: its own
+//   roster entry, nickname, keys and proposals), a bot's settings event is ignored by every app of this version.
+//   Owned servers only; a server nobody owns keeps its old rules.
+const BOT_MGMT = { channel: "channels", "rename-channel": "channels", topic: "channels", "delete-channel": "channels", order: "channels", "channel-category": "channels",
+  "channel-mode": "channels", "channel-settings": "channels", "channel-perms": "channels", category: "channels", "rename-category": "channels", "delete-category": "channels",
+  "category-order": "channels", role: "roles", "role-delete": "roles", "role-order": "roles", "member-roles": "roles",
+  timeout: "moderate", kick: "moderate", ban: "moderate", unban: "moderate", invite: "invites", "invite-revoke": "invites" };
+const BOT_MGMT_NO = { channels: "may not manage channels", roles: "may not manage roles", moderate: "may not moderate members", invites: "may not create or revoke invites" };
+const BOT_SELF_GOV = new Set(["member", "profile", "leave", "rekey", "keys", "chan-keys", "self-roles", "role-self", "bot-proposal", "bot-proposal-done"]);
+const PROP_TTL = 7 * 86400e3, PROP_ACTS = 6, PROP_MAX = 25, PROP_LEN = 6000, PROP_WHY = 300;
+const PROP_FIELDS = { channel: ["id", "name", "cat", "ai", "ann", "type", "mode"], "rename-channel": ["id", "name"], topic: ["id", "topic"], "delete-channel": ["id"], order: ["ids"],
+  "channel-category": ["id", "cat"], "channel-mode": ["id", "mode"], "channel-settings": ["id", "slow", "ttl", "ann", "ai", "aiHelper", "issues", "minRole"], "channel-perms": ["id", "t", "tid", "a", "d"],
+  category: ["id", "name"], "rename-category": ["id", "name"], "delete-category": ["id"], "category-order": ["ids"],
+  role: ["rid", "name", "color", "perms", "pv", "pn", "hoist", "mentionable", "nickSame", "nickHigher"], "role-delete": ["rid"], "role-order": ["ids"], "member-roles": ["uid", "roles"],
+  timeout: ["uid", "dur", "reason"], kick: ["uid", "reason"], ban: ["uid", "reason"], unban: ["uid"], invite: ["exp", "max", "ch"], "invite-revoke": ["id"] };
+// what the approver needs for each ability's acts (moderation: MOD_NEED per kind)
+const PROP_PERM = { channels: P.MANAGE_CHANNELS, roles: P.MANAGE_ROLES, invites: P.CREATE_INVITE };
+const propNeed = (acts) => acts.reduce((p, a) => p | (PROP_PERM[BOT_MGMT[a.k]] || MOD_NEED[a.k] || 0), 0);
+// what only a person's app can do, even with bypass on (null: a bot may do it directly)
+function botDirectNo(g, actor, m) {
+  if ((m.k === "kick" || m.k === "ban") && g.prot) return "kicks and bans in a protected server change the server key: a person has to approve them";
+  if (m.k === "channel" && m.plain === true) return "bots can't make open (not encrypted) channels";
+  if (m.k === "channel-settings" && "ai" in m) return "who can read a channel (its AI mode) is changed only by a person";
+  if ((m.k === "member-roles" && m.uid === actor) || (m.k === "channel-perms" && m.t === "m" && m.tid === actor)) return "a bot can't change its own roles or permissions";
+  return null;
+}
+// authorize's part, before the kind's own checks: null, or why a bot's settings event doesn't count
+function botGovWhy(g, actor, m) {
+  if (!g.secured || !actor || !isBotIn(g, actor) || BOT_SELF_GOV.has(m.k) || m.k === "bot-config") return null; // bot-config: botCfgWhy says bots can't
+  if ((m.k === "nick" || m.k === "bot-mark") && m.uid === actor) return null; // its own nickname; saying it's a bot
+  const need = BOT_MGMT[m.k];
+  if (!need) return "bots can't change that";
+  const c = g.botCfg.get(actor);
+  if (!c || !c.on) return "a bot's change needs a person's approval (its bot settings aren't saved, or it's paused)";
+  if (!c.abl[need]) return "the bot " + BOT_MGMT_NO[need] + " (bot settings)";
+  if (!c.direct) return "a bot's change needs a person's approval (Apply without approval is off)";
+  return botDirectNo(g, actor, m);
+}
+// one act of a proposal: null, or why not
+function propActWhy(a) {
+  if (!botObj(a) || typeof a.k !== "string" || !BOT_MGMT[a.k]) return "not a management action";
+  const ok = PROP_FIELDS[a.k];
+  if (Object.keys(a).some((f) => f !== "k" && !ok.includes(f))) return "unexpected field in " + a.k;
+  if (a.k === "channel" && (typeof a.id !== "string" || !RID_RE.test(a.id) || typeof a.name !== "string")) return "bad channel";
+  if (a.k === "role" && (typeof a.rid !== "string" || (a.rid !== "everyone" && !RID_RE.test(a.rid)))) return "bad role id";
+  if (a.k === "invite") return Number.isInteger(a.exp) && (a.exp === 0 || (a.exp >= 60 && a.exp <= 2592000)) && Number.isInteger(a.max) && a.max >= 0 && a.max <= 1000 && (a.ch == null || typeof a.ch === "string") ? null : "bad invite";
+  if (a.k === "timeout") return typeof a.uid === "string" && UID_RE.test(a.uid) && Number.isInteger(a.dur) && a.dur >= 0 && a.dur <= TIMEOUT_MAX ? null : "bad timeout";
+  return null;
+}
+// authorize's part for bot-proposal (at: the row's time)
+function propWhy(g, actor, m, at) {
+  if (!isBotIn(g, actor)) return "only bots make proposals";
+  const c = g.botCfg.get(actor);
+  if (!c || !c.on) return "the bot's settings aren't saved, or it's paused";
+  if (!Array.isArray(m.acts) || !m.acts.length || m.acts.length > PROP_ACTS) return "bad proposal";
+  if (JSON.stringify(m.acts).length > PROP_LEN || (m.why != null && (typeof m.why !== "string" || m.why.length > PROP_WHY))) return "proposal too long";
+  for (const a of m.acts) {
+    const w = propActWhy(a);
+    if (w) return w;
+    if (!c.abl[BOT_MGMT[a.k]]) return "the bot " + BOT_MGMT_NO[BOT_MGMT[a.k]] + " (bot settings)";
+  }
+  let n = 0;
+  for (const p of g.props.values()) if (p.by === actor && !p.done && at < p.at + PROP_TTL) n++;
+  return n >= PROP_MAX ? "too many open proposals" : null;
+}
+// authorize's part for bot-proposal-done
+function propDoneWhy(g, actor, m, at) {
+  if (!Number.isInteger(m.ref) || typeof m.ok !== "boolean" || (m.note != null && (typeof m.note !== "string" || m.note.length > PROP_WHY))) return "bad decision";
+  if (m.rows != null && (!Array.isArray(m.rows) || m.rows.length > 20 || !m.rows.every(Number.isInteger))) return "bad decision";
+  const p = g.props.get(m.ref);
+  if (!p) return "no such proposal";
+  if (p.done) return "already decided";
+  if (at >= p.at + PROP_TTL) return "expired";
+  if (m.w === 1) return actor === p.by && !m.ok ? null : "only the bot that proposed it can withdraw it";
+  if (isBotIn(g, actor)) return "bots can't approve or reject";
+  const need = propNeed(p.acts);
+  return (permsIn(g, actor) & need) === need ? null : "missing the permission this needs";
+}
+function propApply(g, e, actor) {
+  const m = e.m, at = Date.parse(e.at) || 0;
+  if (m.k === "bot-proposal") g.props.set(e.id, { id: e.id, by: actor, at, acts: JSON.parse(JSON.stringify(m.acts)), why: typeof m.why === "string" ? m.why : "", done: null });
+  else g.props.set(m.ref, { ...g.props.get(m.ref), done: { ok: m.ok, w: m.w === 1, by: actor, at, id: e.id, note: typeof m.note === "string" ? m.note : "", rows: Array.isArray(m.rows) ? m.rows : [] } });
+}
+// "pending" | "approved" | "rejected" | "withdrawn" | "expired" (now: ms)
+const propState = (p, now) => (p.done ? (p.done.w ? "withdrawn" : p.done.ok ? "approved" : "rejected") : now >= p.at + PROP_TTL ? "expired" : "pending");
+// <<< bot approvals rules
 // what this MCP server's settings say, for hive_list_channels / hive_wait_for_messages and tools/claude-bot.mjs. Not set
 // up: everything allowed (only roles and AI modes limit it), rate null (the bot's own limits only)
 function botConfigOut(srv, name = "Claude") {
   const g = srv.g, c = g.secured && isBotIn(g, srv.me) ? g.botCfg.get(srv.me) : null;
   const word = (c && c.word) || botWordOf((g.roster.get(srv.me) || {}).name || name);
-  if (!c) return { configured: false, paused: false, word, rate: null, channels: null, abilities: Object.fromEntries(Object.keys(BOT_ABL).map((k) => [k, true])), commands: Object.fromEntries(Object.keys(BOT_CMD).map((k) => [k, { on: true, channels: null }])) };
-  return { configured: true, paused: !c.on, word, rate: c.rate, channels: c.ch, abilities: { ...c.abl }, commands: Object.fromEntries(Object.entries(c.cmd).map(([k, v]) => [k, { on: v.on, channels: v.ch }])),
+  if (!c) return { configured: false, paused: false, word, rate: null, channels: null, abilities: Object.fromEntries(Object.keys(BOT_ABL).map((k) => [k, !BOT_MGMT_NO[k]])), apply_without_approval: false, commands: Object.fromEntries(Object.keys(BOT_CMD).map((k) => [k, { on: true, channels: null }])) };
+  return { configured: true, paused: !c.on, word, rate: c.rate, channels: c.ch, abilities: { ...c.abl }, apply_without_approval: !!c.direct, commands: Object.fromEntries(Object.entries(c.cmd).map(([k, v]) => [k, { on: v.on, channels: v.ch }])),
     set_by: c.by ? (g.roster.get(c.by) || {}).name || "#" + c.by.slice(0, 6) : null, set_at: c.at || null };
 }
 // a tool call this MCP server's bot settings don't allow: a clear error (kind: as botWhy's; ch: the channel)
@@ -836,6 +938,7 @@ function botRateRefuse(srv, ch) {
 }
 const botSentNote = (srv, ch) => { const l = (srv.botSent ||= new Map()).get(ch.id) || []; l.push(Date.now()); srv.botSent.set(ch.id, l); };
 export const botRules = { BOT_ABL, BOT_CMD, botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf }; // (bot settings, compared with app.js in mcp/test.mjs)
+export const approvalRules = { BOT_MGMT, PROP_FIELDS, PROP_TTL, botGovWhy, botDirectNo, propActWhy, propWhy, propDoneWhy, propNeed, propState }; // (bot approvals, compared with app.js in mcp/test.mjs)
 
 // may I (this MCP server) do perm in channel ch, now?
 const iCan = (srv, perm, ch = null) => (permsIn(srv.g, srv.me, ch, nowSrv()) & perm) === perm;
@@ -1013,7 +1116,8 @@ function normRole(rid, m, old) {
     | (viewed ? 0 : keepView) | (named ? 0 : base & P.CHANGE_NICKNAME);
   const nm = !!(perms & (P.MANAGE_NICKNAMES | P.ADMIN));
   return { perms, nickSame: nm && (named ? m.nickSame === true : !!(old && old.nickSame)), nickHigher: nm && (named ? m.nickHigher === true : !!(old && old.nickHigher)),
-    name: rid === "everyone" ? "@everyone" : clean(m.name, 40).replace(/^@+/, "") || "new role" }; // name: the role picker's text
+    name: rid === "everyone" ? "@everyone" : clean(m.name, 40).replace(/^@+/, "") || "new role", // name: the role picker's text
+    ...(rid === "everyone" ? {} : { color: typeof m.color === "string" && /^#[0-9a-f]{6}$/i.test(m.color) ? m.color.toLowerCase() : null, hoist: m.hoist === true, mentionable: m.mentionable === true }) }; // (bot approvals: hive_manage_info)
 }
 function normOrder(g, ids) {
   const want = new Set(g.roleOrder), seen = new Set(), out = [];
@@ -1156,7 +1260,7 @@ function applyProt(g, e, actor) {
   const kid = HEX64.test(m.kid || "") ? m.kid : null;
   if (m.k === "protect") { g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.epochs = [{ e: m.e, at: e.id, kid }]; noteWraps(); }
   else if (m.k === "keys") { if (m.rot) { g.epoch = m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; } noteWraps(); }
-  else if (m.k === "invite") g.invites.set(m.id, { by: actor, revoked: false });
+  else if (m.k === "invite") g.invites.set(m.id, { by: actor, revoked: false, row: e.id, exp: Number.isFinite(m.exp) ? m.exp : null, max: Number.isInteger(m.max) ? m.max : null, i: typeof m.i === "string" && B64K.test(m.i) ? m.i : null });
   else if (m.k === "invite-revoke") g.invites.set(m.id, { ...g.invites.get(m.id), revoked: true });
 }
 // --- private channels' keys
@@ -1211,6 +1315,8 @@ function authorize(srv, e, actor) {
   if (lw) return lw;
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
   if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
+  const bw = botGovWhy(g, actor, m); // a bot: management only through a person, or with "Apply without approval" (bot approvals)
+  if (bw) return bw;
   if (k === "rekey") return rekeyWhy(g, e, actor);
   if (k === "nick") return checkNick(g, actor, m);
   if (k === "channel-clear") return clearWhy(srv, g, m, actor);
@@ -1249,6 +1355,8 @@ function authorize(srv, e, actor) {
   if (k === "chan-keys") return chanKeyWhy(srv, g, e, actor);
   if (k === "bot-mark") return botMarkWhy(g, actor, m); // (AI modes)
   if (k === "bot-config") return srv.dm ? "not in direct messages" : botCfgWhy(g, actor, m); // (bot settings)
+  if (k === "bot-proposal") return srv.dm ? "not in direct messages" : propWhy(g, actor, m, Date.parse(e.at) || 0); // (bot approvals)
+  if (k === "bot-proposal-done") return srv.dm ? "not in direct messages" : propDoneWhy(g, actor, m, Date.parse(e.at) || 0);
   if (k === "channel-encrypt") return encWhy(srv, g, m, actor); // an open channel encrypted
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(srv, g, actor, m);
@@ -1319,6 +1427,7 @@ function applyGov(srv, e, actor) {
     }
     case "bot-mark": if (m.on) g.botMark.set(m.uid, actor); else g.botMark.delete(m.uid); break; // (AI modes)
     case "bot-config": g.botCfg.set(m.uid, { ...botCfgNorm(m), by: actor, at: e.at, id: e.id }); break; // (bot settings)
+    case "bot-proposal": case "bot-proposal-done": propApply(g, e, actor); break; // (bot approvals)
     case "leave": { const old = g.roster.get(actor); if (old) g.roster.set(actor, { ...old, left: true }); break; }
     case "rekey": rekeyState(g, actor, e.rk); break;
     case "protect": case "keys": case "invite": case "invite-revoke": case "join-deny": applyProt(g, e, actor); break;
@@ -1337,6 +1446,7 @@ async function applyMeta(srv, m, e) {
     srv.channels.set(m.id, { id: m.id, name: channelSlug(m.name), room, plain: m.plain === true, topic: "", ttl: 0, clearTo: 0 });
     srv.chOrder.push(m.id);
     srv.rooms.set(room, m.id);
+    if (typeof m.cat === "string") srv.chCat.set(m.id, m.cat); // (bot approvals: categories)
     if (m.ann === true) setChan(srv.g, m.id, { ann: true });
     if (m.plain === true || m.ai === "members") setChan(srv.g, m.id, m.plain === true ? { plain: true } : { ai: "members" }); // (AI modes)
     if (m.type === "forum" || m.type === "media") setChan(srv.g, m.id, { type: m.type });
@@ -1355,6 +1465,15 @@ async function applyMeta(srv, m, e) {
   } else if (m.k === "order" && Array.isArray(m.ids)) {
     const want = m.ids.filter((id) => srv.chOrder.includes(id));
     srv.chOrder = [...new Set([...want, ...srv.chOrder])];
+  } else if (m.k === "category") { // categories, for the management tools (bot approvals; app.js applyMeta)
+    if (typeof m.id === "string" && !srv.cats.has(m.id)) srv.cats.set(m.id, { id: m.id, name: catName(m.name) });
+  } else if (m.k === "rename-category") {
+    const c = srv.cats.get(m.id);
+    if (c) c.name = catName(m.name);
+  } else if (m.k === "delete-category") {
+    srv.cats.delete(m.id);
+  } else if (m.k === "channel-category" && typeof m.id === "string") {
+    if (typeof m.cat === "string") srv.chCat.set(m.id, m.cat); else srv.chCat.delete(m.id);
   } else if (m.k === "server-setting" && m.key === "viewonce" && (m.value === "on" || m.value === "off")) {
     srv.voLog.push({ id: e.id, cfg: m.value === "on" ? voNorm(m) : null }); // view-once mode (see VO_GRACE)
   } // unknown kinds: ignore
@@ -1381,7 +1500,7 @@ async function applyEntry(srv, e) {
   const actor = e.ver.ok ? e.ver.uid : null;
   g.now = Date.parse(e.at) || 0; // timeouts are judged by the row's time, so a replay gives the same state
   const why = authorize(srv, e, actor);
-  if (why) { g.ignored++; delete g.now; return; }
+  if (why) { g.ignored++; (g.ign ||= new Map()).set(e.id, why); delete g.now; return; }
   const bots0 = g.botSelf.size;
   if (GOV_KINDS.has(m.k)) applyGov(srv, e, actor); else await applyMeta(srv, m, e);
   if (KEY_KINDS.has(m.k)) await absorbKeys(srv, e); // the keys it wraps to me count now that it's authorized
@@ -1538,7 +1657,7 @@ async function openMeta(srv, row) {
 async function replayMeta(srv) {
   const rows = [...srv.metaRows.values()].sort((a, b) => Number(a.id) - Number(b.id));
   for (let pass = 0; pass < 10; pass++) {
-    Object.assign(srv, { channels: new Map(), chOrder: [], rooms: new Map(), name: null, g: govDefaults(), authHist: [], voLog: [], keyGot: false });
+    Object.assign(srv, { channels: new Map(), chOrder: [], rooms: new Map(), name: null, g: govDefaults(), authHist: [], voLog: [], keyGot: false, cats: new Map(), chCat: new Map() });
     let held = 0;
     for (const row of rows) {
       const o = await openMeta(srv, row);
@@ -2517,6 +2636,216 @@ async function joinInviteTool(ctx, I, waitMs, signal) {
   return { added: true, server: label(srv), id: shortId(srv), channels: srv.chOrder.map((id) => "#" + srv.channels.get(id).name), config: ctx.path, ...serverFlags(srv) };
 }
 
+// ---------- server management, with a person's approval (app.js "bot approvals") ----------
+// Every management tool builds the settings events the app itself posts (acts: channels, categories, roles, member roles,
+// timeouts, kicks, bans, invites) and, by default, posts one signed {k:"bot-proposal", acts, why}. Nothing changes until a
+// person with the permission approves it in Server settings → Bot approvals: their app then posts the acts, signed by
+// them. Only while the server's bot settings have "Apply without approval" on for this bot (and the matching ability,
+// and this bot's own roles allow it, and botDirectNo agrees) are the acts posted directly, signed by this MCP server.
+// Before anything is written: an owned server, the ability ("Management (risky)" on the Bots page), the shape of every
+// act (propActWhy), and the targets (channel, category, role, member, invite) exist.
+const PERM_NAME = { ADMIN: "Administrator", MANAGE_SERVER: "Manage server", MANAGE_ROLES: "Manage roles", MANAGE_CHANNELS: "Manage channels", MANAGE_EMOJI: "Manage emoji",
+  MANAGE_PLUGINS: "Manage plugins", MANAGE_MESSAGES: "Manage messages", MANAGE_THREADS: "Manage threads", MENTION_EVERYONE: "Mention @everyone", VIEW_AUDIT_LOG: "View audit log",
+  CREATE_INVITE: "Create invite", VIEW_CHANNEL: "View channels", SEND: "Send messages", REACT: "Add reactions", ATTACH: "Attach files", LONG_MESSAGES: "Send long messages",
+  KICK: "Kick members", BAN: "Ban members", TIMEOUT: "Timeout members", CHANGE_NICKNAME: "Change nickname", MANAGE_NICKNAMES: "Manage nicknames" };
+const permNames = (bits) => Object.keys(PERM_NAME).filter((k) => bits & P[k]).map((k) => PERM_NAME[k]);
+const permKey = (x) => String(x || "").toLowerCase().replace(/[^a-z@]/g, "");
+// ["Manage messages", "SEND", "send messages"] -> bits; unknown names: a clear error
+function permBits(list, what = "permissions") {
+  if (list == null) return 0;
+  if (!Array.isArray(list)) fail(`${what} must be a list of permission names, e.g. ["Send messages", "Manage messages"].`);
+  let bits = 0;
+  for (const x of list) {
+    const k = Object.keys(PERM_NAME).find((p) => permKey(p) === permKey(x) || permKey(PERM_NAME[p]) === permKey(x));
+    if (!k) fail(`Unknown permission "${x}". Known: ${Object.values(PERM_NAME).join(", ")}.`);
+    bits |= P[k];
+  }
+  return bits;
+}
+const MGMT_LABEL = { channels: "Manage channels", roles: "Manage roles", moderate: "Moderate members", invites: "Create invites" };
+const catName = (n) => clean(n, 40) || "category";
+const roleName = (srv, rid) => (rid === "everyone" ? "@everyone" : (srv.g.roles.get(rid) || {}).name || "a role");
+const memberName = (srv, uid) => (srv.g.roster.get(uid) || {}).name || "#" + String(uid).slice(0, 6);
+const chName = (srv, id) => (srv.channels.has(id) ? "#" + srv.channels.get(id).name : "a channel");
+const isoOf = (ms) => (ms ? new Date(ms).toISOString() : null);
+// an owned server, this bot's management ability on, it may post at all
+async function mgmtServer(ctx, a, abilities, signal) {
+  const { srv } = await resolve(ctx, a, signal, { channel: false });
+  const g = srv.g;
+  if (srv.dm) fail("Not in direct messages.");
+  if (!g.secured) fail(`"${label(srv)}" has no owner yet: management (and bot settings) need a server with an owner, and every app would ignore it.`);
+  const c = isBotIn(g, srv.me) ? g.botCfg.get(srv.me) : null;
+  const where = `"${label(srv)}" (Server settings → Bots → ${ctx.name} → Management (risky))`;
+  if (!c) fail(`Not allowed by the bot settings of ${where}: this bot's settings were never saved, so management is off. Someone with Manage server can turn on ${abilities.map((x) => `"${MGMT_LABEL[x]}"`).join(" and ")} for it.`);
+  if (!c.on) fail(`Not allowed by the bot settings of "${label(srv)}" (Server settings → Bots): this bot is paused. Someone with Manage server can change that.`);
+  const off = abilities.filter((x) => !c.abl[x]);
+  if (off.length) fail(`Not allowed by the bot settings of ${where}: this bot ${BOT_MGMT_NO[off[0]]} ("${MGMT_LABEL[off[0]]}" is off). Someone with Manage server can turn it on; every change would still wait for a person's approval unless "Apply without approval" is on too.`);
+  await mayWrite(ctx, srv, signal);
+  await ensureMember(ctx, srv, signal);
+  return srv;
+}
+function findRole(srv, spec) {
+  const raw = String(spec ?? "").trim().replace(/^@/, ""), want = raw.toLowerCase();
+  if (want === "everyone") return "everyone";
+  const ids = srv.g.roleOrder.filter((rid) => srv.g.roles.has(rid));
+  let hits = ids.filter((rid) => rid === raw);
+  if (!hits.length) hits = ids.filter((rid) => srv.g.roles.get(rid).name.toLowerCase() === want);
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) fail(`More than one role is called "${raw}": ids ${hits.join(", ")}. Use the id (hive_manage_info lists them).`);
+  fail(`No role "${spec}" in "${label(srv)}". Roles: ${ids.map((rid) => srv.g.roles.get(rid).name).join(", ") || "none"} (and @everyone).`);
+}
+function findMember(srv, spec) {
+  const raw = String(spec ?? "").trim().replace(/^@/, ""), want = raw.toLowerCase();
+  const all = [...srv.g.roster.values()];
+  let hits = all.filter((r) => r.uid === raw);
+  if (!hits.length && /^#[A-Za-z0-9_-]{4,}$/.test(raw)) hits = all.filter((r) => r.uid.startsWith(raw.slice(1)));
+  if (!hits.length) hits = all.filter((r) => !r.left && r.name.toLowerCase() === want);
+  if (!hits.length) hits = all.filter((r) => r.name.toLowerCase() === want);
+  if (hits.length === 1) return hits[0].uid;
+  if (hits.length > 1) fail(`More than one member is called "${raw}": ${hits.map((r) => "#" + r.uid.slice(0, 6)).join(", ")}. Use the id (hive_manage_info lists them).`);
+  fail(`No member "${spec}" in "${label(srv)}" (hive_manage_info lists the members).`);
+}
+function findCat(srv, spec) {
+  const raw = String(spec ?? "").trim(), want = raw.toLowerCase(), cats = [...srv.cats.values()];
+  let hits = cats.filter((c) => c.id === raw);
+  if (!hits.length) hits = cats.filter((c) => c.name.toLowerCase() === want);
+  if (hits.length === 1) return hits[0].id;
+  if (hits.length > 1) fail(`More than one category is called "${raw}": ids ${hits.map((c) => c.id).join(", ")}. Use the id.`);
+  fail(`No category "${spec}" in "${label(srv)}". Categories: ${cats.map((c) => c.name).join(", ") || "none"}.`);
+}
+// what a settings event would get from the replay if this MCP server posted it now: null (it counts) or why not
+function dryRun(srv, m) {
+  const g = srv.g, e = { id: srv.metaLastId + 0.5, at: new Date(nowSrv()).toISOString(), m: { ...m, s: srv.me }, ver: { ok: true, uid: srv.me }, ep: g.prot ? g.epoch : 0, srv: g.prot ? g.prot.pid : null };
+  g.now = nowSrv();
+  try { return authorize(srv, e, srv.me); } finally { delete g.now; }
+}
+// one act in plain words ("Create channel #jira-updates in category Dev, AI + users")
+function actText(srv, a, made = {}) {
+  const ch = (id) => (made[id] ? "#" + made[id] : chName(srv, id)), cat = (id) => (srv.cats.has(id) ? srv.cats.get(id).name : made[id] || "a category");
+  const role = (rid) => (made[rid] ? made[rid] : roleName(srv, rid)), who = (uid) => memberName(srv, uid), why = a.reason ? ` (reason: ${clean(a.reason, 200)})` : "";
+  switch (a.k) {
+    case "channel": made[a.id] = channelSlug(a.name); return `Create ${a.ann ? "announcement " : a.type ? a.type + " " : ""}channel #${channelSlug(a.name)}${typeof a.cat === "string" ? " in category " + cat(a.cat) : ""}${srv.g.prot ? (a.ai === "members" ? ", AI + users (bots can read it)" : ", user only (no bot can read it)") : ""}`;
+    case "rename-channel": return `Rename ${ch(a.id)} to #${channelSlug(a.name)}`;
+    case "topic": return clean(a.topic, 200) ? `Set the topic of ${ch(a.id)} to "${clean(a.topic, 200)}"` : `Clear the topic of ${ch(a.id)}`;
+    case "delete-channel": return `Delete ${ch(a.id)} (for everyone)`;
+    case "order": return `Reorder the channels: ${(Array.isArray(a.ids) ? a.ids : []).slice(0, 8).map(ch).join(", ")}`;
+    case "channel-category": return typeof a.cat === "string" ? `Move ${ch(a.id)} to category ${cat(a.cat)}` : `Move ${ch(a.id)} out of its category`;
+    case "channel-mode": return `Make ${ch(a.id)} ${a.mode} for notifications`;
+    case "channel-settings": {
+      const p = [];
+      if ("slow" in a) p.push(a.slow ? `slowmode ${a.slow} s` : "slowmode off");
+      if ("ttl" in a) p.push(a.ttl ? `disappearing messages after ${a.ttl} s` : "disappearing messages off");
+      if ("ai" in a) p.push(a.ai === "members" ? "AI + users (bots can read new messages)" : "user only (no bot can read it)");
+      for (const f of ["ann", "aiHelper", "issues", "minRole"]) if (f in a) p.push(`${f} ${a[f] === null ? "off" : a[f]}`);
+      return `Set ${ch(a.id)}: ${p.join(", ") || "no change"}`;
+    }
+    case "channel-perms": {
+      const t = a.t === "r" ? (a.tid === "everyone" ? "@everyone" : role(a.tid)) : who(a.tid);
+      return !a.a && !a.d ? `In ${ch(a.id)}: ${t} back to the default permissions` : `In ${ch(a.id)}, for ${t}:${a.a ? " allow " + permNames(a.a).join(", ") : ""}${a.a && a.d ? ";" : ""}${a.d ? " deny " + permNames(a.d).join(", ") : ""}`;
+    }
+    case "category": made[a.id] = catName(a.name); return `Create category ${catName(a.name)}`;
+    case "rename-category": return `Rename category ${cat(a.id)} to ${catName(a.name)}`;
+    case "delete-category": return `Delete category ${cat(a.id)} (its channels stay, without a category)`;
+    case "category-order": return "Reorder the categories";
+    case "role": {
+      const old = srv.g.roles.get(a.rid), perms = Number.isInteger(a.perms) ? a.perms : null;
+      if (!old) { made[a.rid] = clean(a.name, 40) || "new role"; return `Create role ${made[a.rid]}${a.color ? " (colour " + a.color + ")" : ""}${perms ? " with " + permNames(perms).join(", ") : " with no permissions"}`; }
+      const p = [];
+      if (a.rid !== "everyone" && clean(a.name, 40) && clean(a.name, 40) !== old.name) p.push("rename to " + clean(a.name, 40));
+      if (a.rid !== "everyone" && (a.color || null) !== (old.color || null)) p.push(a.color ? "colour " + a.color : "no colour");
+      if (perms != null && perms !== old.perms) { const add = perms & ~old.perms, del = old.perms & ~perms; if (add) p.push("add " + permNames(add).join(", ")); if (del) p.push("remove " + permNames(del).join(", ")); }
+      if (a.rid !== "everyone" && !!a.hoist !== !!old.hoist) p.push(a.hoist ? "show separately" : "don't show separately");
+      if (a.rid !== "everyone" && !!a.mentionable !== !!old.mentionable) p.push(a.mentionable ? "anyone may @mention it" : "not @mentionable");
+      return `Change role ${roleName(srv, a.rid)}: ${p.join(", ") || "no change"}`;
+    }
+    case "role-delete": return `Delete role ${role(a.rid)}`;
+    case "role-order": return `Reorder the roles (top first): ${(Array.isArray(a.ids) ? a.ids : []).map(role).join(", ")}`;
+    case "member-roles": {
+      const before = new Set(srv.g.memberRoles.get(a.uid) || []), after = new Set(Array.isArray(a.roles) ? a.roles : []);
+      const add = [...after].filter((r) => !before.has(r)).map(role), del = [...before].filter((r) => !after.has(r)).map(role);
+      return `Change ${who(a.uid)}'s roles:${add.length ? " give " + add.join(", ") : ""}${add.length && del.length ? ";" : ""}${del.length ? " take away " + del.join(", ") : ""}${add.length || del.length ? "" : " no change"}`;
+    }
+    case "timeout": return a.dur ? `Time out ${who(a.uid)} for ${Math.round(a.dur / 60000)} minutes${why}` : `Lift ${who(a.uid)}'s timeout`;
+    case "kick": return `Kick ${who(a.uid)}${why}`;
+    case "ban": return `Ban ${who(a.uid)}${why}`;
+    case "unban": return `Unban ${who(a.uid)}`;
+    case "invite": return `Create an invite: ${a.exp ? "works for " + (a.exp >= 86400 ? Math.round(a.exp / 86400) + " day(s)" : Math.round(a.exp / 3600) + " hour(s)") : "never expires"}, ${a.max ? "up to " + a.max + " people" : "no use limit"}${a.ch ? ", opens " + ch(a.ch) : ""}`;
+    case "invite-revoke": { const inv = srv.g.invites.get(a.id); return `Revoke the invite ${String(a.id).slice(0, 8)}${inv && inv.by ? " made by " + who(inv.by) : ""}`; }
+    default: return a.k;
+  }
+}
+const actsText = (srv, acts) => { const made = {}; return acts.map((a) => actText(srv, a, made)); };
+// a proposal as the tools show it
+function propOut(ctx, srv, p) {
+  const st = propState(p, nowSrv()), d = p.done, out = { id: String(p.id), status: st, proposed_by: memberName(srv, p.by), ...(p.by === srv.me ? { mine: true } : {}), proposed_at: isoOf(p.at), steps: actsText(srv, p.acts), ...(p.why ? { why: p.why } : {}) };
+  if (st === "pending") { out.expires_at = isoOf(p.at + PROP_TTL); out.needs = permNames(propNeed(p.acts)); }
+  if (d) Object.assign(out, { decided_by: memberName(srv, d.by), decided_at: isoOf(d.at), ...(d.note ? { note: d.note } : {}) });
+  if (st === "approved" && p.by === srv.me) { // an approved invite: its link, for the bot that asked for it
+    const links = [...srv.g.invites.entries()].filter(([, v]) => d.rows.includes(v.row) && v.i && !v.revoked).map(([id, v]) => ({ id, link: pageBase(ctx) + "#i." + v.i }));
+    if (links.length) out.invites = links;
+  }
+  return out;
+}
+// where invite links point: the page of the configured server links, else the public app
+function pageBase(ctx) {
+  const conf = (ctx && ctx.conf) || {};
+  if (typeof conf.page === "string" && /^https?:\/\//.test(conf.page)) return conf.page.replace(/#.*$/, "");
+  for (const e of Array.isArray(conf.servers) ? conf.servers : []) { const t = typeof e === "string" ? e : e && (e.invite || e.link); if (typeof t === "string" && /^https?:\/\/[^#]+#/.test(t)) return t.slice(0, t.indexOf("#")); }
+  return "https://1vogada.github.io/hive/";
+}
+// an invite, the way createInvite in app.js makes it (hive_invite_create with the write token, then the invite event)
+async function inviteCreate(ctx, srv, exp, max, chId, signal) {
+  const I = globalThis.crypto.getRandomValues(new Uint8Array(32)), G = globalThis.crypto.getRandomValues(new Uint8Array(32));
+  const ik = await inviteKeys(I), lob = await lobbyKeys(G);
+  const blob = await seal(ik.key, "hive/invite/" + ik.id, { v: 1, pid: srv.pid, g: b64u(G), n: srv.name, o: srv.g.owner, ...(chId ? { ch: chId } : {}) });
+  await rpc(ctx, "hive_invite_create", { p_server: srv.pid, p_token: await writeToken(srv, curEpoch(srv)), p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room,
+    p_lobby_hash: await sha256hex(lob.token), p_revoke_hash: await sha256hex(ik.revoke), p_expires_in: exp || null, p_max_uses: max || null }, signal);
+  const row = await insertMeta(ctx, srv, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(nowSrv() + exp * 1000) : null, max: max || null }, signal);
+  return { row, id: ik.id, link: pageBase(ctx) + "#i." + b64u(I) };
+}
+// an act -> the event this MCP server would post itself (bypass); invites: a stand-in for the dry run
+const directEv = (a, dry = false) => (a.k === "timeout" ? { k: "timeout", uid: a.uid, until: a.dur ? Math.round(nowSrv() + a.dur) : 0, ...(a.reason ? { reason: a.reason } : {}) }
+  : a.k === "invite" && dry ? { k: "invite", id: "0".repeat(64), i: "A".repeat(43), g: "A".repeat(43), exp: a.exp ? nowSrv() + a.exp * 1000 : null, max: a.max || null } : a);
+// the tools' common end: straight in with "Apply without approval" (when the replay would take the first act from me now),
+// else a proposal. Returns what the tool returns.
+async function manage(ctx, srv, acts, why, signal) {
+  for (const a of acts) { const w = propActWhy(a); if (w) fail(`Can't do that: ${w}.`); }
+  if (acts.length > PROP_ACTS || JSON.stringify(acts).length > PROP_LEN) fail(`Too much in one change (at most ${PROP_ACTS} steps).`);
+  const c = srv.g.botCfg.get(srv.me), reason = clean(why, PROP_WHY), steps = actsText(srv, acts);
+  let note = "";
+  if (c.direct) {
+    const first = dryRun(srv, directEv(acts[0], true));
+    if (!first) {
+      const done = [], links = [];
+      for (let i = 0; i < acts.length; i++) {
+        const a = acts[i];
+        if (i > 0) { await refreshMeta(ctx, srv, { force: true, signal }); const w = dryRun(srv, directEv(a, true)); if (w) return { status: "partly applied", server: label(srv), applied: steps.slice(0, i), not_applied: steps.slice(i), stopped_because: w }; }
+        let row;
+        if (a.k === "invite") { const x = await inviteCreate(ctx, srv, a.exp, a.max, a.ch || null, signal); row = x.row; links.push({ id: x.id, link: x.link }); }
+        else if (a.k === "invite-revoke") {
+          const inv = srv.g.invites.get(a.id);
+          if (inv && inv.i) await rpc(ctx, "hive_invite_revoke", { p_id: a.id, p_auth: (await inviteKeys(unb64u(inv.i))).revoke }, signal);
+          row = await insertMeta(ctx, srv, a, signal);
+        } else row = await insertMeta(ctx, srv, directEv(a), signal);
+        done.push(Number(row.id));
+      }
+      await refreshMeta(ctx, srv, { force: true, signal });
+      const ign = done.map((id) => srv.g.ign && srv.g.ign.get(id)).filter(Boolean);
+      if (ign.length) return { status: "ignored", server: label(srv), steps, why: ign[0], note: "Posted, but every Hive app ignores it." };
+      return { status: "applied", server: label(srv), steps, note: "Applied directly (Apply without approval is on for this bot); it shows in the server's Bot approvals history and audit log.", ...(links.length ? { invites: links } : {}) };
+    }
+    note = ` "Apply without approval" is on, but this can't be applied directly: ${first}.`;
+  }
+  const row = await insertMeta(ctx, srv, { k: "bot-proposal", acts, ...(reason ? { why: reason } : {}) }, signal);
+  await refreshMeta(ctx, srv, { force: true, signal });
+  const p = srv.g.props.get(Number(row.id));
+  if (!p) fail(`The proposal was posted but every Hive app ignores it: ${(srv.g.ign && srv.g.ign.get(Number(row.id))) || "not accepted"}.`);
+  return { status: "pending", server: label(srv), proposal_id: String(row.id), steps, needs: permNames(propNeed(acts)), expires_at: isoOf(p.at + PROP_TTL),
+    note: `Nothing has changed yet: a person with ${permNames(propNeed(acts)).join(" and ")} has to approve it in Server settings → Bot approvals. Check with hive_proposals; hive_wait_for_messages also reports decisions.${note}` };
+}
+const WHY = { type: "string", maxLength: PROP_WHY, description: "Why you want this, in one or two sentences: shown to the person who approves it." };
+const MGMT_NOTE = " This does NOT change anything by itself: it posts a proposal that waits until a person with the permission approves it in the app (Server settings → Bot approvals), unless the server turned on \"Apply without approval\" for this bot. Returns status pending with proposal_id (check it with hive_proposals) or applied. Needs the matching ability under Management (risky) on the server's Bots page.";
+
 // ---------- tools ----------
 const SERVER = { type: "string", description: "Server name (case-insensitive) or id from hive_list_servers. May be omitted when only one server is configured." };
 const CHANNEL = { type: "string", description: "Channel name with or without '#', e.g. \"general\" or \"#general\" (case-insensitive), or its id from hive_list_channels." };
@@ -2744,7 +3073,7 @@ const TOOLS = [
   },
   {
     name: "hive_wait_for_messages", title: "Wait for new messages",
-    description: "Wait (long-poll) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first). Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything. A message someone scheduled (send later) comes when it is due, if this MCP server saw it posted (here or in hive_read); hive_read always has it from then on.",
+    description: "Wait (long-poll) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first). Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything. A message someone scheduled (send later) comes when it is due, if this MCP server saw it posted (here or in hive_read); hive_read always has it from then on. While this MCP server has management proposals waiting, a person approving or rejecting one also ends the wait: proposals_decided lists them (as hive_proposals shows them).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2769,6 +3098,7 @@ const TOOLS = [
       }
       const deadline = Date.now() + timeout * 1000;
       const seen = new Set();
+      const mine0 = srv.g.secured ? [...srv.g.props.values()].filter((p) => p.by === srv.me && propState(p, nowSrv()) === "pending").map((p) => p.id) : []; // (bot approvals)
       for (let n = 0; ; n++) {
         const rows = await rest(ctx, `${scope}&${ROW}&created_at=gt.${ts(since)}&order=created_at.asc,id.asc&limit=500`, { signal });
         const found = [];
@@ -2783,6 +3113,7 @@ const TOOLS = [
         }
         // new rows: the settings log too (a channel watch doesn't see it), so a clear that came with them counts
         if (metaChanged || found.length) await refreshMeta(ctx, srv, { force: true, signal });
+        else if (mine0.length) await refreshMeta(ctx, srv, { signal }); // a channel watch: decisions on my proposals (at most every 2 s)
         const got = [];
         for (const r of found) {
           const c = srv.channels.get(srv.rooms.get(r.room));
@@ -2804,7 +3135,8 @@ const TOOLS = [
         const out = got.map(({ m, c, byId }) => fmtMsg(srv, m, { byId, channel: c }));
         if (ch) srv.cursors.set(ch.room, since); else { srv.cursorAll = since; }
         const bc = srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}; // (bot settings: the bot follows changes without a restart)
-        if (out.length) return { server: label(srv), messages: out, cursor: since, ...bc };
+        const decided = mine0.map((id) => srv.g.props.get(id)).filter((p) => p && p.done).map((p) => propOut(ctx, srv, p)); // (bot approvals)
+        if (out.length || decided.length) return { server: label(srv), messages: out, cursor: since, ...bc, ...(decided.length ? { proposals_decided: decided } : {}) };
         if (Date.now() + POLL_MS > deadline) return { server: label(srv), messages: [], timed_out: true, cursor: since, ...bc };
         progress?.(n + 1, `waiting for messages (${Math.round((deadline - Date.now()) / 1000)} s left)`);
         await sleep(POLL_MS, signal);
@@ -2986,6 +3318,267 @@ const TOOLS = [
       return { ok: true, [a.unarchive ? "unarchived" : "archived"]: ids, ...(skipped.length ? { skipped, note: "Not archived (not its own, no Manage messages): " + skipped.join(", ") } : {}), ...issueNote(srv, ch) };
     },
   },
+  // ---- server management (bot approvals): proposals a person approves in the app, unless "Apply without approval" is on
+  {
+    name: "hive_manage_info", title: "Server roles, members, categories, invites",
+    description: "What management tools need to know about a server: its roles (id, name, colour, position, permissions, member count), categories and their channels, members (id, name, roles, bot, timed out, banned), invites (protected servers), what this MCP server's own roles allow, its management abilities and whether \"Apply without approval\" is on (Server settings → Bots), and how many of its proposals wait for approval. Read-only.",
+    inputSchema: { type: "object", properties: { server: SERVER }, additionalProperties: false }, annotations: RO,
+    async run(ctx, a, { signal }) {
+      const { srv } = await resolve(ctx, a, signal, { channel: false });
+      const g = srv.g, now = nowSrv(), c = g.secured && isBotIn(g, srv.me) ? g.botCfg.get(srv.me) : null;
+      const count = new Map();
+      for (const [u, l] of g.memberRoles) if (inRoster(srv, u)) for (const rid of l) count.set(rid, (count.get(rid) || 0) + 1);
+      const roles = g.roleOrder.filter((rid) => g.roles.has(rid)).map((rid, i, l) => { const r = g.roles.get(rid); return { id: rid, name: r.name, ...(r.color ? { color: r.color } : {}), position: l.length - i, permissions: permNames(r.perms), ...(r.hoist ? { hoist: true } : {}), ...(r.mentionable ? { mentionable: true } : {}), members: count.get(rid) || 0 }; });
+      roles.push({ id: "everyone", name: "@everyone", position: 0, permissions: permNames(g.roles.get("everyone").perms) });
+      const inCat = (id) => srv.chOrder.filter((x) => srv.chCat.get(x) === id).map((x) => "#" + srv.channels.get(x).name);
+      const members = [...g.roster.values()].filter((r) => !r.left || g.bans.has(r.uid)).map((r) => {
+        const to = g.timeouts.get(r.uid);
+        return { id: r.uid, name: r.name, roles: (g.memberRoles.get(r.uid) || []).filter((rid) => g.roles.has(rid)).map((rid) => g.roles.get(rid).name), ...(r.uid === g.owner ? { owner: true } : {}), ...(isBotIn(g, r.uid) ? { bot: true } : {}),
+          ...(to && to.until > now ? { timed_out_until: isoOf(to.until) } : {}), ...(g.bans.has(r.uid) ? { banned: true } : {}), ...(r.uid === srv.me ? { me: true } : {}) };
+      });
+      const invites = g.prot ? [...g.invites.entries()].filter(([, v]) => !v.revoked).map(([id, v]) => ({ id, by: v.by ? memberName(srv, v.by) : null, expires_at: v.exp ? isoOf(v.exp) : null, max_uses: v.max || null, ...(v.exp && v.exp <= now ? { expired: true } : {}) })) : null;
+      const mine = [...g.props.values()].filter((p) => p.by === srv.me && propState(p, now) === "pending").length;
+      return { server: label(srv), owned: g.secured, protected: !!g.prot, roles, categories: [...srv.cats.values()].map((x) => ({ id: x.id, name: x.name, channels: inCat(x.id) })),
+        channels_without_category: srv.chOrder.filter((x) => !srv.cats.has(srv.chCat.get(x))).map((x) => "#" + srv.channels.get(x).name), members, invites,
+        me: { id: srv.me, permissions: g.secured ? permNames(permsIn(g, srv.me, null, now)) : ["everything (nobody owns this server)"],
+          management: c ? { channels: c.abl.channels, roles: c.abl.roles, moderate: c.abl.moderate, invites: c.abl.invites, apply_without_approval: !!c.direct, paused: !c.on } : { configured: false, note: "Management is off until someone saves this bot's settings with it on (Server settings → Bots)." },
+          pending_proposals: mine } };
+    },
+  },
+  {
+    name: "hive_channel_create", title: "Create channel (needs approval)",
+    description: "Propose a new channel, optionally in a category, with a topic, a slowmode, and visible only to some roles (visible_to: @everyone can't see it, those roles can). type: text (default), announcement (only Manage server / Manage channels post), forum or media. ai (protected servers): user_only (default: no bot can read it, not even this one) or ai_and_users (bots like this one can read and post)." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, name: { type: "string", maxLength: 40, description: "Channel name, e.g. jira-updates." },
+      category: { type: "string", description: "Category name or id (hive_manage_info)." }, topic: { type: "string", maxLength: 200 },
+      type: { type: "string", enum: ["text", "announcement", "forum", "media"], default: "text" }, ai: { type: "string", enum: ["user_only", "ai_and_users"], description: "Who can read it (protected servers)." },
+      slowmode_seconds: { type: "integer", enum: SLOW_STEPS }, visible_to: { type: "array", items: { type: "string" }, maxItems: 2, description: "Role names or ids: only these roles (and admins) see it." }, why: WHY },
+      required: ["name"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["channels"], signal);
+      if (!clean(a.name, 40)) fail("Give the channel a name.");
+      const id = rand(12), ev = { k: "channel", id, name: channelSlug(a.name) };
+      if (a.category) ev.cat = findCat(srv, a.category);
+      if (a.type === "announcement") ev.ann = true; else if (a.type === "forum" || a.type === "media") ev.type = a.type;
+      if (a.ai === "ai_and_users") { if (!srv.g.prot) fail("AI modes only exist in protected servers: here anyone with the link can read every channel."); ev.ai = "members"; }
+      const acts = [ev];
+      if (clean(a.topic, 200)) acts.push({ k: "topic", id, topic: clean(a.topic, 200) });
+      if (a.slowmode_seconds) { if (!SLOW_STEPS.includes(a.slowmode_seconds)) fail(`slowmode_seconds must be one of ${SLOW_STEPS.join(", ")}.`); acts.push({ k: "channel-settings", id, slow: a.slowmode_seconds }); }
+      if (Array.isArray(a.visible_to) && a.visible_to.length) {
+        acts.push({ k: "channel-perms", id, t: "r", tid: "everyone", a: 0, d: P.VIEW_CHANNEL });
+        for (const r of a.visible_to.slice(0, 2)) { const rid = findRole(srv, r); if (rid !== "everyone") acts.push({ k: "channel-perms", id, t: "r", tid: rid, a: P.VIEW_CHANNEL, d: 0 }); }
+      }
+      return { channel_id: id, ...(await manage(ctx, srv, acts, a.why, signal)) };
+    },
+  },
+  {
+    name: "hive_channel_edit", title: "Edit channel (needs approval)",
+    description: "Propose changes to a channel: a new name, topic (\"\" clears it), slowmode (seconds, 0 = off), and/or a move: category (name or id; \"none\" = out of its category) and position (1 = first in that category)." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, channel: CHANNEL, name: { type: "string", maxLength: 40 }, topic: { type: "string", maxLength: 200 },
+      slowmode_seconds: { type: "integer", enum: SLOW_STEPS }, category: { type: "string" }, position: { type: "integer", minimum: 1, maximum: 500 }, why: WHY },
+      required: ["channel"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["channels"], signal);
+      const ch = findChannel(srv, a.channel), acts = [];
+      if (a.name != null && channelSlug(a.name) !== ch.name) acts.push({ k: "rename-channel", id: ch.id, name: channelSlug(a.name) });
+      if (a.topic != null && clean(a.topic, 200) !== (ch.topic || "")) acts.push({ k: "topic", id: ch.id, topic: clean(a.topic, 200) });
+      if (a.slowmode_seconds != null) { if (!SLOW_STEPS.includes(a.slowmode_seconds)) fail(`slowmode_seconds must be one of ${SLOW_STEPS.join(", ")}.`); acts.push({ k: "channel-settings", id: ch.id, slow: a.slowmode_seconds }); }
+      const curCat = srv.cats.has(srv.chCat.get(ch.id)) ? srv.chCat.get(ch.id) : null;
+      const cat = a.category == null ? curCat : /^(none|no category|-)$/i.test(String(a.category).trim()) || a.category === "" ? null : findCat(srv, a.category);
+      if (cat !== curCat) acts.push({ k: "channel-category", id: ch.id, cat });
+      if (a.position != null) {
+        const inCat = srv.chOrder.filter((x) => x !== ch.id && (srv.cats.has(srv.chCat.get(x)) ? srv.chCat.get(x) : null) === cat);
+        const before = inCat[Math.min(a.position, inCat.length + 1) - 1], ids = srv.chOrder.filter((x) => x !== ch.id);
+        ids.splice(before ? ids.indexOf(before) : inCat.length ? ids.indexOf(inCat.at(-1)) + 1 : ids.length, 0, ch.id);
+        if (ids.join() !== srv.chOrder.join()) acts.push({ k: "order", ids });
+      }
+      if (!acts.length) fail("Nothing to change: give a new name, topic, slowmode_seconds, category or position.");
+      return manage(ctx, srv, acts, a.why, signal);
+    },
+  },
+  {
+    name: "hive_channel_delete", title: "Delete channel (needs approval)",
+    description: "Propose deleting a channel for everyone." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, channel: CHANNEL, why: WHY }, required: ["channel"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["channels"], signal);
+      const ch = findChannel(srv, a.channel);
+      return manage(ctx, srv, [{ k: "delete-channel", id: ch.id }], a.why, signal);
+    },
+  },
+  {
+    name: "hive_category", title: "Create, rename or delete a category (needs approval)",
+    description: "Propose a channel category change: action create (name), rename (category, name) or delete (category; its channels stay, without a category)." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, action: { type: "string", enum: ["create", "rename", "delete"] }, category: { type: "string", description: "The category (name or id) to rename or delete." },
+      name: { type: "string", maxLength: 40 }, why: WHY }, required: ["action"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["channels"], signal);
+      if (a.action === "create") { if (!clean(a.name, 40)) fail("Give the category a name."); const id = rand(12); return { category_id: id, ...(await manage(ctx, srv, [{ k: "category", id, name: clean(a.name, 40) }], a.why, signal)) }; }
+      const id = findCat(srv, a.category);
+      if (a.action === "rename") { if (!clean(a.name, 40)) fail("Give the new name."); return manage(ctx, srv, [{ k: "rename-category", id, name: clean(a.name, 40) }], a.why, signal); }
+      if (a.action === "delete") return manage(ctx, srv, [{ k: "delete-category", id }], a.why, signal);
+      fail("action must be create, rename or delete.");
+    },
+  },
+  {
+    name: "hive_channel_permissions", title: "Channel permissions for a role (needs approval)",
+    description: "Propose a role's permission override in one channel (\"@everyone\" works too): for each of view, send, react, attach, manage_messages, manage_threads say allow, deny or default (left out: unchanged). Deny view for @everyone and allow it for a role to make a channel private to that role." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, channel: CHANNEL, role: { type: "string", description: "Role name or id, or @everyone." },
+      ...Object.fromEntries(["view", "send", "react", "attach", "manage_messages", "manage_threads"].map((k) => [k, { type: "string", enum: ["allow", "deny", "default"] }])), why: WHY },
+      required: ["channel", "role"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["channels"], signal);
+      const ch = findChannel(srv, a.channel), rid = findRole(srv, a.role), o = ((chanOf(srv.g, ch.id) || { ow: { r: new Map() } }).ow.r.get(rid)) || [0, 0];
+      let [al, de] = o;
+      const BITS = { view: P.VIEW_CHANNEL, send: P.SEND, react: P.REACT, attach: P.ATTACH, manage_messages: P.MANAGE_MESSAGES, manage_threads: P.MANAGE_THREADS };
+      for (const [k, b] of Object.entries(BITS)) { const v = a[k]; if (v == null) continue; al &= ~b; de &= ~b; if (v === "allow") al |= b; else if (v === "deny") de |= b; }
+      if (al === o[0] && de === o[1]) fail("Nothing to change: say allow, deny or default for at least one permission that differs from now.");
+      return manage(ctx, srv, [{ k: "channel-perms", id: ch.id, t: "r", tid: rid, a: al, d: de }], a.why, signal);
+    },
+  },
+  {
+    name: "hive_role_create", title: "Create role (needs approval)",
+    description: "Propose a new role: name, colour (#rrggbb), permissions (names like \"Send messages\", \"Manage messages\"; hive_manage_info lists what exists), shown separately in the member list (hoist), @mentionable. It is made below the approver's own roles." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, name: { type: "string", maxLength: 40 }, color: { type: "string", pattern: "^#[0-9a-fA-F]{6}$" },
+      permissions: { type: "array", items: { type: "string" } }, hoist: { type: "boolean" }, mentionable: { type: "boolean" }, why: WHY }, required: ["name"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["roles"], signal);
+      if (!clean(a.name, 40)) fail("Give the role a name.");
+      const rid = rand(12);
+      return { role_id: rid, ...(await manage(ctx, srv, [{ k: "role", rid, name: clean(a.name, 40), color: a.color ? a.color.toLowerCase() : null, perms: permBits(a.permissions), pv: 1, pn: 1, hoist: !!a.hoist, mentionable: !!a.mentionable }], a.why, signal)) };
+    },
+  },
+  {
+    name: "hive_role_edit", title: "Edit role (needs approval)",
+    description: "Propose changes to a role (or @everyone's permissions): a new name, colour (#rrggbb, \"\" removes it), add_permissions / remove_permissions (names), hoist, mentionable." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, role: { type: "string" }, name: { type: "string", maxLength: 40 }, color: { type: "string" },
+      add_permissions: { type: "array", items: { type: "string" } }, remove_permissions: { type: "array", items: { type: "string" } }, hoist: { type: "boolean" }, mentionable: { type: "boolean" }, why: WHY },
+      required: ["role"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["roles"], signal);
+      const rid = findRole(srv, a.role), old = srv.g.roles.get(rid);
+      const perms = (old.perms | permBits(a.add_permissions, "add_permissions")) & ~permBits(a.remove_permissions, "remove_permissions");
+      if (a.color != null && a.color !== "" && !/^#[0-9a-f]{6}$/i.test(a.color)) fail("color must look like #3366ff (or \"\" to remove it).");
+      const ev = rid === "everyone" ? { k: "role", rid, perms, pv: 1, pn: 1, nickSame: !!old.nickSame, nickHigher: !!old.nickHigher }
+        : { k: "role", rid, name: a.name != null && clean(a.name, 40) ? clean(a.name, 40) : old.name, color: a.color == null ? old.color || null : a.color ? a.color.toLowerCase() : null, perms, pv: 1, pn: 1,
+          hoist: a.hoist == null ? !!old.hoist : !!a.hoist, mentionable: a.mentionable == null ? !!old.mentionable : !!a.mentionable, nickSame: !!old.nickSame, nickHigher: !!old.nickHigher };
+      return manage(ctx, srv, [ev], a.why, signal);
+    },
+  },
+  {
+    name: "hive_role_delete", title: "Delete role (needs approval)",
+    description: "Propose deleting a role (members lose it)." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, role: { type: "string" }, why: WHY }, required: ["role"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["roles"], signal);
+      const rid = findRole(srv, a.role);
+      if (rid === "everyone") fail("@everyone can't be deleted.");
+      return manage(ctx, srv, [{ k: "role-delete", rid }], a.why, signal);
+    },
+  },
+  {
+    name: "hive_member_roles", title: "Give or take roles (needs approval)",
+    description: "Propose giving roles to a member and/or taking roles away (role names or ids; member by name or id from hive_manage_info). A bot can't change its own roles directly, even with Apply without approval." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, member: { type: "string" }, add: { type: "array", items: { type: "string" } }, remove: { type: "array", items: { type: "string" } }, why: WHY },
+      required: ["member"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["roles"], signal);
+      const uid = findMember(srv, a.member), before = (srv.g.memberRoles.get(uid) || []).filter((rid) => srv.g.roles.has(rid));
+      const add = (a.add || []).map((r) => findRole(srv, r)).filter((r) => r !== "everyone"), del = new Set((a.remove || []).map((r) => findRole(srv, r)));
+      const roles = [...new Set([...before, ...add])].filter((r) => !del.has(r) || add.includes(r));
+      if (roles.join() === before.join()) fail("Nothing to change: the member already has exactly those roles.");
+      return manage(ctx, srv, [{ k: "member-roles", uid, roles }], a.why, signal);
+    },
+  },
+  {
+    name: "hive_moderate", title: "Timeout, kick, ban or unban (needs approval)",
+    description: "Propose moderating a member: timeout (minutes, at most 8 days; they can read but not post), remove_timeout, kick (they can come back with an invite), ban (they can't, and what they send is hidden), unban. Only members below the approver's top role. In a protected server kicks and bans always wait for a person (the server key changes), even with Apply without approval." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, member: { type: "string" }, action: { type: "string", enum: ["timeout", "remove_timeout", "kick", "ban", "unban"] },
+      minutes: { type: "integer", minimum: 1, maximum: 11520, default: 10 }, reason: { type: "string", maxLength: 200, description: "Shown in the audit log." }, why: WHY },
+      required: ["member", "action"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["moderate"], signal);
+      const uid = findMember(srv, a.member), reason = clean(a.reason, 200);
+      if (uid === srv.me) fail("Not on itself.");
+      if (uid === srv.g.owner) fail("Nobody can do that to the server's owner.");
+      const r = reason ? { reason } : {};
+      const ev = a.action === "timeout" ? { k: "timeout", uid, dur: intArg(a.minutes, 10, 1, 11520) * 60000, ...r } : a.action === "remove_timeout" ? { k: "timeout", uid, dur: 0 }
+        : a.action === "unban" ? { k: "unban", uid } : a.action === "kick" || a.action === "ban" ? { k: a.action, uid, ...r } : fail("action must be timeout, remove_timeout, kick, ban or unban.");
+      if (ev.k === "unban" && !srv.g.bans.has(uid)) fail(`${memberName(srv, uid)} isn't banned.`);
+      return manage(ctx, srv, [ev], a.why, signal);
+    },
+  },
+  {
+    name: "hive_invite_create", title: "Create invite (needs approval)",
+    description: "Propose an invite link for a protected server: valid_hours (0 = never expires; default 168 = 7 days, at most 720), max_uses (0 = no limit, at most 1000), optionally a channel it opens. Once approved, hive_proposals shows the link (status approved, invites). With Apply without approval on, the link comes back right away. Never post an invite link anywhere public." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, valid_hours: { type: "number", minimum: 0, maximum: 720, default: 168 }, max_uses: { type: "integer", minimum: 0, maximum: 1000, default: 0 }, channel: CHANNEL, why: WHY },
+      additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["invites"], signal);
+      if (!srv.g.prot) fail(`"${label(srv)}" isn't protected: it has one secret link instead of invites (the server's owner can protect it in Server settings → Overview).`);
+      const h = a.valid_hours == null ? 168 : Number(a.valid_hours);
+      if (!(h >= 0 && h <= 720)) fail("valid_hours must be 0 (never) to 720.");
+      const exp = h === 0 ? 0 : Math.max(60, Math.round(h * 3600)), ch = a.channel ? findChannel(srv, a.channel) : null;
+      return manage(ctx, srv, [{ k: "invite", exp, max: intArg(a.max_uses, 0, 0, 1000), ...(ch ? { ch: ch.id } : {}) }], a.why, signal);
+    },
+  },
+  {
+    name: "hive_invite_revoke", title: "Revoke invite (needs approval)",
+    description: "Propose revoking an invite (its id, or the first 8+ characters of it, from hive_manage_info): the link stops working." + MGMT_NOTE,
+    inputSchema: { type: "object", properties: { server: SERVER, invite: { type: "string" }, why: WHY }, required: ["invite"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const srv = await mgmtServer(ctx, a, ["invites"], signal);
+      const want = String(a.invite || "").trim().toLowerCase(), hits = [...srv.g.invites.keys()].filter((id) => want.length >= 8 && id.startsWith(want) && !srv.g.invites.get(id).revoked);
+      if (hits.length !== 1) fail(hits.length ? "More than one invite starts like that: give more of its id." : `No open invite "${a.invite}" in "${label(srv)}" (hive_manage_info lists them).`);
+      return manage(ctx, srv, [{ k: "invite-revoke", id: hits[0] }], a.why, signal);
+    },
+  },
+  {
+    name: "hive_proposals", title: "Proposals and their approvals",
+    description: "List this MCP server's management proposals in a server and what became of them: pending (with what it needs and when it expires), approved (with who and when; an approved invite has its link), rejected (with the note), withdrawn, expired. id: just that one. all_bots: every bot's, not only this one's. Read-only.",
+    inputSchema: { type: "object", properties: { server: SERVER, status: { type: "string", enum: ["pending", "decided", "all"], default: "all" }, id: { type: "string" }, all_bots: { type: "boolean", default: false },
+      limit: { type: "integer", minimum: 1, maximum: 100, default: 20 } }, additionalProperties: false },
+    annotations: RO,
+    async run(ctx, a, { signal }) {
+      const { srv } = await resolve(ctx, a, signal, { channel: false });
+      await refreshMeta(ctx, srv, { force: true, signal });
+      const now = nowSrv();
+      if (a.id != null) { const p = srv.g.props.get(Number(a.id)); if (!p) fail(`No proposal ${a.id} in "${label(srv)}".`); return { server: label(srv), proposal: propOut(ctx, srv, p) }; }
+      const list = [...srv.g.props.values()].filter((p) => (a.all_bots || p.by === srv.me) && (a.status === "pending" ? propState(p, now) === "pending" : a.status === "decided" ? propState(p, now) !== "pending" : true));
+      return { server: label(srv), proposals: list.reverse().slice(0, intArg(a.limit, 20, 1, 100)).map((p) => propOut(ctx, srv, p)), pending: list.filter((p) => propState(p, now) === "pending").length };
+    },
+  },
+  {
+    name: "hive_proposal_withdraw", title: "Withdraw a proposal",
+    description: "Take back one of this MCP server's pending proposals, so nobody can approve it any more.",
+    inputSchema: { type: "object", properties: { server: SERVER, id: { type: "string" } }, required: ["id"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async run(ctx, a, { signal }) {
+      const { srv } = await resolve(ctx, a, signal, { channel: false });
+      await refreshMeta(ctx, srv, { force: true, signal });
+      const p = srv.g.props.get(Number(a.id));
+      if (!p || p.by !== srv.me) fail(`No proposal ${a.id} of this MCP server in "${label(srv)}".`);
+      const st = propState(p, nowSrv());
+      if (st !== "pending") fail(`Proposal ${a.id} is ${st} already.`);
+      await mayWrite(ctx, srv, signal);
+      const row = await insertMeta(ctx, srv, { k: "bot-proposal-done", ref: p.id, ok: false, w: 1 }, signal);
+      await refreshMeta(ctx, srv, { force: true, signal });
+      const why = srv.g.ign && srv.g.ign.get(Number(row.id));
+      if (why) fail("Not withdrawn: " + why + ".");
+      return { ok: true, proposal: propOut(ctx, srv, srv.g.props.get(p.id)) };
+    },
+  },
 ];
 const byName = new Map(TOOLS.map((t) => [t.name, t]));
 
@@ -3095,7 +3688,7 @@ export async function callHiveTool(name, args = {}, { signal } = {}) {
 }
 
 // ---------- MCP over stdio ----------
-const INSTRUCTIONS = "Hive is a Discord-like chat. Use hive_list_servers first to see servers and channels, hive_read to catch up on a channel, hive_send to post (as the configured name), hive_wait_for_messages to wait for replies, hive_react to react. In channels in issue mode (e.g. #improvements), hive_issues lists issues and hive_issue_set / hive_issue_archive update them. Protected servers are joined with their invite link (…#i.…) through hive_add_server. Message ids are numbers; server/channel can be names.";
+const INSTRUCTIONS = "Hive is a Discord-like chat. Use hive_list_servers first to see servers and channels, hive_read to catch up on a channel, hive_send to post (as the configured name), hive_wait_for_messages to wait for replies, hive_react to react. In channels in issue mode (e.g. #improvements), hive_issues lists issues and hive_issue_set / hive_issue_archive update them. Management tools (hive_channel_*, hive_category, hive_role_*, hive_member_roles, hive_moderate, hive_invite_*) only propose: a person approves in the app (Server settings → Bot approvals) unless the server turned on Apply without approval for this bot; hive_proposals shows what became of them. Protected servers are joined with their invite link (…#i.…) through hive_add_server. Message ids are numbers; server/channel can be names.";
 const inflight = new Map();
 let out = (msg) => process.stdout.write(JSON.stringify(msg) + "\n");
 

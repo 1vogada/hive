@@ -2696,3 +2696,22 @@ dialog.plm-dlg { width: min(680px, calc(100vw - 24px)); }
 .vof-viewer .vof-text { max-width: min(100%, 900px); max-height: 100%; overflow: auto; margin: 0; padding: 16px; border-radius: 8px; background: var(--panel); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
 .vof-viewer .vof-wait { color: #ddd; font-size: 14px; }
 .vof-viewer .vof-note { margin-top: 6px; color: #bbb; font-size: 12px; text-align: center; max-width: 560px; }
+
+/* bot approvals (Server settings → Bot approvals; the count on the server name and in the settings nav) */
+.ba-badge { min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--badge); color: var(--on-bad); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; flex: none; vertical-align: middle; }
+.server-title .ba-badge { margin: 0 4px 0 6px; }
+.ba-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.ba-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.ba-item.ba-pending { border-color: var(--accent); }
+.ba-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ba-head .muted { margin-left: auto; }
+.ba-why-text { margin: 0; font-style: italic; color: var(--muted); }
+.ba-direct .ba-why-text { font-style: normal; color: var(--text); }
+.ba-steps { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 3px; }
+.ba-steps .ba-danger { color: var(--bad); font-weight: 600; }
+.ba-cant { margin: 0; }
+.ba-acts { gap: 8px; }
+.bot-direct { background: rgba(209,75,75,.06); background: color-mix(in srgb, var(--bad) 6%, transparent); border-radius: 8px; }
+@media (max-width: 600px) { .ba-head .muted { margin-left: 0; flex-basis: 100%; } }
+@media (forced-colors: active) { .ba-badge { border: 1px solid CanvasText; } }
+.ba-acts button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(1); }
