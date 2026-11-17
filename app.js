@@ -222,6 +222,8 @@ async function withFeedback(btn, fn, o = {}) {
   try {
     const r = await fn();
     const done = typeof r === "string" ? r : o.done || "Saved";
+    const sb = btn && btn.isConnected && btn.closest(".save-bar"); // (save bar) what's in the fields now is saved
+    if (sb && sb.saveClean) sb.saveClean();
     if (key && fbVisible(fbFind(key, btn))) {
       set({ st: "done", done });
       setTimeout(() => { const st = FB.get(key); if (st && st.st === "done") set(null); }, FB_DONE_MS);
@@ -236,6 +238,61 @@ async function withFeedback(btn, fn, o = {}) {
 }
 // clear a key's done / error (a form that starts over)
 function fbReset(key) { FB.delete(key); const b = fbFind(key, null); if (b) fbPaint(b, key); }
+
+// ---------- the save bar: a form's commit buttons (Save, Apply, Create…) in a bar that never scrolls away ----------
+// saveBar(save, {before, dirty, discard, root, track}) → <div class="row end sticky save-bar">. style.css keeps it at
+// the bottom of whatever scrolls (a settings page, a dialog) with the content passing under it; it comes after the
+// fields, so it's also last in the tab order. While there are unsaved changes it says so ("Unsaved changes", or the
+// string dirty() returns), the save button is highlighted, and a Discard button shows (only when discard is given).
+//   before:  other buttons, left of save (Cancel, Delete, Preview…)
+//   dirty:   () => bool | string, for pages that keep a draft across redraws. Without it the bar compares the
+//            fields (inputs, selects, textareas) in root with how they were when it was first shown.
+//   root:    where the fields are (default: the bar's parent); typing, changes and clicks in it re-check
+//   track:   false for a form that makes something new (a poll, an invite link): just the bar, no hint
+// bar.saveCheck() re-checks after a change made in code. When withFeedback reports a save from the bar as done,
+// the fields as they are now become the new starting point (bar.saveClean).
+const saveFields = (root, bar) => [...root.querySelectorAll("input, select, textarea")]
+  .filter((f) => !bar.contains(f) && f.type !== "file").map((f) => (f.type === "checkbox" || f.type === "radio" ? (f.checked ? "1" : "0") : f.value)).join("\u0001");
+function saveBar(save, { before = [], dirty = null, discard = null, root = null, track = true, cls = "" } = {}) {
+  const note = mkEl("span", { class: "save-note", "aria-live": "polite" });
+  const disc = discard && mkEl("button", { type: "button", class: "ghost", text: "Discard", title: "Put back what is saved", hidden: true, onclick: discard });
+  const bar = mkEl("div", { class: "row end sticky save-bar" + (cls ? " " + cls : "") }, note, ...[].concat(before), disc, save);
+  let base = null, r = null, fresh = false; // fresh: just saved, and dirty() may not know yet (until the next edit)
+  const check = () => {
+    const v = !track || (dirty && fresh) ? false : dirty ? dirty() : r ? saveFields(r, bar) !== base : false;
+    bar.classList.toggle("dirty", !!v);
+    note.textContent = v ? (typeof v === "string" ? v : "Unsaved changes") : "";
+    if (save) save.classList.toggle("save-hl", !!v);
+    if (disc) disc.hidden = !v;
+  };
+  const edited = () => { fresh = false; check(); };
+  bar.saveCheck = edited; // after an edit made in code (a picture picked, a draft changed by a button)
+  bar.saveClean = () => { if (r) base = saveFields(r, bar); fresh = true; check(); };
+  if (!track) { requestAnimationFrame(() => saveBarFloat(bar)); return bar; }
+  // once the page has put it in place (render functions build everything, then append): watch the fields above it
+  const start = (again) => {
+    r = root || bar.parentElement;
+    if (!r) { if (again) requestAnimationFrame(() => start(false)); return; }
+    base = saveFields(r, bar);
+    r.addEventListener("input", edited);
+    r.addEventListener("change", edited);
+    // buttons that change a draft (tri-state, Remove, chips, Upload…)
+    r.addEventListener("click", (e) => { if (e.target.closest && e.target.closest("button") && !bar.contains(e.target)) setTimeout(edited, 0); });
+    check();
+    requestAnimationFrame(() => saveBarFloat(bar));
+  };
+  Promise.resolve().then(() => start(true));
+  return bar;
+}
+// the bar's "more below" shadow (style.css .save-bar.floating): only while it floats over content that goes on under it
+function saveBarFloat(bar) {
+  let sc = bar.parentElement;
+  while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if (o === "auto" || o === "scroll") break; sc = sc.parentElement; }
+  if (!sc || sc === document.body) return bar.classList.remove("floating");
+  const more = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2;
+  bar.classList.toggle("floating", more && bar.getBoundingClientRect().bottom >= sc.getBoundingClientRect().bottom - 3);
+}
+document.addEventListener("scroll", (e) => { const t = e.target; if (t && t.querySelectorAll) for (const b of t.querySelectorAll(".save-bar")) saveBarFloat(b); }, { capture: true, passive: true });
 // a readable reason: governance refusals (sendGov), rate limits, being signed out, the network
 function fbText(e, fail = "Not saved") {
   if (e && e.pending) return e.message;
@@ -4267,7 +4324,7 @@ function openInviteDialog(s, opt = {}) {
   quick.onclick = () => create(quick, { exp: INV_DEF.exp, max: INV_DEF.max, ch: st.ch || null });
   show(head("Whoever opens the link asks to join. It works until it expires, is used up or is revoked (Server settings → Invites)."),
     expF, maxF, chF, appr, sum,
-    mkEl("div", { class: "row end" }, quick, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), make));
+    saveBar(make, { before: [quick, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() })], track: false }));
   sync();
   const first = expF.querySelector("input:checked");
   if (first) first.focus();
@@ -4821,7 +4878,7 @@ function openWelcome(s) {
     w.rules ? mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: "Rules" }), mkEl("div", { class: "wel-rules", text: w.rules })) : null,
     roles.length ? mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: "Pick your roles" }), mkEl("p", { class: "muted small", text: "Optional. You can change them later from the server menu." }), chips) : null,
     w.rules ? mkEl("label", { class: "check" }, agree, mkEl("span", { text: "I've read the rules and agree to them" })) : null,
-    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: gated ? "Later" : "Cancel", onclick: () => dlg.close() }), go));
+    saveBar(go, { before: mkEl("button", { type: "button", class: "ghost", text: gated ? "Later" : "Cancel", onclick: () => dlg.close() }), track: false }));
   if (!w.rules) agree.checked = true, sync();
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -4869,7 +4926,8 @@ function srvWelcome(s, el) {
     srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Set them up in Roles: open a role and tick “Members can pick this role themselves”, in a group (pick any or pick one). Members pick them on this welcome screen, from the server menu and on role picker messages." }),
       mkEl("button", { type: "button", class: "ghost", text: "Open Roles", onclick: () => { SD.tab = "roles"; renderServerSettings(); } }),
       w.roles.length ? mkEl("details", {}, mkEl("summary", { text: "Older list (welcome screen only)" }), mkEl("p", { class: "muted small", text: "Roles ticked here count as one more group, “Roles”, while the welcome screen is on." }), list) : null), // (role picker)
-    manage ? mkEl("div", { class: "row end sticky" }, mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
+    manage ? saveBar(save, { before: mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), discard: () => renderServerSettings() })
+      : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
 }
 // ---------- role picker (UI): Pick your roles…, the join step, role picker messages ----------
 // The rules are in "role picker: self-assignable roles (rules)". Here: the chips members pick with (the server menu's
@@ -4938,7 +4996,8 @@ function openRolePicker(s, { first = false } = {}) {
     mkEl("h3", { itext: "🏷 Pick your roles" }),
     mkEl("p", { class: "muted small", text: (first ? `Optional: what you're into in ${s.name}. ` : "") + "Roles can show you more channels, give you a colour and let people @mention you by them. You can change them any time from the server menu." }),
     rpChips(s, pick),
-    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: first ? "Skip" : "Cancel", onclick: () => dlg.close() }), go));
+    saveBar(go, { before: mkEl("button", { type: "button", class: "ghost", text: first ? "Skip" : "Cancel", onclick: () => dlg.close() }),
+      dirty: () => { const held = rpHeld(s); return held.size !== pick.size || [...pick].some((rid) => !held.has(rid)); } }));
   form.onsubmit = async (e) => {
     e.preventDefault();
     let sent = false;
@@ -5268,17 +5327,23 @@ function srvOverview(s, el) {
   name.oninput = () => { pic.name = name.value; };
   desc.oninput = () => { pic.desc = desc.value; };
   const look = mkEl("div", { class: "srv-look" });
+  let bar = null;
   const drawLook = () => {
     look.textContent = "";
     const ban = mkEl("div", { class: "srv-look-banner" }); paintImg(ban, s, pic.banner);
     const ic = mkEl("div", { class: "srv-look-icon", text: initials(name.value || s.name) }); paintImg(ic, s, pic.icon);
     look.append(ban, ic);
+    if (bar) bar.saveCheck(); // a picture picked or removed
   };
+  // (save bar) what differs from the server: the typed draft and the pictures
+  const changed = () => (pic.name != null && clean(pic.name, 60) !== s.name) || (pic.desc != null && pic.desc.trim() !== (g.profile.desc || ""))
+    || ["icon", "banner"].some((k) => typeof pic[k] === "string" || canon(pic[k] || null) !== canon(g.profile[k] || null));
+  if (manage) bar = saveBar(save, { dirty: changed, discard: () => { SD.pic = null; renderServerSettings(); } });
   drawLook();
   const pickers = manage ? mkEl("div", { class: "row" }, imgPicker(pic, "icon", "Icon", { w: 256, h: 256, title: "Crop the server icon" }, drawLook), imgPicker(pic, "banner", "Banner", { w: 600, h: 240, title: "Crop the server banner" }, drawLook)) : null;
   el.append(srvCard("Server", look, pickers, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
-    manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
+    manage ? bar : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
 
   const own = srvCard("Ownership", mkEl("p", { class: "muted", text: modeText(s) }));
   if (g.secured) {
@@ -5437,7 +5502,10 @@ function chOverview(s, el, c) {
     chOverviewIssues(s, c, iss, tri), // (issue mode)
     manage && DIS.sql === false ? mkEl("p", { class: "muted small warn-text", text: "Run setup-disappearing.sql so expired messages are also deleted from the database. Until then they are only hidden." }) : null,
     !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels, issue mode and permissions need a server owner: claim the server first." }) : null,
-    manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
+    manage ? saveBar(save, { discard: () => { CS.ov = null; fbReset(save.dataset.fb); renderChannelSettings(); },
+      dirty: () => channelSlug(name.value) !== c.name || clean(topic.value, 200) !== (c.topic || "") || Number(slow.value) !== (cs.slow || 0) || ann.checked !== !!cs.ann
+        || Number(ttl.value) !== (cs.ttl || 0) || iss.checked !== !!cs.issues || (tri.value || null) !== (cs.issueTriage || null) })
+      : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
   if (mayClear(s, c.id)) el.append(srvCard("Clear channel", // (clearing a channel)
     mkEl("p", { class: "muted small", text: `Removes every message in #${c.name} for everyone, with its threads, pins, reactions and files. New messages show as usual. It can't be undone.` }),
     mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "danger-fill", text: "Clear channel…", onclick: () => clearChannelFlow(s, c.id) }))));
@@ -5490,10 +5558,10 @@ function chPermsTab(s, el, c) {
     mkEl("p", { class: "muted", text: T.t === "r" && T.tid === "everyone" ? "Changes everybody's permissions in this channel. Role and member overrides below win over this." : "Wins over @everyone here. A member's own override wins over their roles'." }),
     !editable ? mkEl("p", { class: "muted", text: manage ? "That role or member isn't below your top role." : "You need Manage channels to change permissions." }) : null,
     rows,
-    editable && mkEl("div", { class: "row end sticky" },
-      !(T.t === "r" && T.tid === "everyone") && (cur0[0] || cur0[1]) && mkEl("button", { type: "button", class: "ghost danger-text", text: "Remove override", "data-fb": "ch-perm-rm:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, 0, 0, e.currentTarget, "Removed") }),
-      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { CS.draft = null; fbReset("ch-perm-save:" + c.id + T.t + T.tid); renderChannelSettings(); } }),
-      mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "ch-perm-save:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, d.a, d.d, e.currentTarget) })));
+    editable && saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "ch-perm-save:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, d.a, d.d, e.currentTarget) }), {
+      before: !(T.t === "r" && T.tid === "everyone") && !!(cur0[0] || cur0[1]) && mkEl("button", { type: "button", class: "ghost danger-text", text: "Remove override", "data-fb": "ch-perm-rm:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, 0, 0, e.currentTarget, "Removed") }),
+      dirty: () => d.a !== cur0[0] || d.d !== cur0[1],
+      discard: () => { CS.draft = null; fbReset("ch-perm-save:" + c.id + T.t + T.tid); renderChannelSettings(); } }));
   el.append(mkEl("p", { class: "muted", text: "Per-channel exceptions to the server's roles. Owners and Administrators aren't affected." }), mkEl("div", { class: "roles-grid" }, left, box));
 }
 // a refused change keeps the draft (CS.draft) and says why next to the button
@@ -5862,6 +5930,8 @@ function chAccessTab(s, el, c) {
   const min = mkEl("select", { disabled: !manage, "aria-label": "Minimum role" }, mkEl("option", { value: "", text: "No minimum" }),
     g.roleOrder.map((rid) => mkEl("option", { value: rid, text: g.roles.get(rid).name + " and above", disabled: !(owner || rolePos(g, rid) <= top) })));
   min.value = cs && cs.minRole && g.roles.has(cs.minRole) ? cs.minRole : "";
+  const accNow = () => [privBox.checked, ...[...roleBoxes.values()].map((cb) => cb.checked), min.value].join(); // (save bar)
+  const accBase = accNow();
   // a refused Save keeps what was ticked (the redraws after it would reset it)
   const acc = CS.acc && CS.acc.id === c.id ? CS.acc : null;
   if (acc) {
@@ -5886,7 +5956,8 @@ function chAccessTab(s, el, c) {
     mkEl("h4", { text: "Roles that can see it" }), roles,
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Minimum role" }), min),
     mkEl("p", { class: "muted small", text: "Only members whose highest role is this one or above can see the channel, whatever else they're allowed." }),
-    manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change this." }),
+    manage ? saveBar(save, { dirty: () => accNow() !== accBase, discard: () => { CS.acc = null; fbReset(save.dataset.fb); renderChannelSettings(); } })
+      : mkEl("p", { class: "muted", text: "You need Manage channels to change this." }),
     mkEl("details", {}, mkEl("summary", { text: `Can see it now: ${seeing.length} member${seeing.length === 1 ? "" : "s"}` }),
       mkEl("p", { class: "muted", text: seeing.map((m) => dispName(s, m.uid, m.name)).join(", ") || "nobody" }))),
     postRoleCard(s, c));
@@ -5980,7 +6051,8 @@ function chOptionsTab(s, el, c) {
     if (await withFeedback(save, () => sendGov(s, { k: "channel-settings", id: c.id, ...patch }), { done: "Saved", fail: "Not saved" })) CS.opt = null;
     renderChannelSettings();
   } });
-  el.append(...cards, manage ? mkEl("div", { class: "row end sticky" }, save) : mkEl("p", { class: "muted", text: "You need Manage channels to change these." }));
+  el.append(...cards, manage ? saveBar(save, { dirty: () => fields.some((f) => canon(f.get()) !== canon(f.cur)), discard: () => { CS.opt = null; fbReset(save.dataset.fb); renderChannelSettings(); } })
+    : mkEl("p", { class: "muted", text: "You need Manage channels to change these." }));
 }
 // more Options cards: the channel's type and tags
 function chOptionCards(s, c, cs, manage, field, sel, cards) {
@@ -6580,10 +6652,13 @@ function roleEditor(s) {
   // the action bar goes last: sticky at the bottom of the page while scrolling (style.css .srv-content .sticky),
   // below everything once scrolled to the end
   if (editable) {
-    box.append(mkEl("div", { class: "row end sticky" },
-      !every && mkEl("button", { type: "button", class: "ghost danger-text", text: "Delete role", onclick: () => deleteRoleFlow(s, rid) }),
-      mkEl("button", { type: "button", class: "ghost", text: "Reset", onclick: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } }),
-      mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) })));
+    // (save bar) unsaved: the draft differs from the role (or its role picker settings from the server's)
+    const same = (a, b) => canon(a == null ? null : a) === canon(b == null ? null : b);
+    const changed = () => !(same(d.name, r.name) && same(d.color, r.color) && d.perms === r.perms && !!d.hoist === !!r.hoist && !!d.mentionable === !!r.mentionable
+      && !!d.nickSame === !!r.nickSame && !!d.nickHigher === !!r.nickHigher && (!d.pk || same(d.pk, rpDraft(g, rid))));
+    box.append(saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) }), {
+      before: !every && mkEl("button", { type: "button", class: "ghost danger-text", text: "Delete role", onclick: () => deleteRoleFlow(s, rid) }),
+      dirty: changed, discard: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } }));
   }
   return box;
 }
@@ -7264,7 +7339,7 @@ function chAiTab(s, el, c) {
       : mkEl("div", { class: "ai-pick" },
         radio("none", "🛡 User only", g.prot ? "End-to-end encrypted. AI members never get this channel's key: they can't read it, post in it or see it, whatever their roles." : "Needs a protected server: in this one, anyone with the invite link can read every channel.", !g.prot),
         radio(g.prot ? "members" : "legacy", g.prot ? "🤖 AI + users" : "🔐 Encrypted", g.prot ? "Encrypted against the database and outsiders, but AI members can read and post. Everyone sees a warning in the channel." : "Unprotected server: anyone with the invite link can read it, AI included.", !g.prot)),
-    !c.plain && manage && g.prot ? mkEl("div", { class: "row end sticky" }, save) : null,
+    !c.plain && manage && g.prot ? saveBar(save, { discard: () => renderChannelSettings() }) : null,
     !c.plain && g.prot && !manage ? mkEl("p", { class: "muted", text: "You need Manage channels to change this." }) : null,
     mkEl("details", {}, mkEl("summary", { text: `AI members in this server: ${bots.length}` }),
       mkEl("p", { class: "muted small", text: bots.map((r) => dispName(s, r.uid, r.name)).join(", ") || "none" }),
@@ -7860,7 +7935,6 @@ function botCard(s, r, bots) {
   // --- save / reset / state
   const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "bot-save-" + uid, hidden: !may });
   const reset = mkEl("button", { type: "button", text: "Reset to defaults", hidden: !may });
-  const dirtyNote = mkEl("span", { class: "muted small bot-dirty" });
   reset.onclick = () => { const def = botDefaults(); Object.assign(d, def); BD.drafts.set(key, d); renderServerSettings(); toast(`Defaults put back for ${name}: press Save to keep them.`); };
   save.onclick = () => withFeedback(save, async () => {
     if (saved && botSame(d, saved)) return "No change";
@@ -7878,7 +7952,8 @@ function botCard(s, r, bots) {
     abl, cmds, where,
     log.length > 0 && mkEl("details", { class: "bot-log" }, mkEl("summary", { text: `Changes (${log.length})` }),
       mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))),
-    may && mkEl("div", { class: "row end sticky bot-foot" }, dirtyNote, reset, save));
+    may && saveBar(save, { before: reset, cls: "bot-foot", dirty: () => (!saved ? "Not saved yet" : !botSame(d, saved) && "Unsaved changes"), // (save bar)
+      discard: saved && (() => { BD.drafts.delete(key); fbReset(save.dataset.fb); renderServerSettings(); }) }));
   const card = mkEl("div", { class: "srv-card bot-card" + (d.on ? "" : " bot-paused") }, head, preview, body);
   const warn = card.querySelector(".bot-warn");
 
@@ -7900,13 +7975,13 @@ function botCard(s, r, bots) {
   showOpen(open);
 
   function paint() {
-    const dirty = !saved || !botSame(d, saved);
     pill.className = "us-pill " + (!saved ? "" : saved.on ? "ok" : "warn");
     pill.textContent = !saved ? "Not set up" : saved.on ? "Active" : "Paused";
     status.textContent = saved ? `Settings saved by ${saved.by ? nameOf(s, saved.by) : "someone"} · ${fmtDate(saved.at)}` : "Not set up yet: until you save, only its roles and the AI modes limit it.";
     preview.textContent = botSummary(d, word(), name, s);
     card.classList.toggle("bot-paused", !d.on);
-    dirtyNote.textContent = dirty ? (saved ? "Unsaved changes" : "Not saved yet") : "";
+    const bar = card.querySelector(".save-bar");
+    if (bar) bar.saveCheck();
     for (const f of needNotes) f();
     if (warn) warn.textContent = `Another bot here also uses /${word()}: give one of them its own command word, or both answer.`;
   }
@@ -8398,8 +8473,13 @@ function profileEditor({ srv, pickServer = false, onSaved = null, onCancel = nul
   const p = justSavedProfile && Date.now() - justSavedProfile.at < 5 * 60e3 ? profileLocal() : r0 && !r0.left ? normProf(r0, {}) : profileLocal();
   const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac };
   const preview = mkEl("div", { class: "pe-preview" });
+  // (save bar) what was there when the form opened; the server part again when the settings page switches server
+  const PK = ["name", "pr", "about", "av", "bn", "ac", "nick", "sav"], base = {};
+  const rebase = (keys) => { for (const k of keys) base[k] = canon(d[k] == null ? null : d[k]); };
+  let bar = null;
   const draw = () => {
     const sv = d.srv || s0;
+    if (bar) bar.saveCheck();
     preview.textContent = "";
     preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
   };
@@ -8421,8 +8501,10 @@ function profileEditor({ srv, pickServer = false, onSaved = null, onCancel = nul
     extrasBox.textContent = "";
     const x = editProfileExtras(s, d, draw);
     if (x) extrasBox.append(x);
+    rebase(["nick", "sav"]);
   };
   fillExtras(s0);
+  rebase(PK);
   let pickRow = null;
   if (pickServer && s0 && S.servers.size > 1) {
     const sel = mkEl("select", { onchange: () => { fillExtras(S.servers.get(sel.value)); draw(); } });
@@ -8440,7 +8522,8 @@ function profileEditor({ srv, pickServer = false, onSaved = null, onCancel = nul
     pickRow,
     extrasBox,
     err,
-    mkEl("div", { class: "row end" }, onCancel && mkEl("button", { type: "button", class: "ghost", text: cancelText, onclick: onCancel }), save));
+    bar = saveBar(save, { before: onCancel && mkEl("button", { type: "button", class: "ghost", text: cancelText, onclick: onCancel }),
+      dirty: () => PK.some((k) => canon(d[k] == null ? null : d[k]) !== base[k]) }));
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!d.name) { err.textContent = "Your name can't be empty."; err.hidden = false; return; }
@@ -13568,7 +13651,7 @@ function customStatusDialog() {
     elt("div", { className: "cs-row" }, emoji, text), quick,
     elt("label", { className: "cf-field" }, elt("span", { textContent: "Clear after" }), sel),
     err,
-    elt("div", { className: "row end" }, prefs.custom ? clear : null, cancel, save));
+    saveBar(save, { before: [prefs.custom ? clear : null, cancel] }));
   cancel.onclick = () => dlg.close();
   clear.onclick = () => { setCustom(null); dlg.close(); toast("Custom status cleared"); };
   form.onsubmit = (e) => {
@@ -13703,7 +13786,7 @@ function notifDialog() {
       elt("p", { className: "muted", textContent: "One word or phrase per line. A message with one of them notifies you like an @mention (unless the channel is set to Nothing) and the word is highlighted." }), kw),
     elt("label", { className: "check" }, imp, elt("span", { textContent: "Let /important messages and important channels through Do not disturb" })),
     elt("p", { className: "muted", textContent: "Per server or channel: right-click it → Notifications (All messages, Only @mentions, Nothing)." }),
-    elt("div", { className: "row end" }, cancel, save));
+    saveBar(save, { before: cancel }));
   form.onsubmit = (e) => {
     e.preventDefault();
     prefs.dndImportant = imp.checked;
@@ -15324,11 +15407,12 @@ function usNotifications(el) {
   kw.value = prefs.keywords.join("\n");
   const save = mkEl("button", { type: "submit", class: "primary", text: "Save keywords", disabled: true });
   kw.oninput = () => { save.disabled = kw.value === prefs.keywords.join("\n"); };
+  const kwBar = saveBar(save, { dirty: () => kw.value !== prefs.keywords.join("\n") });
   el.append(usHr(), usH("Keyword alerts"),
-    mkEl("form", { class: "us-form", onsubmit: (e) => { e.preventDefault(); setKeywords(kw.value); kw.value = prefs.keywords.join("\n"); save.disabled = true; } },
+    mkEl("form", { class: "us-form", onsubmit: (e) => { e.preventDefault(); setKeywords(kw.value); kw.value = prefs.keywords.join("\n"); save.disabled = true; kwBar.saveCheck(); } },
       mkEl("label", { class: "us-row-title", for: kid, text: "Words that notify you like an @mention" }),
       usP("One word or phrase per line, any case. Matching words are highlighted, and notify you unless the channel is set to Nothing."),
-      kw, mkEl("div", { class: "us-btns" }, save)));
+      kw, kwBar));
   // per server
   const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
   el.append(usHr(), usH("Servers"),
@@ -15396,8 +15480,9 @@ function usStatus(el) {
     mkEl("div", { class: "us-cs-row" }, emoji, text), quick,
     mkEl("div", { class: "us-cs-row us-cs-after" }, mkEl("label", { for: xid, class: "us-row-title", text: "Clear after" }), sel),
     err,
-    mkEl("div", { class: "us-btns" }, mkEl("button", { type: "submit", class: "primary", text: "Save status" }),
-      prefs.custom && usBtn("Clear status", () => { setCustom(null); toast("Custom status cleared"); usRenderSection({ keepScroll: true }); }, "ghost")));
+    saveBar(mkEl("button", { type: "submit", class: "primary", text: "Save status" }), {
+      before: prefs.custom && usBtn("Clear status", () => { setCustom(null); toast("Custom status cleared"); usRenderSection({ keepScroll: true }); }, "ghost"),
+      discard: () => usRenderSection({ keepScroll: true }) }));
   el.append(usHr(), form);
 }
 
@@ -18542,7 +18627,7 @@ function openPollDialog(k, question) {
     s.dm && s.dm.kind === "dm" ? null : mfEl("label", { className: "check", title: POLL_ANON_INFO }, anon, mfEl("span", {}, mfEl("b", { textContent: "Anonymous poll" }), mfEl("br"),
       mfEl("small", { className: "muted", textContent: POLL_ANON_LINE + " Can't be changed after posting." }))),
     err,
-    mfEl("div", { className: "row end" }, cancel, mfEl("button", { className: "primary", type: "submit", textContent: "Post poll" })),
+    saveBar(mfEl("button", { className: "primary", type: "submit", textContent: "Post poll" }), { before: cancel, track: false }),
   );
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -18778,7 +18863,7 @@ function openChecklistDialog(k, title) {
     mfEl("label", { className: "check" }, open, mfEl("span", { textContent: "Anyone who can post here can add items" })),
     mfEl("p", { className: "muted cl-hint", textContent: "Everyone who can post here can tick and untick items. You and people with Manage messages can always add and remove items." }),
     err,
-    mfEl("div", { className: "row end" }, cancel, mfEl("button", { className: "primary", type: "submit", textContent: "Post checklist" })),
+    saveBar(mfEl("button", { className: "primary", type: "submit", textContent: "Post checklist" }), { before: cancel, track: false }),
   );
   form.onsubmit = async (e) => {
     e.preventDefault();
@@ -25563,7 +25648,7 @@ function srvPlugins(s, el) {
       mkEl("p", { class: "muted small pl-fp-line", title: b.hash, text: `Hosted with Hive (${(b.src || plSource().url || "")}${id}/) · fingerprint ${plFp(b.hash)}…` }),
       b.stale && mkEl("p", { class: "muted small", text: `Saved copy: ${b.stale}. This device runs ${b.version}, the last version that was checked.` }),
       mkEl("h4", { class: "spl-h4", text: "What it may do here" }), list,
-      may && mkEl("div", { class: "row end" }, save)));
+      may && saveBar(save, { discard: () => { fbReset(fid); renderServerSettings(); } })));
   }
   // on in this server, but this Hive doesn't have it (a newer Hive turned it on)
   for (const e of splList(s).filter((x) => !ids.includes(x.id))) {
