@@ -14916,15 +14916,20 @@ const CH_FIND = [
 ];
 const setNorm = (t) => String(t || "").toLowerCase().replace(/[\s ]+/g, " ").replace(/^[^\p{L}\p{N}@:>/]+/u, "").trim();
 // words: the typed words; entries: [{label, path, words, run}] → the matches, best first (a label that starts with
-// the first word, then labels holding every word, then the entry's own words, last what only its page's name matches)
+// the first word, then labels holding every word, then the entry's own words; only when none of those match, what
+// just its page's name matches). A typed word matches the start of a word: "ban" finds Bans, not Banner.
+const setWords = (t) => " " + setNorm(t).replace(/[^\p{L}\p{N}@:>/+]+/gu, " ") + " ";
 function setFind(entries, words) {
-  const out = [];
+  const out = [], has = (hay, w) => hay.includes(" " + w);
+  words = words.map((w) => setWords(w).trim()).join(" ").split(" ").filter(Boolean);
+  if (!words.length) return [];
   for (const e of entries) {
-    const lab = setNorm(e.label), own = lab + " " + setNorm(e.words), hay = own + " " + setNorm(e.path);
-    if (!words.every((w) => hay.includes(w))) continue;
-    out.push([e, lab.startsWith(words[0]) ? 0 : words.every((w) => lab.includes(w)) ? 1 : words.every((w) => own.includes(w)) ? 2 : 3]);
+    const lab = setWords(e.label), own = lab + setWords(e.words), hay = own + setWords(e.path);
+    if (!words.every((w) => has(hay, w))) continue;
+    out.push([e, lab.startsWith(" " + words[0]) ? 0 : words.every((w) => has(lab, w)) ? 1 : words.every((w) => has(own, w)) ? 2 : 3]);
   }
-  return out.sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+  const best = out.some((x) => x[1] < 3);
+  return out.filter((x) => !best || x[1] < 3).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
 }
 // the search box with its list of matches. onQuery(text) on every change (the nav hides its pages while there is text)
 function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Search settings" }) {
@@ -16354,7 +16359,7 @@ function pvMenu(s, x, y) {
   openMenu(at.x, at.y, [
     { title: "Preview before sending" },
     { label: pvOn(s) ? "Turn off" : `Turn on for ${s.dm ? dmTitle(s) : s.name}`, icon: pvOn(s) ? "✕" : "🔎", run: () => setPv(s, !pvOn(s)) },
-    { label: "Chat box settings…", icon: "⚙", run: () => openUserSettings("chatbox") },
+    { label: "Chat box settings…", icon: "⚙", run: () => openUserSettings("chatbox", "Preview before sending") },
   ]);
 }
 // the "Preview on" chips in both composers
@@ -16724,7 +16729,7 @@ function cbSlotKeys(e, k, b) {
   cbMoveSlot(k, b, how);
 }
 function cbOpenSettings() {
-  openUserSettings("chatbox");
+  openUserSettings("chatbox", "Buttons: the bar and the drawer");
   setTimeout(() => { const el = $("dlgUser") && $("dlgUser").querySelector(".cb-lay"); if (el) el.scrollIntoView({ block: "center" }); }, 60);
 }
 // a slot button, once: dragging, its menu, its keys
@@ -22069,7 +22074,7 @@ function homeMenu(x, y) {
     { title: "Direct messages" },
     { label: "Add friend", icon: "➕", run: () => { openHome(); DM.tab = "add"; homeDraw(); } },
     { label: "New group DM…", icon: "👥", run: groupCreateFlow },
-    { label: "Privacy: who can message you…", icon: "🔒", run: () => openUserSettings("privacy") },
+    { label: "Privacy: who can message you…", icon: "🔒", run: () => openUserSettings("privacy", "Who can send you direct messages") },
   ]);
 }
 function dmMenu(s, x, y) {
