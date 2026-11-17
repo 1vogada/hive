@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-17 [fxmore](2026-11-17-fxmore.md): 10-colour gradients, 14 backdrop patterns, text effects (shine sweep, pop), resizable editor preview. done, merged into main.
 - 2026-11-17 [stickysave](2026-11-17-stickysave.md): Save/Apply/Create buttons in a sticky bar with an unsaved-changes hint everywhere. done, merged into main.
 - 2026-11-17 [fxthemes](2026-11-17-fxthemes.md): effect themes: glow, animated gradients, backdrops, theme editor effects and gradients, Theme effects full/calm/off. done, merged into main.
 - 2026-11-16 [ctxgroups](2026-11-16-ctxgroups.md): grouped right-click menus (Settings → Appearance → Menus → Group long menus): collapsible sections, Danger zone last and closed, remembered per menu type. done, merged into main.

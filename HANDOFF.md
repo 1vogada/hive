@@ -1446,6 +1446,25 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Known limit: on a phone the role editor's bar wraps to two lines while something is unsaved.
 - Report: [docs/reports/2026-11-17-stickysave.md](docs/reports/2026-11-17-stickysave.md)
 
+### 17 Nov, work PC: more gradients, backdrops and text effects (merged from `fxmore`)
+
+- **Gradients** (background, accent, new message-text gradient): up to 10 colours with positions (handles, % fields,
+  arrows), add between, reorder by the ⠿ grip, Reverse, Even spacing, 10 presets.
+- **14 new backdrop patterns** from preview tiles (grid, synthwave horizon, dots, stripes, waves, bubbles, fireflies,
+  rain, snow, circuit, contour lines, confetti, petals, bees); every pattern has colour, size, density, strength,
+  still/moving; colours capped so text keeps 4.5:1.
+- **Text**: gradient names/headings flow with the accent gradient; message text can have its own gradient and glow
+  (not on code, spoilers, links, mentions, emoji, greentext); animations shine sweep + ✦ sparkle, spotlight, glint
+  (every 4–20 s, staggered); "pop" while typing (aria-hidden copy over the box); new messages can glow once.
+  Budget: flow on the newest 40 rows, shine on the newest 12 and the first 30 channels, message text on the newest 8.
+- **Editor**: resizable / floating preview with keyboard alternatives, a column divider, folding sections (per
+  device), sticky save bar with an unsaved hint, preview 12 px from the top when sticky; switches keep their values
+  while off (saved with the theme). New themes Night Drive and Bee Meadow.
+- **Formats**: `fx` keeps the 17 Nov format (≤ 5 colours, nearest old pattern), `fx2` holds the rest; share code flag
+  64 only when needed, older codes byte-identical; `applySynced` keeps `fx2` when an older Hive syncs.
+- Tests: `node tools/theme-codes.test.mjs` (83 533 checks). Not tested: Firefox, Safari, real phones, weak GPUs.
+- Report: [docs/reports/2026-11-17-fxmore.md](docs/reports/2026-11-17-fxmore.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
