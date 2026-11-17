@@ -1,4 +1,4 @@
-# Hive: handoff (as of 9 Nov 2026)
+# Hive: handoff (as of 17 Nov 2026)
 
 Pick-up notes for the next Claude session. Behaviour and design live in [README.md](README.md) (and
 [mcp/README.md](mcp/README.md)); this file says where things stand, what is open, and the facts a fresh
@@ -8,9 +8,10 @@ session needs that the README doesn't have. Code sections in `app.js` are named 
 ## 1. Where things are
 
 - **Live:** https://1vogada.github.io/hive/ (GitHub Pages from `main`, repo root).
-- **`main` = `c8768e0`** (= `origin/main`, live): the 8 Nov security audit fixes on top of everything below.
+- **`main` = `78c5cb7`** (= `origin/main`, live since 17 Nov): everything below is merged and deployed, last the
+  17 Nov theme/performance work (perfaudit, glassopt, Lighter effects switch).
 - **Clones:**
-  - work PC `C:\Claude 2\hive` (at `c8768e0`): the Hive MCP server runs from here (registered in
+  - work PC `C:\Claude 2\hive` (at `78c5cb7`, pulled 17 Nov): the Hive MCP server runs from here (registered in
     `~/.claude.json` → `mcpServers.hive`, config `~/.hive-mcp.json`). Restart it after MCP changes.
   - home PC `C:\Users\GADA-PC\Desktop\hive`. Has a local, unpushed `backup-local-main-1105` (its own
     friends/DMs "inbox design" and old merges, superseded by main; keep or drop, nothing in it is needed).
@@ -1543,6 +1544,9 @@ The MCP can manage a server now, but every change waits for a person unless the 
   `worktree-agent-*` branches are fully merged (safe to delete, with their scratchpad worktrees).
 - Work PC, 9 Nov: local worktree branches `embedsai`, `issues`, `mcpprot`, `plugins`, `uiicons` were created at
   `c8768e0` for parallel work and had no commits when this was written. Check `git log main..<branch>`.
+- 16-17 Nov work PC: every local agent branch (`aitranslate` … `glassopt`, `perfaudit`, `msgstyle`, `setaudit`,
+  `fxmore`, `stickysave`, `fxthemes`, `cbdrawer`, `demousers`, `mcptools` etc.) is merged into main, never pushed
+  on its own; safe to delete with its scratchpad worktree. Their reports are in `docs/reports/`.
 - Nothing was deleted.
 
 ## 5. Next / still open (in order)
@@ -1566,6 +1570,14 @@ The MCP can manage a server now, but every change waits for a person unless the 
      other Pages site of 1vogada. Still open, see the `invitesafe` section for the list checked on 9 Nov.
 6. **No global size cap** on the database or the bucket: set a usage alert or spend cap in Supabase. A real fix
    needs an Edge Function with per-IP limits; a MIME allow-list would break plain-channel uploads.
+
+7. **17 Nov, Ivo to do**: phone test of the message-box drawer; after the demo kick the demo crew from the Imkershop
+   Test server and take Claude's admin role off (the demo identity files in `~/.hive-demo-users/` can read the server
+   while they are members); rotate the bot API keys; try Hive on a weak laptop (effects, bubbles, Lighter effects on
+   and off) since no real frame rates were measured.
+8. **Perf follow-ups** (docs/reports/2026-11-17-perfaudit.md, -glassopt.md): shine sweep over a glass channel list,
+   horizon pattern layer 3x the window width, text glow drop-shadow, `nth-last-child` budgets. Check the stepped
+   gradients and sliding patterns (Rain, Snow, Bees, Horizon) look smooth.
 
 **Not tested yet** (merged list from all features):
 - Real Supabase for everything since 4 Nov: protected servers with two people, DMs and groups, blocking (mutual
@@ -1616,6 +1628,11 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Test only in demo mode (`?demo=<name>`, also on the live site). Never write test data to the real database
   without asking. Never play audio or video with sound in tests.
 - Never use the Supabase secret key. Never put keys, tokens or passwords in notes.
+- **Never decide a setting for the user** (17 Nov): no modes auto-detected from the device. A switch in first-time
+  setup and in Settings, off by default, findable in settings search.
+- **No browser perf runs on Ivo's PC** (17 Nov): headless Chrome with throttling made the work PC unusable. Say
+  first before anything heavy; one browser at a time, closed after each run, only with his go.
+- Ivo's own to-dos in chat: one line `btw: a, b, c` at the end, never a list.
 - Local preview: `python -m http.server 8765 --bind 127.0.0.1` in the repo, then
   `http://localhost:8765/?demo=<name>`. Keep `?demo=`: invite links Hive makes drop it. Browser-pane tests: background
   tabs keep `document.hidden = false` but get throttled timers and no focus (override `document.hasFocus` per tab
