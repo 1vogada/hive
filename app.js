@@ -286,15 +286,36 @@ function saveBar(save, { before = [], dirty = null, discard = null, root = null,
 }
 // the bar's "more below" shadow (style.css .save-bar.floating): only while it floats over content that goes on under it
 function saveBarFloat(bar) {
-  let sc = bar.parentElement;
-  while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if (o === "auto" || o === "scroll") break; sc = sc.parentElement; }
-  if (!sc || sc === document.body) return bar.classList.remove("floating");
-  // the scroller growing or shrinking (a dialog opening, a section folding) changes it too
-  if (!sc.sbWatch && window.ResizeObserver) (sc.sbWatch = new ResizeObserver(() => { for (const b of sc.querySelectorAll(".save-bar")) saveBarFloat(b); })).observe(sc);
+  // the area that scrolls it: looked up once (getComputedStyle up the tree), again only if the bar has moved
+  let sc = bar.sbScroller;
+  if (!sc || !sc.isConnected || !sc.contains(bar)) {
+    sc = bar.parentElement;
+    while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if (o === "auto" || o === "scroll") break; sc = sc.parentElement; }
+    bar.sbScroller = sc = sc && sc !== document.body ? sc : null;
+  }
+  if (!sc) return bar.classList.remove("floating");
+  saveScrollers.add(sc); // its scroll events re-check its bars (below); other scrollers (the chat) are ignored
+  // the scroller growing or shrinking (a dialog opening, a section folding) changes it too; let go once it's gone
+  if (!sc.sbWatch && window.ResizeObserver) {
+    (sc.sbWatch = new ResizeObserver(() => {
+      if (!sc.isConnected) { sc.sbWatch.disconnect(); return; }
+      for (const b of sc.querySelectorAll(".save-bar")) saveBarFloat(b);
+    })).observe(sc);
+  }
   const more = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2;
   bar.classList.toggle("floating", more && bar.getBoundingClientRect().bottom >= sc.getBoundingClientRect().bottom - 3);
 }
-document.addEventListener("scroll", (e) => { const t = e.target; if (t && t.querySelectorAll) for (const b of t.querySelectorAll(".save-bar")) saveBarFloat(b); }, { capture: true, passive: true });
+// scrolling: only areas known to hold a save bar, at most once a frame (scroll events come faster on some screens)
+const saveScrollers = new WeakSet(), saveScrolled = new Set();
+document.addEventListener("scroll", (e) => {
+  const t = e.target;
+  if (!saveScrollers.has(t)) return;
+  if (!saveScrolled.size) requestAnimationFrame(() => {
+    for (const sc of saveScrolled) for (const b of sc.querySelectorAll(".save-bar")) saveBarFloat(b);
+    saveScrolled.clear();
+  });
+  saveScrolled.add(t);
+}, { capture: true, passive: true });
 // a readable reason: governance refusals (sendGov), rate limits, being signed out, the network
 function fbText(e, fail = "Not saved") {
   if (e && e.pending) return e.message;
@@ -5302,14 +5323,20 @@ function setNavTabs(tabs, on, go, extra, search) {
   return [sb.el, box];
 }
 // a sticky Save bar only casts its "more below" shadow while there really is more to scroll to
+// (save bars, .save-bar, do this themselves: saveBarFloat.) Once a frame at most; the watch ends with the page.
 function stickyWatch(content) {
+  if (content.swOn) return;
+  content.swOn = true;
+  let q = 0;
   const upd = () => {
+    q = 0;
     const more = content.scrollTop + content.clientHeight < content.scrollHeight - 2;
-    for (const b of content.querySelectorAll(".sticky")) b.classList.toggle("floating", more && b.getBoundingClientRect().bottom >= content.getBoundingClientRect().bottom - 2);
+    for (const b of content.querySelectorAll(".sticky:not(.save-bar)")) b.classList.toggle("floating", more && b.getBoundingClientRect().bottom >= content.getBoundingClientRect().bottom - 2);
   };
-  content.addEventListener("scroll", upd, { passive: true });
-  if (window.ResizeObserver) new ResizeObserver(upd).observe(content);
-  requestAnimationFrame(upd);
+  const soon = () => { if (!q) q = requestAnimationFrame(upd); };
+  content.addEventListener("scroll", soon, { passive: true });
+  if (window.ResizeObserver) { const ro = new ResizeObserver(() => (content.isConnected ? soon() : ro.disconnect())); ro.observe(content); }
+  soon();
 }
 function srvCard(title, ...kids) { return mkEl("div", { class: "srv-card" }, title && mkEl("h3", { itext: title }), ...kids); }
 function modeText(s) {
@@ -9290,7 +9317,11 @@ function markSeen(s, chId) {
 
 function jumpState() {
   const log = $("log"), btn = $("jump");
-  const far = log.scrollHeight - log.scrollTop - log.clientHeight > 400;
+  const dist = log.scrollHeight - log.scrollTop - log.clientHeight, far = dist > 400;
+  // (effect themes) far from the newest rows / from the intro at the top: their effects stop moving (style.css
+  // .log.fx-away, .fx-deep). toggle() with the same value changes nothing, so this costs nothing per scroll
+  log.classList.toggle("fx-away", dist > 1500);
+  log.classList.toggle("fx-deep", log.scrollTop > log.clientHeight + 300);
   if (!far) S.jumpNew = 0;
   btn.hidden = !far || log.hidden || !!log.querySelector(":scope > .iss-board-wrap"); // (issue board: newest cards are at the top)
   btn.textContent = S.jumpNew ? `${S.jumpNew} new message${S.jumpNew > 1 ? "s" : ""} ↓` : "Jump to present ↓";
@@ -10088,12 +10119,19 @@ function fillText(el, text, o = {}) {
   });
 }
 
-// prefs.clock: "auto" (the browser's own format), "24" or "12"
-const fmtTime = (d) => d.toLocaleTimeString([], prefs.clock === "12" ? { hour: "numeric", minute: "2-digit", hour12: true }
-  : { hour: "2-digit", minute: "2-digit", ...(prefs.clock === "24" ? { hour12: false } : {}) });
+// prefs.clock: "auto" (the browser's own format), "24" or "12". The same as d.toLocaleTimeString([], options), but
+// with one formatter per format, made once: making one is slow and a chat draws a few times per row, by the hundred
+const TIME_OPTS = { t12: { hour: "numeric", minute: "2-digit", hour12: true }, t24: { hour: "2-digit", minute: "2-digit", hour12: false }, t: { hour: "2-digit", minute: "2-digit" } };
+const timeFmts = new Map();
+function fmtWith(k, d) {
+  if (isNaN(d)) return "Invalid Date"; // (what toLocaleTimeString says; format() would throw)
+  let f = timeFmts.get(k);
+  if (!f) timeFmts.set(k, (f = new Intl.DateTimeFormat([], TIME_OPTS[k])));
+  return f.format(d);
+}
+const fmtTime = (d) => fmtWith(prefs.clock === "12" ? "t12" : prefs.clock === "24" ? "t24" : "t", d);
 // the narrow one next to grouped messages: no AM/PM (the group's first message has it)
-const fmtShort = (d) => (prefs.clock === "12" ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", hour12: true }).replace(/\s*[ap]\.?\s?m\.?$/i, "")
-  : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }));
+const fmtShort = (d) => (prefs.clock === "12" ? fmtWith("t12", d).replace(/\s*[ap]\.?\s?m\.?$/i, "") : fmtWith("t24", d));
 function fmtDay(d) {
   const t = new Date(), y = new Date(); y.setDate(t.getDate() - 1);
   if (d.toDateString() === t.toDateString()) return "Today";
@@ -15258,6 +15296,7 @@ function usMini(t, w, fx = null, ms = null, pers = null) {
   const main = mkEl("div", { class: "us-mini-main" });
   const css = w ? HiveTheme.wallCss(w) : "";
   HiveTheme.setFx(box, fx, t, HiveTheme.fxMoves(), !css); // your own background picture wins over the backdrop
+  if (box.classList.contains("fx-move") && usMiniSeen) usMiniSeen.observe(box); // (its effects pause while out of view)
   const dim = css ? Math.max(w.dim, HiveTheme.dimFloor(HiveTheme.wallSamples(w), t)) : 0;
   HiveTheme.setMs(box, ms, t, fx, pers, dim ? HiveTheme.wallSamples(w).map((x) => HiveTheme.mix(x, t.bg, dim / 100)) : null, !css); // (message style)
   if (css) {
@@ -15279,6 +15318,10 @@ function usMini(t, w, fx = null, ms = null, pers = null) {
     main);
   return box;
 }
+// a preview with moving effects scrolled out of view (or closed) gets fx-off: style.css pauses it
+const usMiniSeen = window.IntersectionObserver ? new IntersectionObserver((es) => {
+  for (const e of es) { e.target.classList.toggle("fx-off", !e.isIntersecting); if (!e.target.isConnected) usMiniSeen.unobserve(e.target); }
+}) : null;
 // a theme card's swatch: background, a panel, two lines of text, the accent (and its effects, still)
 function usThemeSwatch(t, fx = null) {
   const sw = mkEl("span", { class: "us-tsw", "aria-hidden": "true" }, mkEl("span", { class: "us-tsw-side" }),
@@ -16042,10 +16085,16 @@ function usTedPreview(pv, grid, checks) {
   wrap.append(head, pv, ...(rd ? [rd] : []), grip);
   setH(lay.h);
   queueMicrotask(place);
-  const onResize = () => { if (!wrap.isConnected) return removeEventListener("resize", onResize); place(); };
-  addEventListener("resize", onResize);
+  tedPlace = { wrap, place }; // one window resize listener for every editor (below): only the open one is kept
   return wrap;
 }
+// the open theme editor's preview placing; the one listener lets go of a closed editor on the next resize
+let tedPlace = null;
+addEventListener("resize", () => {
+  if (!tedPlace) return;
+  if (!tedPlace.wrap.isConnected) { tedPlace = null; return; }
+  tedPlace.place();
+});
 // the divider between the settings and the preview: drag it (or arrow keys) to give either more room
 function usTedDivider(grid) {
   const d = mkEl("div", { class: "us-ted-div", role: "separator", tabindex: "0", "aria-orientation": "vertical", "aria-label": "Width of the settings column (arrow keys)", "aria-valuemin": "25", "aria-valuemax": "75", title: "Drag to make the settings or the preview wider; double-click to reset" });
@@ -16204,19 +16253,37 @@ function usThemeEditor(box, th) {
 // and screen readers are untouched; nothing while composing (IME), only with motion allowed.
 const POP_N = 3;
 const popSeg = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter() : null;
-document.addEventListener("input", (e) => {
-  const ta = e.target, root = document.documentElement;
-  if (!(ta instanceof HTMLTextAreaElement) || !root.classList.contains("fx-pop") || !root.classList.contains("fx-move")) return;
-  if (e.isComposing || e.inputType !== "insertText" || !ta.closest(".input-box")) return;
+const POP_PROPS = ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "wordSpacing", "lineHeight", "textTransform", "textIndent", "tabSize",
+  "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "boxSizing", "direction"];
+function popInput(e) {
+  const ta = e.target;
+  if (!(ta instanceof HTMLTextAreaElement) || e.isComposing || e.inputType !== "insertText" || !ta.closest(".input-box")) return;
   setTimeout(() => popTyped(ta), 0); // after the message box's own input handler has grown it to fit
-}, true);
+}
+// the key listener is there only while the theme has pop and may move (theme.js tells us with "hive-fx"):
+// without it, typing costs nothing extra
+let popOn = false;
+function popSync() {
+  const root = document.documentElement, on = root.classList.contains("fx-pop") && root.classList.contains("fx-move");
+  if (on === popOn) return;
+  popOn = on;
+  if (on) document.addEventListener("input", popInput, true);
+  else { document.removeEventListener("input", popInput, true); for (const m of document.querySelectorAll(".fx-popm")) m.remove(); }
+}
+document.addEventListener("hive-fx", popSync);
+popSync();
 function popTyped(ta) {
+  if (!popOn) return;
   let m = ta._pop;
-  if (!m || !m.isConnected) { m = mkEl("div", { class: "fx-popm", "aria-hidden": "true" }); ta.after(m); ta._pop = m; }
-  const cs = getComputedStyle(ta);
-  for (const p of ["fontFamily", "fontSize", "fontWeight", "fontStyle", "letterSpacing", "wordSpacing", "lineHeight", "textTransform", "textIndent", "tabSize",
-    "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "boxSizing", "direction"]) m.style[p] = cs[p];
-  m.style.left = ta.offsetLeft + "px"; m.style.top = ta.offsetTop + "px"; m.style.width = ta.offsetWidth + "px"; m.style.height = ta.offsetHeight + "px";
+  if (!m || !m.isConnected) { m = mkEl("div", { class: "fx-popm", "aria-hidden": "true" }); ta.after(m); ta._pop = m; m._k = ""; }
+  // the copy takes the box's font and padding: copied again only when they or its place and size changed
+  const cs = getComputedStyle(ta), vals = POP_PROPS.map((p) => cs[p]);
+  const k = vals.join("|") + "|" + ta.offsetLeft + "," + ta.offsetTop + "," + ta.offsetWidth + "," + ta.offsetHeight;
+  if (m._k !== k) {
+    m._k = k;
+    POP_PROPS.forEach((p, i) => { m.style[p] = vals[i]; });
+    m.style.left = ta.offsetLeft + "px"; m.style.top = ta.offsetTop + "px"; m.style.width = ta.offsetWidth + "px"; m.style.height = ta.offsetHeight + "px";
+  }
   const v = ta.value, end = ta.selectionEnd, before = v.slice(0, end);
   const tail = popSeg ? [...popSeg.segment(before.slice(-32))].map((x) => x.segment) : Array.from(before.slice(-8));
   const pop = tail.slice(-POP_N).join("");
