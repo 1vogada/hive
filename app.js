@@ -14919,7 +14919,7 @@ const setNorm = (t) => String(t || "").toLowerCase().replace(/[\s ]+/g, " ").re
 // words: the typed words; entries: [{label, path, words, run}] → the matches, best first (a label that starts with
 // the first word, then labels holding every word, then the entry's own words; only when none of those match, what
 // just its page's name matches). A typed word matches the start of a word: "ban" finds Bans, not Banner.
-const setWords = (t) => " " + setNorm(t).replace(/[^\p{L}\p{N}@:>/+]+/gu, " ") + " ";
+const setWords = (t) => " " + setNorm(t).replace(/[^\p{L}\p{N}@>/+]+/gu, " ") + " "; // ":emoji:" is the word emoji
 function setFind(entries, words) {
   const out = [], has = (hay, w) => hay.includes(" " + w);
   words = words.map((w) => setWords(w).trim()).join(" ").split(" ").filter(Boolean);
