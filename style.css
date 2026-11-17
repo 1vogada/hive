@@ -2891,12 +2891,93 @@ html.fx-move.fx-shimmer .channel-list li.active::after { animation: hfx-shine ca
 html.fx-pulse .member-list li:not(.offline, .idle, .dnd) .avatar::after { box-shadow: 0 0 6px var(--ok); }
 html.fx-move.fx-pulse .member-list li:not(.offline, .idle, .dnd):nth-child(-n+40) .avatar::after { animation: hfx-pulse calc(2.8s * var(--fx-k)) ease-in-out infinite; animation-play-state: var(--fx-play, running); }
 @keyframes hfx-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: .75; } }
+/* the newer backdrop patterns (theme.js fxPattern), and old ones with options: one tile layer over the veil
+   (html::after); "moving" slides it by exactly one tile (transform), so it loops without a seam */
+html.fx-sky-x:not(.wall)::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--fx-sky2); }
+html.fx-move.fx-sky-dr:not(.wall)::after {
+  inset: calc(-1 * var(--fx-sky-h)) calc(-1 * var(--fx-sky-w)); will-change: transform;
+  animation: hfx-sky var(--fx-sky-dur) linear infinite; animation-play-state: var(--fx-play, running);
+}
+html.fx-move.fx-sky-tw:not(.wall)::after { animation: hfx-twinkle calc(5s * var(--fx-k)) ease-in-out infinite alternate; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-sky-dr.fx-sky-tw:not(.wall)::after { animation: hfx-sky var(--fx-sky-dur) linear infinite, hfx-twinkle calc(5s * var(--fx-k)) ease-in-out infinite alternate; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-sky { to { transform: translate3d(var(--fx-sky-tx), var(--fx-sky-ty), 0); } }
+/* the synthwave horizon: the grid as a floor tilted in 3D at the bottom, fading out toward the horizon;
+   moving, it slides toward you by one square */
+html.fx-sky-hz:not(.wall)::after, html.fx-move.fx-sky-hz.fx-sky-dr:not(.wall)::after {
+  inset: auto -100vw calc(-2 * var(--fx-sky-h)); height: 160vh; transform-origin: 50% 100%; transform: perspective(90vh) rotateX(52deg);
+  -webkit-mask-image: linear-gradient(transparent, #000 30%); mask-image: linear-gradient(transparent, #000 30%);
+}
+html.fx-move.fx-sky-hz.fx-sky-dr:not(.wall)::after { animation-name: hfx-hz; }
+@keyframes hfx-hz { from { transform: perspective(90vh) rotateX(52deg) translate3d(0, calc(-1 * var(--fx-sky-h)), 0); } to { transform: perspective(90vh) rotateX(52deg) translate3d(0, 0, 0); } }
+/* gradient names flow too (the accent gradient's animation), in the newest 40 rows of a chat */
+html.fx-move.fx-ac-move.fx-txt :is(.log:not(.us-preview) > .msg:nth-last-child(-n+40) .who:not([style*="color"]), .me-name) { animation: hfx-flow-x var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+/* message text in its own gradient (fx.mt): code, spoilers, links, mentions, emoji and greentext keep their look;
+   it flows only in the newest 8 messages */
+html.fx-mt .log:not(.us-preview) > .msg .text { --fx-tl: var(--fx-mt); background-image: var(--fx-mt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+html.fx-mt .log:not(.us-preview) > .msg .text :is(a, code, pre, .spoiler, .at, .masked, .masked-host, .emo, .greentext) { -webkit-text-fill-color: currentColor; }
+html.fx-mt .log:not(.us-preview) > .msg .text::selection, html.fx-mt .log:not(.us-preview) > .msg .text ::selection { -webkit-text-fill-color: var(--text); }
+html.fx-mt.fx-glow-text .log:not(.us-preview) > .msg .text { text-shadow: none; filter: drop-shadow(0 0 var(--fx-glow-rt) var(--fx-glow-t)); }
+html.fx-move.fx-mt-move .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: hfx-flow-x var(--fx-mt-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+/* text animations (fx.ta) on names, headings, channel names and message text in its own gradient: a light
+   layer (--fx-hl) over the text's own colours (--fx-tl: its gradient, or its colour), both clipped to the
+   letters. The light's place (--fx-sx) and the gradient's flow (--fx-fp) are animated apart. Only the
+   newest names, the first 30 channels and the newest 8 messages move; the rest stays still. */
+@property --fx-sx { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+@property --fx-fp { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
+:root { --fx-star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z'/%3E%3C/svg%3E"); }
+.fx-ta-shine { --fx-hl: linear-gradient(100deg, transparent 42%, var(--fx-sheen) 50%, transparent 58%); --fx-ta: hfx-sweep var(--fx-tai) ease-in-out infinite; }
+.fx-ta-spot { --fx-hl: linear-gradient(90deg, transparent 30%, var(--fx-sheen) 50%, transparent 70%); --fx-ta: hfx-glide calc(var(--fx-tai) * .5) ease-in-out infinite alternate; }
+html.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log:not(.us-preview) .intro h2, .log:not(.us-preview) .who:not([style*="color"]), .me-name) { --fx-tl: var(--fx-txt); }
+html.fx.fx:is(.fx-ta-shine, .fx-ta-spot) :is(.chan-head h1, .server-title > span:first-child, .log:not(.us-preview) .intro h2, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .me-name, .channel-list li:not(.cat):nth-child(-n+30) .name),
+html.fx.fx.fx-mt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text {
+  background-image: var(--fx-hl), var(--fx-tl, linear-gradient(currentColor, currentColor)); background-size: 300% 100%, 200% 100%; background-repeat: no-repeat, repeat;
+  background-position: var(--fx-sx) 0, var(--fx-fp) 0; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
+html.fx:is(.fx-ta-shine, .fx-ta-spot) :is(.channel-list li:not(.cat) .name, .log:not(.us-preview) .who)::selection { -webkit-text-fill-color: var(--text); }
+/* with the light: the gradient's flow moves to --fx-fp (a background-position animation would move the light too).
+   Only these few carry the light layer at all: on every name of a long chat it costs frames even when still. */
+html.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) .intro h2 { animation: hfx-fp var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-mt-move.fx-mt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: var(--fx-ta), hfx-fp var(--fx-mt-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-mt:not(.fx-mt-move):is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: var(--fx-ta); animation-play-state: var(--fx-play, running); }
+html.fx-move:is(.fx-ta-shine, .fx-ta-spot) :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name) { animation: var(--fx-ta); animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who:not([style*="color"])) { animation: var(--fx-ta), hfx-fp var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-sweep { 0% { --fx-sx: 100%; } 22%, 100% { --fx-sx: 0%; } }
+@keyframes hfx-glide { from { --fx-sx: 100%; } to { --fx-sx: 0%; } }
+@keyframes hfx-fp { from { --fx-fp: 0%; } to { --fx-fp: 100%; } }
+/* a four-pointed sparkle at the end of the text: after the light has swept over it (shine), or now and then (glint) */
+html.fx-move:is(.fx-ta-shine, .fx-ta-glint) :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name)::after {
+  content: ""; display: inline-block; width: .6em; height: .6em; margin-left: -.2em; vertical-align: .55em; pointer-events: none;
+  background: var(--fx-spark); -webkit-mask: var(--fx-star) center / contain no-repeat; mask: var(--fx-star) center / contain no-repeat;
+  opacity: 0; transform: scale(0); animation: hfx-spark var(--fx-tai) linear infinite; animation-play-state: var(--fx-play, running);
+}
+html.fx-move.fx-ta-glint :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name)::after { animation-name: hfx-glint; }
+@keyframes hfx-spark { 0%, 18% { opacity: 0; transform: scale(0) rotate(0deg); } 23% { opacity: 1; transform: scale(1.15) rotate(45deg); } 31%, 100% { opacity: 0; transform: scale(0) rotate(110deg); } }
+@keyframes hfx-glint { 0% { opacity: 0; transform: scale(0) rotate(0deg); } 5% { opacity: 1; transform: scale(1.1) rotate(40deg); } 12%, 100% { opacity: 0; transform: scale(0) rotate(100deg); } }
+/* not all at once: rows and channels start at different points of the cycle (.fx.fx.fx: above the animation rules) */
+html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .log:not(.us-preview) > .msg:nth-child(3n+1) .who, html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .log:not(.us-preview) > .msg:nth-child(3n+1) .who::after,
+html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .channel-list li:nth-child(3n+1) .name, html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .channel-list li:nth-child(3n+1) .name::after { animation-delay: calc(var(--fx-tai, 8s) * -.37), 0s; }
+html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .log:not(.us-preview) > .msg:nth-child(3n+2) .who, html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .log:not(.us-preview) > .msg:nth-child(3n+2) .who::after,
+html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .channel-list li:nth-child(3n+2) .name, html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .channel-list li:nth-child(3n+2) .name::after { animation-delay: calc(var(--fx-tai, 8s) * -.71), 0s; }
+html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .log:not(.us-preview) > .msg:nth-child(5n+3) .text { animation-delay: calc(var(--fx-tai, 8s) * -.53), 0s; }
+html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .server-title > span:first-child, html.fx.fx.fx.fx-move:is(.fx-ta-shine, .fx-ta-spot, .fx-ta-glint) .server-title > span:first-child::after { animation-delay: calc(var(--fx-tai, 8s) * -.19), 0s; }
+/* pop (fx.pop): the last letters typed light up in a copy of the text over the message box (app.js popTyped) */
+.fx-popm { position: absolute; z-index: 2; margin: 0; overflow: hidden; pointer-events: none; white-space: pre-wrap; overflow-wrap: break-word; color: transparent; border-style: solid; border-color: transparent; background: none; user-select: none; }
+.fx-popm .fx-popc { color: var(--fx-pop); text-shadow: 0 0 6px var(--fx-pop), 0 0 14px var(--fx-pop); animation: hfx-pop .9s ease-out forwards; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-pop { from { opacity: 1; } to { opacity: 0; } }
+html:not(.fx-move) .fx-popm, html:not(.fx-pop) .fx-popm { display: none; }
+/* a new message glows once (fx.popMsg): a layer behind the row fades out */
+html.fx-move.fx-popmsg .log > .msg.fx-new { isolation: isolate; }
+html.fx-move.fx-popmsg .log > .msg.fx-new::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, var(--fx-pop), transparent 75%); opacity: 0; animation: hfx-newmsg 1.8s ease-out var(--fx-new-d, 0s) 1; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-newmsg { from { opacity: .3; } to { opacity: 0; } }
 /* belt and braces: reduced motion stops every effect animation, whatever theme.js decided */
 html.reduce-motion.fx::after,
   html.reduce-motion.fx body::before,
   html.reduce-motion.fx :is(.rail, .input-box, .chan-head h1, .server-title > span, .log .intro h2),
   html.reduce-motion.fx .channel-list li::after,
   html.reduce-motion.fx .avatar::after,
+  html.reduce-motion.fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc, .chan-head h1, .server-title > span, .log .intro h2)::after,
+  html.reduce-motion.fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc),
+  html.reduce-motion.fx .msg::before,
   html.reduce-motion .us-mini::before,
   html.reduce-motion .us-mini *,
   html.reduce-motion .us-mini *::after { animation-name: none !important; }
@@ -2906,6 +2987,9 @@ html.reduce-motion.fx::after,
   html:not(.full-motion).fx :is(.rail, .input-box, .chan-head h1, .server-title > span, .log .intro h2),
   html:not(.full-motion).fx .channel-list li::after,
   html:not(.full-motion).fx .avatar::after,
+  html:not(.full-motion).fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc, .chan-head h1, .server-title > span, .log .intro h2)::after,
+  html:not(.full-motion).fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc),
+  html:not(.full-motion).fx .msg::before,
   html:not(.full-motion) .us-mini::before,
   html:not(.full-motion) .us-mini *,
   html:not(.full-motion) .us-mini *::after { animation-name: none !important; }
@@ -2913,7 +2997,8 @@ html.reduce-motion.fx::after,
 /* Windows high contrast: none of it */
 @media (forced-colors: active) {
   html.fx * { text-shadow: none !important; filter: none !important; -webkit-text-fill-color: currentColor !important; }
-  html.fx body::before, html.fx body::after, html.fx::after { display: none !important; }
+  html.fx body::before, html.fx body::after, html.fx::after, html.fx .fx-popm, html.fx .msg.fx-new::before { display: none !important; }
+  html.fx :is(.who, .me-name, .channel-list .name, .chan-head h1, .server-title > span, .log .intro h2)::after { display: none !important; }
 }
 
 /* the same effects in Settings > Appearance: the small Hive (.us-mini) and the theme cards (.us-tsw).
@@ -2963,4 +3048,101 @@ html.reduce-motion.fx::after,
 .us-grad-stop { display: inline-flex; align-items: center; }
 .us-grad-stop .us-grad-del { padding: 2px 5px; font-size: 12px; }
 .us-dlg button.us-grad-add { padding: 4px 10px; font-size: 13px; }
-@media (min-width: 861px) { .us-ted-side .us-ted-pv { position: sticky; top: 0; z-index: 2; } }
+/* the newer effects in the previews (still patterns; text and message text as on the page) */
+.us-mini, .us-tsw, .us-sky-tile { --fx-sky-pv: initial; --fx-sky2: initial; --fx-tl: initial; }
+.us-mini.fx-sky-x::after { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
+.us-mini.us-mini.fx-move.fx-ac-move.fx-txt :is(.us-mini-side b, .who) { animation: hfx-flow-x var(--fx-ac-dur) linear infinite; }
+.us-mini.us-mini.fx-mt .text { background-image: var(--fx-mt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.us-mini.us-mini.fx-mt.fx-glow-text .text { text-shadow: none; filter: drop-shadow(0 0 var(--fx-glow-rt) var(--fx-glow-t)); }
+.us-mini.us-mini.fx-mt .text :is(a, code, .spoiler, .emo) { -webkit-text-fill-color: currentColor; }
+.us-mini.us-mini.fx-move.fx-mt-move .text { animation: hfx-flow-x var(--fx-mt-dur) linear infinite; }
+.us-mini.fx-txt :is(.us-mini-head, .us-mini-side b, .who) { --fx-tl: var(--fx-txt); }
+.us-mini.fx-mt .text { --fx-tl: var(--fx-mt); }
+.us-mini.us-mini.us-mini:is(.fx-ta-shine, .fx-ta-spot) :is(.us-mini-head, .us-mini-side b, .who, .us-mini-side span) {
+  background-image: var(--fx-hl), var(--fx-tl, linear-gradient(currentColor, currentColor)); background-size: 300% 100%, 200% 100%; background-repeat: no-repeat, repeat;
+  background-position: var(--fx-sx) 0, var(--fx-fp) 0; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
+.us-mini.us-mini.us-mini.fx-move:is(.fx-ta-shine, .fx-ta-spot) :is(.us-mini-head, .us-mini-side b, .who, .us-mini-side span) { animation: var(--fx-ta); }
+.us-mini.us-mini.us-mini.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) :is(.us-mini-head, .us-mini-side b, .who) { animation: var(--fx-ta), hfx-fp var(--fx-ac-dur) linear infinite; }
+.us-mini.us-mini.fx-move:is(.fx-ta-shine, .fx-ta-glint) :is(.us-mini-head, .who)::after {
+  content: ""; display: inline-block; width: .6em; height: .6em; margin-left: .1em; vertical-align: .55em;
+  background: var(--fx-spark); -webkit-mask: var(--fx-star) center / contain no-repeat; mask: var(--fx-star) center / contain no-repeat;
+  opacity: 0; transform: scale(0); animation: hfx-spark var(--fx-tai) linear infinite;
+}
+.us-mini.us-mini.fx-move.fx-ta-glint :is(.us-mini-head, .who)::after { animation-name: hfx-glint; }
+.us-tsw.fx-sky-x { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
+.us-tsw.fx-sky-x.fx-bgg { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil), var(--fx-bg); }
+.us-tsw.fx-mt .l2 { background: var(--fx-mt); }
+/* the gradient editor: a bar with a handle per colour, the colours (grip, picker, position), tools, presets */
+.us-grad-bar { position: relative; height: 30px; margin: 0 9px 16px; }
+.us-grad-bar .us-grad-pv { height: 100%; border-radius: 6px; }
+.us-grad-hs { position: absolute; inset: 0; pointer-events: none; }
+.us-dlg button.us-grad-h { position: absolute; top: calc(100% - 4px); width: 18px; height: 18px; margin: 0 0 0 -9px; padding: 0; border-radius: 50%; pointer-events: auto; cursor: ew-resize; touch-action: none;
+  background: var(--c); border: 2px solid var(--text); box-shadow: 0 0 0 2px var(--bg); }
+.us-dlg button.us-grad-h::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 2px; height: 28px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--bg); pointer-events: none; }
+.us-dlg button.us-grad-h:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.us-grad-stop { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.us-grad-stop.sel { border-color: var(--muted); }
+.us-grad-stop.drop { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.us-dlg button.us-grad-grip { padding: 2px 3px; font-size: 14px; cursor: grab; color: var(--muted); }
+.us-grad-at { display: inline-flex; align-items: center; }
+.us-dlg input.us-grad-pos { width: 48px; margin: 0 0 0 2px; padding: 4px 4px; font-size: 12px; text-align: right; background: var(--panel); }
+.us-grad-pct { font-size: 12px; color: var(--muted); margin-left: 1px; }
+.us-grad-tools { display: flex; flex-wrap: wrap; gap: 6px; }
+.us-dlg button.us-grad-btn { padding: 4px 10px; font-size: 13px; }
+.us-grad-pre { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+.us-grad-pre-l { font-size: 13px; font-weight: 600; }
+.us-grad-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.us-dlg button.us-grad-chip { width: 36px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid var(--line); }
+.us-dlg button.us-grad-chip:hover { box-shadow: 0 0 0 2px var(--muted); }
+/* folding sections in Effects */
+.us-fx-sec { border-top: 1px solid var(--line); padding: 4px 0 2px; }
+.us-fx-sec > summary { cursor: pointer; padding: 6px 0; list-style-position: inside; }
+.us-fx-sec > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+.us-fx-sec[open] { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
+/* backdrop pattern tiles */
+.us-sky-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.us-sky-card { position: relative; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); min-width: 0; }
+.us-sky-card:hover { border-color: var(--muted); }
+.us-sky-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.us-sky-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.us-sky-card label { display: flex; flex-direction: column; cursor: pointer; min-width: 0; }
+.us-sky-tile { display: block; height: 60px; background: var(--bg); }
+.us-sky-tile.fx-bgl { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
+.us-sky-name { padding: 3px 6px; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the editor's layout: settings | divider | preview; the preview panel (resize, float); the save bar. While the
+   editor is open, Appearance may use more of a wide screen than the other settings pages. */
+.us-col:has(.us-ted:not([hidden])) { flex-basis: 1180px; }
+.us-ted-grid { grid-template-columns: minmax(0, var(--ted-l, 1fr)) 12px minmax(0, var(--ted-r, 1.25fr)); gap: 0 4px; }
+.us-ted-main { min-width: 0; }
+.us-ted-div { position: relative; cursor: col-resize; touch-action: none; border-radius: 6px; }
+.us-ted-div::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 1px; background: var(--line); }
+.us-ted-div:hover::before, .us-ted-div.on::before, .us-ted-div:focus-visible::before { background: var(--accent); }
+.us-ted-div:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.us-ted-pvw { position: relative; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 0 8px 14px; margin: 0 0 12px; }
+.us-ted-pv .us-mini { height: var(--ted-pv-h, 210px); }
+.us-ted-pvh { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
+.us-ted-pvt { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 2px 4px; border-radius: 4px; }
+.us-ted-pvt:focus-visible { outline: 2px solid var(--accent); }
+.us-ted-pvw.float .us-ted-pvt { cursor: move; touch-action: none; user-select: none; }
+.us-dlg button.us-ted-pvb { padding: 2px 9px; font-size: 13px; min-width: 28px; }
+.us-dlg button.us-ted-pvr { position: absolute; right: 3px; bottom: 3px; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 2px; cursor: nwse-resize; touch-action: none;
+  background: linear-gradient(135deg, transparent 45%, var(--muted) 45% 55%, transparent 55% 70%, var(--muted) 70% 80%, transparent 80%); }
+.us-dlg button.us-ted-pvr:focus-visible { outline: 2px solid var(--accent); }
+.us-ted-pvw.float { position: fixed; z-index: 60; margin: 0; box-shadow: var(--menu-shadow); }
+@media (min-width: 861px) { .us-ted-side .us-ted-pvw:not(.float) { position: sticky; top: 12px; z-index: 2; } }
+@media (max-width: 860px) {
+  .us-ted-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .us-ted-div, .us-ted-pvb[aria-pressed] { display: none; }
+}
+.us-ted-bar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  margin: 6px -16px -16px; padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; box-shadow: 0 -10px 18px -12px rgba(0,0,0,.45); }
+.us-ted-bar .us-btns { margin: 0; }
+.us-ted-dirty { font-size: 13px; color: var(--muted); }
+.us-ted-bar.dirty .us-ted-dirty { color: var(--text); font-weight: 600; }
+.us-ted-bar.dirty .us-ted-dirty::before { content: "●"; color: var(--warn); margin-right: 6px; }
+@media (max-width: 480px) {
+  .us-ted-bar { gap: 4px 8px; padding: 8px 12px; }
+  .us-ted-bar .us-btns { gap: 6px; }
+  .us-dlg .us-ted-bar .us-btns button { padding: 6px 10px; font-size: 13px; }
+}

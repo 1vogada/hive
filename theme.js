@@ -167,16 +167,32 @@ const PRESETS = {
     fx: { glow: { c: "#00e5ff", s: 65, names: true, chans: true, heads: true },
       ac: { stops: ["#00e5ff", "#fff200", "#00e5ff"], deg: 90, type: "linear", anim: "drift", speed: 6 },
       use: { accent: true, text: true, box: true }, pulse: true, shimmer: true, hover: true, speed: 6 } },
+  // with the newer patterns, positioned stops and text animations
+  fxdrive: { name: "Night Drive", desc: "A synthwave sunset over a glowing grid floor", b: { bg: "#0d0721", panel: "#1a0f38", text: "#fbeaff", accent: "#ff5fa2", on: "#1c0612" },
+    over: { rail: "#080414" },
+    fx: { glow: { c: "#ff5fa2", s: 50, names: true, chans: true, heads: true },
+      bg: { stops: ["#1a0b4a", "#5b1a8f", "#c2187a", "#ff5e62", "#ff9966", "#ffd36e", "#5b1a8f", "#1a0b4a"], pos: [0, 18, 36, 48, 56, 62, 82, 100], deg: 180, type: "linear", anim: "drift", speed: 3, vis: 38 },
+      ac: { stops: ["#ff5fa2", "#ff9966", "#ffd36e", "#4de2ff"], deg: 90, type: "linear", anim: "drift", speed: 4 },
+      use: { app: true, panels: true, rail: true, accent: true, text: true, box: true }, glass: 8, sky: "horizon", pat: { c: "#ff4fd8" },
+      shimmer: true, hover: true, speed: 4, ta: "shine", tai: 9 } },
+  fxmeadow: { name: "Bee Meadow", desc: "Light: a sunny meadow with bees flying by", b: { bg: "#fbfaef", panel: "#ffffff", text: "#24301b", accent: "#7a5200", on: "#ffffff" },
+    over: { rail: "#efeedd", side: "#f5f4e6", line: "#e3e1c9" },
+    fx: { glow: { c: "#ffc93c", s: 20, heads: true },
+      bg: { stops: ["#fff3b0", "#e4f9a8", "#c3f5cf", "#fde68a", "#fecdd3", "#fff3b0"], deg: 150, type: "linear", anim: "drift", speed: 2, vis: 60 },
+      ac: { stops: ["#a16207", "#4d7c0f", "#b45309", "#a16207"], pos: [0, 40, 75, 100], deg: 90, type: "linear", anim: "drift", speed: 3 },
+      use: { app: true, panels: true, accent: true, text: true, box: true }, glass: 10, sky: "bees", hover: true, speed: 3, ta: "glint", tai: 10 } },
 };
 const PRESET_ORDER = ["system", "light", "dark", "midnight", "paper", "contrast", "ocean", "forest", "grape", "blossom",
-  "fxneon", "fxspace", "fxhoney", "fxpastel", "fxvolt"];
+  "fxneon", "fxspace", "fxhoney", "fxpastel", "fxvolt", "fxdrive", "fxmeadow"];
 const presetTokens = (k) => { const p = PRESETS[k]; return p.t || (p.t = derive(p.b, p.over, p.scroll)); };
 
 // ---------- custom themes ----------
-// prefs.themes: [{id, name, c: {bg, panel, text, accent, on, box, boxLine, sb}, scroll, fx}]; the optional
-// colours are "" = picked automatically; scroll: normScroll's options; fx: normFx's effects or null
-// (always written, so a theme without the key was saved by an older Hive). An older Hive keeps only the
-// colours it knows and drops scroll and fx (app.js applySynced puts this device's back).
+// prefs.themes: [{id, name, c: {bg, panel, text, accent, on, box, boxLine, sb}, scroll, fx, fx2}]; the optional
+// colours are "" = picked automatically; scroll: normScroll's options; fx: the effects as a Hive from 17 Nov
+// knows them (fxOld) or null; fx2: the rest of them and the values kept while a switch is off (fxExt) or
+// null (both always written, so a theme without the key was saved by an older Hive). An older Hive keeps
+// only the colours it knows and drops scroll, fx and fx2 (app.js applySynced puts this device's back).
+// themeFx(theme) gives the whole effects.
 // Theme ids in hive-theme: a preset key, "system", or "c:" + a custom theme's id.
 const MAX_THEMES = 20;
 // 30 characters (whole ones: an emoji isn't cut in half), trimmed again after the cut so that
@@ -197,7 +213,10 @@ function normThemes(l) {
     const c = normColors(x.c);
     if (!c) continue;
     seen.add(x.id);
-    out.push({ id: x.id, name: cleanName(x.name) || "My theme", c, scroll: normScroll(x.scroll), fx: normFx(x.fx) });
+    // fx: what a Hive from 17 Nov keeps (fxOld), fx2: the rest and the kept values (fxExt). x.keep: kept
+    // values handed in by the editor (app.js saveCustomTheme)
+    const fx = joinFx(x.fx, x.fx2), keep = "keep" in x ? x.keep : x.fx2 && typeof x.fx2 === "object" ? x.fx2.keep : null;
+    out.push({ id: x.id, name: cleanName(x.name) || "My theme", c, scroll: normScroll(x.scroll), fx: fxOld(fx), fx2: fxExt(fx, keep) });
     if (out.length >= MAX_THEMES) break;
   }
   return out;
@@ -208,7 +227,7 @@ const sysDark = () => { try { return matchMedia("(prefers-color-scheme: dark)").
 // → {id, name, css, t (tokens), fx (effects or null)}; anything unknown is "system"
 function resolve(id, themes) {
   const c = customOf(id, themes);
-  if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: normFx(c.fx) };
+  if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: themeFx(c) };
   if (id !== "system" && own(PRESETS, id)) return { id, name: PRESETS[id].name, css: !!PRESETS[id].css, t: presetTokens(id), fx: presetFx(id) };
   return { id: "system", name: "Match my system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null };
 }
@@ -229,33 +248,80 @@ const scrollOf = (id, themes) => ({ ...resolve(id, themes).t.scroll });
 // A theme's optional effects: fx = {
 //   glow: {c: "#rrggbb" | "" (= the accent), s: strength 0-100, names, text, chans, heads: which text glows},
 //   bg: a gradient for the backdrop (or null), ac: a gradient for accents, gradient text and the message
-//     box border (or null). A gradient: {stops: 2-5 colours, deg: 0-358 (even), type: linear | radial |
-//     conic, anim: none | drift | rotate, speed: 1-10, vis: 5-100 (how much of a backdrop shows through)},
+//     box border (or null). A gradient: {stops: 2-10 colours, deg: 0-358 (even), type: linear | radial |
+//     conic, anim: none | drift | rotate, speed: 1-10, vis: 5-100 (how much of a backdrop shows through),
+//     pos: null (evenly spaced) or a position 0-100 per stop, never decreasing},
 //   use: {app: bg behind the app, panels: see-through panels, rail: bg on the server rail, accent: ac on
 //     buttons and highlights, text: ac as gradient text on names and headings, box: ac on the message box border},
-//   glass: 0-24 px blur behind see-through panels, sky: none | stars | comb | pollen (a pattern over the
-//     backdrop), shimmer (open channel), pulse (online dots), hover (glow on hover / focus), speed: 1-10 }.
+//   glass: 0-24 px blur behind see-through panels, sky: a backdrop pattern (SKIES), shimmer (open channel),
+//   pulse (online dots), hover (glow on hover / focus), speed: 1-10,
+//   pat: the pattern's options {c: "" (from the theme) | "#rrggbb", size, dens: 50-200 %, op: 10-200 % of
+//     its own opacity, mot: "" (the pattern's own: SKY[sky].move) | "still" | "move"},
+//   mt: a gradient for the message text itself (or null; glow.text is its glow),
+//   ta: a text animation on gradient text (TEXT_ANIMS), tai: its interval 4-20 s,
+//   pop: the last typed letters light up in the message box, popMsg: a new message glows once }.
+// Hive from 17 Nov knows only the first part (up to 5 stops, no pos, the first four skies, nothing from
+// pat on): fxOld is what it keeps, and the rest travels next to it (fxExt / joinFx, share code v2).
 // Readability: the backdrop gets a layer of the theme's background over it, at least as much as
-// dimFloor needs for 4.5:1 text; gradient text stops are pushed toward the text colour until they are
+// dimFloor needs for 4.5:1 text; a pattern's colours are made more transparent until text and muted
+// text keep 4.5:1 / 3:1 over them; gradient text stops are pushed toward the text colour until they are
 // 4.5:1 on every ground; accent gradient stops until the text on the accent is 4.5:1. Glow is only ever
 // added on top of text that is readable without it.
 // Motion (html.fx-move) only with Effects "full", motion allowed (Appearance → Animations, or the system
-// setting) and only transform / opacity / background-position animations on a few elements; never per
-// message. Every period is 1.5 s or longer and nothing flashes.
-const GRAD_TYPES = ["linear", "radial", "conic"], GRAD_ANIMS = ["none", "drift", "rotate"], SKIES = ["none", "stars", "comb", "pollen"];
+// setting) and only transform / opacity / background-position animations on a few elements; never on every
+// message of a long log. Every period is 1.5 s or longer and nothing flashes.
+const GRAD_TYPES = ["linear", "radial", "conic"], GRAD_ANIMS = ["none", "drift", "rotate"];
+// backdrop patterns: the first four are the 17 Nov ones (share code v1)
+const SKIES = ["none", "stars", "comb", "pollen", "grid", "horizon", "dots", "stripes", "waves", "bubbles", "fireflies", "rain", "snow",
+  "circuit", "topo", "confetti", "petals", "bees"];
+const SKIES1 = SKIES.slice(0, 4);
+// name, moves by default, has a density, what an older Hive shows instead (old), speed in px/s when moving
+const SKY = {
+  stars: { name: "Stars", move: true, dens: true }, comb: { name: "Honeycomb", move: false }, pollen: { name: "Pollen", move: true, dens: true },
+  grid: { name: "Grid", move: false, old: "comb", v: 8 }, horizon: { name: "Synthwave horizon", move: true, old: "comb", v: 22 },
+  dots: { name: "Dots", move: false, old: "stars", v: 8 }, stripes: { name: "Diagonal stripes", move: false, old: "comb", v: 8 },
+  waves: { name: "Waves", move: true, old: "comb", v: 12 }, bubbles: { name: "Bubbles", move: true, dens: true, old: "pollen", v: 14 },
+  fireflies: { name: "Fireflies", move: true, dens: true, old: "pollen", v: 7 }, rain: { name: "Rain", move: true, dens: true, old: "pollen", v: 45 },
+  snow: { name: "Snow", move: true, dens: true, old: "pollen", v: 16 }, circuit: { name: "Circuit", move: false, dens: true, old: "comb", v: 8 },
+  topo: { name: "Contour lines", move: false, old: "comb", v: 6 }, confetti: { name: "Confetti", move: true, dens: true, old: "pollen", v: 18 },
+  petals: { name: "Petals", move: true, dens: true, old: "pollen", v: 12 }, bees: { name: "Bees", move: true, dens: true, old: "pollen", v: 16 },
+};
+const TEXT_ANIMS = ["none", "shine", "spot", "glint"];
 const FX_PARTS = ["names", "text", "chans", "heads"], FX_USES = ["app", "panels", "rail", "accent", "text", "box"];
 const FX_MODES = ["full", "calm", "off"];
+const MAX_STOPS = 10;
 const fxInt = (v, lo, hi, d) => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
+const evenPos = (n) => Array.from({ length: n }, (_, i) => Math.round((i * 100) / (n - 1)));
+// positions: one per stop, 0-100, never decreasing (a lower one is raised to the one before, as CSS does);
+// null when they are the even spacing anyway
+function normPos(p, n) {
+  if (!Array.isArray(p) || p.length !== n) return null;
+  const out = [];
+  let last = 0;
+  for (const v of p) { const x = fxInt(v, 0, 100, NaN); if (Number.isNaN(x)) return null; last = Math.max(last, x); out.push(last); }
+  const ev = evenPos(n);
+  return out.every((x, i) => x === ev[i]) ? null : out;
+}
 function normGrad(g) {
   if (!g || typeof g !== "object" || !Array.isArray(g.stops)) return null;
-  const stops = g.stops.filter(isHex).slice(0, 5).map((s) => s.toLowerCase());
+  const stops = g.stops.filter(isHex).slice(0, MAX_STOPS).map((s) => s.toLowerCase());
   if (stops.length < 2) return null;
   return {
     stops, deg: (Math.round(fxInt(g.deg, 0, 359, 135) / 2) * 2) % 360,
     type: GRAD_TYPES.includes(g.type) ? g.type : "linear", anim: GRAD_ANIMS.includes(g.anim) ? g.anim : "none",
-    speed: fxInt(g.speed, 1, 10, 4), vis: fxInt(g.vis, 5, 100, 40),
+    speed: fxInt(g.speed, 1, 10, 4), vis: fxInt(g.vis, 5, 100, 40), pos: normPos(g.pos, stops.length),
   };
 }
+const PAT_DEFAULT = { c: "", size: 100, dens: 100, op: 100, mot: "" };
+function normPat(p, sky) {
+  p = p && typeof p === "object" ? p : {};
+  let mot = p.mot === "still" || p.mot === "move" ? p.mot : "";
+  if (own(SKY, sky) && mot === (SKY[sky].move ? "move" : "still")) mot = ""; // the pattern's own anyway
+  return { c: isHex(p.c) ? p.c.toLowerCase() : "", size: fxInt(p.size, 50, 200, 100), dens: fxInt(p.dens, 50, 200, 100), op: fxInt(p.op, 10, 200, 100), mot };
+}
+const patDefault = (p) => !p.c && p.size === 100 && p.dens === 100 && p.op === 100 && !p.mot;
+const fxOn = (f) => (f.glow.s > 0 && FX_PARTS.some((p) => f.glow[p])) || f.bg || f.ac || f.sky !== "none" || f.shimmer || f.pulse || f.hover ||
+  f.mt || (f.ta && f.ta !== "none") || f.pop || f.popMsg;
 function normFx(o) {
   if (!o || typeof o !== "object") return null;
   const gl = o.glow && typeof o.glow === "object" ? o.glow : {}, u = o.use && typeof o.use === "object" ? o.use : {};
@@ -263,20 +329,108 @@ function normFx(o) {
   for (const p of FX_PARTS) glow[p] = gl[p] === true;
   const use = {};
   for (const k of FX_USES) use[k] = u[k] === true;
-  const fx = { glow, bg: normGrad(o.bg), ac: normGrad(o.ac), use, glass: fxInt(o.glass, 0, 24, 0), sky: SKIES.includes(o.sky) ? o.sky : "none",
-    shimmer: o.shimmer === true, pulse: o.pulse === true, hover: o.hover === true, speed: fxInt(o.speed, 1, 10, 5) };
-  const glowOn = glow.s > 0 && FX_PARTS.some((p) => glow[p]);
-  return glowOn || fx.bg || fx.ac || fx.sky !== "none" || fx.shimmer || fx.pulse || fx.hover ? fx : null;
+  const sky = SKIES.includes(o.sky) ? o.sky : "none";
+  const fx = { glow, bg: normGrad(o.bg), ac: normGrad(o.ac), use, glass: fxInt(o.glass, 0, 24, 0), sky,
+    shimmer: o.shimmer === true, pulse: o.pulse === true, hover: o.hover === true, speed: fxInt(o.speed, 1, 10, 5),
+    pat: normPat(o.pat, sky), mt: normGrad(o.mt), ta: TEXT_ANIMS.includes(o.ta) ? o.ta : "none", tai: fxInt(o.tai, 4, 20, 8),
+    pop: o.pop === true, popMsg: o.popMsg === true };
+  return fxOn(fx) ? fx : null;
 }
+const clone = (x) => JSON.parse(JSON.stringify(x));
+// what a Hive from 17 Nov keeps of fx (its normFx gives exactly this back): up to 5 stops (picked
+// evenly from more), no positions, the nearest of its patterns
+const down5 = (s) => (s.length <= 5 ? s.slice() : [0, 1, 2, 3, 4].map((i) => s[Math.round((i * (s.length - 1)) / 4)]));
+const oldGrad = (g) => g && { stops: down5(g.stops), deg: g.deg, type: g.type, anim: g.anim, speed: g.speed, vis: g.vis };
+const oldSky = (s) => (SKIES1.includes(s) ? s : SKY[s].old);
+function fxOld(fx) {
+  if (!fx) return null;
+  const o = { glow: { ...fx.glow }, bg: oldGrad(fx.bg), ac: oldGrad(fx.ac), use: { ...fx.use }, glass: fx.glass, sky: oldSky(fx.sky),
+    shimmer: fx.shimmer, pulse: fx.pulse, hover: fx.hover, speed: fx.speed };
+  return fxOn(o) ? o : null;
+}
+// can a Hive from 17 Nov show all of it (share code v1)?
+const isV1 = (fx) => [fx.bg, fx.ac].every((g) => !g || (g.stops.length <= 5 && !g.pos)) && SKIES1.includes(fx.sky) &&
+  (fx.sky === "none" || patDefault(fx.pat)) && !fx.mt && fx.ta === "none" && !fx.pop && !fx.popMsg;
+// Values kept while a switch is off, so turning it on again brings them back: keep = {fx (everything,
+// while effects are off), bg, ac, mt (a gradient that is off), glowC (the glow colour while "same as the
+// accent"), patC (the pattern colour while "from the theme"), sky (the pattern while None)}. Only what is
+// off right now is kept.
+function normKeep(k, fx) {
+  if (!k || typeof k !== "object") return null;
+  const o = {};
+  if (!fx) { fx = normFx(k.fx); if (!fx) return null; o.fx = fx; }
+  for (const g of ["bg", "ac", "mt"]) if (!fx[g]) { const n = normGrad(k[g]); if (n) o[g] = n; }
+  if (!fx.glow.c && isHex(k.glowC)) o.glowC = k.glowC.toLowerCase();
+  if (!(fx.pat && fx.pat.c) && isHex(k.patC)) o.patC = k.patC.toLowerCase();
+  if (fx.sky === "none" && own(SKY, k.sky)) o.sky = k.sky;
+  return Object.keys(o).length ? o : null;
+}
+// prefs.themes[i].fx2: what fxOld leaves out (more stops, positions, newer patterns and their options,
+// message text, text animation, pop) and the kept values; null when there's none of it. Always written,
+// so a theme without the key was saved by an older Hive (app.js applySynced keeps this device's).
+function fxExt(fx, keep) {
+  const o = {};
+  if (fx) {
+    for (const k of ["bg", "ac"]) if (fx[k] && (fx[k].stops.length > 5 || fx[k].pos)) o[k] = { stops: fx[k].stops.slice(), pos: fx[k].pos && fx[k].pos.slice() };
+    if (!SKIES1.includes(fx.sky)) o.sky = fx.sky;
+    if (!patDefault(fx.pat)) o.pat = { ...fx.pat };
+    if (fx.mt) o.mt = clone(fx.mt);
+    if (fx.ta !== "none") o.ta = fx.ta;
+    if (fx.tai !== 8) o.tai = fx.tai;
+    if (fx.pop) o.pop = true;
+    if (fx.popMsg) o.popMsg = true;
+    if (!fxOld(fx)) o.solo = clone(fx); // only newer effects: fx itself is null for older Hives
+  }
+  const k = normKeep(keep, fx);
+  if (k) o.keep = k;
+  return Object.keys(o).length ? o : null;
+}
+// fx (17 Nov format, or the whole thing) and fx2 → the effects. When an older Hive changed something
+// fx2 extends (other colours, another pattern), its change wins and that part of fx2 is dropped.
+function joinFx(f, x) {
+  const fx = normFx(f);
+  if (!x || typeof x !== "object") return fx;
+  if (!fx) return f == null && x.solo ? normFx(x.solo) : null;
+  for (const k of ["bg", "ac"]) {
+    const g = fx[k], e = x[k];
+    if (g && !g.pos && g.stops.length <= 5 && e && typeof e === "object") {
+      const full = normGrad({ ...g, stops: e.stops, pos: e.pos });
+      if (full && JSON.stringify(down5(full.stops)) === JSON.stringify(g.stops)) fx[k] = full;
+    }
+  }
+  if (own(SKY, x.sky) && SKY[x.sky].old && SKY[x.sky].old === fx.sky) fx.sky = x.sky;
+  const f2 = f && typeof f === "object" ? f : {};
+  for (const k of ["pat", "mt", "ta", "tai", "pop", "popMsg"]) if (!(k in f2) && k in x) fx[k] = x[k];
+  return normFx(fx);
+}
+// a custom theme's effects and kept values
+const themeFx = (th) => (th ? joinFx(th.fx, th.fx2) : null);
+const themeKeep = (th) => (th && th.fx2 && th.fx2.keep ? clone(th.fx2.keep) : null);
+
 // a gradient as CSS (the stops are #rrggbb from normGrad)
 function fxGradCss(g, stops) {
-  const s = (stops || g.stops).join(", ");
+  const c = stops || g.stops, p = g.pos;
+  if (!p) {
+    const s = c.join(", ");
+    if (g.type === "radial") return `radial-gradient(circle at 50% 50%, ${s})`;
+    if (g.type === "conic") return `conic-gradient(from ${g.deg}deg at 50% 50%, ${s}, ${c[0]})`;
+    return `linear-gradient(${g.deg}deg, ${s})`;
+  }
+  const s = c.map((x, i) => `${x} ${p[i]}%`).join(", ");
   if (g.type === "radial") return `radial-gradient(circle at 50% 50%, ${s})`;
-  if (g.type === "conic") return `conic-gradient(from ${g.deg}deg at 50% 50%, ${s}, ${(stops || g.stops)[0]})`;
+  // around a circle: the positions fill n-1 of n parts, the last part blends back to the first colour
+  if (g.type === "conic") { const n = c.length; return `conic-gradient(from ${g.deg}deg at 50% 50%, ${c.map((x, i) => `${x} ${+(p[i] * (n - 1) / n).toFixed(2)}%`).join(", ")}, ${c[0]} 100%)`; }
   return `linear-gradient(${g.deg}deg, ${s})`;
 }
-// the stops twice over, for a background twice as wide that flows by one width and loops without a seam
-const fxFlow = (deg, s) => `linear-gradient(${deg}deg, ${[...s, ...s, s[0]].join(", ")})`;
+// the stops twice over, for a background twice as wide that flows by one width and loops without a seam.
+// With positions: they fill n-1 of n parts of each half, the rest blends back to the first colour.
+function fxFlow(deg, s, pos) {
+  if (!pos) return `linear-gradient(${deg}deg, ${[...s, ...s, s[0]].join(", ")})`;
+  const n = s.length, q = pos.map((p) => (p / 100) * (n - 1) / n), last = q[n - 1];
+  const c0 = mix(s[n - 1], s[0], (1 - last) / (q[0] + 1 - last)); // the colour where one half meets the next
+  const at = (x) => +(x * 50).toFixed(2) + "%";
+  return `linear-gradient(${deg}deg, ${c0} 0%, ${s.map((x, i) => `${x} ${at(q[i])}`).join(", ")}, ${s.map((x, i) => `${x} ${at(1 + q[i])}`).join(", ")}, ${c0} 100%)`;
+}
 // a speed (1-10) as a factor for the durations: 5 = 1, 1 = 2.5x slower, 10 = about 3x faster
 const fxK = (speed) => 2 ** ((5 - speed) / 3);
 // small seeded random numbers, so a sky is the same on every load
@@ -296,14 +450,163 @@ function fxComb(col, a) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><path d="${d}" fill="none" stroke="${col}" stroke-opacity="${a}" stroke-width="1.2"/></svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0 / ${w}px ${h}px`;
 }
+
+// ---- the newer patterns, and the old ones with options of their own ----
+// Every one is a tile (w × h px) of CSS gradients or an SVG built here from numbers and #rrggbb colours.
+const f1 = (n) => +n.toFixed(1);
+const svgTile = (w, h, body) => `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${body}</svg>`)}") 0 0 / ${w}px ${h}px`;
+// dots as radial gradients at % of a tile of side T, every layer tiled
+function fxSpecks(n, seed, col, alpha, big, T, soft) {
+  const r = fxRand(seed), out = [];
+  for (let i = 0; i < n; i++) {
+    const x = (4 + r() * 92).toFixed(1), y = (4 + r() * 92).toFixed(1), rad = f1((0.6 + r() * 1.1) * big), a = (alpha * (0.45 + r() * 0.55)).toFixed(2);
+    out.push(soft ? `radial-gradient(circle at ${x}% ${y}%, ${rgba(col, a)} 0, ${rgba(col, (a * 0.5).toFixed(2))} ${f1(rad * 1.3)}px, transparent ${f1(rad * 4.5)}px) 0 0 / ${T}px ${T}px`
+      : `radial-gradient(circle at ${x}% ${y}%, ${rgba(col, a)} 0, ${rgba(col, a)} ${rad}px, transparent ${f1(rad + 0.9)}px) 0 0 / ${T}px ${T}px`);
+  }
+  return out.join(", ");
+}
+// a closed wobbly ring around (cx, cy), smoothed through the midpoints
+function fxRing(cx, cy, R, ph) {
+  const N = 24, pts = [];
+  for (let i = 0; i < N; i++) {
+    const t = (i / N) * 2 * Math.PI, rr = R * (1 + 0.09 * Math.sin(3 * t + ph[0]) + 0.05 * Math.sin(5 * t + ph[1]));
+    pts.push([cx + rr * Math.cos(t), cy + rr * Math.sin(t)]);
+  }
+  const mid = (a, b) => `${f1((a[0] + b[0]) / 2)} ${f1((a[1] + b[1]) / 2)}`;
+  let d = "M" + mid(pts[N - 1], pts[0]);
+  for (let i = 0; i < N; i++) d += `Q${f1(pts[i][0])} ${f1(pts[i][1])} ${mid(pts[i], pts[(i + 1) % N])}`;
+  return d + "Z";
+}
+// the flat picture of the synthwave floor, for previews (the page tilts a grid in 3D instead)
+function fxHorizonFlat(col, a) {
+  let d = "";
+  for (let i = -14; i <= 14; i++) d += `M200 52L${200 + i * 34} 200`;
+  for (let j = 1; j <= 9; j++) { const y = f1(52 + 148 * (j / 9) ** 2); d += `M0 ${y}H400`; }
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200" viewBox="0 0 400 200" preserveAspectRatio="none"><path d="${d}M0 52H400" fill="none" stroke="${col}" stroke-opacity="${a}" stroke-width="1.4"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 50% 100% / 100% 100% no-repeat`;
+}
+// the largest opacity (up to a) of colours cols at which text keeps 4.5:1 over every ground (the backdrop as the
+// veil leaves it) and muted text 3:1 over the theme's background. (The veil already took the muted text's
+// margin over the brightest part of a gradient; thin lines and specks over it would otherwise vanish.)
+function patAlpha(cols, a, grounds, t) {
+  const ok = (x) => cols.every((c) => grounds.every((g) => contrast(t.text, mix(g, c, x)) >= 4.5) && contrast(t.muted, mix(t.bg, c, x)) >= 3);
+  if (ok(Math.min(1, a))) return Math.min(1, a);
+  let lo = 0, hi = Math.min(1, a);
+  for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (ok(m)) lo = m; else hi = m; }
+  return Math.max(0.02, Math.floor(lo * 100) / 100);
+}
+// pattern sky with options p in tokens t over grounds → {img, w, h, dir: [dx, dy], tw (twinkles), hz, pv, cols, a}
+function fxPattern(sky, p, t, grounds) {
+  const k = p.size / 100, d = p.dens / 100, dk = t.dark;
+  const ink2 = dk ? t.text : mix(t.text, t.accent, 0.4);
+  const DEF = {
+    stars: [ink2, 0.75, 0.35], comb: [t.accent, 0.16, 0.22], pollen: [mix(t.accent, "#ffffff", 0.25), 0.55, 0.5], grid: [t.accent, 0.13, 0.16],
+    horizon: [t.accent, 0.45, 0.4], dots: [mix(t.accent, t.text, 0.35), 0.2, 0.2], stripes: [t.accent, 0.07, 0.08], waves: [mix(t.accent, t.text, 0.35), 0.18, 0.2],
+    bubbles: [ink2, 0.32, 0.35], fireflies: [mix(t.accent, "#fff2a8", 0.55), 0.85, 0.7], rain: [ink2, 0.3, 0.3], snow: [ink2, 0.7, 0.45],
+    circuit: [t.accent, 0.24, 0.26], topo: [mix(t.accent, t.text, 0.35), 0.16, 0.2], confetti: [t.accent, 0.6, 0.7],
+    petals: [mix(t.accent, "#ff8fc8", 0.55), 0.5, 0.55], bees: [mix(t.accent, "#f5b800", 0.65), 0.75, 0.8],
+  }[sky];
+  const col = p.c || DEF[0];
+  let cols = [col];
+  if (sky === "confetti") cols = p.c ? [col, mix(col, "#ffffff", 0.35), mix(col, "#000000", 0.3)] : [col, mix(col, "#ff4fa3", 0.6), mix(col, "#3ec8ff", 0.6), mix(col, "#ffd23f", 0.6), mix(col, "#5be37d", 0.6)];
+  if (sky === "petals") cols = [col, mix(col, "#ffd23f", 0.6)];
+  if (sky === "bees") cols = [col, mix(col, "#000000", 0.72), mix(col, "#ffffff", 0.65)];
+  const a = patAlpha(cols, (dk ? DEF[1] : DEF[2]) * (p.op / 100), grounds, t), A = a.toFixed(2);
+  const c = rgba(col, A), r = fxRand(7 + SKIES.indexOf(sky) * 13), R = (lo, hi) => lo + r() * (hi - lo);
+  const out = { w: 0, h: 0, dir: [0, 0], tw: false, hz: false, pv: "", cols, a };
+  const tile = (w, h) => { out.w = w; out.h = h; };
+  const lines = (w, px) => `linear-gradient(${c} ${px}px, transparent ${px}px) 0 0 / ${w}px ${w}px, linear-gradient(90deg, ${c} ${px}px, transparent ${px}px) 0 0 / ${w}px ${w}px`;
+  let T, body = "";
+  switch (sky) {
+    case "stars": T = Math.round(420 * k); tile(T, T); out.tw = true;
+      out.img = fxSpecks(Math.max(4, Math.round(16 * d)), 7, col, a, k, T) + ", " + fxSpecks(Math.max(3, Math.round(10 * d)), 31, col, Math.min(1, a * 1.2), k, Math.round(530 * k)); break;
+    case "pollen": T = Math.round(260 * k); tile(T, T); out.dir = [0, -1];
+      out.img = fxSpecks(Math.max(3, Math.round(9 * d)), 53, col, a, 1.7 * k, T); break;
+    case "comb": { const w = f1(34.64 * k), h = f1(60 * k), s = 20 * k, m = f1(w / 2);
+      tile(w, h); out.dir = [1, 1];
+      out.img = svgTile(w, h, `<path d="M${m} 0V${f1(s / 2)}L${w} ${f1(s)}V${f1(2 * s)}L${m} ${f1(2.5 * s)}V${h}M${m} ${f1(2.5 * s)}L0 ${f1(2 * s)}V${f1(s)}L${m} ${f1(s / 2)}" fill="none" stroke="${col}" stroke-opacity="${A}" stroke-width="1.2"/>`); break; }
+    case "grid": T = Math.round(40 * k); tile(T, T); out.dir = [1, 1]; out.img = lines(T, 1); break;
+    case "horizon": T = Math.round(80 * k); tile(T, T); out.dir = [0, 1]; out.hz = true; out.pv = fxHorizonFlat(col, A);
+      // the floor is tilted: lines across get thicker, or they would thin away to nothing
+      out.img = `linear-gradient(${c} 5px, transparent 5px) 0 0 / ${T}px ${T}px, linear-gradient(90deg, ${c} 2px, transparent 2px) 0 0 / ${T}px ${T}px`; break;
+    case "dots": { T = Math.round(24 * k); tile(T, T); out.dir = [1, 1]; const rd = f1(1.7 * k);
+      const dot = `radial-gradient(circle, ${c} 0 ${rd}px, transparent ${f1(rd + 0.8)}px)`;
+      out.img = `${dot} 0 0 / ${T}px ${T}px, ${dot} ${T / 2}px ${T / 2}px / ${T}px ${T}px`; break; }
+    case "stripes": T = Math.round(30 * k); tile(T, T); out.dir = [1, 0];
+      out.img = `linear-gradient(45deg, ${c} 0 6%, transparent 6% 50%, ${c} 50% 56%, transparent 56%) 0 0 / ${T}px ${T}px`; break;
+    case "waves": { const w = Math.round(90 * k), h = Math.round(28 * k), am = f1(h * 0.32); tile(w, h); out.dir = [1, 0];
+      out.img = svgTile(w, h, `<path d="M0 ${h / 2}Q${f1(w / 4)} ${f1(h / 2 - am)} ${w / 2} ${h / 2}T${w} ${h / 2}" fill="none" stroke="${col}" stroke-opacity="${A}" stroke-width="1.3"/>`); break; }
+    case "bubbles": T = Math.round(200 * k); tile(T, T); out.dir = [0, -1];
+      for (let i = 0, n = Math.max(2, Math.round(7 * d)); i < n; i++) {
+        const rad = R(4, 15) * k, x = f1(R(rad + 1, T - rad - 1)), y = f1(R(rad + 1, T - rad - 1)), q = f1(rad);
+        body += `<circle cx="${x}" cy="${y}" r="${q}"/><path d="M${f1(x - rad * 0.55)} ${f1(y - rad * 0.2)}A${f1(rad * 0.6)} ${f1(rad * 0.6)} 0 0 1 ${f1(x - rad * 0.15)} ${f1(y - rad * 0.6)}"/>`;
+      }
+      out.img = svgTile(T, T, `<g fill="none" stroke="${col}" stroke-opacity="${A}" stroke-width="1.2">${body}</g>`); break;
+    case "fireflies": T = Math.round(280 * k); tile(T, T); out.dir = [1, -1]; out.tw = true;
+      out.img = fxSpecks(Math.max(2, Math.round(9 * d)), 71, col, a, 1.6 * k, T, true); break;
+    case "rain": T = Math.round(150 * k); tile(T, T); out.dir = [0, 1];
+      for (let i = 0, n = Math.max(3, Math.round(16 * d)); i < n; i++) { const L = R(10, 18) * k; body += `M${f1(R(3, T - 1))} ${f1(R(0, T - L))}l${f1(-2.5 * k)} ${f1(L)}`; }
+      out.img = svgTile(T, T, `<path d="${body}" stroke="${col}" stroke-opacity="${A}" stroke-width="1.1" stroke-linecap="round"/>`); break;
+    case "snow": T = Math.round(220 * k); tile(T, T); out.dir = [0, 1];
+      for (let i = 0, n = Math.max(3, Math.round(16 * d)); i < n; i++) { const q = R(0.9, 2.7) * k; body += `<circle cx="${f1(R(q, T - q))}" cy="${f1(R(q, T - q))}" r="${f1(q)}" fill-opacity="${(a * R(0.5, 1)).toFixed(2)}"/>`; }
+      out.img = svgTile(T, T, `<g fill="${col}">${body}</g>`); break;
+    case "circuit": { T = Math.round(160 * k); tile(T, T); out.dir = [1, 1]; const g = 10 * k, cl = (v) => f1(Math.min(T - g / 2, Math.max(g / 2, v)));
+      let dots = "";
+      for (let i = 0, n = Math.max(2, Math.round(6 * d)); i < n; i++) {
+        let x = g * (1 + Math.floor(R(0, T / g - 2))), y = g * (1 + Math.floor(R(0, T / g - 2)));
+        const sx = r() < 0.5 ? -1 : 1, sy = r() < 0.5 ? -1 : 1;
+        dots += `<circle cx="${cl(x)}" cy="${cl(y)}" r="${f1(2 * k)}" fill="${col}"/>`;
+        let p = `M${cl(x)} ${cl(y)}`;
+        x += sx * g * (1 + Math.floor(R(0, 4))); p += `L${cl(x)} ${cl(y)}`;
+        const dd = g * (1 + Math.floor(R(0, 2))); x += sx * dd; y += sy * dd; p += `L${cl(x)} ${cl(y)}`;
+        x += sx * g * (1 + Math.floor(R(0, 3))); p += `L${cl(x)} ${cl(y)}`;
+        body += p;
+        dots += `<circle cx="${cl(x)}" cy="${cl(y)}" r="${f1(2.2 * k)}" fill="none"/>`;
+      }
+      out.img = svgTile(T, T, `<g stroke="${col}" stroke-opacity="${A}" fill-opacity="${A}" stroke-width="1.2"><path d="${body}" fill="none"/>${dots}</g>`); break; }
+    case "topo": { T = Math.round(240 * k); tile(T, T); out.dir = [1, 1]; const st = 13 * k;
+      for (let R0 = 10 * k; R0 < T * 0.42; R0 += st) body += fxRing(T / 2, T / 2, R0, [R(0, 6), R(0, 6)]);
+      const rings = [];
+      for (let R0 = 8 * k; R0 < T * 0.22; R0 += st) rings.push([R0, R(0, 6), R(0, 6)]);
+      for (const [cx, cy] of [[0, 0], [T, 0], [0, T], [T, T]]) for (const [R0, p1, p2] of rings) body += fxRing(cx, cy, R0, [p1, p2]);
+      out.img = svgTile(T, T, `<path d="${body}" fill="none" stroke="${col}" stroke-opacity="${A}" stroke-width="1"/>`); break; }
+    case "confetti": T = Math.round(220 * k); tile(T, T); out.dir = [0, 1];
+      for (let i = 0, n = Math.max(3, Math.round(16 * d)); i < n; i++) {
+        body += `<rect x="${f1(-1.5 * k)}" y="${f1(-3.5 * k)}" width="${f1(3 * k)}" height="${f1(7 * k)}" rx="0.6" fill="${cols[i % cols.length]}" transform="translate(${f1(R(6, T - 6))} ${f1(R(6, T - 6))}) rotate(${Math.round(R(0, 180))})"/>`;
+      }
+      out.img = svgTile(T, T, `<g fill-opacity="${A}">${body}</g>`); break;
+    case "petals": { T = Math.round(240 * k); tile(T, T); out.dir = [1, 1]; const pe = (rot) => `<ellipse cx="0" cy="${f1(-4 * k)}" rx="${f1(2.6 * k)}" ry="${f1(4.2 * k)}" transform="rotate(${rot})"/>`;
+      for (let i = 0, n = Math.max(2, Math.round(5 * d)); i < n; i++) {
+        const x = f1(R(12 * k, T - 12 * k)), y = f1(R(12 * k, T - 12 * k)), ph = Math.round(R(0, 72));
+        body += `<g transform="translate(${x} ${y})">${[0, 1, 2, 3, 4].map((j) => pe(ph + j * 72)).join("")}<circle r="${f1(1.8 * k)}" fill="${cols[1]}"/></g>`;
+        body += `<g transform="translate(${f1(R(8, T - 8))} ${f1(R(8, T - 8))})">${pe(Math.round(R(0, 360)))}</g>`;
+      }
+      out.img = svgTile(T, T, `<g fill="${col}" fill-opacity="${A}">${body}</g>`); break; }
+    case "bees": { T = Math.round(300 * k); tile(T, T); out.dir = [1, 0]; const [, dark, wing] = cols;
+      for (let i = 0, n = Math.max(1, Math.round(4 * d)); i < n; i++) {
+        const x = f1(R(64 * k, T - 22 * k)), y = f1(R(22 * k, T - 22 * k)), tilt = Math.round(R(-12, 12));
+        body += `<g transform="translate(${x} ${y}) rotate(${tilt}) scale(${f1(1.7 * k)})">` +
+          `<path d="M-9 1q-7-6-14 0t-14 0" fill="none" stroke="${col}" stroke-opacity="${(a * 0.5).toFixed(2)}" stroke-dasharray="2 3"/>` +
+          `<ellipse cx="-1" cy="-5" rx="3.2" ry="4.6" fill="${wing}" fill-opacity="${(a * 0.7).toFixed(2)}" transform="rotate(-20 -1 -5)"/>` +
+          `<ellipse cx="2.5" cy="-4.5" rx="2.6" ry="4" fill="${wing}" fill-opacity="${(a * 0.7).toFixed(2)}" transform="rotate(15 2.5 -4.5)"/>` +
+          `<ellipse rx="6.5" ry="4.2" fill="${col}" fill-opacity="${A}"/>` +
+          `<path d="M-2.2-3.9v7.8M1.6-3.9v7.8" stroke="${dark}" stroke-opacity="${A}" stroke-width="1.5"/>` +
+          `<circle cx="7" cy="-.5" r="2.3" fill="${dark}" fill-opacity="${A}"/></g>`;
+      }
+      out.img = svgTile(T, T, body); break; }
+  }
+  return out;
+}
 // the classes and custom properties of effects fx in tokens t. back: false leaves out the backdrop
 // (a background picture of your own is showing instead)
 const FX_CLASSES = ["fx", "fx-move", "fx-glow-names", "fx-glow-text", "fx-glow-chans", "fx-glow-heads", "fx-hover", "fx-bgl", "fx-bgg",
   "fx-bg-drift", "fx-bg-rotate", "fx-sky-stars", "fx-sky-comb", "fx-sky-pollen", "fx-see", "fx-glass", "fx-rail", "fx-rail-move",
-  "fx-ac", "fx-txt", "fx-box", "fx-ac-move", "fx-shimmer", "fx-pulse"];
+  "fx-ac", "fx-txt", "fx-box", "fx-ac-move", "fx-shimmer", "fx-pulse",
+  "fx-sky-x", "fx-sky-dr", "fx-sky-tw", "fx-sky-hz", "fx-mt", "fx-mt-move", "fx-ta-shine", "fx-ta-spot", "fx-ta-glint", "fx-pop", "fx-popmsg"];
 const FX_PROPS = ["--fx-k", "--fx-glow", "--fx-glow-r", "--fx-glow-t", "--fx-glow-rt", "--fx-halo", "--fx-bg", "--fx-bg-dur", "--fx-veil",
   "--fx-sky2", "--fx-see-rail", "--fx-see-side", "--fx-see-bg", "--fx-glass", "--fx-rail", "--fx-rail-dur", "--fx-ac", "--fx-txt",
-  "--fx-boxg", "--fx-ac-dur", "--fx-shine"];
+  "--fx-boxg", "--fx-ac-dur", "--fx-shine",
+  "--fx-sky-w", "--fx-sky-h", "--fx-sky-tx", "--fx-sky-ty", "--fx-sky-dur", "--fx-sky-pv", "--fx-mt", "--fx-mt-dur", "--fx-tai", "--fx-sheen", "--fx-spark", "--fx-pop"];
 function fxStyle(fx, t, back = true) {
   const cls = ["fx"], v = {}, k = fxK(fx.speed);
   v["--fx-k"] = k.toFixed(3);
@@ -334,7 +637,25 @@ function fxStyle(fx, t, back = true) {
     }
     const veil = `linear-gradient(${rgba(t.bg, shade.toFixed(2))}, ${rgba(t.bg, shade.toFixed(2))})`;
     const ink2 = t.dark ? t.text : mix(t.text, t.accent, 0.4);
-    if (fx.sky === "stars") {
+    if (fx.sky !== "none" && !(SKIES1.includes(fx.sky) && patDefault(fx.pat))) {
+      // a newer pattern, or an old one with options: one layer over the veil (html::after), moving by transform
+      const P = fxPattern(fx.sky, fx.pat, t, samples);
+      v["--fx-veil"] = veil;
+      v["--fx-sky2"] = P.img;
+      v["--fx-sky-w"] = P.w + "px"; v["--fx-sky-h"] = P.h + "px";
+      if (P.pv) v["--fx-sky-pv"] = P.pv;
+      cls.push("fx-sky-x");
+      if (P.hz) cls.push("fx-sky-hz");
+      if (fx.pat.mot ? fx.pat.mot === "move" : SKY[fx.sky].move) {
+        if (P.dir[0] || P.dir[1]) {
+          cls.push("fx-sky-dr");
+          v["--fx-sky-tx"] = P.dir[0] * P.w + "px"; v["--fx-sky-ty"] = P.dir[1] * P.h + "px";
+          v["--fx-sky-dur"] = Math.max(1.5, (Math.max(P.w, P.h) / (SKY[fx.sky].v || 8)) * k).toFixed(2) + "s";
+        }
+        if (P.tw) cls.push("fx-sky-tw");
+      }
+      samples = [...samples, ...samples.flatMap((x) => P.cols.map((c) => mix(x, c, P.a)))];
+    } else if (fx.sky === "stars") {
       v["--fx-veil"] = `${fxStars(16, 7, ink2, t.dark ? 0.75 : 0.35)} 0 0 / 420px 420px, ${veil}`;
       v["--fx-sky2"] = `${fxStars(10, 31, ink2, t.dark ? 0.9 : 0.45)} 0 0 / 530px 530px`;
     } else if (fx.sky === "comb") v["--fx-veil"] = `${fxComb(t.accent, t.dark ? 0.16 : 0.22)}, ${veil}`;
@@ -342,7 +663,7 @@ function fxStyle(fx, t, back = true) {
       v["--fx-veil"] = veil;
       v["--fx-sky2"] = `${fxStars(9, 53, mix(t.accent, "#ffffff", 0.25), t.dark ? 0.55 : 0.5, 1.7)} 0 0 / 260px 260px`;
     } else v["--fx-veil"] = veil;
-    if (fx.sky !== "none") cls.push("fx-sky-" + fx.sky);
+    if (SKIES1.includes(fx.sky) && fx.sky !== "none" && patDefault(fx.pat)) cls.push("fx-sky-" + fx.sky);
     if (fx.use.panels) {
       cls.push("fx-see");
       v["--fx-see-rail"] = rgba(t.rail, 0.66); v["--fx-see-side"] = rgba(t.side, 0.72); v["--fx-see-bg"] = rgba(t.bg, 0.82);
@@ -353,10 +674,11 @@ function fxStyle(fx, t, back = true) {
     cls.push("fx-rail");
     const rt = { bg: t.rail, text: t.text, muted: t.muted }, s = fx.bg.stops;
     const a = Math.max(1 - fx.bg.vis / 100, dimFloor([...s], rt) / 100, 0.35).toFixed(2);
-    v["--fx-rail"] = `linear-gradient(${rgba(t.rail, a)}, ${rgba(t.rail, a)}), ${fxFlow(180, s)}`;
+    v["--fx-rail"] = `linear-gradient(${rgba(t.rail, a)}, ${rgba(t.rail, a)}), ${fxFlow(180, s, fx.bg.pos)}`;
     v["--fx-rail-dur"] = 30 * fxK(fx.bg.speed) + "s";
     if (fx.bg.anim !== "none") cls.push("fx-rail-move");
   }
+  const readable = (stops) => stops.map((s) => ensure(s, [t.bg, t.panel, t.side, ...samples], 4.5, t.text));
   if (fx.ac) {
     const ac = fx.ac;
     if (fx.use.accent) {
@@ -366,12 +688,30 @@ function fxStyle(fx, t, back = true) {
     }
     if (fx.use.text) {
       cls.push("fx-txt");
-      v["--fx-txt"] = fxFlow(90, ac.stops.map((s) => ensure(s, [t.bg, t.panel, t.side, ...samples], 4.5, t.text)));
+      v["--fx-txt"] = fxFlow(90, readable(ac.stops), ac.pos);
     }
-    if (fx.use.box) { cls.push("fx-box"); v["--fx-boxg"] = fxFlow(90, ac.stops); }
+    if (fx.use.box) { cls.push("fx-box"); v["--fx-boxg"] = fxFlow(90, ac.stops, ac.pos); }
     v["--fx-ac-dur"] = 10 * fxK(ac.speed) + "s";
     if (ac.anim !== "none" && (fx.use.text || fx.use.box)) cls.push("fx-ac-move");
   }
+  // the message text in its own gradient (every colour 4.5:1 on every ground, like gradient text)
+  if (fx.mt) {
+    cls.push("fx-mt");
+    v["--fx-mt"] = fxFlow(90, readable(fx.mt.stops), fx.mt.pos);
+    v["--fx-mt-dur"] = 12 * fxK(fx.mt.speed) + "s";
+    if (fx.mt.anim !== "none") cls.push("fx-mt-move");
+  }
+  // text animations: a light that sweeps over the text (on dark themes white; on light ones it stays 4.5:1)
+  if (fx.ta !== "none") {
+    cls.push("fx-ta-" + fx.ta);
+    v["--fx-tai"] = fx.tai + "s";
+    const sheen = ensure(t.dark ? mix(t.text, "#ffffff", 0.85) : mix(gc, t.text, 0.5), [t.bg, t.panel, t.side, ...samples], 4.5, t.text);
+    v["--fx-sheen"] = sheen;
+    v["--fx-spark"] = t.dark ? mix(gc, "#ffffff", 0.6) : mix(gc, t.text, 0.25);
+  }
+  if (fx.pop || fx.popMsg) v["--fx-pop"] = rgba(mix(gc, t.dark ? "#ffffff" : t.text, 0.25), 0.9);
+  if (fx.pop) cls.push("fx-pop");
+  if (fx.popMsg) cls.push("fx-popmsg");
   return { cls, v, samples };
 }
 // puts effects fx (or none) on element el: the page (document.documentElement) or a preview
@@ -388,17 +728,29 @@ function setFx(el, fx, t, move, back = true) {
 function fxChecks(fx, t) {
   if (!fx) return [];
   const s = fxStyle(fx, t), out = [];
-  if (s.cls.includes("fx-bgg")) out.push(["Text over the background gradient", Math.min(...s.samples.map((x) => contrast(t.text, x))), 4.5]);
-  if (s.cls.includes("fx-txt")) {
-    const stops = (s.v["--fx-txt"].match(/#[0-9a-f]{6}/g) || []);
-    out.push(["Gradient text (weakest colour)", Math.min(...stops.flatMap((x) => [t.bg, t.panel, ...s.samples].map((y) => contrast(x, y)))), 4.5]);
-  }
+  if (s.cls.includes("fx-bgg") || s.cls.includes("fx-sky-x")) out.push([s.cls.includes("fx-sky-x") ? "Text over the backdrop and pattern" : "Text over the background gradient", Math.min(...s.samples.map((x) => contrast(t.text, x))), 4.5]);
+  const weakest = (prop) => Math.min(...(s.v[prop].match(/#[0-9a-f]{6}/g) || []).flatMap((x) => [t.bg, t.panel, ...s.samples].map((y) => contrast(x, y))));
+  if (s.cls.includes("fx-txt")) out.push(["Gradient text (weakest colour)", weakest("--fx-txt"), 4.5]);
+  if (s.cls.includes("fx-mt")) out.push(["Message text gradient (weakest colour)", weakest("--fx-mt"), 4.5]);
   if (s.cls.includes("fx-ac")) {
     const stops = (s.v["--fx-ac"].match(/#[0-9a-f]{6}/g) || []);
     out.push(["Text on the accent gradient", Math.min(...stops.map((x) => contrast(t.onAccent, x))), 4.5]);
   }
   return out;
 }
+// gradients to start from (the gradient editor's presets)
+const FX_GRADS = {
+  sunset: { name: "Sunset", stops: ["#2d1b69", "#8e2de2", "#ff4e8a", "#ff8a4c", "#ffd56b"] },
+  aurora: { name: "Aurora", stops: ["#00f5a0", "#00d9f5", "#5b6cff", "#b14bff"] },
+  ocean: { name: "Ocean", stops: ["#03256c", "#0f62fe", "#26c6da", "#a8edea"] },
+  honey: { name: "Honey", stops: ["#7a4100", "#d98e04", "#ffc93c", "#ffe8a3"] },
+  rainbow: { name: "Rainbow", stops: ["#ff3b3b", "#ff9f1c", "#ffe53b", "#3bd16f", "#2fa8ff", "#5b4bff", "#c03bff"] },
+  candy: { name: "Candy", stops: ["#ff7eb3", "#ffb3d9", "#c9a7ff", "#8fd3ff"] },
+  toxic: { name: "Toxic", stops: ["#0b3d00", "#39ff14", "#d4ff00", "#00ff9c"] },
+  ice: { name: "Ice", stops: ["#e0f7ff", "#9be7ff", "#4fb3ff", "#d8e9ff"] },
+  ember: { name: "Ember", stops: ["#2b0000", "#9b111e", "#ff4500", "#ffae00"], pos: [0, 30, 70, 100] },
+  dusk: { name: "Dusk", stops: ["#0f0c29", "#302b63", "#6d5bd0", "#ff7aa2", "#ffc2a1", "#302b63", "#0f0c29"], pos: [0, 20, 40, 55, 65, 85, 100] },
+};
 
 // share codes: "hive-theme:" + base64url of [version 1, flags (1: text-on-accent, 2: message box,
 // 4: message box border, 8: scrollbar thumb, 16: scrollbar options), bg, panel, text, accent, then
@@ -410,7 +762,11 @@ function fxChecks(fx, t) {
 // flags 8 / 16 are refused there.
 // Flag 32: effects, after the scrollbar byte and before the name (fxBytes below). A theme without
 // effects gets the same code as before; a Hive from before effects refuses flag 32.
-const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,180})$/; // up to 2 + 8*3 + 1 + 48 + 60 bytes = 180 characters
+// Flag 64 (with 32): the effects in the longer layout (fxBytes2: up to 10 stops, positions, every pattern
+// and its options, message text, text animation, pop). Only effects that need it get it, so everything
+// a Hive from 17 Nov could show gives exactly the code it gave there; that Hive refuses flag 64 (and
+// codes over 180 characters) as "not a Hive theme code" instead of importing half of it.
+const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,324})$/; // up to 2 + 8*3 + 1 + 155 + 60 bytes = 324 characters
 const OPT = [["on", 1], ["box", 2], ["boxLine", 4], ["sb", 8]];
 const SCROLL_BITS = [["size", "normal", 1], ["shape", "square", 2], ["show", "scrolling", 4]];
 function b64u(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
@@ -435,16 +791,53 @@ function fxBytes(fx) {
   }
   return out;
 }
-// → {fx, end} from b at i, or null for anything fxBytes wouldn't have written
-function fxRead(b, i) {
+// the longer layout (flag 64): [parts (1 glow, 2 bg, 4 ac, 8 message text), switches (as above), (box |
+// pop << 1 | popMsg << 2), sky index, glass, speed, text animation, its interval], glow as above, then
+// with a pattern [options (1 own colour | motion << 1), size, density, opacity, (colour)], then each
+// gradient (bg, ac, mt) [stops - 2 | positions << 4 | type << 5, anim, deg / 2, speed, vis, stops, (positions)].
+const PAT_MOTS = ["", "still", "move"];
+function fxBytes2(fx) {
+  const g = fx.glow, glowOn = g.s > 0 || g.c || FX_PARTS.some((p) => g[p]);
+  const out = [(glowOn ? 1 : 0) | (fx.bg ? 2 : 0) | (fx.ac ? 4 : 0) | (fx.mt ? 8 : 0)];
+  let sw = (fx.shimmer ? 1 : 0) | (fx.pulse ? 2 : 0) | (fx.hover ? 4 : 0);
+  FX_USES.slice(0, 5).forEach((k, i) => { if (fx.use[k]) sw |= 8 << i; });
+  out.push(sw, (fx.use.box ? 1 : 0) | (fx.pop ? 2 : 0) | (fx.popMsg ? 4 : 0), SKIES.indexOf(fx.sky), fx.glass, fx.speed, TEXT_ANIMS.indexOf(fx.ta), fx.ta === "none" ? 8 : fx.tai);
+  if (glowOn) {
+    out.push(g.s, FX_PARTS.reduce((f, p, i) => (g[p] ? f | (1 << i) : f), 0) | (g.c ? 16 : 0));
+    if (g.c) out.push(...rgb(g.c));
+  }
+  if (fx.sky !== "none") {
+    const p = fx.pat;
+    out.push((p.c ? 1 : 0) | (PAT_MOTS.indexOf(p.mot) << 1), p.size, p.dens, p.op);
+    if (p.c) out.push(...rgb(p.c));
+  }
+  for (const gr of [fx.bg, fx.ac, fx.mt]) {
+    if (!gr) continue;
+    out.push((gr.stops.length - 2) | (gr.pos ? 16 : 0) | (GRAD_TYPES.indexOf(gr.type) << 5), GRAD_ANIMS.indexOf(gr.anim), gr.deg / 2, gr.speed, gr.vis);
+    for (const s of gr.stops) out.push(...rgb(s));
+    if (gr.pos) out.push(...gr.pos);
+  }
+  return out;
+}
+// → {fx, end} from b at i (v2: the longer layout), or null for anything fxBytes / fxBytes2 wouldn't have written
+function fxRead(b, i, v2) {
   const at = (n) => { if (i + n > b.length) throw 0; const r = b.slice(i, i + n); i += n; return r; };
   try {
-    const [parts, sw, m2, glass, speed] = at(5);
-    if ((parts & ~7) || (m2 & ~7) || glass > 24 || speed < 1 || speed > 10) return null;
+    let parts, sw, m2, sky, glass, speed, ta = 0, tai = 8;
+    if (v2) {
+      [parts, sw, m2, sky, glass, speed, ta, tai] = at(8);
+      if ((parts & ~15) || (m2 & ~7) || sky >= SKIES.length || ta >= TEXT_ANIMS.length || tai < 4 || tai > 20) return null;
+    } else {
+      [parts, sw, m2, glass, speed] = at(5);
+      if ((parts & ~7) || (m2 & ~7)) return null;
+      sky = m2 >> 1;
+    }
+    if (glass > 24 || speed < 1 || speed > 10) return null;
     const use = {};
     FX_USES.slice(0, 5).forEach((k, n) => { use[k] = !!(sw & (8 << n)); });
     use.box = !!(m2 & 1);
-    const fx = { glow: { c: "", s: 0 }, bg: null, ac: null, use, glass, sky: SKIES[m2 >> 1], shimmer: !!(sw & 1), pulse: !!(sw & 2), hover: !!(sw & 4), speed };
+    const fx = { glow: { c: "", s: 0 }, bg: null, ac: null, use, glass, sky: SKIES[sky], shimmer: !!(sw & 1), pulse: !!(sw & 2), hover: !!(sw & 4), speed,
+      pat: { ...PAT_DEFAULT }, mt: null, ta: TEXT_ANIMS[ta], tai, pop: v2 && !!(m2 & 2), popMsg: v2 && !!(m2 & 4) };
     for (const p of FX_PARTS) fx.glow[p] = false;
     if (parts & 1) {
       const [s, which] = at(2);
@@ -453,14 +846,27 @@ function fxRead(b, i) {
       FX_PARTS.forEach((p, n) => { fx.glow[p] = !!(which & (1 << n)); });
       if (which & 16) fx.glow.c = toHex([...at(3)]);
     }
-    for (const [k, bit] of [["bg", 2], ["ac", 4]]) {
+    if (v2 && fx.sky !== "none") {
+      const [o, size, dens, op] = at(4);
+      if ((o & ~7) || (o >> 1) > 2) return null;
+      fx.pat = { c: o & 1 ? toHex([...at(3)]) : "", size, dens, op, mot: PAT_MOTS[o >> 1] };
+    }
+    for (const [k, bit] of [["bg", 2], ["ac", 4], ["mt", 8]]) {
       if (!(parts & bit)) continue;
-      const [h, deg, sp, vis] = at(4);
-      const n = (h & 3) + 2, type = GRAD_TYPES[(h >> 2) & 3], anim = GRAD_ANIMS[(h >> 4) & 3];
-      if ((h & ~63) || !type || !anim || deg > 179 || sp < 1 || sp > 10 || vis < 5 || vis > 100) return null;
+      let n, type, anim, deg, sp, vis, hasPos = false;
+      if (v2) {
+        const [h, an, dg, s2, vi] = at(5);
+        n = (h & 15) + 2; hasPos = !!(h & 16); type = GRAD_TYPES[h >> 5]; anim = GRAD_ANIMS[an]; deg = dg; sp = s2; vis = vi;
+        if ((h & 15) > MAX_STOPS - 2 || !type || !anim) return null;
+      } else {
+        const [h, dg, s2, vi] = at(4);
+        n = (h & 3) + 2; type = GRAD_TYPES[(h >> 2) & 3]; anim = GRAD_ANIMS[(h >> 4) & 3]; deg = dg; sp = s2; vis = vi;
+        if ((h & ~63) || !type || !anim) return null;
+      }
+      if (deg > 179 || sp < 1 || sp > 10 || vis < 5 || vis > 100) return null;
       const stops = [];
       for (let j = 0; j < n; j++) stops.push(toHex([...at(3)]));
-      fx[k] = { stops, deg: deg * 2, type, anim, speed: sp, vis };
+      fx[k] = { stops, deg: deg * 2, type, anim, speed: sp, vis, pos: hasPos ? [...at(n)] : null };
     }
     const norm = normFx(fx);
     // only what normFx keeps the same way: a code we made never has anything else
@@ -477,12 +883,12 @@ function encode(th) {
   for (const ch of cleanName(th.name)) { const l = te.encode(ch).length; if (len + l > 60) break; nm += ch; len += l; }
   const name = te.encode(cleanName(nm));
   const sc = normScroll(th.scroll), sbits = SCROLL_BITS.reduce((f, [k, v, bit]) => (sc[k] === v ? f | bit : f), 0);
-  const fx = normFx(th.fx);
-  const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0) | (sbits ? 16 : 0) | (fx ? 32 : 0)];
+  const fx = joinFx(th.fx, th.fx2), v2 = fx && !isV1(fx);
+  const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0) | (sbits ? 16 : 0) | (fx ? 32 : 0) | (v2 ? 64 : 0)];
   for (const k of ["bg", "panel", "text", "accent"]) bytes.push(...rgb(c[k]));
   for (const [k] of OPT) if (c[k]) bytes.push(...rgb(c[k]));
   if (sbits) bytes.push(sbits);
-  if (fx) bytes.push(...fxBytes(fx));
+  if (fx) bytes.push(...(v2 ? fxBytes2(fx) : fxBytes(fx)));
   return "hive-theme:" + b64u([...bytes, ...name]);
 }
 function decode(code) {
@@ -490,11 +896,11 @@ function decode(code) {
   if (!m) return null;
   let b;
   try { const s = atob(m[1].replace(/-/g, "+").replace(/_/g, "/") + "===".slice((m[1].length + 3) % 4)); b = Uint8Array.from(s, (ch) => ch.charCodeAt(0)); } catch { return null; }
-  if (b[0] !== 1 || b.length < 2 || (b[1] & ~63)) return null;
+  if (b[0] !== 1 || b.length < 2 || (b[1] & ~127) || ((b[1] & 64) && !(b[1] & 32))) return null;
   const has = OPT.filter(([, bit]) => b[1] & bit), sbAt = 2 + (4 + has.length) * 3;
   let end = sbAt + (b[1] & 16 ? 1 : 0), fx = null;
   if (b.length < end) return null;
-  if (b[1] & 32) { const r = fxRead(b, end); if (!r) return null; fx = r.fx; end = r.end; }
+  if (b[1] & 32) { const r = fxRead(b, end, !!(b[1] & 64)); if (!r) return null; fx = r.fx; end = r.end; }
   if (b.length > end + 60) return null;
   const col = (i) => toHex([b[2 + i * 3], b[3 + i * 3], b[4 + i * 3]]);
   let name;
@@ -771,7 +1177,8 @@ window.HiveTheme = {
   isHex, mix, contrast, derive, resolve, known, baseOf, scrollOf, normScroll, customOf, presetTokens, normThemes, normColors, normWall, cleanName,
   encode, decode, checks, gradCss, wallCss, dimFloor, wallSamples, setVars,
   // effects
-  normFx, normGrad, fxOf, presetFx, setFx, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, GRAD_TYPES, GRAD_ANIMS, SKIES, FX_MODES,
+  normFx, normGrad, normKeep, themeFx, themeKeep, fxOf, presetFx, setFx, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
+  TEXT_ANIMS, FX_GRADS, MAX_STOPS, PAT_DEFAULT, evenPos, isV1,
   apply, current: () => ({ ...cur, shown }), loadImg, listImgs, addImg, delImg, dropAllImgs,
 };
 })();
