@@ -3,7 +3,7 @@ date: 2026-11-17
 branch: stickysave
 base: e27e864
 commit: 38a9559
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-17 into main (ce58e37)
 task: "Save buttons always visible"
 status: done
 pc: work PC

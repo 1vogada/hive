@@ -1434,6 +1434,18 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Merged on top of the home PC's drawer + grouped menus: Appearance has both "Theme effects" and "Group long menus".
 - Report: [docs/reports/2026-11-17-fxthemes.md](docs/reports/2026-11-17-fxthemes.md)
 
+### 17 Nov, work PC: save buttons always visible (merged from `stickysave`)
+
+- One helper `saveBar(save, {before, dirty, discard, root, track})` + CSS `.save-bar`: Save / Apply / Create / Post /
+  Install sit in a bar that sticks to the bottom of the scroll area, with "Unsaved changes" (dot, accent line, ring on
+  Save) and Discard on pages that keep a draft (replaces the role editor's and channel Permissions' old Reset).
+- Used on: server settings Overview, role editor, Welcome, Bots cards, Plugins cards; channel settings Overview,
+  Permissions, Access, Options, AI; user settings Profile, Status, Notifications; dialogs Edit profile, poll,
+  checklist, invite, role picker, welcome preview, custom status, notifications, plugin Install/Update and server
+  "Turn on for everyone" reviews. Pages that apply at once have no bar. Theme editor: done in `fxmore`.
+- Known limit: on a phone the role editor's bar wraps to two lines while something is unsaved.
+- Report: [docs/reports/2026-11-17-stickysave.md](docs/reports/2026-11-17-stickysave.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
