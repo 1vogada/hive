@@ -1418,6 +1418,22 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Not tested: a real screen reader, a real phone, two signed-in devices syncing.
 - Report: [docs/reports/2026-11-16-ctxgroups.md](docs/reports/2026-11-16-ctxgroups.md)
 
+### 17 Nov, work PC: effect themes (merged from `fxthemes`)
+
+- **Five built-in effect themes** (✨ effects badge, third row of theme cards): Neon Hive, Star Apiary, Honey Glow,
+  Clover Haze (light), Electric Drone (high contrast). Own designs.
+- **Theme effects: Full / Calm (no motion) / Off** in Settings → Appearance and the quick Appearance dialog
+  (`prefs.fx`, in `NEWER_PREFS`). Reduced motion, Animations off and Windows high contrast switch motion/effects off.
+- **Theme editor → Effects ✨**: glow (colour, strength, which text), background and accent gradients (2–5 stops,
+  angle, linear/radial/conic, drift/rotate, speed), glass blur, backdrop pattern (stars, honeycomb, pollen),
+  shimmer, pulsing dots, hover glow. Stored as `fx` on custom themes (`normFx`), share code flag 32 (older Hives
+  refuse a code with effects; codes without effects are byte-identical). `applySynced` keeps this device's `fx`
+  when an older Hive syncs a theme without it.
+- Readability: backdrop veil to 4.5:1, gradient text pushed to 4.5:1, message-text glow at half strength, never on
+  code/spoilers. Motion only on transform/opacity/background-position, cycles ≥ 1.5 s, paused in hidden tabs.
+- Merged on top of the home PC's drawer + grouped menus: Appearance has both "Theme effects" and "Group long menus".
+- Report: [docs/reports/2026-11-17-fxthemes.md](docs/reports/2026-11-17-fxthemes.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

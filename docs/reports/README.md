@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-17 [fxthemes](2026-11-17-fxthemes.md): effect themes: glow, animated gradients, backdrops, theme editor effects and gradients, Theme effects full/calm/off. done, merged into main.
 - 2026-11-16 [ctxgroups](2026-11-16-ctxgroups.md): grouped right-click menus (Settings → Appearance → Menus → Group long menus): collapsible sections, Danger zone last and closed, remembered per menu type. done, merged into main.
 - 2026-11-16 [cbdrawer](2026-11-16-cbdrawer.md): message box feature drawer (^ button, Windows tray style), drag and drop between bar and drawer, Settings → Chat box layout; replaces ⋯ More. done, merged into main.
 - 2026-11-16 [demousers](2026-11-16-demousers.md): demo people (labelled (demo), not bots) that fill a test server's channels. done, merged into main.
