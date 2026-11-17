@@ -289,6 +289,8 @@ function saveBarFloat(bar) {
   let sc = bar.parentElement;
   while (sc && sc !== document.body) { const o = getComputedStyle(sc).overflowY; if (o === "auto" || o === "scroll") break; sc = sc.parentElement; }
   if (!sc || sc === document.body) return bar.classList.remove("floating");
+  // the scroller growing or shrinking (a dialog opening, a section folding) changes it too
+  if (!sc.sbWatch && window.ResizeObserver) (sc.sbWatch = new ResizeObserver(() => { for (const b of sc.querySelectorAll(".save-bar")) saveBarFloat(b); })).observe(sc);
   const more = sc.scrollTop + sc.clientHeight < sc.scrollHeight - 2;
   bar.classList.toggle("floating", more && bar.getBoundingClientRect().bottom >= sc.getBoundingClientRect().bottom - 3);
 }

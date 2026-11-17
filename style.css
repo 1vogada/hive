@@ -551,13 +551,14 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .save-bar.dirty .save-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
 button.primary.save-hl:not(:disabled) { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent); }
 /* the scroller leaves room for it: a field reached with Tab or the phone keyboard isn't left under the bar */
-.srv-content, .us-scroll, dialog:has(.save-bar), dialog.welcome-dlg form { scroll-padding-bottom: 72px; }
+.srv-content, .us-scroll, dialog:not(.srv-dlg):has(.save-bar), dialog.welcome-dlg form { scroll-padding-bottom: 72px; }
 /* user settings: the page's own background, a little wider than the form */
 .us-content .save-bar { margin: 12px -12px 0; padding: 10px 12px; }
-/* dialogs: flush with the dialog's bottom and sides (its padding), on the dialog's panel colour */
-dialog .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 14px 14px; }
+/* dialogs (not the full-screen settings ones): flush with the dialog's bottom and sides (its padding), on its panel colour */
+dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 14px 14px; }
 dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; }
 dialog.pe-dlg .save-bar { margin-right: 0; padding-right: 0; border-radius: 0 0 0 14px; }
+@media (max-width: 680px) { dialog.pe-dlg .save-bar { margin-right: -20px; padding-right: 20px; border-radius: 0 0 14px 14px; } }
 @media (max-width: 520px) { dialog.inv-dlg .save-bar { bottom: -16px; margin: 10px -16px -16px; padding: 12px 16px; } }
 /* a phone on its side, or a short window: the bar would take too much of the height, so it scrolls with the page */
 @media (max-height: 420px) { .save-bar, .srv-content .sticky { position: static; } }
