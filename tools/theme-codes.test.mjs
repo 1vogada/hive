@@ -11,6 +11,8 @@
 //  - message style (bubbles, message text, flag 128): presets and random styles round-trip, flag 128 only when it
 //    shows, bubble text is readable, your own override; against b903013 (fxmore): codes without it are byte-identical,
 //    codes with it are refused there, and a theme synced back from there gets this device's ms back unchanged
+//  - drawing hints (FX_HINTS: one backdrop layer, glass only over detail, pattern steps) are left out of the
+//    "look the same" checks and checked on their own: the one-layer backdrop has the same colours as gradient + veil
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -94,8 +96,13 @@ const randScroll = () => ({ size: pick(["thin", "normal"]), shape: pick(["round"
 const names = ["My theme", "Neon ✨", "Ünïcödé Hive", "a", "🐝🐝🐝 bees", "x".repeat(30)];
 // what a share code carries of fx: the pattern's options only with a pattern, the text animation's interval only with one
 const shown = (fx) => fx && { ...fx, pat: fx.sky === "none" ? { ...T.PAT_DEFAULT } : fx.pat, tai: fx.ta === "none" ? 8 : fx.tai };
-// the classes and custom properties setFx puts on an element
-function look(H, fx, t, move = true) { const e = H.el(); H.T.setFx(e, fx, t, move); return { cls: [...e._cls].sort(), v: Object.fromEntries([...e._props].sort()) }; }
+// the classes and custom properties setFx puts on an element (without the drawing hints, which only say how
+// style.css draws the same picture: an older Hive draws it without them)
+const HINTS = NEW.T.FX_HINTS;
+function look(H, fx, t, move = true) {
+  const e = H.el(); H.T.setFx(e, fx, t, move);
+  return { cls: [...e._cls].filter((c) => !HINTS.cls.includes(c)).sort(), v: Object.fromEntries([...e._props].filter(([k]) => !HINTS.props.includes(k)).sort()) };
+}
 
 // 1. built-in effect themes
 for (const k of T.PRESET_ORDER) {
@@ -303,6 +310,30 @@ if (OLD2) {
     // the page looks the same as there for a theme without ms (fx classes and properties)
     if (od && od.fx) { const t = T.derive(od.c, null, od.scroll); ok(same(look(NEW, nd.fx, t), look(OLD2, od.fx, t)), "fxmore effects look the same", od.fx); }
   }
+}
+
+// drawing hints: fx-bg1 (gradient already mixed with a plain veil), fx-detail (something sharp behind glass), --fx-sky-n
+for (let i = 0; i < 3000; i++) {
+  const fx = T.normFx(randFx(true)), t = T.derive(randColors(), null, randScroll());
+  const e = NEW.el(); T.setFx(e, fx, t, true);
+  const c = e._cls, v = (k) => e._props.get(k);
+  const grad = !!(fx.bg && fx.use.app), back = grad || fx.sky !== "none";
+  ok(c.has("fx-bgl") === back, "backdrop as before", fx);
+  if (c.has("fx-bg1")) {
+    const m = /^linear-gradient\((rgba\([\d,.]+\)), \1\)$/.exec(v("--fx-veil") || "");
+    ok(grad && c.has("fx-bgg") && !!m, "one layer only with a gradient and a plain veil", { fx, veil: v("--fx-veil") });
+    if (m) {
+      const a = +m[1].split(",")[3].slice(0, -1);
+      ok(v("--fx-bgv") === T.fxGradCss(fx.bg, fx.bg.stops.map((x) => T.mix(x, t.bg, a))), "one layer: the gradient mixed with the veil", fx);
+    }
+  } else ok(!v("--fx-bgv") && !(grad && /^linear-gradient\((rgba\([\d,.]+\)), \1\)$/.test(v("--fx-veil") || "")), "two layers only with more than a plain veil", fx);
+  const sharp = fx.sky !== "none" || !!(grad && fx.bg.pos && fx.bg.pos.some((x, j) => j > 0 && x - fx.bg.pos[j - 1] < 2));
+  ok(c.has("fx-detail") === (back && sharp), "fx-detail: a pattern or a sharp edge behind", fx);
+  if (c.has("fx-sky-dr")) ok(/^[1-9]\d*$/.test(v("--fx-sky-n") || ""), "pattern steps: a whole number", fx);
+  else ok(!v("--fx-sky-n"), "no pattern steps without a moving pattern", fx);
+  // and setFx takes them off again
+  T.setFx(e, null, t, true);
+  ok(!HINTS.cls.some((x) => c.has(x)) && !HINTS.props.some((x) => e._props.has(x)), "hints removed with the effects");
 }
 
 console.log(`${checks - fails} / ${checks} checks passed`);

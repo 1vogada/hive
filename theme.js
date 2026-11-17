@@ -612,11 +612,17 @@ function fxPattern(sky, p, t, grounds) {
 const FX_CLASSES = ["fx", "fx-move", "fx-glow-names", "fx-glow-text", "fx-glow-chans", "fx-glow-heads", "fx-hover", "fx-bgl", "fx-bgg",
   "fx-bg-drift", "fx-bg-rotate", "fx-sky-stars", "fx-sky-comb", "fx-sky-pollen", "fx-see", "fx-glass", "fx-rail", "fx-rail-move",
   "fx-ac", "fx-txt", "fx-box", "fx-ac-move", "fx-shimmer", "fx-pulse",
-  "fx-sky-x", "fx-sky-dr", "fx-sky-tw", "fx-sky-hz", "fx-mt", "fx-mt-move", "fx-ta-shine", "fx-ta-spot", "fx-ta-glint", "fx-pop", "fx-popmsg"];
+  "fx-sky-x", "fx-sky-dr", "fx-sky-tw", "fx-sky-hz", "fx-mt", "fx-mt-move", "fx-ta-shine", "fx-ta-spot", "fx-ta-glint", "fx-pop", "fx-popmsg",
+  "fx-bg1", "fx-detail"];
 const FX_PROPS = ["--fx-k", "--fx-glow", "--fx-glow-r", "--fx-glow-t", "--fx-glow-rt", "--fx-halo", "--fx-bg", "--fx-bg-dur", "--fx-veil",
   "--fx-sky2", "--fx-see-rail", "--fx-see-side", "--fx-see-bg", "--fx-glass", "--fx-rail", "--fx-rail-dur", "--fx-ac", "--fx-txt",
   "--fx-boxg", "--fx-ac-dur", "--fx-shine",
-  "--fx-sky-w", "--fx-sky-h", "--fx-sky-tx", "--fx-sky-ty", "--fx-sky-dur", "--fx-sky-pv", "--fx-mt", "--fx-mt-dur", "--fx-tai", "--fx-sheen", "--fx-spark", "--fx-pop"];
+  "--fx-sky-w", "--fx-sky-h", "--fx-sky-tx", "--fx-sky-ty", "--fx-sky-dur", "--fx-sky-pv", "--fx-mt", "--fx-mt-dur", "--fx-tai", "--fx-sheen", "--fx-spark", "--fx-pop",
+  "--fx-bgv", "--fx-sky-n"];
+// drawing hints among those: how style.css draws the same picture more cheaply (one backdrop layer instead of
+// two, glass only where it shows, the pattern's steps). Nothing a theme stores; derived from the rest, so an
+// older Hive without them shows the same page (tools/theme-codes.test.mjs leaves them out of that check).
+const FX_HINTS = { cls: ["fx-bg1", "fx-detail"], props: ["--fx-bgv", "--fx-sky-n"] };
 function fxStyle(fx, t, back = true) {
   const cls = ["fx"], v = {}, k = fxK(fx.speed);
   v["--fx-k"] = k.toFixed(3);
@@ -645,7 +651,7 @@ function fxStyle(fx, t, back = true) {
       v["--fx-bg-dur"] = (fx.bg.anim === "rotate" ? 90 : 40) * fxK(fx.bg.speed) + "s";
       if (fx.bg.anim !== "none") cls.push("fx-bg-" + fx.bg.anim);
     }
-    const veil = `linear-gradient(${rgba(t.bg, shade.toFixed(2))}, ${rgba(t.bg, shade.toFixed(2))})`;
+    const sh = shade.toFixed(2), veil = `linear-gradient(${rgba(t.bg, sh)}, ${rgba(t.bg, sh)})`;
     const ink2 = t.dark ? t.text : mix(t.text, t.accent, 0.4);
     if (fx.sky !== "none" && !(SKIES1.includes(fx.sky) && patDefault(fx.pat))) {
       // a newer pattern, or an old one with options: one layer over the veil (html::after), moving by transform
@@ -661,6 +667,8 @@ function fxStyle(fx, t, back = true) {
           cls.push("fx-sky-dr");
           v["--fx-sky-tx"] = P.dir[0] * P.w + "px"; v["--fx-sky-ty"] = P.dir[1] * P.h + "px";
           v["--fx-sky-dur"] = Math.max(1.5, (Math.max(P.w, P.h) / (SKY[fx.sky].v || 8)) * k).toFixed(2) + "s";
+          // it slides in steps of one pixel (style.css steps()): between steps there is nothing to redraw
+          v["--fx-sky-n"] = String(Math.max(1, Math.round(Math.max(Math.abs(P.dir[0]) * P.w, Math.abs(P.dir[1]) * P.h))));
         }
         if (P.tw) cls.push("fx-sky-tw");
       }
@@ -674,6 +682,15 @@ function fxStyle(fx, t, back = true) {
       v["--fx-sky2"] = `${fxStars(9, 53, mix(t.accent, "#ffffff", 0.25), t.dark ? 0.55 : 0.5, 1.7)} 0 0 / 260px 260px`;
     } else v["--fx-veil"] = veil;
     if (SKIES1.includes(fx.sky) && fx.sky !== "none" && patDefault(fx.pat)) cls.push("fx-sky-" + fx.sky);
+    // drawing hints (FX_HINTS). fx-bg1: the veil is plain, so the moving layer gets the gradient already mixed
+    // with it (the colours of samples, which the contrast checks use, to the rounding of the veil) and the veil
+    // layer is not drawn.
+    // fx-detail: something behind the panels and bubbles is sharp enough for a blur to show (a pattern, or two
+    // stops of the gradient at almost the same place); without it a blur of the smooth gradient looks the same
+    // as none, and style.css leaves glass and bubble blur out
+    if (grad && v["--fx-veil"] === veil) { cls.push("fx-bg1"); v["--fx-bgv"] = fxGradCss(fx.bg, fx.bg.stops.map((x) => mix(x, t.bg, +sh))); }
+    const bp = grad && fx.bg.pos;
+    if (fx.sky !== "none" || (bp && bp.some((x, i) => i > 0 && x - bp[i - 1] < 2))) cls.push("fx-detail");
     if (fx.use.panels) {
       cls.push("fx-see");
       v["--fx-see-rail"] = rgba(t.rail, 0.66); v["--fx-see-side"] = rgba(t.side, 0.72); v["--fx-see-bg"] = rgba(t.bg, 0.82);
@@ -913,7 +930,8 @@ function msStyle(ms, t, fx, pers, extra, back = true) {
     if (bub.tail) cls.push("mb-tail");
     if (bub.line) { cls.push("mb-line"); v["--mb-lc"] = bub.lineC || t.line; }
     // glass blur only shows through a bubble that is see-through (and it costs on slow devices, so not otherwise);
-    // style.css also needs something behind it (the backdrop or your own background) and keeps it to the newest rows
+    // style.css also needs something sharp behind it (a pattern of the backdrop: fx-detail, or your own background),
+    // not on a weak device (fx-lite), and keeps it to the newest rows
     if (bub.blur && bub.op < 100) { cls.push("mb-blur"); v["--mb-blur"] = bub.blur + "px"; }
     if (bub.meta === "out") cls.push("mb-mout");
     if (bub.time === "end") cls.push("mb-tend");
@@ -1509,6 +1527,16 @@ document.addEventListener("scroll", (e) => {
   sbTimers.set(el, setTimeout(() => el.classList.remove("sb-on"), 1000));
 }, { capture: true, passive: true });
 
+// A weak device (4 processor threads or fewer, or 4 GB of memory or less, as the browser reports them):
+// html.fx-lite. style.css then draws glass panels over a pattern as a thicker tint instead of a live blur, and
+// bubbles over the effects' backdrop without the blur; nothing else changes. localStorage "hive-fx-lite" = "1"
+// or "0" (this browser, every account) forces it on or off, to compare the two.
+(() => {
+  let lite = false;
+  try { const n = navigator.hardwareConcurrency, m = navigator.deviceMemory; lite = (n > 0 && n <= 4) || (m > 0 && m <= 4); } catch {}
+  try { const o = localStorage.getItem("hive-fx-lite"); if (o === "1" || o === "0") lite = o === "1"; } catch {}
+  document.documentElement.classList.toggle("fx-lite", lite);
+})();
 // boot: straight from storage, before app.js has run
 try {
   let p = null;
@@ -1525,7 +1553,7 @@ window.HiveTheme = {
   isHex, mix, contrast, derive, resolve, known, baseOf, scrollOf, normScroll, customOf, presetTokens, normThemes, normColors, normWall, cleanName,
   encode, decode, checks, gradCss, wallCss, dimFloor, wallSamples, setVars,
   // effects
-  normFx, normGrad, normKeep, themeFx, themeKeep, fxOf, presetFx, setFx, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
+  normFx, normGrad, normKeep, themeFx, themeKeep, fxOf, presetFx, setFx, FX_HINTS, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
   TEXT_ANIMS, FX_GRADS, MAX_STOPS, PAT_DEFAULT, evenPos, isV1,
   // message style (bubbles, message text)
   normMs, msOn, msShown, msOf, presetMs, setMs, msStyle, setMsPers, msPers: () => ({ ...msPers }), MS_FONTS, MS_FONT_KEYS, MS_SHADOWS, MS_PERS, MS_BUB, MS_TXT,

@@ -2850,36 +2850,97 @@ dialog.plm-dlg { width: min(680px, calc(100vw - 24px)); }
    background, no input for a while) and on rows scrolled far away (.log.fx-away / .fx-deep, app.js
    jumpState). Transform and opacity run on the graphics card; the gradient flows (background-position,
    --fx-fp, --fx-sx) repaint the text, so they move in steps (steps(): about 12 repaints a second at the
-   usual speed instead of 60) and only on the few elements named. A background picture of your own
+   usual speed instead of 60) and only on the few elements named. The backdrop, its pattern and the online
+   dots move in small steps too (a pixel, a third of a degree): between two steps nothing on screen changes,
+   so the graphics card has no frame to draw and no glass to blur again. A background picture of your own
    (html.wall) wins over the backdrop. */
 /* the backdrop: body::before the gradient (it moves), body::after a veil of the theme background
-   over it (as thick as readability needs) with the sky pattern, html::after twinkling stars / pollen */
+   over it (as thick as readability needs) with the sky pattern, html::after twinkling stars / pollen.
+   With a plain veil (fx-bg1, theme.js) the gradient comes already mixed with it (--fx-bgv) and body::after
+   is not drawn: the same colours in one layer instead of two over the whole window.
+   The gradient is laid out on a 150vmax square around the middle of the window (background-size), but the
+   layer is only as big as the part of it that can come into view: the window while it stands still, the
+   window plus the drift's reach while drifting, a square of the window's diagonal while turning (it was
+   always the whole 150vmax square: up to three times the pixels for the graphics card to hold) */
 html.fx-bgl:not(.wall) .main { background: transparent; }
 html.fx-bgg:not(.wall) body::before {
-  content: ""; position: fixed; z-index: -1; pointer-events: none; left: 50%; top: 50%;
-  width: 150vmax; height: 150vmax; margin: -75vmax 0 0 -75vmax; background: var(--fx-bg);
+  content: ""; position: fixed; z-index: -1; pointer-events: none; inset: 0;
+  background-image: var(--fx-bg); background-position: 50% 50%; background-size: 150vmax 150vmax; background-repeat: no-repeat;
 }
+html.fx-bg1:not(.wall) body::before { background-image: var(--fx-bgv); }
 html.fx-bgl:not(.wall) body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--fx-veil); }
+html.fx-bg1:not(.wall) body::after { content: none; }
 html.fx-sky-stars:not(.wall)::after, html.fx-sky-pollen:not(.wall)::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 100%; z-index: -1; pointer-events: none; background: var(--fx-sky2); }
 html.fx-sky-pollen:not(.wall)::after { height: calc(100% + 260px); }
-html.fx-move.fx-bg-drift:not(.wall) body::before { animation: hfx-drift var(--fx-bg-dur) ease-in-out infinite alternate; animation-play-state: var(--fx-play, running); will-change: transform; }
-html.fx-move.fx-bg-rotate:not(.wall) body::before { animation: hfx-spin var(--fx-bg-dur) linear infinite; animation-play-state: var(--fx-play, running); will-change: transform; }
-html.fx-move.fx-sky-stars:not(.wall)::after { animation: hfx-twinkle calc(6s * var(--fx-k)) ease-in-out infinite alternate; animation-play-state: var(--fx-play, running); }
-html.fx-move.fx-sky-pollen:not(.wall)::after { animation: hfx-rise calc(40s * var(--fx-k)) linear infinite; animation-play-state: var(--fx-play, running); will-change: transform; }
-@keyframes hfx-drift { from { transform: translate3d(-5%, -4%, 0) scale(1.04); } to { transform: translate3d(5%, 4%, 0) scale(1.1); } }
+/* drifting: 7.5vmax / 6vmax each way (5% / 4% of the old square) and scaled 1.04 to 1.1, so the window plus
+   that much on each side is always enough */
+html.fx-move.fx-bg-drift:not(.wall) body::before {
+  inset: calc(-6vmax - 2px) calc(-7.5vmax - 2px);
+  animation: hfx-bgdrift var(--fx-bg-dur) linear infinite alternate; animation-play-state: var(--fx-play, running); will-change: transform;
+}
+/* turning: a square of the window's diagonal around its middle covers it at every angle (browsers without
+   hypot() keep the 150vmax square) */
+html.fx-move.fx-bg-rotate:not(.wall) body::before {
+  inset: calc(50vh - 75vmax) calc(50vw - 75vmax);
+  inset: calc(50vh - hypot(50vw, 50vh) - 2px) calc(50vw - hypot(50vw, 50vh) - 2px);
+  animation: hfx-spin var(--fx-bg-dur) steps(1080) infinite; animation-play-state: var(--fx-play, running); will-change: transform;
+}
+html.fx-move.fx-sky-stars:not(.wall)::after { animation: hfx-twinkle calc(6s * var(--fx-k)) linear infinite alternate; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-sky-pollen:not(.wall)::after { animation: hfx-rise calc(40s * var(--fx-k)) steps(260) infinite; animation-play-state: var(--fx-play, running); will-change: transform; }
+/* the drift in steps (480 each way, under a pixel each on a 1080p screen, about 12 a second at the usual
+   speed), its ease-in-out kept as eight pieces with as many steps as each piece moves */
+@keyframes hfx-bgdrift {
+  0% { transform: translate3d(-7.5vmax, -6vmax, 0) scale(1.04); animation-timing-function: steps(15); }
+  12.5% { transform: translate3d(-7.034vmax, -5.627vmax, 0) scale(1.0419); animation-timing-function: steps(47); }
+  25% { transform: translate3d(-5.562vmax, -4.45vmax, 0) scale(1.0478); animation-timing-function: steps(79); }
+  37.5% { transform: translate3d(-3.108vmax, -2.486vmax, 0) scale(1.0576); animation-timing-function: steps(99); }
+  50% { transform: translate3d(0, 0, 0) scale(1.07); animation-timing-function: steps(99); }
+  62.5% { transform: translate3d(3.108vmax, 2.486vmax, 0) scale(1.0824); animation-timing-function: steps(79); }
+  75% { transform: translate3d(5.562vmax, 4.45vmax, 0) scale(1.0922); animation-timing-function: steps(47); }
+  87.5% { transform: translate3d(7.034vmax, 5.627vmax, 0) scale(1.0981); animation-timing-function: steps(15); }
+  100% { transform: translate3d(7.5vmax, 6vmax, 0) scale(1.1); }
+}
+/* the same in the previews (Settings > Appearance), in % of their own square */
+@keyframes hfx-drift {
+  0% { transform: translate3d(-5%, -4%, 0) scale(1.04); animation-timing-function: steps(4); }
+  12.5% { transform: translate3d(-4.689%, -3.751%, 0) scale(1.0419); animation-timing-function: steps(12); }
+  25% { transform: translate3d(-3.708%, -2.966%, 0) scale(1.0478); animation-timing-function: steps(20); }
+  37.5% { transform: translate3d(-2.072%, -1.658%, 0) scale(1.0576); animation-timing-function: steps(25); }
+  50% { transform: translate3d(0, 0, 0) scale(1.07); animation-timing-function: steps(25); }
+  62.5% { transform: translate3d(2.072%, 1.658%, 0) scale(1.0824); animation-timing-function: steps(20); }
+  75% { transform: translate3d(3.708%, 2.966%, 0) scale(1.0922); animation-timing-function: steps(12); }
+  87.5% { transform: translate3d(4.689%, 3.751%, 0) scale(1.0981); animation-timing-function: steps(4); }
+  100% { transform: translate3d(5%, 4%, 0) scale(1.1); }
+}
 @keyframes hfx-spin { to { transform: rotate(1turn); } }
-@keyframes hfx-twinkle { from { opacity: .3; } to { opacity: 1; } }
+/* twinkling in steps of about 1% opacity, eased in four pieces */
+@keyframes hfx-twinkle {
+  0% { opacity: .3; animation-timing-function: steps(9); }
+  25% { opacity: .39; animation-timing-function: steps(27); }
+  50% { opacity: .65; animation-timing-function: steps(27); }
+  75% { opacity: .91; animation-timing-function: steps(9); }
+  100% { opacity: 1; }
+}
 @keyframes hfx-rise { to { transform: translate3d(0, -260px, 0); } }
-/* see-through panels (glass: blurred) over the backdrop; drawers on smaller screens stay solid */
+/* see-through panels (glass: blurred) over the backdrop; drawers on smaller screens stay solid.
+   The blur is only drawn where it shows: over a pattern or a sharp edge of the gradient (fx-detail, theme.js;
+   a blurred smooth gradient looks just like the gradient, so there the tint alone is the glass), and not on a
+   rail that carries the gradient itself (fx-rail: opaque, nothing shows through). The graphics card redoes a
+   blur whenever what is behind it moves. On a weak device (fx-lite, theme.js) the glass is a thicker tint of
+   the panel's own colour instead (the pattern shows through about half as much, not blurred). */
 @media (min-width: 681px) {
   html.fx-see:not(.wall) .rail, html.fx-see:not(.wall) .me { background: var(--fx-see-rail); }
   html.fx-see:not(.wall) .side { background: var(--fx-see-side); }
-  html.fx-glass:not(.wall) :is(.rail, .side) { -webkit-backdrop-filter: blur(var(--fx-glass)); backdrop-filter: blur(var(--fx-glass)); }
+  html.fx-glass.fx-detail:not(.wall, .fx-lite) .side, html.fx-glass.fx-detail:not(.wall, .fx-lite, .fx-rail) .rail { -webkit-backdrop-filter: blur(var(--fx-glass)); backdrop-filter: blur(var(--fx-glass)); }
+  html.fx-glass.fx-detail.fx-lite:not(.wall) .side { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
+  html.fx-glass.fx-detail.fx-lite:not(.wall, .fx-rail) .rail { background-image: linear-gradient(color-mix(in srgb, var(--rail) 50%, transparent), color-mix(in srgb, var(--rail) 50%, transparent)); }
 }
 @media (min-width: 1001px) {
   html.fx-see:not(.wall) .members { background: var(--fx-see-side); }
   html.fx-see:not(.wall) .thread-pane { background: var(--fx-see-bg); }
-  html.fx-glass:not(.wall) :is(.members, .thread-pane) { -webkit-backdrop-filter: blur(var(--fx-glass)); backdrop-filter: blur(var(--fx-glass)); }
+  html.fx-glass.fx-detail:not(.wall, .fx-lite) :is(.members, .thread-pane) { -webkit-backdrop-filter: blur(var(--fx-glass)); backdrop-filter: blur(var(--fx-glass)); }
+  html.fx-glass.fx-detail.fx-lite:not(.wall) .members { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
+  html.fx-glass.fx-detail.fx-lite:not(.wall) .thread-pane { background-image: linear-gradient(color-mix(in srgb, var(--bg) 50%, transparent), color-mix(in srgb, var(--bg) 50%, transparent)); }
 }
 /* the server rail in the backdrop gradient (under a veil of the rail colour), flowing slowly */
 html.fx-rail:not(.wall-app) .rail { background: var(--fx-rail); background-size: 100% 100%, 100% 200%; }
@@ -2923,17 +2984,30 @@ html.fx-shimmer:not(.fx-move) .channel-list li.active::after { transform: none; 
 html.fx-move.fx-shimmer .channel-list li.active::after { animation: hfx-shine calc(5s * var(--fx-k)) ease-in-out infinite; animation-play-state: var(--fx-play, running); }
 @keyframes hfx-shine { 0%, 50% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
 html.fx-pulse .member-list li:not(.offline, .idle, .dnd) .avatar::after { box-shadow: 0 0 6px var(--ok); }
-html.fx-move.fx-pulse .member-list li:not(.offline, .idle, .dnd):nth-child(-n+40) .avatar::after { animation: hfx-pulse calc(2.8s * var(--fx-k)) ease-in-out infinite; animation-play-state: var(--fx-play, running); }
-@keyframes hfx-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: .75; } }
+html.fx-move.fx-pulse .member-list li:not(.offline, .idle, .dnd):nth-child(-n+40) .avatar::after { animation: hfx-pulse calc(2.8s * var(--fx-k)) linear infinite; animation-play-state: var(--fx-play, running); }
+/* about 11 steps a second at the usual speed, eased in four pieces each way (the dots sit on the members
+   panel, which may be glass) */
+@keyframes hfx-pulse {
+  0% { transform: scale(1); opacity: 1; animation-timing-function: steps(2); }
+  12.5% { transform: scale(1.039); opacity: .968; animation-timing-function: steps(6); }
+  25% { transform: scale(1.15); opacity: .875; animation-timing-function: steps(6); }
+  37.5% { transform: scale(1.261); opacity: .782; animation-timing-function: steps(2); }
+  50% { transform: scale(1.3); opacity: .75; animation-timing-function: steps(2); }
+  62.5% { transform: scale(1.261); opacity: .782; animation-timing-function: steps(6); }
+  75% { transform: scale(1.15); opacity: .875; animation-timing-function: steps(6); }
+  87.5% { transform: scale(1.039); opacity: .968; animation-timing-function: steps(2); }
+  100% { transform: scale(1); opacity: 1; }
+}
 /* the newer backdrop patterns (theme.js fxPattern), and old ones with options: one tile layer over the veil
-   (html::after); "moving" slides it by exactly one tile (transform), so it loops without a seam */
+   (html::after); "moving" slides it by exactly one tile (transform), so it loops without a seam, one pixel
+   per step (--fx-sky-n steps: the tile's size, theme.js) */
 html.fx-sky-x:not(.wall)::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--fx-sky2); }
 html.fx-move.fx-sky-dr:not(.wall)::after {
   inset: calc(-1 * var(--fx-sky-h)) calc(-1 * var(--fx-sky-w)); will-change: transform;
-  animation: hfx-sky var(--fx-sky-dur) linear infinite; animation-play-state: var(--fx-play, running);
+  animation: hfx-sky var(--fx-sky-dur) steps(var(--fx-sky-n, 60)) infinite; animation-play-state: var(--fx-play, running);
 }
-html.fx-move.fx-sky-tw:not(.wall)::after { animation: hfx-twinkle calc(5s * var(--fx-k)) ease-in-out infinite alternate; animation-play-state: var(--fx-play, running); }
-html.fx-move.fx-sky-dr.fx-sky-tw:not(.wall)::after { animation: hfx-sky var(--fx-sky-dur) linear infinite, hfx-twinkle calc(5s * var(--fx-k)) ease-in-out infinite alternate; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-sky-tw:not(.wall)::after { animation: hfx-twinkle calc(5s * var(--fx-k)) linear infinite alternate; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-sky-dr.fx-sky-tw:not(.wall)::after { animation: hfx-sky var(--fx-sky-dur) steps(var(--fx-sky-n, 60)) infinite, hfx-twinkle calc(5s * var(--fx-k)) linear infinite alternate; animation-play-state: var(--fx-play, running); }
 @keyframes hfx-sky { to { transform: translate3d(var(--fx-sky-tx), var(--fx-sky-ty), 0); } }
 /* the synthwave horizon: the grid as a floor tilted in 3D at the bottom, fading out toward the horizon;
    moving, it slides toward you by one square */
@@ -3049,11 +3123,14 @@ html.reduce-motion.fx::after,
 .us-mini.fx-bgg::before { content: ""; position: absolute; z-index: -2; left: 50%; top: 50%; width: 170%; aspect-ratio: 1; margin-left: -85%; translate: 0 -50%; background: var(--fx-bg); pointer-events: none; }
 .us-mini.fx-bgl::after { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fx-veil); pointer-events: none; }
 .us-mini.fx-sky-pollen::after { background: var(--fx-sky2), var(--fx-veil); }
-.us-mini.fx-move.fx-bg-drift::before { animation: hfx-drift var(--fx-bg-dur) ease-in-out infinite alternate; }
-.us-mini.fx-move.fx-bg-rotate::before { animation: hfx-spin var(--fx-bg-dur) linear infinite; }
+.us-mini.fx-move.fx-bg-drift::before { animation: hfx-drift var(--fx-bg-dur) linear infinite alternate; }
+.us-mini.fx-move.fx-bg-rotate::before { animation: hfx-spin var(--fx-bg-dur) steps(720) infinite; }
 .us-mini.fx-see .us-mini-rail { background: var(--fx-see-rail); }
 .us-mini.fx-see .us-mini-side { background: var(--fx-see-side); }
-.us-mini.fx-glass :is(.us-mini-rail, .us-mini-side) { -webkit-backdrop-filter: blur(calc(var(--fx-glass) / 2)); backdrop-filter: blur(calc(var(--fx-glass) / 2)); }
+/* glass as on the page: blurred only over a pattern, not on a gradient rail, a thicker tint on a weak device */
+html:not(.fx-lite) .us-mini.fx-glass.fx-detail .us-mini-side, html:not(.fx-lite) .us-mini.fx-glass.fx-detail:not(.fx-rail) .us-mini-rail { -webkit-backdrop-filter: blur(calc(var(--fx-glass) / 2)); backdrop-filter: blur(calc(var(--fx-glass) / 2)); }
+html.fx-lite .us-mini.fx-glass.fx-detail .us-mini-side { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
+html.fx-lite .us-mini.fx-glass.fx-detail:not(.fx-rail) .us-mini-rail { background-image: linear-gradient(color-mix(in srgb, var(--rail) 50%, transparent), color-mix(in srgb, var(--rail) 50%, transparent)); }
 .us-mini.fx-rail .us-mini-rail { background: var(--fx-rail); background-size: 100% 100%, 100% 200%; }
 .us-mini.fx-move.fx-rail-move .us-mini-rail { animation: hfx-flow-y var(--fx-rail-dur) steps(240) infinite; }
 .us-mini.us-mini.fx-glow-names .who { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
@@ -3242,11 +3319,12 @@ html.mb.mb-tail:not(.compact) .log:not(.us-preview) > .msg.first > .body::before
 html.mb.mb-tail.mb-r:not(.compact) .log:not(.us-preview) > .msg.mine.first > .body::before, html:not(.compact) .us-mini.mb.mb-tail.mb-r .log > .msg.mine.first > .body::before { left: auto; right: -7px; clip-path: polygon(0 0, 100% 0, 0 100%); }
 /* a thin border, glass */
 html.mb.mb-line .log:not(.us-preview) > .msg > .body, html .us-mini.mb.mb-line .log > .msg > .body { box-shadow: inset 0 0 0 1px var(--mb-lc); }
-/* glass blur costs on slow graphics cards (every bubble blurs what is behind it): only with something behind the
-   messages to blur (the backdrop or your own background), and only on the newest 40 rows (the ones on screen
-   unless you scroll back; older bubbles keep their colour without the blur) */
-html.mb.mb-blur:is(.fx-bgl, .wall) .log:not(.us-preview) > .msg:nth-last-child(-n+40) > .body { -webkit-backdrop-filter: blur(var(--mb-blur)); backdrop-filter: blur(var(--mb-blur)); }
-.us-mini.mb.mb-blur .log > .msg > .body { -webkit-backdrop-filter: blur(calc(var(--mb-blur) / 2)); backdrop-filter: blur(calc(var(--mb-blur) / 2)); }
+/* glass blur costs on slow graphics cards (every bubble blurs what is behind it): only with something sharp
+   behind the messages for it to blur (a pattern of the backdrop: fx-detail, or your own background; a blurred
+   smooth gradient looks the same as none), not over the backdrop on a weak device (fx-lite), and only on the
+   newest 40 rows (the ones on screen unless you scroll back; older bubbles keep their colour without the blur) */
+html.mb.mb-blur:is(.fx-detail:not(.fx-lite), .wall) .log:not(.us-preview) > .msg:nth-last-child(-n+40) > .body { -webkit-backdrop-filter: blur(var(--mb-blur)); backdrop-filter: blur(var(--mb-blur)); }
+html:not(.fx-lite) .us-mini.mb.mb-blur:is(.fx-detail, .wall-all, .wall-chat) .log > .msg > .body { -webkit-backdrop-filter: blur(calc(var(--mb-blur) / 2)); backdrop-filter: blur(calc(var(--mb-blur) / 2)); }
 /* the name (and time) above the bubble, on the page's own background */
 html.mb.mb-mout:not(.compact) .log:not(.us-preview) > .msg.first > .body, html:not(.compact) .us-mini.mb.mb-mout .log > .msg.first > .body { margin-top: calc(var(--chat-font, 15px) + 7px); }
 html.mb.mb-mout:not(.compact) .log:not(.us-preview) > .msg > .body > .meta, html:not(.compact) .us-mini.mb.mb-mout .log > .msg > .body > .meta {
