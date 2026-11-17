@@ -15973,7 +15973,7 @@ function usMsBlock(st, draw) {
 // The live preview of the theme editor as a panel you can make bigger (drag the corner, double-click it
 // for the usual size), and on wide screens float as a window over the editor (drag its title bar, or
 // arrow keys on it) or dock again. Its size and place are this device's (tedLay).
-function usTedPreview(pv, grid) {
+function usTedPreview(pv, grid, checks) {
   const lay = tedLay();
   const wrap = mkEl("div", { class: "us-ted-pvw" });
   const wide = () => !matchMedia("(max-width: 860px)").matches;
@@ -16033,7 +16033,13 @@ function usTedPreview(pv, grid) {
     save();
   };
   grip.ondblclick = () => { setH(210); lay.w = 460; place(); save(); };
-  wrap.append(head, pv, grip);
+  // the readability list rides along under the preview (docked, sticky and floating); it can be folded away
+  const rd = checks && mkEl("details", { class: "us-ted-rd" }, mkEl("summary", { text: "Readability" }), checks);
+  if (rd) {
+    rd.open = lay.open.rd !== false;
+    rd.ontoggle = () => tedLaySave({ open: { ...tedLay().open, rd: rd.open } });
+  }
+  wrap.append(head, pv, ...(rd ? [rd] : []), grip);
   setH(lay.h);
   queueMicrotask(place);
   const onResize = () => { if (!wrap.isConnected) return removeEventListener("resize", onResize); place(); };
@@ -16185,7 +16191,7 @@ function usThemeEditor(box, th) {
     usP("Muted text, lines, hover, the red and green and the scrollbars are worked out from these, so they stay readable."));
   const side = mkEl("div", { class: "us-ted-side" });
   const grid = mkEl("div", { class: "us-ted-grid" });
-  side.append(usTedPreview(pv, grid), report);
+  side.append(usTedPreview(pv, grid, report));
   grid.append(left, usTedDivider(grid), side);
   box.append(mkEl("h3", { class: "us-h", text: th.id ? "Edit theme" : "New theme" }), grid, bar);
   draw();
