@@ -24647,7 +24647,7 @@ function plReview(info, { title, ok, old = null } = {}) {
       man.unknown.length > 0 && mkEl("p", { class: "us-desc", text: "Not supported by this Hive (ignored): " + man.unknown.join(", ") }),
       mkEl("h4", { text: "What it may do" }),
       permList,
-      mkEl("div", { class: "row end" }, cancel, okB)].filter((x) => x != null && x !== false && x !== ""));
+      saveBar(okB, { before: cancel, track: false })].filter((x) => x != null && x !== false && x !== ""));
     document.body.append(dlg);
     dlg.showModal();
     okB.focus();
@@ -25990,7 +25990,7 @@ function splReview(s, b) {
       mkEl("div", { class: "pl-fp" }, mkEl("span", { class: "us-desc", text: "Code fingerprint (SHA-256):" }), mkEl("code", { text: b.hash })),
       b.stale && mkEl("p", { class: "pl-warn", text: `Saved copy: ${b.stale}` }),
       mkEl("h4", { text: "What it may do here" }), list,
-      mkEl("div", { class: "row end" }, cancel, ok));
+      saveBar(ok, { before: cancel, track: false }));
     document.body.append(dlg);
     dlg.showModal();
     ok.focus();
