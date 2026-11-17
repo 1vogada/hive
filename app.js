@@ -9313,7 +9313,7 @@ function unlockAudio() {
   try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch {}
 }
 // themes and backgrounds live in theme.js (HiveTheme), which already applied them before first paint
-function applyTheme() { HiveTheme.apply(S.theme, prefs.themes, prefs.bg); }
+function applyTheme() { HiveTheme.setFxMode(prefs.fx, prefs.look.motion); HiveTheme.apply(S.theme, prefs.themes, prefs.bg); }
 // v: "system", a preset key or "c:" + a custom theme's id
 function setTheme(v) {
   if (!HiveTheme.known(v, prefs.themes)) return;
@@ -13253,6 +13253,7 @@ function normPrefs(o) {
     frFrom: ["everyone", "fof", "servers", "none"].includes(o.frFrom) ? o.frFrom : "everyone", // (FR_FROM)
     chat: normChat(o.chat), // (chat box settings)
     icons: o.icons === "emoji" ? "emoji" : "hive", // (UI icons)
+    fx: HiveTheme.FX_MODES.includes(o.fx) ? o.fx : "full", // theme effects: full | calm (no motion) | off (effect themes)
   };
 }
 // prefs.chat. gt: my ">" lines go out as greentext (the flag travels with the message); gtView: how I see
@@ -14059,6 +14060,7 @@ function applyLook() {
   root.classList.toggle("compact", L.compact);
   root.classList.toggle("reduce-motion", L.motion === "reduce");
   root.classList.toggle("full-motion", L.motion === "full");
+  HiveTheme.setFxMode(prefs.fx, L.motion); // effect themes move only when animations are allowed
 }
 function setLook(k, v) { prefs.look[k] = v; savePrefs(); applyLook(); }
 function resetLook() { prefs.look = { ...LOOK_DEFAULT }; savePrefs(); applyLook(); }
@@ -14088,6 +14090,7 @@ function appearanceDialog() {
   const [font, fontOut] = range(12, 20, prefs.look.font, (v) => look("font", v));
   const [gap, gapOut] = range(0, 24, prefs.look.spacing, (v) => look("spacing", v));
   const motion = select([["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => look("motion", v));
+  const fxSel = select([["full", "Full"], ["calm", "Calm (no motion)"], ["off", "Off"]], prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); }); // (effect themes)
   const done = elt("button", { className: "primary", type: "button", textContent: "Done" });
   const reset = elt("button", { className: "ghost", type: "button", textContent: "Reset layout" });
   done.onclick = () => dlg.close();
@@ -14096,6 +14099,7 @@ function appearanceDialog() {
   dlg.append(
     elt("h3", { textContent: "Appearance" }),
     field("Theme", theme),
+    field("Theme effects (✨ themes)", fxSel),
     more,
     field("UI icons", icons),
     field("Emoji style", emoji),
@@ -14200,13 +14204,17 @@ function applySynced(v) {
     // the same for prefs added later (an older Hive's normPrefs leaves them out): keep this device's
     const miss = v.prefs && typeof v.prefs === "object" ? NEWER_PREFS.filter((k) => !(k in v.prefs)) : [];
     if (miss.length) v = { ...v, prefs: { ...v.prefs, ...Object.fromEntries(miss.map((k) => [k, prefs[k]])) } };
-    // and inside custom themes: an older Hive's normThemes keeps only the colours it knows and no
-    // scroll (scrollbars), so a theme saved there without scroll keeps this device's thumb and options
+    // and inside custom themes: an older Hive's normThemes keeps only the colours it knows, no scroll
+    // (scrollbars) and no fx (effect themes), so a theme saved there without them keeps this device's
     if (v.prefs && typeof v.prefs === "object" && Array.isArray(v.prefs.themes)) {
       const mine = new Map(prefs.themes.map((x) => [x.id, x]));
       v = { ...v, prefs: { ...v.prefs, themes: v.prefs.themes.map((x) => {
-        const m = x && typeof x === "object" && !("scroll" in x) && mine.get(x.id);
-        return m && x.c && typeof x.c === "object" ? { ...x, c: { ...x.c, sb: m.c.sb }, scroll: m.scroll } : x;
+        const m = x && typeof x === "object" && mine.get(x.id);
+        if (!m || !x.c || typeof x.c !== "object") return x;
+        let y = x;
+        if (!("scroll" in x)) y = { ...y, c: { ...y.c, sb: m.c.sb }, scroll: m.scroll };
+        if (!("fx" in x)) y = { ...y, fx: m.fx };
+        return y;
       }) } };
     }
     if (HiveTheme.known(v.theme, HiveTheme.normThemes(v.prefs && v.prefs.themes))) { S.theme = v.theme; store.set("hive-theme", v.theme); }
@@ -14230,7 +14238,7 @@ function applySynced(v) {
   usRefresh();
 }
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
-const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons"];
+const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "fx"];
 
 // extra items for the ⚙ settings menu
 function comfortMenuItems() {
@@ -14631,12 +14639,14 @@ function usPreview() {
   return box;
 }
 // A small Hive (rail, channels, chat, composer) in token set t (theme.js) over background w (a
-// prefs.bg, or null), for the preview at the top and the theme editor. The messages are usPreview's.
-function usMini(t, w) {
+// prefs.bg, or null), with effects fx (theme.js normFx, or null), for the preview at the top and the
+// theme editor. The messages are usPreview's.
+function usMini(t, w, fx = null) {
   const box = mkEl("div", { class: "us-mini", "aria-hidden": "true" });
   HiveTheme.setVars(box, t);
   const main = mkEl("div", { class: "us-mini-main" });
   const css = w ? HiveTheme.wallCss(w) : "";
+  HiveTheme.setFx(box, fx, t, HiveTheme.fxMoves(), !css); // your own background picture wins over the backdrop
   if (css) {
     const wall = mkEl("div", { class: "us-mini-wall" });
     wall.style.background = css;
@@ -14656,13 +14666,16 @@ function usMini(t, w) {
     main);
   return box;
 }
-// a theme card's swatch: background, a panel, two lines of text, the accent
-function usThemeSwatch(t) {
+// a theme card's swatch: background, a panel, two lines of text, the accent (and its effects, still)
+function usThemeSwatch(t, fx = null) {
   const sw = mkEl("span", { class: "us-tsw", "aria-hidden": "true" }, mkEl("span", { class: "us-tsw-side" }),
     mkEl("span", { class: "us-tsw-body" }, mkEl("i", { class: "l1" }), mkEl("i", { class: "l2" }), mkEl("i", { class: "acc" })));
   HiveTheme.setVars(sw, t);
+  HiveTheme.setFx(sw, fx, t, false);
   return sw;
 }
+// the "✨ effects" badge on the card of a theme with effects
+const usFxBadge = (fx) => fx && mkEl("span", { class: "us-fx-badge", text: "✨ effects", "aria-hidden": "true" });
 const usThemeId = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
 // a name not already used by another of your themes ("Ocean", "Ocean 2"...)
 function usThemeName(name, skipId = "") {
@@ -14670,12 +14683,12 @@ function usThemeName(name, skipId = "") {
   if (!used.has(base.toLowerCase())) return base;
   for (let i = 2; ; i++) { const n = HiveTheme.cleanName(base.slice(0, 26) + " " + i); if (!used.has(n.toLowerCase())) return n; }
 }
-// th: {id, name, c, scroll}; id "" adds a new one. Returns the saved id, or "" when the list is full.
+// th: {id, name, c, scroll, fx}; id "" adds a new one. Returns the saved id, or "" when the list is full.
 function saveCustomTheme(th) {
   const list = prefs.themes.slice(), i = th.id ? list.findIndex((x) => x.id === th.id) : -1;
   if (i < 0 && list.length >= HiveTheme.MAX_THEMES) return "";
   const id = i < 0 ? usThemeId() : th.id;
-  const item = { id, name: usThemeName(th.name, id), c: th.c, scroll: HiveTheme.normScroll(th.scroll) };
+  const item = { id, name: usThemeName(th.name, id), c: th.c, scroll: HiveTheme.normScroll(th.scroll), fx: HiveTheme.normFx(th.fx) };
   if (i < 0) list.push(item); else list[i] = item;
   prefs.themes = HiveTheme.normThemes(list);
   savePrefs();
@@ -14736,7 +14749,8 @@ function usAppearance(el) {
   if (d && !d.dataset.wallPaste) { d.dataset.wallPaste = "1"; d.addEventListener("paste", usWallPaste); }
   const curT = () => HiveTheme.resolve(S.theme, prefs.themes).t;
   const pv = mkEl("div", { class: "us-preview-wrap" });
-  const redraw = () => { pv.textContent = ""; pv.append(usMini(curT(), prefs.bg)); };
+  // the preview shows what the page shows: no effects while Effects is off
+  const redraw = () => { pv.textContent = ""; pv.append(usMini(curT(), prefs.bg, prefs.fx === "off" ? null : HiveTheme.resolve(S.theme, prefs.themes).fx)); };
   redraw();
   if (prefs.bg.k === "img" && prefs.bg.img) HiveTheme.loadImg(prefs.bg.img).then(() => { if (pv.isConnected) redraw(); });
   el.append(pv);
@@ -14748,39 +14762,44 @@ function usAppearance(el) {
   const cur = HiveTheme.known(S.theme, prefs.themes) ? S.theme : "system";
   const name = usId();
   const grid = mkEl("div", { class: "us-tgrid" });
-  const card = (id, label, title, sw, extra) => {
+  const card = (id, label, title, sw, extra, fx) => {
     const rid = usId();
     const r = mkEl("input", { type: "radio", name, id: rid, value: id, class: "us-tcard-in" });
     r.checked = id === cur;
     r.onchange = () => { if (r.checked) pick(id); };
     grid.append(mkEl("div", { class: "us-tcard" + (id === cur ? " on" : "") + (extra ? " has-edit" : "") }, r,
-      mkEl("label", { for: rid, title }, sw, mkEl("span", { class: "us-tcard-name", text: label })), extra));
+      mkEl("label", { for: rid, title: fx ? title + " (with effects)" : title }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(fx), extra));
   };
   for (const k of HiveTheme.PRESET_ORDER) {
     if (k === "system") card(k, "Match my system", "Light or dark, following your device", mkEl("span", { class: "us-tsw-split" }, usThemeSwatch(HiveTheme.presetTokens("light")), usThemeSwatch(HiveTheme.presetTokens("dark"))));
-    else { const p = HiveTheme.PRESETS[k]; card(k, p.name, p.desc || p.name, usThemeSwatch(HiveTheme.presetTokens(k))); }
+    else { const p = HiveTheme.PRESETS[k], fx = HiveTheme.presetFx(k); card(k, p.name, p.desc || p.name, usThemeSwatch(HiveTheme.presetTokens(k), fx), null, fx); }
   }
   for (const th of prefs.themes) {
-    card("c:" + th.id, th.name, "Your theme", usThemeSwatch(HiveTheme.derive(th.c)),
-      mkEl("button", { type: "button", class: "icon-btn us-tcard-edit", title: "Edit " + th.name, "aria-label": "Edit " + th.name, ico: "edit", onclick: () => usThemeEditor(ed, th) }));
+    card("c:" + th.id, th.name, "Your theme", usThemeSwatch(HiveTheme.derive(th.c, null, th.scroll), th.fx),
+      mkEl("button", { type: "button", class: "icon-btn us-tcard-edit", title: "Edit " + th.name, "aria-label": "Edit " + th.name, ico: "edit", onclick: () => usThemeEditor(ed, th) }), th.fx);
   }
   grid.append(mkEl("button", { type: "button", class: "us-tcard us-tnew", onclick: () => {
     if (prefs.themes.length >= HiveTheme.MAX_THEMES) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
-    usThemeEditor(ed, { id: "", name: usThemeName("My theme"), c: HiveTheme.baseOf(S.theme, prefs.themes), scroll: HiveTheme.scrollOf(S.theme, prefs.themes) });
+    usThemeEditor(ed, { id: "", name: usThemeName("My theme"), c: HiveTheme.baseOf(S.theme, prefs.themes), scroll: HiveTheme.scrollOf(S.theme, prefs.themes), fx: HiveTheme.fxOf(S.theme, prefs.themes) });
   } }, mkEl("span", { class: "us-tnew-plus", "aria-hidden": "true", text: "+" }), mkEl("span", { class: "us-tcard-name", text: "New theme" })));
   const fs = mkEl("fieldset", { class: "us-radios" }, mkEl("legend", { class: "us-h", text: "Theme" }), grid);
   fs.addEventListener("change", () => { for (const c of grid.querySelectorAll(".us-tcard")) { const i = c.querySelector("input"); c.classList.toggle("on", !!(i && i.checked)); } });
   el.append(fs, ed);
+  // Effects (effect themes): for every theme with ✨ effects
+  const fxid = usId();
+  el.append(usRow({ title: "Theme effects", id: fxid, cls: "us-fx-mode",
+    desc: "Glow, gradients and slow animations of themes marked ✨ effects. Calm keeps the colours and glow but nothing moves; Off shows their plain colours." + usFxStill(),
+    ctl: usSelect(fxid, [["full", "Full"], ["calm", "Calm (no motion)"], ["off", "Off"]], prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); usRenderSection({ keepScroll: true }); }) }));
 
   // import a shared theme
   const iid = usId();
-  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 200 });
+  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 260 });
   const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
   el.append(mkEl("form", { class: "us-form us-import", onsubmit: (e) => {
     e.preventDefault();
     const th = HiveTheme.decode(code.value);
-    if (!th) { err.textContent = "That isn't a Hive theme code. Codes start with hive-theme: and hold only colours and a name."; err.hidden = false; return; }
-    const id = saveCustomTheme({ id: "", name: th.name, c: th.c, scroll: th.scroll });
+    if (!th) { err.textContent = "That isn't a Hive theme code. Codes start with hive-theme: and hold only colours, effects and a name."; err.hidden = false; return; }
+    const id = saveCustomTheme({ id: "", name: th.name, c: th.c, scroll: th.scroll, fx: th.fx });
     if (!id) { err.textContent = `You have ${HiveTheme.MAX_THEMES} themes: delete one first.`; err.hidden = false; return; }
     toast(`Theme "${themeName("c:" + id)}" added`);
     usRenderSection({ keepScroll: true });
@@ -14812,11 +14831,133 @@ function usAppearance(el) {
   el.append(usHr(), mkEl("div", { class: "us-btns" }, usBtn("Reset message display", () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Message display reset"); })));
 }
 
+// --- effect themes: the Effects part of the custom theme editor (theme.js "effects" for the format)
+// why nothing moves although Effects is "full" ("" when things do move)
+function usFxStill() {
+  if (prefs.fx !== "full") return "";
+  if (prefs.look.motion === "reduce") return " Nothing moves right now: Animations (below) is set to Reduce motion.";
+  if (prefs.look.motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches) return " Nothing moves right now: your device asks for reduced motion (Animations, below, can allow it).";
+  return "";
+}
+// effects to start from, in a theme's own colours
+function usFxStarter(c) {
+  const a = c.accent, stops = [a, HiveTheme.mix(a, "#ff3ea5", 0.55), HiveTheme.mix(a, "#3ec8ff", 0.55)];
+  return { glow: { c: "", s: 35, names: true, text: false, chans: true, heads: true },
+    bg: { stops: stops.slice(), deg: 135, type: "linear", anim: "drift", speed: 4, vis: 35 },
+    ac: { stops: stops.slice(), deg: 90, type: "linear", anim: "drift", speed: 5 },
+    use: { app: true, panels: false, rail: false, accent: true, text: true, box: true }, glass: 0, sky: "none", shimmer: true, pulse: false, hover: true, speed: 5 };
+}
+// A gradient: 2-5 colours, angle, type, animation and speed (and how much shows through, for a backdrop),
+// with a strip that shows it. g is edited in place; change() after every change.
+function usGradEd(g, label, change, withVis) {
+  const box = mkEl("div", { class: "us-grad", role: "group", "aria-label": label });
+  const strip = mkEl("div", { class: "us-grad-pv", "aria-hidden": "true" });
+  const paint = () => { const n = HiveTheme.normGrad(g); strip.style.background = n ? HiveTheme.fxGradCss(n) : "none"; };
+  const stops = mkEl("div", { class: "us-grad-stops" });
+  const drawStops = () => {
+    stops.textContent = "";
+    g.stops.forEach((s, i) => {
+      const pick = mkEl("input", { type: "color", class: "us-color", value: s, "aria-label": `${label}: colour ${i + 1} of ${g.stops.length}` });
+      pick.oninput = () => { g.stops[i] = pick.value; paint(); change(); };
+      const kids = [pick];
+      if (g.stops.length > 2) kids.push(mkEl("button", { type: "button", class: "icon-btn us-grad-del", title: "Remove this colour", "aria-label": `Remove colour ${i + 1}`, text: "✕",
+        onclick: () => { g.stops.splice(i, 1); drawStops(); paint(); change(); } }));
+      stops.append(mkEl("span", { class: "us-grad-stop" }, ...kids));
+    });
+    if (g.stops.length < 5) stops.append(mkEl("button", { type: "button", class: "us-grad-add", text: "+ Colour", title: "Add a colour (up to 5)",
+      onclick: () => { g.stops.push(HiveTheme.mix(g.stops[g.stops.length - 1], g.stops[0], 0.5)); drawStops(); paint(); change(); } }));
+  };
+  drawStops(); paint();
+  const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
+  const tid = usId(), aid = usId(), did = usId(), sid = usId(), vid = usId();
+  const dirRow = row(g.type === "conic" ? "Start angle" : "Angle", usRange(did, 0, 358, g.deg, "°", (v) => { g.deg = v; paint(); change(); }), did);
+  const setDir = () => { dirRow.hidden = g.type === "radial"; dirRow.querySelector(".us-row-title").textContent = g.type === "conic" ? "Start angle" : "Angle"; };
+  setDir();
+  box.append(strip, stops,
+    row("Type", usSelect(tid, [["linear", "Linear"], ["radial", "Radial"], ["conic", "Conic (around a point)"]], g.type, (v) => { g.type = v; setDir(); paint(); change(); }), tid),
+    dirRow,
+    row("Animation", usSelect(aid, [["none", "None"], ["drift", "Drift"], ["rotate", "Rotate"]], g.anim, (v) => { g.anim = v; change(); }), aid),
+    row("Speed", usRange(sid, 1, 10, g.speed, "", (v) => { g.speed = v; change(); }), sid));
+  if (withVis) box.append(row("Shows through", usRange(vid, 5, 100, g.vis, "%", (v) => { g.vis = v; change(); }), vid),
+    usP("Hive lays the theme's background over it as much as the text needs, so a strong gradient may show less than this.", "us-desc us-fx-note"));
+  return box;
+}
+// The Effects block: st.fx is edited in place (null = no effects); draw() redraws the preview.
+function usFxBlock(st, draw) {
+  const wrap = mkEl("div", { class: "us-fx" });
+  const render = () => {
+    // a switch that redraws the block keeps the focus (found again by its data-k)
+    const keep = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.dataset.k || "" : "";
+    const refocus = () => { const k = keep && wrap.querySelector(`[data-k="${keep}"]`); if (k) k.focus(); };
+    wrap.textContent = "";
+    const sw = (el, k) => { el.dataset.k = k; return el; };
+    const sid = usId();
+    wrap.append(mkEl("h4", { class: "us-ted-sub", text: "Effects ✨" }),
+      mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: sid, text: "Glow, gradients and motion" }),
+        sw(usSwitch(sid, !!st.fx, (on) => { st.fx = on ? usFxStarter(st.c) : null; render(); draw(); }), "on")));
+    if (prefs.fx !== "full") wrap.append(usP(prefs.fx === "off" ? "Theme effects are Off (Appearance, above): this theme shows its plain colours until you turn them on. The preview shows them anyway." : "Theme effects are Calm (Appearance, above): colours and glow, but nothing moves.", "us-desc us-fx-note"));
+    else if (usFxStill()) wrap.append(usP(usFxStill().trim(), "us-desc us-fx-note"));
+    const fx = st.fx;
+    if (!fx) return refocus();
+    const check = (label, on, set) => { const id = usId(), c = mkEl("input", { type: "checkbox", id }); c.checked = !!on; c.onchange = () => { set(c.checked); draw(); }; return mkEl("label", { class: "check us-fx-check", for: id }, c, mkEl("span", { text: label })); };
+    const checks = (...kids) => mkEl("div", { class: "us-fx-checks" }, ...kids);
+    const sub = (text) => mkEl("h5", { class: "us-fx-h", text });
+    const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
+    // glow
+    const gid = usId(), gsid = usId(), gaid = usId();
+    const gpick = mkEl("input", { type: "color", id: gid, class: "us-color", value: fx.glow.c || st.c.accent });
+    gpick.disabled = !fx.glow.c;
+    gpick.oninput = () => { fx.glow.c = gpick.value; draw(); };
+    const gauto = mkEl("input", { type: "checkbox", id: gaid }); gauto.checked = !fx.glow.c;
+    gauto.onchange = () => { fx.glow.c = gauto.checked ? "" : gpick.value; gpick.disabled = gauto.checked; draw(); };
+    wrap.append(sub("Glow"),
+      mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: gid, text: "Colour" }), gpick,
+        mkEl("label", { class: "check us-ted-auto", for: gaid }, gauto, mkEl("span", { text: "Same as the accent" }))),
+      row("Strength", usRange(gsid, 0, 100, fx.glow.s, "", (v) => { fx.glow.s = v; draw(); }), gsid),
+      checks(check("Names", fx.glow.names, (on) => { fx.glow.names = on; }), check("Message text", fx.glow.text, (on) => { fx.glow.text = on; }),
+        check("Channel names", fx.glow.chans, (on) => { fx.glow.chans = on; }), check("Headings", fx.glow.heads, (on) => { fx.glow.heads = on; })));
+    // the backdrop gradient
+    const bgid = usId();
+    wrap.append(sub("Background gradient"),
+      mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: bgid, text: "Use a background gradient" }),
+        sw(usSwitch(bgid, !!fx.bg, (on) => { fx.bg = on ? { ...usFxStarter(st.c).bg } : null; if (on) fx.use.app = true; render(); draw(); }), "bg")));
+    if (fx.bg) {
+      const glid = usId();
+      wrap.append(usGradEd(fx.bg, "Background gradient", draw, true),
+        checks(check("Behind the app", fx.use.app, (on) => { fx.use.app = on; }), check("See-through panels", fx.use.panels, (on) => { fx.use.panels = on; }),
+          check("Server rail", fx.use.rail, (on) => { fx.use.rail = on; })),
+        row("Glass blur behind see-through panels", usRange(glid, 0, 24, fx.glass, "px", (v) => { fx.glass = v; draw(); }), glid));
+    }
+    const skid = usId();
+    wrap.append(row("Backdrop pattern", usSelect(skid, [["none", "None"], ["stars", "Stars (twinkling)"], ["comb", "Honeycomb"], ["pollen", "Pollen (rising slowly)"]], fx.sky, (v) => { fx.sky = v; draw(); }), skid));
+    // the accent gradient
+    const acid = usId();
+    wrap.append(sub("Accent gradient"),
+      mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: acid, text: "Use an accent gradient" }),
+        sw(usSwitch(acid, !!fx.ac, (on) => { fx.ac = on ? { ...usFxStarter(st.c).ac } : null; if (on) fx.use.accent = fx.use.text = true; render(); draw(); }), "ac")));
+    if (fx.ac) {
+      wrap.append(usGradEd(fx.ac, "Accent gradient", draw, false),
+        checks(check("Buttons and highlights", fx.use.accent, (on) => { fx.use.accent = on; }), check("Gradient text (names, headings)", fx.use.text, (on) => { fx.use.text = on; }),
+          check("Message box border", fx.use.box, (on) => { fx.use.box = on; })),
+        usP("Gradient text and buttons keep 4.5:1: Hive moves colours that would be hard to read toward the text colour.", "us-desc us-fx-note"));
+    }
+    // motion
+    const spid = usId();
+    wrap.append(sub("Motion"),
+      checks(check("Shimmer on the open channel", fx.shimmer, (on) => { fx.shimmer = on; }), check("Pulsing online dots", fx.pulse, (on) => { fx.pulse = on; }),
+        check("Glow on hover and focus", fx.hover, (on) => { fx.hover = on; })),
+      row("Animation speed", usRange(spid, 1, 10, fx.speed, "", (v) => { fx.speed = v; draw(); }), spid));
+    refocus();
+  };
+  render();
+  return wrap;
+}
+
 // The custom theme editor, in box: a few base colours, everything else derived (theme.js), with a
 // live preview and the contrast checks. th: {id ("" = new), name, c: {bg, panel, text, accent, on, box,
-// boxLine, sb}, scroll: {size, shape, show}}
+// boxLine, sb}, scroll: {size, shape, show}, fx: effects (theme.js normFx) or null}
 function usThemeEditor(box, th) {
-  const st = { name: th.name, c: { ...th.c }, scroll: HiveTheme.normScroll(th.scroll) };
+  const st = { name: th.name, c: { ...th.c }, scroll: HiveTheme.normScroll(th.scroll), fx: th.fx ? JSON.parse(JSON.stringify(HiveTheme.normFx(th.fx))) : null };
   box.textContent = "";
   box.hidden = false;
   const nid = usId();
@@ -14827,11 +14968,11 @@ function usThemeEditor(box, th) {
   const rows = mkEl("div", { class: "us-ted-cols" });
   const autoRows = []; // optional colours: while "automatic", their picker shows what's used instead
   const draw = () => {
-    const t = HiveTheme.derive(st.c, null, st.scroll);
-    pv.textContent = ""; pv.append(usMini(t, null));
+    const t = HiveTheme.derive(st.c, null, st.scroll), fx = HiveTheme.normFx(st.fx);
+    pv.textContent = ""; pv.append(usMini(t, null, fx));
     for (const r of autoRows) if (!st.c[r.k]) r.set(r.shown(t));
     report.textContent = "";
-    const list = HiveTheme.checks(t);
+    const list = HiveTheme.checks(t, fx);
     const low = list.filter(([, r, min]) => r < min);
     // WCAG AA for normal text: 4.5:1. Text on the background or panels is what the warning is about
     const hard = list.slice(0, 2).filter(([, r, min]) => r < min);
@@ -14881,10 +15022,11 @@ function usThemeEditor(box, th) {
     sbOpt("size", "Width", [["thin", "Thin"], ["normal", "Normal"]]),
     sbOpt("shape", "Style", [["round", "Rounded"], ["square", "Square"]]),
     sbOpt("show", "Show", [["always", "Always"], ["scrolling", "Only while scrolling or pointed at"]]));
+  rows.append(usFxBlock(st, () => draw()));
   const close = () => { box.hidden = true; box.textContent = ""; };
   const btns = mkEl("div", { class: "us-btns" },
     usBtn(th.id ? "Save and use" : "Create and use", () => {
-      const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c, scroll: st.scroll });
+      const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c, scroll: st.scroll, fx: st.fx });
       if (!id) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
       // the page redraws right away, so the outcome is a toast: kept only if the browser really stored it
       if (store.get(PREFS_KEY) !== JSON.stringify(prefs)) return toast("Not saved: this browser's storage is full. It's in use until you reload");
@@ -14892,7 +15034,8 @@ function usThemeEditor(box, th) {
       usRenderSection({ keepScroll: true });
     }, "primary"),
     usBtn("Cancel", close, "ghost"),
-    usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c, scroll: st.scroll }), "Theme code copied: paste it to a friend")),
+    usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c, scroll: st.scroll, fx: st.fx }),
+      HiveTheme.normFx(st.fx) ? "Theme code copied, with its effects (a Hive from before effects can't add it)" : "Theme code copied: paste it to a friend")),
     th.id && usBtn("Delete", async () => {
       if (!(await confirmBox({ title: `Delete "${th.name}"?`, text: "It goes on all your devices. Anyone you shared its code with keeps their copy.", ok: "Delete" }))) return;
       deleteCustomTheme(th.id);
@@ -14903,7 +15046,7 @@ function usThemeEditor(box, th) {
     mkEl("div", { class: "us-ted-grid" },
       mkEl("div", {}, mkEl("label", { class: "us-row-title", for: nid, text: "Name" }), nameIn, rows,
         usP("Muted text, lines, hover, the red and green and the scrollbars are worked out from these, so they stay readable.")),
-      mkEl("div", {}, pv, report)),
+      mkEl("div", { class: "us-ted-side" }, pv, report)),
     btns);
   draw();
   nameIn.focus({ preventScroll: true }); // first: a focus() stops a smooth scroll that is under way
@@ -20979,9 +21122,9 @@ function setupWizard({ again = false, step = "how", signin = false, signup = fal
         r.checked = k === curT;
         r.onchange = () => { if (!r.checked) return; setTheme(k); for (const c of grid.querySelectorAll(".us-tcard")) c.classList.toggle("on", c.contains(r)); };
         const sw = k === "system" ? mkEl("span", { class: "us-tsw-split" }, usThemeSwatch(HiveTheme.presetTokens("light")), usThemeSwatch(HiveTheme.presetTokens("dark")))
-          : usThemeSwatch(HiveTheme.presetTokens(k));
+          : usThemeSwatch(HiveTheme.presetTokens(k), HiveTheme.presetFx(k));
         const label = k === "system" ? "Same as my device" : HiveTheme.PRESETS[k].name;
-        grid.append(mkEl("div", { class: "us-tcard" + (k === curT ? " on" : "") }, r, mkEl("label", { for: "setupTheme-" + k, title: label }, sw, mkEl("span", { class: "us-tcard-name", text: label }))));
+        grid.append(mkEl("div", { class: "us-tcard" + (k === curT ? " on" : "") }, r, mkEl("label", { for: "setupTheme-" + k, title: label }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(k !== "system" && HiveTheme.presetFx(k))));
       }
       fs.append(grid);
       body.append(fs);

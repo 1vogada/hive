@@ -2723,3 +2723,155 @@ dialog.plm-dlg { width: min(680px, calc(100vw - 24px)); }
 @media (max-width: 600px) { .ba-head .muted { margin-left: 0; flex-basis: 100%; } }
 @media (forced-colors: active) { .ba-badge { border: 1px solid CanvasText; } }
 .ba-acts button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(1); }
+/* ===== effect themes (theme.js "effects"): glow, gradients, a backdrop, slow motion =====
+   theme.js puts fx-* classes and --fx-* properties on <html> (and on the previews in Settings >
+   Appearance). Only with html.fx-move does anything move: Effects "full", motion allowed. Animations
+   are transform / opacity / background-position on a handful of elements, never per message, and
+   pause while the tab is hidden (--fx-play). A background picture of your own (html.wall) wins over
+   the backdrop. */
+/* the backdrop: body::before the gradient (it moves), body::after a veil of the theme background
+   over it (as thick as readability needs) with the sky pattern, html::after twinkling stars / pollen */
+html.fx-bgl:not(.wall) .main { background: transparent; }
+html.fx-bgg:not(.wall) body::before {
+  content: ""; position: fixed; z-index: -1; pointer-events: none; left: 50%; top: 50%;
+  width: 150vmax; height: 150vmax; margin: -75vmax 0 0 -75vmax; background: var(--fx-bg);
+}
+html.fx-bgl:not(.wall) body::after { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--fx-veil); }
+html.fx-sky-stars:not(.wall)::after, html.fx-sky-pollen:not(.wall)::after { content: ""; position: fixed; left: 0; right: 0; top: 0; height: 100%; z-index: -1; pointer-events: none; background: var(--fx-sky2); }
+html.fx-sky-pollen:not(.wall)::after { height: calc(100% + 260px); }
+html.fx-move.fx-bg-drift:not(.wall) body::before { animation: hfx-drift var(--fx-bg-dur) ease-in-out infinite alternate; animation-play-state: var(--fx-play, running); will-change: transform; }
+html.fx-move.fx-bg-rotate:not(.wall) body::before { animation: hfx-spin var(--fx-bg-dur) linear infinite; animation-play-state: var(--fx-play, running); will-change: transform; }
+html.fx-move.fx-sky-stars:not(.wall)::after { animation: hfx-twinkle calc(6s * var(--fx-k)) ease-in-out infinite alternate; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-sky-pollen:not(.wall)::after { animation: hfx-rise calc(40s * var(--fx-k)) linear infinite; animation-play-state: var(--fx-play, running); will-change: transform; }
+@keyframes hfx-drift { from { transform: translate3d(-5%, -4%, 0) scale(1.04); } to { transform: translate3d(5%, 4%, 0) scale(1.1); } }
+@keyframes hfx-spin { to { transform: rotate(1turn); } }
+@keyframes hfx-twinkle { from { opacity: .3; } to { opacity: 1; } }
+@keyframes hfx-rise { to { transform: translate3d(0, -260px, 0); } }
+/* see-through panels (glass: blurred) over the backdrop; drawers on smaller screens stay solid */
+@media (min-width: 681px) {
+  html.fx-see:not(.wall) .rail, html.fx-see:not(.wall) .me { background: var(--fx-see-rail); }
+  html.fx-see:not(.wall) .side { background: var(--fx-see-side); }
+  html.fx-glass:not(.wall) :is(.rail, .side) { -webkit-backdrop-filter: blur(var(--fx-glass)); backdrop-filter: blur(var(--fx-glass)); }
+}
+@media (min-width: 1001px) {
+  html.fx-see:not(.wall) .members { background: var(--fx-see-side); }
+  html.fx-see:not(.wall) .thread-pane { background: var(--fx-see-bg); }
+  html.fx-glass:not(.wall) :is(.members, .thread-pane) { -webkit-backdrop-filter: blur(var(--fx-glass)); backdrop-filter: blur(var(--fx-glass)); }
+}
+/* the server rail in the backdrop gradient (under a veil of the rail colour), flowing slowly */
+html.fx-rail:not(.wall-app) .rail { background: var(--fx-rail); background-size: 100% 100%, 100% 200%; }
+html.fx-rail:not(.wall-app) .rail-foot { background: transparent; }
+html.fx-move.fx-rail-move:not(.wall-app) .rail { animation: hfx-flow-y var(--fx-rail-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-flow-y { from { background-position: 0 0, 0 0; } to { background-position: 0 0, 0 100%; } }
+/* glow: a halo around text that is already readable on its own */
+html.fx-glow-names :is(.who, .member-list .name, .me-name) { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+html.fx-glow-text .log .text { text-shadow: 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
+html.fx-glow-text .log .text :is(pre, code, .spoiler) { text-shadow: none; }
+html.fx-glow-chans .channel-list li:not(.cat) .name { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+html.fx-glow-heads :is(.chan-head h1, .server-title > span:first-child, .log .intro h2, .us-h) { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+html.fx-hover :is(button, .rail-btn, .channel-list li:not(.cat), .member-list li):is(:hover, :focus-visible),
+html.fx-hover .input-box:focus-within { box-shadow: 0 0 calc(var(--fx-glow-r, 8px) + 4px) var(--fx-halo); }
+/* the accent gradient: buttons, the open server, the jump button, tags */
+html.fx-ac :is(button.primary, .rail-btn.active, .rail-btn.add:hover, .jump, .tag, .us-seg input:checked + label) { background-image: var(--fx-ac); }
+/* gradient text: headings (flowing) and names without a role colour (still) */
+html.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log .intro h2, .who:not([style*="color"]), .me-name) {
+  background-image: var(--fx-txt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+}
+html.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log .intro h2, .who, .me-name)::selection { -webkit-text-fill-color: var(--text); }
+html.fx-move.fx-ac-move.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log .intro h2) { animation: hfx-flow-x var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-flow-x { from { background-position: 0 0; } to { background-position: 100% 0; } }
+/* gradient text glows with a drop shadow (a text-shadow would cover the gradient) */
+html.fx-txt.fx-glow-heads :is(.chan-head h1, .server-title > span:first-child, .log .intro h2) { text-shadow: none; filter: drop-shadow(0 0 calc(var(--fx-glow-r) / 2) var(--fx-glow)); }
+html.fx-txt.fx-glow-names :is(.who:not([style*="color"]), .me-name) { text-shadow: none; filter: drop-shadow(0 0 calc(var(--fx-glow-r) / 2) var(--fx-glow)); }
+/* the message box border in the accent gradient, flowing (not while a mode colours the border) */
+html.fx-box .input-box:not(.too-long, .silent, .important, .disappear) {
+  border-color: transparent; background: linear-gradient(var(--box, var(--panel)), var(--box, var(--panel))) padding-box, var(--fx-boxg) border-box;
+  background-size: 100% 100%, 200% 100%;
+}
+html.fx-move.fx-ac-move.fx-box .input-box:not(.too-long, .silent, .important, .disappear) { animation: hfx-flow-box var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-flow-box { from { background-position: 0 0, 0 0; } to { background-position: 0 0, 100% 0; } }
+/* a sheen across the open channel; online dots that breathe (the first 40 rows only) */
+html.fx-shimmer .channel-list li.active { position: relative; overflow: hidden; isolation: isolate; }
+html.fx-shimmer .channel-list li.active::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; transform: translateX(-120%);
+  background: linear-gradient(100deg, transparent 25%, var(--fx-shine) 50%, transparent 75%);
+}
+html.fx-shimmer:not(.fx-move) .channel-list li.active::after { transform: none; background: linear-gradient(90deg, var(--fx-shine), transparent 70%); }
+html.fx-move.fx-shimmer .channel-list li.active::after { animation: hfx-shine calc(5s * var(--fx-k)) ease-in-out infinite; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-shine { 0%, 50% { transform: translateX(-120%); } 100% { transform: translateX(120%); } }
+html.fx-pulse .member-list li:not(.offline, .idle, .dnd) .avatar::after { box-shadow: 0 0 6px var(--ok); }
+html.fx-move.fx-pulse .member-list li:not(.offline, .idle, .dnd):nth-child(-n+40) .avatar::after { animation: hfx-pulse calc(2.8s * var(--fx-k)) ease-in-out infinite; animation-play-state: var(--fx-play, running); }
+@keyframes hfx-pulse { 0%, 100% { transform: scale(1); opacity: 1; } 50% { transform: scale(1.3); opacity: .75; } }
+/* belt and braces: reduced motion stops every effect animation, whatever theme.js decided */
+html.reduce-motion.fx::after,
+  html.reduce-motion.fx body::before,
+  html.reduce-motion.fx :is(.rail, .input-box, .chan-head h1, .server-title > span, .log .intro h2),
+  html.reduce-motion.fx .channel-list li::after,
+  html.reduce-motion.fx .avatar::after,
+  html.reduce-motion .us-mini::before,
+  html.reduce-motion .us-mini *,
+  html.reduce-motion .us-mini *::after { animation-name: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  html:not(.full-motion).fx::after,
+  html:not(.full-motion).fx body::before,
+  html:not(.full-motion).fx :is(.rail, .input-box, .chan-head h1, .server-title > span, .log .intro h2),
+  html:not(.full-motion).fx .channel-list li::after,
+  html:not(.full-motion).fx .avatar::after,
+  html:not(.full-motion) .us-mini::before,
+  html:not(.full-motion) .us-mini *,
+  html:not(.full-motion) .us-mini *::after { animation-name: none !important; }
+}
+/* Windows high contrast: none of it */
+@media (forced-colors: active) {
+  html.fx * { text-shadow: none !important; filter: none !important; -webkit-text-fill-color: currentColor !important; }
+  html.fx body::before, html.fx body::after, html.fx::after { display: none !important; }
+}
+
+/* the same effects in Settings > Appearance: the small Hive (.us-mini) and the theme cards (.us-tsw).
+   .us-mini.us-mini first undoes what the page's own effects would add inside the preview. */
+.us-mini.us-mini :is(.who, .text, .us-mini-head, .us-mini-side span, .us-mini-side b) { text-shadow: none; filter: none; -webkit-text-fill-color: currentColor; background-image: none; }
+.us-mini.fx-bgg::before { content: ""; position: absolute; z-index: -2; left: 50%; top: 50%; width: 170%; aspect-ratio: 1; margin-left: -85%; translate: 0 -50%; background: var(--fx-bg); pointer-events: none; }
+.us-mini.fx-bgl::after { content: ""; position: absolute; inset: 0; z-index: -1; background: var(--fx-veil); pointer-events: none; }
+.us-mini.fx-sky-pollen::after { background: var(--fx-sky2), var(--fx-veil); }
+.us-mini.fx-move.fx-bg-drift::before { animation: hfx-drift var(--fx-bg-dur) ease-in-out infinite alternate; }
+.us-mini.fx-move.fx-bg-rotate::before { animation: hfx-spin var(--fx-bg-dur) linear infinite; }
+.us-mini.fx-see .us-mini-rail { background: var(--fx-see-rail); }
+.us-mini.fx-see .us-mini-side { background: var(--fx-see-side); }
+.us-mini.fx-glass :is(.us-mini-rail, .us-mini-side) { -webkit-backdrop-filter: blur(calc(var(--fx-glass) / 2)); backdrop-filter: blur(calc(var(--fx-glass) / 2)); }
+.us-mini.fx-rail .us-mini-rail { background: var(--fx-rail); background-size: 100% 100%, 100% 200%; }
+.us-mini.fx-move.fx-rail-move .us-mini-rail { animation: hfx-flow-y var(--fx-rail-dur) linear infinite; }
+.us-mini.us-mini.fx-glow-names .who { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+.us-mini.us-mini.fx-glow-text .text { text-shadow: 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
+.us-mini.us-mini.fx-glow-chans .us-mini-side span { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+.us-mini.us-mini.fx-glow-heads :is(.us-mini-head, .us-mini-side b) { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+.us-mini.us-mini.fx-txt :is(.us-mini-head, .us-mini-side b, .who) { background-image: var(--fx-txt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+.us-mini.us-mini.fx-txt.fx-glow-heads :is(.us-mini-head, .us-mini-side b) { text-shadow: none; filter: drop-shadow(0 0 calc(var(--fx-glow-r) / 2) var(--fx-glow)); }
+.us-mini.us-mini.fx-txt.fx-glow-names .who { text-shadow: none; filter: drop-shadow(0 0 calc(var(--fx-glow-r) / 2) var(--fx-glow)); }
+.us-mini.us-mini.fx-move.fx-ac-move.fx-txt .us-mini-head { animation: hfx-flow-x var(--fx-ac-dur) linear infinite; }
+.us-mini.fx-ac :is(.us-mini-rail i.on, .us-mini-send) { background-image: var(--fx-ac); }
+.us-mini.fx-box .us-mini-cmp { border-color: transparent; background: linear-gradient(var(--box, var(--panel)), var(--box, var(--panel))) padding-box, var(--fx-boxg) border-box; background-size: 100% 100%, 200% 100%; }
+.us-mini.fx-move.fx-ac-move.fx-box .us-mini-cmp { animation: hfx-flow-box var(--fx-ac-dur) linear infinite; }
+.us-mini.us-mini.fx-shimmer .us-mini-side span.on { position: relative; overflow: hidden; isolation: isolate; }
+.us-mini.us-mini.fx-shimmer .us-mini-side span.on::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(100deg, transparent 25%, var(--fx-shine) 50%, transparent 75%); transform: translateX(-120%); }
+.us-mini.us-mini.fx-shimmer:not(.fx-move) .us-mini-side span.on::after { transform: none; background: linear-gradient(90deg, var(--fx-shine), transparent 70%); }
+.us-mini.us-mini.fx-move.fx-shimmer .us-mini-side span.on::after { animation: hfx-shine calc(5s * var(--fx-k)) ease-in-out infinite; }
+.us-tsw.fx-bgl { background: var(--fx-veil); }
+.us-tsw.fx-bgg { background: var(--fx-veil), var(--fx-bg); }
+.us-tsw.fx-see .us-tsw-side { background: var(--fx-see-side); }
+.us-tsw.fx-ac .acc { background-image: var(--fx-ac); }
+.us-tsw.fx-txt .l1 { background-image: var(--fx-txt); }
+.us-tsw.fx-glow-heads .l1, .us-tsw.fx-glow-names .l1 { box-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+.us-tcard .us-fx-badge { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); pointer-events: none; white-space: nowrap; }
+/* the theme editor's Effects block (usFxBlock) and gradient editor (usGradEd) */
+.us-fx { display: flex; flex-direction: column; gap: 8px; }
+.us-fx-h { margin: 8px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.us-fx-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.us-dlg .us-fx-check { margin: 0; font-size: 13px; }
+.us-dlg .us-fx-note { margin: 0; font-size: 12px; }
+.us-grad { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+.us-grad-pv { height: 40px; border-radius: 8px; border: 1px solid var(--line); }
+.us-grad-stops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.us-grad-stop { display: inline-flex; align-items: center; }
+.us-grad-stop .us-grad-del { padding: 2px 5px; font-size: 12px; }
+.us-dlg button.us-grad-add { padding: 4px 10px; font-size: 13px; }
+@media (min-width: 861px) { .us-ted-side .us-ted-pv { position: sticky; top: 0; z-index: 2; } }
