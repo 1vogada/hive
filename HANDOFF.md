@@ -1526,9 +1526,9 @@ The MCP can manage a server now, but every change waits for a person unless the 
   twinkle and pulse stepped. The shine sweep stays smooth.
 - **Glass only where it shows** (`fx-detail`): panel and bubble `backdrop-filter` only with a pattern behind or
   a hard gradient edge; no blur on an opaque rail.
-- **Weak-device mode** `fx-lite` (4 threads or fewer, or 4 GB or less): glass over a pattern gets a tint
-  instead of blur, bubbles over the backdrop lose the blur. Override per browser: localStorage
-  `hive-fx-lite` "1" / "0". No UI.
+- **Lighter effects** `fx-lite` (a switch, never decided for you; Ivo 17 Nov: no auto-detection): first-time setup
+  ("Pick a look" step) and Settings → Accessibility → Motion and effects. Per device (localStorage `hive-fx-lite`
+  "1"), off by default. Glass over a pattern gets a tint instead of blur, bubbles over the backdrop lose the blur.
 - Checked in one browser tab (Night Drive with and without lite, Neon Hive, Clover Haze turning layer covers
   the window); not measured on a weak machine. Tests: `node tools/theme-codes.test.mjs` 175 018.
 - Report: [docs/reports/2026-11-17-glassopt.md](docs/reports/2026-11-17-glassopt.md)

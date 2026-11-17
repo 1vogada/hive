@@ -14888,6 +14888,7 @@ const US_FIND = [
   ["appearance", "Use my emoji style for everyone's messages", "emoji others sender"],
   ["accessibility", "Animations", "reduced motion reduce motion animation motion sickness"],
   ["accessibility", "Theme effects", "effects glow gradients calm fx sparkle"],
+  ["accessibility", "Lighter effects", "slow computer weak laptop performance lag blur glass gpu graphics faster lite"],
   ["accessibility", "Message text size", "font size chat font bigger text zoom larger"],
   ["accessibility", "The theme's message font and colours", "font typeface message text style weight line height shadow colours colors ignore theme readability"],
   ["accessibility", "Text size in the message box", "font size typing box composer"],
@@ -15502,6 +15503,13 @@ function usPreviewBox() {
 }
 const US_FX = { full: "Full", calm: "Calm (no motion)", off: "Off" };
 
+// "Lighter effects" (theme.js fxLite): your choice per device, off unless you turn it on. Also in first-time setup.
+const FX_LITE_DESC = "For a slower computer: glass panels and see-through message bubbles get a tint instead of a live blur, so effect themes cost the graphics card much less. They look almost the same. Only this device.";
+function usFxLiteRow() {
+  const id = usId();
+  return usRow({ title: "Lighter effects", id, desc: FX_LITE_DESC,
+    ctl: usSwitch(id, HiveTheme.fxLite(), (on) => { HiveTheme.setFxLite(on); toast(on ? "Lighter effects on (this device)" : "Lighter effects off"); }) });
+}
 // --- Accessibility (settings regroup): motion, effects, text size and contrast, gathered from Appearance and Chat box.
 // The same setters and keys as before: prefs.look.motion / .font (setLook), prefs.fx, prefs.chat.font (setChat).
 function usAccessibility(el) {
@@ -15513,7 +15521,8 @@ function usAccessibility(el) {
       ctl: usSelect(mid, [["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => { setLook("motion", v); usRenderSection({ keepScroll: true }); }) }),
     usRow({ title: "Theme effects", id: fxid, cls: "us-fx-mode",
       desc: "Glow, gradients and slow animations of themes marked ✨ effects. Calm keeps the colours and glow but nothing moves; Off shows their plain colours." + usFxStill(),
-      ctl: usSelect(fxid, Object.entries(US_FX), prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); usRenderSection({ keepScroll: true }); }) }));
+      ctl: usSelect(fxid, Object.entries(US_FX), prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); usRenderSection({ keepScroll: true }); }) }),
+    usFxLiteRow());
   const fid = usId(), bid = usId(), c = prefs.chat;
   el.append(usHr(), usH("Text size"), usP("Bigger or smaller message text. The rest of Hive follows your browser's zoom (Ctrl + and Ctrl −)."),
     usRow({ title: "Message text size", id: fid, desc: "The text of messages in every channel and DM.", ctl: usRange(fid, 12, 20, prefs.look.font, "px", (v) => { setLook("font", v); pv.redraw(); }) }),
@@ -22794,7 +22803,13 @@ function setupWizard({ again = false, step = "how", signin = false, signup = fal
         grid.append(mkEl("div", { class: "us-tcard" + (k === curT ? " on" : "") }, r, mkEl("label", { for: "setupTheme-" + k, title: label }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(k !== "system" && HiveTheme.presetFx(k))));
       }
       fs.append(grid);
-      body.append(fs);
+      // lighter effects: asked here, never decided for you (Settings → Accessibility has the same switch)
+      const lid = "setupFxLite", lite = mkEl("input", { type: "checkbox", id: lid, class: "us-switch", role: "switch" });
+      lite.checked = HiveTheme.fxLite();
+      lite.onchange = () => HiveTheme.setFxLite(lite.checked);
+      const liteRow = mkEl("div", { class: "setup-lite" }, lite,
+        mkEl("label", { for: lid }, mkEl("b", { text: "Lighter effects" }), mkEl("span", { class: "setup-lite-d", text: FX_LITE_DESC + " Change it any time in Settings → Accessibility." })));
+      body.append(fs, liteRow);
       foot.append(back, btn("Next", () => go("start"), "primary"));
       focus = fs.querySelector("input:checked") || fs.querySelector("input");
     } else {

@@ -1527,16 +1527,17 @@ document.addEventListener("scroll", (e) => {
   sbTimers.set(el, setTimeout(() => el.classList.remove("sb-on"), 1000));
 }, { capture: true, passive: true });
 
-// A weak device (4 processor threads or fewer, or 4 GB of memory or less, as the browser reports them):
-// html.fx-lite. style.css then draws glass panels over a pattern as a thicker tint instead of a live blur, and
-// bubbles over the effects' backdrop without the blur; nothing else changes. localStorage "hive-fx-lite" = "1"
-// or "0" (this browser, every account) forces it on or off, to compare the two.
-(() => {
-  let lite = false;
-  try { const n = navigator.hardwareConcurrency, m = navigator.deviceMemory; lite = (n > 0 && n <= 4) || (m > 0 && m <= 4); } catch {}
-  try { const o = localStorage.getItem("hive-fx-lite"); if (o === "1" || o === "0") lite = o === "1"; } catch {}
-  document.documentElement.classList.toggle("fx-lite", lite);
-})();
+// "Lighter effects" (your choice, never guessed from the device): html.fx-lite. style.css then draws glass panels
+// over a pattern as a thicker tint instead of a live blur, and bubbles over the effects' backdrop without the
+// blur; nothing else changes. Kept per device (localStorage "hive-fx-lite" = "1"), since one computer can be slow
+// and another fast; off unless you turn it on (first-time setup, or Settings → Accessibility).
+const FX_LITE_KEY = "hive-fx-lite";
+function fxLite() { try { return localStorage.getItem(FX_LITE_KEY) === "1"; } catch { return false; } }
+function setFxLite(on) {
+  try { if (on) localStorage.setItem(FX_LITE_KEY, "1"); else localStorage.removeItem(FX_LITE_KEY); } catch {}
+  document.documentElement.classList.toggle("fx-lite", !!on);
+}
+document.documentElement.classList.toggle("fx-lite", fxLite());
 // boot: straight from storage, before app.js has run
 try {
   let p = null;
@@ -1553,7 +1554,7 @@ window.HiveTheme = {
   isHex, mix, contrast, derive, resolve, known, baseOf, scrollOf, normScroll, customOf, presetTokens, normThemes, normColors, normWall, cleanName,
   encode, decode, checks, gradCss, wallCss, dimFloor, wallSamples, setVars,
   // effects
-  normFx, normGrad, normKeep, themeFx, themeKeep, fxOf, presetFx, setFx, FX_HINTS, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
+  normFx, normGrad, normKeep, themeFx, themeKeep, fxOf, presetFx, setFx, FX_HINTS, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, fxLite, setFxLite, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
   TEXT_ANIMS, FX_GRADS, MAX_STOPS, PAT_DEFAULT, evenPos, isV1,
   // message style (bubbles, message text)
   normMs, msOn, msShown, msOf, presetMs, setMs, msStyle, setMsPers, msPers: () => ({ ...msPers }), MS_FONTS, MS_FONT_KEYS, MS_SHADOWS, MS_PERS, MS_BUB, MS_TXT,
