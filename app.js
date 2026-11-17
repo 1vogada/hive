@@ -5174,21 +5174,24 @@ function fmtLeft(ms) { const t = Math.ceil(ms / 1000), h = Math.floor(t / 3600),
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
 // only need an entry here and a render function.
-const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false };
+const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, q: "" };
+// (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
+// openServerSettings(s, "<id>") from elsewhere still lands on its tab
 const SRV_TABS = [
-  { id: "overview", label: "Overview", render: srvOverview },
-  { id: "roles", label: "Roles", render: srvRoles },
-  { id: "members", label: "Members", render: srvMembers },
-  { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm }, // (custom server emoji)
-  { id: "plugins", label: "Plugins", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured }, // (plugins)
-  { id: "bots", label: "Bots", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured }, // everyone sees them; Manage server changes them (bot settings)
-  { id: "approvals", label: "Bot approvals", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s) }, // what bots ask to change (bot approvals)
-  { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER) },
-  { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN) },
-  { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG) },
-  { id: "invites", label: "Invites", render: srvInvites },
-  { id: "viewonce", label: "View-once mode", render: (s, el) => srvViewOnce(s, el) }, // everyone sees the rules; Manage server changes them
-  { id: "edithist", label: "Edit history", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm }, // off by default; everyone sees it, Manage server changes it
+  { id: "overview", label: "Overview", render: srvOverview, grp: "Server" },
+  { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
+  { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
+  { id: "roles", label: "Roles", render: srvRoles, grp: "People" },
+  { id: "members", label: "Members", render: srvMembers, grp: "People" },
+  { id: "invites", label: "Invites", render: srvInvites, grp: "People" },
+  { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
+  { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
+  { id: "receipts", label: "Read receipts", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
+  { id: "viewonce", label: "View-once mode", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
+  { id: "edithist", label: "Edit history", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
+  { id: "plugins", label: "Plugins", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
+  { id: "bots", label: "Bots", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
+  { id: "approvals", label: "Bot approvals", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
 ];
 function mkEl(tag, props = {}, ...kids) {
   const n = document.createElement(tag);
@@ -5246,6 +5249,7 @@ function openServerSettings(s, tab = "overview") {
     dlg.addEventListener("focusout", () => setTimeout(() => { if (SD.dirty && !dlg.contains(document.activeElement)) refreshServerSettings(); }, 0));
     document.body.append(dlg);
   }
+  if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
   Object.assign(SD, { s, tab, role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, pic: null });
   renderServerSettings();
   if (!dlg.open) dlg.showModal();
@@ -5269,9 +5273,10 @@ function renderServerSettings() {
   const keep = d.querySelector(".srv-content");
   const scroll = keep ? keep.scrollTop : 0;
   d.textContent = "";
-  const nav = mkEl("nav", { class: "srv-nav" },
+  const nav = mkEl("nav", { class: "srv-nav", "aria-label": "Server settings sections" },
     mkEl("div", { class: "srv-nav-title", text: s.name }),
-    tabs.map((t) => { const n = t.badge ? t.badge(s) : 0; return mkEl("button", { type: "button", class: t.id === SD.tab ? "on" : "", text: t.label, onclick: () => { SD.tab = t.id; renderServerSettings(); } }, n > 0 && mkEl("span", { class: "ba-badge", text: n > 9 ? "9+" : String(n), title: n + " waiting for you" })); }));
+    ...setNavTabs(tabs, SD.tab, (t) => { SD.tab = t.id; renderServerSettings(); }, (t) => { const n = t.badge ? t.badge(s) : 0; return n > 0 && mkEl("span", { class: "ba-badge", text: n > 9 ? "9+" : String(n), title: n + " waiting for you" }); },
+      { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; } }));
   const body = mkEl("section", { class: "srv-body" },
     mkEl("header", {}, mkEl("h2", { text: tab.label }), mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", ico: "x", onclick: closeServerSettings })),
   );
@@ -5282,6 +5287,19 @@ function renderServerSettings() {
   emojify(d);
   content.scrollTop = scroll;
   stickyWatch(content);
+}
+// (settings regroup) a settings dialog's nav: the search box, then the tabs under their group headings; while the box
+// has text its matches replace the tabs. extra(t): a node after a tab's label (a badge)
+function setNavTabs(tabs, on, go, extra, search) {
+  const box = mkEl("div", { class: "srv-tabs" });
+  let grp = null;
+  for (const t of tabs) {
+    if (t.grp && t.grp !== grp) { grp = t.grp; box.append(mkEl("div", { class: "srv-nav-grp", text: grp })); }
+    box.append(mkEl("button", { type: "button", class: t.id === on ? "on" : "", "aria-current": t.id === on ? "page" : null, text: t.label, onclick: () => go(t) }, extra(t)));
+  }
+  const sb = setSearchBox({ q: search.q, entries: search.entries, label: "Search these settings", onQuery: (q) => { search.onQuery(q); box.hidden = !!q.trim(); } });
+  sb.draw();
+  return [sb.el, box];
 }
 // a sticky Save bar only casts its "more below" shadow while there really is more to scroll to
 function stickyWatch(content) {
@@ -5409,10 +5427,13 @@ function inviteCard(href) {
 }
 
 // ---------- channel settings: overview (name, topic, slowmode, type) and permissions ----------
-const CS = { s: null, chId: null, tab: "overview", target: null, draft: null };
+const CS = { s: null, chId: null, tab: "overview", target: null, draft: null, q: "" };
+// (settings regroup) grp: the nav's groups; Access, Options and AI are pushed further down (their sections), and the
+// nav sorts by CH_ORDER so they land in their group. Ids unchanged (chanAccLink's "perms" / "access" / "ai" links)
+const CH_ORDER = ["overview", "options", "access", "perms", "ai"];
 const CH_TABS = [
-  { id: "overview", label: "Overview", render: chOverview },
-  { id: "perms", label: "Permissions", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured },
+  { id: "overview", label: "Overview", render: chOverview, grp: "Channel" },
+  { id: "perms", label: "Permissions", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" },
 ];
 function openChannelSettings(s, chId, tab = "overview") {
   if (!s || !s.g || !s.channels.has(chId)) return;
@@ -5423,6 +5444,7 @@ function openChannelSettings(s, chId, tab = "overview") {
     dlg.addEventListener("close", () => { CS.s = null; });
     document.body.append(dlg);
   }
+  if (!dlg.open || CS.s !== s || CS.chId !== chId) CS.q = ""; // the search box starts empty
   Object.assign(CS, { s, chId, tab, target: null, draft: null, ov: null, acc: null, opt: null });
   renderChannelSettings();
   if (!dlg.open) dlg.showModal();
@@ -5433,13 +5455,15 @@ function renderChannelSettings() {
   if (!d || !s) return;
   const c = s.channels.get(CS.chId);
   if (!c) return closeChannelSettings();
-  const tabs = CH_TABS.filter((t) => !t.show || t.show(s));
+  const ord = (t) => (CH_ORDER.includes(t.id) ? CH_ORDER.indexOf(t.id) : CH_ORDER.length); // a tab added later goes last
+  const tabs = CH_TABS.filter((t) => !t.show || t.show(s)).map((t, i) => [t, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map((x) => x[0]);
   if (!tabs.some((t) => t.id === CS.tab)) CS.tab = "overview";
   const tab = tabs.find((t) => t.id === CS.tab);
   const keep = d.querySelector(".srv-content"), scroll = keep ? keep.scrollTop : 0;
   d.textContent = "";
-  const nav = mkEl("nav", { class: "srv-nav" }, mkEl("div", { class: "srv-nav-title", text: chanIcon(s, c) + " " + c.name }),
-    tabs.map((t) => mkEl("button", { type: "button", class: t.id === CS.tab ? "on" : "", text: t.label, onclick: () => { CS.tab = t.id; renderChannelSettings(); } })));
+  const nav = mkEl("nav", { class: "srv-nav", "aria-label": "Channel settings sections" }, mkEl("div", { class: "srv-nav-title", text: chanIcon(s, c) + " " + c.name }),
+    ...setNavTabs(tabs, CS.tab, (t) => { CS.tab = t.id; renderChannelSettings(); }, () => null,
+      { q: CS.q, entries: () => chFindEntries(s, c), onQuery: (q) => { CS.q = q; } }));
   const content = mkEl("div", { class: "srv-content" });
   tab.render(s, content, c);
   d.append(mkEl("div", { class: "srv-wrap" }, nav, mkEl("section", { class: "srv-body" },
@@ -5913,7 +5937,7 @@ function chanSeeChanged(s) {
 }
 
 // --- Channel settings → Access: who can see the channel (and, in a protected server, its key)
-CH_TABS.push({ id: "access", label: "Access", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured });
+CH_TABS.push({ id: "access", label: "Access", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" });
 function chAccessTab(s, el, c) {
   const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() }, V = P.VIEW_CHANNEL;
   const manage = iCan(s, P.MANAGE_CHANNELS, c.id), owner = isOwner(s), top = topPos(g, s.me);
@@ -6016,7 +6040,7 @@ async function saveAccess(s, c, priv, roleSet, minRole, btn = null) {
 }
 
 // --- Channel settings → Options: the channel features' channel-settings fields, one Save for all
-CH_TABS.push({ id: "options", label: "Options", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured });
+CH_TABS.push({ id: "options", label: "Type & options", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured, grp: "Channel" });
 // what an Options field is when the channel doesn't set it (to compare a kept draft with)
 const OPT_DEF = { tslow: 0, sx: [], type: "text", fsort: "latest", tags: [], icon: null, nsfw: false, arch: 0, notif: null, desc: "", guide: "" };
 function chOptionsTab(s, el, c) {
@@ -7316,7 +7340,7 @@ function aiPicker(s, { open = true } = {}) {
   return box;
 }
 // Channel settings → AI
-CH_TABS.push({ id: "ai", label: "AI", render: (s, el, c) => chAiTab(s, el, c), show: (s) => !s.dm });
+CH_TABS.push({ id: "ai", label: "AI", render: (s, el, c) => chAiTab(s, el, c), show: (s) => !s.dm, grp: "AI" });
 function chAiTab(s, el, c) {
   const g = s.g, mode = chanAi(s, c.id), x = chanOf(g, c.id) || {};
   const manage = g.secured ? iCan(s, P.MANAGE_CHANNELS, c.id) : true;
@@ -12782,6 +12806,28 @@ function receiptsMenu(s, x, y) {
   ]);
 }
 
+// (settings regroup) Server settings → Privacy → Read receipts: the same setting as the server menu's "Message
+// receipts…" (receiptsMenu), as a page next to View-once mode and Edit history. Same event, same rules.
+function srvReceipts(s, el) {
+  const now = receiptsMode(s), manage = canManageServer(s, s.me);
+  const name = usId();
+  const opt = (k, text) => mkEl("label", { class: "check" },
+    mkEl("input", { type: "radio", name, value: k, checked: now === k, disabled: !manage || !!s.vo, onchange: async () => {
+      if (k === receiptsMode(s)) return;
+      await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" });
+      if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
+    } }), mkEl("span", {}, mkEl("b", { text: RECEIPTS[k] }), mkEl("br"), mkEl("small", { class: "muted", text })));
+  const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
+  el.append(srvCard("Read receipts",
+    p("What the sender of a message sees about who got it. Everyone in the server sees this setting."),
+    opt("delivered", "✓✓ when the message reached someone. Nobody's Hive reports what they've read."),
+    opt("read", "Also who read it: every member's Hive tells the sender when a message was on their screen."),
+    s.vo ? mkEl("p", { class: "warn-text" }, "Locked to " + RECEIPTS.read + " while View-once mode is on: that's how messages know when to disappear. ",
+      mkEl("button", { type: "button", class: "link-btn", text: "View-once mode", onclick: () => { SD.tab = "viewonce"; renderServerSettings(); } })) : null,
+    !manage && p("Only people who can manage the server can change this."),
+    p("Also in the server's right-click menu: Message receipts. Your own overview of every server: Settings → Privacy & Safety → Read receipts.")));
+}
+
 // ---- optimistic sending
 // where: {chId} for a channel or {t: thread}; attach: files from the composer (uploaded here)
 function sendOptimistic(s, where, payload, attach = []) {
@@ -14342,10 +14388,12 @@ function appearanceDialog() {
     field("Use my emoji style for everyone's messages", mine),
     elt("div", { className: "sep" }),
     field("Compact mode (no avatars, tighter rows)", compact),
-    field("Chat font size", font, fontOut),
+    field("Message text size", font, fontOut),
     field("Space between message groups", gap, gapOut),
     field("Animations", motion),
     field("Group long right-click menus into sections", menus),
+    // (settings regroup) where the rest of these live in Settings
+    elt("button", { className: "link-btn", type: "button", textContent: "More: motion, text size and contrast (Accessibility)…", onclick: () => { dlg.close(); openUserSettings("accessibility"); } }),
     elt("div", { className: "row end" }, reset, done),
   );
   dlg.showModal();
@@ -14519,6 +14567,9 @@ function wireComfort() {
   settingsSync.quiet++;
   try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
   if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn, openUserSettings, closeUserSettings, US, settingsMenu });
+  // (settings regroup) test handle: the pages, the search index and the jumps
+  if (DEMO) window.hiveSettings = { US, US_TABS, US_ALIAS, US_FIND, SRV_TABS, SRV_FIND, CH_TABS, CH_FIND, SD, CS, prefs, usGo, usJump, setFlash, setFind, setNorm,
+    usFindEntries, srvFindEntries, chFindEntries, openUserSettings, closeUserSettings, openServerSettings, openChannelSettings, renderServerSettings, renderChannelSettings, cur, curChannel };
 }
 
 // ---------- user settings page ----------
@@ -14530,55 +14581,76 @@ function wireComfort() {
 // the account's settings sync see exactly the same changes as before.
 // Phones (≤ 680 px): the nav is the first screen and a section opens over it with a back button.
 const US_TAB_KEY = "hive-us-tab"; // the last section, this browser only
-const US = { tab: store.get(US_TAB_KEY) || "account", inSection: true, seq: 0, ver: null };
+// (settings regroup) three groups: about you, how the app looks and behaves, plugins. lead: the line under a page's
+// title (pages that open with their own explanation have none). Every page's sections are an usH heading, mostly
+// followed by one usP line; the settings search (US_FIND) jumps to those headings and to row titles.
 const US_TABS = [
   { group: "User settings" },
-  { id: "account", label: "My Account", render: usAccount },
+  { id: "account", label: "My Account", render: usAccount, lead: "Your Hive account, password, recovery and the key that signs what you send." },
   { id: "profile", label: "Profile", render: usProfile },
-  { id: "privacy", label: "Privacy & Safety", render: usPrivacy },
-  { id: "data", label: "Devices & Data", render: usData },
+  { id: "status", label: "Status", render: usStatus, lead: "Online, idle, do not disturb or invisible, and a custom status line." },
+  { id: "privacy", label: "Privacy & Safety", render: usPrivacy, lead: "Who can reach you, what others can see, and which channels aren't encrypted." },
+  { id: "data", label: "Devices & Data", render: usData, lead: "What Hive keeps in this browser: export, import, install, or clear it." },
   { group: "App settings" },
-  { id: "appearance", label: "Appearance", render: usAppearance },
-  { id: "chatbox", label: "Chat box", render: usChatbox }, // (chat box settings)
+  { id: "appearance", label: "Appearance", render: usAppearance, lead: "Theme, background, menus, icons and emoji style." },
+  { id: "accessibility", label: "Accessibility", render: usAccessibility, lead: "Motion, theme effects, text size and contrast, in one place." },
+  { id: "messages", label: "Messages", render: usMessages, lead: "How messages look for you: layout, formatting, embeds, file previews and greentext." },
+  { id: "chatbox", label: "Chat box", render: usChatbox, lead: "Writing and sending: Enter, typing helpers, preview before sending, and the message box's buttons." }, // (chat box settings)
+  { id: "notifications", label: "Notifications & Sounds", render: usNotifications, lead: "Popups, sounds, keyword alerts and how much each server notifies you." },
+  { id: "language", label: "Language & Time", render: usLanguage },
+  { id: "keybinds", label: "Keybinds", render: usKeybinds },
+  { group: "Plugins & AI" },
   { id: "plugins", label: "Plugins", render: usPlugins }, // (plugins)
   { id: "ai", label: "AI keys", render: usAi }, // (AI provider for plugins)
-  { id: "notifications", label: "Notifications", render: usNotifications },
-  { id: "sounds", label: "Sounds", render: usSounds },
-  { id: "status", label: "Status", render: usStatus },
-  { id: "keybinds", label: "Keybinds", render: usKeybinds },
-  { id: "language", label: "Language & Time", render: usLanguage },
 ];
+// old section ids (deep links, a saved last section) → [section, heading to jump to]
+const US_ALIAS = { sounds: ["notifications", "Sounds"], a11y: ["accessibility"], access: ["accessibility"], display: ["messages"] };
 const usTabOf = (id) => US_TABS.find((t) => t.id && t.id === id);
+const usResolve = (id) => (usTabOf(id) ? [id, ""] : Object.prototype.hasOwnProperty.call(US_ALIAS, id || "") ? [US_ALIAS[id][0], US_ALIAS[id][1] || ""] : [null, ""]);
+const US = { tab: "account", inSection: true, seq: 0, ver: null, q: "" };
+US.tab = usResolve(store.get(US_TAB_KEY))[0] || "account";
 const usNarrow = () => matchMedia("(max-width: 680px)").matches;
 const usIsOpen = () => { const d = $("dlgUser"); return !!(d && d.open); };
-// tab: open that section; without it the last one (on a phone: the section list)
-function openUserSettings(tab) {
+// tab: open that section (an old id lands where that is now, US_ALIAS); without it the last one (on a phone: the
+// section list). anchor: a heading or row title in it to scroll to and flash (setFlash)
+function openUserSettings(tab, anchor = "") {
   closeMenu();
   let dlg = $("dlgUser");
   if (!dlg) {
     dlg = mkEl("dialog", { id: "dlgUser", class: "srv-dlg us-dlg", "aria-label": "User settings" });
     document.body.append(dlg);
   }
-  if (usTabOf(tab)) US.tab = tab;
+  const [t, a] = usResolve(typeof tab === "string" ? tab : "");
+  if (t) US.tab = t;
   if (!usTabOf(US.tab)) US.tab = "account";
-  US.inSection = !!usTabOf(tab) || !usNarrow();
+  US.inSection = !!t || !usNarrow();
+  if (!dlg.open) US.q = ""; // a fresh search each time the page opens
   renderUserSettings();
   if (!dlg.open) dlg.showModal();
   usFocus();
+  if (t && (anchor || a)) usJump(anchor || a);
 }
 function closeUserSettings() { const d = $("dlgUser"); if (d && d.open) d.close(); }
-function usGo(id) {
-  if (!usTabOf(id)) return;
-  US.tab = id; US.inSection = true;
-  store.set(US_TAB_KEY, id);
+function usGo(id, anchor = "") {
+  const [t, a] = usResolve(id);
+  if (!t) return;
+  US.tab = t; US.inSection = true;
+  store.set(US_TAB_KEY, t);
   usRenderSection();
   if (usNarrow()) usFocus();
+  if (anchor || a) usJump(anchor || a);
+}
+// scroll to a heading / setting in the open section and flash it; the focus goes to its control (or the heading)
+function usJump(title) {
+  const d = $("dlgUser");
+  const body = d && d.querySelector(".us-body");
+  if (body) setFlash(body, title);
 }
 // focus: the open section's back button on a phone, else its nav entry
 function usFocus() {
   const d = $("dlgUser");
   if (!d) return;
-  const el = usNarrow() && US.inSection ? d.querySelector(".us-back") : d.querySelector(`.us-tab[data-tab="${US.tab}"]`);
+  const el = usNarrow() && US.inSection ? d.querySelector(".us-back") : US.q.trim() ? d.querySelector(".set-q") : d.querySelector(`.us-tab[data-tab="${US.tab}"]`);
   if (el) el.focus();
 }
 // redraw after a change made elsewhere (sign in, synced settings...), but not under someone's
@@ -14600,21 +14672,26 @@ function renderUserSettings() {
   const d = $("dlgUser");
   if (!d) return;
   d.textContent = "";
+  // (settings search) the box at the top; while it has text, the matches replace the section list
+  const tabsBox = mkEl("div", { class: "us-tabs" });
+  const search = setSearchBox({ q: US.q, entries: usFindEntries, onQuery: (q) => { US.q = q; tabsBox.hidden = !!q.trim(); } });
   const navIn = mkEl("div", { class: "us-nav-in" },
-    mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: "Settings" }), usCloseBtn()));
+    mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: "Settings" }), usCloseBtn()), search.el, tabsBox);
   for (const t of US_TABS) {
-    if (t.group) navIn.append(mkEl("div", { class: "us-nav-title", text: t.group }));
-    else navIn.append(mkEl("button", { type: "button", class: "us-tab", "data-tab": t.id, text: t.label, onclick: () => usGo(t.id) }));
+    if (t.group) tabsBox.append(mkEl("div", { class: "us-nav-title", text: t.group }));
+    else tabsBox.append(mkEl("button", { type: "button", class: "us-tab", "data-tab": t.id, text: t.label, onclick: () => usGo(t.id) }));
   }
-  navIn.append(mkEl("div", { class: "us-nav-sep", role: "separator" }));
-  if (account.token) navIn.append(mkEl("button", { type: "button", class: "us-tab us-logout", text: "Log out", onclick: usLogout }));
+  tabsBox.append(mkEl("div", { class: "us-nav-sep", role: "separator" }));
+  if (account.token) tabsBox.append(mkEl("button", { type: "button", class: "us-tab us-logout", text: "Log out", onclick: usLogout }));
   const ver = mkEl("div", { class: "us-ver" });
   usVersion(ver);
-  navIn.append(ver);
+  tabsBox.append(ver);
+  search.draw();
   const nav = mkEl("nav", { class: "us-nav", "aria-label": "Settings sections" }, navIn);
-  // ↑ ↓ Home End move between the entries
+  // ↑ ↓ Home End move between the entries (not inside the search box, which has its own)
   nav.onkeydown = (e) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.target.closest(".set-search")) return;
     const list = [...nav.querySelectorAll(".us-tab")];
     const i = list.indexOf(document.activeElement);
     if (i < 0 && e.key !== "Home" && e.key !== "End") return;
@@ -14642,12 +14719,13 @@ function usRenderSection({ keepScroll = false } = {}) {
   body.textContent = "";
   const back = mkEl("button", { type: "button", class: "icon-btn us-back", title: "Back", "aria-label": "Back to all settings", ico: "back", onclick: () => {
     US.inSection = false; usRenderSection();
-    const b = d.querySelector(`.us-tab[data-tab="${US.tab}"]`); if (b) b.focus();
+    const b = US.q.trim() ? d.querySelector(".set-q") : d.querySelector(`.us-tab[data-tab="${US.tab}"]`); if (b) b.focus();
   } });
   const content = mkEl("div", { class: "us-content" });
   t.render(content);
   const scroller = mkEl("div", { class: "us-scroll" },
-    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, mkEl("h2", { id: "usTitle", text: t.label })), content),
+    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, mkEl("h2", { id: "usTitle", text: t.label })),
+      t.lead ? mkEl("p", { class: "us-desc us-lead", text: t.lead }) : null, content),
     mkEl("div", { class: "us-tools" }, usCloseBtn()));
   body.append(scroller);
   scroller.scrollTop = scroll;
@@ -14710,6 +14788,262 @@ function usCopyVal(value, msg, cls = "") {
   return mkEl("div", { class: "us-copy" }, mkEl("code", { class: cls, text: value || "…" }), usBtn("Copy", () => copy(value, msg)));
 }
 function usPill(text, kind = "") { return mkEl("span", { class: "us-pill" + (kind ? " " + kind : ""), text }); }
+
+// ---- settings search (settings regroup): one box at the top of the nav in User, Server and Channel settings.
+// Entries {label, path, words, run}: every word typed has to be in the label, the path or the words (any case). Enter
+// or a click runs it: open that page and setFlash its heading or row (the titles below are the texts on the page, so a
+// renamed row needs its entry renamed too; a title that isn't on the page, e.g. a row shown only when signed in, just
+// opens the page). The index is hand-written so it can carry other words people search for ("dark mode", "mute").
+// [page id, title on the page ("" = the page itself), more words]
+const US_FIND = [
+  ["account", "Hive account", "sign in sign up log in login create account register"],
+  ["account", "Password|Hive account", "change password"],
+  ["account", "Identity and server sync|Hive account", "sync devices"],
+  ["account", "Recovery code|Hive account", "forgot password recover reset"],
+  ["account", "Your identity", "key signing signature"],
+  ["account", "User ID", "uid id"],
+  ["account", "Safety number", "verify fingerprint"],
+  ["account", "Setup wizard", "first run onboarding start again"],
+  ["profile", "", "name display name avatar picture photo banner pronouns about me bio nickname per server"],
+  ["status", "Status", "online idle away do not disturb dnd invisible offline"],
+  ["status", "Custom status", "status message emoji what's up clear after"],
+  ["privacy", "Who can send you direct messages", "dm direct messages pm private messages"],
+  ["privacy", "Who can send you friend requests", "friends friend request directory findable username"],
+  ["privacy", "Blocked people", "block blocked unblock"],
+  ["privacy", "Appear offline (Invisible)", "invisible hide online"],
+  ["privacy", "Read receipts", "seen read receipts"],
+  ["privacy", "Channels that aren't encrypted", "plain unencrypted open lock claude"],
+  ["data", "This device", "storage identity servers"],
+  ["data", "Install Hive as an app", "install pwa app shortcut"],
+  ["data", "Export and import settings", "backup export import json file"],
+  ["data", "Clear local data", "reset wipe delete everything clear storage danger"],
+  ["appearance", "Theme", "dark mode light mode colours colors theme night"],
+  ["appearance", "Theme", "custom theme new theme editor make my own theme share theme code", "Your own theme"],
+  ["appearance", "Add a theme someone shared", "theme code import paste hive-theme"],
+  ["appearance", "Background", "wallpaper picture image gradient background colour"],
+  ["appearance", "Dim|Background", "background dim darker readability"],
+  ["appearance", "Blur|Background", "background blur"],
+  ["appearance", "Group long menus", "right-click menus context menu sections grouped"],
+  ["appearance", "UI icons", "icons line icons emoji icons buttons"],
+  ["appearance", "Emoji style", "emoji apple twitter twemoji native"],
+  ["appearance", "Use my emoji style for everyone's messages", "emoji others sender"],
+  ["accessibility", "Animations", "reduced motion reduce motion animation motion sickness"],
+  ["accessibility", "Theme effects", "effects glow gradients calm fx sparkle"],
+  ["accessibility", "Message text size", "font size chat font bigger text zoom larger"],
+  ["accessibility", "Text size in the message box", "font size typing box composer"],
+  ["accessibility", "High contrast themes", "contrast high contrast readability"],
+  ["accessibility", "Keyboard", "keyboard shortcuts screen reader"],
+  ["messages", "Compact mode", "dense density avatars cozy"],
+  ["messages", "Space between message groups", "spacing gap padding"],
+  ["messages", "Formatting", "markdown bold italic code"],
+  ["messages", "Big emoji", "jumbo emoji large"],
+  ["messages", "Video embeds", "youtube video player embed"],
+  ["messages", "File previews", "files attachments pdf audio text preview"],
+  ["messages", "Greentext (4chan style)", "greentext quote > lines 4chan"],
+  ["messages", "Reset layout and text size", "reset message display default"],
+  ["chatbox", "Sending", "enter key ctrl enter new line send shift"],
+  ["chatbox", "Ask before sending long messages", "long message confirm"],
+  ["chatbox", "Send a typing indicator", "typing is typing"],
+  ["chatbox", "Preview before sending", "preview confirm before send"],
+  ["chatbox", "@mention suggestions", "mention autocomplete names"],
+  ["chatbox", ":emoji: suggestions", "emoji autocomplete"],
+  ["chatbox", "Turn :name: into emoji", "shortcodes emoji"],
+  ["chatbox", "Turn :) into emoji", "emoticons smileys"],
+  ["chatbox", "Slash command hints", "commands slash /"],
+  ["chatbox", "Spellcheck", "spelling spell check"],
+  ["chatbox", "Keep drafts per channel", "drafts unsent"],
+  ["chatbox", "Formatting preview under the box", "markdown preview"],
+  ["chatbox", "Buttons: the bar and the drawer", "buttons drawer toolbar gif poll checklist attach send button layout"],
+  ["chatbox", "Box height before it scrolls", "height size message box"],
+  ["notifications", "Popups for new messages", "desktop notifications popups browser push"],
+  ["notifications", "Sounds", "sound ding ping audio mute volume notification sound"],
+  ["notifications", "Default for servers you join", "default level all mentions nothing"],
+  ["notifications", "Let /important through Do not disturb", "dnd important"],
+  ["notifications", "Keyword alerts", "keywords highlight words"],
+  ["notifications", "Notifications per server", "mute server level"],
+  ["language", "Language", "english locale"],
+  ["language", "Time format", "clock 24-hour 12-hour am pm"],
+  ["keybinds", "", "shortcuts hotkeys keyboard keys"],
+  ["plugins", "Find plugins in Browse plugins", "store gallery browse install plugins add-ons"],
+  ["plugins", "Permission manager", "plugin permissions"],
+  ["plugins", "Your plugins", "installed plugins"],
+  ["plugins", "Developer mode", "plugins from a link file outside"],
+  ["plugins", "Server plugins", "server plugins turn off for me"],
+  ["ai", "API key", "ai key anthropic claude openai provider model"],
+];
+// the server's and the channel's pages (SRV_TABS / CH_TABS ids): also found from User settings while one is open
+const SRV_FIND = [
+  ["overview", "Server", "server name icon banner description rename picture"],
+  ["overview", "Ownership", "owner transfer claim delete server"],
+  ["overview", "Protection", "protect protected secure kicks"],
+  ["roles", "", "role roles permissions colour color admin moderator self-assignable"],
+  ["members", "", "members people kick nickname timeout"],
+  ["invites", "Create an invite", "invite link qr expire"],
+  ["invites", "Join requests", "join approval approve manual automatic let in"],
+  ["emoji", "Custom emoji", "emoji upload server emoji"],
+  ["welcome", "Welcome screen", "rules welcome new members onboarding"],
+  ["welcome", "Self-assignable roles", "role picker pick roles"],
+  ["bans", "", "ban unban banned"],
+  ["audit", "", "audit log history who changed"],
+  ["receipts", "Read receipts", "receipts read seen delivered"],
+  ["viewonce", "Disappear after seen", "view-once view once disappear ephemeral"],
+  ["edithist", "Edit history", "edits edited old versions history"],
+  ["plugins", "Plugins", "server plugins turn on for everyone"],
+  ["bots", "Bots", "bot claude mcp commands what bots may do"],
+  ["approvals", "Bot approvals", "approve bot proposals approvals"],
+];
+const CH_FIND = [
+  ["overview", "Name", "channel name rename"],
+  ["overview", "Topic", "channel topic"],
+  ["overview", "Slowmode", "slow mode rate limit"],
+  ["overview", "Announcement channel", "announcement read-only"],
+  ["overview", "Disappearing messages", "disappear timer expire ephemeral self-destruct ttl"],
+  ["overview", "Issue mode", "issues bugs ideas tracker triage"],
+  ["overview", "Clear channel", "clear delete all messages wipe purge"],
+  ["options", "Slowmode in its threads", "thread slowmode exempt roles"],
+  ["options", "Type: text, forum or media", "forum media gallery tags posts channel type"],
+  ["options", "Icon (an emoji instead of #)", "channel icon emoji"],
+  ["options", "Age-restricted channel", "nsfw age 18+ adult"],
+  ["options", "Archive threads after no messages for", "auto-archive threads archive"],
+  ["options", "Default notifications", "channel default notifications"],
+  ["options", "Description", "channel description info"],
+  ["options", "Guidelines", "rules guidelines pinned"],
+  ["access", "Who can see", "private channel minimum role visibility"],
+  ["access", "Who can post", "posting requires a role read-only"],
+  ["perms", "", "permissions overrides role permissions member override"],
+  ["ai", "Who can read", "ai claude bots read user-only"],
+  ["ai", "AI helper", "allow ai helper plugin"],
+];
+const setNorm = (t) => String(t || "").toLowerCase().replace(/[\s ]+/g, " ").replace(/^[^\p{L}\p{N}@:>/]+/u, "").trim();
+// words: the typed words; entries: [{label, path, words, run}] → the matches, best first (a label that starts with
+// the first word, then labels holding every word, then the entry's own words, last what only its page's name matches)
+function setFind(entries, words) {
+  const out = [];
+  for (const e of entries) {
+    const lab = setNorm(e.label), own = lab + " " + setNorm(e.words), hay = own + " " + setNorm(e.path);
+    if (!words.every((w) => hay.includes(w))) continue;
+    out.push([e, lab.startsWith(words[0]) ? 0 : words.every((w) => lab.includes(w)) ? 1 : words.every((w) => own.includes(w)) ? 2 : 3]);
+  }
+  return out.sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+}
+// the search box with its list of matches. onQuery(text) on every change (the nav hides its pages while there is text)
+function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Search settings" }) {
+  const id = usId();
+  const input = mkEl("input", { type: "search", id, class: "set-q", placeholder: label, autocomplete: "off", spellcheck: false, "aria-label": label,
+    "aria-controls": id + "-r", "aria-describedby": id + "-n", enterKeyHint: "go" });
+  input.value = q;
+  const list = mkEl("div", { id: id + "-r", class: "set-hits", role: "group", "aria-label": "Matching settings", hidden: true });
+  const live = mkEl("p", { id: id + "-n", class: "set-live", "aria-live": "polite" });
+  const draw = () => {
+    const words = setNorm(input.value).split(" ").filter(Boolean);
+    list.textContent = "";
+    list.hidden = !words.length;
+    onQuery(input.value);
+    if (!words.length) { live.textContent = ""; return; }
+    const hits = setFind(entries(), words).slice(0, 40);
+    live.textContent = hits.length ? `${hits.length} setting${hits.length === 1 ? "" : "s"} found` : "Nothing found";
+    if (!hits.length) list.append(mkEl("p", { class: "set-none", text: "Nothing found. Try another word, like dark, sound, emoji or invite." }));
+    for (const e of hits) list.append(mkEl("button", { type: "button", class: "set-hit", onclick: () => e.run() },
+      mkEl("span", { class: "set-hit-t", text: e.label }), mkEl("span", { class: "set-hit-p", text: e.path })));
+  };
+  input.oninput = draw;
+  input.onkeydown = (e) => {
+    if (e.key === "Escape" && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ""; draw(); } // Esc clears first, then closes
+    else if (e.key === "Enter") { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.click(); } }
+    else if (e.key === "ArrowDown") { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.focus(); } }
+  };
+  list.onkeydown = (e) => {
+    const all = [...list.querySelectorAll(".set-hit")], i = all.indexOf(document.activeElement);
+    if (i < 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); const j = i + (e.key === "ArrowDown" ? 1 : -1); (j < 0 ? input : all[Math.min(j, all.length - 1)]).focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); input.focus(); }
+  };
+  return { el: mkEl("div", { class: "set-search", role: "search" }, input, live, list), input, draw };
+}
+// scroll to the heading / setting called title inside root and flash it; the focus goes to its switch, menu or button
+// (never into a text box, which would open a phone's keyboard), else to the heading. false: not on the page
+const FLASH_SEL = ".us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-card > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
+// title: "Dim|Background" tries Dim, then its section (a row that only shows sometimes)
+function setFlash(root, title) {
+  const all = [...root.querySelectorAll(FLASH_SEL)].filter((n) => n.getClientRects().length);
+  let hit = null;
+  for (const t of String(title || "").split("|")) {
+    const want = setNorm(t);
+    hit = want && (all.find((n) => setNorm(n.textContent) === want) || all.find((n) => setNorm(n.textContent).startsWith(want)));
+    if (hit) break;
+  }
+  if (!hit) return false;
+  const box = hit.matches("h2.us-h, h3.us-h, button") ? hit : hit.closest(".us-row, fieldset, .us-form, .srv-field, label.check, .srv-card, .us-card") || hit;
+  box.scrollIntoView({ block: "center" });
+  box.classList.remove("set-flash");
+  void box.offsetWidth; // restart the flash on a second jump
+  box.classList.add("set-flash");
+  setTimeout(() => box.classList.remove("set-flash"), 2200);
+  const ctl = hit.matches("button") ? hit : box.querySelector("input[type=checkbox]:not(:disabled), input[type=radio]:checked:not(:disabled), input[type=range], select:not(:disabled), button:not(:disabled)");
+  if (ctl) ctl.focus({ preventScroll: true });
+  else { if (!hit.hasAttribute("tabindex")) hit.tabIndex = -1; hit.focus({ preventScroll: true }); }
+  return true;
+}
+// a server's / channel's entries for the search (only the pages this person sees there)
+function srvFindEntries(s, prefix = "") {
+  if (!s || !s.g) return [];
+  const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
+  const out = [];
+  for (const t of tabs) out.push({ label: t.label, path: prefix + (t.grp || ""), words: "", run: () => setOpenSrv(s, t.id, "") });
+  for (const [id, title, words] of SRV_FIND) {
+    const t = tabs.find((x) => x.id === id);
+    if (t && title && title !== t.label) out.push({ label: title, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenSrv(s, id, title) });
+    else if (t) out[tabs.indexOf(t)].words += " " + words;
+  }
+  return out;
+}
+function chFindEntries(s, c, prefix = "") {
+  if (!s || !s.g || !c) return [];
+  const tabs = CH_TABS.filter((t) => !t.show || t.show(s));
+  const out = [];
+  for (const t of tabs) out.push({ label: t.label, path: prefix + (t.grp || ""), words: "", run: () => setOpenCh(s, c.id, t.id, "") });
+  for (const [id, title, words] of CH_FIND) {
+    const t = tabs.find((x) => x.id === id);
+    if (t && title && title !== t.label) out.push({ label: title, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenCh(s, c.id, id, title) });
+    else if (t) out[tabs.indexOf(t)].words += " " + words;
+  }
+  return out;
+}
+function setOpenSrv(s, tab, title) {
+  closeUserSettings();
+  const d = $("dlgServer");
+  if (d && d.open && SD.s === s) { SD.tab = tab; renderServerSettings(); } else openServerSettings(s, tab);
+  const body = $("dlgServer") && $("dlgServer").querySelector(".srv-content");
+  if (body && title) setFlash(body, title);
+}
+function setOpenCh(s, chId, tab, title) {
+  closeUserSettings();
+  const d = $("dlgChannel");
+  if (d && d.open && CS.s === s && CS.chId === chId) { CS.tab = tab; renderChannelSettings(); } else openChannelSettings(s, chId, tab);
+  const body = $("dlgChannel") && $("dlgChannel").querySelector(".srv-content");
+  if (body && title) setFlash(body, title);
+}
+// User settings' entries: its pages and settings, then the open server's and channel's settings
+function usFindEntries() {
+  const out = [], tabs = US_TABS.filter((t) => t.id);
+  let grp = "";
+  const grpOf = {};
+  for (const t of US_TABS) { if (t.group) grp = t.group; else grpOf[t.id] = grp; }
+  for (const t of tabs) out.push({ label: t.label, path: grpOf[t.id], words: t.lead || "", run: () => usGo(t.id) });
+  for (const [id, title, words, label] of US_FIND) {
+    const t = usTabOf(id);
+    if (!t) continue;
+    if (!title) { out[tabs.indexOf(t)].words += " " + words; continue; }
+    out.push({ label: label || title.split("|")[0], path: t.label, words, run: () => usGo(id, title) });
+  }
+  const s = cur();
+  if (s && s.g && !s.dm && !S.home) {
+    out.push(...srvFindEntries(s, "Server settings (" + s.name + ") › "));
+    const c = curChannel();
+    if (c && s.channels.has(c.id)) out.push(...chFindEntries(s, c, "Channel settings (#" + c.name + ") › "));
+  }
+  return out;
+}
 
 // --- My Account
 // mode/opts: accountDialog's; the page redraws once the dialog is done (signed in or not)
@@ -14785,7 +15119,7 @@ function usPrivacy(el) {
     desc: "You show as offline to everyone, but can still read and send. Same as picking Invisible under Status.",
     ctl: usSwitch(inv, prefs.status === "invisible", (on) => { setStatus(on ? "invisible" : "online"); }) }));
   el.append(usHr(), usH("Read receipts"),
-    usP(`Set per server by people who can manage it. "${RECEIPTS.delivered}": others only see that a message reached someone. "${RECEIPTS.read}": your app also tells the sender when you've read it. In a server with view-once mode on, your app always tells everyone what you've seen (that's how messages know when to disappear).`));
+    usP(`Set per server by people who can manage it (Server settings → Privacy → Read receipts). "${RECEIPTS.delivered}": others only see that a message reached someone. "${RECEIPTS.read}": your app also tells the sender when you've read it. In a server with view-once mode on, your app always tells everyone what you've seen (that's how messages know when to disappear).`));
   const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
   if (!servers.length) el.append(usP("You're not in any servers yet.", "us-desc us-empty"));
   else el.append(mkEl("ul", { class: "us-kv" }, servers.map((s) => mkEl("li", {}, mkEl("span", { class: "us-kv-k", text: s.name }), usPill(RECEIPTS[receiptsMode(s)] + (s.vo ? " · view-once" : ""), receiptsMode(s) === "read" ? "warn" : "")))));
@@ -14794,10 +15128,7 @@ function usPrivacy(el) {
   el.append(usHr(), usH("Channels that aren't encrypted"),
     usP("Channels marked with an open lock are stored as plain text so tools like Claude can read and post there with the site's public key. Anyone who has that key can read them, so don't put secrets there."),
     plain.length ? mkEl("ul", { class: "us-list" }, plain.slice(0, 30).map((t) => mkEl("li", { text: t }))) : usP("None in your servers.", "us-desc us-empty"));
-  el.append(usHr(), usH("Danger zone"),
-    usRow({ title: "Clear local data", cls: "us-danger-row",
-      desc: "Removes everything Hive keeps in this browser for you: identity key, server list, settings, drafts, saved messages, your own sound and background pictures. Other people and your other devices are not affected.",
-      ctl: usBtn("Clear local data…", usClearLocal, "us-danger") }));
+  // (settings regroup) Danger zone → Clear local data moved to Devices & Data
 }
 // all of this person's hive-* keys (store keys; the demo's shared "database" excluded)
 function usLocalKeys() { return store.keys("hive-"); }
@@ -14831,6 +15162,11 @@ function usData(el) {
   el.append(usHr(), usH("Export and import settings"),
     usP("A JSON file with your settings: theme, emoji, sounds, status, notification levels, keywords, appearance and folders. No keys, no invite links."),
     mkEl("div", { class: "us-btns" }, usBtn("Export settings", usExport), usBtn("Import settings…", () => file.click()), file));
+  // (settings regroup) was at the bottom of Privacy & Safety
+  el.append(usHr(), usH("Danger zone"),
+    usRow({ title: "Clear local data", cls: "us-danger-row",
+      desc: "Removes everything Hive keeps in this browser for you: identity key, server list, settings, drafts, saved messages, your own sound and background pictures. Other people and your other devices are not affected.",
+      ctl: usBtn("Clear local data…", usClearLocal, "us-danger") }));
 }
 function usSettingsFile() {
   return { kind: "hive-settings", ...settingsSync.snapshot(), sound: S.sound, soundName: soundPref.name === "custom" ? undefined : soundPref.name, soundVol: soundPref.vol };
@@ -15030,11 +15366,10 @@ function usAppearance(el) {
   const fs = mkEl("fieldset", { class: "us-radios" }, mkEl("legend", { class: "us-h", text: "Theme" }), grid);
   fs.addEventListener("change", () => { for (const c of grid.querySelectorAll(".us-tcard")) { const i = c.querySelector("input"); c.classList.toggle("on", !!(i && i.checked)); } });
   el.append(fs, ed);
-  // Effects (effect themes): for every theme with ✨ effects
-  const fxid = usId();
-  el.append(usRow({ title: "Theme effects", id: fxid, cls: "us-fx-mode",
-    desc: "Glow, gradients and slow animations of themes marked ✨ effects. Calm keeps the colours and glow but nothing moves; Off shows their plain colours." + usFxStill(),
-    ctl: usSelect(fxid, [["full", "Full"], ["calm", "Calm (no motion)"], ["off", "Off"]], prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); usRenderSection({ keepScroll: true }); }) }));
+  // (settings regroup) Theme effects moved to Accessibility, next to Animations; here a pointer with its value
+  el.append(usRow({ title: "Theme effects", cls: "us-fx-mode",
+    desc: `Glow, gradients and animations of themes marked ✨ effects: ${US_FX[prefs.fx] || US_FX.full}. Set in Accessibility, next to Animations.`,
+    ctl: usBtn("Accessibility…", () => usGo("accessibility", "Theme effects")) }));
 
   // import a shared theme
   const iid = usId();
@@ -15055,21 +15390,14 @@ function usAppearance(el) {
 
   el.append(usHr(), wallBox);
   usWallBlock(wallBox, redraw);
-  el.append(usHr(), usH("Message display"));
-  const cid = usId(), fid = usId(), sid = usId(), mid = usId();
-  el.append(
-    usRow({ title: "Compact mode", id: cid, desc: "No avatars, tighter rows: more messages on screen.", ctl: usSwitch(cid, prefs.look.compact, (on) => { setLook("compact", on); redraw(); }) }),
-    usRow({ title: "Chat font size", id: fid, desc: "The text of messages (the rest of Hive stays the same).", ctl: usRange(fid, 12, 20, prefs.look.font, "px", (v) => setLook("font", v)) }),
-    usRow({ title: "Space between message groups", id: sid, desc: "Extra room above each new sender.", ctl: usRange(sid, 0, 24, prefs.look.spacing, "px", (v) => setLook("spacing", v)) }),
-    usRow({ title: "Animations", id: mid, desc: "\"Match my system\" follows your device's reduced-motion setting.",
-      ctl: usSelect(mid, [["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => setLook("motion", v)) }));
+  // (settings regroup) Message display moved: Compact mode and spacing → Messages; Chat font size and Animations → Accessibility
   // right-click menus in sections (grouped menus)
   const gid = usId();
-  el.append(usHr(), usH("Menus"),
+  el.append(usHr(), usH("Menus"), usP("How right-click menus are laid out."),
     usRow({ title: "Group long menus", id: gid, desc: "Long right-click menus (channel, category, message, member, server, DM, friend, plugin) get sections you open and close: Actions, Notifications, Organise, Edit & settings, Copy & share, Plugins, and Danger zone last. Each kind of menu remembers which sections you left open. Short menus stay as they are.",
       ctl: usSwitch(gid, prefs.menus.grouped, (on) => { setMenusGrouped(on); usRenderSection({ keepScroll: true }); }) }));
   if (prefs.menus.grouped && Object.keys(prefs.menus.open).length) el.append(mkEl("div", { class: "us-btns" }, usBtn("Reset open sections", () => { resetMenuSections(); usRenderSection({ keepScroll: true }); toast("Menus open their usual sections again"); })));
-  el.append(usHr());
+  el.append(usHr(), usH("Icons and emoji"), usP("The icons on Hive's buttons and how emoji are drawn."));
   // UI icons: Hive's own, or the emoji Hive had before (in the emoji style below)
   const icoRow = (mode) => mkEl("span", { class: "us-ico-row", "aria-hidden": "true" }, ["thread", "search", "pin", "bell", "gear", "attach", "smile", "lock"].map((n) => icon(n, { mode })));
   el.append(usRadios("UI icons", [["hive", "Hive icons", "Simple line icons for buttons and menus", icoRow("hive")], ["emoji", "Emoji", "Emoji instead, drawn in your emoji style below", icoRow("emoji")]],
@@ -15079,15 +15407,78 @@ function usAppearance(el) {
   const eid = usId();
   el.append(usRow({ title: "Use my emoji style for everyone's messages", id: eid, desc: "Off: each message shows emoji in the style its sender picked (like Maya's in the preview).",
     ctl: usSwitch(eid, S.emojiMine, (on) => { setEmojiMine(on); redraw(); }) }));
-  el.append(usHr(), mkEl("div", { class: "us-btns" }, usBtn("Reset message display", () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Message display reset"); })));
+  el.append(usHr(), usP("Compact mode and the space between messages are in Messages; text size, animations and theme effects in Accessibility.", "us-desc us-note"));
+}
+// the mini Hive at the top of Appearance, Accessibility and Messages: {el, redraw}
+function usPreviewBox() {
+  const pv = mkEl("div", { class: "us-preview-wrap" });
+  // the preview shows what the page shows: no effects while Effects is off
+  const redraw = () => { pv.textContent = ""; pv.append(usMini(HiveTheme.resolve(S.theme, prefs.themes).t, prefs.bg, prefs.fx === "off" ? null : HiveTheme.resolve(S.theme, prefs.themes).fx)); };
+  redraw();
+  if (prefs.bg.k === "img" && prefs.bg.img) HiveTheme.loadImg(prefs.bg.img).then(() => { if (pv.isConnected) redraw(); });
+  return { el: pv, redraw };
+}
+const US_FX = { full: "Full", calm: "Calm (no motion)", off: "Off" };
+
+// --- Accessibility (settings regroup): motion, effects, text size and contrast, gathered from Appearance and Chat box.
+// The same setters and keys as before: prefs.look.motion / .font (setLook), prefs.fx, prefs.chat.font (setChat).
+function usAccessibility(el) {
+  const pv = usPreviewBox();
+  el.append(pv.el);
+  const mid = usId(), fxid = usId();
+  el.append(usH("Motion and effects"), usP("Less movement on screen: for motion sensitivity, focus, or a slow device."),
+    usRow({ title: "Animations", id: mid, desc: "\"Match my system\" follows your device's reduced-motion setting. Reduce motion also stops theme effects from moving.",
+      ctl: usSelect(mid, [["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => { setLook("motion", v); usRenderSection({ keepScroll: true }); }) }),
+    usRow({ title: "Theme effects", id: fxid, cls: "us-fx-mode",
+      desc: "Glow, gradients and slow animations of themes marked ✨ effects. Calm keeps the colours and glow but nothing moves; Off shows their plain colours." + usFxStill(),
+      ctl: usSelect(fxid, Object.entries(US_FX), prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); usRenderSection({ keepScroll: true }); }) }));
+  const fid = usId(), bid = usId(), c = prefs.chat;
+  el.append(usHr(), usH("Text size"), usP("Bigger or smaller message text. The rest of Hive follows your browser's zoom (Ctrl + and Ctrl −)."),
+    usRow({ title: "Message text size", id: fid, desc: "The text of messages in every channel and DM.", ctl: usRange(fid, 12, 20, prefs.look.font, "px", (v) => { setLook("font", v); pv.redraw(); }) }),
+    usRow({ title: "Text size in the message box", id: bid, desc: "What you type. \"Like messages\" follows Message text size.",
+      ctl: usSelect(bid, [["0", "Like messages"], ...[13, 14, 15, 16, 18, 20, 22].map((n) => [String(n), n + " px"])], String(c.font), (v) => setChat("font", Number(v))) }));
+  // contrast: the two high-contrast themes, one click away (setTheme, like the theme cards)
+  const hc = mkEl("div", { class: "us-btns" });
+  for (const id of ["contrast", "fxvolt"]) {
+    if (!HiveTheme.known(id, prefs.themes)) continue;
+    const on = S.theme === id;
+    hc.append(usBtn((on ? "✓ " : "") + themeName(id), () => { setTheme(id); usRenderSection({ keepScroll: true }); toast("Theme: " + themeName(id)); }, on ? "primary" : ""));
+  }
+  el.append(usHr(), usH("Contrast"), usP("Strong contrast between text and background."),
+    usRow({ title: "High contrast themes", desc: "White on black with a bright accent. Electric Drone adds ✨ effects (Theme effects above can calm or turn them off). Pick any other theme again in Appearance." }), hc,
+    usP("With Windows high contrast (forced colours) on, Hive uses your system colours and switches theme effects and motion off by itself. A busy background picture can be dimmed and blurred in Appearance → Background.", "us-desc us-note"));
+  el.append(usHr(), usH("Keyboard"), usP("Everything in Hive works with the keyboard. Ctrl+/ shows the shortcuts anywhere; Ctrl+K jumps to a channel or person."),
+    mkEl("div", { class: "us-btns" }, usBtn("Keybinds", () => usGo("keybinds"))));
+}
+
+// --- Messages (settings regroup): how messages look for me. Compact mode and spacing came from Appearance, the rest
+// from Chat box ("Messages, for you" and Greentext); same keys (prefs.look, prefs.chat) and setters as before.
+function usMessages(el) {
+  const pv = usPreviewBox();
+  el.append(pv.el);
+  const c = prefs.chat;
+  const sw = (key, title, desc, redraw = false) => { const id = usId(); return usRow({ title, desc, id, ctl: usSwitch(id, c[key], (on) => setChat(key, on, redraw)) }); };
+  const cid = usId(), sid = usId();
+  el.append(usH("Layout"), usP("How tightly messages sit together."),
+    usRow({ title: "Compact mode", id: cid, desc: "No avatars, tighter rows: more messages on screen.", ctl: usSwitch(cid, prefs.look.compact, (on) => { setLook("compact", on); pv.redraw(); }) }),
+    usRow({ title: "Space between message groups", id: sid, desc: "Extra room above each new sender.", ctl: usRange(sid, 0, 24, prefs.look.spacing, "px", (v) => setLook("spacing", v)) }));
+  el.append(usHr(), usH("What messages show"), usP("For you only: what others see doesn't change."),
+    sw("md", "Formatting", "**bold**, *italic*, headers, lists, quotes and code blocks. Off: messages show exactly as typed (links and @mentions still work).", true),
+    sw("jumbo", "Big emoji", "A message of only emoji shows them large.", true),
+    sw("embeds", "Video embeds", "YouTube and video links get a player under the message (it only loads when you click it). Off: uploaded videos show as plain files too.", true),
+    sw("files", "File previews", "Text, Markdown, code, JSON and CSV files show their first lines (small ones decrypt by themselves when you scroll to them, bigger ones on a click). Audio files get a player, PDFs an Open button. Everything is decrypted in your browser and never run: code shows as plain text. Off: every file is a download card.", true));
+  usGreentext(el, sw);
+  el.append(usHr(), usRow({ title: "Reset layout and text size", desc: "Compact mode, the space between message groups, Message text size and Animations (Accessibility) go back to how Hive starts.",
+    ctl: usBtn("Reset", () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Layout and text size reset"); }) }));
+  el.append(usP("These settings sync with your Hive account. An older Hive version that saves your settings keeps them as they were here.", "us-desc us-note"));
 }
 
 // --- effect themes: the Effects part of the custom theme editor (theme.js "effects" for the format)
 // why nothing moves although Effects is "full" ("" when things do move)
 function usFxStill() {
   if (prefs.fx !== "full") return "";
-  if (prefs.look.motion === "reduce") return " Nothing moves right now: Animations (below) is set to Reduce motion.";
-  if (prefs.look.motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches) return " Nothing moves right now: your device asks for reduced motion (Animations, below, can allow it).";
+  if (prefs.look.motion === "reduce") return " Nothing moves right now: Animations (above) is set to Reduce motion.";
+  if (prefs.look.motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches) return " Nothing moves right now: your device asks for reduced motion (Animations, above, can allow it).";
   return "";
 }
 // effects to start from, in a theme's own colours
@@ -15762,13 +16153,14 @@ function usNotifications(el) {
   const p = "Notification" in window ? Notification.permission : "unsupported";
   const notifCtl = p === "granted" ? usPill("On", "ok") : p === "denied" ? usPill("Blocked", "bad") : p === "unsupported" ? usPill("Not available")
     : usBtn("Turn on", async () => { await askNotify(); usRenderSection({ keepScroll: true }); }, "primary");
-  el.append(usH("Desktop notifications"),
+  el.append(usH("Desktop notifications"), usP("Your browser's popups, while Hive isn't the window in front."),
     usRow({ title: "Popups for new messages", ctl: notifCtl,
       desc: p === "granted" ? "You get a popup for new messages while Hive isn't in front."
         : p === "denied" ? "Your browser blocks them for this site. Allow notifications in the site settings (the icon left of the address), then reload."
           : p === "unsupported" ? "This browser can't show notifications." : "Get a popup for new messages while Hive isn't in front. Your browser will ask first." }));
+  usSounds(el); // (settings regroup) Sounds was its own page
   const lid = usId(), did = usId();
-  el.append(
+  el.append(usHr(), usH("When you're notified"), usP("Which messages notify you, also on Do not disturb."),
     usRow({ title: "Default for servers you join", id: lid, desc: "Servers you're already in keep their own setting.",
       ctl: usSelect(lid, Object.entries(LEVELS), prefs.notif.d, (v) => { setDefaultLevel(v); toast("Servers you join: " + LEVELS[v]); }) }),
     usRow({ title: "Let /important through Do not disturb", id: did, desc: "Messages sent with /important (and important channels) still notify you while you're on Do not disturb.",
@@ -15787,7 +16179,7 @@ function usNotifications(el) {
       kw, kwBar));
   // per server
   const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
-  el.append(usHr(), usH("Servers"),
+  el.append(usHr(), usH("Notifications per server"),
     usP("Per channel: right-click it → Notify me. Nothing still lets /important messages through."));
   if (!servers.length) el.append(usP("You're not in any servers yet.", "us-desc us-empty"));
   for (const s of servers) {
@@ -15797,19 +16189,20 @@ function usNotifications(el) {
   el.append(usHr(), usP(`To keep it calm, Hive alerts you (popup and sound) at most once per channel or thread every ${ALERT_COOLDOWN / 1000} seconds: a burst of messages gives one ding.`, "us-desc us-note"));
 }
 
-// --- Sounds
+// --- Sounds: a section of Notifications & Sounds (settings regroup; the old "sounds" id lands here, US_ALIAS)
 function usSounds(el) {
   const oid = usId(), vid = usId();
-  el.append(usRow({ title: "Notification sounds", id: oid, desc: "Hive plays its own sound (never the system one). Do not disturb silences it.",
+  el.append(usHr(), usH("Sounds"), usP("The sound Hive plays for a notification, and how loud."),
+    usRow({ title: "Notification sounds", id: oid, desc: "Hive plays its own sound (never the system one). Do not disturb silences it.",
     ctl: usSwitch(oid, S.sound, (on) => setSoundOn(on)) }));
   const hasCustom = !!store.get("hive-sound-custom");
   const play = (k, label) => mkEl("button", { type: "button", class: "icon-btn us-play", title: "Play " + label, "aria-label": "Play " + label, text: "▶", onclick: () => previewSound(k) });
   const opts = Object.entries(SOUNDS).filter(([k]) => k !== "custom" || hasCustom)
     .map(([k, d]) => { const label = k === "custom" ? "My own sound" : d.label; return [k, label, "", play(k, label)]; });
-  el.append(usHr(), usRadios("Sound", opts, soundPref.name, (k) => setSoundName(k)));
+  el.append(usRadios("Sound", opts, soundPref.name, (k) => setSoundName(k)));
   el.append(mkEl("div", { class: "us-btns" }, usBtn(hasCustom ? "Upload a different sound…" : "Upload my own sound…", () => uploadSound(() => usRenderSection({ keepScroll: true })))),
     usP("A short mp3, ogg or wav up to 400 KB. It stays in this browser."));
-  el.append(usHr(), usRow({ title: "Volume", id: vid, desc: "Plays the sound when you let go.",
+  el.append(usRow({ title: "Volume", id: vid, desc: "Plays the sound when you let go.",
     ctl: usRange(vid, 0, 100, Math.round(soundPref.vol * 100), "%", null, (v) => setSoundVol(v / 100)) }));
   el.append(usP("On/off syncs with your Hive account; the chosen sound and the volume stay in this browser.", "us-desc us-note"));
 }
@@ -16050,7 +16443,7 @@ function sendCheckDialog(s, k, o, long) {
     if (p.sl) note("🔕", "Silent: nobody gets a notification.");
     if (p.im) note("❗", "Important: notifies everyone, even people who muted this.");
     if (s.vo && !e) note("👁", "View-once mode: it disappears once everyone has seen it.");
-    if (p.gt) note("🟩", "Your > lines show as greentext (your Chat box setting).");
+    if (p.gt) note("🟩", "Your > lines show as greentext (your setting in Settings → Messages → Greentext).");
     if (!e && o.files && o.files.length) note("📎", `${o.files.length} attachment${o.files.length > 1 ? "s" : ""}: ${o.files.map((f) => f.name).join(", ")}`);
     if (long) note("📏", `A long message: ${(p.t || "").length.toLocaleString()} characters.`);
     const send = mkEl("button", { type: "submit", class: "primary", text: e ? "Save edit" : p.at ? "Schedule" : "Send" });
@@ -16643,23 +17036,9 @@ function usChatbox(el) {
     el.append(usRow({ title: s.dm ? (s.dm.kind === "dm" ? "💬 " : "👥 ") + dmTitle(s) : s.name, id, cls: "us-row-tight", ctl: usSwitch(id, pvOn(s), (on) => setPv(s, on)) }));
   }
 
-  // greentext
-  const sample = (gt) => {
-    const t = mkEl("div", { class: "text" });
-    fillText(t, gt ? ">be me\n>open Hive\n>>1 (a post link)\nnormal text" : "> a quote\nnormal text", { gt });
-    return mkEl("div", { class: "us-card cb-sample" }, mkEl("div", { class: "cb-sample-label", text: gt ? "Greentext" : "Quote" }), t);
-  };
-  el.append(usHr(), usH("Greentext (4chan style)"),
-    mkEl("div", { class: "cb-samples" }, sample(false), sample(true)),
-    sw("gt", "My > lines are greentext", "Lines you start with > go out green, with the > kept, instead of as a quote. It travels with the message, so everyone with a current Hive sees it the way you meant (older Hive versions show quotes). >>12345 links to message 12345: right-click a message → Quote as >>…", true),
-    usRadios("Other people's > lines", [
-      ["sender", "As the sender meant", "Greentext from people who write greentext, quotes from everyone else."],
-      ["quote", "Always as quotes", ""],
-      ["green", "Always as greentext", ""],
-    ], c.gtView, (v) => setChat("gtView", v, true)));
-
+  // (settings regroup) Greentext moved to Messages (usGreentext)
   // helpers
-  el.append(usHr(), usH("While you type"),
+  el.append(usHr(), usH("While you type"), usP("Suggestions and helpers in the message box."),
     sw("mention", "@mention suggestions", "A list of names when you type @."),
     sw("emojiSug", ":emoji: suggestions", "A list of emoji when you type :name."),
     sw("emojiType", "Turn :name: into emoji", "Typing or sending :fire: makes it 🔥."),
@@ -16672,7 +17051,7 @@ function usChatbox(el) {
       ctl: usSwitch(id, mdPreview.on, (on) => { if (mdPreview.on !== on) togglePreview(); }) }); })());
 
   // buttons and size
-  el.append(usHr(), usH("Message box"),
+  el.append(usHr(), usH("Message box"), usP("Which buttons the box shows, where, and how tall it grows."),
     mkEl("div", { class: "us-row-title cb-lay-title", text: "Buttons: the bar and the drawer" }), // (composer drawer)
     usP("The buttons right of the text sit in the bar or in the drawer, the ^ button that opens a small panel of icons (like the hidden icons next to the Windows clock). Drag them between the two and to reorder, here or in the message box itself, or click one for Move options. A dot on ^ means something in there is on, like a ⏱ timer. When the window is narrow, what doesn't fit in the bar goes into the drawer by itself. The thread panel uses the same layout."),
     cbLayEditor(),
@@ -16683,20 +17062,29 @@ function usChatbox(el) {
     sw("bCheck", "Checklist button", "/checklist works either way."),
     sw("bFmt", "Formatting preview button", ""),
     sw("bSend", "Send button", "On touch screens it always shows."));
-  const fid = usId(), hid = usId();
+  const hid = usId();
   el.append(
-    usRow({ title: "Text size in the box", id: fid, desc: "Messages keep their own size (Appearance).",
-      ctl: usSelect(fid, [["0", "Like messages"], ...[13, 14, 15, 16, 18, 20, 22].map((n) => [String(n), n + " px"])], String(c.font), (v) => setChat("font", Number(v))) }),
-    usRow({ title: "Box height before it scrolls", id: hid, desc: "How tall the box grows for long messages.",
+    usRow({ title: "Box height before it scrolls", id: hid, desc: "How tall the box grows for long messages. Its text size is in Accessibility → Text size.",
       ctl: usSelect(hid, [["120", "Small (about 5 lines)"], ["180", "Normal (about 8 lines)"], ["280", "Tall (about 12 lines)"], ["420", "Very tall (about 18 lines)"]].concat([120, 180, 280, 420].includes(c.maxH) ? [] : [[String(c.maxH), c.maxH + " px"]]), String(c.maxH), (v) => setChat("maxH", Number(v))) }));
-
-  // how messages look
-  el.append(usHr(), usH("Messages, for you"),
-    sw("md", "Formatting", "**bold**, *italic*, headers, lists, quotes and code blocks. Off: messages show exactly as typed (links and @mentions still work).", true),
-    sw("jumbo", "Big emoji", "A message of only emoji shows them large.", true),
-    sw("embeds", "Video embeds", "YouTube and video links get a player under the message (it only loads when you click it). Off: uploaded videos show as plain files too.", true),
-    sw("files", "File previews", "Text, Markdown, code, JSON and CSV files show their first lines (small ones decrypt by themselves when you scroll to them, bigger ones on a click). Audio files get a player, PDFs an Open button. Everything is decrypted in your browser and never run: code shows as plain text. Off: every file is a download card.", true));
-  el.append(usHr(), usP("These settings sync with your Hive account. An older Hive version that saves your settings keeps them as they were here.", "us-desc us-note"));
+  // (settings regroup) "Messages, for you" moved to Messages, "Text size in the box" to Accessibility
+  el.append(usHr(), usP("How messages look (formatting, big emoji, embeds, file previews, greentext) is in Messages. These settings sync with your Hive account. An older Hive version that saves your settings keeps them as they were here.", "us-desc us-note"));
+}
+// Greentext: the samples, my > lines, other people's (Settings → Messages; was in Chat box). sw: usMessages' switch row
+function usGreentext(el, sw) {
+  const c = prefs.chat;
+  const sample = (gt) => {
+    const t = mkEl("div", { class: "text" });
+    fillText(t, gt ? ">be me\n>open Hive\n>>1 (a post link)\nnormal text" : "> a quote\nnormal text", { gt });
+    return mkEl("div", { class: "us-card cb-sample" }, mkEl("div", { class: "cb-sample-label", text: gt ? "Greentext" : "Quote" }), t);
+  };
+  el.append(usHr(), usH("Greentext (4chan style)"), usP("Lines that start with >: a quote, or green text that keeps the >."),
+    mkEl("div", { class: "cb-samples" }, sample(false), sample(true)),
+    sw("gt", "My > lines are greentext", "Lines you start with > go out green, with the > kept, instead of as a quote. It travels with the message, so everyone with a current Hive sees it the way you meant (older Hive versions show quotes). >>12345 links to message 12345: right-click a message → Quote as >>…", true),
+    usRadios("Other people's > lines", [
+      ["sender", "As the sender meant", "Greentext from people who write greentext, quotes from everyone else."],
+      ["quote", "Always as quotes", ""],
+      ["green", "Always as greentext", ""],
+    ], c.gtView, (v) => setChat("gtView", v, true)));
 }
 // markdown off: the text as typed; links (and Hive message links / invites) and @mentions still work
 const PLAIN_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
@@ -17768,7 +18156,7 @@ setInterval(() => { const now = nowSrv(); for (const el of document.querySelecto
 function srvViewOnce(s, el) {
   const vo = s.vo, manage = canManageServer(s, s.me), cfg = vo || VO_DEF;
   const opts = (list, v) => list.map((x) => mkEl("option", { value: String(x), text: fmtTtl(x), selected: x === v }));
-  const tog = mkEl("input", { type: "checkbox", checked: !!vo, disabled: !manage, "aria-label": "View-once mode" });
+  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: !!vo, disabled: !manage, "aria-label": "View-once mode" }); // (settings regroup) a switch: it applies at once
   const grace = mkEl("select", { disabled: !manage, "aria-label": "Disappear after seen" }, opts(VO_GRACE, cfg.grace));
   const max = mkEl("select", { disabled: !manage, "aria-label": "At the latest after" }, opts([...(DEMO ? [VO_MAX_DEMO] : []), ...VO_MAX], cfg.max));
   // a toggle and two menus: the outcome as a toast; a refused change goes back to what it is
@@ -17894,7 +18282,7 @@ const EH_EDIT_NOTE = "the old text stays visible (edit history is on)";
 const EH_WARN = "People edit messages to fix mistakes or to take back something they regret sharing. Turning this on shows everyone what they wrote before. Only turn it on where it's really needed, for example to keep evidence for moderation.";
 function srvEditHist(s, el) {
   const owned = !!s.g.secured, manage = owned && canManageServer(s, s.me), on = !!s.eh;
-  const tog = mkEl("input", { type: "checkbox", checked: on, disabled: !manage, "aria-label": "Show edit history" });
+  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: on, disabled: !manage, "aria-label": "Show edit history" }); // (settings regroup) a switch: it applies at once
   tog.onchange = async () => {
     const ok = tog.checked ? await ehConfirm(s)
       : await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "edithist", value: "off" }), { done: "Edit history is off: earlier versions are hidden again", fail: "Not changed" });
