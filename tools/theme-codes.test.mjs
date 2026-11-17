@@ -121,7 +121,7 @@ for (let i = 0; i < 1000; i++) {
   const full = T.normFx(randFx(true)) || T.normFx({ hover: true });
   const off = bool(0.3);
   const fx = off ? null : { ...full, bg: bool() ? null : full.bg, ac: bool() ? null : full.ac, mt: bool() ? null : full.mt, sky: bool() ? "none" : full.sky, glow: { ...full.glow, c: bool() ? "" : full.glow.c } };
-  const keep = { fx: full, bg: randGrad(10, true), ac: randGrad(10, true), mt: randGrad(10, true), glowC: hex(), sky: pick(T.SKIES.slice(1)) };
+  const keep = { fx: full, bg: randGrad(10, true), ac: randGrad(10, true), mt: randGrad(10, true), glowC: hex(), patC: hex(), sky: pick(T.SKIES.slice(1)) };
   const nfx = T.normFx(fx), want = T.normKeep(keep, nfx);
   const st = T.normThemes([{ id: "keep" + i, name: "k", c: randColors(), fx, keep }])[0];
   ok(same(T.themeKeep(st), want), "kept values stored", { want, st });

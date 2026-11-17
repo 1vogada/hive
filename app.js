@@ -9831,7 +9831,7 @@ function renderLog({ keep = false } = {}) {
   log._markerDone = false;
   const s = cur();
   if (!s) return;
-  fxNewBase = fxNewSeen.get(s.id + ":" + s.current); // (effect themes: new messages glow once)
+  fxNewBase = fxNewSeen.get(s.id + ":" + s.current); fxNewDrawing = true; queueMicrotask(() => { fxNewDrawing = false; }); // (effect themes: new messages glow once)
   const c = curChannel();
   const box = c ? boxFor(s, s.current) : null;
   if (c && nsfwBlocked(s, c)) return renderNsfwGate(s, c, log); // age-restricted, not clicked through yet (channel features)
@@ -15023,7 +15023,7 @@ const TED_LAY = "hive-ted-layout";
 function tedLay() {
   const o = store.json(TED_LAY, {}) || {}, num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== null && v !== "" ? Math.min(hi, Math.max(lo, +v)) : d);
   return { split: num(o.split, 0.25, 0.75, 0.44), h: Math.round(num(o.h, 160, 640, 210)), float: o.float === true,
-    x: Math.round(num(o.x, -1, 4000, -1)), y: Math.round(num(o.y, -1, 4000, -1)), // -1: not placed yet w: Math.round(num(o.w, 280, 1400, 460)),
+    x: Math.round(num(o.x, -1, 4000, -1)), y: Math.round(num(o.y, -1, 4000, -1)), w: Math.round(num(o.w, 280, 1400, 460)), // x, y -1: not placed yet
     open: o.open && typeof o.open === "object" ? Object.fromEntries(Object.entries(o.open).filter(([k, v]) => /^[a-z]{1,12}$/.test(k) && typeof v === "boolean")) : {} };
 }
 const tedLaySave = (patch) => store.set(TED_LAY, JSON.stringify({ ...tedLay(), ...patch }));
@@ -15257,7 +15257,7 @@ function usFxBlock(st, draw) {
         const tt = HiveTheme.derive(st.c, null, st.scroll);
         HiveTheme.setVars(tile, tt);
         // smaller and stronger than on the page, so a 54 px tile shows what the pattern is (in its colour)
-        HiveTheme.setFx(tile, k === "none" ? null : HiveTheme.normFx({ sky: k, pat: { ...fx.pat, size: Math.min(fx.pat.size, 60), op: 200 } }), tt, false);
+        HiveTheme.setFx(tile, k === "none" ? null : HiveTheme.normFx({ sky: k, pat: { ...fx.pat, size: Math.min(fx.pat.size, 45), dens: 200, op: 200 } }), tt, false);
       };
       paint(); tiles.push(paint);
       grid.append(mkEl("div", { class: "us-sky-card" + (fx.sky === k ? " on" : "") }, r,
@@ -15539,7 +15539,7 @@ document.addEventListener("input", (e) => {
   const ta = e.target, root = document.documentElement;
   if (!(ta instanceof HTMLTextAreaElement) || !root.classList.contains("fx-pop") || !root.classList.contains("fx-move")) return;
   if (e.isComposing || e.inputType !== "insertText" || !ta.closest(".input-box")) return;
-  requestAnimationFrame(() => popTyped(ta)); // after the box has grown to fit
+  setTimeout(() => popTyped(ta), 0); // after the message box's own input handler has grown it to fit
 }, true);
 function popTyped(ta) {
   let m = ta._pop;
@@ -15557,15 +15557,29 @@ function popTyped(ta) {
 }
 // "New messages glow once" (fx.popMsg): a message newer than the newest one this channel showed before
 // (and from the last 15 s) gets fx-new, once; the first drawing of a channel never glows
-// (renderLog sets fxNewBase to what the channel showed before this drawing)
+// (renderLog sets fxNewBase to what the channel showed before this drawing; a single message added by
+// renderMessage is compared with what was there just before it)
 const fxNewSeen = new Map();
-let fxNewBase;
+let fxNewBase, fxNewDrawing = false;
+// Rows are drawn again on every change (and a sent message comes back from the server), so a glow that has
+// started is kept by sender + time and continues where it was (a negative animation delay) instead of restarting.
+const fxNewGlow = new Map();
 function fxPopNew(s, m, row) {
   const key = s.id + ":" + s.current, last = fxNewSeen.get(key), at = +new Date(m.at) || 0;
   if (last === undefined || at > last) fxNewSeen.set(key, at);
-  if (fxNewBase === undefined || at <= fxNewBase || nowSrv() - at > 15000) return;
+  const base = fxNewDrawing ? fxNewBase : last;
   const root = document.documentElement;
-  if (root.classList.contains("fx-popmsg") && root.classList.contains("fx-move")) row.classList.add("fx-new");
+  if (!root.classList.contains("fx-popmsg") || !root.classList.contains("fx-move")) return;
+  const id = m.s + "|" + at, now = Date.now();
+  let t0 = fxNewGlow.get(id);
+  if (t0 === undefined) {
+    if (base === undefined || at <= base || nowSrv() - at > 15000) return;
+    for (const [k, v] of fxNewGlow) if (now - v > 3000) fxNewGlow.delete(k);
+    fxNewGlow.set(id, (t0 = now));
+  }
+  if (now - t0 > 1800) return;
+  row.classList.add("fx-new");
+  row.style.setProperty("--fx-new-d", t0 - now + "ms");
 }
 
 // Background: none, a colour, a gradient or one of your pictures (this device only), with dim,

@@ -353,13 +353,15 @@ const isV1 = (fx) => [fx.bg, fx.ac].every((g) => !g || (g.stops.length <= 5 && !
   (fx.sky === "none" || patDefault(fx.pat)) && !fx.mt && fx.ta === "none" && !fx.pop && !fx.popMsg;
 // Values kept while a switch is off, so turning it on again brings them back: keep = {fx (everything,
 // while effects are off), bg, ac, mt (a gradient that is off), glowC (the glow colour while "same as the
-// accent"), sky (the pattern while None)}. Only what is off right now is kept.
+// accent"), patC (the pattern colour while "from the theme"), sky (the pattern while None)}. Only what is
+// off right now is kept.
 function normKeep(k, fx) {
   if (!k || typeof k !== "object") return null;
   const o = {};
   if (!fx) { fx = normFx(k.fx); if (!fx) return null; o.fx = fx; }
   for (const g of ["bg", "ac", "mt"]) if (!fx[g]) { const n = normGrad(k[g]); if (n) o[g] = n; }
   if (!fx.glow.c && isHex(k.glowC)) o.glowC = k.glowC.toLowerCase();
+  if (!(fx.pat && fx.pat.c) && isHex(k.patC)) o.patC = k.patC.toLowerCase();
   if (fx.sky === "none" && own(SKY, k.sky)) o.sky = k.sky;
   return Object.keys(o).length ? o : null;
 }
@@ -580,10 +582,10 @@ function fxPattern(sky, p, t, grounds) {
         body += `<g transform="translate(${f1(R(8, T - 8))} ${f1(R(8, T - 8))})">${pe(Math.round(R(0, 360)))}</g>`;
       }
       out.img = svgTile(T, T, `<g fill="${col}" fill-opacity="${A}">${body}</g>`); break; }
-    case "bees": { T = Math.round(260 * k); tile(T, T); out.dir = [1, 0]; const [, dark, wing] = cols;
+    case "bees": { T = Math.round(300 * k); tile(T, T); out.dir = [1, 0]; const [, dark, wing] = cols;
       for (let i = 0, n = Math.max(1, Math.round(4 * d)); i < n; i++) {
-        const x = f1(R(40 * k, T - 14 * k)), y = f1(R(14 * k, T - 14 * k)), tilt = Math.round(R(-12, 12));
-        body += `<g transform="translate(${x} ${y}) rotate(${tilt}) scale(${f1(k)})">` +
+        const x = f1(R(64 * k, T - 22 * k)), y = f1(R(22 * k, T - 22 * k)), tilt = Math.round(R(-12, 12));
+        body += `<g transform="translate(${x} ${y}) rotate(${tilt}) scale(${f1(1.7 * k)})">` +
           `<path d="M-9 1q-7-6-14 0t-14 0" fill="none" stroke="${col}" stroke-opacity="${(a * 0.5).toFixed(2)}" stroke-dasharray="2 3"/>` +
           `<ellipse cx="-1" cy="-5" rx="3.2" ry="4.6" fill="${wing}" fill-opacity="${(a * 0.7).toFixed(2)}" transform="rotate(-20 -1 -5)"/>` +
           `<ellipse cx="2.5" cy="-4.5" rx="2.6" ry="4" fill="${wing}" fill-opacity="${(a * 0.7).toFixed(2)}" transform="rotate(15 2.5 -4.5)"/>` +
