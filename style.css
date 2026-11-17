@@ -2846,8 +2846,12 @@ dialog.plm-dlg { width: min(680px, calc(100vw - 24px)); }
    theme.js puts fx-* classes and --fx-* properties on <html> (and on the previews in Settings >
    Appearance). Only with html.fx-move does anything move: Effects "full", motion allowed. Animations
    are transform / opacity / background-position on a handful of elements, never per message, and
-   pause while the tab is hidden (--fx-play). A background picture of your own (html.wall) wins over
-   the backdrop. */
+   pause while nobody is looking (--fx-play: theme.js fxWatch; the tab hidden, the window in the
+   background, no input for a while) and on rows scrolled far away (.log.fx-away / .fx-deep, app.js
+   jumpState). Transform and opacity run on the graphics card; the gradient flows (background-position,
+   --fx-fp, --fx-sx) repaint the text, so they move in steps (steps(): about 12 repaints a second at the
+   usual speed instead of 60) and only on the few elements named. A background picture of your own
+   (html.wall) wins over the backdrop. */
 /* the backdrop: body::before the gradient (it moves), body::after a veil of the theme background
    over it (as thick as readability needs) with the sky pattern, html::after twinkling stars / pollen */
 html.fx-bgl:not(.wall) .main { background: transparent; }
@@ -2880,7 +2884,7 @@ html.fx-move.fx-sky-pollen:not(.wall)::after { animation: hfx-rise calc(40s * va
 /* the server rail in the backdrop gradient (under a veil of the rail colour), flowing slowly */
 html.fx-rail:not(.wall-app) .rail { background: var(--fx-rail); background-size: 100% 100%, 100% 200%; }
 html.fx-rail:not(.wall-app) .rail-foot { background: transparent; }
-html.fx-move.fx-rail-move:not(.wall-app) .rail { animation: hfx-flow-y var(--fx-rail-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-rail-move:not(.wall-app) .rail { animation: hfx-flow-y var(--fx-rail-dur) steps(240) infinite; animation-play-state: var(--fx-play, running); }
 @keyframes hfx-flow-y { from { background-position: 0 0, 0 0; } to { background-position: 0 0, 0 100%; } }
 /* glow: a halo around text that is already readable on its own */
 html.fx-glow-names :is(.who, .member-list .name, .me-name) { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
@@ -2897,7 +2901,7 @@ html.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log .intro h2,
   background-image: var(--fx-txt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
 }
 html.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log .intro h2, .who, .me-name)::selection { -webkit-text-fill-color: var(--text); }
-html.fx-move.fx-ac-move.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log .intro h2) { animation: hfx-flow-x var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-ac-move.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log .intro h2) { animation: hfx-flow-x var(--fx-ac-dur) steps(120) infinite; animation-play-state: var(--fx-play, running); }
 @keyframes hfx-flow-x { from { background-position: 0 0; } to { background-position: 100% 0; } }
 /* gradient text glows with a drop shadow (a text-shadow would cover the gradient) */
 html.fx-txt.fx-glow-heads :is(.chan-head h1, .server-title > span:first-child, .log .intro h2) { text-shadow: none; filter: drop-shadow(0 0 calc(var(--fx-glow-r) / 2) var(--fx-glow)); }
@@ -2907,7 +2911,7 @@ html.fx-box .input-box:not(.too-long, .silent, .important, .disappear) {
   border-color: transparent; background: linear-gradient(var(--box, var(--panel)), var(--box, var(--panel))) padding-box, var(--fx-boxg) border-box;
   background-size: 100% 100%, 200% 100%;
 }
-html.fx-move.fx-ac-move.fx-box .input-box:not(.too-long, .silent, .important, .disappear) { animation: hfx-flow-box var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-ac-move.fx-box .input-box:not(.too-long, .silent, .important, .disappear) { animation: hfx-flow-box var(--fx-ac-dur) steps(120) infinite; animation-play-state: var(--fx-play, running); }
 @keyframes hfx-flow-box { from { background-position: 0 0, 0 0; } to { background-position: 0 0, 100% 0; } }
 /* a sheen across the open channel; online dots that breathe (the first 40 rows only) */
 html.fx-shimmer .channel-list li.active { position: relative; overflow: hidden; isolation: isolate; }
@@ -2939,15 +2943,15 @@ html.fx-sky-hz:not(.wall)::after, html.fx-move.fx-sky-hz.fx-sky-dr:not(.wall)::a
 }
 html.fx-move.fx-sky-hz.fx-sky-dr:not(.wall)::after { animation-name: hfx-hz; }
 @keyframes hfx-hz { from { transform: perspective(90vh) rotateX(52deg) translate3d(0, calc(-1 * var(--fx-sky-h)), 0); } to { transform: perspective(90vh) rotateX(52deg) translate3d(0, 0, 0); } }
-/* gradient names flow too (the accent gradient's animation), in the newest 40 rows of a chat */
-html.fx-move.fx-ac-move.fx-txt :is(.log:not(.us-preview) > .msg:nth-last-child(-n+40) .who:not([style*="color"]), .me-name) { animation: hfx-flow-x var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+/* gradient names flow too (the accent gradient's animation), in the newest 24 rows of a chat */
+html.fx-move.fx-ac-move.fx-txt :is(.log:not(.us-preview) > .msg:nth-last-child(-n+24) .who:not([style*="color"]), .me-name) { animation: hfx-flow-x var(--fx-ac-dur) steps(120) infinite; animation-play-state: var(--fx-play, running); }
 /* message text in its own gradient (fx.mt): code, spoilers, links, mentions, emoji and greentext keep their look;
    it flows only in the newest 8 messages */
 html.fx-mt .log:not(.us-preview) > .msg .text { --fx-tl: var(--fx-mt); background-image: var(--fx-mt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 html.fx-mt .log:not(.us-preview) > .msg .text :is(a, code, pre, .spoiler, .at, .masked, .masked-host, .emo, .greentext) { -webkit-text-fill-color: currentColor; }
 html.fx-mt .log:not(.us-preview) > .msg .text::selection, html.fx-mt .log:not(.us-preview) > .msg .text ::selection { -webkit-text-fill-color: var(--text); }
 html.fx-mt.fx-glow-text .log:not(.us-preview) > .msg .text { text-shadow: none; filter: drop-shadow(0 0 var(--fx-glow-rt) var(--fx-glow-t)); }
-html.fx-move.fx-mt-move .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: hfx-flow-x var(--fx-mt-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-mt-move .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: hfx-flow-x var(--fx-mt-dur) steps(120) infinite; animation-play-state: var(--fx-play, running); }
 /* text animations (fx.ta) on names, headings, channel names and message text in its own gradient: a light
    layer (--fx-hl) over the text's own colours (--fx-tl: its gradient, or its colour), both clipped to the
    letters. The light's place (--fx-sx) and the gradient's flow (--fx-fp) are animated apart. Only the
@@ -2956,7 +2960,7 @@ html.fx-move.fx-mt-move .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text 
 @property --fx-fp { syntax: "<percentage>"; inherits: false; initial-value: 0%; }
 :root { --fx-star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 0C13 8 16 11 24 12C16 13 13 16 12 24C11 16 8 13 0 12C8 11 11 8 12 0Z'/%3E%3C/svg%3E"); }
 .fx-ta-shine { --fx-hl: linear-gradient(100deg, transparent 42%, var(--fx-sheen) 50%, transparent 58%); --fx-ta: hfx-sweep var(--fx-tai) ease-in-out infinite; }
-.fx-ta-spot { --fx-hl: linear-gradient(90deg, transparent 30%, var(--fx-sheen) 50%, transparent 70%); --fx-ta: hfx-glide calc(var(--fx-tai) * .5) ease-in-out infinite alternate; }
+.fx-ta-spot { --fx-hl: linear-gradient(90deg, transparent 30%, var(--fx-sheen) 50%, transparent 70%); --fx-ta: hfx-glide calc(var(--fx-tai) * .5) steps(15) infinite alternate; }
 html.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log:not(.us-preview) .intro h2, .log:not(.us-preview) .who:not([style*="color"]), .me-name) { --fx-tl: var(--fx-txt); }
 html.fx.fx:is(.fx-ta-shine, .fx-ta-spot) :is(.chan-head h1, .server-title > span:first-child, .log:not(.us-preview) .intro h2, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .me-name, .channel-list li:not(.cat):nth-child(-n+30) .name),
 html.fx.fx.fx-mt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text {
@@ -2966,13 +2970,13 @@ html.fx.fx.fx-mt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) > .msg:nth-
 html.fx:is(.fx-ta-shine, .fx-ta-spot) :is(.channel-list li:not(.cat) .name, .log:not(.us-preview) .who)::selection { -webkit-text-fill-color: var(--text); }
 /* with the light: the gradient's flow moves to --fx-fp (a background-position animation would move the light too).
    Only these few carry the light layer at all: on every name of a long chat it costs frames even when still. */
-html.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) .intro h2 { animation: hfx-fp var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
-html.fx-move.fx-mt-move.fx-mt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: var(--fx-ta), hfx-fp var(--fx-mt-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) .intro h2 { animation: hfx-fp var(--fx-ac-dur) steps(120) infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-mt-move.fx-mt:is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: var(--fx-ta), hfx-fp var(--fx-mt-dur) steps(120) infinite; animation-play-state: var(--fx-play, running); }
 html.fx-move.fx-mt:not(.fx-mt-move):is(.fx-ta-shine, .fx-ta-spot) .log:not(.us-preview) > .msg:nth-last-child(-n+8) .text { animation: var(--fx-ta); animation-play-state: var(--fx-play, running); }
 html.fx-move:is(.fx-ta-shine, .fx-ta-spot) :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name) { animation: var(--fx-ta); animation-play-state: var(--fx-play, running); }
-html.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who:not([style*="color"])) { animation: var(--fx-ta), hfx-fp var(--fx-ac-dur) linear infinite; animation-play-state: var(--fx-play, running); }
+html.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who:not([style*="color"])) { animation: var(--fx-ta), hfx-fp var(--fx-ac-dur) steps(120) infinite; animation-play-state: var(--fx-play, running); }
 @keyframes hfx-sweep { 0% { --fx-sx: 100%; } 22%, 100% { --fx-sx: 0%; } }
-@keyframes hfx-glide { from { --fx-sx: 100%; } to { --fx-sx: 0%; } }
+@keyframes hfx-glide { 0% { --fx-sx: 100%; } 25% { --fx-sx: 87%; } 50% { --fx-sx: 50%; } 75% { --fx-sx: 13%; } 100% { --fx-sx: 0%; } }
 @keyframes hfx-fp { from { --fx-fp: 0%; } to { --fx-fp: 100%; } }
 /* a four-pointed sparkle at the end of the text: after the light has swept over it (shine), or now and then (glint) */
 html.fx-move:is(.fx-ta-shine, .fx-ta-glint) :is(.chan-head h1, .server-title > span:first-child, .me-name, .log:not(.us-preview) > .msg:nth-last-child(-n+12) .who, .channel-list li:not(.cat):nth-child(-n+30) .name)::after {
@@ -2999,6 +3003,14 @@ html:not(.fx-move) .fx-popm, html:not(.fx-pop) .fx-popm { display: none; }
 html.fx-move.fx-popmsg .log > .msg.fx-new { isolation: isolate; }
 html.fx-move.fx-popmsg .log > .msg.fx-new::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; background: linear-gradient(90deg, var(--fx-pop), transparent 75%); opacity: 0; animation: hfx-newmsg 1.8s ease-out var(--fx-new-d, 0s) 1; animation-play-state: var(--fx-play, running); }
 @keyframes hfx-newmsg { from { opacity: .3; } to { opacity: 0; } }
+/* scrolled back in a long chat (app.js jumpState): the newest rows, and the channel's intro at the very top, are
+   far off screen; their names and text stop moving until they are near again */
+html.fx-move .log.fx-away > .msg :is(.who, .text), html.fx-move .log.fx-away > .msg .who::after,
+html.fx-move .log.fx-deep .intro h2 { animation-play-state: paused !important; }
+/* the previews in Settings > Appearance: pause with the page (--fx-play), and while scrolled out of view
+   (app.js usMini puts fx-off on them) */
+.us-mini.fx-move, .us-mini.fx-move::before, .us-mini.fx-move::after, .us-mini.fx-move *, .us-mini.fx-move *::after { animation-play-state: var(--fx-play, running) !important; }
+.us-mini.fx-move.fx-off, .us-mini.fx-move.fx-off::before, .us-mini.fx-move.fx-off::after, .us-mini.fx-move.fx-off *, .us-mini.fx-move.fx-off *::after { animation-play-state: paused !important; }
 /* belt and braces: reduced motion stops every effect animation, whatever theme.js decided */
 html.reduce-motion.fx::after,
   html.reduce-motion.fx body::before,
@@ -3043,7 +3055,7 @@ html.reduce-motion.fx::after,
 .us-mini.fx-see .us-mini-side { background: var(--fx-see-side); }
 .us-mini.fx-glass :is(.us-mini-rail, .us-mini-side) { -webkit-backdrop-filter: blur(calc(var(--fx-glass) / 2)); backdrop-filter: blur(calc(var(--fx-glass) / 2)); }
 .us-mini.fx-rail .us-mini-rail { background: var(--fx-rail); background-size: 100% 100%, 100% 200%; }
-.us-mini.fx-move.fx-rail-move .us-mini-rail { animation: hfx-flow-y var(--fx-rail-dur) linear infinite; }
+.us-mini.fx-move.fx-rail-move .us-mini-rail { animation: hfx-flow-y var(--fx-rail-dur) steps(240) infinite; }
 .us-mini.us-mini.fx-glow-names .who { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
 .us-mini.us-mini.fx-glow-text .text { text-shadow: 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
 .us-mini.us-mini.fx-glow-chans .us-mini-side span { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
@@ -3051,10 +3063,10 @@ html.reduce-motion.fx::after,
 .us-mini.us-mini.fx-txt :is(.us-mini-head, .us-mini-side b, .who) { background-image: var(--fx-txt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .us-mini.us-mini.fx-txt.fx-glow-heads :is(.us-mini-head, .us-mini-side b) { text-shadow: none; filter: drop-shadow(0 0 calc(var(--fx-glow-r) / 2) var(--fx-glow)); }
 .us-mini.us-mini.fx-txt.fx-glow-names .who { text-shadow: none; filter: drop-shadow(0 0 calc(var(--fx-glow-r) / 2) var(--fx-glow)); }
-.us-mini.us-mini.fx-move.fx-ac-move.fx-txt .us-mini-head { animation: hfx-flow-x var(--fx-ac-dur) linear infinite; }
+.us-mini.us-mini.fx-move.fx-ac-move.fx-txt .us-mini-head { animation: hfx-flow-x var(--fx-ac-dur) steps(120) infinite; }
 .us-mini.fx-ac :is(.us-mini-rail i.on, .us-mini-send) { background-image: var(--fx-ac); }
 .us-mini.fx-box .us-mini-cmp { border-color: transparent; background: linear-gradient(var(--box, var(--panel)), var(--box, var(--panel))) padding-box, var(--fx-boxg) border-box; background-size: 100% 100%, 200% 100%; }
-.us-mini.fx-move.fx-ac-move.fx-box .us-mini-cmp { animation: hfx-flow-box var(--fx-ac-dur) linear infinite; }
+.us-mini.fx-move.fx-ac-move.fx-box .us-mini-cmp { animation: hfx-flow-box var(--fx-ac-dur) steps(120) infinite; }
 .us-mini.us-mini.fx-shimmer .us-mini-side span.on { position: relative; overflow: hidden; isolation: isolate; }
 .us-mini.us-mini.fx-shimmer .us-mini-side span.on::after { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(100deg, transparent 25%, var(--fx-shine) 50%, transparent 75%); transform: translateX(-120%); }
 .us-mini.us-mini.fx-shimmer:not(.fx-move) .us-mini-side span.on::after { transform: none; background: linear-gradient(90deg, var(--fx-shine), transparent 70%); }
@@ -3081,11 +3093,11 @@ html.reduce-motion.fx::after,
 /* the newer effects in the previews (still patterns; text and message text as on the page) */
 .us-mini, .us-tsw, .us-sky-tile { --fx-sky-pv: initial; --fx-sky2: initial; --fx-tl: initial; }
 .us-mini.fx-sky-x::after { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
-.us-mini.us-mini.fx-move.fx-ac-move.fx-txt :is(.us-mini-side b, .who) { animation: hfx-flow-x var(--fx-ac-dur) linear infinite; }
+.us-mini.us-mini.fx-move.fx-ac-move.fx-txt :is(.us-mini-side b, .who) { animation: hfx-flow-x var(--fx-ac-dur) steps(120) infinite; }
 .us-mini.us-mini.fx-mt .text { background-image: var(--fx-mt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .us-mini.us-mini.fx-mt.fx-glow-text .text { text-shadow: none; filter: drop-shadow(0 0 var(--fx-glow-rt) var(--fx-glow-t)); }
 .us-mini.us-mini.fx-mt .text :is(a, code, .spoiler, .emo) { -webkit-text-fill-color: currentColor; }
-.us-mini.us-mini.fx-move.fx-mt-move .text { animation: hfx-flow-x var(--fx-mt-dur) linear infinite; }
+.us-mini.us-mini.fx-move.fx-mt-move .text { animation: hfx-flow-x var(--fx-mt-dur) steps(120) infinite; }
 .us-mini.fx-txt :is(.us-mini-head, .us-mini-side b, .who) { --fx-tl: var(--fx-txt); }
 .us-mini.fx-mt .text { --fx-tl: var(--fx-mt); }
 .us-mini.us-mini.us-mini:is(.fx-ta-shine, .fx-ta-spot) :is(.us-mini-head, .us-mini-side b, .who, .us-mini-side span) {
@@ -3093,7 +3105,7 @@ html.reduce-motion.fx::after,
   background-position: var(--fx-sx) 0, var(--fx-fp) 0; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
 }
 .us-mini.us-mini.us-mini.fx-move:is(.fx-ta-shine, .fx-ta-spot) :is(.us-mini-head, .us-mini-side b, .who, .us-mini-side span) { animation: var(--fx-ta); }
-.us-mini.us-mini.us-mini.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) :is(.us-mini-head, .us-mini-side b, .who) { animation: var(--fx-ta), hfx-fp var(--fx-ac-dur) linear infinite; }
+.us-mini.us-mini.us-mini.fx-move.fx-ac-move.fx-txt:is(.fx-ta-shine, .fx-ta-spot) :is(.us-mini-head, .us-mini-side b, .who) { animation: var(--fx-ta), hfx-fp var(--fx-ac-dur) steps(120) infinite; }
 .us-mini.us-mini.fx-move:is(.fx-ta-shine, .fx-ta-glint) :is(.us-mini-head, .who)::after {
   content: ""; display: inline-block; width: .6em; height: .6em; margin-left: .1em; vertical-align: .55em;
   background: var(--fx-spark); -webkit-mask: var(--fx-star) center / contain no-repeat; mask: var(--fx-star) center / contain no-repeat;
@@ -3192,116 +3204,120 @@ html.reduce-motion.fx::after,
    polls, embeds, thread previews, seen heads and the delivery line all sit inside it. Nothing here runs per
    frame: no animation on bubbles (their gradients stand still). */
 .mb-time { display: none; }
-/* each row picks its side's colours: mine (-m) or the others' (-o) */
-.log > .msg {
+/* each row picks its side's colours: mine (-m) or the others' (-o). Only while a theme sets them (html.ms, or a
+   preview with .ms): on other themes no row carries these properties at all */
+html.ms .log > .msg, html .us-mini.ms .log > .msg {
   --ms-tx: var(--ms-tx-o); --ms-mu: var(--ms-mu-o); --ms-ln: var(--ms-ln-o); --ms-gt: var(--ms-gt-o); --ms-code: var(--ms-code-o);
   --ms-ts: var(--ms-ts-o); --ms-ds: var(--ms-ds-o); --mb-bg: var(--mb-bg-o); --mb-tl: var(--mb-tl-o); --mb-mt: var(--mb-mt-o); --mb-txt: var(--mb-txt-o);
 }
-.log > .msg.mine {
+html.ms .log > .msg.mine, html .us-mini.ms .log > .msg.mine {
   --ms-tx: var(--ms-tx-m); --ms-mu: var(--ms-mu-m); --ms-ln: var(--ms-ln-m); --ms-gt: var(--ms-gt-m); --ms-code: var(--ms-code-m);
   --ms-ts: var(--ms-ts-m); --ms-ds: var(--ms-ds-m); --mb-bg: var(--mb-bg-m); --mb-tl: var(--mb-tl-m); --mb-mt: var(--mb-mt-m); --mb-txt: var(--mb-txt-m);
 }
 
 /* --- the bubble */
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body {
+html.mb .log:not(.us-preview) > .msg > .body, html .us-mini.mb .log > .msg > .body {
   --R: var(--mb-r, 16px); --Rs: var(--mb-rs, 4px); --st: var(--R); --sb: var(--R);
   flex: 0 1 auto; width: fit-content; min-width: 2.5em; max-width: var(--mb-maxw, 75%); position: relative;
   padding: var(--mb-py, 6px) var(--mb-px, 10px); background: var(--mb-bg); color: var(--ms-tx);
   border-radius: var(--st) var(--R) var(--R) var(--sb);
 }
 /* attachments, embeds, polls and cards keep their size inside a bubble (they don't shrink it to nothing) */
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body:has(> :is(.files, .embeds, .poll, .checklist, .vof-card)) { min-width: min(320px, var(--mb-maxw, 75%)); }
+html.mb .log:not(.us-preview) > .msg > .body:has(> :is(.files, .embeds, .poll, .checklist, .vof-card)), html .us-mini.mb .log > .msg > .body:has(> :is(.files, .embeds, .poll, .checklist, .vof-card)) { min-width: min(320px, var(--mb-maxw, 75%)); }
 /* runs from one person: the corners on the speaker's side get tighter between bubbles */
-:is(html.mb.mb-grp .log:not(.us-preview), .us-mini.mb.mb-grp .log) > .msg.cont > .body { --st: var(--Rs); }
-:is(html.mb.mb-grp .log:not(.us-preview), .us-mini.mb.mb-grp .log) > .msg.mb-nx > .body { --sb: var(--Rs); }
+html.mb.mb-grp .log:not(.us-preview) > .msg.cont > .body, html .us-mini.mb.mb-grp .log > .msg.cont > .body { --st: var(--Rs); }
+html.mb.mb-grp .log:not(.us-preview) > .msg.mb-nx > .body, html .us-mini.mb.mb-grp .log > .msg.mb-nx > .body { --sb: var(--Rs); }
 /* mine on the right: the row turns around, my own picture is left out (its place keeps the hover time) */
-:is(html.mb.mb-r .log:not(.us-preview), .us-mini.mb.mb-r .log) > .msg.mine { flex-direction: row-reverse; }
-:is(html.mb.mb-r .log:not(.us-preview), .us-mini.mb.mb-r .log) > .msg.mine > .gutter .avatar { visibility: hidden; }
-:is(html.mb.mb-r .log:not(.us-preview), .us-mini.mb.mb-r .log) > .msg.mine > .body { border-radius: var(--R) var(--st) var(--sb) var(--R); }
-:is(html.mb.mb-r .log:not(.us-preview), .us-mini.mb.mb-r .log) > .msg.mine > .body > .meta { justify-content: flex-end; }
-:is(html.mb.mb-r .log:not(.us-preview), .us-mini.mb.mb-r .log) > .msg.mine > .actions { right: auto; left: 12px; }
-:is(html.mb.mb-r:not(.mb-myname) .log:not(.us-preview), .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .body > .meta > .who { display: none; }
+html.mb.mb-r .log:not(.us-preview) > .msg.mine, html .us-mini.mb.mb-r .log > .msg.mine { flex-direction: row-reverse; }
+html.mb.mb-r .log:not(.us-preview) > .msg.mine > .gutter .avatar, html .us-mini.mb.mb-r .log > .msg.mine > .gutter .avatar { visibility: hidden; }
+html.mb.mb-r .log:not(.us-preview) > .msg.mine > .body, html .us-mini.mb.mb-r .log > .msg.mine > .body { border-radius: var(--R) var(--st) var(--sb) var(--R); }
+html.mb.mb-r .log:not(.us-preview) > .msg.mine > .body > .meta, html .us-mini.mb.mb-r .log > .msg.mine > .body > .meta { justify-content: flex-end; }
+html.mb.mb-r .log:not(.us-preview) > .msg.mine > .actions, html .us-mini.mb.mb-r .log > .msg.mine > .actions { right: auto; left: 12px; }
+html.mb.mb-r:not(.mb-myname) .log:not(.us-preview) > .msg.mine > .body > .meta > .who, html .us-mini.mb.mb-r:not(.mb-myname) .log > .msg.mine > .body > .meta > .who { display: none; }
 /* a small tail on the first bubble of a run */
-:is(html.mb.mb-tail:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tail .log) > .msg.first > .body { --st: 0px; }
-:is(html.mb.mb-tail:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tail .log) > .msg.first > .body::before {
+html.mb.mb-tail:not(.compact) .log:not(.us-preview) > .msg.first > .body, html:not(.compact) .us-mini.mb.mb-tail .log > .msg.first > .body { --st: 0px; }
+html.mb.mb-tail:not(.compact) .log:not(.us-preview) > .msg.first > .body::before, html:not(.compact) .us-mini.mb.mb-tail .log > .msg.first > .body::before {
   content: ""; position: absolute; top: 0; left: -7px; width: 8px; height: 12px; background: var(--mb-tl); clip-path: polygon(0 0, 100% 0, 100% 100%); pointer-events: none;
 }
-:is(html.mb.mb-tail.mb-r:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tail.mb-r .log) > .msg.mine.first > .body::before { left: auto; right: -7px; clip-path: polygon(0 0, 100% 0, 0 100%); }
+html.mb.mb-tail.mb-r:not(.compact) .log:not(.us-preview) > .msg.mine.first > .body::before, html:not(.compact) .us-mini.mb.mb-tail.mb-r .log > .msg.mine.first > .body::before { left: auto; right: -7px; clip-path: polygon(0 0, 100% 0, 0 100%); }
 /* a thin border, glass */
-:is(html.mb.mb-line .log:not(.us-preview), .us-mini.mb.mb-line .log) > .msg > .body { box-shadow: inset 0 0 0 1px var(--mb-lc); }
-html.mb.mb-blur .log:not(.us-preview) > .msg > .body { -webkit-backdrop-filter: blur(var(--mb-blur)); backdrop-filter: blur(var(--mb-blur)); }
+html.mb.mb-line .log:not(.us-preview) > .msg > .body, html .us-mini.mb.mb-line .log > .msg > .body { box-shadow: inset 0 0 0 1px var(--mb-lc); }
+/* glass blur costs on slow graphics cards (every bubble blurs what is behind it): only with something behind the
+   messages to blur (the backdrop or your own background), and only on the newest 40 rows (the ones on screen
+   unless you scroll back; older bubbles keep their colour without the blur) */
+html.mb.mb-blur:is(.fx-bgl, .wall) .log:not(.us-preview) > .msg:nth-last-child(-n+40) > .body { -webkit-backdrop-filter: blur(var(--mb-blur)); backdrop-filter: blur(var(--mb-blur)); }
 .us-mini.mb.mb-blur .log > .msg > .body { -webkit-backdrop-filter: blur(calc(var(--mb-blur) / 2)); backdrop-filter: blur(calc(var(--mb-blur) / 2)); }
 /* the name (and time) above the bubble, on the page's own background */
-:is(html.mb.mb-mout:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-mout .log) > .msg.first > .body { margin-top: calc(var(--chat-font, 15px) + 7px); }
-:is(html.mb.mb-mout:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-mout .log) > .msg > .body > .meta {
+html.mb.mb-mout:not(.compact) .log:not(.us-preview) > .msg.first > .body, html:not(.compact) .us-mini.mb.mb-mout .log > .msg.first > .body { margin-top: calc(var(--chat-font, 15px) + 7px); }
+html.mb.mb-mout:not(.compact) .log:not(.us-preview) > .msg > .body > .meta, html:not(.compact) .us-mini.mb.mb-mout .log > .msg > .body > .meta {
   position: absolute; bottom: calc(100% + 2px); left: 2px; width: max-content; max-width: min(70vw, 520px); color: var(--text);
 }
-:is(html.mb.mb-mout:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-mout .log) > .msg > .body > .meta .time { color: var(--muted); }
-:is(html.mb.mb-mout.mb-r:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-mout.mb-r .log) > .msg.mine > .body > .meta { left: auto; right: 2px; }
+html.mb.mb-mout:not(.compact) .log:not(.us-preview) > .msg > .body > .meta .time, html:not(.compact) .us-mini.mb.mb-mout .log > .msg > .body > .meta .time { color: var(--muted); }
+html.mb.mb-mout.mb-r:not(.compact) .log:not(.us-preview) > .msg.mine > .body > .meta, html:not(.compact) .us-mini.mb.mb-mout.mb-r .log > .msg.mine > .body > .meta { left: auto; right: 2px; }
 /* the time small at the end of every bubble (no hover time beside it); also on my own bubbles on the right
    while my name isn't shown (a line with only the time on it would be empty space), and that line goes */
-:is(html.mb.mb-tend:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tend .log) > .msg > .body,
-:is(html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .body { padding-bottom: calc(var(--mb-py, 6px) + 10px); }
-:is(html.mb.mb-tend:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tend .log) > .msg > .body > .meta > .time,
-:is(html.mb.mb-tend:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tend .log) > .msg > .gutter .side-time,
-:is(html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .body > .meta:not(:has(> :not(.who, .time))),
-:is(html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .gutter { display: none; }
-:is(html.mb.mb-tend:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tend .log) > .msg > .body > .mb-time,
-:is(html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .body > .mb-time {
+html.mb.mb-tend:not(.compact) .log:not(.us-preview) > .msg > .body, html:not(.compact) .us-mini.mb.mb-tend .log > .msg > .body,
+html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview) > .msg.mine > .body, html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log > .msg.mine > .body { padding-bottom: calc(var(--mb-py, 6px) + 10px); }
+html.mb.mb-tend:not(.compact) .log:not(.us-preview) > .msg > .body > .meta > .time, html:not(.compact) .us-mini.mb.mb-tend .log > .msg > .body > .meta > .time,
+html.mb.mb-tend:not(.compact) .log:not(.us-preview) > .msg > .gutter .side-time, html:not(.compact) .us-mini.mb.mb-tend .log > .msg > .gutter .side-time,
+html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview) > .msg.mine > .body > .meta:not(:has(> :not(.who, .time))), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log > .msg.mine > .body > .meta:not(:has(> :not(.who, .time))),
+html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview) > .msg.mine > .gutter, html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log > .msg.mine > .gutter { display: none; }
+html.mb.mb-tend:not(.compact) .log:not(.us-preview) > .msg > .body > .mb-time, html:not(.compact) .us-mini.mb.mb-tend .log > .msg > .body > .mb-time,
+html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview) > .msg.mine > .body > .mb-time, html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log > .msg.mine > .body > .mb-time {
   display: block; position: absolute; right: var(--mb-px, 10px); bottom: 3px; font-size: 10px; line-height: 12px; color: var(--ms-mu); white-space: nowrap; pointer-events: none;
 }
-:is(html.mb.mb-mout.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-mout.mb-r:not(.mb-myname) .log) > .msg.mine.first > .body { margin-top: 0; }
+html.mb.mb-mout.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview) > .msg.mine.first > .body, html:not(.compact) .us-mini.mb.mb-mout.mb-r:not(.mb-myname) .log > .msg.mine.first > .body { margin-top: 0; }
 /* a preview with bubbles shows the newest messages, mine among them (like the chat itself) */
 .us-mini.mb .log.us-preview { display: flex; flex-direction: column; justify-content: flex-end; }
 /* big emoji reach below their line: room for the time under them */
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body > .text.jumbo { padding-bottom: 6px; }
+html.mb .log:not(.us-preview) > .msg > .body > .text.jumbo, html .us-mini.mb .log > .msg > .body > .text.jumbo { padding-bottom: 6px; }
 /* compact mode + bubbles: small bubbles, name and text on one line, no tail */
-html.compact :is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body { --R: min(var(--mb-r, 16px), 10px); --Rs: min(var(--mb-rs, 4px), 3px); padding: 1px calc(var(--mb-px, 10px) * .7); }
-html.compact :is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg { padding-top: 1px; padding-bottom: 1px; }
+html.compact.mb body .log:not(.us-preview) > .msg > .body, html.compact body .us-mini.mb .log > .msg > .body { --R: min(var(--mb-r, 16px), 10px); --Rs: min(var(--mb-rs, 4px), 3px); padding: 1px calc(var(--mb-px, 10px) * .7); }
+html.compact.mb body .log:not(.us-preview) > .msg, html.compact body .us-mini.mb .log > .msg { padding-top: 1px; padding-bottom: 1px; }
 /* the search jump and a link to a message: the bubble lights up too */
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg.flash > .body { animation: mb-flash 1.2s ease-out; }
+html.mb .log:not(.us-preview) > .msg.flash > .body, html .us-mini.mb .log > .msg.flash > .body { animation: mb-flash 1.2s ease-out; }
 @keyframes mb-flash { from { box-shadow: 0 0 0 3px var(--accent); } }
 @media (max-width: 480px) {
-  :is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body { max-width: max(var(--mb-maxw, 75%), 86%); }
-  :is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body:has(> :is(.files, .embeds, .poll, .checklist, .vof-card)) { min-width: min(260px, 86%); }
+  html.mb .log:not(.us-preview) > .msg > .body, html .us-mini.mb .log > .msg > .body { max-width: max(var(--mb-maxw, 75%), 86%); }
+  html.mb .log:not(.us-preview) > .msg > .body:has(> :is(.files, .embeds, .poll, .checklist, .vof-card)), html .us-mini.mb .log > .msg > .body:has(> :is(.files, .embeds, .poll, .checklist, .vof-card)) { min-width: min(260px, 86%); }
 }
 
 /* --- colours inside a bubble: every one is 4.5:1 on the bubble (theme.js msStyle) */
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag) { color: var(--ms-mu); }
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body :is(.reply-line b, .text .quote) { color: var(--ms-tx); }
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body .text .quote { border-left-color: var(--ms-mu); }
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body :is(.text a, .text .at, .dstat.read) { color: var(--ms-ln); }
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg.mine > .body > .meta .who:not([style*="color"]) { color: var(--ms-ln); }
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body .text :is(.greentext, .gt-line) { color: var(--ms-gt); }
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body .text :is(pre, :not(pre) > code) { background: var(--ms-code); }
-:is(html.mb .log:not(.us-preview), .us-mini.mb .log) > .msg > .body .text .spoiler:not(.shown) { background: var(--ms-tx); }
-:is(html.mb.mb-mout:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-mout .log) > .msg.mine > .body > .meta .who:not([style*="color"]) { color: var(--link); }
+html.mb .log:not(.us-preview) > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag), html .us-mini.mb .log > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag) { color: var(--ms-mu); }
+html.mb .log:not(.us-preview) > .msg > .body :is(.reply-line b, .text .quote), html .us-mini.mb .log > .msg > .body :is(.reply-line b, .text .quote) { color: var(--ms-tx); }
+html.mb .log:not(.us-preview) > .msg > .body .text .quote, html .us-mini.mb .log > .msg > .body .text .quote { border-left-color: var(--ms-mu); }
+html.mb .log:not(.us-preview) > .msg > .body :is(.text a, .text .at, .dstat.read), html .us-mini.mb .log > .msg > .body :is(.text a, .text .at, .dstat.read) { color: var(--ms-ln); }
+html.mb .log:not(.us-preview) > .msg.mine > .body > .meta .who:not([style*="color"]), html .us-mini.mb .log > .msg.mine > .body > .meta .who:not([style*="color"]) { color: var(--ms-ln); }
+html.mb .log:not(.us-preview) > .msg > .body .text :is(.greentext, .gt-line), html .us-mini.mb .log > .msg > .body .text :is(.greentext, .gt-line) { color: var(--ms-gt); }
+html.mb .log:not(.us-preview) > .msg > .body .text :is(pre, :not(pre) > code), html .us-mini.mb .log > .msg > .body .text :is(pre, :not(pre) > code) { background: var(--ms-code); }
+html.mb .log:not(.us-preview) > .msg > .body .text .spoiler:not(.shown), html .us-mini.mb .log > .msg > .body .text .spoiler:not(.shown) { background: var(--ms-tx); }
+html.mb.mb-mout:not(.compact) .log:not(.us-preview) > .msg.mine > .body > .meta .who:not([style*="color"]), html:not(.compact) .us-mini.mb.mb-mout .log > .msg.mine > .body > .meta .who:not([style*="color"]) { color: var(--link); }
 /* gradient message text and gradient names (effects), fixed up for the bubbles */
-:is(html.mb.mb-mt .log:not(.us-preview), .us-mini.mb.mb-mt .log) > .msg > .body { --fx-mt: var(--mb-mt); }
-:is(html.mb.mb-txt:not(.mb-mout) .log:not(.us-preview), .us-mini.mb.mb-txt:not(.mb-mout) .log) > .msg > .body { --fx-txt: var(--mb-txt); }
+html.mb.mb-mt .log:not(.us-preview) > .msg > .body, html .us-mini.mb.mb-mt .log > .msg > .body { --fx-mt: var(--mb-mt); }
+html.mb.mb-txt:not(.mb-mout) .log:not(.us-preview) > .msg > .body, html .us-mini.mb.mb-txt:not(.mb-mout) .log > .msg > .body { --fx-txt: var(--mb-txt); }
 
 /* --- message text: font, size, weight, line height, letter spacing, italic, uppercase (theme.js MS_FONTS) */
-:is(html.ms-ff .log:not(.us-preview), .us-mini.ms-ff .log) > .msg .text { font-family: var(--ms-ff); }
-:is(html.ms-fs .log:not(.us-preview), .us-mini.ms-fs .log) > .msg .text:not(.jumbo) {
+html.ms-ff .log:not(.us-preview) > .msg .text, html .us-mini.ms-ff .log > .msg .text { font-family: var(--ms-ff); }
+html.ms-fs .log:not(.us-preview) > .msg .text:not(.jumbo), html .us-mini.ms-fs .log > .msg .text:not(.jumbo) {
   font-size: calc(var(--chat-font, 15px) * var(--ms-k, 1)); line-height: calc(var(--chat-font, 15px) * var(--ms-k, 1) + 7px); min-height: calc(var(--chat-font, 15px) * var(--ms-k, 1) + 7px);
 }
-:is(html.ms-lh .log:not(.us-preview), .us-mini.ms-lh .log) > .msg .text:not(.jumbo) { line-height: var(--ms-lh); }
-:is(html.ms-wt .log:not(.us-preview), .us-mini.ms-wt .log) > .msg .text { font-weight: var(--ms-wt); }
-:is(html.ms-ls .log:not(.us-preview), .us-mini.ms-ls .log) > .msg .text { letter-spacing: var(--ms-ls); }
-:is(html.ms-it .log:not(.us-preview), .us-mini.ms-it .log) > .msg .text { font-style: italic; }
-:is(html.ms-up .log:not(.us-preview), .us-mini.ms-up .log) > .msg .text { text-transform: uppercase; }
-:is(html:is(.ms-wt, .ms-ls, .ms-it, .ms-up) .log:not(.us-preview), .us-mini:is(.ms-wt, .ms-ls, .ms-it, .ms-up) .log) > .msg .text :is(pre, code) { font-weight: 400; letter-spacing: normal; font-style: normal; text-transform: none; }
+html.ms-lh .log:not(.us-preview) > .msg .text:not(.jumbo), html .us-mini.ms-lh .log > .msg .text:not(.jumbo) { line-height: var(--ms-lh); }
+html.ms-wt .log:not(.us-preview) > .msg .text, html .us-mini.ms-wt .log > .msg .text { font-weight: var(--ms-wt); }
+html.ms-ls .log:not(.us-preview) > .msg .text, html .us-mini.ms-ls .log > .msg .text { letter-spacing: var(--ms-ls); }
+html.ms-it .log:not(.us-preview) > .msg .text, html .us-mini.ms-it .log > .msg .text { font-style: italic; }
+html.ms-up .log:not(.us-preview) > .msg .text, html .us-mini.ms-up .log > .msg .text { text-transform: uppercase; }
+html:is(.ms-wt, .ms-ls, .ms-it, .ms-up) .log:not(.us-preview) > .msg .text :is(pre, code), html .us-mini:is(.ms-wt, .ms-ls, .ms-it, .ms-up) .log > .msg .text :is(pre, code) { font-weight: 400; letter-spacing: normal; font-style: normal; text-transform: none; }
 /* colours without bubbles: on the page's background, 4.5:1 there */
-:is(html.ms-cm .log:not(.us-preview), .us-mini.ms-cm .log) > .msg.mine .text,
-:is(html.ms-co .log:not(.us-preview), .us-mini.ms-co .log) > .msg:not(.mine) .text { color: var(--ms-tx); }
-:is(html.ms-ln .log:not(.us-preview), .us-mini.ms-ln .log) > .msg .text :is(a, .at) { color: var(--ms-ln); }
+html.ms-cm .log:not(.us-preview) > .msg.mine .text, html .us-mini.ms-cm .log > .msg.mine .text,
+html.ms-co .log:not(.us-preview) > .msg:not(.mine) .text, html .us-mini.ms-co .log > .msg:not(.mine) .text { color: var(--ms-tx); }
+html.ms-ln .log:not(.us-preview) > .msg .text :is(a, .at), html .us-mini.ms-ln .log > .msg .text :is(a, .at) { color: var(--ms-ln); }
 /* a shadow or an outline (with the effects' glow when that is on too); gradient text takes it as a drop shadow */
-:is(html.ms-ts .log:not(.us-preview), .us-mini.ms-ts .log) > .msg .text { text-shadow: var(--ms-ts); }
+html.ms-ts .log:not(.us-preview) > .msg .text, html .us-mini.ms-ts .log > .msg .text { text-shadow: var(--ms-ts); }
 html.ms-ts.fx-glow-text .log:not(.us-preview) > .msg .text, .us-mini.us-mini.ms-ts.fx-glow-text .log > .msg .text { text-shadow: var(--ms-ts), 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
 html.ms-ts.fx-mt.fx-mt .log:not(.us-preview) > .msg .text, .us-mini.us-mini.ms-ts.fx-mt .log > .msg .text { text-shadow: none; filter: var(--ms-ds); }
 html.ms-ts.fx-mt.fx-glow-text.fx-glow-text .log:not(.us-preview) > .msg .text, .us-mini.us-mini.ms-ts.fx-mt.fx-glow-text .log > .msg .text { text-shadow: none; filter: var(--ms-ds) drop-shadow(0 0 var(--fx-glow-rt) var(--fx-glow-t)); }
-:is(html.ms-ts .log:not(.us-preview), .us-mini.ms-ts .log) > .msg .text :is(pre, code, .spoiler) { text-shadow: none; }
+html.ms-ts .log:not(.us-preview) > .msg .text :is(pre, code, .spoiler), html .us-mini.ms-ts .log > .msg .text :is(pre, code, .spoiler) { text-shadow: none; }
 @media (forced-colors: active) {
-  :is(html.mb .log, .us-mini.mb .log) > .msg > .body { border: 1px solid CanvasText; backdrop-filter: none; }
-  :is(html.mb .log, .us-mini.mb .log) > .msg > .body::before { display: none; }
+  html.mb .log > .msg > .body, html .us-mini.mb .log > .msg > .body { border: 1px solid CanvasText; backdrop-filter: none; }
+  html.mb .log > .msg > .body::before, html .us-mini.mb .log > .msg > .body::before { display: none; }
 }

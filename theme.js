@@ -731,7 +731,7 @@ function setFx(el, fx, t, move, back = true) {
   if (!fx) return;
   const s = fxStyle(fx, t, back);
   el.classList.add(...s.cls);
-  if (move) el.classList.add("fx-move");
+  if (move) { el.classList.add("fx-move"); fxWatch(); } // (pauses while nobody is looking: fxWatch, below)
   for (const [k, v] of Object.entries(s.v)) el.style.setProperty(k, v);
 }
 // what the contrast list adds for effects: the gradient text's weakest stop, text over the backdrop
@@ -856,7 +856,7 @@ function gradAt(g, x) {
 }
 // whichever of black or white reads better on all of `on`
 const bestInk = (on) => (Math.min(...on.map((o) => contrast("#ffffff", o))) >= Math.min(...on.map((o) => contrast("#111111", o))) ? "#ffffff" : "#111111");
-const MS_CLASSES = ["mb", "mb-r", "mb-grp", "mb-tail", "mb-line", "mb-blur", "mb-mout", "mb-tend", "mb-myname", "mb-mt", "mb-txt",
+const MS_CLASSES = ["ms", "mb", "mb-r", "mb-grp", "mb-tail", "mb-line", "mb-blur", "mb-mout", "mb-tend", "mb-myname", "mb-mt", "mb-txt",
   "ms-ff", "ms-fs", "ms-wt", "ms-lh", "ms-ls", "ms-it", "ms-up", "ms-ts", "ms-cm", "ms-co", "ms-ln"];
 const MS_SIDE = ["--ms-tx", "--ms-mu", "--ms-ln", "--ms-gt", "--ms-code", "--ms-ts", "--ms-ds", "--mb-bg", "--mb-tl", "--mb-mt", "--mb-txt"];
 const MS_PROPS = [...MS_SIDE.flatMap((p) => [p + "-m", p + "-o"]), "--mb-r", "--mb-rs", "--mb-px", "--mb-py", "--mb-maxw", "--mb-blur", "--mb-lc",
@@ -912,7 +912,9 @@ function msStyle(ms, t, fx, pers, extra, back = true) {
     if (bub.group) cls.push("mb-grp");
     if (bub.tail) cls.push("mb-tail");
     if (bub.line) { cls.push("mb-line"); v["--mb-lc"] = bub.lineC || t.line; }
-    if (bub.blur) { cls.push("mb-blur"); v["--mb-blur"] = bub.blur + "px"; }
+    // glass blur only shows through a bubble that is see-through (and it costs on slow devices, so not otherwise);
+    // style.css also needs something behind it (the backdrop or your own background) and keeps it to the newest rows
+    if (bub.blur && bub.op < 100) { cls.push("mb-blur"); v["--mb-blur"] = bub.blur + "px"; }
     if (bub.meta === "out") cls.push("mb-mout");
     if (bub.time === "end") cls.push("mb-tend");
     if (bub.myName) cls.push("mb-myname");
@@ -930,6 +932,8 @@ function msStyle(ms, t, fx, pers, extra, back = true) {
   if (txt.up) cls.push("ms-up");
   if (txt.shadow !== "none") cls.push("ms-ts");
   if (!on) { if (txt.mineC) cls.push("ms-cm"); if (txt.otherC) cls.push("ms-co"); if (txt.link) cls.push("ms-ln"); }
+  // "ms": the rows pick up their side's colours (style.css .log > .msg); without it no row carries them
+  if (Object.keys(v).some((k) => k.endsWith("-m") || k.endsWith("-o"))) cls.unshift("ms");
   return { cls, v };
 }
 // puts message style ms (or none) on element el: the page or a preview
@@ -1371,6 +1375,8 @@ function applyFx() {
   const root = document.documentElement;
   setFx(root, fxMode === "off" || !shown ? null : shown.r.fx, shown ? shown.r.t : null, fxMoves());
   applyMs();
+  // app.js listens (the typing "pop" only listens to keys while the theme has it)
+  try { document.dispatchEvent(new Event("hive-fx")); } catch {}
 }
 // Message style on the page: the theme's ms with your own override (setMsPers: prefs.chat bub, bubR, msTxt in
 // app.js), its colours fixed up against what is behind the messages: the effects' backdrop, or your own
@@ -1393,10 +1399,57 @@ function setFxMode(mode, motion) {
   applyFx();
 }
 if (reducedMq) { try { reducedMq.addEventListener("change", applyFx); } catch {} }
-// a hidden tab pauses the effects (style.css: animation-play-state var(--fx-play))
-const fxPlay = () => document.documentElement.style.setProperty("--fx-play", document.hidden ? "paused" : "running");
-document.addEventListener("visibilitychange", fxPlay);
-fxPlay();
+// Effects only move while someone is looking (style.css: animation-play-state var(--fx-play)). They pause
+// while the tab is hidden, after 15 s with the window in the background and no mouse over it, and after
+// 2 minutes without a mouse move, key, touch or scroll wheel; any of those starts them again. All of this
+// only while something can move (the page's effects, or a preview in Settings with them): with a plain
+// theme, or effects Calm / Off, there are no listeners, no timer and nothing is written.
+const FX_IDLE = 120000, FX_AWAY = 15000, FX_ACTS = ["pointermove", "pointerdown", "keydown", "wheel", "touchstart"];
+let fxPlayV = "running", fxIdle = false, fxLast = 0, fxTimer = 0, fxWatching = false;
+function fxPlay() {
+  const v = fxWatching && (document.hidden || fxIdle) ? "paused" : "running";
+  if (v === fxPlayV) return; // the property is inherited by the whole page: only write a real change
+  fxPlayV = v;
+  if (v === "running") document.documentElement.style.removeProperty("--fx-play");
+  else document.documentElement.style.setProperty("--fx-play", v);
+}
+const fxAnyMove = () => !!document.querySelector(".fx-move"); // (the page itself is <html class="fx-move">)
+function fxTick() {
+  fxTimer = 0;
+  if (!fxAnyMove()) return fxUnwatch();
+  let focused = true;
+  try { focused = document.hasFocus(); } catch {}
+  const left = (focused ? FX_IDLE : FX_AWAY) - (Date.now() - fxLast);
+  if (left > 0) { fxTimer = setTimeout(fxTick, left + 50); return; }
+  fxIdle = true; // no timer while paused: the next mouse move or key starts it again
+  fxPlay();
+}
+function fxAct() {
+  fxLast = Date.now();
+  if (fxIdle) { fxIdle = false; fxPlay(); }
+  if (!fxTimer) fxTimer = setTimeout(fxTick, FX_AWAY);
+}
+// the window going to the background: pause 15 s from now unless the mouse comes back
+function fxBlur() { fxLast = Date.now(); clearTimeout(fxTimer); fxTimer = setTimeout(fxTick, FX_AWAY + 50); }
+function fxWatch() {
+  if (fxWatching || typeof addEventListener !== "function") return;
+  fxWatching = true;
+  for (const k of FX_ACTS) addEventListener(k, fxAct, { capture: true, passive: true });
+  addEventListener("focus", fxAct);
+  addEventListener("blur", fxBlur);
+  fxAct();
+}
+function fxUnwatch() {
+  if (!fxWatching) return;
+  fxWatching = false;
+  for (const k of FX_ACTS) removeEventListener(k, fxAct, { capture: true });
+  removeEventListener("focus", fxAct);
+  removeEventListener("blur", fxBlur);
+  clearTimeout(fxTimer); fxTimer = 0;
+  fxIdle = false;
+  fxPlay();
+}
+document.addEventListener("visibilitychange", () => { if (fxWatching && !document.hidden) fxAct(); fxPlay(); });
 function apply(theme, themes, wall) {
   cur = { theme: theme || "system", themes: normThemes(themes), wall: normWall(wall) };
   const root = document.documentElement, r = resolve(cur.theme, cur.themes);
