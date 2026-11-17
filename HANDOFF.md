@@ -1498,6 +1498,23 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Tests: `node tools/theme-codes.test.mjs` 158 988.
 - Report: [docs/reports/2026-11-17-msgstyle.md](docs/reports/2026-11-17-msgstyle.md)
 
+### 17 Nov, work PC: effects and animations only when needed (merged from `perfaudit`)
+
+- **Plain themes cost nothing extra**: bubble/message-text rules and row colour properties only apply under
+  `html.ms` / `.mb`; the typing "pop" key listener exists only while the theme has pop and may move
+  (`hive-fx` event from theme.js); one time formatter per clock format instead of one per call.
+- **Effect themes pause** (`fxWatch` in theme.js): tab hidden, 15 s after the window goes to the background
+  (no mouse over it), 2 min without input; any input resumes. Listeners and timer exist only while something
+  has `fx-move`. Settings previews pause out of view (IntersectionObserver).
+- **Cheaper animations**: background-position flows and custom-property animations move in steps (120/240),
+  spotlight as 4 eased segments; names flow budget 24 rows; rows far from the newest (`.fx-away`) or away from
+  the intro (`.fx-deep`) stop moving. Glass blur only on see-through bubbles with something behind them,
+  newest 40 rows.
+- **Listeners**: save-bar scroll listener only for scrollers holding a save bar, once a frame; `stickyWatch`
+  once a frame, no double attach, disconnects; one window resize listener for the theme editor.
+- Code-reading audit, no browser runs (they overloaded the PC). Not measured: real FPS on a low-end machine.
+- Report: [docs/reports/2026-11-17-perfaudit.md](docs/reports/2026-11-17-perfaudit.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

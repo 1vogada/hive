@@ -3,7 +3,7 @@ date: 2026-11-17
 branch: perfaudit
 base: 3de7da4
 commit: af7d2cc
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-17 into main (a52d0b5)
 task: "Animations and effects only when needed (performance)"
 status: done
 pc: work PC
