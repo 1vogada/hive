@@ -5521,7 +5521,7 @@ function chOverview(s, el, c) {
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Topic" }), topic),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Slowmode" }), slow),
-    mkEl("p", { class: "muted small", text: "How long people wait between their messages. People with Manage messages or Manage channels are exempt." }),
+    mkEl("p", { class: "muted small", text: "How long people wait between their messages. People with Manage messages or Manage channels are exempt. Slowmode in threads and exempt roles: Type & options." }),
     chOverviewType(s, c, ann),
     mkEl("label", { class: "srv-field" }, mkEl("span", { itext: "⏱ Disappearing messages" }), ttl),
     mkEl("p", { class: "muted small", text: "New messages in this channel disappear for everyone after this time, and are deleted from the database. Messages sent before you turn it on stay." }),
@@ -12820,8 +12820,9 @@ function srvReceipts(s, el) {
   const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
   el.append(srvCard("Read receipts",
     p("What the sender of a message sees about who got it. Everyone in the server sees this setting."),
-    opt("delivered", "✓✓ when the message reached someone. Nobody's Hive reports what they've read."),
-    opt("read", "Also who read it: every member's Hive tells the sender when a message was on their screen."),
+    mkEl("div", { class: "inv-appr" }, // (the join-approval radios' look)
+      opt("delivered", "✓✓ when the message reached someone. Nobody's Hive reports what they've read."),
+      opt("read", "Also who read it: every member's Hive tells the sender when a message was on their screen.")),
     s.vo ? mkEl("p", { class: "warn-text" }, "Locked to " + RECEIPTS.read + " while View-once mode is on: that's how messages know when to disappear. ",
       mkEl("button", { type: "button", class: "link-btn", text: "View-once mode", onclick: () => { SD.tab = "viewonce"; renderServerSettings(); } })) : null,
     !manage && p("Only people who can manage the server can change this."),
