@@ -538,6 +538,30 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .srv-content .sticky.floating { box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); } /* only while more is below (stickyWatch) */
 .role-edit .sticky, .srv-card .sticky { background: var(--panel); }
 .srv-card .sticky { margin: 0 -16px; padding: 10px 16px; }
+/* the save bar (saveBar in app.js): Save / Apply / Create and their Cancel, Discard... at the bottom of whatever scrolls
+   (a settings page, a dialog), the content passing under it; after the last field once scrolled to the end. While
+   something is unsaved: "Unsaved changes" on the left and the save button highlighted. Theme colours only. */
+.save-bar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  background: var(--bg); border-top: 1px solid var(--line); padding: 10px 0; transition: box-shadow .15s, border-color .15s; }
+.save-bar.floating { box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); }
+.save-note { margin-right: auto; min-width: 0; font-size: 13px; color: var(--muted); }
+.save-note:empty { display: none; }
+.save-bar.dirty { border-top-color: var(--accent); }
+.save-bar.dirty .save-note { color: var(--text); font-weight: 600; }
+.save-bar.dirty .save-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
+button.primary.save-hl:not(:disabled) { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent); }
+/* the scroller leaves room for it: a field reached with Tab or the phone keyboard isn't left under the bar */
+.srv-content, .us-scroll, dialog:not(.srv-dlg):has(.save-bar), dialog.welcome-dlg form { scroll-padding-bottom: 72px; }
+/* user settings: the page's own background, a little wider than the form */
+.us-content .save-bar { margin: 12px -12px 0; padding: 10px 12px; }
+/* dialogs (not the full-screen settings ones): flush with the dialog's bottom and sides (its padding), on its panel colour */
+dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 14px 14px; }
+dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; }
+dialog.pe-dlg .save-bar { margin-right: 0; padding-right: 0; border-radius: 0 0 0 14px; }
+@media (max-width: 680px) { dialog.pe-dlg .save-bar { margin-right: -20px; padding-right: 20px; border-radius: 0 0 14px 14px; } }
+@media (max-width: 520px) { dialog.inv-dlg .save-bar { bottom: -16px; margin: 10px -16px -16px; padding: 12px 16px; } }
+/* a phone on its side, or a short window: the bar would take too much of the height, so it scrolls with the page */
+@media (max-height: 420px) { .save-bar, .srv-content .sticky { position: static; } }
 .perm-list { display: flex; flex-direction: column; }
 .perm { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
 .perm > span { display: flex; flex-direction: column; min-width: 0; }
@@ -2406,7 +2430,6 @@ dialog .bot-search { width: 100%; margin: 0; }
 .srv-content .bot-card input.bot-num { width: 72px; }
 .srv-content .bot-card input.bot-word { width: 130px; }
 .bot-foot { gap: 10px; align-items: center; flex-wrap: wrap; }
-.bot-dirty { margin-right: auto; }
 .bot-log ul { margin: 6px 0 0; }
 .tag.bot-off-tag { background: transparent; color: var(--warn); border: 1px solid currentColor; font-weight: 600; cursor: help; }
 .msg.bot-fold .bot-fold-why { opacity: .8; }
