@@ -1515,6 +1515,24 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Code-reading audit, no browser runs (they overloaded the PC). Not measured: real FPS on a low-end machine.
 - Report: [docs/reports/2026-11-17-perfaudit.md](docs/reports/2026-11-17-perfaudit.md)
 
+### 17 Nov, work PC: cheaper glass and backdrop for weak GPUs (merged from `glassopt`)
+
+- **Smaller backdrop layer**: the layer box is only what can come into view (window; window + drift reach;
+  a square of the window's diagonal while turning, `hypot()` with a 150vmax fallback); the gradient keeps its
+  150vmax layout through `background-size`.
+- **One layer instead of two** when the veil is plain: theme.js builds `--fx-bgv` (gradient pre-mixed with the
+  veil), class `fx-bg1`, `body::after` not drawn. Same pixels as the contrast `samples`.
+- **Stepped motion**: turn `steps(1080)`, drift 480 steps each way, pattern slide one step per pixel, pollen,
+  twinkle and pulse stepped. The shine sweep stays smooth.
+- **Glass only where it shows** (`fx-detail`): panel and bubble `backdrop-filter` only with a pattern behind or
+  a hard gradient edge; no blur on an opaque rail.
+- **Weak-device mode** `fx-lite` (4 threads or fewer, or 4 GB or less): glass over a pattern gets a tint
+  instead of blur, bubbles over the backdrop lose the blur. Override per browser: localStorage
+  `hive-fx-lite` "1" / "0". No UI.
+- Checked in one browser tab (Night Drive with and without lite, Neon Hive, Clover Haze turning layer covers
+  the window); not measured on a weak machine. Tests: `node tools/theme-codes.test.mjs` 175 018.
+- Report: [docs/reports/2026-11-17-glassopt.md](docs/reports/2026-11-17-glassopt.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
