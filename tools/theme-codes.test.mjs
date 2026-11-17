@@ -13,6 +13,9 @@
 //    codes with it are refused there, and a theme synced back from there gets this device's ms back unchanged
 //  - drawing hints (FX_HINTS: one backdrop layer, glass only over detail, pattern steps) are left out of the
 //    "look the same" checks and checked on their own: the one-layer backdrop has the same colours as gradient + veil
+//  - the channel list's options (cards, see-through, glass card; fx3, three bits in the v2 layout): round trip, stored
+//    apart from fx / fx2, readable channel names; against 78c5cb7: codes without them byte-identical, codes with them
+//    refused there, its prefs read the same, a theme saved back there gets this device's fx3 back
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -334,6 +337,132 @@ for (let i = 0; i < 3000; i++) {
   // and setFx takes them off again
   T.setFx(e, null, t, true);
   ok(!HINTS.cls.some((x) => c.has(x)) && !HINTS.props.some((x) => e._props.has(x)), "hints removed with the effects");
+}
+
+// 7. the channel list's options (18 Nov, cardfx): fx.cards, sideClear, sideCard, cardsL (the cards slide left; only
+// with cards, kept in keep.cardsL while they are off); stored as fx3, share code v2 bits 8 / 16 / 32 / 64 of the third byte. Against main 78c5cb7 (the theme.js before them): codes without them byte-identical,
+// codes with them refused there, its stored prefs read the same, and a theme saved back there gets this device's fx3.
+const OLD3_REF = "78c5cb7";
+let OLD3 = null;
+try { OLD3 = load(execFileSync("git", ["show", OLD3_REF + ":theme.js"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
+catch { console.log(`(skipping the channel list compatibility checks: git can't show ${OLD3_REF}:theme.js)`); }
+const SIDE = T.FX_SIDE;
+ok(same(SIDE, ["cards", "sideClear", "sideCard", "cardsL"]), "the channel list's options");
+ok(T.normFx({ cardsL: true }) === null && !("cardsL" in T.normFx({ hover: true, cardsL: true })) && T.normFx({ cards: true, cardsL: true }).cardsL === true, "the cards' direction only with the cards");
+{
+  // the direction while the cards are off: kept, and back with them
+  const st = T.normThemes([{ id: "cardsdir", name: "d", c: randColors(), fx: { hover: true, cardsL: true }, keep: { cardsL: true } }])[0];
+  ok(T.themeKeep(st) && T.themeKeep(st).cardsL === true && !("cardsL" in T.themeFx(st)), "direction kept while the cards are off", st);
+  const on = T.normThemes([{ id: "cardsdir", name: "d", c: st.c, fx: { hover: true, cards: true, cardsL: true }, keep: { cardsL: true } }])[0];
+  ok(T.themeFx(on).cardsL === true && !(T.themeKeep(on) || {}).cardsL && same(on.fx3, { cards: true, cardsL: true }), "direction with the cards on: in fx3, not kept", on);
+  const e = NEW.el(); T.setFx(e, T.themeFx(on), T.derive(st.c, null, null), true);
+  ok(e._cls.has("fx-cards") && e._cls.has("fx-cards-l"), "fx-cards-l on the page", [...e._cls]);
+}
+const withSide = (fx, p = 0.4) => { const o = { ...fx }; for (const k of SIDE) if (bool(p)) o[k] = true; return o; };
+const sideOnly = (fx) => { const o = {}; if (fx) for (const k of SIDE) if (fx[k]) o[k] = true; return Object.keys(o).length ? o : null; };
+const dropSide = (fx) => { if (!fx) return null; const o = { ...fx }; for (const k of SIDE) delete o[k]; return T.normFx(o); };
+const bytesOf = (code) => Uint8Array.from(atob(code.slice(11).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((code.length - 11 + 3) % 4)), (c) => c.charCodeAt(0));
+// only there when on: a theme without them is exactly what it was
+ok(!("cards" in T.normFx({ hover: true, cards: false, sideClear: 0, sideCard: "yes" })), "off options are left out");
+ok(same(T.normFx({ cards: true }), { ...T.normFx({ hover: true }), hover: false, cards: true }), "an option alone is an effect");
+for (let i = 0; i < 5000; i++) {
+  const base = bool(0.15) ? {} : randFx(true);
+  const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: withSide(base) };
+  const want = T.normFx(th.fx);
+  if (!want) continue;
+  ok(same(T.normFx(want), want), "normFx idempotent (side)", th.fx);
+  const code = T.encode(th), d = T.decode(code);
+  ok(d && same(d.fx, shown(want)), "round trip (side)", { fx: th.fx, code });
+  if (d) ok(T.encode({ ...d }) === code, "re-encode identical (side)", code);
+  ok(code.length <= 11 + 324, "code too long (side)", code.length);
+  const b = bytesOf(code), on = sideOnly(want);
+  if (on) ok((b[1] & 96) === 96 && !T.isV1(want), "an option needs the longer layout (flag 64)", { want, code });
+  // the code without them: what it would be without them, but for the three bits
+  const plain = dropSide(want);
+  if (plain && !T.isV1(plain)) {
+    const pb = bytesOf(T.encode({ ...th, fx: plain }));
+    const sideBits = SIDE.reduce((f, k, j) => (want[k] ? f | (8 << j) : f), 0);
+    ok(pb.length === b.length && pb.every((x, j) => (j === 2 + (4 + [1, 2, 4, 8].filter((bit) => b[1] & bit).length) * 3 + (b[1] & 16 ? 1 : 0) + 2 ? (x | sideBits) === x + sideBits && (x | sideBits) === b[j] : x === b[j])),
+      "the options are three bits, nothing else changes", { want, code });
+  }
+  // stored: fx and fx2 exactly as without them, fx3 the options; back to the same effects; idempotent; JSON
+  const st = T.normThemes([{ id: "side" + i, name: "s", c: th.c, scroll: th.scroll, fx: th.fx }])[0];
+  const st0 = T.normThemes([{ id: "side" + i, name: "s", c: th.c, scroll: th.scroll, fx: plain }])[0];
+  ok(same(st.fx, st0.fx) && same(st.fx2, st0.fx2), "fx and fx2 as without the options", { st, st0 });
+  ok(same(st.fx3, on), "fx3 is the options", st);
+  ok("fx3" in st && "fx3" in st0, "fx3 always written");
+  ok(same(T.themeFx(st), want), "stored theme keeps its options", { want, st });
+  ok(same(T.normThemes(JSON.parse(JSON.stringify([st])))[0], st), "normThemes idempotent (side)", st);
+  // the page: classes only for what is on; channel names 4.5:1 (or the text colour itself when nothing reaches it)
+  const t = T.derive(th.c, null, th.scroll), e = NEW.el(); T.setFx(e, want, t, true);
+  ok(e._cls.has("fx-cards") === !!want.cards && e._cls.has("fx-cards-l") === !!want.cardsL && e._cls.has("fx-clear") === !!want.sideClear && e._cls.has("fx-scard") === !!want.sideCard, "classes for the options", want);
+  ok(!want.cardsL || want.cards, "a direction only with the cards", want);
+  const muted = e._props.get("--fx-side-muted");
+  ok(!!muted === !!on, "pushed channel names only with an option", want);
+  if (on) {
+    const row = T.checks(t, want).find(([l]) => l === "Channel names in the channel list");
+    ok(row && (row[1] >= 4.5 || muted === t.text), "channel names readable", { want, row, muted, text: t.text });
+  }
+  T.setFx(e, null, t, true);
+  ok(![...e._cls].some((c) => c.startsWith("fx")) && e._props.size === 0, "options removed with the effects");
+}
+// a theme with only the options, and kept values next to them
+{
+  const st = T.normThemes([{ id: "sideonly", name: "s", c: randColors(), fx: { cards: true, sideCard: true }, keep: { bg: randGrad(5, false) } }])[0];
+  ok(st.fx === null && same(st.fx3, { cards: true, sideCard: true }) && same(T.themeFx(st), T.normFx({ cards: true, sideCard: true })), "options alone stored", st);
+  ok(T.themeKeep(st) && T.themeKeep(st).bg, "kept values next to options alone", st);
+  // effects turned off (everything kept): no fx3, the options come back with the rest
+  const off = T.normThemes([{ id: "sideoff", name: "s", c: randColors(), fx: null, keep: { fx: { hover: true, cards: true } } }])[0];
+  ok(off.fx3 === null && T.themeFx(off) === null && T.themeKeep(off).fx.cards === true, "effects off keep the options", off);
+}
+// junk with the new bits never throws, never decodes to something normFx would change
+for (let i = 0; i < 10000; i++) {
+  const good = T.encode({ name: "j", c: randColors(), fx: withSide(randFx(true), 0.6) }).slice(11).split("");
+  for (let j = 0; j < ri(1, 4); j++) good[ri(0, good.length - 1)] = pick(B64.split(""));
+  let d;
+  try { d = T.decode("hive-theme:" + good.join("")); } catch (e) { ok(false, "decode threw (side)", good.join("")); continue; }
+  if (d && d.fx) ok(same(T.normFx(d.fx), d.fx), "decoded fx is normalized (side)");
+}
+if (OLD3) {
+  const O = OLD3.T;
+  let refused = 0, sided = 0;
+  for (let i = 0; i < 4000; i++) {
+    const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: bool(0.85) ? randFx(true) : null, ms: bool(0.3) ? randMs() : null };
+    // without the options: the same code byte for byte, and its codes import the same and look the same
+    const oc = O.encode(th);
+    ok(oc === T.encode(th), "code without the options identical to 78c5cb7's", { th, oc });
+    const od = O.decode(oc), nd = T.decode(oc);
+    ok(nd && (od === null ? oc.length > 11 + 324 : same(nd.fx, od.fx) && same(nd.ms, od.ms)), "78c5cb7 code imports the same (and the longest, which it refused, here)", oc);
+    ok(oc.length <= 11 + 470, "code within the limit", oc.length);
+    if (od && od.fx) {
+      const t = T.derive(od.c, null, od.scroll);
+      ok(same(look(NEW, nd.fx, t), look(OLD3, od.fx, t)) && same(T.checks(t, nd.fx, nd.ms), O.checks(t, od.fx, od.ms)), "78c5cb7 effects look the same", od.fx);
+    }
+    // its stored prefs read the same here, with no options
+    const theirs0 = O.normThemes([{ id: "oldt" + i, name: "o", c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms }])[0];
+    const here0 = T.normThemes(JSON.parse(JSON.stringify([theirs0])))[0];
+    ok(same(T.themeFx(here0), O.themeFx(theirs0)) && here0.fx3 === null && same(here0.fx, theirs0.fx) && same(here0.fx2, theirs0.fx2), "78c5cb7 prefs read the same", theirs0);
+    // with the options: refused there, and a theme saved back there keeps them through this device's fx3
+    const fx = T.normFx(withSide(th.fx || {}, 0.5));
+    if (!sideOnly(fx)) continue;
+    sided++;
+    const code = T.encode({ ...th, fx });
+    if (O.decode(code) === null) refused++;
+    const mine = T.normThemes([{ id: "nside" + i, name: "n", c: th.c, scroll: th.scroll, fx, ms: th.ms }])[0];
+    const theirs = O.normThemes(JSON.parse(JSON.stringify([mine])))[0];
+    ok(!("fx3" in theirs) && same(theirs.fx, mine.fx) && same(theirs.fx2, mine.fx2), "78c5cb7 keeps fx and fx2, drops fx3", { mine, theirs });
+    ok(same(T.themeFx(theirs), dropSide(fx)), "78c5cb7's copy here: everything but the options", theirs);
+    // app.js applySynced: a synced theme without fx3 gets this device's
+    ok(same(T.themeFx({ ...theirs, fx3: mine.fx3 }), fx), "older Hive's sync keeps the options", { fx, theirs });
+    ok(same(T.normThemes([{ ...theirs, fx3: mine.fx3 }])[0], mine), "older Hive's sync + this device's fx3 = the same theme", { mine, theirs });
+    // effects turned off there (where it saw some): off here too
+    const seen = O.themeFx(theirs);
+    if (seen) {
+      const offd = O.normThemes([{ id: theirs.id, name: theirs.name, c: theirs.c, scroll: theirs.scroll, fx: null, keep: { fx: seen }, ms: theirs.ms }])[0]; // (as its editor saves)
+      ok(T.themeFx({ ...offd, fx3: mine.fx3 }) === null, "older Hive turned effects off: off here too", offd);
+    }
+  }
+  ok(sided > 1000 && refused === sided, `78c5cb7 refuses codes with the options (${refused} of ${sided})`);
 }
 
 console.log(`${checks - fails} / ${checks} checks passed`);
