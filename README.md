@@ -49,7 +49,8 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - View-once mode (a server setting): messages disappear once everyone has seen them, with "seen by" on every message. See "View-once mode" below
 - Edit history (a server setting, off by default, owned servers only, Manage server; not in DMs and groups): members click "(edited)" to see what a message said before. Only edits made while it is on are shown; turning it off hides them again at once; deleted messages show nothing. Turning it on asks to confirm with a privacy warning; on/off is in the audit log and the channel header says "Edit history visible" while it is on. It changes what Hive shows, not what is stored: edits were always kept as encrypted rows members can decrypt. The MCP server shows no earlier versions
 - Message receipts (a server setting, also in DMs and groups): "✓ Sent" / "✓✓ Delivered" on your last message; with "Received + read", seen heads like Messenger: each person's little picture sits once per channel or thread, under the last message they've read, and slides down as they read on (hover: "Seen by … · time"; click: everyone who has seen that message; more than 5 on one message: "+N"). Not your own head, not people who left or were banned, nothing while the server is on "Received only". In a 1-on-1 DM someone's head never sits on their own message. Read acks are live only (not stored in the database): each app keeps the positions it has seen in localStorage (`hive-seen-<server id>`), and sends what it has received and how far it has read again when someone comes online or reconnects, so a reload or coming online later still shows them. The messages themselves count too: someone who reacted to your message, or to a later one, or posted, replied, edited or voted after it, has received it ("✓✓ Delivered"), and with "Received + read" a reaction puts their head on that message and a reply on their reply. Someone who only read while you were offline and left before you came back isn't shown until they read again. What counts as read: a message from someone else that is on your screen in an open Hive window, at once when the window is focused, after 2 seconds on screen when it is visible but another window has the keyboard (a second monitor, typing elsewhere); a minimised or fully covered window, a background tab and anything scrolled out of view never count. View-once messages count as seen only in a focused window. Heads move within about 2 seconds, and a connection that dropped sends its receipts again when it is back. To see what your Hive sends and receives, type `localStorage["hive-debug-receipts"] = "1"` in the browser console ("0" turns it off): the console then logs `[receipts]` lines
-- Chat box settings (Settings → Chat box): Enter or Ctrl+Enter sends, 4chan-style greentext, preview before sending per server, typing helpers, which composer buttons show, box size, formatting / big emoji / video embeds for your own view. See "Chat box settings" below
+- Chat box settings (Settings → Chat box): Enter or Ctrl+Enter sends, preview before sending per server, typing helpers, which composer buttons show, box size. How messages look for you (formatting, big emoji, video embeds, file previews, greentext, compact mode, spacing) is in Settings → Messages; text size, animations and theme effects in Settings → Accessibility. See "Chat box settings" and "Where settings are" below
+- Settings search: the box at the top of Settings (and of Server and Channel settings) finds any setting by name or by words like "dark mode", "mute" or "font size", opens its page and briefly highlights it. From Settings it also finds the open server's and channel's settings
 - Slash commands with Minecraft-style hints: after `/name ` the message box shows the command's usage with the argument you're typing highlighted, the values it takes (`/issue ` → open · doing · done · wontfix · none, `/disappear ` → 5m … 7d, `/roll ` → d20, 2d6, …) and, in red before you send, what's wrong ("Unknown status", "Dice have 4, 6, 8, 10, 12, 20 or 100 sides"). **Tab** completes the highlighted value and moves to the next argument, **Shift+Tab** / ↑↓ cycle, **Esc** closes; with nothing to pick, Tab moves focus as usual. A command with a wrong or missing argument isn't sent: the text stays and a notice says why. Plugins can add commands (see PLUGINS.md); they never replace Hive's own
 - Dice: `/roll`, `/roll d20`, `/roll 2d6+3`, `/roll 4d6` (up to 20 dice of 4, 6, 8, 10, 12, 20 or 100 sides, ± a bonus) wherever the Dice plugin is on, as your plugin or a server plugin. Your Hive rolls (crypto random numbers) and posts one signed message with the result, so everyone sees the same roll and it can't be re-rolled or edited. It tumbles for about a second when it arrives (not when you scroll back or reload; not at all with Appearance → Animations "Reduce" or the system's reduced motion), then shows each die and the total. Older apps and the MCP see the text "🎲 2d6+3 → 4 + 6 + 3 = 13" (the MCP also gets `dice: {spec, sides, rolls, mod, total}`)
 - Checklists (like Telegram's): the ☑ button in the message box (in the ^ drawer unless you move it to the bar) or `/checklist [title]` makes a list of up to 30 items. Everyone who can post in that channel, thread or DM ticks and unticks items; each ticked item shows who ticked it (hover for when). The author and people with Manage messages add and remove items later; with "Anyone who can post here can add items" (on by default) everyone who can post adds items too. Ticks are signed events, so everyone sees the same list, also after a reload. Older apps see the items as text ("☑️ title", "☐ item"); the MCP's `hive_read` gives `checklist: {title, others_can_add, done, total, items}`. Search: `has:checklist`
@@ -645,11 +646,29 @@ A picture, video or text file can be sent **view once**, like Signal's and Whats
 - **It can't stop screenshots** or photos of the screen, and a modified Hive app could keep a copy. The toggle's and the card's tooltips say so.
 - Under the hood it reuses view-once mode and disappearing messages: the files travel in `vf` instead of `f` (older apps show only the text), an "opened" row is a signed `{k:"seen", ids, o: 1}`, and the database part is `hive_expire_early` (`setup-viewonce.sql`) and `expires_at` (`setup-disappearing.sql`). No new SQL. Without those files it is hidden on every screen on time and the rows stay until their fallback (or forever without `setup-disappearing.sql`). The encrypted file itself stays in the storage bucket either way (the public key can only add files); once the message row is gone, finding and decrypting it takes a copy of the message (its random path and iv) as well as the channel key.
 
+## Where settings are
+
+Settings (⚙ next to your name, or Ctrl+,) has three groups. Old links to a page id (`openUserSettings("sounds")`) land
+where that setting is now.
+
+- **User settings:** My Account, Profile, Status, Privacy & Safety, Devices & Data (export / import, install, Clear
+  local data).
+- **App settings:** Appearance (theme, background, menus, icons and emoji), Accessibility (Animations, Theme effects,
+  Message text size, text size in the message box, high-contrast themes), Messages (compact mode, spacing, formatting,
+  big emoji, video embeds, file previews, greentext), Chat box (sending, typing helpers, preview before sending, the
+  message box's buttons and height), Notifications & Sounds, Language & Time, Keybinds.
+- **Plugins & AI:** Plugins, AI keys.
+
+Server settings: Server (Overview, Emoji, Welcome), People (Roles, Members, Invites), Moderation (Bans, Audit log),
+Privacy (Read receipts, View-once mode, Edit history), Bots & plugins (Plugins, Bots, Bot approvals). Channel settings:
+Channel (Overview, Type & options), Who can see and post (Access, Permissions), AI. Each has a search box at the top.
+
 ## Chat box settings
 
-Settings → Chat box. Everything is in `hive-prefs` → `chat` (synced with your account) and takes effect at once.
+Settings → Chat box (and Settings → Messages for how messages look). Everything is in `hive-prefs` → `chat` (synced
+with your account) and takes effect at once.
 
-- **Greentext.** "My > lines are greentext": your lines starting with `>` go out as 4chan-style green text (the `>` stays;
+- **Greentext** (Settings → Messages). "My > lines are greentext": your lines starting with `>` go out as 4chan-style green text (the `>` stays;
   `>>12345` becomes a link to message 12345, "(You)" when it's yours; right-click a message → Quote as >>id). It is the
   **sender's** choice: such a message carries `gt: true` in its encrypted payload (edits carry their own), so others see it
   green whatever their own setting, and people without greentext keep their quotes. Each viewer can override it: "Other
@@ -680,7 +699,7 @@ Settings → Chat box. Everything is in `hive-prefs` → `chat` (synced with you
   of the drawer, without changing your layout. The thread panel uses the same layout. A switched-off button is in neither
   place. Stored as `chat.cbLay`, "bar ids|drawer ids" (`voice,gif,emoji|poll,check,dis,later,fmt,plugins`; plugins
   `pl:<id>`, server plugins `pl:s.<id>`; empty = the default), so it follows your account to your other devices.
-- **Messages, for you:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds
+- **Settings → Messages → What messages show:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds
   (off: uploaded videos are plain files too), file previews.
 - Settings saved by an older Hive (which drops prefs it doesn't know) don't reset these: a synced save without `chat`
   (also `dmFrom` / `frFrom`) keeps this device's. Unknown keys inside `chat` from a newer Hive are kept.
@@ -919,7 +938,7 @@ Every file is decrypted in your browser, as before; nothing new is stored or sen
 - **Audio** (mp3, ogg/opus, wav, m4a/aac, flac, webm, if the browser can play it) and **video**: a `blob:` URL whose type
   comes from Hive's own list, never the sender's type string. Videos start muted. One player at a time.
 - **PDF:** must start with `%PDF-`, then opens in a new tab in the browser's own PDF viewer (`application/pdf` blob).
-- Settings → Chat box: "File previews" off → every file is a download card; "Video embeds" off → no video players.
+- Settings → Messages: "File previews" off → every file is a download card; "Video embeds" off → no video players.
 - Video links: a link whose file name has a broken `%` escape (like `%E0`) used to throw and blank the whole channel; it
   now stays a plain link (security audit, 8 Nov).
 
