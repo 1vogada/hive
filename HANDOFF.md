@@ -1465,6 +1465,22 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Tests: `node tools/theme-codes.test.mjs` (83 533 checks). Not tested: Firefox, Safari, real phones, weak GPUs.
 - Report: [docs/reports/2026-11-17-fxmore.md](docs/reports/2026-11-17-fxmore.md)
 
+### 17 Nov, work PC: settings audit and regrouping (merged from `setaudit`)
+
+- **User settings sidebar**: User (My Account, Profile, Status, Privacy & Safety, Devices & Data), App (Appearance,
+  Accessibility (new), Messages (new), Chat box, Notifications & Sounds, Language & Time, Keybinds), Plugins & AI.
+  Page descriptions and section headings everywhere.
+- **Settings search** at the top of the sidebar (`US_FIND` index; Ctrl+, opens; ↓/Enter pick; scroll + 2 s highlight +
+  focus), also finds the open server's and channel's settings; server and channel settings have their own search.
+- **Server settings grouped**: Server, People, Moderation, Privacy (Read receipts (new page), View-once mode, Edit
+  history), Bots & plugins. **Channel settings grouped**: Channel (Overview, Type & options), Who can see and post, AI.
+- **Moved** (keys and setters unchanged): Theme effects / Animations → Accessibility → Motion and effects; chat font size
+  and message-box text size → Accessibility → Text size; compact mode, group gap, reset → Messages → Layout;
+  formatting, big emoji, video embeds, file previews, greentext → Messages; Sounds → Notifications & Sounds; Clear
+  local data → Devices & Data → Danger zone. Aliases: `sounds`, `a11y`/`access`, `display`.
+- Not fixed: channel slowmode still split between Overview and Type & options (two Save forms).
+- Report (old → new table): [docs/reports/2026-11-17-setaudit.md](docs/reports/2026-11-17-setaudit.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
