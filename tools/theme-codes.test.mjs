@@ -8,6 +8,9 @@
 //    its pages look the same (same classes and custom properties), it refuses the newer codes, and its
 //    synced prefs don't wipe this version's extra stops, patterns or kept values
 //  - values kept while a switch is off survive storing
+//  - message style (bubbles, message text, flag 128): presets and random styles round-trip, flag 128 only when it
+//    shows, bubble text is readable, your own override; against b903013 (fxmore): codes without it are byte-identical,
+//    codes with it are refused there, and a theme synced back from there gets this device's ms back unchanged
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -47,6 +50,11 @@ const NEW = load(readFileSync(path.join(root, "theme.js"), "utf8"));
 let OLD = null;
 try { OLD = load(execFileSync("git", ["show", OLD_REF + ":theme.js"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
 catch { console.log(`(skipping the compatibility checks: git can't show ${OLD_REF}:theme.js)`); }
+// the version before message style (fxmore merged, 17 Nov)
+const OLD2_REF = "b903013";
+let OLD2 = null;
+try { OLD2 = load(execFileSync("git", ["show", OLD2_REF + ":theme.js"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
+catch { console.log(`(skipping the message style compatibility checks: git can't show ${OLD2_REF}:theme.js)`); }
 
 let fails = 0, checks = 0;
 const ok = (cond, msg, extra) => { checks++; if (!cond) { fails++; if (fails <= 25) console.log("FAIL:", msg, extra !== undefined ? JSON.stringify(extra).slice(0, 600) : ""); } };
@@ -196,6 +204,105 @@ if (OLD) {
     ok(T.themeFx(offd) === null || !mine.fx, "older Hive turned effects off", offd);
   }
   ok(newer > 1000 && refused === newer, `older Hive refuses newer codes (${refused} of ${newer})`);
+}
+
+// 6. message style (ms: bubbles and message text, share code flag 128)
+function randMs() {
+  const fill = () => { const k = pick(["theme", "solid", "grad"]); return { k, c: bool() ? hex() : "", g: bool(0.6) ? randGrad(10, true) : null }; };
+  const bub = { on: bool(0.7), mineR: bool(0.7), mine: fill(), other: fill(), op: ri(10, 110), blur: ri(0, 24), rad: ri(0, 30), tail: bool(), line: bool(), lineC: bool() ? hex() : "",
+    pad: ri(2, 20), maxW: ri(30, 110), group: bool(0.7), meta: pick(["in", "out", "x"]), time: pick(["top", "end"]), myName: bool(0.3) };
+  const txt = bool(0.3) ? {} : { font: pick([...T.MS_FONT_KEYS, "comic"]), size: pick([100, ri(70, 150)]), wt: pick([0, 0, ri(0, 900)]), lh: pick([0, 0, ri(0, 230)]), ls: pick([0, ri(-5, 15)]),
+    shadow: pick(T.MS_SHADOWS), it: bool(0.2), up: bool(0.2), mineC: bool(0.3) ? hex() : "", otherC: bool(0.3) ? hex() : "", link: bool(0.3) ? hex() : "" };
+  return { bub, txt, keep: bool(0.3) ? { mineC: hex(), otherC: hex(), link: hex(), lineC: hex() } : undefined };
+}
+// every built-in theme with a message style round-trips through its code
+for (const k of T.PRESET_ORDER) {
+  if (k === "system") continue;
+  const ms = T.presetMs(k), fx = T.presetFx(k), t = T.presetTokens(k);
+  const code = T.encode({ name: T.PRESETS[k].name, c: { bg: t.bg, panel: t.panel, text: t.text, accent: t.accent }, fx, ms });
+  const d = T.decode(code);
+  ok(d && same(d.ms, T.msShown(ms)) && same(d.fx, fx), "preset ms round trip " + k, code);
+  if (ms) ok(T.msOn(ms), "preset ms shows " + k);
+}
+ok(T.presetMs("fxpastel") && T.presetMs("fxdrive"), "Clover Haze and Night Drive have bubbles");
+for (let i = 0; i < 5000; i++) {
+  const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: bool(0.5) ? randFx(true) : null, ms: randMs() };
+  const want = T.normMs(th.ms);
+  ok(same(T.normMs(want), want), "normMs idempotent", th.ms);
+  const code = T.encode(th), d = T.decode(code);
+  ok(d && same(d.ms, T.msShown(want)), "ms round trip", { ms: th.ms, code });
+  ok(d && same(d.fx, shown(T.normFx(th.fx))), "fx still round-trips next to ms", code);
+  ok(code.length <= 11 + 470, "code with ms too long", code.length);
+  if (d) ok(T.encode({ ...d }) === code, "re-encode identical (ms)", code);
+  // the flag only when the style shows
+  const b = Uint8Array.from(atob(code.slice(11).replace(/-/g, "+").replace(/_/g, "/") + "===".slice((code.length - 11 + 3) % 4)), (c) => c.charCodeAt(0));
+  ok(!!(b[1] & 128) === T.msOn(want), "flag 128 only when the message style shows", { want, code });
+  // stored: kept as it is (with its kept values), survives JSON and normThemes again
+  const st = T.normThemes([{ id: "msone" + i, name: "m", c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms }])[0];
+  ok(same(st.ms, want), "stored theme keeps its ms", { want, st: st.ms });
+  ok(same(T.normThemes(JSON.parse(JSON.stringify([st])))[0], st), "normThemes idempotent with ms");
+  ok("ms" in st, "ms always written");
+  // the page: readable text on every bubble (4.5:1, or the best black or white can do on a very busy bubble)
+  if (want && want.bub.on) {
+    const t = T.derive(th.c, null, th.scroll), fx = T.normFx(th.fx);
+    const s = T.msStyle(want, t, null, null, null);
+    const grounds = [t.bg], op = want.bub.op / 100;
+    for (const [side, f] of [["m", want.bub.mine], ["o", want.bub.other]]) {
+      if (f.k === "theme") continue;
+      const s2 = f.k === "solid" ? [f.c] : f.g.stops, cols = [...s2, ...s2.slice(1).map((x, j) => T.mix(s2[j], x, 0.5))]; // the stops and halfway between them, as msStyle checks
+      const eff = grounds.flatMap((g) => cols.map((c) => T.mix(g, c, op)));
+      const best = Math.max(Math.min(...eff.map((e) => T.contrast("#ffffff", e))), Math.min(...eff.map((e) => T.contrast("#111111", e))));
+      const tx = s.v["--ms-tx-" + side], low = Math.min(...eff.map((e) => T.contrast(tx, e)));
+      ok(low >= Math.min(4.5, best) - 0.01, "bubble text readable", { side, tx, low, best, f, op });
+    }
+  }
+}
+// your own override: Never drops the bubbles, Always adds them to a theme without, "ignore" drops the text style
+{
+  const t = T.presetTokens("dark"), ms = T.normMs({ bub: { on: true }, txt: { font: "serif", size: 120 } });
+  const cls = (m, p) => T.msStyle(m, t, null, p, null).cls;
+  ok(cls(ms, { bub: "off" }).every((c) => !c.startsWith("mb")) && cls(ms, { bub: "off" }).includes("ms-ff"), "Never: no bubbles, text style stays");
+  ok(cls(null, { bub: "on" }).includes("mb") && cls(null, { bub: "on" }).includes("mb-r"), "Always: bubbles on a theme without");
+  ok(!cls(ms, { txt: "off" }).includes("ms-ff") && cls(ms, { txt: "off" }).includes("mb"), "Ignore the theme's text");
+  ok(!cls(ms, { bubR: "off" }).includes("mb-r"), "mine on the left");
+  ok(cls(null, {}).length === 0 && Object.keys(T.msStyle(null, t, null, {}, null).v).length === 0, "no style, nothing on the page");
+}
+// junk and corrupted codes with a message style never throw
+for (let i = 0; i < 10000; i++) {
+  const good = T.encode({ name: "j", c: randColors(), fx: bool() ? randFx(true) : null, ms: { ...randMs(), bub: { ...randMs().bub, on: true } } }).slice(11).split("");
+  for (let j = 0; j < ri(1, 4); j++) good[ri(0, good.length - 1)] = pick(B64.split(""));
+  let d;
+  try { d = T.decode("hive-theme:" + good.join("")); } catch (e) { ok(false, "decode threw (ms)", good.join("")); continue; }
+  if (d && d.ms) ok(same(T.normMs(d.ms), d.ms), "decoded ms is normalized");
+}
+// against the version before message style (fxmore, 17 Nov: main b903013)
+if (OLD2) {
+  const O = OLD2.T;
+  for (let i = 0; i < 3000; i++) {
+    const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: bool(0.8) ? randFx(true) : null };
+    // codes without a message style: byte for byte what that version gives (also with a style that doesn't show)
+    const oc = O.encode(th);
+    ok(oc === T.encode(th), "code without ms identical to fxmore's", { th, oc });
+    const off = randMs(); off.bub.on = false; off.txt = {};
+    ok(oc === T.encode({ ...th, ms: off }), "kept bubble options don't change the code", off);
+    // its codes import the same here
+    const od = O.decode(oc), nd = T.decode(oc);
+    ok(od && nd && same(nd.fx, od.fx) && nd.ms === null && same(nd.c, od.c), "fxmore code imports the same", oc);
+    // a code with a message style: refused there, never half-imported
+    const ms = randMs(); ms.bub.on = true;
+    const nc = T.encode({ ...th, ms });
+    ok(O.decode(nc) === null, "fxmore refuses codes with ms", nc);
+    // stored: fxmore's normThemes drops ms; app.js applySynced puts this device's back, nothing lost
+    const mine = T.normThemes([{ id: "mstwo" + i, name: "n", c: th.c, scroll: th.scroll, fx: th.fx, ms }])[0];
+    const theirs = O.normThemes(JSON.parse(JSON.stringify([mine])))[0];
+    ok(!("ms" in theirs), "fxmore drops ms");
+    ok(same(T.normThemes([{ ...theirs, ms: mine.ms }])[0], mine), "fxmore's sync + this device's ms = the same theme", { mine, theirs });
+    // and fxmore's stored prefs read the same here (ms null)
+    const here = T.normThemes(JSON.parse(JSON.stringify([theirs])))[0];
+    ok(here.ms === null && same(T.themeFx(here), T.themeFx(mine)), "fxmore prefs read the same", here);
+    // the page looks the same as there for a theme without ms (fx classes and properties)
+    if (od && od.fx) { const t = T.derive(od.c, null, od.scroll); ok(same(look(NEW, nd.fx, t), look(OLD2, od.fx, t)), "fxmore effects look the same", od.fx); }
+  }
 }
 
 console.log(`${checks - fails} / ${checks} checks passed`);

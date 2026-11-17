@@ -3211,7 +3211,7 @@ html.mb.mb-blur .log:not(.us-preview) > .msg > .body { -webkit-backdrop-filter: 
 :is(html.mb.mb-tend:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tend .log) > .msg > .body > .meta > .time,
 :is(html.mb.mb-tend:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tend .log) > .msg > .gutter .side-time,
 :is(html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .body > .meta:not(:has(> :not(.who, .time))),
-:is(html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .gutter .side-time { display: none; }
+:is(html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .gutter { display: none; }
 :is(html.mb.mb-tend:not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-tend .log) > .msg > .body > .mb-time,
 :is(html.mb.mb-r:not(.mb-myname):not(.compact) .log:not(.us-preview), html:not(.compact) .us-mini.mb.mb-r:not(.mb-myname) .log) > .msg.mine > .body > .mb-time {
   display: block; position: absolute; right: var(--mb-px, 10px); bottom: 3px; font-size: 10px; line-height: 12px; color: var(--ms-mu); white-space: nowrap; pointer-events: none;
