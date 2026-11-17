@@ -9425,7 +9425,13 @@ function unlockAudio() {
   try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch {}
 }
 // themes and backgrounds live in theme.js (HiveTheme), which already applied them before first paint
-function applyTheme() { HiveTheme.setFxMode(prefs.fx, prefs.look.motion); HiveTheme.apply(S.theme, prefs.themes, prefs.bg); }
+function applyTheme() {
+  HiveTheme.setFxMode(prefs.fx, prefs.look.motion);
+  HiveTheme.setMsPers(msPers()); // (message style: my own override)
+  HiveTheme.apply(S.theme, prefs.themes, prefs.bg);
+}
+// prefs.chat's message style override in theme.js's form
+const msPers = () => ({ bub: prefs.chat.bub, bubR: prefs.chat.bubR, txt: prefs.chat.msTxt });
 // v: "system", a preset key or "c:" + a custom theme's id
 function setTheme(v) {
   if (!HiveTheme.known(v, prefs.themes)) return;
@@ -10149,6 +10155,7 @@ function appendMessage(s, box, m, logEl) {
   const row = document.createElement("div");
   row.className = "msg" + (cont ? " cont" : " first") + (mine ? " mine" : "") + (!mine && mentionsMe(m.t, m.ev, s) ? " mention" : "");
   row.dataset.id = m.id;
+  if (cont && log._lastRow && log._lastRow.isConnected) log._lastRow.classList.add("mb-nx"); // (message style: the bubble before this one in a run)
 
   const gutter = document.createElement("div"); gutter.className = "gutter";
   const body = document.createElement("div"); body.className = "body";
@@ -10243,11 +10250,14 @@ function appendMessage(s, box, m, logEl) {
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
 
   if (m.local) localDecorate(s, m, row, body, acts);
+  // (message style) the time at the end of the bubble: shown only by style.css while a theme puts it there
+  body.append(mkEl("span", { class: "mb-time", "aria-hidden": "true", text: fmtShort(when) }));
   row.append(gutter, body, acts);
   emojify(body); // names, reactions etc.: my style (parts with data-es are already done)
   cemoMsg(s, body, m); // <:name:id> tokens in the text and reactions → the server's pictures (custom server emoji)
   log.append(row);
   log._last = m;
+  log._lastRow = row;
   if (!logEl) fxPopNew(s, m, row); // (effect themes: new messages glow once)
   if (mine && !m.local) markDelivery(s, box, log, m);
 }
@@ -13530,6 +13540,10 @@ const CHAT_DEF = {
   long: 0, font: 0, maxH: 180, bAttach: true, bGif: true, bEmoji: true, bPoll: true, bCheck: true, bFmt: true, bSend: true, pv: {},
   files: true, // files: file previews (bAi and cu, the old ✨ button and Catch up switches, went with the AI helper plugin)
   cbLay: "", // (composer drawer, 16 Nov 2026) prefs saved before it have none: the default layout
+  // (message style, 17 Nov 2026) my own override of the theme's: bub, bubR "theme" | "on" | "off" (bubbles, mine on the
+  // right), msTxt "theme" | "off" (the theme's message font, size and colours). Plain short strings, so an older Hive's
+  // normChat keeps them when it saves.
+  bub: "theme", bubR: "theme", msTxt: "theme",
 };
 const CHAT_LONG = [0, 500, 1000, 1500];
 function normChat(c) {
@@ -13544,6 +13558,8 @@ function normChat(c) {
   out.font = c.font === 0 ? 0 : clampNum(c.font, 12, 22, 0);
   out.maxH = clampNum(c.maxH, 80, 600, 180);
   out.cbLay = cbLayNorm(c.cbLay); // (composer drawer)
+  for (const k of ["bub", "bubR"]) out[k] = ["theme", "on", "off"].includes(c[k]) ? c[k] : "theme"; // (message style)
+  out.msTxt = c.msTxt === "off" ? "off" : "theme";
   out.pv = {};
   if (c.pv && typeof c.pv === "object") for (const [k, v] of Object.entries(c.pv).slice(0, 500)) if (v && k.length < 100 && k !== "__proto__") out.pv[k] = 1;
   return out;
@@ -14374,6 +14390,7 @@ function appearanceDialog() {
   const motion = select([["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => look("motion", v));
   const menus = check(prefs.menus.grouped, setMenusGrouped); // (grouped menus)
   const fxSel = select([["full", "Full"], ["calm", "Calm (no motion)"], ["off", "Off"]], prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); }); // (effect themes)
+  const bubSel = select([["theme", "Theme default"], ["on", "Always"], ["off", "Never"]], prefs.chat.bub, (v) => setMsPref("bub", v)); // (message style)
   const done = elt("button", { className: "primary", type: "button", textContent: "Done" });
   const reset = elt("button", { className: "ghost", type: "button", textContent: "Reset layout" });
   done.onclick = () => dlg.close();
@@ -14389,6 +14406,7 @@ function appearanceDialog() {
     field("Use my emoji style for everyone's messages", mine),
     elt("div", { className: "sep" }),
     field("Compact mode (no avatars, tighter rows)", compact),
+    field("Message bubbles", bubSel),
     field("Message text size", font, fontOut),
     field("Space between message groups", gap, gapOut),
     field("Animations", motion),
@@ -14506,6 +14524,8 @@ function applySynced(v) {
         // fx2 (more gradient colours, newer patterns, kept values...) is newer still: a theme saved without it keeps
         // this device's; theme.js joinFx drops the parts the older Hive changed (other colours, another pattern)
         if (!("fx2" in x)) y = { ...y, fx2: m.fx2 };
+        // ms (message style: bubbles, message text) is newer again (17 Nov, msgstyle): the same
+        if (!("ms" in x)) y = { ...y, ms: m.ms };
         return y;
       }) } };
     }
@@ -14831,10 +14851,13 @@ const US_FIND = [
   ["accessibility", "Animations", "reduced motion reduce motion animation motion sickness"],
   ["accessibility", "Theme effects", "effects glow gradients calm fx sparkle"],
   ["accessibility", "Message text size", "font size chat font bigger text zoom larger"],
+  ["accessibility", "The theme's message font and colours", "font typeface message text style weight line height shadow colours colors ignore theme readability"],
   ["accessibility", "Text size in the message box", "font size typing box composer"],
   ["accessibility", "High contrast themes", "contrast high contrast readability"],
   ["accessibility", "Keyboard", "keyboard shortcuts screen reader"],
   ["messages", "Compact mode", "dense density avatars cozy"],
+  ["messages", "Message bubbles", "bubbles chat bubbles use bubbles messenger whatsapp imessage speech"],
+  ["messages", "My messages on the right", "bubbles right side mine own messages align"],
   ["messages", "Space between message groups", "spacing gap padding"],
   ["messages", "Formatting", "markdown bold italic code"],
   ["messages", "Big emoji", "jumbo emoji large"],
@@ -15218,20 +15241,25 @@ function usPreview() {
     const text = mkEl("div", { class: "text", text: m.t });
     text.dataset.es = !S.emojiMine && m.es ? m.es : S.emoji;
     emojify(text, text.dataset.es);
-    body.append(text);
-    box.append(mkEl("div", { class: "msg" + (m.cont ? " cont" : " first") + (m.mine ? " mine" : "") }, gutter, body));
+    body.append(text, mkEl("span", { class: "mb-time", text: fmtShort(m.at) })); // (message style: time at the end of a bubble)
+    const row = mkEl("div", { class: "msg" + (m.cont ? " cont" : " first") + (m.mine ? " mine" : "") }, gutter, body);
+    if (m.cont && box.lastElementChild) box.lastElementChild.classList.add("mb-nx");
+    box.append(row);
   }
   return box;
 }
 // A small Hive (rail, channels, chat, composer) in token set t (theme.js) over background w (a
-// prefs.bg, or null), with effects fx (theme.js normFx, or null), for the preview at the top and the
+// prefs.bg, or null), with effects fx (theme.js normFx, or null) and message style ms (theme.js normMs,
+// or null; pers: my own override, or null for the theme's own look), for the preview at the top and the
 // theme editor. The messages are usPreview's.
-function usMini(t, w, fx = null) {
+function usMini(t, w, fx = null, ms = null, pers = null) {
   const box = mkEl("div", { class: "us-mini", "aria-hidden": "true" });
   HiveTheme.setVars(box, t);
   const main = mkEl("div", { class: "us-mini-main" });
   const css = w ? HiveTheme.wallCss(w) : "";
   HiveTheme.setFx(box, fx, t, HiveTheme.fxMoves(), !css); // your own background picture wins over the backdrop
+  const dim = css ? Math.max(w.dim, HiveTheme.dimFloor(HiveTheme.wallSamples(w), t)) : 0;
+  HiveTheme.setMs(box, ms, t, fx, pers, dim ? HiveTheme.wallSamples(w).map((x) => HiveTheme.mix(x, t.bg, dim / 100)) : null, !css); // (message style)
   if (css) {
     const wall = mkEl("div", { class: "us-mini-wall" });
     wall.style.background = css;
@@ -15274,7 +15302,8 @@ function saveCustomTheme(th) {
   if (i < 0 && list.length >= HiveTheme.MAX_THEMES) return "";
   const id = i < 0 ? usThemeId() : th.id;
   // fx: the whole effects; keep: values kept while a switch is off (theme.js normThemes stores them as fx + fx2)
-  const item = { id, name: usThemeName(th.name, id), c: th.c, scroll: HiveTheme.normScroll(th.scroll), fx: HiveTheme.normFx(th.fx), keep: th.keep || null };
+  const item = { id, name: usThemeName(th.name, id), c: th.c, scroll: HiveTheme.normScroll(th.scroll), fx: HiveTheme.normFx(th.fx), keep: th.keep || null,
+    ms: HiveTheme.normMs(th.ms) }; // (message style)
   if (i < 0) list.push(item); else list[i] = item;
   prefs.themes = HiveTheme.normThemes(list);
   savePrefs();
@@ -15336,7 +15365,10 @@ function usAppearance(el) {
   const curT = () => HiveTheme.resolve(S.theme, prefs.themes).t;
   const pv = mkEl("div", { class: "us-preview-wrap" });
   // the preview shows what the page shows: no effects while Effects is off
-  const redraw = () => { pv.textContent = ""; pv.append(usMini(curT(), prefs.bg, prefs.fx === "off" ? null : HiveTheme.resolve(S.theme, prefs.themes).fx)); };
+  const redraw = () => {
+    const r = HiveTheme.resolve(S.theme, prefs.themes);
+    pv.textContent = ""; pv.append(usMini(curT(), prefs.bg, prefs.fx === "off" ? null : r.fx, r.ms, msPers())); // with my own message style override (message style)
+  };
   redraw();
   if (prefs.bg.k === "img" && prefs.bg.img) HiveTheme.loadImg(prefs.bg.img).then(() => { if (pv.isConnected) redraw(); });
   el.append(pv);
@@ -15367,7 +15399,8 @@ function usAppearance(el) {
   }
   grid.append(mkEl("button", { type: "button", class: "us-tcard us-tnew", onclick: () => {
     if (prefs.themes.length >= HiveTheme.MAX_THEMES) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
-    usThemeEditor(ed, { id: "", name: usThemeName("My theme"), c: HiveTheme.baseOf(S.theme, prefs.themes), scroll: HiveTheme.scrollOf(S.theme, prefs.themes), fx: HiveTheme.fxOf(S.theme, prefs.themes) });
+    usThemeEditor(ed, { id: "", name: usThemeName("My theme"), c: HiveTheme.baseOf(S.theme, prefs.themes), scroll: HiveTheme.scrollOf(S.theme, prefs.themes), fx: HiveTheme.fxOf(S.theme, prefs.themes),
+      ms: HiveTheme.msOf(S.theme, prefs.themes) });
   } }, mkEl("span", { class: "us-tnew-plus", "aria-hidden": "true", text: "+" }), mkEl("span", { class: "us-tcard-name", text: "New theme" })));
   const fs = mkEl("fieldset", { class: "us-radios" }, mkEl("legend", { class: "us-h", text: "Theme" }), grid);
   fs.addEventListener("change", () => { for (const c of grid.querySelectorAll(".us-tcard")) { const i = c.querySelector("input"); c.classList.toggle("on", !!(i && i.checked)); } });
@@ -15379,13 +15412,13 @@ function usAppearance(el) {
 
   // import a shared theme
   const iid = usId();
-  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 340 });
+  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 500 }); // codes: up to 481 characters (message style)
   const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
   el.append(mkEl("form", { class: "us-form us-import", onsubmit: (e) => {
     e.preventDefault();
     const th = HiveTheme.decode(code.value);
-    if (!th) { err.textContent = "That isn't a Hive theme code. Codes start with hive-theme: and hold only colours, effects and a name."; err.hidden = false; return; }
-    const id = saveCustomTheme({ id: "", name: th.name, c: th.c, scroll: th.scroll, fx: th.fx });
+    if (!th) { err.textContent = "That isn't a Hive theme code. Codes start with hive-theme: and hold only colours, effects, a message style and a name."; err.hidden = false; return; }
+    const id = saveCustomTheme({ id: "", name: th.name, c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms });
     if (!id) { err.textContent = `You have ${HiveTheme.MAX_THEMES} themes: delete one first.`; err.hidden = false; return; }
     toast(`Theme "${themeName("c:" + id)}" added`);
     usRenderSection({ keepScroll: true });
@@ -15419,7 +15452,7 @@ function usAppearance(el) {
 function usPreviewBox() {
   const pv = mkEl("div", { class: "us-preview-wrap" });
   // the preview shows what the page shows: no effects while Effects is off
-  const redraw = () => { pv.textContent = ""; pv.append(usMini(HiveTheme.resolve(S.theme, prefs.themes).t, prefs.bg, prefs.fx === "off" ? null : HiveTheme.resolve(S.theme, prefs.themes).fx)); };
+  const redraw = () => { const r = HiveTheme.resolve(S.theme, prefs.themes); pv.textContent = ""; pv.append(usMini(r.t, prefs.bg, prefs.fx === "off" ? null : r.fx, r.ms, msPers())); }; // with my message style override (message style)
   redraw();
   if (prefs.bg.k === "img" && prefs.bg.img) HiveTheme.loadImg(prefs.bg.img).then(() => { if (pv.isConnected) redraw(); });
   return { el: pv, redraw };
@@ -15441,6 +15474,7 @@ function usAccessibility(el) {
   const fid = usId(), bid = usId(), c = prefs.chat;
   el.append(usHr(), usH("Text size"), usP("Bigger or smaller message text. The rest of Hive follows your browser's zoom (Ctrl + and Ctrl −)."),
     usRow({ title: "Message text size", id: fid, desc: "The text of messages in every channel and DM.", ctl: usRange(fid, 12, 20, prefs.look.font, "px", (v) => { setLook("font", v); pv.redraw(); }) }),
+    usMsTextRow(pv.redraw), // (message style)
     usRow({ title: "Text size in the message box", id: bid, desc: "What you type. \"Like messages\" follows Message text size.",
       ctl: usSelect(bid, [["0", "Like messages"], ...[13, 14, 15, 16, 18, 20, 22].map((n) => [String(n), n + " px"])], String(c.font), (v) => setChat("font", Number(v))) }));
   // contrast: the two high-contrast themes, one click away (setTheme, like the theme cards)
@@ -15467,6 +15501,7 @@ function usMessages(el) {
   const cid = usId(), sid = usId();
   el.append(usH("Layout"), usP("How tightly messages sit together."),
     usRow({ title: "Compact mode", id: cid, desc: "No avatars, tighter rows: more messages on screen.", ctl: usSwitch(cid, prefs.look.compact, (on) => { setLook("compact", on); pv.redraw(); }) }),
+    ...usMsBubbleRows(pv.redraw), // (message style)
     usRow({ title: "Space between message groups", id: sid, desc: "Extra room above each new sender.", ctl: usRange(sid, 0, 24, prefs.look.spacing, "px", (v) => setLook("spacing", v)) }));
   el.append(usHr(), usH("What messages show"), usP("For you only: what others see doesn't change."),
     sw("md", "Formatting", "**bold**, *italic*, headers, lists, quotes and code blocks. Off: messages show exactly as typed (links and @mentions still work).", true),
@@ -15521,8 +15556,9 @@ function usFxSec(key, title, ...kids) {
 // A gradient (theme.js normGrad): 2-10 colours, each at a position on the bar (drag its handle, arrow keys,
 // or the % field); reorder by dragging the swatches (or the grip and arrow keys); add a colour between
 // two; reverse; even spacing; presets; type, angle, animation, speed (and how much shows through, for a
-// backdrop). g is edited in place; change() after every change.
-function usGradEd(g, label, change, withVis) {
+// backdrop). g is edited in place; change() after every change. still: a gradient that never moves (message
+// bubbles): no animation and speed.
+function usGradEd(g, label, change, withVis, still = false) {
   const MAX = HiveTheme.MAX_STOPS;
   const box = mkEl("div", { class: "us-grad", role: "group", "aria-label": label });
   const posOf = () => (Array.isArray(g.pos) && g.pos.length === g.stops.length ? g.pos.slice() : HiveTheme.evenPos(g.stops.length));
@@ -15641,8 +15677,8 @@ function usGradEd(g, label, change, withVis) {
   box.append(bar, stopsEl, tools, mkEl("div", { class: "us-grad-pre" }, mkEl("span", { class: "us-grad-pre-l", text: "Presets" }), presets),
     row("Type", usSelect(tid, [["linear", "Linear"], ["radial", "Radial"], ["conic", "Conic (around a point)"]], g.type, (v) => { g.type = v; setDir(); change(); }), tid),
     dirRow,
-    row("Animation", usSelect(aid, [["none", "None"], ["drift", "Drift"], ["rotate", "Rotate"]], g.anim, (v) => { g.anim = v; change(); }), aid),
-    row("Speed", usRange(sid, 1, 10, g.speed, "", (v) => { g.speed = v; change(); }), sid));
+    ...(still ? [] : [row("Animation", usSelect(aid, [["none", "None"], ["drift", "Drift"], ["rotate", "Rotate"]], g.anim, (v) => { g.anim = v; change(); }), aid),
+      row("Speed", usRange(sid, 1, 10, g.speed, "", (v) => { g.speed = v; change(); }), sid)]));
   if (withVis) box.append(row("Shows through", usRange(vid, 5, 100, g.vis, "%", (v) => { g.vis = v; change(); }), vid),
     usP("Hive lays the theme's background over it as much as the text needs, so a strong gradient may show less than this.", "us-desc us-fx-note"));
   return box;
@@ -15792,6 +15828,148 @@ function usFxBlock(st, draw) {
   return wrap;
 }
 
+// --- message style, for me: bubbles whatever the theme says (or never), mine on the right or not, and the theme's
+// message font, size and colours used or not (prefs.chat.bub / bubR / msTxt, synced). Self-contained builders (they
+// return their nodes), used by usMessages (Layout) and usAccessibility (Text size); the quick Appearance dialog has the
+// bubbles select too. redraw: the preview at the top of the page. Search: US_FIND "Message bubbles", "My messages on
+// the right", "The theme's message font and colours".
+function setMsPref(key, v) {
+  prefs.chat[key] = v;
+  savePrefs();
+  applyTheme(); // CSS only: no redraw of the chat needed
+}
+// Settings → Messages → Layout, next to Compact mode: bubbles and mine on the right
+function usMsBubbleRows(redraw) {
+  const bid = usId(), rid = usId();
+  const ms = HiveTheme.resolve(S.theme, prefs.themes).ms;
+  const has = ms && ms.bub.on ? "on in this theme" : "off in this theme";
+  const pick = (key) => (v) => { setMsPref(key, v); if (redraw) redraw(); };
+  return [
+    usRow({ title: "Message bubbles", id: bid, desc: `Messages in chat-app bubbles, in channels, threads and DMs. "Theme default" follows the theme (${has}); Always gives a theme without bubbles bubbles in its own colours. With Compact mode the bubbles get small.`,
+      ctl: usSelect(bid, [["theme", "Theme default"], ["on", "Always"], ["off", "Never"]], prefs.chat.bub, pick("bub")) }),
+    usRow({ title: "My messages on the right", id: rid, desc: "While messages are in bubbles. \"Theme default\" follows the theme (on unless the theme says otherwise).",
+      ctl: usSelect(rid, [["theme", "Theme default"], ["on", "Always"], ["off", "Never"]], prefs.chat.bubR, pick("bubR")) }),
+  ];
+}
+// Settings → Accessibility → Text size, under Message text size: the theme's own message font, size, weight, line
+// height, shadow and colours, or Hive's usual text
+function usMsTextRow(redraw) {
+  const tid = usId();
+  return usRow({ title: "The theme's message font and colours", id: tid,
+    desc: "Some themes give message text their own font, size, weight, line height, shadow or colours (always kept readable, 4.5:1). Ignore them to keep Hive's usual text at Message text size.",
+    ctl: usSelect(tid, [["theme", "Use them"], ["off", "Ignore them"]], prefs.chat.msTxt, (v) => { setMsPref("msTxt", v); if (redraw) redraw(); }) });
+}
+
+// --- message style: the theme editor's "Messages" block (bubbles, message text; theme.js "message style" for the
+// format). st.ms is edited in place and is always whole here (normMs makes it null again when nothing differs
+// from Hive's usual look). Switches keep their values while off: turning bubbles off keeps every bubble option,
+// a fill keeps its colour and its gradient while another kind is picked, and a colour set back to "from the
+// theme" is kept in ms.keep. draw() redraws the preview. Self-contained, so it can move with the editor.
+function usMsBlock(st, draw) {
+  const wrap = mkEl("div", { class: "us-fx us-ms" });
+  const ms = st.ms, b = ms.bub, x = ms.txt;
+  const keep = () => ms.keep || (ms.keep = {});
+  const render = () => {
+    const keepK = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.dataset.k || "" : "";
+    wrap.textContent = "";
+    const k = (el, key) => { el.dataset.k = key; return el; };
+    const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
+    const range = (title, key, obj, prop, min, max, unit, redraw = false) => {
+      const id = usId();
+      return row(title, k(usRange(id, min, max, obj[prop], unit, (v) => { obj[prop] = v; draw(); }, redraw ? () => render() : null), key), id);
+    };
+    const select = (title, key, opts, value, set) => { const id = usId(); return row(title, k(usSelect(id, opts, value, (v) => { set(v); render(); draw(); }), key), id); };
+    const check = (label, on, set, key) => {
+      const id = usId(), c = mkEl("input", { type: "checkbox", id });
+      c.checked = !!on; c.dataset.k = key;
+      c.onchange = () => { set(c.checked); render(); draw(); };
+      return mkEl("label", { class: "check us-fx-check", for: id }, c, mkEl("span", { text: label }));
+    };
+    const checks = (...kids) => mkEl("div", { class: "us-fx-checks" }, ...kids);
+    // a colour that can follow the theme ("" in obj[prop]); the picker keeps its own colour meanwhile (ms.keep)
+    const autoColor = (label, autoLabel, obj, prop, fallback, key) => {
+      const id = usId(), aid = usId();
+      const pick = mkEl("input", { type: "color", id, class: "us-color", value: obj[prop] || keep()[prop] || fallback });
+      pick.disabled = !obj[prop]; pick.dataset.k = key;
+      pick.oninput = () => { obj[prop] = pick.value; draw(); };
+      const auto = mkEl("input", { type: "checkbox", id: aid }); auto.checked = !obj[prop]; auto.dataset.k = key + "-a";
+      auto.onchange = () => {
+        if (auto.checked) { keep()[prop] = pick.value; obj[prop] = ""; } else { obj[prop] = keep()[prop] || pick.value; delete keep()[prop]; }
+        pick.disabled = auto.checked; draw();
+      };
+      return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }), pick,
+        mkEl("label", { class: "check us-ted-auto", for: aid }, auto, mkEl("span", { text: autoLabel })));
+    };
+    // a bubble's fill: from the theme, a colour or a gradient (both kept while the other kind is picked)
+    const t = HiveTheme.derive(st.c, null, st.scroll);
+    const fillEd = (f, title, key, start) => {
+      const kids = [select(title, key, [["theme", "From the theme"], ["solid", "A colour"], ["grad", "A gradient"]], f.k, (v) => {
+        f.k = v;
+        if (v === "solid" && !f.c) f.c = start;
+        if (v === "grad" && !f.g) f.g = { stops: [start, HiveTheme.mix(start, st.c.accent, 0.45)], deg: 136, type: "linear", anim: "none", speed: 4, vis: 40, pos: null };
+      })];
+      if (f.k === "solid") {
+        const id = usId(), pick = mkEl("input", { type: "color", id, class: "us-color", value: f.c });
+        pick.dataset.k = key + "-c";
+        pick.oninput = () => { f.c = pick.value; draw(); };
+        kids.push(row("Colour", pick, id));
+      }
+      if (f.k === "grad") kids.push(usGradEd(f.g, title, draw, false, true));
+      return mkEl("div", { class: "us-ms-fill" }, ...kids);
+    };
+    const sid = usId();
+    wrap.append(mkEl("h4", { class: "us-ted-sub", text: "Messages 💬" }));
+    // bubbles
+    const bubKids = [mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: sid, text: "Show messages in bubbles" }),
+      k(usSwitch(sid, b.on, (on) => { b.on = on; render(); draw(); }), "bub-on"))];
+    if (!b.on) {
+      if (JSON.stringify({ ...b, on: false }) !== JSON.stringify({ ...HiveTheme.MS_BUB, on: false })) bubKids.push(usP("Your bubble settings are kept: turn this on again to get them back.", "us-desc us-fx-note"));
+    } else {
+      const panelish = HiveTheme.contrast(t.panel, t.bg) >= 1.08 ? t.panel : HiveTheme.mix(t.bg, t.text, 0.08);
+      bubKids.push(
+        checks(check("My messages on the right", b.mineR, (on) => { b.mineR = on; }, "bub-r"),
+          ...(b.mineR ? [check("My name on my bubbles", b.myName, (on) => { b.myName = on; }, "bub-name")] : []),
+          check("Stack a run of messages (tighter corners)", b.group, (on) => { b.group = on; }, "bub-grp"),
+          check("A small tail on the first bubble", b.tail, (on) => { b.tail = on; }, "bub-tail")),
+        fillEd(b.mine, "My bubbles", "bub-m", HiveTheme.mix(panelish, st.c.accent, 0.3)),
+        fillEd(b.other, "Others' bubbles", "bub-o", panelish),
+        range("Opacity", "bub-op", b, "op", 20, 100, "%"),
+        range("Glass blur", "bub-blur", b, "blur", 0, 20, "px"),
+        range("Corners", "bub-rad", b, "rad", 0, 24, "px"),
+        range("Padding", "bub-pad", b, "pad", 4, 16, "px"),
+        range("Widest bubble", "bub-w", b, "maxW", 40, 100, "%"),
+        checks(check("Thin border", b.line, (on) => { b.line = on; }, "bub-line")));
+      if (b.line) bubKids.push(autoColor("Border colour", "The theme's line colour", b, "lineC", t.line, "bub-lc"));
+      bubKids.push(
+        select("Name", "bub-meta", [["in", "Inside the bubble, at the top"], ["out", "Above the bubble"]], b.meta, (v) => { b.meta = v; }),
+        select("Time", "bub-time", [["top", "Next to the name"], ["end", "Small, at the end of every bubble"]], b.time, (v) => { b.time = v; }),
+        usP("Replies, reactions, attachments, polls, threads and the rest sit inside the bubble. Text, links, times and gradient text in a bubble are moved until they are 4.5:1 on it. Gradients in bubbles stand still. With compact mode (Appearance) bubbles get small and keep the name on the text's line; glass blur costs more on slow devices.", "us-desc us-fx-note"));
+    }
+    wrap.append(usFxSec("bub", "Bubbles", ...bubKids));
+    // the text
+    const lhOpts = [["0", "Normal"], ["120", "1.2"], ["135", "1.35"], ["150", "1.5"], ["165", "1.65"], ["180", "1.8"], ["200", "2"]];
+    if (x.lh && !lhOpts.some(([v]) => +v === x.lh)) lhOpts.push([String(x.lh), (x.lh / 100).toFixed(2)]);
+    const wtOpts = [["0", "Normal"], ["300", "Light"], ["500", "Medium"], ["600", "Semi-bold"], ["700", "Bold"], ["800", "Extra bold"]];
+    if (x.wt === 400) wtOpts.push(["400", "Regular (400)"]);
+    wrap.append(usFxSec("mtx", "Message text style",
+      select("Font", "mtx-font", HiveTheme.MS_FONT_KEYS.map((f) => [f, HiveTheme.MS_FONTS[f][0]]), x.font, (v) => { x.font = v; }),
+      range("Size", "mtx-size", x, "size", 80, 140, "%"),
+      select("Weight", "mtx-wt", wtOpts, String(x.wt), (v) => { x.wt = +v; }),
+      select("Line height", "mtx-lh", lhOpts, String(x.lh), (v) => { x.lh = +v; }),
+      range("Letter spacing (1/100 em)", "mtx-ls", x, "ls", -3, 12, ""),
+      select("Shadow", "mtx-sh", [["none", "None"], ["soft", "Soft shadow"], ["outline", "Outline"]], x.shadow, (v) => { x.shadow = v; }),
+      checks(check("Italic", x.it, (on) => { x.it = on; }, "mtx-it"), check("Uppercase", x.up, (on) => { x.up = on; }, "mtx-up")),
+      autoColor("My message text", "The theme's text colour", x, "mineC", st.c.text, "mtx-mc"),
+      autoColor("Others' message text", "The theme's text colour", x, "otherC", st.c.text, "mtx-oc"),
+      autoColor("Links", "The theme's link colour", x, "link", t.link, "mtx-ln"),
+      usP("Fonts are the ones already on the device (nothing is downloaded), so they can look a little different elsewhere. The size is a share of Appearance → Chat font size. Every colour is moved toward a readable one until it is 4.5:1 against what is behind it. Code blocks keep their own font. The message text gradient and its glow are under Effects → Message text.", "us-desc us-fx-note")));
+    const f = keepK && wrap.querySelector(`[data-k="${keepK}"]`);
+    if (f) (f.matches("input, select, button") ? f : f.querySelector("input, select") || f).focus();
+  };
+  render();
+  return wrap;
+}
+
 // The live preview of the theme editor as a panel you can make bigger (drag the corner, double-click it
 // for the usual size), and on wide screens float as a window over the editor (drag its title bar, or
 // arrow keys on it) or dock again. Its size and place are this device's (tedLay).
@@ -15898,7 +16076,8 @@ function usTedDivider(grid) {
 function usThemeEditor(box, th) {
   const fx0 = th.fx2 !== undefined ? HiveTheme.themeFx(th) : HiveTheme.normFx(th.fx);
   const keep0 = th.fx2 !== undefined ? HiveTheme.themeKeep(th) : th.keep || null;
-  const st = { name: th.name, c: { ...th.c }, scroll: HiveTheme.normScroll(th.scroll), fx: fx0 ? JSON.parse(JSON.stringify(fx0)) : null, keep: keep0 ? JSON.parse(JSON.stringify(keep0)) : {} };
+  const st = { name: th.name, c: { ...th.c }, scroll: HiveTheme.normScroll(th.scroll), fx: fx0 ? JSON.parse(JSON.stringify(fx0)) : null, keep: keep0 ? JSON.parse(JSON.stringify(keep0)) : {},
+    ms: JSON.parse(JSON.stringify(HiveTheme.normMs(th.ms) || { bub: HiveTheme.MS_BUB, txt: HiveTheme.MS_TXT })) }; // (message style) always whole while editing
   box.textContent = "";
   box.hidden = false;
   const nid = usId();
@@ -15908,7 +16087,7 @@ function usThemeEditor(box, th) {
   const rows = mkEl("div", { class: "us-ted-cols" });
   const autoRows = []; // optional colours: while "automatic", their picker shows what's used instead
   // unsaved changes: what Save would store, against what was stored
-  const snap = () => { const f = HiveTheme.normFx(st.fx); return JSON.stringify([HiveTheme.cleanName(st.name), HiveTheme.normColors(st.c), HiveTheme.normScroll(st.scroll), f, HiveTheme.normKeep(st.keep, f)]); };
+  const snap = () => { const f = HiveTheme.normFx(st.fx); return JSON.stringify([HiveTheme.cleanName(st.name), HiveTheme.normColors(st.c), HiveTheme.normScroll(st.scroll), f, HiveTheme.normKeep(st.keep, f), HiveTheme.normMs(st.ms)]); };
   let saved = th.id ? snap() : "";
   const hint = mkEl("span", { class: "us-ted-dirty", role: "status" });
   const bar = mkEl("div", { class: "us-ted-bar" });
@@ -15921,10 +16100,10 @@ function usThemeEditor(box, th) {
   nameIn.oninput = () => { st.name = nameIn.value; markDirty(); };
   const draw = () => {
     const t = HiveTheme.derive(st.c, null, st.scroll), fx = HiveTheme.normFx(st.fx);
-    pv.textContent = ""; pv.append(usMini(t, null, fx));
+    pv.textContent = ""; pv.append(usMini(t, null, fx, HiveTheme.normMs(st.ms))); // the theme's own look (no personal override)
     for (const r of autoRows) if (!st.c[r.k]) r.set(r.shown(t));
     report.textContent = "";
-    const list = HiveTheme.checks(t, fx);
+    const list = HiveTheme.checks(t, fx, st.ms);
     const low = list.filter(([, r, min]) => r < min);
     // WCAG AA for normal text: 4.5:1. Text on the background or panels is what the warning is about
     const hard = list.slice(0, 2).filter(([, r, min]) => r < min);
@@ -15977,11 +16156,12 @@ function usThemeEditor(box, th) {
     sbOpt("shape", "Style", [["round", "Rounded"], ["square", "Square"]]),
     sbOpt("show", "Show", [["always", "Always"], ["scrolling", "Only while scrolling or pointed at"]]));
   rows.append(usFxBlock(st, () => draw()));
+  rows.append(usMsBlock(st, () => draw())); // bubbles and message text (message style)
   const close = () => { box.hidden = true; box.textContent = ""; };
   // Save and the rest stay in view at the bottom while the editor scrolls (us-ted-bar)
   const btns = mkEl("div", { class: "us-btns" },
     usBtn(th.id ? "Save and use" : "Create and use", () => {
-      const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, keep: st.keep });
+      const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, keep: st.keep, ms: st.ms });
       if (!id) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
       // the page redraws right away, so the outcome is a toast: kept only if the browser really stored it
       if (store.get(PREFS_KEY) !== JSON.stringify(prefs)) return toast("Not saved: this browser's storage is full. It's in use until you reload");
@@ -15989,10 +16169,11 @@ function usThemeEditor(box, th) {
       usRenderSection({ keepScroll: true });
     }, "primary"),
     usBtn("Cancel", close, "ghost"),
-    usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c, scroll: st.scroll, fx: st.fx }),
-      !HiveTheme.normFx(st.fx) ? "Theme code copied: paste it to a friend"
-        : HiveTheme.isV1(HiveTheme.normFx(st.fx)) ? "Theme code copied, with its effects (a Hive from before effects can't add it)"
-          : "Theme code copied, with its effects (an older Hive can't add it: it needs this version)")),
+    usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, ms: st.ms }),
+      HiveTheme.msOn(HiveTheme.normMs(st.ms)) ? `Theme code copied, with its ${HiveTheme.normFx(st.fx) ? "effects and " : ""}message style (an older Hive can't add it: it needs this version)`
+        : !HiveTheme.normFx(st.fx) ? "Theme code copied: paste it to a friend"
+          : HiveTheme.isV1(HiveTheme.normFx(st.fx)) ? "Theme code copied, with its effects (a Hive from before effects can't add it)"
+            : "Theme code copied, with its effects (an older Hive can't add it: it needs this version)")),
     th.id && usBtn("Delete", async () => {
       if (!(await confirmBox({ title: `Delete "${th.name}"?`, text: "It goes on all your devices. Anyone you shared its code with keeps their copy.", ok: "Delete" }))) return;
       deleteCustomTheme(th.id);

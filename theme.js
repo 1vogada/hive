@@ -161,7 +161,10 @@ const PRESETS = {
     fx: { glow: { c: "#ff9ad5", s: 25, heads: true },
       bg: { stops: ["#ffc4e6", "#d6c8ff", "#bff3df", "#ffe7b8"], deg: 120, type: "conic", anim: "rotate", speed: 2, vis: 55 },
       ac: { stops: ["#c2409b", "#7d5bd6", "#2a8f74"], deg: 90, type: "linear", anim: "drift", speed: 3 },
-      use: { app: true, panels: true, accent: true, text: true, box: true }, glass: 12, shimmer: true, hover: true, speed: 3 } },
+      use: { app: true, panels: true, accent: true, text: true, box: true }, glass: 12, shimmer: true, hover: true, speed: 3 },
+    // soft pastel bubbles, mine on the right, rounded letters (message style)
+    ms: { bub: { on: true, mine: { k: "grad", g: { stops: ["#f7c6e6", "#dccfff"], deg: 135 } }, other: { k: "solid", c: "#ffffff" }, op: 86, rad: 18, tail: true, pad: 11, maxW: 72, time: "end" },
+      txt: { font: "rounded" } } },
   fxvolt: { name: "Electric Drone", desc: "High contrast: white on black, electric cyan and yellow", b: { bg: "#000000", panel: "#0b0b0d", text: "#ffffff", accent: "#00e5ff", on: "#000000" },
     over: { rail: "#000000", side: "#050506", muted: "#cfcfcf", line: "#5a5a5a" },
     fx: { glow: { c: "#00e5ff", s: 65, names: true, chans: true, heads: true },
@@ -174,7 +177,10 @@ const PRESETS = {
       bg: { stops: ["#1a0b4a", "#5b1a8f", "#c2187a", "#ff5e62", "#ff9966", "#ffd36e", "#5b1a8f", "#1a0b4a"], pos: [0, 18, 36, 48, 56, 62, 82, 100], deg: 180, type: "linear", anim: "drift", speed: 3, vis: 38 },
       ac: { stops: ["#ff5fa2", "#ff9966", "#ffd36e", "#4de2ff"], deg: 90, type: "linear", anim: "drift", speed: 4 },
       use: { app: true, panels: true, rail: true, accent: true, text: true, box: true }, glass: 8, sky: "horizon", pat: { c: "#ff4fd8" },
-      shimmer: true, hover: true, speed: 4, ta: "shine", tai: 9 } },
+      shimmer: true, hover: true, speed: 4, ta: "shine", tai: 9 },
+    // sunset bubbles for mine, dark glass for the others (message style)
+    ms: { bub: { on: true, mine: { k: "grad", g: { stops: ["#c2187a", "#6a1fa0"], deg: 135 } }, other: { k: "solid", c: "#241450" }, op: 84, rad: 14, tail: true, maxW: 70 },
+      txt: { shadow: "soft" } } },
   fxmeadow: { name: "Bee Meadow", desc: "Light: a sunny meadow with bees flying by", b: { bg: "#fbfaef", panel: "#ffffff", text: "#24301b", accent: "#7a5200", on: "#ffffff" },
     over: { rail: "#efeedd", side: "#f5f4e6", line: "#e3e1c9" },
     fx: { glow: { c: "#ffc93c", s: 20, heads: true },
@@ -187,7 +193,8 @@ const PRESET_ORDER = ["system", "light", "dark", "midnight", "paper", "contrast"
 const presetTokens = (k) => { const p = PRESETS[k]; return p.t || (p.t = derive(p.b, p.over, p.scroll)); };
 
 // ---------- custom themes ----------
-// prefs.themes: [{id, name, c: {bg, panel, text, accent, on, box, boxLine, sb}, scroll, fx, fx2}]; the optional
+// prefs.themes: [{id, name, c: {bg, panel, text, accent, on, box, boxLine, sb}, scroll, fx, fx2, ms}]; ms: the
+// message style (bubbles and message text, "message style" below) or null, always written; the optional
 // colours are "" = picked automatically; scroll: normScroll's options; fx: the effects as a Hive from 17 Nov
 // knows them (fxOld) or null; fx2: the rest of them and the values kept while a switch is off (fxExt) or
 // null (both always written, so a theme without the key was saved by an older Hive). An older Hive keeps
@@ -216,7 +223,8 @@ function normThemes(l) {
     // fx: what a Hive from 17 Nov keeps (fxOld), fx2: the rest and the kept values (fxExt). x.keep: kept
     // values handed in by the editor (app.js saveCustomTheme)
     const fx = joinFx(x.fx, x.fx2), keep = "keep" in x ? x.keep : x.fx2 && typeof x.fx2 === "object" ? x.fx2.keep : null;
-    out.push({ id: x.id, name: cleanName(x.name) || "My theme", c, scroll: normScroll(x.scroll), fx: fxOld(fx), fx2: fxExt(fx, keep) });
+    // ms: the message style (bubbles, message text), or null; always written, like fx2
+    out.push({ id: x.id, name: cleanName(x.name) || "My theme", c, scroll: normScroll(x.scroll), fx: fxOld(fx), fx2: fxExt(fx, keep), ms: normMs(x.ms) });
     if (out.length >= MAX_THEMES) break;
   }
   return out;
@@ -224,13 +232,15 @@ function normThemes(l) {
 const customOf = (id, themes) => (typeof id === "string" && id.startsWith("c:") && Array.isArray(themes) ? themes.find((x) => x.id === id.slice(2)) : null) || null;
 const known = (id, themes) => id === "system" || (own(PRESETS, id)) || !!customOf(id, themes);
 const sysDark = () => { try { return matchMedia("(prefers-color-scheme: dark)").matches; } catch { return false; } };
-// → {id, name, css, t (tokens), fx (effects or null)}; anything unknown is "system"
+// → {id, name, css, t (tokens), fx (effects or null), ms (message style or null)}; anything unknown is "system"
 function resolve(id, themes) {
   const c = customOf(id, themes);
-  if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: themeFx(c) };
-  if (id !== "system" && own(PRESETS, id)) return { id, name: PRESETS[id].name, css: !!PRESETS[id].css, t: presetTokens(id), fx: presetFx(id) };
-  return { id: "system", name: "Match my system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null };
+  if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: themeFx(c), ms: normMs(c.ms) };
+  if (id !== "system" && own(PRESETS, id)) return { id, name: PRESETS[id].name, css: !!PRESETS[id].css, t: presetTokens(id), fx: presetFx(id), ms: presetMs(id) };
+  return { id: "system", name: "Match my system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null, ms: null };
 }
+// a theme's message style (a copy), to start a custom one from it
+const msOf = (id, themes) => { const m = resolve(id, themes).ms; return m ? clone(m) : null; };
 const presetFx = (k) => { const p = PRESETS[k]; if (!("nfx" in p)) p.nfx = normFx(p.fx); return p.nfx; };
 // a theme's effects (a copy), to start a custom one from it
 const fxOf = (id, themes) => { const f = resolve(id, themes).fx; return f ? JSON.parse(JSON.stringify(f)) : null; };
@@ -752,6 +762,198 @@ const FX_GRADS = {
   dusk: { name: "Dusk", stops: ["#0f0c29", "#302b63", "#6d5bd0", "#ff7aa2", "#ffc2a1", "#302b63", "#0f0c29"], pos: [0, 20, 40, 55, 65, 85, 100] },
 };
 
+// ---------- message style (ms): bubbles and message text ----------
+// A theme's optional message style: ms = {
+//   bub: {on: messages in bubbles, mineR: mine on the right, mine / other: a fill {k: "theme" | "solid" |
+//     "grad", c: "#rrggbb" | "", g: a still gradient (normGrad with anim "none") | null}, op: 20-100 %
+//     opacity, blur: 0-20 px glass blur, rad: 0-24 px corners, tail: a small tail on the first bubble of a
+//     run, line: a thin border, lineC: its colour ("" = the theme's line colour), pad: 4-16 px, maxW: 40-100 %
+//     of the chat's width, group: a run of messages from one person stacks with tighter corners, meta: "in"
+//     (name and time inside the bubble) | "out" (above it), time: "top" (next to the name) | "end" (small,
+//     at the end of every bubble), myName: my own name on my bubbles while they are on the right},
+//   txt: {font: a key of MS_FONTS ("" = the app's), size: 80-140 % of the chat font size, wt: 0 (normal) |
+//     300-800, lh: 0 (normal) | 100-220 % line height, ls: -3..12 hundredths of an em of letter spacing,
+//     shadow: "none" | "soft" | "outline", it: italic, up: uppercase, mineC / otherC: text colours ("" =
+//     the theme's), link: link colour ("" = the theme's)},
+//   keep: {mineC, otherC, link, lineC}: colours kept while their "from the theme" box is ticked }.
+// The bubble options are kept while bubbles are off (a share code only carries what shows). Every colour
+// is fixed up here: text, muted text, links, greentext and gradient text are pushed to 4.5:1 against every
+// colour the bubble can be over (its colours at its opacity over the theme's background, the effects'
+// backdrop and a background picture's dimmed samples). Without bubbles, against the background.
+// A Hive from 17 Nov (fxmore) drops ms (normThemes; app.js applySynced puts this device's back) and refuses
+// share code flag 128. Your own override (prefs.chat in app.js: bub, bubR, msTxt) comes in through setMsPers.
+const MS_FONTS = {
+  "": ["Theme default", ""],
+  sans: ["System sans", 'system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Noto Sans", "Liberation Sans", Arial, sans-serif'],
+  serif: ["Serif", '"Iowan Old Style", "Palatino Linotype", Palatino, "URW Palladio L", P052, Georgia, Cambria, "Times New Roman", serif'],
+  mono: ["Monospace", 'ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", "Liberation Mono", monospace'],
+  rounded: ["Rounded", 'ui-rounded, "SF Pro Rounded", "Hiragino Maru Gothic ProN", Quicksand, Comfortaa, Manjari, "Arial Rounded MT", "Arial Rounded MT Bold", Calibri, source-sans-pro, sans-serif'],
+  humanist: ["Humanist", 'Seravek, "Gill Sans Nova", Ubuntu, Calibri, "DejaVu Sans", source-sans-pro, sans-serif'],
+  slab: ["Slab serif", 'Rockwell, "Rockwell Nova", "Roboto Slab", "DejaVu Serif", "Sitka Small", serif'],
+  didone: ["Classic (Didone)", 'Didot, "Bodoni MT", "Noto Serif Display", "URW Palladio L", P052, Sylfaen, serif'],
+  casual: ["Casual", '"Segoe Print", "Bradley Hand", Chilanka, "Comic Sans MS", "Comic Neue", casual, cursive'],
+};
+const MS_FONT_KEYS = Object.keys(MS_FONTS);
+const MS_SHADOWS = ["none", "soft", "outline"], FILL_KINDS = ["theme", "solid", "grad"];
+const MS_PERS = ["theme", "on", "off"];
+const MS_FILL = () => ({ k: "theme", c: "", g: null });
+const MS_BUB = { on: false, mineR: true, mine: MS_FILL(), other: MS_FILL(), op: 100, blur: 0, rad: 16, tail: false, line: false, lineC: "", pad: 10, maxW: 75,
+  group: true, meta: "in", time: "top", myName: false };
+const MS_TXT = { font: "", size: 100, wt: 0, lh: 0, ls: 0, shadow: "none", it: false, up: false, mineC: "", otherC: "", link: "" };
+const MS_EMPTY = JSON.stringify({ bub: MS_BUB, txt: MS_TXT });
+const hexOr = (c) => (isHex(c) ? c.toLowerCase() : "");
+// bubble gradients stand still (one moving per message would cost too much): anim, speed and vis fixed
+function bubGrad(g) { const n = normGrad(g); return n && { ...n, anim: "none", speed: 4, vis: 40 }; }
+function normFill(f) {
+  f = f && typeof f === "object" ? f : {};
+  const o = { k: FILL_KINDS.includes(f.k) ? f.k : "theme", c: hexOr(f.c), g: bubGrad(f.g) };
+  if ((o.k === "solid" && !o.c) || (o.k === "grad" && !o.g)) o.k = "theme";
+  return o;
+}
+function normMsTxt(x) {
+  x = x && typeof x === "object" ? x : {};
+  const wt = fxInt(x.wt, 0, 900, 0), lh = fxInt(x.lh, 0, 220, 0);
+  return { font: MS_FONT_KEYS.includes(x.font) ? x.font : "", size: fxInt(x.size, 80, 140, 100), wt: wt < 300 ? 0 : Math.min(800, Math.round(wt / 100) * 100),
+    lh: lh < 100 ? 0 : lh, ls: fxInt(x.ls, -3, 12, 0), shadow: MS_SHADOWS.includes(x.shadow) ? x.shadow : "none", it: x.it === true, up: x.up === true,
+    mineC: hexOr(x.mineC), otherC: hexOr(x.otherC), link: hexOr(x.link) };
+}
+function normMs(o) {
+  if (!o || typeof o !== "object") return null;
+  const b = o.bub && typeof o.bub === "object" ? o.bub : {};
+  const bub = { on: b.on === true, mineR: b.mineR !== false, mine: normFill(b.mine), other: normFill(b.other), op: fxInt(b.op, 20, 100, 100), blur: fxInt(b.blur, 0, 20, 0),
+    rad: fxInt(b.rad, 0, 24, 16), tail: b.tail === true, line: b.line === true, lineC: hexOr(b.lineC), pad: fxInt(b.pad, 4, 16, 10), maxW: fxInt(b.maxW, 40, 100, 75),
+    group: b.group !== false, meta: b.meta === "out" ? "out" : "in", time: b.time === "end" ? "end" : "top", myName: b.myName === true };
+  const txt = normMsTxt(o.txt);
+  const ms = { bub, txt };
+  // colours kept while "from the theme" is ticked: only for what is "" right now
+  const k = o.keep && typeof o.keep === "object" ? o.keep : {}, keep = {};
+  for (const [kk, now] of [["mineC", txt.mineC], ["otherC", txt.otherC], ["link", txt.link], ["lineC", bub.lineC]]) if (!now && isHex(k[kk])) keep[kk] = k[kk].toLowerCase();
+  if (Object.keys(keep).length) ms.keep = keep;
+  return JSON.stringify(ms) === MS_EMPTY ? null : ms;
+}
+const txtOn = (x) => JSON.stringify(x) !== JSON.stringify(MS_TXT);
+// does it change how messages look (and so go into a share code)?
+const msOn = (ms) => !!ms && (ms.bub.on || txtOn(ms.txt));
+// what a share code carries: bubble options only while bubbles are on, a fill's colour or its gradient, no kept values
+function msShown(ms) {
+  if (!msOn(ms)) return null;
+  const fill = (f) => ({ k: f.k, c: f.k === "solid" ? f.c : "", g: f.k === "grad" ? f.g : null });
+  const bub = ms.bub.on ? { ...ms.bub, mine: fill(ms.bub.mine), other: fill(ms.bub.other), lineC: ms.bub.line ? ms.bub.lineC : "" } : clone(MS_BUB);
+  return { bub, txt: { ...ms.txt } };
+}
+const presetMs = (k) => { const p = PRESETS[k]; if (!("nms" in p)) p.nms = normMs(p.ms); return p.nms; };
+
+// the colour at the top corner of a still gradient (x: -1 left, 1 right), for the bubble's tail
+function gradAt(g, x) {
+  const s = g.stops, p = g.pos || evenPos(s.length);
+  let f = 0;
+  if (g.type === "radial") f = 1;
+  else if (g.type === "linear") { const a = (g.deg * Math.PI) / 180, sn = Math.sin(a), cs = Math.cos(a); f = 0.5 + (0.5 * (x * sn + cs)) / (Math.abs(sn) + Math.abs(cs)); }
+  const at = f * 100;
+  if (at <= p[0]) return s[0];
+  for (let i = 1; i < s.length; i++) if (at <= p[i]) return mix(s[i - 1], s[i], p[i] === p[i - 1] ? 1 : (at - p[i - 1]) / (p[i] - p[i - 1]));
+  return s[s.length - 1];
+}
+// whichever of black or white reads better on all of `on`
+const bestInk = (on) => (Math.min(...on.map((o) => contrast("#ffffff", o))) >= Math.min(...on.map((o) => contrast("#111111", o))) ? "#ffffff" : "#111111");
+const MS_CLASSES = ["mb", "mb-r", "mb-grp", "mb-tail", "mb-line", "mb-blur", "mb-mout", "mb-tend", "mb-myname", "mb-mt", "mb-txt",
+  "ms-ff", "ms-fs", "ms-wt", "ms-lh", "ms-ls", "ms-it", "ms-up", "ms-ts", "ms-cm", "ms-co", "ms-ln"];
+const MS_SIDE = ["--ms-tx", "--ms-mu", "--ms-ln", "--ms-gt", "--ms-code", "--ms-ts", "--ms-ds", "--mb-bg", "--mb-tl", "--mb-mt", "--mb-txt"];
+const MS_PROPS = [...MS_SIDE.flatMap((p) => [p + "-m", p + "-o"]), "--mb-r", "--mb-rs", "--mb-px", "--mb-py", "--mb-maxw", "--mb-blur", "--mb-lc",
+  "--ms-ff", "--ms-k", "--ms-wt", "--ms-lh", "--ms-ls"];
+const msRight = (bub, P) => P.bubR === "on" || (P.bubR !== "off" && bub.mineR);
+// the classes and custom properties of message style ms in tokens t, with effects fx (or null) on screen,
+// your own override pers ({bub, bubR: MS_PERS, txt: "theme" | "off"}) and extra grounds (a background
+// picture's dimmed samples). back: false when the effects' backdrop isn't drawn.
+function msStyle(ms, t, fx, pers, extra, back = true) {
+  const P = pers || {};
+  const bub = ms ? ms.bub : MS_BUB, on = P.bub === "on" || (P.bub !== "off" && bub.on);
+  const txt = P.txt === "off" || !ms ? MS_TXT : ms.txt;
+  const cls = [], v = {};
+  if (!on && !txtOn(txt)) return { cls, v };
+  let grounds = fx ? fxStyle(fx, t, back).samples : [t.bg];
+  if (extra && extra.length) grounds = [...grounds, ...extra];
+  const op = bub.op / 100, right = msRight(bub, P);
+  const opp = (c) => (lum(c) > 0.35 ? "#000000" : "#ffffff");
+  for (const [side, fill, base] of [["m", bub.mine, txt.mineC], ["o", bub.other, txt.otherC]]) {
+    let eff = grounds;
+    if (on) {
+      let cols;
+      if (fill.k === "solid") cols = [fill.c];
+      else if (fill.k === "grad") { const s = fill.g.stops; cols = [...s, ...s.slice(1).map((x, i) => mix(s[i], x, 0.5))]; }
+      else { // from the theme: the panels for the others (or a step off the background), mine tinted with the accent
+        const o = contrast(t.panel, t.bg) >= 1.08 ? t.panel : mix(t.bg, t.text, t.dark ? 0.1 : 0.07);
+        cols = [side === "o" ? o : mix(o, t.accent, t.dark ? 0.3 : 0.2)];
+      }
+      eff = grounds.flatMap((g) => cols.map((c) => mix(g, c, op)));
+      v["--mb-bg-" + side] = fill.k === "grad" ? fxGradCss(fill.g, fill.g.stops.map((s) => rgba(s, op))) : rgba(cols[0], op);
+      v["--mb-tl-" + side] = rgba(fill.k === "grad" ? gradAt(fill.g, side === "m" && right ? 1 : -1) : cols[0], op);
+    } else if (!(side === "m" ? txt.mineC : txt.otherC) && !txt.link && txt.shadow === "none") continue;
+    const tx = ensure(base || t.text, eff, 4.5, bestInk(eff));
+    v["--ms-tx-" + side] = tx;
+    v["--ms-mu-" + side] = ensure(mix(tx, eff[0], 0.42), eff, 4.5, tx);
+    v["--ms-ln-" + side] = ensure(txt.link || t.link, eff, 4.5, tx);
+    v["--ms-gt-" + side] = ensure(t.greentext, eff, 4.5, tx);
+    v["--ms-code-" + side] = rgba(tx, lum(tx) > 0.35 ? 0.14 : 0.08);
+    const sh = opp(tx);
+    if (txt.shadow === "soft") { v["--ms-ts-" + side] = `0 1px 2px ${rgba(sh, 0.45)}`; v["--ms-ds-" + side] = `drop-shadow(0 1px 1.5px ${rgba(sh, 0.45)})`; }
+    else if (txt.shadow === "outline") {
+      const c = rgba(sh, 0.8);
+      v["--ms-ts-" + side] = `-1px 0 0 ${c}, 1px 0 0 ${c}, 0 -1px 0 ${c}, 0 1px 0 ${c}`;
+      v["--ms-ds-" + side] = `drop-shadow(0 0 .6px ${c}) drop-shadow(0 0 .6px ${c})`;
+    }
+    // gradient message text and gradient names (effects), moved until they are 4.5:1 on this bubble too
+    if (on && fx && fx.mt) v["--mb-mt-" + side] = fxFlow(90, fx.mt.stops.map((s) => ensure(s, eff, 4.5, tx)), fx.mt.pos);
+    if (on && fx && fx.ac && fx.use.text) v["--mb-txt-" + side] = fxFlow(90, fx.ac.stops.map((s) => ensure(s, eff, 4.5, tx)), fx.ac.pos);
+  }
+  if (on) {
+    cls.push("mb");
+    if (right) cls.push("mb-r");
+    if (bub.group) cls.push("mb-grp");
+    if (bub.tail) cls.push("mb-tail");
+    if (bub.line) { cls.push("mb-line"); v["--mb-lc"] = bub.lineC || t.line; }
+    if (bub.blur) { cls.push("mb-blur"); v["--mb-blur"] = bub.blur + "px"; }
+    if (bub.meta === "out") cls.push("mb-mout");
+    if (bub.time === "end") cls.push("mb-tend");
+    if (bub.myName) cls.push("mb-myname");
+    if (fx && fx.mt) cls.push("mb-mt");
+    if (fx && fx.ac && fx.use.text) cls.push("mb-txt");
+    v["--mb-r"] = bub.rad + "px"; v["--mb-rs"] = Math.max(2, Math.round(bub.rad / 4)) + "px";
+    v["--mb-px"] = bub.pad + "px"; v["--mb-py"] = Math.round(bub.pad * 0.55) + "px"; v["--mb-maxw"] = bub.maxW + "%";
+  }
+  if (txt.font) { cls.push("ms-ff"); v["--ms-ff"] = MS_FONTS[txt.font][1]; }
+  if (txt.size !== 100) { cls.push("ms-fs"); v["--ms-k"] = (txt.size / 100).toFixed(2); }
+  if (txt.wt) { cls.push("ms-wt"); v["--ms-wt"] = String(txt.wt); }
+  if (txt.lh) { cls.push("ms-lh"); v["--ms-lh"] = (txt.lh / 100).toFixed(2); }
+  if (txt.ls) { cls.push("ms-ls"); v["--ms-ls"] = (txt.ls / 100).toFixed(2) + "em"; }
+  if (txt.it) cls.push("ms-it");
+  if (txt.up) cls.push("ms-up");
+  if (txt.shadow !== "none") cls.push("ms-ts");
+  if (!on) { if (txt.mineC) cls.push("ms-cm"); if (txt.otherC) cls.push("ms-co"); if (txt.link) cls.push("ms-ln"); }
+  return { cls, v };
+}
+// puts message style ms (or none) on element el: the page or a preview
+function setMs(el, ms, t, fx, pers, extra, back = true) {
+  el.classList.remove(...MS_CLASSES);
+  for (const p of MS_PROPS) el.style.removeProperty(p);
+  const s = msStyle(ms, t, fx, pers, extra, back);
+  if (s.cls.length) el.classList.add(...s.cls);
+  for (const [k, x] of Object.entries(s.v)) el.style.setProperty(k, x);
+}
+// what the contrast list adds: text against its bubbles (after Hive fixed it up)
+function msChecks(ms, t, fx) {
+  if (!ms || !ms.bub.on) return [];
+  const s = msStyle(ms, t, fx, null, null), out = [];
+  const grounds = fx ? fxStyle(fx, t).samples : [t.bg], op = ms.bub.op / 100;
+  for (const [side, label, fill] of [["m", "Text in my bubbles", ms.bub.mine], ["o", "Text in others' bubbles", ms.bub.other]]) {
+    const cols = fill.k === "solid" ? [fill.c] : fill.k === "grad" ? fill.g.stops : null;
+    if (!cols) continue;
+    const eff = grounds.flatMap((g) => cols.map((c) => mix(g, c, op)));
+    out.push([label, Math.min(...eff.map((x) => contrast(s.v["--ms-tx-" + side], x))), 4.5]);
+  }
+  return out;
+}
+
 // share codes: "hive-theme:" + base64url of [version 1, flags (1: text-on-accent, 2: message box,
 // 4: message box border, 8: scrollbar thumb, 16: scrollbar options), bg, panel, text, accent, then
 // the flagged colours in that order, 3 bytes each, then (16) one byte of scrollbar options (1: normal
@@ -874,6 +1076,75 @@ function fxRead(b, i, v2) {
     return { fx: norm, end: i };
   } catch { return null; }
 }
+// message style as bytes (flag 128): [parts (1 bubbles, 2 text)], then with bubbles [switches (1 mine right,
+// 2 group, 4 tail, 8 border, 16 own border colour, 32 name above, 64 time at the end, 128 my name), opacity,
+// blur, corners, padding, max width, fills (mine | others << 2: 0 theme, 1 colour, 2 gradient), (border
+// colour), mine's fill, others' fill], a colour as 3 bytes, a gradient as [stops - 2 | positions << 4 |
+// type << 5, deg / 2, colours, (positions)]; then with text [font, size, weight / 100, line height, letter
+// spacing + 3, (shadow | italic << 2 | uppercase << 3 | own colours: 16 mine, 32 others, 64 link), (colours)].
+function msBytes(ms) {
+  const b = ms.bub, x = ms.txt, on = b.on, tx = txtOn(x), out = [(on ? 1 : 0) | (tx ? 2 : 0)];
+  if (on) {
+    out.push((b.mineR ? 1 : 0) | (b.group ? 2 : 0) | (b.tail ? 4 : 0) | (b.line ? 8 : 0) | (b.line && b.lineC ? 16 : 0) | (b.meta === "out" ? 32 : 0) | (b.time === "end" ? 64 : 0) | (b.myName ? 128 : 0),
+      b.op, b.blur, b.rad, b.pad, b.maxW, FILL_KINDS.indexOf(b.mine.k) | (FILL_KINDS.indexOf(b.other.k) << 2));
+    if (b.line && b.lineC) out.push(...rgb(b.lineC));
+    for (const f of [b.mine, b.other]) {
+      if (f.k === "solid") out.push(...rgb(f.c));
+      else if (f.k === "grad") {
+        const g = f.g;
+        out.push((g.stops.length - 2) | (g.pos ? 16 : 0) | (GRAD_TYPES.indexOf(g.type) << 5), g.deg / 2);
+        for (const s of g.stops) out.push(...rgb(s));
+        if (g.pos) out.push(...g.pos);
+      }
+    }
+  }
+  if (tx) {
+    out.push(MS_FONT_KEYS.indexOf(x.font), x.size, x.wt / 100, x.lh, x.ls + 3,
+      MS_SHADOWS.indexOf(x.shadow) | (x.it ? 4 : 0) | (x.up ? 8 : 0) | (x.mineC ? 16 : 0) | (x.otherC ? 32 : 0) | (x.link ? 64 : 0));
+    for (const k of ["mineC", "otherC", "link"]) if (x[k]) out.push(...rgb(x[k]));
+  }
+  return out;
+}
+// → {ms, end} from b at i, or null for anything msBytes wouldn't have written
+function msRead(b, i) {
+  const at = (n) => { if (i + n > b.length) throw 0; const r = b.slice(i, i + n); i += n; return [...r]; };
+  try {
+    const [parts] = at(1);
+    if (!parts || (parts & ~3)) return null;
+    const ms = { bub: clone(MS_BUB), txt: { ...MS_TXT } };
+    if (parts & 1) {
+      const [sw, op, blur, rad, pad, maxW, kinds] = at(7);
+      if ((kinds & ~15) || (kinds & 3) > 2 || kinds >> 2 > 2 || ((sw & 16) && !(sw & 8))) return null;
+      const bub = ms.bub;
+      Object.assign(bub, { on: true, mineR: !!(sw & 1), group: !!(sw & 2), tail: !!(sw & 4), line: !!(sw & 8), meta: sw & 32 ? "out" : "in", time: sw & 64 ? "end" : "top",
+        myName: !!(sw & 128), op, blur, rad, pad, maxW });
+      if (sw & 16) bub.lineC = toHex(at(3));
+      for (const [k, kind] of [["mine", kinds & 3], ["other", kinds >> 2]]) {
+        const f = { k: FILL_KINDS[kind], c: "", g: null };
+        if (f.k === "solid") f.c = toHex(at(3));
+        else if (f.k === "grad") {
+          const [h, dg] = at(2), n = (h & 15) + 2, type = GRAD_TYPES[h >> 5];
+          if ((h & 15) > MAX_STOPS - 2 || !type || dg > 179) return null;
+          const stops = [];
+          for (let j = 0; j < n; j++) stops.push(toHex(at(3)));
+          f.g = { stops, deg: dg * 2, type, anim: "none", speed: 4, vis: 40, pos: h & 16 ? at(n) : null };
+        }
+        bub[k] = f;
+      }
+    }
+    if (parts & 2) {
+      const [font, size, wt, lh, ls, o] = at(6);
+      if (font >= MS_FONT_KEYS.length || (o & ~127) || (o & 3) > 2) return null;
+      const x = ms.txt;
+      Object.assign(x, { font: MS_FONT_KEYS[font], size, wt: wt * 100, lh, ls: ls - 3, shadow: MS_SHADOWS[o & 3], it: !!(o & 4), up: !!(o & 8) });
+      for (const [k, bit] of [["mineC", 16], ["otherC", 32], ["link", 64]]) if (o & bit) x[k] = toHex(at(3));
+      if (!txtOn(x)) return null;
+    }
+    const norm = normMs(ms);
+    if (!norm || JSON.stringify(norm) !== JSON.stringify(ms)) return null;
+    return { ms: norm, end: i };
+  } catch { return null; }
+}
 function encode(th) {
   const c = normColors(th && th.c);
   if (!c) return "";
@@ -884,11 +1155,13 @@ function encode(th) {
   const name = te.encode(cleanName(nm));
   const sc = normScroll(th.scroll), sbits = SCROLL_BITS.reduce((f, [k, v, bit]) => (sc[k] === v ? f | bit : f), 0);
   const fx = joinFx(th.fx, th.fx2), v2 = fx && !isV1(fx);
-  const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0) | (sbits ? 16 : 0) | (fx ? 32 : 0) | (v2 ? 64 : 0)];
+  const ms = normMs(th.ms), mso = msOn(ms);
+  const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0) | (sbits ? 16 : 0) | (fx ? 32 : 0) | (v2 ? 64 : 0) | (mso ? 128 : 0)];
   for (const k of ["bg", "panel", "text", "accent"]) bytes.push(...rgb(c[k]));
   for (const [k] of OPT) if (c[k]) bytes.push(...rgb(c[k]));
   if (sbits) bytes.push(sbits);
   if (fx) bytes.push(...(v2 ? fxBytes2(fx) : fxBytes(fx)));
+  if (mso) bytes.push(...msBytes(ms));
   return "hive-theme:" + b64u([...bytes, ...name]);
 }
 function decode(code) {
@@ -896,11 +1169,12 @@ function decode(code) {
   if (!m) return null;
   let b;
   try { const s = atob(m[1].replace(/-/g, "+").replace(/_/g, "/") + "===".slice((m[1].length + 3) % 4)); b = Uint8Array.from(s, (ch) => ch.charCodeAt(0)); } catch { return null; }
-  if (b[0] !== 1 || b.length < 2 || (b[1] & ~127) || ((b[1] & 64) && !(b[1] & 32))) return null;
+  if (b[0] !== 1 || b.length < 2 || ((b[1] & 64) && !(b[1] & 32))) return null;
   const has = OPT.filter(([, bit]) => b[1] & bit), sbAt = 2 + (4 + has.length) * 3;
-  let end = sbAt + (b[1] & 16 ? 1 : 0), fx = null;
+  let end = sbAt + (b[1] & 16 ? 1 : 0), fx = null, ms = null;
   if (b.length < end) return null;
   if (b[1] & 32) { const r = fxRead(b, end, !!(b[1] & 64)); if (!r) return null; fx = r.fx; end = r.end; }
+  if (b[1] & 128) { const r = msRead(b, end); if (!r) return null; ms = r.ms; end = r.end; }
   if (b.length > end + 60) return null;
   const col = (i) => toHex([b[2 + i * 3], b[3 + i * 3], b[4 + i * 3]]);
   let name;
@@ -914,10 +1188,10 @@ function decode(code) {
     if (!v || (v & ~7)) return null; // flag 16 is only set for options that aren't all the default
     for (const [k, val, bit] of SCROLL_BITS) if (v & bit) scroll[k] = val;
   }
-  return { name: name || "Shared theme", c, scroll, fx };
+  return { name: name || "Shared theme", c, scroll, fx, ms };
 }
 // what the contrast warning lists: [label, ratio, minimum]
-function checks(t, fx) {
+function checks(t, fx, ms) {
   return [
     ["Text on the background", contrast(t.text, t.bg), 4.5],
     ["Text on panels", contrast(t.text, t.panel), 4.5],
@@ -927,6 +1201,7 @@ function checks(t, fx) {
     ...(t.box !== t.panel ? [["Text in the message box", contrast(t.boxText, t.box), 4.5]] : []),
     ["Scrollbar against the background", contrast(t.scrollThumb, t.bg), 2],
     ...fxChecks(fx, t),
+    ...msChecks(normMs(ms), t, fx),
   ];
 }
 
@@ -1095,6 +1370,22 @@ const fxMoves = () => fxMode === "full" && (fxMotion === "full" || (fxMotion ===
 function applyFx() {
   const root = document.documentElement;
   setFx(root, fxMode === "off" || !shown ? null : shown.r.fx, shown ? shown.r.t : null, fxMoves());
+  applyMs();
+}
+// Message style on the page: the theme's ms with your own override (setMsPers: prefs.chat bub, bubR, msTxt in
+// app.js), its colours fixed up against what is behind the messages: the effects' backdrop, or your own
+// background (its sample colours as dimmed on screen) when that is showing instead
+let msPers = { bub: "theme", bubR: "theme", txt: "theme" };
+function applyMs() {
+  if (!shown) return;
+  const fx = fxMode === "off" ? null : shown.r.fx;
+  const pic = shown.dim ? wallSamples(cur.wall).map((s) => mix(s, shown.r.t.bg, shown.dim / 100)) : null;
+  setMs(document.documentElement, shown.r.ms, shown.r.t, fx, msPers, pic, !shown.dim);
+}
+function setMsPers(p) {
+  p = p && typeof p === "object" ? p : {};
+  msPers = { bub: MS_PERS.includes(p.bub) ? p.bub : "theme", bubR: MS_PERS.includes(p.bubR) ? p.bubR : "theme", txt: p.txt === "off" ? "off" : "theme" };
+  applyMs();
 }
 function setFxMode(mode, motion) {
   fxMode = FX_MODES.includes(mode) ? mode : "full";
@@ -1128,7 +1419,9 @@ function wallCss(w) {
   return e ? `url("${e.url}") center / cover no-repeat` : ""; // an object URL made here
 }
 const WALL_PROPS = ["--wall", "--wall-shade", "--wall-blur", "--wall-rail", "--wall-side", "--wall-bg"];
-function applyWall() {
+// the background, then the message style (its colours depend on what is behind the messages)
+function applyWall() { applyWall0(); applyMs(); }
+function applyWall0() {
   const root = document.documentElement, w = cur.wall, t = shown.r.t;
   const off = () => { root.classList.remove("wall", "wall-app", "wall-blur", "wall-glass"); for (const p of WALL_PROPS) root.style.removeProperty(p); };
   if (w.k === "img" && w.img && !imgs.has(w.img)) { off(); loadImg(w.img).then(() => { if (cur.wall === w) applyWall(); }); return; }
@@ -1169,6 +1462,8 @@ try {
   try { p = JSON.parse(readKey("hive-prefs")); } catch {}
   p = p && typeof p === "object" ? p : {};
   setFxMode(p.fx, p.look && typeof p.look === "object" ? p.look.motion : undefined);
+  const ch = p.chat && typeof p.chat === "object" ? p.chat : {};
+  setMsPers({ bub: ch.bub, bubR: ch.bubR, txt: ch.msTxt });
   apply(readKey("hive-theme") || "system", p.themes, p.bg);
 } catch (e) { console.error(e); }
 
@@ -1179,6 +1474,8 @@ window.HiveTheme = {
   // effects
   normFx, normGrad, normKeep, themeFx, themeKeep, fxOf, presetFx, setFx, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
   TEXT_ANIMS, FX_GRADS, MAX_STOPS, PAT_DEFAULT, evenPos, isV1,
+  // message style (bubbles, message text)
+  normMs, msOn, msShown, msOf, presetMs, setMs, msStyle, setMsPers, msPers: () => ({ ...msPers }), MS_FONTS, MS_FONT_KEYS, MS_SHADOWS, MS_PERS, MS_BUB, MS_TXT,
   apply, current: () => ({ ...cur, shown }), loadImg, listImgs, addImg, delImg, dropAllImgs,
 };
 })();
