@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-17 [msgstyle](2026-11-17-msgstyle.md): message bubbles and message text options in themes, personal bubble override. done, merged into main.
 - 2026-11-17 [setaudit](2026-11-17-setaudit.md): settings regrouped, settings search, grouped server/channel settings, Read receipts page. done, merged into main.
 - 2026-11-17 [fxmore](2026-11-17-fxmore.md): 10-colour gradients, 14 backdrop patterns, text effects (shine sweep, pop), resizable editor preview. done, merged into main.
 - 2026-11-17 [stickysave](2026-11-17-stickysave.md): Save/Apply/Create buttons in a sticky bar with an unsaved-changes hint everywhere. done, merged into main.

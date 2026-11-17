@@ -1481,6 +1481,23 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - Not fixed: channel slowmode still split between Overview and Type & options (two Save forms).
 - Report (old → new table): [docs/reports/2026-11-17-setaudit.md](docs/reports/2026-11-17-setaudit.md)
 
+### 17 Nov, work PC: message bubbles and text options (merged from `msgstyle`)
+
+- **Theme editor → Messages 💬** (folding "Bubbles" and "Message text style"): bubbles on/off, mine on the right, my
+  name on my bubbles, fill for mine/others (theme, colour, still gradient), opacity, glass blur, corners, padding,
+  widest bubble, tail, border, stacked runs, name inside/above, time next to the name or at the end; message text
+  font (system fonts), size 80–140 %, weight, line height, letter spacing, shadow/outline, italic, uppercase, colours
+  for mine/others, link colour. Every text colour pushed to 4.5:1 against what's behind the bubble.
+- **Personal override**: Settings → Messages → Layout "Message bubbles" (Theme default / Always / Never) + "My messages
+  on the right"; Accessibility → Text size "The theme's message font and colours" (Use / Ignore); quick Appearance
+  dialog has Message bubbles. `prefs.chat.bub`, `bubR`, `msTxt`; `US_FIND` entries.
+- **Format**: `ms` on custom themes (always written; `applySynced` keeps it when an older Hive syncs); share code flag
+  128 only when the style shows; codes up to 481 chars (import takes 500); older codes byte-identical.
+- Clover Haze and Night Drive have bubbles by default. Compact + bubbles: small bubbles, name on the text line, no tail.
+- Known limits: role-coloured names in bubbles skip the 4.5:1 push; a tail has no border.
+- Tests: `node tools/theme-codes.test.mjs` 158 988.
+- Report: [docs/reports/2026-11-17-msgstyle.md](docs/reports/2026-11-17-msgstyle.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
