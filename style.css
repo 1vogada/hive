@@ -3133,6 +3133,19 @@ html.fx-cards .channel-list li[data-channel].active { background: var(--fx-card-
   html.fx-clear:not(.wall-app) .side { background: transparent; }
   html.fx.fx-clear:not(.wall-app, .fx-scard) .side { -webkit-backdrop-filter: none; backdrop-filter: none; } /* (also over see-through glass panels) */
   html.fx-clear.fx-scard:not(.wall-app) .side { background: transparent; }
+  /* the glass card, Apple-style glass (Human Interface Guidelines, Materials / Liquid Glass): a hairline highlight on
+     the rim, and the blur lifts the colours behind it a little so the backdrop stays lively under the glass */
+  html.fx-scard .side { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(255, 255, 255, .04), var(--menu-shadow); }
+  html.fx-scard.fx-detail:not(.wall-app, .fx-lite) .side { -webkit-backdrop-filter: blur(var(--fx-scard-blur)) saturate(1.35); backdrop-filter: blur(var(--fx-scard-blur)) saturate(1.35); }
+}
+/* the system asks for less transparency: the glass card and the see-through list become solid panels (the shape
+   stays); more contrast: a clearly visible edge and no lean */
+@media (min-width: 681px) and (prefers-reduced-transparency: reduce) {
+  html:is(.fx-scard, .fx-clear):not(.wall-app) .side { background: var(--side) !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+@media (min-width: 681px) and (prefers-contrast: more) {
+  html.fx-scard .side { border-color: color-mix(in srgb, var(--text) 45%, transparent); }
+  html.fx-move.fx-scard .side { transform: none !important; }
 }
 @media (min-width: 681px) and (hover: hover) {
   html.fx-move.fx-scard .side { transform: var(--fx-tilt, none); transition: transform .22s cubic-bezier(.2, .7, .3, 1); }

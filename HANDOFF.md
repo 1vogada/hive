@@ -1595,6 +1595,9 @@ The MCP can manage a server now, but every change waits for a person unless the 
   third v2 byte only when on. Import limit raised to 470 chars (long gradients + message style gave a code Hive
   refused). Tests: `node tools/theme-codes.test.mjs` 291 202.
 - Not tested: Firefox, Safari, real touch devices, weak PC, Windows high contrast.
+- Merged on the work PC 18 Nov (pushed from the home PC as `cardfx-home`). Polished with Apple-style glass: rim
+  highlight, saturate(1.35) under the blur, solid panel on prefers-reduced-transparency, strong edge and no lean on
+  prefers-contrast: more.
 - Report: [docs/reports/2026-11-18-cardfx.md](docs/reports/2026-11-18-cardfx.md)
 
 ## 4. Branches
