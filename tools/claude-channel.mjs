@@ -39,7 +39,7 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader, fetchResetInfo, applyReset, resetText, plainUnzip,
-  configuredServer, channelPost, channelMessages, channelInfo, isProtected, nowDb, oneEmoji } from "../mcp/hive-mcp.mjs";
+  configuredServer, channelPost, channelMessages, channelInfo, isProtected, nowDb, oneEmoji, pollGap } from "../mcp/hive-mcp.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const conf = readFileSync(join(here, "..", "config.js"), "utf8");
@@ -256,15 +256,16 @@ try {
     const uid = await myUid(), known = await configured(c.server), info = knownInfo(known, c);
     if (!(info && info.encAt) && c.enc) throw new Error(encText(c, c.enc));
     const sealedToo = !!(info && info.encAt); // encrypted, read through the MCP config: every row
-    let since = new Date().toISOString();
+    let since = new Date().toISOString(), activeAt = Date.now();
     console.log(`watching ${c.srv}/${c.ch}${sealedToo ? " (encrypted, through the MCP config)" : ""}, ctrl+c to stop`);
     for (;;) {
-      const fresh = await rows(`room=eq.${c.room}${sealedToo ? "" : "&iv=eq.plaintext"}&created_at=gt.${since}&${COLS}&order=created_at.asc`);
+      const fresh = await rows(`room=eq.${c.room}${sealedToo ? "" : "&iv=eq.plaintext"}&created_at=gt.${since}&${COLS}&order=created_at.asc&limit=200`);
+      if (fresh.length) activeAt = Date.now();
       for (const r of fresh) if (r.created_at > since) since = r.created_at;
       const mk = !sealedToo && fresh.map(parse).filter(Boolean).map(encMark).find(Boolean);
       if (mk && !known) { c.enc = mk; console.log("🔒 " + encText(c, mk)); break; } // encrypted while watching
       if (fresh.length) for (const m of await visible(c, fresh, known)) show(m, new Map(), uid);
-      await new Promise((ok) => setTimeout(ok, 3000));
+      await new Promise((ok) => setTimeout(ok, pollGap(Date.now() - activeAt, 3000, 30000))); // quick while it's busy, up to 30 s apart when quiet
     }
   } else {
     console.log("usage: list | read [channel] [n] | send <channel> <text...> | react <channel> <id> <emoji> | watch [channel]");

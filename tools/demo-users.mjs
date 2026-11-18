@@ -371,14 +371,21 @@ async function askToJoin(P, I) {
   return { pending: j };
 }
 // one look at the lobby: the join request goes out if it isn't there; {secret} once a member let this person in
+// what lookOnce already read of a lobby, per person and server: {last: highest row id, sent: my join request is in}.
+// The join loop asks every few seconds; only rows newer than the last look come down each time.
+const LOOKED = new Map();
 async function lookOnce(P, j) {
   const M = use(P), who = P.who, lob = await M.lobbyKeys(M.unb64u(j.g));
-  let sent = false;
-  for (const row of await rows(P, `room=eq.${lob.room}&server=eq.${j.pid}&select=id,server,room,iv,ct,created_at&order=id.asc&limit=1000`)) {
+  const lk = P.name + "|" + j.pid, seen = LOOKED.get(lk) || { last: 0, sent: false };
+  LOOKED.set(lk, seen);
+  let sent = seen.sent;
+  const got = await rows(P, `room=eq.${lob.room}&server=eq.${j.pid}&id=gt.${seen.last}&select=id,server,room,iv,ct,created_at&order=id.asc&limit=1000`);
+  for (const row of got) {
+    seen.last = Math.max(seen.last, Number(row.id) || 0);
     let p;
     try { p = await M.unseal(lob.key, row.room, row.iv, row.ct); } catch { continue; }
     if (!p || typeof p !== "object") continue;
-    if (p.k === "join" && p.s === who.uid && p.inv === j.inv) { sent = true; continue; }
+    if (p.k === "join" && p.s === who.uid && p.inv === j.inv) { sent = seen.sent = true; continue; }
     if (p.k !== "grant" || p.u !== who.uid || !Array.isArray(p.w)) continue;
     for (const w of p.w) {
       if (!w || w.u !== who.uid) continue;

@@ -651,8 +651,10 @@ export function createJiraBot({ hive, client, cfg, state = null, saveState = () 
         backoff = 5000;
       } catch (e) {
         if (stopped) break;
-        log(`waiting in ${server} failed: ${e.message} (again in ${Math.round(backoff / 1000)} s)`);
-        await sleep(backoff, ac.signal);
+        // a brake of the MCP code (database over quota, rate limited: e.retryAt) is waited out, not retried every few seconds
+        const pause = Math.max(backoff, Math.min(60 * 60e3, (Number(e.retryAt) || 0) - now()));
+        log(`waiting in ${server} failed: ${e.message} (again in ${Math.round(pause / 1000)} s)`);
+        await sleep(pause, ac.signal);
         backoff = Math.min(backoff * 2, 120e3);
       }
     }
