@@ -1600,6 +1600,39 @@ The MCP can manage a server now, but every change waits for a person unless the 
   prefers-contrast: more.
 - Report: [docs/reports/2026-11-18-cardfx.md](docs/reports/2026-11-18-cardfx.md)
 
+### 18 Nov, work PC: theme editor and settings redesigned with the Apple design skill (merged from `redesign`)
+
+- Design review against Apple's Human Interface Guidelines (apple-design-skill references; full review with
+  citations in the report). Critical fixes: Light and Dark text contrast (Light accent #b7791f → #966216, Light red
+  #c03c3c, Light green #1f7a45, Dark red #ea6a6a with dark text on red), switch state and the open settings page
+  visible in Windows high contrast, field edges 3:1.
+- **Theme editor**: four parts (Name, Colours, Effects ✨, Messages), rounded panels with hairlines, label left /
+  control right, helpers under the label; sections start folded (remembered) and show a summary when folded;
+  dependent settings stay dimmed with the reason; preview first on screens ≤ 860 px; floating preview gives the
+  settings the full width. Fixed: Text animation's empty choice / "undefined s".
+- **Settings everywhere**: sentence-case headings in the text colour, grouped rows, one control family (32 px
+  selects/fields/colour wells, slider value readouts), switches beside their text on phones, server/channel nav like
+  the user nav (fixed the squeezed server name). Menus: items ≥ 32 px; dialogs: soft shadow, 18 px title.
+- Plain themes: no new blur, glow or motion. Main session after the merge: folded-row titles no longer run into
+  their summary; sliders in nested option groups go under their label.
+- Follow-ups: uppercase CHANNELS / category / member list headers; the Light/Dark setting itself.
+- Report: [docs/reports/2026-11-18-redesign.md](docs/reports/2026-11-18-redesign.md)
+
+### 18 Nov, work PC: Glasswing theme and more channel-list options (merged from `cardplus`)
+
+- **Theme editor → Effects ✨ → Channel list**: each switch has a folding options group, shown while it's on.
+  Cards: slide direction, distance 0–24 px, speed, knock strength 0–200 %, chips on/off + number + size, corners,
+  room inside, spacing, accent tint. See-through: amount 0–100 % (also sets how clear the glass card is). Glass card:
+  **tilt intensity 0–200 %** (100 % = 2.5°/5°), blur 0–40 px, opacity, accent tint, corners, margin, rim highlight.
+  "Reset the channel list options". New readability row "Text in the channel list".
+- **Glasswing** (`fxwing`): built-in theme using every effect, last theme card and last card in setup's "Pick a look".
+  Aurora + rising bubbles backdrop; glass only on the floating channel list (~70 % fill, 24 px blur, brighter rim,
+  60 % lean); accent kept for the open channel, buttons and own bubbles.
+- **Format**: `fx.cl` saved as `prefs.themes[i].fx4` (only non-defaults; `applySynced` keeps it from older Hives);
+  share code bit 128 of the v2 third byte + 3 flag bytes + one byte per shown value; import limit 495 (box takes
+  500). Old codes byte-identical. Tests: `node tools/theme-codes.test.mjs` 394 212.
+- Report: [docs/reports/2026-11-18-cardplus.md](docs/reports/2026-11-18-cardplus.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

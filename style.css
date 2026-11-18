@@ -3323,6 +3323,10 @@ html.fx-lite .us-mini.fx-scard.fx-detail .us-mini-side { background-image: linea
 html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filter: none; backdrop-filter: none; }
 /* the theme editor's Channel list: each switch's options in a part of their own, a little indented (app.js usFxBlock) */
 .us-fx-sec .us-fx-sec { margin-inline-start: 12px; }
+/* option groups inside an option group are narrow: a slider goes under its label, full width, instead of over it */
+.us-fx-sec .us-fx-sec .us-ted-row:has(> .us-range-wrap) { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+.us-fx-sec .us-fx-sec .us-ted-row:has(> .us-range-wrap) > .us-range-wrap { grid-column: 1; grid-row: 2; justify-self: stretch; width: 100%; }
+.us-fx-sec .us-fx-sec .us-ted-row:has(> .us-range-wrap) > .us-range-wrap .us-range { flex: 1; min-width: 0; width: auto; }
 .us-mini.fx-move.fx-rail-move .us-mini-rail { animation: hfx-flow-y var(--fx-rail-dur) steps(240) infinite; }
 .us-mini.us-mini.fx-glow-names .who { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
 .us-mini.us-mini.fx-glow-text .text { text-shadow: 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
@@ -3413,8 +3417,8 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-fx-sec > summary, .us-ted-rd > summary { display: flex; align-items: center; gap: var(--sp-3); cursor: pointer; list-style: none; padding: var(--sp-3) var(--sp-4); min-height: 48px; border-radius: inherit; }
 .us-fx-sec > summary::-webkit-details-marker, .us-ted-rd > summary::-webkit-details-marker { display: none; }
 .us-fx-sec > summary:hover { background: var(--hover); }
-.us-fx-t { flex: 1; min-width: 0; font-size: var(--fs-row); font-weight: 600; color: var(--text); }
-.us-fx-sum { flex: 0 1 auto; min-width: 0; font-size: var(--fs-cap); color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.us-fx-t { flex: 1 0 auto; max-width: 100%; font-size: var(--fs-row); font-weight: 600; color: var(--text); } /* (the title keeps its width; the summary gives way with "…") */
+.us-fx-sum { flex: 0 1 auto; min-width: 0; margin-left: 12px; font-size: var(--fs-cap); color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .us-fx-sec > summary::after, .us-ted-rd > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px 3px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform var(--m-quick, .11s) ease; }
 .us-fx-sec[open] > summary::after, .us-ted-rd[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
 .us-fx-sec > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

@@ -2,6 +2,8 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-18 [cardplus](2026-11-18-cardplus.md): Glasswing theme with every effect; channel-list options incl. tilt intensity. done, merged into main.
+- 2026-11-18 [redesign](2026-11-18-redesign.md): theme editor and settings redesigned with the Apple design skill; Light/Dark contrast fixes. done, merged into main.
 - 2026-11-18 [botpush](2026-11-18-botpush.md): bots and MCP wait on realtime events (promises), no timer polling; idle bots make 0 requests. done, merged into main.
 - 2026-11-18 [egress](2026-11-18-egress.md): far fewer Supabase requests (MCP poll backoff, cached settings logs, pause on 402/429/503) after the project hit its egress quota. done, merged into main.
 - 2026-11-18 [cardfx](2026-11-18-cardfx.md): channel cards that slide sideways and knock off chips on hover, see-through channel list, floating glass channel list that leans toward the mouse (theme editor, Effects). done, merged into main.
