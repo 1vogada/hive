@@ -548,7 +548,8 @@ async function brakeAfter(r) {
   const st = r.status;
   if (st !== 401 && st !== 402 && st !== 403 && st !== 429 && st !== 503) return;
   const body = await r.clone().text().catch(() => "");
-  if ((st === 401 || st === 403) && !/api.?key|\bjwt\b/i.test(body)) return; // a refused row (row-level security): that request only
+  // a refused row (row-level security) or an expired token: that request only. Only a refused API key pauses everything.
+  if ((st === 401 || st === 403) && !/api.?key/i.test(body)) return;
   let ms = st === 402 ? BRAKE_MS[402] : st === 429 ? BRAKE_MS[429] : st === 503 ? BRAKE_MS[503] : BRAKE_MS.key;
   const ra = Number(r.headers.get("retry-after"));
   if (st === 429 && ra > 0) ms = Math.min(15 * 60e3, ra * 1000);

@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-18 [egress](2026-11-18-egress.md): far fewer Supabase requests (MCP poll backoff, cached settings logs, pause on 402/429/503) after the project hit its egress quota. done, merged into main.
 - 2026-11-17 [glassopt](2026-11-17-glassopt.md): cheaper glass and backdrop for weak GPUs (smaller layer, one layer, stepped motion, blur only where it shows, weak-device mode). done, merged into main.
 - 2026-11-17 [perfaudit](2026-11-17-perfaudit.md): effects and animations only when needed, nothing extra on plain themes (code audit, no browser runs). done, merged into main.
 - 2026-11-17 [msgstyle](2026-11-17-msgstyle.md): message bubbles and message text options in themes, personal bubble override. done, merged into main.

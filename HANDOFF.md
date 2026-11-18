@@ -1534,6 +1534,30 @@ The MCP can manage a server now, but every change waits for a person unless the 
   the window); not measured on a weak machine. Tests: `node tools/theme-codes.test.mjs` 175 018.
 - Report: [docs/reports/2026-11-17-glassopt.md](docs/reports/2026-11-17-glassopt.md)
 
+### 18 Nov, work PC: far fewer Supabase requests (merged from `egress`)
+
+- **Why**: 18 Nov the Supabase project was restricted (402 `exceed_egress_quota`): egress 17.8 GB of 5 GB and log
+  ingestion 12.9 GB of 1 GB in the billing cycle, with a 30 MB database. Many small repeated requests, mostly from
+  always-on pollers (bot / Claude `hive_wait_for_messages` every 3 s plus settings-log refetches), a stuck join
+  request polling 200 lobby rows every 15 s, full settings-log reads on every load / MCP start, catch-ups on every
+  window switch.
+- **MCP**: wait polls every 3 s while active, backing off to 30 s when quiet (`HIVE_MCP_POLL_MAX_MS`); settings log
+  re-read at most every 15 s and only for the named server; settings logs cached in `.hive-mcp-cache/` next to the
+  config (sealed rows only).
+- **Pause on 402 / 429 / 503 / refused API key** (`netFetch` in app.js, the same in the MCP and bots): no requests
+  for a while, one clear message ("The Hive database is over its plan's limits (egress quota). Hive stops asking it
+  until …"). Expired session tokens and row-level refusals do not pause (main session fix after the merge).
+- **App**: settings logs cached in IndexedDB "hive-meta" (a reset deletes it); join polling with a cursor and backoff;
+  catch-ups at most once per 2 min per server unless hidden 20 s+, back online or the socket dropped; presence on
+  show only after 20 s hidden; realtime reconnect backoff to 60 s.
+- **Tools**: bot presence reconnect up to 5 min; `claude-channel watch` with a limit and adaptive polling;
+  `demo-users` lobby reads with a cursor.
+- Trade-offs: a bot can see an @mention up to 30 s late after a quiet stretch; settings changes reach bots up to 15 s
+  late.
+- Not tested against the real database (restricted). Checked: demo mode loads clean; the real mode shows the pause
+  message. Tests: MCP offline, claude-bot 252, jira-bot 104, demo-users 41, theme-codes 175 018.
+- Report: [docs/reports/2026-11-18-egress.md](docs/reports/2026-11-18-egress.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
