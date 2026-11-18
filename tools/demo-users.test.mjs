@@ -289,7 +289,9 @@ const uids = Object.fromEntries(["sanne", "daan", "noor"].map((id) => { const c 
 check("roster entries: signed, {k: member}, name ends in (demo), the demo bio, ECDH key, no bot flag", memberRows.length === 3 && memberRows.every((m) => m.ok && m.p.k === "member" && / \(demo\)$/.test(m.p.name) && /^Demo account for testing\. Not a real person\. Demo role: /.test(m.p.about) && /^[A-Za-z0-9_-]{87}$/.test(m.p.ek) && !("bot" in m.p)), memberRows.map((m) => m.p));
 cfg = JSON.parse(readFileSync(join(DIR, "sanne.json"), "utf8"));
 check("config: the server secret (not the invite), no waiting join, a signing + ECDH identity", cfg.servers.length === 1 && cfg.servers[0] === sim.secret && !(cfg.pendingJoins || []).length && cfg.identity?.priv?.d && cfg.identity?.epriv?.d);
-check("nothing in the folder contains the invite", readdirSync(DIR).every((f) => !readFileSync(join(DIR, f), "utf8").includes(inv.I)));
+// (the files, and the settings-log cache the MCP code keeps in .hive-mcp-cache/ next to each config)
+const allFiles = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? allFiles(join(d, e.name)) : [join(d, e.name)]));
+check("nothing in the folder contains the invite", allFiles(DIR).every((f) => !readFileSync(f, "utf8").includes(inv.I)));
 
 r = await run(["status", ...base]);
 check("status: each person in \"Imkershop Test\" with all channel keys, a person not a bot", r.code === 0 && (r.out.match(/"Imkershop Test": in, all 3 channel keys/g) || []).length === 3 && /a person, not a bot/.test(r.out), r.all);

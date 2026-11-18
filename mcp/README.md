@@ -55,7 +55,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 | `hive_react(server, channel, message_id, emoji, on=true)` | Add or remove a reaction |
 | `hive_edit` / `hive_delete` | Edit or delete a message the MCP server sent itself |
 | `hive_search(server, channel, query, limit=20)` | Search the latest few hundred messages (done locally, because the database only holds ciphertext) |
-| `hive_wait_for_messages(server, channel?, timeout_seconds<=120, since?)` | Long-polls every 3 s and returns new messages from other people |
+| `hive_wait_for_messages(server, channel?, timeout_seconds<=120, since?)` | Long-polls and returns new messages from other people: every 3 s while the server was active in the last half minute (or this MCP server just posted), then less often the quieter it stays (a tenth of the quiet time, at most 30 s) |
 | `hive_get_attachment(server, channel, message_id, index, save_to?)` | Downloads and decrypts a file. Images come back as images, text files as text |
 | `hive_add_server(invite_link, wait_seconds=30)` | Joins a server and saves it to the config file: a protected server's invite link (`…#i.<…>`) or a secret link (`…#<secret>`). See "Protected servers" |
 | `hive_issues(server, channel, status?, include_archived?)` | Issues of an issue-mode channel with their latest status, newest first. `status: "none"` lists messages without one |
@@ -160,6 +160,7 @@ Long messages: compressed rows are inflated (at most 256 KB), and a message is c
 - Messages show up under the name from the config.
 - Claude can read everything in the servers you configure except user-only channels (protected servers; see "AI modes"). Only add servers where that's OK.
 - stdout carries only the protocol. Diagnostics go to stderr. Secrets and the private key are never logged.
+- Request volume (every request counts against the Supabase project's plan): `HIVE_MCP_POLL_MS` (default 3000) and `HIVE_MCP_POLL_MAX_MS` (default 10 × that) set the wait's quickest and slowest poll. When the database answers 402 (over its plan's limits), 429 (too many requests), 503, or refuses the key, every request of the process stops for a while (15 min for 402 and the key, the 429's Retry-After or 1 min, 30 s for 503) and tools fail at once with that message; `tools/claude-bot.mjs` and `tools/jira-bot.mjs` wait until then. Settings logs are cached in `.hive-mcp-cache/` next to the config file (the sealed rows as the database has them, no keys), so a new process only reads newer rows; `HIVE_MCP_META_CACHE=0` turns that off.
 
 ## Bot settings (Server settings → Bots)
 

@@ -1023,6 +1023,28 @@ const withFiles = await post(genRoom, { k: "msg", t: "two files", f: fileMeta, n
 // what the MCP server posted before it signed: unsigned, under its old per-server sender id
 const oldMine = addRow({ server: D.id, room: plainRoom, iv: "plaintext", ct: JSON.stringify({ k: "msg", t: "from before signing", n: "Claude", s: OLD_ME, ch: "claude" }) });
 
+section("2-. Request brakes and the wait's polling (egress)");
+{ // pollGap: POLL_MS while active, a tenth of the quiet time, at most the cap
+  check("pollGap: 3 s while active, 6 s after a quiet minute, capped at 30 s", mine.pollGap(0, 3000, 30000) === 3000 && mine.pollGap(20e3, 3000, 30000) === 3000
+    && mine.pollGap(60e3, 3000, 30000) === 6000 && mine.pollGap(3600e3, 3000, 30000) === 30000);
+  // a database that answers 402 (over its quota): one request, then nothing until the brake is over
+  let hits = 0, status = 402, body = '{"message":"exceed_egress_quota"}';
+  const q = createServer((req, res) => { hits++; res.writeHead(status, { "Content-Type": "application/json" }); res.end(body); });
+  await new Promise((ok) => q.listen(0, "127.0.0.1", ok));
+  const sbq = { url: "http://127.0.0.1:" + q.address().port, key: "k" };
+  try {
+    mine.brakeReset();
+    const a1 = await mine.fetchResetInfo(sbq), a2 = await mine.fetchResetInfo(sbq), b = mine.brakeState();
+    check("402: the brake is on after one request, the next one doesn't go out", a1 === null && a2 === null && hits === 1 && b && b.status === 402 && b.until > Date.now() + 10 * 60e3, { hits, b });
+    mine.brakeReset(); hits = 0; status = 401; body = '{"code":"42501","message":"new row violates row-level security policy"}';
+    await mine.fetchResetInfo(sbq); await mine.fetchResetInfo(sbq);
+    check("401 for a refused row: no brake (that request only)", hits === 2 && !mine.brakeState(), { hits });
+    hits = 0; body = '{"message":"Invalid API key"}';
+    await mine.fetchResetInfo(sbq); await mine.fetchResetInfo(sbq);
+    check("401 for the API key: brake", hits === 1 && mine.brakeState()?.status === 401, { hits });
+  } finally { mine.brakeReset(); q.close(); }
+}
+
 const cfgPath = join(tmp, "hive-mcp.json");
 writeFileSync(cfgPath, JSON.stringify({ name: "Claude", servers: ["https://1vogada.github.io/hive/#" + SECRET, "not a link"] }));
 const mcp = startMcp({ HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_POLL_MS: "250" });
@@ -1047,6 +1069,7 @@ try {
   let r = await mcp.call("hive_list_servers");
   check("hive_list_servers", r.data?.servers?.[0]?.name === "Test Hive" && r.data.servers[0].channels.join() === "#claude,#general" && /entries 2/.test(r.data.warning || ""), r.text);
   check("no secret in output", !r.text.includes(SECRET));
+  check("the settings log is cached next to the config (a new process reads only newer rows)", existsSync(join(tmp, ".hive-mcp-cache")));
   const ident = JSON.parse(readFileSync(cfgPath, "utf8")).identity;
   ME = ident && (await uidOfJwk(ident.pub));
   check("first use made an identity in the config file; my_id = its uid", !!ME && r.data.my_id === ME && r.data.servers[0].owned === false, r.text);
