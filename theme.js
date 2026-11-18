@@ -115,10 +115,10 @@ function derive(b, over, scroll) {
 const PRESETS = {
   light: { name: "Light", css: true, b: { bg: "#f6f4ef", panel: "#ffffff", text: "#1c1a16", accent: "#966216", on: "#ffffff" },
     over: { rail: "#e9e5db", side: "#efece5", muted: "#6f6a60", line: "#ddd8cc", hover: "rgba(0,0,0,.05)", active: "rgba(0,0,0,.09)",
-      accentSoft: "rgba(150,98,22,.14)", link: "#966216", ok: "#2f9e5b", warn: "#966216", bad: "#d14b4b", badge: "#d14b4b", onBad: "#ffffff", onOk: "#ffffff", code: "rgba(0,0,0,.06)" } },
+      accentSoft: "rgba(150,98,22,.14)", link: "#966216", ok: "#1f7a45", warn: "#966216", bad: "#c03c3c", badge: "#c03c3c", onBad: "#ffffff", onOk: "#ffffff", code: "rgba(0,0,0,.06)" } },
   dark: { name: "Dark", css: true, b: { bg: "#17150f", panel: "#24221b", text: "#ece8de", accent: "#e3a92b", on: "#1a1408" },
     over: { rail: "#0f0e0a", side: "#1d1b15", muted: "#9d968a", line: "#2f2c24", hover: "rgba(255,255,255,.04)", active: "rgba(255,255,255,.09)",
-      accentSoft: "rgba(227,169,43,.14)", link: "#e3a92b", ok: "#2f9e5b", warn: "#e3a92b", bad: "#d14b4b", badge: "#d14b4b", onBad: "#ffffff", onOk: "#ffffff", code: "rgba(255,255,255,.07)" } },
+      accentSoft: "rgba(227,169,43,.14)", link: "#e3a92b", ok: "#2f9e5b", warn: "#e3a92b", bad: "#ea6a6a", badge: "#ea6a6a", onBad: "#1c0b0b", onOk: "#ffffff", code: "rgba(255,255,255,.07)" } },
   midnight: { name: "Midnight", desc: "True black for OLED screens", b: { bg: "#000000", panel: "#121316", text: "#e6e7ea", accent: "#8ab4ff" },
     over: { rail: "#000000", side: "#08090b", line: "#202227" } },
   paper: { name: "Paper", desc: "Warm sepia, easy on the eyes", b: { bg: "#f3ead7", panel: "#fbf6ea", text: "#3a2e20", accent: "#9a5b1e", on: "#fffaf0" },
