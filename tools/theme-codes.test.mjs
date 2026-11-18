@@ -21,6 +21,10 @@
 //    the longest code fits, readable channel names, Glasswing uses every effect and passes every check; against 9d9bc8a:
 //    codes without it byte-identical, codes with it refused there, its prefs read the same, a theme saved back there
 //    (also with its effects turned off there) gets this device's fx4 back
+//  - the member list (fx.memCards / memClear / memCard and fx.ml; fx5, bit 23 of the fine-tuning's flags): only there when
+//    on, the channel list's look untouched by it, round trip, the longest code fits 522, readable muted text, Glasswing's
+//    member glass doesn't lean; against d130d8f: codes without it byte-identical, codes with it refused there, its prefs
+//    read the same, a theme saved back there gets this device's fx5 back
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -632,6 +636,159 @@ if (OLD4) {
     }
   }
   ok(tuned > 1000 && refused === tuned, `9d9bc8a refuses codes with fine-tuning that shows (${refused} of ${tuned})`);
+}
+
+// 9. the member list (18 Nov, memberfx): fx.memCards, memClear, memCard (only there when on) and their fine-tuning fx.ml
+// (theme.js ML: CL's values plus right, the cards slide right; by default left). Stored as fx5 (also while the effects
+// are off); share code: bit 23 of the fine-tuning's flags, then the switches and the member list's fine-tuning. Against
+// main d130d8f (the theme.js with the channel list's fine-tuning, before this): codes without it byte-identical, codes
+// with it refused there, its prefs read the same, a theme saved back there gets this device's fx5.
+const OLD5_REF = "d130d8f";
+let OLD5 = null;
+try { OLD5 = load(execFileSync("git", ["show", OLD5_REF + ":theme.js"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
+catch { console.log(`(skipping the member list compatibility checks: git can't show ${OLD5_REF}:theme.js)`); }
+const ML = T.ML, MEM = T.FX_MEM;
+ok(ML.length === 19 && ML[18][0] === "right" && ML.every(([, lo, hi, d, sw]) => hi <= 255 && MEM.includes(sw) && (d === null || (d >= lo && d <= hi))), "the member table");
+ok(same(MEM, ["memCards", "memClear", "memCard"]), "the member list's switches");
+ok(same(T.normFx({ memCards: true }), { ...T.normFx({ hover: true }), hover: false, memCards: true }), "a member switch alone is an effect");
+ok(T.normFx({ ml: { tilt: 0 } }) === null && !("memCards" in T.normFx({ hover: true, memCards: false, memClear: 1 })), "off switches and fine-tuning alone are no effect");
+ok(same(T.clShown(T.normFx({ memCards: true, ml: { right: 1, tilt: 40 } }), ML, "ml"), { right: 1 }), "only what shows (member list)");
+function randMl() {
+  const o = {};
+  for (const [k, lo, hi, d] of ML) if (bool(0.35)) o[k] = hi === 1 ? ri(0, 1) : bool(0.15) ? d : ri(lo, hi);
+  return o;
+}
+const withMem = (fx, p = 0.45) => { const o = { ...fx }; for (const k of MEM) if (bool(p)) o[k] = true; o.ml = randMl(); return o; };
+const memOnly = (fx) => { if (!fx) return null; const o = {}; for (const k of MEM) if (fx[k]) o[k] = true; if (fx.ml) o.ml = fx.ml; return Object.keys(o).length ? o : null; };
+const noMem = (fx) => { if (!fx) return fx; const o = { ...fx }; for (const k of MEM) delete o[k]; delete o.ml; return T.normFx(o); };
+const mlS = (fx) => T.clShown(fx, ML, "ml");
+const shownAll = (fx) => { if (!fx) return fx; const o = shownCl(fx); const m = mlS(fx); if (m) o.ml = m; else delete o.ml; return o; };
+{
+  // a page with the member list's defaults is the page without them; the classes and the direction
+  const t = T.presetTokens("dark"), a = NEW.el(), b = NEW.el();
+  T.setFx(a, T.normFx({ memCards: true, memClear: true, memCard: true }), t, true);
+  T.setFx(b, T.normFx({ memCards: true, memClear: true, memCard: true, ml: Object.fromEntries(ML.map(([n, , , d]) => [n, d])) }), t, true);
+  ok(same([...a._cls].sort(), [...b._cls].sort()) && same([...a._props].sort(), [...b._props].sort()), "member defaults change nothing on the page");
+  ok(a._cls.has("fxm-cards") && a._cls.has("fxm-clear") && a._cls.has("fxm-scard") && !a._cls.has("fxm-cards-r") && !a._cls.has("fx-cards"), "member classes, apart from the channel list's", [...a._cls]);
+  const r = NEW.el(); T.setFx(r, T.normFx({ memCards: true, ml: { right: 1 } }), t, true);
+  ok(r._cls.has("fxm-cards-r"), "member cards slide right when asked");
+  // the channel list's look is untouched by the member list's
+  const c0 = NEW.el(), c1 = NEW.el(), f0 = T.normFx({ cards: true, sideCard: true, cl: { tilt: 40 } });
+  T.setFx(c0, f0, t, true); T.setFx(c1, T.normFx({ ...f0, memCards: true, memCard: true, ml: { tilt: 0, slide: 20 } }), t, true);
+  ok([...c0._props].every(([k, v]) => c1._props.get(k) === v) && [...c0._cls].every((k) => c1._cls.has(k)), "the channel list's properties stay as they were");
+}
+let withM = 0;
+for (let i = 0; i < 5000; i++) {
+  const base = bool(0.15) ? {} : randFx(true);
+  const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: withMem({ ...withSide(base, 0.4), cl: randCl() }), ms: bool(0.3) ? randMs() : null };
+  const want = T.normFx(th.fx);
+  if (!want) continue;
+  const mem = MEM.some((k) => want[k]);
+  if (mem) withM++;
+  ok(same(T.normFx(want), want), "normFx idempotent (mem)", th.fx);
+  const code = T.encode(th), d = T.decode(code);
+  ok(d && same(d.fx, shownAll(want)), "round trip (mem)", { fx: th.fx, code });
+  if (d) ok(T.encode({ ...d }) === code, "re-encode identical (mem)", code);
+  ok(code.length <= 11 + 522, "code too long (mem)", code.length);
+  const plainCode = T.encode({ ...th, fx: noMem(want) });
+  if (!mem) ok(plainCode === code, "member fine-tuning without a member switch leaves the code as it was", { want, code });
+  else ok(code.length > plainCode.length && code.length - plainCode.length <= 30, "the member list only adds a few bytes", { code, plainCode });
+  // stored: fx, fx2, fx3, fx4 as without it; fx5 its switches and all its fine-tuning; back to the same; idempotent; JSON
+  const st = T.normThemes([{ id: "memt" + i, name: "m", c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms }])[0];
+  const st0 = T.normThemes([{ id: "memt" + i, name: "m", c: th.c, scroll: th.scroll, fx: noMem(want), ms: th.ms }])[0];
+  // (only when something else is left: a theme whose only effects are the member list stores no fx … fx4 at all)
+  if (noMem(want)) ok(same(st.fx, st0.fx) && same(st.fx2, st0.fx2) && same(st.fx3, st0.fx3) && same(st.fx4, st0.fx4), "fx … fx4 as without the member list", { st, st0 });
+  ok("fx5" in st && same(st.fx5, memOnly(want)), "fx5 is the member list's", st);
+  ok(same(T.themeFx(st), want), "stored theme keeps the member list's", { want, st });
+  ok(same(T.normThemes(JSON.parse(JSON.stringify([st])))[0], st), "normThemes idempotent (mem)", st);
+  // the page: member classes only for what is on; muted text 4.5:1 (or the text colour itself); removed with the effects
+  const t = T.derive(th.c, null, th.scroll), e = NEW.el(); T.setFx(e, want, t, true);
+  const all = { ...T.ML_DEF, ...want.ml };
+  ok(e._cls.has("fxm-cards") === !!want.memCards && e._cls.has("fxm-clear") === !!want.memClear && e._cls.has("fxm-scard") === !!want.memCard &&
+    e._cls.has("fxm-cards-r") === !!(want.memCards && all.right), "member classes", want);
+  const muted = e._props.get("--fxm-side-muted");
+  ok(!!muted === mem, "member muted text only with a member switch", want);
+  if (mem) {
+    const row = T.checks(t, want).find(([l]) => l === "Muted text in the member list");
+    ok(row && (row[1] >= 4.5 || muted === t.text), "member list muted text readable", { want, row, muted });
+  }
+  if (!mem) { const e0 = NEW.el(); T.setFx(e0, noMem(want), t, true); ok(same([...e._cls].sort(), [...e0._cls].sort()) && same([...e._props].sort(), [...e0._props].sort()), "member fine-tuning alone changes nothing on the page", want); }
+  T.setFx(e, null, t, true);
+  ok(![...e._cls].some((c) => c.startsWith("fx")) && e._props.size === 0, "member list removed with the effects");
+}
+ok(withM > 2000, `enough themes with a member switch (${withM})`);
+// effects turned off: the member list's in fx5 (not in fx2), back with the kept effects
+{
+  const kept = { hover: true, memCards: true, memCard: true, ml: { tilt: 0, right: 1 } };
+  const off = T.normThemes([{ id: "memoff", name: "o", c: randColors(), fx: null, keep: { fx: kept } }])[0];
+  ok(off.fx === null && same(off.fx5, { memCards: true, memCard: true, ml: { tilt: 0, right: 1 } }) && !JSON.stringify(off.fx2).includes("mem"), "effects off: the member list's in fx5, not fx2", off);
+  ok(same(T.themeKeep(off).fx, T.normFx(kept)), "and back with the kept effects", T.themeKeep(off));
+  ok(same(T.normThemes(JSON.parse(JSON.stringify([off])))[0], off), "idempotent with effects off (mem)");
+}
+// the longest code: everything from section 8's longest, plus every member value that can show: within 522, and it decodes
+{
+  const g10 = () => ({ stops: Array.from({ length: 10 }, hex), pos: [0, 5, 10, 20, 30, 45, 60, 75, 90, 100], deg: 90, type: "linear", anim: "drift", speed: 4, vis: 40 });
+  const mx = (T0) => Object.fromEntries(T0.filter(([k, , hi]) => hi !== 1 && k !== "gFill").map(([k, lo, hi, d]) => [k, d === hi ? lo : hi]));
+  const fx = { glow: { c: hex(), s: 50, names: true }, bg: g10(), ac: g10(), mt: g10(), use: { app: true }, sky: "bees", pat: { c: hex(), size: 150 }, ta: "shine", tai: 5,
+    cards: true, sideClear: true, sideCard: true, cardsL: true, cl: mx(CL), memCards: true, memClear: true, memCard: true, ml: { ...mx(ML), right: 1 } };
+  const fill = () => ({ k: "grad", g: { stops: Array.from({ length: 10 }, hex), pos: [0, 5, 10, 20, 30, 45, 60, 75, 90, 100], deg: 90 } });
+  const ms = { bub: { on: true, mine: fill(), other: fill(), line: true, lineC: hex() }, txt: { font: "serif", size: 120, mineC: hex(), otherC: hex(), link: hex() } };
+  const code = T.encode({ name: "🐝".repeat(15), c: { ...randColors(), on: hex(), box: hex(), boxLine: hex(), sb: hex() }, scroll: { size: "normal" }, fx, ms });
+  const d = T.decode(code);
+  ok(code.length <= 11 + 522 && d && same(d.fx.ml, mlS(T.normFx(fx))) && Object.keys(d.fx.ml).length === 17, "the longest code with the member list fits and decodes", code.length);
+}
+// junk with the member list never throws, never decodes to something normFx would change
+for (let i = 0; i < 10000; i++) {
+  const good = T.encode({ name: "j", c: randColors(), fx: withMem({ ...withSide(randFx(true), 0.5), cl: randCl() }, 0.7) }).slice(11).split("");
+  for (let j = 0; j < ri(1, 4); j++) good[ri(0, good.length - 1)] = pick(B64.split(""));
+  let d;
+  try { d = T.decode("hive-theme:" + good.join("")); } catch (e) { ok(false, "decode threw (mem)", good.join("")); continue; }
+  if (d && d.fx) ok(same(T.normFx(d.fx), d.fx) && same(mlS(d.fx), d.fx.ml || null), "decoded fx is normalized (mem)");
+}
+// Glasswing: both side panels, only the channel list leans
+{
+  const fx = T.presetFx("fxwing"), t = T.presetTokens("fxwing");
+  ok(fx.memCards && fx.memClear && fx.memCard && fx.ml.tilt === 0, "Glasswing: member list on, still (tilt 0)", fx);
+  const e = NEW.el(); T.setFx(e, fx, t, true);
+  ok(e._props.get("--fxm-tilt-k") === "0" && e._cls.has("fxm-scard") && e._props.get("--fx-tilt-k") === "0.6", "Glasswing's member glass doesn't lean, its channel glass does", [...e._props]);
+  ok(T.checks(t, fx, T.presetMs("fxwing")).filter(([, r, min]) => r < min).length === 0, "Glasswing still passes every check");
+}
+if (OLD5) {
+  const O = OLD5.T;
+  let refused = 0, memd = 0;
+  for (let i = 0; i < 4000; i++) {
+    const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: bool(0.85) ? { ...withSide(randFx(true), 0.4), cl: randCl() } : null, ms: bool(0.3) ? randMs() : null };
+    // without the member list: the same code byte for byte, its codes import the same and look the same
+    const oc = O.encode(th);
+    ok(oc === T.encode(th), "code without the member list identical to d130d8f's", { th, oc });
+    const od = O.decode(oc), nd = T.decode(oc);
+    ok(od && nd && same(nd.fx, od.fx) && same(nd.ms, od.ms), "d130d8f code imports the same", oc);
+    if (od && od.fx) {
+      const t = T.derive(od.c, null, od.scroll);
+      ok(same(look(NEW, nd.fx, t), look(OLD5, od.fx, t)) && same(T.checks(t, nd.fx, nd.ms), O.checks(t, od.fx, od.ms)), "d130d8f effects look the same", od.fx);
+    }
+    const theirs0 = O.normThemes([{ id: "old5t" + i, name: "o", c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms }])[0];
+    const here0 = T.normThemes(JSON.parse(JSON.stringify([theirs0])))[0];
+    ok(same(T.themeFx(here0), O.themeFx(theirs0)) && here0.fx5 === null && ["fx", "fx2", "fx3", "fx4"].every((k) => same(here0[k], theirs0[k])), "d130d8f prefs read the same", theirs0);
+    // with the member list: refused there; a theme saved back there keeps it through this device's fx5
+    const fx = T.normFx(withMem(th.fx || {}, 0.6));
+    if (!fx || !MEM.some((k) => fx[k])) continue;
+    memd++;
+    const code = T.encode({ ...th, fx });
+    if (O.decode(code) === null) refused++;
+    const mine = T.normThemes([{ id: "nmem" + i, name: "n", c: th.c, scroll: th.scroll, fx, ms: th.ms }])[0];
+    const theirs = O.normThemes(JSON.parse(JSON.stringify([mine])))[0];
+    ok(!("fx5" in theirs) && ["fx", "fx2", "fx3", "fx4"].every((k) => same(theirs[k], mine[k])), "d130d8f keeps fx … fx4, drops fx5", { mine, theirs });
+    ok(same(T.themeFx(theirs), noMem(fx)), "d130d8f's copy here: everything but the member list", theirs);
+    ok(same(T.normThemes([{ ...theirs, fx5: mine.fx5 }])[0], mine), "older Hive's sync + this device's fx5 = the same theme", { mine, theirs });
+    const seen = O.themeFx(theirs);
+    if (seen) {
+      const offd = O.normThemes([{ id: theirs.id, name: theirs.name, c: theirs.c, scroll: theirs.scroll, fx: null, keep: { fx: seen }, ms: theirs.ms }])[0];
+      const back = T.normThemes([{ ...offd, fx4: mine.fx4, fx5: mine.fx5 }])[0];
+      ok(T.themeFx(back) === null && same(back.fx5, mine.fx5), "older Hive turned effects off: off here, member list kept", { offd, back });
+    }
+  }
+  ok(memd > 1000 && refused === memd, `d130d8f refuses codes with the member list (${refused} of ${memd})`);
 }
 
 console.log(`${checks - fails} / ${checks} checks passed`);
