@@ -3,7 +3,7 @@ date: 2026-11-18
 branch: quickreact
 base: d1ad8a3
 commit: f91df94
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-18 into main (a1781ad)
 task: "Quick reactions: most used or your own picks"
 status: done
 pc: work PC

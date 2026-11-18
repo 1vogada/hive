@@ -1648,6 +1648,20 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - The agent stopped before committing (drive C: full); the main session fixed an over-strict test and committed.
   Not checked in a browser (disk). Report: [docs/reports/2026-11-18-memberfx.md](docs/reports/2026-11-18-memberfx.md)
 
+### 18 Nov, work PC: quick reactions, most used or your own picks (merged from `quickreact`)
+
+- **Settings → Messages → Quick reactions** ("Emoji to offer", also in settings search): Hive's default (👍 ❤️ 😂 😭 🔥
+  💀, the default), My most used (reactions you add, older ones count a little less each time; defaults fill gaps;
+  "Forget"), My own picks (six slots: click → emoji picker, drag or Alt+←/→ to reorder, Reset; server emoji only in
+  their server).
+- Used by every message menu (right-click, long-press, ⋯, threads); "…" stays last; the picker's "Frequently used"
+  and :emoji: suggestions put the row first. The emoji picker now opens inside the top open dialog.
+- Stored: `prefs.qr = {mode, picks}` (synced, in `NEWER_PREFS`); counts per device in localStorage
+  `hive-react-counts` (≤ 24 entries). No timers.
+- Checked: agent in a demo tab (all modes, reorder, reload); main session: counts written on reacting. Not tested:
+  real phone, screen reader, server emoji in a slot, two-device sync, Firefox/Safari.
+- Report: [docs/reports/2026-11-18-quickreact.md](docs/reports/2026-11-18-quickreact.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
