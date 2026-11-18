@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Hive MCP server: lets Claude (Claude Code / Claude Desktop) read and post in Hive chat servers.
 //
-// Speaks MCP over stdio (newline-delimited JSON-RPC 2.0) with no dependencies; needs Node 20+ (WebCrypto + fetch).
+// Speaks MCP over stdio (newline-delimited JSON-RPC 2.0) with no dependencies; needs Node 22+ (WebCrypto, fetch, and the
+// built-in WebSocket for live updates).
 // stdout carries only the protocol; diagnostics go to stderr. Server secrets never leave this machine:
 // they are used here to derive keys and room ids, exactly like the browser app (app.js) does.
 //
@@ -17,6 +18,8 @@
 // read with every key version this identity was given, posted to through hive_post with the current write
 // token. The settings log is replayed like app.js does (governance below), so keys only come from
 // authorized key events and the app's permission rules apply to what is read and posted.
+// Live updates (see "live rows"): hive_wait_for_messages and the bots wait on Supabase Realtime events (one socket per
+// process, ./realtime.mjs), never by asking the database every few seconds. An idle process makes no REST requests.
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, realpathSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,6 +27,7 @@ import { dirname, join, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { createHash } from "node:crypto";
+import { sharedSocket } from "./realtime.mjs";
 
 const VERSION = "1.0.0";
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -44,14 +48,11 @@ const MAX_FILE = 10 * 1024 * 1024;
 const BUCKET = "hive";
 const MAX_IMAGE = 5 * 1024 * 1024;
 const MAX_TEXT = 256 * 1024;
-const POLL_MS = Math.max(200, Number(process.env.HIVE_MCP_POLL_MS) || 3000);
-// hive_wait_for_messages polls every POLL_MS while something happened in the server lately, then less often the
-// longer it stays quiet, up to POLL_MAX_MS (pollGap). Every poll is a request the Supabase project counts (and logs),
-// and bots wait around the clock.
-const POLL_MAX_MS = Math.max(POLL_MS, Number(process.env.HIVE_MCP_POLL_MAX_MS) || POLL_MS * 10);
-// the settings log is read again (refreshMeta without force) when it is older than this; tools that must see the
-// latest settings force it. Tied to the poll rate: 15 s with the default 3 s.
-const META_FRESH_MS = Math.max(2000, Math.min(15000, POLL_MS * 5));
+// Without a live Realtime subscription for a server (a process that never waited there, or the socket is down), a tool
+// call reads its settings log again when the copy is older than this (tool calls only, never on a timer). With one,
+// the log follows Realtime events and is never read again while nothing changes. HIVE_MCP_META_FRESH_MS changes it
+// (technical; the tests use 2 s).
+const META_FRESH_MS = Math.max(1000, Number(process.env.HIVE_MCP_META_FRESH_MS) || 15000);
 const FETCH_TIMEOUT = 20000;
 
 const log = (...a) => console.error("[hive-mcp]", ...a);
@@ -637,15 +638,17 @@ export function resetText(n, path) {
     + `so the ${n.dropped === 1 ? "server" : n.dropped + " servers"} configured here ${n.dropped === 1 ? "was" : "were"} removed from ${path}. `
     + "Add new ones with hive_add_server (an invite link from the new servers).";
 }
-// once per process start, and again after RESET_EVERY: before any tool reads the config's servers
-const RESET_EVERY = 5 * 60e3;
-let resetAsked = 0;
+// once per process start, and again on the first tool call after the Realtime socket reconnected (a reset deletes
+// rows, which no INSERT event shows, and a reset Hive drops every connection): before any tool reads the config's
+// servers. Never on a timer.
+let resetAsked = false;
 async function resetCheck(ctx, signal) {
-  if (Date.now() - resetAsked < RESET_EVERY) return ctx;
-  resetAsked = Date.now();
+  if (resetAsked) return ctx;
+  resetAsked = true;
   const r = applyReset(ctx.path, await fetchResetInfo(ctx.sb, signal));
   if (!r) return ctx;
   if (r.dropped) {
+    for (const p of servers.values()) p.then((x) => { if (x.feed) { x.feed.closed = true; clearTimeout(x.feed.idleTimer); x.feed.ch.leave(); x.feed = null; } }, () => {}); // their live subscriptions
     servers.clear(); // the states of the dropped servers
     log(`Hive was reset (#${r.epoch}): removed ${r.dropped} server(s) from ${ctx.path}`);
   }
@@ -675,8 +678,7 @@ function serverState(ctx, secret) {
         metaRows: new Map(), metaOpen: new Map(), metaLastId: 0, metaAt: 0, metaHeld: 0,
         g: govDefaults(), authHist: [], voLog: [], unwraps: new Map(),
         cursors: new Map(), cursorAll: null, rosterTry: null, knockAt: 0, knockE: -1,
-        activeAt: Date.now(), // the last time something happened here (a new row seen by a wait, a row I posted): pollGap
-
+        feed: null, metaPeriod: -1, metaDirty: false, metaSave: false, metaQ: null, // live rows (Realtime): see feedOf
         // protected servers: server key versions (b64), private channels' keys {chId: {kid: b64}}, AES keys
         // by version (0: the secret's), prev chains of authorized rotations, the knock/lobby signing context
         ks: { k: {}, c: {} }, ek: new Map([[0, d.key]]), prevs: new Map(), ckc: new Map(), wtc: new Map(), keyGot: false,
@@ -1903,25 +1905,208 @@ function metaCacheSave(ctx, srv) {
 // meta log (server name, channels, governance), loaded incrementally by row id (like app.js): the whole
 // log, oldest id first, so junk rows can't push the real events out of a window, and a forward-dated
 // created_at can't hide the rows after it. At most 50 pages per call.
+// While the server's Realtime subscription is live and the log was read once since it (re)connected (metaCovered),
+// every new settings row arrives as an event (feedAdd) and is replayed from there: no request at all, however often
+// tools ask. force: read the database anyway (after this process's own writes, a stale key).
+const metaCovered = (srv) => !!srv.feed && srv.feed.live && srv.metaPeriod === srv.feed.period;
 async function refreshMeta(ctx, srv, { force = false, signal } = {}) {
-  if (!force && Date.now() - srv.metaAt < META_FRESH_MS) return srv;
+  const f = srv.feed;
+  if (!force && srv.metaAt && metaCovered(srv)) { f.usedAt = Date.now(); await metaReplaySoon(ctx, srv); return srv; }
+  if (!force && srv.metaAt && Date.now() - srv.metaAt < META_FRESH_MS) return srv;
+  if (!force && srv.metaAt && f && !f.closed && !f.live) return srv; // subscribed but the socket is down: no polling; read again once it is back
+  const livePeriod = f && f.live ? f.period : -1; // live before the read: whatever comes after it arrives as an event
   if (!srv.metaAt && !srv.metaLastId) metaCacheLoad(ctx, srv); // first read in this process: from the file, then what's newer
-  let fresh = 0;
   for (let page = 0; page < 50; page++) {
     const q = `room=eq.${srv.metaRoom}&${ROW}&id=gt.${srv.metaLastId}&order=id.asc&limit=1000`;
     const rows = await rest(ctx, q, { signal });
     for (const r of rows) {
       if (Number(r.id) > srv.metaLastId) srv.metaLastId = Number(r.id);
-      if (!srv.metaRows.has(String(r.id))) { srv.metaRows.set(String(r.id), r); fresh++; }
+      if (!srv.metaRows.has(String(r.id))) { srv.metaRows.set(String(r.id), r); srv.metaDirty = srv.metaSave = true; }
     }
     if (rows.length < 1000) break;
   }
-  if (fresh || !srv.metaAt) await replayMeta(srv);
-  if (fresh) metaCacheSave(ctx, srv);
+  if (!srv.metaAt) srv.metaDirty = true;
+  await metaReplaySoon(ctx, srv);
   srv.metaAt = Date.now();
+  if (livePeriod >= 0 && f.live && f.period === livePeriod) srv.metaPeriod = livePeriod;
   return srv;
 }
+// replays the settings log when rows were added (by a read or by Realtime events), one replay at a time per server
+function metaReplaySoon(ctx, srv) {
+  srv.metaQ = (srv.metaQ || Promise.resolve()).then(async () => {
+    if (!srv.metaDirty) return;
+    srv.metaDirty = false;
+    await replayMeta(srv);
+    if (srv.metaSave) { srv.metaSave = false; metaCacheSave(ctx, srv); }
+    if (srv.feed) feedWake(srv.feed); // waits look again: a decision on a proposal, a clear, bot settings
+  }).catch((e) => log("couldn't replay the settings log:", (e && e.message) || e));
+  return srv.metaQ;
+}
 
+// ---------- live rows (Supabase Realtime) ----------
+// Instead of asking the database "anything new?" every few seconds, a process subscribes per server to Realtime's
+// postgres_changes INSERTs on public.messages with the filter server=eq.<id> (and server=eq.<pid> for a protected
+// server's rows), like app.js supabaseConn does, on the process's one socket (./realtime.mjs) under its own topic
+// "hive-rows:<server id>" (the app's "hive:" topic carries presence and typing, which this doesn't need). The anon
+// role may select every row (setup.sql "read messages"), so each event carries the whole row: it is used as it is,
+// with no request. The rows land in a per-server buffer (feed.rows), the settings log rows also in srv.metaRows.
+//
+// Completeness: rows from the buffer are complete from feed.cover on, for as long as the subscription stays up
+// (feed.period counts its live periods). A wait whose cursor is older than that (its first wait in this process, or
+// after a reconnect, or after an event that came without its row) reads once from the database since its cursor,
+// AFTER the subscription went live: every row is then either in that answer or in a later event.
+//
+// Waiting is promises, not a loop of requests: a wait parks a resolver in feed.waiters; the Realtime INSERT handler
+// (feedRow -> feedAdd -> feedWake) resolves it, so does the subscription going live / down, its timeout, the due time
+// of a send-later message it knows (one setTimeout for that time), or its AbortSignal.
+const FEED_ROWS = 1000;            // rows kept per server
+const CATCH_LIMIT = 500;           // rows per catch-up read
+const FEED_IDLE_MS = 30 * 60e3;    // a subscription no wait used for this long is closed (unless kept: bots, presence)
+// a created_at as PostgREST or Realtime write it -> "YYYY-MM-DDTHH:MM:SS.ffffffZ" (UTC, microseconds), comparable as text
+export function tsNorm(t) {
+  const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?\s*(Z|[+-]\d{2}(?::?\d{2})?)?$/i.exec(String(t ?? "").trim());
+  if (!m) { const x = Date.parse(t); return Number.isFinite(x) ? new Date(x).toISOString().replace(/Z$/, "000Z") : null; }
+  let off = (m[4] || "Z").toUpperCase();
+  if (/^[+-]\d{2}$/.test(off)) off += ":00"; else if (/^[+-]\d{4}$/.test(off)) off = off.slice(0, 3) + ":" + off.slice(3);
+  const base = Date.parse(m[1] + "T" + m[2] + off);
+  if (!Number.isFinite(base)) return null;
+  return new Date(base).toISOString().slice(0, 19) + "." + (m[3] || "").padEnd(6, "0").slice(0, 6) + "Z";
+}
+// a key back in PostgREST's form ("…+00:00"), so it compares with created_at values the way they come from reads
+const tsOut = (k) => (k ? k.replace(/Z$/, "+00:00") : k);
+const realtimeSocket = (ctx) => sharedSocket({ url: ctx.sb.url, apikey: ctx.sb.key, log, holdUntil: () => (brake ? brake.until : 0) });
+// the server's subscription (made on first use). keep: never closed for being idle (a bot's servers)
+function feedOf(ctx, srv, { keep = false } = {}) {
+  let f = srv.feed;
+  if (f && !f.closed) { f.usedAt = Date.now(); if (keep && !f.keep) { f.keep = true; feedIdle(srv, f); } return f; }
+  let sock;
+  try { sock = realtimeSocket(ctx); } catch (e) { fail("Live updates need Node 22 or newer (its built-in WebSocket): " + e.message); }
+  f = srv.feed = { ctx, sock, ch: null, live: false, period: 0, everLive: false, rows: new Map(), cover: null, coverPeriod: -1, trimmed: "",
+    holes: 0, waiters: new Set(), usedAt: Date.now(), waiting: 0, keep, closed: false, idleTimer: null };
+  f.ch = sock.channel("hive-rows:" + srv.id, { pg: [...new Set([srv.id, srv.pid])].map((x) => "server=eq." + x), label: "rows " + shortId(srv) });
+  f.ch.onState((st) => {
+    if (st === "live") {
+      f.live = true; f.period++;
+      if (f.everLive) resetAsked = false; // reconnected: the Hive reset count is asked once more, on the next tool call
+      f.everLive = true;
+    } else if (st === "down") f.live = false;
+    feedWake(f);
+  });
+  f.ch.onRow((rec, errs) => feedRow(srv, f, rec, errs));
+  feedIdle(srv, f);
+  return f;
+}
+function feedIdle(srv, f) {
+  clearTimeout(f.idleTimer);
+  if (f.keep || f.closed) return;
+  f.idleTimer = setTimeout(() => {
+    if (f.closed || f.keep) return;
+    if (f.waiting || Date.now() - f.usedAt < FEED_IDLE_MS - 1000) return feedIdle(srv, f);
+    f.closed = true; f.live = false; f.ch.leave(); feedWake(f);
+    if (srv.feed === f) srv.feed = null;
+    log(`live updates for ${label(srv)} closed (no wait for ${Math.round(FEED_IDLE_MS / 60e3)} min)`);
+  }, FEED_IDLE_MS);
+  if (f.idleTimer.unref) f.idleTimer.unref();
+}
+// an event's record -> the row as PostgREST gives it, or null when it isn't complete (then the waits read it)
+function rowOf(rec, srv) {
+  if (!rec || typeof rec !== "object") return null;
+  const id = rec.id;
+  if (!(typeof id === "number" ? Number.isSafeInteger(id) && id > 0 : /^\d{1,18}$/.test(String(id ?? "")))) return null;
+  if ((rec.server !== srv.id && rec.server !== srv.pid) || !HEX64.test(rec.room || "")) return null;
+  if (typeof rec.iv !== "string" || !rec.iv || typeof rec.ct !== "string" || !rec.ct || !tsNorm(rec.created_at)) return null;
+  // created_at as PostgREST writes it (UTC "+00:00", 6 digits), so rows from events and from reads sort alike as text
+  return { id: Number(id), server: rec.server, room: rec.room, iv: rec.iv, ct: rec.ct, created_at: tsOut(tsNorm(rec.created_at)) };
+}
+function feedRow(srv, f, rec, errs) {
+  const row = errs ? null : rowOf(rec, srv);
+  if (!row) { f.holes++; feedWake(f); return; } // without its row (too big for Realtime, or an error): the waits read once
+  feedAdd(srv, f, [row], f.live && srv.metaPeriod === f.period);
+}
+// rows from events or a catch-up read; metaLive: the settings log is complete up to here, so its last id may move on
+function feedAdd(srv, f, rows, metaLive = false) {
+  let meta = false;
+  for (const r of rows) {
+    const id = String(r.id);
+    if (r.room === srv.metaRoom && !srv.metaRows.has(id)) {
+      srv.metaRows.set(id, r); srv.metaDirty = srv.metaSave = meta = true;
+      if (metaLive && Number(r.id) > srv.metaLastId) srv.metaLastId = Number(r.id);
+    }
+    if (!f.rows.has(id)) f.rows.set(id, { row: r, key: tsNorm(r.created_at) || "" });
+  }
+  if (f.rows.size > FEED_ROWS) {
+    const all = [...f.rows].sort((a, b) => (a[1].key < b[1].key ? -1 : a[1].key > b[1].key ? 1 : Number(a[0]) - Number(b[0])));
+    for (const [id, x] of all.slice(0, f.rows.size - FEED_ROWS)) { f.rows.delete(id); if (x.key > f.trimmed) f.trimmed = x.key; }
+  }
+  if (meta) metaReplaySoon(f.ctx, srv); // wakes the waits when done
+  feedWake(f);
+}
+// seq counts wakes, so a wait that was busy (decoding, a read) when one came doesn't sleep through it
+function feedWake(f) { f.seq = (f.seq || 0) + 1; const w = [...f.waiters]; f.waiters.clear(); for (const ok of w) ok(); }
+// a promise the next event (a row, the subscription going live or down) resolves, or ms, or the signal
+function feedNext(f, ms, signal) {
+  return new Promise((ok, no) => {
+    if (signal?.aborted) { no(new Error("cancelled")); return; }
+    let t = null;
+    const done = (fn, x) => { clearTimeout(t); f.waiters.delete(wake); signal?.removeEventListener("abort", onAbort); fn(x); };
+    const wake = () => done(ok, "event"), onAbort = () => done(no, new Error("cancelled"));
+    f.waiters.add(wake);
+    if (Number.isFinite(ms)) t = setTimeout(() => done(ok, "timer"), Math.max(0, ms));
+    signal?.addEventListener("abort", onAbort, { once: true });
+  });
+}
+// after the first row of a burst: wait until no row came for ms (at most 4 × ms), then hand them out together
+const SETTLE_MS = 250;
+async function feedSettle(f, ms, signal) {
+  const end = Date.now() + ms * 4;
+  for (;;) {
+    const n = f.rows.size, left = Math.min(ms, end - Date.now());
+    if (left <= 0) return;
+    await feedNext(f, left, signal);
+    if (f.rows.size === n) return;
+  }
+}
+// are the buffer's rows newer than k (a tsNorm key) complete?
+const feedCovers = (f, k) => f.live && f.coverPeriod === f.period && f.cover != null && k >= f.cover && k >= f.trimmed;
+// one read since the cursor (the whole server: the settings log's rows come with it); made while live, it makes the
+// buffer complete from there on
+async function feedCatchUp(ctx, srv, f, k, signal) {
+  const period = f.period, live = f.live;
+  const rows = await rest(ctx, `server=in.(${srv.id},${srv.pid})&${ROW}&created_at=gt.${ts(k)}&order=created_at.asc,id.asc&limit=${CATCH_LIMIT}`, { signal });
+  feedAdd(srv, f, rows, false);
+  if (live && f.live && f.period === period && rows.length < CATCH_LIMIT) {
+    if (f.coverPeriod !== period || f.cover == null || k < f.cover) { f.cover = k; f.coverPeriod = period; }
+  }
+  return rows.length;
+}
+// the buffer's rows in scope (room, or the whole server) newer than k, oldest first
+function feedAfter(f, k, room = null) {
+  const out = [];
+  for (const x of f.rows.values()) if (x.key > k && (!room || x.row.room === room)) out.push(x);
+  return out.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : Number(a.row.id) - Number(b.row.id)));
+}
+// the newest key in scope the buffer knows, when it is complete (else null): "newer than now" without a request
+function feedNewest(f, room = null) {
+  if (!(f.live && f.coverPeriod === f.period && f.cover != null)) return null;
+  let k = f.cover > f.trimmed ? f.cover : f.trimmed;
+  for (const x of f.rows.values()) if (x.key > k && (!room || x.row.room === room)) k = x.key;
+  return k;
+}
+// the error a wait gives when the subscription can't come up: no polling instead; the bots wait until retryAt
+function feedDownError(f) {
+  const e = f.sock.lastError, at = f.sock.nextTryAt > Date.now() ? f.sock.nextTryAt : Date.now() + 30e3;
+  const err = new UserError(`No live connection to the Hive database (Realtime: ${e ? e.why : "not connected yet"}${e && e.limited ? "; the project is over a limit" : ""}).`
+    + (brake && Date.now() < brake.until ? " " + brake.text : "")
+    + ` Waiting doesn't ask the database every few seconds instead. The connection is tried again at ${new Date(at).toISOString().slice(11, 19)} UTC; call again after that.`);
+  err.retryAt = at; err.realtime = true;
+  return err;
+}
+// send later: ms until the next held message in scope is due (Infinity: none)
+function laterNext(srv, ch) {
+  let t = Infinity;
+  for (const x of (srv.later || new Map()).values()) if (!ch || x.room === ch.room) t = Math.min(t, x.at);
+  return t === Infinity ? Infinity : Math.max(0, t - nowSrv()) + 20; // (+20 ms: timers may fire a little early)
+}
 async function allServers(ctx, signal) {
   const list = await Promise.all(ctx.secrets.map((s) => serverState(ctx, s)));
   await Promise.all(list.map((srv) => refreshMeta(ctx, srv, { signal })));
@@ -1930,7 +2115,9 @@ async function allServers(ctx, signal) {
 const shortId = (srv) => srv.id.slice(0, 12);
 const label = (srv) => srv.name || "(unnamed server " + shortId(srv) + ")";
 
-async function findServer(ctx, spec, signal) {
+// cached: a server whose log was read once in this process isn't read again (presence: never a request on its timer)
+async function findServer(ctx, spec, signal, { cached = false } = {}) {
+  const fresh = (srv) => (cached && srv.metaAt ? srv : refreshMeta(ctx, srv, { signal }));
   if (!ctx.secrets.length) fail((ctx.resetNotice ? resetText(ctx.resetNotice, ctx.path) + " " : "") + `No Hive servers are configured. Add one with hive_add_server (an invite link like https://…/hive/#<secret>), or list invite links under "servers" in ${ctx.path}.`);
   // the names as last read (each server's settings log read once in this process), then only the server it names
   // is read again (refreshMeta's own pace): not every configured server's log on every tool call. A name that
@@ -1939,7 +2126,7 @@ async function findServer(ctx, spec, signal) {
   await Promise.all(list.filter((srv) => !srv.metaAt).map((srv) => refreshMeta(ctx, srv, { signal })));
   const names = () => list.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ");
   if (spec == null || String(spec).trim() === "") {
-    if (list.length === 1) return refreshMeta(ctx, list[0], { signal });
+    if (list.length === 1) return fresh(list[0]);
     fail("Say which server. Configured: " + names());
   }
   const want = String(spec).trim().toLowerCase();
@@ -1951,7 +2138,7 @@ async function findServer(ctx, spec, signal) {
   };
   let hits = match();
   if (!hits.length) { await Promise.all(list.map((srv) => refreshMeta(ctx, srv, { signal }))); hits = match(); }
-  if (hits.length === 1) return refreshMeta(ctx, hits[0], { signal });
+  if (hits.length === 1) return fresh(hits[0]);
   if (hits.length > 1) fail(`"${spec}" matches more than one server: ${hits.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ")}. Use the id.`);
   fail(`No server "${spec}". Configured: ${names()}`);
 }
@@ -2324,7 +2511,7 @@ export function buildChannel(srv, ch, events) {
       const m = toMsg(srv, ch, ev);
       if (!m) continue;
       if (expired(m.exp)) { gone.add(m.id); continue; }
-      if (m.lat > nowSrv()) { // send later: not due yet
+      if (m.lat > nowSrv() && !(srv.laterNow && srv.laterNow.has(m.id))) { // send later: not due yet (laterNow: laterDue found it due)
         if (m.s !== srv.me) { laterSaw(srv, ch, m, ev.at); continue; } // others': as if it weren't there
         m.sched = true; // mine: shown with scheduled_for
       }
@@ -2449,7 +2636,11 @@ async function laterDue(ctx, srv, ch, signal) {
     const rows = await rest(ctx, `room=eq.${c.room}&${ROW}&created_at=gte.${ts(x.created)}&order=created_at.asc,id.asc&limit=1000`, { signal });
     const evs = [];
     for (const r of rows) { const ev = await decodeRow(srv, c, r); if (ev && !ev.locked) evs.push(ev); }
-    const b = buildChannel(srv, c, (await gateEvents(srv, evs)).sort((a, b2) => (a.at < b2.at ? -1 : a.at > b2.at ? 1 : Number(a.id) - Number(b2.id))));
+    // due by the clock it was checked with: the read's Date header may move the clock correction back a little
+    srv.laterNow = new Set([id]);
+    let b;
+    try { b = buildChannel(srv, c, (await gateEvents(srv, evs)).sort((a, b2) => (a.at < b2.at ? -1 : a.at > b2.at ? 1 : Number(a.id) - Number(b2.id)))); }
+    finally { srv.laterNow = null; }
     const m = b.byId.get(id);
     if (m && !m.deleted && Number(m.id) > (c.clearTo || 0)) out.push({ m, c, byId: b.byId });
   }
@@ -2487,7 +2678,8 @@ async function loadHistory(ctx, srv, ch, { before = null, need = 30, maxRows = 3
 
 async function fetchMessage(ctx, srv, ch, id, signal) {
   if (!/^\d+$/.test(String(id ?? "").trim())) fail(`"${id}" is not a message id. Ids are numbers, as returned by hive_read.`);
-  const rows = await rest(ctx, `id=eq.${String(id).trim()}&room=eq.${ch.room}&${ROW}`, { signal });
+  const held = srv.feed && srv.feed.rows.get(String(id).trim()); // a row a Realtime event already brought: no request
+  const rows = held && held.row.room === ch.room ? [held.row] : await rest(ctx, `id=eq.${String(id).trim()}&room=eq.${ch.room}&${ROW}`, { signal });
   const ev = rows[0] && (await decodeRow(srv, ch, rows[0]));
   if (ev && ev.locked) fail(`Message ${id} in #${ch.name} is sealed with a key this MCP server doesn't have (a newer server key, or the private channel's own key).`);
   if (!ev || ev.kind !== "msg") fail(`No message ${id} in #${ch.name}.`);
@@ -2543,7 +2735,6 @@ let hivePost2 = null; // does the database have hive_post2 (setup-disappearing.s
 // once it is protected (postRow in app.js). token: a knock or lobby token instead. exp: a disappearing row's
 // expiry (expires_at; hive_post2 for protected servers). Returns the row (+ dbExpiry: whether it got one).
 async function sendRow(ctx, srv, room, iv, ct, exp, signal, token = null) {
-  srv.activeAt = Date.now(); // posting: an answer may come soon, so a wait right after it polls at the quick rate
   if (!gated(srv) && !token) {
     const row = { server: srv.id, room, iv, ct };
     // without setup-disappearing.sql (or when the database refuses the time) it goes without: apps still hide it on time
@@ -2714,41 +2905,82 @@ function savePending(path, fn) {
   const conf = readJsonFile(path) || {};
   writeConfig(path, { ...conf, pendingJoins: fn(pendingJoins(conf)).slice(-20) });
 }
-// one look at the lobby (and the join request, if it isn't there yet); polls until waitMs is over.
-// {secret} once let in, else {pending: true}
+// one look at the lobby (and the join request, if it isn't there yet); then, until waitMs is over, waits for the
+// lobby's new rows on Realtime (filter room=eq.<lobby room>; no polling): a row is looked at as the event brings it,
+// and the lobby is read again (rows above the last id) only when the subscription (re)connects or an event came without
+// its row. {secret} once let in, else {pending: true}
 async function pollJoin(ctx, j, waitMs, signal) {
   const lob = await lobbyKeys(unb64u(j.g)), who = await myIdentity();
   const deadline = Date.now() + waitMs;
-  let sent = false;
-  for (;;) {
-    const rows = await rest(ctx, `room=eq.${lob.room}&server=eq.${j.pid}&${ROW}&order=id.asc&limit=1000`, { signal });
+  let sent = false, lastId = 0, w = null;
+  const look = async (rows) => {
     for (const row of rows) {
+      if (Number(row.id) > lastId) lastId = Number(row.id);
+      if (row.room !== lob.room || row.server !== j.pid) continue;
       let p;
       try { p = await unseal(lob.key, row.room, row.iv, row.ct); } catch { continue; }
       if (!p || typeof p !== "object") continue;
       if (p.k === "join" && p.s === who.uid && p.inv === j.inv) { sent = true; continue; }
       if (p.k !== "grant" || p.u !== who.uid || !Array.isArray(p.w)) continue;
-      for (const w of p.w) {
-        if (!w || w.u !== who.uid) continue;
-        const x = await unwrapFrom(who, j.pid, p.epk, w);
-        const secret = x && typeof x.s === "string" ? secretFrom(x.s) : null;
+      for (const x of p.w) {
+        if (!x || x.u !== who.uid) continue;
+        const y = await unwrapFrom(who, j.pid, p.epk, x);
+        const secret = y && typeof y.s === "string" ? secretFrom(y.s) : null;
         if (secret && (await deriveServer(secret)).pid === j.pid) return { secret }; // only the real server's secret
       }
     }
-    if (!sent) {
-      const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: who.ek, name: ctx.name }, who);
-      const { iv, ct } = await seal(lob.key, lob.room, body);
-      try { await rpc(ctx, "hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token }, signal); sent = true; }
-      catch (e) {
-        if (signal?.aborted) throw e;
-        if (isStale(e)) return { gone: "The invite expired or was revoked before the join request went out. Ask for a new one." };
-        throw e;
+    return null;
+  };
+  try {
+    let read = true;
+    for (;;) {
+      if (read) {
+        read = false;
+        const got = await look(await rest(ctx, `room=eq.${lob.room}&server=eq.${j.pid}&${ROW}&id=gt.${lastId}&order=id.asc&limit=1000`, { signal }));
+        if (got) return got;
       }
-      continue; // look once more right away (someone may answer fast)
+      if (!sent) {
+        const body = await signEvent({ id: j.pid, lme: null }, lob.room, { k: "join", inv: j.inv, ek: who.ek, name: ctx.name }, who);
+        const { iv, ct } = await seal(lob.key, lob.room, body);
+        try { await rpc(ctx, "hive_post", { p_server: j.pid, p_room: lob.room, p_iv: iv, p_ct: ct, p_token: lob.token }, signal); sent = true; }
+        catch (e) {
+          if (signal?.aborted) throw e;
+          if (isStale(e)) return { gone: "The invite expired or was revoked before the join request went out. Ask for a new one." };
+          throw e;
+        }
+        read = true; continue; // look once more right away (someone may answer fast)
+      }
+      const left = deadline - Date.now();
+      if (left <= 0) return { pending: true };
+      if (!w) { try { w = lobbyWatch(ctx, lob.room); } catch { return { pending: true }; } }
+      const ev = await w.next(left, signal);
+      if (ev.reread) read = true;
+      if (ev.rows.length) { const got = await look(ev.rows); if (got) return got; }
     }
-    if (Date.now() + POLL_MS > deadline) return { pending: true };
-    await sleep(POLL_MS, signal);
-  }
+  } finally { if (w) w.close(); }
+}
+// a lobby room's INSERTs while a join waits: next(ms) -> {rows, reread}; reread when the subscription went live (again)
+// or an event came without its row
+function lobbyWatch(ctx, room) {
+  const ch = realtimeSocket(ctx).channel("hive-lobby:" + room, { pg: ["room=eq." + room], label: "lobby" });
+  let q = [], reread = false, wake = null;
+  ch.onRow((rec, errs) => { if (!errs && rec && rec.room === room && rec.iv && rec.ct) q.push(rec); else reread = true; if (wake) wake(); });
+  ch.onState((st) => { if (st === "live") reread = true; if (wake) wake(); });
+  return {
+    next(ms, signal) {
+      return new Promise((ok, no) => {
+        const take = () => { const out = { rows: q, reread }; q = []; reread = false; return out; };
+        if (q.length || reread) { ok(take()); return; }
+        if (signal?.aborted) { no(new Error("cancelled")); return; }
+        const done = (fn, x) => { clearTimeout(t); wake = null; signal?.removeEventListener("abort", onAbort); fn(x); };
+        const onAbort = () => done(no, new Error("cancelled"));
+        const t = setTimeout(() => done(ok, take()), ms);
+        wake = () => done(ok, take());
+        signal?.addEventListener("abort", onAbort, { once: true });
+      });
+    },
+    close() { ch.leave(); },
+  };
 }
 // let in: the secret goes to the config, the pending join goes, and the roster entry (with the ECDH key)
 // goes out right away, so the next key change includes this MCP server
@@ -2797,17 +3029,11 @@ async function timeArg(ctx, srv, ch, v, what, signal) {
     const q = ch ? `id=eq.${s}&room=eq.${ch.room}&select=created_at` : `id=eq.${s}&server=in.(${srv.id},${srv.pid})&select=created_at`;
     const rows = await rest(ctx, q, { signal });
     if (!rows.length) fail(`${what}: no message ${s}${ch ? " in #" + ch.name : ""}.`);
-    return rows[0].created_at;
+    return tsOut(tsNorm(rows[0].created_at));
   }
-  const d = new Date(s);
-  if (isNaN(d)) fail(`${what} must be a message id or an ISO time like 2026-11-04T10:00:00Z.`);
-  return d.toISOString();
-}
-// how long a wait sleeps before its next poll: POLL_MS while the server was active in the last ~30 s, then a tenth
-// of the quiet time (a minute quiet: 6 s; two minutes: 12 s), at most POLL_MAX_MS (30 s by default). Anything new
-// (or a message posted from here) makes it quick again.
-export function pollGap(quietMs, min = POLL_MS, max = POLL_MAX_MS) {
-  return Math.round(Math.min(max, Math.max(min, (Number(quietMs) || 0) / 10)));
+  const k = tsNorm(s);
+  if (!k) fail(`${what} must be a message id or an ISO time like 2026-11-04T10:00:00Z.`);
+  return tsOut(k);
 }
 const sleep = (ms, signal) => new Promise((ok, no) => {
   const t = setTimeout(ok, ms);
@@ -3640,7 +3866,7 @@ const TOOLS = [
   },
   {
     name: "hive_wait_for_messages", title: "Wait for new messages",
-    description: "Wait (long-poll) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first). Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything. A message someone scheduled (send later) comes when it is due, if this MCP server saw it posted (here or in hive_read); hive_read always has it from then on. While this MCP server has management proposals waiting, a person approving or rejecting one also ends the wait: proposals_decided lists them (as hive_proposals shows them).",
+    description: "Wait (on live updates, not by polling) until someone else posts a new message in a channel, or anywhere in the server when channel is omitted, then return the new messages (oldest first). Returns an empty list with timed_out: true after timeout_seconds. By default it waits for messages newer than what you last saw with hive_read / this tool in that channel (or newer than now); pass `since` to choose. Use the returned `cursor` as `since` next time to never miss anything. A message someone scheduled (send later) comes when it is due, if this MCP server saw it posted (here or in hive_read); hive_read always has it from then on. While this MCP server has management proposals waiting, a person approving or rejecting one also ends the wait: proposals_decided lists them (as hive_proposals shows them).",
     inputSchema: {
       type: "object",
       properties: {
@@ -3651,65 +3877,85 @@ const TOOLS = [
       additionalProperties: false,
     },
     annotations: READS,
+    // Event-driven (see "live rows"): no request while nothing happens. The Realtime INSERT handler resolves the
+    // promise this waits on (feedNext); rows come from the event itself. One read since the cursor when the
+    // subscription is new or came back (feedCatchUp), and the settings log once then (refreshMeta).
     async run(ctx, a, { signal, progress }) {
       const { srv } = await resolve(ctx, a, signal, { channel: false });
       const ch = a.channel != null && a.channel !== "" ? findChannel(srv, a.channel) : null;
       if (ch) aiRefuse(srv, ch); // (AI modes)
       if (ch) botRefuse(srv, "wait", ch); // paused, or not active there (bot settings)
       const timeout = intArg(a.timeout_seconds, 60, 1, 120);
-      const scope = ch ? `room=eq.${ch.room}` : `server=in.(${srv.id},${srv.pid})`;
-      let since = await timeArg(ctx, srv, ch, a.since, "since", signal) || (ch ? srv.cursors.get(ch.room) : srv.cursorAll);
-      if (!since) {
-        const last = await rest(ctx, `${scope}&select=created_at&order=created_at.desc&limit=1`, { signal });
-        since = last[0]?.created_at || new Date(Date.now() - 5000).toISOString();
-      }
+      const f = feedOf(ctx, srv);
+      const room = ch ? ch.room : null;
+      let since = await timeArg(ctx, srv, ch, a.since, "since", signal) || (ch ? srv.cursors.get(ch.room) : srv.cursorAll) || null;
+      if (since) since = tsNorm(since) || since;
       const deadline = Date.now() + timeout * 1000;
       const seen = new Set();
       const mine0 = srv.g.secured ? [...srv.g.props.values()].filter((p) => p.by === srv.me && propState(p, nowSrv()) === "pending").map((p) => p.id) : []; // (bot approvals)
-      for (let n = 0; ; n++) {
-        const rows = await rest(ctx, `${scope}&${ROW}&created_at=gt.${ts(since)}&order=created_at.asc,id.asc&limit=500`, { signal });
-        const found = [];
-        let metaChanged = false;
-        for (const r of rows) {
-          const id = String(r.id);
-          if (seen.has(id)) continue;
-          seen.add(id);
-          if (r.created_at > since) since = r.created_at;
-          if (r.room === srv.metaRoom) { metaChanged = true; continue; }
-          found.push(r);
+      let holes = f.holes, wasLive = false;
+      f.waiting++;
+      try {
+        for (let n = 0; ; n++) {
+          const seq0 = f.seq || 0; // anything after this wakes the next round at once
+          if (f.live) {
+            wasLive = true;
+            if (!since) { // "newer than what is there now": from the complete buffer, else the newest row's time (one read)
+              since = feedNewest(f, room);
+              if (!since) {
+                const last = await rest(ctx, `${ch ? `room=eq.${ch.room}` : `server=in.(${srv.id},${srv.pid})`}&select=created_at&order=created_at.desc&limit=1`, { signal });
+                since = tsNorm(last[0]?.created_at) || tsNorm(new Date(nowSrv() - 2000).toISOString());
+              }
+            }
+            if (!feedCovers(f, since) || f.holes !== holes) { holes = f.holes; await feedCatchUp(ctx, srv, f, since, signal); } // once per live period
+            await refreshMeta(ctx, srv, { signal }); // free while covered; once per live period otherwise
+          }
+          const found = [];
+          if (since) for (const x of feedAfter(f, since, room)) {
+            const r = x.row, id = String(r.id);
+            if (seen.has(id)) continue;
+            seen.add(id);
+            if (x.key > since) since = x.key;
+            if (r.room !== srv.metaRoom) found.push(r);
+          }
+          if (found.length) await metaReplaySoon(ctx, srv); // a clear that came with them counts
+          const got = [];
+          for (const r of found) {
+            const c = srv.channels.get(srv.rooms.get(r.room));
+            if (!c || channelAi(srv, c) === "none") continue; // never a user-only channel (AI modes)
+            if (srv.g.secured && botWhy(srv.g, srv.me, "wait", c.id)) continue; // paused, or not active in that channel (bot settings)
+            const ev = await decodeRow(srv, c, r);
+            if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
+            const m = toMsg(srv, c, ev);
+            if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
+            if (m.lat > nowSrv()) { laterSaw(srv, c, m, ev.at); continue; } // send later: handed out when it's due (laterDue)
+            if (issueOn(srv, c)) m.issue = { status: m.iss0 ? "open" : null, archived: false }; // issue mode: just posted, nothing changed it yet
+            let byId = null;
+            if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
+            got.push({ m, c, byId });
+          }
+          for (const x of await laterDue(ctx, srv, ch, signal)) if (x.m.s !== srv.me && !expired(x.m.exp)) got.push(x); // send later: due now
+          // view-once: what it returns counts as seen (a seen row per channel)
+          for (const c of new Set(got.map((x) => x.c))) await markSeen(ctx, srv, c, got.filter((x) => x.c === c).map((x) => x.m), signal);
+          const out = got.map(({ m, c, byId }) => fmtMsg(srv, m, { byId, channel: c }));
+          if (since) { if (ch) srv.cursors.set(ch.room, since); else srv.cursorAll = since; }
+          const bc = srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}; // (bot settings: the bot follows changes without a restart)
+          const decided = mine0.map((id) => srv.g.props.get(id)).filter((p) => p && p.done).map((p) => propOut(ctx, srv, p)); // (bot approvals)
+          const cursor = tsOut(since || tsNorm(new Date(nowSrv()).toISOString()));
+          if (out.length || decided.length) return { server: label(srv), messages: out, cursor, ...bc, ...(decided.length ? { proposals_decided: decided } : {}) };
+          const left = deadline - Date.now();
+          // never live during this call and not coming back before its end: say so (no polling instead)
+          if (!f.live && !wasLive && (left <= 0 || (f.sock.lastError && f.sock.nextTryAt > deadline))) throw feedDownError(f);
+          if (left <= 0) return { server: label(srv), messages: [], timed_out: true, cursor, ...bc };
+          progress?.(n + 1, `waiting for messages (${Math.round(left / 1000)} s left)`);
+          if ((f.seq || 0) !== seq0) continue; // an event came while this round was busy
+          const rows0 = f.rows.size;
+          const why = await feedNext(f, Math.min(left, laterNext(srv, ch)), signal); // an event, a send-later message due, the end, or cancelled
+          // rows came: a moment for the rest of the burst (a message and the clear or edit right after it, a long answer in
+          // parts) so they are handed out together. A timer, no request.
+          if (why === "event" && f.rows.size > rows0) await feedSettle(f, Math.min(SETTLE_MS, Math.max(0, deadline - Date.now())), signal);
         }
-        if (rows.length) srv.activeAt = Date.now(); // (pollGap)
-        // new rows: the settings log too (a channel watch doesn't see it), so a clear that came with them counts
-        if (metaChanged || found.length) await refreshMeta(ctx, srv, { force: true, signal });
-        else if (mine0.length) await refreshMeta(ctx, srv, { signal }); // a channel watch: decisions on my proposals (at most every META_FRESH_MS)
-        const got = [];
-        for (const r of found) {
-          const c = srv.channels.get(srv.rooms.get(r.room));
-          if (!c || channelAi(srv, c) === "none") continue; // never a user-only channel (AI modes)
-          if (srv.g.secured && botWhy(srv.g, srv.me, "wait", c.id)) continue; // paused, or not active in that channel (bot settings)
-          const ev = await decodeRow(srv, c, r);
-          if (!ev || ev.kind !== "msg" || !(ev.gate = await gateRow(srv, ev.row, ev.p, c.id))) continue;
-          const m = toMsg(srv, c, ev);
-          if (!m || m.s === srv.me || expired(m.exp) || Number(m.id) <= (c.clearTo || 0)) continue; // (cleared channel)
-          if (m.lat > nowSrv()) { laterSaw(srv, c, m, ev.at); continue; } // send later: handed out when it's due (laterDue)
-          if (issueOn(srv, c)) m.issue = { status: m.iss0 ? "open" : null, archived: false }; // issue mode: just posted, nothing changed it yet
-          let byId = null;
-          if (m.re) { try { const orig = await fetchMessage(ctx, srv, c, m.re, signal); byId = new Map([[orig.id, orig]]); } catch {} }
-          got.push({ m, c, byId });
-        }
-        for (const x of await laterDue(ctx, srv, ch, signal)) if (x.m.s !== srv.me && !expired(x.m.exp)) got.push(x); // send later: due now
-        // view-once: what it returns counts as seen (a seen row per channel)
-        for (const c of new Set(got.map((x) => x.c))) await markSeen(ctx, srv, c, got.filter((x) => x.c === c).map((x) => x.m), signal);
-        const out = got.map(({ m, c, byId }) => fmtMsg(srv, m, { byId, channel: c }));
-        if (ch) srv.cursors.set(ch.room, since); else { srv.cursorAll = since; }
-        const bc = srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}; // (bot settings: the bot follows changes without a restart)
-        const decided = mine0.map((id) => srv.g.props.get(id)).filter((p) => p && p.done).map((p) => propOut(ctx, srv, p)); // (bot approvals)
-        if (out.length || decided.length) return { server: label(srv), messages: out, cursor: since, ...bc, ...(decided.length ? { proposals_decided: decided } : {}) };
-        const left = deadline - Date.now();
-        if (left < Math.min(POLL_MS, 1000)) return { server: label(srv), messages: [], timed_out: true, cursor: since, ...bc };
-        progress?.(n + 1, `waiting for messages (${Math.round(left / 1000)} s left)`);
-        await sleep(Math.min(pollGap(Date.now() - srv.activeAt), left), signal); // the last poll lands at the deadline
-      }
+      } finally { f.waiting--; f.usedAt = Date.now(); }
     },
   },
   {
@@ -4480,7 +4726,7 @@ export const nowDb = () => nowSrv();
 // sends: {n, idle, st, cs?} signed like an event with room "presence" (s, v, nc, ts, pk, sig; app.js presenceSigOk
 // checks it, so only this identity can claim to be online as itself) and sealed like sealLive (the current key
 // version of a protected server, "e<version>:" before the iv; AAD "presence:" + server id). Same fields as a person's,
-// nothing more. tools/bot-presence.mjs sends it over its own WebSocket; this file opens no socket.
+// nothing more. tools/bot-presence.mjs sends it on the process's shared Realtime socket (./realtime.mjs).
 const PRES_STATES = new Set(["online", "idle", "dnd"]);
 export async function sealPresence({ serverId, key, epoch = 0, who, name, st = "online", cs = null }) {
   const state = PRES_STATES.has(st) ? st : "online";
@@ -4496,7 +4742,8 @@ export async function sealPresence({ serverId, key, epoch = 0, who, name, st = "
 export async function presenceFor(spec, { st = "online", cs = null, signal } = {}) {
   const ctx = context();
   let srv;
-  try { srv = await findServer(ctx, spec, signal); } catch (e) { if (e instanceof UserError) { const x = new Error(e.message); x.user = true; throw x; } throw e; }
+  try { srv = await findServer(ctx, spec, signal, { cached: true }); } catch (e) { if (e instanceof UserError) { const x = new Error(e.message); x.user = true; throw x; } throw e; }
+  try { feedOf(ctx, srv, { keep: true }); } catch {} // the settings log (key versions) follows Realtime events from now on
   const r = srv.g.roster.get(srv.me);
   if (srv.g.bans.has(srv.me)) return { skip: "banned in " + label(srv) };
   if (r && r.left) return { skip: "not a member of " + label(srv) + " anymore" };
@@ -4504,6 +4751,18 @@ export async function presenceFor(spec, { st = "online", cs = null, signal } = {
   if (!key) return { skip: "no current key for " + label(srv) };
   const p = await sealPresence({ serverId: srv.id, key, epoch: e, who: srv.who, name: ctx.name, st, cs });
   return { url: ctx.sb.url, apikey: ctx.sb.key, topic: "hive:" + srv.id.slice(0, 24), server: label(srv), epoch: e, ...p };
+}
+
+// ---------- for the bots (tools/jira-bot.mjs, tools/claude-bot.mjs, tools/demo-users.mjs) ----------
+// Keeps a configured server's settings log current from Realtime events for as long as the process runs, so its tool
+// calls (hive_list_channels on every Atlassian poll, say) never read the database while nothing changed there.
+// -> {server, live}
+export async function watchServer(spec, { signal } = {}) {
+  const ctx = await resetCheck(context(), signal);
+  let srv;
+  try { srv = await findServer(ctx, spec, signal, { cached: true }); } catch (e) { if (e instanceof UserError) { const x = new Error(e.message); x.user = true; throw x; } throw e; }
+  const f = feedOf(ctx, srv, { keep: true });
+  return { server: label(srv), live: f.live };
 }
 
 // ---------- for tools/claude-bot.mjs ----------

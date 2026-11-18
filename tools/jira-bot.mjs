@@ -26,6 +26,10 @@
 //
 // Hive side: mcp/hive-mcp.mjs in-process (callHiveTool), like tools/claude-bot.mjs. "mcpConfig" points to the bot's own
 // identity file (a separate member called e.g. "Jira"); the MCP layer refuses what the server's bot settings forbid.
+// The Hive side never polls the database: the servers' settings logs follow Supabase Realtime events (watchServer), so
+// the channel listing on every Atlassian poll is answered from memory, and /jira lookups (lookup: true) wait on
+// hive_wait_for_messages, which a Realtime INSERT event resolves. Only the Atlassian side polls, every "interval"
+// seconds (default 60), against Atlassian, not Supabase.
 //
 // State: <config>.state.json next to the config: per route the last poll time and the ids of the events it posted, so
 // a restart neither re-posts nor skips. After a long stop it catches up at most catchUpHours and says so in one line.
@@ -783,6 +787,11 @@ async function main() {
     const r = await bot.poll();
     log(r.ok ? `one poll done: ${r.posted} message(s)${opt.dryRun ? " (dry run: none posted)" : " posted"}` : `poll failed: ${r.error ? r.error.message : "?"}`);
     process.exit(r.ok ? 0 : 1);
+  }
+  // Hive side: the settings logs follow Realtime events from here on (no database read on each Atlassian poll)
+  if (!opt.dryRun) {
+    const { watchServer } = await import("../mcp/hive-mcp.mjs");
+    for (const s of servers) { try { await watchServer(s); } catch (e) { log(`server "${s}": no live updates (${e.message})`); } }
   }
   let presence = null;
   const active = servers.filter((s) => bot.presenceInfo(s).active !== null); // every server it reached (Idle there when paused or inactive)

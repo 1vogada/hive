@@ -7,7 +7,8 @@
 //   node tools/claude-channel.mjs read [channel] [n]            last n messages (default 30), oldest first
 //   node tools/claude-channel.mjs send <channel> <text...>      post as "Claude", signed
 //   node tools/claude-channel.mjs react <channel> <id> <emoji>  react to a message, signed
-//   node tools/claude-channel.mjs watch [channel]               print new messages as they arrive (polls)
+//   node tools/claude-channel.mjs watch [channel]               print new messages as they arrive (Realtime events,
+//                                                               no polling: one read when it (re)connects)
 //
 // [channel] matches the channel name, or "server/channel" when names clash (server = the label
 // "list" prints, e.g. "server 1a2b3c").
@@ -39,7 +40,8 @@ import { fileURLToPath } from "node:url";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { signEvent, verifyRow, loadIdentity, noteClock, noteDateHeader, fetchResetInfo, applyReset, resetText, plainUnzip,
-  configuredServer, channelPost, channelMessages, channelInfo, isProtected, nowDb, oneEmoji, pollGap } from "../mcp/hive-mcp.mjs";
+  configuredServer, channelPost, channelMessages, channelInfo, isProtected, nowDb, oneEmoji, tsNorm } from "../mcp/hive-mcp.mjs";
+import { sharedSocket } from "../mcp/realtime.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const conf = readFileSync(join(here, "..", "config.js"), "utf8");
@@ -256,16 +258,32 @@ try {
     const uid = await myUid(), known = await configured(c.server), info = knownInfo(known, c);
     if (!(info && info.encAt) && c.enc) throw new Error(encText(c, c.enc));
     const sealedToo = !!(info && info.encAt); // encrypted, read through the MCP config: every row
-    let since = new Date().toISOString(), activeAt = Date.now();
+    let since = tsNorm(new Date(nowDb()).toISOString());
     console.log(`watching ${c.srv}/${c.ch}${sealedToo ? " (encrypted, through the MCP config)" : ""}, ctrl+c to stop`);
+    // Realtime INSERT events for this room (filter room=eq.<room>): each event's row is shown as it comes, no request.
+    // When the subscription goes live (first time and after every reconnect) or an event comes without its row, the
+    // room is read once since the last row shown. Nothing is asked while nothing happens.
+    const queue = [];
+    let wake = null, reread = true, lastErr = "";
+    const kick = () => { if (wake) { const w = wake; wake = null; w(); } };
+    const ch = sharedSocket({ url: URL_, apikey: KEY, log: (s) => { if (s !== lastErr) { lastErr = s; console.error(s); } }, label: "realtime" })
+      .channel("hive-watch:" + c.room, { pg: ["room=eq." + c.room], label: c.srv + "/" + c.ch });
+    ch.onRow((rec, errs) => { if (!errs && rec && rec.room === c.room && rec.iv && rec.ct && tsNorm(rec.created_at)) queue.push({ ...rec, id: Number(rec.id), created_at: tsNorm(rec.created_at).replace(/Z$/, "+00:00") }); else reread = true; kick(); });
+    ch.onState((st) => { if (st === "live") reread = true; kick(); });
     for (;;) {
-      const fresh = await rows(`room=eq.${c.room}${sealedToo ? "" : "&iv=eq.plaintext"}&created_at=gt.${since}&${COLS}&order=created_at.asc&limit=200`);
-      if (fresh.length) activeAt = Date.now();
-      for (const r of fresh) if (r.created_at > since) since = r.created_at;
+      if (!ch.live && !queue.length) { await new Promise((ok) => { wake = ok; }); continue; }
+      let fresh = queue.splice(0);
+      if (reread && ch.live) {
+        reread = false;
+        fresh = [...fresh, ...await rows(`room=eq.${c.room}${sealedToo ? "" : "&iv=eq.plaintext"}&created_at=gt.${encodeURIComponent(since)}&${COLS}&order=created_at.asc&limit=200`)];
+      }
+      const ids = new Set();
+      fresh = fresh.filter((r) => (sealedToo || r.iv === "plaintext") && tsNorm(r.created_at) > since && !ids.has(r.id) && ids.add(r.id)).sort((a, b) => (tsNorm(a.created_at) < tsNorm(b.created_at) ? -1 : 1));
+      for (const r of fresh) if (tsNorm(r.created_at) > since) since = tsNorm(r.created_at);
       const mk = !sealedToo && fresh.map(parse).filter(Boolean).map(encMark).find(Boolean);
-      if (mk && !known) { c.enc = mk; console.log("🔒 " + encText(c, mk)); break; } // encrypted while watching
+      if (mk && !known) { c.enc = mk; console.log("🔒 " + encText(c, mk)); ch.leave(); break; } // encrypted while watching
       if (fresh.length) for (const m of await visible(c, fresh, known)) show(m, new Map(), uid);
-      await new Promise((ok) => setTimeout(ok, pollGap(Date.now() - activeAt, 3000, 30000))); // quick while it's busy, up to 30 s apart when quiet
+      if (!queue.length && !reread) await new Promise((ok) => { wake = ok; }); // the next event (a row, or the socket going live / down)
     }
   } else {
     console.log("usage: list | read [channel] [n] | send <channel> <text...> | react <channel> <id> <emoji> | watch [channel]");
