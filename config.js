@@ -2,8 +2,8 @@
 // The anon (publishable) key is meant to be public; row level security in setup.sql protects the table.
 // Leave them empty to run in demo mode (chat only works between tabs of the same browser).
 window.CHAT_CONFIG = {
-  supabaseUrl: "https://zwigicjqxkfpwoylkiqp.supabase.co",
-  supabaseAnonKey: "sb_publishable_2js5pfDHFCSWIWWIejfnIQ_Hzvp4eCK",
+  supabaseUrl: "https://kkdoytehcvnjefuibvdj.supabase.co",
+  supabaseAnonKey: "sb_publishable_zKwERBdWl9svJE8craZRmQ_NaR1JXI_",
 
   // Optional: GIF search. Both keys are free and are meant to sit in a web page.
   // KLIPY: make a developer account on klipy.com > create an app > copy its API (app) key.

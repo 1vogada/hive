@@ -18,8 +18,11 @@ session needs that the README doesn't have. Code sections in `app.js` are named 
   - work PC scratch working copy `C:\Users\IvoPetkovImkershop\AppData\Roaming\Claude\scratch-workspaces\…\scratch-2026-11-04-d600cd\chat`.
     Its `docs/sessions/2026-11-04-hive-build/` holds the export of the 4 Nov build session (main transcript +
     subagents, secret key redacted). It is git-ignored, so it exists only on that PC.
-- **Supabase project:** `zwigicjqxkfpwoylkiqp`. `config.js` has the URL and the publishable key (public by design).
-  The secret key is never used.
+- **Supabase project:** `kkdoytehcvnjefuibvdj` (since 18 Nov; free plan). `config.js` has the URL and the publishable
+  key (public by design). The secret key is never used. Set up with all 13 setup files in README order (combined
+  into one paste on 18 Nov), "Grant API access to new tables automatically" off, "RLS on new tables" on. Reset count
+  set to 2 so every device and the MCP drop the old project's servers. The old project `zwigicjqxkfpwoylkiqp` is
+  restricted (egress quota, 18 Nov) and abandoned; its data was not moved.
 
 ## 2. Database
 
