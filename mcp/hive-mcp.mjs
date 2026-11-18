@@ -23,6 +23,7 @@ import { homedir } from "node:os";
 import { dirname, join, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
+import { createHash } from "node:crypto";
 
 const VERSION = "1.0.0";
 const PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -44,6 +45,13 @@ const BUCKET = "hive";
 const MAX_IMAGE = 5 * 1024 * 1024;
 const MAX_TEXT = 256 * 1024;
 const POLL_MS = Math.max(200, Number(process.env.HIVE_MCP_POLL_MS) || 3000);
+// hive_wait_for_messages polls every POLL_MS while something happened in the server lately, then less often the
+// longer it stays quiet, up to POLL_MAX_MS (pollGap). Every poll is a request the Supabase project counts (and logs),
+// and bots wait around the clock.
+const POLL_MAX_MS = Math.max(POLL_MS, Number(process.env.HIVE_MCP_POLL_MAX_MS) || POLL_MS * 10);
+// the settings log is read again (refreshMeta without force) when it is older than this; tools that must see the
+// latest settings force it. Tied to the poll rate: 15 s with the default 3 s.
+const META_FRESH_MS = Math.max(2000, Math.min(15000, POLL_MS * 5));
 const FETCH_TIMEOUT = 20000;
 
 const log = (...a) => console.error("[hive-mcp]", ...a);
@@ -518,6 +526,42 @@ function context() {
   return { path, conf, sb: supabaseSettings(conf), name: clean(conf.name, 30) || "Claude", ...serverEntries(conf), resetNotice: notice };
 }
 
+// ---------- the database's brakes ----------
+// Some answers are about the whole project, not one request: HTTP 402 (the Supabase project is restricted, e.g.
+// "exceed_egress_quota"), 429 (too many requests), 503 (paused or overloaded) and a refused API key (401/403 that
+// says so). Asking again right away only adds to the count, so every request of this process stops for a while
+// (BRAKE_MS, or a 429's Retry-After) and fails at once with a clear message instead; err.retryAt says until when
+// (the bots wait that long). The log says it once per brake, not once per request.
+const BRAKE_MS = { 402: 15 * 60e3, 429: 60e3, 503: 30e3, key: 15 * 60e3 };
+let brake = null; // {until, status, text}
+export function brakeState() { return brake && Date.now() < brake.until ? { ...brake } : null; }
+export function brakeReset() { brake = null; } // (tests)
+function brakeError() {
+  const e = new UserError(brake.text + ` Not asking it again until ${new Date(brake.until).toISOString().slice(11, 19)} UTC.`);
+  e.retryAt = brake.until; e.status = brake.status;
+  return e;
+}
+// before a request: throws while a brake is on
+function brakeCheck() { if (brake && Date.now() < brake.until) throw brakeError(); }
+// after a response: a brake answer starts one and throws its error; anything else goes on
+async function brakeAfter(r) {
+  const st = r.status;
+  if (st !== 401 && st !== 402 && st !== 403 && st !== 429 && st !== 503) return;
+  const body = await r.clone().text().catch(() => "");
+  if ((st === 401 || st === 403) && !/api.?key|\bjwt\b/i.test(body)) return; // a refused row (row-level security): that request only
+  let ms = st === 402 ? BRAKE_MS[402] : st === 429 ? BRAKE_MS[429] : st === 503 ? BRAKE_MS[503] : BRAKE_MS.key;
+  const ra = Number(r.headers.get("retry-after"));
+  if (st === 429 && ra > 0) ms = Math.min(15 * 60e3, ra * 1000);
+  const what = st === 402 ? "The Hive database is over its plan's limits (HTTP 402" + (/egress/i.test(body) ? ", egress quota" : "") + ")."
+    : st === 429 ? "The Hive database says too many requests (HTTP 429)."
+    : st === 503 ? "The Hive database is unavailable (HTTP 503)."
+    : `The Hive database refused the API key (HTTP ${st}).`;
+  const was = brake && Date.now() < brake.until;
+  brake = { until: Date.now() + ms, status: st, text: what };
+  if (!was) log(`${what} Pausing every request for ${Math.round(ms / 1000)} s.`);
+  throw brakeError();
+}
+
 // ---------- Supabase REST ----------
 function withTimeout(signal) {
   const t = AbortSignal.timeout(FETCH_TIMEOUT);
@@ -528,12 +572,14 @@ async function rest(ctx, query, { body, signal } = {}) {
   if (body) headers.Prefer = "return=representation";
   let r;
   const t0 = Date.now();
+  brakeCheck();
   try {
     r = await fetch(`${ctx.sb.url}/rest/v1/messages${body ? "" : "?" + query}`, { method: body ? "POST" : "GET", headers, body: body ? JSON.stringify(body) : undefined, signal: withTimeout(signal) });
   } catch (e) {
     if (signal?.aborted) throw e;
     fail(`Couldn't reach the Hive database (${e.name === "TimeoutError" ? "timeout" : e.cause?.code || e.message}).`);
   }
+  await brakeAfter(r);
   if (!r.ok) fail(`The Hive database said HTTP ${r.status}: ${(await r.text().catch(() => "")).slice(0, 300)}`);
   noteDateHeader(r, t0);
   const data = await r.json();
@@ -555,7 +601,9 @@ const ts = (t) => encodeURIComponent(t);
 // No hive_reset_info (not set up: HTTP 404), offline or slow: nothing happens.
 export async function fetchResetInfo(sb, signal) {
   try {
+    brakeCheck();
     const r = await fetch(`${sb.url}/rest/v1/rpc/hive_reset_info`, { method: "POST", headers: { apikey: sb.key, "Content-Type": "application/json" }, body: "{}", signal: withTimeout(signal) });
+    await brakeAfter(r);
     if (!r.ok) return null;
     const d = await r.json();
     const epoch = Number(d && d.epoch);
@@ -626,6 +674,8 @@ function serverState(ctx, secret) {
         metaRows: new Map(), metaOpen: new Map(), metaLastId: 0, metaAt: 0, metaHeld: 0,
         g: govDefaults(), authHist: [], voLog: [], unwraps: new Map(),
         cursors: new Map(), cursorAll: null, rosterTry: null, knockAt: 0, knockE: -1,
+        activeAt: Date.now(), // the last time something happened here (a new row seen by a wait, a row I posted): pollGap
+
         // protected servers: server key versions (b64), private channels' keys {chId: {kid: b64}}, AES keys
         // by version (0: the secret's), prev chains of authorized rotations, the knock/lobby signing context
         ks: { k: {}, c: {} }, ek: new Map([[0, d.key]]), prevs: new Map(), ckc: new Map(), wtc: new Map(), keyGot: false,
@@ -1811,11 +1861,50 @@ async function replayMeta(srv) {
   for (const c of srv.channels.values()) { const x = chanOf(srv.g, c.id) || {}; c.ttl = x.ttl || 0; c.issues = x.issues === true; c.clearTo = srv.g.clears.get(c.id) || 0; }
 }
 
+// ---------- the settings log on disk ----------
+// Every new MCP process (each Claude Code session starts one, bots start their own) read every configured
+// server's whole settings log before its first answer. Its rows are kept in a file instead, next to the config
+// (".hive-mcp-cache", one file per database and settings room), and only rows above the highest cached id are
+// asked for. The rows are the database's rows as they are (sealed: anyone with the public key can download them),
+// no keys; it is tied to the Hive reset count (metaEpoch).
+// HIVE_MCP_META_CACHE=0 turns it off.
+const META_CACHE = process.env.HIVE_MCP_META_CACHE !== "0";
+function metaCachePath(ctx, srv) {
+  const h = createHash("sha256").update(ctx.sb.url + "|" + srv.metaRoom).digest("hex").slice(0, 32);
+  return join(dirname(ctx.path), ".hive-mcp-cache", h + ".json");
+}
+// the Hive reset count the config has dealt with: a cache from before a reset is never used (a link used again
+// after a reset would otherwise bring the deleted server's settings back)
+const metaEpoch = (ctx) => (ctx.conf && Number.isInteger(ctx.conf.resetEpoch) ? ctx.conf.resetEpoch : 0);
+function metaCacheLoad(ctx, srv) {
+  if (!META_CACHE || !ctx.path) return;
+  let c = null;
+  try { c = readJsonFile(metaCachePath(ctx, srv)); } catch { return; } // a broken file: read the log from the database
+  if (!c || c.v !== 1 || c.url !== ctx.sb.url || c.room !== srv.metaRoom || c.epoch !== metaEpoch(ctx) || !Array.isArray(c.rows)) return;
+  for (const r of c.rows) {
+    if (!r || r.room !== srv.metaRoom || !/^\d+$/.test(String(r.id)) || typeof r.iv !== "string" || typeof r.ct !== "string") continue;
+    if (Number(r.id) > srv.metaLastId) srv.metaLastId = Number(r.id);
+    srv.metaRows.set(String(r.id), r);
+  }
+}
+function metaCacheSave(ctx, srv) {
+  if (!META_CACHE || !ctx.path) return;
+  try {
+    const path = metaCachePath(ctx, srv);
+    mkdirSync(dirname(path), { recursive: true });
+    const tmp = path + ".tmp-" + process.pid;
+    const rows = [...srv.metaRows.values()].sort((a, b) => Number(a.id) - Number(b.id));
+    writeFileSync(tmp, JSON.stringify({ v: 1, url: ctx.sb.url, room: srv.metaRoom, epoch: metaEpoch(ctx), rows }), { mode: 0o600 });
+    renameSync(tmp, path);
+  } catch (e) { log("couldn't save the settings log cache:", e.message); }
+}
+
 // meta log (server name, channels, governance), loaded incrementally by row id (like app.js): the whole
 // log, oldest id first, so junk rows can't push the real events out of a window, and a forward-dated
 // created_at can't hide the rows after it. At most 50 pages per call.
 async function refreshMeta(ctx, srv, { force = false, signal } = {}) {
-  if (!force && Date.now() - srv.metaAt < 2000) return srv;
+  if (!force && Date.now() - srv.metaAt < META_FRESH_MS) return srv;
+  if (!srv.metaAt && !srv.metaLastId) metaCacheLoad(ctx, srv); // first read in this process: from the file, then what's newer
   let fresh = 0;
   for (let page = 0; page < 50; page++) {
     const q = `room=eq.${srv.metaRoom}&${ROW}&id=gt.${srv.metaLastId}&order=id.asc&limit=1000`;
@@ -1827,6 +1916,7 @@ async function refreshMeta(ctx, srv, { force = false, signal } = {}) {
     if (rows.length < 1000) break;
   }
   if (fresh || !srv.metaAt) await replayMeta(srv);
+  if (fresh) metaCacheSave(ctx, srv);
   srv.metaAt = Date.now();
   return srv;
 }
@@ -1841,17 +1931,26 @@ const label = (srv) => srv.name || "(unnamed server " + shortId(srv) + ")";
 
 async function findServer(ctx, spec, signal) {
   if (!ctx.secrets.length) fail((ctx.resetNotice ? resetText(ctx.resetNotice, ctx.path) + " " : "") + `No Hive servers are configured. Add one with hive_add_server (an invite link like https://…/hive/#<secret>), or list invite links under "servers" in ${ctx.path}.`);
-  const list = await allServers(ctx, signal);
+  // the names as last read (each server's settings log read once in this process), then only the server it names
+  // is read again (refreshMeta's own pace): not every configured server's log on every tool call. A name that
+  // matches nothing (renamed meanwhile?) reads them all once more before saying so.
+  const list = await Promise.all(ctx.secrets.map((s) => serverState(ctx, s)));
+  await Promise.all(list.filter((srv) => !srv.metaAt).map((srv) => refreshMeta(ctx, srv, { signal })));
   const names = () => list.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ");
   if (spec == null || String(spec).trim() === "") {
-    if (list.length === 1) return list[0];
+    if (list.length === 1) return refreshMeta(ctx, list[0], { signal });
     fail("Say which server. Configured: " + names());
   }
   const want = String(spec).trim().toLowerCase();
-  let hits = list.filter((s) => (s.name || "").toLowerCase() === want);
-  if (!hits.length && /^[0-9a-f]{6,64}$/.test(want)) hits = list.filter((s) => s.id.startsWith(want));
-  if (!hits.length) hits = list.filter((s) => (s.name || "").toLowerCase().startsWith(want));
-  if (hits.length === 1) return hits[0];
+  const match = () => {
+    let hits = list.filter((s) => (s.name || "").toLowerCase() === want);
+    if (!hits.length && /^[0-9a-f]{6,64}$/.test(want)) hits = list.filter((s) => s.id.startsWith(want));
+    if (!hits.length) hits = list.filter((s) => (s.name || "").toLowerCase().startsWith(want));
+    return hits;
+  };
+  let hits = match();
+  if (!hits.length) { await Promise.all(list.map((srv) => refreshMeta(ctx, srv, { signal }))); hits = match(); }
+  if (hits.length === 1) return refreshMeta(ctx, hits[0], { signal });
   if (hits.length > 1) fail(`"${spec}" matches more than one server: ${hits.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ")}. Use the id.`);
   fail(`No server "${spec}". Configured: ${names()}`);
 }
@@ -2417,12 +2516,14 @@ class RpcError extends UserError { constructor(msg, code, hint) { super(msg); th
 async function rpc(ctx, fn, args, signal) {
   let r;
   const t0 = Date.now();
+  brakeCheck();
   try {
     r = await fetch(`${ctx.sb.url}/rest/v1/rpc/${fn}`, { method: "POST", headers: { apikey: ctx.sb.key, "Content-Type": "application/json" }, body: JSON.stringify(args), signal: withTimeout(signal) });
   } catch (e) {
     if (signal?.aborted) throw e;
     fail(`Couldn't reach the Hive database (${e.name === "TimeoutError" ? "timeout" : e.cause?.code || e.message}).`);
   }
+  await brakeAfter(r);
   const text = await r.text().catch(() => "");
   let data = null;
   try { data = JSON.parse(text); } catch {}
@@ -2441,6 +2542,7 @@ let hivePost2 = null; // does the database have hive_post2 (setup-disappearing.s
 // once it is protected (postRow in app.js). token: a knock or lobby token instead. exp: a disappearing row's
 // expiry (expires_at; hive_post2 for protected servers). Returns the row (+ dbExpiry: whether it got one).
 async function sendRow(ctx, srv, room, iv, ct, exp, signal, token = null) {
+  srv.activeAt = Date.now(); // posting: an answer may come soon, so a wait right after it polls at the quick rate
   if (!gated(srv) && !token) {
     const row = { server: srv.id, room, iv, ct };
     // without setup-disappearing.sql (or when the database refuses the time) it goes without: apps still hide it on time
@@ -2699,6 +2801,12 @@ async function timeArg(ctx, srv, ch, v, what, signal) {
   const d = new Date(s);
   if (isNaN(d)) fail(`${what} must be a message id or an ISO time like 2026-11-04T10:00:00Z.`);
   return d.toISOString();
+}
+// how long a wait sleeps before its next poll: POLL_MS while the server was active in the last ~30 s, then a tenth
+// of the quiet time (a minute quiet: 6 s; two minutes: 12 s), at most POLL_MAX_MS (30 s by default). Anything new
+// (or a message posted from here) makes it quick again.
+export function pollGap(quietMs, min = POLL_MS, max = POLL_MAX_MS) {
+  return Math.round(Math.min(max, Math.max(min, (Number(quietMs) || 0) / 10)));
 }
 const sleep = (ms, signal) => new Promise((ok, no) => {
   const t = setTimeout(ok, ms);
@@ -3569,9 +3677,10 @@ const TOOLS = [
           if (r.room === srv.metaRoom) { metaChanged = true; continue; }
           found.push(r);
         }
+        if (rows.length) srv.activeAt = Date.now(); // (pollGap)
         // new rows: the settings log too (a channel watch doesn't see it), so a clear that came with them counts
         if (metaChanged || found.length) await refreshMeta(ctx, srv, { force: true, signal });
-        else if (mine0.length) await refreshMeta(ctx, srv, { signal }); // a channel watch: decisions on my proposals (at most every 2 s)
+        else if (mine0.length) await refreshMeta(ctx, srv, { signal }); // a channel watch: decisions on my proposals (at most every META_FRESH_MS)
         const got = [];
         for (const r of found) {
           const c = srv.channels.get(srv.rooms.get(r.room));
@@ -3595,9 +3704,10 @@ const TOOLS = [
         const bc = srv.g.secured ? { bot_config: botConfigOut(srv, ctx.name) } : {}; // (bot settings: the bot follows changes without a restart)
         const decided = mine0.map((id) => srv.g.props.get(id)).filter((p) => p && p.done).map((p) => propOut(ctx, srv, p)); // (bot approvals)
         if (out.length || decided.length) return { server: label(srv), messages: out, cursor: since, ...bc, ...(decided.length ? { proposals_decided: decided } : {}) };
-        if (Date.now() + POLL_MS > deadline) return { server: label(srv), messages: [], timed_out: true, cursor: since, ...bc };
-        progress?.(n + 1, `waiting for messages (${Math.round((deadline - Date.now()) / 1000)} s left)`);
-        await sleep(POLL_MS, signal);
+        const left = deadline - Date.now();
+        if (left < Math.min(POLL_MS, 1000)) return { server: label(srv), messages: [], timed_out: true, cursor: since, ...bc };
+        progress?.(n + 1, `waiting for messages (${Math.round(left / 1000)} s left)`);
+        await sleep(Math.min(pollGap(Date.now() - srv.activeAt), left), signal); // the last poll lands at the deadline
       }
     },
   },
@@ -3624,8 +3734,10 @@ const TOOLS = [
       const f = m.files[i];
       if (!f) fail(`Message ${m.id} has ${m.files.length} attachment(s); index ${i} doesn't exist.`);
       let r;
+      brakeCheck();
       try { r = await fetch(`${ctx.sb.url}/storage/v1/object/public/${BUCKET}/${f.p}`, { signal: withTimeout(signal) }); }
       catch (e) { if (signal?.aborted) throw e; fail("Couldn't download the file: " + e.message); }
+      await brakeAfter(r);
       if (!r.ok) fail(`Couldn't download the file (HTTP ${r.status}).`);
       if (Number(r.headers.get("content-length")) > MAX_FILE + 64) fail("The file is larger than Hive's 10 MB limit; not downloading it.");
       let bytes = new Uint8Array(await r.arrayBuffer());
@@ -4353,7 +4465,9 @@ export async function channelMessages({ srv }, room, rows) {
 // is this public server id a protected server? (hive_server_info; false without setup-servers.sql)
 export async function isProtected(sb, publicId) {
   try {
+    brakeCheck();
     const r = await fetch(`${sb.url}/rest/v1/rpc/hive_server_info`, { method: "POST", headers: { apikey: sb.key, "Content-Type": "application/json" }, body: JSON.stringify({ p_server: publicId }), signal: withTimeout() });
+    await brakeAfter(r);
     return r.ok && !!(await r.json()).registered;
   } catch { return false; }
 }
@@ -4402,7 +4516,7 @@ export async function callHiveTool(name, args = {}, { signal } = {}) {
     const ctx = await resetCheck(context(), signal);
     return await tool.run(ctx, args && typeof args === "object" ? args : {}, { signal });
   } catch (e) {
-    if (e instanceof UserError) { const x = new Error(e.message); x.user = true; throw x; }
+    if (e instanceof UserError) { const x = new Error(e.message); x.user = true; if (e.retryAt) x.retryAt = e.retryAt; throw x; } // retryAt: a brake (the bots wait until then)
     throw e;
   }
 }

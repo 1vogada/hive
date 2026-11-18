@@ -62,10 +62,11 @@ export function presenceStatus(info, { now = Date.now(), backendDown = null, fai
 // ---------- one Realtime channel (Phoenix protocol) ----------
 // url/apikey: the Supabase project (presenceFor), topic: "hive:…", key: this connection's presence key (random per run,
 // like the apps' per-device one). setPayload({iv, ct}) tracks it (again after every reconnect), setPayload(null)
-// untracks. stop() leaves cleanly. Reconnects with backoff; a heartbeat without a reply before the next one counts
+// untracks. stop() leaves cleanly. Reconnects with backoff (up to 5 min apart when the project keeps refusing, e.g.
+// over its quota: every try is a new connection it counts); a heartbeat without a reply before the next one counts
 // as a dead socket (closed, then reconnected).
 export class RealtimeChannel {
-  constructor({ url, apikey, topic, key, WebSocketImpl = globalThis.WebSocket, log = () => {}, heartbeatMs = 25000, backoff = [1000, 2000, 5000, 10000, 30000, 60000], label = topic }) {
+  constructor({ url, apikey, topic, key, WebSocketImpl = globalThis.WebSocket, log = () => {}, heartbeatMs = 25000, backoff = [1000, 2000, 5000, 10000, 30000, 60000, 120000, 300000], label = topic }) {
     if (typeof WebSocketImpl !== "function") throw new Error("no WebSocket in this Node (needs Node 22 or newer)");
     Object.assign(this, { url, apikey, topic: "realtime:" + topic, key, WS: WebSocketImpl, log, heartbeatMs, backoff, label });
     this.ws = null; this.ref = 0; this.joinRef = null; this.joined = false; this.payload = null; this.tracked = null;
