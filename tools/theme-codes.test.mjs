@@ -16,6 +16,11 @@
 //  - the channel list's options (cards, see-through, glass card; fx3, three bits in the v2 layout): round trip, stored
 //    apart from fx / fx2, readable channel names; against 78c5cb7: codes without them byte-identical, codes with them
 //    refused there, its prefs read the same, a theme saved back there gets this device's fx3 back
+//  - the channel list's fine-tuning (fx.cl: tilt, glass, slide, knock, chips, cards, see-through amount; fx4, bit 128 of the
+//    v2 layout's third byte): only non-defaults, kept while a switch is off, only what shows goes in a code, round trip,
+//    the longest code fits, readable channel names, Glasswing uses every effect and passes every check; against 9d9bc8a:
+//    codes without it byte-identical, codes with it refused there, its prefs read the same, a theme saved back there
+//    (also with its effects turned off there) gets this device's fx4 back
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -463,6 +468,170 @@ if (OLD3) {
     }
   }
   ok(sided > 1000 && refused === sided, `78c5cb7 refuses codes with the options (${refused} of ${sided})`);
+}
+
+// 8. the channel list's fine-tuning (18 Nov, cardplus): fx.cl (theme.js CL: tilt, glass blur / opacity / tint / corners /
+// margin / rim, slide distance / speed, knock, chips, card corners / room / spacing / tint, see-through amount).
+// Only values that aren't the default; kept while their switch is off; stored as fx4; share code bit 128 of the v2
+// layout's third byte with only the values that show. Against main 9d9bc8a (the theme.js before it): codes without it
+// byte-identical, codes with it refused there, its prefs read the same, a theme saved back there gets this device's fx4.
+const OLD4_REF = "9d9bc8a";
+let OLD4 = null;
+try { OLD4 = load(execFileSync("git", ["show", OLD4_REF + ":theme.js"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
+catch { console.log(`(skipping the fine-tuning compatibility checks: git can't show ${OLD4_REF}:theme.js)`); }
+const CL = T.CL;
+ok(CL.length === 18 && CL.every(([k, lo, hi, d]) => typeof k === "string" && lo >= 0 && hi <= 255 && (d === null || (d >= lo && d <= hi))), "the fine-tuning table fits a byte per value");
+ok(T.normCl({ tilt: 100, slide: 8, clear: 100, noChip: 0 }) === null, "defaults are left out");
+ok(same(T.normCl({ tilt: 250, slide: -3, gBlur: 0, cTint: "x", junk: 4 }), { tilt: 200, gBlur: 0, slide: 0 }), "values clamped, junk dropped");
+ok(T.normFx({ cl: { tilt: 50 } }) === null, "fine-tuning alone is no effect");
+ok(same(T.normFx({ hover: true, cl: { tilt: 50, slide: 8 } }).cl, { tilt: 50 }), "kept while its switch is off (only non-defaults)");
+ok(!("cl" in T.normFx({ hover: true, cl: { tilt: 100 } })), "no cl when everything is the default");
+ok(same(T.clShown(T.normFx({ sideCard: true, sideClear: true, cl: { gFill: 30, clear: 40 } })), { clear: 40 }), "glass opacity hidden while see-through decides it");
+ok(same(T.clShown(T.normFx({ cards: true, cl: { noChip: 1, chipN: 200, chipS: 60, knock: 0 } })), { knock: 0, noChip: 1 }), "chip number and size hidden without chips");
+ok(T.clShown(T.normFx({ hover: true, cl: { tilt: 50 } })) === null, "nothing shows without its switch");
+function randCl() {
+  const o = {};
+  for (const [k, lo, hi, d] of CL) if (bool(0.35)) o[k] = k === "noChip" ? ri(0, 1) : bool(0.15) ? d : ri(lo, hi);
+  return o;
+}
+const clOnly = (fx) => (fx && fx.cl ? fx.cl : null);
+// what a share code carries: shown(), and only the fine-tuning that shows
+const shownCl = (fx) => { if (!fx) return fx; const o = { ...shown(fx) }; const c = T.clShown(fx); if (c) o.cl = c; else delete o.cl; return o; };
+const noCl = (fx) => { if (!fx) return fx; const o = { ...fx }; delete o.cl; return T.normFx(o); };
+// a page with no fine-tuning, or only defaults, is exactly what it was
+for (const k of ["cards", "sideClear", "sideCard"]) {
+  const t = T.presetTokens("dark"), a = NEW.el(), b = NEW.el();
+  T.setFx(a, T.normFx({ [k]: true, cards: true }), t, true);
+  T.setFx(b, T.normFx({ [k]: true, cards: true, cl: Object.fromEntries(CL.map(([n, , , d]) => [n, d])) }), t, true);
+  ok(same([...a._cls].sort(), [...b._cls].sort()) && same([...a._props].sort(), [...b._props].sort()), "defaults change nothing on the page " + k);
+}
+let withCl = 0;
+for (let i = 0; i < 5000; i++) {
+  const base = bool(0.15) ? {} : randFx(true);
+  const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: { ...withSide(base, 0.55), cl: randCl() }, ms: bool(0.3) ? randMs() : null };
+  const want = T.normFx(th.fx);
+  if (!want) continue;
+  ok(same(T.normFx(want), want), "normFx idempotent (cl)", th.fx);
+  const code = T.encode(th), d = T.decode(code);
+  ok(d && same(d.fx, shownCl(want)), "round trip (cl)", { fx: th.fx, code });
+  if (d) ok(T.encode({ ...d }) === code, "re-encode identical (cl)", code);
+  ok(code.length <= 11 + 495, "code too long (cl)", code.length);
+  const b = bytesOf(code), sc = T.clShown(want);
+  if (sc) withCl++;
+  // bit 128 of the third effects byte only with fine-tuning that shows; without it the code is the one without cl
+  const third = 2 + (4 + [1, 2, 4, 8].filter((bit) => b[1] & bit).length) * 3 + (b[1] & 16 ? 1 : 0) + 2;
+  if (b[1] & 32 && b[1] & 64) ok(!!(b[third] & 128) === !!sc, "bit 128 only when fine-tuning shows", { want, code });
+  else ok(!sc, "fine-tuning needs the longer layout", { want, code });
+  const plainCode = T.encode({ ...th, fx: noCl(want) });
+  if (!sc) ok(plainCode === code, "fine-tuning that doesn't show leaves the code as it was", { want, code });
+  else ok(code.length > plainCode.length && code.length - plainCode.length <= 26, "the fine-tuning only adds a few bytes", { code, plainCode });
+  // stored: fx, fx2, fx3 exactly as without it; fx4 all of it (also what doesn't show); back to the same; idempotent; JSON
+  const st = T.normThemes([{ id: "clth" + i, name: "c", c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms }])[0];
+  const st0 = T.normThemes([{ id: "clth" + i, name: "c", c: th.c, scroll: th.scroll, fx: noCl(want), ms: th.ms }])[0];
+  ok(same(st.fx, st0.fx) && same(st.fx2, st0.fx2) && same(st.fx3, st0.fx3), "fx, fx2, fx3 as without the fine-tuning", { st, st0 });
+  ok("fx4" in st && same(st.fx4, clOnly(want)), "fx4 is the fine-tuning", st);
+  ok(same(T.themeFx(st), want), "stored theme keeps its fine-tuning", { want, st });
+  ok(same(T.normThemes(JSON.parse(JSON.stringify([st])))[0], st), "normThemes idempotent (cl)", st);
+  // the page: properties only for what isn't the default; channel names 4.5:1 (or the text colour itself)
+  const t = T.derive(th.c, null, th.scroll), e = NEW.el(); T.setFx(e, want, t, true);
+  const e0 = NEW.el(); T.setFx(e0, noCl(want), t, true);
+  if (!sc) ok(same([...e._cls].sort(), [...e0._cls].sort()) && same([...e._props].sort(), [...e0._props].sort()), "fine-tuning that doesn't show changes nothing on the page", want);
+  const all = { ...T.CL_DEF, ...want.cl };
+  if (want.sideCard) ok(e._cls.has("fx-scard-nb") === ((all.gBlur == null ? want.glass || 12 : all.gBlur) === 0), "no blur class only with blur 0", want);
+  if (want.cards && all.slide !== 8) ok(e._props.get("--fx-slide") === all.slide + "px" && parseInt(e._props.get("--fx-card-m")) >= all.slide - 2, "room for a longer slide", want);
+  if (want.sideCard && all.tilt !== 100) ok(e._props.get("--fx-tilt-k") === String(all.tilt / 100), "tilt intensity on the page", want);
+  if (sideOnly(want)) {
+    const muted = e._props.get("--fx-side-muted"), row = T.checks(t, want).find(([l]) => l === "Channel names in the channel list");
+    ok(row && (row[1] >= 4.5 || muted === t.text), "channel names readable (cl)", { want, row, muted });
+    if (want.cards) {
+      // the cards' wash keeps text 4.5:1 on the open channel's card too, whatever the tint strength
+      const a = +/,\s*([\d.]+)\)$/.exec(e._props.get("--fx-card-a"))[1];
+      ok(a <= 0.2 * 2.2 + 1e-9, "the wash stays a wash", a);
+    }
+  }
+  T.setFx(e, null, t, true);
+  ok(![...e._cls].some((c) => c.startsWith("fx")) && e._props.size === 0, "fine-tuning removed with the effects");
+}
+ok(withCl > 1500, `enough themes with fine-tuning that shows (${withCl})`);
+// effects turned off: the fine-tuning is kept in fx4 (not in fx2), and comes back with them
+{
+  const kept = { hover: true, cards: true, sideCard: true, cl: { tilt: 40, slide: 14 } };
+  const off = T.normThemes([{ id: "cloff", name: "o", c: randColors(), fx: null, keep: { fx: kept } }])[0];
+  ok(off.fx === null && off.fx3 === null && same(off.fx4, { tilt: 40, slide: 14 }) && !JSON.stringify(off.fx2).includes("tilt"), "effects off: fine-tuning in fx4, not in fx2", off);
+  ok(same(T.themeKeep(off).fx, T.normFx(kept)), "and back with the kept effects", T.themeKeep(off));
+  ok(same(T.normThemes(JSON.parse(JSON.stringify([off])))[0], off), "idempotent with effects off");
+}
+// the longest code: three 10-colour gradients with positions, own glow and pattern colours, a full message style, all the
+// fine-tuning that can show at once, a 60-byte name: within the limit, and it decodes
+{
+  const g10 = () => ({ stops: Array.from({ length: 10 }, hex), pos: [0, 5, 10, 20, 30, 45, 60, 75, 90, 100], deg: 90, type: "linear", anim: "drift", speed: 4, vis: 40 });
+  const clMax = Object.fromEntries(CL.filter(([k]) => k !== "noChip" && k !== "gFill").map(([k, lo, hi, d]) => [k, d === hi ? lo : hi]));
+  const fx = { glow: { c: hex(), s: 50, names: true }, bg: g10(), ac: g10(), mt: g10(), use: { app: true }, sky: "bees", pat: { c: hex(), size: 150 }, ta: "shine", tai: 5,
+    cards: true, sideClear: true, sideCard: true, cardsL: true, cl: clMax };
+  const fill = () => ({ k: "grad", g: { stops: Array.from({ length: 10 }, hex), pos: [0, 5, 10, 20, 30, 45, 60, 75, 90, 100], deg: 90 } });
+  const ms = { bub: { on: true, mine: fill(), other: fill(), line: true, lineC: hex() }, txt: { font: "serif", size: 120, mineC: hex(), otherC: hex(), link: hex() } };
+  const code = T.encode({ name: "🐝".repeat(15), c: { ...randColors(), on: hex(), box: hex(), boxLine: hex(), sb: hex() }, scroll: { size: "normal" }, fx, ms });
+  ok(code.length <= 11 + 495 && T.decode(code) && same(T.decode(code).fx.cl, T.clShown(T.normFx(fx))), "the longest code fits and decodes", code.length);
+}
+// junk with the fine-tuning never throws, never decodes to something normFx would change
+for (let i = 0; i < 10000; i++) {
+  const good = T.encode({ name: "j", c: randColors(), fx: { ...withSide(randFx(true), 0.7), cl: randCl() } }).slice(11).split("");
+  for (let j = 0; j < ri(1, 4); j++) good[ri(0, good.length - 1)] = pick(B64.split(""));
+  let d;
+  try { d = T.decode("hive-theme:" + good.join("")); } catch (e) { ok(false, "decode threw (cl)", good.join("")); continue; }
+  if (d && d.fx) ok(same(T.normFx(d.fx), d.fx) && same(T.clShown(d.fx), d.fx.cl || null), "decoded fx is normalized (cl)");
+}
+// Glasswing: every effect at once
+{
+  const fx = T.presetFx("fxwing"), ms = T.presetMs("fxwing"), t = T.presetTokens("fxwing");
+  ok(T.PRESET_ORDER.includes("fxwing") && fx && ms && T.msOn(ms), "Glasswing is a built-in effect theme with bubbles");
+  ok(fx.bg && fx.ac && fx.mt && fx.glow.s > 0 && fx.sky !== "none" && fx.ta !== "none" && fx.cards && fx.sideClear && fx.sideCard && fx.cl && fx.pop && fx.popMsg,
+    "Glasswing uses every effect", fx);
+  ok(!fx.use.panels && !fx.use.rail && !ms.bub.blur, "glass only on the channel list (not on panels, rail or bubbles)", fx);
+  const bad = T.checks(t, fx, ms).filter(([, r, min]) => r < min);
+  ok(bad.length === 0, "Glasswing passes every readability check", bad);
+  const e = NEW.el(); T.setFx(e, fx, t, true);
+  ok(e._cls.has("fx-scard") && e._cls.has("fx-cards") && e._cls.has("fx-clear") && e._cls.has("fx-detail"), "Glasswing's glass card blurs (something sharp behind it)", [...e._cls]);
+}
+if (OLD4) {
+  const O = OLD4.T;
+  let refused = 0, tuned = 0;
+  for (let i = 0; i < 4000; i++) {
+    const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: bool(0.85) ? withSide(randFx(true), 0.4) : null, ms: bool(0.3) ? randMs() : null };
+    // without the fine-tuning: the same code byte for byte, its codes import the same and look the same
+    const oc = O.encode(th);
+    ok(oc === T.encode(th), "code without fine-tuning identical to 9d9bc8a's", { th, oc });
+    const od = O.decode(oc), nd = T.decode(oc);
+    ok(nd && (od === null ? oc.length > 11 + 470 : same(nd.fx, od.fx) && same(nd.ms, od.ms)), "9d9bc8a code imports the same", oc);
+    if (od && od.fx) {
+      const t = T.derive(od.c, null, od.scroll);
+      ok(same(look(NEW, nd.fx, t), look(OLD4, od.fx, t)) && same(T.checks(t, nd.fx, nd.ms), O.checks(t, od.fx, od.ms)), "9d9bc8a effects look the same", od.fx);
+    }
+    // its stored prefs read the same here, with no fine-tuning
+    const theirs0 = O.normThemes([{ id: "old4t" + i, name: "o", c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms }])[0];
+    const here0 = T.normThemes(JSON.parse(JSON.stringify([theirs0])))[0];
+    ok(same(T.themeFx(here0), O.themeFx(theirs0)) && here0.fx4 === null && same(here0.fx, theirs0.fx) && same(here0.fx2, theirs0.fx2) && same(here0.fx3, theirs0.fx3), "9d9bc8a prefs read the same", theirs0);
+    // with fine-tuning: refused there when it shows; a theme saved back there keeps it through this device's fx4
+    const fx = T.normFx({ ...withSide(th.fx || {}, 0.6), cl: randCl() });
+    if (!fx || !fx.cl) continue;
+    const code = T.encode({ ...th, fx });
+    if (T.clShown(fx)) { tuned++; if (O.decode(code) === null) refused++; }
+    else ok(O.decode(code) !== null || code.length > 11 + 470, "fine-tuning that doesn't show: 9d9bc8a still imports the code", code);
+    const mine = T.normThemes([{ id: "ncl" + i, name: "n", c: th.c, scroll: th.scroll, fx, ms: th.ms }])[0];
+    const theirs = O.normThemes(JSON.parse(JSON.stringify([mine])))[0];
+    ok(!("fx4" in theirs) && same(theirs.fx, mine.fx) && same(theirs.fx2, mine.fx2) && same(theirs.fx3, mine.fx3), "9d9bc8a keeps fx, fx2 and fx3, drops fx4", { mine, theirs });
+    ok(same(T.themeFx(theirs), noCl(fx)), "9d9bc8a's copy here: everything but the fine-tuning", theirs);
+    // app.js applySynced: a synced theme without fx4 gets this device's
+    ok(same(T.normThemes([{ ...theirs, fx4: mine.fx4 }])[0], mine), "older Hive's sync + this device's fx4 = the same theme", { mine, theirs });
+    // effects turned off there: off here too, and the fine-tuning still comes back with them
+    const seen = O.themeFx(theirs);
+    if (seen) {
+      const offd = O.normThemes([{ id: theirs.id, name: theirs.name, c: theirs.c, scroll: theirs.scroll, fx: null, keep: { fx: seen }, ms: theirs.ms }])[0];
+      const back = T.normThemes([{ ...offd, fx4: mine.fx4 }])[0];
+      ok(T.themeFx(back) === null && same(back.fx4, mine.fx4) && same((T.themeKeep(back).fx || {}).cl, mine.fx4), "older Hive turned effects off: off here, fine-tuning kept", { offd, back });
+    }
+  }
+  ok(tuned > 1000 && refused === tuned, `9d9bc8a refuses codes with fine-tuning that shows (${refused} of ${tuned})`);
 }
 
 console.log(`${checks - fails} / ${checks} checks passed`);

@@ -3096,19 +3096,25 @@ html.fx-move .log.fx-deep .intro h2 { animation-play-state: paused !important; }
    fx-cards-l), stopping 6 px short of the panel's edge, and at the end of the slide app.js (cardEnd) gives it a knock
    against that invisible stop (fx-smash) and a few chips off that side (.fx-chunk, made then and removed after
    0.6 s; no knock and no chips with Lighter effects). The slide stays inside the list's padding, so the list never
-   scrolls sideways. Only translate, scale, transform and opacity move. */
+   scrolls sideways. Only translate, scale, transform and opacity move.
+   The theme's fine-tuning (fx.cl, theme.js sideStyle) comes as custom properties that are only set when not the
+   default; every var() below falls back to the default: --fx-card-r / -py / -gap (corners, room, space between),
+   --fx-slide / --fx-slide-t (distance, time), --fx-card-m (more room on the side it slides to), --fx-knock (the
+   squash: 0 none, 2 twice). */
 html:is(.fx-cards, .fx-clear, .fx-scard) .side { --muted: var(--fx-side-muted); }
-html.fx-cards .channel-list li[data-channel] { background: var(--fx-card); border: 1px solid var(--fx-card-line); border-radius: 9px; padding: 6px 8px 6px 10px; margin: 0 6px 4px; gap: 7px; transform-origin: 100% 50%; }
-html.fx-cards-l .channel-list li[data-channel] { transform-origin: 0 50%; }
+html.fx-cards .channel-list li[data-channel] { background: var(--fx-card); border: 1px solid var(--fx-card-line); border-radius: var(--fx-card-r, 9px); padding: var(--fx-card-py, 6px) 8px var(--fx-card-py, 6px) 10px;
+  margin: 0 var(--fx-card-m, 6px) var(--fx-card-gap, 4px) 6px; gap: 7px; transform-origin: 100% 50%; }
+html.fx-cards-l .channel-list li[data-channel] { transform-origin: 0 50%; margin: 0 6px var(--fx-card-gap, 4px) var(--fx-card-m, 6px); }
 html.fx-cards .channel-list li[data-channel]:hover { background: var(--fx-card-h); }
 html.fx-cards .channel-list li[data-channel].active { background: var(--fx-card-a); border-color: var(--fx-card-line-a); }
 @media (hover: hover) {
-  html.fx-move.fx-cards .channel-list li[data-channel] { transition: translate .2s cubic-bezier(.2, .8, .3, 1), background-color .15s; }
-  html.fx-move.fx-cards .channel-list:not(.drag-on) li[data-channel]:hover { translate: 8px 0; }
-  html.fx-move.fx-cards-l .channel-list:not(.drag-on) li[data-channel]:hover { translate: -8px 0; }
+  html.fx-move.fx-cards .channel-list li[data-channel] { transition: translate var(--fx-slide-t, .2s) cubic-bezier(.2, .8, .3, 1), background-color .15s; }
+  html.fx-move.fx-cards .channel-list:not(.drag-on) li[data-channel]:hover { translate: var(--fx-slide, 8px) 0; }
+  html.fx-move.fx-cards-l .channel-list:not(.drag-on) li[data-channel]:hover { translate: calc(-1 * var(--fx-slide, 8px)) 0; }
   html.fx-move.fx-cards .channel-list li[data-channel].fx-smash { animation: hfx-smash .22s ease-out 1; }
 }
-@keyframes hfx-smash { 0% { scale: 1; } 30% { scale: .965 1.05; } 65% { scale: 1.012 .985; } 100% { scale: 1; } }
+@keyframes hfx-smash { 0% { scale: 1; } 30% { scale: calc(1 - .035 * var(--fx-knock, 1)) calc(1 + .05 * var(--fx-knock, 1)); }
+  65% { scale: calc(1 + .012 * var(--fx-knock, 1)) calc(1 - .015 * var(--fx-knock, 1)); } 100% { scale: 1; } }
 .fx-chunk {
   position: fixed; left: 0; top: 0; z-index: 25; width: var(--s); height: var(--s); border-radius: 1px; background: var(--fx-chunk);
   pointer-events: none; opacity: 0; animation: hfx-chunk .56s cubic-bezier(.15, .7, .35, 1) 1 forwards;
@@ -3122,21 +3128,24 @@ html.fx-cards .channel-list li[data-channel].active { background: var(--fx-card-
    or a sharp edge, as the other glass; a thicker tint with Lighter effects), and with a mouse and motion app.js
    leans it toward the pointer (--fx-tilt set inline, used only here, eased; flat again when the pointer leaves, so
    nothing is blurry at rest, and a window made narrow meanwhile keeps its drawer's own transform). Your own background picture behind the whole app keeps its own panel opacity. Narrow
-   windows: the channel list is a drawer and stays as it is. */
+   windows: the channel list is a drawer and stays as it is. Fine-tuning (set only when not the default):
+   --fx-clear-bg (what see-through leaves of the fill), --fx-scard-r / -m (corners, margin from the window's edges),
+   --fx-scard-rim / -rim2 (the rim highlight), fx-scard-nb (no blur at all). */
 @media (min-width: 681px) {
-  html.fx-scard .side { margin: 10px 4px 10px 10px; border-radius: 14px; border: 1px solid var(--fx-scard-line); box-shadow: var(--menu-shadow); }
-  html.fx-scard .side .server-title { border-radius: 13px 13px 0 0; }
-  html.fx-scard .side .me { border-radius: 0 0 13px 13px; }
+  html.fx-scard .side { margin: var(--fx-scard-m, 10px) 4px var(--fx-scard-m, 10px) var(--fx-scard-m, 10px); border-radius: var(--fx-scard-r, 14px); border: 1px solid var(--fx-scard-line); box-shadow: var(--menu-shadow); }
+  html.fx-scard .side .server-title { border-radius: max(0px, var(--fx-scard-r, 14px) - 1px) max(0px, var(--fx-scard-r, 14px) - 1px) 0 0; }
+  html.fx-scard .side .me { border-radius: 0 0 max(0px, var(--fx-scard-r, 14px) - 1px) max(0px, var(--fx-scard-r, 14px) - 1px); }
   html.fx-scard:not(.wall-app) .side { background: var(--fx-scard-bg); }
   html.fx-scard.fx-detail:not(.wall-app, .fx-lite) .side { -webkit-backdrop-filter: blur(var(--fx-scard-blur)); backdrop-filter: blur(var(--fx-scard-blur)); }
   html.fx-scard.fx-detail.fx-lite:not(.wall-app) .side { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
-  html.fx-clear:not(.wall-app) .side { background: transparent; }
+  html.fx-clear:not(.wall-app) .side { background: var(--fx-clear-bg, transparent); }
   html.fx.fx-clear:not(.wall-app, .fx-scard) .side { -webkit-backdrop-filter: none; backdrop-filter: none; } /* (also over see-through glass panels) */
-  html.fx-clear.fx-scard:not(.wall-app) .side { background: transparent; }
+  html.fx-clear.fx-scard:not(.wall-app) .side { background: var(--fx-clear-bg, transparent); }
   /* the glass card, Apple-style glass (Human Interface Guidelines, Materials / Liquid Glass): a hairline highlight on
      the rim, and the blur lifts the colours behind it a little so the backdrop stays lively under the glass */
-  html.fx-scard .side { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 0 0 1px rgba(255, 255, 255, .04), var(--menu-shadow); }
+  html.fx-scard .side { box-shadow: inset 0 1px 0 var(--fx-scard-rim, rgba(255, 255, 255, .14)), inset 0 0 0 1px var(--fx-scard-rim2, rgba(255, 255, 255, .04)), var(--menu-shadow); }
   html.fx-scard.fx-detail:not(.wall-app, .fx-lite) .side { -webkit-backdrop-filter: blur(var(--fx-scard-blur)) saturate(1.35); backdrop-filter: blur(var(--fx-scard-blur)) saturate(1.35); }
+  html.fx-scard.fx-scard-nb:not(.wall-app) .side { -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 /* the system asks for less transparency: the glass card and the see-through list become solid panels (the shape
    stays); more contrast: a clearly visible edge and no lean */
@@ -3205,12 +3214,16 @@ html.fx-lite .us-mini.fx-glass.fx-detail:not(.fx-rail) .us-mini-rail { backgroun
 .us-mini.fx-rail .us-mini-rail { background: var(--fx-rail); background-size: 100% 100%, 100% 200%; }
 /* the channel list's options in the preview: cards, see-through, a glass card (flat: the preview has no mouse) */
 .us-mini:is(.fx-cards, .fx-clear, .fx-scard) .us-mini-side { --muted: var(--fx-side-muted); }
-.us-mini.fx-cards .us-mini-side span { background: var(--fx-card); border: 1px solid var(--fx-card-line); border-radius: 6px; padding: 2px 6px; margin: 0 3px 2px; }
+.us-mini.fx-cards .us-mini-side span { background: var(--fx-card); border: 1px solid var(--fx-card-line); border-radius: calc(var(--fx-card-r, 9px) * .66); padding: calc(var(--fx-card-py, 6px) / 3) 6px; margin: 0 3px calc(var(--fx-card-gap, 4px) / 2); }
 .us-mini.fx-cards .us-mini-side span.on { background: var(--fx-card-a); border-color: var(--fx-card-line-a); }
-.us-mini.fx-scard .us-mini-side { margin: 6px 2px 6px 6px; border-radius: 9px; border: 1px solid var(--fx-scard-line); background: var(--fx-scard-bg); box-shadow: var(--menu-shadow); }
+.us-mini.fx-scard .us-mini-side { margin: calc(var(--fx-scard-m, 10px) * .6) 2px calc(var(--fx-scard-m, 10px) * .6) calc(var(--fx-scard-m, 10px) * .6); border-radius: calc(var(--fx-scard-r, 14px) * .66); border: 1px solid var(--fx-scard-line);
+  background: var(--fx-scard-bg); box-shadow: inset 0 1px 0 var(--fx-scard-rim, rgba(255, 255, 255, .14)), var(--menu-shadow); }
 html:not(.fx-lite) .us-mini.fx-scard.fx-detail .us-mini-side { -webkit-backdrop-filter: blur(calc(var(--fx-scard-blur) / 2)); backdrop-filter: blur(calc(var(--fx-scard-blur) / 2)); }
 html.fx-lite .us-mini.fx-scard.fx-detail .us-mini-side { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
-.us-mini.us-mini.fx-clear .us-mini-side { background: transparent; }
+.us-mini.us-mini.fx-clear .us-mini-side { background: var(--fx-clear-bg, transparent); }
+html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filter: none; backdrop-filter: none; }
+/* the theme editor's Channel list: each switch's options in a part of their own, a little indented (app.js usFxBlock) */
+.us-fx-sec .us-fx-sec { margin-inline-start: 12px; }
 .us-mini.fx-move.fx-rail-move .us-mini-rail { animation: hfx-flow-y var(--fx-rail-dur) steps(240) infinite; }
 .us-mini.us-mini.fx-glow-names .who { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
 .us-mini.us-mini.fx-glow-text .text { text-shadow: 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
