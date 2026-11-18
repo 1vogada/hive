@@ -8981,6 +8981,42 @@ async function readForward(s, room, afterId, live) {
   return { last, capped: true };
 }
 
+// ---------- the settings logs, kept in this browser ----------
+// Every load read every server's (and DM's) whole settings log again, though it only grows. Its rows are kept in
+// IndexedDB "hive-meta" (one record per settings room: the database's rows as they are, sealed, no keys), and the
+// first read of a load asks only for rows above the highest kept id. Tied to the Hive reset count (resetSeen) and
+// the database URL; a reset deletes it (resetWipe). Not in the demo. Any trouble with it: the log is read whole.
+const MCACHE = { db: null };
+function mcacheDb() {
+  if (DEMO || !window.indexedDB) return Promise.resolve(null);
+  if (!MCACHE.db) MCACHE.db = new Promise((ok) => {
+    try {
+      const rq = indexedDB.open("hive-meta", 1);
+      rq.onupgradeneeded = () => { try { rq.result.createObjectStore("logs", { keyPath: "room" }); } catch {} };
+      rq.onsuccess = () => ok(rq.result);
+      rq.onerror = rq.onblocked = () => ok(null);
+    } catch { ok(null); }
+  });
+  return MCACHE.db;
+}
+async function mcacheGet(room) {
+  const db = await mcacheDb();
+  if (!db) return null;
+  return new Promise((ok) => {
+    try {
+      const rq = db.transaction("logs").objectStore("logs").get(room);
+      rq.onsuccess = () => { const v = rq.result; ok(v && v.epoch === resetSeen() && v.url === cfg.supabaseUrl && Array.isArray(v.rows) ? v.rows : null); };
+      rq.onerror = () => ok(null);
+    } catch { ok(null); }
+  });
+}
+async function mcachePut(room, rows) {
+  const db = await mcacheDb();
+  if (!db) return;
+  const keep = rows.filter((r) => r && r.room === room).map((r) => ({ id: r.id, server: r.server, room: r.room, iv: r.iv, ct: r.ct, created_at: r.created_at }));
+  try { db.transaction("logs", "readwrite").objectStore("logs").put({ room, epoch: resetSeen(), url: cfg.supabaseUrl, rows: keep }); } catch {}
+}
+
 // The server's settings log (name, channels, categories). Rows that don't decrypt are junk and get skipped.
 // The first read (addServer) takes every row first and finds my keys in them (protected servers), so
 // the replay doesn't have to wait for a key that sits in a later row.
@@ -8989,11 +9025,16 @@ async function readMeta(s, live) {
   if (!live && !s.ready) {
     const all = [];
     capped = true;
+    // kept from an earlier load (mcacheGet): only the rows above them come from the database
+    const kept = last ? null : await mcacheGet(s.metaRoom).catch(() => null);
+    if (kept) for (const r of kept) { if (r && /^\d+$/.test(String(r.id))) { last = Math.max(last, Number(r.id)); all.push(r); } }
+    const had = all.length;
     for (let page = 0; page < MAX_PAGES; page++) {
       const rows = await s.conn.history(s.metaRoom, { afterId: last });
       for (const r of rows) { last = Math.max(last, Number(r.id)); all.push(r); }
       if (rows.length < PAGE) { capped = false; break; }
     }
+    if (!capped && (all.length > had || !kept)) mcachePut(s.metaRoom, all).catch(() => {});
     await keyPrepass(s, all);
     await enqueue(s, async () => { for (const r of all) { try { await handleRow(s, r, false); } catch (e) { console.error(e); } } });
   } else ({ last, capped } = await readForward(s, s.metaRoom, s.metaLastId, live));
@@ -28553,6 +28594,7 @@ function resetWipe(scope) {
   if (groups.includes("account")) { account.token = ""; account.user = ""; } // read at load; nothing is synced any more
   for (const k of store.keys("hive-")) if (keys.has(k) || pre.some((p) => k.startsWith(p))) store.del(k);
   if (groups.includes("servers")) {
+    try { if (window.indexedDB) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (mcacheGet)
     // server and channel ids in the settings (notification levels, folders), and the profile's
     // pictures (files in a server's folder of the bucket, which the reset empties)
     // (the stored ones, edited as they are: another tab may have changed them since this one loaded prefs)
