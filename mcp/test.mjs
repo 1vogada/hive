@@ -33,6 +33,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import * as mine from "./hive-mcp.mjs";
+import { attachRealtime, realtimeTime } from "./fake-realtime.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "hive-mcp.mjs");
@@ -209,14 +210,16 @@ const KEY = "test-publishable-key";
 // skew: the fake database's clock runs 25 minutes ahead of this machine (in created_at and the Date
 // header), so signed events only land inside the app's 10-minute window when the clock correction works
 const SKEW = 25 * 60e3;
-const db = { reset: null, rows: [], files: new Map(), fileGets: 0, inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW, expiresCol: true, servers: {}, invites: {}, rpcs: [], noPost2: false };
+const db = { reqs: 0, reqLog: [], reset: null, rows: [], files: new Map(), fileGets: 0, inserts: [], insertRows: [], gets: 0, nextId: 1000, lastMs: 0, skew: SKEW, expiresCol: true, servers: {}, invites: {}, rpcs: [], noPost2: false };
 function stamp() {
   db.lastMs = Math.max(Date.now() + db.skew, db.lastMs + 1);
   return isoAt(db.lastMs);
 }
+let RT = null; // the fake Realtime (fake-realtime.mjs): every added row goes out as an INSERT event
 function addRow({ server, room, iv, ct }) {
   const row = { id: db.nextId++, server, room, iv, ct, created_at: stamp() };
   db.rows.push(row);
+  if (RT) RT.insert(row);
   return row;
 }
 function cmp(a, b) { return a < b ? -1 : a > b ? 1 : 0; }
@@ -274,6 +277,7 @@ function fakeRpc(fn, a) {
 }
 const mock = createServer(async (req, res) => {
   const u = new URL(req.url, "http://x");
+  if (u.pathname.startsWith("/rest/")) { db.reqs++; db.reqLog.push(req.method + " " + u.pathname + u.search); } // (2d: no polling)
   const send = (code, body, type = "application/json") => { res.writeHead(code, { "Content-Type": type, Date: new Date(Date.now() + db.skew).toUTCString() }); res.end(typeof body === "string" || body instanceof Uint8Array ? body : JSON.stringify(body)); };
   if (u.pathname.startsWith("/storage/v1/object/public/hive/")) {
     db.fileGets++; // (view-once attachments: never downloaded)
@@ -328,7 +332,9 @@ const mock = createServer(async (req, res) => {
     const [op, ...rest] = v.split("."); const val = rest.join(".");
     const f = { eq: (x) => String(x) === val, neq: (x) => String(x) !== val, gt: (x) => String(x) > val, gte: (x) => String(x) >= val, lt: (x) => String(x) < val, lte: (x) => String(x) <= val, in: (x) => val.replace(/^\(|\)$/g, "").split(",").includes(String(x)) }[op];
     if (!f) return send(400, { message: "op " + op });
-    list = list.filter((r) => f(r[k]));
+    const T = k === "created_at" ? (x) => mine.tsNorm(x) : (x) => x; // timestamps compare as times (PostgREST does), not as text
+    const tf = k === "created_at" && op !== "in" ? { eq: (x) => T(x) === T(val), neq: (x) => T(x) !== T(val), gt: (x) => T(x) > T(val), gte: (x) => T(x) >= T(val), lt: (x) => T(x) < T(val), lte: (x) => T(x) <= T(val) }[op] : f;
+    list = list.filter((r) => tf(r[k]));
   }
   const order = (u.searchParams.get("order") || "").split(",").filter(Boolean).map((o) => o.split("."));
   list.sort((a, b) => { for (const [c, d] of order) { const x = c === "id" ? a.id - b.id : cmp(a[c], b[c]); if (x) return d === "desc" ? -x : x; } return 0; });
@@ -336,6 +342,7 @@ const mock = createServer(async (req, res) => {
   const cols = (u.searchParams.get("select") || "*").split(",");
   send(200, list.map((r) => (cols[0] === "*" ? r : Object.fromEntries(cols.map((c) => [c, r[c]])))));
 });
+RT = attachRealtime(mock, { key: KEY });
 await new Promise((ok) => mock.listen(0, "127.0.0.1", ok));
 const MOCK_URL = `http://127.0.0.1:${mock.address().port}`;
 
@@ -1024,9 +1031,11 @@ const withFiles = await post(genRoom, { k: "msg", t: "two files", f: fileMeta, n
 const oldMine = addRow({ server: D.id, room: plainRoom, iv: "plaintext", ct: JSON.stringify({ k: "msg", t: "from before signing", n: "Claude", s: OLD_ME, ch: "claude" }) });
 
 section("2-. Request brakes and the wait's polling (egress)");
-{ // pollGap: POLL_MS while active, a tenth of the quiet time, at most the cap
-  check("pollGap: 3 s while active, 6 s after a quiet minute, capped at 30 s", mine.pollGap(0, 3000, 30000) === 3000 && mine.pollGap(20e3, 3000, 30000) === 3000
-    && mine.pollGap(60e3, 3000, 30000) === 6000 && mine.pollGap(3600e3, 3000, 30000) === 30000);
+{ // tsNorm: created_at as PostgREST and Realtime write it -> one comparable form
+  check("tsNorm: PostgREST, Realtime and ISO forms of the same time are equal; microseconds kept; offsets applied",
+    mine.tsNorm("2026-11-18T10:00:00.123456+00:00") === "2026-11-18T10:00:00.123456Z" && mine.tsNorm("2026-11-18 10:00:00.123456+00") === "2026-11-18T10:00:00.123456Z"
+      && mine.tsNorm("2026-11-18T10:00:00.12+00:00") === "2026-11-18T10:00:00.120000Z" && mine.tsNorm("2026-11-18T12:00:00+02:00") === "2026-11-18T10:00:00.000000Z"
+      && mine.tsNorm("2026-11-18T10:00:00.123Z") === "2026-11-18T10:00:00.123000Z" && mine.tsNorm("nonsense") === null);
   // a database that answers 402 (over its quota): one request, then nothing until the brake is over
   let hits = 0, status = 402, body = '{"message":"exceed_egress_quota"}';
   const q = createServer((req, res) => { hits++; res.writeHead(status, { "Content-Type": "application/json" }); res.end(body); });
@@ -1047,7 +1056,7 @@ section("2-. Request brakes and the wait's polling (egress)");
 
 const cfgPath = join(tmp, "hive-mcp.json");
 writeFileSync(cfgPath, JSON.stringify({ name: "Claude", servers: ["https://1vogada.github.io/hive/#" + SECRET, "not a link"] }));
-const mcp = startMcp({ HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_POLL_MS: "250" });
+const mcp = startMcp({ HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
 const lastInsert = () => db.inserts[db.inserts.length - 1];
 const keyOf = new Map([[D.id, D.key]]); // server id -> key, for every server the MCP may write to
 const openInsert = async (ins) => (ins.iv === "plaintext" ? app.plainUnzip(JSON.parse(ins.ct)) :app.unseal(keyOf.get(ins.server), ins.room, ins.iv, ins.ct));
@@ -1075,7 +1084,7 @@ try {
   check("first use made an identity in the config file; my_id = its uid", !!ME && r.data.my_id === ME && r.data.servers[0].owned === false, r.text);
   { // bot presence: presenceFor in-process (what tools/claude-bot.mjs calls), against the same fake, with the same config
     const keep = { c: process.env.HIVE_MCP_CONFIG, u: process.env.HIVE_SUPABASE_URL, k: process.env.HIVE_SUPABASE_KEY };
-    Object.assign(process.env, { HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY });
+    Object.assign(process.env, { HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
     try {
       const before = db.inserts.length;
       const pf = await mine.presenceFor("test hive", { st: "idle", cs: { t: "Paused by an admin" } });
@@ -1737,7 +1746,7 @@ try {
   const readCfg = () => JSON.parse(readFileSync(rCfg, "utf8"));
   writeFileSync(rCfg, JSON.stringify({ name: "Claude", servers: [link], identity: ident }));
   const fresh = async (fn) => {
-    const p = startMcp({ HIVE_MCP_CONFIG: rCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY });
+    const p = startMcp({ HIVE_MCP_CONFIG: rCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
     try { await p.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} }); p.write({ jsonrpc: "2.0", method: "notifications/initialized" }); return await fn(p); }
     finally { await p.stop(); }
   };
@@ -1882,7 +1891,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
 
   const pCfg = join(tmp, "prot.json");
   writeFileSync(pCfg, JSON.stringify({ name: "Claude", servers: [] }));
-  const pm = startMcp({ HIVE_MCP_CONFIG: pCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_POLL_MS: "250" });
+  const pm = startMcp({ HIVE_MCP_CONFIG: pCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
   const cli = (args, env) => new Promise((ok) => execFile(process.execPath, [join(here, "..", "tools", "claude-channel.mjs"), ...args],
     { env: { ...process.env, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, ...env }, timeout: 30000 }, (err, stdout, stderr) => ok({ code: err ? err.code ?? 1 : 0, out: stdout + stderr })));
   try {
@@ -1969,7 +1978,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     // bot presence: presenceFor in-process with this MCP's config (what tools/claude-bot.mjs does)
     const presIn = async () => {
       const keep = { c: process.env.HIVE_MCP_CONFIG, u: process.env.HIVE_SUPABASE_URL, k: process.env.HIVE_SUPABASE_KEY };
-      Object.assign(process.env, { HIVE_MCP_CONFIG: pCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY });
+      Object.assign(process.env, { HIVE_MCP_CONFIG: pCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
       try { return await mine.presenceFor(null, { st: "online", cs: { t: "Answering @mentions" } }); }
       finally { for (const [k, v] of [["HIVE_MCP_CONFIG", keep.c], ["HIVE_SUPABASE_URL", keep.u], ["HIVE_SUPABASE_KEY", keep.k]]) if (v == null) delete process.env[k]; else process.env[k] = v; }
     };
@@ -2248,7 +2257,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     // ---- a newcomer let in at version 4 reads back to version 0 through the prev chain
     const qCfg = join(tmp, "prot2.json");
     writeFileSync(qCfg, JSON.stringify({ name: "Claude 2", servers: [] }));
-    const qm = startMcp({ HIVE_MCP_CONFIG: qCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_POLL_MS: "250" });
+    const qm = startMcp({ HIVE_MCP_CONFIG: qCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
     try {
       await qm.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} });
       inv = await invite(carol);
@@ -2848,6 +2857,129 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     check("protected-server test crashed", false, e.stack);
   } finally { await pm.stop(); }
 }
+
+// ---------- 2d. live updates ----------
+// Every REST request the fake database gets is counted (db.reqs / db.reqLog). The point: an idle process asks nothing,
+// a wait is ended by the Realtime event (fake-realtime.mjs) and uses its row, the settings log follows events, a
+// reconnect costs one catch-up, and a project that refuses connections (402) gets no polling instead.
+section("2d. live updates (Realtime): waits, settings and presence follow events, no polling");
+{
+  const lCfg = join(tmp, "live.json"), link = "https://1vogada.github.io/hive/#" + SECRET;
+  writeFileSync(lCfg, JSON.stringify({ name: "Claude", servers: [link] }));
+  const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const log0 = (n) => db.reqLog.slice(n);
+  const start = async () => { const p = startMcp({ HIVE_MCP_CONFIG: lCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" }); await p.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {} }); p.write({ jsonrpc: "2.0", method: "notifications/initialized" }); return p; };
+  const G = { server: "Test Hive", channel: "general" };
+  let lm = null;
+  try {
+    // an MCP process nobody calls (a Claude session with the Hive MCP that never uses it): nothing at all
+    const conns0 = RT.conns.length;
+    let n = db.reqs;
+    lm = await start();
+    await pause(2500);
+    check("idle MCP process (no tool call): no REST request, no Realtime socket", db.reqs === n && RT.conns.length === conns0, log0(n));
+    // the first wait: the reset count, the settings log, the subscription, one catch-up since its cursor
+    let w = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 2 });
+    const c = RT.conns.at(-1), jn = c && c.msgs.find((m) => m.event === "phx_join");
+    const pcs = jn && jn.payload.config.postgres_changes;
+    check("first wait: times out empty; one socket, topic realtime:hive-rows:<server id>, INSERT on public.messages with server=eq.<id> and server=eq.<pid>, no presence",
+      w.data?.timed_out === true && RT.conns.length === conns0 + 1 && jn?.topic === "realtime:hive-rows:" + D.id && pcs?.length === 2 && pcs[0].event === "INSERT" && pcs[0].schema === "public"
+        && pcs[0].table === "messages" && pcs.map((p) => p.filter).join() === ["server=eq." + D.id, "server=eq." + D.pid].join() && jn.payload.config.presence.enabled === false && jn.payload.access_token === KEY, [w.text, jn]);
+    // waiting while nothing happens: not one request
+    n = db.reqs;
+    let t0 = Date.now();
+    w = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 3 });
+    check(`an idle wait (3 s, nothing happens): zero REST requests (${Date.now() - t0} ms)`, w.data?.timed_out === true && db.reqs === n && Date.now() - t0 >= 2900, log0(n));
+    // an INSERT wakes it; the event's row is used as it is
+    n = db.reqs; t0 = Date.now();
+    setTimeout(() => post(genRoom, { k: "msg", t: "live one", n: "Ivo", s: IVO }), 600);
+    w = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 10 });
+    const took = Date.now() - t0;
+    check(`an INSERT event ends the wait at once, with the row from the event: no REST request (${took} ms)`, w.data?.messages?.length === 1 && w.data.messages[0].text === "live one" && took < 2500 && db.reqs === n, [w.text, log0(n)]);
+    // a reply: the message it replies to comes from the rows the events brought
+    n = db.reqs;
+    setTimeout(async () => { const a = await post(genRoom, { k: "msg", t: "first", n: "Ivo", s: IVO }); await post(genRoom, { k: "msg", t: "second, replying", n: "Ivo", s: IVO, re: String(a.id) }); }, 300);
+    w = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 10 });
+    if ((w.data?.messages || []).length < 2) { const w2 = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 5 }); w = { ...w, data: { messages: [...(w.data?.messages || []), ...(w2.data?.messages || [])] } }; }
+    const rep = (w.data?.messages || []).find((m) => m.text === "second, replying");
+    check("a reply's original comes from the event rows too: no REST request", rep?.reply_to?.text === "first" && db.reqs === n, [w.text, log0(n)]);
+    // the settings log follows events: tool calls ask nothing while nothing changed
+    n = db.reqs;
+    await lm.call("hive_list_channels", { server: "Test Hive" });
+    await lm.call("hive_list_servers");
+    check("hive_list_channels / hive_list_servers while subscribed: no REST request (no settings log re-read)", db.reqs === n, log0(n));
+    await meta({ k: "topic", id: GEN, topic: "Live topic" });
+    await pause(400);
+    const lc = await lm.call("hive_list_channels", { server: "Test Hive" });
+    check("a settings row arrives as an event: the next listing shows it, still no REST request", lc.text.includes("Live topic") && db.reqs === n, [lc.text.slice(0, 300), log0(n)]);
+    // send later: the wait wakes at the message's due time (one timer), not by polling
+    const due = Date.now() + db.skew + 2500;
+    n = db.reqs; t0 = Date.now();
+    await post(genRoom, { k: "msg", t: "scheduled live", n: "Ivo", s: IVO, at: due });
+    w = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 10 });
+    check(`send later: the wait wakes when the message is due (${Date.now() - t0} ms), one read for its channel then`, w.data?.messages?.[0]?.text === "scheduled live" && Date.now() - t0 >= 2000 && db.reqs - n <= 1, [log0(n).map((x) => x.replace(/[0-9a-f]{64}/g, "<h>")), w.text]);
+    // a reconnect: one catch-up (the row posted while nobody was connected), the reset count asked again
+    RT.dropAll();
+    await pause(150);
+    await post(genRoom, { k: "msg", t: "while disconnected", n: "Ivo", s: IVO }); // no event: no connection
+    n = db.reqs;
+    w = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 15 }, { timeout: 30000 });
+    const caught = log0(n);
+    check("after a reconnect: the wait catches up once (the row posted while disconnected): one read of rows, one of the settings log",
+      w.data?.messages?.some((m) => m.text === "while disconnected") && caught.filter((x) => /created_at=gt/.test(x)).length === 1 && caught.length <= 2, [w.text, caught]);
+    n = db.reqs;
+    await lm.call("hive_list_channels", { server: "Test Hive" });
+    check("after a reconnect: the next tool call asks the reset count once (and nothing else)", log0(n).length === 1 && /rpc\/hive_reset_info/.test(log0(n)[0]), log0(n));
+    n = db.reqs;
+    await lm.call("hive_list_channels", { server: "Test Hive" });
+    w = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 2 });
+    check("... and then nothing again (idle wait and listing: zero requests)", w.data?.timed_out === true && db.reqs === n, log0(n));
+    // an event that comes without its row (too big for Realtime): the wait reads once since its cursor
+    RT.recordOf = (row) => ({ id: row.id, server: row.server, room: row.room, created_at: row.created_at }); // no iv / ct
+    n = db.reqs;
+    setTimeout(() => post(genRoom, { k: "msg", t: "big one", n: "Ivo", s: IVO }), 300);
+    w = await lm.call("hive_wait_for_messages", { ...G, timeout_seconds: 10 });
+    check("an event without its row: one read since the cursor brings it", w.data?.messages?.[0]?.text === "big one" && db.reqs - n === 1, [w.text, log0(n)]);
+    RT.recordOf = (row) => ({ ...row, created_at: realtimeTime(row.created_at) });
+  } catch (e) { check("live updates test crashed", false, e.stack); }
+  finally { if (lm) await lm.stop(); }
+
+  // presence (in this process, like a bot): sealing, resealing and the presence timer ask the database nothing
+  try {
+    const env0 = { c: process.env.HIVE_MCP_CONFIG, u: process.env.HIVE_SUPABASE_URL, k: process.env.HIVE_SUPABASE_KEY };
+    Object.assign(process.env, { HIVE_MCP_CONFIG: lCfg, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
+    const BP = await import("../tools/bot-presence.mjs");
+    await mine.presenceFor("Test Hive"); // the first one reads the settings log once
+    await pause(500);
+    let n = db.reqs;
+    const bp = BP.createBotPresence({ servers: ["Test Hive"], seal: (s, st) => mine.presenceFor(s, st), status: () => ({ st: "online", cs: { t: "Answering @mentions", e: "", until: 0 } }), tickMs: 50, resealMs: 200, log: () => {} }).start();
+    await pause(1500);
+    const c = RT.conns.filter((x) => x.open).at(-1), topics = c ? [...c.subs.keys()] : [];
+    check("presence: resealed every 200 ms for 1.5 s (ticks every 50 ms): zero REST requests; presence and the settings log share one socket",
+      db.reqs === n && c && c.msgs.filter((m) => m.event === "presence" && m.payload?.event === "track").length >= 3 && topics.includes("realtime:hive:" + D.id.slice(0, 24)) && topics.includes("realtime:hive-rows:" + D.id), [log0(n), topics]);
+    await bp.stop();
+    const { stopShared } = await import("./realtime.mjs");
+    await stopShared();
+    for (const [k, v] of [["HIVE_MCP_CONFIG", env0.c], ["HIVE_SUPABASE_URL", env0.u], ["HIVE_SUPABASE_KEY", env0.k]]) { if (v == null) delete process.env[k]; else process.env[k] = v; }
+  } catch (e) { check("presence test crashed", false, e.stack); }
+
+  // the project refuses connections (402, over its quota): the wait says so; no polling instead
+  RT.upgradeStatus = 402;
+  let pm2 = null;
+  try {
+    pm2 = await start();
+    const n = db.reqs, ref0 = RT.refused, t0 = Date.now();
+    const w = await pm2.call("hive_wait_for_messages", { ...G, timeout_seconds: 5 }, { timeout: 30000 });
+    const took = Date.now() - t0, used = db.reqs - n;
+    check(`402 on connect: the wait ends with "No live connection" and when it tries again (${took} ms), no REST polling during it`,
+      w.isError === true && /No live connection to the Hive database/.test(w.text) && /tried again at/.test(w.text) && /doesn't ask the database every few seconds/.test(w.text) && used <= 2, [w.text, log0(n)]);
+    const n2 = db.reqs, r2 = RT.refused;
+    await pause(4000);
+    check("402: then nothing for 4 s but the socket's backoff (at most 2 more connection attempts, no REST request)", db.reqs === n2 && RT.refused - r2 <= 2 && RT.refused > ref0, { reqs: log0(n2), refused: RT.refused - r2 });
+  } catch (e) { check("402 test crashed", false, e.stack); }
+  finally { RT.upgradeStatus = 0; if (pm2) await pm2.stop(); }
+}
+
 mock.close();
 
 // ---------- 3. real endpoint, read-only ----------

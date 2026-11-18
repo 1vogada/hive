@@ -14,6 +14,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { scriptProblems, parseGap, parseArgs, loadScript } from "./demo-users.mjs";
+import { attachRealtime } from "../mcp/fake-realtime.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(here, "demo-users.mjs");
@@ -81,10 +82,11 @@ check("arguments: --x value, --x=value, flags", (() => { const a = parseArgs(["p
 // ---------- fake Supabase ----------
 const KEY = "test-publishable-key";
 const SKEW = 25 * 60e3;
-const db = { rows: [], nextId: 1000, lastMs: 0, servers: {}, invites: {}, rpcs: [], failRoom: null, stale: 0 };
+const db = { rows: [], nextId: 1000, lastMs: 0, servers: {}, invites: {}, rpcs: [], failRoom: null, stale: 0, gets: 0 };
+let RT = null; // the fake Realtime: every added row goes out as an INSERT event
 const isoAt = (ms) => new Date(ms).toISOString();
 function stamp() { db.lastMs = Math.max(Date.now() + SKEW, db.lastMs + 1); return isoAt(db.lastMs); }
-function addRow({ server, room, iv, ct }) { const row = { id: db.nextId++, server, room, iv, ct, created_at: stamp() }; db.rows.push(row); return row; }
+function addRow({ server, room, iv, ct }) { const row = { id: db.nextId++, server, room, iv, ct, created_at: stamp() }; db.rows.push(row); if (RT) RT.insert(row); return row; }
 const sha = (t) => createHash("sha256").update(String(t ?? "")).digest("hex");
 class DbError extends Error { constructor(msg, hint, code = "P0001") { super(msg); this.hint = hint; this.code = code; } }
 function fakeRpc(fn, a) {
@@ -124,6 +126,7 @@ const mock = createServer(async (req, res) => {
     } catch (e) { return send(e.code === "PGRST202" ? 404 : 400, { code: e.code, message: e.message, hint: e.hint || null }); }
   }
   if (u.pathname !== "/rest/v1/messages" || req.method !== "GET") return send(404, { message: "no route" });
+  db.gets++;
   let list = db.rows.slice();
   for (const [k, v] of u.searchParams) {
     if (["select", "order", "limit"].includes(k)) continue;
@@ -136,9 +139,10 @@ const mock = createServer(async (req, res) => {
   if (u.searchParams.has("limit")) list = list.slice(0, +u.searchParams.get("limit"));
   send(200, list);
 });
+RT = attachRealtime(mock, { key: KEY });
 await new Promise((ok) => mock.listen(0, "127.0.0.1", ok));
 const MOCK_URL = `http://127.0.0.1:${mock.address().port}`;
-const ENV = { ...process.env, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_DEMO_POLL_MS: "150", HIVE_MCP_CONFIG: join(tmp, "must-not-be-used.json") };
+const ENV = { ...process.env, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_CONFIG: join(tmp, "must-not-be-used.json") };
 delete ENV.HIVE_DEMO_INVITE;
 function run(args, env = {}) {
   return new Promise((ok) => {
@@ -272,8 +276,13 @@ async function ivoHive(inv) {
 
 const inv = await invite();
 // without anyone answering: the join waits, says so, and keeps the request
-let r = await run(["join", ...base, "--wait", "1"], { HIVE_DEMO_INVITE: inv.link });
+const gets0 = db.gets;
+let r = await run(["join", ...base, "--wait", "3"], { HIVE_DEMO_INVITE: inv.link });
 check("join with nobody online: waits, then says to keep Hive open and run join again (exit 2)", r.code === 2 && /still waiting to be let in/.test(r.out) && /Keep Hive open/.test(r.out), r.all);
+// no polling: each person looks at the lobby when it starts, again for its own join request's event and when the
+// subscription goes live; 3 s of nothing adds no reads (polling every 3 s would have added more)
+check("join waits on Realtime events, not by polling: a handful of reads in 3 s for three people, joined to their lobby topic",
+  db.gets - gets0 <= 12 && RT.joins >= 1, { gets: db.gets - gets0, joins: RT.joins });
 check("the invite was opened once per person (3 uses), from env HIVE_DEMO_INVITE", db.invites[inv.id].uses === 3, db.invites[inv.id].uses);
 const files0 = readdirSync(DIR).filter((f) => f.endsWith(".json"));
 check("an identity file per person, outside the repo", files0.sort().join() === "daan.json,noor.json,sanne.json", files0);

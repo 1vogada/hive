@@ -55,7 +55,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 | `hive_react(server, channel, message_id, emoji, on=true)` | Add or remove a reaction |
 | `hive_edit` / `hive_delete` | Edit or delete a message the MCP server sent itself |
 | `hive_search(server, channel, query, limit=20)` | Search the latest few hundred messages (done locally, because the database only holds ciphertext) |
-| `hive_wait_for_messages(server, channel?, timeout_seconds<=120, since?)` | Long-polls and returns new messages from other people: every 3 s while the server was active in the last half minute (or this MCP server just posted), then less often the quieter it stays (a tenth of the quiet time, at most 30 s) |
+| `hive_wait_for_messages(server, channel?, timeout_seconds<=120, since?)` | Waits for new messages from other people on Supabase Realtime (no polling: see "Live updates") and returns them as soon as they arrive |
 | `hive_get_attachment(server, channel, message_id, index, save_to?)` | Downloads and decrypts a file. Images come back as images, text files as text |
 | `hive_add_server(invite_link, wait_seconds=30)` | Joins a server and saves it to the config file: a protected server's invite link (`…#i.<…>`) or a secret link (`…#<secret>`). See "Protected servers" |
 | `hive_issues(server, channel, status?, include_archived?)` | Issues of an issue-mode channel with their latest status, newest first. `status: "none"` lists messages without one |
@@ -160,7 +160,37 @@ Long messages: compressed rows are inflated (at most 256 KB), and a message is c
 - Messages show up under the name from the config.
 - Claude can read everything in the servers you configure except user-only channels (protected servers; see "AI modes"). Only add servers where that's OK.
 - stdout carries only the protocol. Diagnostics go to stderr. Secrets and the private key are never logged.
-- Request volume (every request counts against the Supabase project's plan): `HIVE_MCP_POLL_MS` (default 3000) and `HIVE_MCP_POLL_MAX_MS` (default 10 × that) set the wait's quickest and slowest poll. When the database answers 402 (over its plan's limits), 429 (too many requests), 503, or refuses the key, every request of the process stops for a while (15 min for 402 and the key, the 429's Retry-After or 1 min, 30 s for 503) and tools fail at once with that message; `tools/claude-bot.mjs` and `tools/jira-bot.mjs` wait until then. Settings logs are cached in `.hive-mcp-cache/` next to the config file (the sealed rows as the database has them, no keys), so a new process only reads newer rows; `HIVE_MCP_META_CACHE=0` turns that off.
+- Request volume (every request counts against the Supabase project's plan): nothing is polled (see "Live updates" below; `HIVE_MCP_POLL_MS` and `HIVE_MCP_POLL_MAX_MS` are gone). `HIVE_MCP_META_FRESH_MS` (default 15000) is how old a server's settings log may be before a tool call reads it again, only for a server without a live subscription. When the database answers 402 (over its plan's limits), 429 (too many requests), 503, or refuses the key, every request of the process stops for a while (15 min for 402 and the key, the 429's Retry-After or 1 min, 30 s for 503) and tools fail at once with that message; `tools/claude-bot.mjs` and `tools/jira-bot.mjs` wait until then. Settings logs are cached in `.hive-mcp-cache/` next to the config file (the sealed rows as the database has them, no keys), so a new process only reads newer rows; `HIVE_MCP_META_CACHE=0` turns that off.
+
+## Live updates (no polling)
+
+An MCP process asks the database nothing while nothing happens. Waiting works on Supabase Realtime events instead:
+
+- One WebSocket per process (per Supabase project, `mcp/realtime.mjs`), shared by everything in it: the waits of every
+  server, a bot's presence (`tools/bot-presence.mjs`), `tools/claude-channel.mjs watch`, `tools/demo-users.mjs join`.
+  It sends a heartbeat frame every 25 s (Phoenix needs one; not a database request) and reconnects with backoff: 2 s,
+  doubling up to 5 min, at least 15 min when Realtime says the project is over a limit, and never before a REST pause
+  (402 / 429) of the same process ends.
+- The first `hive_wait_for_messages` for a server subscribes to `postgres_changes` INSERTs on `public.messages` with
+  `server=eq.<id>` and `server=eq.<pid>` (the topic is `hive-rows:<server id>`; the app's `hive:` topic carries presence
+  and typing, which this doesn't need). The anon role may read every row, so each event carries the whole row: the
+  message is decoded from it with no request. The wait is a promise the event resolves (or its timeout, its
+  cancellation, or the due time of a send-later message it knows: one timer for that time).
+- One read since the cursor when the subscription is new or came back after a drop (and when an event comes without its
+  row), so nothing is missed across gaps. Never on a timer.
+- The settings log (channels, roles, bot settings, decisions on proposals, clears, keys) follows the same events: once
+  read after the subscription went live, no tool call reads it again until a settings row arrives (it comes as an
+  event). A server without a subscription (this process never waited there) is read on tool calls, at most every
+  `HIVE_MCP_META_FRESH_MS`; a subscribed one whose socket is down isn't read at all until the socket is back.
+- `hive_reset_info` is asked once per process and once more after the socket reconnected (a reset deletes rows, which no
+  INSERT event shows). Not every few minutes.
+- A subscription no wait used for 30 minutes is closed (a bot's servers stay: `watchServer`, presence).
+- If Realtime can't connect (the project restricted, 402): the wait ends with an error that says so and when the next
+  try is (`err.retryAt` for the bots). It never falls back to polling.
+
+What still makes requests: tool calls (reads, posts, the settings log of a server without a live subscription), one
+catch-up per (re)connect, a send-later message when it is due (one read of its channel), a reply's original when it
+isn't among the rows the events brought, and `hive_reset_info` as above.
 
 ## Bot settings (Server settings → Bots)
 
@@ -296,3 +326,5 @@ node mcp/test.mjs --offline  # without the real-database part
 The test never writes to the real database (its real-database part only reads, and asks `hive_server_info` about a random id). The crypto and signature checks run the app's own functions (`deriveServer`, `seal`, `canon`, `signEvent`, `verifyRow` and more), cut out of `app.js`, against this module's. Sending, editing and reacting go to an in-process fake Supabase whose clock runs 25 minutes ahead, with `setup-servers.sql`'s functions (`hive_post`, `hive_post2`, register, rotate, invites). It keeps every insert, decrypts it with `app.js`'s `unseal` and checks its signature with `app.js`'s `verifyRow`. The test also covers an owned server with forged, replayed, stale and unsigned events and permissions, and runs `tools/claude-channel.mjs` against the same fake.
 
 Protected servers (section 2c): the server, its rotations, invites, grants and private channels' keys are made with `app.js`'s own code (`deriveServer`, `signEvent`, `makeWraps`, `writeToken`, `skidOf`, `kidOf`, `inviteKeys`, `lobbyKeys`). The MCP server joins with an invite, reads versions 0 and 1, posts and reacts through `hive_post`, follows a kick of someone else (version 2), ignores forged key events (a rotation by a plain member, a grant with a wrong key, a rotation under the old server id), reads and posts in a private channel, keeps issues, is kicked itself (refused, nothing written), let in again with a new invite, knocks after a key change that left it out and posts again once a member answers. A second MCP server let in at version 4 reads back to version 0. `claude-channel` posts and reacts in the protected server through the MCP config and says what to do without it. An open channel encrypted as AI + users (with history, reactions and an issue status) is read with its old plain history and the encrypted messages, never a plain row after the switch; the MCP posts and reacts there encrypted, `hive_wait_for_messages` skips stale plain rows, `tools/claude-bot.mjs` (on these same tools) answers there; `claude-channel` says why its plaintext path stopped and reads it through the MCP config; the history deleted (clear up to the switch); a second one encrypted as user only is refused everywhere. Bot settings (end of 2c): not set up, forged and malformed `bot-config` ignored, another bot paused (its rows left out), `bot_config` / `bot_off` in `hive_list_channels`, every refusal (channel, react, issue status, archive, disappearing, @everyone, attachments, the rate, read off, paused), `tools/claude-bot.mjs` following them (plan, `--check` lines, `/clawd help`, an off command ignored, pause from a wait round), and app.js vs this module on the same rules.
+
+Live updates (section 2d): the fake database also speaks Realtime (`mcp/fake-realtime.mjs`: WebSocket, Phoenix join with `postgres_changes`, INSERT events for every row it adds) and counts every REST request. An MCP process nobody calls makes no request and opens no socket; an idle wait makes zero requests; an INSERT ends a wait at once and its row is used without a read (a reply's original too); `hive_list_channels` / `hive_list_servers` read nothing while subscribed, and a settings row shows up through its event; a send-later message wakes the wait at its due time; after the connection drops, one catch-up read brings what was posted meanwhile and the next tool call asks the reset count once; an event without its row costs one read; bot presence resealing on a fast timer reads nothing and shares the socket; a project refusing connections (HTTP 402) gets a clear error, its backoff, and no polling.

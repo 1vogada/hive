@@ -251,7 +251,9 @@ https://your-site.atlassian.net/browse/SHOP-142
   issue's summary, status, assignee and link, but only for issues that channel's routes cover. Read only: it can't
   create or change issues. It uses the "ask" and "help" commands of the Bots page (`/jira help`, `@Jira SHOP-142`).
 
-**How it works:** Hive has no public address for webhooks, so the bot polls, every `interval` seconds (60). Jira: the
+**How it works:** Hive has no public address for webhooks, so the bot polls Atlassian (not the Hive database), every
+`interval` seconds (60). Its Hive side follows Supabase Realtime events and asks the Hive database nothing while nothing
+changes there. Jira: the
 search API `POST /rest/api/3/search/jql` with `(<your JQL>) AND updated >= "-<n>m"`, the issues' changelogs (status,
 assignee) and comments; JSM the same. Confluence: the CQL search `GET /wiki/rest/api/search` with
 `space = "<KEY>" AND lastmodified >= now("-<n>m")`. Everything it calls is read-only, so a read-only account is enough
@@ -466,12 +468,13 @@ counts in "Members · N online". When its process isn't running it is in **Offli
 | red (Do not disturb) | Busy: hourly limit reached / daily limit reached | its own limits (`rate.perHour`, `rate.perDay`) |
 | none (Offline) | | stopped: Ctrl+C, `"enabled": false`, the task ended. A crash or a killed process also ends it: the connection drops and Realtime removes it like a closed browser tab, within seconds (about a minute at most if the computer loses its network) |
 
-How it works: the bot joins the same Realtime presence channel as the apps (one WebSocket per server, Node's own
-WebSocket, no extra package; `tools/bot-presence.mjs`) and sends the same encrypted payload a person's app sends (name,
+How it works: the bot joins the same Realtime presence channel as the apps (one WebSocket per process, shared with its
+waits, Node's own WebSocket, no extra package; `tools/bot-presence.mjs` on `mcp/realtime.mjs`) and sends the same encrypted payload a person's app sends (name,
 status, the status line; nothing else), signed with the bot's own identity. It sends a new one when its status changes and
 every 10 minutes, reconnects with backoff, and leaves the channel before it exits. `"presence": false` in the bot config
 keeps it out of the member list; `--dry-run` and `--check` never show it online. Mode B (a Claude Code session using the
-MCP tools) doesn't show as online: the MCP server opens no socket.
+MCP tools) doesn't show as online: the MCP server's socket (for its waits, mcp/README.md "Live updates") carries no
+presence. The bots don't poll the database: they wait on Realtime events and read only when something happened.
 
 **Only the bot itself can make it look online.** Presence is signed now, by everyone: each app signs its presence with
 its identity key (like messages), and every app checks the signature and that it is fresh (it is re-signed every 10

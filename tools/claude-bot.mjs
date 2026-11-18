@@ -13,6 +13,9 @@
 // Hive side: mcp/hive-mcp.mjs, in-process (callHiveTool): the same config (~/.hive-mcp.json), identity,
 // servers and rules as the MCP server, so the bot is the same "Claude" member. "mcpConfig" in the bot config
 // points to another MCP config file instead: a separate bot identity.
+// Waiting is event-driven: each server's loop awaits hive_wait_for_messages, a promise that a Supabase Realtime INSERT
+// event resolves (one socket per process, shared with presence). An idle bot makes no database requests; the channel
+// context (hive_read) is read only when it is going to answer.
 //
 // Claude side: the CLI runs headless for every answer with every tool off (built-in and MCP), no MCP servers,
 // no settings, CLAUDE.md, hooks, skills or plugins of yours, in an empty temp folder, with a cleaned
@@ -832,6 +835,8 @@ export function hiveLayer(callHiveTool) {
   return {
     listServers: () => call("hive_list_servers", {}),
     listChannels: (server) => call("hive_list_channels", { server }),
+    // a promise the next Realtime INSERT event in the server resolves (or the timeout / the signal): hive_wait_for_messages
+    // makes no request while nothing happens (mcp/hive-mcp.mjs "live rows")
     wait: (server, since, timeout, signal) => call("hive_wait_for_messages", { server, timeout_seconds: timeout, ...(since ? { since } : {}) }, signal),
     read: (server, channel, limit) => call("hive_read", { server, channel, limit }),
     send: (server, channel, text, replyTo) => call("hive_send", { server, channel, text, ...(replyTo ? { reply_to: String(replyTo) } : {}) }),

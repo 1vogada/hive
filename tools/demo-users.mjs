@@ -39,13 +39,13 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, chmodSy
 import { homedir } from "node:os";
 import { join, dirname, resolve as resolvePath, relative, isAbsolute } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { sharedSocket } from "../mcp/realtime.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const REPO = resolvePath(here, "..");
 const MCP_FILE = join(REPO, "mcp", "hive-mcp.mjs");
 const DEFAULT_SCRIPT = join(here, "demo-users.json");
 const DEMO_SUFFIX = " (demo)";
-const POLL_MS = Math.max(50, Number(process.env.HIVE_DEMO_POLL_MS) || 3000);
 const subtle = globalThis.crypto.subtle;
 const enc = new TextEncoder();
 
@@ -372,7 +372,8 @@ async function askToJoin(P, I) {
 }
 // one look at the lobby: the join request goes out if it isn't there; {secret} once a member let this person in
 // what lookOnce already read of a lobby, per person and server: {last: highest row id, sent: my join request is in}.
-// The join loop asks every few seconds; only rows newer than the last look come down each time.
+// The join loop looks again only when a Realtime event says something happened (joinWaker); only rows newer than the
+// last look come down each time.
 const LOOKED = new Map();
 async function lookOnce(P, j) {
   const M = use(P), who = P.who, lob = await M.lobbyKeys(M.unb64u(j.g));
@@ -416,6 +417,29 @@ async function keyNeeds(P, srv) {
   return { need, missing };
 }
 
+// join: wait for something to happen instead of asking the database every few seconds. A Realtime subscription per
+// server (filter server=eq.<id>: the lobby's rows, the grant, the settings log with the keys); any INSERT there, or the
+// subscription going live (first time, after a reconnect: a catch-up), ends next(). No socket: next() just waits out ms.
+function joinWaker() {
+  const sb = sbSettings(), chans = new Map();
+  let wake = null, pending = false, sock = null;
+  const fire = () => { if (wake) wake(); else pending = true; };
+  try { sock = sharedSocket({ url: sb.url, apikey: sb.key, log: () => {}, label: "realtime" }); } catch (e) { say(`(no live updates: ${e.message})`); }
+  return {
+    watch(id) {
+      if (!sock || !id || chans.has(id)) return;
+      const ch = sock.channel("demo-join:" + id, { pg: ["server=eq." + id], label: "join" });
+      ch.onRow(fire); ch.onState((st) => { if (st === "live") fire(); });
+      chans.set(id, ch);
+    },
+    next(ms) {
+      if (pending) { pending = false; return Promise.resolve("event"); }
+      return new Promise((ok) => { const t = setTimeout(() => { wake = null; ok("timer"); }, Math.max(0, ms)); wake = () => { clearTimeout(t); wake = null; pending = false; ok("event"); }; });
+    },
+    close() { for (const ch of chans.values()) ch.leave(); chans.clear(); },
+  };
+}
+
 async function cmdJoin(o) {
   const dir = demoDir(o.dir), script = loadScript(o.script), wait = Math.max(0, Number(o.wait ?? 300)) * 1000;
   const link = o.invite || process.env.HIVE_DEMO_INVITE || "";
@@ -447,8 +471,11 @@ async function cmdJoin(o) {
   if (list.some((s) => s.stage === "ask")) say("Asked to join. Keep Hive open on one of your devices: it lets them in on its own within seconds.");
   const end = Date.now() + wait;
   let last = "", lastAt = 0;
+  const waker = joinWaker();
+  let why = "event";
+  try {
   for (;;) {
-    for (const s of list) {
+    if (why === "event") for (const s of list) { // the database only when something happened (or the first time)
       try {
         if (s.stage === "ask") {
           const r = await lookOnce(s.P, s.j);
@@ -482,8 +509,10 @@ async function cmdJoin(o) {
     const left = list.filter((s) => s.stage === "ask" || s.stage === "in" || s.stage === "keys");
     if (line !== last || Date.now() - lastAt > 30000) { say(`[${Math.round((wait - Math.max(0, end - Date.now())) / 1000)} s] ${line}`); last = line; lastAt = Date.now(); }
     if (!left.length || Date.now() >= end) break;
-    await sleep(POLL_MS);
+    for (const s of left) { waker.watch(s.j && s.j.pid); if (s.x && s.x.srv) waker.watch(s.x.srv.id); }
+    why = await waker.next(Math.min(end - Date.now(), 30000)); // an event, or 30 s for the status line (no request then)
   }
+  } finally { waker.close(); }
   say("");
   for (const s of list) {
     if (s.stage === "done") say(`  ok  ${s.P.name}: ${s.note}`);
