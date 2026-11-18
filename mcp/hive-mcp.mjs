@@ -1931,17 +1931,26 @@ const label = (srv) => srv.name || "(unnamed server " + shortId(srv) + ")";
 
 async function findServer(ctx, spec, signal) {
   if (!ctx.secrets.length) fail((ctx.resetNotice ? resetText(ctx.resetNotice, ctx.path) + " " : "") + `No Hive servers are configured. Add one with hive_add_server (an invite link like https://…/hive/#<secret>), or list invite links under "servers" in ${ctx.path}.`);
-  const list = await allServers(ctx, signal);
+  // the names as last read (each server's settings log read once in this process), then only the server it names
+  // is read again (refreshMeta's own pace): not every configured server's log on every tool call. A name that
+  // matches nothing (renamed meanwhile?) reads them all once more before saying so.
+  const list = await Promise.all(ctx.secrets.map((s) => serverState(ctx, s)));
+  await Promise.all(list.filter((srv) => !srv.metaAt).map((srv) => refreshMeta(ctx, srv, { signal })));
   const names = () => list.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ");
   if (spec == null || String(spec).trim() === "") {
-    if (list.length === 1) return list[0];
+    if (list.length === 1) return refreshMeta(ctx, list[0], { signal });
     fail("Say which server. Configured: " + names());
   }
   const want = String(spec).trim().toLowerCase();
-  let hits = list.filter((s) => (s.name || "").toLowerCase() === want);
-  if (!hits.length && /^[0-9a-f]{6,64}$/.test(want)) hits = list.filter((s) => s.id.startsWith(want));
-  if (!hits.length) hits = list.filter((s) => (s.name || "").toLowerCase().startsWith(want));
-  if (hits.length === 1) return hits[0];
+  const match = () => {
+    let hits = list.filter((s) => (s.name || "").toLowerCase() === want);
+    if (!hits.length && /^[0-9a-f]{6,64}$/.test(want)) hits = list.filter((s) => s.id.startsWith(want));
+    if (!hits.length) hits = list.filter((s) => (s.name || "").toLowerCase().startsWith(want));
+    return hits;
+  };
+  let hits = match();
+  if (!hits.length) { await Promise.all(list.map((srv) => refreshMeta(ctx, srv, { signal }))); hits = match(); }
+  if (hits.length === 1) return refreshMeta(ctx, hits[0], { signal });
   if (hits.length > 1) fail(`"${spec}" matches more than one server: ${hits.map((s) => `"${label(s)}" (id ${shortId(s)})`).join(", ")}. Use the id.`);
   fail(`No server "${spec}". Configured: ${names()}`);
 }
