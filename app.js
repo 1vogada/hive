@@ -702,14 +702,68 @@ async function presenceSigOk(serverId, p, now, cache = null) {
 // history(room, {afterId}) returns up to PAGE rows with a higher id, oldest id first;
 // history(room, {beforeId}) / history(room) the newest HISTORY rows (below beforeId), oldest id first.
 let sbClient = null;
-// one Supabase client for everything (chat and accounts), made on first use
+// one Supabase client for everything (chat and accounts), made on first use. Its requests go through netFetch (the
+// brake below); its realtime socket reconnects less often the longer it keeps failing (netReconnectMs).
 function getSb() {
   if (!sbClient) {
     sbClient = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: netFetch },
+      realtime: { reconnectAfterMs: netReconnectMs },
     });
   }
   return sbClient;
+}
+
+// ---------- the database's brake ----------
+// Some answers are about the whole Supabase project, not one request: 402 (restricted, e.g. over its egress quota),
+// 429 (too many requests), 503 (paused or overloaded) and a refused API key (401/403 that says so). Asking again
+// right away only adds to what the project counts, so every request of this tab then stops for a while (NET_BRAKE_MS,
+// or a 429's Retry-After) and fails at once without going out; the status line says so, and a toast tells it once.
+const NET_BRAKE_MS = { 402: 15 * 60e3, 429: 60e3, 503: 30e3, key: 15 * 60e3 };
+const NET = { until: 0, status: 0, text: "", told: 0 };
+const netBraked = () => Date.now() < NET.until;
+function netBrakeText() {
+  return NET.text + " Hive stops asking it until " + new Date(NET.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ".";
+}
+async function netFetch(input, init) {
+  const url = typeof input === "string" ? input : (input && input.url) || "";
+  const ours = !!cfg.supabaseUrl && url.startsWith(cfg.supabaseUrl);
+  if (ours && netBraked()) { // answered here, without a request: the same status, a clear message
+    return new Response(JSON.stringify({ message: netBrakeText(), code: "hive-brake", hint: "hive-brake" }), { status: NET.status, headers: { "Content-Type": "application/json" } });
+  }
+  const r = await fetch(input, init);
+  if (ours) await netBrakeNote(r);
+  return r;
+}
+async function netBrakeNote(r) {
+  const st = r.status;
+  if (st !== 401 && st !== 402 && st !== 403 && st !== 429 && st !== 503) return;
+  let body = "";
+  try { body = await r.clone().text(); } catch {}
+  if ((st === 401 || st === 403) && !/api.?key|\bjwt\b/i.test(body)) return; // a refused row (row-level security): that request only
+  let ms = st === 402 ? NET_BRAKE_MS[402] : st === 429 ? NET_BRAKE_MS[429] : st === 503 ? NET_BRAKE_MS[503] : NET_BRAKE_MS.key;
+  const ra = Number(r.headers.get("retry-after"));
+  if (st === 429 && ra > 0) ms = Math.min(15 * 60e3, ra * 1000);
+  const was = netBraked();
+  NET.until = Date.now() + ms; NET.status = st;
+  clearTimeout(NET.timer);
+  NET.timer = setTimeout(() => { try { renderStatus(); } catch {} }, ms + 500); // the status line once it's over
+  NET.text = st === 402 ? "The Hive database is over its plan's limits" + (/egress/i.test(body) ? " (egress quota)" : "") + "."
+    : st === 429 ? "The Hive database says too many requests."
+    : st === 503 ? "The Hive database is unavailable right now."
+    : "The Hive database refused the app's key.";
+  console.warn("[hive] database brake:", st, body.slice(0, 200));
+  if (!was) {
+    try { renderStatus(); } catch {}
+    if (Date.now() - NET.told > 10 * 60e3) { NET.told = Date.now(); try { toast(netBrakeText(), { ms: 9000 }); } catch {} }
+  }
+}
+// realtime reconnects: quick at first (a phone waking up), then further apart while it keeps failing, and not before a
+// brake ends
+function netReconnectMs(tries) {
+  const base = [1000, 2000, 5000, 10000, 30000][tries - 1] || 60000;
+  return netBraked() ? Math.max(base, NET.until - Date.now()) : base;
 }
 // pid: the server's id as a protected server (its rows there arrive too, see "protected servers").
 // Rows carry their server column, so a protected server can tell its gated rows from anything
@@ -775,7 +829,7 @@ function supabaseConn(serverId, me, h, pid = null) {
     },
     fileUrl(path) { return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl; },
     async download(path) {
-      const r = await fetch(this.fileUrl(path));
+      const r = await netFetch(this.fileUrl(path));
       if (!r.ok) throw new Error("HTTP " + r.status);
       return new Uint8Array(await r.arrayBuffer());
     },
@@ -4517,7 +4571,7 @@ async function startJoin(j, show = false) {
   JOINS.set(j.pid, st);
   const h = { row: (row) => joinRow(st, row), presence() {}, typing() {}, ack() {}, status(x) { if (x === "SUBSCRIBED") joinPoll(st); } };
   st.conn = DEMO ? demoConn(j.pid, rand(9), h) : supabaseConn(j.pid, rand(9), h);
-  st.timer = setInterval(() => joinPoll(st), 15000);
+  st.timer = setInterval(() => joinPoll(st, true), 15000);
   renderRail();
   if (show) joinDialog(j);
   await joinPoll(st);
@@ -4530,10 +4584,20 @@ async function startJoin(j, show = false) {
     } catch (e) { console.error(e); toast("Couldn't ask to join: " + e.message); }
   }
 }
-async function joinPoll(st) {
+// The lobby's rows: the newest HISTORY the first time, then only rows above the highest id seen (st.lastId).
+// The realtime channel brings the grant as it comes; this is the fallback. tick (the 15 s timer): skipped while the
+// tab is hidden, and further apart while nothing new comes (15 s, 30 s, 1 min, then every 2 min).
+async function joinPoll(st, tick = false) {
   if (st.done || st.polling) return;
+  if (tick && (document.hidden || Date.now() - (st.polledAt || 0) < Math.min(120e3, 15e3 * 2 ** (st.quiet || 0)) - 1000)) return;
   st.polling = true;
-  try { for (const row of await st.conn.history(st.lob.room, {})) await joinRow(st, row); }
+  st.polledAt = Date.now();
+  try {
+    const rows = await st.conn.history(st.lob.room, st.lastId != null ? { afterId: st.lastId } : {});
+    st.quiet = rows.length ? 0 : (st.quiet || 0) + 1;
+    for (const row of rows) { st.lastId = Math.max(st.lastId || 0, Number(row.id) || 0); await joinRow(st, row); }
+    if (st.lastId == null) st.lastId = 0;
+  }
   catch (e) { console.error(e); } finally { st.polling = false; }
 }
 async function joinRow(st, row) {
@@ -8948,6 +9012,7 @@ async function readMeta(s, live) {
 async function catchUp(s) {
   if (!s.ready || s.catching) return;
   s.catching = true;
+  s.caughtAt = Date.now(); // (catchUpDue)
   try {
     await readMeta(s, true);
     for (const [chId, box] of s.msgs) {
@@ -8957,6 +9022,28 @@ async function catchUp(s) {
   } catch (e) { console.error(e); }
   finally { s.catching = false; }
   if (s.g.prot) lobbyCatchUp(s).then(() => protSoon(s)); // join requests and knocks from while I was away
+}
+
+// ---------- catch-ups on focus / visibility / online ----------
+// The realtime socket brings rows as they come; a catch-up (catchUp, catchUpThreads) reads what it may have missed,
+// one request per server plus one per loaded channel (and thread). The socket coming back (SUBSCRIBED) always runs
+// one. Focus, visibility and online run one only when something may have been missed: the network came back, the
+// socket isn't joined, the tab was hidden 20 s or more (phones sleep, background tabs lose their socket), or the
+// last one is over 2 minutes old. So switching between windows doesn't read every loaded channel of every server
+// again each time (each read is a request the Supabase project counts).
+const BACK = { hiddenAt: 0, backAt: 0, away: 0 };
+document.addEventListener("visibilitychange", () => { // added before main()'s handlers, so they see it
+  if (document.hidden) BACK.hiddenAt = Date.now();
+  else { BACK.away = BACK.hiddenAt ? Date.now() - BACK.hiddenAt : 0; BACK.backAt = Date.now(); }
+});
+// key: the server's stamp of that catch-up ("caughtAt": catchUp, "thrCaughtAt": catchUpThreads)
+function catchUpDue(s, ev, key = "caughtAt") {
+  const since = Date.now() - (s[key] || 0);
+  if (since < 3000) return false; // focus and visibilitychange come together
+  if (ev && ev.type === "online") return true;
+  if (s.status !== "SUBSCRIBED") return true;
+  if (BACK.away >= 20000 && Date.now() - BACK.backAt < 5000) return true;
+  return since > 2 * 60e3;
 }
 
 // ---------- presence + typing ----------
@@ -10517,6 +10604,8 @@ function renderStatus() {
   const st = s ? s.status : null;
   const dot = $("dot"), txt = $("statusText");
   if (!s) { dot.className = "dot"; txt.textContent = DEMO ? "demo mode" : "no server"; return; }
+  txt.title = "";
+  if (!DEMO && netBraked()) { dot.className = "dot bad"; txt.textContent = "database paused"; txt.title = netBrakeText(); return; } // (the database's brake)
   if (st === "SUBSCRIBED") { dot.className = "dot ok"; txt.textContent = DEMO ? "demo mode" : "connected"; }
   else if (st === "CHANNEL_ERROR" || st === "TIMED_OUT" || st === "CLOSED") { dot.className = "dot bad"; txt.textContent = "reconnecting…"; }
   else { dot.className = "dot wait"; txt.textContent = "connecting…"; }
@@ -12370,6 +12459,7 @@ function trackThreadIds(box, rows) {
 async function catchUpThreads(s) {
   if (!s.ready || !s.thr || s.thr.catching) return;
   s.thr.catching = true;
+  s.thrCaughtAt = Date.now(); // (catchUpDue)
   try {
     for (const t of [...s.thr.byId.values()]) {
       if (!t.box.loaded || t.box.tLastId == null) continue;
@@ -12787,11 +12877,11 @@ function wireThreads() {
     if (curThread() && !$("tComposer").hidden) addFiles([...e.dataTransfer.files], true);
   });
 
-  const back = () => {
+  const back = (ev) => {
     if (document.hidden) return;
     const t = curThread();
     if (t && !away() && t.unread) { t.unread = 0; refreshThreadBar(T.s, t); renderSide(); renderThreadsBtn(T.s); }
-    for (const sv of S.servers.values()) catchUpThreads(sv);
+    for (const sv of S.servers.values()) if (catchUpDue(sv, ev, "thrCaughtAt")) catchUpThreads(sv);
   };
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);
@@ -28829,7 +28919,7 @@ async function main() {
   wireChatbox(); // the "Preview on" chips, the chat box settings applied (chat box settings)
   pluginsInit(); // built-in and installed plugins, in their sandboxes (plugins)
 
-  const back = () => {
+  const back = (ev) => {
     if (document.hidden) return;
     const s = cur();
     if (!away() && s && s.current) {
@@ -28837,11 +28927,13 @@ async function main() {
       markSeen(s, s.current);
     }
     updateTitle();
-    for (const sv of S.servers.values()) catchUp(sv);
+    for (const sv of S.servers.values()) if (catchUpDue(sv, ev)) catchUp(sv);
     resetRecheck(5 * 60000); // a Hive reset while this tab was away
   };
   setInterval(() => { if (!document.hidden) resetRecheck(5 * 60000); }, 15 * 60000);
-  document.addEventListener("visibilitychange", () => { for (const sv of S.servers.values()) trackMe(sv); });
+  // presence again when the tab comes back after a while (a phone's socket may have dropped it); not on every
+  // hide / show, which sent a presence update to every member of every server each time
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && BACK.away >= 20000) for (const sv of S.servers.values()) trackMe(sv); });
   document.addEventListener("visibilitychange", back);
   window.addEventListener("focus", back);
   window.addEventListener("online", back);
