@@ -1633,6 +1633,21 @@ The MCP can manage a server now, but every change waits for a person unless the 
   500). Old codes byte-identical. Tests: `node tools/theme-codes.test.mjs` 394 212.
 - Report: [docs/reports/2026-11-18-cardplus.md](docs/reports/2026-11-18-cardplus.md)
 
+### 18 Nov, work PC: member list cards, see-through and glass card (merged from `cardplus`, second round)
+
+- **Theme editor → Effects ✨ → Member list**: the channel list's three switches for the member list (cards sliding
+  Left by default, see-through with amount, floating glass card with tilt intensity and the glass sliders), reset
+  button, settings search "Member cards…". See-through/glass/lean only at ≥ 1001 px (the member list is a drawer
+  below that). Thread pane unchanged.
+- **Glasswing**: both side panels glass; only the channel list leans (member glass tilt 0, a little more opaque,
+  quieter cards).
+- **Look for every theme**: "Channels" / "Members · N online" sentence case in the text colour; tabs ≥ 32 px, member
+  rows ≥ 42 px; offline members: only the picture fades, the name uses the muted colour (4.5:1).
+- **Format**: `fx5` (older Hive drops it, `applySynced` restores); share code bit 23 of the channel-list flags + a
+  switch byte + values; code limit 522, import box 540. Tests: `node tools/theme-codes.test.mjs` 492 931.
+- The agent stopped before committing (drive C: full); the main session fixed an over-strict test and committed.
+  Not checked in a browser (disk). Report: [docs/reports/2026-11-18-memberfx.md](docs/reports/2026-11-18-memberfx.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
