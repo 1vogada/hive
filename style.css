@@ -8,11 +8,11 @@
   --text: #1c1a16;
   --muted: #6f6a60;
   --line: #ddd8cc;
-  --accent: #b7791f;
+  --accent: #966216;       /* a deeper honey than before (#b7791f): white on it 5.2:1, as text 4.7:1 on --bg (both were 3.3-3.6:1) */
   --on-accent: #ffffff;
-  --accent-soft: rgba(183,121,31,.14);
+  --accent-soft: rgba(150,98,22,.14);
   --ok: #2f9e5b;
-  --warn: #b7791f;
+  --warn: #966216;
   --bad: #d14b4b;
   --badge: #d14b4b;
   --code: rgba(0,0,0,.06);
@@ -23,6 +23,15 @@
   --scroll-thumb: #adaba6; --scroll-thumb-hover: #898783; --scroll-track: transparent;
   --scroll-size: 10px; --scroll-radius: 99px; --scroll-fx: thin;
   color-scheme: light;
+  /* design tokens (redesign, 18 Nov): not colours (those stay the theme's), so every theme gets them for free.
+     Spacing on a 4 px grid; corner radii; a type scale (page title, section, body, row text, helper, caption);
+     the height of a control row. --ctl-line: the edge of a text field, select or colour well, worked out from
+     the theme's text and panel colours so it is 3:1 or more on the panel in every theme (WCAG 1.4.11). */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+  --r-sm: 6px; --r-md: 8px; --r-lg: 12px;
+  --fs-title: 22px; --fs-sec: 17px; --fs-body: 15px; --fs-row: 14px; --fs-help: 13px; --fs-cap: 12px;
+  --ctl-h: 32px;
+  --ctl-line: color-mix(in srgb, var(--text) 55%, var(--panel));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
@@ -54,7 +63,7 @@ button:hover { border-color: var(--muted); }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
 button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 button.danger-fill { background: var(--bad); border-color: var(--bad); color: var(--on-bad); }
-button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .icon-btn { background: transparent; border: 0; padding: 6px 8px; border-radius: 6px; color: var(--muted); white-space: nowrap; flex: none; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .muted { color: var(--muted); }
@@ -1398,11 +1407,11 @@ dialog.us-dlg { background: var(--bg); }
 .us-nav { background: var(--side); display: flex; justify-content: flex-end; overflow-y: auto; min-height: 0; }
 .us-nav-in { width: 218px; padding: 60px 8px 20px 16px; display: flex; flex-direction: column; gap: 2px; }
 .us-nav-head { display: none; }
-.us-nav-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 6px 10px; }
-.us-nav-title ~ .us-nav-title { margin-top: 14px; }
-.us-tab { text-align: left; border: 0; background: transparent; padding: 6px 10px; border-radius: 6px; color: var(--muted); font-size: 15px; }
-.us-tab:hover { background: var(--hover); color: var(--text); }
-.us-tab.on { background: var(--active); color: var(--text); font-weight: 600; }
+.us-nav-title { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 6px 10px 4px; }
+.us-nav-title ~ .us-nav-title { margin-top: var(--sp-4); }
+.us-tab { text-align: left; border: 0; background: transparent; padding: 7px 10px; border-radius: var(--r-sm); color: var(--text); font-size: var(--fs-body); }
+.us-tab:hover { background: var(--hover); }
+.us-tab.on { background: var(--active); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
 .us-tab.us-logout { color: var(--bad); }
 .us-tab.us-logout:hover { background: rgba(209,75,75,.1); background: color-mix(in srgb, var(--bad) 10%, transparent); }
 .us-nav-sep { height: 1px; background: var(--line); margin: 10px 10px; }
@@ -1411,8 +1420,8 @@ dialog.us-dlg { background: var(--bg); }
 .us-scroll { flex: 1; min-height: 0; height: 100%; overflow-y: auto; display: flex; align-items: flex-start; }
 .us-col { flex: 0 1 740px; min-width: 0; padding: 60px 40px 80px; }
 .us-tools { flex: none; width: 72px; padding-top: 60px; position: sticky; top: 0; }
-.us-head { display: flex; align-items: center; gap: 8px; margin: 0 0 20px; }
-.us-head h2 { margin: 0; font-size: 20px; }
+.us-head { display: flex; align-items: center; gap: 8px; margin: 0 0 var(--sp-5); }
+.us-head h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; line-height: 1.2; }
 .us-back { display: none; font-size: 20px; }
 .us-close { display: flex; flex-direction: column; align-items: center; gap: 6px; background: none; border: 0; padding: 0; color: var(--muted); }
 .us-close:hover { background: none; color: var(--text); }
@@ -1422,27 +1431,40 @@ dialog.us-dlg { background: var(--bg); }
 .us-close:focus-visible { outline: none; }
 .us-close:focus-visible .us-x { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.us-content { display: flex; flex-direction: column; font-size: 15px; }
-.us-content .us-h, .us-radios legend.us-h { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; padding: 0; }
-.us-hr { border: 0; height: 1px; background: var(--line); margin: 24px 0; width: 100%; flex: none; }
-.us-dlg .us-desc { color: var(--muted); font-size: 13.5px; margin: 4px 0 0; overflow-wrap: anywhere; }
-.us-content > .us-desc, .us-form > .us-desc { margin: 0 0 12px; }
+.us-content { display: flex; flex-direction: column; font-size: var(--fs-body); }
+/* section headings: sentence case in the text colour (they were small grey capitals), the line under them is their footnote */
+.us-content .us-h, .us-radios legend.us-h { font-size: var(--fs-sec); font-weight: 650; line-height: 1.3; color: var(--text); margin: 0 0 var(--sp-1); padding: 0; }
+.us-content .us-h + .us-desc { margin-bottom: var(--sp-3); }
+/* sections are set apart by space and their grouped rows, not a rule */
+.us-hr { border: 0; height: 0; margin: var(--sp-6) 0 var(--sp-2); width: 100%; flex: none; }
+.us-dlg .us-desc { color: var(--muted); font-size: var(--fs-help); line-height: 1.4; margin: 3px 0 0; overflow-wrap: anywhere; }
+.us-content > .us-desc, .us-form > .us-desc { margin: 0 0 var(--sp-3); }
+.us-dlg .us-note { margin-top: var(--sp-2); }
 .us-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 14px 0; }
 .us-row + .us-row { border-top: 1px solid var(--line); }
 .us-row-tight { padding: 8px 0; }
+/* a run of rows straight in a page is one group: a rounded panel with hairlines between the rows (like a grouped
+   form in macOS System Settings); a lone row is a group of one. Rows inside cards and forms keep the flat look */
+.us-content > .us-row { background: var(--panel); border: 1px solid var(--line); border-block-width: 0; padding: var(--sp-3) var(--sp-4); }
+.us-content > .us-row + .us-row { border-top-width: 1px; }
+.us-content > .us-row:not(.us-row + .us-row) { border-top-width: 1px; border-radius: var(--r-lg) var(--r-lg) 0 0; margin-top: var(--sp-1); }
+.us-content > .us-row:not(:has(+ .us-row)) { border-bottom-width: 1px; border-end-start-radius: var(--r-lg); border-end-end-radius: var(--r-lg); margin-bottom: var(--sp-2); }
+.us-content > .us-row.us-row-tight { padding-block: var(--sp-2); }
+.us-content > .us-row.set-flash { border-radius: var(--r-lg); }
 .us-row-text { flex: 1 1 260px; min-width: 0; }
-.us-row-title { display: block; font-weight: 600; font-size: 15px; color: var(--text); overflow-wrap: anywhere; }
+.us-row-title { display: block; font-weight: 500; font-size: var(--fs-body); line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
 label.us-row-title { cursor: pointer; }
 .us-row-ctl { flex: 0 1 auto; display: flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .us-value { font-weight: 600; overflow-wrap: anywhere; }
 .us-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0; }
+.us-dlg .us-btns > button, .us-dlg .us-row-ctl > button, .us-dlg .us-copy > button { min-height: var(--ctl-h); padding: 5px 14px; font-size: var(--fs-row); }
 .us-dlg button.us-danger { color: var(--bad); border-color: var(--bad); background: transparent; }
 .us-dlg button.us-danger:hover { background: var(--bad); color: var(--on-bad); }
 .us-pill { display: inline-block; font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 10px; background: var(--hover); color: var(--muted); white-space: nowrap; }
 .us-pill.ok { background: rgba(47,158,91,.15); background: color-mix(in srgb, var(--ok) 15%, transparent); color: var(--ok); }
 .us-pill.bad { background: rgba(209,75,75,.12); background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
 .us-pill.warn { background: var(--accent-soft); color: var(--warn); }
-.us-card { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin: 0 0 20px; flex-wrap: wrap; }
+.us-card { display: flex; align-items: center; gap: 14px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-4); margin: 0 0 var(--sp-5); flex-wrap: wrap; }
 .us-me-text { flex: 1 1 160px; min-width: 0; }
 .us-me-name { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
 .us-me-text .us-desc { margin: 2px 0 0; }
@@ -1462,6 +1484,15 @@ label.us-row-title { cursor: pointer; }
 .us-dlg input.us-switch:checked, .setup-dlg input.us-switch:checked, .spl-dlg input.us-switch:checked, .plm-dlg input.us-switch:checked, .srv-card input.us-switch:checked { background: var(--accent); }
 .us-dlg input.us-switch:checked::before, .setup-dlg input.us-switch:checked::before, .spl-dlg input.us-switch:checked::before, .plm-dlg input.us-switch:checked::before, .srv-card input.us-switch:checked::before { transform: translateX(18px); background: var(--on-accent); }
 .us-dlg input.us-switch:focus-visible, .setup-dlg input.us-switch:focus-visible, .spl-dlg input.us-switch:focus-visible, .plm-dlg input.us-switch:focus-visible, .srv-card input.us-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.us-dlg input.us-switch:disabled { opacity: .45; cursor: not-allowed; }
+/* Windows high contrast: the drawn switch keeps a visible track, knob and on state (system colours) */
+@media (forced-colors: active) {
+  :is(.us-dlg, .setup-dlg, .spl-dlg, .plm-dlg, .srv-card) input.us-switch { border: 1px solid ButtonText; background: Canvas; forced-color-adjust: none; }
+  :is(.us-dlg, .setup-dlg, .spl-dlg, .plm-dlg, .srv-card) input.us-switch::before { top: 2px; left: 2px; background: ButtonText; box-shadow: none; }
+  :is(.us-dlg, .setup-dlg, .spl-dlg, .plm-dlg, .srv-card) input.us-switch:checked { background: Highlight; border-color: Highlight; }
+  :is(.us-dlg, .setup-dlg, .spl-dlg, .plm-dlg, .srv-card) input.us-switch:checked::before { background: HighlightText; }
+  :is(.us-dlg, .setup-dlg, .spl-dlg, .plm-dlg, .srv-card) input.us-switch:disabled { border-color: GrayText; }
+}
 .us-radios { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .us-radio { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); min-width: 0; }
 .us-radio:hover { border-color: var(--muted); }
@@ -1477,12 +1508,20 @@ label.us-row-title { cursor: pointer; }
 .us-st-dnd { background: var(--bad); }
 .us-st-invisible { border: 3px solid var(--muted); }
 .us-play { flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; color: var(--text); }
-.us-range-wrap { display: flex; align-items: center; gap: 10px; }
-.us-dlg input.us-range { width: 180px; margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); cursor: pointer; }
-.us-out { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 14px; }
-.us-select { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; max-width: 100%; }
+.us-range-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.us-dlg input.us-range { width: 180px; min-width: 0; height: var(--ctl-h); margin: 0; padding: 0; border: 0; background: none; accent-color: var(--accent); cursor: pointer; }
+.us-dlg input.us-range:disabled { cursor: not-allowed; opacity: .45; }
+/* the value next to a slider: a small fixed-width readout, so the slider doesn't jump as it changes */
+.us-out { flex: none; min-width: 48px; padding: 2px 6px; border-radius: var(--r-sm); background: var(--hover); text-align: center; font-variant-numeric: tabular-nums; color: var(--text); font-size: var(--fs-cap); font-weight: 600; }
+.us-select { min-height: var(--ctl-h); border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 5px 10px; background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-row); max-width: 100%; cursor: pointer; }
+.us-select:hover:not(:disabled) { border-color: var(--text); }
+.us-select:disabled { opacity: .45; cursor: not-allowed; }
 .us-select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.us-text { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; resize: vertical; margin: 0 0 4px; }
+.us-text { width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 8px 10px; background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-row); resize: vertical; margin: 0 0 4px; }
+/* tick boxes in settings: the accent, a little bigger than the browser's */
+.us-dlg input[type="checkbox"]:not(.us-switch) { accent-color: var(--accent); width: 16px; height: 16px; flex: none; cursor: pointer; }
+.us-dlg input[type="checkbox"]:not(.us-switch):disabled { cursor: not-allowed; }
+.us-dlg .check:has(input:disabled) { color: var(--muted); cursor: not-allowed; }
 .us-form { display: flex; flex-direction: column; }
 .us-form > .us-row-title { margin: 0 0 4px; }
 .us-cs-row { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
@@ -1545,26 +1584,75 @@ button.us-tnew { align-items: center; justify-content: center; gap: 2px; border-
 button.us-tnew:hover { color: var(--text); }
 .us-tnew-plus { font-size: 26px; line-height: 1; }
 
-.us-ted { flex-direction: column; align-items: stretch; gap: 10px; margin: 16px 0 0; }
-.us-ted > .us-h { margin: 0; }
+/* the custom theme editor (usThemeEditor; redesign 18 Nov). Its parts (Name, Colours, Effects, Messages) are grouped
+   forms like the settings pages: a heading with one line under it, then rows on a rounded panel with hairlines.
+   Every row is the same grid: the label (and a short helper or a tick box under it) on the left, the control on
+   the right, so the eye runs down one column of names and one of controls. Folded sections are rows too. */
+.us-card.us-ted { flex-direction: column; align-items: stretch; gap: var(--sp-3); margin: var(--sp-4) 0 0; padding: var(--sp-4) var(--sp-4) var(--sp-4); background: var(--bg); }
+.us-ted > .us-h { margin: 0; font-size: var(--fs-sec); }
 .us-ted-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 16px; }
-.us-dlg .us-ted input.us-input { margin: 4px 0 10px; }
-.us-ted-cols { display: flex; flex-direction: column; gap: 8px; }
-.us-ted-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
-.us-ted-row .us-row-title { font-size: 14px; font-weight: 600; }
+.us-ted-cols { display: flex; flex-direction: column; gap: var(--sp-5); }
+.us-ted-main { container-type: inline-size; }
+.us-ted-head { display: flex; flex-direction: column; gap: 2px; margin: 0 0 var(--sp-2); }
+.us-dlg h4.us-ted-sub { margin: 0; font-size: var(--fs-body); font-weight: 650; color: var(--text); }
+.us-dlg .us-ted-lead { margin: 0; }
+/* a part: everything but its heading is one rounded group */
+.us-ted-part { display: flex; flex-direction: column; }
+.us-ted-part > :not(.us-ted-head) { background: var(--panel); border: 1px solid var(--line); border-block-width: 0; margin: 0; }
+.us-ted-part > :not(.us-ted-head) + :not(.us-ted-head) { border-top-width: 1px; }
+.us-ted-part > :not(.us-ted-head):first-child, .us-ted-part > .us-ted-head + * { border-top-width: 1px; border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.us-ted-part > :not(.us-ted-head):last-child { border-bottom-width: 1px; border-end-start-radius: var(--r-lg); border-end-end-radius: var(--r-lg); }
+.us-ted-part > :not(.us-ted-head):first-child:last-child, .us-ted-part > .us-ted-head + :last-child { border-radius: var(--r-lg); }
+.us-ted-part > .us-ted-row { padding: var(--sp-2) var(--sp-4); min-height: 48px; }
+.us-ted-part > p.us-desc { padding: var(--sp-2) var(--sp-4); }
+/* the row: label | control; a helper (an "automatic" tick box, the reason it is dimmed) under the label */
+.us-ted-row { display: grid; grid-template-columns: minmax(6.5em, 1fr) auto; align-items: center; gap: 2px var(--sp-3); min-height: 36px; }
+.us-ted-row > .us-row-title { grid-column: 1; font-size: var(--fs-row); font-weight: 500; overflow-wrap: break-word; }
+.us-fx-sec[open] > .us-ted-row { padding-block: 2px; }
+.us-fx-sec[open] > .us-fx-checks { margin-block: 2px 6px; }
+.us-fx-sec[open] > .us-fx-note { margin-top: 2px; }
+/* a control that is off because of another one (also the ones built elsewhere, like the channel list's): its label dims too */
+.us-ted-row:has(> select:disabled, > .us-range-wrap input:disabled) > .us-row-title { color: var(--muted); }
+.us-ted-row > :not(.us-row-title):not(.us-ted-auto):not(.us-ted-why) { grid-column: 2; grid-row: 1; justify-self: end; }
+.us-ted-row:has(> .us-ted-auto, > .us-ted-why:not([hidden])) > :not(.us-row-title):not(.us-ted-auto):not(.us-ted-why) { grid-row: 1 / span 2; }
+.us-ted-row:has(> .us-ted-auto):has(> .us-ted-why:not([hidden])) > :not(.us-row-title):not(.us-ted-auto):not(.us-ted-why) { grid-row: 1 / span 3; }
+.us-ted-row:has(> .us-ted-auto, > .us-ted-why:not([hidden])) > .us-row-title { align-self: end; }
+.us-ted-row > .us-ted-auto, .us-ted-row > .us-ted-why { grid-column: 1; grid-row: 2; }
+.us-ted-row > .us-ted-auto ~ .us-ted-why { grid-row: 3; }
+.us-dlg .us-ted-row .us-select { min-width: 0; max-width: min(240px, 58cqi); }
+.us-dlg .us-ted-row input.us-range { width: clamp(80px, 22cqi, 170px); }
+.us-ted-master > .us-row-title { font-weight: 600; }
+.us-ted-name input.us-input { width: min(240px, 100%); }
 .us-ted-ctl { display: flex; align-items: center; gap: 6px; }
-.us-dlg input.us-color { width: 40px; height: 32px; padding: 2px; margin: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); cursor: pointer; flex: none; }
-.us-dlg input.us-color:disabled { opacity: .5; cursor: default; }
-.us-dlg input.us-hex { width: 88px; margin: 0; padding: 6px 8px; background: var(--panel); font: 13px ui-monospace, Consolas, monospace; }
-.us-dlg input.us-hex.bad { border-color: var(--bad); }
-.us-dlg .us-ted-auto { margin: 0; width: 100%; justify-content: flex-end; font-size: 13px; color: var(--muted); align-items: center; }
+/* dimmed: a setting that waits for another, with why */
+.us-ted-row.off > .us-row-title { color: var(--muted); }
+.us-dlg .us-ted-why { display: block; font-size: var(--fs-cap); font-weight: 400; color: var(--muted); line-height: 1.35; }
+.us-ted-why[hidden] { display: none; }
+/* a narrow settings column (the preview beside it, or a phone): the control goes under its label */
+@container (max-width: 250px) {
+  .us-ted-main .us-ted-row { grid-template-columns: minmax(0, 1fr); }
+  .us-ted-main .us-ted-row > * { grid-column: 1 !important; grid-row: auto !important; justify-self: start; }
+  .us-dlg .us-ted-row input.us-range { width: min(170px, 60cqi); }
+}
+/* colour wells: one size everywhere in settings, the colour filling a rounded well */
+.us-dlg input.us-color { width: 44px; height: var(--ctl-h); padding: 3px; margin: 0; border: 1px solid var(--ctl-line); border-radius: var(--r-md); background: var(--panel); cursor: pointer; flex: none; }
+.us-dlg input.us-color::-webkit-color-swatch-wrapper { padding: 0; }
+.us-dlg input.us-color::-webkit-color-swatch { border: 0; border-radius: 5px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.us-dlg input.us-color::-moz-color-swatch { border: 0; border-radius: 5px; }
+.us-dlg input.us-color:hover:not(:disabled) { border-color: var(--text); }
+.us-dlg input.us-color:disabled { opacity: .4; cursor: not-allowed; }
+.us-dlg input.us-hex { width: 84px; min-height: var(--ctl-h); margin: 0; padding: 5px 8px; border-color: var(--ctl-line); background: var(--panel); font: 13px ui-monospace, Consolas, monospace; }
+.us-dlg input.us-hex:disabled { opacity: .45; }
+.us-dlg input.us-hex.bad { border-color: var(--bad); box-shadow: 0 0 0 1px var(--bad); }
+.us-dlg .us-ted-auto { margin: 0; justify-content: flex-start; font-size: var(--fs-cap); color: var(--muted); align-items: center; gap: 6px; }
+.us-dlg .us-ted-auto input[type="checkbox"] { width: 14px; height: 14px; margin: 0; }
 .us-ted-pv .us-mini { height: 210px; }
 .us-ted-checks { margin-top: 8px; }
 .us-ratios li { padding: 5px 0; font-size: 13px; }
 .us-ratios .us-pill { font-variant-numeric: tabular-nums; }
 .us-warn { margin: 0 0 6px; padding: 8px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--bad); border: 1px solid var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .us-warn.soft { color: var(--muted); border-color: var(--line); background: none; font-weight: 400; }
-.us-dlg input.us-input { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--panel); color: var(--text); font: inherit; font-size: 14px; margin: 0; }
+.us-dlg input.us-input { width: 100%; min-height: var(--ctl-h); border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 6px 10px; background: var(--panel); color: var(--text); font: inherit; font-size: var(--fs-row); margin: 0; }
 .us-import { margin-top: 18px; }
 .us-dlg .us-import input.us-code-in { flex: 1; min-width: 0; font: 13px ui-monospace, Consolas, monospace; }
 
@@ -2751,7 +2839,6 @@ dialog.rp-pick-dlg form { padding-top: 16px; }
 .us-mini-sb i { position: absolute; left: 3px; right: 3px; top: 38%; bottom: 8%; background: var(--scroll-thumb); border-radius: var(--scroll-radius); }
 .us-mini-sb.auto { opacity: .55; }
 .us-mini-sb.auto i { background: repeating-linear-gradient(0deg, var(--scroll-thumb) 0 4px, transparent 4px 7px); }
-.us-ted-sub { margin: 6px 0 0; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
 
 /* ---- plugin permissions, Android-style (app.js "permissions, Android-style"): the review's rows, the runtime question,
    the permission manager, the privacy dot */
@@ -3234,13 +3321,16 @@ html.fx-lite .us-mini.fx-scard.fx-detail .us-mini-side { background-image: linea
 .us-tsw.fx-txt .l1 { background-image: var(--fx-txt); }
 .us-tsw.fx-glow-heads .l1, .us-tsw.fx-glow-names .l1 { box-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
 .us-tcard .us-fx-badge { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); pointer-events: none; white-space: nowrap; }
-/* the theme editor's Effects block (usFxBlock) and gradient editor (usGradEd) */
-.us-fx { display: flex; flex-direction: column; gap: 8px; }
-.us-fx-h { margin: 8px 0 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.us-fx-checks { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.us-dlg .us-fx-check { margin: 0; font-size: 13px; }
-.us-dlg .us-fx-note { margin: 0; font-size: 12px; }
-.us-grad { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+/* the theme editor's Effects block (usFxBlock) and gradient editor (usGradEd). The parts' group look is above
+   (.us-ted-part); here: tick-box groups as aligned columns (toggles.md: checkboxes line up on their leading edge),
+   footnotes, the folded sections' title rows */
+.us-fx-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 6px var(--sp-4); }
+.us-fx-checks-l { grid-column: 1 / -1; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); margin-bottom: -2px; }
+.us-dlg .us-fx-check { margin: 0; font-size: var(--fs-row); align-items: flex-start; gap: 8px; line-height: 1.35; }
+.us-dlg .us-fx-check input[type="checkbox"] { margin: 1px 0 0; }
+.us-dlg .us-fx-check .us-ted-why { margin-top: 1px; }
+.us-dlg .us-fx-note { margin: 0; font-size: var(--fs-cap); line-height: 1.45; color: var(--muted); max-width: 68ch; }
+.us-grad { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
 .us-grad-pv { height: 40px; border-radius: 8px; border: 1px solid var(--line); }
 .us-grad-stops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .us-grad-stop { display: inline-flex; align-items: center; }
@@ -3293,11 +3383,20 @@ html.fx-lite .us-mini.fx-scard.fx-detail .us-mini-side { background-image: linea
 .us-grad-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .us-dlg button.us-grad-chip { width: 36px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid var(--line); }
 .us-dlg button.us-grad-chip:hover { box-shadow: 0 0 0 2px var(--muted); }
-/* folding sections in Effects */
-.us-fx-sec { border-top: 1px solid var(--line); padding: 4px 0 2px; }
-.us-fx-sec > summary { cursor: pointer; padding: 6px 0; list-style-position: inside; }
-.us-fx-sec > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
-.us-fx-sec[open] { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; }
+/* folding sections (usFxSec): a row with the title on the left, what is set in it and a chevron on the right */
+.us-fx-sec { padding: 0; }
+.us-fx-sec > summary, .us-ted-rd > summary { display: flex; align-items: center; gap: var(--sp-3); cursor: pointer; list-style: none; padding: var(--sp-3) var(--sp-4); min-height: 48px; border-radius: inherit; }
+.us-fx-sec > summary::-webkit-details-marker, .us-ted-rd > summary::-webkit-details-marker { display: none; }
+.us-fx-sec > summary:hover { background: var(--hover); }
+.us-fx-t { flex: 1; min-width: 0; font-size: var(--fs-row); font-weight: 600; color: var(--text); }
+.us-fx-sum { flex: 0 1 auto; min-width: 0; font-size: var(--fs-cap); color: var(--muted); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.us-fx-sec > summary::after, .us-ted-rd > summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px 3px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform var(--m-quick, .11s) ease; }
+.us-fx-sec[open] > summary::after, .us-ted-rd[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
+.us-fx-sec > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.us-fx-sec[open] > summary { border-end-start-radius: 0; border-end-end-radius: 0; }
+.us-fx-sec[open] { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-4) var(--sp-4); }
+.us-fx-sec[open] > summary { margin: 0 calc(-1 * var(--sp-4)); }
+@media (forced-colors: active) { .us-fx-sec > summary::after, .us-ted-rd > summary::after { border-color: CanvasText; } }
 /* backdrop pattern tiles */
 .us-sky-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
 .us-sky-card { position: relative; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); min-width: 0; }
@@ -3311,38 +3410,61 @@ html.fx-lite .us-mini.fx-scard.fx-detail .us-mini-side { background-image: linea
 /* the editor's layout: settings | divider | preview; the preview panel (resize, float); the save bar. While the
    editor is open, Appearance may use more of a wide screen than the other settings pages. */
 .us-col:has(.us-ted:not([hidden])) { flex-basis: 1180px; }
+/* (redesign) while it is open, the settings nav keeps just its own width, so the editor and its preview get the rest */
+@media (min-width: 681px) {
+  .us-wrap:has(.us-ted:not([hidden])) { grid-template-columns: 234px minmax(0, 1fr); }
+  .us-col:has(.us-ted:not([hidden])) { padding-inline: 28px; }
+}
 .us-ted-grid { grid-template-columns: minmax(0, var(--ted-l, 1fr)) 12px minmax(0, var(--ted-r, 1.25fr)); gap: 0 4px; }
 .us-ted-main { min-width: 0; }
 .us-ted-div { position: relative; cursor: col-resize; touch-action: none; border-radius: 6px; }
 .us-ted-div::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 1px; background: var(--line); }
 .us-ted-div:hover::before, .us-ted-div.on::before, .us-ted-div:focus-visible::before { background: var(--accent); }
 .us-ted-div:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
-.us-ted-pvw { position: relative; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 0 8px 14px; margin: 0 0 12px; }
+.us-ted-pvw { position: relative; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); padding: 0 var(--sp-3) var(--sp-4); margin: 0 0 12px; }
 .us-ted-pv .us-mini { height: var(--ted-pv-h, 210px); }
-.us-ted-pvh { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
-.us-ted-pvt { flex: 1; min-width: 0; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 2px 4px; border-radius: 4px; }
+/* its title bar: the name (a drag handle while it floats), the size buttons as one segmented pair, Float / Dock */
+.us-ted-pvh { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
+.us-ted-pvt { flex: 1; min-width: 0; font-size: var(--fs-row); font-weight: 600; color: var(--text); padding: 2px 4px; border-radius: 4px; }
 .us-ted-pvt:focus-visible { outline: 2px solid var(--accent); }
 .us-ted-pvw.float .us-ted-pvt { cursor: move; touch-action: none; user-select: none; }
-.us-dlg button.us-ted-pvb { padding: 2px 9px; font-size: 13px; min-width: 28px; }
+.us-ted-pvz { display: inline-flex; }
+.us-dlg button.us-ted-pvb { min-height: 28px; padding: 2px 10px; font-size: var(--fs-help); min-width: 30px; border-color: var(--ctl-line); }
+.us-ted-pvz button.us-ted-pvb:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
+.us-ted-pvz button.us-ted-pvb:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; margin-left: -1px; }
+.us-dlg button.us-ted-pvb[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 .us-dlg button.us-ted-pvr { position: absolute; right: 3px; bottom: 3px; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 2px; cursor: nwse-resize; touch-action: none;
   background: linear-gradient(135deg, transparent 45%, var(--muted) 45% 55%, transparent 55% 70%, var(--muted) 70% 80%, transparent 80%); }
 .us-dlg button.us-ted-pvr:focus-visible { outline: 2px solid var(--accent); }
 .us-ted-pvw.float { position: fixed; z-index: 60; margin: 0; box-shadow: var(--menu-shadow); }
 /* the readability list inside the preview window: it moves, floats and sticks with the preview */
-.us-ted-rd { margin-top: 8px; }
-.us-ted-rd > summary { cursor: pointer; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 2px 0; }
-.us-ted-rd .us-ted-checks { margin-top: 4px; max-height: min(32vh, 280px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
+.us-ted-rd { margin-top: var(--sp-2); }
+.us-ted-rd > summary { padding: var(--sp-2) 2px; min-height: 0; }
+.us-ted-rd > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.us-ted-rd .us-fx-sum.warn { color: var(--text); }
+.us-ted-rd .us-fx-sum.bad { color: var(--bad); font-weight: 600; }
+.us-ted-rd .us-ted-checks { margin-top: 0; max-height: min(32vh, 280px); overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; }
 @media (min-width: 861px) { .us-ted-side .us-ted-pvw:not(.float) { position: sticky; top: 12px; z-index: 2; } }
 @media (max-width: 860px) {
   .us-ted-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .us-ted-div, .us-ted-pvb[aria-pressed] { display: none; }
+  /* (redesign) one column: the preview comes first and stays in view (shorter) while the settings scroll under it,
+     so a change can be seen where it is made; the readability list keeps to a few lines */
+  .us-ted-side { order: -1; position: sticky; top: 0; z-index: 4; background: var(--bg); padding-bottom: var(--sp-2); }
+  .us-ted-side .us-ted-pvw { margin: 0; }
+  .us-ted-pv .us-mini { height: min(var(--ted-pv-h, 210px), 22vh); }
+  .us-ted-rd .us-ted-checks { max-height: 92px; }
 }
+@media (max-width: 680px) { .us-ted-side { top: 57px; } } /* under the page's own sticky title bar */
+@media (max-height: 560px) { .us-ted-side { position: static; } }
+/* the editor's save bar: the same look as every other save bar (.save-bar): the state on the left, Save first */
 .us-ted-bar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
-  margin: 6px -16px -16px; padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; box-shadow: 0 -10px 18px -12px rgba(0,0,0,.45); }
+  margin: 6px -16px -16px; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; box-shadow: 0 -10px 18px -12px rgba(0,0,0,.45); }
 .us-ted-bar .us-btns { margin: 0; }
-.us-ted-dirty { font-size: 13px; color: var(--muted); }
+.us-ted-dirty { font-size: var(--fs-help); color: var(--muted); }
+.us-ted-bar.dirty { border-top-color: var(--accent); }
 .us-ted-bar.dirty .us-ted-dirty { color: var(--text); font-weight: 600; }
-.us-ted-bar.dirty .us-ted-dirty::before { content: "●"; color: var(--warn); margin-right: 6px; }
+.us-ted-bar.dirty .us-ted-dirty::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
 @media (max-width: 480px) {
   .us-ted-bar { gap: 4px 8px; padding: 8px 12px; }
   .us-ted-bar .us-btns { gap: 6px; }

@@ -113,9 +113,9 @@ function derive(b, over, scroll) {
 // css: true for the ones style.css itself defines (system, light, dark); their token sets here
 // are copies of style.css, for the contrast checks and previews
 const PRESETS = {
-  light: { name: "Light", css: true, b: { bg: "#f6f4ef", panel: "#ffffff", text: "#1c1a16", accent: "#b7791f", on: "#ffffff" },
+  light: { name: "Light", css: true, b: { bg: "#f6f4ef", panel: "#ffffff", text: "#1c1a16", accent: "#966216", on: "#ffffff" },
     over: { rail: "#e9e5db", side: "#efece5", muted: "#6f6a60", line: "#ddd8cc", hover: "rgba(0,0,0,.05)", active: "rgba(0,0,0,.09)",
-      accentSoft: "rgba(183,121,31,.14)", link: "#b7791f", ok: "#2f9e5b", warn: "#b7791f", bad: "#d14b4b", badge: "#d14b4b", onBad: "#ffffff", onOk: "#ffffff", code: "rgba(0,0,0,.06)" } },
+      accentSoft: "rgba(150,98,22,.14)", link: "#966216", ok: "#2f9e5b", warn: "#966216", bad: "#d14b4b", badge: "#d14b4b", onBad: "#ffffff", onOk: "#ffffff", code: "rgba(0,0,0,.06)" } },
   dark: { name: "Dark", css: true, b: { bg: "#17150f", panel: "#24221b", text: "#ece8de", accent: "#e3a92b", on: "#1a1408" },
     over: { rail: "#0f0e0a", side: "#1d1b15", muted: "#9d968a", line: "#2f2c24", hover: "rgba(255,255,255,.04)", active: "rgba(255,255,255,.09)",
       accentSoft: "rgba(227,169,43,.14)", link: "#e3a92b", ok: "#2f9e5b", warn: "#e3a92b", bad: "#d14b4b", badge: "#d14b4b", onBad: "#ffffff", onOk: "#ffffff", code: "rgba(255,255,255,.07)" } },
