@@ -15718,7 +15718,8 @@ function usFxStarter(c) {
   return { glow: { c: "", s: 35, names: true, text: false, chans: true, heads: true },
     bg: { stops: stops.slice(), deg: 135, type: "linear", anim: "drift", speed: 4, vis: 35 },
     ac: { stops: stops.slice(), deg: 90, type: "linear", anim: "drift", speed: 5 },
-    use: { app: true, panels: false, rail: false, accent: true, text: true, box: true }, glass: 0, sky: "none", shimmer: true, pulse: false, hover: true, speed: 5 };
+    use: { app: true, panels: false, rail: false, accent: true, text: true, box: true }, glass: 0, sky: "none", shimmer: true, pulse: false, hover: true, speed: 5,
+    ta: "none", tai: 8 }; // (normFx's own defaults: the Text animation section showed an empty choice and "undefined s" before)
 }
 // a gradient for message text to start from: the text colour toward the accent and back
 const usMtStarter = (c) => ({ stops: [c.text, HiveTheme.mix(c.text, c.accent, 0.7), c.text], deg: 90, type: "linear", anim: "drift", speed: 3, vis: 40 });
@@ -15729,19 +15730,67 @@ const usMtStarter = (c) => ({ stops: [c.text, HiveTheme.mix(c.text, c.accent, 0.
 const TED_LAY = "hive-ted-layout";
 function tedLay() {
   const o = store.json(TED_LAY, {}) || {}, num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== null && v !== "" ? Math.min(hi, Math.max(lo, +v)) : d);
-  return { split: num(o.split, 0.25, 0.75, 0.44), h: Math.round(num(o.h, 160, 640, 210)), float: o.float === true,
+  // (redesign) split 0.55: the settings get a little more room than the preview at first
+  return { split: num(o.split, 0.25, 0.75, 0.55), h: Math.round(num(o.h, 160, 640, 210)), float: o.float === true,
     x: Math.round(num(o.x, -1, 4000, -1)), y: Math.round(num(o.y, -1, 4000, -1)), w: Math.round(num(o.w, 280, 1400, 460)), // x, y -1: not placed yet
     open: o.open && typeof o.open === "object" ? Object.fromEntries(Object.entries(o.open).filter(([k, v]) => /^[a-z]{1,12}$/.test(k) && typeof v === "boolean")) : {} };
 }
 const tedLaySave = (patch) => store.set(TED_LAY, JSON.stringify({ ...tedLay(), ...patch }));
-// a part of the Effects block you can fold away; remembers whether it was open
+// a part of the theme editor you can fold away; remembers whether it was open. (redesign) Folded unless you opened
+// it (layout.md progressive disclosure: the editor opens as a short list you can scan), and its title row says what
+// is set in it right now (tedSums fills the .us-fx-sum after every change), so a folded section still tells you.
 function usFxSec(key, title, ...kids) {
-  const open = tedLay().open[key];
-  const d = mkEl("details", { class: "us-fx-sec", open: open !== false }, mkEl("summary", { class: "us-fx-h", text: title }), ...kids);
+  const open = tedLay().open[key] === true;
+  const d = mkEl("details", { class: "us-fx-sec", open },
+    mkEl("summary", { class: "us-fx-h" }, mkEl("span", { class: "us-fx-t", text: title }), mkEl("span", { class: "us-fx-sum", "data-sum": key })), ...kids);
   d.dataset.k = "sec-" + key;
-  d.ontoggle = () => { if ((tedLay().open[key] !== false) !== d.open) tedLaySave({ open: { ...tedLay().open, [key]: d.open } }); };
+  d.ontoggle = () => { if ((tedLay().open[key] === true) !== d.open) tedLaySave({ open: { ...tedLay().open, [key]: d.open } }); };
   return d;
 }
+// what each folded section of the theme editor holds, in a few words (st: the editor's state, theme.js formats)
+function tedSum(key, st) {
+  const fx = st.fx, ms = st.ms, on = (n, all) => (n ? `${n} of ${all} on` : "Off");
+  const grad = (g) => !g ? "Off" : `${{ linear: "Linear", radial: "Radial", conic: "Conic" }[g.type] || "Linear"}, ${g.stops.length} colours` + (g.anim && g.anim !== "none" ? `, ${g.anim === "rotate" ? "rotating" : "drifting"}` : "");
+  switch (key) {
+    case "sb": { const s = st.scroll; return [s.size === "normal" ? "Normal" : "Thin", s.shape === "square" ? "square" : "rounded", s.show === "scrolling" ? "while scrolling" : "always shown"].join(", "); }
+    case "bub": return !ms || !ms.bub.on ? "Off" : ms.bub.mineR ? "On, mine on the right" : "On";
+    case "mtx": {
+      if (!ms) return "Hive's usual text";
+      const x = ms.txt, d = HiveTheme.MS_TXT;
+      const n = ["font", "size", "wt", "lh", "ls", "shadow", "it", "up", "mineC", "otherC", "link"].filter((k) => x[k] !== d[k]).length;
+      return n ? (x.font && HiveTheme.MS_FONTS[x.font] ? HiveTheme.MS_FONTS[x.font][0] + (n > 1 ? `, ${n - 1} more` : "") : `${n} changed`) : "Hive's usual text";
+    }
+  }
+  if (!fx) return "";
+  switch (key) {
+    case "glow": { const g = fx.glow, parts = ["names", "text", "chans", "heads"].filter((k) => g[k]).length; return !g.s || !parts ? "Off" : `Strength ${g.s}, on ${parts} of 4`; }
+    case "bg": return grad(fx.bg);
+    case "sky": return fx.sky === "none" || !HiveTheme.SKY[fx.sky] ? "None" : HiveTheme.SKY[fx.sky].name;
+    case "ac": return grad(fx.ac);
+    case "mt": return fx.mt ? "Gradient" + (fx.glow.text ? " and glow" : "") : fx.glow.text ? "Glow" : "Off";
+    case "ta": return !fx.ta || fx.ta === "none" ? "None" : `${{ shine: "Shine", spot: "Spotlight", glint: "Glint" }[fx.ta] || fx.ta}, every ${fx.tai} s`;
+    case "motion": return on(["shimmer", "pulse", "hover", "pop", "popMsg"].filter((k) => fx[k]).length, 5);
+    case "side": { const l = [fx.cards && "Cards", fx.sideClear && "see-through", fx.sideCard && "glass card"].filter(Boolean); return l.length ? l.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Off"; }
+  }
+  return "";
+}
+function tedSums(root, st) {
+  for (const el of root.querySelectorAll(".us-fx-sum[data-sum]")) { const t = tedSum(el.dataset.sum, st); if (el.textContent !== t) el.textContent = t; }
+}
+
+// (redesign) a theme editor row whose setting depends on another: dimmed and its controls disabled, with the reason
+// under its label (why = "" or false: usable again). Nothing is hidden, so the row doesn't jump in or out of the list.
+function usTedOff(row, why) {
+  row.classList.toggle("off", !!why);
+  for (const c of row.querySelectorAll("input, select, button")) if (!c.closest(".us-ted-why")) c.disabled = !!why;
+  let w = row.querySelector(":scope > .us-ted-why");
+  if (why && !w) row.append(w = mkEl("span", { class: "us-ted-why" }));
+  if (w) { w.textContent = why || ""; w.hidden = !why; }
+  return row;
+}
+
+// (redesign) the heading of one part of the theme editor (Colours, Effects, Messages): a title and one line about it
+const usTedHead = (title, desc) => mkEl("div", { class: "us-ted-head" }, mkEl("h4", { class: "us-ted-sub", text: title }), desc && mkEl("p", { class: "us-desc us-ted-lead", text: desc }));
 
 // A gradient (theme.js normGrad): 2-10 colours, each at a position on the bar (drag its handle, arrow keys,
 // or the % field); reorder by dragging the swatches (or the grip and arrow keys); add a colour between
@@ -15862,7 +15911,8 @@ function usGradEd(g, label, change, withVis, still = false) {
   const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
   const tid = usId(), aid = usId(), did = usId(), sid = usId(), vid = usId();
   const dirRow = row(g.type === "conic" ? "Start angle" : "Angle", usRange(did, 0, 358, g.deg, "°", (v) => { g.deg = v; change(); }), did);
-  const setDir = () => { dirRow.hidden = g.type === "radial"; dirRow.querySelector(".us-row-title").textContent = g.type === "conic" ? "Start angle" : "Angle"; };
+  // (redesign) a radial gradient has no angle: the row stays where it is, dimmed with the reason, instead of vanishing
+  const setDir = () => { dirRow.querySelector(".us-row-title").textContent = g.type === "conic" ? "Start angle" : "Angle"; usTedOff(dirRow, g.type === "radial" && "A radial gradient spreads from the middle, so it has no angle."); };
   setDir();
   box.append(bar, stopsEl, tools, mkEl("div", { class: "us-grad-pre" }, mkEl("span", { class: "us-grad-pre-l", text: "Presets" }), presets),
     row("Type", usSelect(tid, [["linear", "Linear"], ["radial", "Radial"], ["conic", "Conic (around a point)"]], g.type, (v) => { g.type = v; setDir(); change(); }), tid),
@@ -15877,7 +15927,7 @@ function usGradEd(g, label, change, withVis, still = false) {
 // The Effects block: st.fx is edited in place (null = no effects); st.keep holds what a switch turned off
 // (theme.js normKeep), so turning it on again brings back exactly what was there. draw() redraws the preview.
 function usFxBlock(st, draw) {
-  const wrap = mkEl("div", { class: "us-fx" });
+  const wrap = mkEl("div", { class: "us-fx us-ted-part" });
   const keep = () => st.keep || (st.keep = {});
   const clone = (x) => JSON.parse(JSON.stringify(x));
   let tiles = []; // the pattern tiles' redraws (the theme's colours or the pattern's options changed)
@@ -15891,8 +15941,8 @@ function usFxBlock(st, draw) {
     tiles = [];
     const sw = (el, k) => { el.dataset.k = k; return el; };
     const sid = usId();
-    wrap.append(mkEl("h4", { class: "us-ted-sub", text: "Effects ✨" }),
-      mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: sid, text: "Glow, gradients and motion" }),
+    wrap.append(usTedHead("Effects ✨", "Glow, gradients, a backdrop and motion. Themes with them carry the ✨ mark."),
+      mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: sid, text: "Glow, gradients and motion" }),
         sw(usSwitch(sid, !!st.fx, (on) => {
           if (on) { st.fx = keep().fx ? clone(keep().fx) : usFxStarter(st.c); delete keep().fx; }
           else { keep().fx = st.fx; st.fx = null; }
@@ -15908,6 +15958,8 @@ function usFxBlock(st, draw) {
     if (!fx.pat) fx.pat = { ...HiveTheme.PAT_DEFAULT };
     const check = (label, on, set, k) => { const id = usId(), c = mkEl("input", { type: "checkbox", id }); c.checked = !!on; if (k) c.dataset.k = k; c.onchange = () => { set(c.checked); draw(); }; return mkEl("label", { class: "check us-fx-check", for: id }, c, mkEl("span", { text: label })); };
     const checks = (...kids) => mkEl("div", { class: "us-fx-checks" }, ...kids);
+    // (redesign) a group of tick boxes with a label that says what they are for (toggles.md: introduce a group of checkboxes)
+    const checksL = (label, ...kids) => { const c = checks(...kids); c.setAttribute("role", "group"); c.setAttribute("aria-label", label); c.prepend(mkEl("span", { class: "us-fx-checks-l", "aria-hidden": "true", text: label })); return c; };
     const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
     // a colour with "automatic": the picker keeps its own colour while automatic is ticked (kept in keep[kk])
     const autoColor = (label, autoLabel, value, fallback, set, kk) => {
@@ -15938,14 +15990,14 @@ function usFxBlock(st, draw) {
     wrap.append(usFxSec("glow", "Glow",
       autoColor("Colour", "Same as the accent", fx.glow.c, st.c.accent, (v) => { fx.glow.c = v; }, "glowC"),
       row("Strength", usRange(gsid, 0, 100, fx.glow.s, "", (v) => { fx.glow.s = v; draw(); }), gsid),
-      checks(check("Names", fx.glow.names, (on) => { fx.glow.names = on; }), check("Message text", fx.glow.text, (on) => { fx.glow.text = on; render(); }, "gtext"),
+      checksL("Glow on", check("Names", fx.glow.names, (on) => { fx.glow.names = on; }), check("Message text", fx.glow.text, (on) => { fx.glow.text = on; render(); }, "gtext"),
         check("Channel names", fx.glow.chans, (on) => { fx.glow.chans = on; }), check("Headings", fx.glow.heads, (on) => { fx.glow.heads = on; }))));
     // the backdrop gradient
     const bgKids = [gradSwitch("bg", "Use a background gradient", () => ({ ...usFxStarter(st.c).bg }), () => { fx.use.app = true; })];
     if (fx.bg) {
       const glid = usId();
       bgKids.push(usGradEd(fx.bg, "Background gradient", draw, true),
-        checks(check("Behind the app", fx.use.app, (on) => { fx.use.app = on; }), check("See-through panels", fx.use.panels, (on) => { fx.use.panels = on; }),
+        checksL("Show it", check("Behind the app", fx.use.app, (on) => { fx.use.app = on; }), check("See-through panels", fx.use.panels, (on) => { fx.use.panels = on; }),
           check("Server rail", fx.use.rail, (on) => { fx.use.rail = on; })),
         row("Glass blur behind see-through panels", usRange(glid, 0, 24, fx.glass, "px", (v) => { fx.glass = v; draw(); }), glid));
     }
@@ -15977,7 +16029,7 @@ function usFxBlock(st, draw) {
       const moving = p.mot ? p.mot === "move" : info.move;
       skyKids.push(autoColor("Pattern colour", "From the theme", p.c, t.accent, (v) => { p.c = v; }, "patC"),
         row("Size", usRange(szid, 50, 200, p.size, "%", (v) => { p.size = v; draw(); }, () => paintTiles()), szid));
-      if (info.dens) skyKids.push(row("Density", usRange(dnid, 50, 200, p.dens, "%", (v) => { p.dens = v; draw(); }, () => paintTiles()), dnid));
+      skyKids.push(usTedOff(row("Density", usRange(dnid, 50, 200, p.dens, "%", (v) => { p.dens = v; draw(); }, () => paintTiles()), dnid), !info.dens && `${info.name} has a fixed density.`)); // (redesign) dimmed, not gone
       skyKids.push(row("Strength", usRange(opid, 10, 200, p.op, "%", (v) => { p.op = v; draw(); }, () => paintTiles()), opid),
         row("Motion", usSelect(mvid, [["still", "Still"], ["move", fx.sky === "stars" ? "Twinkling" : "Slow drift"]], moving ? "move" : "still", (v) => { p.mot = v; draw(); }), mvid),
         usP("Patterns are made more see-through where they would make text hard to read (4.5:1 stays). They move only with Theme effects Full and motion allowed.", "us-desc us-fx-note"));
@@ -15987,7 +16039,7 @@ function usFxBlock(st, draw) {
     const acKids = [gradSwitch("ac", "Use an accent gradient", () => ({ ...usFxStarter(st.c).ac }), () => { fx.use.accent = fx.use.text = true; })];
     if (fx.ac) {
       acKids.push(usGradEd(fx.ac, "Accent gradient", draw, false),
-        checks(check("Buttons and highlights", fx.use.accent, (on) => { fx.use.accent = on; }), check("Gradient text (names, headings)", fx.use.text, (on) => { fx.use.text = on; }),
+        checksL("Use it for", check("Buttons and highlights", fx.use.accent, (on) => { fx.use.accent = on; }), check("Gradient text (names, headings)", fx.use.text, (on) => { fx.use.text = on; }),
           check("Message box border", fx.use.box, (on) => { fx.use.box = on; })),
         usP("Gradient text and buttons keep 4.5:1: Hive moves colours that would be hard to read toward the text colour. Gradient text moves with the gradient's animation.", "us-desc us-fx-note"));
     }
@@ -16002,13 +16054,13 @@ function usFxBlock(st, draw) {
     const taid = usId(), tiid = usId();
     const taKids = [row("Text animation", usSelect(taid, [["none", "None"], ["shine", "Shine sweep, with a sparkle"], ["spot", "Spotlight (a soft light glides over)"], ["glint", "Glint (a sparkle now and then)"]], fx.ta,
       (v) => { fx.ta = v; render(); draw(); }), taid)];
-    if (fx.ta !== "none") taKids.push(row(fx.ta === "spot" ? "One glide every" : "Every", usRange(tiid, 4, 20, fx.tai, " s", (v) => { fx.tai = v; draw(); }), tiid));
+    taKids.push(usTedOff(row(fx.ta === "spot" ? "One glide every" : "Every", usRange(tiid, 4, 20, fx.tai, " s", (v) => { fx.tai = v; draw(); }), tiid), fx.ta === "none" && "Pick a text animation first.")); // (redesign) dimmed, not gone
     taKids.push(usP("On names, headings, channel names, and message text in its own gradient. Names in a long chat: only the newest. Nothing moves with Calm, Off or reduced motion.", "us-desc us-fx-note"));
     wrap.append(usFxSec("ta", "Text animation", ...taKids));
     // motion and pop
     const spid = usId();
     wrap.append(usFxSec("motion", "Motion and pop",
-      checks(check("Shimmer on the open channel", fx.shimmer, (on) => { fx.shimmer = on; }), check("Pulsing online dots", fx.pulse, (on) => { fx.pulse = on; }),
+      checksL("Turn on", check("Shimmer on the open channel", fx.shimmer, (on) => { fx.shimmer = on; }), check("Pulsing online dots", fx.pulse, (on) => { fx.pulse = on; }),
         check("Glow on hover and focus", fx.hover, (on) => { fx.hover = on; }),
         check("Pop: the letters you type light up", fx.pop, (on) => { fx.pop = on; }), check("New messages glow once", fx.popMsg, (on) => { fx.popMsg = on; })),
       row("Animation speed", usRange(spid, 1, 10, fx.speed, "", (v) => { fx.speed = v; draw(); }), spid)));
@@ -16078,7 +16130,7 @@ function usMsTextRow(redraw) {
 // a fill keeps its colour and its gradient while another kind is picked, and a colour set back to "from the
 // theme" is kept in ms.keep. draw() redraws the preview. Self-contained, so it can move with the editor.
 function usMsBlock(st, draw) {
-  const wrap = mkEl("div", { class: "us-fx us-ms" });
+  const wrap = mkEl("div", { class: "us-fx us-ms us-ted-part" });
   const ms = st.ms, b = ms.bub, x = ms.txt;
   const keep = () => ms.keep || (ms.keep = {});
   const render = () => {
@@ -16091,13 +16143,15 @@ function usMsBlock(st, draw) {
       return row(title, k(usRange(id, min, max, obj[prop], unit, (v) => { obj[prop] = v; draw(); }, redraw ? () => render() : null), key), id);
     };
     const select = (title, key, opts, value, set) => { const id = usId(); return row(title, k(usSelect(id, opts, value, (v) => { set(v); render(); draw(); }), key), id); };
-    const check = (label, on, set, key) => {
-      const id = usId(), c = mkEl("input", { type: "checkbox", id });
+    // off: why this one can't be used now (redesign: dimmed with the reason instead of left out)
+    const check = (label, on, set, key, off = "") => {
+      const id = usId(), c = mkEl("input", { type: "checkbox", id, disabled: !!off });
       c.checked = !!on; c.dataset.k = key;
       c.onchange = () => { set(c.checked); render(); draw(); };
-      return mkEl("label", { class: "check us-fx-check", for: id }, c, mkEl("span", { text: label }));
+      return mkEl("label", { class: "check us-fx-check", for: id, title: off || null }, c, mkEl("span", { text: label }, off && mkEl("small", { class: "us-ted-why", text: off })));
     };
     const checks = (...kids) => mkEl("div", { class: "us-fx-checks" }, ...kids);
+    const checksL = (label, ...kids) => { const c = checks(...kids); c.setAttribute("role", "group"); c.setAttribute("aria-label", label); c.prepend(mkEl("span", { class: "us-fx-checks-l", "aria-hidden": "true", text: label })); return c; };
     // a colour that can follow the theme ("" in obj[prop]); the picker keeps its own colour meanwhile (ms.keep)
     const autoColor = (label, autoLabel, obj, prop, fallback, key) => {
       const id = usId(), aid = usId();
@@ -16130,17 +16184,17 @@ function usMsBlock(st, draw) {
       return mkEl("div", { class: "us-ms-fill" }, ...kids);
     };
     const sid = usId();
-    wrap.append(mkEl("h4", { class: "us-ted-sub", text: "Messages 💬" }));
+    wrap.append(usTedHead("Messages", "Bubbles and the look of message text in this theme. People can still choose their own in Settings → Messages."));
     // bubbles
-    const bubKids = [mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: sid, text: "Show messages in bubbles" }),
+    const bubKids = [mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: sid, text: "Show messages in bubbles" }),
       k(usSwitch(sid, b.on, (on) => { b.on = on; render(); draw(); }), "bub-on"))];
     if (!b.on) {
       if (JSON.stringify({ ...b, on: false }) !== JSON.stringify({ ...HiveTheme.MS_BUB, on: false })) bubKids.push(usP("Your bubble settings are kept: turn this on again to get them back.", "us-desc us-fx-note"));
     } else {
       const panelish = HiveTheme.contrast(t.panel, t.bg) >= 1.08 ? t.panel : HiveTheme.mix(t.bg, t.text, 0.08);
       bubKids.push(
-        checks(check("My messages on the right", b.mineR, (on) => { b.mineR = on; }, "bub-r"),
-          ...(b.mineR ? [check("My name on my bubbles", b.myName, (on) => { b.myName = on; }, "bub-name")] : []),
+        checksL("Layout", check("My messages on the right", b.mineR, (on) => { b.mineR = on; }, "bub-r"),
+          check("My name on my bubbles", b.myName, (on) => { b.myName = on; }, "bub-name", !b.mineR && "Only with my messages on the right"),
           check("Stack a run of messages (tighter corners)", b.group, (on) => { b.group = on; }, "bub-grp"),
           check("A small tail on the first bubble", b.tail, (on) => { b.tail = on; }, "bub-tail")),
         fillEd(b.mine, "My bubbles", "bub-m", HiveTheme.mix(panelish, st.c.accent, 0.3)),
@@ -16151,7 +16205,7 @@ function usMsBlock(st, draw) {
         range("Padding", "bub-pad", b, "pad", 4, 16, "px"),
         range("Widest bubble", "bub-w", b, "maxW", 40, 100, "%"),
         checks(check("Thin border", b.line, (on) => { b.line = on; }, "bub-line")));
-      if (b.line) bubKids.push(autoColor("Border colour", "The theme's line colour", b, "lineC", t.line, "bub-lc"));
+      bubKids.push(b.line ? autoColor("Border colour", "The theme's line colour", b, "lineC", t.line, "bub-lc") : usTedOff(autoColor("Border colour", "The theme's line colour", b, "lineC", t.line, "bub-lc"), "Turn on Thin border first."));
       bubKids.push(
         select("Name", "bub-meta", [["in", "Inside the bubble, at the top"], ["out", "Above the bubble"]], b.meta, (v) => { b.meta = v; }),
         select("Time", "bub-time", [["top", "Next to the name"], ["end", "Small, at the end of every bubble"]], b.time, (v) => { b.time = v; }),
@@ -16170,7 +16224,7 @@ function usMsBlock(st, draw) {
       select("Line height", "mtx-lh", lhOpts, String(x.lh), (v) => { x.lh = +v; }),
       range("Letter spacing (1/100 em)", "mtx-ls", x, "ls", -3, 12, ""),
       select("Shadow", "mtx-sh", [["none", "None"], ["soft", "Soft shadow"], ["outline", "Outline"]], x.shadow, (v) => { x.shadow = v; }),
-      checks(check("Italic", x.it, (on) => { x.it = on; }, "mtx-it"), check("Uppercase", x.up, (on) => { x.up = on; }, "mtx-up")),
+      checksL("Style", check("Italic", x.it, (on) => { x.it = on; }, "mtx-it"), check("Uppercase", x.up, (on) => { x.up = on; }, "mtx-up")),
       autoColor("My message text", "The theme's text colour", x, "mineC", st.c.text, "mtx-mc"),
       autoColor("Others' message text", "The theme's text colour", x, "otherC", st.c.text, "mtx-oc"),
       autoColor("Links", "The theme's link colour", x, "link", t.link, "mtx-ln"),
@@ -16208,8 +16262,9 @@ function usTedPreview(pv, grid, checks) {
   const floatBtn = btn("Float", "", () => { lay.float = !lay.float; place(); save(); });
   const head = mkEl("div", { class: "us-ted-pvh" },
     mkEl("span", { class: "us-ted-pvt", tabindex: "0", text: "Live preview", title: "While floating: drag here to move it (or arrow keys)" }),
-    btn("−", "Make the preview smaller", () => { setH(lay.h - 40); save(); }),
-    btn("+", "Make the preview bigger", () => { setH(lay.h + 40); save(); }),
+    mkEl("span", { class: "us-ted-pvz", role: "group", "aria-label": "Preview size" }, // (redesign) − and + as one small segmented control
+      btn("−", "Make the preview smaller", () => { setH(lay.h - 40); save(); }),
+      btn("+", "Make the preview bigger", () => { setH(lay.h + 40); save(); })),
     floatBtn);
   const title = head.firstChild;
   // moving it while it floats
@@ -16246,7 +16301,7 @@ function usTedPreview(pv, grid, checks) {
   };
   grip.ondblclick = () => { setH(210); lay.w = 460; place(); save(); };
   // the readability list rides along under the preview (docked, sticky and floating); it can be folded away
-  const rd = checks && mkEl("details", { class: "us-ted-rd" }, mkEl("summary", { text: "Readability" }), checks);
+  const rd = checks && mkEl("details", { class: "us-ted-rd" }, mkEl("summary", {}, mkEl("span", { class: "us-fx-t", text: "Readability" }), mkEl("span", { class: "us-fx-sum" })), checks);
   if (rd) {
     rd.open = lay.open.rd !== false;
     rd.ontoggle = () => tedLaySave({ open: { ...tedLay().open, rd: rd.open } });
@@ -16289,7 +16344,7 @@ function usTedDivider(grid) {
     if (v === undefined) return;
     e.preventDefault(); set(v, true);
   };
-  d.ondblclick = () => set(0.44, true);
+  d.ondblclick = () => set(0.55, true);
   return d;
 }
 
@@ -16309,6 +16364,7 @@ function usThemeEditor(box, th) {
   const pv = mkEl("div", { class: "us-ted-pv" });
   const report = mkEl("div", { class: "us-ted-checks" });
   const rows = mkEl("div", { class: "us-ted-cols" });
+  const colours = mkEl("div", { class: "us-ted-part us-ted-colours" }); // (redesign) the base colours, the optional ones, Scrollbars
   const autoRows = []; // optional colours: while "automatic", their picker shows what's used instead
   // unsaved changes: what Save would store, against what was stored
   const snap = () => { const f = HiveTheme.normFx(st.fx); return JSON.stringify([HiveTheme.cleanName(st.name), HiveTheme.normColors(st.c), HiveTheme.normScroll(st.scroll), f, HiveTheme.normKeep(st.keep, f), HiveTheme.normMs(st.ms)]); };
@@ -16318,6 +16374,8 @@ function usThemeEditor(box, th) {
   const markDirty = () => {
     const dirty = snap() !== saved;
     bar.classList.toggle("dirty", dirty);
+    const prim = bar.querySelector("button.primary");
+    if (prim) prim.classList.toggle("save-hl", dirty || !th.id); // (redesign) like the other save bars: the button that saves stands out
     const text = !th.id ? "New theme: not saved yet" : dirty ? "Unsaved changes" : "No unsaved changes";
     if (hint.textContent !== text) hint.textContent = text;
   };
@@ -16326,6 +16384,7 @@ function usThemeEditor(box, th) {
     const t = HiveTheme.derive(st.c, null, st.scroll), fx = HiveTheme.normFx(st.fx);
     pv.textContent = ""; pv.append(usMini(t, null, fx, HiveTheme.normMs(st.ms))); // the theme's own look (no personal override)
     for (const r of autoRows) if (!st.c[r.k]) r.set(r.shown(t));
+    tedSums(rows, st); // (redesign) what each folded section holds
     report.textContent = "";
     const list = HiveTheme.checks(t, fx, st.ms);
     const low = list.filter(([, r, min]) => r < min);
@@ -16333,8 +16392,11 @@ function usThemeEditor(box, th) {
     const hard = list.slice(0, 2).filter(([, r, min]) => r < min);
     if (hard.length) report.append(mkEl("p", { class: "us-warn", role: "alert", itext: "⚠ " + hard.map(([l, r]) => `${l}: ${r.toFixed(1)}:1`).join(", ") + ". That's below 4.5:1 (WCAG AA), so messages will be hard to read. Make the text and background colours further apart." }));
     else if (low.length) report.append(mkEl("p", { class: "us-warn soft", text: "Readable, but: " + low.map(([l, r, min]) => `${l.toLowerCase()} ${r.toFixed(1)}:1 (aim for ${min}:1)`).join(", ") + "." }));
-    report.append(mkEl("ul", { class: "us-kv us-ratios" }, list.map(([l, r, min]) => mkEl("li", {}, mkEl("span", { class: "us-kv-k", text: l }),
+    report.append(mkEl("ul", { class: "us-kv us-ratios" }, list.map(([l, r, min]) => mkEl("li", {}, mkEl("span", { class: "us-kv-k", text: l, title: l }),
       usPill(r.toFixed(1) + ":1 " + (r >= min ? "✓" : "✗"), r >= min ? "ok" : "bad")))));
+    // (redesign) the folded Readability list still says how it stands, in words (not only a colour)
+    const rsum = report.closest("details") && report.closest("details").querySelector(".us-fx-sum");
+    if (rsum) { rsum.textContent = low.length ? `${low.length} to check` : `All ${list.length} pass`; rsum.classList.toggle("bad", !!hard.length); rsum.classList.toggle("warn", !hard.length && !!low.length); }
     markDirty();
   };
   // one colour: the picker plus its #hex, kept in step
@@ -16364,7 +16426,8 @@ function usThemeEditor(box, th) {
     }
     return mkEl("div", { class: "us-ted-row" }, ...kids);
   };
-  rows.append(colorRow("bg", "Background"), colorRow("panel", "Panels"), colorRow("text", "Text"), colorRow("accent", "Accent"),
+  colours.append(usTedHead("Colours", "Muted text, lines, hover, the red and green and the scrollbars are worked out from these, so they stay readable."),
+    colorRow("bg", "Background"), colorRow("panel", "Panels"), colorRow("text", "Text"), colorRow("accent", "Accent"),
     colorRow("on", "Text on the accent", ["Pick automatically", (t) => t.onAccent]),
     colorRow("box", "Message box", ["Same as panels", (t) => t.box]),
     colorRow("boxLine", "Message box border", ["Same as the accent", (t) => t.boxFocus]));
@@ -16374,11 +16437,13 @@ function usThemeEditor(box, th) {
     return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }),
       usSelect(id, opts, st.scroll[k], (v) => { st.scroll[k] = v; draw(); }));
   };
-  rows.append(mkEl("h4", { class: "us-ted-sub", text: "Scrollbars" }),
+  colours.append(usFxSec("sb", "Scrollbars", // (redesign) folded like the effects' sections, with what is set in its title row
     colorRow("sb", "Thumb", ["Automatic (from the text and background)", (t) => t.scrollThumb]),
     sbOpt("size", "Width", [["thin", "Thin"], ["normal", "Normal"]]),
     sbOpt("shape", "Style", [["round", "Rounded"], ["square", "Square"]]),
-    sbOpt("show", "Show", [["always", "Always"], ["scrolling", "Only while scrolling or pointed at"]]));
+    sbOpt("show", "Show", [["always", "Always"], ["scrolling", "Only while scrolling or pointed at"]])));
+  const nameRow = mkEl("div", { class: "us-ted-part us-ted-name" }, mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: nid, text: "Name" }), nameIn));
+  rows.append(nameRow, colours);
   rows.append(usFxBlock(st, () => draw()));
   rows.append(usMsBlock(st, () => draw())); // bubbles and message text (message style)
   const close = () => { box.hidden = true; box.textContent = ""; };
@@ -16405,8 +16470,7 @@ function usThemeEditor(box, th) {
       usRenderSection({ keepScroll: true });
     }, "us-danger"));
   bar.append(hint, btns);
-  const left = mkEl("div", { class: "us-ted-main" }, mkEl("label", { class: "us-row-title", for: nid, text: "Name" }), nameIn, rows,
-    usP("Muted text, lines, hover, the red and green and the scrollbars are worked out from these, so they stay readable."));
+  const left = mkEl("div", { class: "us-ted-main" }, rows);
   const side = mkEl("div", { class: "us-ted-side" });
   const grid = mkEl("div", { class: "us-ted-grid" });
   side.append(usTedPreview(pv, grid, report));
