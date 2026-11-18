@@ -187,9 +187,29 @@ const PRESETS = {
       bg: { stops: ["#fff3b0", "#e4f9a8", "#c3f5cf", "#fde68a", "#fecdd3", "#fff3b0"], deg: 150, type: "linear", anim: "drift", speed: 2, vis: 60 },
       ac: { stops: ["#a16207", "#4d7c0f", "#b45309", "#a16207"], pos: [0, 40, 75, 100], deg: 90, type: "linear", anim: "drift", speed: 3 },
       use: { app: true, panels: true, accent: true, text: true, box: true }, glass: 10, sky: "bees", hover: true, speed: 3, ta: "glint", tai: 10 } },
+  // every effect at once (18 Nov, cardplus), after the layered-glass guidance of the Apple design skill: the colour
+  // lives in the content layer (a slow aurora with rising bubbles behind the app), glass only on the one floating,
+  // functional surface (the channel list: a regular, fairly opaque glass card, 24 px blur, a brighter rim, a faint
+  // accent tint, leaning gently), the chat and the server rail stay solid. Colour budget: labels stay near-monochrome
+  // (a cool white message text gradient, a narrow blue accent gradient on names and headings, a soft glow on headings
+  // only); the accent is kept for what is chosen or acted on: the open channel's card, buttons, my own bubbles.
+  // Motion is short and small (6 px slide, a soft knock, few small chips, a glint every 12 s) and stops with Calm,
+  // Off and reduced motion like every effect.
+  fxwing: { name: "Glasswing", desc: "Every effect: a floating glass channel list over a slow aurora", b: { bg: "#0a0f1e", panel: "#121a2e", text: "#eef3ff", accent: "#6cb6ff", on: "#04121f" },
+    over: { rail: "#070b16", side: "#10172a" },
+    fx: { glow: { s: 22, heads: true },
+      bg: { stops: ["#1d3b8f", "#5b2a9a", "#0f7a8a", "#2a5bd7", "#7a2f86"], deg: 135, type: "linear", anim: "drift", speed: 2, vis: 46 },
+      ac: { stops: ["#6cb6ff", "#9aa6ff", "#5fd4e6"], deg: 90, type: "linear", anim: "drift", speed: 3 },
+      mt: { stops: ["#f4f7ff", "#dce8ff"], deg: 90, type: "linear", anim: "none" },
+      use: { app: true, accent: true, text: true, box: true }, glass: 16, sky: "bubbles", pat: { size: 120, dens: 70, op: 70 },
+      shimmer: true, pulse: true, hover: true, speed: 3, ta: "glint", tai: 12, pop: true, popMsg: true,
+      cards: true, sideClear: true, sideCard: true,
+      cl: { tilt: 60, gBlur: 24, gTint: 6, gRad: 18, gGap: 12, gRim: 140, slide: 6, slideS: 5, knock: 60, chipN: 60, chipS: 80, cRad: 10, cPad: 7, cGap: 3, cTint: 45, clear: 32 } },
+    // content layer: solid bubbles (no glass on messages), mine in a deep blue, others in the panel's tone
+    ms: { bub: { on: true, mineR: true, group: true, mine: { k: "grad", g: { stops: ["#2559b8", "#30449e"], deg: 135 } }, other: { k: "solid", c: "#18223a" }, op: 96, rad: 18, tail: true, pad: 10, maxW: 70, time: "end" } } },
 };
 const PRESET_ORDER = ["system", "light", "dark", "midnight", "paper", "contrast", "ocean", "forest", "grape", "blossom",
-  "fxneon", "fxspace", "fxhoney", "fxpastel", "fxvolt", "fxdrive", "fxmeadow"];
+  "fxneon", "fxspace", "fxhoney", "fxpastel", "fxvolt", "fxdrive", "fxmeadow", "fxwing"];
 const presetTokens = (k) => { const p = PRESETS[k]; return p.t || (p.t = derive(p.b, p.over, p.scroll)); };
 
 // ---------- custom themes ----------
@@ -223,9 +243,14 @@ function normThemes(l) {
     // fx: what a Hive from 17 Nov keeps (fxOld), fx2: the rest and the kept values (fxExt). x.keep: kept
     // values handed in by the editor (app.js saveCustomTheme)
     // fx3: the channel list's options (sideOf), apart from the rest (noSide), so an older Hive's fx and fx2 stay as they were
-    const all = joinFx(x.fx, x.fx2, x.fx3), fx = noSide(all), keep = "keep" in x ? x.keep : x.fx2 && typeof x.fx2 === "object" ? x.fx2.keep : null;
+    const all = joinFx(x.fx, x.fx2, x.fx3, x.fx4), fx = noSide(all);
+    let keep = "keep" in x ? x.keep : x.fx2 && typeof x.fx2 === "object" ? x.fx2.keep : null;
+    // fx4: the channel list's fine-tuning; while the effects are off, that of the kept ones (keep.fx, fx2 has it without)
+    if (!all && keep && typeof keep === "object" && keep.fx && typeof keep.fx === "object" && !keep.fx.cl && normCl(x.fx4)) keep = { ...keep, fx: { ...keep.fx, cl: x.fx4 } };
+    const kfx = all ? null : normKeep(keep, null);
     // ms: the message style (bubbles, message text), or null; always written, like fx2
-    out.push({ id: x.id, name: cleanName(x.name) || "My theme", c, scroll: normScroll(x.scroll), fx: fxOld(fx), fx2: fxExt(fx, keep, all), fx3: sideOf(all), ms: normMs(x.ms) });
+    out.push({ id: x.id, name: cleanName(x.name) || "My theme", c, scroll: normScroll(x.scroll), fx: fxOld(fx), fx2: fxExt(fx, keep, all), fx3: sideOf(all),
+      fx4: all ? clOf(all) : clOf(kfx && kfx.fx), ms: normMs(x.ms) });
     if (out.length >= MAX_THEMES) break;
   }
   return out;
@@ -341,6 +366,44 @@ const fxOn = (f) => (f.glow.s > 0 && FX_PARTS.some((p) => f.glow[p])) || f.bg ||
 // stored as fx3 on custom themes, share code v2 bits 8 / 16 / 32 / 64 of the third byte. cardsL: the cards slide
 // to the left (only with cards; kept in keep.cardsL while the cards are off)
 const FX_SIDE = ["cards", "sideClear", "sideCard", "cardsL"];
+// their fine-tuning (18 Nov, cardplus): fx.cl = {key: value}, only the values that differ from the default, kept
+// while their switch is off (so turning it on again brings them back). [key, min, max, default (null: automatic),
+// the switch it belongs to, (only while this other switch is off)]. Stored as fx4 on custom themes; share code:
+// bit 128 of the v2 layout's third byte, then the values of the switches that are on (clBytes).
+//   glass card: tilt (% of the lean: 100 = at most 2.5° up/down and 5° sideways, 0 = none), gBlur (px; automatic:
+//     the theme's glass blur, or 12), gFill (% of the sidebar's colour in the glass; with see-through on, "clear"
+//     decides it), gTint (% of the accent in the glass), gRad (corners, px), gGap (margin from the window's edges,
+//     px), gRim (% of the rim highlight);
+//   cards: slide (px), slideS (slide speed 1-10: 600 ms … 90 ms, 6 = 0.2 s), knock (% of the squash, 0 = none),
+//     noChip (1: no chips), chipN / chipS (% of the chips' number / size), cRad (corners, px), cPad (room above and
+//     below the name, px), cGap (space between cards, px), cTint (% of the accent wash; never past 4.5:1 text);
+//   see-through: clear (% that goes: 100 = fully clear, 0 = solid).
+const CL = [
+  ["tilt", 0, 200, 100, "sideCard"], ["gBlur", 0, 40, null, "sideCard"], ["gFill", 0, 100, 60, "sideCard", "sideClear"], ["gTint", 0, 50, 0, "sideCard"],
+  ["gRad", 0, 28, 14, "sideCard"], ["gGap", 0, 24, 10, "sideCard"], ["gRim", 0, 200, 100, "sideCard"],
+  ["slide", 0, 24, 8, "cards"], ["slideS", 1, 10, 6, "cards"], ["knock", 0, 200, 100, "cards"], ["noChip", 0, 1, 0, "cards"],
+  ["chipN", 25, 250, 100, "cards", "noChip"], ["chipS", 50, 250, 100, "cards", "noChip"],
+  ["cRad", 0, 20, 9, "cards"], ["cPad", 2, 14, 6, "cards"], ["cGap", 0, 16, 4, "cards"], ["cTint", 0, 200, 100, "cards"],
+  ["clear", 0, 100, 100, "sideClear"],
+];
+const CL_DEF = Object.fromEntries(CL.map(([k, , , d]) => [k, d]));
+const SLIDE_MS = [600, 450, 350, 290, 240, 200, 165, 135, 110, 90];
+// → only the valid values that aren't the default, or null
+function normCl(c) {
+  if (!c || typeof c !== "object") return null;
+  const o = {};
+  for (const [k, lo, hi, d] of CL) { const v = fxInt(c[k], lo, hi, NaN); if (!Number.isNaN(v) && v !== d) o[k] = v; }
+  return Object.keys(o).length ? o : null;
+}
+// the values that show (their switch on, and the one that hides them off): what a share code carries
+function clShown(fx) {
+  if (!fx || !fx.cl) return null;
+  const c = fx.cl, o = {};
+  for (const [k, , , , sw, not] of CL) if (k in c && fx[sw] && !(not && (not === "noChip" ? c.noChip : fx[not]))) o[k] = c[k];
+  return Object.keys(o).length ? o : null;
+}
+// every value, defaults filled in (the stylesheet and the editor)
+const clAll = (fx) => ({ ...CL_DEF, ...(fx && fx.cl) });
 function normFx(o) {
   if (!o || typeof o !== "object") return null;
   const gl = o.glow && typeof o.glow === "object" ? o.glow : {}, u = o.use && typeof o.use === "object" ? o.use : {};
@@ -354,6 +417,8 @@ function normFx(o) {
     pat: normPat(o.pat, sky), mt: normGrad(o.mt), ta: TEXT_ANIMS.includes(o.ta) ? o.ta : "none", tai: fxInt(o.tai, 4, 20, 8),
     pop: o.pop === true, popMsg: o.popMsg === true };
   for (const k of FX_SIDE) if (o[k] === true && (k !== "cardsL" || o.cards === true)) fx[k] = true;
+  const cl = normCl(o.cl);
+  if (cl) fx.cl = cl; // (their fine-tuning: never an effect on its own)
   return fxOn(fx) ? fx : null;
 }
 const clone = (x) => JSON.parse(JSON.stringify(x));
@@ -404,6 +469,7 @@ function fxExt(fx, keep, kfx = fx) {
     if (!fxOld(fx)) o.solo = clone(fx); // only newer effects: fx itself is null for older Hives
   }
   const k = normKeep(keep, kfx);
+  if (k && k.fx && k.fx.cl) { k.fx = { ...k.fx }; delete k.fx.cl; } // (kept in fx4: an older Hive would drop it from here)
   if (k) o.keep = k;
   return Object.keys(o).length ? o : null;
 }
@@ -411,12 +477,21 @@ function fxExt(fx, keep, kfx = fx) {
 // Always written, like fx2: a Hive from before 18 Nov saves a theme without it, and app.js applySynced puts
 // this device's back. Kept apart from fx2 because that Hive rewrites fx2 (and its solo) from what it knows.
 const sideOf = (fx) => { const o = {}; if (fx) for (const k of FX_SIDE) if (fx[k]) o[k] = true; return Object.keys(o).length ? o : null; };
-const noSide = (fx) => { if (!fx) return null; const o = { ...fx }; for (const k of FX_SIDE) delete o[k]; return normFx(o); };
+const noSide = (fx) => { if (!fx) return null; const o = { ...fx }; for (const k of FX_SIDE) delete o[k]; delete o.cl; return normFx(o); };
+// prefs.themes[i].fx4: the channel list's fine-tuning (fx.cl), or null; while the effects are off, that of the kept
+// effects (keep.fx: an older Hive rewrites fx2 and drops it there, so it lives here). Always written, like fx3: a
+// Hive from before it saves a theme without it, and app.js applySynced puts this device's back.
+const clOf = (fx) => (fx && fx.cl ? { ...fx.cl } : null);
 // fx (17 Nov format, or the whole thing), fx2 and fx3 → the effects. When an older Hive changed something
 // fx2 extends (other colours, another pattern), its change wins and that part of fx2 is dropped. fx3 adds the
 // channel list's options; with no other effects it is the effects alone, unless the theme's effects were
 // turned off (fx2 then keeps them: keep.fx)
-function joinFx(f, x, y) {
+function joinFx(f, x, y, z) {
+  const fx = joinFx1(f, x, y), cl = normCl(z);
+  // fx4: the fine-tuning, unless the effects handed in have their own
+  return fx && cl && !(f && typeof f === "object" && "cl" in f) ? normFx({ ...fx, cl }) : fx;
+}
+function joinFx1(f, x, y) {
   const fx = joinFx0(f, x);
   if (!y || typeof y !== "object") return fx;
   const f2 = f && typeof f === "object" ? f : {};
@@ -444,8 +519,12 @@ function joinFx0(f, x) {
   return normFx(fx);
 }
 // a custom theme's effects and kept values
-const themeFx = (th) => (th ? joinFx(th.fx, th.fx2, th.fx3) : null);
-const themeKeep = (th) => (th && th.fx2 && th.fx2.keep ? clone(th.fx2.keep) : null);
+const themeFx = (th) => (th ? joinFx(th.fx, th.fx2, th.fx3, th.fx4) : null);
+const themeKeep = (th) => {
+  const k = th && th.fx2 && th.fx2.keep ? clone(th.fx2.keep) : null;
+  if (k && k.fx && typeof k.fx === "object" && !k.fx.cl && normCl(th.fx4)) k.fx.cl = normCl(th.fx4); // (effects off: their fine-tuning is in fx4)
+  return k;
+};
 
 // a gradient as CSS (the stops are #rrggbb from normGrad)
 function fxGradCss(g, stops) {
@@ -643,13 +722,15 @@ const FX_CLASSES = ["fx", "fx-move", "fx-glow-names", "fx-glow-text", "fx-glow-c
   "fx-bg-drift", "fx-bg-rotate", "fx-sky-stars", "fx-sky-comb", "fx-sky-pollen", "fx-see", "fx-glass", "fx-rail", "fx-rail-move",
   "fx-ac", "fx-txt", "fx-box", "fx-ac-move", "fx-shimmer", "fx-pulse",
   "fx-sky-x", "fx-sky-dr", "fx-sky-tw", "fx-sky-hz", "fx-mt", "fx-mt-move", "fx-ta-shine", "fx-ta-spot", "fx-ta-glint", "fx-pop", "fx-popmsg",
-  "fx-bg1", "fx-detail", "fx-cards", "fx-cards-l", "fx-clear", "fx-scard"];
+  "fx-bg1", "fx-detail", "fx-cards", "fx-cards-l", "fx-clear", "fx-scard", "fx-scard-nb"];
 const FX_PROPS = ["--fx-k", "--fx-glow", "--fx-glow-r", "--fx-glow-t", "--fx-glow-rt", "--fx-halo", "--fx-bg", "--fx-bg-dur", "--fx-veil",
   "--fx-sky2", "--fx-see-rail", "--fx-see-side", "--fx-see-bg", "--fx-glass", "--fx-rail", "--fx-rail-dur", "--fx-ac", "--fx-txt",
   "--fx-boxg", "--fx-ac-dur", "--fx-shine",
   "--fx-sky-w", "--fx-sky-h", "--fx-sky-tx", "--fx-sky-ty", "--fx-sky-dur", "--fx-sky-pv", "--fx-mt", "--fx-mt-dur", "--fx-tai", "--fx-sheen", "--fx-spark", "--fx-pop",
   "--fx-bgv", "--fx-sky-n",
-  "--fx-card", "--fx-card-h", "--fx-card-a", "--fx-card-line", "--fx-card-line-a", "--fx-chunk", "--fx-side-muted", "--fx-scard-bg", "--fx-scard-line", "--fx-scard-blur"];
+  "--fx-card", "--fx-card-h", "--fx-card-a", "--fx-card-line", "--fx-card-line-a", "--fx-chunk", "--fx-side-muted", "--fx-scard-bg", "--fx-scard-line", "--fx-scard-blur",
+  "--fx-card-r", "--fx-card-py", "--fx-card-gap", "--fx-slide", "--fx-card-m", "--fx-slide-t", "--fx-knock", "--fx-chip-n", "--fx-chip-s", "--fx-clear-bg",
+  "--fx-scard-r", "--fx-scard-m", "--fx-scard-rim", "--fx-scard-rim2", "--fx-tilt-k"];
 // drawing hints among those: how style.css draws the same picture more cheaply (one backdrop layer instead of
 // two, glass only where it shows, the pattern's steps). Nothing a theme stores; derived from the rest, so an
 // older Hive without them shows the same page (tools/theme-codes.test.mjs leaves them out of that check).
@@ -779,10 +860,20 @@ function fxStyle(fx, t, back = true) {
 // the accent, as strong as text on them allows (4.5:1, also on the open channel's stronger wash), and the muted
 // channel names are pushed toward the text colour until they are 4.5:1 on all of it (--fx-side-muted).
 const SCARD_A = 0.6;
+// the glass card's fill: its colour (the sidebar's, with gTint of the accent) and how much of it (with see-through
+// on, what "clear" leaves; else gFill, 60 %)
+function scardFill(fx, t) {
+  const o = clAll(fx);
+  return { c: o.gTint ? mix(t.side, t.accent, o.gTint / 100) : t.side, a: fx.sideClear ? 1 - o.clear / 100 : o.gFill / 100 };
+}
 function sideGrounds(fx, t, samples, see) {
-  const behind = [t.bg, ...samples];
-  if (fx.sideClear) return behind;
-  if (fx.sideCard) return [t.side, ...behind.map((x) => mix(x, t.side, SCARD_A))];
+  const behind = [t.bg, ...samples], o = clAll(fx);
+  if (fx.sideCard) {
+    const f = scardFill(fx, t);
+    if (fx.sideClear && f.a === 0) return behind;
+    return [t.side, ...behind.map((x) => mix(x, f.c, f.a))];
+  }
+  if (fx.sideClear) return o.clear < 100 ? behind.map((x) => mix(x, t.side, 1 - o.clear / 100)) : behind;
   return see ? [t.side, ...behind.map((x) => mix(x, t.side, 0.72))] : [t.side];
 }
 // what the channel names sit on (for the contrast list): the grounds, under the cards' wash
@@ -791,24 +882,50 @@ function sideNameGrounds(fx, t, s) {
   const m = s.v["--fx-card"] && /,\s*([\d.]+)\)$/.exec(s.v["--fx-card"]);
   return m ? g.map((x) => mix(x, t.accent, +m[1])) : g;
 }
+// The fine-tuning (fx.cl) only adds custom properties for values that aren't the default (style.css falls back to
+// the default), so a theme without it gets exactly the properties it got before.
 function sideStyle(fx, t, samples, cls) {
-  const v = {};
+  const v = {}, o = clAll(fx), set = (k, d, val) => { if (o[k] !== d) Object.assign(v, val); };
   let grounds = sideGrounds(fx, t, samples, cls.includes("fx-see"));
   if (fx.cards) {
     cls.push("fx-cards");
     if (fx.cardsL) cls.push("fx-cards-l");
-    const tint = t.accent, ok = (a) => grounds.every((g) => contrast(t.text, mix(g, tint, a)) >= 4.5);
-    const a = [0.1, 0.08, 0.06, 0.04, 0.02].find((x) => ok(x * 2.2)) || 0;
+    const tint = t.accent, ok = (a) => grounds.every((g) => contrast(t.text, mix(g, tint, a)) >= 4.5), k = o.cTint / 100;
+    // the wash: the strongest of these (times cTint) that keeps text 4.5:1, also on the open channel's (2.2 times)
+    const a = [0.1, 0.08, 0.06, 0.04, 0.02].map((x) => x * k).find((x) => ok(x * 2.2)) || 0;
     v["--fx-card"] = rgba(tint, a.toFixed(3)); v["--fx-card-h"] = rgba(tint, (a * 1.6).toFixed(3)); v["--fx-card-a"] = rgba(tint, (a * 2.2).toFixed(3));
     v["--fx-card-line"] = rgba(tint, t.dark ? 0.22 : 0.3); v["--fx-card-line-a"] = rgba(tint, t.dark ? 0.5 : 0.6);
     v["--fx-chunk"] = mix(tint, t.dark ? "#ffffff" : t.text, 0.15);
     grounds = grounds.map((g) => mix(g, tint, a));
+    set("cRad", 9, { "--fx-card-r": o.cRad + "px" });
+    set("cPad", 6, { "--fx-card-py": o.cPad + "px" });
+    set("cGap", 4, { "--fx-card-gap": o.cGap + "px" });
+    // a longer slide gets more room on that side, so the card still stops 6 px short of the edge (no sideways scroll)
+    set("slide", 8, { "--fx-slide": o.slide + "px", "--fx-card-m": Math.max(6, o.slide - 2) + "px" });
+    set("slideS", 6, { "--fx-slide-t": SLIDE_MS[o.slideS - 1] + "ms" });
+    // the knock and the chips (app.js cardEnd reads these: 0 = none)
+    set("knock", 100, { "--fx-knock": String(o.knock / 100) });
+    if (o.noChip) v["--fx-chip-n"] = "0";
+    else set("chipN", 100, { "--fx-chip-n": String(o.chipN / 100) });
+    if (!o.noChip) set("chipS", 100, { "--fx-chip-s": String(o.chipS / 100) });
   }
-  if (fx.sideClear) cls.push("fx-clear");
+  if (fx.sideClear) {
+    cls.push("fx-clear");
+    if (!fx.sideCard && o.clear < 100) v["--fx-clear-bg"] = rgba(t.side, (1 - o.clear / 100).toFixed(2));
+  }
   if (fx.sideCard) {
     cls.push("fx-scard");
-    v["--fx-scard-bg"] = rgba(t.side, SCARD_A); v["--fx-scard-line"] = rgba(t.text, t.dark ? 0.12 : 0.14);
-    v["--fx-scard-blur"] = (fx.glass || 12) + "px";
+    const f = scardFill(fx, t);
+    // (with see-through on, style.css takes the fill from --fx-clear-bg, there only when not fully clear)
+    v["--fx-scard-bg"] = fx.sideClear ? rgba(t.side, SCARD_A) : rgba(f.c, +f.a.toFixed(2)); v["--fx-scard-line"] = rgba(t.text, t.dark ? 0.12 : 0.14);
+    if (fx.sideClear && f.a > 0) v["--fx-clear-bg"] = rgba(f.c, +f.a.toFixed(2));
+    const blur = o.gBlur == null ? fx.glass || 12 : o.gBlur;
+    v["--fx-scard-blur"] = blur + "px";
+    if (!blur) cls.push("fx-scard-nb"); // (no blur at all: no backdrop filter to pay for)
+    set("gRad", 14, { "--fx-scard-r": o.gRad + "px" });
+    set("gGap", 10, { "--fx-scard-m": o.gGap + "px" });
+    set("gRim", 100, { "--fx-scard-rim": rgba("#ffffff", (0.14 * o.gRim / 100).toFixed(3)), "--fx-scard-rim2": rgba("#ffffff", (0.04 * o.gRim / 100).toFixed(3)) });
+    set("tilt", 100, { "--fx-tilt-k": String(o.tilt / 100) }); // (app.js tiltEnter: 0 = no lean)
   }
   v["--fx-side-muted"] = ensure(t.muted, grounds, 4.5, t.text);
   return v;
@@ -836,6 +953,10 @@ function fxChecks(fx, t) {
     out.push(["Text on the accent gradient", Math.min(...stops.map((x) => contrast(t.onAccent, x))), 4.5]);
   }
   if (s.v["--fx-side-muted"]) out.push(["Channel names in the channel list", Math.min(...sideNameGrounds(fx, t, s).map((g) => contrast(s.v["--fx-side-muted"], g))), 4.5]);
+  // with the fill tuned (see-through amount, glass opacity or tint): the channel list's own text, too
+  const o = clAll(fx);
+  if (s.v["--fx-side-muted"] && ((fx.sideClear && o.clear < 100) || (fx.sideCard && (o.gTint || (!fx.sideClear && o.gFill !== 60)))))
+    out.push(["Text in the channel list", Math.min(...sideNameGrounds(fx, t, s).map((g) => contrast(t.text, g))), 4.5]);
   return out;
 }
 // gradients to start from (the gradient editor's presets)
@@ -1063,9 +1184,10 @@ function msChecks(ms, t, fx) {
 // and its options, message text, text animation, pop). Only effects that need it get it, so everything
 // a Hive from 17 Nov could show gives exactly the code it gave there; that Hive refuses flag 64 (and
 // codes over 180 characters) as "not a Hive theme code" instead of importing half of it.
-// up to 2 + 8*3 + 1 + 155 (effects) + 110 (message style) + 60 (name) bytes = 470 characters (it was 324, from
-// before the message style: a theme with long gradients and a message style gave a code it then refused)
-const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,470})$/;
+// up to 2 + 8*3 + 1 + 155 (effects) + 19 (the channel list's fine-tuning: 3 + at most 16 values) + 110 (message
+// style) + 60 (name) bytes = 495 characters (it was 470 before the fine-tuning, 324 before the message style). The
+// import field takes 500. A Hive from before the fine-tuning refuses bit 128 of the third effects byte.
+const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,495})$/;
 const OPT = [["on", 1], ["box", 2], ["boxLine", 4], ["sb", 8]];
 const SCROLL_BITS = [["size", "normal", 1], ["shape", "square", 2], ["show", "scrolling", 4]];
 function b64u(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
@@ -1100,7 +1222,8 @@ function fxBytes2(fx) {
   const out = [(glowOn ? 1 : 0) | (fx.bg ? 2 : 0) | (fx.ac ? 4 : 0) | (fx.mt ? 8 : 0)];
   let sw = (fx.shimmer ? 1 : 0) | (fx.pulse ? 2 : 0) | (fx.hover ? 4 : 0);
   FX_USES.slice(0, 5).forEach((k, i) => { if (fx.use[k]) sw |= 8 << i; });
-  out.push(sw, (fx.use.box ? 1 : 0) | (fx.pop ? 2 : 0) | (fx.popMsg ? 4 : 0) | FX_SIDE.reduce((f, k, i) => (fx[k] ? f | (8 << i) : f), 0), SKIES.indexOf(fx.sky), fx.glass, fx.speed, TEXT_ANIMS.indexOf(fx.ta), fx.ta === "none" ? 8 : fx.tai);
+  const cl = clShown(fx);
+  out.push(sw, (fx.use.box ? 1 : 0) | (fx.pop ? 2 : 0) | (fx.popMsg ? 4 : 0) | FX_SIDE.reduce((f, k, i) => (fx[k] ? f | (8 << i) : f), 0) | (cl ? 128 : 0), SKIES.indexOf(fx.sky), fx.glass, fx.speed, TEXT_ANIMS.indexOf(fx.ta), fx.ta === "none" ? 8 : fx.tai);
   if (glowOn) {
     out.push(g.s, FX_PARTS.reduce((f, p, i) => (g[p] ? f | (1 << i) : f), 0) | (g.c ? 16 : 0));
     if (g.c) out.push(...rgb(g.c));
@@ -1116,7 +1239,15 @@ function fxBytes2(fx) {
     for (const s of gr.stops) out.push(...rgb(s));
     if (gr.pos) out.push(...gr.pos);
   }
+  if (cl) out.push(...clBytes(cl));
   return out;
+}
+// the channel list's fine-tuning (bit 128 of the third byte, only the values that show: clShown): three bytes saying
+// which of CL are there (bit n of byte n >> 3 for CL[n]), then a byte for each value in CL's order (noChip has none)
+function clBytes(cl) {
+  const mask = [0, 0, 0], vals = [];
+  CL.forEach(([k], n) => { if (k in cl) { mask[n >> 3] |= 1 << (n & 7); if (k !== "noChip") vals.push(cl[k]); } });
+  return [...mask, ...vals];
 }
 // → {fx, end} from b at i (v2: the longer layout), or null for anything fxBytes / fxBytes2 wouldn't have written
 function fxRead(b, i, v2) {
@@ -1125,7 +1256,7 @@ function fxRead(b, i, v2) {
     let parts, sw, m2, sky, glass, speed, ta = 0, tai = 8;
     if (v2) {
       [parts, sw, m2, sky, glass, speed, ta, tai] = at(8);
-      if ((parts & ~15) || (m2 & ~127) || ((m2 & 64) && !(m2 & 8)) || sky >= SKIES.length || ta >= TEXT_ANIMS.length || tai < 4 || tai > 20) return null;
+      if ((parts & ~15) || ((m2 & 64) && !(m2 & 8)) || sky >= SKIES.length || ta >= TEXT_ANIMS.length || tai < 4 || tai > 20) return null;
     } else {
       [parts, sw, m2, glass, speed] = at(5);
       if ((parts & ~7) || (m2 & ~7)) return null;
@@ -1167,6 +1298,13 @@ function fxRead(b, i, v2) {
       const stops = [];
       for (let j = 0; j < n; j++) stops.push(toHex([...at(3)]));
       fx[k] = { stops, deg: deg * 2, type, anim, speed: sp, vis, pos: hasPos ? [...at(n)] : null };
+    }
+    if (v2 && (m2 & 128)) {
+      const mask = at(3), cl = {};
+      if (mask[2] >> (CL.length - 16)) return null;
+      CL.forEach(([k], n) => { if (mask[n >> 3] & (1 << (n & 7))) cl[k] = k === "noChip" ? 1 : at(1)[0]; });
+      fx.cl = cl;
+      if (JSON.stringify(clShown(fx)) !== JSON.stringify(cl)) return null; // (only values that show)
     }
     const norm = normFx(fx);
     // only what normFx keeps the same way: a code we made never has anything else
@@ -1252,7 +1390,10 @@ function encode(th) {
   for (const ch of cleanName(th.name)) { const l = te.encode(ch).length; if (len + l > 60) break; nm += ch; len += l; }
   const name = te.encode(cleanName(nm));
   const sc = normScroll(th.scroll), sbits = SCROLL_BITS.reduce((f, [k, v, bit]) => (sc[k] === v ? f | bit : f), 0);
-  const fx = joinFx(th.fx, th.fx2, th.fx3), v2 = fx && !isV1(fx);
+  const fx0 = joinFx(th.fx, th.fx2, th.fx3, th.fx4), v2 = fx0 && !isV1(fx0);
+  // a code shares the look: only the channel list's fine-tuning that shows (clShown)
+  const fx = fx0 && fx0.cl ? { ...fx0, cl: clShown(fx0) } : fx0;
+  if (fx && !fx.cl) delete fx.cl;
   const ms = normMs(th.ms), mso = msOn(ms);
   const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0) | (sbits ? 16 : 0) | (fx ? 32 : 0) | (v2 ? 64 : 0) | (mso ? 128 : 0)];
   for (const k of ["bg", "panel", "text", "accent"]) bytes.push(...rgb(c[k]));
@@ -1631,7 +1772,7 @@ window.HiveTheme = {
   isHex, mix, contrast, derive, resolve, known, baseOf, scrollOf, normScroll, customOf, presetTokens, normThemes, normColors, normWall, cleanName,
   encode, decode, checks, gradCss, wallCss, dimFloor, wallSamples, setVars,
   // effects
-  normFx, normGrad, normKeep, themeFx, themeKeep, FX_SIDE, fxOf, presetFx, setFx, FX_HINTS, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, fxLite, setFxLite, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
+  normFx, normGrad, normKeep, themeFx, themeKeep, FX_SIDE, CL, CL_DEF, SLIDE_MS, normCl, clShown, fxOf, presetFx, setFx, FX_HINTS, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, fxLite, setFxLite, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
   TEXT_ANIMS, FX_GRADS, MAX_STOPS, PAT_DEFAULT, evenPos, isV1,
   // message style (bubbles, message text)
   normMs, msOn, msShown, msOf, presetMs, setMs, msStyle, setMsPers, msPers: () => ({ ...msPers }), MS_FONTS, MS_FONT_KEYS, MS_SHADOWS, MS_PERS, MS_BUB, MS_TXT,
