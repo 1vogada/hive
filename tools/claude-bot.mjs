@@ -858,6 +858,11 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
   const limiter = new Limiter(cfg.rate, { now, history });
   const guard = new Guard(cfg.guard || GUARD_DEFAULTS, { access: cfg.access, state: guardState, now });
   const queue = [], seen = new Set(), sentIds = new Set();
+  // the worker sleeps on a promise while the queue is empty; adding a job resolves it (no checking on a timer)
+  let queueWake = null;
+  const queueKick = () => { const f = queueWake; queueWake = null; if (f) f(); };
+  const queueAdd = queue.push.bind(queue);
+  queue.push = (...jobs) => { const n = queueAdd(...jobs); queueKick(); return n; };
   const chans = new Map(); // server key -> { at, list: [channel] }
   const botCfgs = new Map(); // server key -> bot_config (the server's bot settings for this bot; Server settings → Bots)
   let names = [...cfg.names], me = null, stopped = null, dropNoticeAt = { hour: 0, day: 0 };
@@ -1191,7 +1196,15 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
   async function worker() {
     while (!stopped) {
       const r = await step();
-      if (!r.did && !stopped) await sleep(Math.max(100, Math.min(r.wait, 1000)), ac.signal);
+      if (r.did || stopped) continue;
+      if (!queue.length) {
+        // nothing queued: wait until a job is added (queue.push) or the bot stops
+        await new Promise((res) => { queueWake = res; ac.signal.addEventListener("abort", res, { once: true }); });
+        continue;
+      }
+      // jobs waiting on a rate limit: until the time step() named (a known due time, not polling), or sooner when a
+      // new job comes in (it may be for a channel that isn't limited)
+      await Promise.race([sleep(Math.max(100, r.wait), ac.signal), new Promise((res) => { queueWake = res; })]);
     }
   }
   async function serverLoop(server, { timeout = 60 } = {}) {

@@ -1558,6 +1558,28 @@ The MCP can manage a server now, but every change waits for a person unless the 
   message. Tests: MCP offline, claude-bot 252, jira-bot 104, demo-users 41, theme-codes 175 018.
 - Report: [docs/reports/2026-11-18-egress.md](docs/reports/2026-11-18-egress.md)
 
+### 18 Nov, work PC: bots and MCP react to realtime events instead of polling (merged from `botpush`)
+
+- **Rule (Ivo, 18 Nov)**: bots only react to changes; no timer polling of the database. Waits are promises that a
+  realtime event resolves.
+- **One realtime socket per process** (`mcp/realtime.mjs`, test double `mcp/fake-realtime.mjs`), topics
+  `hive-rows:<server>` (INSERT on `public.messages`, `server=eq.<id>` / `<pid>`), `hive:<id24>` (presence),
+  `hive-lobby:<room>`, `hive-watch:<room>` (claude-channel), `demo-join:<id>`.
+- **`hive_wait_for_messages`**: parks a resolver (`feed.waiters`, `feedNext()`); settled by the INSERT handler, the
+  subscription going live/down, one timer for the deadline or a known send-later due time, or the AbortSignal. One
+  catch-up read per (re)connect. Idle: 0 REST requests. Settings log only re-read on a meta event (or
+  `HIVE_MCP_META_FRESH_MS` for servers without a live subscription). `hive_reset_info` once per process / after a
+  reconnect. Realtime 402: back off (2 s doubling to 5 min, 15 min on a limit), never fall back to polling.
+- **Bots**: claude-bot, jira-bot (Hive side; Jira/Confluence still checked every `interval` s, default 60, that's
+  Atlassian), claude-channel watch, demo-users all await events. claude-bot's own job queue also waits on a promise
+  that `queue.push` resolves (main session, after the merge).
+- Removed env vars: `HIVE_MCP_POLL_MS`, `HIVE_MCP_POLL_MAX_MS`, `HIVE_DEMO_POLL_MS`. Needs Node 22+ (built-in
+  WebSocket).
+- Tests: MCP offline 426, claude-bot 252, jira-bot 104, demo-users 42. Not tested live (project restricted). Live
+  checks to do: messages in the `supabase_realtime` publication, publishable key accepted for postgres changes,
+  INSERT payload carries the full row, `hive_post` inserts reach realtime, an idle bot shows 0 `node` requests.
+- Report: [docs/reports/2026-11-18-botpush.md](docs/reports/2026-11-18-botpush.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
