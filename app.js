@@ -10922,9 +10922,12 @@ function openMenu(x, y, items, owner, kind) {
 }
 function menuEmojiRow(it) {
   const row = document.createElement("div"); row.className = "emojis" + (it.grid ? " grid" : "");
+  if (it.label) { row.setAttribute("role", "group"); row.setAttribute("aria-label", it.label); }
   for (const e of it.emojis) {
-    const b = document.createElement("button"); b.textContent = e; b.title = e;
-    if (e === "…") b.title = "More emoji"; else b.dataset.e = e; // :name: on hover (emojiHover)
+    const b = document.createElement("button"), tok = cemoTok(e);
+    if (tok) { b.append(cemoGlyph(tok)); b.title = ":" + CEMO_ONE.exec(tok)[1] + ":"; b.setAttribute("aria-label", b.title); } // a server's own emoji (quick reactions)
+    else { b.textContent = e; b.title = e; }
+    if (e === "…") b.title = "More emoji"; else if (!tok) b.dataset.e = e; // :name: on hover (emojiHover)
     b.onclick = () => { const keep = it.pick(e); if (!keep) closeMenu(); };
     row.append(b);
   }
@@ -11081,7 +11084,7 @@ function messageMenu(s, m, x, y) {
     };
   });
   openMenu(x, y, [
-    { emojis: [...QUICK, "…"], pick: (e) => { if (e === "…") { const r = menuEl.getBoundingClientRect(); emojiMenu(s, m, r.left, r.top); return true; } react(s, m, e); } },
+    { emojis: [...quickRow(s), "…"], label: "Quick reactions", pick: (e) => { if (e === "…") { const r = menuEl.getBoundingClientRect(); emojiMenu(s, m, r.left, r.top); return true; } react(s, m, e); } }, // (quick reactions)
     "-",
     { label: "Reply", icon: "↩", run: () => startReply(m) },
     thread && { label: `Open thread: ${thread.name}`, icon: "🧵", run: () => openThread(s, thread.id) },
@@ -11109,6 +11112,45 @@ function messageMenu(s, m, x, y) {
 function emojiMenu(s, m, x, y) {
   openEmojiPicker(x, y, { title: "React", pick: (e) => react(s, m, e) });
 }
+
+// ---------- quick reactions ----------
+// The six emoji at the top of a message's menu (right-click, long-press, the ⋯ button; threads too: all messageMenu)
+// follow Settings → Messages → Quick reactions (prefs.qr, synced, see normQr). "My most used" counts the reactions I
+// add on this device (hive-react-counts, not synced: an account save per reaction would be too much, and two devices
+// would overwrite each other's counts): {emoji: score}; each new reaction first makes every score 2 % smaller, then adds
+// 1 to its own, so old habits fade slowly (to half after about 35 reactions). At most QR_KEEP emoji, scores with 2
+// decimals: a few hundred bytes. No timers: it only changes when I react. Read from storage each time (tiny), so another
+// tab's reactions and another person signing in on this browser are never mixed up by a cached copy.
+const QR_COUNTS = "hive-react-counts", QR_KEEP = 24, QR_DECAY = 0.98;
+const qrOk = (e) => oneEmoji(e) === e || !!cemoTok(e);
+function qrCounts() {
+  const o = store.json(QR_COUNTS, {}), c = {};
+  if (o && typeof o === "object" && !Array.isArray(o)) for (const [e, n] of Object.entries(o)) if (qrOk(e) && Number.isFinite(n) && n > 0) c[e] = Math.min(1e4, n);
+  return c;
+}
+function qrCount(e) {
+  e = oneEmoji(e) || cemoTok(e);
+  if (!e) return;
+  const next = {};
+  for (const [k, n] of Object.entries(qrCounts())) { const v = Math.round(n * QR_DECAY * 100) / 100; if (v >= 0.1) next[k] = v; }
+  next[e] = Math.round(((next[e] || 0) + 1) * 100) / 100;
+  store.set(QR_COUNTS, JSON.stringify(Object.fromEntries(Object.entries(next).sort((a, b) => b[1] - a[1]).slice(0, QR_KEEP))));
+}
+function qrForget() { store.del(QR_COUNTS); }
+// can e sit in s's row: an emoji anywhere, a server's own emoji only in that server
+const qrUsable = (s, e) => !!oneEmoji(e) || (!!cemoTok(e) && !!s && !s.dm && !!(s.g && s.g.emoji && s.g.emoji.has(CEMO_ONE.exec(e)[2])));
+// the row for s (default: the open server or DM): always six different emoji. What can't be used there, or is missing,
+// becomes one of Hive's defaults (in "mine" in that slot's own place)
+function quickRow(s = cur()) {
+  const q = prefs.qr;
+  if (q.mode === "hive") return QUICK.slice();
+  const out = q.mode === "mine" ? q.picks.map((e) => (qrUsable(s, e) ? e : null))
+    : Object.entries(qrCounts()).sort((a, b) => b[1] - a[1]).map(([e]) => e).filter((e) => qrUsable(s, e)).slice(0, 6);
+  while (out.length < 6) out.push(null);
+  for (let i = 0; i < 6; i++) if (!out[i]) out[i] = QUICK.find((d) => !out.includes(d));
+  return out;
+}
+function setQr(patch) { prefs.qr = normQr({ ...prefs.qr, ...patch }); savePrefs(); }
 
 // ---------- full emoji picker ----------
 // Every Unicode emoji from emojibase-data (pinned version, checked with SRI), fetched the first time the picker opens.
@@ -11257,7 +11299,7 @@ function updateEmojiSug() {
   emojiSug.q = q; emojiSug.start = start;
   // exact name first, then names starting with q, then containing it; the quick reactions and your
   // recently used emoji go first within each, then shorter names, then Unicode order
-  const fav = new Set([...QUICK, ...recentEmoji()]);
+  const fav = new Set([...quickRow(), ...recentEmoji()]); // (quick reactions: the row I chose)
   const isFav = (it) => fav.has(it.u) || (!!it.skins && it.skins.some((x) => x && fav.has(x)));
   const hits = [];
   for (const [name, it] of shortcodes || []) {
@@ -11476,7 +11518,7 @@ function openEmojiPicker(x, y, { title, pick, keep = false }) {
     }
     const rec = recentEmoji();
     cemoPickSec(addSection); // the open server's own emoji first (custom server emoji)
-    addSection("recent", rec.length ? "Recently used" : "Frequently used", "🕘", (rec.length ? rec : QUICK).map((u) => ({ u })));
+    addSection("recent", rec.length ? "Recently used" : "Frequently used", "🕘", (rec.length ? rec : quickRow().filter((u) => !cemoTok(u))).map((u) => ({ u })));
     if (emojiGroups) for (const g of emojiGroups) addSection(g.key, g.label, g.icon, g.items);
     else list.append(el("div", "pk-loading", "Loading emoji…"));
     fill(secs[0]);
@@ -11514,7 +11556,9 @@ function openEmojiPicker(x, y, { title, pick, keep = false }) {
     if (e.key === "Enter") { e.preventDefault(); const b = list.querySelector("button.pk-e"); if (b) choose(b.dataset.e); }
   };
 
-  document.body.append(m); // before render(): its background filling stops once the picker is gone
+  // before render(): its background filling stops once the picker is gone. Over a dialog (Settings → Quick reactions):
+  // inside it, like openMenu, or the modal dialog would cover it
+  ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(m);
   hint();
   render();
   m._place = () => {
@@ -11855,7 +11899,7 @@ async function react(s, m, e) {
   if (s.g && s.g.secured && !iCan(s, P.REACT, rch)) return toast("You can't add reactions in this channel");
   const who = m.reacts && m.reacts.get(e);
   const on = !(who && (who.has(s.me) || who.has(s.lme)));
-  try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); }
+  try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); if (on) qrCount(e); } // (quick reactions: My most used)
   catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Couldn't react")); }
 }
 
@@ -13647,6 +13691,7 @@ async function legacyServer(name) {
 //   frFrom: "everyone" | "fof" | "servers" | "none"   who can send me friend requests
 //   chat: {...CHAT_DEF}          the message box (Settings → Chat box, see "chat box settings")
 //   menus: {grouped: bool, open: {kind: {group: bool}}}  right-click menus in sections (see "grouped menus")
+//   qr: {mode: "hive" | "used" | "mine", picks: [6 emoji]}  the message menu's quick reactions (see "quick reactions")
 // Theme, emoji style and sound keep their own older keys (hive-theme...). Mute data stays in
 // hive-mute-s-/hive-mute-c- too: "none" and a mute flag are the same thing.
 const PREFS_KEY = "hive-prefs";
@@ -13667,6 +13712,24 @@ function normFolders(l) {
     id: f.id.slice(0, 40), name: clean(f.name, 40), color: /^#[0-9a-f]{6}$/i.test(f.color) ? f.color : "#5865f2", open: f.open === true,
     ids: [...new Set((Array.isArray(f.ids) ? f.ids : []).filter((x) => typeof x === "string" && x.length < 100))].slice(0, 200),
   })).filter((f) => f.ids.length);
+}
+// (quick reactions) prefs.qr: mode "hive" = Hive's six (QUICK; also every prefs saved before this), "used" = the six I
+// react with most (counted on this device only, qrCounts), "mine" = picks, six of my own in their order. picks stay as
+// they are while another mode is on, so switching back finds them. A pick is one emoji (with its skin tone) or a
+// server's <:name:id> token (shown only in that server). Always six, all different: gaps get Hive's defaults.
+// Runs while prefs load, before the custom emoji consts exist (CEMO_ONE): its own copy of the token pattern.
+const QR_MODES = ["hive", "used", "mine"];
+const QR_TOK = /^<:[a-z0-9_]{2,32}:[A-Za-z0-9_-]{8,24}>$/;
+function normQr(o) {
+  o = o && typeof o === "object" && !Array.isArray(o) ? o : {};
+  const out = [];
+  for (const e of Array.isArray(o.picks) ? o.picks.slice(0, 6) : []) {
+    const v = oneEmoji(e) || (typeof e === "string" && QR_TOK.test(e) ? e : null);
+    out.push(v && !out.includes(v) ? v : null);
+  }
+  while (out.length < 6) out.push(null);
+  for (let i = 0; i < 6; i++) if (!out[i]) out[i] = QUICK.find((d) => !out.includes(d)); // six defaults: one is always free
+  return { mode: QR_MODES.includes(o.mode) ? o.mode : "hive", picks: out };
 }
 function normPrefs(o) {
   o = o && typeof o === "object" ? o : {};
@@ -13696,6 +13759,7 @@ function normPrefs(o) {
     icons: o.icons === "emoji" ? "emoji" : "hive", // (UI icons)
     menus: normMenus(o.menus), // (grouped menus)
     fx: HiveTheme.FX_MODES.includes(o.fx) ? o.fx : "full", // theme effects: full | calm (no motion) | off (effect themes)
+    qr: normQr(o.qr), // (quick reactions)
   };
 }
 // prefs.chat. gt: my ">" lines go out as greentext (the flag travels with the message); gtView: how I see
@@ -14728,7 +14792,7 @@ function applySynced(v) {
   usRefresh();
 }
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
-const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx"];
+const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr"];
 
 // extra items for the ⚙ settings menu
 function comfortMenuItems() {
@@ -15047,6 +15111,7 @@ const US_FIND = [
   ["messages", "Video embeds", "youtube video player embed"],
   ["messages", "File previews", "files attachments pdf audio text preview"],
   ["messages", "Greentext (4chan style)", "greentext quote > lines 4chan"],
+  ["messages", "Quick reactions", "reactions react emoji right-click menu long-press favourite favorite most used frequent my own picks custom change reorder"],
   ["messages", "Reset layout and text size", "reset message display default"],
   ["chatbox", "Sending", "enter key ctrl enter new line send shift"],
   ["chatbox", "Ask before sending long messages", "long message confirm"],
@@ -15689,6 +15754,114 @@ function usAccessibility(el) {
 
 // --- Messages (settings regroup): how messages look for me. Compact mode and spacing came from Appearance, the rest
 // from Chat box ("Messages, for you" and Greentext); same keys (prefs.look, prefs.chat) and setters as before.
+// (quick reactions) Settings → Messages → Quick reactions: which six emoji a message's menu offers (prefs.qr), and in
+// "My own picks" the six slots: a click opens the emoji picker for that slot (a pick already in another slot swaps
+// with it), a drag (mouse or finger, sideways) or Alt+← / Alt+→ moves a slot, ← / → go to the next one.
+let usQrDragAt = 0; // when a drag ended: the click that follows it doesn't open the picker
+function usQuickReact(el) {
+  const q = prefs.qr, sel = usId(), hint = usId();
+  const nameOf = (e) => (cemoTok(e) ? ":" + CEMO_ONE.exec(e)[1] + ":" : emojiNames.get(e) || e);
+  const glyph = (e) => cemoGlyph(e) || emojiGlyph(e, S.emoji, true);
+  const again = (focus = -1) => {
+    usRenderSection({ keepScroll: true });
+    const d = $("dlgUser"), b = focus >= 0 && d && d.querySelector(`.us-qr-slot[data-i="${focus}"]`);
+    if (b) b.focus({ preventScroll: true });
+  };
+  const modeDesc = {
+    hive: QUICK.join(" ") + ", the same for everyone.",
+    used: "The six you react with most, counted on this device.",
+    mine: "Six you choose and order yourself.",
+  }[q.mode];
+  const pick = usSelect(sel, [["hive", "Hive's default"], ["used", "My most used"], ["mine", "My own picks"]], q.mode, (v) => {
+    setQr({ mode: v });
+    again();
+    const d = $("dlgUser"), s2 = d && d.querySelector("select[data-qr]"); // (a new id after the redraw)
+    if (s2) s2.focus({ preventScroll: true });
+  });
+  pick.dataset.qr = "mode";
+  el.append(usHr(), usH("Quick reactions"),
+    usP("The six emoji at the top of a message's menu: right-click a message, long-press it on a phone, or click its ⋯ button. The … after them opens all emoji."),
+    usRow({ title: "Emoji to offer", id: sel, desc: modeDesc, ctl: pick }));
+  let slots;
+  if (q.mode !== "mine") {
+    // what the menu shows right now (here: for the open server or DM)
+    slots = mkEl("div", { class: "us-qr", role: "img", "aria-label": "Right now: " + quickRow().map(nameOf).join(", ") });
+    for (const e of quickRow()) slots.append(mkEl("span", { class: "us-qr-slot", "aria-hidden": "true" }, glyph(e)));
+    el.append(usRow({ title: "Right now", cls: "us-qr-row", ctl: slots,
+      desc: q.mode === "used" ? "Counted from the reactions you add on this device only (not synced with your account). Older ones slowly count less, so the row follows what you use now. Until you have used six, Hive's defaults fill the rest." : "" }));
+    if (q.mode === "used") el.append(usRow({ title: "Start counting again", desc: "Forgets what was counted on this device. The row goes back to Hive's default until you react again.",
+      ctl: usBtn("Forget", () => { qrForget(); again(); toast("Reaction counts forgotten on this device"); }) }));
+    return;
+  }
+  const move = (i, j) => {
+    if (j < 0 || j > 5 || i === j) return false;
+    const p = prefs.qr.picks.slice(), [x] = p.splice(i, 1);
+    p.splice(j, 0, x);
+    setQr({ picks: p });
+    return true;
+  };
+  const choose = (i, b) => {
+    const r = b.getBoundingClientRect();
+    openEmojiPicker(r.left, r.bottom + 4, { title: `Quick reaction ${i + 1}`, pick: (e) => {
+      const p = prefs.qr.picks.slice(), at = p.indexOf(e);
+      if (at >= 0) p[at] = p[i]; // already in the row: the two swap
+      p[i] = e;
+      setQr({ picks: p });
+      again(i);
+    } });
+  };
+  slots = mkEl("div", { class: "us-qr edit", role: "group", "aria-label": "Your quick reactions" });
+  q.picks.forEach((e, i) => {
+    const b = mkEl("button", { type: "button", class: "us-qr-slot", "data-i": String(i), "aria-label": `Quick reaction ${i + 1} of 6: ${nameOf(e)}`,
+      "aria-describedby": hint, title: nameOf(e) + ": click to change, drag to move" }, glyph(e));
+    b.onclick = () => { if (Date.now() - usQrDragAt < 400) return; choose(i, b); };
+    b.onkeydown = (ev) => {
+      const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[ev.key];
+      if (ev.key === "Home" || ev.key === "End") { ev.preventDefault(); slots.children[ev.key === "Home" ? 0 : 5].focus(); return; }
+      if (!d || ev.ctrlKey || ev.metaKey) return;
+      ev.preventDefault();
+      if (ev.altKey) { if (move(i, i + d)) again(i + d); }
+      else if (slots.children[i + d]) slots.children[i + d].focus();
+    };
+    slots.append(b);
+  });
+  // drag to reorder: pointer events, so a finger works too (touch-action: pan-y in style.css keeps the page scrolling)
+  let drag = null;
+  const slotAt = (x, y) => { const h = document.elementFromPoint(x, y); return h && h.closest ? h.closest(".us-qr.edit .us-qr-slot") : null; };
+  const stop = () => { if (!drag) return; drag.b.classList.remove("lift"); slots.classList.remove("dragging"); for (const x of slots.children) x.classList.remove("drop"); drag = null; };
+  slots.onpointerdown = (ev) => {
+    const b = ev.target.closest(".us-qr-slot");
+    if (b && ev.button === 0) drag = { i: +b.dataset.i, b, x: ev.clientX, y: ev.clientY, id: ev.pointerId, on: false, over: null };
+  };
+  slots.onpointermove = (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    if (!drag.on) {
+      if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 6) return;
+      drag.on = true;
+      try { drag.b.setPointerCapture(ev.pointerId); } catch {}
+      drag.b.classList.add("lift"); slots.classList.add("dragging");
+    }
+    const over = slotAt(ev.clientX, ev.clientY);
+    drag.over = over && over !== drag.b && over.parentElement === slots ? over : null;
+    for (const x of slots.children) x.classList.toggle("drop", x === drag.over);
+  };
+  slots.onpointerup = (ev) => {
+    if (!drag || ev.pointerId !== drag.id) return;
+    const d = drag, over = d.over; // the slot that's lit up: where it lands
+    stop();
+    if (!d.on) return;
+    usQrDragAt = Date.now();
+    if (over && move(d.i, +over.dataset.i)) again(+over.dataset.i);
+  };
+  slots.onpointercancel = stop;
+  slots.ondragstart = (ev) => ev.preventDefault(); // (the emoji pictures: no browser drag of the image)
+  el.append(
+    usRow({ title: "Your six", cls: "us-qr-row", ctl: slots,
+      desc: "Click one to change it (any emoji, in your skin tone, or this server's own; one that's already in the row swaps places). Drag to move one, or press Alt + ← / → on it. A server's own emoji shows only in that server; elsewhere one of Hive's defaults takes its place." }),
+    usRow({ title: "Reset my picks", desc: "Back to " + QUICK.join(" ") + ".", ctl: usBtn("Reset", () => { setQr({ picks: QUICK.slice() }); again(); toast("Quick reactions reset"); }) }),
+    // read with each slot (after the rows: something between them would split their rounded group)
+    mkEl("p", { id: hint, class: "us-desc", hidden: true, text: "Enter opens the emoji picker for it; Alt and the arrow keys move it." }));
+}
 function usMessages(el) {
   const pv = usPreviewBox();
   el.append(pv.el);
@@ -15705,6 +15878,7 @@ function usMessages(el) {
     sw("embeds", "Video embeds", "YouTube and video links get a player under the message (it only loads when you click it). Off: uploaded videos show as plain files too.", true),
     sw("files", "File previews", "Text, Markdown, code, JSON and CSV files show their first lines (small ones decrypt by themselves when you scroll to them, bigger ones on a click). Audio files get a player, PDFs an Open button. Everything is decrypted in your browser and never run: code shows as plain text. Off: every file is a download card.", true));
   usGreentext(el, sw);
+  usQuickReact(el); // (quick reactions)
   el.append(usHr(), usRow({ title: "Reset layout and text size", desc: "Compact mode, the space between message groups, Message text size and Animations (Accessibility) go back to how Hive starts.",
     ctl: usBtn("Reset", () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Layout and text size reset"); }) }));
   el.append(usP("These settings sync with your Hive account. An older Hive version that saves your settings keeps them as they were here.", "us-desc us-note"));
