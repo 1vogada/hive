@@ -1,4 +1,4 @@
-# Hive: handoff (as of 17 Nov 2026)
+# Hive: handoff (as of 18 Nov 2026)
 
 Pick-up notes for the next Claude session. Behaviour and design live in [README.md](README.md) (and
 [mcp/README.md](mcp/README.md)); this file says where things stand, what is open, and the facts a fresh
@@ -1582,6 +1582,20 @@ The MCP can manage a server now, but every change waits for a person unless the 
   checks to do: messages in the `supabase_realtime` publication, publishable key accepted for postgres changes,
   INSERT payload carries the full row, `hive_post` inserts reach realtime, an idle bot shows 0 `node` requests.
 - Report: [docs/reports/2026-11-18-botpush.md](docs/reports/2026-11-18-botpush.md)
+
+### 18 Nov, home PC: channel list cards and glass card (merged from `cardfx`)
+
+- **Theme editor → Effects ✨ → Channel list** (needs "Glow, gradients and motion" on; off by default; own themes
+  only): "Channel cards that knock and shed chips on hover" (slide 8 px Right/Left, stop short of the edge, a knock
+  and 4-8 chips, one burst per 0.45 s), "See-through channel list", "Floating glass card that leans toward the
+  mouse" (max 2.5°/5°, flat at rest). Channel names pushed to 4.5:1. Settings search: "channel cards", "glass".
+- Calm/Animations off/reduced motion: looks stay, nothing moves; Off: none; Lighter effects: no knock/chips, tint
+  instead of blur; touch: no motion; under 681 px the drawer stays; high contrast: no chips, no lean.
+- **Format**: `fx3` on custom themes (`applySynced` keeps it from older Hives); share code bits 8/16/32/64 of the
+  third v2 byte only when on. Import limit raised to 470 chars (long gradients + message style gave a code Hive
+  refused). Tests: `node tools/theme-codes.test.mjs` 291 202.
+- Not tested: Firefox, Safari, real touch devices, weak PC, Windows high contrast.
+- Report: [docs/reports/2026-11-18-cardfx.md](docs/reports/2026-11-18-cardfx.md)
 
 ## 4. Branches
 

@@ -3090,6 +3090,54 @@ html.fx-move .log.fx-deep .intro h2 { animation-play-state: paused !important; }
    (app.js usMini puts fx-off on them) */
 .us-mini.fx-move, .us-mini.fx-move::before, .us-mini.fx-move::after, .us-mini.fx-move *, .us-mini.fx-move *::after { animation-play-state: var(--fx-play, running) !important; }
 .us-mini.fx-move.fx-off, .us-mini.fx-move.fx-off::before, .us-mini.fx-move.fx-off::after, .us-mini.fx-move.fx-off *, .us-mini.fx-move.fx-off *::after { animation-play-state: paused !important; }
+/* the channel list (fx.cards, sideClear, sideCard; theme.js sideStyle). Its muted text is pushed to 4.5:1 against
+   what is behind it (--fx-side-muted). Cards: every channel row a small card in a wash of the accent, 6 px in from
+   the list's sides and with room inside; with a mouse and motion it slides 8 px sideways on hover (right, or left:
+   fx-cards-l), stopping 6 px short of the panel's edge, and at the end of the slide app.js (cardEnd) gives it a knock
+   against that invisible stop (fx-smash) and a few chips off that side (.fx-chunk, made then and removed after
+   0.6 s; no knock and no chips with Lighter effects). The slide stays inside the list's padding, so the list never
+   scrolls sideways. Only translate, scale, transform and opacity move. */
+html:is(.fx-cards, .fx-clear, .fx-scard) .side { --muted: var(--fx-side-muted); }
+html.fx-cards .channel-list li[data-channel] { background: var(--fx-card); border: 1px solid var(--fx-card-line); border-radius: 9px; padding: 6px 8px 6px 10px; margin: 0 6px 4px; gap: 7px; transform-origin: 100% 50%; }
+html.fx-cards-l .channel-list li[data-channel] { transform-origin: 0 50%; }
+html.fx-cards .channel-list li[data-channel]:hover { background: var(--fx-card-h); }
+html.fx-cards .channel-list li[data-channel].active { background: var(--fx-card-a); border-color: var(--fx-card-line-a); }
+@media (hover: hover) {
+  html.fx-move.fx-cards .channel-list li[data-channel] { transition: translate .2s cubic-bezier(.2, .8, .3, 1), background-color .15s; }
+  html.fx-move.fx-cards .channel-list:not(.drag-on) li[data-channel]:hover { translate: 8px 0; }
+  html.fx-move.fx-cards-l .channel-list:not(.drag-on) li[data-channel]:hover { translate: -8px 0; }
+  html.fx-move.fx-cards .channel-list li[data-channel].fx-smash { animation: hfx-smash .22s ease-out 1; }
+}
+@keyframes hfx-smash { 0% { scale: 1; } 30% { scale: .965 1.05; } 65% { scale: 1.012 .985; } 100% { scale: 1; } }
+.fx-chunk {
+  position: fixed; left: 0; top: 0; z-index: 25; width: var(--s); height: var(--s); border-radius: 1px; background: var(--fx-chunk);
+  pointer-events: none; opacity: 0; animation: hfx-chunk .56s cubic-bezier(.15, .7, .35, 1) 1 forwards;
+}
+@keyframes hfx-chunk {
+  from { transform: translate(var(--x0), var(--y0)) rotate(0deg); opacity: .9; }
+  to { transform: translate(var(--x1), var(--y1)) rotate(var(--r)); opacity: 0; }
+}
+/* see-through: the channel list's own background goes (the server rail and your own panel at the bottom keep
+   theirs). Glass card: the channel list floats with a margin, rounded, see-through (blurred only over a pattern
+   or a sharp edge, as the other glass; a thicker tint with Lighter effects), and with a mouse and motion app.js
+   leans it toward the pointer (--fx-tilt set inline, used only here, eased; flat again when the pointer leaves, so
+   nothing is blurry at rest, and a window made narrow meanwhile keeps its drawer's own transform). Your own background picture behind the whole app keeps its own panel opacity. Narrow
+   windows: the channel list is a drawer and stays as it is. */
+@media (min-width: 681px) {
+  html.fx-scard .side { margin: 10px 4px 10px 10px; border-radius: 14px; border: 1px solid var(--fx-scard-line); box-shadow: var(--menu-shadow); }
+  html.fx-scard .side .server-title { border-radius: 13px 13px 0 0; }
+  html.fx-scard .side .me { border-radius: 0 0 13px 13px; }
+  html.fx-scard:not(.wall-app) .side { background: var(--fx-scard-bg); }
+  html.fx-scard.fx-detail:not(.wall-app, .fx-lite) .side { -webkit-backdrop-filter: blur(var(--fx-scard-blur)); backdrop-filter: blur(var(--fx-scard-blur)); }
+  html.fx-scard.fx-detail.fx-lite:not(.wall-app) .side { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
+  html.fx-clear:not(.wall-app) .side { background: transparent; }
+  html.fx.fx-clear:not(.wall-app, .fx-scard) .side { -webkit-backdrop-filter: none; backdrop-filter: none; } /* (also over see-through glass panels) */
+  html.fx-clear.fx-scard:not(.wall-app) .side { background: transparent; }
+}
+@media (min-width: 681px) and (hover: hover) {
+  html.fx-move.fx-scard .side { transform: var(--fx-tilt, none); transition: transform .22s cubic-bezier(.2, .7, .3, 1); }
+  html.m-ready.fx-move.fx-scard .side { transition: opacity var(--m-in-big) var(--m-ease), translate var(--m-in-big) var(--m-ease), transform .22s cubic-bezier(.2, .7, .3, 1); }
+}
 /* belt and braces: reduced motion stops every effect animation, whatever theme.js decided */
 html.reduce-motion.fx::after,
   html.reduce-motion.fx body::before,
@@ -3099,6 +3147,8 @@ html.reduce-motion.fx::after,
   html.reduce-motion.fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc, .chan-head h1, .server-title > span, .log .intro h2)::after,
   html.reduce-motion.fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc),
   html.reduce-motion.fx .msg::before,
+  html.reduce-motion.fx .channel-list li.fx-smash,
+  html.reduce-motion .fx-chunk,
   html.reduce-motion .us-mini::before,
   html.reduce-motion .us-mini *,
   html.reduce-motion .us-mini *::after { animation-name: none !important; }
@@ -3111,6 +3161,8 @@ html.reduce-motion.fx::after,
   html:not(.full-motion).fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc, .chan-head h1, .server-title > span, .log .intro h2)::after,
   html:not(.full-motion).fx :is(.who, .me-name, .channel-list .name, .log .text, .fx-popc),
   html:not(.full-motion).fx .msg::before,
+  html:not(.full-motion).fx .channel-list li.fx-smash,
+  html:not(.full-motion) .fx-chunk,
   html:not(.full-motion) .us-mini::before,
   html:not(.full-motion) .us-mini *,
   html:not(.full-motion) .us-mini *::after { animation-name: none !important; }
@@ -3118,7 +3170,8 @@ html.reduce-motion.fx::after,
 /* Windows high contrast: none of it */
 @media (forced-colors: active) {
   html.fx * { text-shadow: none !important; filter: none !important; -webkit-text-fill-color: currentColor !important; }
-  html.fx body::before, html.fx body::after, html.fx::after, html.fx .fx-popm, html.fx .msg.fx-new::before { display: none !important; }
+  html.fx body::before, html.fx body::after, html.fx::after, html.fx .fx-popm, html.fx .msg.fx-new::before, .fx-chunk { display: none !important; }
+  html.fx .side { transform: none !important; }
   html.fx :is(.who, .me-name, .channel-list .name, .chan-head h1, .server-title > span, .log .intro h2)::after { display: none !important; }
 }
 
@@ -3137,6 +3190,14 @@ html:not(.fx-lite) .us-mini.fx-glass.fx-detail .us-mini-side, html:not(.fx-lite)
 html.fx-lite .us-mini.fx-glass.fx-detail .us-mini-side { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
 html.fx-lite .us-mini.fx-glass.fx-detail:not(.fx-rail) .us-mini-rail { background-image: linear-gradient(color-mix(in srgb, var(--rail) 50%, transparent), color-mix(in srgb, var(--rail) 50%, transparent)); }
 .us-mini.fx-rail .us-mini-rail { background: var(--fx-rail); background-size: 100% 100%, 100% 200%; }
+/* the channel list's options in the preview: cards, see-through, a glass card (flat: the preview has no mouse) */
+.us-mini:is(.fx-cards, .fx-clear, .fx-scard) .us-mini-side { --muted: var(--fx-side-muted); }
+.us-mini.fx-cards .us-mini-side span { background: var(--fx-card); border: 1px solid var(--fx-card-line); border-radius: 6px; padding: 2px 6px; margin: 0 3px 2px; }
+.us-mini.fx-cards .us-mini-side span.on { background: var(--fx-card-a); border-color: var(--fx-card-line-a); }
+.us-mini.fx-scard .us-mini-side { margin: 6px 2px 6px 6px; border-radius: 9px; border: 1px solid var(--fx-scard-line); background: var(--fx-scard-bg); box-shadow: var(--menu-shadow); }
+html:not(.fx-lite) .us-mini.fx-scard.fx-detail .us-mini-side { -webkit-backdrop-filter: blur(calc(var(--fx-scard-blur) / 2)); backdrop-filter: blur(calc(var(--fx-scard-blur) / 2)); }
+html.fx-lite .us-mini.fx-scard.fx-detail .us-mini-side { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
+.us-mini.us-mini.fx-clear .us-mini-side { background: transparent; }
 .us-mini.fx-move.fx-rail-move .us-mini-rail { animation: hfx-flow-y var(--fx-rail-dur) steps(240) infinite; }
 .us-mini.us-mini.fx-glow-names .who { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
 .us-mini.us-mini.fx-glow-text .text { text-shadow: 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
