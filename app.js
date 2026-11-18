@@ -14702,6 +14702,8 @@ function applySynced(v) {
         if (!("fx3" in x)) y = { ...y, fx3: m.fx3 };
         // fx4 (the channel list's fine-tuning: tilt, blur, slide, chips...; 18 Nov, cardplus) is newer again: the same
         if (!("fx4" in x)) y = { ...y, fx4: m.fx4 };
+        // fx5 (the member list's cards, see-through, glass card and their fine-tuning; 18 Nov, memberfx): the same
+        if (!("fx5" in x)) y = { ...y, fx5: m.fx5 };
         return y;
       }) } };
     }
@@ -15018,6 +15020,8 @@ const US_FIND = [
   ["appearance", "Theme", "custom theme new theme editor make my own theme share theme code", "Your own theme"],
   ["appearance", "Theme", "channel cards smash knock chips hover animation slide left right direction see-through transparent channel list sidebar background glass card tilt lean 3d floating rounded intensity strength blur opacity tint corners radius margin rim padding spacing distance speed",
     "Channel cards, see-through or glass channel list (your own theme › Effects)"],
+  ["appearance", "Theme", "member cards member list members right panel see-through transparent glass card tilt lean knock chips slide",
+    "Member cards, see-through or glass member list (your own theme › Effects)"],
   ["appearance", "Add a theme someone shared", "theme code import paste hive-theme"],
   ["appearance", "Background", "wallpaper picture image gradient background colour"],
   ["appearance", "Dim|Background", "background dim darker readability"],
@@ -15596,7 +15600,7 @@ function usAppearance(el) {
 
   // import a shared theme
   const iid = usId();
-  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 500 }); // codes: up to 481 characters (message style)
+  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 540 }); // codes: up to 522 characters (theme.js CODE_RE: message style, both lists' fine-tuning)
   const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
   el.append(mkEl("form", { class: "us-form us-import", onsubmit: (e) => {
     e.preventDefault();
@@ -15773,6 +15777,7 @@ function tedSum(key, st) {
     case "ta": return !fx.ta || fx.ta === "none" ? "None" : `${{ shine: "Shine", spot: "Spotlight", glint: "Glint" }[fx.ta] || fx.ta}, every ${fx.tai} s`;
     case "motion": return on(["shimmer", "pulse", "hover", "pop", "popMsg"].filter((k) => fx[k]).length, 5);
     case "side": { const l = [fx.cards && "Cards", fx.sideClear && "see-through", fx.sideCard && "glass card"].filter(Boolean); return l.length ? l.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Off"; }
+    case "mem": { const l = [fx.memCards && "Cards", fx.memClear && "see-through", fx.memCard && "glass card"].filter(Boolean); return l.length ? l.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Off"; }
   }
   return "";
 }
@@ -16066,66 +16071,84 @@ function usFxBlock(st, draw) {
         check("Glow on hover and focus", fx.hover, (on) => { fx.hover = on; }),
         check("Pop: the letters you type light up", fx.pop, (on) => { fx.pop = on; }), check("New messages glow once", fx.popMsg, (on) => { fx.popMsg = on; })),
       row("Animation speed", usRange(spid, 1, 10, fx.speed, "", (v) => { fx.speed = v; draw(); }), spid)));
-    // the channel list (fx.cards, sideClear, sideCard; theme.js sideStyle, app.js cardEnd / tilt). Search: US_FIND "Channel cards…"
-    // the cards' direction (fx.cardsL): kept in keep.cardsL while the cards are off, so it comes back with them
-    // their fine-tuning (fx.cl, theme.js CL): each switch's options show only while it is on, in a part of their own you
-    // can fold; values are kept while a switch is off (theme.js normFx keeps them; only those that show go in a code)
-    const cdid = usId();
-    const cardsLeft = () => !!(fx.cards ? fx.cardsL : fx.cardsL || keep().cardsL);
-    const dirSel = usSelect(cdid, [["right", "Right"], ["left", "Left"]], cardsLeft() ? "left" : "right", (v) => {
-      if (v === "left") { fx.cardsL = true; if (!fx.cards) keep().cardsL = true; } else { delete fx.cardsL; delete keep().cardsL; }
-      draw();
-    });
-    dirSel.dataset.k = "cardsDir";
-    const cl = fx.cl && typeof fx.cl === "object" ? fx.cl : (fx.cl = {});
-    const clv = (k) => (k in cl && cl[k] != null ? cl[k] : HiveTheme.CL_DEF[k]);
-    const clRange = (title, k, min, max, unit, shown) => {
-      const id = usId(), el = usRange(id, min, max, shown ? shown() : clv(k), unit, (v) => { cl[k] = v; draw(); });
-      el.querySelector("input").dataset.k = "cl-" + k;
-      return row(title, el, id);
+    // the channel list (fx.cards, sideClear, sideCard; theme.js sideStyle, app.js cardEnd / tilt) and the member list
+    // (fx.memCards, memClear, memCard; memberfx), one builder for both. Search: US_FIND "Channel cards…", "Member cards…"
+    // the channel cards' direction (fx.cardsL): kept in keep.cardsL while the cards are off, so it comes back with them;
+    // the member cards' is in their fine-tuning (fx.ml.right: they slide left unless it is set)
+    // their fine-tuning (fx.cl / fx.ml, theme.js CL / ML): each switch's options show only while it is on, in a part of
+    // their own you can fold; values are kept while a switch is off (theme.js normFx keeps them; only those that show go
+    // in a code)
+    const listSec = (L) => {
+      const cdid = usId();
+      const o = fx[L.o] && typeof fx[L.o] === "object" ? fx[L.o] : (fx[L.o] = {});
+      const ov = (k) => (k in o && o[k] != null ? o[k] : L.def[k]);
+      let dirSel;
+      if (L.mem) {
+        dirSel = usSelect(cdid, [["left", "Left"], ["right", "Right"]], o.right ? "right" : "left", (v) => { if (v === "right") o.right = 1; else delete o.right; draw(); });
+      } else {
+        const cardsLeft = () => !!(fx.cards ? fx.cardsL : fx.cardsL || keep().cardsL);
+        dirSel = usSelect(cdid, [["right", "Right"], ["left", "Left"]], cardsLeft() ? "left" : "right", (v) => {
+          if (v === "left") { fx.cardsL = true; if (!fx.cards) keep().cardsL = true; } else { delete fx.cardsL; delete keep().cardsL; }
+          draw();
+        });
+      }
+      dirSel.dataset.k = L.pre + "dir";
+      const oRange = (title, k, min, max, unit, shown) => {
+        const id = usId(), el = usRange(id, min, max, shown ? shown() : ov(k), unit, (v) => { o[k] = v; draw(); });
+        el.querySelector("input").dataset.k = L.pre + k;
+        return row(title, el, id);
+      };
+      const kids = [checks(check(L.cardsLabel, fx[L.cards], (on) => {
+        fx[L.cards] = on;
+        if (!L.mem) { if (on) { if (keep().cardsL) fx.cardsL = true; delete keep().cardsL; } else if (fx.cardsL) keep().cardsL = true; }
+        render();
+      }, L.cards))];
+      if (fx[L.cards]) {
+        const chipKids = [checks(check("Chips fly off at the knock", !o.noChip, (on) => { if (on) delete o.noChip; else o.noChip = 1; render(); }, L.pre + "chips"))];
+        if (!o.noChip) chipKids.push(oRange("Number of chips", "chipN", 25, 250, "%"), oRange("Chip size", "chipS", 50, 250, "%"));
+        kids.push(usFxSec(L.subs[0], "Card options",
+          row("Cards slide to the", dirSel, cdid),
+          oRange("Slide distance", "slide", 0, 24, " px"),
+          oRange("Slide speed", "slideS", 1, 10, ""),
+          oRange("Knock strength", "knock", 0, 200, "%"),
+          ...chipKids,
+          oRange("Corners", "cRad", 0, 20, " px"),
+          oRange("Room inside", "cPad", 2, 14, " px"),
+          oRange(L.mem ? "Space between people" : "Space between cards", "cGap", 0, 16, " px"),
+          oRange("Accent tint", "cTint", 0, 200, "%"),
+          usP(`Slide distance 0: the cards don't move (no knock, no chips). Knock 0: no squash. The tint never goes past what keeps the ${L.names} 4.5:1.`, "us-desc us-fx-note")));
+      }
+      kids.push(checks(check(L.clearLabel, fx[L.clear], (on) => { fx[L.clear] = on; render(); }, L.clear)));
+      if (fx[L.clear]) kids.push(usFxSec(L.subs[1], "See-through options",
+        oRange(fx[L.card] ? "See-through amount (also the glass)" : "See-through amount", "clear", 0, 100, "%"),
+        usP(`100 %: fully clear, the backdrop shows. 0 %: the ${L.noun}'s own colour.`, "us-desc us-fx-note")));
+      kids.push(checks(check("Floating glass card that leans toward the mouse", fx[L.card], (on) => { fx[L.card] = on; render(); }, L.card)));
+      if (fx[L.card]) {
+        const glassKids = [oRange("Tilt intensity", "tilt", 0, 200, "%"),
+          oRange("Glass blur", "gBlur", 0, 40, " px", () => ov("gBlur") == null ? fx.glass || 12 : ov("gBlur"))];
+        if (!fx[L.clear]) glassKids.push(oRange("Glass opacity", "gFill", 0, 100, "%"));
+        glassKids.push(oRange("Accent tint in the glass", "gTint", 0, 50, "%"),
+          oRange("Corners", "gRad", 0, 28, " px"),
+          oRange("Margin from the window's edges", "gGap", 0, 24, " px"),
+          oRange("Rim highlight", "gRim", 0, 200, "%"),
+          usP("Tilt 100 %: at most 5° sideways and 2.5° up and down; 0 %: no lean. " + (fx[L.clear] ? "With see-through on, its amount sets how clear the glass is. " : "") +
+            "The blur shows only over a pattern or a sharp gradient edge, like the other glass.", "us-desc us-fx-note"));
+        kids.push(usFxSec(L.subs[2], "Glass card options", ...glassKids));
+      }
+      if (fx[L.cards] || fx[L.clear] || fx[L.card]) kids.push(mkEl("div", { class: "us-btns" }, usBtn(`Reset the ${L.noun} options`, () => { fx[L.o] = {}; render(); draw(); })));
+      kids.push(usP(L.help, "us-desc us-fx-note"));
+      wrap.append(usFxSec(L.sec, L.title, ...kids));
     };
-    const sideKids = [checks(check("Channel cards that knock and shed chips on hover", fx.cards, (on) => {
-      fx.cards = on;
-      if (on) { if (keep().cardsL) fx.cardsL = true; delete keep().cardsL; } else if (fx.cardsL) keep().cardsL = true;
-      render();
-    }, "cards"))];
-    if (fx.cards) {
-      const chipKids = [checks(check("Chips fly off at the knock", !cl.noChip, (on) => { if (on) delete cl.noChip; else cl.noChip = 1; render(); }, "cl-chips"))];
-      if (!cl.noChip) chipKids.push(clRange("Number of chips", "chipN", 25, 250, "%"), clRange("Chip size", "chipS", 50, 250, "%"));
-      sideKids.push(usFxSec("sidecards", "Card options",
-        row("Cards slide to the", dirSel, cdid),
-        clRange("Slide distance", "slide", 0, 24, " px"),
-        clRange("Slide speed", "slideS", 1, 10, ""),
-        clRange("Knock strength", "knock", 0, 200, "%"),
-        ...chipKids,
-        clRange("Corners", "cRad", 0, 20, " px"),
-        clRange("Room inside", "cPad", 2, 14, " px"),
-        clRange("Space between cards", "cGap", 0, 16, " px"),
-        clRange("Accent tint", "cTint", 0, 200, "%"),
-        usP("Slide distance 0: the cards don't move (no knock, no chips). Knock 0: no squash. The tint never goes past what keeps the channel names 4.5:1.", "us-desc us-fx-note")));
-    }
-    sideKids.push(checks(check("See-through channel list", fx.sideClear, (on) => { fx.sideClear = on; render(); }, "sideClear")));
-    if (fx.sideClear) sideKids.push(usFxSec("sideclear", "See-through options",
-      clRange(fx.sideCard ? "See-through amount (also the glass)" : "See-through amount", "clear", 0, 100, "%"),
-      usP("100 %: fully clear, the backdrop shows. 0 %: the channel list's own colour.", "us-desc us-fx-note")));
-    sideKids.push(checks(check("Floating glass card that leans toward the mouse", fx.sideCard, (on) => { fx.sideCard = on; render(); }, "sideCard")));
-    if (fx.sideCard) {
-      const glassKids = [clRange("Tilt intensity", "tilt", 0, 200, "%"),
-        clRange("Glass blur", "gBlur", 0, 40, " px", () => clv("gBlur") == null ? fx.glass || 12 : clv("gBlur"))];
-      if (!fx.sideClear) glassKids.push(clRange("Glass opacity", "gFill", 0, 100, "%"));
-      glassKids.push(clRange("Accent tint in the glass", "gTint", 0, 50, "%"),
-        clRange("Corners", "gRad", 0, 28, " px"),
-        clRange("Margin from the window's edges", "gGap", 0, 24, " px"),
-        clRange("Rim highlight", "gRim", 0, 200, "%"),
-        usP("Tilt 100 %: at most 5° sideways and 2.5° up and down; 0 %: no lean. " + (fx.sideClear ? "With see-through on, its amount sets how clear the glass is. " : "") +
-          "The blur shows only over a pattern or a sharp gradient edge, like the other glass.", "us-desc us-fx-note"));
-      sideKids.push(usFxSec("sideglass", "Glass card options", ...glassKids));
-    }
-    if (fx.cards || fx.sideClear || fx.sideCard) sideKids.push(mkEl("div", { class: "us-btns" }, usBtn("Reset the channel list options", () => { fx.cl = {}; render(); draw(); })));
-    sideKids.push(usP("Cards: each channel becomes a small card in the accent colour; with a mouse it slides a little to the right or left when you point at it, stops just short of the edge with a small knock and drops a few chips. " +
+    listSec({ sec: "side", title: "Channel list", noun: "channel list", names: "channel names", cards: "cards", clear: "sideClear", card: "sideCard", o: "cl", def: HiveTheme.CL_DEF,
+      subs: ["sidecards", "sideclear", "sideglass"], pre: "cl-", cardsLabel: "Channel cards that knock and shed chips on hover", clearLabel: "See-through channel list",
+      help: "Cards: each channel becomes a small card in the accent colour; with a mouse it slides a little to the right or left when you point at it, stops just short of the edge with a small knock and drops a few chips. " +
         "See-through: the channel list loses its own background, so the backdrop shows behind it. Glass card: the channel list floats with rounded corners and leans a little toward the mouse. " +
-        "Channel names stay 4.5:1. Nothing moves with Calm, Off, reduced motion or on touch screens; Lighter effects drops the chips and the blur. Narrow windows keep the plain channel drawer.", "us-desc us-fx-note"));
-    wrap.append(usFxSec("side", "Channel list", ...sideKids));
+        "Channel names stay 4.5:1. Nothing moves with Calm, Off, reduced motion or on touch screens; Lighter effects drops the chips and the blur. Narrow windows keep the plain channel drawer." });
+    listSec({ mem: true, sec: "mem", title: "Member list", noun: "member list", names: "names", cards: "memCards", clear: "memClear", card: "memCard", o: "ml", def: HiveTheme.ML_DEF,
+      subs: ["memcards", "memclear", "memglass"], pre: "ml-", cardsLabel: "Member cards that knock and shed chips on hover", clearLabel: "See-through member list",
+      help: "The same three effects for the member list on the right. Cards: each person becomes a small card that slides a little to the left (or right) when you point at it, with a knock and a few chips. " +
+        "See-through and the glass card: only on wide windows (the member list is a drawer below 1001 px, and it makes room for a thread). " +
+        "Muted text stays 4.5:1. Nothing moves with Calm, Off, reduced motion or on touch screens; Lighter effects drops the chips and the blur." });
     refocus();
   };
   render();
@@ -16565,53 +16588,68 @@ function popTyped(ta) {
   m.scrollTop = ta.scrollTop;
 }
 // ---- the channel list as cards that knock and shed chips (fx.cards), and as a glass card that leans toward the mouse
-// (fx.sideCard); style.css "the channel list". The listeners are there only while the theme has the option, effects
+// (fx.sideCard); style.css "the channel list". The member list the same (fx.memCards, memCard; memberfx; style.css "the
+// member list", properties --fxm-…). The listeners are there only while the theme has the option, effects
 // may move (html.fx-move: Theme effects Full, animations on, no reduced motion) and there is a mouse that hovers
 // (no touch), not in Windows high contrast; the chips also not with Lighter effects. theme.js says when any of that
 // may have changed ("hive-fx"). Plain themes: none of this runs.
-const cardMq = { hover: matchMedia("(hover: hover) and (pointer: fine)"), forced: matchMedia("(forced-colors: active)"), wide: matchMedia("(min-width: 681px)") };
-const cardFx = { chips: false, tilt: false, last: 0, raf: 0, x: 0, y: 0, b: 0, r: null, k: 1 };
+const cardMq = { hover: matchMedia("(hover: hover) and (pointer: fine)"), forced: matchMedia("(forced-colors: active)"), wide: matchMedia("(min-width: 681px)"),
+  wideM: matchMedia("(min-width: 1001px)") }; // (the member list is a drawer below 1001 px)
+const cardFx = { chips: false, chipsM: false, tilt: false, tiltM: false, last: 0, raf: 0, x: 0, y: 0, b: 0, r: null, k: 1, el: null };
 // the theme's fine-tuning (theme.js sideStyle, only set when not the default): the knock's strength, the chips' number
-// and size, the lean's (0 = none). Read from <html>'s own style when needed, never per frame.
+// and size, the lean's (0 = none). Read from <html>'s own style when needed, never per frame. (p: "--fx-" for the
+// channel list, "--fxm-" for the member list)
 const cardK = (p) => { const v = parseFloat(document.documentElement.style.getPropertyValue(p)); return Number.isFinite(v) ? v : 1; };
+const CARD_LISTS = [["chips", "channelList", "fx-cards", "--fx-"], ["chipsM", "memberList", "fxm-cards", "--fxm-"]];
+const TILT_PANELS = [["tilt", "side", "fx-scard", "--fx-"], ["tiltM", "members", "fxm-scard", "--fxm-"]];
 function cardFxSync() {
   const h = document.documentElement.classList, can = h.contains("fx-move") && cardMq.hover.matches && !cardMq.forced.matches;
-  const chips = can && h.contains("fx-cards") && !h.contains("fx-lite") && (cardK("--fx-knock") > 0 || cardK("--fx-chip-n") > 0), tilt = can && h.contains("fx-scard") && cardK("--fx-tilt-k") > 0;
-  const list = $("channelList"), side = $("side");
-  if (!list || !side) return;
-  if (chips !== cardFx.chips) { cardFx.chips = chips; if (chips) list.addEventListener("transitionend", cardEnd); else list.removeEventListener("transitionend", cardEnd); }
-  if (tilt !== cardFx.tilt) { cardFx.tilt = tilt; if (tilt) side.addEventListener("pointerenter", tiltEnter); else { side.removeEventListener("pointerenter", tiltEnter); tiltLeave(); } }
+  for (const [key, id, c, p] of CARD_LISTS) {
+    const on = can && h.contains(c) && !h.contains("fx-lite") && (cardK(p + "knock") > 0 || cardK(p + "chip-n") > 0), el = $(id);
+    if (!el || on === cardFx[key]) continue;
+    cardFx[key] = on;
+    if (on) el.addEventListener("transitionend", cardEnd); else el.removeEventListener("transitionend", cardEnd);
+  }
+  for (const [key, id, c, p] of TILT_PANELS) {
+    const on = can && h.contains(c) && cardK(p + "tilt-k") > 0, el = $(id);
+    if (!el || on === cardFx[key]) continue;
+    cardFx[key] = on;
+    if (on) el.addEventListener("pointerenter", tiltEnter); else { el.removeEventListener("pointerenter", tiltEnter); if (cardFx.el === el) tiltLeave(); }
+  }
 }
 document.addEventListener("hive-fx", cardFxSync);
 cardFxSync();
 const fxPaused = () => document.documentElement.style.getPropertyValue("--fx-play") === "paused"; // (theme.js fxWatch: nobody looking)
 // a card's slide on hover ended (not the slide back): a knock and 4-8 chips off the edge it slid toward, at most one burst
-// every 0.45 s over the whole list, so running the mouse down the list doesn't spray
+// every 0.45 s over both lists, so running the mouse down a list doesn't spray
 function cardEnd(e) {
   const li = e.target;
-  if (e.propertyName !== "translate" || !li.matches || !li.matches("li[data-channel]:hover") || li.parentNode.classList.contains("drag-on") || fxPaused()) return;
+  if (e.propertyName !== "translate" || !li.matches || fxPaused()) return;
+  const mem = li.matches("li[data-member]:hover");
+  if (!mem && (!li.matches("li[data-channel]:hover") || li.parentNode.classList.contains("drag-on"))) return;
   const now = performance.now();
   if (now - cardFx.last < 450) return;
   cardFx.last = now;
-  if (cardK("--fx-knock") > 0) {
+  const p = mem ? "--fxm-" : "--fx-";
+  if (cardK(p + "knock") > 0) {
     li.classList.add("fx-smash");
     const done = (ev) => { if (ev && ev.target !== li) return; li.classList.remove("fx-smash"); li.removeEventListener("animationend", done); };
     li.addEventListener("animationend", done);
     setTimeout(done, 400);
   }
-  if (cardK("--fx-chip-n") > 0) cardChips(li);
+  if (cardK(p + "chip-n") > 0) cardChips(li, mem);
 }
-// the chips: fixed, from just outside the edge the card slid toward (right, or left with fx-cards-l; never over its
-// text), a short way out past the invisible stop, gone after 0.6 s
-// (the theme's chip amount and size scale the 4-8 chips of 2-4.5 px; at most 24)
-function cardChips(li) {
-  const cn = cardK("--fx-chip-n"), cs = cardK("--fx-chip-s");
+// the chips: fixed, from just outside the edge the card slid toward (channel list: right, or left with fx-cards-l;
+// member list: left, or right with fxm-cards-r; never over its text), a short way out past the invisible stop, gone
+// after 0.6 s (the theme's chip amount and size scale the 4-8 chips of 2-4.5 px; at most 24)
+function cardChips(li, mem = false) {
+  const p = mem ? "--fxm-" : "--fx-", cn = cardK(p + "chip-n"), cs = cardK(p + "chip-s"), h = document.documentElement.classList;
   const r = li.getBoundingClientRect(), n = Math.min(24, Math.max(1, Math.round((4 + Math.floor(Math.random() * 5)) * cn))), frag = document.createDocumentFragment();
-  const left = document.documentElement.classList.contains("fx-cards-l");
+  const left = mem ? !h.contains("fxm-cards-r") : h.contains("fx-cards-l");
   for (let i = 0; i < n; i++) {
     const s = (2 + Math.random() * 2.5) * cs, y = r.top + r.height * (0.15 + Math.random() * 0.7) - s / 2, x = left ? r.left - 1 - s : r.right + 1;
     const a = (left ? Math.PI : 0) + (Math.random() - 0.5) * 1.7, d = (5 + Math.random() * 8) * Math.max(1, Math.sqrt(cs));
-    const c = mkEl("i", { class: "fx-chunk", "aria-hidden": "true" });
+    const c = mkEl("i", { class: mem ? "fx-chunk fxm" : "fx-chunk", "aria-hidden": "true" });
     c.style.cssText = `--s:${s.toFixed(1)}px;--x0:${x.toFixed(1)}px;--y0:${y.toFixed(1)}px;--x1:${(x + Math.cos(a) * d).toFixed(1)}px;--y1:${(y + Math.sin(a) * d + 3).toFixed(1)}px;--r:${Math.round((Math.random() - 0.5) * 260)}deg`;
     c.addEventListener("animationend", () => c.remove(), { once: true });
     setTimeout(() => c.remove(), 900);
@@ -16620,15 +16658,18 @@ function cardChips(li) {
   document.body.append(frag);
 }
 // the glass card leans toward the pointer: at most 2.5° up/down and 5° sideways (times the theme's tilt intensity,
-// --fx-tilt-k: 0 to 2), once a frame while the mouse is over it; flat while a button is held (dragging a channel,
-// resizing) and again when it leaves (eased by style.css)
+// --fx-tilt-k / --fxm-tilt-k: 0 to 2), once a frame while the mouse is over it; flat while a button is held (dragging a
+// channel, resizing) and again when it leaves (eased by style.css). One panel at a time (cardFx.el): the channel list
+// (#side) or the member list (#members).
 function tiltEnter(e) {
-  if (e.pointerType !== "mouse" || !cardMq.wide.matches) return;
-  const side = $("side");
-  cardFx.k = Math.min(2, Math.max(0, cardK("--fx-tilt-k")));
-  if (!cardFx.r) cardFx.r = side.getBoundingClientRect(); // (flat or nearly: the middle it leans around)
-  side.addEventListener("pointermove", tiltMove, { passive: true });
-  side.addEventListener("pointerleave", tiltLeave);
+  const el = e.currentTarget, mem = el.id === "members";
+  if (e.pointerType !== "mouse" || !(mem ? cardMq.wideM : cardMq.wide).matches) return;
+  if (cardFx.el && cardFx.el !== el) tiltLeave();
+  cardFx.el = el;
+  cardFx.k = Math.min(2, Math.max(0, cardK(mem ? "--fxm-tilt-k" : "--fx-tilt-k")));
+  if (!cardFx.r) cardFx.r = el.getBoundingClientRect(); // (flat or nearly: the middle it leans around)
+  el.addEventListener("pointermove", tiltMove, { passive: true });
+  el.addEventListener("pointerleave", tiltLeave);
   tiltMove(e);
 }
 function tiltMove(e) {
@@ -16638,21 +16679,23 @@ function tiltMove(e) {
 }
 function tiltFrame() {
   cardFx.raf = 0;
-  const side = $("side"), r = cardFx.r;
-  if (!r || cardFx.b || document.body.classList.contains("resizing") || fxPaused()) { side.style.removeProperty("--fx-tilt"); return; }
+  const el = cardFx.el, r = cardFx.r;
+  if (!el) return;
+  if (!r || cardFx.b || document.body.classList.contains("resizing") || fxPaused()) { el.style.removeProperty("--fx-tilt"); return; }
   const cl = (v) => Math.max(-1, Math.min(1, v));
   const nx = cl((cardFx.x - (r.left + r.width / 2)) / (r.width / 2)), ny = cl((cardFx.y - (r.top + r.height / 2)) / (r.height / 2));
   const k = cardFx.k;
-  side.style.setProperty("--fx-tilt", `perspective(1200px) rotateX(${(-ny * 2.5 * k).toFixed(2)}deg) rotateY(${(nx * 5 * k).toFixed(2)}deg)`); // (style.css: wide windows only)
+  el.style.setProperty("--fx-tilt", `perspective(1200px) rotateX(${(-ny * 2.5 * k).toFixed(2)}deg) rotateY(${(nx * 5 * k).toFixed(2)}deg)`); // (style.css: wide windows only)
 }
 function tiltLeave() {
-  const side = $("side");
-  if (!side) return;
-  side.removeEventListener("pointermove", tiltMove);
-  side.removeEventListener("pointerleave", tiltLeave);
+  const el = cardFx.el || $("side");
+  if (!el) return;
+  el.removeEventListener("pointermove", tiltMove);
+  el.removeEventListener("pointerleave", tiltLeave);
   if (cardFx.raf) { cancelAnimationFrame(cardFx.raf); cardFx.raf = 0; }
   cardFx.r = null;
-  side.style.removeProperty("--fx-tilt");
+  cardFx.el = null;
+  el.style.removeProperty("--fx-tilt");
 }
 // "New messages glow once" (fx.popMsg): a message newer than the newest one this channel showed before
 // (and from the last 15 s) gets fx-new, once; the first drawing of a channel never glows
