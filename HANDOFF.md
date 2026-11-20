@@ -1689,6 +1689,27 @@ The MCP can manage a server now, but every change waits for a person unless the 
   with 2+ people, leaning the member list by hand, phone width.
 - Report: [docs/reports/2026-11-20-litecards.md](docs/reports/2026-11-20-litecards.md)
 
+### 20 Nov, work PC: message cards, optional frosted (merged from `msgcards`)
+
+- **Own choice:** Settings → Messages → Layout → "Message cards" (Theme default / Always / Never), also in the quick
+  Appearance dialog; settings search "cards", "frosted". **In a theme:** theme editor → Messages 💬 → "Message
+  cards": one card per group (default, Ivo's sketch) or per message; colour, fill 30-100 %, accent on my cards,
+  frosted blur, corners, padding, gap; rim, soft shadow, hover lift (per-message only).
+- Full-width rounded card per group; picture, name, reply line, attachments, link previews, reactions and
+  "Delivered" inside. Cards replace bubbles; own bubbles "Always" beats theme-only cards, own cards "Always" beats all.
+- **No built-in theme has cards on.** The report suggests values for Glasswing (frosted) and the six card themes
+  (solid).
+- Readability: text/times/links ≥ 4.5:1 on every card colour incl. moving backdrops (fill thickens first); three new
+  rows in the editor's readability list.
+- Format: stored next to the message style like `fx5` (older Hive drops only the cards, `applySynced` restores);
+  share code bit 4 of the message style's parts byte + 7-10 bytes; codes without cards unchanged; code limit 522 → 535.
+- Cost: fill is free; blur CSS only, only over a pattern or own background picture, none with Lighter effects, only the
+  newest 30 rows (12 while the backdrop moves); no per-message JS.
+- Tests: `node tools/theme-codes.test.mjs` 606 435 (round trips, storage, readability, live-version compatibility).
+  Agent: not checked in a browser (disk). Main session, demo tab: one card per group on Light (fill, 12 px corners, no blur over a plain background) and frosted on Glasswing (blur 12 px over the bubbles); Settings → Messages → Message cards options Theme default / Always / Never. Possible faint seams between rows of a frosted group or
+  at the blur limit; not seen yet.
+- Report: [docs/reports/2026-11-20-msgcards.md](docs/reports/2026-11-20-msgcards.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

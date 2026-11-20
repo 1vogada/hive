@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-20 [msgcards](2026-11-20-msgcards.md): message cards, one per group or per message, optional frosted blur. done, merged into main.
 - 2026-11-20 [litecards](2026-11-20-litecards.md): six calm card themes: Daylight, Linen, Graphite, Onyx, Harbor, Moss. done, merged into main. Round 2: floating side panels that lean (2aab522).
 - 2026-11-18 [quickreact](2026-11-18-quickreact.md): quick reactions from Hive's default, your most used, or your own picks. done, merged into main.
 - 2026-11-18 [memberfx](2026-11-18-memberfx.md): member list cards, see-through and leaning glass card; Glasswing uses them; member list look. done, merged into main.
