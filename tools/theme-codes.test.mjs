@@ -870,7 +870,7 @@ for (let i = 0; i < 5000; i++) {
   ok(same(T.normMs(T.themeMs(st)), want), "stored theme gives its whole style back", { want, st });
   ok(same(T.normThemes(JSON.parse(JSON.stringify([st])))[0], st), "normThemes idempotent with mc");
   ok(same(T.resolve("c:" + st.id, [st]).ms, want), "resolve joins mc", st);
-  ok(T.encode(st) === T.encode({ ...th, ms: want }), "a stored theme encodes with its cards");
+  ok(T.encode(st) === T.encode({ ...th, name: "m", ms: want }), "a stored theme encodes with its cards");
   // the page: readable text and muted text on every card colour (4.5:1, or the best black or white can do)
   if (on) {
     const t = T.derive(th.c, null, th.scroll), fx = T.normFx(th.fx);
