@@ -1662,6 +1662,25 @@ The MCP can manage a server now, but every change waits for a person unless the 
   real phone, screen reader, server emoji in a slot, two-device sync, Firefox/Safari.
 - Report: [docs/reports/2026-11-18-quickreact.md](docs/reports/2026-11-18-quickreact.md)
 
+### 20 Nov, work PC: six calm card themes (merged from `litecards`)
+
+- **Settings → Appearance → Theme** (also first-time setup and the small Appearance dialog), after Blossom, each with
+  a "cards" badge: Daylight (light grey/blue), Linen (warm light/honey), Graphite (dark grey/honey), Onyx (true black,
+  OLED), Harbor (navy/sky blue), Moss (dark green/sage). Ids `cardday`, `cardlinen`, `cardgraph`, `cardonyx`,
+  `cardharbor`, `cardmoss`.
+- Solid colours like the stock themes; channel list and member list as cards (light accent tint, thin border, 8 px
+  corners, 3 px gap, 3 px hover slide, no knock, no chips, so no extra listeners). No glass, pattern, glow, shimmer,
+  moving background or bubbles.
+- Effect levels: Full = cards + slide; Calm, Lighter effects, reduced motion = cards, nothing moves; Off = plain lists
+  (Off removes every theme effect; nobody's setting changed). The cards are plain CSS, no gating workaround needed.
+- Readability: all six pass the editor's contrast list; muted text a bit stronger so offline names stay ≥ 4.86:1 even
+  on a hovered/open card. Picker swatches now draw two small cards in their sidebar (Glasswing's swatch too).
+- Limit: card border strength is fixed by existing code, so on light themes it reads as a clear outline; softer would
+  need a new fine-tuning value and a share-code change.
+- Tests: `node tools/theme-codes.test.mjs` 493 106 (new block for card themes). Not tested: member list with 2+
+  people by eye, Calm/Off/Lighter in a browser, phone width.
+- Report: [docs/reports/2026-11-20-litecards.md](docs/reports/2026-11-20-litecards.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17

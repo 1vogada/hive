@@ -3,7 +3,7 @@ date: 2026-11-20
 branch: litecards
 base: 2ce63db
 commit: ee42d06
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-20 into main (a4518e4)
 task: "Lite card themes"
 status: done
 pc: work PC

@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-20 [litecards](2026-11-20-litecards.md): six calm card themes: Daylight, Linen, Graphite, Onyx, Harbor, Moss. done, merged into main.
 - 2026-11-18 [quickreact](2026-11-18-quickreact.md): quick reactions from Hive's default, your most used, or your own picks. done, merged into main.
 - 2026-11-18 [memberfx](2026-11-18-memberfx.md): member list cards, see-through and leaning glass card; Glasswing uses them; member list look. done, merged into main.
 - 2026-11-18 [cardplus](2026-11-18-cardplus.md): Glasswing theme with every effect; channel-list options incl. tilt intensity. done, merged into main.
