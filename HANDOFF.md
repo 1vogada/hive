@@ -8,8 +8,8 @@ session needs that the README doesn't have. Code sections in `app.js` are named 
 ## 1. Where things are
 
 - **Live:** https://1vogada.github.io/hive/ (GitHub Pages from `main`, repo root).
-- **`main` = `f1c8ade`** (= `origin/main`, live since 18 Nov): everything below is merged and deployed, last the
-  18 Nov member-list effects (`cardplus` second round) and quick reactions (`quickreact`).
+- **`main`** (= `origin/main`, live since 20 Nov): everything below is merged and deployed, last the 20 Nov calm
+  card themes (`litecards`, merge `a4518e4`).
 - **Clones:**
   - work PC `C:\Claude 2\hive` (at `f1c8ade`, pulled 18 Nov): the Hive MCP server runs from here (registered in
     `~/.claude.json` → `mcpServers.hive`, config `~/.hive-mcp.json`). Restart it after MCP changes.
