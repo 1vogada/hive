@@ -1573,7 +1573,7 @@ function encode(th) {
   const fx = fx0 && (fx0.cl || fx0.ml) ? { ...fx0, cl: clShown(fx0), ml: mlShown(fx0) } : fx0;
   if (fx && !fx.cl) delete fx.cl;
   if (fx && !fx.ml) delete fx.ml;
-  const ms = normMs(th.ms), mso = msOn(ms);
+  const ms = normMs(themeMs(th)), mso = msOn(ms); // (a stored theme: with its cards, mc)
   const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0) | (sbits ? 16 : 0) | (fx ? 32 : 0) | (v2 ? 64 : 0) | (mso ? 128 : 0)];
   for (const k of ["bg", "panel", "text", "accent"]) bytes.push(...rgb(c[k]));
   for (const [k] of OPT) if (c[k]) bytes.push(...rgb(c[k]));
