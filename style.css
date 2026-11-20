@@ -3591,10 +3591,12 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 html.ms .log > .msg, html .us-mini.ms .log > .msg {
   --ms-tx: var(--ms-tx-o); --ms-mu: var(--ms-mu-o); --ms-ln: var(--ms-ln-o); --ms-gt: var(--ms-gt-o); --ms-code: var(--ms-code-o);
   --ms-ts: var(--ms-ts-o); --ms-ds: var(--ms-ds-o); --mb-bg: var(--mb-bg-o); --mb-tl: var(--mb-tl-o); --mb-mt: var(--mb-mt-o); --mb-txt: var(--mb-txt-o);
+  --mc-solid: var(--mc-solid-o);
 }
 html.ms .log > .msg.mine, html .us-mini.ms .log > .msg.mine {
   --ms-tx: var(--ms-tx-m); --ms-mu: var(--ms-mu-m); --ms-ln: var(--ms-ln-m); --ms-gt: var(--ms-gt-m); --ms-code: var(--ms-code-m);
   --ms-ts: var(--ms-ts-m); --ms-ds: var(--ms-ds-m); --mb-bg: var(--mb-bg-m); --mb-tl: var(--mb-tl-m); --mb-mt: var(--mb-mt-m); --mb-txt: var(--mb-txt-m);
+  --mc-solid: var(--mc-solid-m);
 }
 
 /* --- the bubble */
@@ -3665,19 +3667,19 @@ html.mb .log:not(.us-preview) > .msg.flash > .body, html .us-mini.mb .log > .msg
   html.mb .log:not(.us-preview) > .msg > .body:has(> :is(.files, .embeds, .poll, .checklist, .vof-card)), html .us-mini.mb .log > .msg > .body:has(> :is(.files, .embeds, .poll, .checklist, .vof-card)) { min-width: min(260px, 86%); }
 }
 
-/* --- colours inside a bubble: every one is 4.5:1 on the bubble (theme.js msStyle) */
-html.mb .log:not(.us-preview) > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag), html .us-mini.mb .log > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag) { color: var(--ms-mu); }
-html.mb .log:not(.us-preview) > .msg > .body :is(.reply-line b, .text .quote), html .us-mini.mb .log > .msg > .body :is(.reply-line b, .text .quote) { color: var(--ms-tx); }
-html.mb .log:not(.us-preview) > .msg > .body .text .quote, html .us-mini.mb .log > .msg > .body .text .quote { border-left-color: var(--ms-mu); }
-html.mb .log:not(.us-preview) > .msg > .body :is(.text a, .text .at, .dstat.read), html .us-mini.mb .log > .msg > .body :is(.text a, .text .at, .dstat.read) { color: var(--ms-ln); }
-html.mb .log:not(.us-preview) > .msg.mine > .body > .meta .who:not([style*="color"]), html .us-mini.mb .log > .msg.mine > .body > .meta .who:not([style*="color"]) { color: var(--ms-ln); }
-html.mb .log:not(.us-preview) > .msg > .body .text :is(.greentext, .gt-line), html .us-mini.mb .log > .msg > .body .text :is(.greentext, .gt-line) { color: var(--ms-gt); }
-html.mb .log:not(.us-preview) > .msg > .body .text :is(pre, :not(pre) > code), html .us-mini.mb .log > .msg > .body .text :is(pre, :not(pre) > code) { background: var(--ms-code); }
-html.mb .log:not(.us-preview) > .msg > .body .text .spoiler:not(.shown), html .us-mini.mb .log > .msg > .body .text .spoiler:not(.shown) { background: var(--ms-tx); }
+/* --- colours inside a bubble or a message card (mc): every one is 4.5:1 on it (theme.js msStyle) */
+html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag), html .us-mini:is(.mb, .mc) .log > .msg > .body :is(.meta .time, .edited, .reply-line, .dstat, .text .md-sub, .exp-tag) { color: var(--ms-mu); }
+html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body :is(.reply-line b, .text .quote), html .us-mini:is(.mb, .mc) .log > .msg > .body :is(.reply-line b, .text .quote) { color: var(--ms-tx); }
+html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body .text .quote, html .us-mini:is(.mb, .mc) .log > .msg > .body .text .quote { border-left-color: var(--ms-mu); }
+html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body :is(.text a, .text .at, .dstat.read), html .us-mini:is(.mb, .mc) .log > .msg > .body :is(.text a, .text .at, .dstat.read) { color: var(--ms-ln); }
+html:is(.mb, .mc) .log:not(.us-preview) > .msg.mine > .body > .meta .who:not([style*="color"]), html .us-mini:is(.mb, .mc) .log > .msg.mine > .body > .meta .who:not([style*="color"]) { color: var(--ms-ln); }
+html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body .text :is(.greentext, .gt-line), html .us-mini:is(.mb, .mc) .log > .msg > .body .text :is(.greentext, .gt-line) { color: var(--ms-gt); }
+html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body .text :is(pre, :not(pre) > code), html .us-mini:is(.mb, .mc) .log > .msg > .body .text :is(pre, :not(pre) > code) { background: var(--ms-code); }
+html:is(.mb, .mc) .log:not(.us-preview) > .msg > .body .text .spoiler:not(.shown), html .us-mini:is(.mb, .mc) .log > .msg > .body .text .spoiler:not(.shown) { background: var(--ms-tx); }
 html.mb.mb-mout:not(.compact) .log:not(.us-preview) > .msg.mine > .body > .meta .who:not([style*="color"]), html:not(.compact) .us-mini.mb.mb-mout .log > .msg.mine > .body > .meta .who:not([style*="color"]) { color: var(--link); }
-/* gradient message text and gradient names (effects), fixed up for the bubbles */
-html.mb.mb-mt .log:not(.us-preview) > .msg > .body, html .us-mini.mb.mb-mt .log > .msg > .body { --fx-mt: var(--mb-mt); }
-html.mb.mb-txt:not(.mb-mout) .log:not(.us-preview) > .msg > .body, html .us-mini.mb.mb-txt:not(.mb-mout) .log > .msg > .body { --fx-txt: var(--mb-txt); }
+/* gradient message text and gradient names (effects), fixed up for the bubbles and cards */
+html:is(.mb, .mc).mb-mt .log:not(.us-preview) > .msg > .body, html .us-mini:is(.mb, .mc).mb-mt .log > .msg > .body { --fx-mt: var(--mb-mt); }
+html:is(.mb, .mc).mb-txt:not(.mb-mout) .log:not(.us-preview) > .msg > .body, html .us-mini:is(.mb, .mc).mb-txt:not(.mb-mout) .log > .msg > .body { --fx-txt: var(--mb-txt); }
 
 /* --- message text: font, size, weight, line height, letter spacing, italic, uppercase (theme.js MS_FONTS) */
 html.ms-ff .log:not(.us-preview) > .msg .text, html .us-mini.ms-ff .log > .msg .text { font-family: var(--ms-ff); }
@@ -3703,4 +3705,76 @@ html.ms-ts .log:not(.us-preview) > .msg .text :is(pre, code, .spoiler), html .us
 @media (forced-colors: active) {
   html.mb .log > .msg > .body, html .us-mini.mb .log > .msg > .body { border: 1px solid CanvasText; backdrop-filter: none; }
   html.mb .log > .msg > .body::before, html .us-mini.mb .log > .msg > .body::before { display: none; }
+}
+/* ===== message cards (theme.js MS_CARD / msStyle "mc"; app.js usMsBlock, usMsBubbleRows) =====
+   Classes and custom properties on <html> (the page) or on .us-mini (a preview), from theme.js: mc (cards; they replace
+   the bubbles), mc-run (one card per run of messages from one person), mc-rim, mc-shade, mc-lift, mc-blur; --mc-r, --mc-px,
+   --mc-py, --mc-gap, --mc-blur, --mc-line, --mc-hi, --mc-shc, and per side (mine -m, others -o) the fill --mb-bg and the
+   solid colour --mc-solid. The card is the message row itself (avatar, name, reply line, text, attachments, reactions,
+   the delivery line). A run of messages from one person is one card made of its rows: the first row has the top corners
+   (.first), the rows the next one continues (.mb-nx, app.js appendMessage) give up their bottom corners and the rows
+   after them (.cont) their top ones and the gap, so no wrapper element and no redraw. Nothing here runs per frame and
+   there are no listeners: hover is plain CSS.
+   Cost: the fill is a plain translucent colour. The frosted blur (backdrop-filter) is only drawn where it shows and
+   where it is cheap enough: over something sharp behind the messages (a pattern of the effects' backdrop: fx-detail, or
+   your own background: wall; over a plain colour or a smooth gradient a blur shows nothing), not with Lighter effects
+   (fx-lite), and only on the newest 30 rows, 12 while the backdrop may move (fx-move: every blurred card is blurred
+   again each frame the backdrop moves). Older cards keep the same fill without the blur. */
+html.mc .log:not(.us-preview) > .msg, html .us-mini.mc .log > .msg {
+  margin: var(--mc-gap, 6px) 12px 0; padding: var(--mc-py, 7px) var(--mc-px, 10px); border-radius: var(--mc-r, 12px);
+  background-color: var(--mb-bg); background-image: none; color: var(--ms-tx);
+  box-shadow: var(--mc-edge, 0 0 #0000), var(--mc-sh, 0 0 #0000);
+}
+/* one card per message: a smaller gap inside a run */
+html.mc:not(.mc-run) .log:not(.us-preview) > .msg.cont, html .us-mini.mc:not(.mc-run) .log > .msg.cont { margin-top: max(2px, calc(var(--mc-gap, 6px) / 2)); }
+/* one card per run: its rows join (no gap, inner corners square, the usual 2 px between lines) */
+html.mc.mc-run .log:not(.us-preview) > .msg.cont, html .us-mini.mc.mc-run .log > .msg.cont { margin-top: 0; padding-top: 2px; border-top-left-radius: 0; border-top-right-radius: 0; }
+html.mc.mc-run .log:not(.us-preview) > .msg.mb-nx, html .us-mini.mc.mc-run .log > .msg.mb-nx { padding-bottom: 2px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+/* the rim: a thin edge in the text colour and a light hairline on top (Apple-style materials), drawn per row so that a
+   run's rows make one outline */
+html.mc.mc-rim .log:not(.us-preview) > .msg, html .us-mini.mc.mc-rim .log > .msg { --mc-edge: inset 0 1px 0 var(--mc-hi), inset 0 0 0 1px var(--mc-line); }
+html.mc.mc-rim.mc-run .log:not(.us-preview) > .msg.mb-nx, html .us-mini.mc.mc-rim.mc-run .log > .msg.mb-nx { --mc-edge: inset 0 1px 0 var(--mc-hi), inset 1px 0 0 var(--mc-line), inset -1px 0 0 var(--mc-line), inset 0 1px 0 var(--mc-line); }
+html.mc.mc-rim.mc-run .log:not(.us-preview) > .msg.cont, html .us-mini.mc.mc-rim.mc-run .log > .msg.cont { --mc-edge: inset 1px 0 0 var(--mc-line), inset -1px 0 0 var(--mc-line), inset 0 -1px 0 var(--mc-line); }
+html.mc.mc-rim.mc-run .log:not(.us-preview) > .msg.cont.mb-nx, html .us-mini.mc.mc-rim.mc-run .log > .msg.cont.mb-nx { --mc-edge: inset 1px 0 0 var(--mc-line), inset -1px 0 0 var(--mc-line); }
+/* a soft shadow under each card (only below it: the row under a card in the same run would otherwise get its shadow) */
+html.mc.mc-shade:not(.mc-run) .log:not(.us-preview) > .msg, html .us-mini.mc.mc-shade:not(.mc-run) .log > .msg, html.mc.mc-shade.mc-run .log:not(.us-preview) > .msg:not(.mb-nx), html .us-mini.mc.mc-shade.mc-run .log > .msg:not(.mb-nx) { --mc-sh: 0 10px 18px -12px var(--mc-shc); }
+/* hover, an open menu, mentions, keywords and failed sends: laid over the card's fill instead of replacing it */
+html.mc .log:not(.us-preview) > .msg:is(:hover, .menu-open), html .us-mini.mc .log > .msg:is(:hover, .menu-open) { background-image: linear-gradient(var(--hover), var(--hover)); }
+@media (hover: none) { html.mc .log:not(.us-preview) > .msg:hover:not(.menu-open), html .us-mini.mc .log > .msg:hover:not(.menu-open) { background-image: none; } }
+html.mc .log:not(.us-preview) > .msg:is(.mention, .keyword), html .us-mini.mc .log > .msg:is(.mention, .keyword) { background-image: linear-gradient(var(--accent-soft), var(--accent-soft)); box-shadow: inset 3px 0 0 var(--accent), var(--mc-edge, 0 0 #0000), var(--mc-sh, 0 0 #0000); }
+html.mc .log:not(.us-preview) > .msg.failed, html .us-mini.mc .log > .msg.failed { background-image: linear-gradient(color-mix(in srgb, var(--bad) 12%, transparent), color-mix(in srgb, var(--bad) 12%, transparent)); box-shadow: inset 3px 0 0 var(--bad), var(--mc-edge, 0 0 #0000), var(--mc-sh, 0 0 #0000); }
+html.mc .log:not(.us-preview) > .msg:hover .side-time, html .us-mini.mc .log > .msg:hover .side-time { color: var(--ms-mu); }
+html.mc .log:not(.us-preview) > .msg.blocked-msg, html .us-mini.mc .log > .msg.blocked-msg { padding-left: calc(var(--mc-px, 10px) + 52px); }
+/* frosted: see the cost note above */
+html.mc.mc-blur:is(.fx-detail, .wall):not(.fx-lite) .log:not(.us-preview) > .msg:nth-last-child(-n+30) { -webkit-backdrop-filter: blur(var(--mc-blur)) saturate(1.3); backdrop-filter: blur(var(--mc-blur)) saturate(1.3); }
+html.mc.mc-blur.fx-move:is(.fx-detail, .wall):not(.fx-lite) .log:not(.us-preview) > .msg:nth-last-child(n+13) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+html:not(.fx-lite) .us-mini.mc.mc-blur:is(.fx-detail, .wall-all, .wall-chat) .log > .msg { -webkit-backdrop-filter: blur(calc(var(--mc-blur) / 2)) saturate(1.3); backdrop-filter: blur(calc(var(--mc-blur) / 2)) saturate(1.3); }
+/* a 1 px lift on hover (one card per message only): with a mouse, not with Lighter effects; theme.js applyMs leaves out
+   mc-lift unless Theme effects is Full and motion is allowed (Animations, the device's reduced motion) */
+@media (hover: hover) {
+  html.mc.mc-lift:not(.fx-lite) .log:not(.us-preview) > .msg, html:not(.fx-lite) .us-mini.mc.mc-lift .log > .msg { transition: translate .18s cubic-bezier(.2, .7, .3, 1), box-shadow .18s ease; }
+  html.mc.mc-lift:not(.fx-lite) .log:not(.us-preview) > .msg:hover, html:not(.fx-lite) .us-mini.mc.mc-lift .log > .msg:hover { translate: 0 -1px; --mc-sh: 0 12px 22px -12px var(--mc-shc); }
+}
+/* compact mode: tighter cards */
+html.compact.mc body .log:not(.us-preview) > .msg, html.compact body .us-mini.mc .log > .msg { padding-top: 2px; padding-bottom: 2px; padding-left: calc(var(--mc-px, 10px) * .7); padding-right: calc(var(--mc-px, 10px) * .7); }
+html.compact.mc.mc-run body .log:not(.us-preview) > .msg.first, html.compact body .us-mini.mc.mc-run .log > .msg.first { padding-top: max(2px, calc(var(--mc-py, 7px) / 2)); }
+html.compact.mc.mc-run body .log:not(.us-preview) > .msg:not(.mb-nx), html.compact body .us-mini.mc.mc-run .log > .msg:not(.mb-nx) { padding-bottom: max(2px, calc(var(--mc-py, 7px) / 2)); }
+@media (max-width: 480px) { html.mc .log:not(.us-preview) > .msg, html .us-mini.mc .log > .msg { margin-left: 6px; margin-right: 6px; } }
+/* less transparency: solid cards, no blur; more contrast: solid, a clearly visible edge (also without the rim), no lift;
+   Windows high contrast: plain outlined boxes in system colours */
+@media (prefers-reduced-transparency: reduce) {
+  html.mc .log:not(.us-preview) > .msg, html .us-mini.mc .log > .msg { background-color: var(--mc-solid); -webkit-backdrop-filter: none !important; backdrop-filter: none !important; }
+}
+@media (prefers-contrast: more) {
+  html.mc .log:not(.us-preview) > .msg, html .us-mini.mc .log > .msg { background-color: var(--mc-solid); -webkit-backdrop-filter: none !important; backdrop-filter: none !important; translate: none !important;
+    --mc-line: color-mix(in srgb, var(--ms-tx) 45%, transparent); --mc-hi: color-mix(in srgb, var(--ms-tx) 45%, transparent); }
+html.mc .log:not(.us-preview) > .msg, html .us-mini.mc .log > .msg { --mc-edge: inset 0 1px 0 var(--mc-hi), inset 0 0 0 1px var(--mc-line); }
+html.mc.mc-run .log:not(.us-preview) > .msg.mb-nx, html .us-mini.mc.mc-run .log > .msg.mb-nx { --mc-edge: inset 0 1px 0 var(--mc-hi), inset 1px 0 0 var(--mc-line), inset -1px 0 0 var(--mc-line), inset 0 1px 0 var(--mc-line); }
+html.mc.mc-run .log:not(.us-preview) > .msg.cont, html .us-mini.mc.mc-run .log > .msg.cont { --mc-edge: inset 1px 0 0 var(--mc-line), inset -1px 0 0 var(--mc-line), inset 0 -1px 0 var(--mc-line); }
+html.mc.mc-run .log:not(.us-preview) > .msg.cont.mb-nx, html .us-mini.mc.mc-run .log > .msg.cont.mb-nx { --mc-edge: inset 1px 0 0 var(--mc-line), inset -1px 0 0 var(--mc-line); }
+}
+@media (forced-colors: active) {
+  html.mc .log:not(.us-preview) > .msg, html .us-mini.mc .log > .msg { border: 1px solid CanvasText; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  html.mc.mc-run .log:not(.us-preview) > .msg.cont, html .us-mini.mc.mc-run .log > .msg.cont { border-top: 0; }
+  html.mc.mc-run .log:not(.us-preview) > .msg.mb-nx, html .us-mini.mc.mc-run .log > .msg.mb-nx { border-bottom: 0; }
 }

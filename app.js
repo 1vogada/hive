@@ -9592,7 +9592,7 @@ function applyTheme() {
   HiveTheme.apply(S.theme, prefs.themes, prefs.bg);
 }
 // prefs.chat's message style override in theme.js's form
-const msPers = () => ({ bub: prefs.chat.bub, bubR: prefs.chat.bubR, txt: prefs.chat.msTxt });
+const msPers = () => ({ bub: prefs.chat.bub, bubR: prefs.chat.bubR, txt: prefs.chat.msTxt, card: prefs.chat.mcard });
 // v: "system", a preset key or "c:" + a custom theme's id
 function setTheme(v) {
   if (!HiveTheme.known(v, prefs.themes)) return;
@@ -13779,6 +13779,9 @@ const CHAT_DEF = {
   // right), msTxt "theme" | "off" (the theme's message font, size and colours). Plain short strings, so an older Hive's
   // normChat keeps them when it saves.
   bub: "theme", bubR: "theme", msTxt: "theme",
+  // (message cards, 20 Nov 2026) mcard "theme" | "on" | "off": messages as cards whatever the theme says (or never); the same
+  // kind of short string, so an older Hive keeps it
+  mcard: "theme",
 };
 const CHAT_LONG = [0, 500, 1000, 1500];
 function normChat(c) {
@@ -13793,7 +13796,7 @@ function normChat(c) {
   out.font = c.font === 0 ? 0 : clampNum(c.font, 12, 22, 0);
   out.maxH = clampNum(c.maxH, 80, 600, 180);
   out.cbLay = cbLayNorm(c.cbLay); // (composer drawer)
-  for (const k of ["bub", "bubR"]) out[k] = ["theme", "on", "off"].includes(c[k]) ? c[k] : "theme"; // (message style)
+  for (const k of ["bub", "bubR", "mcard"]) out[k] = ["theme", "on", "off"].includes(c[k]) ? c[k] : "theme"; // (message style, message cards)
   out.msTxt = c.msTxt === "off" ? "off" : "theme";
   out.pv = {};
   if (c.pv && typeof c.pv === "object") for (const [k, v] of Object.entries(c.pv).slice(0, 500)) if (v && k.length < 100 && k !== "__proto__") out.pv[k] = 1;
@@ -14626,6 +14629,7 @@ function appearanceDialog() {
   const menus = check(prefs.menus.grouped, setMenusGrouped); // (grouped menus)
   const fxSel = select([["full", "Full"], ["calm", "Calm (no motion)"], ["off", "Off"]], prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); }); // (effect themes)
   const bubSel = select([["theme", "Theme default"], ["on", "Always"], ["off", "Never"]], prefs.chat.bub, (v) => setMsPref("bub", v)); // (message style)
+  const cardSel = select([["theme", "Theme default"], ["on", "Always"], ["off", "Never"]], prefs.chat.mcard, (v) => setMsPref("mcard", v)); // (message cards)
   const done = elt("button", { className: "primary", type: "button", textContent: "Done" });
   const reset = elt("button", { className: "ghost", type: "button", textContent: "Reset layout" });
   done.onclick = () => dlg.close();
@@ -14642,6 +14646,7 @@ function appearanceDialog() {
     elt("div", { className: "sep" }),
     field("Compact mode (no avatars, tighter rows)", compact),
     field("Message bubbles", bubSel),
+    field("Message cards", cardSel),
     field("Message text size", font, fontOut),
     field("Space between message groups", gap, gapOut),
     field("Animations", motion),
@@ -14768,6 +14773,8 @@ function applySynced(v) {
         if (!("fx4" in x)) y = { ...y, fx4: m.fx4 };
         // fx5 (the member list's cards, see-through, glass card and their fine-tuning; 18 Nov, memberfx): the same
         if (!("fx5" in x)) y = { ...y, fx5: m.fx5 };
+        // mc (the message cards, 20 Nov, msgcards; theme.js keeps them apart from ms): the same
+        if (!("mc" in x)) y = { ...y, mc: m.mc };
         return y;
       }) } };
     }
@@ -15105,6 +15112,7 @@ const US_FIND = [
   ["messages", "Compact mode", "dense density avatars cozy"],
   ["messages", "Message bubbles", "bubbles chat bubbles use bubbles messenger whatsapp imessage speech"],
   ["messages", "My messages on the right", "bubbles right side mine own messages align"],
+  ["messages", "Message cards", "cards card frosted glass blur panels boxes rounded messages groups translucent"],
   ["messages", "Space between message groups", "spacing gap padding"],
   ["messages", "Formatting", "markdown bold italic code"],
   ["messages", "Big emoji", "jumbo emoji large"],
@@ -15666,7 +15674,7 @@ function usAppearance(el) {
 
   // import a shared theme
   const iid = usId();
-  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 540 }); // codes: up to 522 characters (theme.js CODE_RE: message style, both lists' fine-tuning)
+  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 560 }); // codes: up to 535 characters (theme.js CODE_RE: message style and cards, both lists' fine-tuning)
   const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
   el.append(mkEl("form", { class: "us-form us-import", onsubmit: (e) => {
     e.preventDefault();
@@ -15934,7 +15942,8 @@ function tedSum(key, st) {
   const grad = (g) => !g ? "Off" : `${{ linear: "Linear", radial: "Radial", conic: "Conic" }[g.type] || "Linear"}, ${g.stops.length} colours` + (g.anim && g.anim !== "none" ? `, ${g.anim === "rotate" ? "rotating" : "drifting"}` : "");
   switch (key) {
     case "sb": { const s = st.scroll; return [s.size === "normal" ? "Normal" : "Thin", s.shape === "square" ? "square" : "rounded", s.show === "scrolling" ? "while scrolling" : "always shown"].join(", "); }
-    case "bub": return !ms || !ms.bub.on ? "Off" : ms.bub.mineR ? "On, mine on the right" : "On";
+    case "bub": return !ms || !ms.bub.on ? "Off" : ms.card && ms.card.on ? "On, but cards replace them" : ms.bub.mineR ? "On, mine on the right" : "On";
+    case "mcard": { const c = ms && ms.card; return !c || !c.on ? "Off" : (c.run ? "One per group" : "One per message") + (c.blur && c.op < 100 ? ", frosted" : ""); }
     case "mtx": {
       if (!ms) return "Hive's usual text";
       const x = ms.txt, d = HiveTheme.MS_TXT;
@@ -16334,7 +16343,7 @@ function usFxBlock(st, draw) {
 // message font, size and colours used or not (prefs.chat.bub / bubR / msTxt, synced). Self-contained builders (they
 // return their nodes), used by usMessages (Layout) and usAccessibility (Text size); the quick Appearance dialog has the
 // bubbles select too. redraw: the preview at the top of the page. Search: US_FIND "Message bubbles", "My messages on
-// the right", "The theme's message font and colours".
+// the right", "The theme's message font and colours", "Message cards" (prefs.chat.mcard, msgcards).
 function setMsPref(key, v) {
   prefs.chat[key] = v;
   savePrefs();
@@ -16342,15 +16351,18 @@ function setMsPref(key, v) {
 }
 // Settings → Messages → Layout, next to Compact mode: bubbles and mine on the right
 function usMsBubbleRows(redraw) {
-  const bid = usId(), rid = usId();
+  const bid = usId(), rid = usId(), cid = usId();
   const ms = HiveTheme.resolve(S.theme, prefs.themes).ms;
   const has = ms && ms.bub.on ? "on in this theme" : "off in this theme";
+  const hasCard = ms && ms.card && ms.card.on ? "on in this theme" : "off in this theme"; // (message cards)
   const pick = (key) => (v) => { setMsPref(key, v); if (redraw) redraw(); };
   return [
     usRow({ title: "Message bubbles", id: bid, desc: `Messages in chat-app bubbles, in channels, threads and DMs. "Theme default" follows the theme (${has}); Always gives a theme without bubbles bubbles in its own colours. With Compact mode the bubbles get small.`,
       ctl: usSelect(bid, [["theme", "Theme default"], ["on", "Always"], ["off", "Never"]], prefs.chat.bub, pick("bub")) }),
     usRow({ title: "My messages on the right", id: rid, desc: "While messages are in bubbles. \"Theme default\" follows the theme (on unless the theme says otherwise).",
       ctl: usSelect(rid, [["theme", "Theme default"], ["on", "Always"], ["off", "Never"]], prefs.chat.bubR, pick("bubR")) }),
+    usRow({ title: "Message cards", id: cid, desc: `Each group of messages from one person on its own rounded card, with the picture and name inside; frosted in themes with a pattern or your own background behind the chat. "Theme default" follows the theme (${hasCard}); Always gives every theme cards in its own colours. Cards replace bubbles, unless Message bubbles is Always and this is Theme default. Lighter effects keeps the cards without the blur.`,
+      ctl: usSelect(cid, [["theme", "Theme default"], ["on", "Always"], ["off", "Never"]], prefs.chat.mcard, pick("mcard")) }),
   ];
 }
 // Settings → Accessibility → Text size, under Message text size: the theme's own message font, size, weight, line
@@ -16369,7 +16381,7 @@ function usMsTextRow(redraw) {
 // theme" is kept in ms.keep. draw() redraws the preview. Self-contained, so it can move with the editor.
 function usMsBlock(st, draw) {
   const wrap = mkEl("div", { class: "us-fx us-ms us-ted-part" });
-  const ms = st.ms, b = ms.bub, x = ms.txt;
+  const ms = st.ms, b = ms.bub, x = ms.txt, cd = ms.card;
   const keep = () => ms.keep || (ms.keep = {});
   const render = () => {
     const keepK = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.dataset.k || "" : "";
@@ -16391,14 +16403,14 @@ function usMsBlock(st, draw) {
     const checks = (...kids) => mkEl("div", { class: "us-fx-checks" }, ...kids);
     const checksL = (label, ...kids) => { const c = checks(...kids); c.setAttribute("role", "group"); c.setAttribute("aria-label", label); c.prepend(mkEl("span", { class: "us-fx-checks-l", "aria-hidden": "true", text: label })); return c; };
     // a colour that can follow the theme ("" in obj[prop]); the picker keeps its own colour meanwhile (ms.keep)
-    const autoColor = (label, autoLabel, obj, prop, fallback, key) => {
+    const autoColor = (label, autoLabel, obj, prop, fallback, key, kk = prop) => { // kk: its name in ms.keep
       const id = usId(), aid = usId();
-      const pick = mkEl("input", { type: "color", id, class: "us-color", value: obj[prop] || keep()[prop] || fallback });
+      const pick = mkEl("input", { type: "color", id, class: "us-color", value: obj[prop] || keep()[kk] || fallback });
       pick.disabled = !obj[prop]; pick.dataset.k = key;
       pick.oninput = () => { obj[prop] = pick.value; draw(); };
       const auto = mkEl("input", { type: "checkbox", id: aid }); auto.checked = !obj[prop]; auto.dataset.k = key + "-a";
       auto.onchange = () => {
-        if (auto.checked) { keep()[prop] = pick.value; obj[prop] = ""; } else { obj[prop] = keep()[prop] || pick.value; delete keep()[prop]; }
+        if (auto.checked) { keep()[kk] = pick.value; obj[prop] = ""; } else { obj[prop] = keep()[kk] || pick.value; delete keep()[kk]; }
         pick.disabled = auto.checked; draw();
       };
       return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }), pick,
@@ -16422,10 +16434,11 @@ function usMsBlock(st, draw) {
       return mkEl("div", { class: "us-ms-fill" }, ...kids);
     };
     const sid = usId();
-    wrap.append(usTedHead("Messages", "Bubbles and the look of message text in this theme. People can still choose their own in Settings → Messages."));
+    wrap.append(usTedHead("Messages", "Bubbles, message cards and the look of message text in this theme. People can still choose their own in Settings → Messages."));
     // bubbles
     const bubKids = [mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: sid, text: "Show messages in bubbles" }),
       k(usSwitch(sid, b.on, (on) => { b.on = on; render(); draw(); }), "bub-on"))];
+    if (b.on && cd.on) bubKids.push(usP("Message cards are on (below): they replace the bubbles. People who pick bubbles \"Always\" for themselves get these bubbles instead.", "us-desc us-fx-note"));
     if (!b.on) {
       if (JSON.stringify({ ...b, on: false }) !== JSON.stringify({ ...HiveTheme.MS_BUB, on: false })) bubKids.push(usP("Your bubble settings are kept: turn this on again to get them back.", "us-desc us-fx-note"));
     } else {
@@ -16450,6 +16463,29 @@ function usMsBlock(st, draw) {
         usP("Replies, reactions, attachments, polls, threads and the rest sit inside the bubble. Text, links, times and gradient text in a bubble are moved until they are 4.5:1 on it. Gradients in bubbles stand still. With compact mode (Appearance) bubbles get small and keep the name on the text's line; glass blur costs more on slow devices.", "us-desc us-fx-note"));
     }
     wrap.append(usFxSec("bub", "Bubbles", ...bubKids));
+    // message cards (msgcards): each group of messages (or each message) on a rounded card, frosted where it shows
+    const cid = usId();
+    const cardKids = [mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: cid, text: "Show messages as cards" }),
+      k(usSwitch(cid, cd.on, (on) => { cd.on = on; render(); draw(); }), "mc-on"))];
+    if (!cd.on) {
+      if (JSON.stringify({ ...cd, on: false }) !== JSON.stringify(HiveTheme.MS_CARD)) cardKids.push(usP("Your card settings are kept: turn this on again to get them back.", "us-desc us-fx-note"));
+    } else {
+      const panelish = HiveTheme.contrast(t.panel, t.bg) >= 1.08 ? t.panel : HiveTheme.mix(t.bg, t.text, t.dark ? 0.1 : 0.07);
+      cardKids.push(
+        select("Cards", "mc-run", [["run", "One per group of messages (picture and name inside)"], ["one", "One per message"]], cd.run ? "run" : "one", (v) => { cd.run = v === "run"; }),
+        autoColor("Card colour", "The theme's panels", cd, "c", panelish, "mc-c", "cardC"),
+        range("Fill", "mc-op", cd, "op", 30, 100, "%"),
+        range("Accent on my cards", "mc-mine", cd, "mineT", 0, 40, "%"),
+        range("Frosted blur", "mc-blur", cd, "blur", 0, 24, "px"),
+        range("Corners", "mc-rad", cd, "rad", 0, 24, "px"),
+        range("Padding", "mc-pad", cd, "pad", 4, 20, "px"),
+        range("Gap between cards", "mc-gap", cd, "gap", 0, 16, "px"),
+        checks(check("Rim (a thin edge, lighter on top)", cd.rim, (on) => { cd.rim = on; }, "mc-rim"),
+          check("Soft shadow under each card", cd.shade, (on) => { cd.shade = on; }, "mc-shade"),
+          check("Lift a little on hover", cd.lift, (on) => { cd.lift = on; }, "mc-lift", cd.run && "Only with one card per message")),
+        usP("Cards replace bubbles while they are on. The blur only shows where something sharp is behind the chat (a pattern in Effects, or someone's own background) and only on the newest messages; under 100 % fill. With Lighter effects, reduced transparency or more contrast the cards stay without blur. The fill gets thicker on its own where the text would be hard to read over the background, and text, times and links are kept at 4.5:1 on the cards.", "us-desc us-fx-note"));
+    }
+    wrap.append(usFxSec("mcard", "Message cards", ...cardKids));
     // the text
     const lhOpts = [["0", "Normal"], ["120", "1.2"], ["135", "1.35"], ["150", "1.5"], ["165", "1.65"], ["180", "1.8"], ["200", "2"]];
     if (x.lh && !lhOpts.some(([v]) => +v === x.lh)) lhOpts.push([String(x.lh), (x.lh / 100).toFixed(2)]);
@@ -16594,7 +16630,8 @@ function usThemeEditor(box, th) {
   const fx0 = th.fx2 !== undefined ? HiveTheme.themeFx(th) : HiveTheme.normFx(th.fx);
   const keep0 = th.fx2 !== undefined ? HiveTheme.themeKeep(th) : th.keep || null;
   const st = { name: th.name, c: { ...th.c }, scroll: HiveTheme.normScroll(th.scroll), fx: fx0 ? JSON.parse(JSON.stringify(fx0)) : null, keep: keep0 ? JSON.parse(JSON.stringify(keep0)) : {},
-    ms: JSON.parse(JSON.stringify(HiveTheme.normMs(th.ms) || { bub: HiveTheme.MS_BUB, txt: HiveTheme.MS_TXT })) }; // (message style) always whole while editing
+    ms: JSON.parse(JSON.stringify(HiveTheme.normMs(HiveTheme.themeMs(th)) || { bub: HiveTheme.MS_BUB, txt: HiveTheme.MS_TXT })) }; // (message style) always whole while editing
+  if (!st.ms.card) st.ms.card = { ...HiveTheme.MS_CARD }; // (message cards, also whole; a stored theme keeps them in mc)
   box.textContent = "";
   box.hidden = false;
   const nid = usId();

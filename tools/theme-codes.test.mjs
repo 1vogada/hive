@@ -28,6 +28,11 @@
 //  - the card themes (litecards): solid colours with the two lists as calm cards on solid floating panels that lean (no
 //    blur, see-through, backdrop, glow or other animation, no knock or chips), every readability check passes (also muted
 //    text on a hovered or open card), cards and panels stay without motion (Calm / reduced motion), "cards" badge only for them
+//  - message cards (ms.card, stored as mc, bit 4 of the message style's parts byte): defaults are nothing, round trip, stored
+//    apart and joined again, the longest code fits 535, readable text / muted text / links on every card colour, the fill
+//    floor keeps the text colour, how cards and bubbles and your own choices combine, no built-in theme has cards; against
+//    149f9fb: codes without cards byte-identical, codes with cards refused there, its prefs read the same, a theme saved
+//    back there gets this device's mc back, and the page without cards looks the same
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -824,6 +829,143 @@ if (OLD5) {
     }
   }
   for (const k of T.PRESET_ORDER) if (k !== "system" && !CARD.includes(k)) ok(!T.fxCardsOnly(T.presetFx(k)), "no cards badge on " + k);
+}
+
+// 11. message cards (20 Nov, msgcards): ms.card, stored as the theme's mc (apart from ms), share code bit 4 of the message
+// style's parts byte. Against main 149f9fb (the version before them): codes without cards byte-identical (also with card
+// options kept while off), codes with cards refused there, its stored prefs read the same, a theme saved back there gets
+// this device's mc back, and its message style looks the same here when there are no cards.
+const OLD6_REF = "149f9fb";
+let OLD6 = null;
+try { OLD6 = load(execFileSync("git", ["show", OLD6_REF + ":theme.js"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })); }
+catch { console.log(`(skipping the message card compatibility checks: git can't show ${OLD6_REF}:theme.js)`); }
+const randCard = () => ({ on: bool(0.7), run: bool(0.7), c: bool(0.3) ? hex() : "", op: ri(20, 110), mineT: ri(-5, 50), blur: ri(0, 30), rad: ri(0, 30), pad: ri(2, 24),
+  gap: ri(0, 20), rim: bool(0.7), shade: bool(0.3), lift: bool(0.3) });
+const randMsC = () => { const m = randMs(); m.card = randCard(); if (bool(0.3)) m.keep = { ...(m.keep || {}), cardC: hex() }; return m; };
+const noCard = (m) => { if (!m) return m; const { card, ...rest } = m; return T.normMs(rest); };
+const look6 = (H, ms, t, fx, pers) => { const s = H.msStyle(ms, t, fx, pers, null); return { cls: s.cls, v: s.v }; };
+{
+  ok(T.normMsCard({}) === null && T.normMsCard({ on: false }) === null && T.normMs({ card: { on: false } }) === null, "default cards are nothing");
+  ok(same(T.normMs({ card: { on: true } }).card, { ...T.MS_CARD, on: true }), "cards on with the defaults");
+  ok(same(T.normMs({ card: { blur: 4 } }).card, { ...T.MS_CARD, blur: 4 }), "card options kept while off");
+  const c = T.normMsCard({ on: true, op: 5, mineT: 99, blur: 99, rad: -3, pad: 1, gap: 99, c: "red", run: 0, rim: 0, shade: 1, lift: "yes" });
+  ok(c.op === 30 && c.mineT === 40 && c.blur === 24 && c.rad === 0 && c.pad === 4 && c.gap === 16 && c.c === "" && c.run === true && c.rim === true && !c.shade && !c.lift, "card values clamped", c);
+  for (const k of T.PRESET_ORDER) if (k !== "system") { const m = T.presetMs(k); ok(!(m && m.card && m.card.on), "no built-in theme has message cards (Ivo decides) " + k); }
+}
+let cardsOn = 0;
+for (let i = 0; i < 5000; i++) {
+  const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: bool(0.5) ? randFx(true) : null, ms: randMsC() };
+  const want = T.normMs(th.ms);
+  ok(same(T.normMs(want), want), "normMs idempotent (cards)", th.ms);
+  const code = T.encode(th), d = T.decode(code);
+  ok(d && same(d.ms, T.msShown(want)), "ms round trip (cards)", { ms: th.ms, code });
+  ok(code.length <= 11 + 535, "code with cards too long", code.length);
+  if (d) ok(T.encode({ ...d }) === code, "re-encode identical (cards)", code);
+  const on = !!(want && want.card && want.card.on);
+  if (on) cardsOn++;
+  ok(!!(d && d.ms && d.ms.card) === on, "cards in the code only while on", { want, code });
+  // stored: ms without the cards (what an older Hive keeps), the cards apart in mc; the whole style comes back
+  const st = T.normThemes([{ id: "mcone" + i, name: "m", c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms }])[0];
+  ok("mc" in st && "ms" in st && same(st.mc, (want && want.card) || null) && same(st.ms, noCard(want)) && !(st.ms && st.ms.card), "stored apart as mc", { want, st });
+  ok(same(T.normMs(T.themeMs(st)), want), "stored theme gives its whole style back", { want, st });
+  ok(same(T.normThemes(JSON.parse(JSON.stringify([st])))[0], st), "normThemes idempotent with mc");
+  ok(same(T.resolve("c:" + st.id, [st]).ms, want), "resolve joins mc", st);
+  ok(T.encode(st) === T.encode({ ...th, name: "m", ms: want }), "a stored theme encodes with its cards");
+  // the page: readable text and muted text on every card colour (4.5:1, or the best black or white can do)
+  if (on) {
+    const t = T.derive(th.c, null, th.scroll), fx = T.normFx(th.fx);
+    const s = T.msStyle(want, t, fx, null, null);
+    ok(s.cls.includes("mc") && !s.cls.includes("mb"), "cards replace bubbles", s.cls);
+    ok(s.cls.includes("mc-lift") === (want.card.lift && !want.card.run), "lift only with one card per message", s.cls);
+    for (const side of ["m", "o"]) {
+      const eff = s.effs[side];
+      const best = Math.max(Math.min(...eff.map((e) => T.contrast("#ffffff", e))), Math.min(...eff.map((e) => T.contrast("#111111", e))));
+      for (const p of ["--ms-tx-", "--ms-mu-", "--ms-ln-"]) {
+        const low = Math.min(...eff.map((e) => T.contrast(s.v[p + side], e)));
+        ok(low >= Math.min(4.5, best) - 0.01, "card text readable " + p, { side, low, best, card: want.card });
+      }
+      // the fill floor: a text colour that reads on the card's own colour keeps its colour over everything behind it
+      const own = side === "m" ? want.txt.mineC : want.txt.otherC, wantTx = own || t.text, solid = s.v["--mc-solid-" + side];
+      if (T.contrast(wantTx, solid) >= 4.5) ok(s.v["--ms-tx-" + side] === wantTx, "fill floor keeps the text colour", { side, wantTx, tx: s.v["--ms-tx-" + side] });
+    }
+    const chk = T.checks(t, fx, want).filter(([l]) => /message cards/.test(l));
+    ok(chk.length === 3 && !T.checks(t, fx, want).some(([l]) => /bubbles/.test(l)), "the readability list has the card rows (and no bubble rows)", chk);
+  }
+}
+ok(cardsOn > 2000, `enough random themes with cards (${cardsOn})`);
+// your own override: Never, Always, and how cards and bubbles combine
+{
+  const t = T.presetTokens("dark");
+  const both = T.normMs({ bub: { on: true }, card: { on: true } }), bub = T.normMs({ bub: { on: true } }), card = T.normMs({ card: { on: true } });
+  const cls = (m, p) => T.msStyle(m, t, null, p, null).cls;
+  ok(cls(both, {}).includes("mc") && !cls(both, {}).includes("mb"), "the theme's cards win over its bubbles");
+  ok(!cls(card, { card: "off" }).includes("mc") && cls(both, { card: "off" }).includes("mb"), "cards Never: none (the theme's bubbles come back)");
+  ok(cls(null, { card: "on" }).includes("mc") && cls(bub, { card: "on" }).includes("mc") && !cls(bub, { card: "on" }).includes("mb"), "cards Always: cards on every theme");
+  ok(cls(card, { bub: "on" }).includes("mb") && !cls(card, { bub: "on" }).includes("mc"), "bubbles Always beats the theme's cards");
+  ok(cls(card, { bub: "on", card: "on" }).includes("mc"), "cards Always beats bubbles Always");
+  ok(cls(card, { txt: "off" }).includes("mc"), "ignoring the theme's text keeps the cards");
+  // the blur: only with a blur and a see-through fill; a plain dark theme's fill is see-through at 72 %
+  ok(cls(card, {}).includes("mc-blur") && !cls(T.normMs({ card: { on: true, blur: 0 } }), {}).includes("mc-blur") && !cls(T.normMs({ card: { on: true, op: 100 } }), {}).includes("mc-blur"), "mc-blur only when it can show");
+  ok(cls(card, {}).includes("mc-run") && cls(card, {}).includes("mc-rim") && !cls(card, {}).includes("mc-shade"), "default cards: one per group, with a rim");
+}
+// junk and corrupted codes with cards never throw
+for (let i = 0; i < 10000; i++) {
+  const m = randMsC(); m.card.on = true;
+  const good = T.encode({ name: "j", c: randColors(), fx: bool() ? randFx(true) : null, ms: m }).slice(11).split("");
+  for (let j = 0; j < ri(1, 4); j++) good[ri(0, good.length - 1)] = pick(B64.split(""));
+  let d;
+  try { d = T.decode("hive-theme:" + good.join("")); } catch (e) { ok(false, "decode threw (cards)", good.join("")); continue; }
+  if (d && d.ms) ok(same(T.normMs(d.ms), d.ms), "decoded ms is normalized (cards)");
+}
+// the longest code: section 9's longest plus cards with their own colour: within 535, and it decodes
+{
+  const g10 = () => ({ stops: Array.from({ length: 10 }, hex), pos: [0, 5, 10, 20, 30, 45, 60, 75, 90, 100], deg: 90, type: "linear", anim: "drift", speed: 4, vis: 40 });
+  const mx = (T0) => Object.fromEntries(T0.filter(([k, , hi]) => hi !== 1 && k !== "gFill").map(([k, lo, hi, d]) => [k, d === hi ? lo : hi]));
+  const fx = { glow: { c: hex(), s: 50, names: true }, bg: g10(), ac: g10(), mt: g10(), use: { app: true }, sky: "bees", pat: { c: hex(), size: 150 }, ta: "shine", tai: 5,
+    cards: true, sideClear: true, sideCard: true, cardsL: true, cl: mx(CL), memCards: true, memClear: true, memCard: true, ml: { ...mx(ML), right: 1 } };
+  const fill = () => ({ k: "grad", g: { stops: Array.from({ length: 10 }, hex), pos: [0, 5, 10, 20, 30, 45, 60, 75, 90, 100], deg: 90 } });
+  const ms = { bub: { on: true, mine: fill(), other: fill(), line: true, lineC: hex() }, txt: { font: "serif", size: 120, mineC: hex(), otherC: hex(), link: hex() },
+    card: { on: true, run: false, c: hex(), op: 50, mineT: 30, blur: 20, rad: 20, pad: 16, gap: 12, rim: true, shade: true, lift: true } };
+  const code = T.encode({ name: "🐝".repeat(15), c: { ...randColors(), on: hex(), box: hex(), boxLine: hex(), sb: hex() }, scroll: { size: "normal" }, fx, ms });
+  const d = T.decode(code);
+  ok(code.length <= 11 + 535 && d && same(d.ms.card, T.normMs(ms).card), "the longest code with cards fits and decodes", code.length);
+  ok(code.length > 11 + 522, "the longest code needs the new limit (the test is the longest)", code.length);
+}
+// against main 149f9fb (before the message cards)
+if (OLD6) {
+  const O = OLD6.T;
+  let refused = 0, withCards = 0;
+  for (let i = 0; i < 3000; i++) {
+    const th = { name: pick(names), c: randColors(), scroll: randScroll(), fx: bool(0.6) ? randFx(true) : null, ms: bool(0.7) ? randMs() : null };
+    // codes without cards: byte for byte what 149f9fb gives, also with card options kept while off
+    const oc = O.encode(th);
+    ok(oc === T.encode(th), "code without cards identical to 149f9fb's", { th, oc });
+    const off = randCard(); off.on = false;
+    ok(oc === T.encode({ ...th, ms: { ...(th.ms || {}), card: off } }), "kept card options don't change the code", off);
+    // its codes import the same here
+    const od = O.decode(oc), nd = T.decode(oc);
+    ok(od && nd && same(nd.ms, od.ms) && same(nd.fx, od.fx), "149f9fb code imports the same", oc);
+    // the page without cards looks the same as there (classes and properties), with any personal choice
+    const t = T.derive(th.c, null, th.scroll), fx = T.normFx(th.fx), ms = T.normMs(th.ms);
+    const pers = { bub: pick(T.MS_PERS), bubR: pick(T.MS_PERS), txt: pick(["theme", "off"]) };
+    ok(same(look6(NEW.T, ms, t, fx, { ...pers, card: "theme" }), look6(OLD6.T, ms, t, fx, pers)), "message style without cards looks the same", { ms, pers });
+    ok(same(look6(NEW.T, ms, t, fx, { ...pers, card: "off" }), look6(OLD6.T, ms, t, fx, pers)), "cards Never: looks as before", { ms, pers });
+    // a code with cards: refused there, never half-imported
+    const m = randMsC(); m.card.on = true;
+    const nc = T.encode({ ...th, ms: m });
+    withCards++;
+    if (O.decode(nc) === null) refused++;
+    // stored: 149f9fb's normThemes keeps ms as it is and drops mc; app.js applySynced puts this device's mc back
+    const mine = T.normThemes([{ id: "mcold" + i, name: "n", c: th.c, scroll: th.scroll, fx: th.fx, ms: m }])[0];
+    const theirs = O.normThemes(JSON.parse(JSON.stringify([mine])))[0];
+    ok(!("mc" in theirs) && same(theirs.ms, O.normMs(mine.ms)), "149f9fb drops mc and keeps ms", { mine, theirs });
+    ok(same(T.normThemes([{ ...theirs, mc: mine.mc }])[0], { ...mine, ms: T.normThemes([{ ...theirs }])[0].ms }), "149f9fb's sync + this device's mc = the same theme", { mine, theirs });
+    ok(same(T.normThemes([{ ...theirs, mc: mine.mc }])[0].mc, mine.mc), "the cards come back");
+    // 149f9fb's stored prefs read the same here (mc null)
+    const here = T.normThemes(JSON.parse(JSON.stringify([theirs])))[0];
+    ok(here.mc === null && same(T.normMs(T.themeMs(here)), O.normMs(theirs.ms)), "149f9fb prefs read the same", here);
+  }
+  ok(refused === withCards, `149f9fb refuses codes with cards (${refused} of ${withCards})`);
 }
 
 console.log(`${checks - fails} / ${checks} checks passed`);

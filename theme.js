@@ -287,9 +287,11 @@ function normThemes(l) {
       keep = { ...keep, fx: { ...keep.fx, ...m5 } };
     }
     const kfx = all ? null : normKeep(keep, null);
-    // ms: the message style (bubbles, message text), or null; always written, like fx2
+    // ms: the message style (bubbles, message text), or null; always written, like fx2. mc: its message cards (msgcards),
+    // or null, apart from ms so an older Hive keeps ms as it is; always written. The editor hands in ms with its cards.
+    const msAll = normMs(themeMs(x));
     out.push({ id: x.id, name: cleanName(x.name) || "My theme", c, scroll: normScroll(x.scroll), fx: fxOld(fx), fx2: fxExt(fx, keep, all), fx3: sideOf(all),
-      fx4: all ? clOf(all) : clOf(kfx && kfx.fx), fx5: all ? memOf(all) : memOf(kfx && kfx.fx), ms: normMs(x.ms) });
+      fx4: all ? clOf(all) : clOf(kfx && kfx.fx), fx5: all ? memOf(all) : memOf(kfx && kfx.fx), ms: msBase(msAll), mc: (msAll && msAll.card) || null });
     if (out.length >= MAX_THEMES) break;
   }
   return out;
@@ -300,7 +302,7 @@ const sysDark = () => { try { return matchMedia("(prefers-color-scheme: dark)").
 // → {id, name, css, t (tokens), fx (effects or null), ms (message style or null)}; anything unknown is "system"
 function resolve(id, themes) {
   const c = customOf(id, themes);
-  if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: themeFx(c), ms: normMs(c.ms) };
+  if (c) return { id, name: c.name, css: false, t: derive(c.c, null, c.scroll), fx: themeFx(c), ms: normMs(themeMs(c)) };
   if (id !== "system" && own(PRESETS, id)) return { id, name: PRESETS[id].name, css: !!PRESETS[id].css, t: presetTokens(id), fx: presetFx(id), ms: presetMs(id) };
   return { id: "system", name: "Match my system", css: true, t: presetTokens(sysDark() ? "dark" : "light"), fx: null, ms: null };
 }
@@ -1070,7 +1072,15 @@ const FX_GRADS = {
 //     300-800, lh: 0 (normal) | 100-220 % line height, ls: -3..12 hundredths of an em of letter spacing,
 //     shadow: "none" | "soft" | "outline", it: italic, up: uppercase, mineC / otherC: text colours ("" =
 //     the theme's), link: link colour ("" = the theme's)},
-//   keep: {mineC, otherC, link, lineC}: colours kept while their "from the theme" box is ticked }.
+//   card: message cards (20 Nov, msgcards; left out while it is MS_CARD): {on, run: one card per run of messages
+//     from one person (avatar, name, replies, attachments and the delivery line inside) | false: one per message,
+//     c: the fill ("" = the theme's panels), op: 30-100 % fill, mineT: 0-40 % of the accent mixed into mine, blur:
+//     0-24 px frosted blur, rad: 0-24 px corners, pad: 4-20 px, gap: 0-16 px between cards, rim: a thin edge with
+//     a light top, shade: a soft shadow under each card, lift: a 1 px lift on hover (one card per message only)},
+//   keep: {mineC, otherC, link, lineC, cardC}: colours kept while their "from the theme" box is ticked }.
+// Cards replace bubbles while they are on (see msStyle for your own override). Stored apart as the theme's mc (like
+// fx5), so a Hive from before them (main 149f9fb) drops only mc and app.js applySynced puts this device's back;
+// share code: bit 4 of the message style's parts byte, refused whole there.
 // The bubble options are kept while bubbles are off (a share code only carries what shows). Every colour
 // is fixed up here: text, muted text, links, greentext and gradient text are pushed to 4.5:1 against every
 // colour the bubble can be over (its colours at its opacity over the theme's background, the effects'
@@ -1096,6 +1106,8 @@ const MS_BUB = { on: false, mineR: true, mine: MS_FILL(), other: MS_FILL(), op: 
   group: true, meta: "in", time: "top", myName: false };
 const MS_TXT = { font: "", size: 100, wt: 0, lh: 0, ls: 0, shadow: "none", it: false, up: false, mineC: "", otherC: "", link: "" };
 const MS_EMPTY = JSON.stringify({ bub: MS_BUB, txt: MS_TXT });
+const MS_CARD = { on: false, run: true, c: "", op: 72, mineT: 12, blur: 12, rad: 12, pad: 10, gap: 6, rim: true, shade: false, lift: false };
+const MS_CARD_S = JSON.stringify(MS_CARD);
 const hexOr = (c) => (isHex(c) ? c.toLowerCase() : "");
 // bubble gradients stand still (one moving per message would cost too much): anim, speed and vis fixed
 function bubGrad(g) { const n = normGrad(g); return n && { ...n, anim: "none", speed: 4, vis: 40 }; }
@@ -1112,29 +1124,44 @@ function normMsTxt(x) {
     lh: lh < 100 ? 0 : lh, ls: fxInt(x.ls, -3, 12, 0), shadow: MS_SHADOWS.includes(x.shadow) ? x.shadow : "none", it: x.it === true, up: x.up === true,
     mineC: hexOr(x.mineC), otherC: hexOr(x.otherC), link: hexOr(x.link) };
 }
+// message cards (msgcards): null while every value is the default
+function normMsCard(o) {
+  if (!o || typeof o !== "object") return null;
+  const c = { on: o.on === true, run: o.run !== false, c: hexOr(o.c), op: fxInt(o.op, 30, 100, 72), mineT: fxInt(o.mineT, 0, 40, 12), blur: fxInt(o.blur, 0, 24, 12),
+    rad: fxInt(o.rad, 0, 24, 12), pad: fxInt(o.pad, 4, 20, 10), gap: fxInt(o.gap, 0, 16, 6), rim: o.rim !== false, shade: o.shade === true, lift: o.lift === true };
+  return JSON.stringify(c) === MS_CARD_S ? null : c;
+}
+// a stored theme's whole message style: ms with its cards (mc) put back in; mc wins when the theme has the key
+const joinMs = (ms, mc) => (mc && typeof mc === "object" ? { ...(ms && typeof ms === "object" ? ms : {}), card: mc } : ms);
+const themeMs = (th) => (th ? ("mc" in th ? joinMs(th.ms, th.mc) : th.ms) : null);
+// the part an older Hive keeps (ms without the cards)
+const msBase = (m) => { if (!m || !m.card) return m; const { card, ...rest } = m; return normMs(rest); };
 function normMs(o) {
   if (!o || typeof o !== "object") return null;
   const b = o.bub && typeof o.bub === "object" ? o.bub : {};
   const bub = { on: b.on === true, mineR: b.mineR !== false, mine: normFill(b.mine), other: normFill(b.other), op: fxInt(b.op, 20, 100, 100), blur: fxInt(b.blur, 0, 20, 0),
     rad: fxInt(b.rad, 0, 24, 16), tail: b.tail === true, line: b.line === true, lineC: hexOr(b.lineC), pad: fxInt(b.pad, 4, 16, 10), maxW: fxInt(b.maxW, 40, 100, 75),
     group: b.group !== false, meta: b.meta === "out" ? "out" : "in", time: b.time === "end" ? "end" : "top", myName: b.myName === true };
-  const txt = normMsTxt(o.txt);
+  const txt = normMsTxt(o.txt), card = normMsCard(o.card);
   const ms = { bub, txt };
+  if (card) ms.card = card;
   // colours kept while "from the theme" is ticked: only for what is "" right now
   const k = o.keep && typeof o.keep === "object" ? o.keep : {}, keep = {};
-  for (const [kk, now] of [["mineC", txt.mineC], ["otherC", txt.otherC], ["link", txt.link], ["lineC", bub.lineC]]) if (!now && isHex(k[kk])) keep[kk] = k[kk].toLowerCase();
+  for (const [kk, now] of [["mineC", txt.mineC], ["otherC", txt.otherC], ["link", txt.link], ["lineC", bub.lineC], ["cardC", (card || MS_CARD).c]]) if (!now && isHex(k[kk])) keep[kk] = k[kk].toLowerCase();
   if (Object.keys(keep).length) ms.keep = keep;
   return JSON.stringify(ms) === MS_EMPTY ? null : ms;
 }
 const txtOn = (x) => JSON.stringify(x) !== JSON.stringify(MS_TXT);
 // does it change how messages look (and so go into a share code)?
-const msOn = (ms) => !!ms && (ms.bub.on || txtOn(ms.txt));
+const msOn = (ms) => !!ms && (ms.bub.on || txtOn(ms.txt) || !!(ms.card && ms.card.on));
 // what a share code carries: bubble options only while bubbles are on, a fill's colour or its gradient, no kept values
 function msShown(ms) {
   if (!msOn(ms)) return null;
   const fill = (f) => ({ k: f.k, c: f.k === "solid" ? f.c : "", g: f.k === "grad" ? f.g : null });
   const bub = ms.bub.on ? { ...ms.bub, mine: fill(ms.bub.mine), other: fill(ms.bub.other), lineC: ms.bub.line ? ms.bub.lineC : "" } : clone(MS_BUB);
-  return { bub, txt: { ...ms.txt } };
+  const out = { bub, txt: { ...ms.txt } };
+  if (ms.card && ms.card.on) out.card = { ...ms.card }; // (message cards: only while on)
+  return out;
 }
 const presetMs = (k) => { const p = PRESETS[k]; if (!("nms" in p)) p.nms = normMs(p.ms); return p.nms; };
 
@@ -1152,27 +1179,46 @@ function gradAt(g, x) {
 // whichever of black or white reads better on all of `on`
 const bestInk = (on) => (Math.min(...on.map((o) => contrast("#ffffff", o))) >= Math.min(...on.map((o) => contrast("#111111", o))) ? "#ffffff" : "#111111");
 const MS_CLASSES = ["ms", "mb", "mb-r", "mb-grp", "mb-tail", "mb-line", "mb-blur", "mb-mout", "mb-tend", "mb-myname", "mb-mt", "mb-txt",
-  "ms-ff", "ms-fs", "ms-wt", "ms-lh", "ms-ls", "ms-it", "ms-up", "ms-ts", "ms-cm", "ms-co", "ms-ln"];
-const MS_SIDE = ["--ms-tx", "--ms-mu", "--ms-ln", "--ms-gt", "--ms-code", "--ms-ts", "--ms-ds", "--mb-bg", "--mb-tl", "--mb-mt", "--mb-txt"];
+  "ms-ff", "ms-fs", "ms-wt", "ms-lh", "ms-ls", "ms-it", "ms-up", "ms-ts", "ms-cm", "ms-co", "ms-ln",
+  "mc", "mc-run", "mc-rim", "mc-shade", "mc-lift", "mc-blur"]; // (message cards)
+const MS_SIDE = ["--ms-tx", "--ms-mu", "--ms-ln", "--ms-gt", "--ms-code", "--ms-ts", "--ms-ds", "--mb-bg", "--mb-tl", "--mb-mt", "--mb-txt", "--mc-solid"];
 const MS_PROPS = [...MS_SIDE.flatMap((p) => [p + "-m", p + "-o"]), "--mb-r", "--mb-rs", "--mb-px", "--mb-py", "--mb-maxw", "--mb-blur", "--mb-lc",
-  "--ms-ff", "--ms-k", "--ms-wt", "--ms-lh", "--ms-ls"];
+  "--ms-ff", "--ms-k", "--ms-wt", "--ms-lh", "--ms-ls", "--mc-r", "--mc-px", "--mc-py", "--mc-gap", "--mc-blur", "--mc-line", "--mc-hi", "--mc-shc"];
+// the theme's own panel-ish colour for a bubble or card "from the theme": its panels, or a step off the background
+const panelish = (t) => (contrast(t.panel, t.bg) >= 1.08 ? t.panel : mix(t.bg, t.text, t.dark ? 0.1 : 0.07));
 const msRight = (bub, P) => P.bubR === "on" || (P.bubR !== "off" && bub.mineR);
 // the classes and custom properties of message style ms in tokens t, with effects fx (or null) on screen,
-// your own override pers ({bub, bubR: MS_PERS, txt: "theme" | "off"}) and extra grounds (a background
+// your own override pers ({bub, bubR, card: MS_PERS, txt: "theme" | "off"}) and extra grounds (a background
 // picture's dimmed samples). back: false when the effects' backdrop isn't drawn.
+// Message cards and bubbles are alternatives: cards replace bubbles while they are on, except that your own
+// bubbles "Always" beats cards that only come from the theme (and your own cards "Always" beats everything).
 function msStyle(ms, t, fx, pers, extra, back = true) {
   const P = pers || {};
-  const bub = ms ? ms.bub : MS_BUB, on = P.bub === "on" || (P.bub !== "off" && bub.on);
+  const bub = ms ? ms.bub : MS_BUB, card = (ms && ms.card) || MS_CARD;
+  const cards = (P.card === "on" || (P.card !== "off" && card.on)) && !(P.bub === "on" && P.card !== "on");
+  const on = !cards && (P.bub === "on" || (P.bub !== "off" && bub.on));
   const txt = P.txt === "off" || !ms ? MS_TXT : ms.txt;
-  const cls = [], v = {};
-  if (!on && !txtOn(txt)) return { cls, v };
+  const cls = [], v = {}, effs = {}, ops = {};
+  if (!on && !cards && !txtOn(txt)) return { cls, v, effs };
   let grounds = fx ? fxStyle(fx, t, back).samples : [t.bg];
   if (extra && extra.length) grounds = [...grounds, ...extra];
   const op = bub.op / 100, right = msRight(bub, P);
   const opp = (c) => (lum(c) > 0.35 ? "#000000" : "#ffffff");
   for (const [side, fill, base] of [["m", bub.mine, txt.mineC], ["o", bub.other, txt.otherC]]) {
     let eff = grounds;
-    if (on) {
+    if (cards) {
+      // a card: the theme's panels (or its own colour), mine with some of the accent, at its fill over what is behind it.
+      // Fill floor: when the text colour can be read on the card's colour, the fill gets as opaque as it takes to be
+      // 4.5:1 over every colour behind it (the effects' backdrop, a moving aurora, your own picture), so the text keeps
+      // its colour; the solid colour itself is in the list too (reduced transparency, more contrast)
+      const o = card.c || panelish(t), col = side === "o" ? o : mix(o, t.accent, card.mineT / 100), want = base || t.text;
+      const mixes = (a) => [...grounds.map((g) => mix(g, col, a / 100)), col];
+      let op = card.op;
+      if (contrast(want, col) >= 4.5) while (op < 100 && Math.min(...mixes(op).map((e) => contrast(want, e))) < 4.5) op = Math.min(100, op + 4);
+      eff = mixes(op); ops[side] = op;
+      v["--mb-bg-" + side] = rgba(col, op / 100);
+      v["--mc-solid-" + side] = col;
+    } else if (on) {
       let cols;
       if (fill.k === "solid") cols = [fill.c];
       else if (fill.k === "grad") { const s = fill.g.stops; cols = [...s, ...s.slice(1).map((x, i) => mix(s[i], x, 0.5))]; }
@@ -1184,6 +1230,7 @@ function msStyle(ms, t, fx, pers, extra, back = true) {
       v["--mb-bg-" + side] = fill.k === "grad" ? fxGradCss(fill.g, fill.g.stops.map((s) => rgba(s, op))) : rgba(cols[0], op);
       v["--mb-tl-" + side] = rgba(fill.k === "grad" ? gradAt(fill.g, side === "m" && right ? 1 : -1) : cols[0], op);
     } else if (!(side === "m" ? txt.mineC : txt.otherC) && !txt.link && txt.shadow === "none") continue;
+    effs[side] = eff;
     const tx = ensure(base || t.text, eff, 4.5, bestInk(eff));
     v["--ms-tx-" + side] = tx;
     v["--ms-mu-" + side] = ensure(mix(tx, eff[0], 0.42), eff, 4.5, tx);
@@ -1198,8 +1245,24 @@ function msStyle(ms, t, fx, pers, extra, back = true) {
       v["--ms-ds-" + side] = `drop-shadow(0 0 .6px ${c}) drop-shadow(0 0 .6px ${c})`;
     }
     // gradient message text and gradient names (effects), moved until they are 4.5:1 on this bubble too
-    if (on && fx && fx.mt) v["--mb-mt-" + side] = fxFlow(90, fx.mt.stops.map((s) => ensure(s, eff, 4.5, tx)), fx.mt.pos);
-    if (on && fx && fx.ac && fx.use.text) v["--mb-txt-" + side] = fxFlow(90, fx.ac.stops.map((s) => ensure(s, eff, 4.5, tx)), fx.ac.pos);
+    if ((on || cards) && fx && fx.mt) v["--mb-mt-" + side] = fxFlow(90, fx.mt.stops.map((s) => ensure(s, eff, 4.5, tx)), fx.mt.pos);
+    if ((on || cards) && fx && fx.ac && fx.use.text) v["--mb-txt-" + side] = fxFlow(90, fx.ac.stops.map((s) => ensure(s, eff, 4.5, tx)), fx.ac.pos);
+  }
+  if (cards) {
+    // (style.css "message cards": the frosted blur only over something sharp, not with Lighter effects, the newest rows
+    // only; the lift only with motion, applyMs takes it away otherwise)
+    cls.push("mc");
+    if (card.run) cls.push("mc-run");
+    if (card.rim) cls.push("mc-rim");
+    if (card.shade) cls.push("mc-shade");
+    if (card.lift && !card.run) cls.push("mc-lift");
+    if (card.blur && (ops.m < 100 || ops.o < 100)) { cls.push("mc-blur"); v["--mc-blur"] = card.blur + "px"; }
+    if (fx && fx.mt) cls.push("mb-mt");
+    if (fx && fx.ac && fx.use.text) cls.push("mb-txt");
+    v["--mc-r"] = card.rad + "px"; v["--mc-px"] = card.pad + "px"; v["--mc-py"] = Math.round(card.pad * 0.7) + "px"; v["--mc-gap"] = card.gap + "px";
+    v["--mc-line"] = rgba(t.text, t.dark ? 0.13 : 0.11);
+    v["--mc-hi"] = t.dark ? "rgba(255,255,255,0.12)" : "rgba(255,255,255,0.7)";
+    v["--mc-shc"] = t.dark ? "rgba(0,0,0,0.55)" : "rgba(0,0,0,0.22)";
   }
   if (on) {
     cls.push("mb");
@@ -1227,10 +1290,10 @@ function msStyle(ms, t, fx, pers, extra, back = true) {
   if (txt.it) cls.push("ms-it");
   if (txt.up) cls.push("ms-up");
   if (txt.shadow !== "none") cls.push("ms-ts");
-  if (!on) { if (txt.mineC) cls.push("ms-cm"); if (txt.otherC) cls.push("ms-co"); if (txt.link) cls.push("ms-ln"); }
+  if (!on && !cards) { if (txt.mineC) cls.push("ms-cm"); if (txt.otherC) cls.push("ms-co"); if (txt.link) cls.push("ms-ln"); }
   // "ms": the rows pick up their side's colours (style.css .log > .msg); without it no row carries them
   if (Object.keys(v).some((k) => k.endsWith("-m") || k.endsWith("-o"))) cls.unshift("ms");
-  return { cls, v };
+  return { cls, v, effs }; // (effs: what each side's text was checked against, for msChecks)
 }
 // puts message style ms (or none) on element el: the page or a preview
 function setMs(el, ms, t, fx, pers, extra, back = true) {
@@ -1242,6 +1305,11 @@ function setMs(el, ms, t, fx, pers, extra, back = true) {
 }
 // what the contrast list adds: text against its bubbles (after Hive fixed it up)
 function msChecks(ms, t, fx) {
+  if (ms && ms.card && ms.card.on) { // message cards (they replace the bubbles): text and muted text on every card colour
+    const s = msStyle(ms, t, fx, null, null), low = (c, side) => Math.min(...s.effs[side].map((x) => contrast(c, x)));
+    return [["Text on my message cards", low(s.v["--ms-tx-m"], "m"), 4.5], ["Text on others' message cards", low(s.v["--ms-tx-o"], "o"), 4.5],
+      ["Times and muted text on message cards", Math.min(low(s.v["--ms-mu-m"], "m"), low(s.v["--ms-mu-o"], "o")), 4.5]];
+  }
   if (!ms || !ms.bub.on) return [];
   const s = msStyle(ms, t, fx, null, null), out = [];
   const grounds = fx ? fxStyle(fx, t).samples : [t.bg], op = ms.bub.op / 100;
@@ -1269,11 +1337,12 @@ function msChecks(ms, t, fx) {
 // a Hive from 17 Nov could show gives exactly the code it gave there; that Hive refuses flag 64 (and
 // codes over 180 characters) as "not a Hive theme code" instead of importing half of it.
 // up to 2 + 8*3 + 1 + 155 (effects) + 19 (the channel list's fine-tuning: 3 + at most 16 values) + 20 (the member
-// list: 1 + 3 + at most 16 values) + 110 (message style) + 60 (name) bytes = 522 characters (it was 495 before the
-// member list, 470 before the fine-tuning, 324 before the message style). The import field takes 540. A Hive from
+// list: 1 + 3 + at most 16 values) + 120 (message style with its cards) + 60 (name) bytes = 535 characters (522 before the
+// message cards, 495 before the member list, 470 before the fine-tuning, 324 before the message style). The import field
+// takes 560. A Hive from
 // before the fine-tuning refuses bit 128 of the third effects byte; one from before the member list refuses bit 23
 // of the fine-tuning's flags.
-const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,522})$/;
+const CODE_RE = /^hive-theme:([A-Za-z0-9_-]{16,535})$/;
 const OPT = [["on", 1], ["box", 2], ["boxLine", 4], ["sb", 8]];
 const SCROLL_BITS = [["size", "normal", 1], ["shape", "square", 2], ["show", "scrolling", 4]];
 function b64u(bytes) { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
@@ -1414,9 +1483,12 @@ function fxRead(b, i, v2) {
 // blur, corners, padding, max width, fills (mine | others << 2: 0 theme, 1 colour, 2 gradient), (border
 // colour), mine's fill, others' fill], a colour as 3 bytes, a gradient as [stops - 2 | positions << 4 |
 // type << 5, deg / 2, colours, (positions)]; then with text [font, size, weight / 100, line height, letter
-// spacing + 3, (shadow | italic << 2 | uppercase << 3 | own colours: 16 mine, 32 others, 64 link), (colours)].
+// spacing + 3, (shadow | italic << 2 | uppercase << 3 | own colours: 16 mine, 32 others, 64 link), (colours)];
+// then with message cards (parts bit 4, msgcards; a Hive from before them refuses it) [switches (1 one card per run,
+// 2 rim, 4 shadow, 8 lift, 16 own colour), fill, mine's accent, blur, corners, padding, gap, (colour)].
 function msBytes(ms) {
-  const b = ms.bub, x = ms.txt, on = b.on, tx = txtOn(x), out = [(on ? 1 : 0) | (tx ? 2 : 0)];
+  const b = ms.bub, x = ms.txt, on = b.on, tx = txtOn(x), cd = ms.card && ms.card.on ? ms.card : null;
+  const out = [(on ? 1 : 0) | (tx ? 2 : 0) | (cd ? 4 : 0)];
   if (on) {
     out.push((b.mineR ? 1 : 0) | (b.group ? 2 : 0) | (b.tail ? 4 : 0) | (b.line ? 8 : 0) | (b.line && b.lineC ? 16 : 0) | (b.meta === "out" ? 32 : 0) | (b.time === "end" ? 64 : 0) | (b.myName ? 128 : 0),
       b.op, b.blur, b.rad, b.pad, b.maxW, FILL_KINDS.indexOf(b.mine.k) | (FILL_KINDS.indexOf(b.other.k) << 2));
@@ -1436,6 +1508,10 @@ function msBytes(ms) {
       MS_SHADOWS.indexOf(x.shadow) | (x.it ? 4 : 0) | (x.up ? 8 : 0) | (x.mineC ? 16 : 0) | (x.otherC ? 32 : 0) | (x.link ? 64 : 0));
     for (const k of ["mineC", "otherC", "link"]) if (x[k]) out.push(...rgb(x[k]));
   }
+  if (cd) {
+    out.push((cd.run ? 1 : 0) | (cd.rim ? 2 : 0) | (cd.shade ? 4 : 0) | (cd.lift ? 8 : 0) | (cd.c ? 16 : 0), cd.op, cd.mineT, cd.blur, cd.rad, cd.pad, cd.gap);
+    if (cd.c) out.push(...rgb(cd.c));
+  }
   return out;
 }
 // → {ms, end} from b at i, or null for anything msBytes wouldn't have written
@@ -1443,7 +1519,7 @@ function msRead(b, i) {
   const at = (n) => { if (i + n > b.length) throw 0; const r = b.slice(i, i + n); i += n; return [...r]; };
   try {
     const [parts] = at(1);
-    if (!parts || (parts & ~3)) return null;
+    if (!parts || (parts & ~7)) return null;
     const ms = { bub: clone(MS_BUB), txt: { ...MS_TXT } };
     if (parts & 1) {
       const [sw, op, blur, rad, pad, maxW, kinds] = at(7);
@@ -1473,6 +1549,11 @@ function msRead(b, i) {
       for (const [k, bit] of [["mineC", 16], ["otherC", 32], ["link", 64]]) if (o & bit) x[k] = toHex(at(3));
       if (!txtOn(x)) return null;
     }
+    if (parts & 4) {
+      const [sw, op, mineT, blur, rad, pad, gap] = at(7);
+      if (sw & ~31) return null;
+      ms.card = { on: true, run: !!(sw & 1), c: sw & 16 ? toHex(at(3)) : "", op, mineT, blur, rad, pad, gap, rim: !!(sw & 2), shade: !!(sw & 4), lift: !!(sw & 8) };
+    }
     const norm = normMs(ms);
     if (!norm || JSON.stringify(norm) !== JSON.stringify(ms)) return null;
     return { ms: norm, end: i };
@@ -1492,7 +1573,7 @@ function encode(th) {
   const fx = fx0 && (fx0.cl || fx0.ml) ? { ...fx0, cl: clShown(fx0), ml: mlShown(fx0) } : fx0;
   if (fx && !fx.cl) delete fx.cl;
   if (fx && !fx.ml) delete fx.ml;
-  const ms = normMs(th.ms), mso = msOn(ms);
+  const ms = normMs(themeMs(th)), mso = msOn(ms); // (a stored theme: with its cards, mc)
   const bytes = [1, OPT.reduce((f, [k, bit]) => (c[k] ? f | bit : f), 0) | (sbits ? 16 : 0) | (fx ? 32 : 0) | (v2 ? 64 : 0) | (mso ? 128 : 0)];
   for (const k of ["bg", "panel", "text", "accent"]) bytes.push(...rgb(c[k]));
   for (const [k] of OPT) if (c[k]) bytes.push(...rgb(c[k]));
@@ -1714,16 +1795,19 @@ function applyFx() {
 // Message style on the page: the theme's ms with your own override (setMsPers: prefs.chat bub, bubR, msTxt in
 // app.js), its colours fixed up against what is behind the messages: the effects' backdrop, or your own
 // background (its sample colours as dimmed on screen) when that is showing instead
-let msPers = { bub: "theme", bubR: "theme", txt: "theme" };
+let msPers = { bub: "theme", bubR: "theme", txt: "theme", card: "theme" };
 function applyMs() {
   if (!shown) return;
-  const fx = fxMode === "off" ? null : shown.r.fx;
+  const fx = fxMode === "off" ? null : shown.r.fx, root = document.documentElement;
   const pic = shown.dim ? wallSamples(cur.wall).map((s) => mix(s, shown.r.t.bg, shown.dim / 100)) : null;
-  setMs(document.documentElement, shown.r.ms, shown.r.t, fx, msPers, pic, !shown.dim);
+  setMs(root, shown.r.ms, shown.r.t, fx, msPers, pic, !shown.dim);
+  // message cards: the hover lift only while things may move (Theme effects Full, motion allowed, no reduced motion)
+  if (!fxMoves()) root.classList.remove("mc-lift");
 }
 function setMsPers(p) {
   p = p && typeof p === "object" ? p : {};
-  msPers = { bub: MS_PERS.includes(p.bub) ? p.bub : "theme", bubR: MS_PERS.includes(p.bubR) ? p.bubR : "theme", txt: p.txt === "off" ? "off" : "theme" };
+  msPers = { bub: MS_PERS.includes(p.bub) ? p.bub : "theme", bubR: MS_PERS.includes(p.bubR) ? p.bubR : "theme", txt: p.txt === "off" ? "off" : "theme",
+    card: MS_PERS.includes(p.card) ? p.card : "theme" }; // (message cards: prefs.chat.mcard)
   applyMs();
 }
 function setFxMode(mode, motion) {
@@ -1843,8 +1927,8 @@ document.addEventListener("scroll", (e) => {
 }, { capture: true, passive: true });
 
 // "Lighter effects" (your choice, never guessed from the device): html.fx-lite. style.css then draws glass panels
-// over a pattern as a thicker tint instead of a live blur, and bubbles over the effects' backdrop without the
-// blur, and app.js stops the cards' chips and the floating panels' lean; nothing else changes. Kept per device (localStorage "hive-fx-lite" = "1"), since one computer can be slow
+// over a pattern as a thicker tint instead of a live blur, bubbles over the effects' backdrop and message cards
+// without the blur (and without their hover lift), and app.js stops the cards' chips and the floating panels' lean; nothing else changes. Kept per device (localStorage "hive-fx-lite" = "1"), since one computer can be slow
 // and another fast; off unless you turn it on (first-time setup, or Settings → Accessibility).
 const FX_LITE_KEY = "hive-fx-lite";
 function fxLite() { try { return localStorage.getItem(FX_LITE_KEY) === "1"; } catch { return false; } }
@@ -1861,7 +1945,7 @@ try {
   p = p && typeof p === "object" ? p : {};
   setFxMode(p.fx, p.look && typeof p.look === "object" ? p.look.motion : undefined);
   const ch = p.chat && typeof p.chat === "object" ? p.chat : {};
-  setMsPers({ bub: ch.bub, bubR: ch.bubR, txt: ch.msTxt });
+  setMsPers({ bub: ch.bub, bubR: ch.bubR, txt: ch.msTxt, card: ch.mcard });
   apply(readKey("hive-theme") || "system", p.themes, p.bg);
 } catch (e) { console.error(e); }
 
@@ -1874,6 +1958,7 @@ window.HiveTheme = {
   TEXT_ANIMS, FX_GRADS, MAX_STOPS, PAT_DEFAULT, evenPos, isV1,
   // message style (bubbles, message text)
   normMs, msOn, msShown, msOf, presetMs, setMs, msStyle, setMsPers, msPers: () => ({ ...msPers }), MS_FONTS, MS_FONT_KEYS, MS_SHADOWS, MS_PERS, MS_BUB, MS_TXT,
+  MS_CARD, normMsCard, themeMs, // (message cards)
   apply, current: () => ({ ...cur, shown }), loadImg, listImgs, addImg, delImg, dropAllImgs,
 };
 })();
