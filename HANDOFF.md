@@ -9,7 +9,7 @@ session needs that the README doesn't have. Code sections in `app.js` are named 
 
 - **Live:** https://1vogada.github.io/hive/ (GitHub Pages from `main`, repo root).
 - **`main`** (= `origin/main`, live since 20 Nov): everything below is merged and deployed, last the 20 Nov calm
-  card themes (`litecards`, merge `a4518e4`).
+  card themes (`litecards`, merges `a4518e4` and `2aab522`).
 - **Clones:**
   - work PC `C:\Claude 2\hive` (at `f1c8ade`, pulled 18 Nov): the Hive MCP server runs from here (registered in
     `~/.claude.json` → `mcpServers.hive`, config `~/.hive-mcp.json`). Restart it after MCP changes.
@@ -1679,6 +1679,14 @@ The MCP can manage a server now, but every change waits for a person unless the 
   need a new fine-tuning value and a share-code change.
 - Tests: `node tools/theme-codes.test.mjs` 493 106 (new block for card themes). Not tested: member list with 2+
   people by eye, Calm/Off/Lighter in a browser, phone width.
+- **Round 2 (merge `2aab522`, Ivo: "lacking the sidebars as cards, and the tilt")**: both side panels float as solid
+  cards (14 px corners, 10 px from the edges, opaque panel fill, no blur, no see-through) and lean toward the pointer
+  (channel list like Glasswing, member list ~60 % of that). Daylight/Linen got near-white panels, Onyx a slightly
+  lighter panel. Full = float + lean; Calm, reduced motion, touch, high contrast = float, no lean; Off = plain.
+  **Changed for every theme:** Lighter effects now also stops the lean (Glasswing too); its description says so.
+  Picker swatches show floating panels (the "cards" badge slightly covers the small member panel: cosmetic).
+  Tests 493 142. Checked in a demo tab: Daylight lean, Lighter/Calm/Off, Graphite, picker. Not tested: member list
+  with 2+ people, leaning the member list by hand, phone width.
 - Report: [docs/reports/2026-11-20-litecards.md](docs/reports/2026-11-20-litecards.md)
 
 ## 4. Branches
