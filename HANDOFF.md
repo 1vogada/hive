@@ -1,4 +1,4 @@
-# Hive: handoff (as of 18 Nov 2026)
+# Hive: handoff (as of 20 Nov 2026)
 
 Pick-up notes for the next Claude session. Behaviour and design live in [README.md](README.md) (and
 [mcp/README.md](mcp/README.md)); this file says where things stand, what is open, and the facts a fresh
@@ -8,10 +8,10 @@ session needs that the README doesn't have. Code sections in `app.js` are named 
 ## 1. Where things are
 
 - **Live:** https://1vogada.github.io/hive/ (GitHub Pages from `main`, repo root).
-- **`main` = `78c5cb7`** (= `origin/main`, live since 17 Nov): everything below is merged and deployed, last the
-  17 Nov theme/performance work (perfaudit, glassopt, Lighter effects switch).
+- **`main` = `f1c8ade`** (= `origin/main`, live since 18 Nov): everything below is merged and deployed, last the
+  18 Nov member-list effects (`cardplus` second round) and quick reactions (`quickreact`).
 - **Clones:**
-  - work PC `C:\Claude 2\hive` (at `78c5cb7`, pulled 17 Nov): the Hive MCP server runs from here (registered in
+  - work PC `C:\Claude 2\hive` (at `f1c8ade`, pulled 18 Nov): the Hive MCP server runs from here (registered in
     `~/.claude.json` → `mcpServers.hive`, config `~/.hive-mcp.json`). Restart it after MCP changes.
   - home PC `C:\Users\GADA-PC\Desktop\hive`. Has a local, unpushed `backup-local-main-1105` (its own
     friends/DMs "inbox design" and old merges, superseded by main; keep or drop, nothing in it is needed).
@@ -1675,6 +1675,8 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - 16-17 Nov work PC: every local agent branch (`aitranslate` … `glassopt`, `perfaudit`, `msgstyle`, `setaudit`,
   `fxmore`, `stickysave`, `fxthemes`, `cbdrawer`, `demousers`, `mcptools` etc.) is merged into main, never pushed
   on its own; safe to delete with its scratchpad worktree. Their reports are in `docs/reports/`.
+- 18 Nov work PC: `cardplus` (Glasswing + member list) and `quickreact` are merged into main, never pushed on
+  their own; safe to delete with their scratchpad worktrees (`wt-cardplus`, `wt-quickreact`).
 - Nothing was deleted.
 
 ## 5. Next / still open (in order)
@@ -1706,6 +1708,22 @@ The MCP can manage a server now, but every change waits for a person unless the 
 8. **Perf follow-ups** (docs/reports/2026-11-17-perfaudit.md, -glassopt.md): shine sweep over a glass channel list,
    horizon pattern layer 3x the window width, text glow drop-shadow, `nth-last-child` budgets. Check the stepped
    gradients and sliding patterns (Rain, Snow, Bees, Horizon) look smooth.
+
+9. **18 Nov, Ivo to do (new Supabase project)**: make a new account and servers in Hive, invite the bots again;
+   restart the Claude sessions so the MCP drops the old project; if the code pasted in a chat on 18 Nov was a
+   recovery code, make a new one. After a day with the bots on, check Supabase → Usage: log ingestion and egress
+   should stay near 0 for idle bots (18 Nov baseline: egress 0.001 GB, log ingestion 0.002 GB, 141 realtime
+   messages, 3 peak connections). "Log Query" (3 GB) comes from searching the Logs Explorer, not from app traffic.
+10. **Startup speed pass** (suggested 18 Nov, not started). Ivo asked about Rust/WebAssembly; answer: no gain for
+   Hive, its time goes into DOM/CSS/GPU and network. What would help: minify and split `app.js` (1.9 MB parsed before
+   start), load the theme editor, plugins and settings pages lazily, virtual scrolling for long channels. Code only,
+   no perf runs on Ivo's PC.
+11. **Disk on the work PC** (18 Nov): C: ran full. Measured per process (`Win32_Process.WriteTransferCount` before
+   and after 20-30 s): no Hive tab made free space drop, and Hive wrote 0 bytes to its storage with the theme editor
+   open. A Brave tab wrote ~160 MB per 30 s (most likely Ivo's own game "CA Reborn"); the Claude app writes ~18 MB per
+   20 s on its own. Nothing to fix in Hive.
+12. Member list effects and quick reactions not checked: real phone (long-press, finger drag), screen reader, server
+   emoji in a quick-reaction slot, two-device sync of `prefs.qr`, Firefox/Safari, Glasswing member list by eye.
 
 **Not tested yet** (merged list from all features):
 - Real Supabase for everything since 4 Nov: protected servers with two people, DMs and groups, blocking (mutual
