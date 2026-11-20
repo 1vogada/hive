@@ -15540,8 +15540,9 @@ function usThemeSwatch(t, fx = null) {
   HiveTheme.setFx(sw, fx, t, false);
   return sw;
 }
-// the "✨ effects" badge on the card of a theme with effects
-const usFxBadge = (fx) => fx && mkEl("span", { class: "us-fx-badge", text: "✨ effects", "aria-hidden": "true" });
+// the "✨ effects" badge on the card of a theme with effects; "cards" for one whose effects are only the lists as solid
+// cards (the card themes, litecards: theme.js fxCardsOnly)
+const usFxBadge = (fx) => fx && mkEl("span", { class: "us-fx-badge" + (HiveTheme.fxCardsOnly(fx) ? " cards" : ""), text: HiveTheme.fxCardsOnly(fx) ? "cards" : "✨ effects", "aria-hidden": "true" });
 const usThemeId = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
 // a name not already used by another of your themes ("Ocean", "Ocean 2"...)
 function usThemeName(name, skipId = "") {
@@ -15639,7 +15640,7 @@ function usAppearance(el) {
     r.checked = id === cur;
     r.onchange = () => { if (r.checked) pick(id); };
     grid.append(mkEl("div", { class: "us-tcard" + (id === cur ? " on" : "") + (extra ? " has-edit" : "") }, r,
-      mkEl("label", { for: rid, title: fx ? title + " (with effects)" : title }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(fx), extra));
+      mkEl("label", { for: rid, title: fx ? title + (HiveTheme.fxCardsOnly(fx) ? " (lists as cards)" : " (with effects)") : title }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(fx), extra));
   };
   for (const k of HiveTheme.PRESET_ORDER) {
     if (k === "system") card(k, "Match my system", "Light or dark, following your device", mkEl("span", { class: "us-tsw-split" }, usThemeSwatch(HiveTheme.presetTokens("light")), usThemeSwatch(HiveTheme.presetTokens("dark"))));
@@ -15660,7 +15661,7 @@ function usAppearance(el) {
   el.append(fs, ed);
   // (settings regroup) Theme effects moved to Accessibility, next to Animations; here a pointer with its value
   el.append(usRow({ title: "Theme effects", cls: "us-fx-mode",
-    desc: `Glow, gradients and animations of themes marked ✨ effects: ${US_FX[prefs.fx] || US_FX.full}. Set in Accessibility, next to Animations.`,
+    desc: `Glow, gradients and animations of themes marked ✨ effects, and the list cards of themes marked cards: ${US_FX[prefs.fx] || US_FX.full}. Set in Accessibility, next to Animations.`,
     ctl: usBtn("Accessibility…", () => usGo("accessibility", "Theme effects")) }));
 
   // import a shared theme
@@ -15729,7 +15730,7 @@ function usAccessibility(el) {
     usRow({ title: "Animations", id: mid, desc: "\"Match my system\" follows your device's reduced-motion setting. Reduce motion also stops theme effects from moving.",
       ctl: usSelect(mid, [["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => { setLook("motion", v); usRenderSection({ keepScroll: true }); }) }),
     usRow({ title: "Theme effects", id: fxid, cls: "us-fx-mode",
-      desc: "Glow, gradients and slow animations of themes marked ✨ effects. Calm keeps the colours and glow but nothing moves; Off shows their plain colours." + usFxStill(),
+      desc: "Glow, gradients and slow animations of themes marked ✨ effects, and the list cards of themes marked cards. Calm keeps the colours, glow and cards but nothing moves; Off shows their plain colours and lists." + usFxStill(),
       ctl: usSelect(fxid, Object.entries(US_FX), prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); usRenderSection({ keepScroll: true }); }) }),
     usFxLiteRow());
   const fid = usId(), bid = usId(), c = prefs.chat;
