@@ -15714,7 +15714,7 @@ function usPreviewBox() {
 const US_FX = { full: "Full", calm: "Calm (no motion)", off: "Off" };
 
 // "Lighter effects" (theme.js fxLite): your choice per device, off unless you turn it on. Also in first-time setup.
-const FX_LITE_DESC = "For a slower computer: glass panels and see-through message bubbles get a tint instead of a live blur, so effect themes cost the graphics card much less. They look almost the same. Only this device.";
+const FX_LITE_DESC = "For a slower computer: glass panels and see-through message bubbles get a tint instead of a live blur, and floating panels don't lean toward the mouse, so effect themes cost the graphics card much less. They look almost the same. Only this device.";
 function usFxLiteRow() {
   const id = usId();
   return usRow({ title: "Lighter effects", id, desc: FX_LITE_DESC,
@@ -16766,7 +16766,7 @@ function popTyped(ta) {
 // (fx.sideCard); style.css "the channel list". The member list the same (fx.memCards, memCard; memberfx; style.css "the
 // member list", properties --fxm-…). The listeners are there only while the theme has the option, effects
 // may move (html.fx-move: Theme effects Full, animations on, no reduced motion) and there is a mouse that hovers
-// (no touch), not in Windows high contrast; the chips also not with Lighter effects. theme.js says when any of that
+// (no touch), not in Windows high contrast; the chips and the lean also not with Lighter effects. theme.js says when any of that
 // may have changed ("hive-fx"). Plain themes: none of this runs.
 const cardMq = { hover: matchMedia("(hover: hover) and (pointer: fine)"), forced: matchMedia("(forced-colors: active)"), wide: matchMedia("(min-width: 681px)"),
   wideM: matchMedia("(min-width: 1001px)") }; // (the member list is a drawer below 1001 px)
@@ -16785,8 +16785,9 @@ function cardFxSync() {
     cardFx[key] = on;
     if (on) el.addEventListener("transitionend", cardEnd); else el.removeEventListener("transitionend", cardEnd);
   }
+  // (the lean also not with Lighter effects: a slower computer gets still panels, litecards round 2)
   for (const [key, id, c, p] of TILT_PANELS) {
-    const on = can && h.contains(c) && cardK(p + "tilt-k") > 0, el = $(id);
+    const on = can && h.contains(c) && !h.contains("fx-lite") && cardK(p + "tilt-k") > 0, el = $(id);
     if (!el || on === cardFx[key]) continue;
     cardFx[key] = on;
     if (on) el.addEventListener("pointerenter", tiltEnter); else { el.removeEventListener("pointerenter", tiltEnter); if (cardFx.el === el) tiltLeave(); }

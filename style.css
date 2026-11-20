@@ -3417,6 +3417,10 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-tsw.fx-cards .us-tsw-side::before, .us-tsw.fx-cards .us-tsw-side::after { content: ""; display: block; height: 9px; margin: 0 4px 3px;
   border-radius: 3px; background: var(--fx-card); border: 1px solid var(--fx-card-line); }
 .us-tsw.fx-cards .us-tsw-side::before { margin-top: 9px; background: var(--fx-card-a); border-color: var(--fx-card-line-a); }
+/* side panels as floating cards (fx-scard / fxm-scard): the swatch's sidebar, and a member panel on its right, float with a
+   small margin and rounded corners (round 2) */
+.us-tsw.fx-scard .us-tsw-side { margin: 4px 0 4px 4px; border: 1px solid var(--fx-scard-line); border-radius: 5px; background: var(--fx-scard-bg); }
+.us-tsw.fxm-scard::after { content: ""; width: 14%; margin: 4px 4px 4px 0; border: 1px solid var(--fxm-scard-line); border-radius: 5px; background: var(--fxm-scard-bg); }
 .us-tcard .us-fx-badge { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); pointer-events: none; white-space: nowrap; }
 /* the theme editor's Effects block (usFxBlock) and gradient editor (usGradEd). The parts' group look is above
    (.us-ted-part); here: tick-box groups as aligned columns (toggles.md: checkboxes line up on their leading edge),

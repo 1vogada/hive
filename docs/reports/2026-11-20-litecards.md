@@ -2,8 +2,8 @@
 date: 2026-11-20
 branch: litecards
 base: 2ce63db
-commit: ee42d06
-merged: 2026-11-20 into main (a4518e4)
+commit: 0409407
+merged: round 1 on 2026-11-20 into main (a4518e4); round 2 not yet
 task: "Lite card themes"
 status: done
 pc: work PC
@@ -127,4 +127,98 @@ nothing
 ## Commits
 
 - `ee42d06` Lite card themes: Daylight, Linen, Graphite, Onyx, Harbor, Moss
+- `f4b4c38` Report: Lite card themes
+- Round 2 (on top of main 2a11022): `0409407` Card themes round 2: side panels as solid floating cards that lean
 - Worktree: `wt-litecards` in the session scratchpad (work PC), pushed: no, uncommitted files: none.
+
+## Round 2: floating side panels that lean (20 Nov)
+
+Ivo, after round 1 was live: "the themes are lacking the sidebars as cards, and the tilt".
+
+### In short
+
+In all six card themes the channel list and the member list now float as solid cards: rounded corners, a gap from the
+window's edges, a thin edge and a soft shadow, like Glasswing. They lean gently toward the mouse. Unlike Glasswing they
+are solid (not see-through) and have no blur, so they stay cheap.
+
+### What changed
+
+- Channel list and member list (wide windows) are floating cards: 14 px corners, 10 px from the window's edges, the
+  panel's own colour fully opaque, a thin border, the theme's menu shadow.
+- With the mouse over a panel it leans toward the pointer. The channel list leans like Glasswing's (60 %: at most 1.5°
+  up/down, 3° sideways). The member list leans more gently (35 %). Glasswing keeps its member list still, but Ivo asked for
+  tilt on these themes and the existing code handles both panels without trouble (one panel at a time).
+- Daylight and Linen got a lighter panel colour (near white) so the floating cards lift off the grey or cream
+  background. Onyx's panel is a touch lighter than black, so its edge shows.
+- **Lighter effects now also stops the lean, for every theme (Glasswing too).** Before, it only replaced blur and stopped
+  the chips. Its description in Settings → Accessibility (and first-time setup) now says so. Nobody's setting changes.
+- Theme swatches in the picker show the floating panels: the sidebar strip floats with a margin and rounded corners, and
+  a small member panel floats on the right (also on Glasswing's swatch).
+
+### Where to find it
+
+- Settings → Appearance → Theme → Daylight, Linen, Graphite, Onyx, Harbor or Moss. The channel list floats at once. The
+  member list floats on windows 1001 px and wider (below that it is a drawer and stays flat, as in Glasswing). Open the
+  member list with the people icon in the channel header.
+- The lean: move the mouse over either panel. **Hidden when:** Theme effects is Calm or Off, Animations is Reduce motion
+  (or the device asks for reduced motion), Lighter effects is on, the device has no mouse (touch), Windows high contrast,
+  or the system asks for more contrast. Panels stay floating (flat) in all of those except Off.
+- Off: plain stock-style panels and lists, as before.
+
+### Design decisions
+
+- **Solid, not glass:** `gBlur 0` gives the `fx-scard-nb` class (backdrop filter none). These themes have no backdrop, so
+  the `fx-detail` class that turns blur on never appears anyway. `gFill 100` makes the fill the sidebar colour at full
+  opacity. In the demo the computed `backdrop-filter` of both panels is `none` and their background is opaque.
+- **Lean cost:** the lean is the existing handler (app.js `tiltEnter` / `tiltMove` / `tiltFrame`). It listens for
+  `pointerenter` only while the theme has a lean and motion is allowed. Once the mouse is over a panel, it does one
+  `requestAnimationFrame` per pointer move and writes one custom property. At rest nothing runs: no timer, no frame loop,
+  the transform is `none`. On leaving, the listeners go and the panel eases flat.
+- **Lighter effects stops the lean:** a panel transform on a slow computer is exactly what that switch is for, and the
+  coordinator asked for it. It is one condition in `cardFxSync` (the same place the chips already stop). `setFxLite`
+  already fires `hive-fx`, so turning it on removes the lean at once.
+- The "cards" badge stays for these themes. `fxCardsOnly` now also allows side panels that are solid floating cards
+  (blur 0, fill 100). Glasswing (see-through, blurred) still shows "✨ effects".
+
+### Code map
+
+- `theme.js`: `CARD_FX` adds `sideCard`, `memCard` and `cl` / `ml` `tilt` (60 / 35), `gBlur: 0`, `gFill: 100`. The
+  `cardday` / `cardlinen` / `cardonyx` side colours changed. `fxCardsOnly` (with `solidCard`) accepts solid floating panels.
+  The Lighter effects comment was updated.
+- `app.js`: `cardFxSync` leaves out the lean with `fx-lite`. `FX_LITE_DESC` mentions it.
+- `style.css`: `.us-tsw.fx-scard .us-tsw-side` (floating sidebar in swatches), `.us-tsw.fxm-scard::after` (member panel
+  in swatches).
+- `tools/theme-codes.test.mjs`: the card-theme block now also checks a solid floating panel without blur in both lists,
+  that both panels lean and that the member list leans no more than the channel list. `fx-detail` was added to the
+  classes that must not appear.
+
+### Formats
+
+none (existing fine-tuning values only; share codes and storage untouched).
+
+### Tests
+
+- `node --check app.js`, `node --check theme.js`: ok.
+- `node tools/theme-codes.test.mjs`: 493142 / 493142 passed.
+- `node plugins/tests/check-sandbox.mjs`: sandbox CSP ok.
+- Readability, all six, on the floating panel's fill: every row of the contrast list passes. Channel names 5.4–6.0:1,
+  muted text in the member list 5.5–6.1:1, text in the lists 12–15:1, muted text on a hovered card ≥ 5.0:1.
+- Demo-tested (built-in browser pane, `?demo=alice`, one tab, viewport 1200 × 700 so the member list floats):
+  - Daylight: both panels float.
+  - Hovering the channel list near its lower-left corner gave `perspective(1200px) rotateX(-0.82deg) rotateY(-1.38deg)`.
+    Computed `backdrop-filter: none` on both panels.
+  - `HiveTheme.setFxLite(true)` removed the lean at once and the cards stayed (switched back afterwards).
+  - Calm: panels float, transform `none`.
+  - Off: plain (no classes, square panels).
+  - Theme effects were set back to Full afterwards. These were page-only calls, nothing saved.
+  - Graphite (dark) on the main page; the theme picker with the new swatches.
+- **Not tested:** the member list with two or more people (demo has only Alice); the member list's lean by hand (same
+  code path as the channel list); phone width; a real slow computer.
+
+### Known limits and risks
+
+- Lighter effects stopping the lean also changes Glasswing for people who have it on. That is intended (it's the
+  slow-computer switch), but it is a behaviour change to an existing setting.
+- The "cards" badge sits over the top of the small member panel in the picker swatch (cosmetic).
+- On light themes the panel border is the existing glass-card line (text at 14 %) plus the menu shadow. Fine in the
+  demo; a softer shadow would mean changing `--menu-shadow` for menus too, so I left it.
