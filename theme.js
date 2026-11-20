@@ -110,6 +110,14 @@ function derive(b, over, scroll) {
   return t;
 }
 
+// The card themes' effects (20 Nov, litecards): only the two lists as cards, nothing else. Cards are cheap (no blur,
+// nothing drawn per frame), so they stay with Calm, Lighter effects and reduced motion (static then); only Theme effects
+// Off takes them away, like every effect. Motion is a 3 px slide on hover (Full only), no knock and no chips, so app.js
+// adds no listeners for them (cardFxSync: knock 0 and chips 0). A soft accent wash (60 % / 50 % of the default),
+// 8 px corners, 3 px between cards; the member list a little tighter.
+const CARD_FX = { cards: true, memCards: true,
+  cl: { slide: 3, knock: 0, noChip: 1, cRad: 8, cGap: 3, cTint: 60 },
+  ml: { slide: 3, knock: 0, noChip: 1, cRad: 8, cPad: 5, cGap: 3, cTint: 50 } };
 // css: true for the ones style.css itself defines (system, light, dark); their token sets here
 // are copies of style.css, for the contrast checks and previews
 const PRESETS = {
@@ -137,6 +145,20 @@ const PRESETS = {
     over: { rail: "#110c18" } },
   blossom: { name: "Blossom", desc: "Light, with a rose accent", b: { bg: "#fbf0f2", panel: "#ffffff", text: "#2b1a20", accent: "#c23d6a", on: "#ffffff" },
     over: { rail: "#f1dfe3", side: "#f6e8eb", line: "#ecd3d9" } },
+  // card themes (20 Nov, litecards): solid colours like the themes above, with the channel list and the member list as
+  // calm cards (CARD_FX, below). No glass, backdrop, pattern, glow or animation.
+  cardday: { name: "Daylight", desc: "Light grey and blue, lists as cards", b: { bg: "#f2f2f7", panel: "#ffffff", text: "#1c1c1e", accent: "#0a60c2", on: "#ffffff" },
+    over: { rail: "#e3e3e9", side: "#eaeaf0", line: "#d6d6dd", muted: "#5c5c61" }, fx: CARD_FX },
+  cardlinen: { name: "Linen", desc: "Warm light with honey, lists as cards", b: { bg: "#f7f3ea", panel: "#fffdf8", text: "#2a241a", accent: "#8a5a12", on: "#ffffff" },
+    over: { rail: "#ebe4d4", side: "#f1ebde", line: "#e0d7c3", muted: "#615a4e" }, fx: CARD_FX },
+  cardgraph: { name: "Graphite", desc: "Neutral dark grey with honey, lists as cards", b: { bg: "#1b1c1f", panel: "#26282c", text: "#ececee", accent: "#e3a92b", on: "#1a1408" },
+    over: { rail: "#121315", side: "#202125", line: "#303237", muted: "#9d9ea2" }, fx: CARD_FX },
+  cardonyx: { name: "Onyx", desc: "True black and soft blue, lists as cards", b: { bg: "#000000", panel: "#111214", text: "#e8e9ec", accent: "#9ab8ff" },
+    over: { rail: "#000000", side: "#0a0a0c", line: "#1f2125", muted: "#909296" }, fx: CARD_FX },
+  cardharbor: { name: "Harbor", desc: "Navy and sky blue, lists as cards", b: { bg: "#0f1c2b", panel: "#172a3e", text: "#e3edf7", accent: "#5fb6ff" },
+    over: { rail: "#0a1420", muted: "#95a2af" }, fx: CARD_FX },
+  cardmoss: { name: "Moss", desc: "Dark green and sage, lists as cards", b: { bg: "#131b15", panel: "#1c2920", text: "#e2ebdd", accent: "#8acb8a" },
+    over: { rail: "#0b120d", muted: "#96a093" }, fx: CARD_FX },
   // effect themes (fx: see "effects" below). Hive's own designs.
   fxneon: { name: "Neon Hive", desc: "Magenta and cyan glow on deep indigo, flowing gradients", b: { bg: "#100a22", panel: "#1b1335", text: "#f4ecff", accent: "#ff4fd8", on: "#1a0620" },
     over: { rail: "#0a0617" },
@@ -215,6 +237,7 @@ const PRESETS = {
     ms: { bub: { on: true, mineR: true, group: true, mine: { k: "grad", g: { stops: ["#2559b8", "#30449e"], deg: 135 } }, other: { k: "solid", c: "#18223a" }, op: 96, rad: 18, tail: true, pad: 10, maxW: 70, time: "end" } } },
 };
 const PRESET_ORDER = ["system", "light", "dark", "midnight", "paper", "contrast", "ocean", "forest", "grape", "blossom",
+  "cardday", "cardlinen", "cardgraph", "cardonyx", "cardharbor", "cardmoss",
   "fxneon", "fxspace", "fxhoney", "fxpastel", "fxvolt", "fxdrive", "fxmeadow", "fxwing"];
 const presetTokens = (k) => { const p = PRESETS[k]; return p.t || (p.t = derive(p.b, p.over, p.scroll)); };
 
@@ -513,6 +536,9 @@ const clOf = (fx) => (fx && fx.cl ? { ...fx.cl } : null);
 // while the effects are off, those of the kept effects. Always written, like fx3 and fx4 (an older Hive drops it;
 // app.js applySynced puts this device's back).
 const memOf = (fx) => { if (!fx) return null; const o = {}; for (const k of FX_MEM) if (fx[k]) o[k] = true; if (fx.ml) o.ml = { ...fx.ml }; return Object.keys(o).length ? o : null; };
+// effects that are only the lists as solid cards (the card themes: no glass, see-through, glow, backdrop or animation);
+// Settings shows them as "cards" instead of "✨ effects"
+const fxCardsOnly = (fx) => !!fx && !noSide(fx) && !fx.sideClear && !fx.sideCard && !fx.memClear && !fx.memCard;
 const hasMem = (f) => !!f && typeof f === "object" && (FX_MEM.some((k) => k in f) || "ml" in f);
 // fx (17 Nov format, or the whole thing), fx2 and fx3 → the effects. When an older Hive changed something
 // fx2 extends (other colours, another pattern), its change wins and that part of fx2 is dropped. fx3 adds the
@@ -1836,7 +1862,7 @@ window.HiveTheme = {
   isHex, mix, contrast, derive, resolve, known, baseOf, scrollOf, normScroll, customOf, presetTokens, normThemes, normColors, normWall, cleanName,
   encode, decode, checks, gradCss, wallCss, dimFloor, wallSamples, setVars,
   // effects
-  normFx, normGrad, normKeep, themeFx, themeKeep, FX_SIDE, CL, CL_DEF, SLIDE_MS, normCl, clShown, ML, ML_DEF, FX_MEM, fxOf, presetFx, setFx, FX_HINTS, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, fxLite, setFxLite, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
+  normFx, normGrad, normKeep, themeFx, themeKeep, fxCardsOnly, FX_SIDE, CL, CL_DEF, SLIDE_MS, normCl, clShown, ML, ML_DEF, FX_MEM, fxOf, presetFx, setFx, FX_HINTS, fxGradCss, setFxMode, fxMoves, fxMode: () => fxMode, fxLite, setFxLite, GRAD_TYPES, GRAD_ANIMS, SKIES, SKY, FX_MODES,
   TEXT_ANIMS, FX_GRADS, MAX_STOPS, PAT_DEFAULT, evenPos, isV1,
   // message style (bubbles, message text)
   normMs, msOn, msShown, msOf, presetMs, setMs, msStyle, setMsPers, msPers: () => ({ ...msPers }), MS_FONTS, MS_FONT_KEYS, MS_SHADOWS, MS_PERS, MS_BUB, MS_TXT,

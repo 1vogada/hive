@@ -3412,6 +3412,11 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-tsw.fx-ac .acc { background-image: var(--fx-ac); }
 .us-tsw.fx-txt .l1 { background-image: var(--fx-txt); }
 .us-tsw.fx-glow-heads .l1, .us-tsw.fx-glow-names .l1 { box-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
+/* a theme with the channel list as cards (fx-cards; the card themes, litecards): two small cards in the swatch's
+   sidebar, the first one open (still: nothing on a swatch moves) */
+.us-tsw.fx-cards .us-tsw-side::before, .us-tsw.fx-cards .us-tsw-side::after { content: ""; display: block; height: 9px; margin: 0 4px 3px;
+  border-radius: 3px; background: var(--fx-card); border: 1px solid var(--fx-card-line); }
+.us-tsw.fx-cards .us-tsw-side::before { margin-top: 9px; background: var(--fx-card-a); border-color: var(--fx-card-line-a); }
 .us-tcard .us-fx-badge { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); pointer-events: none; white-space: nowrap; }
 /* the theme editor's Effects block (usFxBlock) and gradient editor (usGradEd). The parts' group look is above
    (.us-ted-part); here: tick-box groups as aligned columns (toggles.md: checkboxes line up on their leading edge),

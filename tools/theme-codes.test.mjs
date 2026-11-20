@@ -25,6 +25,9 @@
 //    on, the channel list's look untouched by it, round trip, the longest code fits 522, readable muted text, Glasswing's
 //    member glass doesn't lean; against d130d8f: codes without it byte-identical, codes with it refused there, its prefs
 //    read the same, a theme saved back there gets this device's fx5 back
+//  - the card themes (litecards): solid colours with only the two lists as calm cards (no glass, backdrop, glow or
+//    animation, no knock or chips), every readability check passes (also muted text on a hovered or open card), the
+//    cards stay without motion (Calm / reduced motion), "cards" badge only for them
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -789,6 +792,33 @@ if (OLD5) {
     }
   }
   ok(memd > 1000 && refused === memd, `d130d8f refuses codes with the member list (${refused} of ${memd})`);
+}
+
+// the card themes (litecards)
+{
+  const CARD = T.PRESET_ORDER.filter((k) => k.startsWith("card"));
+  ok(CARD.length >= 4 && CARD.filter((k) => !T.presetTokens(k).dark).length >= 2, "at least four card themes, two of them light", CARD);
+  const names = new Set(T.PRESET_ORDER.filter((k) => k !== "system").map((k) => T.PRESETS[k].name));
+  ok(names.size === T.PRESET_ORDER.length - 1, "every built-in theme has its own name");
+  const cssBits = ["fx-bgl", "fx-see", "fx-glass", "fx-rail", "fx-ac", "fx-txt", "fx-box", "fx-shimmer", "fx-pulse", "fx-hover", "fx-mt", "fx-pop", "fx-popmsg", "fx-clear", "fx-scard", "fxm-clear", "fxm-scard"];
+  for (const k of CARD) {
+    const t = T.presetTokens(k), fx = T.presetFx(k), ms = T.presetMs(k);
+    ok(fx && fx.cards && fx.memCards && T.fxCardsOnly(fx), "card theme: only the two lists as cards " + k, fx);
+    const bad = T.checks(t, fx, ms).filter(([, r, min]) => r < min);
+    ok(bad.length === 0, "card theme passes every readability check " + k, bad);
+    for (const move of [true, false]) {
+      const e = NEW.el(); T.setFx(e, fx, t, move);
+      ok(e._cls.has("fx-cards") && e._cls.has("fxm-cards") && e._cls.has("fx-move") === move, "card theme: cards with and without motion " + k, [...e._cls]);
+      ok(!cssBits.some((c) => e._cls.has(c)) && ![...e._cls].some((c) => c.startsWith("fx-glow") || c.startsWith("fx-sky") || c.startsWith("fx-bg") || c.startsWith("fx-ta")), "card theme: no other effect " + k, [...e._cls]);
+      for (const p of ["--fx-", "--fxm-"]) ok(e._props.get(p + "knock") === "0" && e._props.get(p + "chip-n") === "0" && parseFloat(e._props.get(p + "slide")) <= 4, "card theme: no knock, no chips, a small slide " + k + p, [...e._props]);
+      // muted text (offline members, channel names) also on a hovered or open card
+      for (const p of ["fx", "fxm"]) for (const w of ["card", "card-h", "card-a"]) {
+        const a = +/,\s*([\d.]+)\)$/.exec(e._props.get(`--${p}-${w}`))[1];
+        ok(T.contrast(e._props.get(`--${p}-side-muted`), T.mix(t.side, t.accent, a)) >= 4.5 && T.contrast(t.text, T.mix(t.side, t.accent, a)) >= 4.5, `card theme: text on the ${w} ${k} ${p}`);
+      }
+    }
+  }
+  for (const k of T.PRESET_ORDER) if (k !== "system" && !CARD.includes(k)) ok(!T.fxCardsOnly(T.presetFx(k)), "no cards badge on " + k);
 }
 
 console.log(`${checks - fails} / ${checks} checks passed`);
