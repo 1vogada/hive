@@ -4989,35 +4989,7 @@ function openWelcome(s) {
   dlg.showModal();
   go.focus();
 }
-// Settings → Welcome: on/off, the rules, which roles people can pick themselves
-function srvWelcome(s, el) {
-  const g = s.g, w = g.welcome, manage = iCan(s, P.MANAGE_SERVER), owner = isOwner(s), top = topPos(g, s.me);
-  const on = mkEl("input", { type: "checkbox", checked: w.on, disabled: !manage });
-  const rules = mkEl("textarea", { rows: 8, maxLength: 2000, disabled: !manage, placeholder: "1. Be kind.\n2. No spam.", "aria-label": "Rules" });
-  rules.value = w.rules;
-  const picked = new Set(w.roles);
-  const list = mkEl("div", { class: "perm-list" });
-  for (const rid of g.roleOrder) {
-    const r = g.roles.get(rid), safe = !(r.perms & ~SELF_SAFE), mayPick = manage && safe && (owner || rolePos(g, rid) < top);
-    const cb = mkEl("input", { type: "checkbox", checked: picked.has(rid), disabled: !mayPick, onchange: () => { if (cb.checked) picked.add(rid); else picked.delete(rid); } });
-    list.append(mkEl("label", { class: "perm" }, mkEl("span", {}, mkEl("b", {}, mkEl("i", { class: "dot", style: `display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;background:${r.color || "var(--muted)"}` }), r.name),
-      mkEl("small", { class: "muted", text: safe ? "" : "Has permissions beyond sending, reacting, attaching and inviting, so it can't be self-assignable." })), cb));
-  }
-  if (!g.roleOrder.length) list.append(mkEl("p", { class: "muted", text: "No roles yet. Make some in Roles first." }));
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, "data-fb": "welcome-save", onclick: async () => {
-    const ev = { k: "welcome", on: on.checked, rules: rules.value.trim().slice(0, 2000), roles: g.roleOrder.filter((rid) => picked.has(rid)) };
-    if (await withFeedback(save, () => sendGov(s, ev), { done: "Saved", fail: "Not saved" })) renderServerSettings();
-  } });
-  el.append(
-    srvCard("Welcome screen", mkEl("label", { class: "check" }, on, mkEl("span", { text: "Show new members a welcome screen with the rules. They accept the rules before they can chat." })),
-      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Rules" }), rules),
-      mkEl("p", { class: "muted small", text: "Kept by up-to-date Hive apps: someone on an old version, or a modified one, can still post without accepting." })),
-    srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Set them up in Roles: open a role and tick “Members can pick this role themselves”, in a group (pick any or pick one). Members pick them on this welcome screen, from the server menu and on role picker messages." }),
-      mkEl("button", { type: "button", class: "ghost", text: "Open Roles", onclick: () => { SD.tab = "roles"; renderServerSettings(); } }),
-      w.roles.length ? mkEl("details", {}, mkEl("summary", { text: "Older list (welcome screen only)" }), mkEl("p", { class: "muted small", text: "Roles ticked here count as one more group, “Roles”, while the welcome screen is on." }), list) : null), // (role picker)
-    manage ? saveBar(save, { before: mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), discard: () => renderServerSettings() })
-      : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));
-}
+// (moved to parts/server-settings.js: srvWelcome)
 // ---------- role picker (UI): Pick your roles…, the join step, role picker messages ----------
 // The rules are in "role picker: self-assignable roles (rules)". Here: the chips members pick with (the server menu's
 // "Pick your roles…", the welcome screen, a one-time step for newcomers), the role editor's "Members can pick this
@@ -5206,52 +5178,7 @@ function rpEditList(g, rid, pk) {
   }
   return groups.filter((x) => x.roles.length).slice(0, RP_GROUPS);
 }
-const selfSafeNames = () => PERM_INFO.filter(([k]) => SELF_SAFE & P[k]).map(([, n]) => n).join(", ");
-// what makes a role unpickable ("" when it's pick-safe), for the editor (perms: the draft's)
-function rpUnsafeWhy(s, rid, perms) {
-  const extra = PERM_INFO.filter(([k]) => perms & ~SELF_SAFE & P[k]).map(([, n]) => n);
-  if (extra.length) return `It has ${extra.slice(0, 3).join(", ")}${extra.length > 3 ? "…" : ""}: only roles with nothing beyond ${selfSafeNames()} can be self-assignable.`;
-  for (const [id, c] of s.g.chans) { const o = c.ow && c.ow.r.get(rid); if (o && (o[0] & ~SELF_SAFE)) return `A channel override in #${(s.channels.get(id) || {}).name || "a channel"} gives it more than ${selfSafeNames()}, so it can't be self-assignable.`; }
-  return "";
-}
-function rpEditorSection(s, d, editable) {
-  const g = s.g, rid = d.id;
-  if (!d.pk) d.pk = rpDraft(g, rid);
-  const pk = d.pk, legacy = g.welcome.on && g.welcome.roles.includes(rid) && !(g.pick || []).some((x) => x.roles.includes(rid));
-  const unsafe = rpUnsafeWhy(s, rid, d.perms);
-  const names = [...new Set((g.pick || []).map((x) => x.name))];
-  const dl = mkEl("datalist", { id: "rpGroupNames" }, names.map((n) => mkEl("option", { value: n })));
-  const off = () => !editable || !pk.on || !!unsafe;
-  const mode = mkEl("select", { "aria-label": "Group mode", disabled: off(), onchange: () => { pk.one = mode.value === "one"; } },
-    mkEl("option", { value: "any", text: "pick any of them" }), mkEl("option", { value: "one", text: "pick one of them" }));
-  mode.value = pk.one ? "one" : "any";
-  const grp = mkEl("input", { value: pk.group, maxLength: 40, placeholder: "Roles", "aria-label": "Group", disabled: off(),
-    oninput: () => { pk.group = grp.value; const x = (g.pick || []).find((y) => y.name.toLowerCase() === clean(grp.value, 40).toLowerCase()); if (x) { pk.one = x.one; mode.value = x.one ? "one" : "any"; } } });
-  grp.setAttribute("list", "rpGroupNames");
-  const on = mkEl("input", { type: "checkbox", checked: (pk.on || legacy) && !unsafe, disabled: !editable || !!unsafe || legacy,
-    onchange: () => { pk.on = on.checked; grp.disabled = mode.disabled = off(); } });
-  return mkEl("div", { class: "rp-edit" }, mkEl("h4", { itext: "🏷 Self-assignable" }),
-    mkEl("label", { class: "check" }, on, mkEl("span", { text: "Members can pick this role themselves" })),
-    unsafe ? mkEl("p", { class: "small warn-text", text: unsafe + (pk.on ? " Saving takes it out of the role picker." : "") }) : null,
-    legacy ? mkEl("p", { class: "muted small", text: "Picked on the welcome screen's older list (Server settings → Welcome)." }) : null,
-    mkEl("div", { class: "rp-edit-row" }, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Group (optional)" }), grp, dl), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Members in this group" }), mode)),
-    mkEl("p", { class: "muted small", text: "Members pick from the server menu (Pick your roles…), when they join, and on role picker messages. A group's mode is the same for all its roles." }));
-}
-// saveRole's hook, after the role itself is saved: the role picker list, when this role's part changed
-async function rpEditSave(s, d) {
-  if (!d.pk || d.id === "everyone") return;
-  const pk = { ...d.pk, on: d.pk.on && !rpUnsafeWhy(s, d.id, d.perms) };
-  const groups = rpEditList(s.g, d.id, pk);
-  if (groups) await sendGov(s, { k: "role-pick", groups });
-}
-// the Roles tab's card under the list: the groups, Post a role picker…
-function rpSummary(s) {
-  const g = s.g, gs = rpLive(g);
-  return mkEl("div", { class: "rp-summary" }, mkEl("h4", { itext: "🏷 Role picker" }),
-    gs.length ? mkEl("ul", { class: "rp-sum-list" }, gs.map((x) => mkEl("li", {}, mkEl("b", { text: x.name }), mkEl("small", { class: "muted", text: (x.one ? " · pick one: " : " · pick any: ") + x.roles.map((rid) => g.roles.get(rid).name).join(", ") }))))
-      : mkEl("p", { class: "muted small", text: "No self-assignable roles yet. Open a role and tick “Members can pick this role themselves”." }),
-    gs.length && iCan(s, P.MANAGE_ROLES) ? mkEl("button", { type: "button", class: "ghost", itext: "🏷 Post a role picker…", onclick: () => rpPostDialog(s) }) : null);
-}
+// (moved to parts/server-settings.js: selfSafeNames, rpUnsafeWhy, rpEditorSection, rpEditSave, rpSummary)
 if (DEMO) window.hiveRolePick = { rpGroups, rpLive, rpSafe, rpWhy, rsWhy, rpNewcomer, openRolePicker, rpText, rpEditList, gov: (ev) => sendGov(cur(), ev).then(() => true), state: () => cur() && cur().g }; // test handle (gov: a settings event in the open server)
 
 // an expected refusal (slowmode, no permission): a toast, not a console error
@@ -5328,6 +5255,7 @@ function rosterAll(s) { // everyone known: the roster plus whoever is online wit
 
 function openServerSettings(s, tab = "overview") {
   if (!s || !s.g) return;
+  if (!partsIn(["server-settings", "plugins"], () => openServerSettings(s, tab))) return; // (lazy parts: its pages, Plugins)
   closeMenu();
   let dlg = $("dlgServer");
   if (!dlg) {
@@ -5412,70 +5340,7 @@ function modeText(s) {
   return "Nobody owns this server yet (it was made with an older Hive). Until someone claims it, anyone with the invite link can change anything.";
 }
 
-function srvOverview(s, el) {
-  const g = s.g, manage = iCan(s, P.MANAGE_SERVER);
-  const name = mkEl("input", { value: s.name, maxLength: 60, disabled: !manage, "aria-label": "Server name" });
-  const desc = mkEl("textarea", { rows: 3, maxLength: 1000, disabled: !manage, placeholder: manage ? "What's this server about?" : "", "aria-label": "Description" });
-  desc.value = g.profile.desc || "";
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", disabled: !manage, "data-fb": "srv-overview-save", onclick: async () => {
-    const n = clean(name.value, 60), dsc = desc.value.trim().slice(0, 1000);
-    const ok = await withFeedback(save, async () => {
-      if (n && n !== s.name) await sendGov(s, { k: "rename-server", name: n });
-      const ev = {};
-      if (dsc !== (g.profile.desc || "")) ev.desc = dsc;
-      for (const k of ["icon", "banner"]) {
-        let v = pic[k];
-        if (typeof v === "string") v = await uploadImage(s, new Uint8Array(await pic[k + "Blob"].arrayBuffer()), false);
-        if (canon(v || null) !== canon(g.profile[k] || null)) ev[k] = v || null;
-      }
-      if (Object.keys(ev).length) await sendGov(s, { k: "server-profile", ...ev });
-    }, { done: "Saved", fail: "Not saved" });
-    if (ok) { SD.pic = null; renderServerSettings(); }
-  } });
-  // icon / banner: picked and cropped right away, uploaded (encrypted with the server key) on Save
-  const pic = SD.pic && SD.pic.s === s ? SD.pic : (SD.pic = { s, icon: g.profile.icon || null, banner: g.profile.banner || null });
-  // what was typed survives redraws (and a refused Save) until it's saved
-  if (pic.name != null) name.value = pic.name;
-  if (pic.desc != null) desc.value = pic.desc;
-  name.oninput = () => { pic.name = name.value; };
-  desc.oninput = () => { pic.desc = desc.value; };
-  const look = mkEl("div", { class: "srv-look" });
-  let bar = null;
-  const drawLook = () => {
-    look.textContent = "";
-    const ban = mkEl("div", { class: "srv-look-banner" }); paintImg(ban, s, pic.banner);
-    const ic = mkEl("div", { class: "srv-look-icon", text: initials(name.value || s.name) }); paintImg(ic, s, pic.icon);
-    look.append(ban, ic);
-    if (bar) bar.saveCheck(); // a picture picked or removed
-  };
-  // (save bar) what differs from the server: the typed draft and the pictures
-  const changed = () => (pic.name != null && clean(pic.name, 60) !== s.name) || (pic.desc != null && pic.desc.trim() !== (g.profile.desc || ""))
-    || ["icon", "banner"].some((k) => typeof pic[k] === "string" || canon(pic[k] || null) !== canon(g.profile[k] || null));
-  if (manage) bar = saveBar(save, { dirty: changed, discard: () => { SD.pic = null; renderServerSettings(); } });
-  drawLook();
-  const pickers = manage ? mkEl("div", { class: "row" }, imgPicker(pic, "icon", "Icon", { w: 256, h: 256, title: "Crop the server icon" }, drawLook), imgPicker(pic, "banner", "Banner", { w: 600, h: 240, title: "Crop the server banner" }, drawLook)) : null;
-  el.append(srvCard("Server", look, pickers, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
-    manage ? bar : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
-
-  const own = srvCard("Ownership", mkEl("p", { class: "muted", text: modeText(s) }));
-  if (g.secured) {
-    own.append(mkEl("div", { class: "srv-owner" }, memberAvatar(nameOf(s, g.owner), g.owner), mkEl("b", { text: nameOf(s, g.owner) }), mkEl("span", { class: "uid", text: uidTag(g.owner) }), g.owner === s.me && mkEl("span", { class: "muted", text: "(you)" })));
-  } else if (claimable(s)) {
-    if (mayClaim(s)) own.append(mkEl("p", { text: isCreator(s) ? "You made this server, so you can claim it now." : "Its creator didn't claim it within 14 days, so anyone in it may now." }), mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Claim ownership", onclick: () => claimFlow(s) })));
-    else own.append(mkEl("p", { class: "muted", text: `The person who made it can claim it now. Anyone else can from ${fmtDate(claimOpensAt(s))}.` }));
-  }
-  if (isOwner(s)) {
-    own.append(mkEl("div", { class: "row" },
-      mkEl("button", { type: "button", text: "Transfer ownership…", onclick: () => transferFlow(s) }),
-      mkEl("button", { type: "button", class: "danger-fill", text: "Delete server…", onclick: () => deleteServerFlow(s) })));
-  }
-  el.append(own);
-  el.append(protCard(s));
-  el.append(srvCard("Your identity", mkEl("p", { class: "muted", text: "Everything you send is signed with a key that lives in this browser. Others see you as:" }),
-    mkEl("div", { class: "srv-owner" }, memberAvatar(S.name || "?", s.me), mkEl("b", { text: S.name || "you" }), mkEl("span", { class: "uid", text: uidTag(s.me) })),
-    mkEl("p", { class: "muted", text: "Safety number: " + safetyNumber(s.me) })));
-}
+// (moved to parts/server-settings.js: srvOverview)
 
 // the server's banner over the channel list (Discord-style), when it has one
 function renderServerBanner(s) {
@@ -5530,6 +5395,7 @@ const CH_TABS = [
 ];
 function openChannelSettings(s, chId, tab = "overview") {
   if (!s || !s.g || !s.channels.has(chId)) return;
+  if (!partsIn(["server-settings"], () => openChannelSettings(s, chId, tab))) return; // (lazy parts: its pages)
   closeMenu();
   let dlg = $("dlgChannel");
   if (!dlg) {
@@ -5576,113 +5442,7 @@ function refreshChannelSettings() {
 const chanIcon = (s, c) => { const x = chanOf(s.g, c.id) || {}; return c.plain ? "🔓" : x.icon || (x.ann ? "📢" : (CH_TYPES[x.type] || CH_TYPES.text).icon); };
 // the same as an element: a UI icon for the types, the channel's own emoji as text (UI icons)
 const chanIconEl = (s, c) => { const x = chanOf(s.g, c.id) || {}; return !c.plain && x.icon ? document.createTextNode(x.icon) : icon(chanIcon(s, c)); };
-function chOverview(s, el, c) {
-  const g = s.g, manage = g.secured ? iCan(s, P.MANAGE_CHANNELS) : true, cs = chanOf(g, c.id) || { slow: 0, ann: false };
-  const name = mkEl("input", { value: c.name, maxLength: 40, disabled: !manage, "aria-label": "Channel name" });
-  const topic = mkEl("input", { value: c.topic || "", maxLength: 200, disabled: !manage, placeholder: manage ? "What's this channel for?" : "", "aria-label": "Topic" });
-  const slow = mkEl("select", { disabled: !manage || !g.secured, "aria-label": "Slowmode" }, SLOW_STEPS.map((v) => mkEl("option", { value: String(v), text: v ? fmtSlow(v) : "Off" })));
-  slow.value = String(cs.slow || 0);
-  const ann = mkEl("input", { type: "checkbox", checked: !!cs.ann, disabled: !manage || !g.secured });
-  // disappearing messages: also in a server nobody owns (anyone may set it there, like the rest)
-  const ttl = mkEl("select", { disabled: !manage, "aria-label": "Disappearing messages" }, ttlMenuSteps(cs.ttl).map((v) => mkEl("option", { value: String(v), text: v ? fmtTtl(v) : "Off" })));
-  ttl.value = String(cs.ttl || 0);
-  const iss = mkEl("input", { type: "checkbox", checked: !!cs.issues, disabled: !manage || !g.secured }); // (issue mode; like every channel setting but the timer, it needs an owner)
-  const tri = mkEl("select", { disabled: !manage || !g.secured, "aria-label": "Who can change an issue's status" },
-    mkEl("option", { value: "", text: "The author and people with Manage messages" }), mkEl("option", { value: "everyone", text: "Everyone in the channel" }));
-  tri.value = cs.issueTriage === "everyone" ? "everyone" : "";
-  // what was typed comes back after the redraws a refused Save causes
-  const ov = CS.ov && CS.ov.id === c.id ? CS.ov : null;
-  if (ov) { name.value = ov.name; topic.value = ov.topic; slow.value = ov.slow; ann.checked = ov.ann; if ([...ttl.options].some((o) => o.value === ov.ttl)) ttl.value = ov.ttl; iss.checked = ov.iss; tri.value = ov.tri; }
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-overview-save:" + c.id, onclick: async () => {
-    CS.ov = { id: c.id, name: name.value, topic: topic.value, slow: slow.value, ann: ann.checked, ttl: ttl.value, iss: iss.checked, tri: tri.value };
-    const ok = await withFeedback(save, async () => {
-      const n = channelSlug(name.value), t = clean(topic.value, 200);
-      if (n !== c.name) await sendGov(s, { k: "rename-channel", id: c.id, name: n });
-      if (t !== (c.topic || "")) await sendGov(s, { k: "topic", id: c.id, topic: t });
-      const patch = {};
-      if (Number(slow.value) !== (cs.slow || 0)) patch.slow = Number(slow.value);
-      if (ann.checked !== !!cs.ann) patch.ann = ann.checked;
-      if (Number(ttl.value) !== (cs.ttl || 0)) patch.ttl = Number(ttl.value);
-      if (iss.checked !== !!cs.issues) patch.issues = iss.checked; // (issue mode)
-      if ((tri.value || null) !== (cs.issueTriage || null)) patch.issueTriage = tri.value || null;
-      if (Object.keys(patch).length) await sendGov(s, { k: "channel-settings", id: c.id, ...patch });
-    }, { done: "Saved", fail: "Not saved" });
-    if (ok) CS.ov = null;
-    renderChannelSettings();
-  } });
-  el.append(srvCard("Channel",
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), name),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Topic" }), topic),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Slowmode" }), slow),
-    mkEl("p", { class: "muted small", text: "How long people wait between their messages. People with Manage messages or Manage channels are exempt. Slowmode in threads and exempt roles: Type & options." }),
-    chOverviewType(s, c, ann),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { itext: "⏱ Disappearing messages" }), ttl),
-    mkEl("p", { class: "muted small", text: "New messages in this channel disappear for everyone after this time, and are deleted from the database. Messages sent before you turn it on stay." }),
-    chOverviewIssues(s, c, iss, tri), // (issue mode)
-    manage && DIS.sql === false ? mkEl("p", { class: "muted small warn-text", text: "Run setup-disappearing.sql so expired messages are also deleted from the database. Until then they are only hidden." }) : null,
-    !g.secured ? mkEl("p", { class: "muted", text: "Slowmode, announcement channels, issue mode and permissions need a server owner: claim the server first." }) : null,
-    manage ? saveBar(save, { discard: () => { CS.ov = null; fbReset(save.dataset.fb); renderChannelSettings(); },
-      dirty: () => channelSlug(name.value) !== c.name || clean(topic.value, 200) !== (c.topic || "") || Number(slow.value) !== (cs.slow || 0) || ann.checked !== !!cs.ann
-        || Number(ttl.value) !== (cs.ttl || 0) || iss.checked !== !!cs.issues || (tri.value || null) !== (cs.issueTriage || null) })
-      : mkEl("p", { class: "muted", text: "You need Manage channels to change these." })));
-  if (mayClear(s, c.id)) el.append(srvCard("Clear channel", // (clearing a channel)
-    mkEl("p", { class: "muted small", text: `Removes every message in #${c.name} for everyone, with its threads, pins, reactions and files. New messages show as usual. It can't be undone.` }),
-    mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "danger-fill", text: "Clear channel…", onclick: () => clearChannelFlow(s, c.id) }))));
-}
-function chOverviewType(s, c, ann) {
-  if (c.plain) return null;
-  return mkEl("label", { class: "check" }, ann, mkEl("span", {}, mkEl("b", { itext: "📢 Announcement channel" }), mkEl("br"),
-    mkEl("small", { class: "muted", text: "Only people with Manage server or Manage channels (or a channel override that allows Send messages) can post. Everyone can still read and react." })));
-}
-function chPermsTab(s, el, c) {
-  const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() };
-  const manage = iCan(s, P.MANAGE_CHANNELS), owner = isOwner(s), mine = permsIn(g, s.me), top = topPos(g, s.me);
-  const canTarget = (t, tid) => manage && (owner || (t === "r" ? tid === "everyone" || rolePos(g, tid) < top : tid === s.me || (tid !== g.owner && topPos(g, tid) < top)));
-  if (!CS.target) CS.target = { t: "r", tid: "everyone" };
-  const T = CS.target;
-  const label = (t, tid) => (t === "r" ? (tid === "everyone" ? "@everyone" : (g.roles.get(tid) || {}).name || "role") : dispName(s, tid, nameOf(s, tid)));
-  // left: @everyone, then roles and members that have an override
-  const list = mkEl("ul", { class: "role-list" });
-  const item = (t, tid) => {
-    const on = T.t === t && T.tid === tid, r = t === "r" ? g.roles.get(tid) : null;
-    list.append(mkEl("li", { class: on ? "on" : "", tabindex: 0, onclick: () => { CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); }, onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); } },
-      t === "r" ? mkEl("i", { class: "dot", style: `background:${(r && r.color) || "var(--muted)"}` }) : memberAvatar(label(t, tid), tid, "avatar xs", s), mkEl("span", { class: "nm", text: label(t, tid) })));
-  };
-  item("r", "everyone");
-  for (const rid of g.roleOrder) if (ow.r.has(rid) || (T.t === "r" && T.tid === rid)) item("r", rid);
-  for (const uid of new Set([...ow.m.keys(), ...(T.t === "m" ? [T.tid] : [])])) item("m", uid);
-  const add = mkEl("select", { "aria-label": "Add a role or member", disabled: !manage },
-    mkEl("option", { value: "", text: "+ Add a role or member…" }),
-    mkEl("optgroup", { label: "Roles" }, g.roleOrder.filter((rid) => !ow.r.has(rid) && canTarget("r", rid)).map((rid) => mkEl("option", { value: "r:" + rid, text: g.roles.get(rid).name }))),
-    mkEl("optgroup", { label: "Members" }, rosterAll(s).filter((m) => !ow.m.has(m.uid) && canTarget("m", m.uid)).map((m) => mkEl("option", { value: "m:" + m.uid, text: `${dispName(s, m.uid, m.name)} ${uidTag(m.uid)}` }))));
-  add.onchange = () => { if (!add.value) return; const [t, tid] = [add.value.slice(0, 1), add.value.slice(2)]; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); };
-  const left = mkEl("div", { class: "role-col" }, list, add,
-    mkEl("button", { type: "button", itext: "🔒 Make read-only", disabled: !manage, title: "@everyone: deny Send messages", "data-fb": "ch-readonly:" + c.id,
-      onclick: (e) => setOverride(s, c, "r", "everyone", ((ow.r.get("everyone") || [0, 0])[0]) & ~P.SEND, ((ow.r.get("everyone") || [0, 0])[1]) | P.SEND, e.currentTarget, "Read-only now") }));
-  // right: the target's override, three states per permission
-  const cur0 = (T.t === "r" ? ow.r : ow.m).get(T.tid) || [0, 0];
-  if (!CS.draft || CS.draft.key !== T.t + T.tid) CS.draft = { key: T.t + T.tid, a: cur0[0], d: cur0[1] };
-  const d = CS.draft, editable = canTarget(T.t, T.tid);
-  const rows = mkEl("div", { class: "perm-list" });
-  for (const [bit, name, hint] of OW_INFO) {
-    const state = d.a & bit ? "allow" : d.d & bit ? "deny" : "inherit";
-    const settable = editable && (owner || (mine & bit));
-    const btn = (st, txt, title) => mkEl("button", { type: "button", class: "tri " + st + (state === st ? " on" : ""), text: txt, title, "aria-label": title + ": " + name, "aria-pressed": String(state === st), disabled: !settable,
-      onclick: () => { d.a &= ~bit; d.d &= ~bit; if (st === "allow") d.a |= bit; if (st === "deny") d.d |= bit; renderChannelSettings(); } });
-    rows.append(mkEl("div", { class: "perm" }, mkEl("span", {}, mkEl("b", { text: name }), hint ? mkEl("small", { class: "muted", text: hint }) : null),
-      mkEl("span", { class: "tri-group", role: "group" }, btn("deny", "✕", "Deny"), btn("inherit", "/", "Default"), btn("allow", "✓", "Allow"))));
-  }
-  const box = mkEl("div", { class: "role-edit" },
-    mkEl("h3", { text: label(T.t, T.tid) + " in #" + c.name }),
-    mkEl("p", { class: "muted", text: T.t === "r" && T.tid === "everyone" ? "Changes everybody's permissions in this channel. Role and member overrides below win over this." : "Wins over @everyone here. A member's own override wins over their roles'." }),
-    !editable ? mkEl("p", { class: "muted", text: manage ? "That role or member isn't below your top role." : "You need Manage channels to change permissions." }) : null,
-    rows,
-    editable && saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "ch-perm-save:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, d.a, d.d, e.currentTarget) }), {
-      before: !(T.t === "r" && T.tid === "everyone") && !!(cur0[0] || cur0[1]) && mkEl("button", { type: "button", class: "ghost danger-text", text: "Remove override", "data-fb": "ch-perm-rm:" + c.id + T.t + T.tid, onclick: (e) => setOverride(s, c, T.t, T.tid, 0, 0, e.currentTarget, "Removed") }),
-      dirty: () => d.a !== cur0[0] || d.d !== cur0[1],
-      discard: () => { CS.draft = null; fbReset("ch-perm-save:" + c.id + T.t + T.tid); renderChannelSettings(); } }));
-  el.append(mkEl("p", { class: "muted", text: "Per-channel exceptions to the server's roles. Owners and Administrators aren't affected." }), mkEl("div", { class: "roles-grid" }, left, box));
-}
+// (moved to parts/server-settings.js: chOverview, chOverviewType, chPermsTab)
 // a refused change keeps the draft (CS.draft) and says why next to the button
 async function setOverride(s, c, t, tid, a, d, btn = null, done = "Saved") {
   if (await withFeedback(btn, () => sendGov(s, { k: "channel-perms", id: c.id, t, tid, a, d }), { done, fail: "Not saved" })) CS.draft = null;
@@ -6031,56 +5791,7 @@ function chanSeeChanged(s) {
 
 // --- Channel settings → Access: who can see the channel (and, in a protected server, its key)
 CH_TABS.push({ id: "access", label: "Access", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" });
-function chAccessTab(s, el, c) {
-  const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() }, V = P.VIEW_CHANNEL;
-  const manage = iCan(s, P.MANAGE_CHANNELS, c.id), owner = isOwner(s), top = topPos(g, s.me);
-  const below = (rid) => owner || rolePos(g, rid) < top;
-  const priv = chanPrivate(g, c.id), ev = ow.r.get("everyone") || [0, 0];
-  const privBox = mkEl("input", { type: "checkbox", checked: !!(ev[1] & V) || !(g.roles.get("everyone").perms & V), disabled: !manage });
-  const roleBoxes = new Map();
-  const roles = mkEl("div", { class: "perm-list" });
-  for (const rid of g.roleOrder) {
-    const r = g.roles.get(rid), o = ow.r.get(rid) || [0, 0];
-    const cb = mkEl("input", { type: "checkbox", checked: !!(o[0] & V), disabled: !manage || !below(rid), "aria-label": r.name });
-    roleBoxes.set(rid, cb);
-    roles.append(mkEl("label", { class: "perm" }, mkEl("span", { class: "role-line" }, mkEl("i", { class: "dot", style: `background:${r.color || "var(--muted)"}` }), " ", mkEl("b", { text: r.name })), cb));
-  }
-  if (!g.roleOrder.length) roles.append(mkEl("p", { class: "muted", text: "No roles yet: make some in Server settings → Roles, or add members in the Permissions tab." }));
-  const min = mkEl("select", { disabled: !manage, "aria-label": "Minimum role" }, mkEl("option", { value: "", text: "No minimum" }),
-    g.roleOrder.map((rid) => mkEl("option", { value: rid, text: g.roles.get(rid).name + " and above", disabled: !(owner || rolePos(g, rid) <= top) })));
-  min.value = cs && cs.minRole && g.roles.has(cs.minRole) ? cs.minRole : "";
-  const accNow = () => [privBox.checked, ...[...roleBoxes.values()].map((cb) => cb.checked), min.value].join(); // (save bar)
-  const accBase = accNow();
-  // a refused Save keeps what was ticked (the redraws after it would reset it)
-  const acc = CS.acc && CS.acc.id === c.id ? CS.acc : null;
-  if (acc) {
-    privBox.checked = acc.priv;
-    for (const [rid, cb] of roleBoxes) if (!cb.disabled) cb.checked = acc.roles.includes(rid);
-    if ([...min.options].some((o) => o.value === acc.min && !o.disabled)) min.value = acc.min;
-  }
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-access-save:" + c.id, onclick: () => {
-    const roleSet = new Set([...roleBoxes].filter(([, cb]) => cb.checked).map(([rid]) => rid));
-    CS.acc = { id: c.id, priv: privBox.checked, roles: [...roleSet], min: min.value };
-    return saveAccess(s, c, privBox.checked, roleSet, min.value || null, save);
-  } });
-  const seeing = rosterAll(s).filter((m) => canSee(s, c.id, m.uid));
-  const note = !g.prot
-    ? mkEl("p", { class: "warn-note", itext: "⚠ Hidden, not secret: anyone with the server link could still read it. Protect the server to make private channels truly private." })
-    : c.plain ? mkEl("p", { class: "warn-note", itext: "⚠ This channel isn't encrypted, so hiding it only works in honest apps." })
-      : ckNote(s, c);
-  el.append(srvCard("Who can see #" + c.name,
-    mkEl("p", { itext: priv ? "🔒 Private: only the roles and members allowed below (and the owner and Administrators) see it." : "🌐 Everyone in the server can see it." }),
-    note,
-    mkEl("label", { class: "check" }, privBox, mkEl("span", {}, mkEl("b", { text: "Private channel" }), mkEl("br"), mkEl("small", { class: "muted", text: "@everyone can't see it; the roles you tick can. Single members: Permissions tab → View channel." }))),
-    mkEl("h4", { text: "Roles that can see it" }), roles,
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Minimum role" }), min),
-    mkEl("p", { class: "muted small", text: "Only members whose highest role is this one or above can see the channel, whatever else they're allowed." }),
-    manage ? saveBar(save, { dirty: () => accNow() !== accBase, discard: () => { CS.acc = null; fbReset(save.dataset.fb); renderChannelSettings(); } })
-      : mkEl("p", { class: "muted", text: "You need Manage channels to change this." }),
-    mkEl("details", {}, mkEl("summary", { text: `Can see it now: ${seeing.length} member${seeing.length === 1 ? "" : "s"}` }),
-      mkEl("p", { class: "muted", text: seeing.map((m) => dispName(s, m.uid, m.name)).join(", ") || "nobody" }))),
-    postRoleCard(s, c));
-}
+// (moved to parts/server-settings.js: chAccessTab)
 // what the Access tab says about a protected server's channel key
 function ckNote(s, c) {
   const g = s.g, cur = ckCur(g, c.id), box = mkEl("div", { class: "ck-note" });
@@ -6134,94 +5845,7 @@ async function saveAccess(s, c, priv, roleSet, minRole, btn = null) {
 
 // --- Channel settings → Options: the channel features' channel-settings fields, one Save for all
 CH_TABS.push({ id: "options", label: "Type & options", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured, grp: "Channel" });
-// what an Options field is when the channel doesn't set it (to compare a kept draft with)
-const OPT_DEF = { tslow: 0, sx: [], type: "text", fsort: "latest", tags: [], icon: null, nsfw: false, arch: 0, notif: null, desc: "", guide: "" };
-function chOptionsTab(s, el, c) {
-  const g = s.g, real = chanOf(g, c.id) || {}, manage = iCan(s, P.MANAGE_CHANNELS, c.id);
-  // a refused Save keeps the draft (CS.opt): the cards show it, Save still compares with the real settings
-  const draft = CS.opt && CS.opt.id === c.id ? CS.opt.patch : null;
-  const cs = draft ? { ...real, ...draft } : real;
-  const fields = []; // {key, cur, get}: what Save compares and sends
-  const field = (key, cur, get) => fields.push({ key, cur: draft && key in draft ? (key === "sx" ? (real.sx || []).filter((r) => g.roles.has(r)).sort() : real[key] ?? OPT_DEF[key] ?? null) : cur, get });
-  const sel = (label, opts, value) => { const x = mkEl("select", { disabled: !manage, "aria-label": label }, opts.map(([v, t]) => mkEl("option", { value: String(v), text: t }))); x.value = String(value); return x; };
-  const cards = [];
-  // slowmode extras
-  const slowOpts = SLOW_STEPS.map((v) => [v, v ? fmtSlow(v) : "Off"]);
-  const tslow = sel("Thread slowmode", slowOpts, cs.tslow || 0);
-  field("tslow", cs.tslow || 0, () => Number(tslow.value));
-  const sxBoxes = mkEl("div", { class: "perm-list" });
-  const sxNow = new Set(cs.sx || []);
-  for (const rid of g.roleOrder) {
-    const r = g.roles.get(rid), cb = mkEl("input", { type: "checkbox", checked: sxNow.has(rid), disabled: !manage, "data-rid": rid, "aria-label": r.name });
-    sxBoxes.append(mkEl("label", { class: "perm" }, mkEl("span", { class: "role-line" }, mkEl("i", { class: "dot", style: `background:${r.color || "var(--muted)"}` }), mkEl("b", { text: r.name })), cb));
-  }
-  field("sx", [...sxNow].filter((r) => g.roles.has(r)).sort(), () => [...sxBoxes.querySelectorAll("input:checked")].map((x) => x.dataset.rid).sort());
-  cards.push(srvCard("🐢 Slowmode",
-    mkEl("p", { class: "muted small", text: `This channel: ${cs.slow ? fmtSlow(cs.slow) : "off"} (Overview). Every Hive drops messages sent faster than the slowmode from people who aren't exempt.` }),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Slowmode in its threads" }), tslow),
-    mkEl("h4", { text: "Roles that are exempt" }), g.roleOrder.length ? sxBoxes : mkEl("p", { class: "muted small", text: "No roles yet." }),
-    mkEl("p", { class: "muted small", text: "People with Manage messages or Manage channels are always exempt." })));
-  chOptionCards(s, c, cs, manage, field, sel, cards); // the other options (types, NSFW, archive, …)
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-options-save:" + c.id, onclick: async () => {
-    const patch = {};
-    for (const f of fields) { const v = f.get(); if (canon(v) !== canon(f.cur)) patch[f.key] = v; }
-    if (!Object.keys(patch).length) { CS.opt = null; return toast("Nothing changed"); }
-    CS.opt = { id: c.id, patch };
-    if (await withFeedback(save, () => sendGov(s, { k: "channel-settings", id: c.id, ...patch }), { done: "Saved", fail: "Not saved" })) CS.opt = null;
-    renderChannelSettings();
-  } });
-  el.append(...cards, manage ? saveBar(save, { dirty: () => fields.some((f) => canon(f.get()) !== canon(f.cur)), discard: () => { CS.opt = null; fbReset(save.dataset.fb); renderChannelSettings(); } })
-    : mkEl("p", { class: "muted", text: "You need Manage channels to change these." }));
-}
-// more Options cards: the channel's type and tags
-function chOptionCards(s, c, cs, manage, field, sel, cards) {
-  const type = sel("Channel type", Object.entries(CH_TYPES).map(([k, x]) => [k, iconGlyph(iconName(x.icon)) + x.label]), CH_TYPES[cs.type] ? cs.type : "text");
-  field("type", CH_TYPES[cs.type] ? cs.type : "text", () => type.value);
-  const fsort = sel("Default sort", [["latest", "Latest activity"], ["created", "Newest posts"]], cs.fsort || "latest");
-  field("fsort", cs.fsort || "latest", () => fsort.value);
-  const rows = mkEl("div", { class: "tag-rows" });
-  const tagRow = (x = { id: "", n: "", e: null }) => {
-    const e = mkEl("input", { value: x.e || "", maxLength: 16, placeholder: "🏷", disabled: !manage, class: "tag-emoji", "aria-label": "Tag emoji" });
-    const n = mkEl("input", { value: x.n, maxLength: 24, placeholder: "Tag name", disabled: !manage, class: "tag-name", "aria-label": "Tag name" });
-    const row = mkEl("div", { class: "tag-row", "data-id": x.id || rand(6) }, e, n, manage && mkEl("button", { type: "button", class: "icon-btn", ico: "x", title: "Remove tag", onclick: () => row.remove() }));
-    rows.append(row);
-  };
-  for (const x of cs.tags || []) tagRow(x);
-  field("tags", cs.tags || [], () => [...rows.querySelectorAll(".tag-row")].map((r) => ({ id: r.dataset.id, n: clean(r.querySelector(".tag-name").value, 24), e: oneEmoji(r.querySelector(".tag-emoji").value.trim()) || null })).filter((x) => x.n).slice(0, 20));
-  cards.push(srvCard("💬 Type: text, forum or media",
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Channel type" }), type),
-    mkEl("p", { class: "muted small", text: "Forum: every post is a thread with a title and tags, shown as a list. Media: every post needs a picture or video, shown as a gallery. Messages already here stay; older Hives show a normal channel." }),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Posts sorted by (default)" }), fsort),
-    mkEl("h4", { text: "Tags for posts" }), rows,
-    manage && mkEl("button", { type: "button", text: "+ Add tag", onclick: () => { if (rows.children.length < 20) tagRow(); } })));
-  chOptionCards2(s, c, cs, manage, field, sel, cards);
-}
-// (and the channel options)
-function chOptionCards2(s, c, cs, manage, field, sel, cards) {
-  const icon = mkEl("input", { value: cs.icon || "", maxLength: 16, placeholder: "#", disabled: !manage, class: "tag-emoji", "aria-label": "Channel icon" });
-  field("icon", cs.icon || null, () => oneEmoji(icon.value.trim()) || null);
-  const nsfw = mkEl("input", { type: "checkbox", checked: !!cs.nsfw, disabled: !manage });
-  field("nsfw", !!cs.nsfw, () => nsfw.checked);
-  const arch = sel("Auto-archive", ARCH_STEPS.map((v) => [v, v ? archLabel(v) : "Never"]), cs.arch || 0);
-  field("arch", cs.arch || 0, () => Number(arch.value));
-  const notif = sel("Default notifications", [["", "The server's default"], ["all", "All messages"], ["mentions", "Only @mentions"], ["none", "Nothing"]], cs.notif || "");
-  field("notif", cs.notif || null, () => notif.value || null);
-  const desc = mkEl("textarea", { value: cs.desc || "", maxLength: 1000, rows: 3, disabled: !manage, placeholder: "Longer than the topic: what goes here, links, who to ask (Channel info: click the channel's name)", "aria-label": "Description" });
-  desc.value = cs.desc || "";
-  field("desc", cs.desc || "", () => desc.value.replace(/\r/g, "").trim());
-  const guide = mkEl("textarea", { value: cs.guide || "", maxLength: 2000, rows: 4, disabled: !manage, placeholder: "Pinned above the messages (and the new-post form). Formatting works.", "aria-label": "Guidelines" });
-  guide.value = cs.guide || "";
-  field("guide", cs.guide || "", () => guide.value.replace(/\r/g, "").trim());
-  cards.push(srvCard("⚙ Channel options",
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Icon (an emoji instead of #)" }), icon),
-    mkEl("label", { class: "check" }, nsfw, mkEl("span", {}, mkEl("b", { itext: "🔞 Age-restricted channel" }), mkEl("br"), mkEl("small", { class: "muted", text: "Everyone clicks through a warning the first time they open it." }))),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Archive threads after no messages for" }), arch),
-    mkEl("p", { class: "muted small", text: "Archived threads are closed (Manage threads or whoever started one can reopen it) and listed at the bottom." }),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Default notifications" }), notif),
-    mkEl("p", { class: "muted small", text: "For people who haven't picked a level for this channel themselves." }),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Guidelines" }), guide)));
-}
+// (moved to parts/server-settings.js: OPT_DEF, chOptionsTab, chOptionCards, chOptionCards2)
 
 // --- forum and media channels
 // channel-settings {type: "text"|"forum"|"media", tags: [{id, n, e}], fsort: "latest"|"created"} (and
@@ -6596,237 +6220,9 @@ function protCard(s) {
   return card;
 }
 
-function srvInvites(s, el) {
-  const g = s.g;
-  if (!g.prot) {
-    el.append(srvCard("Invite link",
-      mkEl("p", { text: "This server has one invite link. Anyone who has it can read everything and join, and that can't be taken back: there's no way to revoke it or to remove someone for real." }),
-      mkEl("p", { class: "muted", text: isOwner(s) ? "Protect the server (Overview) to get invites that expire or can be revoked, and kicks and bans that lock people out for real." : "Once the server is protected (by its owner, in Overview) there are invites that expire, and kicks and bans that lock people out for real. Until then, only share the link with people you trust." }),
-      iCan(s, P.CREATE_INVITE) ? mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Invite people…", onclick: () => openInviteDialog(s) }),
-        mkEl("button", { type: "button", text: "Copy invite link", onclick: () => copyInvite(s) }),
-        mkEl("button", { type: "button", text: "Show QR code", onclick: () => showInviteQr(s) }))
-        : mkEl("p", { class: "muted", text: "You don't have Create invite." })));
-    return;
-  }
-  if (locked(s)) { el.append(srvCard("Invites", mkEl("p", { class: "muted", itext: "🔒 This device doesn't have the server's current key." }))); return; }
-  const mod = isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER);
-  // a new invite
-  if (iCan(s, P.CREATE_INVITE)) {
-    // the invite dialog (how long, how many people, which channel; then the link, QR code, Share)
-    el.append(srvCard("Create an invite", mkEl("p", { class: "muted", text: "Whoever opens the link asks to join; a member's Hive lets them in (or a moderator, with manual approval). The link only works until it expires, is used up or revoked." }),
-      mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", ico: "link", text: "Create invite…", onclick: () => openInviteDialog(s) }))));
-  }
-  // join requests
-  const manual = g.approval === "manual", reqs = openJoins(s);
-  const appr = mkEl("div", { class: "inv-appr" });
-  for (const [v, l] of [["auto", "Let people in automatically: any member's Hive checks the invite"], ["manual", "A moderator approves every join request"]]) {
-    appr.append(mkEl("label", { class: "check" }, mkEl("input", { type: "radio", name: "invAppr", value: v, checked: g.approval === v, disabled: !iCan(s, P.MANAGE_SERVER),
-      onchange: async () => {
-        await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "approval", value: v }), { done: v === "manual" ? "Join requests now wait for a moderator" : "People with a valid invite get in automatically", fail: "Not changed" });
-        if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
-      } }), mkEl("span", { text: l })));
-  }
-  const list = mkEl("div", { class: "mem-table" });
-  for (const r of reqs) {
-    const why = joinWhy(s, r), inv = g.invites.get(r.inv);
-    list.append(mkEl("div", { class: "mem-row inv-req" }, memberAvatar(r.n, r.uid, "avatar sm", s),
-      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: r.n }), " ", mkEl("span", { class: "uid", text: uidTag(r.uid) })),
-        mkEl("div", { class: "muted small", text: `asked ${fmtDate(r.at)} ${new Date(r.at).toLocaleTimeString([], { timeStyle: "short" })}` + (inv ? ` · invite by ${nameOf(s, inv.by)}` : "") + (why ? ` · can't get in: ${why}` : manual ? " · waiting for a moderator" : " · being let in…") })),
-      mkEl("div", {}),
-      mod ? mkEl("div", { class: "row" },
-        !why && mkEl("button", { type: "button", class: "primary", text: "Let in", "data-fb": "join-in:" + r.req, onclick: async (e) => {
-          if (await withFeedback(e.currentTarget, () => grantJoin(s, r), { busy: "Letting in…", done: "Let in", fail: "Not let in" })) toast(`${r.n} is in`);
-          renderServerSettings();
-        } }),
-        mkEl("button", { type: "button", text: "Turn down", "data-fb": "join-deny:" + r.req, onclick: async (e) => {
-          await withFeedback(e.currentTarget, () => sendGov(s, { k: "join-deny", req: r.req, u: r.uid }), { busy: "Turning down…", done: "Turned down", fail: "Not turned down" });
-          renderServerSettings();
-        } })) : mkEl("div", {})));
-  }
-  if (!reqs.length) list.append(mkEl("p", { class: "muted", text: "No join requests waiting." }));
-  el.append(srvCard("Join requests", appr, list));
-  // the invites
-  const st = SD.invStats && SD.invStats.s === s ? SD.invStats : null;
-  if (!st || Date.now() - st.at > 15000) {
-    SD.invStats = { s, at: Date.now(), map: st ? st.map : new Map() };
-    withWrite(s, (wt) => serverRpc("hive_invite_list", { p_server: s.pid, p_token: wt }))
-      .then((rows) => { SD.invStats = { s, at: Date.now(), map: new Map(rows.map((x) => [x.id, x])) }; if (SD.s === s && SD.tab === "invites") refreshServerSettings(); })
-      .catch((e) => console.error(e));
-  }
-  const stats = (SD.invStats && SD.invStats.map) || new Map();
-  const tbl = mkEl("div", { class: "mem-table" });
-  for (const inv of [...g.invites.values()].reverse()) {
-    const db = stats.get(inv.id), joined = (g.admits.get(inv.id) || new Set()).size;
-    const expired = (inv.exp && inv.exp <= Date.now()) || (db && db.expires_at && Date.parse(db.expires_at) <= Date.now()), usedUp = inv.max && joined >= inv.max;
-    const state = inv.revoked || (db && db.revoked) ? "revoked" : expired ? "expired" : usedUp ? "used up" : "";
-    // the invite dialog's wording ("Expires 16 Nov, 14:30 · 3 of 10 joined · 7 left"), plus how often it was opened
-    const head = state && state !== "expired" ? state[0].toUpperCase() + state.slice(1) : ""; // "Revoked", "Used up" ("Expired …" is in the terms)
-    const dbExp = db && db.expires_at ? Date.parse(db.expires_at) : null, until = inv.exp && dbExp ? Math.min(inv.exp, dbExp) : inv.exp || dbExp;
-    const uses = invTerms({ exp: until, max: inv.max }, joined, !!state) + (db ? ` · opened ${db.uses}×` : "");
-    const mayRevoke = !state && (inv.by === s.me || iCan(s, P.MANAGE_SERVER));
-    tbl.append(mkEl("div", { class: "mem-row inv-row" + (state ? " dead" : "") }, memberAvatar(nameOf(s, inv.by), inv.by, "avatar sm", s),
-      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: nameOf(s, inv.by) }), " · ", mkEl("span", { class: "muted", text: fmtDate(inv.at) })),
-        mkEl("div", { class: "muted small", text: [head, uses].filter(Boolean).join(" · ") })),
-      mkEl("div", {}),
-      mkEl("div", { class: "row" },
-        !state && mkEl("button", { type: "button", text: "Copy", onclick: () => copy(inviteLink(inv.i), "Invite link copied") }),
-        !state && mkEl("button", { type: "button", text: "QR", title: "Show a QR code of this invite", "aria-label": "Show a QR code of this invite", onclick: () => qrDialog(s, inviteLink(inv.i), invQrNote(inv)) }),
-        mayRevoke && mkEl("button", { type: "button", class: "danger", text: "Revoke", onclick: async () => {
-          if (!(await confirmBox({ title: "Revoke this invite?", text: "The link stops working right away. People it already let in stay.", ok: "Revoke",
-            run: () => revokeInvite(s, inv), fb: { busy: "Revoking…", done: "Revoked", fail: "Not revoked" } }))) return;
-          SD.invStats = null; toast("Invite revoked");
-          renderServerSettings();
-        } }))));
-  }
-  if (!g.invites.size) tbl.append(mkEl("p", { class: "muted", text: "No invites yet." }));
-  el.append(srvCard("Invites", tbl));
-}
+// (moved to parts/server-settings.js: srvInvites)
 
-// --- roles
-function canEditRole(s, rid) {
-  const g = s.g;
-  if (!g.secured || !iCan(s, P.MANAGE_ROLES)) return false;
-  return isOwner(s) || rolePos(g, rid) < topPos(g, s.me);
-}
-function srvRoles(s, el) {
-  const g = s.g;
-  if (!g.secured) {
-    el.append(srvCard("Roles", mkEl("p", { text: "Roles need an owner. Claim the server first (in Overview); until then anyone can change anything anyway." })));
-    return;
-  }
-  const manage = iCan(s, P.MANAGE_ROLES);
-  if (!SD.role || !g.roles.has(SD.role)) { SD.role = g.roleOrder[0] || "everyone"; SD.draft = null; }
-  const list = mkEl("ul", { class: "role-list" });
-  const count = (rid) => rid === "everyone" ? rosterAll(s).length : rosterAll(s).filter((m) => (g.memberRoles.get(m.uid) || []).includes(rid)).length;
-  for (const rid of [...g.roleOrder, "everyone"]) {
-    const r = g.roles.get(rid);
-    const movable = rid !== "everyone" && canEditRole(s, rid);
-    const li = mkEl("li", { class: (rid === SD.role ? "on" : "") + (movable ? " movable" : ""), "data-rid": rid, draggable: movable ? "true" : null, tabindex: 0,
-      onclick: () => { if (SD.role !== rid) { SD.role = rid; SD.draft = null; renderServerSettings(); } },
-      onkeydown: (e) => { if (e.key === "Enter") li.click(); } },
-    movable && mkEl("span", { class: "grip-dots", text: "⋮⋮", title: "Drag to reorder" }),
-    mkEl("i", { class: "dot", style: `background:${r.color || "var(--muted)"}` }), mkEl("span", { class: "nm", text: r.name }), mkEl("span", { class: "n", text: String(count(rid)) }));
-    list.append(li);
-  }
-  wireRoleDrag(s, list);
-  const left = mkEl("div", { class: "role-col" },
-    manage && mkEl("button", { type: "button", class: "primary", text: "+ Create role", onclick: () => createRoleFlow(s) }),
-    list,
-    mkEl("p", { class: "muted small", text: "Higher roles outrank lower ones. You can only edit, hand out and move roles below your own top role." }),
-    rpSummary(s)); // (role picker)
-  el.append(mkEl("div", { class: "roles-grid" }, left, roleEditor(s)));
-}
-function roleEditor(s) {
-  const g = s.g, rid = SD.role, r = g.roles.get(rid);
-  const editable = canEditRole(s, rid), mine = permsIn(g, s.me), owner = isOwner(s);
-  if (!SD.draft || SD.draft.id !== rid) SD.draft = { ...r };
-  const d = SD.draft, every = rid === "everyone";
-  const box = mkEl("div", { class: "role-edit" });
-  box.append(mkEl("h3", { text: every ? "@everyone" : "Edit role" }));
-  if (every) box.append(mkEl("p", { class: "muted", text: "What everybody in the server may do, whatever their roles." }));
-  if (!editable) box.append(mkEl("p", { class: "muted", text: every || iCan(s, P.MANAGE_ROLES) ? "You can't change this role: it isn't below your top role, or you lack Manage roles." : "You need Manage roles to change roles." }));
-  if (!every) {
-    const nm = mkEl("input", { value: d.name, maxLength: 40, disabled: !editable, "aria-label": "Role name", oninput: () => { d.name = nm.value; } });
-    const col = mkEl("input", { type: "color", value: d.color || "#99aab5", disabled: !editable || !d.color, "aria-label": "Role color", oninput: () => { d.color = col.value; } });
-    const noCol = mkEl("input", { type: "checkbox", checked: !d.color, disabled: !editable, onchange: () => { d.color = noCol.checked ? null : col.value; col.disabled = noCol.checked; } });
-    const hoist = mkEl("input", { type: "checkbox", checked: d.hoist, disabled: !editable, onchange: () => { d.hoist = hoist.checked; } });
-    const ment = mkEl("input", { type: "checkbox", checked: d.mentionable, disabled: !editable, onchange: () => { d.mentionable = ment.checked; } });
-    box.append(
-      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), nm),
-      mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Color" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " No color"))),
-      mkEl("label", { class: "check" }, hoist, mkEl("span", { text: "Show members with this role separately in the member list" })),
-      mkEl("label", { class: "check" }, ment, mkEl("span", { text: "Let anyone @mention this role" })));
-  }
-  const perms = mkEl("div", { class: "perm-list" });
-  const nickBox = nickScopeEditor(s, d, editable); // the two "Manage nicknames" drop-downs, under that permission
-  for (const [key, label, hint] of PERM_INFO) {
-    const bit = P[key];
-    const grantable = editable && (owner || (mine & bit) || (d.perms & bit));
-    const cb = mkEl("input", { type: "checkbox", "aria-label": label, checked: !!(d.perms & bit), disabled: !grantable, onchange: () => { d.perms = cb.checked ? d.perms | bit : d.perms & ~bit; nickBox.sync(); } });
-    perms.append(mkEl("label", { class: "perm" + (key === "ADMIN" ? " admin" : "") }, mkEl("span", {}, mkEl("b", { text: label }), mkEl("small", { class: "muted", text: hint })), cb));
-    if (key === "MANAGE_NICKNAMES") perms.append(nickBox.el);
-  }
-  box.append(mkEl("h4", { text: "Permissions" }), perms);
-  if (!every && !s.dm) box.append(rpEditorSection(s, d, editable)); // (role picker)
-  if (!every) {
-    const holders = rosterAll(s).filter((m) => (g.memberRoles.get(m.uid) || []).includes(rid));
-    const canGive = editable && (owner || !(r.perms & ~mine));
-    const ml = mkEl("div", { class: "role-members" });
-    for (const m of holders) {
-      const can = canGive && (owner || m.uid === s.me || topPos(g, m.uid) < topPos(g, s.me)) && m.uid !== g.owner;
-      ml.append(mkEl("span", { class: "role-chip" }, mkEl("i", { style: `background:${colorFor(m.uid)}` }), m.name, mkEl("small", { class: "uid", text: uidTag(m.uid) }),
-        can && mkEl("button", { type: "button", class: "x", ico: "x", title: "Take the role away", onclick: () => setMemberRole(s, m.uid, rid, false) })));
-    }
-    if (!holders.length) ml.append(mkEl("span", { class: "muted", text: "Nobody has this role yet." }));
-    box.append(mkEl("h4", { text: `Members (${holders.length})` }), ml);
-    if (canGive) {
-      const others = rosterAll(s).filter((m) => !(g.memberRoles.get(m.uid) || []).includes(rid) && (owner || m.uid === s.me || topPos(g, m.uid) < topPos(g, s.me)) && (owner || m.uid !== g.owner));
-      if (others.length) {
-        const sel = mkEl("select", { "aria-label": "Add a member" }, mkEl("option", { value: "", text: "Add a member…" }), others.map((m) => mkEl("option", { value: m.uid, text: `${m.name} ${uidTag(m.uid)}` })));
-        sel.onchange = () => { if (sel.value) setMemberRole(s, sel.value, rid, true); };
-        box.append(sel);
-      }
-    }
-  }
-  // the action bar goes last: sticky at the bottom of the page while scrolling (style.css .srv-content .sticky),
-  // below everything once scrolled to the end
-  if (editable) {
-    // (save bar) unsaved: the draft differs from the role (or its role picker settings from the server's)
-    const same = (a, b) => canon(a == null ? null : a) === canon(b == null ? null : b);
-    const changed = () => !(same(d.name, r.name) && same(d.color, r.color) && d.perms === r.perms && !!d.hoist === !!r.hoist && !!d.mentionable === !!r.mentionable
-      && !!d.nickSame === !!r.nickSame && !!d.nickHigher === !!r.nickHigher && (!d.pk || same(d.pk, rpDraft(g, rid))));
-    box.append(saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) }), {
-      before: !every && mkEl("button", { type: "button", class: "ghost danger-text", text: "Delete role", onclick: () => deleteRoleFlow(s, rid) }),
-      dirty: changed, discard: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } }));
-  }
-  return box;
-}
-// Manage nicknames' reach (d.nickSame / d.nickHigher on the role draft): only shown while the draft has Manage
-// nicknames or Administrator. A scope I don't have myself (nickScope) can't be turned on, only off.
-function nickScopeEditor(s, d, editable) {
-  const g = s.g, sc = nickScope(g, s.me), el = mkEl("div", { class: "perm-sub", "data-nick-scope": "" });
-  const row = (key, label, mineOk) => {
-    const sel = mkEl("select", { "aria-label": label, "data-nick-scope": key, disabled: !editable || (!mineOk && !d[key]),
-      title: !mineOk && editable ? "You can only give this if one of your own roles can do it" : "",
-      onchange: () => { d[key] = sel.value === "1"; } },
-      mkEl("option", { value: "0", text: "Can't change" }), mkEl("option", { value: "1", text: "Can change", disabled: !mineOk && !d[key] }));
-    sel.value = d[key] ? "1" : "0";
-    return mkEl("label", { class: "srv-field perm-scope" }, mkEl("span", { text: label }), sel);
-  };
-  el.append(mkEl("small", { class: "muted", text: "Members below this role: Can change. Never the owner's nickname." }),
-    row("nickSame", "Members with the same top role", sc.same), row("nickHigher", "Members with a higher role", sc.higher));
-  const sync = () => { el.hidden = !(d.perms & (P.MANAGE_NICKNAMES | P.ADMIN)); };
-  sync();
-  return { el, sync };
-}
-async function createRoleFlow(s) {
-  const rid = rand(9);
-  const n = await ask({ title: "Create role", placeholder: "Role name", value: "new role", ok: "Create", max: 40,
-    run: async (v) => {
-      if (!clean(v, 40)) throw quietError("give it a name");
-      await sendGov(s, { k: "role", rid, name: clean(v, 40), color: null, perms: 0, pv: 1, pn: 1, hoist: false, mentionable: false });
-    }, fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
-  if (n === null) return;
-  if (s.g.roles.has(rid)) { SD.role = rid; SD.draft = null; }
-  renderServerSettings();
-}
-// Save changes: "✓ Saved" only once the replay accepted it; refused (hierarchy, a permission I don't
-// have): the reason next to the button, and the draft stays
-async function saveRole(s, btn) {
-  const d = SD.draft;
-  if (!d) return;
-  const nk = { pn: 1, nickSame: !!d.nickSame, nickHigher: !!d.nickHigher }; // pn: 1 = this app knows Change nickname and the nickname scopes (normRole)
-  const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1, ...nk }
-    : { k: "role", rid: d.id, name: clean(d.name, 40) || "new role", color: d.color, perms: d.perms, pv: 1, ...nk, hoist: !!d.hoist, mentionable: !!d.mentionable };
-  if (await withFeedback(btn, async () => { await sendGov(s, ev); await rpEditSave(s, d); }, { done: "Saved", fail: "Not saved" }) && SD.draft === d) { SD.draft = null; renderServerSettings(); } // (role picker: rpEditSave)
-}
-async function deleteRoleFlow(s, rid) {
-  const r = s.g.roles.get(rid);
-  if (!r || !(await confirmBox({ title: `Delete the role ${r.name}?`, text: "Everyone who has it loses it.", ok: "Delete",
-    run: () => sendGov(s, { k: "role-delete", rid }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return;
-  SD.role = null; SD.draft = null;
-  renderServerSettings();
-}
+// (moved to parts/server-settings.js: canEditRole, srvRoles, roleEditor, nickScopeEditor, createRoleFlow, saveRole, …)
 // from a menu or the role editor's member list: the outcome as a toast
 async function setMemberRole(s, uid, rid, on) {
   const now = s.g.memberRoles.get(uid) || [];
@@ -6836,62 +6232,9 @@ async function setMemberRole(s, uid, rid, on) {
     { done: on ? `${who} has ${rn} now` : `${rn} taken away from ${who}`, fail: on ? `${rn} not given` : `${rn} not taken away` });
   if (SD.s === s) renderServerSettings();
 }
-function wireRoleDrag(s, list) {
-  let dragRid = null;
-  list.addEventListener("dragstart", (e) => { const li = e.target.closest("li[data-rid]"); if (!li) return; dragRid = li.dataset.rid; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragRid); } catch {} li.classList.add("dragging"); });
-  list.addEventListener("dragend", () => { dragRid = null; list.querySelectorAll(".drop-above, .drop-below, .dragging").forEach((x) => x.classList.remove("drop-above", "drop-below", "dragging")); });
-  const target = (e) => {
-    const li = e.target.closest("li[data-rid]");
-    if (!li || !dragRid || li.dataset.rid === dragRid || li.dataset.rid === "everyone") return null;
-    const r = li.getBoundingClientRect();
-    return { li, after: e.clientY > r.top + r.height / 2 };
-  };
-  list.addEventListener("dragover", (e) => {
-    const t = target(e);
-    list.querySelectorAll(".drop-above, .drop-below").forEach((x) => x.classList.remove("drop-above", "drop-below"));
-    if (!t) return;
-    e.preventDefault();
-    t.li.classList.add(t.after ? "drop-below" : "drop-above");
-  });
-  list.addEventListener("drop", async (e) => {
-    const t = target(e);
-    if (!t) return;
-    e.preventDefault();
-    const ids = s.g.roleOrder.filter((x) => x !== dragRid);
-    const at = ids.indexOf(t.li.dataset.rid) + (t.after ? 1 : 0);
-    ids.splice(at, 0, dragRid);
-    await withFeedback(null, () => sendGov(s, { k: "role-order", ids }), { done: "Role order saved", fail: "Order not saved" });
-    renderServerSettings();
-  });
-}
+// (moved to parts/server-settings.js: wireRoleDrag)
 
-// --- members
-function srvMembers(s, el) {
-  const g = s.g, online = new Set(s.members.map((m) => m.s));
-  const q = mkEl("input", { type: "search", placeholder: "Search members", value: SD.memberQ, "aria-label": "Search members",
-    oninput: () => { SD.memberQ = q.value; draw(); } });
-  const table = mkEl("div", { class: "mem-table" });
-  const draw = () => {
-    table.textContent = "";
-    const needle = SD.memberQ.trim().toLowerCase();
-    const all = rosterAll(s).filter((m) => !needle || m.name.toLowerCase().includes(needle) || m.uid.toLowerCase().startsWith(needle.replace(/^#/, "")));
-    for (const m of all) {
-      const nm = mkEl("span", { class: "nm", text: m.name });
-      if (roleColor(g, m.uid)) nm.style.color = roleColor(g, m.uid);
-      const row = mkEl("div", { class: "mem-row" + (online.has(m.uid) ? " online" : "") },
-        memberAvatar(m.name, m.uid),
-        mkEl("div", { class: "who-col" }, mkEl("div", {}, nm, g.secured && m.uid === g.owner && mkEl("span", { class: "crown", title: "Owner", ico: "crown" }), m.uid === s.me && mkEl("span", { class: "muted", text: " (you)" })),
-          mkEl("div", { class: "muted small" }, mkEl("span", { class: "uid", text: uidTag(m.uid) }), m.joined ? " · joined " + fmtDate(m.joined) : "", online.has(m.uid) ? " · online" : "")),
-        mkEl("div", { class: "chips" }, rolesOf(g, m.uid).map((rid) => roleChip(g.roles.get(rid)))),
-        mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Member options", "aria-label": "Options for " + m.name,
-          onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); memberActions(s, m, r.left, r.bottom + 4); } }));
-      table.append(row);
-    }
-    if (!all.length) table.append(mkEl("p", { class: "muted", text: needle ? "Nobody matches." : "Nobody has joined with a new version of Hive yet." }));
-  };
-  draw();
-  el.append(mkEl("p", { class: "muted", text: "Everyone who joined with this version of Hive, online or not. People on older versions only show while they're online." }), q, table);
-}
+// (moved to parts/server-settings.js: srvMembers)
 // one list of what can be done to a member; kick, ban, timeout and nickname slot in here next
 function memberActions(s, m, x, y) {
   const owner = isOwner(s);
@@ -7008,55 +6351,7 @@ async function deleteServerFlow(s) {
     }, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } });
 }
 
-// --- bans
-function srvBans(s, el) {
-  const g = s.g, list = mkEl("div", { class: "mem-table" });
-  for (const [uid, b] of [...g.bans].reverse()) {
-    list.append(mkEl("div", { class: "mem-row ban-row" }, memberAvatar(b.name || nameOf(s, uid), uid, "avatar sm", s),
-      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: b.name || nameOf(s, uid) }), " ", mkEl("span", { class: "uid", text: uidTag(uid) })),
-        mkEl("div", { class: "muted small", text: `banned ${fmtDate(b.at)} by ${nameOf(s, b.by)}` + (b.reason ? ` · ${b.reason}` : "") })),
-      mkEl("button", { type: "button", text: "Unban", onclick: async () => {
-        if (!(await confirmBox({ title: `Unban ${b.name || nameOf(s, uid)}?`, text: "They can join again with the invite link, and what they send counts again.", ok: "Unban",
-          run: () => sendGov(s, { k: "unban", uid }), fb: { busy: "Unbanning…", done: "Unbanned", fail: "Not unbanned" } }))) return;
-        renderServerSettings();
-      } })));
-  }
-  if (!g.bans.size) list.append(mkEl("p", { class: "muted", text: "Nobody is banned." }));
-  el.append(mkEl("p", { class: "muted", text: "Banned people can't rejoin, and everything they send after the ban is hidden on up-to-date Hive apps. Someone who still has the invite link can technically read along: real, cryptographic bans come with protected servers." }), list);
-}
-
-// --- audit log
-function srvAudit(s, el) {
-  const g = s.g;
-  const actors = new Map();
-  for (const a of g.audit) if (a.actor) actors.set(a.actor, nameOf(s, a.actor));
-  const kinds = [...new Set(g.audit.map((a) => a.k))].sort();
-  const who = mkEl("select", { "aria-label": "Filter by user" }, mkEl("option", { value: "", text: "Everyone" }), mkEl("option", { value: "-", text: "Unsigned (old app)" }),
-    [...actors].map(([u, n]) => mkEl("option", { value: u, text: `${n} ${uidTag(u)}` })));
-  who.value = SD.auditUser;
-  const what = mkEl("select", { "aria-label": "Filter by action" }, mkEl("option", { value: "", text: "All actions" }), kinds.map((k) => mkEl("option", { value: k, text: k })));
-  what.value = SD.auditKind;
-  who.onchange = () => { SD.auditUser = who.value; renderServerSettings(); };
-  what.onchange = () => { SD.auditKind = what.value; renderServerSettings(); };
-  el.append(mkEl("div", { class: "row" }, who, what));
-  const list = mkEl("ol", { class: "audit" });
-  const rows = g.audit.filter((a) => (!SD.auditUser || (SD.auditUser === "-" ? !a.actor : a.actor === SD.auditUser)) && (!SD.auditKind || a.k === SD.auditKind)).slice(-500).reverse();
-  for (const a of rows) {
-    const n = a.actor ? nameOf(s, a.actor) : a.n;
-    list.append(mkEl("li", {}, memberAvatar(n, a.actor || a.n),
-      mkEl("div", {}, mkEl("div", {}, mkEl("b", { text: n }), " ", a.actor ? mkEl("span", { class: "uid", text: uidTag(a.actor) }) : mkEl("span", { class: "tag unverified", text: "unsigned" }), " " + a.desc),
-        mkEl("div", { class: "muted small", text: new Date(a.at).toLocaleString() }))));
-  }
-  if (!rows.length) list.append(mkEl("li", { class: "muted", text: "Nothing yet." }));
-  el.append(list);
-  if (isOwner(s) || !g.secured) {
-    const ign = mkEl("details", { class: "srv-card" }, mkEl("summary", { text: `${g.ignored} change${g.ignored === 1 ? " was" : "s were"} ignored (not allowed, unsigned or forged)` }));
-    const il = mkEl("ol", { class: "audit" });
-    for (const x of g.ignoredList.slice().reverse()) il.append(mkEl("li", {}, mkEl("div", {}, mkEl("div", {}, mkEl("b", { text: x.actor ? nameOf(s, x.actor) : x.n + " (unsigned)" }), ` tried ${x.k}: ${x.why}`), mkEl("div", { class: "muted small", text: new Date(x.at).toLocaleString() }))));
-    ign.append(il);
-    el.append(ign);
-  }
-}
+// (moved to parts/server-settings.js: srvBans, srvAudit)
 
 // --- member list (right side): hoisted roles, then Online, then Offline (the roster minus who's here)
 // keep(m): only these members (the member list tabs, renderMembers)
@@ -7434,47 +6729,7 @@ function aiPicker(s, { open = true } = {}) {
 }
 // Channel settings → AI
 CH_TABS.push({ id: "ai", label: "AI", render: (s, el, c) => chAiTab(s, el, c), show: (s) => !s.dm, grp: "AI" });
-function chAiTab(s, el, c) {
-  const g = s.g, mode = chanAi(s, c.id), x = chanOf(g, c.id) || {};
-  const manage = g.secured ? iCan(s, P.MANAGE_CHANNELS, c.id) : true;
-  const bots = aiBots(s), name = "chai" + c.id;
-  const radio = (v, l, d, off) => mkEl("label", { class: "check" + (off ? " off" : "") },
-    mkEl("input", { type: "radio", name, value: v, checked: mode === v, disabled: off || !manage }),
-    mkEl("span", {}, mkEl("b", { itext: l }), mkEl("br"), mkEl("small", { class: "muted", text: d })));
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "ch-ai-save:" + c.id, onclick: async () => {
-    const want = (el.querySelector(`input[name="${name}"]:checked`) || {}).value;
-    if (!want || want === mode) return;
-    const sure = await confirmBox(want === "members"
-      ? { title: `Let AI read #${c.name}?`, text: "From now on this server's AI members (like Claude) can read and post here, and messages are sent to their AI provider to be answered. Everyone sees a warning. Messages sent while it was user only stay out of their reach: the channel gets a new key and the old one isn't passed on (so people who join later read from now on too).", ok: "Let AI read it" }
-      : { title: `Make #${c.name} user only?`, text: "AI members lose access: the channel gets a new key they don't get. What they already read, they keep.", ok: "Make it user only" });
-    if (!sure) return;
-    await withFeedback(save, async () => { await sendGov(s, { k: "channel-settings", id: c.id, ai: want }); ckSoon(s, 300); }, { done: "Saved", fail: "Not saved" });
-    renderChannelSettings();
-  } });
-  const i = AI_INFO[mode];
-  el.append(srvCard("Who can read #" + c.name,
-    mkEl("p", { class: "ai-now ai-now-" + mode, itext: `${ICON_EMOJI[i.icon]} ${i.label}: ${i.line}` }),
-    c.plain ? encCard(s, c)
-      : mkEl("div", { class: "ai-pick" },
-        radio("none", "🛡 User only", g.prot ? "End-to-end encrypted. AI members never get this channel's key: they can't read it, post in it or see it, whatever their roles." : "Needs a protected server: in this one, anyone with the invite link can read every channel.", !g.prot),
-        radio(g.prot ? "members" : "legacy", g.prot ? "🤖 AI + users" : "🔐 Encrypted", g.prot ? "Encrypted against the database and outsiders, but AI members can read and post. Everyone sees a warning in the channel." : "Unprotected server: anyone with the invite link can read it, AI included.", !g.prot)),
-    !c.plain && manage && g.prot ? saveBar(save, { discard: () => renderChannelSettings() }) : null,
-    !c.plain && g.prot && !manage ? mkEl("p", { class: "muted", text: "You need Manage channels to change this." }) : null,
-    mkEl("details", {}, mkEl("summary", { text: `AI members in this server: ${bots.length}` }),
-      mkEl("p", { class: "muted small", text: bots.map((r) => dispName(s, r.uid, r.name)).join(", ") || "none" }),
-      mkEl("p", { class: "muted small", text: "Bots like Claude's MCP server say they're AI themselves. Someone who doesn't can be marked: right-click them → Mark as AI member." }))));
-  // the AI helper: separate from who reads the channel
-  const sw = mkEl("input", { type: "checkbox", checked: !!x.aiHelper, disabled: !manage });
-  sw.onchange = () => withFeedback(null, () => sendGov(s, { k: "channel-settings", id: c.id, aiHelper: sw.checked }), { done: sw.checked ? "AI helper allowed here" : "AI helper off here", fail: "Not changed" }).then(() => renderChannelSettings());
-  el.append(srvCard("✨ AI helper",
-    mkEl("label", { class: "check" }, sw, mkEl("span", {}, mkEl("b", { text: "Allow the AI helper" }), mkEl("br"),
-      mkEl("small", { class: "muted", text: "Lets people use their own AI key here through a plugin (the AI helper: drafts with /ai, Catch up), and in its threads. Off by default." }))),
-    mkEl("p", { class: "muted small", text: mode === "none"
-      ? "Never in a user-only channel: Hive refuses every AI request there, whatever this switch says."
-      : "With it on, such a plugin can also send messages from here to the person's AI provider, if they let it read the channel." }),
-    mkEl("p", { class: "muted small", text: "Kept by every Hive app of this version, not by encryption: older Hive apps don't know this setting and still offer the helper, and a modified app could copy messages anyway." }),
-    !manage ? mkEl("p", { class: "muted", text: "You need Manage channels to change this." }) : null));
-}
+// (moved to parts/server-settings.js: chAiTab)
 if (DEMO) window.hiveAiModes = { aiModeOf, isBotIn, aiShut, chanAi, aiBots, ckDue, ckCur, ckOf, ckAllowed, permsIn, canSee, P, sendGov: (...a) => sendGov(...a), ckRotate: (...a) => ckRotate(...a), ckTick: (...a) => ckTick(...a), aiHelperWhyAt: (...a) => aiHelperWhyAt(...a), AIN };
 
 // ---------- bot settings: what each bot may do, and which of its commands members can use ----------
@@ -7881,253 +7136,7 @@ function botCmdMissing(name, k) {
 
 // --- Server settings → Bots
 const BD = { drafts: new Map(), q: "" }; // drafts: "<server id>|<uid>" -> unsaved settings (kept over redraws until Save)
-function srvBots(s, el) {
-  const bots = aiBots(s), mayAny = iCan(s, P.MANAGE_SERVER) && !isBotIn(s.g, s.me);
-  const search = bots.length ? mkEl("input", { type: "search", class: "bot-search", placeholder: "Filter abilities and commands…", "aria-label": "Filter abilities and commands", value: BD.q }) : null;
-  if (search) search.oninput = () => { BD.q = search.value; botFilter(el); };
-  el.append(srvCard("Bots",
-    mkEl("p", { class: "muted", text: "Bots are members that are AI programs: they say so themselves (like Claude) or an admin marked them. Choose, per bot, what it may do in this server and which of its commands people can use. Until a bot's settings are saved, only its roles and the channels' AI modes limit it." }),
-    !mayAny && mkEl("p", { class: "muted", text: "You need Manage server to change these. You can still see what each bot may do." }),
-    search));
-  if (!bots.length) {
-    el.append(srvCard(null, mkEl("p", { class: "muted", text: "No bots here yet. A bot shows up here once it joins (Claude's MCP server says it's a bot) or someone marks a member as one (right-click them → Mark as bot)." })));
-    return;
-  }
-  for (const r of bots) el.append(botCard(s, r, bots));
-  el.append(srvCard("How this is enforced",
-    mkEl("p", { class: "muted small", text: "Every Hive app checks what a bot does against these settings as of the moment it did it: reactions, edits, issue changes and the like that aren't allowed are ignored, and messages that aren't allowed are folded away (anyone can click Show) and never notify anyone." }),
-    mkEl("p", { class: "muted small", text: "Reading, opening attachments and which commands it answers can't be seen by any app: Hive's MCP server and the Claude bot check those themselves and refuse with the reason. A modified bot program could ignore them, so this is a rule, not encryption. Who can read a channel at all is decided by its AI mode (Channel settings → AI): no bot gets the key of a user-only channel." })));
-  botFilter(el);
-}
-function botFilter(el) {
-  const q = BD.q.trim().toLowerCase();
-  for (const row of el.querySelectorAll(".bot-row")) row.hidden = !!q && !row.dataset.q.includes(q);
-  for (const sec of el.querySelectorAll(".bot-sec")) sec.hidden = !!q && ![...sec.querySelectorAll(".bot-row")].some((r) => !r.hidden);
-  for (const card of el.querySelectorAll(".bot-card")) {
-    const none = !!q && ![...card.querySelectorAll(".bot-row")].some((r) => !r.hidden);
-    card.classList.toggle("bot-nomatch", none);
-    if (card.botFold) card.botFold(!!q && !none); // a filter opens the cards that match, without remembering it
-  }
-}
-// folded bot cards: "server id|uid" of the ones opened by hand in this browser (hive-bot-open) and of the ones
-// folded by hand (hive-bot-shut); a card nobody touched is open when it's the only bot, else folded
-const BOT_OPEN = "hive-bot-open", BOT_SHUT = "hive-bot-shut";
-function botOpenOf(key, only) {
-  if (store.json(BOT_OPEN, []).includes(key)) return true;
-  if (store.json(BOT_SHUT, []).includes(key)) return false;
-  return only;
-}
-function botOpenSet(key, open) {
-  for (const [k, want] of [[BOT_OPEN, open], [BOT_SHUT, !open]]) {
-    const l = store.json(k, []).filter((x) => x !== key);
-    if (want) l.push(key);
-    store.set(k, JSON.stringify(l.slice(-200)));
-  }
-}
-function botCard(s, r, bots) {
-  const g = s.g, uid = r.uid, key = s.id + "|" + uid, saved = botCfgOf(s, uid);
-  const why = botCfgWhy(g, s.me, { uid, on: true, abilities: {}, commands: {}, rate: 1 }), may = !why;
-  const d = BD.drafts.get(key) || botClone(saved || botDefaults());
-  const name = dispName(s, uid, r.name), fid = "bot-" + uid.replace(/[^\w-]/g, "");
-  const twin = bots.some((b) => b.uid !== uid && dispName(s, b.uid, b.name).toLowerCase() === name.toLowerCase());
-  const touch = () => { BD.drafts.set(key, d); paint(); };
-  const word = () => d.word || botWordOf(r.name);
-  const sameWord = () => bots.some((b) => b.uid !== uid && botWordFor(s, b.uid) === word());
-  const chans = s.chOrder.filter((id) => s.channels.has(id));
-  const chName = (id) => "#" + s.channels.get(id).name;
-
-  // a row: icon, name, one line, a switch; "Details" opens the example / how it's enforced / the risk
-  const row = ({ id, ico, label, desc, on, set, risk, more = [], q = "", extra = null }) => {
-    const sw = mkEl("input", { type: "checkbox", id, class: "us-switch", role: "switch", disabled: !may, "aria-describedby": id + "-d" });
-    sw.checked = on;
-    sw.onchange = () => { set(sw.checked); touch(); };
-    const det = more.filter(Boolean);
-    return mkEl("div", { class: "bot-row", "data-q": (label + " " + desc + " " + q).toLowerCase() },
-      mkEl("span", { class: "bot-row-ico", ico }),
-      mkEl("div", { class: "bot-row-text" },
-        mkEl("label", { class: "bot-row-title", for: id }, mkEl("span", { text: label }), risk && mkEl("span", { class: "us-pill bad", text: "risky" })),
-        mkEl("p", { class: "us-desc", id: id + "-d", text: desc }), extra,
-        det.length > 0 && mkEl("details", { class: "bot-more" }, mkEl("summary", { text: "Details" }), ...det)),
-      sw);
-  };
-  // channels: "every channel AI may read" or a list
-  const chPick = (idp, cur, set, allText) => {
-    const box = mkEl("div", { class: "bot-ch" }), list = mkEl("div", { class: "bot-ch-list" });
-    const name = "bch" + idp;
-    const radio = (v, text) => { const i = mkEl("input", { type: "radio", name, value: v, disabled: !may }); i.checked = (v === "all") === !cur(); i.onchange = () => { set(v === "all" ? null : chans.filter((id) => chanAi(s, id) !== "none" && (!d.ch || d.ch.includes(id) || idp === "main")).slice(0, 200)); draw(); touch(); }; return mkEl("label", { class: "check" }, i, mkEl("span", { text })); };
-    const draw = () => {
-      list.textContent = "";
-      list.hidden = !cur();
-      if (!cur()) return;
-      for (const id of chans) {
-        const mode = chanAi(s, id), shut = mode === "none", outside = idp !== "main" && d.ch && !d.ch.includes(id);
-        const c = mkEl("input", { type: "checkbox", disabled: !may || shut || outside });
-        c.checked = !shut && cur().includes(id);
-        c.onchange = () => { const l = new Set(cur() || []); if (c.checked) l.add(id); else l.delete(id); set([...l].filter((x) => chans.includes(x))); touch(); };
-        list.append(mkEl("label", { class: "check bot-ch-item" + (shut || outside ? " off" : "") }, c, mkEl("span", { text: chName(id) }),
-          shut ? mkEl("small", { class: "muted", ico: "shield", text: "user only: no bot" }) : outside ? mkEl("small", { class: "muted", text: "bot not active here" }) : null));
-      }
-    };
-    box.append(mkEl("div", { class: "bot-ch-mode", role: "radiogroup", "aria-label": "Where" }, radio("all", allText), radio("some", "Only these channels:")), list);
-    draw();
-    return box;
-  };
-
-  // --- head: who, state, the master switch, the summary line
-  const pill = mkEl("span", { class: "us-pill" }), status = mkEl("p", { class: "muted small bot-status" }), preview = mkEl("p", { class: "bot-preview" });
-  const master = mkEl("input", { type: "checkbox", id: fid + "-on", class: "us-switch", role: "switch", disabled: !may, "aria-describedby": fid + "-pv" });
-  master.checked = d.on;
-  master.onchange = () => { d.on = master.checked; touch(); };
-  preview.id = fid + "-pv";
-  const head = mkEl("div", { class: "bot-head" },
-    memberAvatar(name, uid, "avatar sm", s),
-    mkEl("div", { class: "bot-who" },
-      mkEl("div", { class: "bot-name" }, mkEl("b", { text: name }), mkEl("span", { class: "tag bot-tag", text: "BOT" }), mkEl("span", { class: "muted small bot-uid", text: uidTag(uid), title: "Its id in this server: " + uid }), pill,
-        twin && mkEl("span", { class: "us-pill warn", text: "same name as another bot", title: "Two bots with this name: tell them apart by the #id" })),
-      status),
-    mkEl("label", { class: "spl-on bot-master", for: master.id }, master, mkEl("span", { text: "Active" })),
-    mkEl("button", { type: "button", class: "icon-btn bot-fold", id: fid + "-fold", "aria-controls": fid + "-body" }, mkEl("span", { class: "caret", "aria-hidden": "true", text: "▾" })));
-
-  // --- abilities, by group
-  const groups = [...new Set(BOT_ABL_INFO.map((x) => x.group))];
-  const abl = mkEl("div", { class: "bot-sec" }, mkEl("h4", { class: "spl-h4", text: "What it may do" }));
-  for (const gname of groups) {
-    const list = mkEl("div", { class: "bot-list", role: "group", "aria-label": gname });
-    for (const x of BOT_ABL_INFO.filter((y) => y.group === gname)) list.append(row({ id: `${fid}-a-${x.k}`, ico: x.ico, label: x.label, desc: x.desc, on: d.abl[x.k], set: (v) => (d.abl[x.k] = v), risk: !!x.risk,
-      more: [x.more && mkEl("p", { class: "muted small", text: x.more }), x.risk && mkEl("p", { class: "muted small bot-risk", itext: "⚠ " + x.risk }), mkEl("p", { class: "muted small", text: BOT_AT[x.at] }),
-        mkEl("p", { class: "muted small", text: `Default: ${BOT_ABL[x.k] ? "on" : "off"}.` })] }));
-    if (gname === "Management (risky)") list.append(botDirectRow(s, d, fid, may, touch, name)); // (bot approvals)
-    abl.append(mkEl("div", { class: "bot-group" + (gname === "Management (risky)" ? " bot-mgmt" : ""), "aria-label": gname }, mkEl("div", { class: "bot-group-h", text: gname }), list));
-  }
-
-  // --- commands (the Claude bot's)
-  const cmds = mkEl("div", { class: "bot-sec" }, mkEl("h4", { class: "spl-h4", text: "Commands people can use" }),
-    mkEl("p", { class: "muted small", text: `What Hive's Claude bot (tools/claude-bot.mjs) answers to. The slash commands show up in the message box (type /${word()} and press Tab) wherever they're on. Other bot programs may not know them.` }));
-  const needNotes = [];
-  const clist = mkEl("div", { class: "bot-list" });
-  for (const x of BOT_CMD_INFO) {
-    const need = mkEl("p", { class: "bot-need", hidden: true }), usage = mkEl("code", { class: "bot-use" });
-    const title = () => (x.k === "mention" ? "@mention" : x.k === "reply" ? "Replies" : x.k === "every" ? "Every message" : `/${word()} ${x.k}`);
-    needNotes.push(() => {
-      usage.textContent = x.use(word(), name);
-      usage.hidden = !usage.textContent;
-      const tl = clist.querySelector(`label[for="${fid}-c-${x.k}"] > span`);
-      if (tl) tl.textContent = title();
-      const n = x.needs !== "post" && !d.abl[x.needs] ? BOT_ABL_INFO.find((y) => y.k === x.needs) : null;
-      need.hidden = !n || !d.cmd[x.k].on;
-      need.textContent = n ? `Needs "${n.label}" (off above): it will say it can't.` : "";
-    });
-    const ex = x.ex(word(), name);
-    clist.append(row({ id: `${fid}-c-${x.k}`, ico: x.ico, label: title(), desc: x.desc, on: d.cmd[x.k].on,
-      set: (v) => (d.cmd[x.k].on = v), q: x.k, extra: mkEl("div", { class: "bot-use-line" }, usage, need),
-      more: [ex && mkEl("p", { class: "muted small" }, "Example: ", mkEl("code", { text: ex })),
-        mkEl("div", { class: "bot-ch-cmd" }, mkEl("p", { class: "muted small", text: "Where:" }), chPick(x.k, () => d.cmd[x.k].ch, (v) => (d.cmd[x.k].ch = v), "Every channel the bot is active in"))] }));
-  }
-  cmds.append(clist,
-    mkEl("p", { class: "muted small", text: "Left out on purpose: /done or other issue changes through the bot (it would act with the bot's rights, not yours: use Hive's own /done), direct messages (bots can't use DMs yet) and /roll (dice come from your own Hive)." }));
-
-  // --- where, how much, which word
-  const rate = mkEl("input", { type: "number", min: 1, max: BOT_RATE_MAX, step: 1, value: d.rate, id: fid + "-rate", class: "bot-num", disabled: !may });
-  rate.oninput = () => { const n = Math.round(Number(rate.value)); if (n >= 1 && n <= BOT_RATE_MAX) { d.rate = n; touch(); } };
-  const wordIn = mkEl("input", { type: "text", id: fid + "-word", class: "bot-word", maxlength: 16, placeholder: botWordOf(r.name), value: d.word || "", disabled: !may, spellcheck: "false", autocomplete: "off" });
-  const wordErr = mkEl("p", { class: "bot-need", role: "alert", hidden: true });
-  wordIn.oninput = () => {
-    const v = wordIn.value.trim().toLowerCase().replace(/^\//, "");
-    const bad = v && (!BOT_WORD_RE.test(v) ? "2–16 letters and digits, starting with a letter" : SLASH.some((c) => c.c === v) ? `/${v} is one of Hive's own commands` : "");
-    wordErr.hidden = !bad; wordErr.textContent = bad || "";
-    if (!bad) { d.word = v || null; touch(); }
-  };
-  const where = mkEl("div", { class: "bot-sec" }, mkEl("h4", { class: "spl-h4", text: "Where and how much" }),
-    mkEl("div", { class: "bot-row bot-row-plain", "data-q": "channels where active" }, mkEl("span", { class: "bot-row-ico", ico: "hash" }),
-      mkEl("div", { class: "bot-row-text" }, mkEl("div", { class: "bot-row-title", text: "Channels" }),
-        mkEl("p", { class: "us-desc", text: "Where it may post and answer. User-only channels never: no bot has their key." }),
-        chPick("main", () => d.ch, (v) => (d.ch = v), "Every channel AI may read (AI + users and open ones)"))),
-    mkEl("div", { class: "bot-row bot-row-plain", "data-q": "rate limit messages per minute" }, mkEl("span", { class: "bot-row-ico", ico: "slow" }),
-      mkEl("div", { class: "bot-row-text" }, mkEl("label", { class: "bot-row-title", for: rate.id, text: "Rate limit" }),
-        mkEl("p", { class: "us-desc", text: "At most this many of its messages a minute in one channel; more are folded away." })),
-      mkEl("span", { class: "bot-num-wrap" }, rate, mkEl("span", { class: "muted small", text: "/ min" }))),
-    mkEl("div", { class: "bot-row bot-row-plain", "data-q": "command word slash" }, mkEl("span", { class: "bot-row-ico", ico: "keyboard" }),
-      mkEl("div", { class: "bot-row-text" }, mkEl("label", { class: "bot-row-title", for: wordIn.id, text: "Command word" }),
-        mkEl("p", { class: "us-desc", text: `What people type before its commands: /${botWordOf(r.name)} unless you choose another (useful when two bots share a name). The bot program picks it up from here.` }), wordErr),
-      mkEl("span", { class: "bot-num-wrap" }, mkEl("span", { class: "muted", text: "/" }), wordIn)));
-
-  // --- save / reset / state
-  const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": "bot-save-" + uid, hidden: !may });
-  const reset = mkEl("button", { type: "button", text: "Reset to defaults", hidden: !may });
-  reset.onclick = () => { const def = botDefaults(); Object.assign(d, def); BD.drafts.set(key, d); renderServerSettings(); toast(`Defaults put back for ${name}: press Save to keep them.`); };
-  save.onclick = () => withFeedback(save, async () => {
-    if (saved && botSame(d, saved)) return "No change";
-    if (d.word && SLASH.some((c) => c.c === d.word)) throw new Error(`/${d.word} is one of Hive's own commands`);
-    await sendGov(s, botEvent(uid, d));
-    BD.drafts.delete(key);
-    setTimeout(() => { if (SD.s === s && SD.tab === "bots") renderServerSettings(); }, 50);
-    return d.on ? (saved && !saved.on ? "Resumed" : "Saved") : "Paused";
-  }, { busy: "Saving…", fail: "Not saved" });
-  const log = iCan(s, P.VIEW_AUDIT_LOG) ? g.audit.filter((a) => a.k === "bot-config" && a.target === uid).slice(-10).reverse() : [];
-
-  const body = mkEl("div", { class: "bot-body", id: fid + "-body" },
-    !may && mkEl("p", { class: "muted small", text: why === "missing Manage server" ? "You need Manage server to change this bot." : why === "member isn't below them" ? "This bot's role is at or above yours: only someone above it can change its settings." : why === "bots can't change bot settings" ? "Bots can't change bot settings." : "You can't change this bot: " + refusalText(why) + "." }),
-    sameWord() ? mkEl("p", { class: "pl-warn bot-warn", text: "" }) : null,
-    abl, cmds, where,
-    log.length > 0 && mkEl("details", { class: "bot-log" }, mkEl("summary", { text: `Changes (${log.length})` }),
-      mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))),
-    may && saveBar(save, { before: reset, cls: "bot-foot", dirty: () => (!saved ? "Not saved yet" : !botSame(d, saved) && "Unsaved changes"), // (save bar)
-      discard: saved && (() => { BD.drafts.delete(key); fbReset(save.dataset.fb); renderServerSettings(); }) }));
-  const card = mkEl("div", { class: "srv-card bot-card" + (d.on ? "" : " bot-paused") }, head, preview, body);
-  const warn = card.querySelector(".bot-warn");
-
-  // --- folding: the ▾ button or a click on the head (not on its switch); unsaved changes keep it open
-  const fold = head.querySelector(".bot-fold");
-  let open = BD.drafts.has(key) || botOpenOf(key, bots.length === 1);
-  const showOpen = (o) => {
-    body.hidden = !o;
-    card.classList.toggle("bot-folded", !o);
-    fold.setAttribute("aria-expanded", o ? "true" : "false");
-    fold.setAttribute("aria-label", (o ? "Fold " : "Open ") + name + "'s settings");
-    fold.title = o ? "Fold" : "Open the settings";
-  };
-  const toggle = () => { open = !open; botOpenSet(key, open); showOpen(open); };
-  fold.onclick = (e) => { e.stopPropagation(); toggle(); };
-  head.onclick = (e) => { if (!e.target.closest("label, input, button, a")) toggle(); };
-  preview.onclick = () => { if (!open) toggle(); };
-  card.botFold = (byFilter) => showOpen(open || byFilter);
-  showOpen(open);
-
-  function paint() {
-    pill.className = "us-pill " + (!saved ? "" : saved.on ? "ok" : "warn");
-    pill.textContent = !saved ? "Not set up" : saved.on ? "Active" : "Paused";
-    status.textContent = saved ? `Settings saved by ${saved.by ? nameOf(s, saved.by) : "someone"} · ${fmtDate(saved.at)}` : "Not set up yet: until you save, only its roles and the AI modes limit it.";
-    preview.textContent = botSummary(d, word(), name, s);
-    card.classList.toggle("bot-paused", !d.on);
-    const bar = card.querySelector(".save-bar");
-    if (bar) bar.saveCheck();
-    for (const f of needNotes) f();
-    if (warn) warn.textContent = `Another bot here also uses /${word()}: give one of them its own command word, or both answer.`;
-  }
-  paint();
-  return card;
-}
-// "Apply without approval" (bot-config direct): off by default; turning it on asks first, with the warning
-function botDirectRow(s, d, fid, may, touch, name) {
-  const id = fid + "-direct", sw = mkEl("input", { type: "checkbox", id, class: "us-switch", role: "switch", disabled: !may, "aria-describedby": id + "-d" });
-  sw.checked = !!d.direct;
-  sw.onchange = async () => {
-    if (sw.checked && !(await confirmBox({ title: `Let ${name} change the server without approval?`, ok: "Turn on",
-      text: `From now on ${name} applies the management changes it may ask for (the switches above) at once, with its own roles' permissions, without anyone approving them. Only turn this on for an AI workflow you trust; it shows in Bot approvals → History and the audit log.` }))) { sw.checked = false; return; }
-    d.direct = sw.checked; touch();
-  };
-  return mkEl("div", { class: "bot-row bot-direct", "data-q": "apply without approval bypass direct management" },
-    mkEl("span", { class: "bot-row-ico", ico: "alert" }),
-    mkEl("div", { class: "bot-row-text" },
-      mkEl("label", { class: "bot-row-title", for: id }, mkEl("span", { text: "Apply without approval" }), mkEl("span", { class: "us-pill bad", text: "risky" })),
-      mkEl("p", { class: "us-desc", id: id + "-d", text: "Off (default): every change this bot asks for waits in Server settings → Bot approvals. On: it makes them itself, at once, as far as its own roles allow." }),
-      mkEl("details", { class: "bot-more" }, mkEl("summary", { text: "Details" }),
-        mkEl("p", { class: "muted small bot-risk", itext: "⚠ Nobody checks its changes before they happen. A bot that misunderstands a request, or a prompt someone sneaks into a channel it reads, can delete channels, take roles away or kick people." }),
-        mkEl("p", { class: "muted small", text: "Always waits for a person, even when this is on: kicks and bans in a protected server (the server key has to change, which only a person's app can do), changing who can read a channel (its AI mode), open (not encrypted) channels, and its own roles or permissions." }),
-        mkEl("p", { class: "muted small", text: BOT_AT.app + " Every app checks, as of each change, that this switch, the ability above and the bot's own roles allowed it." }),
-        mkEl("p", { class: "muted small", text: "Default: off." }))),
-    sw);
-}
+// (moved to parts/server-settings.js: srvBots, botFilter, BOT_OPEN, BOT_SHUT, botOpenOf, botOpenSet, …)
 // ---------- bot approvals: what bots ask to change, approved or rejected by a person ----------
 // Server settings → Bot approvals (srvApprovals; README "Bot approvals"). The rules (bot-proposal, bot-proposal-done, the
 // bypass) are in "bot approvals rules" next to the bot settings rules. Here: the page, the plain-words preview of each
@@ -8287,56 +7296,7 @@ async function baReject(s, p) {
   await ask({ title: `Reject ${nameOf(s, p.by)}'s request?`, hint: "The bot sees that it was rejected, and your note.", placeholder: "Note for the bot (optional)", ok: "Reject", max: PROP_WHY, danger: true,
     run: (v) => sendGov(s, { k: "bot-proposal-done", ref: p.id, ok: false, ...(clean(v, PROP_WHY) ? { note: clean(v, PROP_WHY) } : {}) }), fb: { busy: "Rejecting…", done: "Rejected", fail: "Not rejected" } });
 }
-const baAgo = (ms) => { const d = Math.round((ms - baNow()) / 3600e3); return d >= 48 ? `in ${Math.round(d / 24)} days` : d >= 1 ? `in ${d} hours` : "within the hour"; };
-function baItem(s, p, now) {
-  const st = propState(p, now), steps = baSteps(s, p.acts), bot = dispName(s, p.by, nameOf(s, p.by));
-  const why = st === "pending" ? baDecideWhy(s, p) : null, self = st === "pending" && !why ? propSelfWhy(s.g, p.by, p.acts) : null, dry = st === "pending" && !why && !self ? baDryAll(s, p) : null;
-  const li = mkEl("li", { class: "ba-item ba-" + st, "data-prop": String(p.id) },
-    mkEl("div", { class: "ba-head" }, memberAvatar(bot, p.by, "avatar sm", s), mkEl("b", { text: bot }), mkEl("span", { class: "tag bot-tag", text: "BOT" }),
-      mkEl("span", { class: "us-pill " + (st === "approved" ? "ok" : st === "pending" ? "warn" : st === "rejected" ? "bad" : ""), text: { pending: "Waiting", approved: "Approved", rejected: "Rejected", withdrawn: "Withdrawn", expired: "Expired" }[st] }),
-      mkEl("span", { class: "muted small", text: `asked ${new Date(p.at - CLOCK.off).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}${st === "pending" ? " · expires " + baAgo(p.at + PROP_TTL) : ""}` })),
-    p.why && mkEl("p", { class: "ba-why-text", text: "“" + p.why + "”" }),
-    mkEl("ol", { class: "ba-steps" }, ...steps.map((x) => mkEl("li", { class: x.danger ? "ba-danger" : "", text: x.text }))));
-  if (p.done) {
-    const d = p.done;
-    li.append(mkEl("p", { class: "muted small", text: `${d.w ? "Withdrawn by the bot" : (d.ok ? "Approved" : "Rejected") + " by " + nameOf(s, d.by)} · ${new Date(d.at - CLOCK.off).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}${d.note ? " · " + d.note : ""}` }));
-  }
-  if (st !== "pending") return li;
-  const ok = mkEl("button", { type: "button", class: "primary", text: "Approve", disabled: !!(why || self || dry), title: why || (self ? "Can't be approved: " + self : dry ? "Approving would fail now: " + refusalText(dry) : "Do this now, as you") });
-  const no = mkEl("button", { type: "button", text: "Reject", disabled: !!why, title: why || "Turn it down (the bot sees it)" });
-  ok.onclick = async () => {
-    if (steps.some((x) => x.danger) && !(await confirmBox({ title: `Approve ${bot}'s request?`, text: "This happens as you, with your permissions:", ok: "Approve",
-      extra: () => mkEl("ul", { class: "ba-steps" }, ...steps.map((x) => mkEl("li", { class: x.danger ? "ba-danger" : "", text: x.text }))) }))) return;
-    await withFeedback(ok, () => baApprove(s, p), { busy: "Applying…", fail: "Not approved" });
-    if (SD.s === s) renderServerSettings();
-  };
-  no.onclick = async () => { await baReject(s, p); if (SD.s === s) renderServerSettings(); };
-  if (why || self || dry) li.append(mkEl("p", { class: "muted small ba-cant", itext: "🔒 " + (why || (self ? `Can't be approved: ${self}. A bot never gets more rights through an approval; reject it.` : "Approving would fail now: " + refusalText(dry) + ".")) }));
-  li.append(mkEl("div", { class: "row end ba-acts" }, no, ok));
-  return li;
-}
-function srvApprovals(s, el) {
-  const g = s.g, now = baNow(), audit = iCan(s, P.VIEW_AUDIT_LOG);
-  const direct = aiBots(s).filter((r) => { const c = botCfgOf(s, r.uid); return c && c.on && c.direct; });
-  el.append(srvCard("Bot approvals",
-    mkEl("p", { class: "muted", text: "Bots can't change this server by themselves. When a bot (like Claude's MCP server) wants to create or change channels, categories or roles, give or take roles, time out, kick or ban someone, change a nickname or the server's settings, or make an invite, its request waits here. Approving does it as you: your app posts each step, signed by you, with your permissions." }),
-    mkEl("p", { class: "muted small", text: "Who may approve: whoever has the permission every step needs (Manage channels, Manage roles, Kick / Ban / Timeout members, Manage nicknames, Manage server, Create invite). Requests expire after 7 days. A request that would give the bot itself more rights can't be approved. What bots may ask for at all: Server settings → Bots → Management (risky)." }),
-    direct.length > 0 && mkEl("p", { class: "pl-warn", itext: `⚠ "Apply without approval" is on for ${direct.map((r) => dispName(s, r.uid, r.name)).join(", ")}: its changes happen at once (only with its own roles' permissions) and only show in the history below.` })));
-  const pend = baAll(s).filter((p) => propState(p, now) === "pending").reverse();
-  const list = mkEl("ol", { class: "ba-list" }, ...pend.map((p) => baItem(s, p, now)));
-  if (!pend.length) list.append(mkEl("li", { class: "muted", text: "Nothing is waiting. When a bot asks to change something, it shows here." }));
-  el.append(srvCard(`Waiting for approval (${pend.length})`, list));
-  if (!audit) { el.append(srvCard("History", mkEl("p", { class: "muted", text: "You need View audit log to see what was approved, rejected or done by bots before." }))); return; }
-  const hist = baAll(s).filter((p) => propState(p, now) !== "pending").map((p) => ({ at: p.done ? p.done.at : p.at + PROP_TTL, el: () => baItem(s, p, now) }));
-  for (const a of g.audit) if (a.actor && BOT_MGMT[a.k] && isBotIn(g, a.actor)) hist.push({ at: Date.parse(a.at) || 0, el: () => mkEl("li", { class: "ba-item ba-direct" },
-    mkEl("div", { class: "ba-head" }, memberAvatar(nameOf(s, a.actor), a.actor, "avatar sm", s), mkEl("b", { text: nameOf(s, a.actor) }), mkEl("span", { class: "tag bot-tag", text: "BOT" }),
-      mkEl("span", { class: "us-pill warn", text: "Applied directly" }), mkEl("span", { class: "muted small", text: new Date(a.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }) })),
-    mkEl("p", { class: "ba-why-text", text: a.desc })) });
-  hist.sort((x, y) => y.at - x.at);
-  const hl = mkEl("ol", { class: "ba-list" }, ...hist.slice(0, 200).map((x) => x.el()));
-  if (!hist.length) hl.append(mkEl("li", { class: "muted", text: "Nothing yet." }));
-  el.append(srvCard(`History (${hist.length})`, hl));
-}
+// (moved to parts/server-settings.js: baAgo, baItem, srvApprovals)
 // the pending count on the server name (approvers only); renderSide and govChanged call it
 function baBadge(s) {
   const btn = $("serverMenu");
@@ -13031,28 +11991,7 @@ function receiptsMenu(s, x, y) {
   ]);
 }
 
-// (settings regroup) Server settings → Privacy → Read receipts: the same setting as the server menu's "Message
-// receipts…" (receiptsMenu), as a page next to View-once mode and Edit history. Same event, same rules.
-function srvReceipts(s, el) {
-  const now = receiptsMode(s), manage = canManageServer(s, s.me);
-  const name = usId();
-  const opt = (k, text) => mkEl("label", { class: "check" },
-    mkEl("input", { type: "radio", name, value: k, checked: now === k, disabled: !manage || !!s.vo, onchange: async () => {
-      if (k === receiptsMode(s)) return;
-      await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" });
-      if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
-    } }), mkEl("span", {}, mkEl("b", { text: RECEIPTS[k] }), mkEl("br"), mkEl("small", { class: "muted", text })));
-  const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
-  el.append(srvCard("Read receipts",
-    p("What the sender of a message sees about who got it. Everyone in the server sees this setting."),
-    mkEl("div", { class: "inv-appr" }, // (the join-approval radios' look)
-      opt("delivered", "✓✓ when the message reached someone. Nobody's Hive reports what they've read."),
-      opt("read", "Also who read it: every member's Hive tells the sender when a message was on their screen.")),
-    s.vo ? mkEl("p", { class: "warn-text" }, "Locked to " + RECEIPTS.read + " while View-once mode is on: that's how messages know when to disappear. ",
-      mkEl("button", { type: "button", class: "link-btn", text: "View-once mode", onclick: () => { SD.tab = "viewonce"; renderServerSettings(); } })) : null,
-    !manage && p("Only people who can manage the server can change this."),
-    p("Also in the server's right-click menu: Message receipts. Your own overview of every server: Settings → Privacy & Safety → Read receipts.")));
-}
+// (moved to parts/server-settings.js: srvReceipts)
 
 // ---- optimistic sending
 // where: {chId} for a channel or {t: thread}; attach: files from the composer (uploaded here)
@@ -14884,6 +13823,7 @@ const usIsOpen = () => { const d = $("dlgUser"); return !!(d && d.open); };
 // tab: open that section (an old id lands where that is now, US_ALIAS); without it the last one (on a phone: the
 // section list). anchor: a heading or row title in it to scroll to and flash (setFlash)
 function openUserSettings(tab, anchor = "") {
+  if (!partsIn(["settings", "plugins"], () => openUserSettings(tab, anchor))) return; // (lazy parts: its pages, Settings → Plugins)
   closeMenu();
   let dlg = $("dlgUser");
   if (!dlg) {
@@ -15384,162 +14324,7 @@ function usAccount(el) {
     usRow({ title: "Setup wizard", desc: "The first-run steps again: account, name, light or dark, and joining a server.", ctl: usBtn("Run setup again", () => { closeUserSettings(); setupWizard({ again: true }); }) }));
 }
 
-// --- Profile: the Edit profile form itself, inline
-function usProfile(el) {
-  const s = cur() || railOrder().map((id) => S.servers.get(id)).find((x) => x && x.g) || null;
-  el.append(usP("Everyone in your servers sees your profile, encrypted like your messages. Your name, pronouns, about me, picture and banner are the same everywhere; a nickname and picture can also be set for one server."));
-  const ed = profileEditor({ srv: s, pickServer: true, cancelText: "Reset", onSaved: () => usRenderSection({ keepScroll: true }), onCancel: () => usRenderSection({ keepScroll: true }) });
-  el.append(mkEl("div", { class: "us-profile" }, ed.el));
-}
-
-// --- Privacy & Safety
-function usPrivacy(el) {
-  usSocialPrivacy(el); // friends and direct messages
-  el.append(usH("Who sees what"),
-    mkEl("ul", { class: "us-list" },
-      mkEl("li", { text: "Your name, profile, status and messages are encrypted in your browser. Only people with a server's invite link can read them; the database only stores ciphertext and hashes." }),
-      mkEl("li", { text: "Your Hive account (if you make one) never sees your password or recovery code, only a stretched form of them." })));
-  const inv = usId();
-  el.append(usRow({ title: "Appear offline (Invisible)", id: inv,
-    desc: "You show as offline to everyone, but can still read and send. Same as picking Invisible under Status.",
-    ctl: usSwitch(inv, prefs.status === "invisible", (on) => { setStatus(on ? "invisible" : "online"); }) }));
-  el.append(usHr(), usH("Read receipts"),
-    usP(`Set per server by people who can manage it (Server settings → Privacy → Read receipts). "${RECEIPTS.delivered}": others only see that a message reached someone. "${RECEIPTS.read}": your app also tells the sender when you've read it. In a server with view-once mode on, your app always tells everyone what you've seen (that's how messages know when to disappear).`));
-  const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
-  if (!servers.length) el.append(usP("You're not in any servers yet.", "us-desc us-empty"));
-  else el.append(mkEl("ul", { class: "us-kv" }, servers.map((s) => mkEl("li", {}, mkEl("span", { class: "us-kv-k", text: s.name }), usPill(RECEIPTS[receiptsMode(s)] + (s.vo ? " · view-once" : ""), receiptsMode(s) === "read" ? "warn" : "")))));
-  const plain = [];
-  for (const s of servers) for (const c of s.channels.values()) if (c.plain) plain.push(`🔓 #${c.name} in ${s.name}`);
-  el.append(usHr(), usH("Channels that aren't encrypted"),
-    usP("Channels marked with an open lock are stored as plain text so tools like Claude can read and post there with the site's public key. Anyone who has that key can read them, so don't put secrets there."),
-    plain.length ? mkEl("ul", { class: "us-list" }, plain.slice(0, 30).map((t) => mkEl("li", { text: t }))) : usP("None in your servers.", "us-desc us-empty"));
-  // (settings regroup) Danger zone → Clear local data moved to Devices & Data
-}
-// all of this person's hive-* keys (store keys; the demo's shared "database" excluded)
-function usLocalKeys() { return store.keys("hive-"); }
-async function usClearLocal() {
-  const synced = !!(account.token && idVault.key);
-  const ok = await confirmBox({
-    title: "Clear local data?",
-    text: (synced ? "You're signed in with sync on: sign in again afterwards to get your identity, servers and settings back. "
-      : "You're not syncing with a Hive account, so your identity is gone for good and you'll need the invite links to get back into your servers. ")
-      + (account.token ? "This signs you out and reloads the page." : "The page reloads afterwards."),
-    ok: "Clear and reload",
-  });
-  if (!ok) return;
-  if (account.token) { try { await signOut(); } catch (e) { console.error(e); } }
-  if (GUEST) return guestWipe(); // a guest's data is all in this tab: same as leaving guest mode
-  await HiveTheme.dropAllImgs(); // background images (IndexedDB)
-  for (const k of usLocalKeys()) store.del(k);
-  try { sessionStorage.clear(); } catch {}
-  location.reload();
-}
-
-// --- Devices & Data
-function usData(el) {
-  const bytes = usLocalKeys().reduce((n, k) => n + k.length + (store.get(k) || "").length, 0);
-  el.append(usH("This device"),
-    usRow({ title: "Identity", desc: account.token && idVault.key ? "Kept in this browser and, encrypted, in your Hive account." : GUEST ? "Kept only in this tab: closing it ends this guest. A Hive account keeps it." : "Kept only in this browser. A Hive account keeps it safe on your other devices too.", ctl: usPill(account.token && idVault.key ? "Synced" : GUEST ? "This tab" : "This browser", account.token && idVault.key ? "ok" : "") }),
-    usRow({ title: "Servers", desc: account.token && idVault.key ? "Your server list syncs with your account." : "Your server list is kept in this browser.", ctl: mkEl("span", { class: "us-value", text: String(S.servers.size) }) }),
-    usRow({ title: "Storage used", desc: "What Hive keeps in this browser for you (messages are not stored here, they're read from the database).", ctl: mkEl("span", { class: "us-value", text: (bytes * 2 / 1024).toFixed(bytes > 5000 ? 0 : 1) + " KB" }) }));
-  if (!isInstalledApp()) el.append(usRow({ title: "Install Hive as an app", desc: "Its own window and icon, and notifications on more phones. Also the button at the bottom of the server list.", ctl: usBtn("Install…", installApp, "primary") }));
-  const file = mkEl("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: () => { const f = file.files && file.files[0]; file.value = ""; if (f) usImport(f); } });
-  el.append(usHr(), usH("Export and import settings"),
-    usP("A JSON file with your settings: theme, emoji, sounds, status, notification levels, keywords, appearance and folders. No keys, no invite links."),
-    mkEl("div", { class: "us-btns" }, usBtn("Export settings", usExport), usBtn("Import settings…", () => file.click()), file));
-  // (settings regroup) was at the bottom of Privacy & Safety
-  el.append(usHr(), usH("Danger zone"),
-    usRow({ title: "Clear local data", cls: "us-danger-row",
-      desc: "Removes everything Hive keeps in this browser for you: identity key, server list, settings, drafts, saved messages, your own sound and background pictures. Other people and your other devices are not affected.",
-      ctl: usBtn("Clear local data…", usClearLocal, "us-danger") }));
-}
-function usSettingsFile() {
-  return { kind: "hive-settings", ...settingsSync.snapshot(), sound: S.sound, soundName: soundPref.name === "custom" ? undefined : soundPref.name, soundVol: soundPref.vol };
-}
-function usExport() {
-  const blob = new Blob([JSON.stringify(usSettingsFile(), null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = mkEl("a", { href: url, download: `hive-settings-${new Date().toISOString().slice(0, 10)}.json` });
-  document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-  toast("Settings exported");
-}
-async function usImport(f) {
-  let v = null;
-  try { if (f.size < 300000) v = JSON.parse(await f.text()); } catch {}
-  if (!v || typeof v !== "object" || v.v !== 1 || (v.kind && v.kind !== "hive-settings")) return toast("That isn't a Hive settings file");
-  applySynced(v); // the same path as settings loaded from the account
-  if (SOUNDS[v.soundName] && v.soundName !== "custom") store.set("hive-sound-name", v.soundName);
-  if (typeof v.soundVol === "number" && v.soundVol >= 0 && v.soundVol <= 1) store.set("hive-sound-vol", String(v.soundVol));
-  settingsSync.touch(); // and on to the account, when signed in
-  toast("Settings imported");
-  usRenderSection({ keepScroll: true });
-}
-
-// --- Appearance
-function usPreview() {
-  const box = mkEl("div", { class: "log us-preview", "aria-label": "Preview of messages with these settings" });
-  const other = S.emoji === "twitter" ? "apple" : "twitter"; // someone with another emoji style
-  const t0 = new Date(Date.now() - 4 * 6e4);
-  const msgs = [
-    { n: "Maya", id: "maya", at: t0, t: "Has anyone checked the hives today? 🐝", es: other },
-    { n: "Maya", id: "maya", at: new Date(t0.getTime() + 3e4), t: "The new frames came in 🎉", es: other, cont: true },
-    { n: S.name || "You", id: S.name || "you", at: new Date(), t: "On my way, bringing the smoker 🍯🔥", mine: true },
-  ];
-  for (const m of msgs) {
-    const gutter = mkEl("div", { class: "gutter" });
-    const body = mkEl("div", { class: "body" });
-    if (m.cont) gutter.append(mkEl("span", { class: "side-time", text: fmtShort(m.at) }));
-    else {
-      const av = mkEl("div", { class: "avatar", text: initials(m.n) }); av.style.background = colorFor(m.id); gutter.append(av);
-      body.append(mkEl("div", { class: "meta" }, mkEl("span", { class: "who", text: m.n }), mkEl("span", { class: "time", text: fmtTime(m.at) })));
-    }
-    const text = mkEl("div", { class: "text", text: m.t });
-    text.dataset.es = !S.emojiMine && m.es ? m.es : S.emoji;
-    emojify(text, text.dataset.es);
-    body.append(text, mkEl("span", { class: "mb-time", text: fmtShort(m.at) })); // (message style: time at the end of a bubble)
-    const row = mkEl("div", { class: "msg" + (m.cont ? " cont" : " first") + (m.mine ? " mine" : "") }, gutter, body);
-    if (m.cont && box.lastElementChild) box.lastElementChild.classList.add("mb-nx");
-    box.append(row);
-  }
-  return box;
-}
-// A small Hive (rail, channels, chat, composer) in token set t (theme.js) over background w (a
-// prefs.bg, or null), with effects fx (theme.js normFx, or null) and message style ms (theme.js normMs,
-// or null; pers: my own override, or null for the theme's own look), for the preview at the top and the
-// theme editor. The messages are usPreview's.
-function usMini(t, w, fx = null, ms = null, pers = null) {
-  const box = mkEl("div", { class: "us-mini", "aria-hidden": "true" });
-  HiveTheme.setVars(box, t);
-  const main = mkEl("div", { class: "us-mini-main" });
-  const css = w ? HiveTheme.wallCss(w) : "";
-  HiveTheme.setFx(box, fx, t, HiveTheme.fxMoves(), !css); // your own background picture wins over the backdrop
-  if (box.classList.contains("fx-move") && usMiniSeen) usMiniSeen.observe(box); // (its effects pause while out of view)
-  const dim = css ? Math.max(w.dim, HiveTheme.dimFloor(HiveTheme.wallSamples(w), t)) : 0;
-  HiveTheme.setMs(box, ms, t, fx, pers, dim ? HiveTheme.wallSamples(w).map((x) => HiveTheme.mix(x, t.bg, dim / 100)) : null, !css); // (message style)
-  if (css) {
-    const wall = mkEl("div", { class: "us-mini-wall" });
-    wall.style.background = css;
-    if (w.blur) wall.style.filter = `blur(${Math.ceil(w.blur / 2)}px)`; // the preview is about half size
-    const shade = mkEl("div", { class: "us-mini-shade" });
-    shade.style.opacity = Math.max(w.dim, HiveTheme.dimFloor(HiveTheme.wallSamples(w), t)) / 100;
-    (w.all ? box : main).append(wall, shade);
-    box.classList.add(w.all ? "wall-all" : "wall-chat");
-    if (w.all) box.style.setProperty("--mini-op", w.op + "%");
-  }
-  main.append(mkEl("div", { class: "us-mini-head", text: "# hive-talk" }), usPreview(),
-    mkEl("div", { class: "us-mini-cmp" }, mkEl("span", { text: "Message #hive-talk" }), mkEl("span", { class: "us-mini-send", ico: "send" })),
-    // the chat's scrollbar (striped and faint: "only while scrolling")
-    mkEl("div", { class: "us-mini-sb" + (t.scroll && t.scroll.show === "scrolling" ? " auto" : "") }, mkEl("i")));
-  box.append(mkEl("div", { class: "us-mini-rail" }, mkEl("i", { class: "on" }), mkEl("i"), mkEl("i")),
-    mkEl("div", { class: "us-mini-side" }, mkEl("b", { text: "The Apiary" }), ["general", "hive-talk", "honey"].map((n) => mkEl("span", { class: n === "hive-talk" ? "on" : "", text: "# " + n }))),
-    main);
-  return box;
-}
-// a preview with moving effects scrolled out of view (or closed) gets fx-off: style.css pauses it
-const usMiniSeen = window.IntersectionObserver ? new IntersectionObserver((es) => {
-  for (const e of es) { e.target.classList.toggle("fx-off", !e.isIntersecting); if (!e.target.isConnected) usMiniSeen.unobserve(e.target); }
-}) : null;
+// (moved to parts/settings.js: usProfile, usPrivacy, usLocalKeys, usClearLocal, usData, usSettingsFile, …)
 // a theme card's swatch: background, a panel, two lines of text, the accent (and its effects, still)
 function usThemeSwatch(t, fx = null) {
   const sw = mkEl("span", { class: "us-tsw", "aria-hidden": "true" }, mkEl("span", { class: "us-tsw-side" }),
@@ -15551,347 +14336,16 @@ function usThemeSwatch(t, fx = null) {
 // the "✨ effects" badge on the card of a theme with effects; "cards" for one whose effects are only the lists as solid
 // cards (the card themes, litecards: theme.js fxCardsOnly)
 const usFxBadge = (fx) => fx && mkEl("span", { class: "us-fx-badge" + (HiveTheme.fxCardsOnly(fx) ? " cards" : ""), text: HiveTheme.fxCardsOnly(fx) ? "cards" : "✨ effects", "aria-hidden": "true" });
-const usThemeId = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijklmnopqrstuvwxyz0123456789"[b % 36]).join("");
-// a name not already used by another of your themes ("Ocean", "Ocean 2"...)
-function usThemeName(name, skipId = "") {
-  const base = HiveTheme.cleanName(name) || "My theme", used = new Set(prefs.themes.filter((x) => x.id !== skipId).map((x) => x.name.toLowerCase()));
-  if (!used.has(base.toLowerCase())) return base;
-  for (let i = 2; ; i++) { const n = HiveTheme.cleanName(base.slice(0, 26) + " " + i); if (!used.has(n.toLowerCase())) return n; }
-}
-// th: {id, name, c, scroll, fx, keep}; id "" adds a new one. Returns the saved id, or "" when the list is full.
-function saveCustomTheme(th) {
-  const list = prefs.themes.slice(), i = th.id ? list.findIndex((x) => x.id === th.id) : -1;
-  if (i < 0 && list.length >= HiveTheme.MAX_THEMES) return "";
-  const id = i < 0 ? usThemeId() : th.id;
-  // fx: the whole effects; keep: values kept while a switch is off (theme.js normThemes stores them as fx + fx2)
-  const item = { id, name: usThemeName(th.name, id), c: th.c, scroll: HiveTheme.normScroll(th.scroll), fx: HiveTheme.normFx(th.fx), keep: th.keep || null,
-    ms: HiveTheme.normMs(th.ms) }; // (message style)
-  if (i < 0) list.push(item); else list[i] = item;
-  prefs.themes = HiveTheme.normThemes(list);
-  savePrefs();
-  setTheme("c:" + id);
-  return id;
-}
-function deleteCustomTheme(id) {
-  prefs.themes = prefs.themes.filter((x) => x.id !== id);
-  savePrefs();
-  if (S.theme === "c:" + id) setTheme("system"); else applyTheme();
-}
-// prefs.bg + patch; save: false while a slider is still moving (the change event saves)
-function setWall(patch, save = true) {
-  prefs.bg = HiveTheme.normWall({ ...prefs.bg, ...patch });
-  if (save) savePrefs();
-  applyTheme();
-}
+// (moved to parts/settings.js: usThemeId, usThemeName, saveCustomTheme, deleteCustomTheme, setWall)
 // [value, label] for the theme pickers outside the settings page
 function themeChoices() {
   return [...HiveTheme.PRESET_ORDER.map((k) => [k, k === "system" ? "Match my system" : HiveTheme.PRESETS[k].name]),
     ...prefs.themes.map((x) => ["c:" + x.id, x.name + " (yours)"])];
 }
-const WALL_ERRORS = {
-  type: "That isn't a picture Hive can use: PNG, JPEG, WebP, GIF or AVIF.",
-  read: "That picture couldn't be opened.",
-  big: "That picture is too big, even made smaller.",
-  full: `You have ${HiveTheme.MAX_IMGS} pictures already: remove one first.`,
-  store: "This browser won't store pictures for Hive (a private window?).",
-};
-async function usAddWall(file) {
-  try {
-    const id = await HiveTheme.addImg(file);
-    setWall({ k: "img", img: id });
-    toast("Background set. The picture stays on this device.");
-  } catch (e) { toast(WALL_ERRORS[e && e.message] || WALL_ERRORS.read); }
-  if (US.tab === "appearance") usRenderSection({ keepScroll: true });
-}
-// Ctrl+V of a picture anywhere in Appearance makes it the background (and never reaches the composer)
-function usWallPaste(e) {
-  if (US.tab !== "appearance") return;
-  const f = [...(e.clipboardData ? e.clipboardData.files : [])].find((x) => x.type.startsWith("image/"));
-  if (!f) return;
-  e.preventDefault(); e.stopPropagation();
-  usAddWall(f);
-}
-async function usPasteWall() {
-  try {
-    for (const item of await navigator.clipboard.read()) {
-      const type = item.types.find((x) => x.startsWith("image/"));
-      if (type) return usAddWall(new File([await item.getType(type)], "pasted", { type }));
-    }
-    toast("There's no picture on the clipboard");
-  } catch { toast("Press Ctrl+V (⌘V on a Mac) here to paste a picture"); }
-}
-
-function usAppearance(el) {
-  const d = $("dlgUser");
-  if (d && !d.dataset.wallPaste) { d.dataset.wallPaste = "1"; d.addEventListener("paste", usWallPaste); }
-  const curT = () => HiveTheme.resolve(S.theme, prefs.themes).t;
-  const pv = mkEl("div", { class: "us-preview-wrap" });
-  // the preview shows what the page shows: no effects while Effects is off
-  const redraw = () => {
-    const r = HiveTheme.resolve(S.theme, prefs.themes);
-    pv.textContent = ""; pv.append(usMini(curT(), prefs.bg, prefs.fx === "off" ? null : r.fx, r.ms, msPers())); // with my own message style override (message style)
-  };
-  redraw();
-  if (prefs.bg.k === "img" && prefs.bg.img) HiveTheme.loadImg(prefs.bg.img).then(() => { if (pv.isConnected) redraw(); });
-  el.append(pv);
-  const wallBox = mkEl("div", { class: "us-wall" });
-  const ed = mkEl("div", { class: "us-card us-ted", hidden: true });
-  const pick = (id) => { setTheme(id); redraw(); usWallBlock(wallBox, redraw); };
-
-  // theme cards: a radio group (arrow keys move between them)
-  const cur = HiveTheme.known(S.theme, prefs.themes) ? S.theme : "system";
-  const name = usId();
-  const grid = mkEl("div", { class: "us-tgrid" });
-  const card = (id, label, title, sw, extra, fx) => {
-    const rid = usId();
-    const r = mkEl("input", { type: "radio", name, id: rid, value: id, class: "us-tcard-in" });
-    r.checked = id === cur;
-    r.onchange = () => { if (r.checked) pick(id); };
-    grid.append(mkEl("div", { class: "us-tcard" + (id === cur ? " on" : "") + (extra ? " has-edit" : "") }, r,
-      mkEl("label", { for: rid, title: fx ? title + (HiveTheme.fxCardsOnly(fx) ? " (lists as cards)" : " (with effects)") : title }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(fx), extra));
-  };
-  for (const k of HiveTheme.PRESET_ORDER) {
-    if (k === "system") card(k, "Match my system", "Light or dark, following your device", mkEl("span", { class: "us-tsw-split" }, usThemeSwatch(HiveTheme.presetTokens("light")), usThemeSwatch(HiveTheme.presetTokens("dark"))));
-    else { const p = HiveTheme.PRESETS[k], fx = HiveTheme.presetFx(k); card(k, p.name, p.desc || p.name, usThemeSwatch(HiveTheme.presetTokens(k), fx), null, fx); }
-  }
-  for (const th of prefs.themes) {
-    const tfx = HiveTheme.themeFx(th);
-    card("c:" + th.id, th.name, "Your theme", usThemeSwatch(HiveTheme.derive(th.c, null, th.scroll), tfx),
-      mkEl("button", { type: "button", class: "icon-btn us-tcard-edit", title: "Edit " + th.name, "aria-label": "Edit " + th.name, ico: "edit", onclick: () => usThemeEditor(ed, th) }), tfx);
-  }
-  grid.append(mkEl("button", { type: "button", class: "us-tcard us-tnew", onclick: () => {
-    if (prefs.themes.length >= HiveTheme.MAX_THEMES) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
-    usThemeEditor(ed, { id: "", name: usThemeName("My theme"), c: HiveTheme.baseOf(S.theme, prefs.themes), scroll: HiveTheme.scrollOf(S.theme, prefs.themes), fx: HiveTheme.fxOf(S.theme, prefs.themes),
-      ms: HiveTheme.msOf(S.theme, prefs.themes) });
-  } }, mkEl("span", { class: "us-tnew-plus", "aria-hidden": "true", text: "+" }), mkEl("span", { class: "us-tcard-name", text: "New theme" })));
-  const fs = mkEl("fieldset", { class: "us-radios" }, mkEl("legend", { class: "us-h", text: "Theme" }), grid);
-  fs.addEventListener("change", () => { for (const c of grid.querySelectorAll(".us-tcard")) { const i = c.querySelector("input"); c.classList.toggle("on", !!(i && i.checked)); } });
-  el.append(fs, ed);
-  // (settings regroup) Theme effects moved to Accessibility, next to Animations; here a pointer with its value
-  el.append(usRow({ title: "Theme effects", cls: "us-fx-mode",
-    desc: `Glow, gradients and animations of themes marked ✨ effects, and the list cards of themes marked cards: ${US_FX[prefs.fx] || US_FX.full}. Set in Accessibility, next to Animations.`,
-    ctl: usBtn("Accessibility…", () => usGo("accessibility", "Theme effects")) }));
-
-  // import a shared theme
-  const iid = usId();
-  const code = mkEl("input", { id: iid, class: "us-input us-code-in", placeholder: "hive-theme:…", autocomplete: "off", spellcheck: false, maxLength: 560 }); // codes: up to 535 characters (theme.js CODE_RE: message style and cards, both lists' fine-tuning)
-  const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
-  el.append(mkEl("form", { class: "us-form us-import", onsubmit: (e) => {
-    e.preventDefault();
-    const th = HiveTheme.decode(code.value);
-    if (!th) { err.textContent = "That isn't a Hive theme code. Codes start with hive-theme: and hold only colours, effects, a message style and a name."; err.hidden = false; return; }
-    const id = saveCustomTheme({ id: "", name: th.name, c: th.c, scroll: th.scroll, fx: th.fx, ms: th.ms });
-    if (!id) { err.textContent = `You have ${HiveTheme.MAX_THEMES} themes: delete one first.`; err.hidden = false; return; }
-    toast(`Theme "${themeName("c:" + id)}" added`);
-    usRenderSection({ keepScroll: true });
-  } },
-    mkEl("label", { class: "us-row-title", for: iid, text: "Add a theme someone shared" }),
-    usP("Paste a theme code. Make your own with New theme, then Copy code to share it."),
-    mkEl("div", { class: "us-cs-row" }, code, mkEl("button", { type: "submit", text: "Add" })), err));
-
-  el.append(usHr(), wallBox);
-  usWallBlock(wallBox, redraw);
-  // (settings regroup) Message display moved: Compact mode and spacing → Messages; Chat font size and Animations → Accessibility
-  // right-click menus in sections (grouped menus)
-  const gid = usId();
-  el.append(usHr(), usH("Menus"), usP("How right-click menus are laid out."),
-    usRow({ title: "Group long menus", id: gid, desc: "Long right-click menus (channel, category, message, member, server, DM, friend, plugin) get sections you open and close: Actions, Notifications, Organise, Edit & settings, Copy & share, Plugins, and Danger zone last. Each kind of menu remembers which sections you left open. Short menus stay as they are.",
-      ctl: usSwitch(gid, prefs.menus.grouped, (on) => { setMenusGrouped(on); usRenderSection({ keepScroll: true }); }) }));
-  if (prefs.menus.grouped && Object.keys(prefs.menus.open).length) el.append(mkEl("div", { class: "us-btns" }, usBtn("Reset open sections", () => { resetMenuSections(); usRenderSection({ keepScroll: true }); toast("Menus open their usual sections again"); })));
-  el.append(usHr(), usH("Icons and emoji"), usP("The icons on Hive's buttons and how emoji are drawn."));
-  // UI icons: Hive's own, or the emoji Hive had before (in the emoji style below)
-  const icoRow = (mode) => mkEl("span", { class: "us-ico-row", "aria-hidden": "true" }, ["thread", "search", "pin", "bell", "gear", "attach", "smile", "lock"].map((n) => icon(n, { mode })));
-  el.append(usRadios("UI icons", [["hive", "Hive icons", "Simple line icons for buttons and menus", icoRow("hive")], ["emoji", "Emoji", "Emoji instead, drawn in your emoji style below", icoRow("emoji")]],
-    prefs.icons, (v) => { setIconMode(v); usRenderSection({ keepScroll: true }); }, "us-ico-pick"));
-  el.append(usRadios("Emoji style", Object.entries(EMOJI_PACKS).map(([k, p]) => [k, p.label, k === "native" ? "Whatever your device draws" : "Loaded from a CDN, the same on every device"]),
-    S.emoji, (k) => { setEmojiStyle(k); redraw(); }));
-  const eid = usId();
-  el.append(usRow({ title: "Use my emoji style for everyone's messages", id: eid, desc: "Off: each message shows emoji in the style its sender picked (like Maya's in the preview).",
-    ctl: usSwitch(eid, S.emojiMine, (on) => { setEmojiMine(on); redraw(); }) }));
-  el.append(usHr(), usP("Compact mode and the space between messages are in Messages; text size, animations and theme effects in Accessibility.", "us-desc us-note"));
-}
-// the mini Hive at the top of Appearance, Accessibility and Messages: {el, redraw}
-function usPreviewBox() {
-  const pv = mkEl("div", { class: "us-preview-wrap" });
-  // the preview shows what the page shows: no effects while Effects is off
-  const redraw = () => { const r = HiveTheme.resolve(S.theme, prefs.themes); pv.textContent = ""; pv.append(usMini(r.t, prefs.bg, prefs.fx === "off" ? null : r.fx, r.ms, msPers())); }; // with my message style override (message style)
-  redraw();
-  if (prefs.bg.k === "img" && prefs.bg.img) HiveTheme.loadImg(prefs.bg.img).then(() => { if (pv.isConnected) redraw(); });
-  return { el: pv, redraw };
-}
-const US_FX = { full: "Full", calm: "Calm (no motion)", off: "Off" };
-
+// (moved to parts/settings.js: WALL_ERRORS, usAddWall, usWallPaste, usPasteWall, usAppearance, usPreviewBox, …)
 // "Lighter effects" (theme.js fxLite): your choice per device, off unless you turn it on. Also in first-time setup.
 const FX_LITE_DESC = "For a slower computer: glass panels and see-through message bubbles get a tint instead of a live blur, and floating panels don't lean toward the mouse, so effect themes cost the graphics card much less. They look almost the same. Only this device.";
-function usFxLiteRow() {
-  const id = usId();
-  return usRow({ title: "Lighter effects", id, desc: FX_LITE_DESC,
-    ctl: usSwitch(id, HiveTheme.fxLite(), (on) => { HiveTheme.setFxLite(on); toast(on ? "Lighter effects on (this device)" : "Lighter effects off"); }) });
-}
-// --- Accessibility (settings regroup): motion, effects, text size and contrast, gathered from Appearance and Chat box.
-// The same setters and keys as before: prefs.look.motion / .font (setLook), prefs.fx, prefs.chat.font (setChat).
-function usAccessibility(el) {
-  const pv = usPreviewBox();
-  el.append(pv.el);
-  const mid = usId(), fxid = usId();
-  el.append(usH("Motion and effects"), usP("Less movement on screen: for motion sensitivity, focus, or a slow device."),
-    usRow({ title: "Animations", id: mid, desc: "\"Match my system\" follows your device's reduced-motion setting. Reduce motion also stops theme effects from moving.",
-      ctl: usSelect(mid, [["system", "Match my system"], ["reduce", "Reduce motion"], ["full", "Allow animations"]], prefs.look.motion, (v) => { setLook("motion", v); usRenderSection({ keepScroll: true }); }) }),
-    usRow({ title: "Theme effects", id: fxid, cls: "us-fx-mode",
-      desc: "Glow, gradients and slow animations of themes marked ✨ effects, and the list cards of themes marked cards. Calm keeps the colours, glow and cards but nothing moves; Off shows their plain colours and lists." + usFxStill(),
-      ctl: usSelect(fxid, Object.entries(US_FX), prefs.fx, (v) => { prefs.fx = v; savePrefs(); applyTheme(); usRenderSection({ keepScroll: true }); }) }),
-    usFxLiteRow());
-  const fid = usId(), bid = usId(), c = prefs.chat;
-  el.append(usHr(), usH("Text size"), usP("Bigger or smaller message text. The rest of Hive follows your browser's zoom (Ctrl + and Ctrl −)."),
-    usRow({ title: "Message text size", id: fid, desc: "The text of messages in every channel and DM.", ctl: usRange(fid, 12, 20, prefs.look.font, "px", (v) => { setLook("font", v); pv.redraw(); }) }),
-    usMsTextRow(pv.redraw), // (message style)
-    usRow({ title: "Text size in the message box", id: bid, desc: "What you type. \"Like messages\" follows Message text size.",
-      ctl: usSelect(bid, [["0", "Like messages"], ...[13, 14, 15, 16, 18, 20, 22].map((n) => [String(n), n + " px"])], String(c.font), (v) => setChat("font", Number(v))) }));
-  // contrast: the two high-contrast themes, one click away (setTheme, like the theme cards)
-  const hc = mkEl("div", { class: "us-btns" });
-  for (const id of ["contrast", "fxvolt"]) {
-    if (!HiveTheme.known(id, prefs.themes)) continue;
-    const on = S.theme === id;
-    hc.append(usBtn((on ? "✓ " : "") + themeName(id), () => { setTheme(id); usRenderSection({ keepScroll: true }); toast("Theme: " + themeName(id)); }, on ? "primary" : ""));
-  }
-  el.append(usHr(), usH("Contrast"), usP("Strong contrast between text and background."),
-    usRow({ title: "High contrast themes", desc: "White on black with a bright accent. Electric Drone adds ✨ effects (Theme effects above can calm or turn them off). Pick any other theme again in Appearance." }), hc,
-    usP("With Windows high contrast (forced colours) on, Hive uses your system colours and switches theme effects and motion off by itself. A busy background picture can be dimmed and blurred in Appearance → Background.", "us-desc us-note"));
-  el.append(usHr(), usH("Keyboard"), usP("Everything in Hive works with the keyboard. Ctrl+/ shows the shortcuts anywhere; Ctrl+K jumps to a channel or person."),
-    mkEl("div", { class: "us-btns" }, usBtn("Keybinds", () => usGo("keybinds"))));
-}
-
-// --- Messages (settings regroup): how messages look for me. Compact mode and spacing came from Appearance, the rest
-// from Chat box ("Messages, for you" and Greentext); same keys (prefs.look, prefs.chat) and setters as before.
-// (quick reactions) Settings → Messages → Quick reactions: which six emoji a message's menu offers (prefs.qr), and in
-// "My own picks" the six slots: a click opens the emoji picker for that slot (a pick already in another slot swaps
-// with it), a drag (mouse or finger, sideways) or Alt+← / Alt+→ moves a slot, ← / → go to the next one.
-let usQrDragAt = 0; // when a drag ended: the click that follows it doesn't open the picker
-function usQuickReact(el) {
-  const q = prefs.qr, sel = usId(), hint = usId();
-  const nameOf = (e) => (cemoTok(e) ? ":" + CEMO_ONE.exec(e)[1] + ":" : emojiNames.get(e) || e);
-  const glyph = (e) => cemoGlyph(e) || emojiGlyph(e, S.emoji, true);
-  const again = (focus = -1) => {
-    usRenderSection({ keepScroll: true });
-    const d = $("dlgUser"), b = focus >= 0 && d && d.querySelector(`.us-qr-slot[data-i="${focus}"]`);
-    if (b) b.focus({ preventScroll: true });
-  };
-  const modeDesc = {
-    hive: QUICK.join(" ") + ", the same for everyone.",
-    used: "The six you react with most, counted on this device.",
-    mine: "Six you choose and order yourself.",
-  }[q.mode];
-  const pick = usSelect(sel, [["hive", "Hive's default"], ["used", "My most used"], ["mine", "My own picks"]], q.mode, (v) => {
-    setQr({ mode: v });
-    again();
-    const d = $("dlgUser"), s2 = d && d.querySelector("select[data-qr]"); // (a new id after the redraw)
-    if (s2) s2.focus({ preventScroll: true });
-  });
-  pick.dataset.qr = "mode";
-  el.append(usHr(), usH("Quick reactions"),
-    usP("The six emoji at the top of a message's menu: right-click a message, long-press it on a phone, or click its ⋯ button. The … after them opens all emoji."),
-    usRow({ title: "Emoji to offer", id: sel, desc: modeDesc, ctl: pick }));
-  let slots;
-  if (q.mode !== "mine") {
-    // what the menu shows right now (here: for the open server or DM)
-    slots = mkEl("div", { class: "us-qr", role: "img", "aria-label": "Right now: " + quickRow().map(nameOf).join(", ") });
-    for (const e of quickRow()) slots.append(mkEl("span", { class: "us-qr-slot", "aria-hidden": "true" }, glyph(e)));
-    el.append(usRow({ title: "Right now", cls: "us-qr-row", ctl: slots,
-      desc: q.mode === "used" ? "Counted from the reactions you add on this device only (not synced with your account). Older ones slowly count less, so the row follows what you use now. Until you have used six, Hive's defaults fill the rest." : "" }));
-    if (q.mode === "used") el.append(usRow({ title: "Start counting again", desc: "Forgets what was counted on this device. The row goes back to Hive's default until you react again.",
-      ctl: usBtn("Forget", () => { qrForget(); again(); toast("Reaction counts forgotten on this device"); }) }));
-    return;
-  }
-  const move = (i, j) => {
-    if (j < 0 || j > 5 || i === j) return false;
-    const p = prefs.qr.picks.slice(), [x] = p.splice(i, 1);
-    p.splice(j, 0, x);
-    setQr({ picks: p });
-    return true;
-  };
-  const choose = (i, b) => {
-    const r = b.getBoundingClientRect();
-    openEmojiPicker(r.left, r.bottom + 4, { title: `Quick reaction ${i + 1}`, pick: (e) => {
-      const p = prefs.qr.picks.slice(), at = p.indexOf(e);
-      if (at >= 0) p[at] = p[i]; // already in the row: the two swap
-      p[i] = e;
-      setQr({ picks: p });
-      again(i);
-    } });
-  };
-  slots = mkEl("div", { class: "us-qr edit", role: "group", "aria-label": "Your quick reactions" });
-  q.picks.forEach((e, i) => {
-    const b = mkEl("button", { type: "button", class: "us-qr-slot", "data-i": String(i), "aria-label": `Quick reaction ${i + 1} of 6: ${nameOf(e)}`,
-      "aria-describedby": hint, title: nameOf(e) + ": click to change, drag to move" }, glyph(e));
-    b.onclick = () => { if (Date.now() - usQrDragAt < 400) return; choose(i, b); };
-    b.onkeydown = (ev) => {
-      const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -1, ArrowDown: 1 }[ev.key];
-      if (ev.key === "Home" || ev.key === "End") { ev.preventDefault(); slots.children[ev.key === "Home" ? 0 : 5].focus(); return; }
-      if (!d || ev.ctrlKey || ev.metaKey) return;
-      ev.preventDefault();
-      if (ev.altKey) { if (move(i, i + d)) again(i + d); }
-      else if (slots.children[i + d]) slots.children[i + d].focus();
-    };
-    slots.append(b);
-  });
-  // drag to reorder: pointer events, so a finger works too (touch-action: pan-y in style.css keeps the page scrolling)
-  let drag = null;
-  const slotAt = (x, y) => { const h = document.elementFromPoint(x, y); return h && h.closest ? h.closest(".us-qr.edit .us-qr-slot") : null; };
-  const stop = () => { if (!drag) return; drag.b.classList.remove("lift"); slots.classList.remove("dragging"); for (const x of slots.children) x.classList.remove("drop"); drag = null; };
-  slots.onpointerdown = (ev) => {
-    const b = ev.target.closest(".us-qr-slot");
-    if (b && ev.button === 0) drag = { i: +b.dataset.i, b, x: ev.clientX, y: ev.clientY, id: ev.pointerId, on: false, over: null };
-  };
-  slots.onpointermove = (ev) => {
-    if (!drag || ev.pointerId !== drag.id) return;
-    if (!drag.on) {
-      if (Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) < 6) return;
-      drag.on = true;
-      try { drag.b.setPointerCapture(ev.pointerId); } catch {}
-      drag.b.classList.add("lift"); slots.classList.add("dragging");
-    }
-    const over = slotAt(ev.clientX, ev.clientY);
-    drag.over = over && over !== drag.b && over.parentElement === slots ? over : null;
-    for (const x of slots.children) x.classList.toggle("drop", x === drag.over);
-  };
-  slots.onpointerup = (ev) => {
-    if (!drag || ev.pointerId !== drag.id) return;
-    const d = drag, over = d.over; // the slot that's lit up: where it lands
-    stop();
-    if (!d.on) return;
-    usQrDragAt = Date.now();
-    if (over && move(d.i, +over.dataset.i)) again(+over.dataset.i);
-  };
-  slots.onpointercancel = stop;
-  slots.ondragstart = (ev) => ev.preventDefault(); // (the emoji pictures: no browser drag of the image)
-  el.append(
-    usRow({ title: "Your six", cls: "us-qr-row", ctl: slots,
-      desc: "Click one to change it (any emoji, in your skin tone, or this server's own; one that's already in the row swaps places). Drag to move one, or press Alt + ← / → on it. A server's own emoji shows only in that server; elsewhere one of Hive's defaults takes its place." }),
-    usRow({ title: "Reset my picks", desc: "Back to " + QUICK.join(" ") + ".", ctl: usBtn("Reset", () => { setQr({ picks: QUICK.slice() }); again(); toast("Quick reactions reset"); }) }),
-    // read with each slot (after the rows: something between them would split their rounded group)
-    mkEl("p", { id: hint, class: "us-desc", hidden: true, text: "Enter opens the emoji picker for it; Alt and the arrow keys move it." }));
-}
-function usMessages(el) {
-  const pv = usPreviewBox();
-  el.append(pv.el);
-  const c = prefs.chat;
-  const sw = (key, title, desc, redraw = false) => { const id = usId(); return usRow({ title, desc, id, ctl: usSwitch(id, c[key], (on) => setChat(key, on, redraw)) }); };
-  const cid = usId(), sid = usId();
-  el.append(usH("Layout"), usP("How tightly messages sit together."),
-    usRow({ title: "Compact mode", id: cid, desc: "No avatars, tighter rows: more messages on screen.", ctl: usSwitch(cid, prefs.look.compact, (on) => { setLook("compact", on); pv.redraw(); }) }),
-    ...usMsBubbleRows(pv.redraw), // (message style)
-    usRow({ title: "Space between message groups", id: sid, desc: "Extra room above each new sender.", ctl: usRange(sid, 0, 24, prefs.look.spacing, "px", (v) => setLook("spacing", v)) }));
-  el.append(usHr(), usH("What messages show"), usP("For you only: what others see doesn't change."),
-    sw("md", "Formatting", "**bold**, *italic*, headers, lists, quotes and code blocks. Off: messages show exactly as typed (links and @mentions still work).", true),
-    sw("jumbo", "Big emoji", "A message of only emoji shows them large.", true),
-    sw("embeds", "Video embeds", "YouTube and video links get a player under the message (it only loads when you click it). Off: uploaded videos show as plain files too.", true),
-    sw("files", "File previews", "Text, Markdown, code, JSON and CSV files show their first lines (small ones decrypt by themselves when you scroll to them, bigger ones on a click). Audio files get a player, PDFs an Open button. Everything is decrypted in your browser and never run: code shows as plain text. Off: every file is a download card.", true));
-  usGreentext(el, sw);
-  usQuickReact(el); // (quick reactions)
-  el.append(usHr(), usRow({ title: "Reset layout and text size", desc: "Compact mode, the space between message groups, Message text size and Animations (Accessibility) go back to how Hive starts.",
-    ctl: usBtn("Reset", () => { resetLook(); usRenderSection({ keepScroll: true }); toast("Layout and text size reset"); }) }));
-  el.append(usP("These settings sync with your Hive account. An older Hive version that saves your settings keeps them as they were here.", "us-desc us-note"));
-}
+// (moved to parts/settings.js: usFxLiteRow, usAccessibility, usQrDragAt, usQuickReact, usMessages)
 
 // --- effect themes: the Effects part of the custom theme editor (theme.js "effects" for the format)
 // why nothing moves although Effects is "full" ("" when things do move)
@@ -15901,443 +14355,7 @@ function usFxStill() {
   if (prefs.look.motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches) return " Nothing moves right now: your device asks for reduced motion (Animations, above, can allow it).";
   return "";
 }
-// effects to start from, in a theme's own colours
-function usFxStarter(c) {
-  const a = c.accent, stops = [a, HiveTheme.mix(a, "#ff3ea5", 0.55), HiveTheme.mix(a, "#3ec8ff", 0.55)];
-  return { glow: { c: "", s: 35, names: true, text: false, chans: true, heads: true },
-    bg: { stops: stops.slice(), deg: 135, type: "linear", anim: "drift", speed: 4, vis: 35 },
-    ac: { stops: stops.slice(), deg: 90, type: "linear", anim: "drift", speed: 5 },
-    use: { app: true, panels: false, rail: false, accent: true, text: true, box: true }, glass: 0, sky: "none", shimmer: true, pulse: false, hover: true, speed: 5,
-    ta: "none", tai: 8 }; // (normFx's own defaults: the Text animation section showed an empty choice and "undefined s" before)
-}
-// a gradient for message text to start from: the text colour toward the accent and back
-const usMtStarter = (c) => ({ stops: [c.text, HiveTheme.mix(c.text, c.accent, 0.7), c.text], deg: 90, type: "linear", anim: "drift", speed: 3, vis: 40 });
-
-// The theme editor's layout on this device (not synced: a big screen and a laptop want different ones):
-// split = the settings column's share of the width, h = the preview's height, float = the preview as a
-// window over the editor at x, y with width w, open = which Effects sections are open.
-const TED_LAY = "hive-ted-layout";
-function tedLay() {
-  const o = store.json(TED_LAY, {}) || {}, num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== null && v !== "" ? Math.min(hi, Math.max(lo, +v)) : d);
-  // (redesign) split 0.55: the settings get a little more room than the preview at first
-  return { split: num(o.split, 0.25, 0.75, 0.55), h: Math.round(num(o.h, 160, 640, 210)), float: o.float === true,
-    x: Math.round(num(o.x, -1, 4000, -1)), y: Math.round(num(o.y, -1, 4000, -1)), w: Math.round(num(o.w, 280, 1400, 460)), // x, y -1: not placed yet
-    open: o.open && typeof o.open === "object" ? Object.fromEntries(Object.entries(o.open).filter(([k, v]) => /^[a-z]{1,12}$/.test(k) && typeof v === "boolean")) : {} };
-}
-const tedLaySave = (patch) => store.set(TED_LAY, JSON.stringify({ ...tedLay(), ...patch }));
-// a part of the theme editor you can fold away; remembers whether it was open. (redesign) Folded unless you opened
-// it (layout.md progressive disclosure: the editor opens as a short list you can scan), and its title row says what
-// is set in it right now (tedSums fills the .us-fx-sum after every change), so a folded section still tells you.
-function usFxSec(key, title, ...kids) {
-  const open = tedLay().open[key] === true;
-  const d = mkEl("details", { class: "us-fx-sec", open },
-    mkEl("summary", { class: "us-fx-h" }, mkEl("span", { class: "us-fx-t", text: title }), mkEl("span", { class: "us-fx-sum", "data-sum": key })), ...kids);
-  d.dataset.k = "sec-" + key;
-  d.ontoggle = () => { if ((tedLay().open[key] === true) !== d.open) tedLaySave({ open: { ...tedLay().open, [key]: d.open } }); };
-  return d;
-}
-// what each folded section of the theme editor holds, in a few words (st: the editor's state, theme.js formats)
-function tedSum(key, st) {
-  const fx = st.fx, ms = st.ms, on = (n, all) => (n ? `${n} of ${all} on` : "Off");
-  const grad = (g) => !g ? "Off" : `${{ linear: "Linear", radial: "Radial", conic: "Conic" }[g.type] || "Linear"}, ${g.stops.length} colours` + (g.anim && g.anim !== "none" ? `, ${g.anim === "rotate" ? "rotating" : "drifting"}` : "");
-  switch (key) {
-    case "sb": { const s = st.scroll; return [s.size === "normal" ? "Normal" : "Thin", s.shape === "square" ? "square" : "rounded", s.show === "scrolling" ? "while scrolling" : "always shown"].join(", "); }
-    case "bub": return !ms || !ms.bub.on ? "Off" : ms.card && ms.card.on ? "On, but cards replace them" : ms.bub.mineR ? "On, mine on the right" : "On";
-    case "mcard": { const c = ms && ms.card; return !c || !c.on ? "Off" : (c.run ? "One per group" : "One per message") + (c.blur && c.op < 100 ? ", frosted" : ""); }
-    case "mtx": {
-      if (!ms) return "Hive's usual text";
-      const x = ms.txt, d = HiveTheme.MS_TXT;
-      const n = ["font", "size", "wt", "lh", "ls", "shadow", "it", "up", "mineC", "otherC", "link"].filter((k) => x[k] !== d[k]).length;
-      return n ? (x.font && HiveTheme.MS_FONTS[x.font] ? HiveTheme.MS_FONTS[x.font][0] + (n > 1 ? `, ${n - 1} more` : "") : `${n} changed`) : "Hive's usual text";
-    }
-  }
-  if (!fx) return "";
-  switch (key) {
-    case "glow": { const g = fx.glow, parts = ["names", "text", "chans", "heads"].filter((k) => g[k]).length; return !g.s || !parts ? "Off" : `Strength ${g.s}, on ${parts} of 4`; }
-    case "bg": return grad(fx.bg);
-    case "sky": return fx.sky === "none" || !HiveTheme.SKY[fx.sky] ? "None" : HiveTheme.SKY[fx.sky].name;
-    case "ac": return grad(fx.ac);
-    case "mt": return fx.mt ? "Gradient" + (fx.glow.text ? " and glow" : "") : fx.glow.text ? "Glow" : "Off";
-    case "ta": return !fx.ta || fx.ta === "none" ? "None" : `${{ shine: "Shine", spot: "Spotlight", glint: "Glint" }[fx.ta] || fx.ta}, every ${fx.tai} s`;
-    case "motion": return on(["shimmer", "pulse", "hover", "pop", "popMsg"].filter((k) => fx[k]).length, 5);
-    case "side": { const l = [fx.cards && "Cards", fx.sideClear && "see-through", fx.sideCard && "glass card"].filter(Boolean); return l.length ? l.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Off"; }
-    case "mem": { const l = [fx.memCards && "Cards", fx.memClear && "see-through", fx.memCard && "glass card"].filter(Boolean); return l.length ? l.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Off"; }
-  }
-  return "";
-}
-function tedSums(root, st) {
-  for (const el of root.querySelectorAll(".us-fx-sum[data-sum]")) { const t = tedSum(el.dataset.sum, st); if (el.textContent !== t) el.textContent = t; }
-}
-
-// (redesign) a theme editor row whose setting depends on another: dimmed and its controls disabled, with the reason
-// under its label (why = "" or false: usable again). Nothing is hidden, so the row doesn't jump in or out of the list.
-function usTedOff(row, why) {
-  row.classList.toggle("off", !!why);
-  for (const c of row.querySelectorAll("input, select, button")) if (!c.closest(".us-ted-why")) c.disabled = !!why;
-  let w = row.querySelector(":scope > .us-ted-why");
-  if (why && !w) row.append(w = mkEl("span", { class: "us-ted-why" }));
-  if (w) { w.textContent = why || ""; w.hidden = !why; }
-  return row;
-}
-
-// (redesign) the heading of one part of the theme editor (Colours, Effects, Messages): a title and one line about it
-const usTedHead = (title, desc) => mkEl("div", { class: "us-ted-head" }, mkEl("h4", { class: "us-ted-sub", text: title }), desc && mkEl("p", { class: "us-desc us-ted-lead", text: desc }));
-
-// A gradient (theme.js normGrad): 2-10 colours, each at a position on the bar (drag its handle, arrow keys,
-// or the % field); reorder by dragging the swatches (or the grip and arrow keys); add a colour between
-// two; reverse; even spacing; presets; type, angle, animation, speed (and how much shows through, for a
-// backdrop). g is edited in place; change() after every change. still: a gradient that never moves (message
-// bubbles): no animation and speed.
-function usGradEd(g, label, change, withVis, still = false) {
-  const MAX = HiveTheme.MAX_STOPS;
-  const box = mkEl("div", { class: "us-grad", role: "group", "aria-label": label });
-  const posOf = () => (Array.isArray(g.pos) && g.pos.length === g.stops.length ? g.pos.slice() : HiveTheme.evenPos(g.stops.length));
-  let sel = -1; // the colour picked last: a new one goes after it
-  const strip = mkEl("div", { class: "us-grad-pv", "aria-hidden": "true" });
-  const handles = mkEl("div", { class: "us-grad-hs" });
-  const bar = mkEl("div", { class: "us-grad-bar" }, strip, handles);
-  const stopsEl = mkEl("div", { class: "us-grad-stops" });
-  const tools = mkEl("div", { class: "us-grad-tools" });
-  const paint = () => {
-    const p = posOf();
-    strip.style.background = `linear-gradient(90deg, ${g.stops.map((s, i) => `${s} ${p[i]}%`).join(", ")})`;
-    handles.querySelectorAll(".us-grad-h").forEach((h, i) => {
-      h.style.left = p[i] + "%"; h.style.setProperty("--c", g.stops[i]);
-      h.setAttribute("aria-valuenow", p[i]); h.setAttribute("aria-valuetext", p[i] + "%");
-    });
-    stopsEl.querySelectorAll(".us-grad-pos").forEach((f, i) => { if (document.activeElement !== f) f.value = p[i]; });
-    const even = tools.querySelector(".us-grad-even");
-    if (even) even.disabled = !g.pos;
-  };
-  const changed = () => { paint(); change(); };
-  // a colour's position, kept between its neighbours (colours never pass each other on the bar)
-  const setPos = (i, v) => {
-    const p = posOf();
-    p[i] = Math.round(Math.max(i ? p[i - 1] : 0, Math.min(i < p.length - 1 ? p[i + 1] : 100, v)));
-    g.pos = p;
-    changed();
-  };
-  // colour a goes to place b; the positions stay where they are
-  const move = (a, b) => {
-    if (b < 0 || b >= g.stops.length || a === b) return false;
-    const [c] = g.stops.splice(a, 1);
-    g.stops.splice(b, 0, c);
-    sel = b; draw(); change();
-    return true;
-  };
-  const add = () => {
-    const n = g.stops.length, p = posOf();
-    let i = sel >= 0 && sel < n - 1 ? sel : sel === n - 1 ? n - 2 : -1;
-    if (i < 0) { i = 0; for (let j = 1; j < n - 1; j++) if (p[j + 1] - p[j] > p[i + 1] - p[i]) i = j; } // the widest gap
-    g.stops.splice(i + 1, 0, HiveTheme.mix(g.stops[i], g.stops[i + 1], 0.5));
-    if (g.pos) { p.splice(i + 1, 0, Math.round((p[i] + p[i + 1]) / 2)); g.pos = p; }
-    sel = i + 1; draw(); change();
-    const f = stopsEl.querySelectorAll("input[type=color]")[sel];
-    if (f) f.focus();
-  };
-  let dragFrom = -1;
-  const draw = () => {
-    handles.textContent = ""; stopsEl.textContent = ""; tools.textContent = "";
-    const p = posOf(), n = g.stops.length;
-    g.stops.forEach((s, i) => {
-      const h = mkEl("button", { type: "button", class: "us-grad-h", role: "slider", "aria-label": `${label}: position of colour ${i + 1}`, "aria-valuemin": "0", "aria-valuemax": "100" });
-      h.onpointerdown = (e) => {
-        if (e.button) return;
-        e.preventDefault(); h.focus(); sel = i;
-        try { h.setPointerCapture(e.pointerId); } catch {}
-        const r = bar.getBoundingClientRect();
-        h.onpointermove = (ev) => setPos(i, ((ev.clientX - r.left) / r.width) * 100);
-        h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; };
-      };
-      h.onkeydown = (e) => {
-        const step = e.shiftKey ? 10 : 1, at = posOf()[i];
-        const to = { ArrowLeft: at - step, ArrowDown: at - step, ArrowRight: at + step, ArrowUp: at + step, Home: 0, End: 100, PageDown: at - 10, PageUp: at + 10 }[e.key];
-        if (to === undefined) return;
-        e.preventDefault(); setPos(i, to);
-      };
-      h.onfocus = () => { sel = i; };
-      handles.append(h);
-      const pick = mkEl("input", { type: "color", class: "us-color", value: s, "aria-label": `${label}: colour ${i + 1} of ${n}` });
-      pick.oninput = () => { g.stops[i] = pick.value; changed(); };
-      pick.onfocus = () => { sel = i; };
-      const pos = mkEl("input", { type: "number", class: "us-grad-pos", min: "0", max: "100", step: "1", value: String(p[i]), "aria-label": `${label}: position of colour ${i + 1}, in %` });
-      pos.onchange = () => { if (pos.value !== "" && Number.isFinite(+pos.value)) setPos(i, +pos.value); pos.value = posOf()[i]; };
-      pos.onfocus = () => { sel = i; };
-      const grip = mkEl("button", { type: "button", class: "icon-btn us-grad-grip", text: "⠿", draggable: "true", title: "Drag to move this colour (or use the arrow keys)", "aria-label": `Move colour ${i + 1} (left and right arrow keys)` });
-      grip.onkeydown = (e) => {
-        const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
-        if (!d) return;
-        e.preventDefault();
-        if (move(i, i + d)) stopsEl.querySelectorAll(".us-grad-grip")[i + d].focus();
-      };
-      grip.ondragstart = (e) => { dragFrom = i; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", String(i)); } catch {} };
-      grip.ondragend = () => { dragFrom = -1; stopsEl.querySelectorAll(".us-grad-stop").forEach((x) => x.classList.remove("drop")); };
-      const kids = [grip, pick, mkEl("span", { class: "us-grad-at" }, pos, mkEl("span", { class: "us-grad-pct", text: "%", "aria-hidden": "true" }))];
-      if (n > 2) kids.push(mkEl("button", { type: "button", class: "icon-btn us-grad-del", title: "Remove this colour", "aria-label": `Remove colour ${i + 1}`, text: "✕",
-        onclick: () => { const q = posOf(); g.stops.splice(i, 1); q.splice(i, 1); g.pos = g.pos ? q : null; sel = -1; draw(); change(); } }));
-      const sw = mkEl("span", { class: "us-grad-stop" + (i === sel ? " sel" : "") }, ...kids);
-      sw.ondragover = (e) => { if (dragFrom < 0) return; e.preventDefault(); sw.classList.add("drop"); };
-      sw.ondragleave = () => sw.classList.remove("drop");
-      sw.ondrop = (e) => { e.preventDefault(); const from = dragFrom; dragFrom = -1; move(from, i); };
-      stopsEl.append(sw);
-    });
-    if (n < MAX) tools.append(mkEl("button", { type: "button", class: "us-grad-add", text: "+ Colour", title: `Add a colour after the one picked last (up to ${MAX})`, onclick: add }));
-    tools.append(
-      mkEl("button", { type: "button", class: "us-grad-btn", text: "⇄ Reverse", title: "Reverse the order of the colours", onclick: () => {
-        const q = posOf(); g.stops.reverse(); if (g.pos) g.pos = q.map((x) => 100 - x).reverse(); sel = -1; draw(); change();
-      } }),
-      mkEl("button", { type: "button", class: "us-grad-btn us-grad-even", text: "Even spacing", title: "Space the colours evenly", disabled: !g.pos, onclick: () => { g.pos = null; changed(); } }));
-    paint();
-  };
-  // presets fill the colours (and positions)
-  const presets = mkEl("div", { class: "us-grad-presets", role: "group", "aria-label": label + ": start from a preset" });
-  for (const [k, pr] of Object.entries(HiveTheme.FX_GRADS)) {
-    const b = mkEl("button", { type: "button", class: "us-grad-chip", title: pr.name, "aria-label": "Preset: " + pr.name });
-    b.dataset.k = k;
-    b.style.background = `linear-gradient(90deg, ${pr.stops.map((s, i) => (pr.pos ? `${s} ${pr.pos[i]}%` : s)).join(", ")})`;
-    b.onclick = () => { g.stops = pr.stops.slice(); g.pos = pr.pos ? pr.pos.slice() : null; sel = -1; draw(); change(); };
-    presets.append(b);
-  }
-  draw();
-  const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
-  const tid = usId(), aid = usId(), did = usId(), sid = usId(), vid = usId();
-  const dirRow = row(g.type === "conic" ? "Start angle" : "Angle", usRange(did, 0, 358, g.deg, "°", (v) => { g.deg = v; change(); }), did);
-  // (redesign) a radial gradient has no angle: the row stays where it is, dimmed with the reason, instead of vanishing
-  const setDir = () => { dirRow.querySelector(".us-row-title").textContent = g.type === "conic" ? "Start angle" : "Angle"; usTedOff(dirRow, g.type === "radial" && "A radial gradient spreads from the middle, so it has no angle."); };
-  setDir();
-  box.append(bar, stopsEl, tools, mkEl("div", { class: "us-grad-pre" }, mkEl("span", { class: "us-grad-pre-l", text: "Presets" }), presets),
-    row("Type", usSelect(tid, [["linear", "Linear"], ["radial", "Radial"], ["conic", "Conic (around a point)"]], g.type, (v) => { g.type = v; setDir(); change(); }), tid),
-    dirRow,
-    ...(still ? [] : [row("Animation", usSelect(aid, [["none", "None"], ["drift", "Drift"], ["rotate", "Rotate"]], g.anim, (v) => { g.anim = v; change(); }), aid),
-      row("Speed", usRange(sid, 1, 10, g.speed, "", (v) => { g.speed = v; change(); }), sid)]));
-  if (withVis) box.append(row("Shows through", usRange(vid, 5, 100, g.vis, "%", (v) => { g.vis = v; change(); }), vid),
-    usP("Hive lays the theme's background over it as much as the text needs, so a strong gradient may show less than this.", "us-desc us-fx-note"));
-  return box;
-}
-
-// The Effects block: st.fx is edited in place (null = no effects); st.keep holds what a switch turned off
-// (theme.js normKeep), so turning it on again brings back exactly what was there. draw() redraws the preview.
-function usFxBlock(st, draw) {
-  const wrap = mkEl("div", { class: "us-fx us-ted-part" });
-  const keep = () => st.keep || (st.keep = {});
-  const clone = (x) => JSON.parse(JSON.stringify(x));
-  let tiles = []; // the pattern tiles' redraws (the theme's colours or the pattern's options changed)
-  const paintTiles = () => tiles.forEach((f) => f());
-  st.onDraw = paintTiles;
-  const render = () => {
-    // a switch that redraws the block keeps the focus (found again by its data-k)
-    const keepK = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.dataset.k || "" : "";
-    const refocus = () => { const k = keepK && wrap.querySelector(`[data-k="${keepK}"]`); if (k) k.focus(); };
-    wrap.textContent = "";
-    tiles = [];
-    const sw = (el, k) => { el.dataset.k = k; return el; };
-    const sid = usId();
-    wrap.append(usTedHead("Effects ✨", "Glow, gradients, a backdrop and motion. Themes with them carry the ✨ mark."),
-      mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: sid, text: "Glow, gradients and motion" }),
-        sw(usSwitch(sid, !!st.fx, (on) => {
-          if (on) { st.fx = keep().fx ? clone(keep().fx) : usFxStarter(st.c); delete keep().fx; }
-          else { keep().fx = st.fx; st.fx = null; }
-          render(); draw();
-        }), "on")));
-    if (prefs.fx !== "full") wrap.append(usP(prefs.fx === "off" ? "Theme effects are Off (Appearance, above): this theme shows its plain colours until you turn them on. The preview shows them anyway." : "Theme effects are Calm (Appearance, above): colours and glow, but nothing moves.", "us-desc us-fx-note"));
-    else if (usFxStill()) wrap.append(usP(usFxStill().trim(), "us-desc us-fx-note"));
-    const fx = st.fx;
-    if (!fx) {
-      if (keep().fx) wrap.append(usP("Your effects are kept: turn this on again to get them back.", "us-desc us-fx-note"));
-      return refocus();
-    }
-    if (!fx.pat) fx.pat = { ...HiveTheme.PAT_DEFAULT };
-    const check = (label, on, set, k) => { const id = usId(), c = mkEl("input", { type: "checkbox", id }); c.checked = !!on; if (k) c.dataset.k = k; c.onchange = () => { set(c.checked); draw(); }; return mkEl("label", { class: "check us-fx-check", for: id }, c, mkEl("span", { text: label })); };
-    const checks = (...kids) => mkEl("div", { class: "us-fx-checks" }, ...kids);
-    // (redesign) a group of tick boxes with a label that says what they are for (toggles.md: introduce a group of checkboxes)
-    const checksL = (label, ...kids) => { const c = checks(...kids); c.setAttribute("role", "group"); c.setAttribute("aria-label", label); c.prepend(mkEl("span", { class: "us-fx-checks-l", "aria-hidden": "true", text: label })); return c; };
-    const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
-    // a colour with "automatic": the picker keeps its own colour while automatic is ticked (kept in keep[kk])
-    const autoColor = (label, autoLabel, value, fallback, set, kk) => {
-      const id = usId(), aid = usId();
-      const pick = mkEl("input", { type: "color", id, class: "us-color", value: value || keep()[kk] || fallback });
-      pick.disabled = !value;
-      pick.oninput = () => { set(pick.value); draw(); paintTiles(); };
-      const auto = mkEl("input", { type: "checkbox", id: aid }); auto.checked = !value;
-      auto.onchange = () => {
-        if (auto.checked) { keep()[kk] = pick.value; set(""); } else { set(keep()[kk] || pick.value); delete keep()[kk]; }
-        pick.disabled = auto.checked; draw(); paintTiles();
-      };
-      return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }), pick,
-        mkEl("label", { class: "check us-ted-auto", for: aid }, auto, mkEl("span", { text: autoLabel })));
-    };
-    // a gradient that can be switched off (bg, ac, mt): off keeps it in keep[k], on brings it back
-    const gradSwitch = (k, title, starter, onFresh) => {
-      const id = usId();
-      return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }),
-        sw(usSwitch(id, !!fx[k], (on) => {
-          if (on) { if (keep()[k]) { fx[k] = clone(keep()[k]); delete keep()[k]; } else { fx[k] = starter(); onFresh(); } }
-          else { keep()[k] = fx[k]; fx[k] = null; }
-          render(); draw();
-        }), k));
-    };
-    // glow
-    const gsid = usId();
-    wrap.append(usFxSec("glow", "Glow",
-      autoColor("Colour", "Same as the accent", fx.glow.c, st.c.accent, (v) => { fx.glow.c = v; }, "glowC"),
-      row("Strength", usRange(gsid, 0, 100, fx.glow.s, "", (v) => { fx.glow.s = v; draw(); }), gsid),
-      checksL("Glow on", check("Names", fx.glow.names, (on) => { fx.glow.names = on; }), check("Message text", fx.glow.text, (on) => { fx.glow.text = on; render(); }, "gtext"),
-        check("Channel names", fx.glow.chans, (on) => { fx.glow.chans = on; }), check("Headings", fx.glow.heads, (on) => { fx.glow.heads = on; }))));
-    // the backdrop gradient
-    const bgKids = [gradSwitch("bg", "Use a background gradient", () => ({ ...usFxStarter(st.c).bg }), () => { fx.use.app = true; })];
-    if (fx.bg) {
-      const glid = usId();
-      bgKids.push(usGradEd(fx.bg, "Background gradient", draw, true),
-        checksL("Show it", check("Behind the app", fx.use.app, (on) => { fx.use.app = on; }), check("See-through panels", fx.use.panels, (on) => { fx.use.panels = on; }),
-          check("Server rail", fx.use.rail, (on) => { fx.use.rail = on; })),
-        row("Glass blur behind see-through panels", usRange(glid, 0, 24, fx.glass, "px", (v) => { fx.glass = v; draw(); }), glid));
-    }
-    wrap.append(usFxSec("bg", "Background gradient", ...bgKids));
-    // the backdrop pattern: small tiles to pick from, then its options
-    const t = HiveTheme.derive(st.c, null, st.scroll);
-    const grid = mkEl("div", { class: "us-sky-grid", role: "radiogroup", "aria-label": "Backdrop pattern" });
-    const gname = usId();
-    for (const k of HiveTheme.SKIES) {
-      const id = usId(), info = HiveTheme.SKY[k];
-      const r = mkEl("input", { type: "radio", name: gname, id, value: k, class: "us-tcard-in" });
-      r.checked = fx.sky === k;
-      r.dataset.k = "sky-" + k;
-      r.onchange = () => { if (!r.checked) return; fx.sky = k; render(); draw(); };
-      const tile = mkEl("span", { class: "us-sky-tile", "aria-hidden": "true" });
-      const paint = () => {
-        const tt = HiveTheme.derive(st.c, null, st.scroll);
-        HiveTheme.setVars(tile, tt);
-        // smaller and stronger than on the page, so a 54 px tile shows what the pattern is (in its colour)
-        HiveTheme.setFx(tile, k === "none" ? null : HiveTheme.normFx({ sky: k, pat: { ...fx.pat, size: Math.min(fx.pat.size, 45), dens: 200, op: 200 } }), tt, false);
-      };
-      paint(); tiles.push(paint);
-      grid.append(mkEl("div", { class: "us-sky-card" + (fx.sky === k ? " on" : "") }, r,
-        mkEl("label", { for: id, title: info ? info.name : "None" }, tile, mkEl("span", { class: "us-sky-name", text: info ? info.name : "None" }))));
-    }
-    const skyKids = [grid];
-    if (fx.sky !== "none") {
-      const p = fx.pat, info = HiveTheme.SKY[fx.sky], szid = usId(), dnid = usId(), opid = usId(), mvid = usId();
-      const moving = p.mot ? p.mot === "move" : info.move;
-      skyKids.push(autoColor("Pattern colour", "From the theme", p.c, t.accent, (v) => { p.c = v; }, "patC"),
-        row("Size", usRange(szid, 50, 200, p.size, "%", (v) => { p.size = v; draw(); }, () => paintTiles()), szid));
-      skyKids.push(usTedOff(row("Density", usRange(dnid, 50, 200, p.dens, "%", (v) => { p.dens = v; draw(); }, () => paintTiles()), dnid), !info.dens && `${info.name} has a fixed density.`)); // (redesign) dimmed, not gone
-      skyKids.push(row("Strength", usRange(opid, 10, 200, p.op, "%", (v) => { p.op = v; draw(); }, () => paintTiles()), opid),
-        row("Motion", usSelect(mvid, [["still", "Still"], ["move", fx.sky === "stars" ? "Twinkling" : "Slow drift"]], moving ? "move" : "still", (v) => { p.mot = v; draw(); }), mvid),
-        usP("Patterns are made more see-through where they would make text hard to read (4.5:1 stays). They move only with Theme effects Full and motion allowed.", "us-desc us-fx-note"));
-    }
-    wrap.append(usFxSec("sky", "Backdrop pattern", ...skyKids));
-    // the accent gradient
-    const acKids = [gradSwitch("ac", "Use an accent gradient", () => ({ ...usFxStarter(st.c).ac }), () => { fx.use.accent = fx.use.text = true; })];
-    if (fx.ac) {
-      acKids.push(usGradEd(fx.ac, "Accent gradient", draw, false),
-        checksL("Use it for", check("Buttons and highlights", fx.use.accent, (on) => { fx.use.accent = on; }), check("Gradient text (names, headings)", fx.use.text, (on) => { fx.use.text = on; }),
-          check("Message box border", fx.use.box, (on) => { fx.use.box = on; })),
-        usP("Gradient text and buttons keep 4.5:1: Hive moves colours that would be hard to read toward the text colour. Gradient text moves with the gradient's animation.", "us-desc us-fx-note"));
-    }
-    wrap.append(usFxSec("ac", "Accent gradient", ...acKids));
-    // the message text itself
-    const mtKids = [gradSwitch("mt", "Message text in its own gradient", () => usMtStarter(st.c), () => {})];
-    if (fx.mt) mtKids.push(usGradEd(fx.mt, "Message text gradient", draw, false));
-    mtKids.push(checks(check("Glow on message text", fx.glow.text, (on) => { fx.glow.text = on; if (on && !fx.glow.s) fx.glow.s = 35; render(); }, "mtglow")),
-      usP("Every colour is moved toward the text colour until it is 4.5:1. Code, spoilers, links, mentions and emoji keep their own look. In long chats only the newest messages move.", "us-desc us-fx-note"));
-    wrap.append(usFxSec("mt", "Message text", ...mtKids));
-    // text animation
-    const taid = usId(), tiid = usId();
-    const taKids = [row("Text animation", usSelect(taid, [["none", "None"], ["shine", "Shine sweep, with a sparkle"], ["spot", "Spotlight (a soft light glides over)"], ["glint", "Glint (a sparkle now and then)"]], fx.ta,
-      (v) => { fx.ta = v; render(); draw(); }), taid)];
-    taKids.push(usTedOff(row(fx.ta === "spot" ? "One glide every" : "Every", usRange(tiid, 4, 20, fx.tai, " s", (v) => { fx.tai = v; draw(); }), tiid), fx.ta === "none" && "Pick a text animation first.")); // (redesign) dimmed, not gone
-    taKids.push(usP("On names, headings, channel names, and message text in its own gradient. Names in a long chat: only the newest. Nothing moves with Calm, Off or reduced motion.", "us-desc us-fx-note"));
-    wrap.append(usFxSec("ta", "Text animation", ...taKids));
-    // motion and pop
-    const spid = usId();
-    wrap.append(usFxSec("motion", "Motion and pop",
-      checksL("Turn on", check("Shimmer on the open channel", fx.shimmer, (on) => { fx.shimmer = on; }), check("Pulsing online dots", fx.pulse, (on) => { fx.pulse = on; }),
-        check("Glow on hover and focus", fx.hover, (on) => { fx.hover = on; }),
-        check("Pop: the letters you type light up", fx.pop, (on) => { fx.pop = on; }), check("New messages glow once", fx.popMsg, (on) => { fx.popMsg = on; })),
-      row("Animation speed", usRange(spid, 1, 10, fx.speed, "", (v) => { fx.speed = v; draw(); }), spid)));
-    // the channel list (fx.cards, sideClear, sideCard; theme.js sideStyle, app.js cardEnd / tilt) and the member list
-    // (fx.memCards, memClear, memCard; memberfx), one builder for both. Search: US_FIND "Channel cards…", "Member cards…"
-    // the channel cards' direction (fx.cardsL): kept in keep.cardsL while the cards are off, so it comes back with them;
-    // the member cards' is in their fine-tuning (fx.ml.right: they slide left unless it is set)
-    // their fine-tuning (fx.cl / fx.ml, theme.js CL / ML): each switch's options show only while it is on, in a part of
-    // their own you can fold; values are kept while a switch is off (theme.js normFx keeps them; only those that show go
-    // in a code)
-    const listSec = (L) => {
-      const cdid = usId();
-      const o = fx[L.o] && typeof fx[L.o] === "object" ? fx[L.o] : (fx[L.o] = {});
-      const ov = (k) => (k in o && o[k] != null ? o[k] : L.def[k]);
-      let dirSel;
-      if (L.mem) {
-        dirSel = usSelect(cdid, [["left", "Left"], ["right", "Right"]], o.right ? "right" : "left", (v) => { if (v === "right") o.right = 1; else delete o.right; draw(); });
-      } else {
-        const cardsLeft = () => !!(fx.cards ? fx.cardsL : fx.cardsL || keep().cardsL);
-        dirSel = usSelect(cdid, [["right", "Right"], ["left", "Left"]], cardsLeft() ? "left" : "right", (v) => {
-          if (v === "left") { fx.cardsL = true; if (!fx.cards) keep().cardsL = true; } else { delete fx.cardsL; delete keep().cardsL; }
-          draw();
-        });
-      }
-      dirSel.dataset.k = L.pre + "dir";
-      const oRange = (title, k, min, max, unit, shown) => {
-        const id = usId(), el = usRange(id, min, max, shown ? shown() : ov(k), unit, (v) => { o[k] = v; draw(); });
-        el.querySelector("input").dataset.k = L.pre + k;
-        return row(title, el, id);
-      };
-      const kids = [checks(check(L.cardsLabel, fx[L.cards], (on) => {
-        fx[L.cards] = on;
-        if (!L.mem) { if (on) { if (keep().cardsL) fx.cardsL = true; delete keep().cardsL; } else if (fx.cardsL) keep().cardsL = true; }
-        render();
-      }, L.cards))];
-      if (fx[L.cards]) {
-        const chipKids = [checks(check("Chips fly off at the knock", !o.noChip, (on) => { if (on) delete o.noChip; else o.noChip = 1; render(); }, L.pre + "chips"))];
-        if (!o.noChip) chipKids.push(oRange("Number of chips", "chipN", 25, 250, "%"), oRange("Chip size", "chipS", 50, 250, "%"));
-        kids.push(usFxSec(L.subs[0], "Card options",
-          row("Cards slide to the", dirSel, cdid),
-          oRange("Slide distance", "slide", 0, 24, " px"),
-          oRange("Slide speed", "slideS", 1, 10, ""),
-          oRange("Knock strength", "knock", 0, 200, "%"),
-          ...chipKids,
-          oRange("Corners", "cRad", 0, 20, " px"),
-          oRange("Room inside", "cPad", 2, 14, " px"),
-          oRange(L.mem ? "Space between people" : "Space between cards", "cGap", 0, 16, " px"),
-          oRange("Accent tint", "cTint", 0, 200, "%"),
-          usP(`Slide distance 0: the cards don't move (no knock, no chips). Knock 0: no squash. The tint never goes past what keeps the ${L.names} 4.5:1.`, "us-desc us-fx-note")));
-      }
-      kids.push(checks(check(L.clearLabel, fx[L.clear], (on) => { fx[L.clear] = on; render(); }, L.clear)));
-      if (fx[L.clear]) kids.push(usFxSec(L.subs[1], "See-through options",
-        oRange(fx[L.card] ? "See-through amount (also the glass)" : "See-through amount", "clear", 0, 100, "%"),
-        usP(`100 %: fully clear, the backdrop shows. 0 %: the ${L.noun}'s own colour.`, "us-desc us-fx-note")));
-      kids.push(checks(check("Floating glass card that leans toward the mouse", fx[L.card], (on) => { fx[L.card] = on; render(); }, L.card)));
-      if (fx[L.card]) {
-        const glassKids = [oRange("Tilt intensity", "tilt", 0, 200, "%"),
-          oRange("Glass blur", "gBlur", 0, 40, " px", () => ov("gBlur") == null ? fx.glass || 12 : ov("gBlur"))];
-        if (!fx[L.clear]) glassKids.push(oRange("Glass opacity", "gFill", 0, 100, "%"));
-        glassKids.push(oRange("Accent tint in the glass", "gTint", 0, 50, "%"),
-          oRange("Corners", "gRad", 0, 28, " px"),
-          oRange("Margin from the window's edges", "gGap", 0, 24, " px"),
-          oRange("Rim highlight", "gRim", 0, 200, "%"),
-          usP("Tilt 100 %: at most 5° sideways and 2.5° up and down; 0 %: no lean. " + (fx[L.clear] ? "With see-through on, its amount sets how clear the glass is. " : "") +
-            "The blur shows only over a pattern or a sharp gradient edge, like the other glass.", "us-desc us-fx-note"));
-        kids.push(usFxSec(L.subs[2], "Glass card options", ...glassKids));
-      }
-      if (fx[L.cards] || fx[L.clear] || fx[L.card]) kids.push(mkEl("div", { class: "us-btns" }, usBtn(`Reset the ${L.noun} options`, () => { fx[L.o] = {}; render(); draw(); })));
-      kids.push(usP(L.help, "us-desc us-fx-note"));
-      wrap.append(usFxSec(L.sec, L.title, ...kids));
-    };
-    listSec({ sec: "side", title: "Channel list", noun: "channel list", names: "channel names", cards: "cards", clear: "sideClear", card: "sideCard", o: "cl", def: HiveTheme.CL_DEF,
-      subs: ["sidecards", "sideclear", "sideglass"], pre: "cl-", cardsLabel: "Channel cards that knock and shed chips on hover", clearLabel: "See-through channel list",
-      help: "Cards: each channel becomes a small card in the accent colour; with a mouse it slides a little to the right or left when you point at it, stops just short of the edge with a small knock and drops a few chips. " +
-        "See-through: the channel list loses its own background, so the backdrop shows behind it. Glass card: the channel list floats with rounded corners and leans a little toward the mouse. " +
-        "Channel names stay 4.5:1. Nothing moves with Calm, Off, reduced motion or on touch screens; Lighter effects drops the chips and the blur. Narrow windows keep the plain channel drawer." });
-    listSec({ mem: true, sec: "mem", title: "Member list", noun: "member list", names: "names", cards: "memCards", clear: "memClear", card: "memCard", o: "ml", def: HiveTheme.ML_DEF,
-      subs: ["memcards", "memclear", "memglass"], pre: "ml-", cardsLabel: "Member cards that knock and shed chips on hover", clearLabel: "See-through member list",
-      help: "The same three effects for the member list on the right. Cards: each person becomes a small card that slides a little to the left (or right) when you point at it, with a knock and a few chips. " +
-        "See-through and the glass card: only on wide windows (the member list is a drawer below 1001 px, and it makes room for a thread). " +
-        "Muted text stays 4.5:1. Nothing moves with Calm, Off, reduced motion or on touch screens; Lighter effects drops the chips and the blur." });
-    refocus();
-  };
-  render();
-  return wrap;
-}
+// (moved to parts/settings.js: usFxStarter, usMtStarter, TED_LAY, tedLay, tedLaySave, usFxSec, …)
 
 // --- message style, for me: bubbles whatever the theme says (or never), mine on the right or not, and the theme's
 // message font, size and colours used or not (prefs.chat.bub / bubR / msTxt, synced). Self-contained builders (they
@@ -16374,387 +14392,7 @@ function usMsTextRow(redraw) {
     ctl: usSelect(tid, [["theme", "Use them"], ["off", "Ignore them"]], prefs.chat.msTxt, (v) => { setMsPref("msTxt", v); if (redraw) redraw(); }) });
 }
 
-// --- message style: the theme editor's "Messages" block (bubbles, message text; theme.js "message style" for the
-// format). st.ms is edited in place and is always whole here (normMs makes it null again when nothing differs
-// from Hive's usual look). Switches keep their values while off: turning bubbles off keeps every bubble option,
-// a fill keeps its colour and its gradient while another kind is picked, and a colour set back to "from the
-// theme" is kept in ms.keep. draw() redraws the preview. Self-contained, so it can move with the editor.
-function usMsBlock(st, draw) {
-  const wrap = mkEl("div", { class: "us-fx us-ms us-ted-part" });
-  const ms = st.ms, b = ms.bub, x = ms.txt, cd = ms.card;
-  const keep = () => ms.keep || (ms.keep = {});
-  const render = () => {
-    const keepK = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.dataset.k || "" : "";
-    wrap.textContent = "";
-    const k = (el, key) => { el.dataset.k = key; return el; };
-    const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
-    const range = (title, key, obj, prop, min, max, unit, redraw = false) => {
-      const id = usId();
-      return row(title, k(usRange(id, min, max, obj[prop], unit, (v) => { obj[prop] = v; draw(); }, redraw ? () => render() : null), key), id);
-    };
-    const select = (title, key, opts, value, set) => { const id = usId(); return row(title, k(usSelect(id, opts, value, (v) => { set(v); render(); draw(); }), key), id); };
-    // off: why this one can't be used now (redesign: dimmed with the reason instead of left out)
-    const check = (label, on, set, key, off = "") => {
-      const id = usId(), c = mkEl("input", { type: "checkbox", id, disabled: !!off });
-      c.checked = !!on; c.dataset.k = key;
-      c.onchange = () => { set(c.checked); render(); draw(); };
-      return mkEl("label", { class: "check us-fx-check", for: id, title: off || null }, c, mkEl("span", { text: label }, off && mkEl("small", { class: "us-ted-why", text: off })));
-    };
-    const checks = (...kids) => mkEl("div", { class: "us-fx-checks" }, ...kids);
-    const checksL = (label, ...kids) => { const c = checks(...kids); c.setAttribute("role", "group"); c.setAttribute("aria-label", label); c.prepend(mkEl("span", { class: "us-fx-checks-l", "aria-hidden": "true", text: label })); return c; };
-    // a colour that can follow the theme ("" in obj[prop]); the picker keeps its own colour meanwhile (ms.keep)
-    const autoColor = (label, autoLabel, obj, prop, fallback, key, kk = prop) => { // kk: its name in ms.keep
-      const id = usId(), aid = usId();
-      const pick = mkEl("input", { type: "color", id, class: "us-color", value: obj[prop] || keep()[kk] || fallback });
-      pick.disabled = !obj[prop]; pick.dataset.k = key;
-      pick.oninput = () => { obj[prop] = pick.value; draw(); };
-      const auto = mkEl("input", { type: "checkbox", id: aid }); auto.checked = !obj[prop]; auto.dataset.k = key + "-a";
-      auto.onchange = () => {
-        if (auto.checked) { keep()[kk] = pick.value; obj[prop] = ""; } else { obj[prop] = keep()[kk] || pick.value; delete keep()[kk]; }
-        pick.disabled = auto.checked; draw();
-      };
-      return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }), pick,
-        mkEl("label", { class: "check us-ted-auto", for: aid }, auto, mkEl("span", { text: autoLabel })));
-    };
-    // a bubble's fill: from the theme, a colour or a gradient (both kept while the other kind is picked)
-    const t = HiveTheme.derive(st.c, null, st.scroll);
-    const fillEd = (f, title, key, start) => {
-      const kids = [select(title, key, [["theme", "From the theme"], ["solid", "A colour"], ["grad", "A gradient"]], f.k, (v) => {
-        f.k = v;
-        if (v === "solid" && !f.c) f.c = start;
-        if (v === "grad" && !f.g) f.g = { stops: [start, HiveTheme.mix(start, st.c.accent, 0.45)], deg: 136, type: "linear", anim: "none", speed: 4, vis: 40, pos: null };
-      })];
-      if (f.k === "solid") {
-        const id = usId(), pick = mkEl("input", { type: "color", id, class: "us-color", value: f.c });
-        pick.dataset.k = key + "-c";
-        pick.oninput = () => { f.c = pick.value; draw(); };
-        kids.push(row("Colour", pick, id));
-      }
-      if (f.k === "grad") kids.push(usGradEd(f.g, title, draw, false, true));
-      return mkEl("div", { class: "us-ms-fill" }, ...kids);
-    };
-    const sid = usId();
-    wrap.append(usTedHead("Messages", "Bubbles, message cards and the look of message text in this theme. People can still choose their own in Settings → Messages."));
-    // bubbles
-    const bubKids = [mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: sid, text: "Show messages in bubbles" }),
-      k(usSwitch(sid, b.on, (on) => { b.on = on; render(); draw(); }), "bub-on"))];
-    if (b.on && cd.on) bubKids.push(usP("Message cards are on (below): they replace the bubbles. People who pick bubbles \"Always\" for themselves get these bubbles instead.", "us-desc us-fx-note"));
-    if (!b.on) {
-      if (JSON.stringify({ ...b, on: false }) !== JSON.stringify({ ...HiveTheme.MS_BUB, on: false })) bubKids.push(usP("Your bubble settings are kept: turn this on again to get them back.", "us-desc us-fx-note"));
-    } else {
-      const panelish = HiveTheme.contrast(t.panel, t.bg) >= 1.08 ? t.panel : HiveTheme.mix(t.bg, t.text, 0.08);
-      bubKids.push(
-        checksL("Layout", check("My messages on the right", b.mineR, (on) => { b.mineR = on; }, "bub-r"),
-          check("My name on my bubbles", b.myName, (on) => { b.myName = on; }, "bub-name", !b.mineR && "Only with my messages on the right"),
-          check("Stack a run of messages (tighter corners)", b.group, (on) => { b.group = on; }, "bub-grp"),
-          check("A small tail on the first bubble", b.tail, (on) => { b.tail = on; }, "bub-tail")),
-        fillEd(b.mine, "My bubbles", "bub-m", HiveTheme.mix(panelish, st.c.accent, 0.3)),
-        fillEd(b.other, "Others' bubbles", "bub-o", panelish),
-        range("Opacity", "bub-op", b, "op", 20, 100, "%"),
-        range("Glass blur", "bub-blur", b, "blur", 0, 20, "px"),
-        range("Corners", "bub-rad", b, "rad", 0, 24, "px"),
-        range("Padding", "bub-pad", b, "pad", 4, 16, "px"),
-        range("Widest bubble", "bub-w", b, "maxW", 40, 100, "%"),
-        checks(check("Thin border", b.line, (on) => { b.line = on; }, "bub-line")));
-      bubKids.push(b.line ? autoColor("Border colour", "The theme's line colour", b, "lineC", t.line, "bub-lc") : usTedOff(autoColor("Border colour", "The theme's line colour", b, "lineC", t.line, "bub-lc"), "Turn on Thin border first."));
-      bubKids.push(
-        select("Name", "bub-meta", [["in", "Inside the bubble, at the top"], ["out", "Above the bubble"]], b.meta, (v) => { b.meta = v; }),
-        select("Time", "bub-time", [["top", "Next to the name"], ["end", "Small, at the end of every bubble"]], b.time, (v) => { b.time = v; }),
-        usP("Replies, reactions, attachments, polls, threads and the rest sit inside the bubble. Text, links, times and gradient text in a bubble are moved until they are 4.5:1 on it. Gradients in bubbles stand still. With compact mode (Appearance) bubbles get small and keep the name on the text's line; glass blur costs more on slow devices.", "us-desc us-fx-note"));
-    }
-    wrap.append(usFxSec("bub", "Bubbles", ...bubKids));
-    // message cards (msgcards): each group of messages (or each message) on a rounded card, frosted where it shows
-    const cid = usId();
-    const cardKids = [mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: cid, text: "Show messages as cards" }),
-      k(usSwitch(cid, cd.on, (on) => { cd.on = on; render(); draw(); }), "mc-on"))];
-    if (!cd.on) {
-      if (JSON.stringify({ ...cd, on: false }) !== JSON.stringify(HiveTheme.MS_CARD)) cardKids.push(usP("Your card settings are kept: turn this on again to get them back.", "us-desc us-fx-note"));
-    } else {
-      const panelish = HiveTheme.contrast(t.panel, t.bg) >= 1.08 ? t.panel : HiveTheme.mix(t.bg, t.text, t.dark ? 0.1 : 0.07);
-      cardKids.push(
-        select("Cards", "mc-run", [["run", "One per group of messages (picture and name inside)"], ["one", "One per message"]], cd.run ? "run" : "one", (v) => { cd.run = v === "run"; }),
-        autoColor("Card colour", "The theme's panels", cd, "c", panelish, "mc-c", "cardC"),
-        range("Fill", "mc-op", cd, "op", 30, 100, "%"),
-        range("Accent on my cards", "mc-mine", cd, "mineT", 0, 40, "%"),
-        range("Frosted blur", "mc-blur", cd, "blur", 0, 24, "px"),
-        range("Corners", "mc-rad", cd, "rad", 0, 24, "px"),
-        range("Padding", "mc-pad", cd, "pad", 4, 20, "px"),
-        range("Gap between cards", "mc-gap", cd, "gap", 0, 16, "px"),
-        checks(check("Rim (a thin edge, lighter on top)", cd.rim, (on) => { cd.rim = on; }, "mc-rim"),
-          check("Soft shadow under each card", cd.shade, (on) => { cd.shade = on; }, "mc-shade"),
-          check("Lift a little on hover", cd.lift, (on) => { cd.lift = on; }, "mc-lift", cd.run && "Only with one card per message")),
-        usP("Cards replace bubbles while they are on. The blur only shows where something sharp is behind the chat (a pattern in Effects, or someone's own background) and only on the newest messages; under 100 % fill. With Lighter effects, reduced transparency or more contrast the cards stay without blur. The fill gets thicker on its own where the text would be hard to read over the background, and text, times and links are kept at 4.5:1 on the cards.", "us-desc us-fx-note"));
-    }
-    wrap.append(usFxSec("mcard", "Message cards", ...cardKids));
-    // the text
-    const lhOpts = [["0", "Normal"], ["120", "1.2"], ["135", "1.35"], ["150", "1.5"], ["165", "1.65"], ["180", "1.8"], ["200", "2"]];
-    if (x.lh && !lhOpts.some(([v]) => +v === x.lh)) lhOpts.push([String(x.lh), (x.lh / 100).toFixed(2)]);
-    const wtOpts = [["0", "Normal"], ["300", "Light"], ["500", "Medium"], ["600", "Semi-bold"], ["700", "Bold"], ["800", "Extra bold"]];
-    if (x.wt === 400) wtOpts.push(["400", "Regular (400)"]);
-    wrap.append(usFxSec("mtx", "Message text style",
-      select("Font", "mtx-font", HiveTheme.MS_FONT_KEYS.map((f) => [f, HiveTheme.MS_FONTS[f][0]]), x.font, (v) => { x.font = v; }),
-      range("Size", "mtx-size", x, "size", 80, 140, "%"),
-      select("Weight", "mtx-wt", wtOpts, String(x.wt), (v) => { x.wt = +v; }),
-      select("Line height", "mtx-lh", lhOpts, String(x.lh), (v) => { x.lh = +v; }),
-      range("Letter spacing (1/100 em)", "mtx-ls", x, "ls", -3, 12, ""),
-      select("Shadow", "mtx-sh", [["none", "None"], ["soft", "Soft shadow"], ["outline", "Outline"]], x.shadow, (v) => { x.shadow = v; }),
-      checksL("Style", check("Italic", x.it, (on) => { x.it = on; }, "mtx-it"), check("Uppercase", x.up, (on) => { x.up = on; }, "mtx-up")),
-      autoColor("My message text", "The theme's text colour", x, "mineC", st.c.text, "mtx-mc"),
-      autoColor("Others' message text", "The theme's text colour", x, "otherC", st.c.text, "mtx-oc"),
-      autoColor("Links", "The theme's link colour", x, "link", t.link, "mtx-ln"),
-      usP("Fonts are the ones already on the device (nothing is downloaded), so they can look a little different elsewhere. The size is a share of Appearance → Chat font size. Every colour is moved toward a readable one until it is 4.5:1 against what is behind it. Code blocks keep their own font. The message text gradient and its glow are under Effects → Message text.", "us-desc us-fx-note")));
-    const f = keepK && wrap.querySelector(`[data-k="${keepK}"]`);
-    if (f) (f.matches("input, select, button") ? f : f.querySelector("input, select") || f).focus();
-  };
-  render();
-  return wrap;
-}
-
-// The live preview of the theme editor as a panel you can make bigger (drag the corner, double-click it
-// for the usual size), and on wide screens float as a window over the editor (drag its title bar, or
-// arrow keys on it) or dock again. Its size and place are this device's (tedLay).
-function usTedPreview(pv, grid, checks) {
-  const lay = tedLay();
-  const wrap = mkEl("div", { class: "us-ted-pvw" });
-  const wide = () => !matchMedia("(max-width: 860px)").matches;
-  const setH = (h) => { lay.h = Math.round(Math.min(640, Math.max(160, h))); wrap.style.setProperty("--ted-pv-h", lay.h + "px"); };
-  const place = () => {
-    const on = lay.float && wide();
-    wrap.classList.toggle("float", on);
-    grid.classList.toggle("pv-float", on);
-    floatBtn.textContent = on ? "Dock" : "Float";
-    floatBtn.title = on ? "Put the preview back next to the settings" : "Float the preview as a window you can move over the editor";
-    floatBtn.setAttribute("aria-pressed", String(on));
-    if (!on) { wrap.style.left = wrap.style.top = wrap.style.width = ""; return; }
-    const w = Math.min(lay.w, innerWidth - 16);
-    if (lay.x < 0 || lay.y < 0) { lay.x = innerWidth - w - 24; lay.y = 72; }
-    lay.x = Math.round(Math.min(Math.max(8, lay.x), innerWidth - w - 8)); lay.y = Math.round(Math.min(Math.max(8, lay.y), innerHeight - 80));
-    wrap.style.left = lay.x + "px"; wrap.style.top = lay.y + "px"; wrap.style.width = w + "px";
-  };
-  const save = () => tedLaySave({ h: lay.h, float: lay.float, x: lay.x, y: lay.y, w: lay.w });
-  const btn = (text, title, onclick) => mkEl("button", { type: "button", class: "us-ted-pvb", text, title, "aria-label": title, onclick });
-  const floatBtn = btn("Float", "", () => { lay.float = !lay.float; place(); save(); });
-  const head = mkEl("div", { class: "us-ted-pvh" },
-    mkEl("span", { class: "us-ted-pvt", tabindex: "0", text: "Live preview", title: "While floating: drag here to move it (or arrow keys)" }),
-    mkEl("span", { class: "us-ted-pvz", role: "group", "aria-label": "Preview size" }, // (redesign) − and + as one small segmented control
-      btn("−", "Make the preview smaller", () => { setH(lay.h - 40); save(); }),
-      btn("+", "Make the preview bigger", () => { setH(lay.h + 40); save(); })),
-    floatBtn);
-  const title = head.firstChild;
-  // moving it while it floats
-  title.onpointerdown = (e) => {
-    if (e.button || !wrap.classList.contains("float")) return;
-    e.preventDefault();
-    try { title.setPointerCapture(e.pointerId); } catch {}
-    const sx = e.clientX - lay.x, sy = e.clientY - lay.y;
-    title.onpointermove = (ev) => { lay.x = ev.clientX - sx; lay.y = ev.clientY - sy; place(); };
-    title.onpointerup = title.onpointercancel = () => { title.onpointermove = null; save(); };
-  };
-  title.onkeydown = (e) => {
-    if (!wrap.classList.contains("float")) return;
-    const d = e.shiftKey ? 40 : 10, mv = { ArrowLeft: [-d, 0], ArrowRight: [d, 0], ArrowUp: [0, -d], ArrowDown: [0, d] }[e.key];
-    if (!mv) return;
-    e.preventDefault(); lay.x += mv[0]; lay.y += mv[1]; place(); save();
-  };
-  // the resize corner: height (and width while floating); arrow keys too; double-click: the usual size
-  const grip = mkEl("button", { type: "button", class: "us-ted-pvr", title: "Drag to resize the preview (arrow keys too); double-click for the usual size", "aria-label": "Resize the preview (arrow keys)" });
-  grip.onpointerdown = (e) => {
-    if (e.button) return;
-    e.preventDefault();
-    try { grip.setPointerCapture(e.pointerId); } catch {}
-    const sx = e.clientX, sy = e.clientY, h0 = lay.h, w0 = wrap.getBoundingClientRect().width;
-    grip.onpointermove = (ev) => { setH(h0 + ev.clientY - sy); if (wrap.classList.contains("float")) { lay.w = Math.round(Math.min(1400, Math.max(280, w0 + ev.clientX - sx))); place(); } };
-    grip.onpointerup = grip.onpointercancel = () => { grip.onpointermove = null; save(); };
-  };
-  grip.onkeydown = (e) => {
-    const d = e.shiftKey ? 60 : 20, mv = { ArrowUp: [0, -d], ArrowDown: [0, d], ArrowLeft: [-d, 0], ArrowRight: [d, 0] }[e.key];
-    if (!mv) return;
-    e.preventDefault(); setH(lay.h + mv[1]);
-    if (mv[0] && wrap.classList.contains("float")) { lay.w = Math.min(1400, Math.max(280, lay.w + mv[0])); place(); }
-    save();
-  };
-  grip.ondblclick = () => { setH(210); lay.w = 460; place(); save(); };
-  // the readability list rides along under the preview (docked, sticky and floating); it can be folded away
-  const rd = checks && mkEl("details", { class: "us-ted-rd" }, mkEl("summary", {}, mkEl("span", { class: "us-fx-t", text: "Readability" }), mkEl("span", { class: "us-fx-sum" })), checks);
-  if (rd) {
-    rd.open = lay.open.rd !== false;
-    rd.ontoggle = () => tedLaySave({ open: { ...tedLay().open, rd: rd.open } });
-  }
-  wrap.append(head, pv, ...(rd ? [rd] : []), grip);
-  setH(lay.h);
-  queueMicrotask(place);
-  tedPlace = { wrap, place }; // one window resize listener for every editor (below): only the open one is kept
-  return wrap;
-}
-// the open theme editor's preview placing; the one listener lets go of a closed editor on the next resize
-let tedPlace = null;
-addEventListener("resize", () => {
-  if (!tedPlace) return;
-  if (!tedPlace.wrap.isConnected) { tedPlace = null; return; }
-  tedPlace.place();
-});
-// the divider between the settings and the preview: drag it (or arrow keys) to give either more room
-function usTedDivider(grid) {
-  const d = mkEl("div", { class: "us-ted-div", role: "separator", tabindex: "0", "aria-orientation": "vertical", "aria-label": "Width of the settings column (arrow keys)", "aria-valuemin": "25", "aria-valuemax": "75", title: "Drag to make the settings or the preview wider; double-click to reset" });
-  const set = (v, keepIt) => {
-    v = Math.min(0.75, Math.max(0.25, v));
-    grid.style.setProperty("--ted-l", v.toFixed(3) + "fr"); grid.style.setProperty("--ted-r", (1 - v).toFixed(3) + "fr");
-    d.setAttribute("aria-valuenow", String(Math.round(v * 100)));
-    d._v = v;
-    if (keepIt) tedLaySave({ split: v });
-  };
-  set(tedLay().split);
-  d.onpointerdown = (e) => {
-    if (e.button) return;
-    e.preventDefault();
-    try { d.setPointerCapture(e.pointerId); } catch {}
-    const r = grid.getBoundingClientRect();
-    d.classList.add("on");
-    d.onpointermove = (ev) => set((ev.clientX - r.left) / r.width);
-    d.onpointerup = d.onpointercancel = () => { d.onpointermove = null; d.classList.remove("on"); set(d._v, true); };
-  };
-  d.onkeydown = (e) => {
-    const v = { ArrowLeft: d._v - 0.03, ArrowRight: d._v + 0.03, Home: 0.25, End: 0.75 }[e.key];
-    if (v === undefined) return;
-    e.preventDefault(); set(v, true);
-  };
-  d.ondblclick = () => set(0.55, true);
-  return d;
-}
-
-// The custom theme editor, in box: a few base colours, everything else derived (theme.js), with a
-// live preview and the contrast checks. th: {id ("" = new), name, c: {bg, panel, text, accent, on, box,
-// boxLine, sb}, scroll: {size, shape, show}, fx: effects (theme.js normFx) or null, keep: values kept
-// while a switch is off (theme.js normKeep) or null}. A stored theme (prefs.themes) can be passed as it is.
-function usThemeEditor(box, th) {
-  const fx0 = th.fx2 !== undefined ? HiveTheme.themeFx(th) : HiveTheme.normFx(th.fx);
-  const keep0 = th.fx2 !== undefined ? HiveTheme.themeKeep(th) : th.keep || null;
-  const st = { name: th.name, c: { ...th.c }, scroll: HiveTheme.normScroll(th.scroll), fx: fx0 ? JSON.parse(JSON.stringify(fx0)) : null, keep: keep0 ? JSON.parse(JSON.stringify(keep0)) : {},
-    ms: JSON.parse(JSON.stringify(HiveTheme.normMs(HiveTheme.themeMs(th)) || { bub: HiveTheme.MS_BUB, txt: HiveTheme.MS_TXT })) }; // (message style) always whole while editing
-  if (!st.ms.card) st.ms.card = { ...HiveTheme.MS_CARD }; // (message cards, also whole; a stored theme keeps them in mc)
-  box.textContent = "";
-  box.hidden = false;
-  const nid = usId();
-  const nameIn = mkEl("input", { id: nid, class: "us-input", maxLength: 30, autocomplete: "off", value: st.name });
-  const pv = mkEl("div", { class: "us-ted-pv" });
-  const report = mkEl("div", { class: "us-ted-checks" });
-  const rows = mkEl("div", { class: "us-ted-cols" });
-  const colours = mkEl("div", { class: "us-ted-part us-ted-colours" }); // (redesign) the base colours, the optional ones, Scrollbars
-  const autoRows = []; // optional colours: while "automatic", their picker shows what's used instead
-  // unsaved changes: what Save would store, against what was stored
-  const snap = () => { const f = HiveTheme.normFx(st.fx); return JSON.stringify([HiveTheme.cleanName(st.name), HiveTheme.normColors(st.c), HiveTheme.normScroll(st.scroll), f, HiveTheme.normKeep(st.keep, f), HiveTheme.normMs(st.ms)]); };
-  let saved = th.id ? snap() : "";
-  const hint = mkEl("span", { class: "us-ted-dirty", role: "status" });
-  const bar = mkEl("div", { class: "us-ted-bar" });
-  const markDirty = () => {
-    const dirty = snap() !== saved;
-    bar.classList.toggle("dirty", dirty);
-    const prim = bar.querySelector("button.primary");
-    if (prim) prim.classList.toggle("save-hl", dirty || !th.id); // (redesign) like the other save bars: the button that saves stands out
-    const text = !th.id ? "New theme: not saved yet" : dirty ? "Unsaved changes" : "No unsaved changes";
-    if (hint.textContent !== text) hint.textContent = text;
-  };
-  nameIn.oninput = () => { st.name = nameIn.value; markDirty(); };
-  const draw = () => {
-    const t = HiveTheme.derive(st.c, null, st.scroll), fx = HiveTheme.normFx(st.fx);
-    pv.textContent = ""; pv.append(usMini(t, null, fx, HiveTheme.normMs(st.ms))); // the theme's own look (no personal override)
-    for (const r of autoRows) if (!st.c[r.k]) r.set(r.shown(t));
-    tedSums(rows, st); // (redesign) what each folded section holds
-    report.textContent = "";
-    const list = HiveTheme.checks(t, fx, st.ms);
-    const low = list.filter(([, r, min]) => r < min);
-    // WCAG AA for normal text: 4.5:1. Text on the background or panels is what the warning is about
-    const hard = list.slice(0, 2).filter(([, r, min]) => r < min);
-    if (hard.length) report.append(mkEl("p", { class: "us-warn", role: "alert", itext: "⚠ " + hard.map(([l, r]) => `${l}: ${r.toFixed(1)}:1`).join(", ") + ". That's below 4.5:1 (WCAG AA), so messages will be hard to read. Make the text and background colours further apart." }));
-    else if (low.length) report.append(mkEl("p", { class: "us-warn soft", text: "Readable, but: " + low.map(([l, r, min]) => `${l.toLowerCase()} ${r.toFixed(1)}:1 (aim for ${min}:1)`).join(", ") + "." }));
-    report.append(mkEl("ul", { class: "us-kv us-ratios" }, list.map(([l, r, min]) => mkEl("li", {}, mkEl("span", { class: "us-kv-k", text: l, title: l }),
-      usPill(r.toFixed(1) + ":1 " + (r >= min ? "✓" : "✗"), r >= min ? "ok" : "bad")))));
-    // (redesign) the folded Readability list still says how it stands, in words (not only a colour)
-    const rsum = report.closest("details") && report.closest("details").querySelector(".us-fx-sum");
-    if (rsum) { rsum.textContent = low.length ? `${low.length} to check` : `All ${list.length} pass`; rsum.classList.toggle("bad", !!hard.length); rsum.classList.toggle("warn", !hard.length && !!low.length); }
-    markDirty();
-  };
-  // one colour: the picker plus its #hex, kept in step
-  // auto: [tick box text, (tokens) => the colour used while it's ticked] for an optional colour
-  const colorRow = (k, label, auto) => {
-    const id = usId();
-    const pick = mkEl("input", { type: "color", id, class: "us-color", value: st.c[k] || "#000000" });
-    const hex = mkEl("input", { class: "us-hex", maxLength: 7, value: st.c[k] || "", autocomplete: "off", spellcheck: false, "aria-label": label + " as a hex code" });
-    const set = (v) => { pick.value = v; hex.value = v; hex.classList.remove("bad"); };
-    const after = () => { draw(); if (st.onDraw) st.onDraw(); };
-    pick.oninput = () => { st.c[k] = pick.value; hex.value = pick.value; hex.classList.remove("bad"); after(); };
-    hex.oninput = () => {
-      const v = hex.value.trim().toLowerCase(), m = /^#?([0-9a-f]{6})$/.exec(v);
-      hex.classList.toggle("bad", !m);
-      if (m) { st.c[k] = "#" + m[1]; pick.value = st.c[k]; after(); }
-    };
-    const kids = [mkEl("label", { class: "us-row-title", for: id, text: label }), mkEl("div", { class: "us-ted-ctl" }, pick, hex)];
-    if (auto) {
-      const aid = usId();
-      const a = mkEl("input", { type: "checkbox", id: aid });
-      a.checked = !st.c[k];
-      const sync = () => { pick.disabled = hex.disabled = a.checked; };
-      a.onchange = () => { st.c[k] = a.checked ? "" : pick.value; sync(); after(); };
-      sync();
-      kids.push(mkEl("label", { class: "check us-ted-auto", for: aid }, a, mkEl("span", { text: auto[0] })));
-      autoRows.push({ k, set, shown: auto[1] });
-    }
-    return mkEl("div", { class: "us-ted-row" }, ...kids);
-  };
-  colours.append(usTedHead("Colours", "Muted text, lines, hover, the red and green and the scrollbars are worked out from these, so they stay readable."),
-    colorRow("bg", "Background"), colorRow("panel", "Panels"), colorRow("text", "Text"), colorRow("accent", "Accent"),
-    colorRow("on", "Text on the accent", ["Pick automatically", (t) => t.onAccent]),
-    colorRow("box", "Message box", ["Same as panels", (t) => t.box]),
-    colorRow("boxLine", "Message box border", ["Same as the accent", (t) => t.boxFocus]));
-  // Scrollbars: the thumb's colour, then width, shape and when it shows (theme.js normScroll)
-  const sbOpt = (k, label, opts) => {
-    const id = usId();
-    return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }),
-      usSelect(id, opts, st.scroll[k], (v) => { st.scroll[k] = v; draw(); }));
-  };
-  colours.append(usFxSec("sb", "Scrollbars", // (redesign) folded like the effects' sections, with what is set in its title row
-    colorRow("sb", "Thumb", ["Automatic (from the text and background)", (t) => t.scrollThumb]),
-    sbOpt("size", "Width", [["thin", "Thin"], ["normal", "Normal"]]),
-    sbOpt("shape", "Style", [["round", "Rounded"], ["square", "Square"]]),
-    sbOpt("show", "Show", [["always", "Always"], ["scrolling", "Only while scrolling or pointed at"]])));
-  const nameRow = mkEl("div", { class: "us-ted-part us-ted-name" }, mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: nid, text: "Name" }), nameIn));
-  rows.append(nameRow, colours);
-  rows.append(usFxBlock(st, () => draw()));
-  rows.append(usMsBlock(st, () => draw())); // bubbles and message text (message style)
-  const close = () => { box.hidden = true; box.textContent = ""; };
-  // Save and the rest stay in view at the bottom while the editor scrolls (us-ted-bar)
-  const btns = mkEl("div", { class: "us-btns" },
-    usBtn(th.id ? "Save and use" : "Create and use", () => {
-      const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, keep: st.keep, ms: st.ms });
-      if (!id) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
-      // the page redraws right away, so the outcome is a toast: kept only if the browser really stored it
-      if (store.get(PREFS_KEY) !== JSON.stringify(prefs)) return toast("Not saved: this browser's storage is full. It's in use until you reload");
-      toast(`Theme "${themeName("c:" + id)}" saved` + (account.token ? " (syncs to your account)" : ""));
-      usRenderSection({ keepScroll: true });
-    }, "primary"),
-    usBtn("Cancel", close, "ghost"),
-    usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, ms: st.ms }),
-      HiveTheme.msOn(HiveTheme.normMs(st.ms)) ? `Theme code copied, with its ${HiveTheme.normFx(st.fx) ? "effects and " : ""}message style (an older Hive can't add it: it needs this version)`
-        : !HiveTheme.normFx(st.fx) ? "Theme code copied: paste it to a friend"
-          : HiveTheme.isV1(HiveTheme.normFx(st.fx)) ? "Theme code copied, with its effects (a Hive from before effects can't add it)"
-            : "Theme code copied, with its effects (an older Hive can't add it: it needs this version)")),
-    th.id && usBtn("Delete", async () => {
-      if (!(await confirmBox({ title: `Delete "${th.name}"?`, text: "It goes on all your devices. Anyone you shared its code with keeps their copy.", ok: "Delete" }))) return;
-      deleteCustomTheme(th.id);
-      toast("Theme deleted");
-      usRenderSection({ keepScroll: true });
-    }, "us-danger"));
-  bar.append(hint, btns);
-  const left = mkEl("div", { class: "us-ted-main" }, rows);
-  const side = mkEl("div", { class: "us-ted-side" });
-  const grid = mkEl("div", { class: "us-ted-grid" });
-  side.append(usTedPreview(pv, grid, report));
-  grid.append(left, usTedDivider(grid), side);
-  box.append(mkEl("h3", { class: "us-h", text: th.id ? "Edit theme" : "New theme" }), grid, bar);
-  draw();
-  nameIn.focus({ preventScroll: true }); // first: a focus() stops a smooth scroll that is under way
-  box.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-}
+// (moved to parts/settings.js: usMsBlock, usTedPreview, tedPlace, usTedDivider, usThemeEditor)
 
 // "Pop" (effect themes, fx.pop): the last few letters typed in a message box light up and fade, drawn in
 // a copy of the text laid over the box (aria-hidden, no pointer events). The text, the caret, IME input
@@ -16937,213 +14575,7 @@ function fxPopNew(s, m, row) {
   row.style.setProperty("--fx-new-d", t0 - now + "ms");
 }
 
-// Background: none, a colour, a gradient or one of your pictures (this device only), with dim,
-// blur and (whole app) panel opacity. redraw: the preview at the top of Appearance.
-function usWallBlock(box, redraw) {
-  box.textContent = "";
-  const w = prefs.bg, t = HiveTheme.resolve(S.theme, prefs.themes).t;
-  const again = () => { redraw(); usWallBlock(box, redraw); };
-  // redraws the block, keeping the focus on the same control (values are fixed keys or [a-z0-9] ids)
-  const change = (patch) => {
-    const a = document.activeElement;
-    const sel = a && box.contains(a) ? (a.type === "radio" ? `input[type=radio][value="${a.value}"]` : a.classList.contains("us-switch") ? "input.us-switch" : a.type === "color" ? "input[type=color]" : "") : "";
-    setWall(patch); again();
-    const f = sel && box.querySelector(sel);
-    if (f) f.focus({ preventScroll: true });
-  };
-  box.append(usH("Background"), usP("Behind your messages. A layer of the theme's background colour goes over it, so text stays readable."));
-  const kind = mkEl("div", { class: "us-seg", role: "radiogroup", "aria-label": "Background" });
-  const gname = usId();
-  for (const [k, label] of [["none", "None"], ["solid", "Colour"], ["grad", "Gradient"], ["img", "Picture"]]) {
-    const id = usId();
-    const r = mkEl("input", { type: "radio", name: gname, id, value: k });
-    r.checked = w.k === k;
-    r.onchange = () => {
-      if (!r.checked) return;
-      if (k !== "img" || prefs.bg.img) return change({ k });
-      HiveTheme.listImgs().then((l) => change({ k, img: l.length ? l[l.length - 1].id : "" })); // the newest picture
-    };
-    kind.append(r, mkEl("label", { for: id, text: label }));
-  }
-  box.append(kind);
-  if (w.k === "solid") {
-    const id = usId();
-    const c = mkEl("input", { type: "color", id, class: "us-color", value: w.c });
-    c.oninput = () => { setWall({ c: c.value }, false); redraw(); };
-    c.onchange = () => change({ c: c.value });
-    box.append(usRow({ title: "Colour", id, ctl: c }));
-  }
-  if (w.k === "grad") {
-    const g = mkEl("div", { class: "us-wgrid", role: "radiogroup", "aria-label": "Gradient" });
-    const gn = usId();
-    for (const [k, v] of Object.entries(HiveTheme.GRADS)) {
-      const id = usId();
-      const r = mkEl("input", { type: "radio", name: gn, id, value: k, class: "us-tcard-in" });
-      r.checked = w.g === k;
-      r.onchange = () => { if (r.checked) change({ g: k }); };
-      const sw = mkEl("span", { class: "us-wsw", "aria-hidden": "true" });
-      sw.style.background = HiveTheme.gradCss(k);
-      g.append(mkEl("div", { class: "us-wcard" + (w.g === k ? " on" : "") }, r, mkEl("label", { for: id }, sw, mkEl("span", { text: v.name }))));
-    }
-    box.append(g);
-  }
-  if (w.k === "img") {
-    const g = mkEl("div", { class: "us-wgrid", role: "radiogroup", "aria-label": "Your pictures" });
-    const file = mkEl("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/avif", hidden: true,
-      onchange: () => { const f = file.files && file.files[0]; file.value = ""; if (f) usAddWall(f); } });
-    box.append(g, mkEl("div", { class: "us-btns" }, usBtn("Add a picture…", () => file.click()), usBtn("Paste", usPasteWall), file),
-      usP(HiveTheme.guest ? "Pictures stay in this tab only: they're gone when you close or reload it." : `Pictures stay on this device: never uploaded, never synced. Your other devices show no background for them. Up to ${HiveTheme.MAX_IMGS}; you can also paste one with Ctrl+V.`));
-    HiveTheme.listImgs().then((list) => {
-      if (!g.isConnected) return;
-      if (!list.length) { g.append(usP("No pictures yet.", "us-desc us-empty")); return; }
-      const gn = usId();
-      for (const im of list) {
-        const id = usId();
-        const r = mkEl("input", { type: "radio", name: gn, id, value: im.id, class: "us-tcard-in" });
-        r.checked = w.img === im.id;
-        r.onchange = () => { if (r.checked) change({ img: im.id }); };
-        const sw = mkEl("span", { class: "us-wsw", "aria-hidden": "true" });
-        sw.style.background = `url("${im.url}") center / cover`; // an object URL from theme.js
-        const del = mkEl("button", { type: "button", class: "us-wdel", title: "Remove this picture", "aria-label": "Remove this picture", ico: "x", onclick: async () => {
-          await HiveTheme.delImg(im.id).catch(() => {});
-          if (prefs.bg.img === im.id) setWall({ img: "" });
-          again();
-        } });
-        g.append(mkEl("div", { class: "us-wcard" + (w.img === im.id ? " on" : "") }, r, mkEl("label", { for: id }, sw, mkEl("span", { text: im.w && im.h ? `${im.w}×${im.h}` : "Picture" })), del));
-      }
-    });
-  }
-  if (w.k === "none") return;
-  const floor = HiveTheme.dimFloor(HiveTheme.wallSamples(w), t);
-  const aid = usId(), did = usId(), bid = usId(), oid = usId();
-  box.append(
-    usRow({ title: "Behind the whole app", id: aid, desc: "Off: only behind the chat. On: the channel list and member list let it show through too.",
-      ctl: usSwitch(aid, w.all, (on) => change({ all: on })) }),
-    usRow({ title: "Dim", id: did, desc: floor ? `At least ${floor}% with this theme and background, so text stays readable.` : "How much of the theme's background colour goes over it.",
-      ctl: usRange(did, floor, 95, Math.max(w.dim, floor), "%", (v) => { setWall({ dim: v }, false); redraw(); }, (v) => setWall({ dim: v })) }),
-    usRow({ title: "Blur", id: bid, desc: "Softens a busy picture behind the text.",
-      ctl: usRange(bid, 0, 24, w.blur, "px", (v) => { setWall({ blur: v }, false); redraw(); }, (v) => setWall({ blur: v })) }));
-  if (w.all) box.append(usRow({ title: "Panel opacity", id: oid, desc: "100%: the channel and member lists stay solid.",
-    ctl: usRange(oid, 60, 100, w.op, "%", (v) => { setWall({ op: v }, false); redraw(); }, (v) => setWall({ op: v })) }));
-}
-
-// --- Notifications
-function usNotifications(el) {
-  const p = "Notification" in window ? Notification.permission : "unsupported";
-  const notifCtl = p === "granted" ? usPill("On", "ok") : p === "denied" ? usPill("Blocked", "bad") : p === "unsupported" ? usPill("Not available")
-    : usBtn("Turn on", async () => { await askNotify(); usRenderSection({ keepScroll: true }); }, "primary");
-  el.append(usH("Desktop notifications"), usP("Your browser's popups, while Hive isn't the window in front."),
-    usRow({ title: "Popups for new messages", ctl: notifCtl,
-      desc: p === "granted" ? "You get a popup for new messages while Hive isn't in front."
-        : p === "denied" ? "Your browser blocks them for this site. Allow notifications in the site settings (the icon left of the address), then reload."
-          : p === "unsupported" ? "This browser can't show notifications." : "Get a popup for new messages while Hive isn't in front. Your browser will ask first." }));
-  usSounds(el); // (settings regroup) Sounds was its own page
-  const lid = usId(), did = usId();
-  el.append(usHr(), usH("When you're notified"), usP("Which messages notify you, also on Do not disturb."),
-    usRow({ title: "Default for servers you join", id: lid, desc: "Servers you're already in keep their own setting.",
-      ctl: usSelect(lid, Object.entries(LEVELS), prefs.notif.d, (v) => { setDefaultLevel(v); toast("Servers you join: " + LEVELS[v]); }) }),
-    usRow({ title: "Let /important through Do not disturb", id: did, desc: "Messages sent with /important (and important channels) still notify you while you're on Do not disturb.",
-      ctl: usSwitch(did, prefs.dndImportant, (on) => { prefs.dndImportant = on; savePrefs(); }) }));
-  // keywords
-  const kid = usId();
-  const kw = mkEl("textarea", { id: kid, class: "us-text", rows: 4, placeholder: "release\nbeekeeping\nmy nickname" });
-  kw.value = prefs.keywords.join("\n");
-  const save = mkEl("button", { type: "submit", class: "primary", text: "Save keywords", disabled: true });
-  kw.oninput = () => { save.disabled = kw.value === prefs.keywords.join("\n"); };
-  const kwBar = saveBar(save, { dirty: () => kw.value !== prefs.keywords.join("\n") });
-  el.append(usHr(), usH("Keyword alerts"),
-    mkEl("form", { class: "us-form", onsubmit: (e) => { e.preventDefault(); setKeywords(kw.value); kw.value = prefs.keywords.join("\n"); save.disabled = true; kwBar.saveCheck(); } },
-      mkEl("label", { class: "us-row-title", for: kid, text: "Words that notify you like an @mention" }),
-      usP("One word or phrase per line, any case. Matching words are highlighted, and notify you unless the channel is set to Nothing."),
-      kw, kwBar));
-  // per server
-  const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
-  el.append(usHr(), usH("Notifications per server"),
-    usP("Per channel: right-click it → Notify me. Nothing still lets /important messages through."));
-  if (!servers.length) el.append(usP("You're not in any servers yet.", "us-desc us-empty"));
-  for (const s of servers) {
-    const id = usId();
-    el.append(usRow({ title: s.name, id, cls: "us-row-tight", ctl: usSelect(id, Object.entries(LEVELS), serverLevel(s.id), (v) => { setLevel("s", s.id, v); toast(`${s.name}: ${LEVELS[v]}`); }) }));
-  }
-  el.append(usHr(), usP(`To keep it calm, Hive alerts you (popup and sound) at most once per channel or thread every ${ALERT_COOLDOWN / 1000} seconds: a burst of messages gives one ding.`, "us-desc us-note"));
-}
-
-// --- Sounds: a section of Notifications & Sounds (settings regroup; the old "sounds" id lands here, US_ALIAS)
-function usSounds(el) {
-  const oid = usId(), vid = usId();
-  el.append(usHr(), usH("Sounds"), usP("The sound Hive plays for a notification, and how loud."),
-    usRow({ title: "Notification sounds", id: oid, desc: "Hive plays its own sound (never the system one). Do not disturb silences it.",
-    ctl: usSwitch(oid, S.sound, (on) => setSoundOn(on)) }));
-  const hasCustom = !!store.get("hive-sound-custom");
-  const play = (k, label) => mkEl("button", { type: "button", class: "icon-btn us-play", title: "Play " + label, "aria-label": "Play " + label, text: "▶", onclick: () => previewSound(k) });
-  const opts = Object.entries(SOUNDS).filter(([k]) => k !== "custom" || hasCustom)
-    .map(([k, d]) => { const label = k === "custom" ? "My own sound" : d.label; return [k, label, "", play(k, label)]; });
-  el.append(usRadios("Sound", opts, soundPref.name, (k) => setSoundName(k)));
-  el.append(mkEl("div", { class: "us-btns" }, usBtn(hasCustom ? "Upload a different sound…" : "Upload my own sound…", () => uploadSound(() => usRenderSection({ keepScroll: true })))),
-    usP("A short mp3, ogg or wav up to 400 KB. It stays in this browser."));
-  el.append(usRow({ title: "Volume", id: vid, desc: "Plays the sound when you let go.",
-    ctl: usRange(vid, 0, 100, Math.round(soundPref.vol * 100), "%", null, (v) => setSoundVol(v / 100)) }));
-  el.append(usP("On/off syncs with your Hive account; the chosen sound and the volume stay in this browser.", "us-desc us-note"));
-}
-
-// --- Status
-function usStatus(el) {
-  const dot = (k) => mkEl("span", { class: "us-st us-st-" + k, "aria-hidden": "true" });
-  el.append(usRadios("Status", [
-    ["online", STATUSES.online, "Turns Idle by itself after 10 minutes away.", dot("online")],
-    ["idle", STATUSES.idle, "", dot("idle")],
-    ["dnd", STATUSES.dnd, "No notification popups or sounds.", dot("dnd")],
-    ["invisible", STATUSES.invisible, "You show as offline, but can still read and send.", dot("invisible")],
-  ], prefs.status, (k) => setStatus(k), "us-status"));
-  // custom status, inline
-  const c = prefs.custom || { t: "", e: "", until: 0 };
-  const eid = usId(), tid = usId(), xid = usId();
-  const emoji = mkEl("input", { id: eid, class: "us-cs-emoji", maxLength: 16, placeholder: "🙂", autocomplete: "off", "aria-label": "Status emoji" });
-  emoji.value = c.e;
-  const text = mkEl("input", { id: tid, class: "us-cs-text", maxLength: 80, placeholder: "What's up?", autocomplete: "off" });
-  text.value = c.t;
-  const quick = mkEl("div", { class: "cs-quick us-cs-quick" });
-  for (const e of CS_EMOJI) quick.append(mkEl("button", { type: "button", text: e, title: e, "aria-label": "Use " + e, onclick: () => { emoji.value = e; text.focus(); } }));
-  emojify(quick);
-  const sel = usSelect(xid, CS_EXPIRY.map(([v, label]) => [v, label]), prefs.custom && !c.until ? "never" : "today", () => {});
-  const err = mkEl("p", { class: "acc-err", hidden: true, role: "alert" });
-  const now = prefs.custom ? mkEl("div", { class: "us-card us-cs-now" }, mkEl("span", { class: "us-desc", text: "Now: " }), customLine(prefs.custom),
-    prefs.custom.until ? mkEl("span", { class: "us-desc", text: " · clears " + (new Date(prefs.custom.until).toDateString() === new Date().toDateString() ? "at " + fmtTime(new Date(prefs.custom.until)) : fmtWhen(prefs.custom.until)) }) : null) : null;
-  const form = mkEl("form", { class: "us-form", noValidate: true, onsubmit: (e) => {
-    e.preventDefault();
-    const ev = emoji.value.trim(), em = ev ? oneEmoji(ev) : "";
-    if (ev && !em) { err.textContent = "Use a single emoji (or leave it empty)."; err.hidden = false; return; }
-    err.hidden = true;
-    if (!em && !clean(text.value, 80)) { setCustom(null); toast("Custom status cleared"); }
-    else { setCustom({ t: text.value, e: em || "", until: csUntil(sel.value) }); toast("Custom status set"); }
-    usRenderSection({ keepScroll: true });
-  } },
-    mkEl("label", { class: "us-row-title", for: tid, text: "Custom status" }),
-    usP("Shows under your name in the member list, for everyone in your servers (encrypted, like your name)."),
-    now,
-    mkEl("div", { class: "us-cs-row" }, emoji, text), quick,
-    mkEl("div", { class: "us-cs-row us-cs-after" }, mkEl("label", { for: xid, class: "us-row-title", text: "Clear after" }), sel),
-    err,
-    saveBar(mkEl("button", { type: "submit", class: "primary", text: "Save status" }), {
-      before: prefs.custom && usBtn("Clear status", () => { setCustom(null); toast("Custom status cleared"); usRenderSection({ keepScroll: true }); }, "ghost"),
-      discard: () => usRenderSection({ keepScroll: true }) }));
-  el.append(usHr(), form);
-}
-
-// --- Keybinds (read-only) and Language & time
-function usKeybinds(el) {
-  el.append(usP("Keyboard shortcuts in Hive. They can't be changed (yet)."), shortcutTable());
-}
-function usLanguage(el) {
-  el.append(usH("Language"), usP(`Hive is in English for now. Dates follow your browser's language (${navigator.language || "default"}).`));
-  const d = new Date(); d.setHours(14, 5, 0, 0);
-  const sample = (o) => d.toLocaleTimeString([], o);
-  el.append(usHr(), usRadios("Time format", [
-    ["auto", "Automatic", "Your browser's format: " + sample({ hour: "2-digit", minute: "2-digit" })],
-    ["24", "24-hour", sample({ hour: "2-digit", minute: "2-digit", hour12: false })],
-    ["12", "12-hour", sample({ hour: "numeric", minute: "2-digit", hour12: true })],
-  ], prefs.clock, (v) => { setClock(v); toast("Time format saved"); }));
-}
+// (moved to parts/settings.js: usWallBlock, usNotifications, usSounds, usStatus, usKeybinds, usLanguage)
 
 // --- bottom of the nav: which Hive this is (app.js's Last-Modified, when the server sends one)
 function usVersion(box) {
@@ -19031,38 +16463,7 @@ function voLeftText(el, now = nowSrv()) {
 }
 setInterval(() => { const now = nowSrv(); for (const el of document.querySelectorAll(".vo-left[data-exp]")) voLeftText(el, now); }, 1000);
 
-// --- Server settings → View-once mode
-function srvViewOnce(s, el) {
-  const vo = s.vo, manage = canManageServer(s, s.me), cfg = vo || VO_DEF;
-  const opts = (list, v) => list.map((x) => mkEl("option", { value: String(x), text: fmtTtl(x), selected: x === v }));
-  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: !!vo, disabled: !manage, "aria-label": "View-once mode" }); // (settings regroup) a switch: it applies at once
-  const grace = mkEl("select", { disabled: !manage, "aria-label": "Disappear after seen" }, opts(VO_GRACE, cfg.grace));
-  const max = mkEl("select", { disabled: !manage, "aria-label": "At the latest after" }, opts([...(DEMO ? [VO_MAX_DEMO] : []), ...VO_MAX], cfg.max));
-  // a toggle and two menus: the outcome as a toast; a refused change goes back to what it is
-  const send = async (on) => {
-    const ok = await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "viewonce", value: on ? "on" : "off", ...(on ? { grace: Number(grace.value), max: Number(max.value) } : {}) }),
-      { done: on ? `View-once mode: messages disappear ${fmtTtl(Number(grace.value))} after everyone saw them` : "View-once mode is off for new messages", fail: "Not changed" });
-    if (!ok && SD.s === s) renderServerSettings();
-  };
-  tog.onchange = () => send(tog.checked);
-  grace.onchange = max.onchange = () => { if (s.vo) send(true); };
-  const p = (text) => mkEl("p", { class: "muted", text });
-  el.append(srvCard("Disappear after seen",
-    mkEl("label", { class: "check vo-toggle" }, tog, mkEl("span", { text: vo ? "On: new messages disappear once they've been seen" : "Off" })),
-    mkEl("div", { class: "inv-opts" },
-      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Disappear after seen" }), grace),
-      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "At the latest after" }), max)),
-    !manage && p("Only people who can manage the server can change this."),
-    VO.sql === false && mkEl("p", { class: "warn-text", text: "setup-viewonce.sql isn't run in the database yet: seen messages are hidden on time, but their rows are only deleted at the fallback time." })));
-  el.append(srvCard("How it works",
-    p(`A message sent while this is on disappears for everyone ${fmtTtl(cfg.grace)} after every member who can see its channel has seen it (everyone in the server who isn't the sender, hasn't left or been removed, joined before it was sent and has access to that channel; in a private channel only the people with access). The sender sees "Seen by everyone · disappears in …" with a countdown.`),
-    p(`Whoever has seen someone else's message also loses it from their own screens ${fmtTtl(cfg.grace)} after they saw it, on all their devices, even while others still haven't seen it. In a one-on-one server both happen at the same moment.`),
-    p(`Seen means: the message was on the screen of a visible, focused Hive window (or Claude read it through the Hive MCP server). Messages that not everyone sees, for example because someone is away or uses an older Hive, still disappear ${fmtTtl(cfg.max)} after they were sent. Disappearing-message timers and the ⏱ button still apply; the earliest time wins.`),
-    p("While this is on, read receipts are on for the whole server and can't be turned off: every member's Hive reports what they've seen, and every message shows who has seen it."),
-    p("Edits, reactions, pins, threads and replies to it go with the message. Saving and forwarding are off for these messages. Nobody can prevent screenshots, photos of the screen or copied text."),
-    p("Turning it off only changes new messages: what was sent while it was on still disappears after it's seen, and nothing that disappeared comes back."),
-    p("In the database a disappeared message is deleted soon after (with setup-viewonce.sql and setup-disappearing.sql run), or at the latest at its fallback time.")));
-}
+// (moved to parts/server-settings.js: srvViewOnce)
 if (DEMO) window.hiveVo = { VO, voAt, voNeed, voState, voCheck, voRecheck, voEver, voFlush, voSeenFlush, VO_GRACE, VO_MAX };
 
 // ---------- edit history (a server setting, off by default) ----------
@@ -19159,28 +16560,7 @@ const EH_EDIT_NOTE = "the old text stays visible (edit history is on)";
 
 // --- Server settings → Edit history
 const EH_WARN = "People edit messages to fix mistakes or to take back something they regret sharing. Turning this on shows everyone what they wrote before. Only turn it on where it's really needed, for example to keep evidence for moderation.";
-function srvEditHist(s, el) {
-  const owned = !!s.g.secured, manage = owned && canManageServer(s, s.me), on = !!s.eh;
-  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: on, disabled: !manage, "aria-label": "Show edit history" }); // (settings regroup) a switch: it applies at once
-  tog.onchange = async () => {
-    const ok = tog.checked ? await ehConfirm(s)
-      : await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "edithist", value: "off" }), { done: "Edit history is off: earlier versions are hidden again", fail: "Not changed" });
-    if (!ok && SD.s === s) renderServerSettings(); // cancelled or refused: back to what it is
-  };
-  const last = [...s.g.audit].reverse().find((a) => a.k === "server-setting" && / edit history/.test(a.desc || ""));
-  const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
-  el.append(srvCard("Edit history",
-    p(EH_WARN, "warn-text"),
-    mkEl("label", { class: "check vo-toggle" }, tog, mkEl("span", { text: on ? "On: members can click (edited) to see what a message said before" : "Off: earlier versions stay hidden (the default)" })),
-    on && last && p(`Turned on by ${last.actor ? nameOf(s, last.actor) : last.n}, ${fmtWhen(last.at)}.`),
-    !owned && p("Only in a server with an owner (claim ownership first), so that only people who can manage the server can turn it on."),
-    owned && !manage && p("Only people who can manage the server can change this.")));
-  el.append(srvCard("What it does",
-    p("Only edits made while this is on are shown. Edits from before it was turned on stay hidden, and so do edits made while it was off."),
-    p("Turning it off hides all earlier versions again right away. Deleted messages stay deleted, with no history."),
-    p("Turning it on or off is in the audit log, and while it's on every channel header says \"Edit history visible\", so nobody is surprised."),
-    p("It changes what Hive shows, not what is stored: every edit is already kept as an encrypted row that members' apps can read. Turning it off doesn't delete anything, and a modified app could show old versions anyway.")));
-}
+// (moved to parts/server-settings.js: srvEditHist)
 // turning it on: think twice (a tick box, then the change itself while the dialog stays open)
 function ehConfirm(s) {
   let chk = null;
@@ -24032,72 +21412,7 @@ function cemoOut(text) {
   }
   return text;
 }
-// --- Server settings → Emoji
-function srvEmoji(s, el) {
-  const list = cemoList(s), may = mayEmoji(s);
-  const nameIn = mkEl("input", { maxLength: 32, placeholder: "name (optional: else from the file name)", "aria-label": "Name for the new emoji", autocomplete: "off", spellcheck: "false" });
-  const file = mkEl("input", { type: "file", accept: [...CEMO_TYPES].join(","), class: "cemo-file", hidden: true, "aria-label": "Emoji picture" });
-  const up = mkEl("button", { type: "button", class: "primary", text: "Upload emoji", "data-fb": "cemo-upload", disabled: !may || list.length >= CEMO_MAX, onclick: () => file.click() });
-  file.onchange = async () => {
-    const f = file.files[0];
-    file.value = "";
-    if (!f) return;
-    if (!CEMO_TYPES.has(f.type)) return toast("Pick a PNG, JPEG, GIF or WebP picture");
-    const typed = nameIn.value.trim();
-    let name = cemoName(typed || f.name);
-    if (typed && name !== typed.toLowerCase()) return toast("Names are 2 to 32 letters, digits or _");
-    if (!name) name = "emoji";
-    const taken = new Set(cemoList(s).map((x) => x.name));
-    if (taken.has(name)) {
-      if (typed) return toast(`There's already an emoji called :${name}:`);
-      for (let i = 2; taken.has(name); i++) name = name.slice(0, 32 - String(i).length - 1) + "_" + i;
-      if (taken.has(name) || !CEMO_NAME.test(name)) return toast("Give it a name first");
-    }
-    let bytes = null;
-    if (f.type === "image/gif" && f.size <= CEMO_GIF_MAX) {
-      bytes = new Uint8Array(await f.arrayBuffer());
-      if (bytes[0] !== 0x47 || bytes[1] !== 0x49 || bytes[2] !== 0x46) return toast("That picture can't be read");
-    } else {
-      const blob = await cropImage(f, { w: CEMO_PX, h: CEMO_PX, title: "Crop the emoji" });
-      if (!blob) return;
-      bytes = new Uint8Array(await blob.arrayBuffer());
-    }
-    const ok = await withFeedback(up, async () => {
-      const img = await uploadImage(s, bytes, false);
-      await sendGov(s, { k: "emoji", id: rand(9), name, img });
-      return `Added :${name}:`;
-    }, { busy: "Uploading…", fail: "Not added" });
-    if (ok) { nameIn.value = ""; renderServerSettings(); }
-  };
-  const rows = mkEl("div", { class: "cemo-list" });
-  for (const em of list) {
-    const nm = mkEl("input", { value: em.name, maxLength: 32, disabled: !may, "aria-label": `Name of :${em.name}:`, autocomplete: "off", spellcheck: "false" });
-    const save = mkEl("button", { type: "button", text: "Rename", "data-fb": "cemo-ren-" + em.id, hidden: !may, onclick: () => withFeedback(save, async () => {
-      const n = nm.value.trim().toLowerCase();
-      if (n === em.name) return "No change";
-      if (!CEMO_NAME.test(n)) throw quietError("Names are 2 to 32 letters, digits or _");
-      await sendGov(s, { k: "emoji", id: em.id, name: n });
-      return "Renamed";
-    }, { busy: "Saving…", fail: "Not renamed" }) });
-    nm.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save.click(); } };
-    const del = mkEl("button", { type: "button", class: "ghost danger", text: "Delete", hidden: !may, onclick: async () => {
-      if (await confirmBox({ title: `Delete :${em.name}:?`, text: "Messages and reactions that use it show :" + em.name + ": as text from then on.", ok: "Delete",
-        run: () => sendGov(s, { k: "emoji-delete", id: em.id }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } })) renderServerSettings();
-    } });
-    rows.append(mkEl("div", { class: "cemo-row", "data-id": em.id },
-      mkEl("span", { class: "cemo-pic" }, cemoImg(s, em)),
-      mkEl("div", { class: "cemo-name" }, may ? nm : mkEl("b", { text: ":" + em.name + ":" }),
-        mkEl("small", { class: "muted", text: `by ${em.by ? nameOf(s, em.by) : "someone"}${em.at ? " · " + fmtDate(em.at) : ""}` })),
-      may ? mkEl("div", { class: "cemo-acts" }, save, del) : null));
-  }
-  if (!list.length) rows.append(mkEl("p", { class: "muted", text: "No emoji yet." }));
-  el.append(
-    srvCard("Custom emoji",
-      mkEl("p", { class: "muted", text: `Up to ${CEMO_MAX} pictures everyone here can use as :name: in messages and reactions, and pick from the emoji picker. Stored encrypted with the server's key, like the server icon.` }),
-      may ? mkEl("div", { class: "cemo-up" }, nameIn, up, file) : mkEl("p", { class: "muted", text: "You need Manage emoji to add, rename or delete them." }),
-      may ? mkEl("p", { class: "muted small", text: "PNG, JPEG, GIF or WebP. Cropped to a 128 px square; a GIF under 190 KB stays as it is (animated). Names: a-z, 0-9 and _." }) : null),
-    srvCard(`Emoji — ${list.length} of ${CEMO_MAX}`, rows));
-}
+// (moved to parts/server-settings.js: srvEmoji)
 if (DEMO) window.hiveEmoji = { cemoList, cemoFind, cemoWhy, cemoOut, cemoToken, sendGov, P }; // test handle
 
 // ---------- plugins ----------
@@ -26223,138 +23538,9 @@ function plNoteDraw(s, m) {
   }
 }
 
-// ---- installing, permissions, removing
-// the review dialog: what it is, where it's from, its fingerprint, and a tick per permission.
-// Resolves to {granted, sendOk} or null.
-function plReview(info, { title, ok, old = null } = {}) {
-  const { man } = info;
-  return new Promise((resolve) => {
-    const dlg = mkEl("dialog", { class: "pl-dlg", "aria-label": title });
-    const outside = info.src !== "builtin";
-    const from = info.src === "builtin" ? "Hosted with Hive: " + (plSource().url || "") + man.id + "/ (checked against the plugin list's fingerprints)" : info.src === "url" ? "From " + info.url : "From the file " + (info.file || "");
-    // (permissions, Android-style) required ones: shown, locked on (no means Cancel); optional ones: a state each
-    // (careful ones start at "Ask every time", the rest Allowed, or asked for plugins from outside Hive)
-    const states = new Map();
-    const permList = mkEl("div", { class: "pl-perm-list" });
-    const why = (p) => man.reasons && man.reasons[p] ? mkEl("span", { class: "us-desc plm-why", text: "Why: " + man.reasons[p] }) : null;
-    for (const p of man.permissions) {
-      const d = PLUGIN_PERMS[p];
-      const isNew = old && !(old.seen || []).includes(p);
-      permList.append(mkEl("div", { class: "pl-perm pl-perm-req", "data-plp": p }, mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[p] || {}).ico || "puzzle", "aria-hidden": "true" }),
-        mkEl("span", { class: "pl-perm-text" },
-          mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill", text: "required" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful" }), isNew && mkEl("span", { class: "us-pill warn", text: "new" })),
-          why(p), mkEl("span", { class: "us-desc", text: d.desc }))));
-    }
-    for (const p of plOptOf(man)) {
-      const d = PLUGIN_PERMS[p];
-      const isNew = old && !(old.seen || []).includes(p);
-      const id = "plp-" + p.replace(/[^a-z]/g, "-");
-      // (what it reads or does as you starts at Ask every time, like a phone's runtime permissions; menu entries and other
-      // harmless ones Allowed, unless it comes from outside Hive)
-      const st0 = old && !isNew ? plRecState(old, man, p) : d.risk >= 2 || (PL_PERM_UI[p] && PL_PERM_UI[p].sens) || (outside && d.risk >= 1) ? "ask" : "allow";
-      const sel = usSelect(id, Object.entries(PL_STATES).filter(([k]) => plStateOk(p, k)), st0 === "off" ? "ask" : st0, () => {});
-      states.set(p, sel);
-      permList.append(mkEl("div", { class: "pl-perm pl-perm-opt", "data-plp": p }, mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[p] || {}).ico || "puzzle", "aria-hidden": "true" }),
-        mkEl("span", { class: "pl-perm-text" },
-          mkEl("label", { class: "pl-perm-label", for: id, text: d.label }, mkEl("span", { class: "us-pill", text: "optional" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful" }), isNew && mkEl("span", { class: "us-pill warn", text: "new" })),
-          why(p), mkEl("span", { class: "us-desc", text: d.desc })), sel));
-    }
-    if (!plDeclared(man).length) permList.append(usP("It asks for no permissions."));
-    else if (man.permissions.length) permList.prepend(usP(plOptOf(man).length ? "Required: it can't work without these (to say no, Cancel). Optional: yours to set, now and later in Permissions." : "It needs all of these to work: to say no, Cancel. You can turn it off or remove it at any time.", "us-desc small"));
-    let askSend = null;
-    if (plDeclared(man).includes("messages:send")) {
-      askSend = mkEl("input", { type: "checkbox", id: "plp-asksend" });
-      askSend.checked = !(old && old.sendOk);
-      permList.append(mkEl("label", { class: "pl-perm pl-sub", for: "plp-asksend" }, askSend,
-        mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: "Ask me before each message it sends" }), mkEl("span", { class: "us-desc", text: "Recommended. Off: it can post up to 10 messages a minute without asking." }))));
-    }
-    const cancel = mkEl("button", { type: "button", class: "ghost", text: "Cancel" });
-    const okB = mkEl("button", { type: "button", class: "primary", text: ok });
-    const done = (v) => { if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
-    cancel.onclick = () => done(null);
-    dlg.oncancel = (e) => { e.preventDefault(); done(null); };
-    okB.onclick = () => {
-      const st = Object.fromEntries([...states].map(([p, s]) => [p, s.value]));
-      done({ granted: [...man.permissions, ...plOptOf(man).filter((p) => st[p] === "allow")], states: st, sendOk: askSend ? !askSend.checked : false });
-    };
-    const changed = old && old.hash && old.hash !== info.hash;
-    dlg.append(...[
-      mkEl("h3", { text: title }),
-      mkEl("div", { class: "pl-dlg-meta" }, mkEl("b", { text: man.name }), ` ${man.version}`, man.author ? ` · by ${man.author}` : ""),
-      man.description && mkEl("p", { class: "us-desc", text: man.description }),
-      mkEl("p", { class: "us-desc pl-from", text: from }),
-      outside && mkEl("p", { class: "pl-warn", itext: "⚠ This plugin's code does not come from Hive. It runs walled off from your keys, account and the rest of Hive, and can only use what you allow below. Still, anything you let it read it could try to pass on, so only install plugins from people you trust." }),
-      mkEl("div", { class: "pl-fp" }, mkEl("span", { class: "us-desc", text: changed ? "New code fingerprint (SHA-256):" : "Code fingerprint (SHA-256):" }), mkEl("code", { text: info.hash })),
-      changed && mkEl("p", { class: "us-desc", text: "Was: " + old.hash }),
-      outside && mkEl("p", { class: "us-desc", text: "Hive keeps this exact code on this device. It never updates by itself: a new version shows a new fingerprint and needs your OK again." }),
-      man.unknown.length > 0 && mkEl("p", { class: "us-desc", text: "Not supported by this Hive (ignored): " + man.unknown.join(", ") }),
-      mkEl("h4", { text: "What it may do" }),
-      permList,
-      saveBar(okB, { before: cancel, track: false })].filter((x) => x != null && x !== false && x !== ""));
-    document.body.append(dlg);
-    dlg.showModal();
-    okB.focus();
-  });
-}
-async function plInstall(info) {
-  const reg = plReg(), old = reg.list[info.man.id];
-  if ((PLUGIN_BUILTIN.includes(info.man.id) && info.src !== "builtin") || (old && old.src !== info.src && (old.src === "builtin" || info.src === "builtin"))) throw new Error(`"${info.man.id}" is the id of a plugin built into Hive`);
-  const ans = await plReview(info, { title: old ? `Update "${info.man.name}"?` : `Install "${info.man.name}"?`, ok: old ? "Update" : "Install", old });
-  if (!ans) return false;
-  plStop(info.man.id);
-  PL.stopped.delete(info.man.id);
-  const rec = { id: info.man.id, src: info.src, manifest: info.man, hash: info.hash, granted: ans.granted, states: ans.states || {}, seen: plDeclared(info.man),
-    on: true, sendOk: ans.sendOk, salt: (old && old.salt) || plSalt(), at: Date.now() };
-  if (old && old.denials) rec.denials = old.denials; // (permissions) Denys so far stay
-  rec.code = info.code; // pinned: what I approved is what runs (plugins hosted with Hive too: updates go through plApplyUpdate)
-  if (info.src === "builtin") { rec.ver = info.man.version; rec.files = { ...(info.files || {}) }; }
-  if (info.url) rec.url = info.url;
-  if (info.file) rec.file = info.file;
-  reg.list[rec.id] = rec;
-  plSave();
-  plStart(rec.id);
-  return true;
-}
-// (permissions, Android-style) a plugin card's Permissions: the permission manager, on that plugin
-function plPermsFlow(id) { plPermManager({ key: id }); }
+// (moved to parts/plugins.js: plReview, plInstall, plPermsFlow)
 function plRestart(id) { const was = PL.run.has(id); plStop(id); PL.stopped.delete(id); if (was || plMayRun(plReg().list[id])) plStart(id); usRefresh(); }
-async function plSetOn(id, on) {
-  const reg = plReg();
-  let rec = reg.list[id];
-  if (!rec && on) { // a built-in one, the first time: review first
-    const b = PL.built.get(id) || await plLoadBuiltin(id);
-    if (!b || !b.man) return toast("That plugin couldn't be loaded");
-    await plInstall({ man: b.man, code: b.code, hash: b.hash, files: b.files, src: "builtin" });
-    return usRefresh();
-  }
-  if (!rec) return;
-  rec.on = !!on;
-  plSave();
-  if (on) { PL.stopped.delete(id); plStart(id); } else plStop(id);
-  usRefresh();
-}
-async function plRemove(id) {
-  const rec = plReg().list[id];
-  if (!rec) return;
-  const name = (rec.manifest && rec.manifest.name) || id;
-  if (!(await confirmBox({ title: `Remove "${name}"?`, text: rec.src === "builtin" ? "It stops, its permissions and its data on this device are deleted. You can turn it on again later." : "It stops, and its code, permissions and data are deleted from this device.", ok: "Remove" }))) return;
-  plStop(id);
-  PL.stopped.delete(id);
-  delete plReg().list[id];
-  plSave();
-  store.del(PLUGIN_DATA + id);
-  plUseForget((k) => k === id); // (permissions) its recent use goes too
-  usRefresh();
-}
-async function plCheckUpdate(id) {
-  const rec = plReg().list[id];
-  if (!rec || rec.src !== "url") return;
-  const info = await plFromUrl(rec.url);
-  if (info.man.id !== id) throw new Error("The link now has a different plugin (" + info.man.id + ")");
-  if (info.hash === rec.hash) return "No update: the code is the same";
-  if (!(await plInstall(info))) return "Not updated";
-  return "Updated";
-}
+// (moved to parts/plugins.js: plSetOn, plRemove, plCheckUpdate)
 // ---- permissions, Android-style (PLUGINS.md "Permissions"): required and optional permissions, the states (Allowed,
 // Only while its window is open, Ask every time, Denied), Hive's runtime question, the permission manager, recent use
 // and the privacy dot. Stored (this device only): a user plugin's record keeps rec.granted (what is Allowed; what every
@@ -26614,145 +23800,9 @@ function plPrivacyMenu(x, y) {
   openMenu(x, y, items, $("plPrivacyBtn"), "plugin");
 }
 
-// --- the permission manager: Settings → Plugins → Permission manager, a plugin card's Permissions, the dot's menu
-// By plugin (each permission: icon, plain name, risk, its reason, required / optional, my setting, last use), By
-// permission (Android's: "Read the channel you have open" → which plugins have what), Recent use, Never available.
-const PLM = { tab: "plugin", focus: "" };
+// (moved to parts/plugins.js: PLM)
 function plmRedraw() { const d = document.querySelector("dialog.plm-dlg"); if (d && d.redraw) d.redraw(); }
-function plPermManager({ key = "", tab = "" } = {}) {
-  const old = document.querySelector("dialog.plm-dlg");
-  if (old) { if (old.open) old.close(); old.remove(); }
-  PLM.focus = key || "";
-  PLM.tab = tab || (key ? "plugin" : PLM.tab);
-  const dlg = mkEl("dialog", { class: "pl-dlg plm-dlg", "aria-label": "Plugin permissions" });
-  const tabs = mkEl("div", { class: "plm-tabs", role: "tablist", "aria-label": "Show permissions" });
-  const body = mkEl("div", { class: "plm-body", role: "tabpanel" });
-  const TABS = [["plugin", "By plugin"], ["perm", "By permission"], ["use", "Recent use"], ["never", "Never available"]];
-  let first = true;
-  const draw = () => {
-    if (!dlg.isConnected) return;
-    const fx = document.activeElement && dlg.contains(document.activeElement) ? document.activeElement.getAttribute("data-plm-ctl") : null;
-    tabs.textContent = "";
-    for (const [k, label] of TABS) {
-      const b = mkEl("button", { type: "button", role: "tab", class: "plm-tab" + (PLM.tab === k ? " on" : ""), "aria-selected": String(PLM.tab === k), "data-plm-tab": k, text: label });
-      b.onclick = () => { PLM.tab = k; PLM.focus = ""; draw(); };
-      tabs.append(b);
-    }
-    body.textContent = "";
-    const ts = plTargets();
-    if (PLM.tab === "plugin") plmByPlugin(body, ts, draw);
-    else if (PLM.tab === "perm") plmByPerm(body, ts, draw);
-    else if (PLM.tab === "use") plmRecent(body, ts, draw);
-    else plmNever(body);
-    if (fx) { const n = body.querySelector(`[data-plm-ctl="${CSS.escape(fx)}"]`); if (n) n.focus({ preventScroll: true }); }
-    if (first && PLM.focus) { const c = body.querySelector(`[data-plm="${CSS.escape(PLM.focus)}"]`); if (c) setTimeout(() => c.scrollIntoView({ block: "start" }), 30); }
-    first = false;
-  };
-  dlg.redraw = draw;
-  const done = mkEl("button", { type: "button", class: "primary", text: "Done" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  done.onclick = close;
-  dlg.oncancel = (ev) => { ev.preventDefault(); close(); };
-  dlg.append(mkEl("h3", { ico: "shield", text: "Plugin permissions" }),
-    usP("What each plugin may do, like the permissions of apps on a phone. Required ones are what a plugin can't work without: to take one away, turn the plugin off. Optional ones are yours to set: Allowed, Only while its window is open, Ask every time (the plugin asks you when it needs it) or Denied."),
-    tabs, body, mkEl("div", { class: "row end" }, done));
-  document.body.append(dlg);
-  dlg.showModal();
-  draw();
-}
-const plmStateText = (x) => (x.st === "off" ? "Off (turned off before)" : x.st === "never" ? "Never for server plugins" : x.st === "nosrv" ? "Not allowed by the server" : PL_STATES[x.st] || x.st);
-function plmBadge(t, x) {
-  if (x.st === "never" || x.st === "nosrv") return usPill(x.st === "never" ? "Never here" : "Server: not allowed");
-  if (x.srvReq) return usPill("Required here", "warn");
-  return x.req ? usPill(x.careful && t.sid ? "Required · your OK" : "Required", "warn") : usPill("Optional");
-}
-// the control for one permission of one plugin: required → a switch that, turned off, offers to turn the plugin off
-// instead; optional (and careful ones of a server plugin) → the states; the server's or Hive's limits → text only
-function plmControl(t, x, draw) {
-  const label = `${PLUGIN_PERMS[x.p].label} for ${t.name}${t.sid ? " in " + t.s.name : ""}`, ctl = t.key + "|" + x.p;
-  if (x.st === "never" || x.st === "nosrv") return mkEl("span", { class: "plm-fixed", text: plmStateText(x) });
-  if (x.req && !(t.sid && x.careful)) {
-    const sw = usSwitch(usId(), x.st === "allow", async (v) => {
-      if (v) { plSetPerm(t, x.p, "allow"); return draw(); }
-      const ok = await confirmBox({ title: `${t.name} needs this`, ok: "Turn off the plugin", text: `"${PLUGIN_PERMS[x.p].label}" is required: ${t.name} can't work without it. Turn off the plugin instead${t.sid ? " (for you, in " + t.s.name + ")" : ""}?` });
-      if (ok) { if (t.sid) splSetMine(t.sid, t.id, { off: true }); else await plSetOn(t.id, false); }
-      draw();
-    });
-    sw.setAttribute("aria-label", label + (x.st === "allow" ? " (required: on while the plugin is on)" : ""));
-    sw.setAttribute("data-plm-ctl", ctl);
-    return mkEl("span", { class: "plm-sw" }, sw, mkEl("span", { class: "us-desc", text: x.st === "allow" ? "On" : "Off" }));
-  }
-  const opts = Object.entries(PL_STATES).filter(([k]) => plStateOk(x.p, k));
-  const sel = usSelect(usId(), opts, x.st, (v) => { plSetPerm(t, x.p, v); draw(); });
-  sel.setAttribute("aria-label", label);
-  sel.setAttribute("data-plm-ctl", ctl);
-  return sel;
-}
-function plmRow(t, x, draw, { name = false } = {}) {
-  const d = PLUGIN_PERMS[x.p], ui = PL_PERM_UI[x.p] || {}, risk = PL_RISK[d.risk] || PL_RISK[1];
-  const why = t.man.reasons && t.man.reasons[x.p], used = plLastUse(t.key, x.p);
-  return mkEl("div", { class: "plm-row", "data-plm-perm": x.p },
-    mkEl("span", { class: "plm-ico", ico: name ? "puzzle" : ui.ico || "puzzle", "aria-hidden": "true" }),
-    mkEl("div", { class: "plm-text" },
-      mkEl("div", { class: "plm-label" }, mkEl("b", { text: name ? t.name : d.label }), name && mkEl("span", { class: "us-desc", text: t.scope }),
-        !name && mkEl("span", { class: "pl-risk " + risk.cls, ico: risk.ico, text: risk.text }), plmBadge(t, x)),
-      why && mkEl("p", { class: "us-desc plm-why", text: "Why: " + why }),
-      !name && mkEl("details", { class: "plm-more" }, mkEl("summary", { text: "What this means" }), mkEl("p", { text: t.sid ? splDescOf(x.p) : d.desc })),
-      mkEl("p", { class: "us-desc small plm-used", text: (used ? "Used " + fmtAgo(used) : ui.sens ? "Not used yet" : "") + (x.st === "ask" && plDenials(t, x.p) ? ` · denied ${plDenials(t, x.p)}×` : "") })),
-    plmControl(t, x, draw));
-}
-function plmCardHead(t) {
-  const running = PL.run.has(t.key), stopped = PL.stopped.get(t.key);
-  return mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" },
-    plIconEl(plRegEntry(t.id), "sm"), mkEl("b", { text: t.name }), usPill(t.scope),
-    !t.on ? usPill(t.sid ? "Off for you" : "Off") : stopped ? usPill("Stopped", "bad") : running ? usPill("Running", "ok") : null));
-}
-function plmByPlugin(body, ts, draw) {
-  if (!ts.length) return body.append(usP("No plugins yet: none installed, and none on in your servers."));
-  for (const t of ts) {
-    const cfg = plTargetCfg(t);
-    const card = mkEl("div", { class: "us-card plm-card", "data-plm": t.key }, plmCardHead(t));
-    if (!cfg.length) card.append(usP("It asks for no permissions."));
-    for (const x of cfg.filter((y) => y.req)) card.append(plmRow(t, x, draw));
-    for (const x of cfg.filter((y) => !y.req)) card.append(plmRow(t, x, draw));
-    if (t.sid) card.append(usP(`What ${t.s.name}'s admins allow is the most it can get. Careful ones also need your own OK; you can deny optional ones for yourself.`, "us-desc small"));
-    body.append(card);
-  }
-}
-function plmByPerm(body, ts, draw) {
-  const unused = [];
-  for (const p of Object.keys(PLUGIN_PERMS)) {
-    const rows = ts.map((t) => [t, plTargetCfg(t).find((x) => x.p === p)]).filter((e) => e[1]);
-    if (!rows.length) { unused.push(PLUGIN_PERMS[p].label); continue; }
-    const d = PLUGIN_PERMS[p], risk = PL_RISK[d.risk] || PL_RISK[1];
-    body.append(mkEl("div", { class: "us-card plm-card", "data-plm-p": p },
-      mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[p] || {}).ico || "puzzle", "aria-hidden": "true" }), mkEl("b", { text: d.label }), mkEl("span", { class: "pl-risk " + risk.cls, ico: risk.ico, text: risk.text }))),
-      usP(d.desc),
-      ...rows.map(([t, x]) => plmRow(t, x, draw, { name: true }))));
-  }
-  if (unused.length) body.append(usP("No plugin asks for: " + unused.join(", ") + "."));
-}
-function plmRecent(body, ts, draw) {
-  let any = false;
-  for (const t of ts) {
-    const l = plUseLog()[t.key];
-    if (!Array.isArray(l) || !l.length) continue;
-    any = true;
-    const clear = usBtn("Clear", () => { plUseForget((k) => k === t.key); draw(); }, "ghost");
-    clear.setAttribute("aria-label", `Clear the recent use of ${t.name}`);
-    body.append(mkEl("div", { class: "us-card plm-card", "data-plm": t.key }, plmCardHead(t),
-      mkEl("ul", { class: "plm-log" }, ...l.slice().reverse().map((e) => mkEl("li", { title: new Date(e.at).toLocaleString() },
-        mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[e.p] || {}).ico || "puzzle", "aria-hidden": "true" }),
-        mkEl("span", { text: `${hasOwn(PLUGIN_PERMS, e.p) ? PLUGIN_PERMS[e.p].label : e.p} · ${fmtAgo(e.at)}${e.ch ? " · " + e.ch : ""}` })))),
-      mkEl("div", { class: "row end" }, clear)));
-  }
-  if (!any) body.append(usP("Nothing yet. Each time a plugin reads messages, sees who's online, sends as you, uses your AI key or opens a floating window, it shows here (the last 50 per plugin, on this device, no message content)."));
-}
-function plmNever(body) {
-  body.append(usP("These are never permissions: no plugin can get them, whatever you, an admin or the plugin say, so there is nothing to switch."),
-    mkEl("ul", { class: "plm-never" }, ...PL_NEVER.map(([a, b]) => mkEl("li", {}, mkEl("span", { class: "plm-ico", ico: "lock", "aria-hidden": "true" }), mkEl("span", {}, mkEl("b", { text: a + ": " }), mkEl("span", { text: b }))))));
-}
-
+// (moved to parts/plugins.js: plPermManager, plmStateText, plmBadge, plmControl, plmRow, plmCardHead, …)
 // ---- updates of the plugins hosted with Hive (plugin source)
 // What the plugin site has for my user plugin id, against the version I approved: null (nothing else) or
 // {id, from, to, down (older than mine), newPerms (asks for more than I've seen), gone (no longer asks for), changes, b}
@@ -26847,143 +23897,7 @@ async function plSyncAll() {
   usRefresh();
   return line === "Up to date" ? "Synced" : line;
 }
-// the plugin site line with Check for updates / Sync (/ Update all, automatic updates: Settings only)
-function plSourceBox(where) {
-  const x = PL.regx, src = plSource(), pend = plPending().filter((u) => !u.down);
-  const box = mkEl("div", { class: "pl-source" });
-  box.append(mkEl("p", { class: "us-desc", text: (src.url ? `Plugins hosted with Hive come from ${src.url}${src.dev ? " (test source)" : ""}` : `No plugin source: ${src.err}`)
-    + (x.at ? ` · checked ${fmtAgo(x.at)}` : " · not checked yet") }));
-  if (!x.ok && x.err) box.append(mkEl("p", { class: "pl-warn", text: `Couldn't reach the plugin site (${x.err}). Plugins keep running the last version that was checked and approved on this device.` }));
-  for (const b of [...PL.built.values()].filter((y) => y && y.stale && y.man)) if (x.ok) box.append(mkEl("p", { class: "pl-warn", text: `${b.man.name}: ${b.stale}. This device keeps running ${b.version}, the last version that matched.` }));
-  const btn = (text, fn, busy) => { const b = mkEl("button", { type: "button", text, "data-fb": "pl-src-" + where + "-" + text.replace(/\W/g, "") }); b.onclick = () => withFeedback(b, fn, { busy, fail: "Failed" }); return b; };
-  const row = mkEl("div", { class: "us-btns" }, btn("Check for updates", () => plCheckUpdates({ manual: true }), "Checking…"), btn("Sync", plSyncAll, "Syncing…"));
-  if (where === "user" && pend.length) row.prepend(btn(`Update all (${pend.length})`, plUpdateAll, "Updating…"));
-  box.append(row);
-  return box;
-}
-async function plDevFlow(on) {
-  const reg = plReg();
-  if (on && !(await confirmBox({ title: "Allow plugins from outside Hive?", ok: "I understand the risks",
-    text: "You can then install plugins from a link or a file. Their code isn't checked by anyone. Hive keeps them in a sandbox and asks you what each may do, but a plugin you let read your messages could try to pass them on. Only install plugins from people you trust." }))) return usRefresh();
-  reg.dev = !!on;
-  plSave();
-  for (const rec of Object.values(reg.list)) if (rec.src !== "builtin") { if (on) plStart(rec.id); else plStop(rec.id); }
-  usRefresh();
-}
-async function plUrlFlow() {
-  const url = await ask({ title: "Install a plugin from a link", hint: "A link to the plugin's manifest (JSON), over https. Hive can download from this site and cdn.jsdelivr.net (GitHub and npm files).", placeholder: "https://cdn.jsdelivr.net/gh/…/manifest.json", ok: "Next", max: 500 });
-  if (!url) return;
-  try { if (await plInstall(await plFromUrl(url))) toast("Plugin installed"); }
-  catch (e) { toast(String(e.message || e), { ms: 6000 }); }
-  usRefresh();
-}
-function plFileFlow() {
-  const inp = mkEl("input", { type: "file", accept: ".json,application/json", hidden: true });
-  inp.onchange = async () => {
-    const f = inp.files && inp.files[0];
-    inp.remove();
-    if (!f) return;
-    try { if (await plInstall(await plFromFile(f))) toast("Plugin installed"); }
-    catch (e) { toast(String(e.message || e), { ms: 6000 }); }
-    usRefresh();
-  };
-  document.body.append(inp);
-  inp.click();
-}
-
-// ---- Settings → Plugins
-// Since 10 Nov 2026 (the plugin store) it lists only what I installed: the plugins hosted with Hive are found and turned
-// on in Browse plugins (plGallery), the way in at the top and in the empty state.
-function usPlugins(el) {
-  const reg = plReg();
-  el.append(mkEl("div", { class: "us-card pl-store" },
-    mkEl("div", { class: "pl-store-text" }, mkEl("b", { text: "Find plugins in Browse plugins" }),
-      mkEl("p", { class: "us-desc", text: "Every plugin hosted with Hive, with what it may do. Turn one on there and it shows up here." })),
-    mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", "data-plg-open": "user", onclick: () => plGallery() }))); // (the gallery)
-  el.append(usP("Plugins add features to Hive. Each one runs walled off in a sandbox: it never sees your keys, your account, your servers' secrets or the rest of the page, and has no internet access. It only gets what it's allowed."));
-  el.append(mkEl("div", { class: "us-btns" }, mkEl("button", { type: "button", ico: "shield", text: "Permission manager", "data-plm-open": "1", onclick: () => plPermManager() }))); // (permissions)
-  el.append(mkEl("h2", { class: "us-h pl-scope-h", ico: "puzzle", text: "Your plugins" }));
-  el.append(usP("Your own choice, on this device: they work wherever you are (every server and DM), as far as you allow. They and their data stay on this device."));
-  const hosted = Object.values(reg.list).filter((r) => r.src === "builtin");
-  const own = Object.values(reg.list).filter((r) => r.src !== "builtin");
-  const missing = hosted.map((r) => r.id).filter((id) => hasOwn(PLUGIN_BUILTIN_REG, id) && !PL.built.has(id)); // (for "Update available")
-  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (usIsOpen()) usRefresh(); });
-  if (!hosted.length && !own.length) el.append(mkEl("div", { class: "us-card pl-empty" },
-    mkEl("p", { text: "No plugins yet." }),
-    mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", onclick: () => plGallery() })));
-  for (const rec of hosted.sort((a, b) => plName(a.id).localeCompare(plName(b.id)))) el.append(plCard(rec.id, rec));
-  if (hosted.length) {
-    el.append(usH("Updates"));
-    el.append(plSourceBox("user"));
-    el.append(usRow({ title: "Install updates automatically", id: "plAuto", desc: "When a plugin you use gets a new version that asks for nothing new. One that asks for more always waits for you.",
-      ctl: usSwitch("plAuto", reg.auto !== false, (v) => { reg.auto = !!v; plSave(); if (v) plCheckUpdates().then(() => {}, () => {}); }) }));
-  }
-  if (own.length || reg.dev) {
-    el.append(usH("From a link or a file"));
-    if (!own.length) el.append(usP("None yet."));
-    for (const rec of own) el.append(plCard(rec.id, rec));
-  }
-  el.append(usHr(), usH("Developer mode"));
-  el.append(usRow({ title: "Allow plugins from outside Hive", id: "plDev", desc: "Install plugins from a link or a file. Off by default: their code isn't checked by anyone.",
-    ctl: usSwitch("plDev", reg.dev, (v) => plDevFlow(v)) }));
-  if (reg.dev) el.append(mkEl("div", { class: "us-btns" }, usBtn("Install from a link…", plUrlFlow), usBtn("Install from a file…", plFileFlow)));
-  usServerPlugins(el);
-  el.append(usP("How plugins work, what they can and can't do, and how to write one: PLUGINS.md in Hive's code."));
-}
-function plCard(id, rec) {
-  const b = PL.built.get(id);
-  const man = rec ? (rec.src === "builtin" && typeof rec.code !== "string" ? (b && b.man) || rec.manifest : rec.manifest) : b && b.man; // (mine: the version I approved)
-  const up = rec ? plUpdateInfo(id) : null;
-  if (!man && !b && (!rec || rec.src === "builtin")) return mkEl("div", { class: "us-card pl-card" }, mkEl("div", { class: "us-desc", text: `${plName(id)}: loading…` }));
-  if (!man) return mkEl("div", { class: "us-card pl-card" }, mkEl("div", { class: "us-desc", text: `${id}: couldn't be loaded${b && b.err ? " (" + b.err + ")" : ""}` }));
-  const running = PL.run.has(id), stopped = PL.stopped.get(id);
-  const on = !!(rec && rec.on);
-  const sw = usSwitch("pl-on-" + id, on, (v) => plSetOn(id, v));
-  sw.setAttribute("aria-label", `${man.name} on`);
-  const pills = [mkEl("span", { class: "us-pill", text: "v" + man.version }),
-    mkEl("span", { class: "us-pill" + (rec && rec.src !== "builtin" ? " warn" : ""), text: !rec || rec.src === "builtin" ? "Hosted with Hive" : rec.src === "url" ? "From a link" : "From a file" })];
-  if (up && !up.down) pills.push(mkEl("span", { class: "us-pill warn", text: "Update: " + up.to }));
-  if ((!rec || rec.src === "builtin") && b && b.stale) pills.push(mkEl("span", { class: "us-pill", title: b.stale, text: "Saved copy" }));
-  if (stopped) pills.push(mkEl("span", { class: "us-pill bad", text: "Stopped: " + stopped }));
-  else if (on && running) pills.push(mkEl("span", { class: "us-pill ok", text: "Running" }));
-  else if (on && rec.src !== "builtin" && !plReg().dev) pills.push(mkEl("span", { class: "us-pill", text: "Off while developer mode is off" }));
-  // (permissions) what it holds as I set it: Allowed (and only while its window is open), the ones it asks for first
-  const cfg = rec ? plDeclared(man).filter((p) => hasOwn(PLUGIN_PERMS, p)).map((p) => [p, plRecState(rec, man, p)]) : [];
-  const granted = cfg.filter(([, st]) => st === "allow" || st === "open").map(([p]) => p);
-  const asks = cfg.filter(([, st]) => st === "ask").map(([p]) => PLUGIN_PERMS[p].label), denied = cfg.filter(([, st]) => st === "deny" || st === "off").map(([p]) => PLUGIN_PERMS[p].label);
-  const waiting = rec ? man.permissions.filter((p) => !(rec.seen || []).includes(p)) : [];
-  const perms = mkEl("ul", { class: "pl-granted" }, ...granted.map((p) => mkEl("li", { text: PLUGIN_PERMS[p].label + (plRecState(rec, man, p) === "open" ? " (only while its window is open)" : "") + (plIsOpt(man, p) ? " · optional" : "") + (p === "messages:send" ? (rec.sendOk ? " (without asking)" : " (asks each time)") : "") })));
-  const btns = mkEl("div", { class: "us-btns" });
-  let upBox = null;
-  if (up) { // a newer (or, explicitly, an older) version on the plugin site: what changes, what it asks for, one button
-    const ub = mkEl("button", { type: "button", class: up.down ? "" : "primary", text: up.down ? "Install older version…" : "Update", "data-fb": "pl-up-" + id });
-    ub.onclick = () => withFeedback(ub, () => plApplyUpdate(id, { down: up.down }), { busy: "Updating…", fail: "Not updated" });
-    upBox = mkEl("div", { class: "pl-update" },
-      mkEl("p", { class: "us-desc", text: up.down ? `The plugin site now has an older version, ${up.to} (you have ${up.from}). Yours stays unless you choose otherwise.` : `Update available: ${up.from} → ${up.to}` }),
-      up.changes && mkEl("p", { class: "us-desc pl-changes", text: up.changes }),
-      up.newPerms.length > 0 && mkEl("p", { class: "pl-warn", text: "It asks for more: " + up.newPerms.map((p) => PLUGIN_PERMS[p].label).join(", ") + ". Updating shows them to you first." }),
-      up.gone.length > 0 && mkEl("p", { class: "us-desc", text: "No longer asks for: " + up.gone.map((p) => PLUGIN_PERMS[p].label).join(", ") }),
-      mkEl("div", { class: "us-btns" }, ub));
-  }
-  if (rec) { const pb = usBtn("Permissions", () => plPermsFlow(id)); pb.setAttribute("aria-label", `Permissions of ${man.name}`); btns.append(pb); }
-  if (rec && rec.src === "url") { const u = usBtn("Check for update", null); u.onclick = () => withFeedback(u, () => plCheckUpdate(id), { busy: "Checking…", fail: "Couldn't check" }); btns.append(u); }
-  if (rec) btns.append(usBtn("Remove", () => plRemove(id)));
-  if (stopped && rec && rec.on) btns.append(usBtn("Start again", () => { PL.stopped.delete(id); plStart(id); usRefresh(); }));
-  return mkEl("div", { class: "us-card pl-card", "data-pl": id },
-    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(!rec || rec.src === "builtin" ? plRegEntry(id) : null, "sm"), mkEl("b", { text: man.name }), ...pills), sw),
-    man.description && mkEl("p", { class: "us-desc", text: man.description }),
-    rec && granted.includes("ui:overlay") && usRow({ title: "Show on the chat", id: "pl-ov-" + id, cls: "pl-ov-row", // (ui:overlay)
-      desc: "Over the messages of the channel you have open. Not on Home or while the tab is in the background.", ctl: usSwitch("pl-ov-" + id, !rec.ovOff, (v) => plOvSetOff(id, !v)) }),
-    mkEl("p", { class: "us-desc", text: [man.author && "By " + man.author, rec && rec.url && "From " + rec.url, rec && rec.file && "From the file " + rec.file].filter(Boolean).join(" · ") }),
-    rec && (granted.length ? mkEl("div", {}, mkEl("div", { class: "us-desc", text: "Allowed:" }), perms) : mkEl("p", { class: "us-desc", text: "Allowed: nothing" })),
-    asks.length > 0 && mkEl("p", { class: "us-desc", text: "Asks you first: " + asks.join(", ") }),
-    denied.length > 0 && mkEl("p", { class: "us-desc", text: "Denied: " + denied.join(", ") }),
-    waiting.length > 0 && mkEl("p", { class: "pl-warn", text: "It asks for more than before: " + waiting.map((p) => PLUGIN_PERMS[p].label).join(", ") + ". Open Permissions to decide." }),
-    upBox,
-    rec && rec.hash && mkEl("p", { class: "us-desc pl-fp-line", title: rec.hash, text: "Fingerprint " + plFp(rec.hash) + "…" }),
-    btns);
-}
-
+// (moved to parts/plugins.js: plSourceBox, plDevFlow, plUrlFlow, plFileFlow, usPlugins, plCard)
 // ---- server plugins
 // A server's admins turn plugins on for everyone in it. The signed settings log carries it, replayed in row order
 // like every setting, so every member's app ends up with the same list (g.plugins):
@@ -27220,176 +24134,7 @@ function pluginsServerLeft(sid) {
   if (Object.prototype.hasOwnProperty.call(all, sid)) { delete all[sid]; splSavePrefs(); }
   plUseForget((k) => k.startsWith(splKey(sid, ""))); // (permissions) and what they used there
 }
-// --- Server settings → Plugins (Manage plugins changes them; everyone sees them)
-function srvPlugins(s, el) {
-  const may = iCan(s, P.MANAGE_PLUGINS);
-  // (the plugin store) only the ones that are on here; the others are turned on from Browse plugins
-  const ids = [...PLUGIN_BUILTIN.filter(plServerable), ...(DEMO ? [...PL.testSrv] : [])].filter((id) => !!splEntry(s, id));
-  const missing = ids.filter((id) => !PL.built.has(id));
-  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); });
-  el.append(srvCard("Plugins",
-    mkEl("p", { class: "muted", text: "Plugins add features for everyone in this server. They come with Hive: nobody downloads or installs anything, turning one on (Browse plugins) is all it takes. Each member's Hive runs it walled off in a sandbox, only while they have this server open. It only sees this server (never other servers, direct messages or anyone's account), and only what you allow. Only the ones that are on are listed here." }),
-    mkEl("p", { class: "muted", text: "Members can turn a plugin off for themselves. \"Careful\" permissions (reading everything, sending messages as the member) also need each member's own OK." }),
-    !may && mkEl("p", { class: "muted", text: "You need Manage plugins to change these." }),
-    mkEl("div", { class: "us-btns" }, mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", "data-plg-open": "server", onclick: () => plGallery({ s }) })), // (the gallery)
-    ids.length > 0 && plSourceBox("server")));
-  if (!splList(s).length) el.append(srvCard(null, mkEl("p", { class: "muted", text: may ? "No plugins are on in this server yet. Browse plugins to find one and turn it on for everyone here." : "No plugins are on in this server." })));
-  for (const id of ids) {
-    const b = PL.built.get(id), e = s.g.plugins.get(id);
-    if (!b) { el.append(srvCard(plName(id), mkEl("p", { class: "muted", text: "Loading…" }))); continue; }
-    if (!b.man) { el.append(srvCard(plName(id), mkEl("p", { class: "muted", text: "Couldn't be loaded" + (b.err ? ": " + b.err : "") }))); continue; }
-    const man = b.man, on = !!(e && e.on), fid = "spl-" + id;
-    const onBox = mkEl("input", { type: "checkbox", id: fid + "-on", class: "us-switch", role: "switch", disabled: !may, "aria-label": `${man.name} on for this server` });
-    onBox.checked = on;
-    // (permissions) the plugin's required and optional ones; an optional one that's allowed here can be made
-    // "required here" (members can't deny it for themselves; careful ones still need each member's OK)
-    const checks = new Map(), reqs = new Map(), list = mkEl("div", { class: "pl-perm-list" });
-    for (const p of plDeclared(man)) {
-      const d = PLUGIN_PERMS[p], opt = plIsOpt(man, p), c = mkEl("input", { type: "checkbox", id: fid + "-" + p.replace(/[^a-z]/g, "-"), disabled: !may });
-      c.checked = e ? e.perms.includes(p) : d.risk < 2;
-      checks.set(p, c);
-      let rq = null;
-      if (opt && !PL_USER_ONLY.has(p)) {
-        rq = mkEl("input", { type: "checkbox", id: c.id + "-req", disabled: !may || !c.checked, "data-spl-req": p });
-        rq.checked = !!(e && Array.isArray(e.req) && e.req.includes(p));
-        reqs.set(p, rq);
-        c.addEventListener("change", () => { rq.disabled = !may || !c.checked; if (!c.checked) rq.checked = false; });
-      }
-      const why = man.reasons && man.reasons[p];
-      list.append(mkEl("div", { class: "pl-perm spl-adm-perm" }, c, mkEl("span", { class: "pl-perm-text" },
-        mkEl("label", { class: "pl-perm-label", for: c.id, text: d.label }, mkEl("span", { class: "us-pill", text: opt ? "optional" : "required" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
-        why && mkEl("span", { class: "us-desc plm-why", text: "Why: " + why }),
-        mkEl("span", { class: "us-desc", text: splDescOf(p) }),
-        rq && mkEl("label", { class: "spl-req", for: rq.id }, rq, mkEl("span", { text: "Required for this server (members can't deny it for themselves)" })))));
-    }
-    if (!plDeclared(man).length) list.append(mkEl("p", { class: "muted", text: "It asks for no permissions." }));
-    const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": fid, hidden: !may });
-    save.onclick = () => withFeedback(save, async () => {
-      const perms = plDeclared(man).filter((p) => checks.get(p).checked), want = onBox.checked;
-      const req = [...reqs].filter(([p, x]) => x.checked && perms.includes(p)).map(([p]) => p);
-      const cur0 = s.g.plugins.get(id), same = (a, b) => a.length === b.length && a.every((p) => b.includes(p));
-      if ((!cur0 && !want) || (cur0 && cur0.on === want && (!want || (same(cur0.perms, perms) && same(cur0.req || [], req))))) return "No change";
-      await sendGov(s, { k: "server-plugin", id, on: want, perms, req });
-      splMarkSeen(s);
-      if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // decided here: no "allow?" notice later
-      setTimeout(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); }, 50);
-      return want ? (cur0 && cur0.on ? "Saved" : "Turned on") : "Turned off";
-    }, { busy: "Saving…", fail: "Not saved" });
-    const state = e ? `${on ? "On" : "Off"} for this server · ${on ? "turned on" : "turned off"} by ${e.by ? nameOf(s, e.by) : "someone"} · ${fmtDate(on ? e.since || e.at : e.at)}` : "Off for this server";
-    // a newer version asks for more than this server gives it (Dice 1.1.0: slash commands): say so, with one click
-    const neu = on ? splNewPerms(s, id) : [];
-    let newBox = null;
-    if (neu.length) {
-      const allow = mkEl("button", { type: "button", class: "primary", text: "Allow", "data-fb": fid + "-new", hidden: !may });
-      allow.onclick = () => withFeedback(allow, async () => { if (!(await splAllow(s, id, neu))) throw new Error("Not saved"); return "Allowed"; }, { busy: "Saving…", fail: "Not saved" });
-      newBox = mkEl("div", { class: "spl-new" }, mkEl("p", { class: "pl-warn", text: `New in ${man.name} ${man.version}: it can ${neu.map((p) => plPermText(id, p)).join(", ")}. Not allowed here yet${may ? "" : " (someone with Manage plugins can allow it)"}.` }), may && allow);
-    }
-    el.append(srvCard(null,
-      mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(plRegEntry(id), "sm"), mkEl("b", { text: man.name }), mkEl("span", { class: "us-pill", text: "v" + man.version }), on && mkEl("span", { class: "us-pill ok", text: "On" })),
-        mkEl("label", { class: "spl-on", for: onBox.id }, onBox, mkEl("span", { text: "On for everyone here" }))),
-      man.description && mkEl("p", { class: "muted", text: man.description }),
-      mkEl("p", { class: "muted small", text: state }),
-      newBox,
-      mkEl("p", { class: "muted small pl-fp-line", title: b.hash, text: `Hosted with Hive (${(b.src || plSource().url || "")}${id}/) · fingerprint ${plFp(b.hash)}…` }),
-      b.stale && mkEl("p", { class: "muted small", text: `Saved copy: ${b.stale}. This device runs ${b.version}, the last version that was checked.` }),
-      mkEl("h4", { class: "spl-h4", text: "What it may do here" }), list,
-      may && saveBar(save, { discard: () => { fbReset(fid); renderServerSettings(); } })));
-  }
-  // on in this server, but this Hive doesn't have it (a newer Hive turned it on)
-  for (const e of splList(s).filter((x) => !ids.includes(x.id))) {
-    const off = mkEl("button", { type: "button", text: "Turn off", "data-fb": "spl-off-" + e.id, hidden: !may });
-    off.onclick = () => withFeedback(off, async () => { await sendGov(s, { k: "server-plugin", id: e.id, on: false, perms: [], req: [] }); setTimeout(() => renderServerSettings(), 50); return "Turned off"; }, { busy: "Saving…", fail: "Not saved" });
-    el.append(srvCard(e.id, mkEl("p", { class: "muted", text: "On for this server, but this version of Hive doesn't have this plugin, so it doesn't run here." }), may && mkEl("div", { class: "row end" }, off)));
-  }
-  if (iCan(s, P.VIEW_AUDIT_LOG)) {
-    const log = s.g.audit.filter((a) => a.k === "server-plugin").slice(-20).reverse();
-    el.append(srvCard("Changes", log.length ? mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))
-      : mkEl("p", { class: "muted", text: "No plugin has been turned on here yet." })));
-  }
-}
-// --- what a member sees: one card per plugin that's on in server s (the dialog, and Settings → Plugins)
-function splMemberCard(s, e, redraw) {
-  const id = e.id, known = plServerable(id), b = PL.built.get(id), man = b && b.man, key = splKey(s.id, id);
-  if (known && !b) plLoadBuiltin(id).then(redraw);
-  const mine = splMine(s.id, id), on = !mine.off, uid = (s.id + "-" + id).replace(/[^\w-]/g, "");
-  const sw = usSwitch("spl-me-" + uid, on && known, (v) => { splSetMine(s.id, id, { off: !v }); redraw(); });
-  sw.setAttribute("aria-label", `${plName(id)} on for me in ${s.name}`);
-  if (!known) sw.disabled = true;
-  const pills = [];
-  if (!known) pills.push(mkEl("span", { class: "us-pill warn", text: "Not in this version of Hive" }));
-  else if (!on) pills.push(mkEl("span", { class: "us-pill", text: "Off for you" }));
-  else if (PL.stopped.get(key)) pills.push(mkEl("span", { class: "us-pill bad", text: "Stopped: " + PL.stopped.get(key) }));
-  else if (PL.run.has(key)) pills.push(mkEl("span", { class: "us-pill ok", text: "Running" }));
-  else if (S.current !== s.id || S.home) pills.push(mkEl("span", { class: "us-pill", text: "Runs while this server is open" }));
-  const perms = (man ? plDeclared(man) : Object.keys(PLUGIN_PERMS)).filter((p) => e.perms.includes(p) && PLUGIN_PERMS[p]);
-  const cfg = man ? splCfg(s, id, man, { all: true }) : [], badge = (p) => { const x = cfg.find((y) => y.p === p); return x ? mkEl("span", { class: "us-pill" + (x.req ? " warn" : ""), text: x.srvReq ? "required here" : x.req ? "required" : `optional · ${(PL_STATES[x.st] || x.st).toLowerCase()}` }) : null; }; // (permissions)
-  const ok = Array.isArray(mine.ok) ? mine.ok : [];
-  const list = mkEl("div", { class: "pl-perm-list" });
-  for (const p of perms) {
-    const d = PLUGIN_PERMS[p];
-    if (d.risk >= 2) {
-      const c = mkEl("input", { type: "checkbox", id: "spl-ok-" + uid + "-" + p.replace(/[^a-z]/g, "-"), disabled: !on || !known });
-      c.checked = ok.includes(p);
-      c.onchange = () => { const set = new Set(splMine(s.id, id, true).ok || []); if (c.checked) set.add(p); else set.delete(p); splSetMine(s.id, id, { ok: [...set] }); redraw(); };
-      list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
-        mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill bad", text: "careful" }), badge(p)),
-        mkEl("span", { class: "us-desc", text: splDescOf(p) + " The server allows it, but it only gets this when you tick it." }))));
-    } else list.append(mkEl("div", { class: "pl-perm spl-perm" }, mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: d.label }, badge(p)), mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
-  }
-  if (!perms.length) list.append(usP("The server lets it do nothing."));
-  const neu = known ? splNewPerms(s, id) : []; // (a newer version's permission the server hasn't given yet)
-  return mkEl("div", { class: "us-card pl-card spl-card" },
-    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(known ? plRegEntry(id) : null, "sm"), mkEl("b", { text: plName(id) }), ...pills), sw),
-    man && man.description && usP(man.description),
-    usP(`Turned on for ${s.name} by ${e.by ? nameOf(s, e.by) : "someone"}${e.since ? " · " + fmtDate(e.since) : ""} · comes with Hive, nothing to install`),
-    perms.length > 0 && usP("What it may do here:"), list,
-    neu.length > 0 && mkEl("p", { class: "pl-warn", text: `Version ${man.version} can also ${neu.map((p) => plPermText(id, p)).join(", ")}, but this server doesn't allow that yet. ${iCan(s, P.MANAGE_PLUGINS) ? "You can allow it in Server settings → Plugins." : "An admin can allow it in Server settings → Plugins."}` }),
-    b && b.hash && mkEl("p", { class: "us-desc pl-fp-line", title: b.hash, text: "Fingerprint " + plFp(b.hash) + "…" }),
-    known && man && mkEl("div", { class: "us-btns" }, // (permissions) the manager on this one; a plugin I stopped can start again
-      mkEl("button", { type: "button", text: "Permissions", "aria-label": `Permissions of ${man.name} in ${s.name}`, onclick: () => plPermManager({ key }) }),
-      PL.stopped.get(key) && mkEl("button", { type: "button", text: "Start again", onclick: () => { PL.stopped.delete(key); splSync(); redraw(); } })));
-}
-// Server menu → Plugins in this server
-function splDialog(s) {
-  const old = document.querySelector("dialog.spl-dlg");
-  if (old) { if (old.open) old.close(); old.remove(); }
-  const dlg = mkEl("dialog", { class: "pl-dlg spl-dlg", "aria-label": `Plugins in ${s.name}` });
-  const body = mkEl("div", { class: "spl-list" });
-  const draw = () => {
-    if (!dlg.isConnected) return;
-    body.textContent = "";
-    const list = splList(s);
-    if (!list.length) body.append(usP("This server uses no plugins right now."));
-    for (const e of list) body.append(splMemberCard(s, e, draw));
-  };
-  dlg.redraw = draw;
-  const done = mkEl("button", { type: "button", class: "primary", text: "Done" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  done.onclick = close;
-  dlg.oncancel = (ev) => { ev.preventDefault(); close(); };
-  dlg.append(mkEl("h3", { ico: "puzzle", text: `Plugins in ${s.name}` }),
-    usP("The server's admins turned these on for everyone here. They come with Hive, so there's nothing to install. Each runs walled off in a sandbox on your device, only while you have this server open, and only sees this server: never your other servers, your direct messages or your account. Turn one off and it stays off for you."),
-    body, mkEl("div", { class: "row end" }, done));
-  document.body.append(dlg);
-  dlg.showModal();
-  draw();
-  done.focus();
-}
-// Settings → Plugins, second half
-function usServerPlugins(el) {
-  el.append(usHr(), mkEl("h2", { class: "us-h pl-scope-h", ico: "puzzle", text: "Server plugins" }));
-  el.append(usP("Turned on by a server's admins for everyone there. They run only while you have that server open, only see that server, and keep their data per server on this device (deleted when you leave it). You can turn any of them off for yourself."));
-  let any = false;
-  for (const id of S.order) {
-    const s = S.servers.get(id), list = splList(s);
-    if (!list.length) continue;
-    any = true;
-    el.append(mkEl("h4", { class: "pl-srv-h", text: s.name }));
-    for (const e of list) el.append(splMemberCard(s, e, () => { if (usIsOpen()) usRefresh(); }));
-  }
-  if (!any) el.append(usP("None of your servers use plugins."));
-}
-
+// (moved to parts/plugins.js: srvPlugins, splMemberCard, splDialog, usServerPlugins)
 // ---- the plugin gallery: Settings → Plugins → Browse plugins, and Server settings → Plugins → Browse plugins (admins)
 // Every plugin on the plugin list (registry.json) as a card: icon, name, version, author, description, where it runs,
 // what it may do (plain words, risk marked), what's new in its version, its state here; search and filters; one-click
@@ -27399,247 +24144,7 @@ function usServerPlugins(el) {
 // blobs (plIconEl / plAsset). PLUGINS.md, "The plugin gallery".
 const PL_RISK = [{ cls: "r0", ico: "check", text: "harmless" }, { cls: "r1", ico: "eye", text: "sees some" }, { cls: "r2", ico: "warn", text: "careful" }];
 const PLG = { q: "", scope: "all", free: false, inst: false, err: {}, focus: "" }; // filters (kept for the session), errors per card
-// the server the gallery talks about: the one given, else the open one (owned, not a DM)
-function plgServer(s) { const x = s || (S.home ? null : cur()); return x && !x.dm && x.g && x.g.secured && !x.g.deleted ? x : null; }
-const plgRec = (id) => { const r = hasOwn(plReg().list, id) ? plReg().list[id] : null; return r && r.src === "builtin" ? r : null; };
-function plGallery({ s = null, list = null } = {}) {
-  const old = document.querySelector("dialog.pl-gallery");
-  if (old) { if (old.open) old.close(); old.remove(); }
-  const srv = plgServer(s);
-  const dlg = mkEl("dialog", { class: "pl-dlg pl-gallery", "aria-labelledby": "plgTitle" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  dlg.oncancel = (ev) => { ev.preventDefault(); close(); };
-  const q = mkEl("input", { type: "search", id: "plgQ", class: "pl-g-q", placeholder: "Search plugins", "aria-label": "Search plugins", maxlength: "80", autocomplete: "off", spellcheck: "false" });
-  q.value = PLG.q;
-  const scope = mkEl("select", { id: "plgScope", class: "us-select", "aria-label": "Where it runs" },
-    ...[["all", "All plugins"], ["user", "For me"], ["server", "For servers"]].map(([v, t]) => mkEl("option", { value: v, text: t })));
-  scope.value = PLG.scope;
-  const chk = (id, label, on) => { const c = mkEl("input", { type: "checkbox", id }); c.checked = on; return [c, mkEl("label", { class: "pl-g-chk", for: id }, c, mkEl("span", { text: label }))]; };
-  const [free, freeL] = chk("plgFree", "No permissions", PLG.free), [inst, instL] = chk("plgInst", "Installed", PLG.inst);
-  const count = mkEl("p", { class: "us-desc pl-g-count", role: "status", "aria-live": "polite" });
-  const grid = mkEl("div", { class: "pl-g-grid" }), srcLine = mkEl("span", { class: "us-desc pl-g-src" });
-  const refresh = mkEl("button", { type: "button", class: "ghost small", text: "Check for updates", "data-fb": "plg-refresh", hidden: !!list });
-  refresh.onclick = () => withFeedback(refresh, async () => { const r = await plCheckUpdates({ manual: true }); entries = PL.regx.list; err = entries ? "" : PL.regx.err; draw(); return r; }, { busy: "Checking…", fail: "Couldn't check" });
-  let entries = null, err = "";
-  const draw = () => {
-    if (!dlg.isConnected) return;
-    Object.assign(PLG, { q: q.value, scope: scope.value, free: free.checked, inst: inst.checked });
-    const x = PL.regx;
-    srcLine.textContent = list ? "A test list (demo)" : (x.src ? `From ${x.src}` : "No plugin source") + (x.at ? ` · checked ${fmtAgo(x.at)}` : "") + (!x.ok && x.err ? ` · couldn't reach it (${x.err})` : "");
-    grid.textContent = "";
-    if (!entries) { count.textContent = ""; grid.append(usP(err ? `Couldn't load the plugin list: ${err}` : "Loading the plugin list…")); return; }
-    const words = PLG.q.toLowerCase().split(/\s+/).filter(Boolean);
-    const all = Object.values(entries);
-    const shown = all.filter((e) => {
-      if (PLG.scope !== "all" && !e.scopes.includes(PLG.scope)) return false;
-      if (PLG.free && (e.permissions.length || (e.optional || []).length)) return false;
-      if (PLG.inst && !plgRec(e.id) && !(srv && splEntry(srv, e.id))) return false;
-      const hay = [e.id, e.name, e.description, e.author, ...e.tags, ...e.commands.map((c) => "/" + c.name)].join(" ").toLowerCase();
-      return words.every((w) => hay.includes(w));
-    }).sort((a, b) => a.name.localeCompare(b.name));
-    count.textContent = shown.length === all.length ? `${all.length} plugin${all.length === 1 ? "" : "s"}` : `${shown.length} of ${all.length} plugins`;
-    for (const e of shown) grid.append(plgCard(e, srv, draw, close));
-    if (!shown.length) grid.append(mkEl("p", { class: "pl-g-empty", text: all.length ? "No plugin matches. Try other words or filters." : "The plugin list is empty." }));
-    if (PLG.focus) { const c = grid.querySelector(`[data-plg="${CSS.escape(PLG.focus)}"]`); PLG.focus = ""; const b = c && c.querySelector(".pl-g-acts button:not(:disabled)"); if (b) b.focus(); }
-  };
-  dlg.redraw = draw;
-  q.oninput = draw; scope.onchange = draw; free.onchange = draw; inst.onchange = draw;
-  dlg.append(
-    mkEl("div", { class: "pl-g-head" }, mkEl("h3", { id: "plgTitle", ico: "puzzle", text: "Browse plugins" }),
-      mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", ico: "x", onclick: close })),
-    usP("Plugins hosted with Hive. Each runs walled off in a sandbox and only gets what you allow." + (srv ? ` Server: ${srv.name}.` : "")),
-    mkEl("div", { class: "pl-g-srcrow" }, srcLine, refresh),
-    mkEl("div", { class: "pl-g-tools", role: "search" }, q, scope, freeL, instL),
-    count, grid);
-  document.body.append(dlg);
-  dlg.showModal();
-  q.focus();
-  draw();
-  if (list) { entries = list; draw(); }
-  else {
-    // the store shows the stored list at once, and fetches the current one whenever that's over a minute old (the
-    // 6-hour automatic check is for updates; the store must show new plugins as soon as they're published)
-    const use = (x) => { entries = x.list || entries; err = entries ? "" : x.err || "no list"; draw(); };
-    plRegistryReady().catch(() => PL.regx).then((x) => {
-      use(x);
-      if (x.list && Date.now() - (x.at || 0) > 60e3) plRefreshRegistry().catch(() => PL.regx).then(use);
-    });
-  }
-  return dlg;
-}
-// one plugin's card
-function plgCard(e, srv, redraw, closeGallery) {
-  const rec = plgRec(e.id), forUser = e.scopes.includes("user"), forSrv = e.scopes.includes("server");
-  const se = srv && forSrv && srv.g.plugins.has(e.id) ? srv.g.plugins.get(e.id) : null; // the server's entry, on or off
-  const may = !!srv && forSrv && iCan(srv, P.MANAGE_PLUGINS);
-  const mineVer = rec ? rec.ver || (rec.manifest && rec.manifest.version) || "" : "";
-  const upd = !!mineVer && plVerCmp(e.version, mineVer) > 0;
-  const pills = [];
-  if (rec) pills.push(usPill(rec.on ? "Installed" : "Installed · off", rec.on ? "ok" : ""));
-  if (upd) pills.push(usPill("Update available", "warn"));
-  if (se && se.on) pills.push(mkEl("span", { class: "us-pill ok pl-g-srvpill", title: srv.name, text: splMine(srv.id, e.id).off ? "On in this server · off for you" : "On in this server" }));
-  else if (se) pills.push(usPill("Off in this server"));
-  const by = [e.author && "By " + e.author, e.updated && !isNaN(Date.parse(e.updated)) && "updated " + fmtDate(Date.parse(e.updated))].filter(Boolean).join(" · ");
-  const homepage = e.homepage ? mkEl("a", { href: e.homepage, target: "_blank", rel: "noopener noreferrer nofollow", referrerpolicy: "no-referrer", class: "pl-g-link", text: (() => { try { return new URL(e.homepage).host; } catch { return "Homepage"; } })() }) : null;
-  // what it may do: plain words with the risk marked (in words too, not only a colour)
-  const perms = mkEl("ul", { class: "pl-g-perms" });
-  for (const p of [...e.permissions, ...(e.optional || [])]) { // (permissions: required, then optional, with its reason)
-    const d = PLUGIN_PERMS[p], r = PL_RISK[d.risk] || PL_RISK[1], opt = (e.optional || []).includes(p), why = e.reasons && e.reasons[p];
-    perms.append(mkEl("li", { "data-plg-perm": p }, mkEl("details", {},
-      mkEl("summary", { title: "Show what this means" }, mkEl("span", { class: "pl-g-plabel", text: d.label }), opt && mkEl("span", { class: "us-pill", text: "optional" }), mkEl("span", { class: "pl-risk " + r.cls, ico: r.ico, text: r.text })),
-      why && mkEl("p", { class: "us-desc plm-why", text: "Why: " + why }),
-      mkEl("p", { class: "us-desc", text: forUser ? d.desc : splDescOf(p) }))));
-  }
-  if (!e.permissions.length && !(e.optional || []).length) perms.append(mkEl("li", { class: "pl-g-none" }, mkEl("span", { class: "pl-g-plabel", text: "Asks for no permissions" }), mkEl("span", { class: "pl-risk r0", ico: "check", text: "harmless" })));
-  // what's new: this version's line, then the earlier ones
-  const vers = Object.keys(e.changelog || {}).sort((a, b) => plVerCmp(b, a));
-  const latest = (e.changelog && hasOwn(e.changelog, e.version) && e.changelog[e.version]) || (!vers.length && e.changes) || "";
-  const earlier = vers.filter((v) => v !== e.version);
-  const news = (latest || earlier.length) && mkEl("div", { class: "pl-g-new" },
-    latest && mkEl("p", {}, mkEl("b", { text: `What's new in ${e.version}: ` }), mkEl("span", { text: latest })),
-    earlier.length > 0 && mkEl("details", {}, mkEl("summary", { text: "Earlier versions" }),
-      mkEl("ul", {}, ...earlier.map((v) => mkEl("li", {}, mkEl("b", { text: v + ": " }), mkEl("span", { text: e.changelog[v] }))))));
-  // screenshots (checked pictures; a click shows one bigger)
-  let shots = null;
-  if (e.screenshots && e.screenshots.length) {
-    shots = mkEl("div", { class: "pl-g-shots" });
-    e.screenshots.forEach((f, i) => {
-      const b = mkEl("button", { type: "button", class: "pl-g-shot", "aria-label": `Screenshot ${i + 1} of ${e.name}`, "aria-pressed": "false" });
-      b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.classList.toggle("big", on); };
-      plAsset(e, f, { max: PLUGIN_MAX_SHOT }).then((url) => b.append(mkEl("img", { alt: "", src: url, draggable: "false", decoding: "async" })), () => b.remove());
-      shots.append(b);
-    });
-  }
-  // actions: for me (a user plugin), and in the server (admins: on / off for everyone; members: the details)
-  // (the same words on both rows: each button's accessible name says for what and whom, starting with its own text)
-  const act = (text, cls, busy, fn, label = null) => {
-    const b = mkEl("button", { type: "button", class: cls, text, "aria-label": label });
-    if (!fn) { b.onclick = busy; return b; } // (a plain one: busy is its click)
-    b.onclick = async () => {
-      if (b.disabled) return;
-      b.disabled = true; b.setAttribute("aria-busy", "true"); b.textContent = busy;
-      delete PLG.err[e.id];
-      try { await fn(); } catch (x) { PLG.err[e.id] = fbText(x, "Didn't work"); }
-      PLG.focus = e.id;
-      redraw();
-    };
-    return b;
-  };
-  const acts = mkEl("div", { class: "pl-g-acts" });
-  if (forUser) {
-    const row = mkEl("div", { class: "pl-g-actrow" }, mkEl("span", { class: "pl-g-for", text: "For you" }));
-    if (!rec || !rec.on) row.append(act("Turn on for me", "primary", "Turning on…", () => plSetOn(e.id, true), `Turn on for me: ${e.name}`));
-    else {
-      row.append(act("Open settings", "", () => plgOpenUser(e.id, closeGallery), null, `Open settings of ${e.name} (your plugins)`));
-      row.append(act("Turn off", "", "Turning off…", () => plSetOn(e.id, false), `Turn off ${e.name} for me`));
-    }
-    if (upd) row.append(act(`Update to ${e.version}`, rec && rec.on ? "primary" : "", "Updating…", async () => { const r = await plgUpdate(e.id); if (/^No update|^Not/.test(r)) throw new Error(r); }));
-    // installed (on or off): remove it from this device (stops it, deletes its permissions and data; asks first)
-    if (rec) row.append(act("Remove", "ghost danger-text", "Removing…", () => plRemove(e.id), `Remove ${e.name} from this device`));
-    acts.append(row);
-  }
-  if (forSrv && srv && (may || (se && se.on))) {
-    const row = mkEl("div", { class: "pl-g-actrow" }, mkEl("span", { class: "pl-g-for", title: srv.name, text: "In " + srv.name }));
-    if (may && !(se && se.on)) row.append(act("Turn on for this server", forUser ? "" : "primary", "Turning on…", () => splTurnOnFlow(srv, e.id), `Turn on for this server: ${e.name} for everyone in ${srv.name}`));
-    else if (may) {
-      row.append(act("Open settings", "", () => { closeGallery(); openServerSettings(srv, "plugins"); }, null, `Open settings: Server settings → Plugins of ${srv.name}`));
-      row.append(act("Turn off", "", "Turning off…", () => splTurnOffFlow(srv, e.id), `Turn off ${e.name} for everyone in ${srv.name}`));
-    } else row.append(act("Details", "", () => splDialog(srv), null, `Details: plugins in ${srv.name}`));
-    acts.append(row);
-  } else if (forSrv && !forUser) acts.append(usP(srv ? "Someone with Manage plugins can turn it on for this server." : "A server's admins can turn it on for their server (Server settings → Plugins).", "us-desc small"));
-  return mkEl("article", { class: "pl-g-card", "data-plg": e.id, "aria-labelledby": "plg-n-" + e.id },
-    mkEl("div", { class: "pl-g-top" }, plIconEl(e),
-      mkEl("div", { class: "pl-g-title" },
-        mkEl("h4", { id: "plg-n-" + e.id }, mkEl("span", { text: e.name }), mkEl("span", { class: "pl-g-ver", text: "v" + e.version })),
-        (by || homepage) && mkEl("p", { class: "us-desc pl-g-by" }, by && mkEl("span", { text: by }), by && homepage && " · ", homepage))),
-    pills.length > 0 && mkEl("div", { class: "pl-g-pills" }, ...pills),
-    e.description && mkEl("p", { class: "pl-g-desc", text: e.description }),
-    mkEl("div", { class: "pl-g-meta" },
-      forUser && mkEl("span", { class: "us-pill", ico: "user", text: "For you" }), forSrv && mkEl("span", { class: "us-pill", ico: "users", text: "For servers" }),
-      ...e.tags.map((t) => mkEl("span", { class: "pl-g-tag", text: "#" + t }))),
-    e.commands.length > 0 && mkEl("p", { class: "us-desc pl-g-cmds", text: "Adds " + e.commands.map((c) => "/" + c.name + (c.usage ? " " + c.usage : "")).join(", ") }),
-    mkEl("div", { class: "pl-g-sec" }, mkEl("div", { class: "pl-g-h", text: "What it may do" }), perms),
-    news, shots,
-    PLG.err[e.id] && mkEl("p", { class: "pl-warn", role: "alert", text: PLG.err[e.id] }),
-    acts);
-}
-// "Open settings" for a user plugin: Settings → Plugins, scrolled to its card
-function plgOpenUser(id, closeGallery) {
-  closeGallery();
-  openUserSettings("plugins");
-  setTimeout(() => {
-    const c = document.querySelector(`#dlgUser [data-pl="${CSS.escape(id)}"]`);
-    if (!c) return;
-    c.scrollIntoView({ block: "center" });
-    c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
-    const b = c.querySelector("input, button");
-    if (b) b.focus({ preventScroll: true });
-  }, 80);
-}
-// Update from the gallery: the list's version loaded (and checked) first, then the usual update (a review if it asks for more)
-async function plgUpdate(id) {
-  const e = plRegEntry(id), b = PL.built.get(id);
-  if (e && (!b || !b.man || b.stale || b.version !== e.version)) plForgetBuilt(id);
-  await plLoadBuiltin(id);
-  return plApplyUpdate(id);
-}
-// "Turn on for this server": what it may do here (careful ones start unticked, as in Server settings), then the signed
-// server-plugin event (sendGov: the same checks and refusals as Save in Server settings → Plugins)
-async function splTurnOnFlow(s, id) {
-  if (!iCan(s, P.MANAGE_PLUGINS)) throw new Error(`You need Manage plugins in ${s.name}`);
-  if (!plServerable(id)) throw new Error("It can't run in servers");
-  const b = PL.built.get(id) && PL.built.get(id).man ? PL.built.get(id) : await plLoadBuiltin(id);
-  if (!b || !b.man) throw new Error(`It couldn't be loaded${PL.built.get(id) && PL.built.get(id).err ? ": " + PL.built.get(id).err : ""}`);
-  const perms = await splReview(s, b);
-  if (!perms) return;
-  await sendGov(s, { k: "server-plugin", id, on: true, perms });
-  splMarkSeen(s);
-  if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // (decided now)
-  toast(`${b.man.name} is on for everyone in ${s.name}`);
-  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
-}
-async function splTurnOffFlow(s, id) {
-  const e = splEntry(s, id);
-  if (!e) return;
-  if (!(await confirmBox({ title: `Turn ${plName(id)} off for everyone in ${s.name}?`, text: "It stops for every member at once. You can turn it on again later.", ok: "Turn off" }))) return;
-  await sendGov(s, { k: "server-plugin", id, on: false, perms: e.perms, req: e.req || [] });
-  if (SD.s === s && SD.tab === "plugins") setTimeout(() => renderServerSettings(), 50);
-}
-// the admin's review: a tick per permission, as each reads for a server plugin. Resolves to the permissions or null.
-function splReview(s, b) {
-  const man = b.man;
-  return new Promise((resolve) => {
-    const dlg = mkEl("dialog", { class: "pl-dlg spl-review", "aria-label": `Turn on ${man.name} for ${s.name}` });
-    const checks = new Map(), list = mkEl("div", { class: "pl-perm-list" });
-    for (const p of plDeclared(man).filter((x) => !PL_USER_ONLY.has(x))) { // (permissions: optional ones too; never the user-only ones: the AI key, ui:overlay, activity:read)
-      const d = PLUGIN_PERMS[p], c = mkEl("input", { type: "checkbox", id: "splr-" + p.replace(/[^a-z]/g, "-") });
-      c.checked = d.risk < 2;
-      checks.set(p, c);
-      const why = man.reasons && man.reasons[p];
-      list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
-        mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill", text: plIsOpt(man, p) ? "optional" : "required" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
-        why && mkEl("span", { class: "us-desc plm-why", text: "Why: " + why }),
-        mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
-    }
-    if (!checks.size) list.append(usP("It asks for no permissions."));
-    const done = (v) => { if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
-    const cancel = mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => done(null) });
-    const ok = mkEl("button", { type: "button", class: "primary", text: "Turn on for everyone", onclick: () => done([...checks].filter(([, c]) => c.checked).map(([p]) => p)) });
-    dlg.oncancel = (ev) => { ev.preventDefault(); done(null); };
-    dlg.append(mkEl("h3", { text: `Turn on "${man.name}" for ${s.name}?` }),
-      mkEl("div", { class: "pl-dlg-meta" }, mkEl("b", { text: man.name }), ` ${man.version}`, man.author ? ` · by ${man.author}` : ""),
-      man.description && mkEl("p", { class: "us-desc", text: man.description }),
-      usP("Everyone in this server gets it, with nothing to install. Each member's Hive runs it walled off in a sandbox, only while they have this server open, and it only sees this server. Members can turn it off for themselves."),
-      mkEl("div", { class: "pl-fp" }, mkEl("span", { class: "us-desc", text: "Code fingerprint (SHA-256):" }), mkEl("code", { text: b.hash })),
-      b.stale && mkEl("p", { class: "pl-warn", text: `Saved copy: ${b.stale}` }),
-      mkEl("h4", { text: "What it may do here" }), list,
-      saveBar(ok, { before: cancel, track: false }));
-    document.body.append(dlg);
-    dlg.showModal();
-    ok.focus();
-  });
-}
-
+// (moved to parts/plugins.js: plgServer, plgRec, plGallery, plgCard, plgOpenUser, plgUpdate, …)
 // main(): start the user plugins that are on; server plugins start when their server is opened (splSync)
 async function pluginsInit() {
   if (window.self !== window.top) return; // never inside a frame (a plugin frame that navigated here, say)
@@ -29105,7 +25610,7 @@ async function resetBoot() {
   if (!notice || typeof notice !== "object") return "";
   // again on every start until it's answered: whatever an old tab wrote back meanwhile goes too
   resetWipe(notice.scope);
-  if (!then) { applyTheme(); then = await resetNotice(notice); } // answered before a reload: not again
+  if (!then) { applyTheme(); loadingDone(); then = await resetNotice(notice); } // answered before a reload: not again
   store.del(RESET_NOTICE);
   return then === "signup" ? "signup" : "device";
 }
@@ -29258,14 +25763,199 @@ function installHelp() {
   if (!dlg.open) dlg.showModal();
 }
 
+// ---------- lazy parts ----------
+// Big parts of Hive that the first screen doesn't need live in parts/<name>.js and load the first time they're used,
+// so a fresh page load downloads and parses less before Hive shows up (README "Lazy parts"). A part file is
+//   hivePart("<name>", "<id>", (H) => { "use strict"; const { ...app.js names it uses } = H; ...code...; return { ... }; });
+// with its code moved from app.js as it was. H is partScope() below: every app.js name a part uses, one list for all
+// parts. For each function a part returns, app.js keeps a one-line stub (parts:stubs below), so callers don't change:
+// once the part is in, the stub calls it at once and returns what it returns; before that it loads the part first
+// and returns a Promise. An entry point that needs results at once (openUserSettings) waits for hiveLoad itself.
+//   hiveLoad(name) → Promise of what the part returned. Loads it once (cached), shows "Loading…" after a moment
+//   and, when the file can't be loaded, a short message with Try again (the Promise waits for that) and Close
+//   (the Promise rejects).
+// <id> is a hash of the part file (tools/parts.test.mjs checks it; --fix updates it here and in the file). The URL
+// carries it (?v=<id>), so a new app.js never runs an old part from the browser's cache, and an old cached app.js
+// that is handed a newer part says "Hive was updated" with Reload instead of running it.
+// Adding a part (an admin page, say): put its code in parts/<name>.js in the shape above, add "<name>" to PARTS
+// and PART_LABEL, the names it uses to partScope, stubs for what app.js calls, then node tools/parts.test.mjs --fix.
+const PARTS = {
+  "server-settings": "6fa9e78305",
+  "plugins": "d224d6a856",
+  "settings": "5e7bb53430",
+};
+const PART_LABEL = { settings: "Settings", plugins: "the plugin pages", "server-settings": "the server settings" };
+const partMods = Object.create(null), partWait = Object.create(null);
+function hiveLoad(name) {
+  if (partMods[name]) return Promise.resolve(partMods[name]);
+  if (partWait[name]) return partWait[name].p;
+  if (!Object.prototype.hasOwnProperty.call(PARTS, name)) return Promise.reject(new Error("no such part: " + name));
+  const w = partWait[name] = { err: "" };
+  w.p = new Promise((ok, no) => { w.ok = ok; w.no = no; });
+  w.slow = setTimeout(() => partNote(name, "loading"), 300); // fast loads show nothing
+  const go = (again) => {
+    w.err = "";
+    const el = document.createElement("script");
+    el.src = "parts/" + name + ".js?v=" + PARTS[name] + (again ? "&r=" + Date.now() : "");
+    el.onload = el.onerror = () => {
+      el.remove();
+      clearTimeout(w.slow);
+      if (partMods[name]) { delete partWait[name]; partNote(name, ""); w.ok(partMods[name]); return; }
+      partNote(name, w.err || "net", {
+        retry: () => { partNote(name, "loading"); go(true); },
+        close: () => { delete partWait[name]; partNote(name, ""); w.no(new Error("part " + name + " not loaded")); },
+      });
+    };
+    document.head.append(el);
+  };
+  go(false);
+  return w.p;
+}
+// called by the part file as it runs (the only way in): a part nobody asked for, or one of another version, is ignored
+window.hivePart = (name, id, make) => {
+  const w = partWait[name];
+  if (!w || partMods[name] || typeof make !== "function") return;
+  if (id !== PARTS[name]) { w.err = "old"; return; }
+  try { partMods[name] = make(partScope()); } catch (e) { console.error(e); w.err = "broken"; }
+};
+// for an entry point whose pages call into parts while they draw: true when all of them are in; else false, and
+// then() runs once they are (not at all when one can't be loaded: partNote says so)
+function partsIn(names, then) {
+  if (names.every((n) => partMods[n])) return true;
+  Promise.all(names.map(hiveLoad)).then(then, () => {});
+  return false;
+}
+// test handle: await hiveParts.all() before tests that call a part's functions and use what they return at once
+if (DEMO) window.hiveParts = { load: hiveLoad, all: () => Promise.all(Object.keys(PARTS).map(hiveLoad)), loaded: () => Object.keys(partMods) };
+// a stub's call: at once when the part is in, else after loading it (undefined when it couldn't be loaded)
+function partCall(name, fn, args) {
+  const m = partMods[name];
+  if (m) return m[fn](...args);
+  return hiveLoad(name).then((x) => x[fn](...args), () => undefined);
+}
+// the small note at the bottom while a part loads, or why it didn't: state "" (gone) | loading | net | old | broken
+function partNote(name, state, act = {}) {
+  let box = $("partNotes"), el = box && box.querySelector(`[data-part="${name}"]`);
+  if (!state) { if (el) el.remove(); if (box && !box.firstChild) box.remove(); return; }
+  if (!box) box = mkEl("div", { id: "partNotes", class: "part-notes" });
+  if (!el) { el = mkEl("div", { "data-part": name }); box.append(el); }
+  // inside the top open dialog (the top layer), like toast
+  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+  if (box.parentNode !== host) host.append(box);
+  const what = PART_LABEL[name] || "this part of Hive";
+  el.className = "part-note" + (state === "loading" ? "" : " err");
+  el.setAttribute("role", state === "loading" ? "status" : "alert");
+  el.textContent = "";
+  if (state === "loading") { el.append(mkEl("span", { class: "part-spin", "aria-hidden": "true" }), mkEl("span", { text: "Loading " + what + "…" })); return; }
+  const text = state === "old" ? "Hive was updated. Reload the page to open " + what + "."
+    : state === "broken" ? "Couldn't start " + what + "." : "Couldn't load " + what + ". Check your connection.";
+  el.append(mkEl("span", { text }));
+  if (state === "old") el.append(mkEl("button", { type: "button", class: "primary", text: "Reload", onclick: () => location.reload() }));
+  else el.append(mkEl("button", { type: "button", class: "primary", text: "Try again", onclick: act.retry }));
+  el.append(mkEl("button", { type: "button", class: "ghost", text: "Close", onclick: act.close }));
+}
+// H for the parts: the app.js names they use (tools/parts.test.mjs: each one exists in app.js, each one a part uses is here)
+function partScope() {
+  return { // (kept sorted)
+    $, account, AI_INFO, aiBots, ALERT_COOLDOWN, applySynced, applyTheme, ARCH_STEPS, archLabel, ask, askNotify,
+    baAll, baApprove, baDecideWhy, baDryAll, baNow, baReject, baSteps, BD, BOT_ABL, BOT_ABL_INFO, BOT_AT,
+    BOT_CMD_INFO, BOT_MGMT, BOT_RATE_MAX, BOT_WORD_RE, botCfgOf, botCfgWhy, botClone, botDefaults, botEvent,
+    botSame, botSummary, botWordFor, botWordOf, canManageServer, canon, canSee, CEMO_GIF_MAX, CEMO_MAX, CEMO_NAME,
+    CEMO_ONE, CEMO_PX, CEMO_TYPES, cemoGlyph, cemoImg, cemoList, cemoName, cemoTok, CH_TYPES, chanAi, channelSlug,
+    chanOf, chanPrivate, chOverviewIssues, ckNote, ckSoon, claimable, claimFlow, claimOpensAt, clean,
+    clearChannelFlow, CLOCK, colorFor, confirmBox, copy, copyInvite, cropImage, CS, CS_EMOJI, CS_EXPIRY, csUntil,
+    cur, customLine, deleteServerFlow, DEMO, DIS, dispName, EH_WARN, ehConfirm, EMOJI_PACKS, emojify, emojiGlyph,
+    emojiNames, encCard, fbReset, fbText, fmtAgo, fmtDate, fmtShort, fmtSlow, fmtTime, fmtTtl, fmtWhen,
+    FX_LITE_DESC, grantJoin, GUEST, guestWipe, hasOwn, iCan, icon, ICON_EMOJI, iconGlyph, iconName, idVault,
+    imgPicker, initials, installApp, inviteLink, invQrNote, invTerms, isBotIn, isCreator, isInstalledApp, isOwner,
+    joinWhy, LEVELS, locked, mayClaim, mayClear, mayEmoji, memberActions, memberAvatar, mkEl, modeText, msPers,
+    nameOf, nickScope, oneEmoji, openEmojiPicker, openInviteDialog, openJoins, openServerSettings,
+    openUserSettings, openWelcome, OW_INFO, P, paintImg, PERM_INFO, permsIn, PL, PL_NEVER, PL_PERM_UI, PL_RISK,
+    PL_STATES, PL_USER_ONLY, plApplyUpdate, plAsset, plCheckUpdates, plDeclared, plDenials, plForgetBuilt, plFp,
+    plFromFile, plFromUrl, PLG, plIconEl, plIsOpt, plLastUse, plLoadBuiltin, plName, plOptOf, plOvSetOff,
+    plPending, plPermText, plRecState, plRefreshRegistry, plReg, plRegEntry, plRegistryReady, plSalt, plSave,
+    plServerable, plSetPerm, plSource, plStart, plStateOk, plStop, plSyncAll, plTargetCfg, plTargets,
+    PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG, PLUGIN_DATA, PLUGIN_MAX_SHOT, PLUGIN_PERMS, plUpdateAll, plUpdateInfo,
+    plUseForget, plUseLog, plVerCmp, postRoleCard, prefs, PREFS_KEY, previewSound, profileEditor, PROP_TTL,
+    propSelfWhy, propState, protCard, qrDialog, qrForget, QUICK, quickRow, quietError, railOrder, rand, RECEIPTS,
+    receiptsMode, refreshServerSettings, refusalText, renderChannelSettings, renderServerSettings, resetLook,
+    resetMenuSections, revokeInvite, roleChip, roleColor, rolePos, rolesOf, rosterAll, rpDraft, rpEditList, rpLive,
+    rpPostDialog, S, safetyNumber, saveAccess, saveBar, savePrefs, SD, SELF_SAFE, sendGov, serverLevel, serverRpc,
+    setChat, setClock, setCustom, setDefaultLevel, setEmojiMine, setEmojiStyle, setIconMode, setKeywords, setLevel,
+    setLook, setMemberRole, setMenusGrouped, setOverride, setQr, setSoundName, setSoundOn, setSoundVol, setStatus,
+    setTheme, settingsSync, shortcutTable, showInviteQr, signOut, SLASH, SLOW_STEPS, soundPref, SOUNDS, splAllow,
+    splCfg, splDescOf, splEntry, splKey, splList, splMarkSeen, splMine, splNewPerms, splSetAsked, splSetMine,
+    splSync, srvCard, STATUSES, store, themeName, toast, topPos, transferFlow, ttlMenuSteps, uidTag, uploadImage,
+    uploadSound, US, usBtn, usFxBadge, usFxStill, usGo, usGreentext, usH, usHr, usId, usIsOpen, usMsBubbleRows,
+    usMsTextRow, usP, usPill, usRadios, usRange, usRefresh, usRenderSection, usRow, usSelect, usSocialPrivacy,
+    usSwitch, usThemeSwatch, VO, VO_DEF, VO_GRACE, VO_MAX, VO_MAX_DEMO, withFeedback, withWrite,
+  };
+}
+// parts:stubs (one line per function a part returns; tools/parts.test.mjs checks them)
+function srvWelcome(...a) { return partCall("server-settings", "srvWelcome", a); }
+function srvOverview(...a) { return partCall("server-settings", "srvOverview", a); }
+function chOverview(...a) { return partCall("server-settings", "chOverview", a); }
+function chPermsTab(...a) { return partCall("server-settings", "chPermsTab", a); }
+function chAccessTab(...a) { return partCall("server-settings", "chAccessTab", a); }
+function chOptionsTab(...a) { return partCall("server-settings", "chOptionsTab", a); }
+function srvInvites(...a) { return partCall("server-settings", "srvInvites", a); }
+function srvRoles(...a) { return partCall("server-settings", "srvRoles", a); }
+function srvMembers(...a) { return partCall("server-settings", "srvMembers", a); }
+function srvBans(...a) { return partCall("server-settings", "srvBans", a); }
+function srvAudit(...a) { return partCall("server-settings", "srvAudit", a); }
+function chAiTab(...a) { return partCall("server-settings", "chAiTab", a); }
+function srvBots(...a) { return partCall("server-settings", "srvBots", a); }
+function srvApprovals(...a) { return partCall("server-settings", "srvApprovals", a); }
+function srvReceipts(...a) { return partCall("server-settings", "srvReceipts", a); }
+function srvViewOnce(...a) { return partCall("server-settings", "srvViewOnce", a); }
+function srvEditHist(...a) { return partCall("server-settings", "srvEditHist", a); }
+function srvEmoji(...a) { return partCall("server-settings", "srvEmoji", a); }
+function plReview(...a) { return partCall("plugins", "plReview", a); }
+function plInstall(...a) { return partCall("plugins", "plInstall", a); }
+function plPermsFlow(...a) { return partCall("plugins", "plPermsFlow", a); }
+function plSetOn(...a) { return partCall("plugins", "plSetOn", a); }
+function plPermManager(...a) { return partCall("plugins", "plPermManager", a); }
+function usPlugins(...a) { return partCall("plugins", "usPlugins", a); }
+function srvPlugins(...a) { return partCall("plugins", "srvPlugins", a); }
+function splDialog(...a) { return partCall("plugins", "splDialog", a); }
+function plGallery(...a) { return partCall("plugins", "plGallery", a); }
+function plgOpenUser(...a) { return partCall("plugins", "plgOpenUser", a); }
+function usProfile(...a) { return partCall("settings", "usProfile", a); }
+function usPrivacy(...a) { return partCall("settings", "usPrivacy", a); }
+function usData(...a) { return partCall("settings", "usData", a); }
+function usAppearance(...a) { return partCall("settings", "usAppearance", a); }
+function usAccessibility(...a) { return partCall("settings", "usAccessibility", a); }
+function usMessages(...a) { return partCall("settings", "usMessages", a); }
+function usNotifications(...a) { return partCall("settings", "usNotifications", a); }
+function usStatus(...a) { return partCall("settings", "usStatus", a); }
+function usKeybinds(...a) { return partCall("settings", "usKeybinds", a); }
+function usLanguage(...a) { return partCall("settings", "usLanguage", a); }
+
+// The loading screen (index.html #boot; its watchdog is in theme.js): gone once the first screen is up, or before
+// anything that waits for the person (the setup wizard, a reset notice). Fades out only if it had faded in.
+function loadingDone() {
+  const b = $("boot");
+  if (!b || b.dataset.done) return;
+  b.dataset.done = "1";
+  b.removeAttribute("role");
+  b.setAttribute("aria-hidden", "true");
+  if (parseFloat(getComputedStyle(b).opacity) < 0.05) return b.remove();
+  b.classList.add("boot-out");
+  setTimeout(() => b.remove(), 400);
+}
+// the start went wrong: the screen says so, with Reload (else it would only say so after its own timeout)
+function loadingFailed() { const b = $("boot"); if (b && !b.dataset.done) b.classList.add("boot-failed"); }
+
 // ---------- boot ----------
 async function main() {
+  if ($("boot")) $("boot").dataset.run = "1"; // the loading screen: started (theme.js's watchdog leaves later errors alone)
   iconsRefresh(); // the icons in index.html (UI icons)
   renderMe();
   if (!window.crypto || !crypto.subtle) {
     $("welcome").hidden = false;
     $("welcome").querySelector("p").textContent = "This browser can't do the encryption. Open the page over https in a recent browser.";
     $("welcome").querySelector(".row").hidden = true;
+    loadingDone();
     return;
   }
   // was this Hive reset since the last visit? wipes the old account and servers here, tells the person
@@ -29284,6 +25974,7 @@ async function main() {
   // after a reset notice: "Create a new account" opens it at once, "Continue without" starts at the name
   if (resetThen || firstVisit() || (setupAt && !store.get(SETUP_DONE))) {
     applyTheme();
+    loadingDone(); // (the wizard waits for the person)
     const wiz = setupWizard({ step: setupAt || (resetThen === "device" ? "name" : "how"), signin: then === "signin", signup: resetThen === "signup" });
     if (then === "signin") then = "";
     await wiz.chosen;
@@ -29476,6 +26167,9 @@ async function main() {
   // load saved servers
   const saved = store.json("hive-servers", []);
   renderAll();
+  // the loading screen goes once the open server is drawn (below), but at most 2 s after this point: from here on
+  // Hive works, and a slow network shouldn't keep it covered
+  setTimeout(loadingDone, 2000);
   await Promise.all(saved.map((x) => addServer(x.secret, x.name, x.at || 1).catch((e) => console.error(e))));
   const want = saved.map((x) => x.secret);
   S.order.sort((a, b) => want.indexOf(S.servers.get(a).secret) - want.indexOf(S.servers.get(b).secret));
@@ -29498,6 +26192,7 @@ async function main() {
   if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
   accountAfterServers(); // identity and server list from my account (may switch identity and reload)
   bootDone();
+  loadingDone();
   if (then === "kept") toast(account.user ? "This browser now uses your account " + account.user : "Your guest is now this browser's own");
   else if (then === "signin" && !setupOpen() && !account.token) accountDialog("signin");
 }
@@ -30018,5 +26713,5 @@ const motion = (() => {
   };
 })();
 
-main();
+main().catch((e) => { console.error(e); loadingFailed(); }); // (the loading screen says so, with Reload)
 })();

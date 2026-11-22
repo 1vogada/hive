@@ -11,6 +11,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function run({ log = true, server = true } = {}) {
   const H = window.hivePlugins;
   if (!H) throw new Error("not a demo tab (no window.hivePlugins)");
+  if (window.hiveParts) await window.hiveParts.all(); // the lazy parts (app.js): the gallery and the permission manager return their dialogs at once
   const rows = [];
   const check = (name, ok, detail = "", from = "host") => rows.push({ from, name, ok: !!ok, detail: String(detail) });
   const code = await (await fetch(new URL("evil.js", import.meta.url), { cache: "no-store" })).text();

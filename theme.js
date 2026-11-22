@@ -1962,3 +1962,17 @@ window.HiveTheme = {
   apply, current: () => ({ ...cur, shown }), loadImg, listImgs, addImg, delImg, dropAllImgs,
 };
 })();
+
+// The loading screen's watchdog (index.html #boot; app.js loadingDone removes the screen). This is the one script
+// that runs before the page is parsed, so it lives here: when a script Hive starts with can't be loaded (network,
+// a failed integrity check) or app.js throws before its start has begun, the screen says "Hive couldn't start"
+// with Reload at once, instead of only "taking longer than usual" after 12 s. Errors once app.js has started
+// (#boot has data-run) are app.js's own business, and lazy parts (parts/*.js) report their own.
+if (typeof addEventListener === "function") addEventListener("error", (e) => {
+  const t = e.target, script = !!t && t.tagName === "SCRIPT";
+  const src = script ? t.src || "" : e.filename || "";
+  if (!/\/(config|qr|app)\.js(\?|$)|supabase/.test(src)) return;
+  const b = document.getElementById("boot");
+  if (!b || b.dataset.done || (!script && b.dataset.run)) return;
+  b.classList.add("boot-failed");
+}, true);
