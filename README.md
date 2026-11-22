@@ -1007,9 +1007,52 @@ note after the update: "The AI helper is now a plugin: Browse plugins to turn it
 
 Click the bell to allow notifications. You get one for new messages while the tab is in the background or you're in another channel. The tab has to stay open (any tab, minimized is fine). Push while the browser is fully closed would need a push server, which this doesn't have.
 
+## Startup: lazy parts and the loading screen
+
+A fresh page load only downloads and runs what the first screen needs. Big parts that only open on a click live in
+`parts/` and load the first time they are used (app.js "lazy parts"):
+
+- `parts/settings.js`: the Settings pages (everything but My Account, which stays in app.js), with the theme editor,
+  Chat box and AI keys;
+- `parts/plugins.js`: Settings → Plugins, the plugin gallery, the permission manager, the install / update review,
+  a server's plugin list for members, Server settings → Plugins;
+- `parts/server-settings.js`: the Server settings and Channel settings pages (Overview, Emoji, Welcome, Roles,
+  Members, Invites, Bans, Audit log, Read receipts, View-once mode, Edit history, Bots, Bot approvals; Channel
+  Overview, Permissions, Access, Type & options, AI);
+- `parts/dialogs.js`: the invite dialog, the GIF picker, new poll and new checklist, a forum's new post, Export
+  messages, Clone channel and the quick Appearance dialog.
+
+The first open of one of these may take a moment: after 0.3 s a small "Loading …" note shows at the bottom. If the file
+can't be loaded it says so with **Try again** and **Close**; if the browser still runs an older cached Hive than the
+part it got, it says "Hive was updated" with **Reload** instead of running a part that doesn't fit. Nothing is cached
+by a service worker: the browser's normal cache, with the part's content hash in its URL (`parts/<name>.js?v=<id>`).
+
+For developers: a part file is code moved out of app.js as it was, wrapped as
+`hivePart("<name>", "<id>", (H) => { "use strict"; const { …names from app.js… } = H; …code…; return { … }; })`.
+`H` is app.js's `partScope()`: one sorted list of every app.js name a part uses. For each function a part returns,
+app.js keeps a one-line stub (`function usAi(...a) { return partCall("settings", "usAi", a); }`), so callers don't
+change; an entry point whose pages draw at once (Settings, Server settings, Channel settings) waits for its parts with
+`partsIn`. `hiveLoad(name)` returns a Promise of the part. After changing a part, or to add one (an admin page, say:
+put it in `parts/admin.js` in the same shape, add it to `PARTS` and `PART_LABEL`, its app.js names to `partScope`, stubs
+for what app.js calls), run `node tools/parts.test.mjs --fix`: it writes the part's id (its content hash) into the file
+and app.js, and checks that every part parses, that every name given to the loader has a file, that every name a part
+takes is in `partScope`, and that app.js no longer uses a moved function directly. In a demo tab, tests that call a
+part's functions and use what they return at once first `await window.hiveParts.all()`.
+
+**The loading screen** (index.html `#boot`, its CSS inline there): a small honeycomb whose cells fill with honey one
+after another, in the theme's colours (theme.js has set them before the first paint), else Hive's dark ones. It is
+there from the first paint, but only fades in if starting takes longer than 0.2 s, so a fast start shows nothing. It
+goes as soon as the open server is drawn, and at the latest 2 s after Hive's own start has drawn its window (a slow
+network doesn't keep it covered). Before the setup wizard or a reset notice it goes at once. After 12 s it adds "taking
+longer than usual" and a **Reload** link; if a script fails to load or app.js throws before it starts, theme.js's
+watchdog shows "Hive couldn't start" with **Reload** at once. With reduced motion the cells don't move; Windows high
+contrast uses the system colours. Only transform and opacity animate.
+
 ## Files
 
-- `index.html`, `style.css`, `app.js`: the app
+- `index.html`, `style.css`, `app.js`: the app (`index.html` also has the loading screen)
+- `parts/`: the lazy parts of app.js (see "Startup: lazy parts and the loading screen"); `tools/parts.test.mjs` checks
+  them
 - `theme.js`: themes, loaded in `<head>` so the theme is set before the first paint (`window.HiveTheme`)
 - `qr.js`: the invite QR code encoder (`window.HiveQR`)
 - `config.js`: Supabase URL + anon key
