@@ -2,7 +2,7 @@
 date: 2026-11-22
 branch: speedload
 base: 0a165a8
-commit: b9fe2ae
+commit: f83dae8
 merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
 task: "Startup speed pass and loading screen"
 status: done
@@ -170,15 +170,31 @@ and it says so with a Reload link if starting fails or takes very long.
   index.html network-first, so a new deploy is always picked up and an old file is never served under a new URL.
 - More candidates if wanted: the setup wizard (12 KB, needs main() to await it), the issue board (20 KB, needs a
   placeholder while it loads).
-- At merge with `admintools`: its lazily loaded `admin.js` can move to `parts/admin.js` in the part shape and use
-  `hiveLoad("admin")` (README "Startup: lazy parts and the loading screen" says how).
+- ~~At merge with `admintools`: move its `admin.js` to `parts/admin.js`.~~ Done, see the addendum.
 
 ## Ivo must do
 
 - nothing (no SQL, no settings). Merge, deploy, and look at it once on a fresh load.
 
+## Addendum (22 Nov): the admin page as a lazy part
+
+- After both branches were merged on main (fd2abfd), the admin page (admintools) failed with "mkEl is not defined": its
+  `admin.js` expected app.js's helpers as globals. It is now `parts/admin.js`, a part like the others: it takes `mkEl`,
+  `accountRpc`, `toast`, `copy`, `confirmBox`, `ask`, `hex`, `enc`, `sha256hex`, `DEMO`, `GUEST`,
+  `demoAdminAddToken` and `userKey` from `H`; `openAdmin` uses `hiveLoad("admin")` (its Loading / Try again note
+  replaces `loadAdminJs`); the root `admin.js` is deleted. Where to find it: Settings > My Account > Admin > Open admin
+  page; the first open after a page load fetches the part.
+- `tools/parts.test.mjs` has a new check: every free name a part uses is its own, from `H`, or a real browser or
+  language global (a list of web names plus the language's own globals). It would have failed on the old admin.js.
+  The "app.js uses no moved name directly" check now ignores names app.js only uses as its own locals (the admin
+  part's generic names like `render` and `open` set it off).
+- `tools/admin.test.mjs` loads the part through `hivePart` and checks the loader path and that no root admin.js is left.
+- Tests: all required tests plus `tools/admin.test.mjs` pass (see the commit). Not tested in a browser.
+- Commit: `f83dae8`.
+
 ## Commits
 
 - `2eb6dba` Lazy parts: settings, plugin pages, server/channel settings load on first use; loading screen
 - `b9fe2ae` Lazy parts: Chat box and AI keys pages into settings; dialogs part; README
+- `f83dae8` Admin page as a lazy part: parts/admin.js via hiveLoad("admin") (follow-up after the merge)
 - Worktree: `.claude/worktrees/agent-a23c46b24b00d6134` (this PC), pushed: no, uncommitted files: none.

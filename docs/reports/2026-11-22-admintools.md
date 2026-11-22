@@ -205,6 +205,28 @@ needed" and nothing else changes.
    press **Done: check the token** on the admin page.
 4. Whenever you re-run `setup-accounts.sql` or `setup-accounts-v2.sql`, run `setup-admin.sql` again after them.
 
+## Addendum (22 Nov, after the merge): the admin page is a lazy part now
+
+- **What was wrong:** after admintools and speedload were merged, Settings > My Account > Admin > Open admin page
+  showed the toast "mkEl is not defined" (found by eye in a `?demo=ivo` tab). `admin.js` was a plain script that used
+  app.js's helpers (`mkEl`, `accountRpc`, `toast`, `copy`, `confirmBox`, `ask`, `hex`, `enc`, `DEMO`, `GUEST`,
+  `demoAdminAddToken`, `userKey`) as if they were globals, but app.js is one closure: none of them is global.
+  `tools/admin.test.mjs` ran admin.js in a sandbox that only had `userKey` and only called the pure helpers, so it never
+  reached the page code.
+- **Now:** the page is `parts/admin.js`, a lazy part like the others (app.js "lazy parts", README "Startup: lazy parts
+  and the loading screen"). It takes every app.js name it uses from `H` (app.js `partScope`); `openAdmin` opens it with
+  `hiveLoad("admin")`, which shows "Loading the admin page…" after 0.3 s and, if the file can't be loaded, says so with
+  Try again / Close (that replaces `loadAdminJs` and its toasts). In demo mode `window.hiveAdmin` is set once the page
+  was opened (the test handle). The root `admin.js` is gone. Code changes inside the page: the IIFE became the part's
+  function (dedented by two spaces), it uses app.js's identical `sha256hex` instead of its own copy, and its page size
+  constant is `ADM_PAGE` (it shared the name `PAGE` with app.js).
+- **Why the tests missed it, and what catches it now:** `tools/parts.test.mjs` checks every part: each free name a part
+  uses must be its own, taken from `H`, or a real browser / language global; a missing `mkEl` (or a typo) fails it.
+  `tools/admin.test.mjs` loads `parts/admin.js` through `hivePart` and checks that app.js opens it with
+  `hiveLoad("admin")` and that no root `admin.js` is left.
+- **Not tested:** the page in a browser (no browser in this follow-up); check it by eye in a `?demo=` tab.
+- Commit: `f83dae8` on `speedload`.
+
 ## Commits
 
 - `33ce21b` setup-admin.sql: Change username, reserved and held names, locked accounts, admin tokens (hashes only), admin RPCs and audit log
