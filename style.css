@@ -774,6 +774,21 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
   opacity: 0; transition: opacity .2s; pointer-events: none; max-width: calc(100vw - 24px); text-align: center;
 }
 .toast.show { opacity: 1; }
+/* lazy parts (app.js partNote): "Loading Settings…" while a part loads, or why it didn't, with Try again / Close */
+.part-notes {
+  position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 151;
+  display: flex; flex-direction: column; align-items: center; gap: 6px; width: max-content; max-width: calc(100vw - 24px);
+}
+.part-note {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: center; gap: 8px 10px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: var(--menu-shadow);
+  padding: 8px 14px; border-radius: 8px; font-size: 13px; text-align: center;
+}
+.part-note.err { border-color: var(--bad); }
+.part-note button { font-size: 13px; padding: 3px 10px; }
+.part-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: part-spin .8s linear infinite; }
+@keyframes part-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .part-spin { animation-duration: 2.4s; } }
 .scrim { display: none; }
 .only-sm { display: none; }
 
