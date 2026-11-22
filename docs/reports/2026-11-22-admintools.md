@@ -3,7 +3,7 @@ date: 2026-11-22
 branch: admintools
 base: 0a165a8
 commit: d25571f
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-22 into main
 task: "Admin tools and Change username"
 status: done
 pc: not recorded (worktree of the Desktop hive clone)

@@ -3,7 +3,7 @@ date: 2026-11-22
 branch: speedload
 base: 0a165a8
 commit: f83dae8
-merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
+merged: 2026-11-22 into main
 task: "Startup speed pass and loading screen"
 status: done
 pc: not stated (a third PC, not the work or home PC paths in HANDOFF)
