@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Offline tests for Change username and the admin tools (setup-admin.sql, admin.js, app.js). No database, no browser:
+// Offline tests for Change username and the admin tools (setup-admin.sql, parts/admin.js, app.js). No database, no browser:
 // app.js's own code is sliced out (the demo account backend demoAccountRpc + demoAdminRpc, accountRpc, the account
 // keys and the vault, renameAccount) and run against an in-memory localStorage, like the other tests do.
 //
@@ -17,9 +17,10 @@
 //  - setup-admin.sql read as text: search_path and security definer on every function, grants only on the public
 //    functions, RLS and no grants on its tables, no dynamic SQL, every admin function checks the token first and returns
 //    (doesn't raise) its error, nothing callable adds an admin token, reserved names and messages match app.js
-//  - admin.js parses, and its SQL line holds only the hash and a label that can't leave its quotes
+//  - parts/admin.js (a lazy part, app.js "lazy parts") parses, app.js opens it with hiveLoad("admin"), and its SQL line
+//    holds only the hash and a label that can't leave its quotes
 //  - the admin token is kept in this tab (sessionStorage) unless "Remember" is on; Remember off and Forget clear both
-//    stores; an older build's localStorage copy moves into the tab (in admin.js and at app start)
+//    stores; an older build's localStorage copy moves into the tab (in parts/admin.js and at app start)
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
@@ -306,17 +307,20 @@ section("setup-admin.sql, read as text");
   check("header says it's safe to run again", /Safe to run more than once/.test(sqlSrc.slice(0, 600)));
 }
 
-section("admin.js");
+section("parts/admin.js");
 {
   let ok = true;
-  try { execFileSync(process.execPath, ["--check", join(root, "admin.js")], { stdio: "pipe" }); } catch { ok = false; }
-  check("node --check admin.js", ok);
-  const src = readFileSync(join(root, "admin.js"), "utf8");
+  try { execFileSync(process.execPath, ["--check", join(root, "parts", "admin.js")], { stdio: "pipe" }); } catch { ok = false; }
+  check("node --check parts/admin.js", ok);
+  const src = readFileSync(join(root, "parts", "admin.js"), "utf8");
   const fakeStorage = () => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
   const ss = fakeStorage(), ls = fakeStorage();
-  const ctx = { window: {}, console, sessionStorage: ss, localStorage: ls, userKey: (k) => "hive-as-ivo:" + k };
+  // the part registers itself with hivePart(name, id, make); make(H) gets the app.js names it takes (only userKey matters here)
+  let made = null;
+  const ctx = { console, sessionStorage: ss, localStorage: ls, hivePart: (name, id, make) => { if (name === "admin") made = make; } };
   vm.runInNewContext(src, ctx);
-  const A = ctx.window.hiveAdmin;
+  check("parts/admin.js registers as the lazy part \"admin\"", typeof made === "function");
+  const A = made({ userKey: (k) => "hive-as-ivo:" + k });
   // where the token lives (the coordinator's follow-up: per tab by default, remember is opt-in)
   const T = A.tokenStore, K = "hive-as-ivo:hive-admin-token", R = "hive-as-ivo:hive-admin-remember", tk = "1".repeat(64), tk2 = "2".repeat(64);
   T.set(tk);
@@ -337,7 +341,7 @@ section("admin.js");
   check("this tab's own token wins, the old copy still goes", T.get() === tk2 && !ls.m.has(K));
   T.forget();
   check("the switch is off by default in the page", /checked: !guest && tokenStore\.remembered\(\)/.test(src) && src.includes("Remember the admin token on this device") && src.includes("1vogada.github.io"));
-  check("admin.js never uses app.js's store (localStorage) for the token", !/store\.(get|set|del)\(TOKEN_KEY/.test(src));
+  check("parts/admin.js never uses app.js's store (localStorage) for the token", !/store\.(get|set|del)\(TOKEN_KEY/.test(src));
   // app.js's start-up tidy (adminTokenTidy): the same move before the admin page was ever opened
   const tidy = new Function("localStorage", "sessionStorage", "userKey", between(appSrc, "function adminTokenTidy()", "\n}\n") + "\n}\nreturn adminTokenTidy;");
   const ss2 = fakeStorage(), ls2 = fakeStorage(), uk = (k) => k;
@@ -355,8 +359,11 @@ section("admin.js");
   check("SQL line: a label can't leave its quotes", (evil.match(/'/g) || []).length === 4 && !evil.includes(";  --") && evil.endsWith("on conflict (token_hash) do nothing;") && evil.split(";").length === 2);
   check("SQL line: a bad hash is refused", (() => { try { A.sqlLine("abc", "x"); return false; } catch { return true; } })());
   check("empty label becomes admin", A.cleanLabel("") === "admin" && A.cleanLabel("  'é\"  ") === "admin");
-  check("no timer polling in admin.js", !/setInterval|setTimeout/.test(src));
-  check("app.js loads admin.js from its own origin", /s\.src = "admin\.js";/.test(appSrc));
+  check("no timer polling in parts/admin.js", !/setInterval|setTimeout/.test(src));
+  check("app.js opens the admin page through the lazy part loader (hiveLoad(\"admin\"), PARTS)", /await hiveLoad\("admin"\)/.test(appSrc) && /\n  "admin": "[0-9a-f]{10}",\n/.test(appSrc.replace(/\r\n/g, "\n")));
+  let gone = false;
+  try { readFileSync(join(root, "admin.js")); } catch { gone = true; }
+  check("no admin.js left at the repo root (only the part)", gone);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

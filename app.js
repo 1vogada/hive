@@ -2185,21 +2185,14 @@ async function renameSubmit(o) {
   } finally { o.ok.disabled = false; o.ok.classList.remove("busy"); o.wait.hidden = true; }
 }
 
-// ---- the admin page (admin.js, setup-admin.sql), loaded the first time it's opened. Same origin, so the
-// page's script-src 'self' allows it. Kept in this one small function so a generic lazy loader can replace it.
-function loadAdminJs() {
-  if (window.hiveAdmin) return Promise.resolve(window.hiveAdmin);
-  return (loadAdminJs.p ||= new Promise((ok, no) => {
-    const s = document.createElement("script");
-    s.src = "admin.js";
-    const fail = (msg) => { loadAdminJs.p = null; s.remove(); no(new Error(msg)); };
-    s.onload = () => (window.hiveAdmin ? ok(window.hiveAdmin) : fail("The admin page didn't load. Reload the page and try again."));
-    s.onerror = () => fail("Couldn't load the admin page. Check your connection and try again.");
-    document.head.append(s);
-  }));
-}
+// ---- the admin page (parts/admin.js, setup-admin.sql): a lazy part, loaded the first time it's opened. hiveLoad
+// shows "Loading the admin page…" after a moment and, when the file can't be loaded, says so with Try again (the
+// open goes on once it loads) and Close (nothing opens). app.js "lazy parts".
 async function openAdmin() {
-  try { (await loadAdminJs()).open(); } catch (e) { toast(e.message); }
+  let adm;
+  try { adm = await hiveLoad("admin"); } catch { return; } // closed on the note
+  if (DEMO) window.hiveAdmin = adm; // test handle: { open, sqlLine, cleanLabel, tokenStore }
+  try { adm.open(); } catch (e) { toast(e.message); }
 }
 // Settings > Account > Admin: always shown (an admin token isn't tied to an account)
 function usAdminRow(el) {
@@ -2207,7 +2200,7 @@ function usAdminRow(el) {
     usRow({ title: "Admin page", desc: "For the person who runs this Hive: see the accounts, lock or delete one, sign it out everywhere. Needs an admin token, made on that page and added to the database by hand.",
       ctl: usBtn("Open admin page", openAdmin) }));
 }
-// admin.js keeps the admin token in this tab only unless "Remember the admin token on this device" is on (every
+// parts/admin.js keeps the admin token in this tab only unless "Remember the admin token on this device" is on (every
 // 1vogada.github.io site shares localStorage). A copy an older build left in localStorage without that switch
 // moves into this tab and leaves localStorage at start, not only when the admin page opens (its tokenStore does
 // the same).
@@ -14014,7 +14007,7 @@ function usAccount(el) {
   // the setup wizard again (its own spot, away from Appearance)
   el.append(usHr(), usH("Setup"),
     usRow({ title: "Setup wizard", desc: "The first-run steps again: account, name, light or dark, and joining a server.", ctl: usBtn("Run setup again", () => { closeUserSettings(); setupWizard({ again: true }); }) }));
-  usAdminRow(el); // admin tools (admin.js)
+  usAdminRow(el); // admin tools (parts/admin.js)
 }
 
 // (moved to parts/settings.js: usProfile, usPrivacy, usLocalKeys, usClearLocal, usData, usSettingsFile, …)
@@ -25160,12 +25153,13 @@ function installHelp() {
 // Adding a part (an admin page, say): put its code in parts/<name>.js in the shape above, add "<name>" to PARTS
 // and PART_LABEL, the names it uses to partScope, stubs for what app.js calls, then node tools/parts.test.mjs --fix.
 const PARTS = {
+  "admin": "45ef6a4b4d",
   "dialogs": "f606f176c5",
   "server-settings": "6fa9e78305",
   "plugins": "d224d6a856",
   "settings": "ae3e9d6da6",
 };
-const PART_LABEL = { settings: "Settings", plugins: "the plugin pages", "server-settings": "the server settings", dialogs: "this dialog" };
+const PART_LABEL = { settings: "Settings", plugins: "the plugin pages", "server-settings": "the server settings", dialogs: "this dialog", admin: "the admin page" };
 const partMods = Object.create(null), partWait = Object.create(null);
 function hiveLoad(name) {
   if (partMods[name]) return Promise.resolve(partMods[name]);
@@ -25238,47 +25232,47 @@ function partNote(name, state, act = {}) {
 // H for the parts: the app.js names they use (tools/parts.test.mjs: each one exists in app.js, each one a part uses is here)
 function partScope() {
   return { // (kept sorted)
-    $, account, accountDialog, AI_INFO, AI_PROVIDERS, aiBots, aiConf, aiSave, ALERT_COOLDOWN, applySynced,
-    applyTheme, ARCH_STEPS, archLabel, ask, askNotify, baAll, baApprove, baDecideWhy, baDryAll, baNow, baReject,
-    baSteps, BD, BOT_ABL, BOT_ABL_INFO, BOT_AT, BOT_CMD_INFO, BOT_MGMT, BOT_RATE_MAX, BOT_WORD_RE, botCfgOf,
-    botCfgWhy, botClone, botDefaults, botEvent, botSame, botSummary, botWordFor, botWordOf, boxFor,
+    $, account, accountDialog, accountRpc, AI_INFO, AI_PROVIDERS, aiBots, aiConf, aiSave, ALERT_COOLDOWN,
+    applySynced, applyTheme, ARCH_STEPS, archLabel, ask, askNotify, baAll, baApprove, baDecideWhy, baDryAll, baNow,
+    baReject, baSteps, BD, BOT_ABL, BOT_ABL_INFO, BOT_AT, BOT_CMD_INFO, BOT_MGMT, BOT_RATE_MAX, BOT_WORD_RE,
+    botCfgOf, botCfgWhy, botClone, botDefaults, botEvent, botSame, botSummary, botWordFor, botWordOf, boxFor,
     canManageServer, canon, canPostInThread, canSee, catOf, CB_ED, CB_SLOTS, CB_SW, CBD, cbDragWire, cbLay,
     cbLayMove, cbName, cbSlotEls, CEMO_GIF_MAX, CEMO_MAX, CEMO_NAME, CEMO_ONE, CEMO_PX, CEMO_TYPES, cemoGlyph,
     cemoImg, cemoList, cemoName, cemoTok, cfDialog, CH_TYPES, chanAi, chanGuideEl, chanIcon, channelSlug, chanOf,
     chanPrivate, chanType, chOverviewIssues, ckBeforeSend, ckNote, ckSoon, CL_ITEM, CL_MAX, CL_TITLE, claimable,
     claimFlow, claimOpensAt, clean, clearChannelFlow, clearedId, clLines, CLOCK, closeGifs, clState, clText,
     colorFor, confirmBox, copy, copyInvite, createInvite, cropImage, CS, CS_EMOJI, CS_EXPIRY, csUntil, cur,
-    curThread, customLine, deleteServerFlow, DEMO, DIS, dispName, dmList, dmTitle, EH_WARN, ehConfirm, elt,
-    EMOJI_PACKS, emojify, emojiGlyph, emojiNames, encCard, enqueue, ensureName, EXPORT_PAGES, fbReset, fbText,
-    fmtAgo, fmtDate, fmtLeft, fmtShort, fmtSize, fmtSlow, fmtTime, fmtTtl, fmtWhen, FX_LITE_DESC, gated, GIF_NAMES,
-    gifFavs, gifProviders, gifSearch, grantJoin, GUEST, guestWipe, handleRow, hasOwn, HISTORY, iCan, icon,
-    ICON_EMOJI, iconGlyph, iconName, idVault, IMG_TYPES, imgPicker, initials, installApp, INV_DEF, INV_EXP,
-    INV_MAX, inviteLink, inviteUrl, invQrNote, invTerms, isBotIn, isCreator, isInstalledApp, isOwner, joinWhy,
-    lastSent, LEVELS, locked, MAX_FILE, MAX_FILES, mayClaim, mayClear, mayEmoji, mdPreview, memberActions,
-    memberAvatar, mfEl, mkEl, modeText, msPers, myMaxLen, nameOf, nickScope, oneEmoji, openChannel,
-    openEmojiPicker, openInviteDialog, openJoins, openMenu, openServerSettings, openThread, openUserSettings, openWelcome, OW_INFO,
-    P, paintImg, PERM_INFO, permsIn, PL, PL_NEVER, PL_PERM_UI, PL_RISK, PL_STATES, PL_USER_ONLY, plApplyUpdate,
-    plAsset, plCheckUpdates, plDeclared, plDenials, plForgetBuilt, plFp, plFromFile, plFromUrl, PLG, plGallery,
-    plIconEl, plIsOpt, plLastUse, plLoadBuiltin, plName, plOptOf, plOvSetOff, plPending, plPermsFlow, plPermText,
-    plRecState, plRefreshRegistry, plReg, plRegEntry, plRegistryReady, plSalt, plSave, plServerable, plSetPerm,
-    plSource, plStart, plStateOk, plStop, plSyncAll, plTargetCfg, plTargets, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG,
-    PLUGIN_DATA, PLUGIN_MAX_SHOT, PLUGIN_PERMS, plUpdateAll, plUpdateInfo, plUseForget, plUseLog, plVerCmp,
-    POLL_ANON_INFO, POLL_ANON_LINE, POLL_MAX, postRoleCard, prefs, PREFS_KEY, previewSound, profileEditor,
-    PROP_TTL, propSelfWhy, propState, protCard, pvOn, qrDialog, qrForget, QUICK, quickRow, quietError, railOrder,
-    rand, RECEIPTS, receiptsMode, refreshServerSettings, refusalText, renderChannelSettings, renderLog,
-    renderServerSettings, resetLook, resetMenuSections, revokeInvite, roleChip, roleColor, rolePos, rolesOf,
-    rosterAll, rpDraft, rpEditList, rpLive, rpPostDialog, S, safetyNumber, saveAccess, saveBar, savePrefs, SD,
-    SELF_SAFE, sendEvent, sendGif, sendGov, sendOptimistic, serverLevel, serverRpc, setChat, setClock, setCustom,
-    setDefaultLevel, setEmojiMine, setEmojiStyle, setIconMode, setKeywords, setLevel, setLook, setMemberRole,
-    setMenusGrouped, setMsPref, setOverride, setPv, setQr, setSoundName, setSoundOn, setSoundVol, setStatus,
-    setTheme, settingsSync, shortcutTable, showInviteQr, sideGroups, signOut, SLASH, SLOW_STEPS, slowLeft, snippet,
-    soundPref, SOUNDS, splAllow, splCfg, splDescOf, splEntry, splKey, splList, splMarkSeen, splMine, splNewPerms,
-    splSetAsked, splSetMine, splSync, srvCard, STATUSES, store, T, tagsOf, themeChoices, themeName,
-    THREAD_NAME_MAX, toast, toggleGifFav, togglePreview, topPos, transferFlow, ttlMenuSteps, uidTag,
-    uploadAttachments, uploadImage, uploadSound, US, usBtn, usFxBadge, usFxStill, usGo, usGreentext, usH, usHr,
-    usId, usIsOpen, usMsBubbleRows, usMsTextRow, usP, usPill, usRadios, usRange, usRefresh, usRenderSection, usRow,
-    usSelect, usSocialPrivacy, usSwitch, usThemeSwatch, VIDEO_TYPES, VO, VO_DEF, VO_GRACE, VO_MAX, VO_MAX_DEMO,
-    withFeedback, withWrite,
+    curThread, customLine, deleteServerFlow, DEMO, demoAdminAddToken, DIS, dispName, dmList, dmTitle, EH_WARN,
+    ehConfirm, elt, EMOJI_PACKS, emojify, emojiGlyph, emojiNames, enc, encCard, enqueue, ensureName, EXPORT_PAGES,
+    fbReset, fbText, fmtAgo, fmtDate, fmtLeft, fmtShort, fmtSize, fmtSlow, fmtTime, fmtTtl, fmtWhen, FX_LITE_DESC,
+    gated, GIF_NAMES, gifFavs, gifProviders, gifSearch, grantJoin, GUEST, guestWipe, handleRow, hasOwn, hex,
+    HISTORY, iCan, icon, ICON_EMOJI, iconGlyph, iconName, idVault, IMG_TYPES, imgPicker, initials, installApp,
+    INV_DEF, INV_EXP, INV_MAX, inviteLink, inviteUrl, invQrNote, invTerms, isBotIn, isCreator, isInstalledApp,
+    isOwner, joinWhy, lastSent, LEVELS, locked, MAX_FILE, MAX_FILES, mayClaim, mayClear, mayEmoji, mdPreview,
+    memberActions, memberAvatar, mfEl, mkEl, modeText, msPers, myMaxLen, nameOf, nickScope, oneEmoji, openChannel,
+    openEmojiPicker, openInviteDialog, openJoins, openMenu, openServerSettings, openThread, openUserSettings,
+    openWelcome, OW_INFO, P, paintImg, PERM_INFO, permsIn, PL, PL_NEVER, PL_PERM_UI, PL_RISK, PL_STATES,
+    PL_USER_ONLY, plApplyUpdate, plAsset, plCheckUpdates, plDeclared, plDenials, plForgetBuilt, plFp, plFromFile,
+    plFromUrl, PLG, plGallery, plIconEl, plIsOpt, plLastUse, plLoadBuiltin, plName, plOptOf, plOvSetOff, plPending,
+    plPermsFlow, plPermText, plRecState, plRefreshRegistry, plReg, plRegEntry, plRegistryReady, plSalt, plSave,
+    plServerable, plSetPerm, plSource, plStart, plStateOk, plStop, plSyncAll, plTargetCfg, plTargets,
+    PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG, PLUGIN_DATA, PLUGIN_MAX_SHOT, PLUGIN_PERMS, plUpdateAll, plUpdateInfo,
+    plUseForget, plUseLog, plVerCmp, POLL_ANON_INFO, POLL_ANON_LINE, POLL_MAX, postRoleCard, prefs, PREFS_KEY,
+    previewSound, profileEditor, PROP_TTL, propSelfWhy, propState, protCard, pvOn, qrDialog, qrForget, QUICK,
+    quickRow, quietError, railOrder, rand, RECEIPTS, receiptsMode, refreshServerSettings, refusalText,
+    renderChannelSettings, renderLog, renderServerSettings, resetLook, resetMenuSections, revokeInvite, roleChip,
+    roleColor, rolePos, rolesOf, rosterAll, rpDraft, rpEditList, rpLive, rpPostDialog, S, safetyNumber, saveAccess,
+    saveBar, savePrefs, SD, SELF_SAFE, sendEvent, sendGif, sendGov, sendOptimistic, serverLevel, serverRpc,
+    setChat, setClock, setCustom, setDefaultLevel, setEmojiMine, setEmojiStyle, setIconMode, setKeywords, setLevel,
+    setLook, setMemberRole, setMenusGrouped, setMsPref, setOverride, setPv, setQr, setSoundName, setSoundOn,
+    setSoundVol, setStatus, setTheme, settingsSync, sha256hex, shortcutTable, showInviteQr, sideGroups, signOut,
+    SLASH, SLOW_STEPS, slowLeft, snippet, soundPref, SOUNDS, splAllow, splCfg, splDescOf, splEntry, splKey,
+    splList, splMarkSeen, splMine, splNewPerms, splSetAsked, splSetMine, splSync, srvCard, STATUSES, store, T,
+    tagsOf, themeChoices, themeName, THREAD_NAME_MAX, toast, toggleGifFav, togglePreview, topPos, transferFlow,
+    ttlMenuSteps, uidTag, uploadAttachments, uploadImage, uploadSound, US, usBtn, userKey, usFxBadge, usFxStill,
+    usGo, usGreentext, usH, usHr, usId, usIsOpen, usMsBubbleRows, usMsTextRow, usP, usPill, usRadios, usRange,
+    usRefresh, usRenderSection, usRow, usSelect, usSocialPrivacy, usSwitch, usThemeSwatch, VIDEO_TYPES, VO, VO_DEF,
+    VO_GRACE, VO_MAX, VO_MAX_DEMO, withFeedback, withWrite,
   };
 }
 // parts:stubs (one line per function a part returns; tools/parts.test.mjs checks them)
