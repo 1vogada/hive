@@ -18,6 +18,8 @@
 //    functions, RLS and no grants on its tables, no dynamic SQL, every admin function checks the token first and returns
 //    (doesn't raise) its error, nothing callable adds an admin token, reserved names and messages match app.js
 //  - admin.js parses, and its SQL line holds only the hash and a label that can't leave its quotes
+//  - the admin token is kept in this tab (sessionStorage) unless "Remember" is on; Remember off and Forget clear both
+//    stores; an older build's localStorage copy moves into the tab (in admin.js and at app start)
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join, dirname } from "node:path";
@@ -310,9 +312,42 @@ section("admin.js");
   try { execFileSync(process.execPath, ["--check", join(root, "admin.js")], { stdio: "pipe" }); } catch { ok = false; }
   check("node --check admin.js", ok);
   const src = readFileSync(join(root, "admin.js"), "utf8");
-  const ctx = { window: {}, console };
+  const fakeStorage = () => { const m = new Map(); return { m, getItem: (k) => (m.has(k) ? m.get(k) : null), setItem: (k, v) => m.set(k, String(v)), removeItem: (k) => m.delete(k) }; };
+  const ss = fakeStorage(), ls = fakeStorage();
+  const ctx = { window: {}, console, sessionStorage: ss, localStorage: ls, userKey: (k) => "hive-as-ivo:" + k };
   vm.runInNewContext(src, ctx);
   const A = ctx.window.hiveAdmin;
+  // where the token lives (the coordinator's follow-up: per tab by default, remember is opt-in)
+  const T = A.tokenStore, K = "hive-as-ivo:hive-admin-token", R = "hive-as-ivo:hive-admin-remember", tk = "1".repeat(64), tk2 = "2".repeat(64);
+  T.set(tk);
+  check("token: kept in this tab only by default", ss.m.get(K) === tk && !ls.m.has(K) && T.get() === tk && !T.remembered());
+  T.remember(true);
+  check("Remember on: also in localStorage, switch stored", ls.m.get(K) === tk && ls.m.get(R) === "1" && T.remembered());
+  ss.m.delete(K);
+  check("Remember on: a new tab finds it", T.get() === tk);
+  T.set(tk2);
+  check("Remember on: a new token goes to both", ss.m.get(K) === tk2 && ls.m.get(K) === tk2);
+  T.remember(false);
+  check("Remember off: gone from localStorage, still in this tab", !ls.m.has(K) && !ls.m.has(R) && ss.m.get(K) === tk2 && T.get() === tk2);
+  T.remember(true); T.forget();
+  check("Forget: removed from both stores, switch off", !ss.m.has(K) && !ls.m.has(K) && !ls.m.has(R) && T.get() === "");
+  ls.m.set(K, tk);
+  check("an older build's localStorage copy moves into this tab", T.get() === tk && ss.m.get(K) === tk && !ls.m.has(K));
+  ss.m.set(K, tk2); ls.m.set(K, tk);
+  check("this tab's own token wins, the old copy still goes", T.get() === tk2 && !ls.m.has(K));
+  T.forget();
+  check("the switch is off by default in the page", /checked: !guest && tokenStore\.remembered\(\)/.test(src) && src.includes("Remember the admin token on this device") && src.includes("1vogada.github.io"));
+  check("admin.js never uses app.js's store (localStorage) for the token", !/store\.(get|set|del)\(TOKEN_KEY/.test(src));
+  // app.js's start-up tidy (adminTokenTidy): the same move before the admin page was ever opened
+  const tidy = new Function("localStorage", "sessionStorage", "userKey", between(appSrc, "function adminTokenTidy()", "\n}\n") + "\n}\nreturn adminTokenTidy;");
+  const ss2 = fakeStorage(), ls2 = fakeStorage(), uk = (k) => k;
+  ls2.m.set("hive-admin-token", tk);
+  tidy(ls2, ss2, uk)();
+  check("app start: an old localStorage token moves into the tab", ss2.m.get("hive-admin-token") === tk && !ls2.m.has("hive-admin-token"));
+  ls2.m.set("hive-admin-token", tk2); ls2.m.set("hive-admin-remember", "1");
+  tidy(ls2, ss2, uk)();
+  check("app start: a remembered token stays", ls2.m.get("hive-admin-token") === tk2);
+  check("app start: the tidy runs in accountBoot", /async function accountBoot\(\) \{\n  adminTokenTidy\(\);/.test(appSrc));
   check("exposes open()", A && typeof A.open === "function");
   const h = "0123456789abcdef".repeat(4);
   check("SQL line: only the hash", A.sqlLine(h, "my laptop") === `insert into public.hive_admin_tokens (token_hash, label) values ('${h}', 'my laptop') on conflict (token_hash) do nothing;`);

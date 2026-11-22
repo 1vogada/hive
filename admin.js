@@ -2,18 +2,46 @@
 // Admin > Open admin page is used, and it uses app.js's helpers: mkEl, accountRpc, store, toast, copy,
 // confirmBox, ask, hex, enc, DEMO and demoAdminAddToken.
 //
-// The admin token: 32 random bytes as 64 hex characters, made here in the browser and kept only on this device
-// (localStorage "hive-admin-token", like server secrets). The database keeps only its SHA-256, which gets there
-// when the person who runs the Hive pastes the one SQL line shown here into the Supabase SQL editor. No database
-// function can add a token. In demo mode (?demo=<name>) a button stands in for the SQL editor.
+// The admin token: 32 random bytes as 64 hex characters, made here in the browser. The database keeps only its
+// SHA-256, which gets there when the person who runs the Hive pastes the one SQL line shown here into the Supabase
+// SQL editor. No database function can add a token. In demo mode (?demo=<name>) a button stands in for the SQL editor.
+// Where the browser keeps it (tokenStore): by default only this tab (sessionStorage "hive-admin-token"), because
+// every 1vogada.github.io site shares this origin's localStorage. Only with "Remember the admin token on this
+// device" on (localStorage "hive-admin-remember" = "1") is it also in localStorage. A token an older build left in
+// localStorage without that switch moves into this tab's sessionStorage, and the localStorage copy goes.
 //
 // Nothing here polls: it loads when opened, after each action and on Refresh. A wrong token is counted by the
 // database (10 in a row lock the admin functions for 15 minutes), so the page checks it once (hive_admin_check)
 // before asking for anything else.
 "use strict";
 (() => {
-  const TOKEN_KEY = "hive-admin-token";
+  const TOKEN_KEY = "hive-admin-token", REMEMBER_KEY = "hive-admin-remember";
   const PAGE = 25, LOG_PAGE = 50;
+
+  // ---- where the token lives: this tab (sessionStorage) unless remembered (then localStorage too).
+  // Keys get app.js's ?demo=<name> prefix (userKey), so each demo person has their own.
+  const key = (k) => (typeof userKey === "function" ? userKey(k) : k);
+  const io = (st) => ({
+    get: (k) => { try { return st().getItem(key(k)) || ""; } catch { return ""; } },
+    set: (k, v) => { try { st().setItem(key(k), v); } catch {} },
+    del: (k) => { try { st().removeItem(key(k)); } catch {} },
+  });
+  const tab = io(() => sessionStorage), dev = io(() => localStorage);
+  const tokenStore = {
+    remembered: () => dev.get(REMEMBER_KEY) === "1",
+    get() {
+      const old = dev.get(TOKEN_KEY);
+      if (old && !this.remembered()) { if (!tab.get(TOKEN_KEY)) tab.set(TOKEN_KEY, old); dev.del(TOKEN_KEY); } // an older build's copy
+      return tab.get(TOKEN_KEY) || (this.remembered() ? dev.get(TOKEN_KEY) : "");
+    },
+    set(t) { tab.set(TOKEN_KEY, t); if (this.remembered()) dev.set(TOKEN_KEY, t); },
+    remember(on) {
+      const t = this.get();
+      if (on) { dev.set(REMEMBER_KEY, "1"); if (t) dev.set(TOKEN_KEY, t); }
+      else { dev.del(REMEMBER_KEY); dev.del(TOKEN_KEY); }
+    },
+    forget() { tab.del(TOKEN_KEY); dev.del(TOKEN_KEY); dev.del(REMEMBER_KEY); },
+  };
   const A = {
     dlg: null, body: null, refresh: null,
     token: "", who: "", err: "", setup: false, busy: false, seq: 0,
@@ -45,7 +73,7 @@
   // ---- loading: the check first (a wrong token would otherwise count once per call), then the rest
   async function loadAll({ keepLog = false } = {}) {
     const seq = ++A.seq;
-    A.token = store.get(TOKEN_KEY) || "";
+    A.token = tokenStore.get();
     A.err = ""; A.setup = false;
     if (!A.token) { A.who = ""; return render(); }
     A.busy = true; render();
@@ -120,7 +148,7 @@
     try {
       await rpc("hive_admin_revoke_token", { p_id: t.id });
       toast("Admin token revoked");
-      if (t.mine) store.del(TOKEN_KEY);
+      if (t.mine) tokenStore.forget();
     } catch (e) { toast(e.message); }
     await loadAll({ keepLog: true });
   }
@@ -129,7 +157,7 @@
   async function makeToken(labelInput) {
     const token = hex(crypto.getRandomValues(new Uint8Array(32)));
     const hash = await sha256hex(token);
-    store.set(TOKEN_KEY, token);
+    tokenStore.set(token);
     A.token = token; A.who = ""; A.err = "";
     A.made = { token, hash, label: cleanLabel(labelInput) };
     render();
@@ -137,14 +165,14 @@
   function useToken(input) {
     const t = input.value.trim().toLowerCase();
     if (!TOKEN_RE.test(t)) { toast("An admin token is 64 characters, 0-9 and a-f."); return; }
-    store.set(TOKEN_KEY, t);
+    tokenStore.set(t);
     A.made = null; A.off = 0;
     loadAll();
   }
   async function forgetToken() {
-    const ok = await confirmBox({ title: "Forget the admin token on this device?", text: "The token stays valid in the database (revoke it here first if nobody should use it any more). To use the admin page on this device again, paste the token or make a new one.", ok: "Forget it" });
+    const ok = await confirmBox({ title: "Forget the admin token on this device?", text: "It's removed from this tab and from this browser's storage, and Remember is turned off. The token stays valid in the database (revoke it here first if nobody should use it any more). To use the admin page here again, paste the token or make a new one.", ok: "Forget it" });
     if (!ok) return;
-    store.del(TOKEN_KEY);
+    tokenStore.forget();
     Object.assign(A, { token: "", who: "", made: null, showSql: false, accounts: [], tokens: [], log: [], total: 0, off: 0 });
     render();
   }
@@ -153,13 +181,27 @@
   const h4 = (text) => mkEl("h4", { text });
   const btn = (text, onclick, cls = "") => mkEl("button", { type: "button", class: cls, text, onclick });
   const codeBox = (text, msg) => mkEl("div", { class: "adm-copy" }, mkEl("code", { class: "adm-code", text }), btn("Copy", () => copy(text, msg)));
+  // "Remember the admin token on this device": off by default, never decided for the user
+  function rememberRow() {
+    const guest = typeof GUEST !== "undefined" && GUEST;
+    const cb = mkEl("input", { type: "checkbox", id: "admRemember", checked: !guest && tokenStore.remembered(), disabled: guest });
+    cb.onchange = () => {
+      tokenStore.remember(cb.checked);
+      toast(cb.checked ? "The admin token is remembered on this device" : "The admin token is kept in this tab only");
+    };
+    return mkEl("div", { class: "adm-remember" },
+      mkEl("label", { class: "check", for: "admRemember" }, cb, mkEl("span", { text: "Remember the admin token on this device" })),
+      mkEl("p", { class: "adm-meta", text: guest
+        ? "Not in a guest tab: it keeps the token in this tab only."
+        : "Off: only this tab keeps it; paste it again after closing the tab. On: it stays in this browser's storage, which every other 1vogada.github.io site can read too." }));
+  }
 
   function tokenSection() {
     const sec = mkEl("section", { class: "adm-sec" }, h4("Admin token"));
     if (A.made) {
       const m = A.made;
       sec.append(
-        mkEl("p", { text: "Your new admin token. It's saved on this device; copy it now if you want it on another device too (a password manager is a good place). You won't see it again here." }),
+        mkEl("p", { text: (tokenStore.remembered() ? "Your new admin token. It's remembered on this device. " : "Your new admin token. Only this tab keeps it (unless you turn on Remember below): copy it now, a password manager is a good place, so you can paste it again later or on another device. ") + "You won't see it again here." }),
         codeBox(m.token, "Admin token copied"),
         mkEl("p", { text: DEMO
           ? "On a real Hive you'd now paste this line into Supabase > SQL Editor and run it. In this demo the button below does that."
@@ -167,7 +209,8 @@
         codeBox(sqlLine(m.hash, m.label), "SQL line copied"),
         mkEl("div", { class: "adm-btns" },
           DEMO && btn("Add it to the demo database", () => { try { demoAdminAddToken(m.hash, m.label); toast("Added to the demo database"); } catch (e) { toast(e.message); } }),
-          btn("Done: check the token", () => { A.made = null; loadAll(); }, "primary")));
+          btn("Done: check the token", () => { A.made = null; loadAll(); }, "primary")),
+        rememberRow());
       return sec;
     }
     if (!A.token) {
@@ -175,13 +218,14 @@
       input.setAttribute("autocapitalize", "none");
       const label = mkEl("input", { type: "text", maxLength: 40, placeholder: "Name for it, like: my laptop", "aria-label": "Name for the new admin token" });
       sec.append(
-        mkEl("p", { text: "No admin token on this device. Paste one you made before:" }),
+        mkEl("p", { text: "No admin token in this tab. Paste one you made before:" }),
         mkEl("form", { class: "adm-search", onsubmit: (e) => { e.preventDefault(); useToken(input); } }, input, mkEl("button", { type: "submit", class: "primary", text: "Use it" })),
         mkEl("p", { text: "Or make a new one. You'll get one line to paste into the Supabase SQL editor; the database only ever sees the token's hash." }),
-        mkEl("form", { class: "adm-search", onsubmit: (e) => { e.preventDefault(); makeToken(label.value); } }, label, mkEl("button", { type: "submit", text: "Make an admin token" })));
+        mkEl("form", { class: "adm-search", onsubmit: (e) => { e.preventDefault(); makeToken(label.value); } }, label, mkEl("button", { type: "submit", text: "Make an admin token" })),
+        rememberRow());
       return sec;
     }
-    if (A.who) sec.append(mkEl("p", { text: `This device uses admin token ${A.who}.` }));
+    if (A.who) sec.append(mkEl("p", { text: `${tokenStore.remembered() ? "This device" : "This tab"} uses admin token ${A.who}.` }));
     else if (A.busy) sec.append(mkEl("p", { class: "adm-meta", text: "Checking the token…" }));
     else {
       sec.append(mkEl("p", { class: "adm-err", text: A.err || "The token wasn't checked yet." }));
@@ -195,7 +239,8 @@
     sec.append(mkEl("div", { class: "adm-btns" },
       !A.who && !A.busy && btn("Try again", () => loadAll(), "primary"),
       btn(A.showSql ? "Hide the SQL line" : "Show the SQL line", () => { A.showSql = !A.showSql; render(); }),
-      btn("Forget the admin token on this device", forgetToken, "us-danger")));
+      btn("Forget the admin token on this device", forgetToken, "us-danger")),
+      rememberRow());
     return sec;
   }
 
@@ -302,6 +347,9 @@ dialog.adm-dlg { width: min(720px, calc(100vw - 16px)); max-width: none; max-hei
 .adm-code { flex: 1; min-width: 0; display: block; font: 13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; padding: 8px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); word-break: break-all; user-select: all; }
 .adm-log { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; overflow-wrap: anywhere; }
 .adm-hide { visibility: hidden; }
+.adm-remember { margin-top: 12px; }
+.adm-remember .check { margin: 0 0 2px; min-height: 32px; align-items: center; }
+.adm-remember .check input { margin: 0; width: 20px; height: 20px; }
 @media (max-width: 520px) { .adm-copy { flex-direction: column; align-items: stretch; } .adm-btns button { flex: 1 1 auto; } }
 `;
     document.head.append(st);
@@ -327,5 +375,5 @@ dialog.adm-dlg { width: min(720px, calc(100vw - 16px)); max-width: none; max-hei
     loadAll();
   }
 
-  window.hiveAdmin = { open, sqlLine, cleanLabel };
+  window.hiveAdmin = { open, sqlLine, cleanLabel, tokenStore };
 })();

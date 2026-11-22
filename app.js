@@ -1885,6 +1885,7 @@ const serverSync = {
 };
 
 async function accountBoot() {
+  adminTokenTidy();
   await idVault.restore();
   if (!account.token) return;
   try {
@@ -2205,6 +2206,18 @@ function usAdminRow(el) {
   el.append(usHr(), usH("Admin"),
     usRow({ title: "Admin page", desc: "For the person who runs this Hive: see the accounts, lock or delete one, sign it out everywhere. Needs an admin token, made on that page and added to the database by hand.",
       ctl: usBtn("Open admin page", openAdmin) }));
+}
+// admin.js keeps the admin token in this tab only unless "Remember the admin token on this device" is on (every
+// 1vogada.github.io site shares localStorage). A copy an older build left in localStorage without that switch
+// moves into this tab and leaves localStorage at start, not only when the admin page opens (its tokenStore does
+// the same).
+function adminTokenTidy() {
+  try {
+    const k = userKey("hive-admin-token"), old = localStorage.getItem(k);
+    if (!old || localStorage.getItem(userKey("hive-admin-remember")) === "1") return;
+    if (!sessionStorage.getItem(k)) sessionStorage.setItem(k, old);
+    localStorage.removeItem(k);
+  } catch {}
 }
 
 // ---------- GIFs (KLIPY / Giphy) ----------

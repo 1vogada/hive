@@ -851,7 +851,7 @@ What it does not protect:
 - Metadata is visible: which server and channel ids are active, when, how often, and how big the messages are. With `setup-disappearing.sql`, also which rows are disappearing ones and when they expire (`expires_at`).
 - Demo mode keeps everything, secrets included, in this browser's localStorage. It is only for trying things out.
 - While you are signed in to a Hive account, the vault key is kept in this browser next to the identity and server secrets it protects (all in localStorage). Anyone who can read this browser's storage gets all of them, as before. Signing out removes the vault key.
-- An admin token (see "Admin tools") is kept in the browser's localStorage too, on the devices where it was made or pasted. Whoever can read that storage can use the admin tools until the token is revoked. The database only has its SHA-256 hash.
+- An admin token (see "Admin tools") is kept only in the tab where it was made or pasted (sessionStorage), unless "Remember the admin token on this device" is on: then it is in localStorage too, which every `1vogada.github.io` site can read. Whoever gets the token can use the admin tools until it is revoked. The database only has its SHA-256 hash.
 
 ## Setup
 
@@ -937,11 +937,13 @@ Each action asks first. The page loads when it opens, after each action and on R
 
 The database keeps only SHA-256 hashes of admin tokens, and no function can add one: a token only gets in through the Supabase SQL editor.
 
-1. On the admin page: give it a name (like "my laptop") and press **Make an admin token**. The browser makes a random token, keeps it on this device (localStorage, like server secrets) and shows it once: copy it to a password manager if you want it on another device too.
+1. On the admin page: give it a name (like "my laptop") and press **Make an admin token**. The browser makes a random token, keeps it in this tab and shows it once: copy it to a password manager, so you can paste it again later or on another device.
 2. The page also shows one SQL line with only the hash in it, like `insert into public.hive_admin_tokens (token_hash, label) values ('<64 hex characters>', 'my laptop') on conflict (token_hash) do nothing;`. Copy it, paste it into Supabase > SQL Editor and press Run.
 3. Back on the admin page press **Done: check the token**.
 
-On another device paste the token into "Paste one you made before", or make a separate token there (each has its own line in the log). **Forget the admin token on this device** removes it from this browser only; **Revoke** on the token list (or `delete from public.hive_admin_tokens where label = '...';` in the SQL editor) makes it useless everywhere.
+**Where the browser keeps the token.** By default only in this tab (sessionStorage): close the tab and you paste the token again on the admin page ("Paste one you made before"). Other tabs, and other sites on the same `1vogada.github.io` origin, can't read a tab's sessionStorage. The switch **Remember the admin token on this device** (on the admin page, off by default) also keeps it in this browser's localStorage, so new tabs find it; every other `1vogada.github.io` site shares that storage, so turn it on only on a device you trust and while those sites are yours. Turning it off removes the localStorage copy. A token that an older build left in localStorage without the switch is moved into the tab at start and removed from localStorage. In a guest tab the switch is off and can't be turned on.
+
+On another device paste the token, or make a separate token there (each has its own line in the log). **Forget the admin token on this device** removes it from the tab and from localStorage and turns Remember off; **Revoke** on the token list (or `delete from public.hive_admin_tokens where label = '...';` in the SQL editor) makes it useless everywhere.
 
 10 wrong admin tokens in a row, from anyone, lock all admin functions for 15 minutes (accounts are not affected). To end that early: `update public.hive_admin_guard set locked_until = null, failed_count = 0;` in the SQL editor.
 
