@@ -1366,6 +1366,7 @@ async function demoAccountRpc(fn, a) {
     return [...crypto.getRandomValues(new Uint8Array(16))].map((x, i) => (i && i % 4 === 0 ? "-" : "") + A[x % 32]).join("");
   };
   const newToken = async (n) => {
+    if (db.users[n] && db.users[n].disabled) raise(ACCOUNT_LOCKED); // setup-admin.sql's session trigger
     for (const [k, s] of Object.entries(db.sessions)) if (s.exp < Date.now()) delete db.sessions[k];
     const t = hex(crypto.getRandomValues(new Uint8Array(32)));
     db.sessions[await sha(t)] = { u: n, at: Date.now(), exp: Date.now() + 90 * 864e5 };
@@ -1374,9 +1375,10 @@ async function demoAccountRpc(fn, a) {
   const sessionUser = async (t) => {
     if (typeof t !== "string" || !/^[0-9a-f]{64}$/.test(t)) return null;
     const s = db.sessions[await sha(t)];
-    return s && s.exp > Date.now() && db.users[s.u] ? s.u : null;
+    return s && s.exp > Date.now() && db.users[s.u] && !db.users[s.u].disabled ? s.u : null;
   };
-  const needUser = async (t) => (await sessionUser(t)) || raise("You are signed out. Please sign in again.", "28000");
+  const lockedSession = async (t) => { const s = typeof t === "string" && /^[0-9a-f]{64}$/.test(t) && db.sessions[await sha(t)]; return !!(s && db.users[s.u] && db.users[s.u].disabled); };
+  const needUser = async (t) => (await sessionUser(t)) || raise((await lockedSession(t)) ? ACCOUNT_LOCKED : "You are signed out. Please sign in again.", "28000");
   const lockedMsg = (u) => (u.locked_until > Date.now() ? `Too many wrong tries. This account is locked for ${Math.max(1, Math.ceil((u.locked_until - Date.now()) / 6e4))} more minute(s).` : null);
   const fail = (u, msg) => {
     u.failed = (u.failed || 0) + 1;
@@ -1390,6 +1392,7 @@ async function demoAccountRpc(fn, a) {
     case "hive_signup": {
       checkName(name);
       checkPw(a.p_password);
+      demoNameGuard(db, name, null);
       if (db.users[name]) raise("That username is taken.");
       const code = newCode();
       db.users[name] = { pass: await pwHash(name, a.p_password), rec: await codeHash(name, code), kdf: 1, failed: 0, locked_until: 0, at: Date.now() };
@@ -1433,6 +1436,7 @@ async function demoAccountRpc(fn, a) {
     case "hive_signup_v2": {
       checkName(name);
       checkAuth(a.p_auth); checkAuth(a.p_rc_auth); checkVault(a.p_vault);
+      demoNameGuard(db, name, null);
       if (db.users[name]) raise("That username is taken.");
       db.users[name] = { pass: await pwHash(name, a.p_auth), rec: await rcAuthHash(name, a.p_rc_auth), kdf: 2, failed: 0, locked_until: 0, at: Date.now() };
       put(name, "vault", a.p_vault);
@@ -1456,6 +1460,7 @@ async function demoAccountRpc(fn, a) {
       if (kdfOf(u) !== 2) raise("This account still uses the old sign-in. Please reload the page and try again.");
       const l = lockedMsg(u); if (l) return { error: l };
       if (u.rec !== await rcAuthHash(name, a.p_rc_auth)) return fail(u, "Wrong username or recovery code.");
+      if (u.disabled) return { error: ACCOUNT_LOCKED };
       u.failed = 0; u.locked_until = 0; save();
       return { vault: db.data[name]?.vault ?? null };
     }
@@ -1499,7 +1504,154 @@ async function demoAccountRpc(fn, a) {
       return null;
     }
   }
+  // setup-admin.sql: Change username and the admin functions
+  if (fn === "hive_change_username" || fn.startsWith("hive_admin_")) return demoAdminRpc(fn, a, { db, save, sha, raise, pwHash, rcAuthHash, checkAuth, checkVault, checkName, put, kdfOf, needUser, lockedMsg, fail });
   raise("Unknown function " + fn);
+}
+
+// ---- admin tools and Change username (setup-admin.sql), demo side and shared rules
+// The same reserved names and messages as setup-admin.sql (tools/admin.test.mjs checks they match).
+const ACCOUNT_LOCKED = "This account has been locked by the person who runs this Hive.";
+const RESERVED_NAMES = new Set(["admin", "administrator", "admins", "hive", "hiveadmin", "root", "system",
+  "support", "help", "moderator", "mod", "mods", "staff", "official", "security",
+  "owner", "operator", "sysop", "superuser", "null", "undefined", "anonymous"]);
+const NAME_HOLD_MS = 30 * 864e5; // a former username stays its owner's for 30 days
+// setup-admin.sql's hive_name_guard trigger: id = the account taking the name (null for a new one)
+function demoNameGuard(db, name, id) {
+  const raise = (m) => { const e = new Error(m); e.code = "P0001"; throw e; };
+  if (RESERVED_NAMES.has(name)) raise("That username is reserved. Please pick another one.");
+  const h = db.holds && db.holds[name];
+  if (h && h.until > Date.now() && h.id !== id) raise("That username is taken.");
+}
+// Demo stand-in for setup-admin.sql's functions, called from demoAccountRpc with its helpers (h). Admin
+// tokens (SHA-256 only), the wrong-token guard and the audit log live next to the demo accounts (db.admin);
+// demoAdminAddToken stands in for pasting the SQL line. localStorage["hive-demo-noadmin"] = "1" acts as if
+// the file wasn't run.
+async function demoAdminRpc(fn, a, h) {
+  const { db, save, sha, raise } = h;
+  if (localStorage.getItem("hive-demo-noadmin")) raise("Could not find the function public." + fn, "PGRST202");
+  db.holds ||= {};
+  const ad = (db.admin ||= {}); ad.tokens ||= []; ad.log ||= []; ad.guard ||= { failed: 0, until: 0 }; ad.seq ||= 0;
+  const dir = store.json("hive-demo-dir", null) || {}; dir.dir ||= {}; dir.look ||= {};
+  const saveDir = () => store.set("hive-demo-dir", JSON.stringify(dir));
+  const now = Date.now(), iso = (t) => (t ? new Date(t).toISOString() : null);
+  const lname = (x) => String(x ?? "").trim().toLowerCase();
+  if (fn === "hive_change_username") {
+    const n = await h.needUser(a.p_token), v = lname(a.p_new_username);
+    h.checkName(v); h.checkAuth(a.p_new_auth); h.checkAuth(a.p_new_rc_auth);
+    if (a.p_vault == null) raise("Bad vault.");
+    h.checkVault(a.p_vault);
+    const u = db.users[n];
+    if (h.kdfOf(u) !== 2) raise("This account still uses the old sign-in. Please sign in again first.");
+    const l = h.lockedMsg(u); if (l) return { error: l };
+    if (u.pass !== await h.pwHash(n, String(a.p_old_auth ?? ""))) return h.fail(u, "The current password is wrong.");
+    if (v === n) raise("That is already your username.");
+    for (const [k, x] of Object.entries(db.holds)) if (x.until < now) delete db.holds[k];
+    u.id ||= hex(crypto.getRandomValues(new Uint8Array(16)));
+    if (Object.values(db.holds).filter((x) => x.id === u.id).length >= 5 && !(db.holds[v] && db.holds[v].id === u.id)) raise("You changed your username 5 times in the last 30 days. Please try again later.");
+    demoNameGuard(db, v, u.id);
+    if (db.users[v]) raise("That username is taken.");
+    const pass = await h.pwHash(v, a.p_new_auth), rec = await h.rcAuthHash(v, a.p_new_rc_auth), mine = await sha(a.p_token);
+    // from here on nothing awaits or throws: all of it or none, like the SQL transaction
+    delete db.users[n];
+    db.users[v] = Object.assign(u, { pass, rec, failed: 0, locked_until: 0 });
+    if (db.holds[v] && db.holds[v].id === u.id) delete db.holds[v];
+    db.holds[n] = { id: u.id, until: now + NAME_HOLD_MS };
+    if (db.data[n]) { db.data[v] = db.data[n]; delete db.data[n]; }
+    h.put(v, "vault", a.p_vault);
+    for (const [k, s] of Object.entries(db.sessions)) if (s.u === n) { if (k === mine) s.u = v; else delete db.sessions[k]; }
+    delete dir.dir[n];
+    if (dir.look[n]) { dir.look[v] = dir.look[n]; delete dir.look[n]; }
+    save(); saveDir();
+    return { ok: true, username: v };
+  }
+  // hive__admin: the token's hash prefix, or {error}. Wrong tokens count (10 in a row lock everything for 15 min).
+  const tok = typeof a.p_admin === "string" && /^[0-9a-f]{64}$/.test(a.p_admin) ? await sha(a.p_admin) : null;
+  if (ad.guard.until > now) return { error: `Too many wrong admin tokens. The admin tools are locked for ${Math.max(1, Math.ceil((ad.guard.until - now) / 6e4))} more minute(s).` };
+  const t = tok && ad.tokens.find((x) => x.hash === tok);
+  const log = (who, action, target, detail = null) => {
+    ad.log.push({ id: ++ad.seq, at: iso(now), who, action, target, detail: detail == null ? null : String(detail).slice(0, 200) });
+    if (ad.log.length > 5000) ad.log.splice(0, ad.log.length - 5000);
+  };
+  if (!t) {
+    ad.guard.failed = (ad.guard.failed || 0) + 1;
+    let msg = "That admin token was not accepted.";
+    if (ad.guard.failed >= 10) { ad.guard = { failed: 0, until: now + 15 * 6e4 }; log("guard", "lockout", null, "10 wrong admin tokens in a row"); msg = "Too many wrong admin tokens. The admin tools are locked for 15 minutes."; }
+    save(); return { error: msg };
+  }
+  t.used = now; ad.guard.failed = 0;
+  const who = t.hash.slice(0, 8);
+  const target = lname(a.p_username), u = db.users[target];
+  const sessionsOf = (n) => Object.entries(db.sessions).filter(([, s]) => s.u === n);
+  const done = (r) => { save(); return r; };
+  switch (fn) {
+    case "hive_admin_check": return done({ ok: true, who });
+    case "hive_admin_accounts": {
+      const q = lname(a.p_search).slice(0, 24), off = Math.max(0, a.p_offset | 0), lim = Math.min(100, Math.max(1, a.p_limit == null ? 25 : a.p_limit | 0));
+      const all = Object.entries(db.users).filter(([n]) => !q || n.includes(q))
+        .sort(([n1, u1], [n2, u2]) => (u2.at || 0) - (u1.at || 0) || (n1 < n2 ? -1 : n1 > n2 ? 1 : 0));
+      const accounts = all.slice(off, off + lim).map(([n, x]) => {
+        const ss = sessionsOf(n);
+        return {
+          username: n, created_at: iso(x.at || 0), disabled: !!x.disabled, disabled_at: x.disabled ? iso(x.disabled_at) : null,
+          locked_until: x.locked_until > now ? iso(x.locked_until) : null, kdf: h.kdfOf(x),
+          last_sign_in: ss.length ? iso(Math.max(...ss.map(([, s]) => s.at || 0))) : null,
+          sessions: ss.filter(([, s]) => s.exp > now).length, in_directory: !!dir.dir[n],
+          former: Object.entries(db.holds).filter(([, y]) => x.id && y.id === x.id && y.until > now).sort(([, p], [, q2]) => q2.until - p.until).map(([k]) => k),
+        };
+      });
+      return done({ total: all.length, accounts });
+    }
+    case "hive_admin_set_locked": {
+      if (typeof a.p_locked !== "boolean") return done({ error: "Lock or unlock?" });
+      if (!u) return done({ error: "No account with that username." });
+      u.disabled = a.p_locked; u.disabled_at = a.p_locked ? now : null;
+      let n = 0;
+      if (a.p_locked) for (const [k] of sessionsOf(target)) { delete db.sessions[k]; n++; }
+      log(who, a.p_locked ? "lock" : "unlock", target, a.p_locked ? n + " session(s) signed out" : null);
+      return done({ ok: true, username: target, locked: a.p_locked });
+    }
+    case "hive_admin_signout": {
+      if (!u) return done({ error: "No account with that username." });
+      const ss = sessionsOf(target);
+      for (const [k] of ss) delete db.sessions[k];
+      log(who, "signout", target, ss.length + " session(s)");
+      return done({ ok: true, username: target, sessions: ss.length });
+    }
+    case "hive_admin_delete": {
+      if (!target || lname(a.p_confirm) !== target) return done({ error: "Type the username to confirm." });
+      if (!u) return done({ error: "No account with that username." });
+      for (const [k] of sessionsOf(target)) delete db.sessions[k];
+      delete db.users[target]; delete db.data[target];
+      for (const [k, y] of Object.entries(db.holds)) if (u.id && y.id === u.id) delete db.holds[k];
+      delete dir.dir[target]; delete dir.look[target]; saveDir();
+      log(who, "delete", target);
+      return done({ ok: true, username: target });
+    }
+    case "hive_admin_audit": {
+      const lim = Math.min(200, Math.max(1, a.p_limit == null ? 50 : a.p_limit | 0));
+      return done({ entries: ad.log.filter((e) => a.p_before == null || e.id < a.p_before).sort((x, y) => y.id - x.id).slice(0, lim) });
+    }
+    case "hive_admin_tokens":
+      return done({ tokens: ad.tokens.map((x) => ({ id: x.id, who: x.hash.slice(0, 8), label: x.label, created_at: iso(x.at), last_used_at: iso(x.used), mine: x.hash.slice(0, 8) === who })) });
+    case "hive_admin_revoke_token": {
+      const i = ad.tokens.findIndex((x) => x.id === a.p_id);
+      if (i < 0) return done({ error: "No such admin token." });
+      const [gone] = ad.tokens.splice(i, 1);
+      log(who, "revoke token", null, gone.hash.slice(0, 8));
+      return done({ ok: true });
+    }
+  }
+  raise("Could not find the function public." + fn, "PGRST202");
+}
+// Demo only: what pasting "insert into public.hive_admin_tokens ..." into the SQL editor does for a real Hive.
+function demoAdminAddToken(hash, label) {
+  if (!DEMO) throw new Error("Only in demo mode. On a real Hive, paste the SQL line into the Supabase SQL editor.");
+  if (!/^[0-9a-f]{64}$/.test(hash)) throw new Error("Bad token hash.");
+  const db = store.json("hive-demo-accounts", null) || {};
+  const ad = (db.admin ||= {}); ad.tokens ||= []; ad.tokseq ||= 0;
+  if (!ad.tokens.some((x) => x.hash === hash)) ad.tokens.push({ id: ++ad.tokseq, hash, label: String(label || "").slice(0, 60), at: Date.now(), used: 0 });
+  store.set("hive-demo-accounts", JSON.stringify(db));
 }
 
 // ---------- Your identity on every device: account keys and the vault ----------
@@ -1774,6 +1926,7 @@ function accountMenuItems() {
     { title: "Signed in as " + account.user },
     ...(idVault.key ? [] : [{ label: "Sync identity and servers…", icon: "🔐", run: () => accountDialog("signin", { reason: "Enter your password once on this device to keep your identity and server list in sync." }) }]),
     { label: "Change password", icon: "🔑", run: () => accountDialog("change") },
+    { label: "Change username", icon: "✏️", run: () => accountDialog("rename") },
     { label: "Sign out", icon: "⎋", run: signOut },
   ];
 }
@@ -1843,10 +1996,11 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       const err = el("p", { className: "acc-err" }); err.setAttribute("role", "alert"); err.hidden = true;
       const wait = el("p", { className: "acc-wait", textContent: "Securing your password on this device…" }); wait.hidden = true;
       const user = field("Username", { autocomplete: "username", maxLength: 24, value: account.user || "" });
-      const pw = field(m === "change" ? "Current password" : "Password", { type: "password", autocomplete: m === "signin" || m === "change" ? "current-password" : "new-password", maxLength: 200 });
+      const pw = field(m === "change" || m === "rename" ? "Current password" : "Password", { type: "password", autocomplete: m === "signin" || m === "change" || m === "rename" ? "current-password" : "new-password", maxLength: 200 });
       const pwNew = field(m === "signup" ? "Password" : "New password", { type: "password", autocomplete: "new-password", maxLength: 200 });
       const pw2 = field(m === "signup" ? "Password again" : "New password again", { type: "password", autocomplete: "new-password", maxLength: 200 });
       const code = field("Recovery code", { autocomplete: "off", maxLength: 40, placeholder: "XXXX-XXXX-XXXX-XXXX" });
+      const newUser = field("New username", { autocomplete: "username", maxLength: 24 }); // rename
       const ok = el("button", { className: "primary", type: "submit" });
       const cancel = el("button", { type: "button", className: "ghost", textContent: "Cancel" }); cancel.onclick = () => finish(false);
       const T = {
@@ -1854,6 +2008,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
         signup: ["Create an account", (GUEST ? "Your guest identity, servers and settings move into it, so they outlive this tab. " : "") + "Just a username and a password, no email. You'll get a recovery code to keep. Your password never leaves this device.", [user, pwNew, pw2], "Create account"],
         recover: ["Reset your password", "Use the recovery code you saved when you made the account. You'll get a new code afterwards.", [user, code, pwNew, pw2], "Reset password"],
         change: ["Change password", "Signed in as " + account.user + ". Your other devices will be signed out.", [pw, pwNew, pw2], "Change password"],
+        rename: ["Change username", "Signed in as " + account.user + ". You'll get a NEW recovery code (the old one stops working), and your other devices will be signed out. People in your servers see your display name, not this.", [newUser, pw], "Change username"],
       }[m];
       ok.textContent = T[3];
       form.append(el("h3", { textContent: T[0] }), el("p", { className: "muted", textContent: T[1] }), ...T[2].map((f) => f.row), err, wait);
@@ -1867,6 +2022,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       form.onsubmit = async (e) => {
         e.preventDefault();
         say("");
+        if (m === "rename") return renameSubmit({ newUser: newUser.input, pw: pw.input, ok, wait, say, showCode, finish, synced: () => { sync = true; } });
         const u = m === "change" ? account.user : user.input.value.trim().toLowerCase();
         if (m !== "change" && !/^[a-z0-9_.-]{3,24}$/.test(u)) return say(m === "signup" ? "Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore." : "Enter your username.");
         if (m === "signin" && !pw.input.value) return say("Enter your password.");
@@ -1948,7 +2104,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       };
       dlg.append(form);
       if (!dlg.open) dlg.showModal();
-      (m === "change" ? pw.input : m === "signin" && user.input.value ? pw.input : user.input).focus();
+      (m === "rename" ? newUser.input : m === "change" ? pw.input : m === "signin" && user.input.value ? pw.input : user.input).focus();
     };
     // the new recovery code; can't be closed until "I saved it" is ticked
     const showCode = (codeText, title, note = "") => {
@@ -1971,8 +2127,84 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       if (!dlg.open) dlg.showModal();
       copyBtn.focus();
     };
-    show(mode === "change" && !account.token ? "signin" : mode);
+    show((mode === "change" || mode === "rename") && !account.token ? "signin" : mode);
   });
+}
+
+// ---- Change username (setup-admin.sql: hive_change_username)
+// The account keys are salted with the username, so a rename derives everything again from (password, new
+// name): auth, a NEW recovery code and its rc auth, and the vault key sealed under both. The database checks
+// the current password (counted like a wrong sign-in), renames, swaps both hashes and the vault in one go,
+// holds the old name for 30 days, drops the old directory card and signs out the other sessions. This device
+// then follows: the session's username, whose identity this is, and the directory card (afterSignIn
+// publishes it again under the new name). Returns {code, username}.
+const renameMissing = (e) => !!e && (["PGRST202", "42883"].includes(e.code) || /could not find the function/i.test(e.message || ""));
+async function renameAccount(password, newName) {
+  const token = account.token, old = account.user;
+  if (!token) throw new Error("You are signed out. Please sign in again.");
+  if ((await accountRpc("hive_kdf", { p_username: old })) === 1) throw new Error("Your account still uses the old sign-in. Sign out and in again once, then try again.");
+  const rc = newRecoveryCode();
+  const [ok0, nk, rk] = await Promise.all([pwKeys(old, password), pwKeys(newName, password), rcKeys(newName, rc)]);
+  const v = await accountRpc("hive_get", { p_token: token, p_key: "vault" });
+  let raw = await unwrapVault(v, ok0.vault, "pw");
+  if (!raw && v && idVault.raw && v.id === idVault.id) raw = idVault.raw;
+  // no readable vault: a new, empty one, like a recovery (this device's identity and servers fill it).
+  // A wrong password ends up here too, and then the database refuses the whole change.
+  if (!raw) raw = crypto.getRandomValues(new Uint8Array(32));
+  let r;
+  try {
+    r = await accountRpc("hive_change_username", { p_token: token, p_old_auth: ok0.auth, p_new_username: newName, p_new_auth: nk.auth, p_new_rc_auth: rk.auth, p_vault: await wrapVault(raw, nk.vault, rk.vault) });
+  } catch (e) {
+    if (renameMissing(e)) throw new Error("Server setup needed: setup-admin.sql hasn't been run on this Hive's database yet.");
+    throw e;
+  }
+  if (token !== account.token) throw new Error("You signed out meanwhile.");
+  account.user = r.username; store.set("hive-session-user", r.username);
+  const id = store.json("hive-identity", null);
+  if (id && id.acct === old) store.set("hive-identity", JSON.stringify({ ...id, acct: r.username }));
+  store.del("hive-dir-pub"); // DIR_PUB: the card was for the old name
+  if (!idVault.raw || (await vaultIdOf(raw)) !== idVault.id) await idVault.open(raw);
+  return { code: rc, username: r.username };
+}
+// accountDialog's "rename" form; o: its pieces. The new recovery code is shown like at sign-up.
+async function renameSubmit(o) {
+  const u = o.newUser.value.trim().toLowerCase();
+  if (!/^[a-z0-9_.-]{3,24}$/.test(u)) return o.say("Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore.");
+  if (u === account.user) return o.say("That is already your username.");
+  if (RESERVED_NAMES.has(u)) return o.say("That username is reserved. Please pick another one.");
+  if (!o.pw.value) return o.say("Enter your current password.");
+  o.ok.disabled = true; o.ok.classList.add("busy"); o.wait.hidden = false;
+  try {
+    const r = await renameAccount(o.pw.value, u);
+    o.synced();
+    o.showCode(r.code, "Username changed", `You sign in as ${r.username} now. Your old recovery code no longer works, and your other devices were signed out.`);
+  } catch (e) {
+    o.say(e.message);
+    if (!account.token) { o.finish(false); toast(e.message); }
+  } finally { o.ok.disabled = false; o.ok.classList.remove("busy"); o.wait.hidden = true; }
+}
+
+// ---- the admin page (admin.js, setup-admin.sql), loaded the first time it's opened. Same origin, so the
+// page's script-src 'self' allows it. Kept in this one small function so a generic lazy loader can replace it.
+function loadAdminJs() {
+  if (window.hiveAdmin) return Promise.resolve(window.hiveAdmin);
+  return (loadAdminJs.p ||= new Promise((ok, no) => {
+    const s = document.createElement("script");
+    s.src = "admin.js";
+    const fail = (msg) => { loadAdminJs.p = null; s.remove(); no(new Error(msg)); };
+    s.onload = () => (window.hiveAdmin ? ok(window.hiveAdmin) : fail("The admin page didn't load. Reload the page and try again."));
+    s.onerror = () => fail("Couldn't load the admin page. Check your connection and try again.");
+    document.head.append(s);
+  }));
+}
+async function openAdmin() {
+  try { (await loadAdminJs()).open(); } catch (e) { toast(e.message); }
+}
+// Settings > Account > Admin: always shown (an admin token isn't tied to an account)
+function usAdminRow(el) {
+  el.append(usHr(), usH("Admin"),
+    usRow({ title: "Admin page", desc: "For the person who runs this Hive: see the accounts, lock or delete one, sign it out everywhere. Needs an admin token, made on that page and added to the database by hand.",
+      ctl: usBtn("Open admin page", openAdmin) }));
 }
 
 // ---------- GIFs (KLIPY / Giphy) ----------
@@ -15068,6 +15300,8 @@ function usPill(text, kind = "") { return mkEl("span", { class: "us-pill" + (kin
 const US_FIND = [
   ["account", "Hive account", "sign in sign up log in login create account register"],
   ["account", "Password|Hive account", "change password"],
+  ["account", "Username|Hive account", "change username rename new name login name"],
+  ["account", "Admin page|Admin", "admin administrator accounts lock unlock delete account ban sign out everyone audit log admin token"],
   ["account", "Identity and server sync|Hive account", "sync devices"],
   ["account", "Recovery code|Hive account", "forgot password recover reset"],
   ["account", "Your identity", "key signing signature"],
@@ -15366,7 +15600,8 @@ function usAccount(el) {
       mkEl("div", { class: "us-btns" }, usBtn("Forgot your password? Use your recovery code", () => usAccountDialog("recover"), "link-btn")));
   } else {
     el.append(
-      usRow({ title: "Username", desc: "For signing in. People in your servers see your display name, not this.", ctl: mkEl("span", { class: "us-value", text: account.user }) }),
+      usRow({ title: "Username", desc: "For signing in. People in your servers see your display name, not this. Changing it gives you a new recovery code.",
+        ctl: mkEl("div", { class: "us-btns" }, mkEl("span", { class: "us-value", text: account.user }), usBtn("Change username", () => usAccountDialog("rename"))) }),
       usRow({ title: "Password", desc: "Changing it signs your other devices out.", ctl: usBtn("Change password", () => usAccountDialog("change")) }),
       idVault.key
         ? usRow({ title: "Identity and server sync", desc: "This device uses your account's identity, and your server list follows you to every device you sign in on.", ctl: usPill("On", "ok") })
@@ -15382,6 +15617,7 @@ function usAccount(el) {
   // the setup wizard again (its own spot, away from Appearance)
   el.append(usHr(), usH("Setup"),
     usRow({ title: "Setup wizard", desc: "The first-run steps again: account, name, light or dark, and joining a server.", ctl: usBtn("Run setup again", () => { closeUserSettings(); setupWizard({ again: true }); }) }));
+  usAdminRow(el); // admin tools (admin.js)
 }
 
 // --- Profile: the Edit profile form itself, inline
