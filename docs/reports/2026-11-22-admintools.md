@@ -2,7 +2,7 @@
 date: 2026-11-22
 branch: admintools
 base: 0a165a8
-commit: 2aad8b7
+commit: d25571f
 merged: no   # the main session sets "<yyyy-mm-dd> into main" when it merges
 task: "Admin tools and Change username"
 status: done
@@ -33,8 +33,11 @@ needed" and nothing else changes.
 - **Admin page** (`admin.js`, loaded only when opened): account list with search and paging, Lock / Unlock, Sign out
   everywhere, Delete (type the username to confirm), admin tokens (Revoke), audit log, Refresh. Works in a phone
   width: one column, buttons at least 36 px high.
-- **Making an admin token** on the admin page: the browser makes it, keeps it on that device only, shows it once
-  and shows the one SQL line (hash only) to paste into the SQL editor. "Forget the admin token on this device".
+- **Making an admin token** on the admin page: the browser makes it, shows it once and shows the one SQL line
+  (hash only) to paste into the SQL editor. The token is kept **in that tab only** (close the tab, paste it again).
+  A switch on the admin page, off by default, "Remember the admin token on this device", keeps it in the browser
+  too, with a line saying other 1vogada.github.io sites share that storage. "Forget the admin token on this device"
+  clears both and turns the switch off.
 - **Demo mode** (`?demo=<name>`): Change username, locked accounts and the whole admin page work against the demo
   database, with an "Add it to the demo database" button in place of the SQL editor.
 
@@ -71,6 +74,9 @@ needed" and nothing else changes.
   before loading anything else, so one bad token costs one count, not four.
 - **No RPC adds admin tokens.** Revoking one is possible from the page. The SQL line's label is reduced to letters,
   digits, space, dot, dash and underscore, so a pasted line can't carry anything else.
+- **The admin token lives in the tab by default** (sessionStorage), because Hive shares the 1vogada.github.io
+  origin's localStorage with every other Pages site of the account. Remembering it on the device is a switch, off
+  by default (never decided for the user); in a guest tab it can't be turned on.
 - **Delete holds no name** (unlike rename): Ivo deleting junk accounts likely wants the names free.
 - **Loading admin.js** is one small function (`loadAdminJs`) so the `speedload` branch's generic `hiveLoad(name)`
   can replace it at merge. admin.js brings its own CSS (inline `<style>`), so `style.css` is untouched.
@@ -93,7 +99,9 @@ needed" and nothing else changes.
   `loadAdminJs`, `openAdmin`, `usAdminRow`. `accountDialog` has a new mode `"rename"`.
 - `app.js`, settings: `usAccount` (Username row button, `usAdminRow` call), `US_FIND` (two entries),
   `accountMenuItems` (one item).
-- `admin.js`: the page (`window.hiveAdmin.open`), `sqlLine`, `cleanLabel`.
+- `admin.js`: the page (`window.hiveAdmin.open`), `sqlLine`, `cleanLabel`, `tokenStore` (tab / remembered storage,
+  `rememberRow` draws the switch).
+- `app.js`: `adminTokenTidy` (called first in `accountBoot`): moves an older build's localStorage token into the tab.
 - `tools/admin.test.mjs`: tests (below). `README.md`: Setup step 14, Accounts (Change username), Admin tools,
   Security model line, Files.
 
@@ -111,15 +119,19 @@ needed" and nothing else changes.
   `hive_admin_revoke_token(p_admin, p_id)`; `hive_admin_check(p_admin)` → `{ok, who}`.
 - The SQL line: `insert into public.hive_admin_tokens (token_hash, label) values ('<sha-256 hex of the token>',
   '<label>') on conflict (token_hash) do nothing;`
-- localStorage: `hive-admin-token` (the token, on the admin's devices only). Demo: `hive-demo-accounts` gains
+- Browser storage: sessionStorage `hive-admin-token` (the token, this tab only, the default); localStorage
+  `hive-admin-remember` = "1" and `hive-admin-token` only while Remember is on (both with the `?demo=<name>` prefix
+  in demo tabs). Demo: `hive-demo-accounts` gains
   `holds` and `admin` {tokens (hashes), guard, log}; `hive-demo-noadmin` = "1" plays a database without the file.
 
 ## Tests
 
-- `node tools/admin.test.mjs` (new): 156 / 156 passed. Change username end to end with the real key derivation (PBKDF2,
+- `node tools/admin.test.mjs` (new): 169 / 169 passed. Change username end to end with the real key derivation (PBKDF2,
   vault, recovery code) against the demo backend; rename rules; locked accounts; admin token guard; every admin
   function; setup-admin.sql read as text (search_path, security definer, grants, RLS, no dynamic SQL, token check
-  first, reserved names and messages equal to app.js); admin.js parses, SQL line can't be broken out of.
+  first, reserved names and messages equal to app.js); admin.js parses, SQL line can't be broken out of; where the
+  token is kept (per tab by default, Remember on / off, Forget, an older build's localStorage copy moved, also by
+  app.js at start).
 - `node mcp/test.mjs --offline`: 426 / 426. `node tools/claude-bot.test.mjs`: 252 / 252.
   `node tools/jira-bot.test.mjs`: 104 / 104. `node tools/demo-users.test.mjs`: 42 / 42.
   `node tools/theme-codes.test.mjs`: 606 435 / 606 435 checks. `node plugins/tests/check-sandbox.mjs`: ok.
@@ -144,10 +156,17 @@ needed" and nothing else changes.
 | Posing as someone under their old name | Old names are held 30 days for their owner. After that, as with any reused name, friends see a different safety number (cards are signed by the identity key). |
 | A locked account getting back in | Locking deletes all sessions; a trigger refuses any new session; session checks and recovery refuse it. |
 | Learning whether an account is locked | Only told after a correct password or recovery code. |
-| Admin token stolen from the browser | Kept in localStorage like server secrets; revoke it on the page or in SQL. See the finding below. |
+| Admin token read by another site on the shared 1vogada.github.io origin | Kept in the tab's sessionStorage by default, which other tabs and sites can't read. Only with "Remember" switched on (off by default) is it in localStorage, which they can. Revoke it on the page or in SQL. |
 | Anyone blocking the admin page | The shared lockout can be set off by anyone sending wrong tokens; it blocks only the admin tools, never accounts, and one SQL line ends it early. Accepted trade-off of a shared counter. |
 
-- security finding, told Ivo in chat.
+- Security finding (where the admin token is kept): **fixed: per-tab by default, remember is opt-in.** First
+  version kept it in localStorage, which every 1vogada.github.io site shares. Now: this tab's sessionStorage only;
+  localStorage only while "Remember the admin token on this device" is on; turning it off or Forget clears both; a
+  copy an older build left in localStorage moves into the tab at app start.
+- **Risk that remains with Remember on:** the token sits in this origin's localStorage, so a script running on any
+  other 1vogada.github.io site (a bug or a compromised dependency there), or anyone with access to this browser
+  profile, can read it and use the admin tools (list, lock, sign out, delete accounts) until it is revoked. With it
+  off, the same is true only for a script running inside the Hive tab itself, for as long as that tab is open.
 
 ## Known limits and risks
 
@@ -172,14 +191,16 @@ needed" and nothing else changes.
 2. Main session: check by eye in a demo tab and at phone width: Change username (code step), the admin page (make
    a demo token, Add it to the demo database, lock / unlock / sign out / delete, log), settings search "admin" and
    "username".
-3. Decide about the finding told in chat (where the admin token is kept).
+3. Longer term: give Hive its own origin (HANDOFF section 5, item 5), then Remember stops sharing storage with
+   other sites.
 
 ## Ivo must do
 
 1. In Supabase > SQL Editor run `setup-admin.sql` (after the 13 existing files). Check: `select count(*) from
    public.hive_admin_guard;` gives 1.
 2. In Hive: ⚙ Settings > My Account > Admin > Open admin page > give it a name > **Make an admin token**. Copy the
-   token to your password manager if you want it on another device.
+   token to your password manager: by default only that tab keeps it, so you paste it again after closing the tab
+   (or turn on "Remember the admin token on this device" on a device you trust).
 3. Copy the SQL line the page shows (it holds only the hash), paste it into Supabase > SQL Editor and Run. Then
    press **Done: check the token** on the admin page.
 4. Whenever you re-run `setup-accounts.sql` or `setup-accounts-v2.sql`, run `setup-admin.sql` again after them.
@@ -191,4 +212,6 @@ needed" and nothing else changes.
 - `405abab` admin.js: admin page (accounts, lock, sign out, delete, tokens, audit log), make-a-token with the SQL line
 - `25fb94a` tools/admin.test.mjs: rename, locked accounts, admin rules, SQL lint, admin.js checks
 - `2aad8b7` README: setup-admin.sql in Setup, Change username, Admin tools section
+- `39c8c9f` Report: Admin tools and Change username
+- `d25571f` Admin token per tab by default; Remember on this device is an opt-in switch (follow-up)
 - Worktree: `.claude/worktrees/agent-a913dbfad2ae5e43a` of the Desktop hive clone, pushed: no, uncommitted files: none.
