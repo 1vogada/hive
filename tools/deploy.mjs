@@ -5,6 +5,10 @@
 //   node tools/deploy.mjs --no-push   skip the push; track the build for the current HEAD
 //   node tools/deploy.mjs --help
 //
+// Two ways GitHub Pages can deploy, found out from the repo's Pages settings: from the branch (the files as they are;
+// the live app.js must equal the committed one) or through Actions (.github/workflows/pages-build.yml, the minified
+// site from tools/build-site.mjs; the live build.txt must name the pushed commit).
+//
 // Needs git and an authenticated gh CLI. No npm dependencies. It never commits anything:
 // with uncommitted or untracked files it refuses to push and lists them.
 // Exit code 0 only when the site serves the pushed app.js.
@@ -183,8 +187,24 @@ async function findBuild(sha) {
   return builds.find((b) => b.commit === sha) || null;
 }
 
-async function fetchLive() {
-  const url = `${SITE}${CHECK_FILE}?deploycheck=${Date.now()}`;
+// "workflow" when Pages deploys through Actions (the minified site), else "legacy" (straight from the branch)
+async function pagesMode() {
+  try { return (await ghApi(`repos/${REPO}/pages`)).build_type === 'workflow' ? 'workflow' : 'legacy'; } catch { return 'legacy'; }
+}
+const WORKFLOW = 'pages-build.yml';
+// The Actions run of the deploy workflow for `sha`, shaped like a Pages build entry: {status, error}, or null
+async function findRun(sha) {
+  const r = await ghApi(`repos/${REPO}/actions/workflows/${WORKFLOW}/runs?head_sha=${sha}&per_page=5`);
+  const run = (r.workflow_runs || [])[0];
+  if (!run) return null;
+  if (run.status !== 'completed') return { status: run.status === 'in_progress' ? 'building' : 'queued' };
+  if (run.conclusion === 'success') return { status: 'built' };
+  if (run.conclusion === 'skipped') return { status: 'errored', error: { message: 'the run was skipped: is the repo variable HIVE_MINIFIED_PAGES set to on?' } };
+  return { status: 'errored', error: { message: `the deploy workflow ended "${run.conclusion}": ${run.html_url}` } };
+}
+
+async function fetchLive(file = CHECK_FILE) {
+  const url = `${SITE}${file}?deploycheck=${Date.now()}`;
   const res = await fetch(url, {
     cache: 'no-store',
     headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
@@ -232,9 +252,11 @@ async function main() {
     return 1;
   }
 
+  const mode = await pagesMode();
+  if (mode === 'workflow') expected = sha; // the minified site says which commit it was built from (build.txt)
   const short = sha.slice(0, 7);
   const progress = new Progress(FALLBACK_BUILD_MS + EXTRA_MS);
-  if (!TTY) console.log(`deploy ${short} -> ${SITE}${noPush ? ' (no push)' : ''}`);
+  if (!TTY) console.log(`deploy ${short} -> ${SITE}${noPush ? ' (no push)' : ''}${mode === 'workflow' ? ' (minified, through Actions)' : ''}`);
   progress.startTicker();
   estimateMs().then((ms) => progress.setEstimate(ms));
 
@@ -258,7 +280,7 @@ async function main() {
         + (lastError ? ` (last error: ${lastError})` : ''));
     }
     let build = null;
-    try { build = await findBuild(sha); lastError = ''; } catch (e) {
+    try { build = mode === 'workflow' ? await findRun(sha) : await findBuild(sha); lastError = ''; } catch (e) {
       if (e && e.code === 'ENOENT') return fail('the gh CLI was not found. Put it on PATH or set GH_PATH to gh.exe');
       lastError = errText(e);
     }
@@ -279,15 +301,15 @@ async function main() {
   progress.set('going live');
   for (;;) {
     try {
-      if (normalize(await fetchLive()) === expected) break;
-      lastError = `${CHECK_FILE} still old`;
+      if (mode === 'workflow' ? (await fetchLive('build.txt')).trim() === expected : normalize(await fetchLive()) === expected) break;
+      lastError = `${mode === 'workflow' ? 'build.txt' : CHECK_FILE} still old`;
       progress.set('going live', 'CDN still serving the old file');
     } catch (e) {
       lastError = e.message;
       progress.set('going live', `fetch: ${e.message}`);
     }
     if (Date.now() > deadline) {
-      return fail(`timeout after ${TIMEOUT_MS / 60000} min: build ok but ${SITE}${CHECK_FILE}`
+      return fail(`timeout after ${TIMEOUT_MS / 60000} min: build ok but ${SITE}${mode === 'workflow' ? 'build.txt' : CHECK_FILE}`
         + ` does not match ${short} yet (${lastError})`);
     }
     await sleep(POLL_MS);

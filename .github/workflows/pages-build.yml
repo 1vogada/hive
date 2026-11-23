@@ -1,0 +1,42 @@
+# Deploys the site with minified scripts and styles (tools/build-site.mjs) instead of the files as they are.
+# Off until switched on, so nothing changes by merging this:
+#   1. Repo Settings → Pages → Build and deployment → Source: "GitHub Actions"
+#   2. Repo Settings → Secrets and variables → Actions → Variables: HIVE_MINIFIED_PAGES = on
+# Then every push to main deploys through this workflow (node tools/deploy.mjs follows it and checks build.txt
+# on the live site). To go back: Source "Deploy from a branch" (main, / root) and delete the variable.
+name: Deploy minified site
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: vars.HIVE_MINIFIED_PAGES == 'on'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the site (minified scripts and styles, source maps)
+        run: node tools/build-site.mjs _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
