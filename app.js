@@ -10914,6 +10914,7 @@ function confirmBox({ title, text = "", ok = "OK", run = null, fb = {}, extra = 
 
 // ---------- right-click menus ----------
 let menuEl = null, menuOpenedAt = 0, menuOwner = null;
+let menuShift = false; // the last menu item was Shift+clicked (Delete message: no "are you sure?", like Shift+Delete in Explorer)
 // Submenus: an item {label, icon, sub: () => items} opens a second .ctx (.ctx-sub) beside it. Its items:
 //   {title} | "-" | {label, run, check: true|false (a tick box), dot: a colour, disabled, title: tooltip
 //   (why it's disabled), busy, keep: stays open after run (it redraws from sub(): refreshSubMenu)}
@@ -11064,7 +11065,7 @@ function menuItemBtn(it) {
     if (!isTouch) b.onmouseenter = () => openSub(b, it, false);
     b.onkeydown = (e) => { if (e.key === "ArrowRight") { e.preventDefault(); openSub(b, it, true); } };
   } else {
-    b.onclick = () => { if (it.disabled && !it.run) return; closeMenu(); it.run(); };
+    b.onclick = (e) => { if (it.disabled && !it.run) return; menuShift = !!(e && e.shiftKey); closeMenu(); it.run(); };
     if (!isTouch) b.onmouseenter = () => { if (menuSub) closeSub(); };
   }
   return b;
@@ -11220,7 +11221,7 @@ function messageMenu(s, m, x, y) {
     !m.th && { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
     UID_RE.test(m.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, m.s, m.n) },
     (mine || mod) && "-",
-    (mine || mod) && { label: "Delete message", icon: "🗑", danger: true, run: () => deleteMessage(s, m) },
+    (mine || mod) && { label: "Delete message", icon: "🗑", danger: true, tip: "Shift+click: delete without asking", run: () => deleteMessage(s, m, menuShift) },
   ], owner, "message");
 }
 
@@ -12018,13 +12019,19 @@ async function react(s, m, e) {
   catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Couldn't react")); }
 }
 
-async function deleteMessage(s, m) {
-  if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete",
-    run: () => sendFor(s, m, { k: "del", ref: m.id }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return;
+// now: Shift+click in the menu, deleted straight away with no "are you sure?". Resolves true once it's deleted.
+async function deleteMessage(s, m, now = false) {
+  const run = () => sendFor(s, m, { k: "del", ref: m.id });
+  if (now) {
+    try { await run(); }
+    catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Not deleted")); return false; }
+  } else if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete",
+    run, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return false;
   // protected server, moderator: gone from the database too (the message, its edits and reactions)
   if (s.g.prot) realDelete(s, m).then((n) => { if (n) toast("Deleted for good: removed from the database"); }).catch((e) => { console.error(e); toast("Hidden, but not removed from the database: " + e.message); });
   if (S.compose && S.compose.id === m.id) setCompose(null);
   if (T.compose && T.compose.id === m.id) setThreadCompose(null);
+  return true;
 }
 
 function markUnreadFrom(s, m) {
@@ -13060,6 +13067,14 @@ function wireThreads() {
     if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
     const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
     const editing = T.compose && T.compose.mode === "edit";
+    if (!text && editing) { // an edit saved empty: delete the message instead (asks first)
+      const t = curThread(), prev = T.compose.prev, m = t && t.box.byId.get(T.compose.id);
+      if (!m) return;
+      sending = true;
+      try { if (await deleteMessage(T.s, m)) { ta.value = prev || ""; ta.dispatchEvent(new Event("input")); } }
+      finally { sending = false; if (!$("tComposer").hidden) ta.focus(); }
+      return;
+    }
     if (!text && (editing || !T.attach.length)) return;
     const lim = myMaxLen(T.s, (curThread() || {}).chId);
     if (text.length > lim) return toast(tooLongText(T.s, lim));
@@ -29551,6 +29566,14 @@ async function main() {
     if (prefs.chat.emojiType && !shortcodes && /:[a-z0-9_+-]+:/i.test(ta.value) && shortcodesWanted()) { sending = true; await loadShortcodes().catch(() => {}); sending = false; }
     const text = cbOut(ta.value).trim(); // :codes: and :) → emoji (chat box settings)
     const editing = S.compose && S.compose.mode === "edit";
+    if (!sending && !text && editing) { // an edit saved empty: delete the message instead (asks first)
+      const s = cur(), prev = S.compose.prev, m = s && s.current && boxFor(s, s.current).byId.get(S.compose.id);
+      if (!m) return;
+      sending = true;
+      try { if (await deleteMessage(s, m)) { ta.value = prev || ""; ta.dispatchEvent(new Event("input")); } }
+      finally { sending = false; ta.focus(); }
+      return;
+    }
     if (sending || (!text && (editing || !S.attach.length))) return;
     const lim = myMaxLen(cur(), (cur() || {}).current);
     if (text.length > lim) return toast(tooLongText(cur(), lim));
