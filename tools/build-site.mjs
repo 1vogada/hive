@@ -5,8 +5,8 @@
 //
 //   node tools/build-site.mjs [out dir]     default: _site (a new or empty folder)
 //
-// Why: the browser downloads and parses app.js (1.9 MB, mostly comments and long names) on every cold start.
-// Minified it is about 1.1 MB (395 KB gzipped instead of 611 KB) and a cold start on a slow CPU is about 15%
+// Why: the browser downloads and parses app.js (1.6 MB, mostly comments and long names) on every cold start.
+// Minified it is about 0.9 MB (320 KB gzipped instead of 515 KB) and a cold start on a slow CPU is about 15%
 // faster (measured headless, 4x CPU slowdown, demo mode). Behaviour is the same: esbuild only removes comments
 // and whitespace and shortens local names; no syntax is rewritten for older browsers (target esnext).
 //
