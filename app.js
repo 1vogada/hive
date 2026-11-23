@@ -16,6 +16,21 @@
   try { sessionStorage.removeItem("hive-fresh"); } catch {}
   if (u.searchParams.has("fresh")) { u.searchParams.delete("fresh"); history.replaceState(history.state, "", u.href); }
 }
+// Never inside someone else's frame (clickjacking: a page that shows Hive under a decoy and gets clicks on
+// "Join", "Let in" or a plugin's Allow). GitHub Pages can't send frame-ancestors / X-Frame-Options, and a <meta>
+// CSP can't hold frame-ancestors, so the app checks itself: framed, it only offers a link that opens it in a tab.
+{
+  let framed = true;
+  try { framed = window.self !== window.top; } catch {}
+  if (framed) {
+    document.documentElement.replaceChildren(document.createElement("body"));
+    const a = document.createElement("a");
+    a.href = location.origin + location.pathname; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.textContent = "Open Hive in its own tab";
+    document.body.append(a);
+    throw new Error("Hive doesn't run inside a frame");
+  }
+}
 
 // =====================================================================
 // Hive: end-to-end encrypted servers and channels on a static page.
