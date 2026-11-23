@@ -945,7 +945,7 @@ The database keeps only SHA-256 hashes of admin tokens, and no function can add 
 
 On another device paste the token, or make a separate token there (each has its own line in the log). **Forget the admin token on this device** removes it from the tab and from localStorage and turns Remember off; **Revoke** on the token list (or `delete from public.hive_admin_tokens where label = '...';` in the SQL editor) makes it useless everywhere.
 
-10 wrong admin tokens in a row, from anyone, lock all admin functions for 15 minutes (accounts are not affected). To end that early: `update public.hive_admin_guard set locked_until = null, failed_count = 0;` in the SQL editor.
+Wrong admin tokens are counted in the database but lock nothing: a token is 256 random bits, so guessing gets nowhere, and a lockout anyone could trigger would let a stranger keep you out of the admin page. `setup-hardening-2.sql` limits admin calls per IP address. Wrong tokens are not written to the audit log, so junk calls can't push real entries out of it.
 
 In demo mode (`?demo=<name>`) the page has an **Add it to the demo database** button in place of the SQL editor, and the demo database follows the same rules.
 

@@ -1565,21 +1565,18 @@ async function demoAdminRpc(fn, a, h) {
     save(); saveDir();
     return { ok: true, username: v };
   }
-  // hive__admin: the token's hash prefix, or {error}. Wrong tokens count (10 in a row lock everything for 15 min).
+  // hive__admin: the token's hash prefix, or {error}. Wrong tokens are counted but lock nothing (setup-admin.sql).
   const tok = typeof a.p_admin === "string" && /^[0-9a-f]{64}$/.test(a.p_admin) ? await sha(a.p_admin) : null;
-  if (ad.guard.until > now) return { error: `Too many wrong admin tokens. The admin tools are locked for ${Math.max(1, Math.ceil((ad.guard.until - now) / 6e4))} more minute(s).` };
   const t = tok && ad.tokens.find((x) => x.hash === tok);
   const log = (who, action, target, detail = null) => {
     ad.log.push({ id: ++ad.seq, at: iso(now), who, action, target, detail: detail == null ? null : String(detail).slice(0, 200) });
     if (ad.log.length > 5000) ad.log.splice(0, ad.log.length - 5000);
   };
   if (!t) {
-    ad.guard.failed = (ad.guard.failed || 0) + 1;
-    let msg = "That admin token was not accepted.";
-    if (ad.guard.failed >= 10) { ad.guard = { failed: 0, until: now + 15 * 6e4 }; log("guard", "lockout", null, "10 wrong admin tokens in a row"); msg = "Too many wrong admin tokens. The admin tools are locked for 15 minutes."; }
-    save(); return { error: msg };
+    ad.guard = { failed: (ad.guard.failed || 0) + 1, until: 0 };
+    save(); return { error: "That admin token was not accepted." };
   }
-  t.used = now; ad.guard.failed = 0;
+  t.used = now; ad.guard = { failed: 0, until: 0 };
   const who = t.hash.slice(0, 8);
   const target = lname(a.p_username), u = db.users[target];
   const sessionsOf = (n) => Object.entries(db.sessions).filter(([, s]) => s.u === n);
@@ -25153,7 +25150,7 @@ function installHelp() {
 // Adding a part (an admin page, say): put its code in parts/<name>.js in the shape above, add "<name>" to PARTS
 // and PART_LABEL, the names it uses to partScope, stubs for what app.js calls, then node tools/parts.test.mjs --fix.
 const PARTS = {
-  "admin": "45ef6a4b4d",
+  "admin": "2f8b1df863",
   "dialogs": "f606f176c5",
   "server-settings": "6fa9e78305",
   "plugins": "d224d6a856",

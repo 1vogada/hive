@@ -27,8 +27,9 @@
 --   insert into public.hive_admin_tokens (token_hash, label) values ('<64 hex characters>', 'my laptop')
 --     on conflict (token_hash) do nothing;
 -- To take a token away: the admin page (Revoke), or here: delete from public.hive_admin_tokens where label = '...';
--- 10 wrong admin tokens in a row (from anyone) lock all admin functions for 15 minutes. The accounts are
--- not affected by that. To end it early here: update public.hive_admin_guard set locked_until = null, failed_count = 0;
+-- Wrong admin tokens are counted (hive_admin_guard.failed_count, from anyone) but lock nothing: a token is 256
+-- random bits, so guessing is hopeless, and a global lock would let anyone with the public key keep the owner
+-- out of the admin page (10 junk calls every 15 minutes). setup-hardening-2.sql rate-limits hive_admin_* per IP.
 --
 -- Same style as the other setup files: RLS on and no policies, no grants on the tables, SECURITY DEFINER
 -- functions with an empty search_path, readable errors. Wrong secrets (password, admin token) come back
@@ -57,7 +58,7 @@ create table if not exists public.hive_admin_tokens (
   last_used_at timestamptz
 );
 
--- one row: wrong admin tokens in a row, from anyone, and the lockout they caused
+-- one row: wrong admin tokens in a row, from anyone (counted only; locked_until is no longer used, see hive__admin)
 create table if not exists public.hive_admin_guard (
   id           boolean     primary key default true check (id),
   failed_count int         not null default 0,
@@ -245,40 +246,28 @@ end $$;
 -- ---------- admin: internal helpers (not callable by the app) ----------
 
 -- Checks an admin token. who = first 8 hex characters of its hash; err = why not (then who is null).
--- A malformed token and an unknown one get the same answer and both count: 10 in a row lock every
--- admin function for 15 minutes. While locked nothing is checked, so guessing gets nowhere.
+-- A malformed token and an unknown one get the same answer. Wrong tokens are counted in hive_admin_guard but
+-- never lock anything (see the header) and are not written to the audit log, so junk calls can't push real
+-- entries out of it. A lock left by an older version of this file (locked_until) is ignored and cleared.
 -- Callers must RETURN the error as json, not raise it: raising would roll back the counter.
 create or replace function public.hive__admin(p_admin text, out who text, out err text)
 language plpgsql volatile set search_path = '' as $$
 declare
-  g      public.hive_admin_guard;
   v_hash text;
   v_id   bigint;
-  n      int;
 begin
   insert into public.hive_admin_guard (id) values (true) on conflict (id) do nothing;
-  select * into g from public.hive_admin_guard where id for update;
-  if g.locked_until > now() then
-    err := 'Too many wrong admin tokens. The admin tools are locked for '
-           || greatest(1, ceil(extract(epoch from (g.locked_until - now())) / 60))::int || ' more minute(s).';
-    return;
-  end if;
   if p_admin is not null and p_admin ~ '^[0-9a-f]{64}$' then
     v_hash := encode(extensions.digest(p_admin, 'sha256'), 'hex');
     update public.hive_admin_tokens set last_used_at = now() where token_hash = v_hash returning id into v_id;
   end if;
   if v_id is null then
-    update public.hive_admin_guard set failed_count = failed_count + 1 where id returning failed_count into n;
-    if n >= 10 then
-      update public.hive_admin_guard set failed_count = 0, locked_until = now() + interval '15 minutes' where id;
-      perform public.hive__admin_log('guard', 'lockout', null, '10 wrong admin tokens in a row');
-      err := 'Too many wrong admin tokens. The admin tools are locked for 15 minutes.';
-    else
-      err := 'That admin token was not accepted.';
-    end if;
+    update public.hive_admin_guard set failed_count = failed_count + 1, locked_until = null where id;
+    err := 'That admin token was not accepted.';
     return;
   end if;
-  if g.failed_count <> 0 then update public.hive_admin_guard set failed_count = 0 where id; end if;
+  update public.hive_admin_guard set failed_count = 0, locked_until = null
+   where id and (failed_count <> 0 or locked_until is not null);
   who := left(v_hash, 8);
 end $$;
 

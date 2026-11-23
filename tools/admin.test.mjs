@@ -190,12 +190,10 @@ const tokA = randHex(), tokB = randHex();
   let last;
   for (let i = 0; i < 9; i++) last = await rejects(rpc("hive_admin_check", { p_admin: i % 2 ? randHex() : "not even hex" }));
   check("9 wrong tokens (malformed or unknown, same answer)", last?.message === "That admin token was not accepted." && db().admin.guard.failed === 9);
-  last = await rejects(rpc("hive_admin_accounts", { p_admin: randHex(), p_search: "", p_offset: 0, p_limit: 10 }));
-  check("the 10th locks every admin function", last?.message === "Too many wrong admin tokens. The admin tools are locked for 15 minutes.");
-  check("also for the right token while locked", (await rejects(rpc("hive_admin_check", { p_admin: tokA })))?.message.startsWith("Too many wrong admin tokens. The admin tools are locked for"));
-  check("the lockout is in the audit log", db().admin.log.some((x) => x.who === "guard" && x.action === "lockout"));
-  const d2 = db(); d2.admin.guard.until = 0; putDb(d2); // 15 minutes later
-  check("afterwards the right token works again", (await rpc("hive_admin_check", { p_admin: tokA })).ok === true);
+  for (let i = 0; i < 31; i++) last = await rejects(rpc("hive_admin_accounts", { p_admin: randHex(), p_search: "", p_offset: 0, p_limit: 10 }));
+  check("40 wrong tokens in a row lock nothing (no global lockout anyone could trigger)", last?.message === "That admin token was not accepted." && db().admin.guard.failed === 40);
+  check("wrong tokens stay out of the audit log (junk can't push real entries out)", !db().admin.log.some((x) => x.who === "guard"));
+  check("the right token still works right after them, and resets the count", (await rpc("hive_admin_check", { p_admin: tokA })).ok === true && db().admin.guard.failed === 0);
 }
 
 section("admin: accounts, lock, sign out, delete, log, tokens");
