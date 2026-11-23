@@ -23,7 +23,7 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, realpathSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, isAbsolute } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { createHash } from "node:crypto";
@@ -484,6 +484,14 @@ function looksText(f, bytes) {
 
 // ---------- config ----------
 const configPath = () => process.env.HIVE_MCP_CONFIG || join(homedir(), ".hive-mcp.json");
+// hive_get_attachment's save_to: where files go, and the one kind of name it takes
+const downloadsDir = () => process.env.HIVE_MCP_DOWNLOADS || join(homedir(), "Downloads", "hive-mcp");
+function saveName(raw) {
+  const n = String(raw ?? "").trim();
+  if (!n || n.length > 120 || /[\/\\:\0-\x1f<>"|?*]/.test(n) || /^\.|\.$/.test(n) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(n))
+    fail("save_to must be a plain file name like report.pdf (no folders, no leading dot); it's saved in " + downloadsDir() + ".");
+  return n;
+}
 function readConfig() {
   const path = configPath();
   const conf = readJsonFile(path);
@@ -3960,17 +3968,18 @@ const TOOLS = [
   },
   {
     name: "hive_get_attachment", title: "Get attachment",
-    description: "Download and decrypt one attachment of a message (not view-once attachments: those can only be opened in the Hive app). Images (PNG/JPEG/GIF/WebP up to 5 MB) come back as an image you can look at; text files (code, logs, CSV, JSON…) as text. Other files can be written to disk with save_to.",
+    description: "Download and decrypt one attachment of a message (not view-once attachments: those can only be opened in the Hive app). Images (PNG/JPEG/GIF/WebP up to 5 MB) come back as an image you can look at; text files (code, logs, CSV, JSON…) as text. Other files can be written to disk with save_to: a plain file name, saved in the downloads folder (HIVE_MCP_DOWNLOADS, default ~/Downloads/hive-mcp), never over an existing file.",
     inputSchema: {
       type: "object",
       properties: {
         server: SERVER, channel: CHANNEL, message_id: MSG_ID,
         index: { type: "integer", minimum: 0, maximum: MAX_FILES - 1, default: 0, description: "Which attachment of the message (the `index` from hive_read)." },
-        save_to: { type: "string", description: "Optional absolute file path to also save the decrypted file to." },
+        save_to: { type: "string", maxLength: 120, description: "Optional file name (no folders) to also save the decrypted file as, in the downloads folder (HIVE_MCP_DOWNLOADS, default ~/Downloads/hive-mcp). An existing file is never replaced." },
       },
       required: ["channel", "message_id"], additionalProperties: false,
     },
-    annotations: { readOnlyHint: true, openWorldHint: true },
+    // not read-only: save_to writes a file (clients that auto-approve read-only tools must still ask)
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     async run(ctx, a, { signal }) {
       const { srv, ch } = await resolve(ctx, a, signal);
       botRefuse(srv, "attachment", ch); // (bot settings)
@@ -3996,10 +4005,15 @@ const TOOLS = [
       const about = `${f.name} (${f.type || "unknown type"}, ${bytes.length} bytes) from ${m.n}, message ${m.id}`;
       let saved = "";
       if (a.save_to) {
-        if (!isAbsolute(a.save_to)) fail("save_to must be an absolute path.");
-        mkdirSync(dirname(a.save_to), { recursive: true });
-        writeFileSync(a.save_to, bytes);
-        saved = `\nSaved to ${a.save_to}`;
+        // Chat content can steer the model that calls this, so save_to is only ever a file name inside one folder:
+        // never a path (~/.bashrc, a Startup folder, authorized_keys, an agent's settings), never over a file.
+        const name = saveName(a.save_to);
+        const dir = downloadsDir();
+        mkdirSync(dir, { recursive: true });
+        const out = join(dir, name);
+        try { writeFileSync(out, bytes, { flag: "wx" }); }
+        catch (e) { fail(e.code === "EEXIST" ? `${out} already exists; pick another name.` : "Couldn't save the file: " + e.message); }
+        saved = `\nSaved to ${out}`;
       }
       const img = sniffImage(bytes);
       if (img && bytes.length <= MAX_IMAGE) return [{ type: "text", text: about + saved }, { type: "image", data: Buffer.from(bytes).toString("base64"), mimeType: img }];

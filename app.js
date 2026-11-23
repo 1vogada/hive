@@ -1840,12 +1840,30 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), el("div", { className: "acc-pw" }, input, eye)), input };
     };
     const link = (text, to) => { const b = el("button", { type: "button", className: "link-btn", textContent: text }); b.onclick = () => show(to); return b; };
+    // Downgrade guard: hive_kdf = 1 makes this dialog send the plain password (and, in recovery, the code) to the
+    // database, the old accounts' way. The database's answer isn't proof, so a database that lies could collect it.
+    // Once this device has used an account the v2 way it refuses the old way for that name (kdfPin), and for any
+    // other name it asks first.
+    const kdfPinned = () => { const l = store.json("hive-kdf2", []); return Array.isArray(l) ? l : []; };
+    const kdfPin = (user) => {
+      const k = String(user || "").toLowerCase();
+      if (!k) return;
+      const l = kdfPinned();
+      if (!l.includes(k)) store.set("hive-kdf2", JSON.stringify([...l, k].slice(-50)));
+    };
+    const kdfV1Check = async (user) => {
+      if (kdfPinned().includes(String(user || "").toLowerCase()))
+        throw new Error("The database asked for this account's password the old, unsafe way, but this device knows the account already uses the safe way. Not sending it. Try again later, and tell the server's admin if it keeps happening.");
+      if (!(await confirmBox({ title: "Old account", text: "This account was made before passwords stayed in the browser. Signing in sends your password (and recovery code, if you use one) to the database one last time, then the account moves to the safe way. Only go on if you made this account before November 2026.", ok: "Go on" })))
+        throw new Error("Not signed in.");
+    };
     // signed in: the session, and the vault key when there is one
     const signedIn = async (token, user, raw) => {
       const old = account.token;
       account.set(token, user);
       if (old && old !== token) accountRpc("hive_logout", { p_token: old }).catch(() => {});
       if (raw) { await idVault.open(raw); sync = true; } else idVault.close();
+      kdfPin(user); // from now on this device never sends this account's password (kdfV1Check)
     };
     // A guest tab may sign in: the account's identity replaces the throwaway guest one inside this
     // tab (sessionStorage), and this browser's own Hive is never touched. Sending the guest back to
@@ -1897,6 +1915,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
             const password = pw.input.value;
             const kdf = await accountRpc("hive_kdf", { p_username: u });
             if (kdf === 1) { // an old account: this sign-in sends the password one last time, then it moves to v2
+              await kdfV1Check(u);
               const r = await accountRpc("hive_login", { p_username: u, p_password: password });
               const up = await upgradeAccount(r.token, r.username, password);
               await signedIn(r.token, r.username, up && up.raw);
@@ -1920,6 +1939,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
           } else if (m === "recover") {
             const kdf = await accountRpc("hive_kdf", { p_username: u });
             if (kdf === 1) { // an old account: recover the old way (code and password go to the database one last time), then v2
+              await kdfV1Check(u);
               const r = await accountRpc("hive_recover", { p_username: u, p_code: code.input.value, p_new_password: pwNew.input.value });
               const up = await upgradeAccount(r.token, r.username, pwNew.input.value);
               await signedIn(r.token, r.username, up && up.raw);
@@ -1939,6 +1959,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
             const token = account.token;
             const kdf = await accountRpc("hive_kdf", { p_username: u });
             if (kdf === 1) { // an old account: the new password moves it to v2 at the same time
+              await kdfV1Check(u);
               const rc = newRecoveryCode();
               const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
               const raw = crypto.getRandomValues(new Uint8Array(32));
@@ -2837,7 +2858,11 @@ async function rebuildMeta(s) {
   s.g = govDefaults(); s.authHist = []; s.metaApplied = 0;
   if (s.dm) s.g.dm = true; // AI modes: not in DMs and groups
   if (s.dm) await dmChannel(s);
-  for (const e of s.metaLog) await applyEntry(s, e);
+  // one bad event must never stop the replay: everything after it (bans, role changes, keys) would be lost here
+  for (const e of s.metaLog) {
+    try { await applyEntry(s, e); }
+    catch (err) { delete s.g.now; console.warn("Hive: settings event", e.id, "skipped:", err && err.message); }
+  }
 }
 async function applyEntry(s, e) {
   const g = s.g, m = e.m;
@@ -2855,7 +2880,9 @@ async function applyEntry(s, e) {
     delete g.now;
     return;
   }
-  const desc = describeMeta(s, m) + (g.secured && actor && BOT_MGMT[m.k] && isBotIn(g, actor) ? " · applied directly by the bot (Apply without approval)" : ""), bots0 = g.botSelf.size; // (bot approvals)
+  let desc0 = "";
+  try { desc0 = describeMeta(s, m); } catch { desc0 = clean(m.k, 30); } // the audit log's line: never a reason to drop the event
+  const desc = desc0 + (g.secured && actor && BOT_MGMT[m.k] && isBotIn(g, actor) ? " · applied directly by the bot (Apply without approval)" : ""), bots0 = g.botSelf.size; // (bot approvals)
   if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
   if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
   delete g.now;
@@ -2873,6 +2900,10 @@ function authorize(s, e, actor) {
   if (e.ver.why && e.ver.why !== "unsigned") return "signature " + e.ver.why; // forged, replayed or stale: never
   const lw = protLayerWhy(g, e); // protected servers: the right key layer, through the gate, no old keys
   if (lw) return lw;
+  // a 1-on-1 DM has no owner, ever: otherwise the other person could claim it (or open it with a genesis) and then
+  // delete my messages, ban me or delete the conversation on my screen
+  const dm1 = !!(s.dm && s.dm.kind === "dm");
+  if (dm1 && (k === "genesis" || k === "claim")) return "nobody owns a direct message";
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
   if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
   const bw = botGovWhy(g, actor, m); // a bot: management only through a person, or with "Apply without approval" (bot approvals)
@@ -2883,7 +2914,11 @@ function authorize(s, e, actor) {
   if (k === "emoji" || k === "emoji-delete") return cemoWhy(s, g, m, actor); // also in a server nobody owns (custom server emoji)
   if (k === "server-plugin") return splWhy(s, g, m, actor); // owned servers only (plugins, "server plugins")
   if (!g.secured) {
-    if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
+    // claiming: the creator at once, anyone else only CLAIM_WAIT after the server's first event (the same rule as
+    // the Claim button, but checked by every app, so a modified one can't take a legacy server from its creator)
+    if (k === "claim") return !actor ? "unsigned" : g.creatorBy && m.by === g.creatorBy ? null
+      : (Date.parse(e.at) || 0) >= (g.createdAt ? Date.parse(g.createdAt) + CLAIM_WAIT : Infinity) ? null : "too early to claim";
+    if (SELF_KINDS.has(k)) return actor ? null : "unsigned";
     // the disappearing-messages timer alone: anyone (signed), like the other channel settings of a server nobody owns
     if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
     if (k === "channel-settings" && helperOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : typeof m.aiHelper === "boolean" ? null : "bad AI helper setting"; // (AI modes: like the timer)
@@ -3887,17 +3922,19 @@ function protLayerWhy(g, e) {
   return null;
 }
 // authorize's part for PROT_KINDS (after: signed, not banned, the server has an owner)
+// a key event's wraps: a list of objects ({u, …}); a null or a string in it broke describeMeta and the replay
+const wrapList = (w) => Array.isArray(w) && w.every((x) => x && typeof x === "object" && !Array.isArray(x));
 function protWhy(s, g, e, actor) {
   const m = e.m, k = m.k;
   if (k === "protect") {
     if (actor !== g.owner) return "only the owner can protect the server";
     if (g.prot) return "already protected";
     if (m.pid !== s.pid || e.srv !== s.pid) return "not this server";
-    return (m.e === 0 || m.e === 1) && Array.isArray(m.w) && (m.kid == null || HEX64.test(m.kid)) ? null : "bad key version";
+    return (m.e === 0 || m.e === 1) && wrapList(m.w) && (m.kid == null || HEX64.test(m.kid)) ? null : "bad key version";
   }
   if (!g.prot) return "the server isn't protected";
   if (k === "keys") {
-    if (!Number.isInteger(m.e) || !Array.isArray(m.w) || typeof m.epk !== "string") return "bad key event";
+    if (!Number.isInteger(m.e) || !wrapList(m.w) || typeof m.epk !== "string") return "bad key event";
     if (m.rot) {
       if (m.e !== g.epoch + 1) return "not the next key version";
       if (m.kid != null && !HEX64.test(m.kid)) return "bad key commitment";
@@ -5880,7 +5917,7 @@ function chanKeyWhy(s, g, e, actor) {
   if (!g.prot) return "the server isn't protected";
   const c = s.channels.get(m.id);
   if (typeof m.id !== "string" || !c || c.plain) return "no such channel";
-  if (!Number.isInteger(m.cv) || m.cv < 1 || !Array.isArray(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
+  if (!Number.isInteger(m.cv) || m.cv < 1 || !wrapList(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
   if (!ckAllowed(g, actor, m.id)) return "can't see the channel";
   if (m.w.slice(0, 5000).some((w) => w && aiShut(g, w.u, m.id))) return "wraps the key to an AI member of a user-only channel"; // an older app (AI modes)
   const cur = ckCur(g, m.id), v0 = cur ? cur.v : 0;
@@ -6251,6 +6288,7 @@ const CH_TYPES = {
   forum: { icon: "💬", label: "Forum", hint: "Every post is a thread with a title and tags; the channel shows a list of posts." },
   media: { icon: "🖼", label: "Media", hint: "Every post needs a picture or video; the channel shows them as a gallery, each with its own thread." },
 };
+Object.setPrototypeOf(CH_TYPES, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
 const chanType = (s, chId) => { const c = s && s.g ? chanOf(s.g, chId) : null; return c && CH_TYPES[c.type] ? c.type : "text"; };
 const isPostChan = (s, chId) => chanType(s, chId) !== "text";
@@ -12187,6 +12225,7 @@ const MODE_INFO = {
   silent: { icon: "bell-off", label: "Silent", choice: "Silent: never notifies", hint: "Silent channel: messages never notify or play a sound" },
   important: { icon: "alert", label: "Important", choice: "Important: always notifies, even if muted", hint: "Important channel: every message notifies, even if muted" },
 };
+Object.setPrototypeOf(MODE_INFO, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // Who may change a channel's notification type: Manage channels.
 function canManageChannel(s, senderId) { return can(s, senderId, P.MANAGE_CHANNELS); }
 function setChannelMode(c, mode) { if (c) c.mode = CH_MODES.includes(mode) ? mode : "normal"; }
@@ -24194,6 +24233,7 @@ const PLUGIN_PERMS = {
   "voice:attach": { risk: 1, label: "Send transcripts with your voice messages", desc: "While you record, your browser writes down what you say, on this device. You see the text before you send and can correct or remove it; it goes with the voice message, encrypted like the message. The plugin never sees it." },
   "ai:generate": { risk: 2, label: "Use your AI key", desc: "Sends text it chooses to your AI provider with your own key (Settings → AI keys) and gets the answer: what you type for it, and the messages it may read here if you allowed that. Only where the channel allows the AI helper, never in user-only channels. It never sees the key." },
 };
+Object.setPrototypeOf(PLUGIN_PERMS, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // (permissions, Android-style; PLUGINS.md "Permissions") per permission: its icon, what the runtime question says ("Allow
 // AI helper to <ask>?", {here} = the open channel), whether it can be "only while its window is open" (inUse: things a
 // plugin reads or does as you), and whether a use counts for the privacy dot and the recent-use log (sens)
@@ -24219,6 +24259,7 @@ const PL_PERM_UI = {
   // (activity:read) logged and shown by the dot when Hive's thinking watch tells it about your message box
   "activity:read": { ico: "eye", ask: "know when things happen in Hive (never what anyone writes)", sens: true },
 };
+Object.setPrototypeOf(PL_PERM_UI, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // the four states of an optional permission (and of a careful one in a server plugin): allow, open (only while its panel
 // or floating window is open), ask (not until it asks and you say yes; "Only this time" lasts until it stops), deny
 const PL_STATES = { allow: "Allowed", open: "Only while its window is open", ask: "Ask every time", deny: "Denied" };
@@ -27038,6 +27079,7 @@ const SPL_DESC = {
   "ui:overlay": "Never given to a server plugin: only plugins a member installs themselves may draw on top of their chat.",
   "activity:read": "Never given to a server plugin: only plugins a member installs themselves may know what they do in Hive.",
 };
+Object.setPrototypeOf(SPL_DESC, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 const splDescOf = (p) => SPL_DESC[p] || PLUGIN_PERMS[p].desc;
 const SPL_PERM = /^[a-z]+(:[a-z]+){0,3}$/;
 // authorize's part

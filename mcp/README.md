@@ -56,7 +56,7 @@ Supabase URL and key: taken from `../config.js` next to the script, so a clone o
 | `hive_edit` / `hive_delete` | Edit or delete a message the MCP server sent itself |
 | `hive_search(server, channel, query, limit=20)` | Search the latest few hundred messages (done locally, because the database only holds ciphertext) |
 | `hive_wait_for_messages(server, channel?, timeout_seconds<=120, since?)` | Waits for new messages from other people on Supabase Realtime (no polling: see "Live updates") and returns them as soon as they arrive |
-| `hive_get_attachment(server, channel, message_id, index, save_to?)` | Downloads and decrypts a file. Images come back as images, text files as text |
+| `hive_get_attachment(server, channel, message_id, index, save_to?)` | Downloads and decrypts a file. Images come back as images, text files as text. `save_to` is a plain file name, saved in `HIVE_MCP_DOWNLOADS` (default `~/Downloads/hive-mcp`), never over an existing file |
 | `hive_add_server(invite_link, wait_seconds=30)` | Joins a server and saves it to the config file: a protected server's invite link (`…#i.<…>`) or a secret link (`…#<secret>`). See "Protected servers" |
 | `hive_issues(server, channel, status?, include_archived?)` | Issues of an issue-mode channel with their latest status, newest first. `status: "none"` lists messages without one |
 | `hive_issue_set(server, channel, message_id, status)` | Sets `open`, `doing`, `done` or `wontfix` (`none` clears it) |
