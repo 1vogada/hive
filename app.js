@@ -95,7 +95,10 @@ const rand = (n) => b64u(crypto.getRandomValues(new Uint8Array(n)));
 // (name, sender ids, saved servers, settings...), while the shared demo "database"
 // (hive-demo-*) stays common, so two tabs act as two different people in the same servers.
 // Plain ?demo (or a real setup) uses the keys as they are.
-const DEMO_USER = DEMO ? (new URLSearchParams(location.search).get("demo") || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) : "";
+// A bare ?demo on a Hive that has a real database (a link someone sent) gets its own person "demo" too: with the
+// device's own keys, the demo's account check found no session and signed the real account out.
+const DEMO_USER = DEMO ? ((new URLSearchParams(location.search).get("demo") || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20)
+  || (cfg.supabaseUrl && cfg.supabaseAnonKey ? "demo" : "")) : "";
 const userKey = (k) => (DEMO_USER && !k.startsWith("hive-demo-") ? "hive-as-" + DEMO_USER + ":" + k : k);
 // Guest mode (see "guest mode and the setup wizard"): a throwaway person that lives in this tab's
 // sessionStorage only, under GUEST_PRE, marked by GUEST_PRE + "on". Every per-user key goes there
@@ -145,7 +148,8 @@ function toast(text, opt) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.remove("show"), (opt && opt.ms) || 2200);
 }
-function clean(s, max) { return String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max); }
+// (bidi overrides and isolates out: "invoice\u202Efdp.exe" showed as "invoiceexe.pdf", names could run backwards)
+function clean(s, max) { return String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, max); }
 function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
 function colorFor(id) {
   let h = 0;
@@ -5962,7 +5966,8 @@ function ckHold(s, row, chId, box) {
 }
 // wraps to me in a chan-keys event (whatever the replay makes of it: keys only decrypt)
 async function absorbChanKeys(s, m) {
-  if (typeof m.id !== "string" || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(s, m.id, m.kid)) return false;
+  // (a channel id, never "__proto__": this runs before the event is authorized and writes s.ks.c[m.id])
+  if (typeof m.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(m.id) || m.id === "__proto__" || m.id === "constructor" || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(s, m.id, m.kid)) return false;
   for (const w of m.w.slice(0, 5000)) {
     if (!w || w.u !== s.me) continue;
     const x = await unwrapFrom(ckCtx(s, m.id), m.epk, w);
@@ -10241,8 +10246,14 @@ function maskedLink(label, href) {
   const a = document.createElement("a");
   a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.className = "masked";
   a.textContent = label; a.title = u.href;
-  const looks = label.match(/(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[\/:?#]|$)/i);
-  if (looks && looks[1].toLowerCase().replace(/^www\./, "") !== u.hostname.toLowerCase().replace(/^www\./, "")) {
+  // any address-like word in the label counts ("Log in at paypal.com now", "paypal.com.", a trailing space), after
+  // folding look-alikes: NFKC (fullwidth letters), invisible format characters out, the ideographic full stops as "."
+  const host = (h) => h.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  const norm = label.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[\u3002\uFF0E\uFF61]/g, ".");
+  const looks = [...norm.matchAll(/(?<![\p{L}\p{N}-])((?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,})(?![\p{L}\p{N}-])/gu)].map((x) => x[1]);
+  let real = u.hostname;
+  try { real = decodeURIComponent(real); } catch {}
+  if (looks.some((h) => host(h) !== host(u.hostname) && host(h) !== host(real))) {
     const h = document.createElement("span"); h.className = "masked-host"; h.textContent = " (" + u.hostname + ")";
     a.append(h);
   }
