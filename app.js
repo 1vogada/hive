@@ -24832,6 +24832,32 @@ function plStop(key, why) {
   if (why) { PL.stopped.set(key, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
   plToolbar(); plComposerBtn(); plSlashChanged(); vtxSoon(); // (voice transcripts)
 }
+// Focus guard: a sandboxed frame may call focus() on itself without a click (Chromium lets hidden, sandboxed frames do
+// it), and every key typed afterwards goes to the plugin: a keylogger with no permission at all, also for the AI key
+// typed into Settings. Focus may only sit in a plugin frame the person moved it to: a visible frame (not a background
+// one) under the pointer while they weren't typing in Hive, or reached with Tab. Any other frame that takes it is
+// stopped and focus goes back to where it was. A frame that has focus also passes plGesture, so this protects that too.
+const PLF = { ok: null, prev: null, keyAt: 0, tabAt: 0 };
+function plFocusCheck() {
+  const f = document.activeElement;
+  if (!f || f.tagName !== "IFRAME" || !f.classList.contains("pl-frame")) { PLF.ok = null; return; }
+  if (PLF.ok === f) return;
+  const now = Date.now();
+  const legit = !f.classList.contains("pl-background") && ((f.matches(":hover") && now - PLF.keyAt > 1500) || now - PLF.tabAt < 1000);
+  if (legit) { PLF.ok = f; return; }
+  for (const r of [...PL.run.values()]) for (const fr of r.frames) if (fr.f === f) { plStop(r.key, "it tried to take the keyboard"); break; }
+  try { f.blur(); } catch {}
+  const back = PLF.prev && PLF.prev.isConnected ? PLF.prev : null;
+  try { if (back) back.focus(); else window.focus(); } catch {}
+}
+if (window.self === window.top) {
+  document.addEventListener("focusin", (e) => { const t = e.target; if (!(t && t.tagName === "IFRAME" && t.classList.contains("pl-frame"))) PLF.prev = t; }, true);
+  document.addEventListener("keydown", (e) => { PLF.keyAt = Date.now(); if (e.key === "Tab") PLF.tabAt = PLF.keyAt; }, true);
+  window.addEventListener("blur", () => setTimeout(plFocusCheck, 0));
+  // focus moving from one frame to another never comes back through this window (no blur here): a slow look as well,
+  // only while some plugin runs
+  setInterval(() => { if (PL.run.size) plFocusCheck(); }, 250);
+}
 function plHostBox() {
   let el = $("plHost");
   if (!el) { el = mkEl("div", { id: "plHost", "aria-hidden": "true" }); document.body.append(el); }
