@@ -153,7 +153,12 @@ function rebuild(list) {
   }
   return out.filter((m) => !m.deleted);
 }
-function show(m, byId, uid) {
+// chat text is anyone's (open channels take rows from anyone with the public key): control characters out before it
+// reaches the terminal, so a message can't move the cursor, rewrite earlier lines, set the title or send OSC 52/8 codes
+const tty = (v) => String(v ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\uFFFD");
+function show(m0, byId0, uid) {
+  const m = { ...m0, n: tty(m0.n), t: tty(m0.t), f: (m0.f || []).map((f) => f && { ...f, name: tty(f.name), type: tty(f.type), p: typeof f.p === "string" ? tty(f.p) : f.p }), reacts: Object.fromEntries(Object.entries(m0.reacts || {}).map(([e, w]) => [tty(e), w])) };
+  const byId = { get: (id) => { const x = byId0.get(id); return x && { ...x, n: tty(x.n), t: tty(x.t) }; } };
   const t = new Date(m.at).toLocaleString();
   const re = m.re && byId.get(m.re) ? `  ↪ ${byId.get(m.re).n}: ${byId.get(m.re).t.slice(0, 60)}\n` : "";
   const rx = Object.entries(m.reacts).filter(([, w]) => w.length).map(([e, w]) => `${e}${w.length}`).join(" ");

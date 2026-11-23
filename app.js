@@ -9253,7 +9253,8 @@ async function notify(s, chId, msg, t = null, loud = true) {
   const c = s.channels.get(chId);
   const title = s.dm ? dmNotifyTitle(s, msg, t) : t ? `${msg.n} · 🧵 ${t.name} in #${c ? c.name : "?"} (${s.name})` : `${msg.n} · #${c ? c.name : "?"} (${s.name})`;
   const opts = {
-    body: snippet(msg, 180),
+    // a view-once or disappearing message's text never goes to the OS (notification centres keep it after it's gone)
+    body: msg.vo || (msg.vf && msg.vf.length) || msg.exp ? (msg.vo || (msg.vf && msg.vf.length) ? "👁 View-once message" : "⏱ Disappearing message") : snippet(msg, 180),
     // silent: Windows/macOS don't play their own sound; Hive plays its chosen one (ding)
     tag: alertTag(chId, t), renotify: loud, silent: true, icon: "icon-192.png",
     data: t ? { server: s.id, channel: chId, thread: t.id } : { server: s.id, channel: chId },
