@@ -24250,6 +24250,10 @@ const PLUGIN_BUILTIN_REG = {
   dice: { scopes: ["user", "server"], name: "Dice and word count", cmds: { roll: { a: "[dice]", d: "Roll dice for everyone to see" } }, since: { "ui:command": "1.1.0" } },
 };
 const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG); // (kept in step with PLUGIN_BUILTIN_REG by plRegUse)
+// ids of plugins hosted with Hive that a plugin from a link or a file may never take, also before the plugin list has
+// loaded (otherwise a squatter installed early would later be started by the gallery's "Turn on for me" as if it were ours)
+const PLUGIN_RESERVED = ["ai-helper", "voice-transcripts", "pip-companion", "pip", "dice"];
+const plReservedId = (id) => PLUGIN_BUILTIN.includes(id) || PLUGIN_RESERVED.includes(id);
 const PLUGIN_SRV = "hive-plugin-srv", PLUGIN_SDATA = "hive-plugin-sdata-";
 const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame's srcdoc
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
@@ -26461,7 +26465,7 @@ function plReview(info, { title, ok, old = null } = {}) {
 }
 async function plInstall(info) {
   const reg = plReg(), old = reg.list[info.man.id];
-  if ((PLUGIN_BUILTIN.includes(info.man.id) && info.src !== "builtin") || (old && old.src !== info.src && (old.src === "builtin" || info.src === "builtin"))) throw new Error(`"${info.man.id}" is the id of a plugin built into Hive`);
+  if ((plReservedId(info.man.id) && info.src !== "builtin") || (old && old.src !== info.src && (old.src === "builtin" || info.src === "builtin"))) throw new Error(`"${info.man.id}" is the id of a plugin built into Hive`);
   const ans = await plReview(info, { title: old ? `Update "${info.man.name}"?` : `Install "${info.man.name}"?`, ok: old ? "Update" : "Install", old });
   if (!ans) return false;
   plStop(info.man.id);
@@ -27692,7 +27696,8 @@ function plgCard(e, srv, redraw, closeGallery) {
   const acts = mkEl("div", { class: "pl-g-acts" });
   if (forUser) {
     const row = mkEl("div", { class: "pl-g-actrow" }, mkEl("span", { class: "pl-g-for", text: "For you" }));
-    if (!rec || !rec.on) row.append(act("Turn on for me", "primary", "Turning on…", () => plSetOn(e.id, true), `Turn on for me: ${e.name}`));
+    // (a record under this id that isn't the hosted one, from a link or a file, is never what this button turns on)
+    if (!rec || !rec.on) row.append(act("Turn on for me", "primary", "Turning on…", () => (rec && rec.src !== "builtin" ? toast(`Another plugin uses the id "${e.id}" here: remove it in Settings → Plugins first`, { ms: 7000 }) : plSetOn(e.id, true)), `Turn on for me: ${e.name}`));
     else {
       row.append(act("Open settings", "", () => plgOpenUser(e.id, closeGallery), null, `Open settings of ${e.name} (your plugins)`));
       row.append(act("Turn off", "", "Turning off…", () => plSetOn(e.id, false), `Turn off ${e.name} for me`));
@@ -28283,6 +28288,7 @@ function plAiNoKey() {
   aiNoKeyAt = Date.now();
   toast("Add your own AI key first (Settings → AI keys): it stays on this device.", { ms: 8000, action: "Settings", run: () => openUserSettings("ai") });
 }
+const AI_BG_HOUR = 10; // (ai:generate) requests an hour that don't follow a click of the person's
 async function plAiGenerate(r, fr, a) {
   if (r.sid) throw plErr("denied"); // (splPerms never grants it: a server plugin can't spend a member's key)
   const conf = aiConf();
@@ -28313,6 +28319,12 @@ async function plAiGenerate(r, fr, a) {
   const now = Date.now();
   r.aiRuns = r.aiRuns.filter((t) => now - t < 3600e3);
   if (r.aiRuns.filter((t) => now - t < 60e3).length >= AI_RATE.min || r.aiRuns.length >= AI_RATE.hour) throw plErr("rate_limited", "Too many AI requests from this plugin. Wait a minute.");
+  // without a click of the person's (its entry, bar, command or frame) a plugin may spend their key only now and then
+  if (!w && !plClicked(r, fr)) {
+    r.aiBg = (r.aiBg || []).filter((t) => now - t < 3600e3);
+    if (r.aiBg.length >= AI_BG_HOUR) throw plErr("rate_limited", `Without a click, a plugin may use your AI key ${AI_BG_HOUR} times an hour.`);
+    r.aiBg.push(now);
+  }
   r.aiRuns.push(now);
   const ctl = new AbortController(), job = { r, job: a.job || "", ctl, k: p.k, key: p.key };
   r.ai = job;
