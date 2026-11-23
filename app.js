@@ -1320,6 +1320,7 @@ const account = {
     settingsSync.reset();
     serverSync.reset();
     readSync.reset();
+    myNickSync.reset();
     idVault.close();
   },
 };
@@ -1659,6 +1660,7 @@ async function afterSignIn() {
       if (await identitySync()) return;
       await serverSync.sync();
       readSync.sync(); // read markers (in the background)
+      myNickSync.sync(); // private nicknames (in the background)
       if (DM.ready) { await socialSync.sync(); dirPublish().catch((e) => console.error(e)); } // friends and DMs, the username directory
     } catch (e) { console.error(e); toast("Couldn't sync your identity and servers: " + e.message); }
   })();
@@ -1765,6 +1767,7 @@ async function signOut() {
   await settingsSync.flush();
   await serverSync.flush();
   await readSync.flush();
+  await myNickSync.flush();
   account.clear(); // keeps this device's identity and servers
   toast("Signed out");
   try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
@@ -7114,7 +7117,7 @@ function openProfile(s, uid, name, anchor) {
     document.body.append(dlg);
   }
   const g = s.g, r = g.roster.get(uid) || null, n = (r && r.name) || name || nameOf(s, uid);
-  const nick = nickOf(s, uid), shown = nick || n;
+  const nick = myNick(uid) || nickOf(s, uid), shown = nick || n, said = nickOf(s, uid) || n; // (my private nickname first; said: what others see)
   const pres = s.members.find((x) => x.s === uid);
   const mod = profileModItems(s, uid, shown);
   const info = {
@@ -7131,7 +7134,7 @@ function openProfile(s, uid, name, anchor) {
       mkEl("p", { class: "muted small", text: uid === s.me ? "Others see this number for you. If it matches on their screen, they're talking to this browser." : `Compare this with what ${shown} sees on their own profile (in person or on a call). If it matches, their messages really come from them.` })),
     mkEl("div", { class: "row pc-actions" },
       uid === s.me ? mkEl("button", { type: "button", class: "primary", text: "Edit profile", onclick: () => { dlg.close(); editProfileDialog(); } })
-        : mkEl("button", { type: "button", class: "primary", text: "Mention", onclick: () => { dlg.close(); insertMention(shown, !!(anchor && anchor.closest && anchor.closest("#threadPane"))); } }),
+        : mkEl("button", { type: "button", class: "primary", text: "Mention", onclick: () => { dlg.close(); insertMention(said, !!(anchor && anchor.closest && anchor.closest("#threadPane"))); } }),
       uid !== s.me && mkEl("button", { type: "button", text: "Message", onclick: () => { dlg.close(); dmOpenFrom(s, uid); } }),
       uid !== s.me && friendCardBtn(s, uid, () => dlg.close()),
       mod.length && mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "More", "aria-label": "More options", onclick: (e) => { const b = e.currentTarget.getBoundingClientRect(); openMenu(b.left, b.bottom + 4, [{ title: shown }, ...mod], null, "member"); } })));
@@ -7165,6 +7168,7 @@ function wireProfiles() {
 function profileModItems(s, uid, shown) {
   return [
     ...nickItems(s, uid), // Change nickname… / Reset nickname
+    ...myNickItems(uid, srvName(s, uid)), // a private nickname (only I see it)
     ...memberRoleItems(s, uid), // Roles ▸ and Edit roles…
     { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
     ...aiMemberItems(s, uid), // Mark as bot / Remove bot tag (AI modes)
@@ -7250,8 +7254,9 @@ function nickItems(s, uid) {
 function memberByName(s, name) {
   const want = String(name || "").toLowerCase();
   if (!s || !s.g || !want) return null;
-  for (const r of s.g.roster.values()) if (!r.left && (dispName(s, r.uid, r.name).toLowerCase() === want || r.name.toLowerCase() === want)) return r.uid;
-  const p = s.members.find((m) => UID_RE.test(m.s) && (dispName(s, m.s, m.n).toLowerCase() === want || m.n.toLowerCase() === want));
+  const is = (uid, n) => dispName(s, uid, n).toLowerCase() === want || srvName(s, uid, n).toLowerCase() === want || n.toLowerCase() === want; // (my private nickname too)
+  for (const r of s.g.roster.values()) if (!r.left && is(r.uid, r.name)) return r.uid;
+  const p = s.members.find((m) => UID_RE.test(m.s) && is(m.s, m.n));
   return p ? p.s : null;
 }
 
@@ -7855,7 +7860,7 @@ function botSlash(k) {
     if (out.some((x) => x.c === word) || botWhy(s.g, r.uid, "msg", chId) || !(permsIn(s.g, r.uid, chId) & P.VIEW_CHANNEL)) continue;
     const subs = BOT_CMD_INFO.filter((x) => x.slash && !botCmdWhy(s.g, r.uid, x.k, chId));
     if (!subs.length) continue;
-    const name = dispName(s, r.uid, r.name);
+    const name = srvName(s, r.uid, r.name);
     out.push({ c: word, a: "<command> …", d: `Ask ${name}: ${subs.map((x) => x.k).join(", ")}`, bot: name + " (bot)", empty: true,
       tf: (x) => "/" + word + (x ? " " + x : ""),
       args: [{ n: "command", o: subs.map((x) => [x.k, x.use(word, name).replace(/^\/\S+\s+\S+\s*/, "") + (x.use(word, name).match(/^\/\S+\s+\S+\s+\S/) ? " · " : "") + x.desc]).concat(botAdminOpts(s)),
@@ -7872,7 +7877,7 @@ function botCmdMissing(name, k) {
   if (!s || s.dm || !s.g || !s.g.secured) return null;
   const r = aiBots(s).find((b) => botWordFor(s, b.uid) === String(name).toLowerCase());
   if (!r) return null;
-  const who = dispName(s, r.uid, r.name), chId = k === "thread" ? (curThread() || {}).chId : s.current;
+  const who = srvName(s, r.uid, r.name), chId = k === "thread" ? (curThread() || {}).chId : s.current;
   const out = (line) => ({ id: null, who: who + " (bot)", ico: "bot", c: name.toLowerCase(), a: "<command> …", d: `Commands of ${who}`, line,
     acts: iCan(s, P.MANAGE_SERVER) ? [{ label: "Bot settings", run: () => openServerSettings(s, "bots") }] : [] });
   if (k === "thread") return out(`${who} can't answer in threads: use /${name.toLowerCase()} in the channel itself`);
@@ -7933,8 +7938,8 @@ function botCard(s, r, bots) {
   const g = s.g, uid = r.uid, key = s.id + "|" + uid, saved = botCfgOf(s, uid);
   const why = botCfgWhy(g, s.me, { uid, on: true, abilities: {}, commands: {}, rate: 1 }), may = !why;
   const d = BD.drafts.get(key) || botClone(saved || botDefaults());
-  const name = dispName(s, uid, r.name), fid = "bot-" + uid.replace(/[^\w-]/g, "");
-  const twin = bots.some((b) => b.uid !== uid && dispName(s, b.uid, b.name).toLowerCase() === name.toLowerCase());
+  const name = srvName(s, uid, r.name), fid = "bot-" + uid.replace(/[^\w-]/g, "");
+  const twin = bots.some((b) => b.uid !== uid && srvName(s, b.uid, b.name).toLowerCase() === name.toLowerCase());
   const touch = () => { BD.drafts.set(key, d); paint(); };
   const word = () => d.word || botWordOf(r.name);
   const sameWord = () => bots.some((b) => b.uid !== uid && botWordFor(s, b.uid) === word());
@@ -8419,12 +8424,124 @@ function profileLocal() { const p = store.json(PROFILE_KEY, {}); return normProf
 function myProfile(s) { const p = profileLocal(); return { ...p, sav: normImg(store.json("hive-sav-" + s.id, null)), ek: ID.ek || null }; }
 const rosterOf = (s, uid) => (s && s.g && uid ? s.g.roster.get(uid) || null : null);
 function avatarRef(s, uid) { const r = rosterOf(s, uid); return r ? r.sav || r.av || null : null; }
-// nickname > display name (roster) > what the presence or the message said
-function dispName(s, uid, fb) {
+// what I see: my private nickname for them (only I see it) > srvName
+function dispName(s, uid, fb) { return myNick(uid) || srvName(s, uid, fb); }
+// what everyone in the server sees: server nickname > display name (roster) > what the presence or the message said.
+// Use this for anything that leaves this device (an @mention I insert, a name sent to others, what plugins see).
+function srvName(s, uid, fb) {
   const r = rosterOf(s, uid);
   return nickOf(s, uid) || (r && r.name) || fb || (s && s.members && (s.members.find((x) => x.s === uid) || {}).n) || "#" + String(uid || "").slice(0, 6);
 }
 const NICK_MAX = 32;
+// ---------- private nicknames (only I see them) ----------
+// A name I give someone for myself, like a contact name: shown instead of theirs wherever I see them (messages,
+// member list, @mentions, DMs, friends, profile cards), in every server. Never sent to them, the server or plugins:
+// what leaves this device (an @mention I insert, a group's default name, plugin data) uses srvName. In messages,
+// "@Their name" shows as "@my nickname" (the real text in its tooltip). Set from a member's or a DM's right-click menu.
+// Kept in "hive-nicks" here and on the account (key "nicks", sealed with the vault key like "read"):
+// {v: 1, n: {uid: {n: nickname, "" once removed, at: ms}}}; merging keeps the later entry per person, so a removal
+// travels too. Pulled after a sign-in, at start and every 5 minutes; pushed 2 s after a change here.
+const MYNICK_KEY = "hive-nicks", MYNICK_ACC = "nicks", MYNICK_CAP = 3000;
+let myNicks = null; // {uid: {n, at}}, read from the store on first use
+function normMyNicks(o) {
+  const src = o && typeof o === "object" && o.n && typeof o.n === "object" ? o.n : {}, out = {};
+  for (const [uid, e] of Object.entries(src).slice(0, MYNICK_CAP * 2)) {
+    if (!UID_RE.test(uid) || !e || typeof e !== "object" || !Number.isFinite(e.at) || e.at <= 0) continue;
+    out[uid] = { n: clean(typeof e.n === "string" ? e.n : "", NICK_MAX), at: e.at };
+  }
+  return out;
+}
+const myNicksAll = () => myNicks || (myNicks = normMyNicks(store.json(MYNICK_KEY, null)));
+function myNick(uid) {
+  if (!uid) return "";
+  const all = myNicksAll(), e = Object.prototype.hasOwnProperty.call(all, uid) ? all[uid] : null;
+  return (e && e.n) || "";
+}
+function myNicksSave() {
+  const all = Object.entries(myNicksAll()).sort((a, b) => b[1].at - a[1].at).slice(0, MYNICK_CAP); // the newest
+  myNicks = Object.fromEntries(all);
+  store.set(MYNICK_KEY, JSON.stringify({ v: 1, n: myNicks }));
+}
+// sets (or with "" removes) my nickname for uid; true when it changed
+function myNickSet(uid, n, at = nowMs(), sync = true) {
+  if (!UID_RE.test(uid || "")) return false;
+  n = clean(n || "", NICK_MAX);
+  const all = myNicksAll(), was = Object.prototype.hasOwnProperty.call(all, uid) ? all[uid] : null;
+  if (was && (was.at >= at || (was.n === n && sync))) return false;
+  all[uid] = { n, at };
+  myNicksSave();
+  if (sync) myNickSync.touch();
+  myNicksRedraw();
+  return true;
+}
+// names follow everywhere they're on screen
+let myNicksDraw = 0;
+function myNicksRedraw() {
+  clearTimeout(myNicksDraw);
+  myNicksDraw = setTimeout(() => {
+    for (const s of S.servers.values()) if (s.dm && s.dm.kind === "dm") { const n = peerName(s.dm.uid); if (s.name !== n) s.name = n; }
+    const s = cur();
+    if (s) { renderMembers(); renderHead(); scheduleRender(); if (s.g) renderGovHead(s, curChannel()); }
+    if (T.s && T.id) renderThread({ keep: true });
+    renderSide(); homeSoon();
+  }, 30);
+}
+// "@Carol," in a message: "@my nickname for Carol," (cur(): the server on screen)
+function atShown(tok) {
+  if (!myNicks && !store.get(MYNICK_KEY)) return tok; // no nicknames: nothing to look up
+  const s = cur();
+  if (!s || !s.g) return tok;
+  const raw = tok.slice(1), bare = raw.replace(/[.,!?;:)\]}'"]+$/, "");
+  for (const n of bare === raw ? [raw] : [raw, bare]) {
+    const uid = memberByName(s, n), my = uid && myNick(uid);
+    if (my) return "@" + my + raw.slice(n.length);
+  }
+  return tok;
+}
+async function myNickFlow(uid, name) {
+  const now = myNick(uid), real = name || peerName(uid, true);
+  await ask({ title: now ? `Change your nickname for ${real}` : `Give ${real} a nickname`,
+    hint: "Only you see it, everywhere (servers, DMs, friends), on your devices signed in to your Hive account. They and others don't. Leave it empty to remove it.",
+    value: now, placeholder: real, ok: "Save", max: NICK_MAX,
+    run: async (n) => { myNickSet(uid, n); }, fb: { done: "Saved", fail: "Not saved" } });
+}
+// "Nickname (only you see it)…" / "Remove your nickname" for someone else's menu
+function myNickItems(uid, name) {
+  if (!UID_RE.test(uid || "") || uid === ID.uid) return [];
+  const has = !!myNick(uid);
+  return [
+    { label: has ? "Change private nickname…" : "Add private nickname…", icon: "✎", tip: "A name only you see", run: () => myNickFlow(uid, name) },
+    has && { label: "Remove private nickname", icon: "undo", run: () => { myNickSet(uid, ""); toast("Nickname removed"); } },
+  ].filter(Boolean);
+}
+const myNickSync = {
+  timer: 0, busy: Promise.resolve(),
+  ok() { return !!account.token && !!idVault.key; },
+  touch() {
+    if (!this.ok()) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.sync(), 2000);
+  },
+  reset() { clearTimeout(this.timer); this.timer = 0; },
+  flush() { return this.timer ? this.sync() : this.busy; },
+  sync() {
+    clearTimeout(this.timer); this.timer = 0;
+    this.busy = this.busy.then(() => this.run()).catch((e) => console.error(e));
+    return this.busy;
+  },
+  async run() {
+    const token = account.token;
+    if (!this.ok()) return;
+    const blob = await accountRpc("hive_get", { p_token: token, p_key: MYNICK_ACC });
+    const acc = blob ? normMyNicks(await idVault.unseal(MYNICK_ACC, blob)) : null; // throws (writes nothing) when it doesn't open
+    if (token !== account.token) return;
+    for (const [uid, e] of Object.entries(acc || {})) myNickSet(uid, e.n, e.at, false);
+    const mine = myNicksAll();
+    if (acc && Object.entries(mine).every(([uid, e]) => acc[uid] && acc[uid].at === e.at && acc[uid].n === e.n)) return; // the account has it all
+    if (!acc && !Object.keys(mine).length) return; // nothing anywhere
+    await accountRpc("hive_set", { p_token: token, p_key: MYNICK_ACC, p_value: await idVault.seal(MYNICK_ACC, { v: 1, n: mine }) });
+  },
+};
 function nickOf(s, uid) { return (s && s.g && s.g.nicks && s.g.nicks.get(uid)) || ""; }
 
 // --- encrypted pictures
@@ -9760,16 +9877,22 @@ const mention = { list: [], sel: 0, start: -1 };
 function mentionCandidates(q) {
   const s = cur();
   if (!s) return [];
-  // {n: what gets typed (nickname, else name), uid} from who's online, the roster and recent authors
+  // {n: what gets typed (server nickname, else name), my: my private nickname for them, uid} from who's online, the
+  // roster and recent authors. Typing my private nickname finds them too, but what goes in the message is the name
+  // everyone sees (they and the others don't know my nickname).
   const names = new Map();
-  const add = (n, uid) => { if (n && !names.has(n.toLowerCase()) && uid !== s.me) names.set(n.toLowerCase(), { n, uid: UID_RE.test(uid || "") ? uid : null }); };
-  for (const m of s.members) add(dispName(s, m.s, m.n), m.s);
-  for (const r of s.g ? s.g.roster.values() : []) if (!r.left) add(dispName(s, r.uid, r.name), r.uid);
+  const add = (n, uid) => {
+    if (!n || names.has(n.toLowerCase()) || uid === s.me) return;
+    uid = UID_RE.test(uid || "") ? uid : null;
+    names.set(n.toLowerCase(), { n, my: uid ? myNick(uid) : "", uid });
+  };
+  for (const m of s.members) add(srvName(s, m.s, m.n), m.s);
+  for (const r of s.g ? s.g.roster.values() : []) if (!r.left) add(srvName(s, r.uid, r.name), r.uid);
   const box = s.current ? boxFor(s, s.current) : null;
-  if (box) for (let i = box.rows.length - 1; i >= 0 && names.size < 80; i--) { const m = box.rows[i]; add(m.v ? dispName(s, m.s, m.n) : m.n, m.v ? m.s : null); }
+  if (box) for (let i = box.rows.length - 1; i >= 0 && names.size < 80; i--) { const m = box.rows[i]; add(m.v ? srvName(s, m.s, m.n) : m.n, m.v ? m.s : null); }
   names.delete((S.name || "").toLowerCase());
   const ql = q.toLowerCase();
-  return [...names.values()].filter((x) => x.n.toLowerCase().startsWith(ql)).slice(0, 8);
+  return [...names.values()].filter((x) => x.n.toLowerCase().startsWith(ql) || (x.my && x.my.toLowerCase().startsWith(ql))).slice(0, 8);
 }
 function updateMention() {
   const ta = $("text"), pop = $("mentionPop");
@@ -9781,11 +9904,12 @@ function updateMention() {
   mention.start = before.length - m[2].length - 1;
   mention.sel = Math.min(mention.sel, mention.list.length - 1);
   pop.textContent = "";
-  mention.list.forEach(({ n, uid }, i) => {
+  mention.list.forEach(({ n, my, uid }, i) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "mention-item" + (i === mention.sel ? " sel" : "");
-    b.append(memberAvatar(n, uid || n, "avatar xs", cur()), mkEl("span", { text: "@" + n }));
+    b.append(memberAvatar(my || n, uid || n, "avatar xs", cur()), mkEl("span", { text: "@" + (my || n) }));
+    if (my) b.append(mkEl("span", { class: "muted small", text: " @" + n, title: "Your private nickname for them. The message says @" + n }));
     b.onmousedown = (e) => { e.preventDefault(); mention.sel = i; acceptMention(); };
     pop.append(b);
   });
@@ -10286,7 +10410,7 @@ function fillInline(el, text) {
       node = msgChip(tok) || inviteCard(tok); // a Hive message link: "jump to message" chip; an invite: a card
       if (!node) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
     }
-    else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = tok; }
+    else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = atShown(tok); if (node.textContent !== tok) node.title = tok; }
     else node = maskedLink(m[9], m[10]) || tok;
     el.append(node);
     i = m.index + tok.length;
@@ -10466,6 +10590,7 @@ function appendMessage(s, box, m, logEl) {
   if (!cont) {
     const meta = document.createElement("div"); meta.className = "meta";
     const who = document.createElement("span"); who.className = "who"; who.textContent = m.v || m.local ? dispName(s, m.s, m.n) : m.n;
+    if ((m.v || m.local) && myNick(m.s)) who.title = srvName(s, m.s, m.n) + " (your nickname for them: only you see it)";
     who.onclick = (e) => { if (m.v && UID_RE.test(m.s)) openProfile(s, m.s, m.n, who); else insertMention(m.n, !!m.th); e.stopPropagation(); };
     meta.append(who);
     decorateAuthor(s, m, who, meta);
@@ -11217,7 +11342,7 @@ function messageMenu(s, m, x, y) {
     ...favItems,
     link &&{ label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
     link && { label: "Open link", icon: "↗", run: () => window.open(link, "_blank", "noopener,noreferrer") },
-    !mine && { label: `Mention ${m.v ? dispName(s, m.s, m.n) : m.n}`, icon: "@", run: () => insertMention(m.v ? dispName(s, m.s, m.n) : m.n, !!m.th) },
+    !mine && { label: `Mention ${m.v ? dispName(s, m.s, m.n) : m.n}`, icon: "@", run: () => insertMention(m.v ? srvName(s, m.s, m.n) : m.n, !!m.th) },
     !m.th && { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
     UID_RE.test(m.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, m.s, m.n) },
     (mine || mod) && "-",
@@ -11871,9 +11996,10 @@ function memberMenu(s, member, x, y) {
   openMenu(x, y, [
     { title: member.n },
     UID_RE.test(member.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, member.s, member.n) },
-    member.s !== s.me && { label: `Mention ${member.n}`, icon: "@", run: () => insertMention(member.n) },
+    member.s !== s.me && { label: `Mention ${member.n}`, icon: "@", run: () => insertMention(UID_RE.test(member.s) ? srvName(s, member.s, member.n) : member.n) }, // (the name others see)
     { label: "Copy name", icon: "⧉", run: () => copy(member.n, "Copied") },
     ...nickItems(s, member.s), // Change nickname… / Reset nickname
+    ...myNickItems(member.s, UID_RE.test(member.s) ? srvName(s, member.s, member.n) : member.n), // a private nickname (only I see it)
     member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     ...socialMemberItems(s, member.s, member.n), // Message, Add friend, Block (friends and direct messages)
     ...memberRoleItems(s, member.s), // Roles ▸ and Edit roles…
@@ -22284,7 +22410,8 @@ function dmClose(s) {
 }
 
 // --- names, pictures, status
-function peerName(uid) {
+function peerName(uid, raw = false) {
+  if (!raw && myNick(uid)) return myNick(uid); // my private nickname for them (raw: their own name, for what others see)
   const s = dmServerOf(uid), r = s && s.g && s.g.roster.get(uid);
   if (r && r.name) return r.name;
   const p = DM.social && DM.social.p[uid];
@@ -22748,7 +22875,7 @@ async function groupCreate(uids, name) {
   if (!(await ensureName())) throw quietError("set your name first");
   const people = uids.map((u) => peerOf(u)).filter((r) => r && r.st === "friend" && !r.blk && r.ek).slice(0, DM_GROUP_MAX - 1);
   if (!people.length) throw new Error("pick at least one friend");
-  const label = clean(name, 60) || clean([S.name, ...people.map((r) => peerName(r.uid))].join(", "), 60);
+  const label = clean(name, 60) || clean([S.name, ...people.map((r) => peerName(r.uid, true))].join(", "), 60); // (everyone in the group sees it: no private nicknames)
   const secret = rand(32), d = await deriveServer(secret), prot = await protAvailable();
   let keys = null, s = null;
   try {
@@ -23097,6 +23224,7 @@ function dmMenu(s, x, y) {
     const r = peerOf(s.dm.uid), ro = rosterOf(s, s.dm.uid);
     items.push({ label: "View profile", icon: "👤", run: () => openProfile(s, s.dm.uid, peerName(s.dm.uid)) });
     items.push(...friendItems(s.dm.uid, peerName(s.dm.uid), (ro && ro.ek) || (r && r.ek)));
+    items.push(...myNickItems(s.dm.uid, peerName(s.dm.uid, true))); // a private nickname (only I see it)
   } else {
     if (isOwner(s)) items.push({ label: "Rename group…", icon: "✎", run: () => groupRename(s) }, { label: "Add people…", icon: "➕", run: () => groupAddFlow(s) });
     const others = groupMembers(s).filter((r) => r.uid !== s.me);
@@ -23293,7 +23421,7 @@ async function socialBoot() {
   setTimeout(() => { socialSync.sync(); dirPublish().catch((e) => console.error(e)); }, 3000);
   setInterval(() => { if (!document.hidden) socialSync.sync(); }, 5 * 60000);
 }
-if (DEMO) window.hiveDm = { DM, S, ID, account, readSync, blockedBy, dmDbBlock, dmTokens, dmBlockNote, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
+if (DEMO) window.hiveDm = { DM, S, ID, account, readSync, myNickSync, myNickSet, myNick, blockedBy, dmDbBlock, dmTokens, dmBlockNote, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
   peerStatus, peerName, dmServerOf, dmChan, groupCreate, groupInvite, groupRemove, groupLeave, groupRename, inboxSend, dirPublish, socialSync, peerOf, openHome, homeDraw, quickResults: (q) => quickResults(q),
   createServer: (...a) => createServer(...a), openServer: (...a) => openServer(...a), submitComposer: (...a) => submitComposer(...a), boxFor, cur: () => cur(), rotateKey, dmViewOnce, sendMeta };
 
@@ -25041,7 +25169,7 @@ function plVisible(s, m, r = null) {
 function plMsg(r, s, m) {
   return { id: String(m.id), at: String(m.at || ""), text: String(m.t || ""), edited: !!m.edited, reply: m.re ? String(m.re) : null,
     files: (m.files || []).length, pending: !!m.local, thread: !!m.th,
-    author: { id: plId(r, "u|" + m.s), name: String(m.v ? dispName(s, m.s, m.n) : m.n || "someone"), me: m.s === s.me } };
+    author: { id: plId(r, "u|" + m.s), name: String(m.v ? srvName(s, m.s, m.n) : m.n || "someone"), me: m.s === s.me } };
 }
 // hooks: renderLog / renderMessage / renderHead (the open channel), renderMembers (who's online)
 function pluginsView(what = "log") {
@@ -25069,7 +25197,7 @@ function plOnline(r) {
   const s = cur();
   if (!s || (S.home && !s.dm)) return [];
   if (r && r.sid && s.id !== r.sid) return [];
-  return s.members.filter((m) => m.st !== "invisible").map((m) => String(dispName(s, m.s, m.n) || m.n || "someone")).slice(0, 500);
+  return s.members.filter((m) => m.st !== "invisible").map((m) => String(srvName(s, m.s, m.n) || m.n || "someone")).slice(0, 500);
 }
 function plPresence() {
   const list = plOnline(), sig = list.join("\n");
@@ -29621,6 +29749,8 @@ async function main() {
   });
 
   account.booted = accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
+  account.booted.then(() => myNickSync.sync()); // private nicknames from my other devices
+  setInterval(() => { if (!document.hidden) myNickSync.sync(); }, 5 * 60000);
   if (GUEST) account.booted.then(renderGuestBar); // "saved to your account" needs the vault key, restored just now
 
   // load saved servers
