@@ -1,0 +1,62 @@
+# Publishes Hive to GitHub Pages, with the plugins hosted with Hive inside it.
+#
+# Hive runs on its own domain (https://hive.ivogada.com, see docs/DOMAIN-MOVE.md) so that no other site can read
+# its browser storage. The plugin source must be on Hive's own origin (app.js, plSourceCheck), so the hive-plugins
+# repo is copied into the site at /hive-plugins/ here instead of being served as a separate Pages site.
+#
+# Needs, once (docs/DOMAIN-MOVE.md):
+#   - Settings > Pages > Source: "GitHub Actions"
+#   - secret HIVE_PLUGINS_TOKEN: a fine-grained token with read-only Contents on 1vogada/hive-plugins (that repo is
+#     private, and the default token of this workflow can only read this repo)
+#
+# Runs on every push to main, and by hand (Actions > Deploy Hive > Run workflow) after the plugins changed.
+name: Deploy Hive
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: hive
+      - uses: actions/checkout@v4
+        with:
+          repository: 1vogada/hive-plugins
+          token: ${{ secrets.HIVE_PLUGINS_TOKEN }}
+          path: plugins-src
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/hive-plugins
+          # Same as the old branch build: everything except dot folders (.git, .github, .claude)
+          rsync -a --exclude='.*' hive/ _site/
+          rsync -a --exclude='.*' plugins-src/ _site/hive-plugins/
+          test -f _site/index.html && test -f _site/hive-plugins/registry.json
+          echo "Hive $(git -C hive rev-parse --short HEAD), plugins $(git -C plugins-src rev-parse --short HEAD)"
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -14,7 +14,7 @@ There are two kinds (see "User plugins and server plugins"):
   **Plugins**). Every member's Hive runs them while that server is open. Members install nothing; each can
   turn one off for themselves (Server menu → "Plugins in this server…", or Settings → Plugins → "Server plugins").
 - Hosted with Hive (in their own repo, [1vogada/hive-plugins](https://github.com/1vogada/hive-plugins), published at
-  https://1vogada.github.io/hive-plugins/ on Hive's own origin, each file checked against its SHA-256 in the plugin
+  /hive-plugins/ on Hive's own origin (bundled by .github/workflows/pages.yml), each file checked against its SHA-256 in the plugin
   list; see "Where Hive's plugins live"; sandboxed all the same):
   - **AI helper** (`ai-helper/`, user plugin, since 16 Nov 2026): ✨ Write with AI, `/ai`, the Catch up bar, `/catchup`
     and Catch up… in the channel menu, with your own AI key through Hive (see "AI for plugins"). Everything about the AI
@@ -138,12 +138,16 @@ run all the time (a bot, a reminder service), the way is a member with its own i
 
 ### Where Hive's plugins live (the plugin source)
 
-The plugins hosted with Hive are in their own repo, **1vogada/hive-plugins**, published by GitHub Pages at
-**https://1vogada.github.io/hive-plugins/**. That is Hive's own origin (`https://1vogada.github.io`), so Hive's
-`connect-src 'self'` covers it, and Hive refuses a plugin source anywhere else (`plSourceCheck`: another host,
-another port, `data:`... all refused before any request). The repo can be private: Pages serves the files publicly,
-which is needed anyway since every browser downloads the code to run it ("private" only hides the repo, its history
-and unpublished work). Nothing secret goes into a plugin, and no GitHub token is used anywhere.
+The plugins hosted with Hive are in their own repo, **1vogada/hive-plugins**. The "Deploy Hive" workflow
+(`.github/workflows/pages.yml`) copies it into Hive's own site at **`/hive-plugins/`** (on
+https://hive.ivogada.com/hive-plugins/ after the domain move, docs/DOMAIN-MOVE.md; before it,
+https://1vogada.github.io/hive-plugins/, the repo's own Pages site on the shared origin). Either way it is Hive's own
+origin, so Hive's `connect-src 'self'` covers it, and Hive refuses a plugin source anywhere else (`plSourceCheck`:
+another host, another port, `data:`... all refused before any request). A plugin change goes live when that workflow
+runs (every push to Hive's main, or Actions → Deploy Hive → Run workflow). The repo can be private: the files are
+served publicly, which is needed anyway since every browser downloads the code to run it ("private" only hides the
+repo, its history and unpublished work). Nothing secret goes into a plugin; the only GitHub token is the workflow's
+read-only `HIVE_PLUGINS_TOKEN`, used to copy the repo at build time.
 
 - `registry.json`: the plugin list. Per plugin: id, name, version, api, scopes (`user`, `server`), permissions,
   description, `commands` (so `/roll` can be explained while Dice is off), `since` (permissions a later version

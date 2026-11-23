@@ -24132,7 +24132,7 @@ const PLUGIN_APIS = [1];
 const PLUGIN_KEY = "hive-plugins";
 const PLUGIN_DATA = "hive-plugin-data-";
 // Plugins hosted with Hive ("built in"): they live in their own repo (1vogada/hive-plugins), served by GitHub Pages on
-// Hive's own origin (https://1vogada.github.io/hive-plugins/, the "plugin source", see "plugin source" below). Its
+// Hive's own origin (/hive-plugins/ next to Hive, bundled by .github/workflows/pages.yml; the "plugin source", see "plugin source" below). Its
 // registry.json lists them with the SHA-256 of every file; Hive only runs files that match. PLUGIN_BUILTIN_REG is that
 // list as Hive uses it ({id: {scopes, name, cmds, since, version}}), rebuilt from the registry (plRegUse); the two
 // below are only what Hive knows before it ever reached the plugin site. scopes: where each may run ("user":
@@ -24343,7 +24343,7 @@ async function plFetchText(url, max, ours = false) {
 // ---- plugin source: where the plugins hosted with Hive come from (PLUGINS.md, "Where Hive's plugins live")
 // The repo 1vogada/hive-plugins (private is fine: GitHub Pages serves it publicly, and every browser has to download
 // the code anyway; "private" only hides the repo's history and work in progress) is published at
-// https://1vogada.github.io/hive-plugins/, the same origin as Hive, so index.html's connect-src 'self' covers it and
+// /hive-plugins/ on Hive's site (.github/workflows/pages.yml copies it in), the same origin, so index.html's connect-src 'self' covers it and
 // nothing else is allowed: the source must always be on Hive's own origin (plSourceCheck), whatever is configured.
 //   registry.json  {v: 1, plugins: [{id, name, version, api, scopes, permissions, description, commands, since, changes,
 //                  files: {"manifest.json": sha256, "<entry>.js": sha256}, updated}]}, made by tools/build-registry.mjs
