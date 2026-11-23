@@ -45,6 +45,7 @@ junk arguments that make each function raise; `PGRST202` would mean missing). No
 | 11 | `setup-block.sql` | `hive_server_set_tokens` | applied |
 | 12 | `setup-clear.sql` | `hive_channel_clear` | applied |
 | 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | applied (Ivo ran it on 9 Nov). To re-check: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` |
+| last | `setup-hardening-2.sql` (23 Nov) | schema `hive_private` (rate limiter `hive_rl`, `hive__ip`), PostgREST pre-request hook (per-IP limits on `/rpc/*`), trigger `hive_ip_brake` (rows/bytes per IP), new `hive__fail` (address slowed, account locked only after 60 fails/hour), `hive_expire_early` skips rows living > 8 days (inboxes), new `hive_signup_v2` (taken name before bcrypt), revokes `hive_signup` / `hive_change_password`, bucket `allowed_mime_types` + upload limit, default privileges. Run after every other file, again after re-running any of them | **not run yet**. Then check `select k from hive_private.hive_rl order by win desc limit 20;` shows real client IPs. Report: [docs/reports/2026-11-23-secaudit.md](docs/reports/2026-11-23-secaudit.md) |
 
 Each file's header says whether it is safe to run again. What breaks without each one: README → Setup.
 
