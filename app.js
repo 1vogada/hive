@@ -1739,6 +1739,7 @@ async function accountBoot() {
     const me = await accountRpc("hive_whoami", { p_token: account.token });
     if (!me) { account.clear(); toast("You were signed out of your Hive account"); resetRecheck(30000); return; }
     if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
+    nameFromAccount();
     gifFavs.load();
     settingsSync.load();
     if (idVault.key) { // the vault key may have been replaced on another device (recovery without a readable vault)
@@ -1829,6 +1830,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
     const signedIn = async (token, user, raw) => {
       const old = account.token;
       account.set(token, user);
+      nameFromAccount();
       if (old && old !== token) accountRpc("hive_logout", { p_token: old }).catch(() => {});
       if (raw) { await idVault.open(raw); sync = true; } else idVault.close();
     };
@@ -11980,6 +11982,14 @@ function setName(n) {
   store.set("hive-name", n);
   renderMe();
   for (const s of S.servers.values()) { trackMe(s); rosterSync(s); }
+}
+// Signed in with no name yet (a new device, or a guest's automatic "Guest-1234"): the account's
+// username becomes the name, saved like any other. Edit profile still changes it.
+function nameFromAccount() {
+  const u = clean(account.user, 30);
+  if (!u || !account.token) return;
+  if (S.name && !(GUEST && /^Guest-\d{4}$/.test(S.name))) return;
+  setName(u);
 }
 async function editName() {
   const n = await ask({ title: "Your name", value: S.name, ok: "Save", max: 30 });
