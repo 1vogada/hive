@@ -3575,6 +3575,11 @@ async function gateEvent(s, row, p, chId = null) {
   // and could claim any member's id and name, so it doesn't count (shown as "unverified" until 8 Nov 2026)
   if (!ver.ok) return null;
   if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
+  { // kicked and not back (no new roster entry since): nothing they send after the kick counts, even when the key
+    // change that should have locked them out didn't happen (it failed, or nobody online could make it)
+    const r = s.g && s.g.roster.get(ver.uid);
+    if (r && r.left && r.kicked && Number(row.id) > Number(r.kicked.id)) return null;
+  }
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null; // can't see the channel: nothing they send there counts
   const need = kind === "msg" ? P.SEND | (anyFiles(p) ? P.ATTACH : 0) // (view-once attachments: vf counts too)
