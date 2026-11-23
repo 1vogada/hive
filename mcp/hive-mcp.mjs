@@ -1497,6 +1497,7 @@ function applyChanKeys(g, e) {
 }
 
 // null when the event may happen, else why not (authorize in app.js)
+const CLAIM_WAIT = 14 * 86400e3; // app.js CLAIM_WAIT
 function authorize(srv, e, actor) {
   const g = srv.g, m = e.m, k = m.k;
   if (g.deleted) return "server deleted";
@@ -1521,7 +1522,10 @@ function authorize(srv, e, actor) {
     return "code" in m ? "plugins with their own code aren't supported yet" : null;
   }
   if (!g.secured) {
-    if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
+    // app.js authorize: the creator at once, anyone else CLAIM_WAIT after the first event
+    if (k === "claim") return !actor ? "unsigned" : g.creatorBy && m.by === g.creatorBy ? null
+      : (Date.parse(e.at) || 0) >= (g.createdAt ? Date.parse(g.createdAt) + CLAIM_WAIT : Infinity) ? null : "too early to claim";
+    if (SELF_KINDS.has(k)) return actor ? null : "unsigned";
     if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !srv.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
     if (k === "channel-settings" && helperOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !srv.channels.has(m.id) ? "no such channel" : typeof m.aiHelper === "boolean" ? null : "bad AI helper setting"; // (AI modes)
     if (LOCKED_KINDS.has(k)) return "nobody owns the server yet";
@@ -1696,6 +1700,8 @@ export function govReplay(entries, { channels = [], dm = false } = {}) {
 async function applyEntry(srv, e) {
   const g = srv.g, m = e.m;
   g.seen++;
+  if (g.createdAt == null) g.createdAt = e.at; // (claim wait, app.js applyEntry)
+  if (m.k === "server" && g.creatorBy == null) g.creatorBy = typeof m.by === "string" ? m.by : "";
   const actor = e.ver.ok ? e.ver.uid : null;
   g.now = Date.parse(e.at) || 0; // timeouts are judged by the row's time, so a replay gives the same state
   const why = authorize(srv, e, actor);

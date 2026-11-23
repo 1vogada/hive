@@ -817,7 +817,9 @@ function supabaseConn(serverId, me, h, pid = null) {
     // Paging goes by row id (bigint, given out by the database in insert order), never by
     // created_at: a row can carry a created_at up to a minute ahead, which would hide rows after it.
     async history(room, { afterId = null, beforeId = null } = {}) {
-      let q = sb.from("messages").select(ROW_COLS).eq("room", room);
+      // only this server's rows (and its protected id's), like the live feed above: room ids are public, so junk added
+      // under random server ids into my rooms would fill the pages and push real rows out (they'd be dropped anyway)
+      let q = sb.from("messages").select(ROW_COLS).eq("room", room).in("server", pid && pid !== serverId ? [serverId, pid] : [serverId]);
       if (afterId != null) {
         const { data, error } = await q.gt("id", afterId).order("id", { ascending: true }).limit(PAGE);
         if (error) throw error;
@@ -22429,7 +22431,9 @@ async function socialEvent(from, p, live) {
     }
     case "gdm": {
       if (r.blk) { blockTell(from, r, live); break; }
-      if (!secretFrom(p.sec) || !(r.st === "friend" || dmAllowed(from))) break;
+      // only from a friend or someone I already talk to: a group invite joins at once and posts my name, picture and keys
+      // there, and "shares a server" from a group a stranger pulled me into would open my DM and friend-request settings
+      if (!secretFrom(p.sec) || !(r.st === "friend" || dmOpen(r))) break;
       const id = (await deriveServer(p.sec)).id, g = DM.social.g[id];
       if (g && g.at >= at) break;
       DM.social.g[id] = { sec: p.sec, n: clean(p.gn, 60), at, gone: g ? g.gone : 0 };
