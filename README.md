@@ -838,7 +838,7 @@ Private channels:
 What this version protects (every server):
 
 - Message text, user names, server and channel names, presence, typing and files in encrypted channels. Supabase (and anyone holding the public key) only sees random-looking ids, ciphertext, sizes and times.
-- The server secret stays in the browser: it is only in the invite link after `#`, which browsers don't send anywhere, and the app takes it out of the address bar as soon as the page loads, before asking whether to join (so it doesn't show up in screen shares, screenshots or synced history).
+- The server secret stays in the browser: it is only in the invite link after `#`, which browsers don't send anywhere, and the app takes it out of the address bar as soon as the page loads, before asking whether to join (so it doesn't show up in screen shares or screenshots). The browser's history still keeps the link you opened (and may sync it to your other devices): opening an invite link is like saving it. Protected servers' invites can expire, be used up and be revoked, so prefer those; an old legacy `#<secret>` link in someone's history is membership forever.
 - Encrypted channels refuse plaintext rows, so the public key can't slip readable messages into them.
 - Edits and deletes only count when they come from the sender id of the original message.
 - Junk rows can't hide a server's name or channels: the app reads the whole settings log by row id and skips rows that don't decrypt. With `setup-hardening.sql` the database also sets every row's time itself and refuses more than 60 rows per server (or per channel) in 10 seconds; `setup-flood-fix.sql` counts a channel together with its server id, so junk under other server ids can't use up a channel's share.

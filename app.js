@@ -162,7 +162,8 @@ function initials(name) {
   return ([...parts[0]][0] + (parts[1] ? [...parts[1]][0] : "")).toUpperCase();
 }
 function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
-// The secret never stays in the address bar (screen sharing, screenshots, synced history).
+// The secret never stays in the address bar (screen sharing, screenshots). The visit itself stays in the browser's
+// history with the full link: replaceState can't take that out (README, Security model).
 // Keeps ?demo=... so a demo tab stays a demo tab.
 function clearHash() { if (location.hash) history.replaceState(null, "", location.pathname + location.search); }
 function secretFrom(text) {
