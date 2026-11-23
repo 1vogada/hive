@@ -26223,7 +26223,9 @@ function plActChan() {
 }
 function plActWatch(r, words) {
   if (r.watch) throw plErr("too_many"); // once per start: a plugin can't probe the draft by changing its words
-  if (!Array.isArray(words) || words.length > 40 || words.some((w) => typeof w !== "string" || !/^(?:[a-z]\+?){2,24}$/i.test(w))) throw plErr("bad_args");
+  // (and no letter+ next to the same letter, at most 4 "+" a word: "a+a+a+…" took the main thread for seconds a keypress)
+  if (!Array.isArray(words) || words.length > 40 || words.some((w) => typeof w !== "string" || !/^(?:[a-z]\+?){2,24}$/i.test(w)
+    || /([a-z])\+\1|([a-z])\2\+/.test(w.toLowerCase()) || (w.match(/\+/g) || []).length > 4)) throw plErr("bad_args");
   plActInit();
   // whole words, any case; a letter followed by + is "one or more" ("h+m+": hm, hmm, hmmm); nothing else is a pattern
   const ta = $("text");
@@ -26274,6 +26276,7 @@ function plMsgAiWhy(r, s, m) {
 // a click on one of its message entries: the plugin gets that one message (and may put a note under it, ui:note)
 function plMsgPick(r, a, s, m) {
   if (PL.run.get(r.key) !== r || !plGranted(r, "ui:message") || r.actions.get(a.id) !== a) return;
+  if (!plVisible(s, m, r)) return toast("This plugin can't be given that message (disappearing, or from someone you blocked).", { ms: 6000 }); // (an AI plugin's ordinary entry too)
   if (a.ai) { const why = !plGranted(r, "ai:generate") ? "It may not use your AI key." : plMsgAiWhy(r, s, m); if (why) return toast(why, { ms: 7000 }); }
   const k = s.id + "|" + m.id;
   r.handed.delete(k); r.handed.set(k, { s, m });
