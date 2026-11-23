@@ -12,7 +12,7 @@ Status: done, on branch `claude/project-thread-5bpjto`, not merged.
 
 - `node mcp/test.mjs --offline`: same result as main (one timing test, "presence: resealed every 200 ms", fails on
   main too). New checks for `save_to` (7) all pass.
-- Plugin attack tests (`plugins/tests/run.js`) in a `?demo=alice` tab under headless Chromium: 397 passed, the same 16
+- Plugin attack tests (`plugins/tests/run.js`) in a `?demo=alice` tab under headless Chromium: 399 passed (2 new), the same 16
   failures as main (the overlay frame tests and "two servers" need a headed browser and a second server).
 - New browser checks (Playwright, demo mode): a no-permission plugin that steals focus is stopped and the message box
   keeps every key; a panel plugin the person clicks into still gets its typing; masked links with a lying label show
@@ -99,6 +99,12 @@ public anon key in config.js.
 34. README: Mode B (a Claude Code session with all its tools reading open channels) now has a clear warning, and
     `tools/HIVE-BOT-SESSION.md` has rules for messages from strangers.
 35. README claimed invite links don't stay in synced history; they do (the visit is in the history). Corrected.
+36. Plugin gallery pictures: scripted SVGs (scripts, event handlers, foreignObject, javascript:) are refused.
+37. Plugin RPC arguments: only own keys (`constructor`, `toString` were accepted, then dropped).
+38. Hosted plugin ids (ai-helper, voice-transcripts, …) are reserved before the plugin list loads, and the gallery's
+    "Turn on for me" never starts a link/file plugin that took such an id.
+39. A plugin may use the person's AI key without a click at most 10 times an hour (`AI_BG_HOUR`).
+40. Regression test in `plugins/tests/run.js` (section 11): a no-permission plugin that takes the keyboard is stopped.
 
 ## Not fixed: needs Ivo
 
@@ -118,10 +124,9 @@ public anon key in config.js.
   data from this device" option at sign-out would close it.
 - **Friends of friends can be faked**: the mutual-friend hashes are the sender's word.
 - **Fake key grants** can make honest apps think someone already has a key, so they stop sending it.
-- **Overlay (ui:overlay) is labelled harmless** but can paint fake messages over the chat; and a link or file plugin
-  can take the id of a hosted plugin before the list loads. Relabel / reserve ids.
-- **AI spend**: a plugin with ai:generate can use the person's key in the background (60 calls an hour) with no daily
-  cap.
+- **Overlay (ui:overlay) is labelled harmless** but can paint fake messages over the chat; Relabel it ("sees some"),
+  lower its picture area, or outline it.
+- **AI spend**: background use is now capped (39), but there is still no daily token budget per plugin.
 - **Typing indicators and read receipts are unsigned**; "Forwarded from" headers and dice/transcripts are the
   sender's word.
 - Plugin frames inside a real Document PiP window never start (functional bug, `e.source` is the opener there).
