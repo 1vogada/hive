@@ -7,7 +7,7 @@ session needs that the README doesn't have. Code sections in `app.js` are named 
 
 ## 1. Where things are
 
-- **Live:** https://1vogada.github.io/hive/, moving to https://hive.ivogada.com/ (GitHub Pages, built by
+- **Live:** https://1vogada.github.io/hive/, moving to https://hive.kiripad.dev/ (GitHub Pages, built by
   `.github/workflows/pages.yml` from `main` with hive-plugins bundled at `/hive-plugins/`; see docs/DOMAIN-MOVE.md).
 - **`main`** (= `origin/main`, live since 20 Nov): everything below is merged and deployed, last the 20 Nov calm
   card themes (`litecards`, merges `a4518e4` and `2aab522`).

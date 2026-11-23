@@ -1,6 +1,6 @@
 # Publishes Hive to GitHub Pages, with the plugins hosted with Hive inside it.
 #
-# Hive runs on its own domain (https://hive.ivogada.com, see docs/DOMAIN-MOVE.md) so that no other site can read
+# Hive runs on its own domain (https://hive.kiripad.dev, see docs/DOMAIN-MOVE.md) so that no other site can read
 # its browser storage. The plugin source must be on Hive's own origin (app.js, plSourceCheck), so the hive-plugins
 # repo is copied into the site at /hive-plugins/ here instead of being served as a separate Pages site.
 #

@@ -3280,7 +3280,7 @@ function pageBase(ctx) {
   const conf = (ctx && ctx.conf) || {};
   if (typeof conf.page === "string" && /^https?:\/\//.test(conf.page)) return conf.page.replace(/#.*$/, "");
   for (const e of Array.isArray(conf.servers) ? conf.servers : []) { const t = typeof e === "string" ? e : e && (e.invite || e.link); if (typeof t === "string" && /^https?:\/\/[^#]+#/.test(t)) return t.slice(0, t.indexOf("#")); }
-  return "https://hive.ivogada.com/";
+  return "https://hive.kiripad.dev/";
 }
 // an invite, the way createInvite in app.js makes it (hive_invite_create with the write token, then the invite event)
 async function inviteCreate(ctx, srv, exp, max, chId, signal) {

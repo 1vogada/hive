@@ -1,11 +1,15 @@
-# Moving Hive to hive.ivogada.com
+# Moving Hive to hive.kiripad.dev
 
 **Why:** on `https://1vogada.github.io/hive/`, Hive shares its origin (and so its browser storage: identity keys,
 server secrets, account vault key) with every other GitHub Pages site of 1vogada (the blog, apiTest, airdrums,
-gridburst, …). Any script on any of them could read it. On `https://hive.ivogada.com` Hive is its own origin.
+gridburst, …). Any script on any of them could read it. On `https://hive.kiripad.dev` Hive is its own origin.
 
-**Why a subdomain:** `ivogada.com` itself stays free for other projects. Every subdomain is a separate origin, so a
-future `blog.ivogada.com` can't read `hive.ivogada.com`'s storage either. Never put another site on `hive.ivogada.com`.
+**About `.dev`:** every `.dev` name is on the browsers' HSTS preload list, so browsers only ever open it over HTTPS.
+Nothing to do for that, but `https://hive.kiripad.dev` won't open at all until GitHub has issued its certificate
+(step 7); a browser error before then is expected.
+
+**Why a subdomain:** `kiripad.dev` itself stays free for other projects. Every subdomain is a separate origin, so a
+future `blog.kiripad.dev` can't read `hive.kiripad.dev`'s storage either. Never put another site on `hive.kiripad.dev`.
 
 **What changes in the repo (this PR):**
 
@@ -13,8 +17,8 @@ future `blog.ivogada.com` can't read `hive.ivogada.com`'s storage either. Never 
   into `/hive-plugins/`. The plugin source has to be on Hive's own origin (`plSourceCheck` in app.js), and
   `1vogada.github.io/hive-plugins/` won't be once Hive moves. Plugin changes now go live when this workflow runs
   (every push to Hive's main, or by hand: Actions → Deploy Hive → Run workflow).
-- `tools/deploy.mjs` follows that workflow run and checks `https://hive.ivogada.com/`.
-- The MCP server's default invite page is `https://hive.ivogada.com/`.
+- `tools/deploy.mjs` follows that workflow run and checks `https://hive.kiripad.dev/`.
+- The MCP server's default invite page is `https://hive.kiripad.dev/`.
 - No `CNAME` file: with an Actions deploy GitHub ignores it, and the domain is set in Settings → Pages.
 
 **What doesn't change:** Supabase. Hive doesn't use Supabase Auth (accounts are its own database functions), so
@@ -24,11 +28,11 @@ the new domain, and the browser keeps the `#…` part.
 
 ## Steps for Ivo, in this order
 
-1. **Buy `ivogada.com`** at Cloudflare: dash.cloudflare.com → Domain Registration → Register Domains.
-2. **DNS** (Cloudflare → ivogada.com → DNS → Records → Add record):
+1. ~~**Buy `kiripad.dev`** at Cloudflare~~ (done 23 Nov 2026).
+2. **DNS** (Cloudflare → kiripad.dev → DNS → Records → Add record):
    Type `CNAME`, Name `hive`, Target `1vogada.github.io`, Proxy status **DNS only** (grey cloud). Save.
 3. **Protect the domain on GitHub** (stops anyone else's Pages site from claiming it):
-   github.com → your avatar → Settings → Pages → Add a domain → `ivogada.com`. GitHub shows a TXT record; add it in
+   github.com → your avatar → Settings → Pages → Add a domain → `kiripad.dev`. GitHub shows a TXT record; add it in
    Cloudflare DNS exactly as shown, then click Verify.
 4. **Token for the plugins repo:** github.com → Settings → Developer settings → Fine-grained tokens → Generate new
    token. Name `hive-pages-plugins`, Expiration: No expiration (or the longest offered), Repository access: Only
@@ -40,9 +44,11 @@ the new domain, and the browser keeps the `#…` part.
    account starts fresh there (they can still be invited again).
 6. **Switch the deploy:** github.com/1vogada/hive → Settings → Pages → Build and deployment → Source:
    **GitHub Actions**. Then merge this PR. The "Deploy Hive" run should go green; Hive still works on the old address.
-7. **Point Hive at the domain:** Settings → Pages → Custom domain: `hive.ivogada.com` → Save. Wait for the DNS
-   check to pass (minutes; the certificate can take up to an hour), then tick **Enforce HTTPS**.
-8. **Check:** open `https://hive.ivogada.com/`, sign in, and in Settings → Plugins click Check for updates (it should
+7. **Point Hive at the domain:** Settings → Pages → Custom domain: `hive.kiripad.dev` → Save. Wait for the DNS
+   check to pass (minutes; the certificate can take up to an hour), then tick **Enforce HTTPS**. Until the
+   certificate is there, `hive.kiripad.dev` shows a browser error (`.dev` is HTTPS-only), and the old address
+   already redirects to it, so do this step when you have the hour.
+8. **Check:** open `https://hive.kiripad.dev/`, sign in, and in Settings → Plugins click Check for updates (it should
    list the plugins). `https://1vogada.github.io/hive/` should redirect there.
 
 ## After the move

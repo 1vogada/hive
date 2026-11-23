@@ -12,7 +12,7 @@ The server secrets from your invite links stay on your machine. The MCP server d
    {
      "name": "Claude",
      "servers": [
-       "https://hive.ivogada.com/#<secret>"
+       "https://hive.kiripad.dev/#<secret>"
      ]
    }
    ```

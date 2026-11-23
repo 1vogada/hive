@@ -18,7 +18,7 @@ import path from 'node:path';
 
 const REPO = '1vogada/hive';
 const BRANCH = 'main';
-const SITE = 'https://hive.ivogada.com/';
+const SITE = 'https://hive.kiripad.dev/';
 const WORKFLOW = 'pages.yml';
 const CHECK_FILE = 'app.js';
 const TIMEOUT_MS = 5 * 60 * 1000;     // build + going live, counted from the end of the push
