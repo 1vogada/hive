@@ -24625,6 +24625,9 @@ async function plAssetCheck(path, bytes, hash, max = PLUGIN_MAX_ICON) {
     t = plNorm(t.replace(/^\ufeff/, ""));
     if (/<!DOCTYPE|<!ENTITY/i.test(t)) throw new Error(`${path} has a DOCTYPE or entities: refused`);
     if (!/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t)) throw new Error(`${path} isn't an SVG: refused`);
+    // a picture, not a page: no scripts, event handlers, embedded HTML or script links (a blob: SVG opened in a tab is a
+    // document of this origin; the CSP holds today, this keeps it that way)
+    if (/<script|<foreignObject|<iframe|<embed|<object|\son[a-z]+\s*=|javascript:|data:text\/html|<\?xml-stylesheet/i.test(t)) throw new Error(`${path} has scripts or embedded pages: refused`);
     data = enc.encode(t);
   } else {
     const ok = ext === "webp" ? String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP"
@@ -24946,7 +24949,7 @@ function plPlain(v, depth = 0, budget = { n: 0 }) {
 function plArgs(a, shape) {
   if (a == null) a = {};
   if (typeof a !== "object" || Array.isArray(a)) return null;
-  for (const k of Object.keys(a)) if (!(k in shape)) return null;
+  for (const k of Object.keys(a)) if (!hasOwn(shape, k)) return null; // (own keys only: "constructor", "toString" aren't arguments)
   const out = {};
   for (const [k, sp] of Object.entries(shape)) {
     const v = a[k];

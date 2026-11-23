@@ -110,8 +110,8 @@ public anon key in config.js.
 - **Self-assignable roles placed high in the role order** make their holder immune to moderators below that role and
   pass minimum-role gates. Fixing it changes role rules in app.js and the MCP server together (for example: a
   pickable role gives no rank). Also, the welcome screen's roles need only Manage server, not Manage roles.
-- **Account lockout**: ten wrong passwords from anyone lock that account's sign-in and recovery for 15 minutes,
-  repeatable. SQL (setup-accounts.sql); the backend thread has it.
+- **Account lockout**: ten wrong passwords from anyone locked that account's sign-in and recovery for 15 minutes,
+  repeatable. Fixed in the backend PR (#2): per-IP limits, and the account itself only locks after 60 failures an hour.
 - **Silent merge on sign-in**: signing in on a device whose identity has no account hands that identity's roles and
   ownership to the signed-in account without asking (family PC). Needs a prompt; design choice.
 - **Sign-out keeps the identity, servers and DMs on the device** by design. Point 18 stops the worst case; a "remove my
