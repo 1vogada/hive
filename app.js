@@ -8910,7 +8910,7 @@ async function handleRowInner(s, row, live) {
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
       es: PACK_KEYS.has(p.es) ? p.es : null, // sender's emoji style; edits keep it
       sl: p.sl === true, // sent with /silent: no notification or sound for anyone
-      im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
+      im: p.im === true && p.sl !== true && !!gate.ev, // sent with /important: the only thing that gets through mute (owned servers: only from someone who may ping @everyone)
       gt: p.gt === true, // the sender has greentext on: their ">" lines are greentext (chat box settings)
       exp, rex: expField(p.rex), // when it disappears (0: never); when the message it replies to does
       exp0: exp, vo: voAt(s, Number(row.id)), vch: chId, // view-once mode as of its row (exp0: before "seen" shortened it)
@@ -12463,7 +12463,7 @@ async function handleThreadRow(s, t, row, live) {
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t: text, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
-      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true, gt: p.gt === true,
+      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true && !!gate.ev, gt: p.gt === true,
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
       exp, rex: expField(p.rex),
       exp0: exp, vo: voAt(s, Number(row.id)), vch: t.chId, // view-once (see the channel's handleRowInner)
@@ -18580,11 +18580,21 @@ function laterCheck(s, k, chId, t, payload) {
 
 // ---- incoming: handleRowInner / handleThreadRow, right before a new message goes into the log.
 // true: held back (not due yet). A due one gets its place (msg.at) and goes on as usual.
+// a scheduled message whose sender was banned, or kicked and not back, before it was due: it never lands (otherwise
+// a ban couldn't stop up to 30 days of queued messages and @everyone pings)
+function laterGone(s, m) {
+  const g = s && s.g;
+  if (!g || !g.secured || !m.v || !m.lat) return false;
+  const b = g.bans.get(m.s), r = g.roster.get(m.s);
+  if (b && (Date.parse(b.at) || 0) <= m.lat) return true;
+  return !!(r && r.left && r.kicked && (Date.parse(r.kicked.at) || 0) <= m.lat);
+}
 function laterHold(s, box, chId, t, msg, row, p) {
   const at = laterOf(row, p);
   if (!at) return false;
   msg.lat = at;
   msg.at = new Date(at).toISOString();
+  if (laterGone(s, msg)) return true; // (dropped: nothing shows, nothing notifies)
   if (at <= nowSrv()) { if (!box.last || msg.at > box.last) box.last = msg.at; return false; } // "read up to" covers it
   if (msg.s === s.me) msg.lp = p; // mine: what Edit time / Send now post again
   msg.lch = chId;
@@ -18615,6 +18625,7 @@ function laterTick() {
         if (m.lat > now) { if (m.lat < next) next = m.lat; continue; }
         box.later.delete(id);
         if (m.s === s.me) mine = true;
+        if (laterGone(s, m)) { box.byId.delete(id); continue; } // banned or kicked while it waited
         try { laterLand(s, box, chId, t, m); } catch (e) { console.error(e); }
       }
     };
