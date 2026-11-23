@@ -3267,6 +3267,8 @@ html.fx-cards .channel-list li[data-channel].active { background: var(--fx-card-
   /* the chat (.main, position: relative) comes after the channel list and would paint over the right half of its
      shadow, leaving a hard edge where the member list's card casts a soft one onto the chat: lift the card above it */
   html.fx-scard .side { z-index: 1; }
+  /* your own panel at the bottom: part of the card (no band in the rail's colour), set off by a hairline like the header */
+  html.fx-scard .side .me { background: transparent; border-top: 1px solid var(--line); }
 }
 /* the system asks for less transparency: the glass card and the see-through list become solid panels (the shape
    stays); more contrast: a clearly visible edge and no lean */
