@@ -1628,6 +1628,12 @@ async function identitySync() {
   if (token !== account.token) return false;
   if (acc === undefined) {
     if (!local || !local.priv || !local.pub) return false;
+    // this device's identity belongs to ANOTHER account (they signed out here): never upload their private key into
+    // this one, where whoever has this account could sign as them
+    if (local.acct && local.acct !== account.user) {
+      toast("This device still holds " + clean(local.acct, 40) + "'s Hive identity, so it wasn't added to your account. To start fresh here: Settings → Devices & Data → Clear local data, then sign in.", { ms: 12000 });
+      return false;
+    }
     await accountRpc("hive_set", { p_token: token, p_key: "identity", p_value: await idVault.seal("identity", { v: 1, priv: local.priv, pub: local.pub, epriv: local.epriv, epub: local.epub }) });
     store.set("hive-identity", JSON.stringify({ ...local, acct: account.user })); // whose it is now, see below
     return false;
