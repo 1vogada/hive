@@ -1067,6 +1067,9 @@ function emojiGlyph(u, pack, lazy) {
 // text: so hovering one can show its :name:, see emojiHover).
 function emojify(root, pack = S.emoji, wrap = false) {
   if (!graphemes || !root) return;
+  // no emoji anywhere in it: nothing to swap, so no walk over its text nodes (most rows of a chat; a whole log
+  // redraw walked every row two or three times). A text node with an emoji means its text has one too
+  if (!EMOJI_TEST.test(root.textContent)) return;
   const base = PACK_KEYS.has(pack) ? EMOJI_PACKS[pack].base : null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => {
@@ -10100,8 +10103,10 @@ function renderLog({ keep = false } = {}) {
   pluginsView(); // (plugins)
   if (boardHold()) return; // a card is being dragged: redrawn on the drop (issue board)
   const log = $("log");
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
-  const prevTop = log.scrollTop;
+  // where the log was scrolled to: only a keep redraw uses it, and reading it makes the browser lay out the
+  // whole page first (at boot and on a channel switch that was a full layout thrown away right after)
+  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150;
+  const prevTop = keep ? log.scrollTop : 0;
   log.textContent = "";
   log._last = null;
   log._markerDone = false;
@@ -10467,7 +10472,7 @@ function renderMessage(s, chId, m) {
   if (isPostChan(s, chId)) { scheduleRender(); return; } // forum / media: the post list (channel features)
   if (issueBoardOn(s, chId)) { scheduleRender(); return; } // the board: a new card (issue board)
   const rows = boxFor(s, chId).rows;
-  if (rows[rows.length - 1] !== m || m.re) { scheduleRender(); return; }
+  if (rows[rows.length - 1] !== m) { scheduleRender(); return; } // (a reply at the end is appended too: its quote comes from box.byId either way)
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
   appendMessage(s, boxFor(s, chId), m);
   if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
@@ -24008,7 +24013,7 @@ function cemoGlyph(u) {
 // replaces the tokens in root's text (not in code, not in the name line) with pictures / ":name:"; counts them
 function cemoFill(s, root) {
   const out = { n: 0, ok: 0 };
-  if (!root) return out;
+  if (!root || !root.textContent.includes("<:")) return out; // no token anywhere in it: no walk (most messages)
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => {
       const p = n.parentElement;
