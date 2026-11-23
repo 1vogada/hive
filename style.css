@@ -1292,6 +1292,7 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; }
 .msg .who:hover { text-decoration: underline; }
 .mention-pop button.mention-item { display: flex; align-items: center; gap: 8px; }
 .mention-pop button.mention-item > span { overflow: hidden; text-overflow: ellipsis; }
+.mention-pop button.mention-item.sel > .muted { color: inherit; opacity: .75; } /* the name others see, next to my private nickname */
 
 .pcard { border-radius: 12px; overflow: hidden; background: var(--panel); border: 1px solid var(--line); min-width: 0; }
 .pc-banner { height: 96px; position: relative; overflow: hidden; }
