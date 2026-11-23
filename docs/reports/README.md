@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-23 [secaudit](2026-11-23-secaudit.md): backend security audit: per-IP rate limits, lockout that can't be abused, inbox rows safe from hive_expire_early, safe bucket content types (setup-hardening-2.sql). PR open, SQL not run yet.
 - 2026-11-20 [msgcards](2026-11-20-msgcards.md): message cards, one per group or per message, optional frosted blur. done, merged into main.
 - 2026-11-20 [litecards](2026-11-20-litecards.md): six calm card themes: Daylight, Linen, Graphite, Onyx, Harbor, Moss. done, merged into main. Round 2: floating side panels that lean (2aab522).
 - 2026-11-18 [quickreact](2026-11-18-quickreact.md): quick reactions from Hive's default, your most used, or your own picks. done, merged into main.
