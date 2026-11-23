@@ -11,9 +11,9 @@
 // localStorage without that switch moves into this tab's sessionStorage, and the localStorage copy goes.
 //
 // Nothing here polls: it loads when opened, after each action and on Refresh. A wrong token is counted by the
-// database (10 in a row lock the admin functions for 15 minutes), so the page checks it once (hive_admin_check)
+// database (counted, never locking: setup-admin.sql), so the page checks it once (hive_admin_check)
 // before asking for anything else.
-hivePart("admin", "45ef6a4b4d", (H) => {
+hivePart("admin", "2f8b1df863", (H) => {
 "use strict";
 const {
   accountRpc, ask, confirmBox, copy, DEMO, demoAdminAddToken, enc, GUEST, hex, mkEl, sha256hex, toast, userKey,

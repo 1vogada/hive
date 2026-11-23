@@ -1727,8 +1727,8 @@ The MCP can manage a server now, but every change waits for a person unless the 
 - **Admin token**: made in the browser; only its SHA-256 goes into the DB, via the one SQL line the page shows (paste
   in the Supabase SQL editor). No RPC adds tokens. Kept **per tab** (sessionStorage) by default; "Remember the admin
   token on this device" (off by default) also keeps it in localStorage, which other 1vogada.github.io sites can read.
-  10 wrong tokens in a row (from anyone) lock the admin functions 15 min (`update public.hive_admin_guard set
-  locked_until = null, failed_count = 0;` ends it).
+  Wrong tokens are counted (`hive_admin_guard`) but lock nothing (23 Nov: a global lockout let anyone keep the
+  owner out; tokens are 256-bit, and setup-hardening-2.sql rate-limits hive_admin_* per IP).
 - Demo mode has the whole thing (button "Add it to the demo database" instead of the SQL editor).
 - Main session after the merge: admin.js used app.js helpers as globals but app.js is one IIFE ("mkEl is not
   defined" on open); fixed by making it a lazy part (`f83dae8`), and `tools/parts.test.mjs` now checks every free
