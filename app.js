@@ -24809,7 +24809,10 @@ function plGrant(id, perms) {
 }
 // one running instance: key (PL.run, PL.stopped), sid (a server plugin's server, else null), sig (what it was
 // started with: a change restarts it), dataKey (its storage on this device)
+// ?noplugins in the address: no plugin starts on this visit (a way back in when one makes Hive unusable)
+const PL_OFF = new URLSearchParams(location.search).has("noplugins");
 function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
+  if (PL_OFF) { if (!plLaunch.said) { plLaunch.said = true; setTimeout(() => toast("Plugins are off for this visit (?noplugins in the address)", { ms: 6000 }), 1500); } return; }
   const r = { key, sid, sig, dataKey, rec, man: src.man, code: src.code, frames: new Set(), actions: new Map(), bucket: 80, bucketAt: Date.now(),
     strikes: 0, strikeAt: Date.now(), last: {}, cw: null, clickUntil: 0, sending: false, sent: [], pip: null, panel: null,
     commands: new Map(), cmdTokens: new Map(), cmdRegs: [], // (plugin commands)
@@ -25149,7 +25152,16 @@ const PLUGIN_RPC = {
         r.sent = r.sent.filter((t) => now - t < 60000);
         if (r.sent.length >= 10) throw plErr("rate_limited"); // also with "don't ask": at most 10 a minute
         const re = a.replyTo && boxFor(s, c.id).byId.has(a.replyTo) ? a.replyTo : null;
-        if (!r.rec.sendOk && !(await plAskSend(r, fr, s, c, text, re))) throw plErr("cancelled");
+        // after a "no", the next question waits (5 s, 10 s, 20 s… up to a minute) and the third "no" in a row stops the
+        // plugin: asking again at once locked Hive behind the question, Esc or not, on every reload
+        if (!r.rec.sendOk && Date.now() < (r.askAfter || 0)) throw plErr("rate_limited");
+        if (!r.rec.sendOk && !(await plAskSend(r, fr, s, c, text, re))) {
+          r.askNo = (r.askNo || 0) + 1;
+          r.askAfter = Date.now() + Math.min(60000, 5000 * 2 ** (r.askNo - 1));
+          if (r.askNo >= 3) setTimeout(() => plStop(r.key, "it kept asking to send messages you said no to"), 0);
+          throw plErr("cancelled");
+        }
+        r.askNo = 0;
         // still there, still allowed (the dialog may have been open a while)
         if (!S.servers.has(s.id) || !s.channels.has(c.id) || composerBlock(s, c) || !plGranted(r, "messages:send")) throw plErr("cant_send");
         if (slowLeft(s, c.id)) throw plErr("slowmode");
