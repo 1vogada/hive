@@ -8462,7 +8462,7 @@ function insertAtCaret(text, ta = $("text")) {
 const cur = () => S.servers.get(S.current) || null;
 const curChannel = () => { const s = cur(); return s && s.current ? s.channels.get(s.current) : null; };
 
-function renderAll() { renderRail(); renderSide(); renderHead(); renderLog(); renderMembers(); renderTyping(); renderStatus(); renderMe(); updateTitle(); }
+function renderAll({ log = true } = {}) { renderRail(); renderSide(); renderHead(); if (log) renderLog(); renderMembers(); renderTyping(); renderStatus(); renderMe(); updateTitle(); }
 
 function unreadOf(s) { let n = 0; for (const v of s.unread.values()) n += v; return n; }
 
@@ -9500,7 +9500,10 @@ async function openServer(id, chId) {
   clearHash();
   if (chId && s.channels.has(chId)) { if (canSee(s, chId)) s.current = chId; else toast("You don't have access to that channel"); }
   pickChannel(s);
-  renderAll();
+  // the channel opens right below and draws the log itself, before anything else can change it: renderAll's own
+  // log drawing would be thrown away at once (a server switch built every row of the log two times more)
+  const opens = !!s.current && canSee(s, s.current);
+  renderAll({ log: !opens });
   if (s.current) await openChannel(s, s.current);
 }
 
@@ -11558,7 +11561,7 @@ function renderThread({ keep = false } = {}) {
   if (!c) return closeThread();
   renderThreadHead();
   const log = $("threadLog");
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = log.scrollTop;
+  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = keep ? log.scrollTop : 0; // (only a keep redraw reads it: see renderLog)
   log.textContent = "";
   log._last = null;
   log._markerDone = true;
