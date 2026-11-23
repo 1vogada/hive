@@ -8912,7 +8912,7 @@ async function handleRowInner(s, row, live) {
     const target = box.byId.get(ref);
     if (target) {
       applyFx(target, f);
-      if (viewing && !box.batch) scheduleRender();
+      if (viewing && !box.batch && !patchMessage(s, chId, target, kind)) scheduleRender(); // (only its row, when that is enough)
     } else {
       const list = box.pendingFx.get(ref) || [];
       if (list.length < 100) list.push(f);
@@ -10093,7 +10093,7 @@ function renderHead() {
 let renderTimer = 0;
 function scheduleRender() {
   clearTimeout(renderTimer);
-  renderTimer = setTimeout(() => renderLog({ keep: true }), 16);
+  renderTimer = setTimeout(() => { renderTimer = 0; renderLog({ keep: true }); }, 16); // (0 again: patchMessage knows none is waiting)
 }
 
 function renderLog({ keep = false } = {}) {
@@ -10409,7 +10409,14 @@ function appendMessage(s, box, m, logEl) {
   if (!m.th) { const t = threadOf(s, m.id); if (t) body.append(threadBar(s, t)); }
 
   const acts = document.createElement("div"); acts.className = "actions";
-  const mk = (label, title, fn) => { const b = document.createElement("button"); b.append(icon(label)); b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); };
+  // which buttons is decided now; the buttons themselves are made the first time the bar can show (actsFill:
+  // hover, focus, a menu on the row). A redraw of a long log no longer builds ~6 buttons and icons per row
+  const want = [];
+  const mk = (label, title, fn) => want.push([label, title, fn]);
+  acts._fill = () => {
+    acts._fill = null;
+    for (const [label, title, fn] of want) { const b = document.createElement("button"); b.append(icon(label)); b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); }
+  };
   mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
   mk("↩", "Reply", () => startReply(m));
   if (mine && m.t && !dice) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
@@ -10429,6 +10436,11 @@ function appendMessage(s, box, m, logEl) {
   if (!logEl) fxPopNew(s, m, row); // (effect themes: new messages glow once)
   if (mine && !m.local) markDelivery(s, box, log, m);
 }
+
+// a message's action bar gets its buttons the first time it can show: the pointer over the row, focus in it, or a
+// menu opened on it (openMenu). Same buttons and order as before; only made later (see appendMessage)
+function actsFill(row) { const a = row && row.querySelector && row.querySelector(":scope > .actions"); if (a && a._fill) a._fill(); }
+for (const ev of ["mouseover", "focusin"]) document.addEventListener(ev, (e) => { const r = e.target && e.target.closest ? e.target.closest(".msg") : null; if (r) actsFill(r); }, { capture: true, passive: true });
 
 // long messages: a text body over about 25 lines is cut off with a fade and "Show more"; which ones are
 // open is kept while the page is (redraws keep them open)
@@ -10461,6 +10473,47 @@ function renderMessage(s, chId, m) {
   if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
   seenSoon();
   if (issueMode(s, chId)) issueHead(s, curChannel()); // the counts (issue mode)
+}
+
+// One message changed in place (a reaction, or an edit) in the open channel: only its row is drawn again, by
+// appendMessage as renderLog would, and swapped in. Anything that could change other rows (a deleted message,
+// another message quoting the edited one, issue mode, folded rows, a menu open on it, grouping that comes out
+// different) returns false and the caller redraws the whole log as before. One reaction used to rebuild every
+// row of the channel (a 600-row log: ~100 ms on a fast PC).
+function patchMessage(s, chId, m, kind) {
+  if (kind !== "react" && kind !== "edit") return false;
+  if (S.current !== s.id || s.current !== chId || renderTimer || boardHold()) return false; // (a whole redraw is on its way anyway)
+  const c = s.channels.get(chId), box = boxFor(s, chId);
+  if (!c || box.batch || isPostChan(s, chId) || issueBoardOn(s, chId) || issueMode(s, chId) || nsfwBlocked(s, c)) return false;
+  if (m.deleted || m.local || m.th || m.botOff || (m.exp && m.exp <= nowSrv())) return false;
+  if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
+  if (kind === "edit" && box.rows.some((x) => x.re === m.id)) return false; // its quote in a reply changes too
+  const log = $("log");
+  const el = log.querySelector(`:scope > .msg[data-id="${CSS.escape(m.id)}"]`);
+  if (!el || el.classList.contains("menu-open")) return false;
+  const cont = el.classList.contains("cont");
+  let prev = null;
+  if (cont) { // the message this one is grouped under: the nearest row above that is a message
+    let p = el.previousElementSibling;
+    while (p && !p.classList.contains("msg")) p = p.previousElementSibling;
+    prev = p && p.dataset.id ? box.byId.get(p.dataset.id) : null;
+    if (!prev) return false;
+  }
+  const tmp = document.createElement("div");
+  tmp._last = prev; tmp._markerDone = true;
+  appendMessage(s, box, m, tmp);
+  const row = tmp.querySelector(":scope > .msg");
+  if (!row || row.dataset.id !== m.id || row.classList.contains("cont") !== cont) return false;
+  if (el.classList.contains("mb-nx")) row.classList.add("mb-nx");
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = log.scrollTop;
+  el.replaceWith(row);
+  if (log._lastRow === el) log._lastRow = row;
+  fxPopNew(s, m, row); // (effect themes: a message that is still glowing keeps glowing)
+  markDelivery(s, box, log);
+  seenDraw(s, box, log, false);
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  else log.scrollTop = prevTop;
+  return true;
 }
 
 function jumpTo(id, log = $("log")) {
@@ -10700,10 +10753,14 @@ async function openChannel(s, chId) {
   S.marker = { chId, at: store.get("hive-read-" + chId) };
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
+  // already loaded (or loading: that call draws when its rows are in): the log drawn just now is the whole of it,
+  // so it isn't drawn a second time below. A channel switch used to build every row twice
+  const had = boxFor(s, chId).loaded;
   renderLog();
   if (!nsfwBlocked(s, s.channels.get(chId))) await loadChannel(s, chId); // (age-restricted: after the click-through)
   if (S.current === s.id && s.current === chId) {
-    renderLog(); renderHead();
+    if (!had) renderLog();
+    renderHead();
     const line = $("log").querySelector(".new-line");
     if (line) line.scrollIntoView({ block: "center" });
     if (!away()) markSeen(s, chId);
@@ -10900,7 +10957,7 @@ function openMenu(x, y, items, owner, kind) {
   menuEl = m;
   menuOpenedAt = Date.now();
   menuOpener = clickBtn;
-  if (owner) { menuOwner = owner; owner.classList.add("menu-open"); }
+  if (owner) { menuOwner = owner; actsFill(owner); owner.classList.add("menu-open"); } // (a message row shows its action bar: made now if it wasn't yet)
   // grouped: an emoji row first as before, else the first item of the first open section, else the first header
   const first = grouped ? m.querySelector(".emojis button") || m.querySelector(".ctx-g:not([hidden]) > button") || m.querySelector(".ctx-gh") : m.querySelector("button");
   if (first && !isTouch) first.focus({ preventScroll: true });
