@@ -3586,6 +3586,12 @@ const tooLongText = (s, limit) => limit > MAX_LEN ? `Messages can be ${LONG_MAX.
   : `Messages can be ${MAX_LEN.toLocaleString("en")} characters` + (s && s.g && s.g.secured ? "; you can ask an admin for Send long messages" : "");
 function govMsg(s, msg, gate) {
   msg.v = gate.ok; msg.ev = gate.ev; msg.sec = gate.sec;
+  // an open (plain) channel of an owned server: anyone with the public key can post a signed row there under a new
+  // key and any name. Someone who was never in the roster gets "not a member" next to the name.
+  msg.out = !!(msg.pt && gate.ok && gate.sec && !rosterOf(s, msg.s));
+  // a signed sender's name is the one the server knows (nickname, roster), never the one the row claims: notifications,
+  // reply bars, the inbox, search, pins, saved messages and exports all read msg.n ("Alice (owner)" stays Mallory)
+  if (gate.ok && UID_RE.test(msg.s) && (rosterOf(s, msg.s) || nickOf(s, msg.s))) msg.n = clean(dispName(s, msg.s, msg.n), 40) || msg.n;
   if (!gate.ok) { msg.ls = msg.s; if (msg.s === s.lme && !gate.sec) msg.s = s.me; } // my own pre-signing messages
 }
 function govFx(f, gate, p) {
@@ -9492,7 +9498,10 @@ async function togglePin(s, m) {
 function pinsMenu() {
   const s = cur(), c = curChannel();
   if (!s || !c) return;
-  const pins = [...boxFor(s, s.current).pins.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
+  const box = boxFor(s, s.current);
+  // the pinned message itself when it's loaded: the pin row's own copy (pn, pt) is only the pinner's word for it
+  const pins = [...box.pins.values()].map((p) => { const m = box.byId.get(p.id); return m && !m.deleted ? { ...p, n: m.n, t: snippet(m, 300) } : p; })
+    .sort((a, b) => (a.at < b.at ? 1 : -1));
   const r = $("pinsBtn").getBoundingClientRect();
   if (!pins.length) return openMenu(r.left, r.bottom + 4, [{ title: "Pinned messages" }, { label: "Nothing pinned yet. Right-click a message → Pin", icon: "📌", run: () => {} }]);
   openMenu(r.left, r.bottom + 4, [{ title: `Pinned in #${c.name}` }, ...pins.map((p) => ({ label: `${p.n}: ${p.t}`, icon: "📌", run: () => jumpTo(p.id) }))]);
@@ -10420,6 +10429,7 @@ function appendMessage(s, box, m, logEl) {
     meta.append(who);
     decorateAuthor(s, m, who, meta);
     if (isBot(s, m)) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
+    if (m.out) meta.append(mkEl("span", { class: "tag unverified", text: "not a member", title: "This open channel can be written by anyone with Hive's public key. This sender isn't in the server's member list, whatever name they use." }));
     if (m.botOff) meta.append(mkEl("span", { class: "tag bot-off-tag", text: "not allowed", title: botOffText(m.botOff) })); // shown after a click on a folded one (bot settings)
     const t = document.createElement("span"); t.className = "time"; t.textContent = fmtTime(when); t.title = when.toLocaleString();
     meta.append(t);
