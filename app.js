@@ -1871,12 +1871,12 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
         throw new Error("Not signed in.");
     };
     // signed in: the session, and the vault key when there is one
-    const signedIn = async (token, user, raw) => {
+    const signedIn = async (token, user, raw, v2 = true) => { // v2: the account uses the safe way now (an old one whose upgrade failed doesn't)
       const old = account.token;
       account.set(token, user);
       if (old && old !== token) accountRpc("hive_logout", { p_token: old }).catch(() => {});
       if (raw) { await idVault.open(raw); sync = true; } else idVault.close();
-      kdfPin(user); // from now on this device never sends this account's password (kdfV1Check)
+      if (v2) kdfPin(user); // from now on this device never sends this account's password (kdfV1Check)
     };
     // A guest tab may sign in: the account's identity replaces the throwaway guest one inside this
     // tab (sessionStorage), and this browser's own Hive is never touched. Sending the guest back to
@@ -1931,7 +1931,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
               await kdfV1Check(u);
               const r = await accountRpc("hive_login", { p_username: u, p_password: password });
               const up = await upgradeAccount(r.token, r.username, password);
-              await signedIn(r.token, r.username, up && up.raw);
+              await signedIn(r.token, r.username, up && up.raw, !!up);
               if (up) showCode(up.code, "Signed in", upgraded); else { toast("Signed in as " + r.username); finish(true); }
             } else {
               const pk = await pwKeys(u, password);
@@ -1955,7 +1955,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
               await kdfV1Check(u);
               const r = await accountRpc("hive_recover", { p_username: u, p_code: code.input.value, p_new_password: pwNew.input.value });
               const up = await upgradeAccount(r.token, r.username, pwNew.input.value);
-              await signedIn(r.token, r.username, up && up.raw);
+              await signedIn(r.token, r.username, up && up.raw, !!up);
               showCode(up ? up.code : r.recovery_code, "Password changed", up ? upgraded : "");
             } else {
               const old = await rcKeys(u, code.input.value);
@@ -1977,6 +1977,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
               const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
               const raw = crypto.getRandomValues(new Uint8Array(32));
               await accountRpc("hive_upgrade_kdf", { p_token: token, p_old_password: pw.input.value, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+              kdfPin(u);
               await idVault.open(raw); sync = true;
               showCode(rc, "Password changed", upgraded);
             } else {
@@ -1986,6 +1987,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
               if (!raw && v && idVault.raw && v.id === idVault.id) raw = idVault.raw;
               const nv = raw && v && v.rc ? await wrapVault(raw, nk.vault, null, v.rc) : null; // the code's wrap stays
               await accountRpc("hive_change_auth", { p_token: token, p_old_auth: ok0.auth, p_new_auth: nk.auth, p_vault: nv });
+              kdfPin(u);
               if (raw && !idVault.key) { await idVault.open(raw); sync = true; }
               toast("Password changed"); finish(true);
             }
@@ -2725,6 +2727,7 @@ const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "
   "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self", "bot-proposal", "bot-proposal-done"]); // need an owner first (bot approvals: bot-proposal(-done); role picker: role-pick, role-self; (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "role-self", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // change who may do what (role-self: role picker; protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: what a bot may do)
+const CLAIM_CHECKED = Date.parse("2026-11-24T00:00:00Z"); // claims from then on must respect CLAIM_WAIT (authorize)
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -2929,7 +2932,10 @@ function authorize(s, e, actor) {
   if (!g.secured) {
     // claiming: the creator at once, anyone else only CLAIM_WAIT after the server's first event (the same rule as
     // the Claim button, but checked by every app, so a modified one can't take a legacy server from its creator)
+    // (only for claims from CLAIM_CHECKED on: older ones stay as every app accepted them, so no owned server goes back
+    // to having no owner)
     if (k === "claim") return !actor ? "unsigned" : g.creatorBy && m.by === g.creatorBy ? null
+      : (Date.parse(e.at) || 0) < CLAIM_CHECKED ? null
       : (Date.parse(e.at) || 0) >= (g.createdAt ? Date.parse(g.createdAt) + CLAIM_WAIT : Infinity) ? null : "too early to claim";
     if (SELF_KINDS.has(k)) return actor ? null : "unsigned";
     // the disappearing-messages timer alone: anyone (signed), like the other channel settings of a server nobody owns
@@ -3636,7 +3642,7 @@ function mentionsMyRole(s, t, ev) {
 // --- claiming a legacy server
 const claimable = (s) => !!s.g && !s.g.secured && !s.g.deleted && s.g.seen > 0;
 const isCreator = (s) => !!s.g.creatorBy && s.g.creatorBy === s.lme;
-const claimOpensAt = (s) => (s.g.createdAt ? Date.parse(s.g.createdAt) + CLAIM_WAIT : Infinity);
+const claimOpensAt = (s) => (s.g.createdAt ? Date.parse(s.g.createdAt) + CLAIM_WAIT + 120e3 : Infinity); // (+2 min: the row's database time decides, see authorize)
 const mayClaim = (s) => claimable(s) && (isCreator(s) || Date.now() >= claimOpensAt(s));
 async function claimFlow(s) {
   if (!mayClaim(s)) return;
@@ -8916,7 +8922,7 @@ async function handleRowInner(s, row, live) {
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
       es: PACK_KEYS.has(p.es) ? p.es : null, // sender's emoji style; edits keep it
       sl: p.sl === true, // sent with /silent: no notification or sound for anyone
-      im: p.im === true && p.sl !== true && !!gate.ev, // sent with /important: the only thing that gets through mute (owned servers: only from someone who may ping @everyone)
+      im: p.im === true && p.sl !== true && (!!gate.ev || !!s.dm), // sent with /important: the only thing that gets through mute (owned servers: only from someone who may ping @everyone)
       gt: p.gt === true, // the sender has greentext on: their ">" lines are greentext (chat box settings)
       exp, rex: expField(p.rex), // when it disappears (0: never); when the message it replies to does
       exp0: exp, vo: voAt(s, Number(row.id)), vch: chId, // view-once mode as of its row (exp0: before "seen" shortened it)
@@ -12469,7 +12475,7 @@ async function handleThreadRow(s, t, row, live) {
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t: text, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
-      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true && !!gate.ev, gt: p.gt === true,
+      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true && (!!gate.ev || !!s.dm), gt: p.gt === true,
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
       exp, rex: expField(p.rex),
       exp0: exp, vo: voAt(s, Number(row.id)), vch: t.chId, // view-once (see the channel's handleRowInner)
@@ -24395,13 +24401,17 @@ function plCfg(r) {
 }
 const plCanRead = (r) => plGranted(r, "messages:read:current") || plGranted(r, "messages:read:all");
 // control characters (but tab and newline) and bidi overrides out of text that goes into Hive's own UI or messages
-// Invisible characters out too: zero-width ones, soft hyphens, fillers, unused variation selectors and tags could carry
-// a hidden message inside the text I'm asked to send ("ok, see you at 9" holding a stolen key). ZWJ stays only between
-// emoji, one VS16 after a character, and tags only in a flag (🏴 + tags).
-const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, "")
-  .replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f\u2060-\u2064\u206a-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0\u{e0001}\u{e0100}-\u{e01ef}]/gu, "")
-  .replace(/(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]*)\u200d|\u200d(?!\p{Extended_Pictographic})/gu, "")
-  .replace(/\ufe0f{2,}/g, "\ufe0f").replace(/(^|\s)\ufe0f/g, "$1")
+// Invisible characters out too: zero-width spaces, soft hyphens, fillers, word joiners and tags could carry a hidden
+// message inside text I'm asked to send ("ok, see you at 9" holding a stolen key). What real writing needs stays, but
+// only where it means something: ZWNJ/ZWJ between letters (Persian, Indic) or ZWJ between emoji, one variation selector
+// after a character (emoji and text style, Mongolian, CJK variants), single direction marks, tags only in a flag.
+const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "")
+  .replace(/[\u00ad\u034f\u115f\u1160\u17b4\u17b5\u200b\u2060-\u2064\u206a-\u206f\u3164\ufeff\uffa0\u{e0001}]/gu, "")
+  .replace(/[\u200c\u200d]{2,}/g, (x) => x[0])
+  .replace(/(?<![\p{L}\p{M}\p{Extended_Pictographic}\u{1f3fb}-\u{1f3ff}\ufe0f])[\u200c\u200d]|\u200c(?![\p{L}\p{M}])|\u200d(?![\p{L}\p{M}\p{Extended_Pictographic}])/gu, "")
+  .replace(/([\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}])[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "$1")
+  .replace(/(^|\s)[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "$1")
+  .replace(/[\u200e\u200f\u061c]{2,}/g, (x) => x[0])
   .replace(/(?<!\u{1f3f4}[\u{e0020}-\u{e007e}]*)[\u{e0000}-\u{e007f}]/gu, "").slice(0, max);
 const plLine = (v, max) => plText(v, max).replace(/\s+/g, " ").trim();
 
@@ -24860,9 +24870,16 @@ function plFocusCheck() {
   if (!f || f.tagName !== "IFRAME" || !f.classList.contains("pl-frame")) { PLF.ok = null; return; }
   if (PLF.ok === f) return;
   const now = Date.now();
-  const legit = !f.classList.contains("pl-background") && ((f.matches(":hover") && now - PLF.keyAt > 1500) || now - PLF.tabAt < 1000);
+  let owner = null;
+  for (const r of PL.run.values()) for (const fr of r.frames) if (fr.f === f) owner = r;
+  const bg = f.classList.contains("pl-background");
+  // a visible frame: under the pointer (and not in the middle of typing in Hive), reached with Tab, or right after a
+  // click on the plugin's own thing (its entry, bar or command: the AI helper puts the cursor in its panel's box)
+  const legit = !bg && ((f.matches(":hover") && now - PLF.keyAt > 400) || now - PLF.tabAt < 1000 || (!!owner && now <= owner.clickUntil));
   if (legit) { PLF.ok = f; return; }
-  for (const r of [...PL.run.values()]) for (const fr of r.frames) if (fr.f === f) { plStop(r.key, "it tried to take the keyboard"); break; }
+  // a background frame is never visible, so it has no reason at all: stopped. A visible one is sent back, and stopped
+  // only when it keeps trying
+  if (owner && (bg || (owner.focusStrikes = (owner.focusStrikes || 0) + 1) >= 3)) plStop(owner.key, "it tried to take the keyboard");
   try { f.blur(); } catch {}
   const back = PLF.prev && PLF.prev.isConnected ? PLF.prev : null;
   try { if (back) back.focus(); else window.focus(); } catch {}
@@ -25163,7 +25180,8 @@ const PLUGIN_RPC = {
         // plugin: asking again at once locked Hive behind the question, Esc or not, on every reload
         if (!r.rec.sendOk && Date.now() < (r.askAfter || 0)) throw plErr("rate_limited");
         if (!r.rec.sendOk && !(await plAskSend(r, fr, s, c, text, re))) {
-          r.askNo = (r.askNo || 0) + 1;
+          if (Date.now() - (r.askNoAt || 0) > 600e3) r.askNo = 0; // "no"s count as in a row within 10 minutes
+          r.askNo = (r.askNo || 0) + 1; r.askNoAt = Date.now();
           r.askAfter = Date.now() + Math.min(60000, 5000 * 2 ** (r.askNo - 1));
           if (r.askNo >= 3) setTimeout(() => plStop(r.key, "it kept asking to send messages you said no to"), 0);
           throw plErr("cancelled");
@@ -28288,7 +28306,6 @@ function plAiNoKey() {
   aiNoKeyAt = Date.now();
   toast("Add your own AI key first (Settings → AI keys): it stays on this device.", { ms: 8000, action: "Settings", run: () => openUserSettings("ai") });
 }
-const AI_BG_HOUR = 10; // (ai:generate) requests an hour that don't follow a click of the person's
 async function plAiGenerate(r, fr, a) {
   if (r.sid) throw plErr("denied"); // (splPerms never grants it: a server plugin can't spend a member's key)
   const conf = aiConf();
@@ -28319,12 +28336,6 @@ async function plAiGenerate(r, fr, a) {
   const now = Date.now();
   r.aiRuns = r.aiRuns.filter((t) => now - t < 3600e3);
   if (r.aiRuns.filter((t) => now - t < 60e3).length >= AI_RATE.min || r.aiRuns.length >= AI_RATE.hour) throw plErr("rate_limited", "Too many AI requests from this plugin. Wait a minute.");
-  // without a click of the person's (its entry, bar, command or frame) a plugin may spend their key only now and then
-  if (!w && !plClicked(r, fr)) {
-    r.aiBg = (r.aiBg || []).filter((t) => now - t < 3600e3);
-    if (r.aiBg.length >= AI_BG_HOUR) throw plErr("rate_limited", `Without a click, a plugin may use your AI key ${AI_BG_HOUR} times an hour.`);
-    r.aiBg.push(now);
-  }
   r.aiRuns.push(now);
   const ctl = new AbortController(), job = { r, job: a.job || "", ctl, k: p.k, key: p.key };
   r.ai = job;

@@ -1498,6 +1498,7 @@ function applyChanKeys(g, e) {
 
 // null when the event may happen, else why not (authorize in app.js)
 const CLAIM_WAIT = 14 * 86400e3; // app.js CLAIM_WAIT
+const CLAIM_CHECKED = Date.parse("2026-11-24T00:00:00Z"); // app.js CLAIM_CHECKED
 function authorize(srv, e, actor) {
   const g = srv.g, m = e.m, k = m.k;
   if (g.deleted) return "server deleted";
@@ -1523,7 +1524,10 @@ function authorize(srv, e, actor) {
   }
   if (!g.secured) {
     // app.js authorize: the creator at once, anyone else CLAIM_WAIT after the first event
+    // (only for claims from CLAIM_CHECKED on: older ones stay as every app accepted them, so no owned server goes back
+    // to having no owner)
     if (k === "claim") return !actor ? "unsigned" : g.creatorBy && m.by === g.creatorBy ? null
+      : (Date.parse(e.at) || 0) < CLAIM_CHECKED ? null
       : (Date.parse(e.at) || 0) >= (g.createdAt ? Date.parse(g.createdAt) + CLAIM_WAIT : Infinity) ? null : "too early to claim";
     if (SELF_KINDS.has(k)) return actor ? null : "unsigned";
     if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !srv.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
