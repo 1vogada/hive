@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Push main and follow the GitHub Pages deploy until the new code is really live.
+// Push main and follow the GitHub Pages deploy (the "Deploy Hive" workflow, .github/workflows/pages.yml) until
+// the new code is really live.
 //
 //   node tools/deploy.mjs             push main, then wait for the Pages build and the CDN
 //   node tools/deploy.mjs --no-push   skip the push; track the build for the current HEAD
@@ -17,7 +18,8 @@ import path from 'node:path';
 
 const REPO = '1vogada/hive';
 const BRANCH = 'main';
-const SITE = 'https://1vogada.github.io/hive/';
+const SITE = 'https://hive.kiripad.dev/';
+const WORKFLOW = 'pages.yml';
 const CHECK_FILE = 'app.js';
 const TIMEOUT_MS = 5 * 60 * 1000;     // build + going live, counted from the end of the push
 const POLL_MS = 4000;
@@ -32,7 +34,7 @@ const TTY = Boolean(process.stdout.isTTY);
 
 const HELP = `Usage: node tools/deploy.mjs [--no-push] [--help]
 
-Pushes ${BRANCH} to origin (one retry on failure), waits for the GitHub Pages build of
+Pushes ${BRANCH} to origin (one retry on failure), waits for the Pages workflow run of
 exactly that commit, then polls ${SITE}${CHECK_FILE} until it matches the committed
 ${CHECK_FILE}. Shows a progress bar the whole time.
 
@@ -150,9 +152,8 @@ class Progress {
 
 async function estimateMs() {
   try {
-    const builds = await ghApi(`repos/${REPO}/pages/builds?per_page=10`);
-    const d = builds.filter((b) => b.status === 'built' && b.duration > 0)
-      .slice(0, 5).map((b) => b.duration);
+    const { workflow_runs: runs } = await ghApi(`repos/${REPO}/actions/workflows/${WORKFLOW}/runs?status=success&per_page=5`);
+    const d = runs.map((r) => Date.parse(r.updated_at) - Date.parse(r.run_started_at)).filter((ms) => ms > 0);
     if (d.length) return Math.round(d.reduce((a, b) => a + b, 0) / d.length) + EXTRA_MS;
   } catch { /* fall back */ }
   return FALLBACK_BUILD_MS + EXTRA_MS;
@@ -174,13 +175,15 @@ async function push(progress) {
   }
 }
 
-// Returns the Pages build entry for `sha`, or null if GitHub has not created it yet.
+// Returns the deploy of `sha` as {status: queued|building|built|errored, error}, or null if GitHub has not
+// started it yet. (Pages is built by a workflow now, so this reads the workflow run, not the old Pages builds.)
 async function findBuild(sha) {
-  const latest = await ghApi(`repos/${REPO}/pages/builds/latest`);
-  if (latest.commit === sha) return latest;
-  // A newer push may already have superseded ours; look a little further back.
-  const builds = await ghApi(`repos/${REPO}/pages/builds?per_page=10`);
-  return builds.find((b) => b.commit === sha) || null;
+  const { workflow_runs: runs } = await ghApi(`repos/${REPO}/actions/workflows/${WORKFLOW}/runs?head_sha=${sha}&per_page=5`);
+  const run = runs && runs[0];
+  if (!run) return null;
+  if (run.status !== 'completed') return { status: run.status === 'in_progress' ? 'building' : 'queued' };
+  if (run.conclusion === 'success') return { status: 'built' };
+  return { status: 'errored', error: { message: `workflow run ${run.conclusion}: ${run.html_url}` } };
 }
 
 async function fetchLive() {
