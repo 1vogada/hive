@@ -11743,7 +11743,7 @@ async function exportChannelFlow(s, chId) {
         for (const m of list) {
           if (m.re) { const o = byId.get(m.re); lines.push(`    ↳ reply to ${o ? o.n + ": " + snippet(o, 60) : "an older message"}`); }
           if (m.fw) lines.push(`    ↪ forwarded from ${m.fw.dm ? "a direct message" : "#" + m.fw.ch} · ${m.fw.n}`);
-          const text = (m.t || "").replace(/\r?\n/g, "\n    ");
+          const text = (m.t || "").replace(/\r\n?|\n|[\u2028\u2029\u0085]/g, "\n    "); // every line break (a lone \r too) indents: no forged "[time] name:" lines
           lines.push(`[${when(m.at)}] ${m.n}: ${text}${m.edited ? " (edited)" : ""}`);
           if (m.poll) lines.push(`    📊 ${m.poll.q}: ${m.poll.a.join(" / ")}`);
           if (m.cl) for (const x of clState(m, m.cl, (box.checks && box.checks.get(m.id)) || [])) lines.push(`    ${x.done ? "✅" : "☐"} ${x.t}${x.by ? " (" + x.by.n + ")" : ""}`);
