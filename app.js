@@ -15520,6 +15520,7 @@ async function usClearLocal() {
   if (account.token) { try { await signOut(); } catch (e) { console.error(e); } }
   if (GUEST) return guestWipe(); // a guest's data is all in this tab: same as leaving guest mode
   await HiveTheme.dropAllImgs(); // background images (IndexedDB)
+  try { if (window.indexedDB && !DEMO_USER) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (sealed, but they show which servers this device was in)
   for (const k of usLocalKeys()) store.del(k);
   try { sessionStorage.clear(); } catch {}
   location.reload();
