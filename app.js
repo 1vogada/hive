@@ -1319,6 +1319,7 @@ const account = {
     gifFavs.reset();
     settingsSync.reset();
     serverSync.reset();
+    readSync.reset();
     idVault.close();
   },
 };
@@ -1657,6 +1658,7 @@ async function afterSignIn() {
     try {
       if (await identitySync()) return;
       await serverSync.sync();
+      readSync.sync(); // read markers (in the background)
       if (DM.ready) { await socialSync.sync(); dirPublish().catch((e) => console.error(e)); } // friends and DMs, the username directory
     } catch (e) { console.error(e); toast("Couldn't sync your identity and servers: " + e.message); }
   })();
@@ -1761,6 +1763,7 @@ async function signOut() {
   await gifFavs.flush();
   await settingsSync.flush();
   await serverSync.flush();
+  await readSync.flush();
   account.clear(); // keeps this device's identity and servers
   toast("Signed out");
   try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }
@@ -8866,7 +8869,8 @@ async function handleRowInner(s, row, live) {
       queueAck(s, msg.id, "delivered");
       s.typing.delete(msg.s);
       renderTyping();
-      if (!viewing || away()) {
+      if (!viewing && readSeen(chId, msg.at)) { /* read on another device already (read markers on the account) */ }
+      else if (!viewing || away()) {
         s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
         renderRail(); if (S.current === s.id) renderSide();
         updateTitle();
@@ -9057,6 +9061,7 @@ async function catchUp(s) {
   s.catching = true;
   s.caughtAt = Date.now(); // (catchUpDue)
   try {
+    await readSync.fresh(); // read on another device while this one slept: no unread, no notification
     await readMeta(s, true);
     for (const [chId, box] of s.msgs) {
       if (box.lastId == null || !s.channels.has(chId)) continue; // not loaded (yet)
@@ -9442,8 +9447,115 @@ function pinsMenu() {
 
 function markSeen(s, chId) {
   const box = boxFor(s, chId);
-  if (box.last) store.set("hive-read-" + chId, box.last);
+  if (box.last) readSet(chId, box.last);
 }
+
+// ---------- read markers on the account ----------
+// "hive-read-<channel id>" is the newest message I saw in a channel or DM (its created_at). It used to live only in
+// this browser, so a new device (or one signed in again) counted every DM message as unread, and a catch-up after
+// sleep notified about messages already read on another device. Now the markers are also kept on the account
+// (key "read", sealed with the vault key like "servers"): {v: 1, r: {channel id: created_at}}, the newest READ_MAX.
+// Merging keeps the later marker per channel, so a marker only ever moves forward, here and there.
+// Pulled before the DMs load (socialBoot, at most READ_FIRST_MS), after a sign-in, before a catch-up (at most every
+// 15 s) and every 5 minutes; pushed 3 s after a marker moves here. A marker that moved on another device takes the
+// unread count of that channel down (readApply) and closes its notification. A live message at or before the
+// channel's marker counts as seen (readSeen): no unread, no notification.
+// Not synced: thread unread counts (they only come from live rows) and "Mark unread from here" (this device only).
+const READ_PRE = "hive-read-", READ_ACC = "read", READ_MAX = 2000, READ_FIRST_MS = 3000;
+const READ_CH = /^[A-Za-z0-9_-]{1,100}$/;
+const readMs = (v) => (typeof v === "number" ? v : /^\d+$/.test(v || "") ? Number(v) : Date.parse(v || "")) || 0;
+const readAt = (chId) => store.get(READ_PRE + chId);
+const readSeen = (chId, at) => { const m = readAt(chId); return !!m && readMs(m) >= readMs(at); };
+// moves a marker forward (never back); true when it moved
+function readSet(chId, at, sync = true) {
+  if (!at || !READ_CH.test(chId || "")) return false;
+  const was = readAt(chId);
+  if (was && readMs(was) >= readMs(at)) return false;
+  store.set(READ_PRE + chId, String(at));
+  if (sync) readSync.touch();
+  return true;
+}
+// this device's markers, newest first, at most READ_MAX
+function readLocal() {
+  const out = [];
+  for (const k of store.keys(READ_PRE)) {
+    const ch = k.slice(READ_PRE.length), at = store.get(k);
+    if (READ_CH.test(ch) && at && readMs(at)) out.push([ch, at]);
+  }
+  return Object.fromEntries(out.sort((a, b) => readMs(b[1]) - readMs(a[1])).slice(0, READ_MAX));
+}
+function normRead(o) {
+  const r = o && typeof o === "object" && o.r && typeof o.r === "object" ? o.r : {}, out = {};
+  for (const [ch, at] of Object.entries(r).slice(0, READ_MAX * 2)) {
+    if (READ_CH.test(ch) && (typeof at === "string" || typeof at === "number") && String(at).length <= 40 && readMs(at)) out[ch] = String(at);
+  }
+  return out;
+}
+// markers that moved on another device: recount those channels' unread from the loaded rows
+function readApply(chIds) {
+  const moved = new Set(chIds);
+  let any = false, here = false;
+  for (const s of S.servers.values()) {
+    for (const [chId, was] of [...s.unread]) {
+      if (!moved.has(chId)) continue;
+      const box = s.msgs.get(chId), mark = readMs(readAt(chId));
+      const n = box ? box.rows.filter((m) => m.s !== s.me && !m.deleted && !m.local && readMs(m.at) > mark).length : 0;
+      if (n >= was) continue;
+      if (n) s.unread.set(chId, n);
+      else { s.unread.delete(chId); readUnnotify(chId); }
+      any = true; if (S.current === s.id) here = true;
+    }
+  }
+  if (!any) return;
+  renderRail(); if (here) renderSide();
+  updateTitle(); homeSoon();
+}
+// closes a channel's notification popup (read on another device)
+function readUnnotify(chId) {
+  try {
+    if (S.swReg && S.swReg.getNotifications) S.swReg.getNotifications({ tag: alertTag(chId) }).then((l) => l.forEach((n) => n.close())).catch(() => {});
+  } catch {}
+}
+const readSync = {
+  timer: 0, busy: Promise.resolve(), pulled: 0,
+  ok() {
+    if (!account.token || !idVault.key) return false;
+    const id = store.json("hive-identity", null);
+    return !!id && id.acct === account.user; // only once this device uses the account's identity (like socialSync)
+  },
+  touch() {
+    if (!this.ok()) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.sync(), 3000);
+  },
+  reset() { clearTimeout(this.timer); this.timer = 0; this.pulled = 0; },
+  flush() { return this.timer ? this.sync() : this.busy; },
+  sync() {
+    clearTimeout(this.timer); this.timer = 0;
+    this.busy = this.busy.then(() => this.run()).catch((e) => console.error(e));
+    return this.busy;
+  },
+  // before a catch-up: a pull at most every 15 s, and never more than 4 s of waiting
+  fresh() {
+    if (!this.ok()) return Promise.resolve();
+    const job = Date.now() - this.pulled < 15000 ? this.busy : this.sync();
+    return Promise.race([job, new Promise((r) => setTimeout(r, 4000))]);
+  },
+  async run() {
+    const token = account.token;
+    if (!this.ok()) return;
+    this.pulled = Date.now();
+    const blob = await accountRpc("hive_get", { p_token: token, p_key: READ_ACC });
+    const acc = blob ? normRead(await idVault.unseal(READ_ACC, blob)) : null; // throws (writes nothing) when it doesn't open
+    if (token !== account.token) return;
+    const moved = [];
+    for (const [ch, at] of Object.entries(acc || {})) if (readSet(ch, at, false)) moved.push(ch);
+    if (moved.length) readApply(moved);
+    const mine = readLocal();
+    if (acc && Object.entries(mine).every(([ch, at]) => acc[ch] === at)) return; // the account has it all
+    await accountRpc("hive_set", { p_token: token, p_key: READ_ACC, p_value: await idVault.seal(READ_ACC, { v: 1, r: mine }) });
+  },
+};
 
 function jumpState() {
   const log = $("log"), btn = $("jump");
@@ -10697,7 +10809,7 @@ async function openChannel(s, chId) {
   restoreDraft("main"); // this channel's unsent text and reply
   store.set("hive-chan-" + s.id, chId);
   s.unread.delete(chId);
-  S.marker = { chId, at: store.get("hive-read-" + chId) };
+  S.marker = { chId, at: readAt(chId) };
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
   renderLog();
@@ -10714,6 +10826,7 @@ async function openChannel(s, chId) {
 }
 
 function markRead(s, chId) {
+  for (const c of chId ? [chId] : [...s.unread.keys()]) if (s.msgs.has(c)) markSeen(s, c); // the read marker too (synced to the account)
   if (chId) s.unread.delete(chId); else s.unread.clear();
   renderRail(); if (S.current === s.id) renderSide(); updateTitle();
 }
@@ -18555,7 +18668,8 @@ function laterLand(s, box, chId, t, m) {
     if (see) pluginMsgLive(s, chId, m); // (plugins)
     if (mine || !see) return;
     queueAck(s, m.id, "delivered");
-    if (!viewing || away()) {
+    if (!viewing && readSeen(chId, m.at)) { /* read on another device already */ }
+    else if (!viewing || away()) {
       s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
       renderRail(); if (S.current === s.id) renderSide();
       updateTitle();
@@ -22078,8 +22192,8 @@ async function dmLoad(s) {
   const ch = dmChan(s);
   if (!ch || !s.channels.has(ch)) return;
   await loadChannel(s, ch);
-  const box = boxFor(s, ch), mark = store.get("hive-read-" + ch);
-  const n = box.rows.filter((m) => m.s !== s.me && !m.deleted && !m.local && (!mark || m.at > mark)).length;
+  const box = boxFor(s, ch), mark = readMs(readAt(ch));
+  const n = box.rows.filter((m) => m.s !== s.me && !m.deleted && !m.local && readMs(m.at) > mark).length;
   if (n && !(S.current === s.id && !away())) { s.unread.set(ch, Math.max(n, s.unread.get(ch) || 0)); renderRail(); }
   homeSoon();
 }
@@ -23146,12 +23260,15 @@ async function socialBoot() {
   DM.ready = true;
   const home = $("homeBtn");
   if (home) home.onclick = () => openHome();
+  // the account's read markers before the DMs count their unread (at most READ_FIRST_MS of waiting)
+  await Promise.race([account.booted.then(() => readSync.sync()), new Promise((r) => setTimeout(r, READ_FIRST_MS))]);
+  setInterval(() => { if (!document.hidden) readSync.sync(); }, 5 * 60000);
   await socialApply();
   inboxStart().catch((e) => console.error(e));
   setTimeout(() => { socialSync.sync(); dirPublish().catch((e) => console.error(e)); }, 3000);
   setInterval(() => { if (!document.hidden) socialSync.sync(); }, 5 * 60000);
 }
-if (DEMO) window.hiveDm = { DM, S, ID, account, blockedBy, dmDbBlock, dmTokens, dmBlockNote, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
+if (DEMO) window.hiveDm = { DM, S, ID, account, readSync, blockedBy, dmDbBlock, dmTokens, dmBlockNote, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
   peerStatus, peerName, dmServerOf, dmChan, groupCreate, groupInvite, groupRemove, groupLeave, groupRename, inboxSend, dirPublish, socialSync, peerOf, openHome, homeDraw, quickResults: (q) => quickResults(q),
   createServer: (...a) => createServer(...a), openServer: (...a) => openServer(...a), submitComposer: (...a) => submitComposer(...a), boxFor, cur: () => cur(), rotateKey, dmViewOnce, sendMeta };
 
