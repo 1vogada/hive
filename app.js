@@ -24391,7 +24391,14 @@ function plCfg(r) {
 }
 const plCanRead = (r) => plGranted(r, "messages:read:current") || plGranted(r, "messages:read:all");
 // control characters (but tab and newline) and bidi overrides out of text that goes into Hive's own UI or messages
-const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, "").slice(0, max);
+// Invisible characters out too: zero-width ones, soft hyphens, fillers, unused variation selectors and tags could carry
+// a hidden message inside the text I'm asked to send ("ok, see you at 9" holding a stolen key). ZWJ stays only between
+// emoji, one VS16 after a character, and tags only in a flag (🏴 + tags).
+const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, "")
+  .replace(/[\u00ad\u034f\u061c\u115f\u1160\u17b4\u17b5\u180b-\u180f\u200b\u200c\u200e\u200f\u2060-\u2064\u206a-\u206f\u3164\ufe00-\ufe0e\ufeff\uffa0\u{e0001}\u{e0100}-\u{e01ef}]/gu, "")
+  .replace(/(?<!\p{Extended_Pictographic}[\u{1f3fb}-\u{1f3ff}\ufe0f]*)\u200d|\u200d(?!\p{Extended_Pictographic})/gu, "")
+  .replace(/\ufe0f{2,}/g, "\ufe0f").replace(/(^|\s)\ufe0f/g, "$1")
+  .replace(/(?<!\u{1f3f4}[\u{e0020}-\u{e007e}]*)[\u{e0000}-\u{e007f}]/gu, "").slice(0, max);
 const plLine = (v, max) => plText(v, max).replace(/\s+/g, " ").trim();
 
 // ---- manifests: everything checked, nothing else kept
@@ -25263,12 +25270,15 @@ const PLUGIN_RPC = {
     perm: "ui:pip", args: { width: "int?:200:1200", height: "int?:200:1200" },
     async run(r, fr, a) {
       // a window over other apps only straight after a click (the browser's rule too)
-      if (!(navigator.userActivation && navigator.userActivation.isActive)) throw plErr("needs_click");
+      // (and the click was the plugin's: any click in Hive also makes the page active)
+      if (!(navigator.userActivation && navigator.userActivation.isActive) || !plClicked(r, fr)) throw plErr("needs_click");
       return plOpenPip(r, a);
     },
   },
   "ui.pip.close": { perm: "ui:pip", use: false, run(r) { plCloseSurface(r, "pip"); return true; } },
-  "ui.panel.open": { perm: "ui:panel", run(r) { return plOpenPanel(r, "panel"); } },
+  // only for a click of the person's (its entry, bar, command, or in its frame): a panel it opens itself made "only while
+  // its window is open" permissions always on, and reopening at once when closed kept them on
+  "ui.panel.open": { perm: "ui:panel", run(r, fr) { if (!r.panel && !plClicked(r, fr)) throw plErr("needs_click", "Only right after you click something of the plugin's."); return plOpenPanel(r, "panel"); } },
   "ui.panel.close": { perm: "ui:panel", run(r) { plCloseSurface(r, "panel"); return true; } },
   "ui.close": { surface: ["pip", "panel"], run(r, fr) { plCloseSurface(r, fr.surface); return true; } },
   // plugin commands (ui:command, see "plugin commands" below)
@@ -25526,6 +25536,7 @@ function plRunCommand(r, name, k, arg) {
   const st = composeOf(k), re = st && st.mode === "reply" ? st.id : null;
   if (re) { if (thread) setThreadCompose(null); else setCompose(null); }
   plComposerOpen(r, k); // sending its command counts like a click on its entry: composer.insert into this box for 30 s
+  r.clickUntil = Date.now() + 30000; // (and plClicked / plGesture: it may open its panel for it)
   const now = Date.now();
   for (const [x, v] of r.cmdTokens) if (v.used || now - v.at > PL_CMD_MS) r.cmdTokens.delete(x);
   if (r.cmdTokens.size >= 5) return toast(`🧩 ${r.man.name} is still busy with your last commands`);
@@ -25750,11 +25761,13 @@ function plComposerWin(r, fr) {
   if (r.cw && Date.now() <= r.cw.until) return r.cw;
   // a click (or Enter) in its own panel or window right now: the main box (the browser says whether there was one;
   // a plugin can't fake it)
-  if (fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive) return { k: "main", here: draftHere("main"), until: Date.now() };
+  // (the click must be in that frame: focus sits in it, which the focus guard only allows after a real click or Tab.
+  // Any keypress in Hive's own message box also makes the page "active", and that let a panel type into my draft)
+  if (fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f) return { k: "main", here: draftHere("main"), until: Date.now() };
   return null;
 }
 // did the person just click one of r's things (its entry, bar or command within 30 s, or in its panel / window now)?
-const plClicked = (r, fr) => Date.now() <= r.clickUntil || !!(fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive);
+const plClicked = (r, fr) => Date.now() <= r.clickUntil || !!(fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f);
 // hook in channelMenu: the plugins' channel menu entries (ui:banner); picking one opens that channel first
 function pluginChanItems(s, chId) {
   if (!PL.run.size) return [];
