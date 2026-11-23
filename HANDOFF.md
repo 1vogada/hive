@@ -1,4 +1,4 @@
-# Hive: handoff (as of 20 Nov 2026)
+# Hive: handoff (as of 22 Nov 2026)
 
 Pick-up notes for the next Claude session. Behaviour and design live in [README.md](README.md) (and
 [mcp/README.md](mcp/README.md)); this file says where things stand, what is open, and the facts a fresh
@@ -8,8 +8,9 @@ session needs that the README doesn't have. Code sections in `app.js` are named 
 ## 1. Where things are
 
 - **Live:** https://1vogada.github.io/hive/ (GitHub Pages from `main`, repo root).
-- **`main`** (= `origin/main`, live since 20 Nov): everything below is merged and deployed, last the 20 Nov calm
-  card themes (`litecards`, merges `a4518e4` and `2aab522`).
+- **`main`** (local, 22 Nov, desktop PC `C:\Users\Ivogada\Desktop\hive`): `origin/main` (live since 20 Nov, last the
+  message cards) plus `admintools` and `speedload` (22 Nov, below). **Not pushed, not deployed**: pushing main
+  deploys. `setup-admin.sql` must be run in Supabase for the new admin page and Change username (row 14).
 - **Clones:**
   - work PC `C:\Claude 2\hive` (at `f1c8ade`, pulled 18 Nov): the Hive MCP server runs from here (registered in
     `~/.claude.json` → `mcpServers.hive`, config `~/.hive-mcp.json`). Restart it after MCP changes.
@@ -45,6 +46,7 @@ junk arguments that make each function raise; `PGRST202` would mean missing). No
 | 11 | `setup-block.sql` | `hive_server_set_tokens` | applied |
 | 12 | `setup-clear.sql` | `hive_channel_clear` | applied |
 | 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | applied (Ivo ran it on 9 Nov). To re-check: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` |
+| 14 | `setup-admin.sql` (22 Nov) | Change username (`hive_change_username`, held old names, reserved names), locked accounts (`hive_users.disabled`), admin tokens (hashes only), `hive_admin_*` RPCs, audit log. Replaces `hive__session_user`, `hive__need_user`, `hive_recover_vault`: re-run it after re-running setup-accounts / -v2 | **not run yet**. Check: `select count(*) from public.hive_admin_guard;` → 1 |
 
 Each file's header says whether it is safe to run again. What breaks without each one: README → Setup.
 
@@ -1710,6 +1712,53 @@ The MCP can manage a server now, but every change waits for a person unless the 
   at the blur limit; not seen yet.
 - Report: [docs/reports/2026-11-20-msgcards.md](docs/reports/2026-11-20-msgcards.md)
 
+### 22 Nov, desktop PC: admin tools and Change username (merged from `admintools`)
+
+- **Change username** (every user): Settings → My Account → Username → Change username (also the account menu;
+  settings search "username", "rename"). New name + current password; the browser re-derives auth from the new
+  name, makes a **new recovery code** (same "I saved it" step), re-seals the same vault key; one atomic RPC; other
+  devices signed out; wrong passwords count like sign-in. Old name held for its owner 30 days; at most 5 renames per
+  30 days. Friend-directory card moves to the new name. Reserved names (admin, hive, root, support…) for new
+  accounts and renames.
+- **Admin page**: Settings → My Account → Admin → Open admin page (settings search "admin"), lazy part
+  `parts/admin.js`. Accounts (search, 25 per page, created / last sign-in / sessions / former names), Lock / Unlock
+  (signs out, refused at sign-in, recovery and every session check), Sign out everywhere, Delete (type the username),
+  admin tokens (Revoke), audit log. No polling.
+- **Admin token**: made in the browser; only its SHA-256 goes into the DB, via the one SQL line the page shows (paste
+  in the Supabase SQL editor). No RPC adds tokens. Kept **per tab** (sessionStorage) by default; "Remember the admin
+  token on this device" (off by default) also keeps it in localStorage, which other 1vogada.github.io sites can read.
+  Wrong tokens are counted (`hive_admin_guard`) but lock nothing (23 Nov: a global lockout let anyone keep the
+  owner out; tokens are 256-bit, and setup-hardening-2.sql rate-limits hive_admin_* per IP).
+- Demo mode has the whole thing (button "Add it to the demo database" instead of the SQL editor).
+- Main session after the merge: admin.js used app.js helpers as globals but app.js is one IIFE ("mkEl is not
+  defined" on open); fixed by making it a lazy part (`f83dae8`), and `tools/parts.test.mjs` now checks every free
+  name a part uses. Checked by eye in a demo tab: reserved name refused, rename with new code, token, account list,
+  lock/unlock, phone width.
+- Tests: `node tools/admin.test.mjs` 171. Not tested: the SQL against a real database (never run), two devices.
+  Small: the Unlock confirm button is red like a danger action.
+- Report: [docs/reports/2026-11-22-admintools.md](docs/reports/2026-11-22-admintools.md)
+
+### 22 Nov, desktop PC: startup speed pass and loading screen (merged from `speedload`)
+
+- **Loading screen**: a small honeycomb whose cells fill with honey, theme colours (Hive's dark ones before a theme
+  is known); fades in only after 0.2 s, out as soon as the first screen is up; "taking longer than usual" + Reload
+  after 12 s; "Hive couldn't start" + Reload at once if a script fails or app.js throws. Reduced motion: still;
+  high contrast: system colours. Static in index.html (no new inline script).
+- **Lazy parts** (`parts/*.js`, loaded on first use with `hiveLoad(name)`; each wraps moved code in
+  `hivePart(name, id, (H) => …)` and takes app.js names from `H` / `partScope`): `settings` (all of Settings except
+  My Account), `plugins` (plugin pages, gallery, permission manager), `server-settings` (server + channel settings),
+  `dialogs` (invite, GIFs, polls, checklists, new post, export, clone, quick Appearance), `admin`. "Loading…" after
+  0.3 s on first open, Try again / Close on failure, "Hive was updated → Reload" when an older cached app meets a
+  newer part (content hash in the URL). supabase-js no longer blocks first paint.
+- **Measured** (as served before the first screen): app.js 1913 → 1593 KB (599 → 508 KB gzipped); all first-screen
+  files 2393 → 2080 KB (717 → 629 KB gzipped); parts 346 KB, fetched when used.
+- Proposals, not done: a minifier (needs an install + deploy build step; ~750-850 KB app.js); service-worker cache by
+  content hash; settings-only CSS (~60-70 KB) out of style.css.
+- Tests: `node tools/parts.test.mjs` (parse, ids, free names). Checked by eye in a demo tab: loading screen,
+  Appearance, Plugins, settings search, server settings, invite dialog, admin page; no console errors. Not tested:
+  real phone, slow network, light/custom theme loading screen, the browser plugin attack suite.
+- Report: [docs/reports/2026-11-22-speedload.md](docs/reports/2026-11-22-speedload.md)
+
 ## 4. Branches
 
 - `origin/longmsg` (one WIP commit `2b77875`): superseded. Long messages were ported onto main as bit 17
@@ -1725,13 +1774,15 @@ The MCP can manage a server now, but every change waits for a person unless the 
   on its own; safe to delete with its scratchpad worktree. Their reports are in `docs/reports/`.
 - 18 Nov work PC: `cardplus` (Glasswing + member list) and `quickreact` are merged into main, never pushed on
   their own; safe to delete with their scratchpad worktrees (`wt-cardplus`, `wt-quickreact`).
+- 22 Nov desktop PC: `admintools` and `speedload` are merged into local main (not pushed); safe to delete with
+  their worktrees under `.claude/worktrees/`.
 - Nothing was deleted.
 
 ## 5. Next / still open (in order)
 
 1. ~~MCP server and `tools/claude-channel.mjs` in protected servers.~~ Built on `mcpprot` (9 Nov, above); merge,
    then on the work PC re-register the MCP server (see the "Connection closed" note) and add servers with invites.
-2. **Admin tools**: admin-only DB functions (delete or lock an account, sign out its sessions, list accounts) gated
+2. ~~**Admin tools**~~ built 22 Nov (`admintools`, section 3); Ivo runs `setup-admin.sql`. Was: admin-only DB functions (delete or lock an account, sign out its sessions, list accounts) gated
    by an admin token whose hash is in the DB, plus an admin page. And a user-facing **Change username**: the username
    salts the password and recovery-code keys, so a rename must re-derive both in the browser (like a password change,
    new recovery code). A plain SQL rename locks the account out.
@@ -1762,7 +1813,8 @@ The MCP can manage a server now, but every change waits for a person unless the 
    recovery code, make a new one. After a day with the bots on, check Supabase → Usage: log ingestion and egress
    should stay near 0 for idle bots (18 Nov baseline: egress 0.001 GB, log ingestion 0.002 GB, 141 realtime
    messages, 3 peak connections). "Log Query" (3 GB) comes from searching the Logs Explorer, not from app traffic.
-10. **Startup speed pass** (suggested 18 Nov, not started). Ivo asked about Rust/WebAssembly; answer: no gain for
+10. ~~**Startup speed pass**~~ first round done 22 Nov (`speedload`, section 3); next: minifier (needs Ivo's OK to
+   install), service-worker cache, settings CSS split, virtual scrolling. Was (suggested 18 Nov). Ivo asked about Rust/WebAssembly; answer: no gain for
    Hive, its time goes into DOM/CSS/GPU and network. What would help: minify and split `app.js` (1.9 MB parsed before
    start), load the theme editor, plugins and settings pages lazily, virtual scrolling for long channels. Code only,
    no perf runs on Ivo's PC.
@@ -1772,6 +1824,8 @@ The MCP can manage a server now, but every change waits for a person unless the 
    20 s on its own. Nothing to fix in Hive.
 12. Member list effects and quick reactions not checked: real phone (long-press, finger drag), screen reader, server
    emoji in a quick-reaction slot, two-device sync of `prefs.qr`, Firefox/Safari, Glasswing member list by eye.
+13. **22 Nov, Ivo to do**: run `setup-admin.sql`; on the admin page make a token (save it in the password manager:
+   it's per tab by default), paste its SQL line, press Done. Decide about a minifier install.
 
 **Not tested yet** (merged list from all features):
 - Real Supabase for everything since 4 Nov: protected servers with two people, DMs and groups, blocking (mutual

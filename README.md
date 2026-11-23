@@ -657,7 +657,8 @@ A picture, video or text file can be sent **view once**, like Signal's and Whats
 Settings (⚙ next to your name, or Ctrl+,) has three groups. Old links to a page id (`openUserSettings("sounds")`) land
 where that setting is now.
 
-- **User settings:** My Account, Profile, Status, Privacy & Safety, Devices & Data (export / import, install, Clear
+- **User settings:** My Account (username and Change username, password, recovery, identity, setup wizard, Admin page),
+  Profile, Status, Privacy & Safety, Devices & Data (export / import, install, Clear
   local data).
 - **App settings:** Appearance (theme, background, menus, icons and emoji), Accessibility (Animations, Theme effects,
   Message text size, text size in the message box, high-contrast themes), Messages (compact mode, spacing, formatting,
@@ -850,6 +851,7 @@ What it does not protect:
 - Metadata is visible: which server and channel ids are active, when, how often, and how big the messages are. With `setup-disappearing.sql`, also which rows are disappearing ones and when they expire (`expires_at`).
 - Demo mode keeps everything, secrets included, in this browser's localStorage. It is only for trying things out.
 - While you are signed in to a Hive account, the vault key is kept in this browser next to the identity and server secrets it protects (all in localStorage). Anyone who can read this browser's storage gets all of them, as before. Signing out removes the vault key.
+- An admin token (see "Admin tools") is kept only in the tab where it was made or pasted (sessionStorage), unless "Remember the admin token on this device" is on: then it is in localStorage too, which every `1vogada.github.io` site can read. Whoever gets the token can use the admin tools until it is revoked. The database only has its SHA-256 hash.
 
 ## Setup
 
@@ -868,11 +870,12 @@ What it does not protect:
    11. `setup-block.sql` (after step 6): blocking locks the 1-on-1 DM in one step, knock room and invites included (`hive_server_set_tokens`). Safe to run again. Without it blocking still locks the DM through two older functions; without step 6 blocking only hides.
    12. `setup-clear.sql` (after step 6): clearing a channel in a protected server deletes its rows from the database (`hive_channel_clear`, manage or owner token). Safe to run again. Without it cleared channels are only hidden.
    13. `setup-flood-fix.sql` (after step 5): the flood brake counts a room together with its server id (60 rows in 10 seconds per server and room). Safe to run again. Without it someone with the public key can freeze any channel or inbox by adding junk rows with its room id under other server ids.
+   14. `setup-admin.sql` (after steps 3, 4 and 10): Change username (`hive_change_username`), reserved usernames, locked accounts, and the admin tools (admin tokens stored as SHA-256 hashes, `hive_admin_*`, an audit log). Safe to run again; run it again whenever you re-run `setup-accounts.sql` or `setup-accounts-v2.sql` (it replaces three of their functions with versions that know about locked accounts). Without it Change username and the admin page say "Server setup needed"; everything else works as before.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
 
-Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`), and one for `setup-disappearing.sql` (`localStorage["hive-demo-nodis"] = "1"` acts as if it wasn't run), `setup-viewonce.sql` (`localStorage["hive-demo-novo"] = "1"`) and `setup-clear.sql` (`localStorage["hive-demo-noclear"] = "1"`). Demo mode also offers a 10-second disappearing timer and a 1-minute view-once fallback for trying them out.
+Without step 3 the page runs in demo mode, which only talks between tabs of the same browser. `?demo` in the address forces demo mode on a configured page. `?demo=alice` and `?demo=bob` (any short name) give each tab its own identity (name, sender ids, saved servers, settings) over the same demo servers, so two tabs act as two people. Two demo tabs that sign in to the same (demo) account, say `?demo=alice` and `?demo=alice2`, act as two devices of one person. Demo mode also has a stand-in for `setup-servers.sql`, so protected servers and invites work between demo tabs (open an invite link with `?demo=bob` in front of the `#`), and one for `setup-disappearing.sql` (`localStorage["hive-demo-nodis"] = "1"` acts as if it wasn't run), `setup-viewonce.sql` (`localStorage["hive-demo-novo"] = "1"`), `setup-clear.sql` (`localStorage["hive-demo-noclear"] = "1"`) and `setup-admin.sql` (`localStorage["hive-demo-noadmin"] = "1"`). Demo mode also offers a 10-second disappearing timer and a 1-minute view-once fallback for trying them out.
 
 ## Accounts: your identity, servers, favorites and settings on every device
 
@@ -888,6 +891,9 @@ How to use it:
 - When you create the account you get a recovery code (like `ABCD-EFGH-JKLM-NPQR`). It is the only way back in if you forget the password: "Forgot password? Use your recovery code" sets a new password and gives you a new code (the old one stops working). Nobody can reset it for you.
 - 10 wrong passwords or codes in a row lock the account for 15 minutes.
 - Changing the password signs out your other devices. Signing out keeps this device's identity and servers.
+- **Change username**: Settings ⚙ > My Account > Username > Change username (or the account menu). Type the new name and your current password. The username is part of the salt for your password and recovery code keys, so the browser derives everything again under the new name, makes a **new recovery code** (shown once, like when you made the account; the old code stops working) and seals your vault under the new keys; the database swaps all of it in one step. Your other devices are signed out: sign in there with the new name. Wrong passwords here count like wrong sign-ins. At most 5 changes per 30 days (taking back one of your own old names doesn't count). Needs `setup-admin.sql`.
+  - What other people see: in servers and DMs, nothing changes (they see your display name, and know you by your identity key, which stays). Your card in the friend directory moves to the new name, so people can add you by it; looking up the old name finds nobody. A friend who added you by your old username keeps you as a friend, but their list may still show the old username as your label until your profile name replaces it.
+  - Your old username stays yours for 30 days (only you can take it back), so nobody can pick it up and pose as you to people who knew it. Some names are reserved for everyone (admin, hive, support, ...).
 - Signing in on a device that already had its own identity switches it to the account's identity (the page reloads). In each server where only the old identity was a member, the device posts a "rekey" signed by the old key and agreed to by the new one, and the roles move over. Where both identities are members already, the old one keeps its roles and the account's identity keeps its own (ask an admin to give them again if needed).
 - Accounts made before `setup-accounts-v2.sql` move to the new sign-in the next time they sign in, and get a new recovery code then (shown once).
 
@@ -899,7 +905,7 @@ The password and the recovery code never leave your browser. The browser stretch
 
 | The database operator sees | They never see |
 | --- | --- |
-| usernames, when accounts were made, failed tries | your password or recovery code |
+| usernames, when accounts were made, failed tries; with `setup-admin.sql` also former usernames (for 30 days) and whether an admin locked the account | your password or recovery code |
 | bcrypt hashes of auth and recovery auth (values derived from the password and code, not the password and code) | your identity's private key |
 | session tokens as SHA-256 hashes | server secrets (invite links), server names in your list |
 | encrypted blobs: the vault (a random vault key, encrypted twice: with the password's and with the recovery code's vault key), the identity and the server list (encrypted with the vault key), their sizes and when they change | the vault key itself |
@@ -912,6 +918,36 @@ Someone who copies the database can still try to guess a weak password offline (
 Older app versions still work with accounts that haven't moved to the new sign-in yet; once an account has moved, only the new app can sign in to it.
 
 In demo mode a stand-in in the browser's localStorage plays the database, so you can try accounts without Supabase. It is not secure, so don't use a real password there.
+
+## Admin tools (for the person who runs this Hive)
+
+Settings ⚙ > My Account > Admin > **Open admin page** (also found by searching settings for "admin"). The row is always there, signed in or not: admin rights come from an admin token, not from an account. Needs `setup-admin.sql`.
+
+With a valid token the page shows:
+
+- **Accounts**: username, when it was made, last sign-in (the newest session the database still keeps; sessions last 90 days), how many sessions, and whether it is locked by an admin, in the 15-minute wrong-password lockout, still on the old sign-in, in the friend directory, and its former usernames. Search by part of a username, 25 per page.
+- **Lock / Unlock**: a locked account is signed out everywhere and can't sign in, reset its password or use a session ("This account has been locked by the person who runs this Hive."). Unlocking gives it back as it was. This is separate from the wrong-password lockout.
+- **Sign out everywhere**: ends every session of the account; it can sign in again.
+- **Delete**: asks you to type the username. Deletes the account, its sessions, its saved data (vault, identity, server list, settings, GIF favorites), its directory card and former names. Messages stay: they belong to servers and are encrypted. The username is free again right away.
+- **Admin tokens** (labels, first 8 characters of each hash, last used, Revoke) and the **audit log**: who (the first 8 characters of the token's hash), what, which account, when. Newest first, the last 5000 entries are kept.
+
+Each action asks first. The page loads when it opens, after each action and on Refresh (it never polls).
+
+### Making an admin token
+
+The database keeps only SHA-256 hashes of admin tokens, and no function can add one: a token only gets in through the Supabase SQL editor.
+
+1. On the admin page: give it a name (like "my laptop") and press **Make an admin token**. The browser makes a random token, keeps it in this tab and shows it once: copy it to a password manager, so you can paste it again later or on another device.
+2. The page also shows one SQL line with only the hash in it, like `insert into public.hive_admin_tokens (token_hash, label) values ('<64 hex characters>', 'my laptop') on conflict (token_hash) do nothing;`. Copy it, paste it into Supabase > SQL Editor and press Run.
+3. Back on the admin page press **Done: check the token**.
+
+**Where the browser keeps the token.** By default only in this tab (sessionStorage): close the tab and you paste the token again on the admin page ("Paste one you made before"). Other tabs, and other sites on the same `1vogada.github.io` origin, can't read a tab's sessionStorage. The switch **Remember the admin token on this device** (on the admin page, off by default) also keeps it in this browser's localStorage, so new tabs find it; every other `1vogada.github.io` site shares that storage, so turn it on only on a device you trust and while those sites are yours. Turning it off removes the localStorage copy. A token that an older build left in localStorage without the switch is moved into the tab at start and removed from localStorage. In a guest tab the switch is off and can't be turned on.
+
+On another device paste the token, or make a separate token there (each has its own line in the log). **Forget the admin token on this device** removes it from the tab and from localStorage and turns Remember off; **Revoke** on the token list (or `delete from public.hive_admin_tokens where label = '...';` in the SQL editor) makes it useless everywhere.
+
+Wrong admin tokens are counted in the database but lock nothing: a token is 256 random bits, so guessing gets nowhere, and a lockout anyone could trigger would let a stranger keep you out of the admin page. `setup-hardening-2.sql` limits admin calls per IP address. Wrong tokens are not written to the audit log, so junk calls can't push real entries out of it.
+
+In demo mode (`?demo=<name>`) the page has an **Add it to the demo database** button in place of the SQL editor, and the demo database follows the same rules.
 
 ## Reset: starting the whole Hive over
 
@@ -1007,9 +1043,55 @@ note after the update: "The AI helper is now a plugin: Browse plugins to turn it
 
 Click the bell to allow notifications. You get one for new messages while the tab is in the background or you're in another channel. The tab has to stay open (any tab, minimized is fine). Push while the browser is fully closed would need a push server, which this doesn't have.
 
+## Startup: lazy parts and the loading screen
+
+A fresh page load only downloads and runs what the first screen needs. Big parts that only open on a click live in
+`parts/` and load the first time they are used (app.js "lazy parts"):
+
+- `parts/settings.js`: the Settings pages (everything but My Account, which stays in app.js), with the theme editor,
+  Chat box and AI keys;
+- `parts/plugins.js`: Settings → Plugins, the plugin gallery, the permission manager, the install / update review,
+  a server's plugin list for members, Server settings → Plugins;
+- `parts/server-settings.js`: the Server settings and Channel settings pages (Overview, Emoji, Welcome, Roles,
+  Members, Invites, Bans, Audit log, Read receipts, View-once mode, Edit history, Bots, Bot approvals; Channel
+  Overview, Permissions, Access, Type & options, AI);
+- `parts/dialogs.js`: the invite dialog, the GIF picker, new poll and new checklist, a forum's new post, Export
+  messages, Clone channel and the quick Appearance dialog;
+- `parts/admin.js`: the admin page (Settings > My Account > Admin > Open admin page; see "Admin tools").
+
+The first open of one of these may take a moment: after 0.3 s a small "Loading …" note shows at the bottom. If the file
+can't be loaded it says so with **Try again** and **Close**; if the browser still runs an older cached Hive than the
+part it got, it says "Hive was updated" with **Reload** instead of running a part that doesn't fit. Nothing is cached
+by a service worker: the browser's normal cache, with the part's content hash in its URL (`parts/<name>.js?v=<id>`).
+
+For developers: a part file is code moved out of app.js as it was, wrapped as
+`hivePart("<name>", "<id>", (H) => { "use strict"; const { …names from app.js… } = H; …code…; return { … }; })`.
+`H` is app.js's `partScope()`: one sorted list of every app.js name a part uses. For each function a part returns,
+app.js keeps a one-line stub (`function usAi(...a) { return partCall("settings", "usAi", a); }`), so callers don't
+change; an entry point whose pages draw at once (Settings, Server settings, Channel settings) waits for its parts with
+`partsIn`. `hiveLoad(name)` returns a Promise of the part. A part never sees app.js's own names (app.js is one closure):
+it must take each one from `H`, or the code fails with "… is not defined" when it runs. After changing a part, or to
+add one (put it in `parts/<name>.js` in the same shape, add it to `PARTS` and `PART_LABEL`, its app.js names to
+`partScope`, stubs for what app.js calls), run `node tools/parts.test.mjs --fix`: it writes the part's id (its content
+hash) into the file and app.js, and checks that every part parses, that every name given to the loader has a file, that
+every name a part takes is in `partScope`, that every free name a part uses is its own, taken from `H`, or a real
+browser global, and that app.js no longer uses a moved function directly. In a demo tab, tests that call a
+part's functions and use what they return at once first `await window.hiveParts.all()`.
+
+**The loading screen** (index.html `#boot`, its CSS inline there): a small honeycomb whose cells fill with honey one
+after another, in the theme's colours (theme.js has set them before the first paint), else Hive's dark ones. It is
+there from the first paint, but only fades in if starting takes longer than 0.2 s, so a fast start shows nothing. It
+goes as soon as the open server is drawn, and at the latest 2 s after Hive's own start has drawn its window (a slow
+network doesn't keep it covered). Before the setup wizard or a reset notice it goes at once. After 12 s it adds "taking
+longer than usual" and a **Reload** link; if a script fails to load or app.js throws before it starts, theme.js's
+watchdog shows "Hive couldn't start" with **Reload** at once. With reduced motion the cells don't move; Windows high
+contrast uses the system colours. Only transform and opacity animate.
+
 ## Files
 
-- `index.html`, `style.css`, `app.js`: the app
+- `index.html`, `style.css`, `app.js`: the app (`index.html` also has the loading screen)
+- `parts/`: the lazy parts of app.js (see "Startup: lazy parts and the loading screen"); `tools/parts.test.mjs` checks
+  them
 - `theme.js`: themes, loaded in `<head>` so the theme is set before the first paint (`window.HiveTheme`)
 - `qr.js`: the invite QR code encoder (`window.HiveQR`)
 - `config.js`: Supabase URL + anon key
@@ -1032,3 +1114,5 @@ Click the bell to allow notifications. You get one for new messages while the ta
 - `setup-block.sql`: blocking locks a 1-on-1 DM in the database (`hive_server_set_tokens`)
 - `setup-clear.sql`: clearing a channel deletes its rows in protected servers (`hive_channel_clear`)
 - `setup-flood-fix.sql`: the flood brake counts per (server, room)
+- `setup-admin.sql`: Change username, reserved names, locked accounts, admin tokens (hashes only), the admin functions and audit log
+- `parts/admin.js`: the admin page, a lazy part loaded the first time it's opened (`hiveLoad("admin")`; in demo mode also `window.hiveAdmin` once opened); `tools/admin.test.mjs`: tests for it, Change username and the demo backend's rules

@@ -2,6 +2,8 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-11-22 [speedload](2026-11-22-speedload.md): lazy parts (settings, plugins, server settings, dialogs, admin), honeycomb loading screen; app.js 1913 → 1593 KB before first screen. done, merged into main.
+- 2026-11-22 [admintools](2026-11-22-admintools.md): admin page (lock, sign out, delete, audit log, tokens as hashes), Change username with a new recovery code, setup-admin.sql. done, merged into main.
 - 2026-11-20 [msgcards](2026-11-20-msgcards.md): message cards, one per group or per message, optional frosted blur. done, merged into main.
 - 2026-11-20 [litecards](2026-11-20-litecards.md): six calm card themes: Daylight, Linen, Graphite, Onyx, Harbor, Moss. done, merged into main. Round 2: floating side panels that lean (2aab522).
 - 2026-11-18 [quickreact](2026-11-18-quickreact.md): quick reactions from Hive's default, your most used, or your own picks. done, merged into main.

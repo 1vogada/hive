@@ -13,13 +13,71 @@
 <link rel="stylesheet" href="style.css">
 <script src="config.js"></script>
 <script src="theme.js"></script>
+<!-- deferred scripts run in this order once the page is parsed, so the loading screen below is up meanwhile -->
 <script src="qr.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.118.0/dist/umd/supabase.min.js"
         integrity="sha384-UagCvVPT5XXA0Hx+nJYUAGBFseHT9zBgpJMSebsAxl9lciTwbT+39j5VfRjdP5Tp"
-        crossorigin="anonymous"></script>
+        crossorigin="anonymous" defer></script>
 <script src="app.js" defer></script>
+<!-- The loading screen (README "Loading screen"): static, so it is there from the first paint, before app.js has
+     loaded. It fades in only if starting takes over 0.2 s; app.js (loadingDone) fades it out and removes it once the
+     first screen is up. After 12 s it adds "taking longer than usual" with Reload; theme.js's watchdog shows "Hive
+     couldn't start" at once if a script fails to load or app.js throws before it runs. Colours: the theme's (theme.js
+     has set them by now), else Hive's dark ones. Only transform and opacity move; nothing moves with reduced motion. -->
+<style>
+.boot { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: var(--bg, #17150f); color: var(--muted, #9d968a); font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: center;
+  opacity: 0; animation: boot-in .3s ease-out .2s forwards; }
+.boot svg { width: min(120px, 32vmin); height: auto; overflow: visible; }
+.boot .bc { fill: none; stroke: var(--muted, #9d968a); stroke-opacity: .35; stroke-width: 1; }
+.boot .bf { fill: var(--accent, #e3a92b); transform-box: fill-box; transform-origin: center; opacity: .12; transform: scale(.55);
+  animation: boot-cell 2.1s ease-in-out infinite; }
+.boot .bf:nth-child(2) { animation-delay: .35s; } .boot .bf:nth-child(3) { animation-delay: .7s; } .boot .bf:nth-child(4) { animation-delay: 1.05s; }
+.boot .bf:nth-child(5) { animation-delay: 1.4s; } .boot .bf:nth-child(6) { animation-delay: 1.75s; }
+.boot .bf.b0 { animation-name: boot-core; }
+.boot .bw { font-size: 15px; font-weight: 600; letter-spacing: .04em; color: var(--text, #ece8de); }
+.boot p { margin: 0; max-width: 30em; }
+.boot-slow, .boot-fail, .boot-reload { visibility: hidden; }
+.boot-slow { animation: boot-show 0s 12s forwards; }
+.boot-fail { display: none; }
+.boot-reload { animation: boot-show 0s 12s forwards; color: var(--link, var(--accent, #e3a92b)); font-weight: 600; padding: 6px 14px; border: 1px solid currentColor; border-radius: 8px; text-decoration: none; }
+.boot.boot-failed { opacity: 1; animation: none; }
+.boot.boot-failed .bf { animation: none; opacity: .3; transform: none; }
+.boot.boot-failed .boot-slow { display: none; }
+.boot.boot-failed .boot-fail { display: block; visibility: visible; color: var(--text, #ece8de); }
+.boot.boot-failed .boot-reload { visibility: visible; animation: none; }
+.boot.boot-out { animation: boot-out .25s ease-in forwards; pointer-events: none; }
+@keyframes boot-in { to { opacity: 1; } }
+@keyframes boot-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes boot-show { to { visibility: visible; } }
+@keyframes boot-cell { 0% { opacity: .12; transform: scale(.55); } 18%, 45% { opacity: 1; transform: none; } 70%, 100% { opacity: .12; transform: scale(.55); } }
+@keyframes boot-core { 0%, 100% { opacity: .55; transform: scale(.9); } 50% { opacity: .9; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .boot .bf, .boot .bf.b0 { animation: none; opacity: .85; transform: none; }
+  .boot { animation-duration: 0s; }
+  .boot.boot-out { animation-duration: 0s; }
+}
+@media (forced-colors: active) {
+  .boot { background: Canvas; color: CanvasText; }
+  .boot .bc { stroke: CanvasText; stroke-opacity: 1; }
+  .boot .bf { fill: Highlight; }
+  .boot .bw, .boot.boot-failed .boot-fail { color: CanvasText; }
+  .boot-reload { color: LinkText; }
+}
+</style>
 </head>
 <body>
+<div class="boot" id="boot" role="status" aria-label="Loading Hive">
+  <svg viewBox="-24 -24 48 48" aria-hidden="true" focusable="false">
+    <g><path class="bc" d="M0 -7.6L6.6 -3.8L6.6 3.8L0 7.6L-6.6 3.8L-6.6 -3.8Z"/><path class="bc" d="M7.8 -21.1L14.4 -17.3L14.4 -9.7L7.8 -5.9L1.2 -9.7L1.2 -17.3Z"/><path class="bc" d="M15.6 -7.6L22.2 -3.8L22.2 3.8L15.6 7.6L9 3.8L9 -3.8Z"/><path class="bc" d="M7.8 5.9L14.4 9.7L14.4 17.3L7.8 21.1L1.2 17.3L1.2 9.7Z"/><path class="bc" d="M-7.8 5.9L-1.2 9.7L-1.2 17.3L-7.8 21.1L-14.4 17.3L-14.4 9.7Z"/><path class="bc" d="M-15.6 -7.6L-9 -3.8L-9 3.8L-15.6 7.6L-22.2 3.8L-22.2 -3.8Z"/><path class="bc" d="M-7.8 -21.1L-1.2 -17.3L-1.2 -9.7L-7.8 -5.9L-14.4 -9.7L-14.4 -17.3Z"/></g>
+    <g><path class="bf" d="M7.8 -21.1L14.4 -17.3L14.4 -9.7L7.8 -5.9L1.2 -9.7L1.2 -17.3Z"/><path class="bf" d="M15.6 -7.6L22.2 -3.8L22.2 3.8L15.6 7.6L9 3.8L9 -3.8Z"/><path class="bf" d="M7.8 5.9L14.4 9.7L14.4 17.3L7.8 21.1L1.2 17.3L1.2 9.7Z"/><path class="bf" d="M-7.8 5.9L-1.2 9.7L-1.2 17.3L-7.8 21.1L-14.4 17.3L-14.4 9.7Z"/><path class="bf" d="M-15.6 -7.6L-9 -3.8L-9 3.8L-15.6 7.6L-22.2 3.8L-22.2 -3.8Z"/><path class="bf" d="M-7.8 -21.1L-1.2 -17.3L-1.2 -9.7L-7.8 -5.9L-14.4 -9.7L-14.4 -17.3Z"/><path class="bf b0" d="M0 -7.6L6.6 -3.8L6.6 3.8L0 7.6L-6.6 3.8L-6.6 -3.8Z"/></g>
+  </svg>
+  <div class="bw">Hive</div>
+  <p class="boot-slow">Still starting: this is taking longer than usual.</p>
+  <p class="boot-fail">Hive couldn't start. Check your connection, then reload.</p>
+  <a class="boot-reload" href="">Reload</a>
+</div>
 <div class="app" id="app">
   <!-- server rail -->
   <nav class="rail" id="rail" aria-label="Servers">
