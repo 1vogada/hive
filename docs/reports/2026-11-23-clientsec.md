@@ -124,7 +124,7 @@ public anon key in config.js.
   data from this device" option at sign-out would close it.
 - **Friends of friends can be faked**: the mutual-friend hashes are the sender's word.
 - **Fake key grants** can make honest apps think someone already has a key, so they stop sending it.
-- **Overlay (ui:overlay) is labelled harmless** but can paint fake messages over the chat; Relabel it ("sees some"),
+- **Overlay (ui:overlay) is labelled harmless** but can paint fake messages over the chat. Relabel it ("sees some"),
   lower its picture area, or outline it.
 - **AI spend**: background use is now capped (39), but there is still no daily token budget per plugin.
 - **Typing indicators and read receipts are unsigned**; "Forwarded from" headers and dice/transcripts are the
