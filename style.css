@@ -199,6 +199,10 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .chan-head { display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 6px; border-bottom: 1px solid var(--line); min-height: 52px; min-width: 0; }
 .chan-head h1 { font-size: 16px; margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chan-head .hash { color: var(--muted); font-size: 20px; flex: none; }
+.chan-head .nav-btns { display: inline-flex; flex: none; margin-right: 4px; }
+.chan-head .nav-btn { padding: 0 6px; }
+.chan-head .nav-btn:disabled { opacity: .35; cursor: default; }
+@media (max-width: 680px) { .chan-head .nav-btns { display: none; } }
 .spacer { flex: 1; min-width: 0; }
 .banner { padding: 8px 16px; font-size: 13px; border-bottom: 1px solid var(--line); }
 .banner.warn { color: var(--warn); }

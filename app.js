@@ -145,7 +145,7 @@ function initials(name) {
 function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
 // The secret never stays in the address bar (screen sharing, screenshots, synced history).
 // Keeps ?demo=... so a demo tab stays a demo tab.
-function clearHash() { if (location.hash) history.replaceState(null, "", location.pathname + location.search); }
+function clearHash() { if (location.hash) history.replaceState(history.state, "", location.pathname + location.search); } // (keeps the back/forward place: navNote)
 function secretFrom(text) {
   const s = String(text || "").trim();
   const frag = s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s;
@@ -1147,6 +1147,7 @@ const ICON_SVG = {
   eye: '<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/>',
   send: '<path d="M4 4.5L21 12 4 19.5 6.8 12z"/><path d="M6.8 12H12"/>',
   back: '<path d="M19.5 12h-15M10.5 6l-6 6 6 6"/>',
+  next: '<path d="M4.5 12h15M13.5 6l6 6-6 6"/>', // (the channel header's forward button: "forward" is the message one)
   up: '<path d="M12 19.5v-15M6 10.5l6-6 6 6"/>',
   chevup: '<path d="M6.5 14.5l5.5-5.5 5.5 5.5"/>', // the ^ of the message box drawer (composer drawer)
   down: '<path d="M12 4.5v15M6 13.5l6 6 6-6"/>',
@@ -1228,7 +1229,7 @@ const ICON_EMOJI = {
   chat: "💬", thread: "🧵", search: "🔎", pin: "📌", bookmark: "🔖", inbox: "📥", link: "🔗", users: "👥", user: "👤",
   "user-x": "👢", "user-plus": "➕", "user-minus": "➖", plus: "+", minus: "−", more: "⋯", bell: "🔔", "bell-off": "🔕",
   gear: "⚙", download: "⤓", upload: "⤒", menu: "☰", hash: "#", x: "✕", check: "✓", attach: "📎", smile: "😀",
-  poll: "📊", eye: "👁", send: "➤", back: "←", up: "↑", down: "↓", chevup: "⌃", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
+  poll: "📊", eye: "👁", send: "➤", back: "←", next: "→", up: "↑", down: "↓", chevup: "⌃", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
   shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", hourglass: "⏳", slow: "🐢", broom: "🧹",
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
@@ -10922,6 +10923,7 @@ async function openServer(id, chId) {
   clearHash();
   if (chId && s.channels.has(chId)) { if (canSee(s, chId)) s.current = chId; else toast("You don't have access to that channel"); }
   pickChannel(s);
+  navNote();
   renderAll();
   if (s.current) await openChannel(s, s.current);
 }
@@ -10933,6 +10935,7 @@ async function openChannel(s, chId) {
   if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
   if (s.current !== chId) setCompose(null);
   s.current = chId;
+  navNote(); // (before the first await: a click during loading is its own step)
   restoreDraft("main"); // this channel's unsent text and reply
   store.set("hive-chan-" + s.id, chId);
   s.unread.delete(chId);
@@ -10956,6 +10959,82 @@ function markRead(s, chId) {
   for (const c of chId ? [chId] : [...s.unread.keys()]) if (s.msgs.has(c)) markSeen(s, c); // the read marker too (synced to the account)
   if (chId) s.unread.delete(chId); else s.unread.clear();
   renderRail(); if (S.current === s.id) renderSide(); updateTitle();
+}
+
+// ---------- back / forward ----------
+// Each server, channel, DM and Home that gets opened is a browser history entry. The address stays the
+// same: the place lives in history.state ({hiveNav: {srv: server id | "home", ch}, hiveIdx}), so the
+// browser's back/forward, Alt+←/→, a mouse's side buttons, a phone's back gesture and the ← → buttons in
+// the channel header (an installed app's window has none of its own) walk back through what was opened.
+// A reload stays where this tab was (navBootPlace), not where another tab last was (hive-last).
+const NAV = { ready: false, busy: false, idx: 0, max: 0 };
+const NAV_MAX_KEY = "hive-nav-max"; // sessionStorage: per tab, like the history itself
+function navHere() {
+  if (!S.current) return S.home ? { srv: "home", ch: null } : null;
+  const s = cur();
+  return s ? { srv: s.id, ch: s.current || null } : null;
+}
+function navNote() {
+  if (!NAV.ready) return;
+  const here = navHere();
+  if (!here) return;
+  const st = history.state && history.state.hiveNav;
+  if (st && st.srv === here.srv && st.ch === here.ch) return;
+  // first note on this entry, or a back/forward that landed somewhere else (the channel is gone):
+  // fix up this entry instead of adding one (that would throw away the forward ones)
+  if (!st || NAV.busy) history.replaceState({ ...(history.state || {}), hiveNav: here, hiveIdx: NAV.idx }, "");
+  else {
+    NAV.idx++; NAV.max = NAV.idx;
+    history.pushState({ hiveNav: here, hiveIdx: NAV.idx }, "");
+  }
+  navSave(); navButtons();
+}
+function navSave() { try { sessionStorage.setItem(NAV_MAX_KEY, String(NAV.max)); } catch {} }
+function navButtons() {
+  const b = $("navBack"), f = $("navFwd");
+  if (b) b.disabled = NAV.idx <= 0;
+  if (f) f.disabled = NAV.idx >= NAV.max;
+}
+// the place this tab was at before a reload, if it's still here
+function navBootPlace() {
+  const st = history.state && history.state.hiveNav;
+  if (!st) return null;
+  NAV.idx = Math.max(0, +history.state.hiveIdx || 0);
+  let max = 0;
+  try { max = +sessionStorage.getItem(NAV_MAX_KEY) || 0; } catch {}
+  NAV.max = Math.max(NAV.idx, max);
+  if (st.srv === "home" || S.servers.has(st.srv)) return st;
+  return null;
+}
+function navStart() { NAV.ready = true; navNote(); navButtons(); }
+async function navGo(st) {
+  NAV.busy = true; // navNote only fixes up this entry: the open*() calls note synchronously, before their first await
+  let p = null;
+  try {
+    if (st.srv === "home") openHome();
+    else {
+      const s = S.servers.get(st.srv);
+      if (!s) toast("That server isn't here anymore");
+      else if (S.current === s.id && st.ch && s.channels.has(st.ch)) p = openChannel(s, st.ch);
+      else p = openServer(s.id, st.ch);
+    }
+  } finally { NAV.busy = false; }
+  if (p) await p;
+}
+function wireNav() {
+  window.addEventListener("popstate", (e) => {
+    const st = e.state && e.state.hiveNav;
+    if (!st) return;
+    NAV.idx = Math.max(0, +e.state.hiveIdx || 0);
+    if (NAV.idx > NAV.max) { NAV.max = NAV.idx; navSave(); }
+    navButtons();
+    const here = navHere();
+    if (here && here.srv === st.srv && here.ch === st.ch) return;
+    navGo(st).catch((err) => console.error(err));
+  });
+  $("navBack").onclick = () => { if (NAV.idx > 0) history.back(); };
+  $("navFwd").onclick = () => { if (NAV.idx < NAV.max) history.forward(); };
+  navButtons();
 }
 
 // ---------- dialogs ----------
@@ -23033,6 +23112,7 @@ function openHome() {
   S.home = true; S.current = null;
   store.set("hive-last", "home");
   clearHash();
+  navNote();
   renderAll();
 }
 function homeSoon() {
@@ -29568,6 +29648,7 @@ async function main() {
     });
   }
   wireInstall(); // the install button at the bottom of the server rail
+  wireNav(); // back / forward
 
   // wire up UI
   wireMenus();
@@ -29769,12 +29850,15 @@ async function main() {
   // is open. The setup wizard asks at its end instead (it has the link in SETUP.invite, or took it already).
   const askBoot = !!bootLink && !setupOpen() && SETUP.invite === bootLink;
   if (askBoot) SETUP.invite = "";
-  const last = store.get("hive-last");
-  if (last && S.servers.has(last)) await openServer(last);
+  const last = store.get("hive-last"), navAt = navBootPlace();
+  if (navAt && navAt.srv !== "home") await openServer(navAt.srv, navAt.ch);
+  else if (navAt) openHome();
+  else if (last && S.servers.has(last)) await openServer(last);
   else if (last === "home" || (!S.order.length && DM.social && (dmList().length || friendsList().length))) openHome();
   else if (S.order.length) await openServer(S.order[0]);
   else renderAll();
   if (askBoot) inviteAsk(bootLink).catch((e) => console.error(e));
+  navStart(); // back/forward from here on (this first place fixes up the current history entry)
   if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
   accountAfterServers(); // identity and server list from my account (may switch identity and reload)
   bootDone();
