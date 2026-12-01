@@ -23151,6 +23151,7 @@ const HID_ACC = "hidden", HID_ROUNDS = 600000, HID_IDLE = 5 * 60e3, HID_AWAY = 6
 const NV = {
   rows: new Map(), // id → {id, at, up (ms), b: {iv, ct} as stored, t: text (null: doesn't open, e.g. a hidden note while locked), h: hidden, wait: being saved}
   st: "", err: "", tok: "", busy: null, // st: "" (not loaded) | "loading" | "ok" | "missing" (no setup-notes.sql) | "error"
+  att: [], // files picked for the next note (File objects; dropped when hidden notes lock or the tab changes)
   hk: null, hid: false, edit: null, el: null, idle: 0, away: 0, // hk: the hidden key while unlocked; hid: showing the hidden notes
 };
 const notesOk = () => !!account.token && !!idVault.key;
@@ -23160,14 +23161,80 @@ const noteList = (h) => [...NV.rows.values()].filter((r) => r.t != null && r.h =
 // everything gone (sign out, another account)
 function notesReset() {
   hidLock();
-  NV.rows.clear(); NV.st = ""; NV.err = ""; NV.tok = ""; NV.edit = null;
+  for (const r of NV.rows.values()) noteFilesForget(r.f || []);
+  NV.rows.clear(); NV.st = ""; NV.err = ""; NV.tok = ""; NV.edit = null; NV.att = [];
   if (NV.el) { const ta = NV.el.querySelector("textarea"); if (ta) ta.value = ""; }
 }
 async function noteOpen(r) {
+  r.f = [];
   if (!r.b || typeof r.b !== "object") { r.t = null; return; }
-  try { const o = await unseal(idVault.key, NOTE_AAD, r.b.iv, r.b.ct); r.t = typeof o.t === "string" ? o.t : ""; r.h = false; return; } catch {}
-  if (NV.hk) try { const o = await unseal(NV.hk, HID_AAD, r.b.iv, r.b.ct); r.t = typeof o.t === "string" ? o.t : ""; r.h = true; return; } catch {}
+  const got = (o, h) => { r.t = typeof o.t === "string" ? o.t : ""; r.f = noteFilesOk(o.f); r.h = h; };
+  try { return got(await unseal(idVault.key, NOTE_AAD, r.b.iv, r.b.ct), false); } catch {}
+  if (NV.hk) try { return got(await unseal(NV.hk, HID_AAD, r.b.iv, r.b.ct), true); } catch {}
   r.t = null; r.h = false;
+}
+// ---- files in notes: each one encrypted here with its own random AES-GCM key (AAD "note-file:" + path) and uploaded to
+// the "hive" bucket under a random 64-hex folder (setup-storage.sql's rule). The key, name and type only live inside the
+// sealed note, so a normal note's files open with the vault key and a hidden note's only with the hidden password.
+// The bucket only holds ciphertext under a random name. It's insert-only, so deleting a note leaves its file there,
+// but nobody can open it any more (its key went with the note). {p, k, iv, name, type, size}
+const NOTE_FILES = 10;
+function noteFilesOk(f) {
+  if (!Array.isArray(f)) return [];
+  return f.slice(0, NOTE_FILES).filter((x) => x && typeof x.p === "string" && /^[0-9a-f]{64}\/[\w-]{1,40}$/.test(x.p) && typeof x.k === "string" && typeof x.iv === "string")
+    .map((x) => ({ p: x.p, k: x.k, iv: x.iv, name: clean(x.name, 200) || "file", type: clean(x.type, 100), size: Number(x.size) || 0 }));
+}
+const noteDemoFiles = new Map();
+async function noteUpload(path, bytes) {
+  if (DEMO) { noteDemoFiles.set(path, bytes); if (bytes.length < 400000) try { store.set("hive-demo-file-" + path, b64u(bytes)); } catch {} return; }
+  const { error } = await getSb().storage.from(BUCKET).upload(path, new Blob([bytes], { type: "application/octet-stream" }), { contentType: "application/octet-stream", upsert: false });
+  if (error) throw error;
+}
+async function noteDownload(path) {
+  if (DEMO) {
+    if (noteDemoFiles.has(path)) return noteDemoFiles.get(path);
+    const kept = store.get("hive-demo-file-" + path);
+    if (kept) return unb64u(kept);
+    throw new Error("Demo mode: this file was only in another tab");
+  }
+  const r = await netFetch(getSb().storage.from(BUCKET).getPublicUrl(path).data.publicUrl);
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return new Uint8Array(await r.arrayBuffer());
+}
+async function noteFileUp(file) {
+  if (file.size > MAX_FILE) throw new Error(`${file.name} is over ${fmtSize(MAX_FILE)}`);
+  const raw = crypto.getRandomValues(new Uint8Array(32)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const path = hex(crypto.getRandomValues(new Uint8Array(32))) + "/" + rand(18);
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
+  const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("note-file:" + path) }, key, new Uint8Array(await file.arrayBuffer())));
+  await noteUpload(path, data);
+  return { p: path, k: b64u(raw), iv: b64u(iv), name: clean(file.name, 200) || "file", type: clean(file.type, 100), size: file.size };
+}
+const noteFileUrls = new Map(); // path → Promise<blob url> (forgotten when hidden notes lock: noteFilesForget)
+function noteFileUrl(f) {
+  if (!noteFileUrls.has(f.p)) noteFileUrls.set(f.p, (async () => {
+    const key = await crypto.subtle.importKey("raw", unb64u(f.k), "AES-GCM", false, ["decrypt"]);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("note-file:" + f.p) }, key, await noteDownload(f.p));
+    return URL.createObjectURL(new Blob([plain], { type: /^image\/(png|jpe?g|gif|webp|avif)$/.test(f.type) ? f.type : "application/octet-stream" }));
+  })().catch((e) => { noteFileUrls.delete(f.p); throw e; }));
+  return noteFileUrls.get(f.p);
+}
+function noteFilesForget(files) {
+  for (const f of files) { const u = noteFileUrls.get(f.p); noteFileUrls.delete(f.p); if (u) u.then((x) => URL.revokeObjectURL(x), () => {}); }
+}
+const noteIsImg = (f) => /^image\/(png|jpe?g|gif|webp|avif)$/.test(f.type);
+function noteFileEl(f) {
+  if (noteIsImg(f)) {
+    const img = mkEl("img", { class: "note-img", alt: f.name, title: f.name, loading: "lazy" });
+    const a = mkEl("a", { class: "note-img-wrap", target: "_blank", rel: "noopener", title: f.name }, img);
+    noteFileUrl(f).then((u) => { img.src = u; a.href = u; }, () => { a.replaceWith(mkEl("span", { class: "muted small", text: f.name + " (couldn't load)" })); });
+    return a;
+  }
+  return mkEl("button", { type: "button", class: "note-file", title: "Download " + f.name, onclick: async (e) => {
+    const b = e.currentTarget;
+    try { b.disabled = true; const u = await noteFileUrl(f); const a = mkEl("a", { href: u, download: f.name }); document.body.append(a); a.click(); a.remove(); }
+    catch (err) { toast("Couldn't download: " + err.message); } finally { b.disabled = false; }
+  } }, icon("file"), mkEl("span", { class: "nf-name", text: f.name }), mkEl("span", { class: "muted small", text: fmtSize(f.size) }), icon("download"));
 }
 const ms = (x) => { const t = Date.parse(x); return Number.isFinite(t) ? t : Date.now(); };
 async function notesLoad(force = false) {
@@ -23201,32 +23268,36 @@ async function notesLoad(force = false) {
   })();
   return NV.busy;
 }
-async function noteSeal(text, hidden) {
-  return hidden ? seal(NV.hk, HID_AAD, { v: 1, t: text }) : seal(idVault.key, NOTE_AAD, { v: 1, t: text });
+async function noteSeal(text, hidden, f = []) {
+  const o = f.length ? { v: 1, t: text, f } : { v: 1, t: text };
+  return hidden ? seal(NV.hk, HID_AAD, o) : seal(idVault.key, NOTE_AAD, o);
 }
 async function noteSave(r, text) {
   const hidden = r.h;
   if (hidden && !NV.hk) throw new Error("Hidden notes are locked.");
-  const b = await noteSeal(text, hidden);
+  const b = await noteSeal(text, hidden, r.f || []);
   r.wait = true; r.t = text; r.b = b; notesDraw();
   try {
     const res = await accountRpc("hive_note_put", { p_token: account.token, p_id: r.id, p_body: b });
     if (res && res.at) { r.at = ms(res.at); r.up = ms(res.up); }
   } finally { r.wait = false; notesDraw(); }
 }
-async function notesSend(text) {
+async function notesSend(text, files = []) {
   text = String(text || "").replace(/\s+$/, "").replace(/^\s*\n/, "").slice(0, NOTE_MAX);
-  if (!text.trim()) return;
-  const r = { id: crypto.randomUUID(), at: Date.now() + CLOCK.off, up: 0, b: null, t: text, h: !!(NV.hid && NV.hk), wait: true };
-  NV.rows.set(r.id, r);
-  try { await noteSave(r, text); }
+  if (!text.trim() && !files.length) return;
+  const r = { id: crypto.randomUUID(), at: Date.now() + CLOCK.off, up: 0, b: null, t: text, f: [], up_n: files.length, h: !!(NV.hid && NV.hk), wait: true };
+  NV.rows.set(r.id, r); notesDraw(true);
+  try {
+    for (const file of files) r.f.push(await noteFileUp(file)); // (uploaded before the note, which holds their keys)
+    await noteSave(r, text);
+  }
   catch (e) { NV.rows.delete(r.id); notesDraw(); throw e; }
 }
 async function noteEdit(id, text) {
   const r = NV.rows.get(id);
   if (!r) return;
   text = String(text || "").replace(/\s+$/, "").slice(0, NOTE_MAX);
-  if (!text.trim()) return noteDelete(id);
+  if (!text.trim() && !(r.f && r.f.length)) return noteDelete(id);
   if (text === r.t) return;
   const old = { t: r.t, b: r.b };
   try { await noteSave(r, text); }
@@ -23297,7 +23368,7 @@ async function hidOpened(key) {
   hidShow(true);
 }
 function hidShow(on) {
-  NV.hid = !!(on && NV.hk); NV.edit = null;
+  NV.hid = !!(on && NV.hk); NV.edit = null; NV.att = []; notesTray();
   const ta = NV.el && NV.el.querySelector("textarea");
   if (ta) ta.value = "";
   notesDraw(true);
@@ -23308,9 +23379,9 @@ function hidLock(why = "") {
   if (!NV.hk) return;
   const wasHid = NV.hid;
   NV.hk = null; NV.hid = false;
-  for (const r of NV.rows.values()) if (r.h) { r.t = null; r.h = false; }
+  for (const r of NV.rows.values()) if (r.h) { noteFilesForget(r.f || []); r.t = null; r.f = []; r.h = false; }
   if (NV.edit && !NV.rows.get(NV.edit)?.t) NV.edit = null;
-  if (wasHid && NV.el) { const ta = NV.el.querySelector("textarea"); if (ta) ta.value = ""; }
+  if (wasHid && NV.el) { const ta = NV.el.querySelector("textarea"); if (ta) ta.value = ""; NV.att = []; notesTray(); }
   notesDraw(true);
   if (why) toast(why);
 }
@@ -23334,7 +23405,7 @@ async function hidChangePw() {
       const { key, rec } = await hidMake(pw);
       const hid = [...NV.rows.values()].filter((r) => r.h && r.t != null);
       const sealed = [];
-      for (const r of hid) sealed.push([r, await seal(key, HID_AAD, { v: 1, t: r.t })]);
+      for (const r of hid) sealed.push([r, await seal(key, HID_AAD, r.f && r.f.length ? { v: 1, t: r.t, f: r.f } : { v: 1, t: r.t })]);
       // the notes first: if this stops halfway, the old password still opens the rest (and the new record isn't there yet)
       for (const [r, b] of sealed) { await accountRpc("hive_note_put", { p_token: account.token, p_id: r.id, p_body: b }); r.b = b; }
       await hidSaveRec(rec);
@@ -23387,20 +23458,44 @@ function notesBuild() {
   const log = mkEl("div", { class: "log notes-log", role: "log", "aria-label": "Your notes" });
   const ta = mkEl("textarea", { rows: 1, maxlength: NOTE_MAX, placeholder: "Note to self", "aria-label": "Note to self" });
   const bar = mkEl("div", { class: "compose-bar notes-edit-bar", hidden: true });
-  const form = mkEl("form", { class: "composer notes-composer" }, mkEl("div", { class: "input-box" }, ta),
+  const pick = mkEl("input", { type: "file", multiple: true, hidden: true });
+  const attach = mkEl("button", { type: "button", class: "icon-btn", ico: "attach", title: "Add files (or paste or drop them). They're encrypted like the note", "aria-label": "Add files", onclick: () => pick.click() });
+  const tray = mkEl("div", { class: "tray notes-tray", hidden: true });
+  const add = (list) => {
+    const files = [...(list || [])].filter((f) => f && f.size != null);
+    if (!files.length) return false;
+    if (NV.edit) { toast("Finish editing first: files go with a new note"); return true; }
+    for (const f of files) {
+      if (f.size > MAX_FILE) { toast(`${f.name} is too big (${fmtSize(MAX_FILE)} at most)`); continue; }
+      if (NV.att.length >= NOTE_FILES) { toast(`At most ${NOTE_FILES} files in one note`); break; }
+      NV.att.push(f);
+    }
+    notesTray(); ta.focus();
+    return true;
+  };
+  pick.onchange = () => { add(pick.files); pick.value = ""; };
+  ta.addEventListener("paste", (e) => { if (e.clipboardData && e.clipboardData.files.length && add(e.clipboardData.files)) e.preventDefault(); });
+  const form = mkEl("form", { class: "composer notes-composer" }, mkEl("div", { class: "input-box" }, attach, ta, pick),
     mkEl("button", { class: "primary send", type: "submit", "aria-label": "Send" }, mkEl("span", { class: "send-txt", text: "Send" }), mkEl("span", { class: "send-ico" }, icon("send"))));
   const tabs = mkEl("div", { class: "home-tabs notes-tabs", role: "tablist", "aria-label": "Notes", hidden: true });
-  const el = mkEl("div", { class: "notes-view" }, tabs, log, bar, form);
+  const el = mkEl("div", { class: "notes-view" }, tabs, log, bar, tray, form);
+  el.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !form.hidden) e.preventDefault(); });
+  el.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files.length && !form.hidden) { e.preventDefault(); e.stopPropagation(); add(e.dataTransfer.files); } });
   const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 180) + "px"; };
   ta.addEventListener("input", grow);
   const submit = async () => {
     const v = ta.value, cmd = v.trim().toLowerCase();
     if (cmd === "/unlock" || cmd === "/hidden") { ta.value = ""; grow(); return hidUnlock(); }
     if (cmd === "/lock") { ta.value = ""; grow(); if (NV.hk) hidLock("Hidden notes locked"); return; }
-    const id = NV.edit;
-    ta.value = ""; grow(); NV.edit = null; notesDraw();
-    try { if (id) await noteEdit(id, v); else await notesSend(v); }
-    catch (e) { console.error(e); if (!ta.value) { ta.value = v; grow(); NV.edit = id; notesDraw(); } toast((id ? "Not saved: " : "Not sent: ") + e.message); }
+    const id = NV.edit, files = id ? [] : NV.att.splice(0);
+    if (!id && !v.trim() && !files.length) return;
+    ta.value = ""; grow(); NV.edit = null; notesTray(); notesDraw();
+    try { if (id) await noteEdit(id, v); else await notesSend(v, files); }
+    catch (e) {
+      console.error(e);
+      if (!ta.value) { ta.value = v; grow(); NV.edit = id; if (!NV.att.length) NV.att = files; notesTray(); notesDraw(); }
+      toast((id ? "Not saved: " : "Not sent: ") + e.message);
+    }
   };
   form.onsubmit = (e) => { e.preventDefault(); submit(); };
   ta.addEventListener("keydown", (e) => {
@@ -23424,6 +23519,17 @@ function notesBuild() {
     noteMenu(row.dataset.id, e.clientX, e.clientY);
   });
   return el;
+}
+// the files waiting to go with the next note
+function notesTray() {
+  const tray = NV.el && NV.el.querySelector(".notes-tray");
+  if (!tray) return;
+  tray.textContent = "";
+  tray.hidden = !NV.att.length;
+  NV.att.forEach((f, i) => tray.append(mkEl("div", { class: "tray-item" },
+    mkEl("div", { class: "tray-ico" }, icon(/^image\//.test(f.type) ? "image" : "file")),
+    mkEl("div", { class: "tray-name", text: f.name, title: `${f.name} · ${fmtSize(f.size)}` }),
+    mkEl("button", { type: "button", class: "tray-x", ico: "x", title: "Remove", "aria-label": "Remove " + f.name, onclick: () => { NV.att.splice(i, 1); notesTray(); } }))));
 }
 function noteStartEdit(id) {
   const r = NV.rows.get(id), ta = NV.el && NV.el.querySelector("textarea");
@@ -23449,12 +23555,14 @@ function notesRow(r, prev) {
   const d = new Date(r.at), first = !prev || prev.at < r.at - 7 * 60e3 || fmtDay(new Date(prev.at)) !== fmtDay(d);
   const text = mkEl("div", { class: "text" });
   fillText(text, r.t);
+  const files = (r.f || []).length ? mkEl("div", { class: "note-files" }, ...r.f.map(noteFileEl)) : null;
+  const upping = r.wait && r.up_n && r.f.length < r.up_n ? mkEl("div", { class: "muted small", text: `Encrypting and uploading ${r.up_n} file${r.up_n === 1 ? "" : "s"}…` }) : null;
   const act = (ico, title, fn, cls = "") => mkEl("button", { type: "button", class: "icon-btn" + cls, ico, title, "aria-label": title, onclick: (e) => { e.stopPropagation(); fn(e); } });
   const row = mkEl("div", { class: "msg mine note" + (first ? " first" : "") + (r.wait ? " pending" : "") + (NV.edit === r.id ? " editing" : ""), "data-id": r.id },
     mkEl("div", { class: "gutter" }, first ? null : mkEl("span", { class: "side-time", text: fmtTime(d) })),
     mkEl("div", { class: "body" },
       first ? mkEl("div", { class: "meta" }, mkEl("span", { class: "time", text: fmtTime(d), title: d.toLocaleString() })) : null,
-      text, r.up && r.up - r.at > 2000 ? mkEl("span", { class: "edited", text: "(edited)", title: "Edited " + new Date(r.up).toLocaleString() }) : null),
+      r.t ? text : null, files, upping, r.up && r.up - r.at > 2000 ? mkEl("span", { class: "edited", text: "(edited)", title: "Edited " + new Date(r.up).toLocaleString() }) : null),
     mkEl("div", { class: "note-acts" },
       act("edit", "Edit", () => noteStartEdit(r.id)),
       act("more", "More", (e) => { const b = e.currentTarget.getBoundingClientRect(); noteMenu(r.id, b.left, b.bottom + 4); })));
@@ -23488,7 +23596,7 @@ function notesDraw(toBottom = false) {
   if (!NV.el) NV.el = notesBuild();
   if (NV.el.parentNode !== page) { page.textContent = ""; page.append(NV.el); toBottom = true; }
   page.classList.add("notes");
-  const [tabs, log, bar, form] = NV.el.children, ta = form.querySelector("textarea");
+  const [tabs, log, bar, tray, form] = NV.el.children, ta = form.querySelector("textarea");
   notesTabs(tabs);
   const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
   log.textContent = "";
