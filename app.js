@@ -825,13 +825,14 @@ function supabaseConn(serverId, me, h, pid = null) {
     // false: the channel isn't joined (the socket is down or rejoining), nothing went out; acks lost like this are
     // sent again when it's back (connStatus → seenReack)
     ack(iv, ct) { if (!live) return false; ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); return true; },
-    async upload(path, bytes, type) {
-      const { error } = await sb.storage.from(BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type, upsert: false });
+    // big: the "hive-big" bucket (trusted accounts, setup-trusted.sql), the path from bigPath
+    async upload(path, bytes, type, big = false) {
+      const { error } = await sb.storage.from(big ? BIG_BUCKET : BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type, upsert: false });
       if (error) throw error;
     },
-    fileUrl(path) { return sb.storage.from(BUCKET).getPublicUrl(path).data.publicUrl; },
-    async download(path) {
-      const r = await netFetch(this.fileUrl(path));
+    fileUrl(path, big = false) { return sb.storage.from(big ? BIG_BUCKET : BUCKET).getPublicUrl(path).data.publicUrl; },
+    async download(path, big = false) {
+      const r = await netFetch(this.fileUrl(path, big));
       if (!r.ok) throw new Error("HTTP " + r.status);
       return new Uint8Array(await r.arrayBuffer());
     },
@@ -1311,12 +1312,14 @@ const account = {
   set(token, user) {
     this.token = token; this.user = user;
     store.set("hive-session", token); store.set("hive-session-user", user);
+    accFlagsLoad(); // trusted / Hive manager (trusted accounts)
     gifFavs.reset(); gifFavs.load();
     settingsSync.reset(); settingsSync.load();
   },
   clear() {
     this.token = ""; this.user = "";
     store.del("hive-session"); store.del("hive-session-user");
+    ACCF.manager = ACCF.trusted = false; ACCF.tok = "";
     gifFavs.reset();
     settingsSync.reset();
     serverSync.reset();
@@ -1342,6 +1345,81 @@ async function accountRpc(fn, args) {
   }
   if (data && typeof data === "object" && typeof data.error === "string") throw new Error(data.error);
   return data;
+}
+// ---- trusted accounts and Hive managers (setup-trusted.sql)
+// A Hive manager (made only in the Supabase SQL editor) can mark accounts as trusted: Settings menu > Trusted accounts.
+// Trusted accounts (managers too) get bigger limits, all enforced by the database: files up to BIG_FILE (in the
+// "hive-big" bucket, one-time upload tickets from hive_big_ticket), more notes and saved settings, more username
+// lookups. ACCF only decides what the app offers; without setup-trusted.sql everything stays false.
+const BIG_FILE = 50 * 1024 * 1024, BIG_BUCKET = "hive-big";
+const ACCF = { manager: false, trusted: false, tok: "" };
+const maxFile = () => (ACCF.trusted && account.token ? BIG_FILE : MAX_FILE);
+const fileCap = (f) => (f && f.b ? BIG_FILE : MAX_FILE);
+// whether this many bytes (before encryption) have to go to the big bucket
+const needsBig = (n) => n > MAX_FILE - 64;
+async function accFlagsLoad() {
+  const t = account.token;
+  if (!t) return;
+  try {
+    const f = await accountRpc("hive_my_flags", { p_token: t });
+    if (t !== account.token) return;
+    ACCF.manager = !!(f && f.manager); ACCF.trusted = !!(f && f.trusted); ACCF.tok = t;
+  } catch (e) { if (!/hive_my_flags|function/i.test(e.message || "")) console.warn("account flags:", e.message); } // no setup-trusted.sql: normal limits
+}
+// a path in the big files bucket: <folder>/<one-time ticket>-<random>. Throws when this account isn't trusted.
+async function bigPath(folder, n = 12) {
+  if (!ACCF.trusted || !account.token) throw new Error(`Files can be ${fmtSize(MAX_FILE)} at most`);
+  const r = await accountRpc("hive_big_ticket", { p_token: account.token });
+  if (!r || !/^[0-9a-f]{32}$/.test(r.ticket || "")) throw new Error("Big file uploads aren't set up yet: run setup-trusted.sql in Supabase");
+  return `${folder}/${r.ticket}-${rand(n)}`;
+}
+// Settings menu > Trusted accounts (managers only): find an account by the start of its username, turn trusted on or off.
+// The empty search lists every trusted account and manager.
+function trustDialog() {
+  const dlg = mkEl("dialog", { class: "acc-dlg trust-dlg" });
+  document.body.append(dlg);
+  const q = mkEl("input", { type: "search", placeholder: "Username, or empty for every trusted account", maxlength: 24, spellcheck: false, "aria-label": "Find an account" });
+  q.setAttribute("autocapitalize", "none");
+  const list = mkEl("div", { class: "trust-list", role: "list" });
+  const err = mkEl("p", { class: "acc-err", role: "alert", hidden: true });
+  const close = mkEl("button", { type: "button", class: "ghost", text: "Close", onclick: () => dlg.close() });
+  dlg.append(mkEl("h3", { text: "Trusted accounts" }),
+    mkEl("p", { class: "muted", text: `Trusted accounts get bigger limits: files up to ${fmtSize(BIG_FILE)}, more notes, saved settings and username lookups. Only give it to people you know won't abuse it. Managers are always trusted.` }),
+    q, list, err, mkEl("div", { class: "row end" }, close));
+  dlg.onclose = () => dlg.remove();
+  const say = (m) => { err.textContent = m || ""; err.hidden = !m; };
+  let gen = 0;
+  const load = async () => {
+    const g = ++gen;
+    try {
+      const rows = await accountRpc("hive_mgr_users", { p_token: account.token, p_query: q.value.trim().toLowerCase() });
+      if (g !== gen) return;
+      say("");
+      list.textContent = "";
+      if (!rows || !rows.length) { list.append(mkEl("p", { class: "muted", text: q.value.trim() ? "No account starts with that." : "No trusted accounts yet." })); return; }
+      for (const u of rows) list.append(row(u));
+    } catch (e) { if (g === gen) say(e.message); }
+  };
+  const row = (u) => {
+    const sub = u.manager ? "Hive manager" : u.trusted ? `Trusted${u.by ? " by " + u.by : ""}${u.at ? " · " + fmtDate(u.at) : ""}` : "Normal limits";
+    const who = mkEl("div", { class: "trust-who" }, mkEl("b", { text: u.username }), mkEl("span", { class: "muted", text: sub }));
+    if (u.manager) return mkEl("div", { class: "trust-row", role: "listitem" }, who); // managers are set in the SQL editor only
+    const b = mkEl("button", { type: "button", class: u.trusted ? "ghost" : "primary", text: u.trusted ? "Remove trust" : "Trust" });
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        const r = await accountRpc("hive_mgr_set_trusted", { p_token: account.token, p_username: u.username, p_on: !u.trusted });
+        toast(r.trusted ? `${r.username} is trusted now` : `${r.username} has normal limits again`);
+        await load();
+      } catch (e) { say(e.message); b.disabled = false; }
+    };
+    return mkEl("div", { class: "trust-row", role: "listitem" }, who, b);
+  };
+  let tm = 0;
+  q.oninput = () => { clearTimeout(tm); tm = setTimeout(load, 250); };
+  dlg.showModal();
+  q.focus();
+  load();
 }
 // Demo stand-in for setup-accounts.sql + setup-accounts-v2.sql with the same functions, messages
 // and lockout rules. SHA-256 instead of bcrypt: only for trying the app out, never for real accounts.
@@ -1494,6 +1572,30 @@ async function demoAccountRpc(fn, a) {
       if (typeof a.p_token === "string" && /^[0-9a-f]{64}$/.test(a.p_token)) { delete db.sessions[await sha(a.p_token)]; save(); }
       return null;
     case "hive_whoami": { const n = await sessionUser(a.p_token); return n ? { username: n } : null; }
+    // trusted accounts (setup-trusted.sql). Demo only: the first account made in this browser is a Hive manager.
+    case "hive_my_flags": {
+      const n = await sessionUser(a.p_token), u = n && db.users[n];
+      return u ? { manager: !!u.manager || Object.keys(db.users)[0] === n, trusted: !!u.trusted || !!u.manager || Object.keys(db.users)[0] === n } : null;
+    }
+    case "hive_mgr_users": case "hive_mgr_set_trusted": {
+      const n = await needUser(a.p_token), isMgr = (x) => !!db.users[x]?.manager || Object.keys(db.users)[0] === x;
+      if (!isMgr(n)) raise("Only Hive managers can do that.", "42501");
+      if (fn === "hive_mgr_users") {
+        const q = String(a.p_query || "").trim().toLowerCase();
+        return Object.keys(db.users).filter((x) => (q ? x.startsWith(q) : db.users[x].trusted || isMgr(x))).sort().slice(0, 200)
+          .map((x) => ({ username: x, trusted: !!db.users[x].trusted, manager: isMgr(x), by: db.users[x].trusted_by || null, at: db.users[x].trusted_at || null }));
+      }
+      const t = String(a.p_username || "").trim().toLowerCase(), u = db.users[t];
+      if (!u) raise(`There is no account called ${t}.`);
+      if (isMgr(t)) raise(`${t} is a Hive manager, and managers are always trusted.`);
+      Object.assign(u, { trusted: !!a.p_on, trusted_by: a.p_on ? n : null, trusted_at: a.p_on ? new Date().toISOString() : null }); save();
+      return { username: t, trusted: !!a.p_on };
+    }
+    case "hive_big_ticket": {
+      const n = await needUser(a.p_token), u = db.users[n];
+      if (!(u.trusted || u.manager || Object.keys(db.users)[0] === n)) raise("Files over 10 MB are only for trusted accounts.", "42501");
+      return { ticket: hex(crypto.getRandomValues(new Uint8Array(16))), max: BIG_FILE };
+    }
     // Notes to self (setup-notes.sql)
     case "hive_notes_list": {
       const n = await needUser(a.p_token), all = Object.values((db.notes ||= {})[n] || {});
@@ -1767,6 +1869,7 @@ async function accountBoot() {
     if (!me) { account.clear(); toast("You were signed out of your Hive account"); resetRecheck(30000); return; }
     if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
     nameFromAccount();
+    accFlagsLoad();
     gifFavs.load();
     settingsSync.load();
     if (idVault.key) { // the vault key may have been replaced on another device (recovery without a readable vault)
@@ -1804,6 +1907,7 @@ function accountMenuItems() {
     { title: "Signed in as " + account.user },
     ...(idVault.key ? [] : [{ label: "Sync identity and servers…", icon: "🔐", run: () => accountDialog("signin", { reason: "Enter your password once on this device to keep your identity and server list in sync." }) }]),
     { label: "Change password", icon: "🔑", run: () => accountDialog("change") },
+    ...(ACCF.manager ? [{ label: "Trusted accounts", icon: "🛡", run: trustDialog }] : ACCF.trusted ? [{ title: "Trusted account: bigger limits" }] : []),
     { label: "Sign out", icon: "⎋", run: signOut },
   ];
 }
@@ -6368,7 +6472,7 @@ function newPostDialog(s, c) {
     const fail = (t) => { err.hidden = false; err.textContent = t; };
     if (!name) return fail("Give the post a title.");
     if (type === "media" && !files.some((f) => IMG_TYPES.has(f.type) || VIDEO_TYPES.has(f.type))) return fail("A media post needs a picture or video.");
-    if (files.some((f) => f.size > MAX_FILE)) return fail("Files can be 10 MB at most.");
+    if (files.some((f) => f.size > maxFile())) return fail(`Files can be ${fmtSize(maxFile())} at most.`);
     if (files.length && s.g.secured && !iCan(s, P.ATTACH, c.id)) return fail("You can't attach files in this channel.");
     const wait = slowLeft(s, c.id);
     if (wait) return fail(`Slowmode: you can post again in ${fmtLeft(wait)}.`);
@@ -9385,6 +9489,7 @@ function cleanFiles(list, plain, serverId) {
     if (!plain && (typeof f.iv !== "string" || f.iv.length > 40)) continue; // (e<n>: in front in protected servers)
     out.push({
       p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
+      ...(f.b === 1 && /^[0-9a-f]{64}\/[0-9a-f]{32}-/.test(f.p) ? { b: 1 } : {}), // in the big files bucket (trusted accounts)
       type: typeof f.type === "string" ? f.type.slice(0, 100).toLowerCase() : "application/octet-stream",
       size: Number.isFinite(f.size) ? f.size : 0,
       w: Number.isFinite(f.w) && f.w > 0 ? Math.min(f.w, 20000) : 0, h: Number.isFinite(f.h) && f.h > 0 ? Math.min(f.h, 20000) : 0,
@@ -9413,7 +9518,7 @@ const fileCache = new Map(); // path -> Promise<blob url>
 function fileUrl(s, f) {
   if (!fileCache.has(f.p)) {
     const job = (async () => {
-      const bytes = await s.conn.download(f.p);
+      const bytes = await s.conn.download(f.p, !!f.b);
       const plain = f.iv
         ? await decryptFile(s, f.p, f.iv, bytes)
         : bytes;
@@ -9517,7 +9622,7 @@ async function addFiles(list, toThread = false) {
     if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
     let f = original;
     try { f = await shrinkImage(original); } catch {}
-    if (f.size > MAX_FILE) { toast(`${original.name || "That file"} is over 10 MB`); continue; }
+    if (f.size > maxFile()) { toast(`${original.name || "That file"} is over ${fmtSize(maxFile())}`); continue; }
     if (!f.size) continue;
     const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
     if (IMG_TYPES.has(a.type)) {
@@ -9553,16 +9658,18 @@ function renderTray(tray = $("tray"), list = S.attach) {
 async function uploadAttachments(s, c, list = S.attach) {
   const out = [];
   for (const a of list) {
-    const path = `${s.id}/${rand(18)}`;
     const bytes = new Uint8Array(await a.file.arrayBuffer());
+    const big = needsBig(bytes.length); // over 10 MB: trusted accounts only, in the big files bucket
+    const path = big ? await bigPath(s.id) : `${s.id}/${rand(18)}`;
     const meta = { p: path, name: a.name, type: a.type, size: a.size };
+    if (big) meta.b = 1;
     if (a.w) { meta.w = a.w; meta.h = a.h; }
     if (a.voice) meta.voice = a.voice; // (voice messages)
-    if (c.plain) await s.conn.upload(path, bytes, a.type);
+    if (c.plain) await s.conn.upload(path, bytes, a.type, big);
     else {
       const { iv, data } = await encryptFile(s, path, bytes, c.id);
       meta.iv = iv;
-      await s.conn.upload(path, data, "application/octet-stream");
+      await s.conn.upload(path, data, "application/octet-stream", big);
     }
     out.push(meta);
   }
@@ -19715,7 +19822,7 @@ function vofMarkOpened(s, box, m, t) {
 }
 async function vofLoad(s, f) {
   const kind = vofKind(f), b = await fileBytes(s, f);
-  if (b.length > MAX_FILE + 1024) throw quietError("That file is bigger than Hive allows");
+  if (b.length > fileCap(f) + 1024) throw quietError("That file is bigger than Hive allows");
   if (kind === "img") return { url: URL.createObjectURL(new Blob([b], { type: f.type })) };
   if (kind === "video") return { url: URL.createObjectURL(new Blob([b], { type: VIDEO_TYPES.has(f.type) ? f.type : fpKind(f).mime })), video: true };
   if (kind === "text") { const r = fpDecode(b); return r.bin ? { none: "This file doesn't look like text, so it can't be shown." } : { text: r.text, cut: r.cut }; }
@@ -20357,7 +20464,7 @@ function renderFwHead(s, m, body, text) {
   if (text) text.classList.add("fwd-text");
 }
 async function fileBytes(s, f) {
-  const bytes = await s.conn.download(f.p);
+  const bytes = await s.conn.download(f.p, !!f.b);
   return f.iv ? decryptFile(s, f.p, f.iv, bytes) : bytes;
 }
 async function reuploadFiles(src, files, dst, dstChan) {
@@ -20366,13 +20473,15 @@ async function reuploadFiles(src, files, dst, dstChan) {
   for (const f of files.slice(0, MAX_FILES)) {
     try {
       const bytes = await fileBytes(src, f);
-      if (bytes.length > MAX_FILE) throw new Error("too big");
-      const path = `${dst.id}/${rand(18)}`;
+      if (bytes.length > BIG_FILE) throw new Error("too big");
+      const big = needsBig(bytes.length); // a big file forwarded: needs a trusted account too (bigPath throws otherwise)
+      const path = big ? await bigPath(dst.id) : `${dst.id}/${rand(18)}`;
       const meta = { p: path, name: f.name, type: f.type, size: bytes.length };
+      if (big) meta.b = 1;
       if (f.w) { meta.w = f.w; meta.h = f.h; }
       if (f.voice) meta.voice = f.voice; // (voice messages)
-      if (dstChan.plain) await dst.conn.upload(path, bytes, f.type);
-      else { const { iv, data } = await encryptFile(dst, path, bytes, dstChan.id); meta.iv = iv; await dst.conn.upload(path, data, "application/octet-stream"); }
+      if (dstChan.plain) await dst.conn.upload(path, bytes, f.type, big);
+      else { const { iv, data } = await encryptFile(dst, path, bytes, dstChan.id); meta.iv = iv; await dst.conn.upload(path, data, "application/octet-stream", big); }
       out.push(meta);
     } catch (e) { console.error(e); lost++; }
   }
@@ -23182,39 +23291,40 @@ const NOTE_FILES = 10;
 function noteFilesOk(f) {
   if (!Array.isArray(f)) return [];
   return f.slice(0, NOTE_FILES).filter((x) => x && typeof x.p === "string" && /^[0-9a-f]{64}\/[\w-]{1,40}$/.test(x.p) && typeof x.k === "string" && typeof x.iv === "string")
-    .map((x) => ({ p: x.p, k: x.k, iv: x.iv, name: clean(x.name, 200) || "file", type: clean(x.type, 100), size: Number(x.size) || 0 }));
+    .map((x) => ({ p: x.p, k: x.k, iv: x.iv, name: clean(x.name, 200) || "file", type: clean(x.type, 100), size: Number(x.size) || 0, ...(x.b === 1 ? { b: 1 } : {}) }));
 }
 const noteDemoFiles = new Map();
-async function noteUpload(path, bytes) {
+async function noteUpload(path, bytes, big = false) {
   if (DEMO) { noteDemoFiles.set(path, bytes); if (bytes.length < 400000) try { store.set("hive-demo-file-" + path, b64u(bytes)); } catch {} return; }
-  const { error } = await getSb().storage.from(BUCKET).upload(path, new Blob([bytes], { type: "application/octet-stream" }), { contentType: "application/octet-stream", upsert: false });
+  const { error } = await getSb().storage.from(big ? BIG_BUCKET : BUCKET).upload(path, new Blob([bytes], { type: "application/octet-stream" }), { contentType: "application/octet-stream", upsert: false });
   if (error) throw error;
 }
-async function noteDownload(path) {
+async function noteDownload(path, big = false) {
   if (DEMO) {
     if (noteDemoFiles.has(path)) return noteDemoFiles.get(path);
     const kept = store.get("hive-demo-file-" + path);
     if (kept) return unb64u(kept);
     throw new Error("Demo mode: this file was only in another tab");
   }
-  const r = await netFetch(getSb().storage.from(BUCKET).getPublicUrl(path).data.publicUrl);
+  const r = await netFetch(getSb().storage.from(big ? BIG_BUCKET : BUCKET).getPublicUrl(path).data.publicUrl);
   if (!r.ok) throw new Error("HTTP " + r.status);
   return new Uint8Array(await r.arrayBuffer());
 }
 async function noteFileUp(file) {
-  if (file.size > MAX_FILE) throw new Error(`${file.name} is over ${fmtSize(MAX_FILE)}`);
+  if (file.size > maxFile()) throw new Error(`${file.name} is over ${fmtSize(maxFile())}`);
   const raw = crypto.getRandomValues(new Uint8Array(32)), iv = crypto.getRandomValues(new Uint8Array(12));
-  const path = hex(crypto.getRandomValues(new Uint8Array(32))) + "/" + rand(18);
+  const folder = hex(crypto.getRandomValues(new Uint8Array(32))), big = needsBig(file.size); // big: trusted accounts (bigPath)
+  const path = big ? await bigPath(folder, 5) : folder + "/" + rand(18);
   const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
   const data = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("note-file:" + path) }, key, new Uint8Array(await file.arrayBuffer())));
-  await noteUpload(path, data);
-  return { p: path, k: b64u(raw), iv: b64u(iv), name: clean(file.name, 200) || "file", type: clean(file.type, 100), size: file.size };
+  await noteUpload(path, data, big);
+  return { p: path, k: b64u(raw), iv: b64u(iv), name: clean(file.name, 200) || "file", type: clean(file.type, 100), size: file.size, ...(big ? { b: 1 } : {}) };
 }
 const noteFileUrls = new Map(); // path → Promise<blob url> (forgotten when hidden notes lock: noteFilesForget)
 function noteFileUrl(f) {
   if (!noteFileUrls.has(f.p)) noteFileUrls.set(f.p, (async () => {
     const key = await crypto.subtle.importKey("raw", unb64u(f.k), "AES-GCM", false, ["decrypt"]);
-    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("note-file:" + f.p) }, key, await noteDownload(f.p));
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(f.iv), additionalData: enc.encode("note-file:" + f.p) }, key, await noteDownload(f.p, f.b === 1));
     return URL.createObjectURL(new Blob([plain], { type: /^image\/(png|jpe?g|gif|webp|avif)$/.test(f.type) ? f.type : "application/octet-stream" }));
   })().catch((e) => { noteFileUrls.delete(f.p); throw e; }));
   return noteFileUrls.get(f.p);
@@ -23466,7 +23576,7 @@ function notesBuild() {
     if (!files.length) return false;
     if (NV.edit) { toast("Finish editing first: files go with a new note"); return true; }
     for (const f of files) {
-      if (f.size > MAX_FILE) { toast(`${f.name} is too big (${fmtSize(MAX_FILE)} at most)`); continue; }
+      if (f.size > maxFile()) { toast(`${f.name} is too big (${fmtSize(maxFile())} at most)`); continue; }
       if (NV.att.length >= NOTE_FILES) { toast(`At most ${NOTE_FILES} files in one note`); break; }
       NV.att.push(f);
     }
@@ -28636,7 +28746,7 @@ function filePreview(s, f) {
 }
 async function fpBytes(s, f) {
   const b = await fileBytes(s, f);
-  if (b.length > MAX_FILE + 1024) throw quietError("That file is bigger than Hive allows");
+  if (b.length > fileCap(f) + 1024) throw quietError("That file is bigger than Hive allows");
   return b;
 }
 const fpUrls = new Map(); // path|type -> Promise<blob: URL>, the type always one of ours
