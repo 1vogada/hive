@@ -3809,3 +3809,9 @@ html.mc.mc-run .log:not(.us-preview) > .msg.cont.mb-nx, html .us-mini.mc.mc-run 
 .flash-btn.on { color: var(--accent); }
 .flash-size { width: 90px; }
 @media (max-width: 420px) { .flash-size { width: 60px; } .notes-tabs .icon-btn { padding: 4px 6px; } }
+/* files in notes (noteFileEl) */
+.note-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.note-img-wrap { display: block; line-height: 0; }
+.note-img { max-width: min(360px, 100%); max-height: 280px; border-radius: 8px; background: var(--panel); min-width: 40px; min-height: 40px; object-fit: contain; }
+.note-file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 10px; text-align: left; }
+.note-file .nf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 240px; }
