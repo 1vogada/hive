@@ -617,6 +617,25 @@ Home → **Notes to self** (under Friends) is a chat with yourself: links, draft
 - **Hidden notes (second tier)**: type `/unlock` in Notes to self. Nothing in the app shows they exist until then. The first time it asks you to pick a password; after that it asks for it. Hidden notes are encrypted with a key made from that password (PBKDF2-SHA256, 600 000 rounds, random salt) that is kept in memory only, never stored or sent. In the database they look exactly like normal notes, so nobody can tell whether you have any. **A forgotten password can't be recovered**: ⋯ → Delete all hidden notes clears them and the password so you can start again. ⋯ → Change password encrypts them again under a new one. They lock again (key and text forgotten) after 5 minutes without use, after a minute in another tab or window, when you leave Notes to self, with `/lock` or the Lock button, when you sign out, and when you close the tab.
 - **Flashlight** (hidden notes, on by default): the notes stay blank except a circle of light around the pointer, so someone looking over your shoulder sees almost nothing. On a phone, hold a finger on the notes to light up under it. The box you type in stays readable. The Flashlight button or **Ctrl+.** switches it; the slider next to it sets the size. Both are remembered on that device.
 
+## Trusted accounts and Hive managers
+
+Some limits keep one person from wrecking a Hive (thousands of huge uploads, endless notes). A **Hive manager** can lift most of them for people they trust:
+
+- **Make yourself a manager** in the Supabase SQL editor (no app function can do it): `update public.hive_users set manager = true where username = 'your-username';` Reload Hive afterwards.
+- **Trust someone**: Settings menu → **Trusted accounts** (managers only). Type the start of a username, press Trust or Remove trust. The empty search lists every trusted account. Every change is logged in `hive_trust_log`. Managers are always trusted.
+- **What trusted accounts get** (all enforced by the database, `setup-trusted.sql`; nothing is unlimited):
+
+  | | normal | trusted |
+  |---|---|---|
+  | file size (messages, notes, forwards) | 10 MB | 50 MB |
+  | files over 10 MB | none | 60 an hour, 400 a day, 2 GB a day |
+  | saved settings | 20 keys × 256 KB | 60 keys × 1 MB |
+  | notes to self | 10 000, 60 a minute | 100 000, 300 a minute |
+  | username lookups | 30 per 10 min, 200 a day | 150 per 10 min, 1000 a day |
+
+- **How big files stay safe**: they go to a second bucket, `hive-big`, where the public key can only add a file whose name starts with a one-time ticket from `hive_big_ticket` (trusted accounts only, one file, 30 minutes). The normal `hive` bucket keeps its 10 MB limit. Big files are encrypted like any other file. The 50 MB cap is the Supabase Free plan's most; on Pro you can raise `file_size_limit` of `hive-big`.
+- **Not changed**: message flood limits (60 rows in 10 s per channel and server) and message length. Messages are end-to-end encrypted and carry no account, so the server can't tell who sent them.
+
 ## Send later (scheduled messages)
 
 - **How**: ⏰ in the message box picks a time for your next message: in 1 hour, tonight (20:00), tomorrow morning (9:00), Monday morning, or a date and time of your choice (your own time zone, shown in the picker). Or type `/later <when> <message>`: `/later 10m …`, `/later 3h …`, `/later 20:00 …` (the next 20:00), `/later 8pm …`, `/later tonight …`, `/later tomorrow 9:00 …`, `/later mon 9:00 …` (a day alone means 9:00), `/later 2026-12-24 18:00 …`. Tab completes the times like any other command. From 1 minute to 30 days ahead. Works in channels, threads, forum posts' threads, DMs and group DMs, and with preview before sending (the preview says "Scheduled for …").
@@ -879,6 +898,7 @@ What it does not protect:
    11. `setup-block.sql` (after step 6): blocking locks the 1-on-1 DM in one step, knock room and invites included (`hive_server_set_tokens`). Safe to run again. Without it blocking still locks the DM through two older functions; without step 6 blocking only hides.
    12. `setup-clear.sql` (after step 6): clearing a channel in a protected server deletes its rows from the database (`hive_channel_clear`, manage or owner token). Safe to run again. Without it cleared channels are only hidden.
    13. `setup-flood-fix.sql` (after step 5): the flood brake counts a room together with its server id (60 rows in 10 seconds per server and room). Safe to run again. Without it someone with the public key can freeze any channel or inbox by adding junk rows with its room id under other server ids.
+   14. `setup-trusted.sql` (with accounts, run it after all the others): trusted accounts and Hive managers (see "Trusted accounts"). Safe to run again; run it again after re-running `setup-accounts-v2.sql`, `setup-notes.sql` or `setup-friends.sql`. Without it everyone has the normal limits and the Trusted accounts menu item doesn't show.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).
