@@ -1990,6 +1990,7 @@ button.post-tag { cursor: pointer; }
 .st-dot.dnd { background: var(--bad); }
 .channel-list li.home-fr { gap: 10px; padding: 9px 8px; font-weight: 600; margin-bottom: 6px; }
 .channel-list li.home-fr .hash { opacity: 1; width: 30px; text-align: center; }
+.channel-list li.home-notes { margin-top: -4px; }
 .channel-list li.dm-row { gap: 10px; padding: 5px 8px; }
 .dm-text { flex: 1; min-width: 0; }
 .dm-name, .dm-prev { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -3788,3 +3789,23 @@ html.mc.mc-run .log:not(.us-preview) > .msg.cont.mb-nx, html .us-mini.mc.mc-run 
   html.mc.mc-run .log:not(.us-preview) > .msg.cont, html .us-mini.mc.mc-run .log > .msg.cont { border-top: 0; }
   html.mc.mc-run .log:not(.us-preview) > .msg.mb-nx, html .us-mini.mc.mc-run .log > .msg.mb-nx { border-bottom: 0; }
 }
+
+/* Notes to self (notesDraw in app.js): a chat with yourself inside the Home page */
+.home-page.notes { display: flex; flex-direction: column; overflow: hidden; }
+.notes-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.notes-log { flex: 1; min-height: 0; }
+.notes-composer .input-box textarea { padding-left: 12px; padding-right: 12px; }
+.notes-empty { padding-top: 12px; }
+.note { padding-right: 72px; }
+.note.pending .text { opacity: .55; }
+.note.editing { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.note-acts { position: absolute; right: 14px; top: -12px; display: none; gap: 2px; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; z-index: 1; }
+.note-acts .icon-btn { padding: 4px 6px; border: 0; }
+.note:hover .note-acts, .note:focus-within .note-acts { display: flex; }
+@media (hover: none) { .note:hover .note-acts { display: none; } .note { padding-right: 16px; } } /* touch: long-press opens the menu */
+/* flashlight (hidden notes): only a circle around the pointer shows (flashPaint sets --fx --fy --fr) */
+.notes-rows.flash { -webkit-mask-image: radial-gradient(circle var(--fr, 110px) at var(--fx, -9999px) var(--fy, -9999px), #000 60%, transparent 100%); mask-image: radial-gradient(circle var(--fr, 110px) at var(--fx, -9999px) var(--fy, -9999px), #000 60%, transparent 100%); }
+.notes-rows.flash .note-acts { display: none !important; } /* (the menu still opens with a right-click or long-press) */
+.flash-btn.on { color: var(--accent); }
+.flash-size { width: 90px; }
+@media (max-width: 420px) { .flash-size { width: 60px; } .notes-tabs .icon-btn { padding: 4px 6px; } }
