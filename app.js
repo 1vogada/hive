@@ -1323,6 +1323,7 @@ const account = {
     readSync.reset();
     myNickSync.reset();
     idVault.close();
+    notesReset(); // (forgets the notes and locks the hidden ones)
   },
 };
 async function accountRpc(fn, args) {
@@ -1493,6 +1494,27 @@ async function demoAccountRpc(fn, a) {
       if (typeof a.p_token === "string" && /^[0-9a-f]{64}$/.test(a.p_token)) { delete db.sessions[await sha(a.p_token)]; save(); }
       return null;
     case "hive_whoami": { const n = await sessionUser(a.p_token); return n ? { username: n } : null; }
+    // Notes to self (setup-notes.sql)
+    case "hive_notes_list": {
+      const n = await needUser(a.p_token), all = Object.values((db.notes ||= {})[n] || {});
+      const before = a.p_before ? Date.parse(a.p_before) : Infinity, lim = Math.min(Math.max(a.p_limit || 200, 1), 500);
+      return all.filter((x) => Date.parse(x.at) < before).sort((x, y) => Date.parse(y.at) - Date.parse(x.at) || (x.id < y.id ? -1 : 1)).slice(0, lim);
+    }
+    case "hive_note_put": {
+      const n = await needUser(a.p_token), b = a.p_body;
+      if (!/^[0-9a-f-]{36}$/i.test(a.p_id || "") || !b || typeof b.iv !== "string" || typeof b.ct !== "string" || Object.keys(b).length !== 2) raise("Bad note.");
+      if (JSON.stringify(b).length > 65536) raise("That note is too long (64 KB at most).");
+      const mine = ((db.notes ||= {})[n] ||= {}), now = new Date().toISOString(), was = mine[a.p_id];
+      mine[a.p_id] = { id: a.p_id, b, at: was ? was.at : now, up: now }; save();
+      return { at: mine[a.p_id].at, up: now };
+    }
+    case "hive_note_del": {
+      const n = await needUser(a.p_token), mine = (db.notes ||= {})[n] || {};
+      let k = 0;
+      for (const id of a.p_ids || []) if (mine[id]) { delete mine[id]; k++; }
+      save(); return k;
+    }
+    case "hive_notes_count": { const n = await needUser(a.p_token); return Object.keys((db.notes ||= {})[n] || {}).length; }
     case "hive_get": { const n = await needUser(a.p_token); checkKey(a.p_key); return db.data[n]?.[a.p_key] ?? null; }
     case "hive_set": {
       const n = await needUser(a.p_token); checkKey(a.p_key);
@@ -11055,7 +11077,8 @@ function fbDialog(okBtn, run, fb, close) {
   };
 }
 // extra (optional): an element shown above the drop-down (e.g. a choice; the caller reads it), gone again on close
-function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = false, extra = null }) {
+// password: a password field (dots, not trimmed, emptied again on close)
+function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = false, extra = null, password = false }) {
   return new Promise((resolve) => {
     const dlg = $("dlgInput"), f = $("dlgInputField");
     for (const x of dlg.querySelectorAll(".ask-extra")) x.remove();
@@ -11076,6 +11099,7 @@ function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 
       for (const [v, l] of select.options) { const o = document.createElement("option"); o.value = v; o.textContent = l; sel.append(o); }
       sel.value = select.value;
     }
+    f.type = password ? "password" : "text";
     f.value = value; f.placeholder = placeholder; f.maxLength = max;
     // Resolve straight from the buttons: the dialog's own close event can lag behind.
     let done = false;
@@ -11084,11 +11108,12 @@ function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 
       if (done) return; done = true; if (dlg.open) dlg.close();
       resolve(shape(v));
       if (extra) extra.remove();
+      if (password) { f.value = ""; f.type = "text"; }
     };
     const go = fbDialog($("dlgInputOk"), run, fb, close);
     const finish = (v) => (done ? null : go(v, shape(v)));
     $("dlgInputCancel").onclick = () => close(null);
-    $("dlgInputForm").onsubmit = (e) => { e.preventDefault(); finish(f.value.trim()); };
+    $("dlgInputForm").onsubmit = (e) => { e.preventDefault(); finish(password ? f.value : f.value.trim()); };
     dlg.oncancel = () => close(null);
     dlg.showModal();
     f.focus(); f.select();
@@ -22123,6 +22148,7 @@ const FR_FROM = { everyone: "Everyone", fof: "Friends of friends", servers: "Peo
 const DM = {
   social: null, byUid: new Map(), loading: new Map(), applyQ: Promise.resolve(), ready: false,
   inbox: null, inboxQ: Promise.resolve(), inboxSeen: new Set(), tab: "online", addMsg: null, dirSql: null, timer: 0,
+  view: "friends", // Home with no DM open: "friends" (the friends page) | "notes" (Notes to self)
   blockSql: null, told: new Map(), // setup-block.sql there? (null: not known yet); whom I told I block them, when
 };
 const nowMs = () => Math.round(Date.now() + CLOCK.off);
@@ -23104,6 +23130,419 @@ async function groupCreateFlow() {
   await pickFriendsDialog({ title: "New group DM", ok: "Create group", max: DM_GROUP_MAX - 1, name: true, run: (res) => groupCreate(res.uids, res.name), fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
 }
 
+// ---------- Notes to self: messages only you can ever read ----------
+// Home → "Notes to self" (under Friends): a chat with yourself, like Discord's DM with yourself. Needs a Hive account
+// (signed in on this device with the password, so the vault key is here). Every note is sealed in this browser before
+// it leaves (AES-GCM) and kept in the table hive_notes (setup-notes.sql). The public key can't touch that table (RLS
+// on, no policies, no grants): only hive_notes_list / hive_note_put / hive_note_del / hive_notes_count, which take my
+// session token and only ever see that account's rows. So nobody else (other people, the Hive's admins, someone with
+// the database) can read them, and they follow me to every device signed in to the account.
+//   Normal notes: sealed with the account's vault key (AAD NOTE_AAD). {v: 1, t: text}.
+//   Hidden notes (tier 2): not shown, or even hinted at, until unlocked with their own password: type /unlock in Notes
+//     to self (the first time it sets the password). Key = PBKDF2-SHA256(password, random 16-byte salt, 600 000
+//     rounds) → AES-GCM (AAD HID_AAD), kept in memory only, never stored or sent. In the database hidden notes look
+//     exactly like normal ones ({iv, ct}), so nobody can tell whether, or how many, there are. The account keeps
+//     {v: 1, salt, it, chk} under key "hidden", sealed with the vault key; chk = {ok: 1} sealed with the hidden key,
+//     to tell a wrong password. A forgotten password can't be recovered: Reset deletes every note the vault key can't
+//     open (the hidden ones). Locks again (key and decrypted text forgotten) after HID_IDLE without use, HID_AWAY in
+//     another tab or window, when you leave Notes to self, type /lock, sign out, or close the tab.
+const NOTE_MAX = 4000, NOTE_AAD = "hive/note/v1", HID_AAD = "hive/note-hidden/v1", HID_CHK = "hive/hidden-check/v1";
+const HID_ACC = "hidden", HID_ROUNDS = 600000, HID_IDLE = 5 * 60e3, HID_AWAY = 60e3, NOTES_PAGE = 500;
+const NV = {
+  rows: new Map(), // id → {id, at, up (ms), b: {iv, ct} as stored, t: text (null: doesn't open, e.g. a hidden note while locked), h: hidden, wait: being saved}
+  st: "", err: "", tok: "", busy: null, // st: "" (not loaded) | "loading" | "ok" | "missing" (no setup-notes.sql) | "error"
+  hk: null, hid: false, edit: null, el: null, idle: 0, away: 0, // hk: the hidden key while unlocked; hid: showing the hidden notes
+};
+const notesOk = () => !!account.token && !!idVault.key;
+const notesMissing = (e) => !!e && (["PGRST202", "42883", "42P01"].includes(e.code) || /could not find the function|hive_note/i.test(e.message || ""));
+const notesOn = () => !!S.home && !S.current && DM.view === "notes";
+const noteList = (h) => [...NV.rows.values()].filter((r) => r.t != null && r.h === h).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+// everything gone (sign out, another account)
+function notesReset() {
+  hidLock();
+  NV.rows.clear(); NV.st = ""; NV.err = ""; NV.tok = ""; NV.edit = null;
+  if (NV.el) { const ta = NV.el.querySelector("textarea"); if (ta) ta.value = ""; }
+}
+async function noteOpen(r) {
+  if (!r.b || typeof r.b !== "object") { r.t = null; return; }
+  try { const o = await unseal(idVault.key, NOTE_AAD, r.b.iv, r.b.ct); r.t = typeof o.t === "string" ? o.t : ""; r.h = false; return; } catch {}
+  if (NV.hk) try { const o = await unseal(NV.hk, HID_AAD, r.b.iv, r.b.ct); r.t = typeof o.t === "string" ? o.t : ""; r.h = true; return; } catch {}
+  r.t = null; r.h = false;
+}
+const ms = (x) => { const t = Date.parse(x); return Number.isFinite(t) ? t : Date.now(); };
+async function notesLoad(force = false) {
+  if (!notesOk()) return;
+  if (NV.tok !== account.token) { notesReset(); NV.tok = account.token; }
+  if (NV.busy) return NV.busy;
+  if (NV.st === "ok" && !force) return;
+  NV.busy = (async () => {
+    const token = account.token;
+    if (NV.st !== "ok") { NV.st = "loading"; notesDraw(); }
+    try {
+      const got = new Map();
+      for (let before = null, i = 0; i < 40; i++) { // 40 × 500: more than the 10 000 the database allows
+        const page = await accountRpc("hive_notes_list", { p_token: token, p_before: before, p_limit: NOTES_PAGE });
+        if (token !== account.token) return;
+        for (const x of Array.isArray(page) ? page : []) if (x && typeof x.id === "string") got.set(x.id, { id: x.id, at: ms(x.at), up: ms(x.up), b: x.b, t: null, h: false });
+        if (!Array.isArray(page) || page.length < NOTES_PAGE) break;
+        before = page[page.length - 1].at;
+      }
+      for (const r of got.values()) {
+        const was = NV.rows.get(r.id);
+        if (was && was.up === r.up && was.t != null) { got.set(r.id, was); continue; } // already open
+        await noteOpen(r);
+      }
+      for (const r of NV.rows.values()) if (r.wait && !got.has(r.id)) got.set(r.id, r); // still being saved
+      NV.rows = got; NV.st = "ok"; NV.err = "";
+    } catch (e) {
+      console.error(e);
+      if (NV.st !== "ok") { NV.st = notesMissing(e) ? "missing" : "error"; NV.err = e.message || String(e); }
+    } finally { NV.busy = null; notesDraw(); }
+  })();
+  return NV.busy;
+}
+async function noteSeal(text, hidden) {
+  return hidden ? seal(NV.hk, HID_AAD, { v: 1, t: text }) : seal(idVault.key, NOTE_AAD, { v: 1, t: text });
+}
+async function noteSave(r, text) {
+  const hidden = r.h;
+  if (hidden && !NV.hk) throw new Error("Hidden notes are locked.");
+  const b = await noteSeal(text, hidden);
+  r.wait = true; r.t = text; r.b = b; notesDraw();
+  try {
+    const res = await accountRpc("hive_note_put", { p_token: account.token, p_id: r.id, p_body: b });
+    if (res && res.at) { r.at = ms(res.at); r.up = ms(res.up); }
+  } finally { r.wait = false; notesDraw(); }
+}
+async function notesSend(text) {
+  text = String(text || "").replace(/\s+$/, "").replace(/^\s*\n/, "").slice(0, NOTE_MAX);
+  if (!text.trim()) return;
+  const r = { id: crypto.randomUUID(), at: Date.now() + CLOCK.off, up: 0, b: null, t: text, h: !!(NV.hid && NV.hk), wait: true };
+  NV.rows.set(r.id, r);
+  try { await noteSave(r, text); }
+  catch (e) { NV.rows.delete(r.id); notesDraw(); throw e; }
+}
+async function noteEdit(id, text) {
+  const r = NV.rows.get(id);
+  if (!r) return;
+  text = String(text || "").replace(/\s+$/, "").slice(0, NOTE_MAX);
+  if (!text.trim()) return noteDelete(id);
+  if (text === r.t) return;
+  const old = { t: r.t, b: r.b };
+  try { await noteSave(r, text); }
+  catch (e) { Object.assign(r, old); notesDraw(); throw e; }
+}
+async function noteDelete(id) {
+  const r = NV.rows.get(id);
+  if (!r) return;
+  NV.rows.delete(id); notesDraw();
+  try { await accountRpc("hive_note_del", { p_token: account.token, p_ids: [id] }); }
+  catch (e) { NV.rows.set(id, r); notesDraw(); throw e; }
+}
+// ---- hidden notes (tier 2)
+async function hidKey(pw, salt, it) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(String(pw).normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: it }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+}
+// the account's hidden-notes record {salt, it, chk}, or null when there is none yet
+async function hidRecord() {
+  const blob = await accountRpc("hive_get", { p_token: account.token, p_key: HID_ACC });
+  const o = blob && blob.v ? await idVault.unseal(HID_ACC, blob) : null;
+  return o && typeof o.salt === "string" && o.chk && Number.isFinite(o.it) ? o : null;
+}
+async function hidMake(pw) {
+  const salt = crypto.getRandomValues(new Uint8Array(16)), key = await hidKey(pw, salt, HID_ROUNDS);
+  return { key, rec: { v: 1, salt: b64u(salt), it: HID_ROUNDS, chk: await seal(key, HID_CHK, { ok: 1 }) } };
+}
+const hidSaveRec = async (rec) => accountRpc("hive_set", { p_token: account.token, p_key: HID_ACC, p_value: await idVault.seal(HID_ACC, rec) });
+const HID_PW_MIN = 6;
+// a second password field for "type it again", in ask()'s dialog
+function hidAgainField() {
+  const f = mkEl("input", { type: "password", autocomplete: "off", placeholder: "Type it again", "aria-label": "Type the password again" });
+  f.style.cssText = "width: 100%; margin-top: 8px";
+  return f;
+}
+async function hidUnlock() {
+  if (!notesOk()) return toast("Sign in to your Hive account first");
+  if (NV.hk) { hidShow(true); return; }
+  let rec;
+  try { rec = await hidRecord(); } catch (e) { return toast("Couldn't check: " + e.message); }
+  if (!rec) { // the first time: pick the password
+    const again = hidAgainField();
+    await ask({ title: "Set a password for hidden notes", password: true, max: 200, ok: "Set password", extra: again, placeholder: "Password",
+      hint: "Hidden notes are encrypted with this password and only appear after you type /unlock here. Nobody can reset it for you: if you forget it, your hidden notes are lost for good.",
+      run: async (pw) => {
+        if ([...pw].length < HID_PW_MIN) throw new Error(`At least ${HID_PW_MIN} characters`);
+        if (pw !== again.value) throw new Error("The two passwords don't match");
+        if ((await hidRecord())) throw new Error("A hidden notes password was just set on another device. Close this and try /unlock again.");
+        const { key, rec } = await hidMake(pw);
+        await hidSaveRec(rec);
+        await hidOpened(key);
+      }, fb: { busy: "Setting…", done: "Unlocked", fail: "Not set" } });
+    again.value = "";
+    return;
+  }
+  const it = Math.min(Math.max(rec.it | 0, 100000), 5000000);
+  await ask({ title: "Unlock hidden notes", password: true, max: 200, ok: "Unlock", placeholder: "Password",
+    run: async (pw) => {
+      const key = await hidKey(pw, unb64u(rec.salt), it);
+      try { await unseal(key, HID_CHK, rec.chk.iv, rec.chk.ct); } catch { throw new Error("Wrong password"); }
+      await hidOpened(key);
+    }, fb: { busy: "Unlocking…", done: "Unlocked", fail: "Not unlocked" } });
+}
+async function hidOpened(key) {
+  NV.hk = key;
+  for (const r of NV.rows.values()) if (r.t == null) await noteOpen(r);
+  hidArm();
+  hidShow(true);
+}
+function hidShow(on) {
+  NV.hid = !!(on && NV.hk); NV.edit = null;
+  const ta = NV.el && NV.el.querySelector("textarea");
+  if (ta) ta.value = "";
+  notesDraw(true);
+}
+// forget the key and every decrypted hidden note
+function hidLock(why = "") {
+  clearTimeout(NV.idle); clearTimeout(NV.away); NV.idle = NV.away = 0;
+  if (!NV.hk) return;
+  const wasHid = NV.hid;
+  NV.hk = null; NV.hid = false;
+  for (const r of NV.rows.values()) if (r.h) { r.t = null; r.h = false; }
+  if (NV.edit && !NV.rows.get(NV.edit)?.t) NV.edit = null;
+  if (wasHid && NV.el) { const ta = NV.el.querySelector("textarea"); if (ta) ta.value = ""; }
+  notesDraw(true);
+  if (why) toast(why);
+}
+// locks after HID_IDLE without a key or a click in Notes to self
+function hidArm() {
+  clearTimeout(NV.idle);
+  if (NV.hk) NV.idle = setTimeout(() => hidLock("Hidden notes locked (5 minutes without use)"), HID_IDLE);
+}
+document.addEventListener("visibilitychange", () => {
+  clearTimeout(NV.away); NV.away = 0;
+  if (document.hidden && NV.hk) NV.away = setTimeout(() => hidLock(), HID_AWAY);
+});
+async function hidChangePw() {
+  if (!NV.hk) return;
+  const again = hidAgainField();
+  await ask({ title: "Change the hidden notes password", password: true, max: 200, ok: "Change", extra: again, placeholder: "New password",
+    hint: "Every hidden note is encrypted again with the new one. If you forget it, your hidden notes are lost for good.",
+    run: async (pw) => {
+      if ([...pw].length < HID_PW_MIN) throw new Error(`At least ${HID_PW_MIN} characters`);
+      if (pw !== again.value) throw new Error("The two passwords don't match");
+      const { key, rec } = await hidMake(pw);
+      const hid = [...NV.rows.values()].filter((r) => r.h && r.t != null);
+      const sealed = [];
+      for (const r of hid) sealed.push([r, await seal(key, HID_AAD, { v: 1, t: r.t })]);
+      // the notes first: if this stops halfway, the old password still opens the rest (and the new record isn't there yet)
+      for (const [r, b] of sealed) { await accountRpc("hive_note_put", { p_token: account.token, p_id: r.id, p_body: b }); r.b = b; }
+      await hidSaveRec(rec);
+      NV.hk = key; hidArm();
+    }, fb: { busy: "Changing…", done: "Changed", fail: "Not changed" } });
+  again.value = "";
+}
+async function hidReset() {
+  const gone = [...NV.rows.values()].filter((r) => r.t == null || r.h);
+  await confirmBox({ title: "Delete all hidden notes?", ok: "Delete them and the password",
+    text: `For a forgotten password: this deletes every hidden note${NV.hk ? "" : " (the notes your account can't open without it)"} and the password, for good. Then /unlock sets a new password.`,
+    run: async () => {
+      for (let i = 0; i < gone.length; i += 1000) await accountRpc("hive_note_del", { p_token: account.token, p_ids: gone.slice(i, i + 1000).map((r) => r.id) });
+      await accountRpc("hive_set", { p_token: account.token, p_key: HID_ACC, p_value: { v: 0 } });
+      for (const r of gone) NV.rows.delete(r.id);
+      hidLock();
+    }, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } });
+}
+// ---- flashlight (hidden notes): the notes are blank except a circle of light around the pointer, so someone looking
+// over your shoulder sees almost nothing. Phones: hold a finger on the notes to light up under it. On by default; the
+// switch and the size are remembered on this device ("hive-notes-flash": {on, r}). Ctrl+. switches it. The box you
+// type in stays readable.
+const FLASH_KEY = "hive-notes-flash", FLASH_MIN = 50, FLASH_MAX = 260;
+const flashPrefs = () => { const o = store.json(FLASH_KEY, null) || {}; return { on: o.on !== false, r: Math.min(Math.max(Number(o.r) || 110, FLASH_MIN), FLASH_MAX) }; };
+function flashSet(p) { store.set(FLASH_KEY, JSON.stringify({ ...flashPrefs(), ...p })); notesDraw(); }
+const FP = { x: -9999, y: -9999 }; // the light, in page coordinates (off the page: dark)
+function flashPaint() {
+  const rows = NV.el && NV.el.querySelector(".notes-rows.flash");
+  if (!rows) return;
+  const b = rows.getBoundingClientRect();
+  rows.style.setProperty("--fx", FP.x - b.left + "px");
+  rows.style.setProperty("--fy", FP.y - b.top + "px");
+  rows.style.setProperty("--fr", flashPrefs().r + "px");
+}
+function flashAt(x, y) { FP.x = x; FP.y = y; flashPaint(); }
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "." && e.code !== "Period") || !notesOn() || !NV.hid) return;
+  e.preventDefault();
+  flashSet({ on: !flashPrefs().on });
+  toast(flashPrefs().on ? "Flashlight on: move the pointer (or hold a finger) over a note to read it" : "Flashlight off");
+});
+// ---- the view (in #homePage while Notes to self is open)
+function notesHead() {
+  setIcon($("chanIcon"), NV.hid ? "lock" : "file-text");
+  $("chanName").textContent = NV.hid ? "Hidden notes" : "Notes to self";
+  $("chanTopic").textContent = NV.hid ? "Only with your hidden password" : "Only you can read these";
+  $("chanTopic").title = "";
+}
+function notesBuild() {
+  const log = mkEl("div", { class: "log notes-log", role: "log", "aria-label": "Your notes" });
+  const ta = mkEl("textarea", { rows: 1, maxlength: NOTE_MAX, placeholder: "Note to self", "aria-label": "Note to self" });
+  const bar = mkEl("div", { class: "compose-bar notes-edit-bar", hidden: true });
+  const form = mkEl("form", { class: "composer notes-composer" }, mkEl("div", { class: "input-box" }, ta),
+    mkEl("button", { class: "primary send", type: "submit", "aria-label": "Send" }, mkEl("span", { class: "send-txt", text: "Send" }), mkEl("span", { class: "send-ico" }, icon("send"))));
+  const tabs = mkEl("div", { class: "home-tabs notes-tabs", role: "tablist", "aria-label": "Notes", hidden: true });
+  const el = mkEl("div", { class: "notes-view" }, tabs, log, bar, form);
+  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 180) + "px"; };
+  ta.addEventListener("input", grow);
+  const submit = async () => {
+    const v = ta.value, cmd = v.trim().toLowerCase();
+    if (cmd === "/unlock" || cmd === "/hidden") { ta.value = ""; grow(); return hidUnlock(); }
+    if (cmd === "/lock") { ta.value = ""; grow(); if (NV.hk) hidLock("Hidden notes locked"); return; }
+    const id = NV.edit;
+    ta.value = ""; grow(); NV.edit = null; notesDraw();
+    try { if (id) await noteEdit(id, v); else await notesSend(v); }
+    catch (e) { console.error(e); if (!ta.value) { ta.value = v; grow(); NV.edit = id; notesDraw(); } toast((id ? "Not saved: " : "Not sent: ") + e.message); }
+  };
+  form.onsubmit = (e) => { e.preventDefault(); submit(); };
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    else if (e.key === "Escape" && NV.edit) { e.preventDefault(); e.stopPropagation(); NV.edit = null; ta.value = ""; grow(); notesDraw(); }
+    else if (e.key === "ArrowUp" && !ta.value) { // edit my last note, like in a chat
+      const last = noteList(NV.hid).filter((r) => !r.wait).pop();
+      if (last) { e.preventDefault(); noteStartEdit(last.id); }
+    }
+  });
+  for (const ev of ["keydown", "pointerdown"]) el.addEventListener(ev, hidArm, { passive: true });
+  log.addEventListener("mousemove", (e) => flashAt(e.clientX, e.clientY), { passive: true });
+  log.addEventListener("mouseleave", () => flashAt(-9999, -9999), { passive: true });
+  log.addEventListener("scroll", flashPaint, { passive: true });
+  for (const ev of ["touchstart", "touchmove"]) log.addEventListener(ev, (e) => { const t = e.touches[0]; if (t) flashAt(t.clientX, t.clientY - 40); }, { passive: true }); // (a bit above the finger, so it doesn't cover the light)
+  for (const ev of ["touchend", "touchcancel"]) log.addEventListener(ev, (e) => { if (!e.touches.length) flashAt(-9999, -9999); }, { passive: true });
+  el.addEventListener("contextmenu", (e) => {
+    const row = e.target.closest(".note[data-id]");
+    if (!row || e.target.closest("a")) return;
+    e.preventDefault(); e.stopPropagation();
+    noteMenu(row.dataset.id, e.clientX, e.clientY);
+  });
+  return el;
+}
+function noteStartEdit(id) {
+  const r = NV.rows.get(id), ta = NV.el && NV.el.querySelector("textarea");
+  if (!r || r.t == null || !ta) return;
+  NV.edit = id; ta.value = r.t; ta.dispatchEvent(new Event("input")); notesDraw();
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function noteMenu(id, x, y) {
+  const r = NV.rows.get(id);
+  if (!r || r.t == null) return;
+  openMenu(x, y, [
+    { label: "Edit", icon: "edit", run: () => noteStartEdit(id) },
+    { label: "Copy text", icon: "copy", run: () => copy(r.t, "Copied") },
+    "-",
+    { label: "Delete", icon: "trash", danger: true, run: () => {
+      const go = () => noteDelete(id).catch((e) => toast("Not deleted: " + e.message));
+      if (menuShift) return go(); // Shift+click: no "are you sure?"
+      confirmBox({ title: "Delete this note?", text: "It's gone for good, on every device.", ok: "Delete" }).then((ok) => ok && go());
+    } },
+  ]);
+}
+function notesRow(r, prev) {
+  const d = new Date(r.at), first = !prev || prev.at < r.at - 7 * 60e3 || fmtDay(new Date(prev.at)) !== fmtDay(d);
+  const text = mkEl("div", { class: "text" });
+  fillText(text, r.t);
+  const act = (ico, title, fn, cls = "") => mkEl("button", { type: "button", class: "icon-btn" + cls, ico, title, "aria-label": title, onclick: (e) => { e.stopPropagation(); fn(e); } });
+  const row = mkEl("div", { class: "msg mine note" + (first ? " first" : "") + (r.wait ? " pending" : "") + (NV.edit === r.id ? " editing" : ""), "data-id": r.id },
+    mkEl("div", { class: "gutter" }, first ? null : mkEl("span", { class: "side-time", text: fmtTime(d) })),
+    mkEl("div", { class: "body" },
+      first ? mkEl("div", { class: "meta" }, mkEl("span", { class: "time", text: fmtTime(d), title: d.toLocaleString() })) : null,
+      text, r.up && r.up - r.at > 2000 ? mkEl("span", { class: "edited", text: "(edited)", title: "Edited " + new Date(r.up).toLocaleString() }) : null),
+    mkEl("div", { class: "note-acts" },
+      act("edit", "Edit", () => noteStartEdit(r.id)),
+      act("more", "More", (e) => { const b = e.currentTarget.getBoundingClientRect(); noteMenu(r.id, b.left, b.bottom + 4); })));
+  return row;
+}
+function notesTabs(tabs) {
+  tabs.hidden = !NV.hk;
+  tabs.textContent = "";
+  if (!NV.hk) return;
+  const tab = (h, label, ico) => mkEl("button", { type: "button", class: "home-tab" + (NV.hid === h ? " on" : ""), role: "tab", "aria-selected": String(NV.hid === h), ico, onclick: () => { if (NV.hid !== h) hidShow(h); } }, label);
+  tabs.append(tab(false, "Notes", "file-text"), tab(true, "Hidden", "unlock"), mkEl("span", { class: "spacer" }),
+    mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Hidden notes options", "aria-label": "Hidden notes options", onclick: (e) => {
+      const b = e.currentTarget.getBoundingClientRect();
+      openMenu(b.left, b.bottom + 4, [{ title: "Hidden notes" }, { label: "Change password…", icon: "key", run: hidChangePw }, { label: "Delete all hidden notes…", icon: "trash", danger: true, run: hidReset }]);
+    } }),
+    mkEl("button", { type: "button", class: "icon-btn", ico: "lock", text: "Lock", title: "Lock hidden notes (or type /lock)", onclick: () => hidLock("Hidden notes locked") }));
+  if (!NV.hid) return;
+  const fp = flashPrefs();
+  const size = mkEl("input", { type: "range", class: "flash-size", min: FLASH_MIN, max: FLASH_MAX, step: 10, value: fp.r, title: "Flashlight size", "aria-label": "Flashlight size", hidden: !fp.on });
+  size.oninput = () => { store.set(FLASH_KEY, JSON.stringify({ ...flashPrefs(), r: Number(size.value) })); flashPaint(); };
+  tabs.children[2].after(mkEl("button", { type: "button", class: "icon-btn flash-btn" + (fp.on ? " on" : ""), ico: "eye", text: "Flashlight", "aria-pressed": String(fp.on),
+    title: fp.on ? "Flashlight on: only what's under the pointer (or your finger) shows. Click to turn it off (Ctrl+.)" : "Flashlight off. Click to show only what's under the pointer (Ctrl+.)",
+    onclick: () => flashSet({ on: !flashPrefs().on }) }), size);
+}
+// draws Notes to self into #homePage when it's open (keeps the draft and the scroll position); toBottom: scroll down
+function notesDraw(toBottom = false) {
+  if (!notesOn()) return;
+  const page = $("homePage");
+  if (!page || page.hidden) return;
+  notesHead();
+  if (!NV.el) NV.el = notesBuild();
+  if (NV.el.parentNode !== page) { page.textContent = ""; page.append(NV.el); toBottom = true; }
+  page.classList.add("notes");
+  const [tabs, log, bar, form] = NV.el.children, ta = form.querySelector("textarea");
+  notesTabs(tabs);
+  const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.textContent = "";
+  form.hidden = true;
+  const msg = (text, ...btns) => log.append(mkEl("div", { class: "intro" }, mkEl("h2", { text: "Notes to self" }), mkEl("p", { text }), btns.length ? mkEl("div", { class: "row" }, ...btns) : null));
+  if (!account.token) msg("Write yourself notes, links and reminders that only you can ever read. They're encrypted in your browser and synced to your Hive account, so sign in or make an account first.",
+    mkEl("button", { type: "button", class: "primary", text: "Sign in or create account", onclick: () => accountDialog("signin") }));
+  else if (!idVault.key) msg("Enter your password once on this device: your notes are encrypted with a key that only comes with it.",
+    mkEl("button", { type: "button", class: "primary", text: "Enter password", onclick: () => accountDialog("signin", { reason: "Enter your password once on this device to open your notes and keep your identity and servers in sync." }) }));
+  else if (NV.st === "missing") msg("Server setup needed: this Hive's database doesn't have notes yet. Whoever runs it has to run setup-notes.sql in Supabase (SQL editor).");
+  else if (NV.st === "error") msg("Couldn't load your notes: " + NV.err, mkEl("button", { type: "button", text: "Try again", onclick: () => { NV.st = ""; notesLoad(); } }));
+  else if (NV.st !== "ok") { msg("Loading your notes…"); if (!NV.st) notesLoad(); }
+  else {
+    const list = noteList(NV.hid);
+    log.append(mkEl("div", { class: "intro" },
+      mkEl("h2", { itext: NV.hid ? "🔒 Hidden notes" : "Notes to self" }),
+      mkEl("p", { text: NV.hid
+        ? "Encrypted with your hidden notes password, which never leaves this browser. They lock again after 5 minutes without use, when you leave, or with /lock. Forget the password and they're gone for good." + (flashPrefs().on ? " Flashlight is on: move the pointer over a note (on a phone, hold a finger on it) to read it." : "")
+        : "Only you can read these. They're encrypted in your browser before they're saved, with a key only your signed-in devices have: nobody else, not even this Hive's admins, can see them." })));
+    if (!list.length) log.append(mkEl("p", { class: "fr-empty notes-empty", text: NV.hid ? "No hidden notes yet." : "No notes yet. Write something below: a link, a draft, a reminder." }));
+    const rows = mkEl("div", { class: "notes-rows" + (NV.hid && flashPrefs().on ? " flash" : "") });
+    let prev = null, day = "";
+    for (const r of list) {
+      const dl = fmtDay(new Date(r.at));
+      if (dl !== day) { rows.append(mkEl("div", { class: "day", text: dl })); day = dl; prev = null; }
+      rows.append(notesRow(r, prev)); prev = r;
+    }
+    log.append(rows);
+    form.hidden = false;
+    ta.placeholder = NV.hid ? "Hidden note" : "Note to self";
+  }
+  const e = NV.edit && NV.rows.get(NV.edit);
+  bar.hidden = !e;
+  bar.textContent = "";
+  if (e) bar.append(mkEl("span", { text: "Editing a note · Enter saves (empty deletes) · Esc cancels" }),
+    mkEl("button", { type: "button", class: "icon-btn", ico: "x", title: "Cancel (Esc)", "aria-label": "Cancel", onclick: () => { NV.edit = null; ta.value = ""; ta.dispatchEvent(new Event("input")); notesDraw(); } }));
+  emojify(log);
+  if (stick) log.scrollTop = log.scrollHeight;
+  flashPaint();
+}
+// leaving Notes to self: the hidden notes lock, the page goes back to the friends list
+function notesLeave() {
+  if (NV.hk) hidLock();
+  const page = $("homePage");
+  if (page) page.classList.remove("notes");
+  if (NV.el && NV.el.parentNode) NV.el.remove();
+}
+function openNotes() {
+  DM.view = "notes";
+  openHome();
+  $("app").classList.remove("show-side");
+  setTimeout(() => { const ta = NV.el && NV.el.querySelector("textarea"); if (ta && !ta.closest("[hidden]") && matchMedia("(hover: hover)").matches) ta.focus(); }, 0);
+}
+
 // --- Home: the button on the rail, the DM list, the friends page, the DM header
 function openHome() {
   stashDraft("main");
@@ -23260,8 +23699,10 @@ function homeSide() {
   if (sideDrag) return true;
   ul.textContent = "";
   const inN = pendingIn().length;
-  ul.append(mkEl("li", { class: "home-fr" + (!S.current ? " active" : ""), "data-home": "friends", onclick: () => { openHome(); $("app").classList.remove("show-side"); } },
+  ul.append(mkEl("li", { class: "home-fr" + (!S.current && DM.view !== "notes" ? " active" : ""), "data-home": "friends", onclick: () => { DM.view = "friends"; openHome(); $("app").classList.remove("show-side"); } },
     mkEl("span", { class: "hash", ico: "users" }), mkEl("span", { class: "name", text: "Friends" }), inN ? mkEl("span", { class: "badge", text: String(inN), title: `${inN} friend request${inN === 1 ? "" : "s"}` }) : null));
+  ul.append(mkEl("li", { class: "home-fr home-notes" + (!S.current && DM.view === "notes" ? " active" : ""), "data-home": "notes", title: "Notes only you can read", onclick: openNotes },
+    mkEl("span", { class: "hash", ico: "file-text" }), mkEl("span", { class: "name", text: "Notes to self" })));
   const list = dmList();
   for (const s of list) ul.append(dmRow(s));
   if (!list.length) ul.append(mkEl("li", { class: "dm-empty", text: "No conversations yet. Message a friend, or anyone in your servers: click their name." }));
@@ -23341,6 +23782,7 @@ function homeHead(s, c) {
   if ($("dmBlockBanner") && !(s && s.dm)) $("dmBlockBanner").hidden = true;
   const friends = !!S.home && !s;
   if (page) page.hidden = !friends;
+  if (!(friends && DM.view === "notes")) notesLeave(); // (hidden notes lock)
   const one = !!(s && s.dm && s.dm.kind === "dm"); // a 1-on-1 DM: no member list (the ⋯ menu has the profile)
   const noMem = friends || one || store.get("hive-members") === "0";
   if (app.classList.contains("no-members") !== noMem) { app.classList.toggle("no-members", noMem); applyPaneWidths(); }
@@ -23351,7 +23793,7 @@ function homeHead(s, c) {
     setIcon($("chanIcon"), "users"); $("chanName").textContent = "Friends";
     $("chanTopic").textContent = ""; $("chanTopic").title = "";
     for (const id of ["welcome", "log", "composer", "toggleMembers", "threadsBtn", "searchBtn", "pinsBtn", "plainBanner", "aiBanner", "claimBanner", "jump"]) { const el = $(id); if (el) el.hidden = true; }
-    homeDraw();
+    if (DM.view === "notes") notesDraw(); else homeDraw();
     return;
   }
   if (!s.dm) return;
@@ -23375,7 +23817,7 @@ function dmHeadText(s) {
 // the friends page: Online / All / Pending / Blocked / Add friend
 function homeDraw() {
   const page = $("homePage");
-  if (!page || page.hidden || !DM.social) return;
+  if (DM.view === "notes" || !page || page.hidden || !DM.social) return; // (Notes to self draws itself: notesDraw)
   const a = document.activeElement, typing = a && page.contains(a) && a.tagName === "INPUT";
   if (typing && DM.tab === "add") return; // not under someone's fingers
   page.textContent = "";

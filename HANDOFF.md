@@ -46,6 +46,7 @@ junk arguments that make each function raise; `PGRST202` would mean missing). No
 | 11 | `setup-block.sql` | `hive_server_set_tokens` | applied |
 | 12 | `setup-clear.sql` | `hive_channel_clear` | applied |
 | 13 | `setup-flood-fix.sql` (8 Nov) | replaces the `hive_flood_brake` trigger body: per-room count per (server, room) | applied (Ivo ran it on 9 Nov). To re-check: `select prosrc like '%and room = new.room%' from pg_proc where proname = 'hive_flood_brake';` → `true` |
+| 14 | `setup-notes.sql` (1 Dec) | Notes to self: `hive_notes` (RLS on, no policies, no grants), `hive_notes_list`, `hive_note_put`, `hive_note_del`, `hive_notes_count` | not yet run. Probe: `hive_notes_count("x")` → "signed out" error, not `PGRST202` |
 
 Each file's header says whether it is safe to run again. What breaks without each one: README → Setup.
 
