@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A local server for trying Hive with its plugins, laid out like GitHub Pages (both on one origin):
-//   node tools/serve-dev.mjs [port] [plugins folder]
+//   node tools/serve-dev.mjs [port] [plugins folder]   (this machine only; HOST=0.0.0.0 to open it to the network)
 //     http://localhost:<port>/               this Hive checkout (open ?demo=alice, ?demo=bob)
 //     http://localhost:<port>/hive-plugins/  a hive-plugins checkout (default: ../hive-plugins next to this one)
 // Hive only takes plugins from its own origin (index.html's connect-src 'self', and plSourceCheck in app.js), which is
@@ -31,4 +31,4 @@ createServer(async (req, res) => {
     res.writeHead(200, { "Content-Type": (TYPES[extname(f)] || "application/octet-stream") + "; charset=utf-8", "Cache-Control": "no-store" });
     res.end(data);
   } catch { res.writeHead(404); res.end("not found"); }
-}).listen(port, () => console.log(`Hive ${hive}\nplugins ${plugins} at /hive-plugins/\nhttp://localhost:${port}/?demo=alice`));
+}).listen(port, process.env.HOST || "127.0.0.1", () => console.log(`Hive ${hive}\nplugins ${plugins} at /hive-plugins/\nhttp://localhost:${port}/?demo=alice`));

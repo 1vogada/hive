@@ -16,6 +16,21 @@
   try { sessionStorage.removeItem("hive-fresh"); } catch {}
   if (u.searchParams.has("fresh")) { u.searchParams.delete("fresh"); history.replaceState(history.state, "", u.href); }
 }
+// Never inside someone else's frame (clickjacking: a page that shows Hive under a decoy and gets clicks on
+// "Join", "Let in" or a plugin's Allow). GitHub Pages can't send frame-ancestors / X-Frame-Options, and a <meta>
+// CSP can't hold frame-ancestors, so the app checks itself: framed, it only offers a link that opens it in a tab.
+{
+  let framed = true;
+  try { framed = window.self !== window.top; } catch {}
+  if (framed) {
+    document.documentElement.replaceChildren(document.createElement("body"));
+    const a = document.createElement("a");
+    a.href = location.origin + location.pathname; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.textContent = "Open Hive in its own tab";
+    document.body.append(a);
+    throw new Error("Hive doesn't run inside a frame");
+  }
+}
 
 // =====================================================================
 // Hive: end-to-end encrypted servers and channels on a static page.
@@ -80,7 +95,10 @@ const rand = (n) => b64u(crypto.getRandomValues(new Uint8Array(n)));
 // (name, sender ids, saved servers, settings...), while the shared demo "database"
 // (hive-demo-*) stays common, so two tabs act as two different people in the same servers.
 // Plain ?demo (or a real setup) uses the keys as they are.
-const DEMO_USER = DEMO ? (new URLSearchParams(location.search).get("demo") || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) : "";
+// A bare ?demo on a Hive that has a real database (a link someone sent) gets its own person "demo" too: with the
+// device's own keys, the demo's account check found no session and signed the real account out.
+const DEMO_USER = DEMO ? ((new URLSearchParams(location.search).get("demo") || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20)
+  || (cfg.supabaseUrl && cfg.supabaseAnonKey ? "demo" : "")) : "";
 const userKey = (k) => (DEMO_USER && !k.startsWith("hive-demo-") ? "hive-as-" + DEMO_USER + ":" + k : k);
 // Guest mode (see "guest mode and the setup wizard"): a throwaway person that lives in this tab's
 // sessionStorage only, under GUEST_PRE, marked by GUEST_PRE + "on". Every per-user key goes there
@@ -130,7 +148,8 @@ function toast(text, opt) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.remove("show"), (opt && opt.ms) || 2200);
 }
-function clean(s, max) { return String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max); }
+// (bidi overrides and isolates out: "invoice\u202Efdp.exe" showed as "invoiceexe.pdf", names could run backwards)
+function clean(s, max) { return String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, max); }
 function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
 function colorFor(id) {
   let h = 0;
@@ -143,7 +162,8 @@ function initials(name) {
   return ([...parts[0]][0] + (parts[1] ? [...parts[1]][0] : "")).toUpperCase();
 }
 function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
-// The secret never stays in the address bar (screen sharing, screenshots, synced history).
+// The secret never stays in the address bar (screen sharing, screenshots). The visit itself stays in the browser's
+// history with the full link: replaceState can't take that out (README, Security model).
 // Keeps ?demo=... so a demo tab stays a demo tab.
 function clearHash() { if (location.hash) history.replaceState(history.state, "", location.pathname + location.search); } // (keeps the back/forward place: navNote)
 function secretFrom(text) {
@@ -799,7 +819,9 @@ function supabaseConn(serverId, me, h, pid = null) {
     // Paging goes by row id (bigint, given out by the database in insert order), never by
     // created_at: a row can carry a created_at up to a minute ahead, which would hide rows after it.
     async history(room, { afterId = null, beforeId = null } = {}) {
-      let q = sb.from("messages").select(ROW_COLS).eq("room", room);
+      // only this server's rows (and its protected id's), like the live feed above: room ids are public, so junk added
+      // under random server ids into my rooms would fill the pages and push real rows out (they'd be dropped anyway)
+      let q = sb.from("messages").select(ROW_COLS).eq("room", room).in("server", pid && pid !== serverId ? [serverId, pid] : [serverId]);
       if (afterId != null) {
         const { data, error } = await q.gt("id", afterId).order("id", { ascending: true }).limit(PAGE);
         if (error) throw error;
@@ -1735,6 +1757,12 @@ async function identitySync() {
   if (token !== account.token) return false;
   if (acc === undefined) {
     if (!local || !local.priv || !local.pub) return false;
+    // this device's identity belongs to ANOTHER account (they signed out here): never upload their private key into
+    // this one, where whoever has this account could sign as them
+    if (local.acct && local.acct !== account.user) {
+      toast("This device still holds " + clean(local.acct, 40) + "'s Hive identity, so it wasn't added to your account. To start fresh here: Settings → Devices & Data → Clear local data, then sign in.", { ms: 12000 });
+      return false;
+    }
     await accountRpc("hive_set", { p_token: token, p_key: "identity", p_value: await idVault.seal("identity", { v: 1, priv: local.priv, pub: local.pub, epriv: local.epriv, epub: local.epub }) });
     store.set("hive-identity", JSON.stringify({ ...local, acct: account.user })); // whose it is now, see below
     return false;
@@ -1960,13 +1988,31 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
       return { row: el("label", { className: "acc-field" }, el("span", { textContent: label }), el("div", { className: "acc-pw" }, input, eye)), input };
     };
     const link = (text, to) => { const b = el("button", { type: "button", className: "link-btn", textContent: text }); b.onclick = () => show(to); return b; };
+    // Downgrade guard: hive_kdf = 1 makes this dialog send the plain password (and, in recovery, the code) to the
+    // database, the old accounts' way. The database's answer isn't proof, so a database that lies could collect it.
+    // Once this device has used an account the v2 way it refuses the old way for that name (kdfPin), and for any
+    // other name it asks first.
+    const kdfPinned = () => { const l = store.json("hive-kdf2", []); return Array.isArray(l) ? l : []; };
+    const kdfPin = (user) => {
+      const k = String(user || "").toLowerCase();
+      if (!k) return;
+      const l = kdfPinned();
+      if (!l.includes(k)) store.set("hive-kdf2", JSON.stringify([...l, k].slice(-50)));
+    };
+    const kdfV1Check = async (user) => {
+      if (kdfPinned().includes(String(user || "").toLowerCase()))
+        throw new Error("The database asked for this account's password the old, unsafe way, but this device knows the account already uses the safe way. Not sending it. Try again later, and tell the server's admin if it keeps happening.");
+      if (!(await confirmBox({ title: "Old account", text: "This account was made before passwords stayed in the browser. Signing in sends your password (and recovery code, if you use one) to the database one last time, then the account moves to the safe way. Only go on if you made this account before November 2026.", ok: "Go on" })))
+        throw new Error("Not signed in.");
+    };
     // signed in: the session, and the vault key when there is one
-    const signedIn = async (token, user, raw) => {
+    const signedIn = async (token, user, raw, v2 = true) => { // v2: the account uses the safe way now (an old one whose upgrade failed doesn't)
       const old = account.token;
       account.set(token, user);
       nameFromAccount();
       if (old && old !== token) accountRpc("hive_logout", { p_token: old }).catch(() => {});
       if (raw) { await idVault.open(raw); sync = true; } else idVault.close();
+      if (v2) kdfPin(user); // from now on this device never sends this account's password (kdfV1Check)
     };
     // A guest tab may sign in: the account's identity replaces the throwaway guest one inside this
     // tab (sessionStorage), and this browser's own Hive is never touched. Sending the guest back to
@@ -2018,9 +2064,10 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
             const password = pw.input.value;
             const kdf = await accountRpc("hive_kdf", { p_username: u });
             if (kdf === 1) { // an old account: this sign-in sends the password one last time, then it moves to v2
+              await kdfV1Check(u);
               const r = await accountRpc("hive_login", { p_username: u, p_password: password });
               const up = await upgradeAccount(r.token, r.username, password);
-              await signedIn(r.token, r.username, up && up.raw);
+              await signedIn(r.token, r.username, up && up.raw, !!up);
               if (up) showCode(up.code, "Signed in", upgraded); else { toast("Signed in as " + r.username); finish(true); }
             } else {
               const pk = await pwKeys(u, password);
@@ -2041,9 +2088,10 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
           } else if (m === "recover") {
             const kdf = await accountRpc("hive_kdf", { p_username: u });
             if (kdf === 1) { // an old account: recover the old way (code and password go to the database one last time), then v2
+              await kdfV1Check(u);
               const r = await accountRpc("hive_recover", { p_username: u, p_code: code.input.value, p_new_password: pwNew.input.value });
               const up = await upgradeAccount(r.token, r.username, pwNew.input.value);
-              await signedIn(r.token, r.username, up && up.raw);
+              await signedIn(r.token, r.username, up && up.raw, !!up);
               showCode(up ? up.code : r.recovery_code, "Password changed", up ? upgraded : "");
             } else {
               const old = await rcKeys(u, code.input.value);
@@ -2060,10 +2108,12 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
             const token = account.token;
             const kdf = await accountRpc("hive_kdf", { p_username: u });
             if (kdf === 1) { // an old account: the new password moves it to v2 at the same time
+              await kdfV1Check(u);
               const rc = newRecoveryCode();
               const [pk, rk] = await Promise.all([pwKeys(u, pwNew.input.value), rcKeys(u, rc)]);
               const raw = crypto.getRandomValues(new Uint8Array(32));
               await accountRpc("hive_upgrade_kdf", { p_token: token, p_old_password: pw.input.value, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
+              kdfPin(u);
               await idVault.open(raw); sync = true;
               showCode(rc, "Password changed", upgraded);
             } else {
@@ -2073,6 +2123,7 @@ function accountDialog(mode = "signin", { reason = "" } = {}) {
               if (!raw && v && idVault.raw && v.id === idVault.id) raw = idVault.raw;
               const nv = raw && v && v.rc ? await wrapVault(raw, nk.vault, null, v.rc) : null; // the code's wrap stays
               await accountRpc("hive_change_auth", { p_token: token, p_old_auth: ok0.auth, p_new_auth: nk.auth, p_vault: nv });
+              kdfPin(u);
               if (raw && !idVault.key) { await idVault.open(raw); sync = true; }
               toast("Password changed"); finish(true);
             }
@@ -2814,6 +2865,7 @@ const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "
   "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self", "bot-proposal", "bot-proposal-done"]); // need an owner first (bot approvals: bot-proposal(-done); role picker: role-pick, role-self; (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
 const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
 const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "role-self", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // change who may do what (role-self: role picker; protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: what a bot may do)
+const CLAIM_CHECKED = Date.parse("2026-11-24T00:00:00Z"); // claims from then on must respect CLAIM_WAIT (authorize)
 const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
 const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
 const LEGACY_AUTH = { secured: false };
@@ -2960,7 +3012,11 @@ async function rebuildMeta(s) {
   s.g = govDefaults(); s.authHist = []; s.metaApplied = 0;
   if (s.dm) s.g.dm = true; // AI modes: not in DMs and groups
   if (s.dm) await dmChannel(s);
-  for (const e of s.metaLog) await applyEntry(s, e);
+  // one bad event must never stop the replay: everything after it (bans, role changes, keys) would be lost here
+  for (const e of s.metaLog) {
+    try { await applyEntry(s, e); }
+    catch (err) { delete s.g.now; console.warn("Hive: settings event", e.id, "skipped:", err && err.message); }
+  }
 }
 async function applyEntry(s, e) {
   const g = s.g, m = e.m;
@@ -2978,7 +3034,9 @@ async function applyEntry(s, e) {
     delete g.now;
     return;
   }
-  const desc = describeMeta(s, m) + (g.secured && actor && BOT_MGMT[m.k] && isBotIn(g, actor) ? " · applied directly by the bot (Apply without approval)" : ""), bots0 = g.botSelf.size; // (bot approvals)
+  let desc0 = "";
+  try { desc0 = describeMeta(s, m); } catch { desc0 = clean(m.k, 30); } // the audit log's line: never a reason to drop the event
+  const desc = desc0 + (g.secured && actor && BOT_MGMT[m.k] && isBotIn(g, actor) ? " · applied directly by the bot (Apply without approval)" : ""), bots0 = g.botSelf.size; // (bot approvals)
   if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
   if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
   delete g.now;
@@ -2996,6 +3054,10 @@ function authorize(s, e, actor) {
   if (e.ver.why && e.ver.why !== "unsigned") return "signature " + e.ver.why; // forged, replayed or stale: never
   const lw = protLayerWhy(g, e); // protected servers: the right key layer, through the gate, no old keys
   if (lw) return lw;
+  // a 1-on-1 DM has no owner, ever: otherwise the other person could claim it (or open it with a genesis) and then
+  // delete my messages, ban me or delete the conversation on my screen
+  const dm1 = !!(s.dm && s.dm.kind === "dm");
+  if (dm1 && (k === "genesis" || k === "claim")) return "nobody owns a direct message";
   if (k === "genesis") return actor && g.seen === 1 ? null : "genesis that isn't the first event";
   if (actor && g.moved.has(actor)) return "this key was replaced by a newer one";
   const bw = botGovWhy(g, actor, m); // a bot: management only through a person, or with "Apply without approval" (bot approvals)
@@ -3006,7 +3068,14 @@ function authorize(s, e, actor) {
   if (k === "emoji" || k === "emoji-delete") return cemoWhy(s, g, m, actor); // also in a server nobody owns (custom server emoji)
   if (k === "server-plugin") return splWhy(s, g, m, actor); // owned servers only (plugins, "server plugins")
   if (!g.secured) {
-    if (k === "claim" || SELF_KINDS.has(k)) return actor ? null : "unsigned";
+    // claiming: the creator at once, anyone else only CLAIM_WAIT after the server's first event (the same rule as
+    // the Claim button, but checked by every app, so a modified one can't take a legacy server from its creator)
+    // (only for claims from CLAIM_CHECKED on: older ones stay as every app accepted them, so no owned server goes back
+    // to having no owner)
+    if (k === "claim") return !actor ? "unsigned" : g.creatorBy && m.by === g.creatorBy ? null
+      : (Date.parse(e.at) || 0) < CLAIM_CHECKED ? null
+      : (Date.parse(e.at) || 0) >= (g.createdAt ? Date.parse(g.createdAt) + CLAIM_WAIT : Infinity) ? null : "too early to claim";
+    if (SELF_KINDS.has(k)) return actor ? null : "unsigned";
     // the disappearing-messages timer alone: anyone (signed), like the other channel settings of a server nobody owns
     if (k === "channel-settings" && ttlOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : ttlOk(m.ttl) ? null : "bad disappearing-messages timer";
     if (k === "channel-settings" && helperOnly(m)) return !actor ? "unsigned" : typeof m.id !== "string" || !s.channels.has(m.id) ? "no such channel" : typeof m.aiHelper === "boolean" ? null : "bad AI helper setting"; // (AI modes: like the timer)
@@ -3659,6 +3728,11 @@ async function gateEvent(s, row, p, chId = null) {
   // and could claim any member's id and name, so it doesn't count (shown as "unverified" until 8 Nov 2026)
   if (!ver.ok) return null;
   if (a.bans && a.bans.has(ver.uid)) return null; // banned: nothing they send after the ban counts
+  { // kicked and not back (no new roster entry since): nothing they send after the kick counts, even when the key
+    // change that should have locked them out didn't happen (it failed, or nobody online could make it)
+    const r = s.g && s.g.roster.get(ver.uid);
+    if (r && r.left && r.kicked && Number(row.id) > Number(r.kicked.id)) return null;
+  }
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null; // can't see the channel: nothing they send there counts
   const need = kind === "msg" ? P.SEND | (anyFiles(p) ? P.ATTACH : 0) // (view-once attachments: vf counts too)
@@ -3678,6 +3752,12 @@ const tooLongText = (s, limit) => limit > MAX_LEN ? `Messages can be ${LONG_MAX.
   : `Messages can be ${MAX_LEN.toLocaleString("en")} characters` + (s && s.g && s.g.secured ? "; you can ask an admin for Send long messages" : "");
 function govMsg(s, msg, gate) {
   msg.v = gate.ok; msg.ev = gate.ev; msg.sec = gate.sec;
+  // an open (plain) channel of an owned server: anyone with the public key can post a signed row there under a new
+  // key and any name. Someone who was never in the roster gets "not a member" next to the name.
+  msg.out = !!(msg.pt && gate.ok && gate.sec && !rosterOf(s, msg.s));
+  // a signed sender's name is the one the server knows (nickname, roster), never the one the row claims: notifications,
+  // reply bars, the inbox, search, pins, saved messages and exports all read msg.n ("Alice (owner)" stays Mallory)
+  if (gate.ok && UID_RE.test(msg.s) && (rosterOf(s, msg.s) || nickOf(s, msg.s))) msg.n = clean(dispName(s, msg.s, msg.n), 40) || msg.n;
   if (!gate.ok) { msg.ls = msg.s; if (msg.s === s.lme && !gate.sec) msg.s = s.me; } // my own pre-signing messages
 }
 function govFx(f, gate, p) {
@@ -3708,7 +3788,7 @@ function mentionsMyRole(s, t, ev) {
 // --- claiming a legacy server
 const claimable = (s) => !!s.g && !s.g.secured && !s.g.deleted && s.g.seen > 0;
 const isCreator = (s) => !!s.g.creatorBy && s.g.creatorBy === s.lme;
-const claimOpensAt = (s) => (s.g.createdAt ? Date.parse(s.g.createdAt) + CLAIM_WAIT : Infinity);
+const claimOpensAt = (s) => (s.g.createdAt ? Date.parse(s.g.createdAt) + CLAIM_WAIT + 120e3 : Infinity); // (+2 min: the row's database time decides, see authorize)
 const mayClaim = (s) => claimable(s) && (isCreator(s) || Date.now() >= claimOpensAt(s));
 async function claimFlow(s) {
   if (!mayClaim(s)) return;
@@ -4018,17 +4098,19 @@ function protLayerWhy(g, e) {
   return null;
 }
 // authorize's part for PROT_KINDS (after: signed, not banned, the server has an owner)
+// a key event's wraps: a list of objects ({u, …}); a null or a string in it broke describeMeta and the replay
+const wrapList = (w) => Array.isArray(w) && w.every((x) => x && typeof x === "object" && !Array.isArray(x));
 function protWhy(s, g, e, actor) {
   const m = e.m, k = m.k;
   if (k === "protect") {
     if (actor !== g.owner) return "only the owner can protect the server";
     if (g.prot) return "already protected";
     if (m.pid !== s.pid || e.srv !== s.pid) return "not this server";
-    return (m.e === 0 || m.e === 1) && Array.isArray(m.w) && (m.kid == null || HEX64.test(m.kid)) ? null : "bad key version";
+    return (m.e === 0 || m.e === 1) && wrapList(m.w) && (m.kid == null || HEX64.test(m.kid)) ? null : "bad key version";
   }
   if (!g.prot) return "the server isn't protected";
   if (k === "keys") {
-    if (!Number.isInteger(m.e) || !Array.isArray(m.w) || typeof m.epk !== "string") return "bad key event";
+    if (!Number.isInteger(m.e) || !wrapList(m.w) || typeof m.epk !== "string") return "bad key event";
     if (m.rot) {
       if (m.e !== g.epoch + 1) return "not the next key version";
       if (m.kid != null && !HEX64.test(m.kid)) return "bad key commitment";
@@ -6011,7 +6093,7 @@ function chanKeyWhy(s, g, e, actor) {
   if (!g.prot) return "the server isn't protected";
   const c = s.channels.get(m.id);
   if (typeof m.id !== "string" || !c || c.plain) return "no such channel";
-  if (!Number.isInteger(m.cv) || m.cv < 1 || !Array.isArray(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
+  if (!Number.isInteger(m.cv) || m.cv < 1 || !wrapList(m.w) || typeof m.epk !== "string" || !KID_RE.test(m.kid || "")) return "bad channel key event";
   if (!ckAllowed(g, actor, m.id)) return "can't see the channel";
   if (m.w.slice(0, 5000).some((w) => w && aiShut(g, w.u, m.id))) return "wraps the key to an AI member of a user-only channel"; // an older app (AI modes)
   const cur = ckCur(g, m.id), v0 = cur ? cur.v : 0;
@@ -6056,7 +6138,8 @@ function ckHold(s, row, chId, box) {
 }
 // wraps to me in a chan-keys event (whatever the replay makes of it: keys only decrypt)
 async function absorbChanKeys(s, m) {
-  if (typeof m.id !== "string" || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(s, m.id, m.kid)) return false;
+  // (a channel id, never "__proto__": this runs before the event is authorized and writes s.ks.c[m.id])
+  if (typeof m.id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(m.id) || m.id === "__proto__" || m.id === "constructor" || !Array.isArray(m.w) || !KID_RE.test(m.kid || "") || ckHave(s, m.id, m.kid)) return false;
   for (const w of m.w.slice(0, 5000)) {
     if (!w || w.u !== s.me) continue;
     const x = await unwrapFrom(ckCtx(s, m.id), m.epk, w);
@@ -6382,6 +6465,7 @@ const CH_TYPES = {
   forum: { icon: "💬", label: "Forum", hint: "Every post is a thread with a title and tags; the channel shows a list of posts." },
   media: { icon: "🖼", label: "Media", hint: "Every post needs a picture or video; the channel shows them as a gallery, each with its own thread." },
 };
+Object.setPrototypeOf(CH_TYPES, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
 const chanType = (s, chId) => { const c = s && s.g ? chanOf(s.g, chId) : null; return c && CH_TYPES[c.type] ? c.type : "text"; };
 const isPostChan = (s, chId) => chanType(s, chId) !== "text";
@@ -9316,7 +9400,7 @@ async function handleRowInner(s, row, live) {
       t, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
       es: PACK_KEYS.has(p.es) ? p.es : null, // sender's emoji style; edits keep it
       sl: p.sl === true, // sent with /silent: no notification or sound for anyone
-      im: p.im === true && p.sl !== true, // sent with /important: the only thing that gets through mute
+      im: p.im === true && p.sl !== true && (!!gate.ev || !!s.dm), // sent with /important: the only thing that gets through mute (owned servers: only from someone who may ping @everyone)
       gt: p.gt === true, // the sender has greentext on: their ">" lines are greentext (chat box settings)
       exp, rex: expField(p.rex), // when it disappears (0: never); when the message it replies to does
       exp0: exp, vo: voAt(s, Number(row.id)), vch: chId, // view-once mode as of its row (exp0: before "seen" shortened it)
@@ -9667,7 +9751,8 @@ async function notify(s, chId, msg, t = null, loud = true) {
   const c = s.channels.get(chId);
   const title = s.dm ? dmNotifyTitle(s, msg, t) : t ? `${msg.n} · 🧵 ${t.name} in #${c ? c.name : "?"} (${s.name})` : `${msg.n} · #${c ? c.name : "?"} (${s.name})`;
   const opts = {
-    body: snippet(msg, 180),
+    // a view-once or disappearing message's text never goes to the OS (notification centres keep it after it's gone)
+    body: msg.vo || (msg.vf && msg.vf.length) || msg.exp ? (msg.vo || (msg.vf && msg.vf.length) ? "👁 View-once message" : "⏱ Disappearing message") : snippet(msg, 180),
     // silent: Windows/macOS don't play their own sound; Hive plays its chosen one (ding)
     tag: alertTag(chId, t), renotify: loud, silent: true, icon: "icon-192.png",
     data: t ? { server: s.id, channel: chId, thread: t.id } : { server: s.id, channel: chId },
@@ -9917,7 +10002,10 @@ async function togglePin(s, m) {
 function pinsMenu() {
   const s = cur(), c = curChannel();
   if (!s || !c) return;
-  const pins = [...boxFor(s, s.current).pins.values()].sort((a, b) => (a.at < b.at ? 1 : -1));
+  const box = boxFor(s, s.current);
+  // the pinned message itself when it's loaded: the pin row's own copy (pn, pt) is only the pinner's word for it
+  const pins = [...box.pins.values()].map((p) => { const m = box.byId.get(p.id); return m && !m.deleted ? { ...p, n: m.n, t: snippet(m, 300) } : p; })
+    .sort((a, b) => (a.at < b.at ? 1 : -1));
   const r = $("pinsBtn").getBoundingClientRect();
   if (!pins.length) return openMenu(r.left, r.bottom + 4, [{ title: "Pinned messages" }, { label: "Nothing pinned yet. Right-click a message → Pin", icon: "📌", run: () => {} }]);
   openMenu(r.left, r.bottom + 4, [{ title: `Pinned in #${c.name}` }, ...pins.map((p) => ({ label: `${p.n}: ${p.t}`, icon: "📌", run: () => jumpTo(p.id) }))]);
@@ -10785,8 +10873,14 @@ function maskedLink(label, href) {
   const a = document.createElement("a");
   a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.className = "masked";
   a.textContent = label; a.title = u.href;
-  const looks = label.match(/(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z]{2,})(?:[\/:?#]|$)/i);
-  if (looks && looks[1].toLowerCase().replace(/^www\./, "") !== u.hostname.toLowerCase().replace(/^www\./, "")) {
+  // any address-like word in the label counts ("Log in at paypal.com now", "paypal.com.", a trailing space), after
+  // folding look-alikes: NFKC (fullwidth letters), invisible format characters out, the ideographic full stops as "."
+  const host = (h) => h.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  const norm = label.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[\u3002\uFF0E\uFF61]/g, ".");
+  const looks = [...norm.matchAll(/(?<![\p{L}\p{N}-])((?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,})(?![\p{L}\p{N}-])/gu)].map((x) => x[1]);
+  let real = u.hostname;
+  try { real = decodeURIComponent(real); } catch {}
+  if (looks.some((h) => host(h) !== host(u.hostname) && host(h) !== host(real))) {
     const h = document.createElement("span"); h.className = "masked-host"; h.textContent = " (" + u.hostname + ")";
     a.append(h);
   }
@@ -11139,6 +11233,7 @@ function appendMessage(s, box, m, logEl) {
     meta.append(who);
     decorateAuthor(s, m, who, meta);
     if (isBot(s, m)) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
+    if (m.out) meta.append(mkEl("span", { class: "tag unverified", text: "not a member", title: "This open channel can be written by anyone with Hive's public key. This sender isn't in the server's member list, whatever name they use." }));
     if (m.botOff) meta.append(mkEl("span", { class: "tag bot-off-tag", text: "not allowed", title: botOffText(m.botOff) })); // shown after a click on a folded one (bot settings)
     const t = document.createElement("span"); t.className = "time"; t.textContent = fmtTime(when); t.title = when.toLocaleString();
     meta.append(t);
@@ -12521,7 +12616,7 @@ async function exportChannelFlow(s, chId) {
         for (const m of list) {
           if (m.re) { const o = byId.get(m.re); lines.push(`    ↳ reply to ${o ? o.n + ": " + snippet(o, 60) : "an older message"}`); }
           if (m.fw) lines.push(`    ↪ forwarded from ${m.fw.dm ? "a direct message" : "#" + m.fw.ch} · ${m.fw.n}`);
-          const text = (m.t || "").replace(/\r?\n/g, "\n    ");
+          const text = (m.t || "").replace(/\r\n?|\n|[\u2028\u2029\u0085]/g, "\n    "); // every line break (a lone \r too) indents: no forged "[time] name:" lines
           lines.push(`[${when(m.at)}] ${m.n}: ${text}${m.edited ? " (edited)" : ""}`);
           if (m.poll) lines.push(`    📊 ${m.poll.q}: ${m.poll.a.join(" / ")}`);
           if (m.cl) for (const x of clState(m, m.cl, (box.checks && box.checks.get(m.id)) || [])) lines.push(`    ${x.done ? "✅" : "☐"} ${x.t}${x.by ? " (" + x.by.n + ")" : ""}`);
@@ -13053,6 +13148,7 @@ const MODE_INFO = {
   silent: { icon: "bell-off", label: "Silent", choice: "Silent: never notifies", hint: "Silent channel: messages never notify or play a sound" },
   important: { icon: "alert", label: "Important", choice: "Important: always notifies, even if muted", hint: "Important channel: every message notifies, even if muted" },
 };
+Object.setPrototypeOf(MODE_INFO, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // Who may change a channel's notification type: Manage channels.
 function canManageChannel(s, senderId) { return can(s, senderId, P.MANAGE_CHANNELS); }
 function setChannelMode(c, mode) { if (c) c.mode = CH_MODES.includes(mode) ? mode : "normal"; }
@@ -13260,7 +13356,7 @@ async function handleThreadRow(s, t, row, live) {
     const msg = {
       id, at: row.created_at, s: String(p.s || ""), n: clean(p.n, 30) || "someone",
       t: text, files, re: p.re ? String(p.re) : null, edited: false, deleted: false, reacts: null,
-      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true, gt: p.gt === true,
+      es: PACK_KEYS.has(p.es) ? p.es : null, sl: p.sl === true, im: p.im === true && p.sl !== true && (!!gate.ev || !!s.dm), gt: p.gt === true,
       th: t.id, // a thread message: reacting/editing/deleting it goes to the thread's room
       exp, rex: expField(p.rex),
       exp0: exp, vo: voAt(s, Number(row.id)), vch: t.chId, // view-once (see the channel's handleRowInner)
@@ -16319,6 +16415,7 @@ async function usClearLocal() {
   if (account.token) { try { await signOut(); } catch (e) { console.error(e); } }
   if (GUEST) return guestWipe(); // a guest's data is all in this tab: same as leaving guest mode
   await HiveTheme.dropAllImgs(); // background images (IndexedDB)
+  try { if (window.indexedDB && !DEMO_USER) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (sealed, but they show which servers this device was in)
   for (const k of usLocalKeys()) store.del(k);
   try { sessionStorage.clear(); } catch {}
   location.reload();
@@ -19385,11 +19482,21 @@ function laterCheck(s, k, chId, t, payload) {
 
 // ---- incoming: handleRowInner / handleThreadRow, right before a new message goes into the log.
 // true: held back (not due yet). A due one gets its place (msg.at) and goes on as usual.
+// a scheduled message whose sender was banned, or kicked and not back, before it was due: it never lands (otherwise
+// a ban couldn't stop up to 30 days of queued messages and @everyone pings)
+function laterGone(s, m) {
+  const g = s && s.g;
+  if (!g || !g.secured || !m.v || !m.lat) return false;
+  const b = g.bans.get(m.s), r = g.roster.get(m.s);
+  if (b && (Date.parse(b.at) || 0) <= m.lat) return true;
+  return !!(r && r.left && r.kicked && (Date.parse(r.kicked.at) || 0) <= m.lat);
+}
 function laterHold(s, box, chId, t, msg, row, p) {
   const at = laterOf(row, p);
   if (!at) return false;
   msg.lat = at;
   msg.at = new Date(at).toISOString();
+  if (laterGone(s, msg)) return true; // (dropped: nothing shows, nothing notifies)
   if (at <= nowSrv()) { if (!box.last || msg.at > box.last) box.last = msg.at; return false; } // "read up to" covers it
   if (msg.s === s.me) msg.lp = p; // mine: what Edit time / Send now post again
   msg.lch = chId;
@@ -19420,6 +19527,7 @@ function laterTick() {
         if (m.lat > now) { if (m.lat < next) next = m.lat; continue; }
         box.later.delete(id);
         if (m.s === s.me) mine = true;
+        if (laterGone(s, m)) { box.byId.delete(id); continue; } // banned or kicked while it waited
         try { laterLand(s, box, chId, t, m); } catch (e) { console.error(e); }
       }
     };
@@ -23255,7 +23363,9 @@ async function socialEvent(from, p, live) {
     }
     case "gdm": {
       if (r.blk) { blockTell(from, r, live); break; }
-      if (!secretFrom(p.sec) || !(r.st === "friend" || dmAllowed(from))) break;
+      // only from a friend or someone I already talk to: a group invite joins at once and posts my name, picture and keys
+      // there, and "shares a server" from a group a stranger pulled me into would open my DM and friend-request settings
+      if (!secretFrom(p.sec) || !(r.st === "friend" || dmOpen(r))) break;
       const id = (await deriveServer(p.sec)).id, g = DM.social.g[id];
       if (g && g.at >= at) break;
       DM.social.g[id] = { sec: p.sec, n: clean(p.gn, 60), at, gone: g ? g.gone : 0 };
@@ -25577,6 +25687,10 @@ const PLUGIN_BUILTIN_REG = {
   dice: { scopes: ["user", "server"], name: "Dice and word count", cmds: { roll: { a: "[dice]", d: "Roll dice for everyone to see" } }, since: { "ui:command": "1.1.0" } },
 };
 const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG); // (kept in step with PLUGIN_BUILTIN_REG by plRegUse)
+// ids of plugins hosted with Hive that a plugin from a link or a file may never take, also before the plugin list has
+// loaded (otherwise a squatter installed early would later be started by the gallery's "Turn on for me" as if it were ours)
+const PLUGIN_RESERVED = ["ai-helper", "voice-transcripts", "pip-companion", "pip", "dice"];
+const plReservedId = (id) => PLUGIN_BUILTIN.includes(id) || PLUGIN_RESERVED.includes(id);
 const PLUGIN_SRV = "hive-plugin-srv", PLUGIN_SDATA = "hive-plugin-sdata-";
 const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame's srcdoc
 // The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
@@ -25610,6 +25724,7 @@ const PLUGIN_PERMS = {
   "voice:attach": { risk: 1, label: "Send transcripts with your voice messages", desc: "While you record, your browser writes down what you say, on this device. You see the text before you send and can correct or remove it; it goes with the voice message, encrypted like the message. The plugin never sees it." },
   "ai:generate": { risk: 2, label: "Use your AI key", desc: "Sends text it chooses to your AI provider with your own key (Settings → AI keys) and gets the answer: what you type for it, and the messages it may read here if you allowed that. Only where the channel allows the AI helper, never in user-only channels. It never sees the key." },
 };
+Object.setPrototypeOf(PLUGIN_PERMS, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // (permissions, Android-style; PLUGINS.md "Permissions") per permission: its icon, what the runtime question says ("Allow
 // AI helper to <ask>?", {here} = the open channel), whether it can be "only while its window is open" (inUse: things a
 // plugin reads or does as you), and whether a use counts for the privacy dot and the recent-use log (sens)
@@ -25635,6 +25750,7 @@ const PL_PERM_UI = {
   // (activity:read) logged and shown by the dot when Hive's thinking watch tells it about your message box
   "activity:read": { ico: "eye", ask: "know when things happen in Hive (never what anyone writes)", sens: true },
 };
+Object.setPrototypeOf(PL_PERM_UI, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // the four states of an optional permission (and of a careful one in a server plugin): allow, open (only while its panel
 // or floating window is open), ask (not until it asks and you say yes; "Only this time" lasts until it stops), deny
 const PL_STATES = { allow: "Allowed", open: "Only while its window is open", ask: "Ask every time", deny: "Denied" };
@@ -25716,7 +25832,18 @@ function plCfg(r) {
 }
 const plCanRead = (r) => plGranted(r, "messages:read:current") || plGranted(r, "messages:read:all");
 // control characters (but tab and newline) and bidi overrides out of text that goes into Hive's own UI or messages
-const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f‪-‮⁦-⁩]/g, "").slice(0, max);
+// Invisible characters out too: zero-width spaces, soft hyphens, fillers, word joiners and tags could carry a hidden
+// message inside text I'm asked to send ("ok, see you at 9" holding a stolen key). What real writing needs stays, but
+// only where it means something: ZWNJ/ZWJ between letters (Persian, Indic) or ZWJ between emoji, one variation selector
+// after a character (emoji and text style, Mongolian, CJK variants), single direction marks, tags only in a flag.
+const plText = (v, max) => String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g, "")
+  .replace(/[\u00ad\u034f\u115f\u1160\u17b4\u17b5\u200b\u2060-\u2064\u206a-\u206f\u3164\ufeff\uffa0\u{e0001}]/gu, "")
+  .replace(/[\u200c\u200d]{2,}/g, (x) => x[0])
+  .replace(/(?<![\p{L}\p{M}\p{Extended_Pictographic}\u{1f3fb}-\u{1f3ff}\ufe0f])[\u200c\u200d]|\u200c(?![\p{L}\p{M}])|\u200d(?![\p{L}\p{M}\p{Extended_Pictographic}])/gu, "")
+  .replace(/([\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}])[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "$1")
+  .replace(/(^|\s)[\u180b-\u180f\ufe00-\ufe0f\u{e0100}-\u{e01ef}]+/gu, "$1")
+  .replace(/[\u200e\u200f\u061c]{2,}/g, (x) => x[0])
+  .replace(/(?<!\u{1f3f4}[\u{e0020}-\u{e007e}]*)[\u{e0000}-\u{e007f}]/gu, "").slice(0, max);
 const plLine = (v, max) => plText(v, max).replace(/\s+/g, " ").trim();
 
 // ---- manifests: everything checked, nothing else kept
@@ -25943,6 +26070,9 @@ async function plAssetCheck(path, bytes, hash, max = PLUGIN_MAX_ICON) {
     t = plNorm(t.replace(/^\ufeff/, ""));
     if (/<!DOCTYPE|<!ENTITY/i.test(t)) throw new Error(`${path} has a DOCTYPE or entities: refused`);
     if (!/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t)) throw new Error(`${path} isn't an SVG: refused`);
+    // a picture, not a page: no scripts, event handlers, embedded HTML or script links (a blob: SVG opened in a tab is a
+    // document of this origin; the CSP holds today, this keeps it that way)
+    if (/<script|<foreignObject|<iframe|<embed|<object|\son[a-z]+\s*=|javascript:|data:text\/html|<\?xml-stylesheet/i.test(t)) throw new Error(`${path} has scripts or embedded pages: refused`);
     data = enc.encode(t);
   } else {
     const ok = ext === "webp" ? String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP"
@@ -26127,7 +26257,10 @@ function plGrant(id, perms) {
 }
 // one running instance: key (PL.run, PL.stopped), sid (a server plugin's server, else null), sig (what it was
 // started with: a change restarts it), dataKey (its storage on this device)
+// ?noplugins in the address: no plugin starts on this visit (a way back in when one makes Hive unusable)
+const PL_OFF = new URLSearchParams(location.search).has("noplugins");
 function plLaunch({ key, sid, rec, src, dataKey, sig = "" }) {
+  if (PL_OFF) { if (!plLaunch.said) { plLaunch.said = true; setTimeout(() => toast("Plugins are off for this visit (?noplugins in the address)", { ms: 6000 }), 1500); } return; }
   const r = { key, sid, sig, dataKey, rec, man: src.man, code: src.code, frames: new Set(), actions: new Map(), bucket: 80, bucketAt: Date.now(),
     strikes: 0, strikeAt: Date.now(), last: {}, cw: null, clickUntil: 0, sending: false, sent: [], pip: null, panel: null,
     commands: new Map(), cmdTokens: new Map(), cmdRegs: [], // (plugin commands)
@@ -26156,6 +26289,39 @@ function plStop(key, why) {
   plNotesGone(r); // (ui:note)
   if (why) { PL.stopped.set(key, why); toast(`Plugin "${r.man.name}" was stopped: ${why}`, { ms: 6000 }); usRefresh(); }
   plToolbar(); plComposerBtn(); plSlashChanged(); vtxSoon(); // (voice transcripts)
+}
+// Focus guard: a sandboxed frame may call focus() on itself without a click (Chromium lets hidden, sandboxed frames do
+// it), and every key typed afterwards goes to the plugin: a keylogger with no permission at all, also for the AI key
+// typed into Settings. Focus may only sit in a plugin frame the person moved it to: a visible frame (not a background
+// one) under the pointer while they weren't typing in Hive, or reached with Tab. Any other frame that takes it is
+// stopped and focus goes back to where it was. A frame that has focus also passes plGesture, so this protects that too.
+const PLF = { ok: null, prev: null, keyAt: 0, tabAt: 0 };
+function plFocusCheck() {
+  const f = document.activeElement;
+  if (!f || f.tagName !== "IFRAME" || !f.classList.contains("pl-frame")) { PLF.ok = null; return; }
+  if (PLF.ok === f) return;
+  const now = Date.now();
+  let owner = null;
+  for (const r of PL.run.values()) for (const fr of r.frames) if (fr.f === f) owner = r;
+  const bg = f.classList.contains("pl-background");
+  // a visible frame: under the pointer (and not in the middle of typing in Hive), reached with Tab, or right after a
+  // click on the plugin's own thing (its entry, bar or command: the AI helper puts the cursor in its panel's box)
+  const legit = !bg && ((f.matches(":hover") && now - PLF.keyAt > 400) || now - PLF.tabAt < 1000 || (!!owner && now <= owner.clickUntil));
+  if (legit) { PLF.ok = f; return; }
+  // a background frame is never visible, so it has no reason at all: stopped. A visible one is sent back, and stopped
+  // only when it keeps trying
+  if (owner && (bg || (owner.focusStrikes = (owner.focusStrikes || 0) + 1) >= 3)) plStop(owner.key, "it tried to take the keyboard");
+  try { f.blur(); } catch {}
+  const back = PLF.prev && PLF.prev.isConnected ? PLF.prev : null;
+  try { if (back) back.focus(); else window.focus(); } catch {}
+}
+if (window.self === window.top) {
+  document.addEventListener("focusin", (e) => { const t = e.target; if (!(t && t.tagName === "IFRAME" && t.classList.contains("pl-frame"))) PLF.prev = t; }, true);
+  document.addEventListener("keydown", (e) => { PLF.keyAt = Date.now(); if (e.key === "Tab") PLF.tabAt = PLF.keyAt; }, true);
+  window.addEventListener("blur", () => setTimeout(plFocusCheck, 0));
+  // focus moving from one frame to another never comes back through this window (no blur here): a slow look as well,
+  // only while some plugin runs
+  setInterval(() => { if (PL.run.size) plFocusCheck(); }, 250);
 }
 function plHostBox() {
   let el = $("plHost");
@@ -26235,7 +26401,7 @@ function plPlain(v, depth = 0, budget = { n: 0 }) {
 function plArgs(a, shape) {
   if (a == null) a = {};
   if (typeof a !== "object" || Array.isArray(a)) return null;
-  for (const k of Object.keys(a)) if (!(k in shape)) return null;
+  for (const k of Object.keys(a)) if (!hasOwn(shape, k)) return null; // (own keys only: "constructor", "toString" aren't arguments)
   const out = {};
   for (const [k, sp] of Object.entries(shape)) {
     const v = a[k];
@@ -26441,7 +26607,17 @@ const PLUGIN_RPC = {
         r.sent = r.sent.filter((t) => now - t < 60000);
         if (r.sent.length >= 10) throw plErr("rate_limited"); // also with "don't ask": at most 10 a minute
         const re = a.replyTo && boxFor(s, c.id).byId.has(a.replyTo) ? a.replyTo : null;
-        if (!r.rec.sendOk && !(await plAskSend(r, fr, s, c, text, re))) throw plErr("cancelled");
+        // after a "no", the next question waits (5 s, 10 s, 20 s… up to a minute) and the third "no" in a row stops the
+        // plugin: asking again at once locked Hive behind the question, Esc or not, on every reload
+        if (!r.rec.sendOk && Date.now() < (r.askAfter || 0)) throw plErr("rate_limited");
+        if (!r.rec.sendOk && !(await plAskSend(r, fr, s, c, text, re))) {
+          if (Date.now() - (r.askNoAt || 0) > 600e3) r.askNo = 0; // "no"s count as in a row within 10 minutes
+          r.askNo = (r.askNo || 0) + 1; r.askNoAt = Date.now();
+          r.askAfter = Date.now() + Math.min(60000, 5000 * 2 ** (r.askNo - 1));
+          if (r.askNo >= 3) setTimeout(() => plStop(r.key, "it kept asking to send messages you said no to"), 0);
+          throw plErr("cancelled");
+        }
+        r.askNo = 0;
         // still there, still allowed (the dialog may have been open a while)
         if (!S.servers.has(s.id) || !s.channels.has(c.id) || composerBlock(s, c) || !plGranted(r, "messages:send")) throw plErr("cant_send");
         if (slowLeft(s, c.id)) throw plErr("slowmode");
@@ -26562,12 +26738,15 @@ const PLUGIN_RPC = {
     perm: "ui:pip", args: { width: "int?:200:1200", height: "int?:200:1200" },
     async run(r, fr, a) {
       // a window over other apps only straight after a click (the browser's rule too)
-      if (!(navigator.userActivation && navigator.userActivation.isActive)) throw plErr("needs_click");
+      // (and the click was the plugin's: any click in Hive also makes the page active)
+      if (!(navigator.userActivation && navigator.userActivation.isActive) || !plClicked(r, fr)) throw plErr("needs_click");
       return plOpenPip(r, a);
     },
   },
   "ui.pip.close": { perm: "ui:pip", use: false, run(r) { plCloseSurface(r, "pip"); return true; } },
-  "ui.panel.open": { perm: "ui:panel", run(r) { return plOpenPanel(r, "panel"); } },
+  // only for a click of the person's (its entry, bar, command, or in its frame): a panel it opens itself made "only while
+  // its window is open" permissions always on, and reopening at once when closed kept them on
+  "ui.panel.open": { perm: "ui:panel", run(r, fr) { if (!r.panel && !plClicked(r, fr)) throw plErr("needs_click", "Only right after you click something of the plugin's."); return plOpenPanel(r, "panel"); } },
   "ui.panel.close": { perm: "ui:panel", run(r) { plCloseSurface(r, "panel"); return true; } },
   "ui.close": { surface: ["pip", "panel"], run(r, fr) { plCloseSurface(r, fr.surface); return true; } },
   // plugin commands (ui:command, see "plugin commands" below)
@@ -26825,6 +27004,7 @@ function plRunCommand(r, name, k, arg) {
   const st = composeOf(k), re = st && st.mode === "reply" ? st.id : null;
   if (re) { if (thread) setThreadCompose(null); else setCompose(null); }
   plComposerOpen(r, k); // sending its command counts like a click on its entry: composer.insert into this box for 30 s
+  r.clickUntil = Date.now() + 30000; // (and plClicked / plGesture: it may open its panel for it)
   const now = Date.now();
   for (const [x, v] of r.cmdTokens) if (v.used || now - v.at > PL_CMD_MS) r.cmdTokens.delete(x);
   if (r.cmdTokens.size >= 5) return toast(`🧩 ${r.man.name} is still busy with your last commands`);
@@ -27049,11 +27229,13 @@ function plComposerWin(r, fr) {
   if (r.cw && Date.now() <= r.cw.until) return r.cw;
   // a click (or Enter) in its own panel or window right now: the main box (the browser says whether there was one;
   // a plugin can't fake it)
-  if (fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive) return { k: "main", here: draftHere("main"), until: Date.now() };
+  // (the click must be in that frame: focus sits in it, which the focus guard only allows after a real click or Tab.
+  // Any keypress in Hive's own message box also makes the page "active", and that let a panel type into my draft)
+  if (fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f) return { k: "main", here: draftHere("main"), until: Date.now() };
   return null;
 }
 // did the person just click one of r's things (its entry, bar or command within 30 s, or in its panel / window now)?
-const plClicked = (r, fr) => Date.now() <= r.clickUntil || !!(fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive);
+const plClicked = (r, fr) => Date.now() <= r.clickUntil || !!(fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f);
 // hook in channelMenu: the plugins' channel menu entries (ui:banner); picking one opens that channel first
 function pluginChanItems(s, chId) {
   if (!PL.run.size) return [];
@@ -27509,7 +27691,9 @@ function plActChan() {
 }
 function plActWatch(r, words) {
   if (r.watch) throw plErr("too_many"); // once per start: a plugin can't probe the draft by changing its words
-  if (!Array.isArray(words) || words.length > 40 || words.some((w) => typeof w !== "string" || !/^(?:[a-z]\+?){2,24}$/i.test(w))) throw plErr("bad_args");
+  // (and no letter+ next to the same letter, at most 4 "+" a word: "a+a+a+…" took the main thread for seconds a keypress)
+  if (!Array.isArray(words) || words.length > 40 || words.some((w) => typeof w !== "string" || !/^(?:[a-z]\+?){2,24}$/i.test(w)
+    || /([a-z])\+\1|([a-z])\2\+/.test(w.toLowerCase()) || (w.match(/\+/g) || []).length > 4)) throw plErr("bad_args");
   plActInit();
   // whole words, any case; a letter followed by + is "one or more" ("h+m+": hm, hmm, hmmm); nothing else is a pattern
   const ta = $("text");
@@ -27560,6 +27744,7 @@ function plMsgAiWhy(r, s, m) {
 // a click on one of its message entries: the plugin gets that one message (and may put a note under it, ui:note)
 function plMsgPick(r, a, s, m) {
   if (PL.run.get(r.key) !== r || !plGranted(r, "ui:message") || r.actions.get(a.id) !== a) return;
+  if (!plVisible(s, m, r)) return toast("This plugin can't be given that message (disappearing, or from someone you blocked).", { ms: 6000 }); // (an AI plugin's ordinary entry too)
   if (a.ai) { const why = !plGranted(r, "ai:generate") ? "It may not use your AI key." : plMsgAiWhy(r, s, m); if (why) return toast(why, { ms: 7000 }); }
   const k = s.id + "|" + m.id;
   r.handed.delete(k); r.handed.set(k, { s, m });
@@ -27729,7 +27914,7 @@ function plReview(info, { title, ok, old = null } = {}) {
 }
 async function plInstall(info) {
   const reg = plReg(), old = reg.list[info.man.id];
-  if ((PLUGIN_BUILTIN.includes(info.man.id) && info.src !== "builtin") || (old && old.src !== info.src && (old.src === "builtin" || info.src === "builtin"))) throw new Error(`"${info.man.id}" is the id of a plugin built into Hive`);
+  if ((plReservedId(info.man.id) && info.src !== "builtin") || (old && old.src !== info.src && (old.src === "builtin" || info.src === "builtin"))) throw new Error(`"${info.man.id}" is the id of a plugin built into Hive`);
   const ans = await plReview(info, { title: old ? `Update "${info.man.name}"?` : `Install "${info.man.name}"?`, ok: old ? "Update" : "Install", old });
   if (!ans) return false;
   plStop(info.man.id);
@@ -28454,6 +28639,7 @@ const SPL_DESC = {
   "ui:overlay": "Never given to a server plugin: only plugins a member installs themselves may draw on top of their chat.",
   "activity:read": "Never given to a server plugin: only plugins a member installs themselves may know what they do in Hive.",
 };
+Object.setPrototypeOf(SPL_DESC, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 const splDescOf = (p) => SPL_DESC[p] || PLUGIN_PERMS[p].desc;
 const SPL_PERM = /^[a-z]+(:[a-z]+){0,3}$/;
 // authorize's part
@@ -28959,7 +29145,8 @@ function plgCard(e, srv, redraw, closeGallery) {
   const acts = mkEl("div", { class: "pl-g-acts" });
   if (forUser) {
     const row = mkEl("div", { class: "pl-g-actrow" }, mkEl("span", { class: "pl-g-for", text: "For you" }));
-    if (!rec || !rec.on) row.append(act("Turn on for me", "primary", "Turning on…", () => plSetOn(e.id, true), `Turn on for me: ${e.name}`));
+    // (a record under this id that isn't the hosted one, from a link or a file, is never what this button turns on)
+    if (!rec || !rec.on) row.append(act("Turn on for me", "primary", "Turning on…", () => (rec && rec.src !== "builtin" ? toast(`Another plugin uses the id "${e.id}" here: remove it in Settings → Plugins first`, { ms: 7000 }) : plSetOn(e.id, true)), `Turn on for me: ${e.name}`));
     else {
       row.append(act("Open settings", "", () => plgOpenUser(e.id, closeGallery), null, `Open settings of ${e.name} (your plugins)`));
       row.append(act("Turn off", "", "Turning off…", () => plSetOn(e.id, false), `Turn off ${e.name} for me`));

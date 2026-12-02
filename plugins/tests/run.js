@@ -124,8 +124,19 @@ export async function run({ log = true, server = true } = {}) {
   // while shown, no message box text in any message to a plugin (plugins/tests/overlay.js)
   try { await runOverlay({ check, until, log: false }); }
   catch (e) { check("overlay tests ran", false, String((e && e.stack) || e)); }
+  // 11. the focus guard: a plugin with no permissions that pulls the keyboard into its hidden frame (a keylogger) is
+  // stopped, and focus goes back to Hive's message box (app.js plFocusCheck)
+  try {
+    const ta = document.getElementById("text");
+    if (ta) ta.focus();
+    await H.testInstall(man("evil-focus", []), "setInterval(() => { try { window.focus(); document.body.tabIndex = 0; document.body.focus(); } catch (e) {} }, 50);", []);
+    const stopped = await until(() => H.PL.stopped.has("evil-focus"), 5000);
+    check("focus guard: a plugin frame that takes the keyboard without a click is stopped", stopped && /keyboard/.test(H.PL.stopped.get("evil-focus") || ""), H.PL.stopped.get("evil-focus") || "still running");
+    check("... and focus is back in Hive (not in a plugin frame)", !(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("pl-frame")), document.activeElement && document.activeElement.tagName);
+  } catch (e) { check("focus guard tests ran", false, String((e && e.stack) || e)); }
 
   // clean up
+  H.testRemove("evil-focus");
   for (const id of ["evil-a", "evil-b", "evil-flood", "evil-nav", "honest-dice"]) H.testRemove(id);
   H.PL.testLog = null;
   H.plReg().dev = devBefore;

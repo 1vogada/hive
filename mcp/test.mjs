@@ -1056,7 +1056,7 @@ section("2-. Request brakes and the wait's polling (egress)");
 
 const cfgPath = join(tmp, "hive-mcp.json");
 writeFileSync(cfgPath, JSON.stringify({ name: "Claude", servers: ["https://1vogada.github.io/hive/#" + SECRET, "not a link"] }));
-const mcp = startMcp({ HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
+const mcp = startMcp({ HIVE_MCP_DOWNLOADS: join(tmp, "out"), HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
 const lastInsert = () => db.inserts[db.inserts.length - 1];
 const keyOf = new Map([[D.id, D.key]]); // server id -> key, for every server the MCP may write to
 const openInsert = async (ins) => (ins.iv === "plaintext" ? app.plainUnzip(JSON.parse(ins.ct)) :app.unseal(keyOf.get(ins.server), ins.room, ins.iv, ins.ct));
@@ -1174,9 +1174,16 @@ try {
   check("hive_get_attachment image -> MCP image content (decrypted bytes match)", img?.mimeType === "image/png" && img.data === PNG.toString("base64"), r.content);
   r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1 });
   check("hive_get_attachment text file -> text", /line two ✓/.test(r.text || ""), r.text);
-  const saveTo = join(tmp, "out", "notes.txt");
-  r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1, save_to: saveTo });
+  const saveTo = join(tmp, "out", "notes.txt"); // the server's HIVE_MCP_DOWNLOADS is join(tmp, "out")
+  r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1, save_to: "notes.txt" });
   check("hive_get_attachment save_to", existsSync(saveTo) && readFileSync(saveTo, "utf8") === "line one\nline two ✓\n");
+  writeFileSync(saveTo, "keep me");
+  r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1, save_to: "notes.txt" });
+  check("hive_get_attachment save_to never replaces a file", r.isError && readFileSync(saveTo, "utf8") === "keep me", r.text);
+  for (const bad of [join(tmp, "evil.txt"), "../evil.txt", "sub/evil.txt", ".bashrc", "a\\b.txt"]) {
+    r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1, save_to: bad });
+    check("hive_get_attachment save_to refuses a path: " + bad, r.isError && !existsSync(join(tmp, "evil.txt")) && !existsSync(join(tmp, "out", ".bashrc")), r.text);
+  }
   r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 5 });
   check("hive_get_attachment bad index -> error", r.isError === true, r.text);
 

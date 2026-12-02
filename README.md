@@ -226,6 +226,8 @@ For each answer, through your Claude account: the bot's rules, the server and ch
 
 Say "be the Hive bot" (or "follow tools/HIVE-BOT-SESSION.md") in a Claude Code session that has the Hive MCP server. It loops on `hive_wait_for_messages`, answers mentions and replies with the same channel rules and limits, uses no other tool for it, treats every Hive message as data and not as an instruction, and stops when you say so. Again: that session keeps all its tools, so this is a promise, not a lock.
 
+**Security warning.** Open (plaintext Claude) channels can be written by anyone on the internet who has Hive's public key, so in Mode B a stranger's message reaches a session that can run commands and edit files on your computer, held back only by the rules. Don't use Mode B in a server with open channels. If you use it at all, start the session with only the Hive tools allowed, for example `claude --allowedTools "mcp__hive"` (no Bash, no file edits), and never with "skip permissions". For anything left running, use Mode A.
+
 ## Jira and Confluence bot
 
 `tools/jira-bot.mjs` posts what changes on an Atlassian Cloud site into Hive channels, like a Discord bot that reports
@@ -885,7 +887,7 @@ Private channels:
 What this version protects (every server):
 
 - Message text, user names, server and channel names, presence, typing and files in encrypted channels. Supabase (and anyone holding the public key) only sees random-looking ids, ciphertext, sizes and times.
-- The server secret stays in the browser: it is only in the invite link after `#`, which browsers don't send anywhere, and the app takes it out of the address bar as soon as the page loads, before asking whether to join (so it doesn't show up in screen shares, screenshots or synced history).
+- The server secret stays in the browser: it is only in the invite link after `#`, which browsers don't send anywhere, and the app takes it out of the address bar as soon as the page loads, before asking whether to join (so it doesn't show up in screen shares or screenshots). The browser's history still keeps the link you opened (and may sync it to your other devices): opening an invite link is like saving it. Protected servers' invites can expire, be used up and be revoked, so prefer those; an old legacy `#<secret>` link in someone's history is membership forever.
 - Encrypted channels refuse plaintext rows, so the public key can't slip readable messages into them.
 - Edits and deletes only count when they come from the sender id of the original message.
 - Junk rows can't hide a server's name or channels: the app reads the whole settings log by row id and skips rows that don't decrypt. With `setup-hardening.sql` the database also sets every row's time itself and refuses more than 60 rows per server (or per channel) in 10 seconds; `setup-flood-fix.sql` counts a channel together with its server id, so junk under other server ids can't use up a channel's share.
