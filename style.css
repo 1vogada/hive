@@ -247,6 +247,24 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .text code { background: var(--code); border-radius: 4px; padding: 1px 4px; font: 13px/1.4 ui-monospace, Consolas, monospace; }
 .text pre { background: var(--code); border-radius: 6px; padding: 8px 10px; margin: 4px 0; overflow-x: auto; white-space: pre; }
 .text pre code { background: none; padding: 0; }
+/* ``` code blocks: syntax colours (codeBlock / highlightInto in app.js), light-dark() follows the theme's color-scheme */
+:root {
+  --hl-k: light-dark(#a0349b, #d49cf0); --hl-s: light-dark(#3f7d1f, #a5d67e); --hl-n: light-dark(#a3570c, #f0a868);
+  --hl-c: light-dark(#7c7769, #8f8a7e); --hl-t: light-dark(#0f6f8a, #6fd0e8); --hl-f: light-dark(#2856c4, #84b4ff);
+  --hl-l: light-dark(#b8332f, #ff8f87); --hl-x: light-dark(#8a6a00, #e8c66a); --hl-a: light-dark(#a3570c, #f0b878);
+}
+.codeblock { position: relative; margin: 4px 0; max-width: 100%; }
+.codeblock pre { margin: 0; font: 13px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; }
+.codeblock pre code { font: inherit; }
+.cb-bar { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 6px; opacity: 0; transition: opacity .12s; }
+.codeblock:hover .cb-bar, .cb-bar:focus-within { opacity: 1; }
+@media (hover: none) { .cb-bar { opacity: 1; } }
+.cb-lang { font: 11px/1 ui-monospace, Consolas, monospace; color: var(--muted); }
+.cb-copy { font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
+.cb-copy:hover { background: var(--active); }
+.hl-k { color: var(--hl-k); } .hl-s { color: var(--hl-s); } .hl-n { color: var(--hl-n); } .hl-c { color: var(--hl-c); font-style: italic; }
+.hl-t { color: var(--hl-t); } .hl-f { color: var(--hl-f); } .hl-l { color: var(--hl-l); } .hl-x { color: var(--hl-x); } .hl-a { color: var(--hl-a); }
+.hl-add { color: var(--hl-s); background: color-mix(in srgb, var(--hl-s) 12%, transparent); } .hl-del { color: var(--hl-l); background: color-mix(in srgb, var(--hl-l) 12%, transparent); }
 .text .at { background: var(--accent-soft); color: var(--link); border-radius: 4px; padding: 0 2px; font-weight: 600; }
 .edited { font-size: 11px; color: var(--muted); margin-left: 4px; }
 .reply-line {
