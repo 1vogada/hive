@@ -320,7 +320,8 @@ document.addEventListener("scroll", (e) => {
 function fbText(e, fail = "Not saved") {
   if (e && e.pending) return e.message;
   let why;
-  if (e && e.refusal) why = refusalText(e.refusal);
+  if (e && e.plain) why = e.message; // already written for people (warnings: "you need … Timeout members" isn't a network timeout)
+  else if (e && e.refusal) why = refusalText(e.refusal);
   else {
     const m = String((e && e.message) || e || "");
     if (/too many/i.test(m)) why = m;
@@ -2735,6 +2736,8 @@ function sideGroups(s, all = false) {
 //   {k:"unban", uid}, {k:"timeout", uid, until: ms (in the past = lifted), reason}. Need KICK / BAN / TIMEOUT
 //   and the target below the actor's top role (never the owner). Banned: everything they send after the
 //   ban row is dropped and their joins are refused. Timed out (until > the row's time): no permissions.
+//   Warnings (see "warnings"): {k:"warn", uid, wid, reason}, {k:"unwarn", uid, wid ("*": all of them)}. Need any
+//   of KICK / BAN / TIMEOUT (a moderator) and the same target rules; kept in g.warns (uid -> [{wid, by, at, id, reason}]).
 // Nicknames: {k:"nick", uid, nick} (nick empty or null: reset). Rules in checkNick / nickWhy: your own with Change
 //   nickname; someone else's with Manage nicknames when they're below you, at your top role only with a role's
 //   nickSame, above you only with nickHigher; the owner's only by the owner. Roles carry nickSame / nickHigher
@@ -2805,7 +2808,7 @@ const META_NEED = {
   "category-order": P.MANAGE_CHANNELS, "channel-category": P.MANAGE_CHANNELS, "channel-mode": P.MANAGE_CHANNELS,
 };
 const SELF_KINDS = new Set(["member", "profile", "leave"]);
-const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "welcome", "self-roles"]);
+const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "warn", "unwarn", "welcome", "self-roles"]); // (warn, unwarn: warnings)
 const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
   "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self", "bot-proposal", "bot-proposal-done"]); // need an owner first (bot approvals: bot-proposal(-done); role picker: role-pick, role-self; (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
@@ -2819,7 +2822,7 @@ function govDefaults() {
   return {
     seen: 0, v2: false, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
-    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, pick: [], pickSince: 0, nicks: new Map(), timeouts: new Map(), chans: new Map(),
+    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, pick: [], pickSince: 0, nicks: new Map(), timeouts: new Map(), warns: new Map(), chans: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
     moved: new Map(), // old uid -> new uid, from rekeys
     // protected servers: prot {pid, at: row id of the protect event}, the key version in force and
@@ -3031,13 +3034,16 @@ function authorize(s, e, actor) {
   if (k === "bot-proposal") return s.dm ? "not in direct messages" : propWhy(g, actor, m, Date.parse(e.at) || 0); // (bot approvals)
   if (k === "bot-proposal-done") return s.dm ? "not in direct messages" : propDoneWhy(g, actor, m, Date.parse(e.at) || 0);
   if (k === "channel-encrypt") return encWhy(s, g, m, actor); // (encrypting an open channel)
+  if ((k === "warn" || k === "unwarn") && s.dm) return "not in direct messages"; // (warnings)
   if (MOD_KINDS.has(k)) return checkMod(g, actor, m, Date.parse(e.at) || 0);
   if (CHAN_KINDS.has(k)) return checkChan(s, g, actor, m);
   if (LOCKED_KINDS.has(k)) return checkRoles(g, actor, m);
   return (permsIn(g, actor) & (META_NEED[k] ?? P.MANAGE_SERVER)) ? null : "missing permission";
 }
-// kick / ban / unban / timeout: the permission, and (but unban) a target below the actor
-const MOD_NEED = { kick: P.KICK, ban: P.BAN, unban: P.BAN, timeout: P.TIMEOUT };
+// kick / ban / unban / timeout / warn / unwarn: the permission (warnings: any one of the three), and (but unban) a
+// target below the actor
+const WARN_PERMS = P.KICK | P.BAN | P.TIMEOUT;
+const MOD_NEED = { kick: P.KICK, ban: P.BAN, unban: P.BAN, timeout: P.TIMEOUT, warn: WARN_PERMS, unwarn: WARN_PERMS };
 const TIMEOUT_MAX = 8 * 86400e3;
 function checkMod(g, actor, m, at) {
   if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
@@ -3047,6 +3053,7 @@ function checkMod(g, actor, m, at) {
   if (m.uid === g.owner) return "can't do that to the owner";
   if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
   if (m.k === "timeout" && (typeof m.until !== "number" || !(m.until <= at + TIMEOUT_MAX))) return "bad timeout";
+  if (m.k === "warn" || m.k === "unwarn") return warnWhy(g, m); // (warnings)
   return null;
 }
 const modReason = (m) => clean(m.reason, 200);
@@ -3343,6 +3350,7 @@ function applyGov(s, e, actor) {
       if (m.until > Date.parse(e.at)) g.timeouts.set(m.uid, { until: m.until, by: actor, reason: modReason(m), at: e.at });
       else g.timeouts.delete(m.uid);
       break;
+    case "warn": case "unwarn": warnApply(s, e, actor); break; // (warnings)
     case "role": {
       const old = g.roles.get(m.rid);
       g.roles.set(m.rid, normRole(m.rid, m, old));
@@ -3392,7 +3400,7 @@ async function rekeyTarget(s, m, ver) {
 const rekeyText = (s, oldUid, newPk) => "hive-rekey|" + s.id + "|" + oldUid + "|" + newPk;
 // is uid already somebody in this server? (then a rekey may not take it over)
 function uidKnown(g, uid) {
-  if (g.roster.has(uid) || g.memberRoles.has(uid) || g.owner === uid || g.moved.has(uid) || (g.bans && g.bans.has(uid)) || g.nicks.has(uid) || g.timeouts.has(uid)) return true;
+  if (g.roster.has(uid) || g.memberRoles.has(uid) || g.owner === uid || g.moved.has(uid) || (g.bans && g.bans.has(uid)) || g.nicks.has(uid) || g.timeouts.has(uid) || g.warns.has(uid)) return true;
   for (const to of g.moved.values()) if (to === uid) return true;
   return false;
 }
@@ -3420,6 +3428,7 @@ function rekeyState(g, from, rk) {
   // profile fields ride on the roster entry (moved above); nickname, timeout, member overrides:
   if (g.nicks.has(from)) { g.nicks.set(to, g.nicks.get(from)); g.nicks.delete(from); }
   if (g.timeouts.has(from)) g.timeouts.set(to, g.timeouts.get(from)); // the old uid has no permissions anyway
+  if (g.warns.has(from)) { g.warns.set(to, g.warns.get(from)); g.warns.delete(from); } // (warnings)
   for (const [id, c] of g.chans) if (c.ow.m.has(from)) {
     const m = new Map(c.ow.m);
     m.set(to, m.get(from)); m.delete(from);
@@ -3528,6 +3537,8 @@ function describeMeta(s, m) {
     case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
     case "ban": return `banned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
     case "unban": return `unbanned ${nameOf(s, m.uid)}`;
+    case "warn": return `warned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : ""); // (warnings)
+    case "unwarn": return m.wid === "*" ? `cleared ${nameOf(s, m.uid)}'s warnings` : `removed a warning from ${nameOf(s, m.uid)}` + (warnFind(g, m.uid, m.wid) ? `: ${warnFind(g, m.uid, m.wid).reason || "no reason"}` : "");
     case "timeout": return typeof m.until === "number" && m.until > (m.ts || 0)
       ? `timed out ${nameOf(s, m.uid)} until ${new Date(m.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` + (modReason(m) ? `: ${modReason(m)}` : "")
       : `removed ${nameOf(s, m.uid)}'s timeout`;
@@ -7314,6 +7325,7 @@ function modItems(s, uid, name) {
     mayMod(s, uid, P.TIMEOUT) && (timedOut ? { label: "Remove timeout", icon: "⏱", run: () => modFlow(s, uid, name, "untimeout") } : { label: `Timeout ${name}…`, icon: "⏱", danger: true, run: () => modFlow(s, uid, name, "timeout") }),
     mayMod(s, uid, P.KICK) && { label: `Kick ${name}…`, icon: "👢", danger: true, run: () => modFlow(s, uid, name, "kick") },
     mayMod(s, uid, P.BAN) && { label: `Ban ${name}…`, icon: "🔨", danger: true, run: () => modFlow(s, uid, name, "ban") },
+    ...warnItems(s, uid, name), // Warn… / Warnings (warnings)
   ].filter(Boolean);
   return items.length ? ["-", ...items] : [];
 }
@@ -7350,6 +7362,223 @@ async function modFlow(s, uid, name, kind) {
   }
   if (SD.s === s) renderServerSettings();
 }
+// ---------- warnings: /warn, !warn, /warnings, /unwarn ----------
+// Discord-bot style warnings, kept in the server's signed settings log like kicks and timeouts (so every app checks
+// them the same way, and they're end-to-end encrypted with everything else; no database change):
+//   {k:"warn", uid, wid, reason}   wid: a new random id (RID_RE), reason ≤ WARN_REASON (optional)
+//   {k:"unwarn", uid, wid}         removes that warning; wid "*" removes all of the member's warnings
+// Who: anyone with Kick, Ban or Timeout members (the owner and Administrators too), for a member below their own top
+// role, never the owner or themselves (checkMod). Nobody can warn in DMs.
+// Commands, in both message boxes: /warn @member [reason], /warnings [@member] (yours with nothing after it; anyone's
+// for a moderator), /unwarn @member <number|all> (the number /warnings shows, oldest = 1). "!warn", "!warnings" and
+// "!unwarn" do the same (warnBang). Member menu: Warn… and Warnings.
+// The warned member's app tells them once (warnNotice: a dialog, and a notification while they're away); what they
+// were already told is remembered per server in "hive-warn-seen-<server>" (RESET_WIPE).
+const WARN_REASON = 300, WARN_KEEP = 100; // per member: the newest WARN_KEEP stay
+const warnFind = (g, uid, wid) => ((g && g.warns.get(uid)) || []).find((w) => w.wid === wid) || null;
+function warnWhy(g, m) {
+  if (m.reason != null && typeof m.reason !== "string") return "bad reason";
+  if (m.k === "warn") return typeof m.wid === "string" && RID_RE.test(m.wid) && !warnFind(g, m.uid, m.wid) ? null : "bad warning id";
+  const l = g.warns.get(m.uid) || [];
+  if (m.wid === "*") return l.length ? null : "no warnings to remove";
+  return warnFind(g, m.uid, m.wid) ? null : "no such warning";
+}
+function warnApply(s, e, actor) {
+  const g = s.g, m = e.m, l = (g.warns.get(m.uid) || []).slice();
+  if (m.k === "warn") {
+    l.push({ wid: m.wid, by: actor, at: e.at, id: e.id, reason: clean(m.reason, WARN_REASON) });
+    if (l.length > WARN_KEEP) l.splice(0, l.length - WARN_KEEP);
+  } else if (m.wid === "*") l.length = 0;
+  else l.splice(l.findIndex((w) => w.wid === m.wid), 1);
+  if (l.length) g.warns.set(m.uid, l); else g.warns.delete(m.uid);
+  if (m.k === "warn" && m.uid === s.me) warnSoon(s);
+  warnRedraw(s);
+}
+const warnsOf = (s, uid) => (s && s.g && s.g.warns.get(uid)) || [];
+// the server a message box is in (the thread panel's own one)
+const warnSrv = (k = "main") => (k === "thread" ? T.s : cur()) || null;
+// may I warn anyone at all here (the command list shows /warn and /unwarn)
+const warnMayHere = (k = "main") => { const s = warnSrv(k); return !!s && !s.dm && !!s.g && s.g.secured && !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS); };
+// may I warn (or unwarn) this member: the same rules as checkMod
+const mayWarn = (s, uid) => !!s && !s.dm && !!s.g && s.g.secured && uid !== s.me && uid !== s.g.owner && !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS) && (isOwner(s) || topPos(s.g, uid) < topPos(s.g, s.me));
+// "!warn @x spam" → "/warn @x spam" (the other bang commands too); anything else as it is
+const WARN_BANG = /^\s*!(warn|warnings|unwarn)(?=\s|$)/i;
+const warnBang = (t) => (WARN_BANG.test(String(t || "")) ? String(t).replace(WARN_BANG, (_, c) => "/" + c.toLowerCase()) : t);
+// the members a command can name: roster first (not left), then who's online; [@name, hint]
+function warnPeople(s) {
+  const out = new Map();
+  if (!s || !s.g) return out;
+  for (const r of s.g.roster.values()) if (!r.left && r.uid !== s.me) out.set(r.uid, srvName(s, r.uid, r.name));
+  for (const m of s.members) if (UID_RE.test(m.s) && m.s !== s.me && !out.has(m.s)) out.set(m.s, srvName(s, m.s, m.n));
+  return out;
+}
+function warnOpts() {
+  const s = cur();
+  return [...warnPeople(s)].filter(([uid]) => mayWarn(s, uid)).slice(0, 25).map(([uid, n]) => {
+    const c = warnsOf(s, uid).length;
+    return ["@" + n, c ? `${c} warning${c === 1 ? "" : "s"}` : ""];
+  });
+}
+// "@Ivo Petkov spamming links" → {uid, name, rest: "spamming links"}: the longest name that fits (names may have
+// spaces), by server nickname, name or my private nickname, any case; a bare user id works too
+function warnTarget(s, text) {
+  const t = String(text || "").trim().replace(/^@/, ""), low = t.toLowerCase();
+  let best = null;
+  for (const [uid, n] of warnPeople(s)) {
+    const r = s.g.roster.get(uid);
+    for (const name of new Set([n, dispName(s, uid, n), r ? r.name : ""].filter(Boolean))) {
+      const nl = name.toLowerCase();
+      if ((low === nl || low.startsWith(nl + " ") || low.startsWith(nl + "\n")) && (!best || name.length > best.len)) best = { uid, name: n, len: name.length, rest: t.slice(name.length).trim() };
+    }
+  }
+  if (best) return best;
+  const id = /^(\S+)\s*([\s\S]*)$/.exec(t);
+  if (id && UID_RE.test(id[1]) && s.g && (s.g.roster.has(id[1]) || s.g.warns.has(id[1]))) return { uid: id[1], name: nameOf(s, id[1]), rest: id[2].trim() };
+  return null;
+}
+function warnMemberWhy(v, partial) {
+  const s = cur();
+  if (!s || !s.g) return "";
+  const w = v.replace(/^@/, "").toLowerCase();
+  if (!w) return partial ? "" : "Name a member: @name";
+  const names = [...warnPeople(s)].flatMap(([uid, n]) => [n, dispName(s, uid, n)]).map((x) => x.toLowerCase());
+  if (names.some((n) => n === w || n.startsWith(w + " ") || (partial && n.startsWith(w)))) return "";
+  return UID_RE.test(v) ? "" : `No member called "${v.replace(/^@/, "")}" here`;
+}
+// what's wrong with warning uid in s, for a person to read ("" = fine); the replay checks it again
+// (verb: "warn" or "remove warnings from")
+function warnRefusal(s, uid, name, verb = "warn") {
+  if (!s || !s.g) return "Open a server first";
+  if (s.dm) return "Warnings are for servers, not direct messages";
+  if (!s.g.secured) return "Nobody owns this server yet, so there are no moderators here";
+  if (!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) return `Only moderators can ${verb} members: you need Kick, Ban or Timeout members`;
+  if (uid === s.me) return `You can't ${verb} yourself`;
+  if (uid === s.g.owner) return `${name} owns this server: nobody can ${verb} them`;
+  if (!isOwner(s) && topPos(s.g, uid) >= topPos(s.g, s.me)) return `${name}'s top role isn't below yours, so you can't ${verb} them`;
+  return "";
+}
+async function warnSend(s, uid, name, reason) {
+  const why = warnRefusal(s, uid, name);
+  if (why) throw Object.assign(quietError(why), { plain: true });
+  const ev = { k: "warn", uid, wid: rand(9) };
+  if (clean(reason, WARN_REASON)) ev.reason = clean(reason, WARN_REASON);
+  await sendGov(s, ev);
+  const c = warnsOf(s, uid).length;
+  return `${name} was warned${ev.reason ? ": " + ev.reason : ""} (${c} warning${c === 1 ? "" : "s"} now)`;
+}
+async function slashWarn(k, arg) {
+  const s = warnSrv(k), tg = s && s.g ? warnTarget(s, arg) : null;
+  if (!tg) return toast(`Who? /warn @member reason${arg ? ` (no member "${clean(arg, 40)}" here)` : ""}`, { ms: 4000 });
+  try { toast("⚠ " + await warnSend(s, tg.uid, tg.name, tg.rest), { action: "Warnings", run: () => openWarnings(s, tg.uid), ms: 6000 }); }
+  catch (e) { if (!e || !e.quiet) console.error(e); toast(fbText(e, "Not warned"), { ms: 5000 }); }
+}
+function slashWarnings(k, arg) {
+  const s = warnSrv(k);
+  if (!s || !s.g || s.dm) return toast("Warnings are for servers, not direct messages");
+  if (!arg.trim()) return openWarnings(s, s.me);
+  const tg = warnTarget(s, arg);
+  if (!tg) return toast(`No member called "${clean(arg.replace(/^@/, ""), 40)}" here`);
+  if (tg.uid !== s.me && !(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) return toast("Only moderators can see other people's warnings. /warnings on its own shows yours");
+  openWarnings(s, tg.uid);
+}
+function slashUnwarn(k, arg) {
+  const s = warnSrv(k), tg = s && s.g ? warnTarget(s, arg) : null;
+  if (!tg) return toast("Who? /unwarn @member <number|all>", { ms: 4000 });
+  const l = warnsOf(s, tg.uid), w = tg.rest.toLowerCase().replace(/^#/, "");
+  if (!l.length) return toast(`${tg.name} has no warnings`);
+  const one = w === "all" || w === "*" ? null : /^\d+$/.test(w) ? l[Number(w) - 1] : l.find((x) => x.wid === tg.rest);
+  if (!one && w !== "all" && w !== "*") return toast(`Which one? 1 to ${l.length}, or all (/warnings @${tg.name} lists them)`, { ms: 4000 });
+  withFeedback(null, () => unwarnSend(s, tg.uid, tg.name, one ? one.wid : "*"), { done: one ? `Removed warning ${l.indexOf(one) + 1} from ${tg.name}` : `Cleared ${tg.name}'s warnings`, fail: "Not removed" });
+}
+async function unwarnSend(s, uid, name, wid) {
+  const why = warnRefusal(s, uid, name, "remove warnings from");
+  if (why) throw Object.assign(quietError(why), { plain: true });
+  await sendGov(s, { k: "unwarn", uid, wid });
+}
+// member menu: Warn… and Warnings (n), for moderators
+function warnItems(s, uid, name) {
+  if (!s || !s.g || s.dm || !s.g.secured || !UID_RE.test(uid || "")) return [];
+  const n = warnsOf(s, uid).length, mod = !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS);
+  return [
+    mayWarn(s, uid) && { label: `Warn ${name}…`, icon: "⚠", danger: true, run: () => warnFlow(s, uid, name) },
+    (mod || uid === s.me) && n > 0 && { label: `Warnings (${n})`, icon: "📋", run: () => openWarnings(s, uid) },
+  ].filter(Boolean);
+}
+async function warnFlow(s, uid, name) {
+  const pc = $("dlgProfile");
+  if (pc && pc.open) pc.close();
+  const n = warnsOf(s, uid).length;
+  let msg = "";
+  const res = await ask({ title: `Warn ${name}`, hint: `They're told right away, and it stays on their record in ${s.name}${n ? ` (they have ${n} already)` : ""}. Moderators can remove it later.`,
+    placeholder: "Reason (they see it)", ok: "Warn", max: WARN_REASON, danger: true,
+    run: async (r) => { msg = await warnSend(s, uid, name, r); }, fb: { busy: "Warning…", done: "Warned", fail: "Not warned" } });
+  if (res !== null && msg) toast("⚠ " + msg);
+}
+// the list: a panel next to the messages, newest first, numbered like /unwarn takes them (oldest = 1)
+function openWarnings(s, uid) {
+  if (S.current !== s.id) { openServer(s.id).then(() => openWarnings(s, uid)); return; }
+  const self = uid === s.me, title = self ? "Your warnings · " + s.name : `${nameOf(s, uid)}'s warnings`;
+  let p = $("mfPanel");
+  if (p && p.dataset.kind === "warnings") { p._head.querySelector("b").textContent = title; p._sig = ""; } // another member's: the same panel
+  else p = openPanel("warnings", title, null);
+  if (!p) return;
+  p.dataset.sv = s.id; p.dataset.uid = uid;
+  drawWarnings(p);
+}
+function drawWarnings(p) {
+  const s = S.servers.get(p.dataset.sv), uid = p.dataset.uid;
+  if (!s || !s.g) return;
+  const l = warnsOf(s, uid), may = mayWarn(s, uid), self = uid === s.me, name = nameOf(s, uid), body = p._body;
+  const sig = l.map((w) => w.wid).join() + "|" + may;
+  if (p._sig === sig) return;
+  p._sig = sig;
+  body.textContent = "";
+  if (!l.length) body.append(mfEl("p", { className: "mf-empty", textContent: self ? "You have no warnings here." : `${name} has no warnings.` }));
+  l.map((w, i) => [w, i]).reverse().forEach(([w, i]) => {
+    const it = panelItem({ where: `#${i + 1}`, who: "by " + nameOf(s, w.by), when: fmtWhen(w.at), text: w.reason || "(no reason given)", tag: "⚠ Warning",
+      onRemove: may ? () => withFeedback(null, () => unwarnSend(s, uid, name, w.wid), { done: "Warning removed", fail: "Not removed" }) : null });
+    body.append(it);
+  });
+  if (may) {
+    const row = mfEl("div", { className: "warn-acts" });
+    const add = mfEl("button", { type: "button", textContent: `Warn ${name}…` });
+    add.onclick = () => warnFlow(s, uid, name);
+    row.append(add);
+    if (l.length > 1) {
+      const all = mfEl("button", { type: "button", className: "danger-fill", textContent: "Remove all" });
+      all.onclick = () => withFeedback(all, () => unwarnSend(s, uid, name, "*"), { busy: "Removing…", done: "Removed", fail: "Not removed" });
+      row.append(all);
+    }
+    body.append(row);
+  }
+}
+// the replay changed a list: redraw an open warnings panel
+function warnRedraw(s) {
+  const p = $("mfPanel");
+  if (p && p.dataset.kind === "warnings" && p.dataset.sv === s.id) drawWarnings(p);
+}
+// I was warned: tell me once (after the replay settles, so a reload or a burst gives one notice, not one per row)
+const warnTimers = new Map();
+function warnSoon(s) {
+  clearTimeout(warnTimers.get(s.id));
+  warnTimers.set(s.id, setTimeout(() => { warnTimers.delete(s.id); warnNotice(s); }, 400));
+}
+function warnNotice(s) {
+  if (!s || !s.g || s.gone || !S.servers.has(s.id)) return;
+  const key = "hive-warn-seen-" + s.id, seen = Number(store.get(key)) || 0, l = warnsOf(s, s.me);
+  const fresh = l.filter((w) => w.id > seen);
+  if (!fresh.length) return;
+  store.set(key, String(Math.max(...l.map((w) => w.id))));
+  const w = fresh[fresh.length - 1], total = l.length;
+  const title = fresh.length > 1 ? `You got ${fresh.length} warnings in ${s.name}` : `You were warned in ${s.name}`;
+  const text = (fresh.length > 1 ? "The last one, " : "") + `from ${nameOf(s, w.by)}: ${w.reason || "no reason given"}. You have ${total} warning${total === 1 ? "" : "s"} here (/warnings lists them).`;
+  if ("Notification" in window && Notification.permission === "granted" && away()) {
+    try { new Notification("⚠ " + title, { body: text, tag: "hive-warn-" + s.id, icon: "icon-192.png" }); } catch {}
+  }
+  if (document.querySelector("dialog[open]")) toast("⚠ " + title, { action: "Show", run: () => openWarnings(s, s.me), ms: 10000 });
+  else confirmBox({ title: "⚠ " + title, text, ok: "OK" });
+}
+if (DEMO) window.hiveWarn = { warnTarget, warnSend, unwarnSend, warnsOf, warnBang, warnRefusal, openWarnings, cur: () => cur() }; // test handle
 // the replay's own rule (nickWhy), for me now: null = may, else the refusal
 const nickWhyMe = (s, uid) => !s || !s.g ? "no server" : nickWhy(s.g, s.me, uid, Date.now());
 const mayNick = (s, uid) => !nickWhyMe(s, uid);
@@ -20194,6 +20423,13 @@ const SLASH = [
     args: [{ n: "when", o: LATER_OPTS, req: true, chk: laterWhy }, { n: "message", rest: true, req: true }] },
   { c: "rolepicker", a: "[group]", d: "Post a message members click to pick their roles", run: (k, arg) => slashRolePicker(k, arg), pre: () => rpPre(), show: () => !rpPre(), // (role picker)
     args: [{ n: "group", rest: true, req: false, chk: (v, partial) => rpGroupWhy(v, partial) }] },
+  // warnings (moderators: Kick, Ban or Timeout members); "!warn …" works the same (warnBang)
+  { c: "warn", a: "<@member> [reason]", d: "Warn a member: they're told, and it's kept on their record", run: (k, arg) => slashWarn(k, arg), show: (k) => warnMayHere(k),
+    args: [{ n: "@member", req: true, chk: (v, partial, k) => warnMemberWhy(v, partial, k), get o() { return warnOpts(); } }, { n: "reason", rest: true, req: false }] },
+  { c: "warnings", a: "[@member]", d: "List a member's warnings (yours with nothing after it)", run: (k, arg) => slashWarnings(k, arg), show: (k) => !!warnSrv(k) && !warnSrv(k).dm,
+    args: [{ n: "@member", rest: true, req: false, chk: (v, partial, k) => warnMemberWhy(v, partial, k), get o() { return warnMayHere() ? warnOpts() : []; } }] },
+  { c: "unwarn", a: "<@member> <number|all>", d: "Remove one of a member's warnings (the number /warnings shows), or all", run: (k, arg) => slashUnwarn(k, arg), show: (k) => warnMayHere(k),
+    args: [{ n: "@member", req: true, chk: (v, partial, k) => warnMemberWhy(v, partial, k), get o() { return warnOpts(); } }, { n: "which", rest: true, req: true }] },
   { c: "clear", a: "", d: "Clear every message in this channel, for everyone", args: [], run: (k) => slashClear(k), show: (k) => k === "main" && mayClear(cur(), cur() && cur().current) }, // (clearing a channel)
 
   // issue mode: only in a channel with issue mode on (`only`: elsewhere they aren't commands, the text goes out as typed)
@@ -20470,7 +20706,7 @@ function wrapComposer(k) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!editingIn(k)) {
-      const r = slashCommand(ta.value, k);
+      const r = slashCommand(warnBang(ta.value), k); // "!warn @x spam" works like "/warn @x spam" (warnings)
       if (r && r.err) { // a wrong or missing argument, or a plugin's command without the plugin here: the text stays (slash commands)
         const a = r.miss && r.miss.acts[0];
         toast(r.err, a ? { action: a.label, run: () => Promise.resolve(a.run()).catch(() => {}), ms: 7000 } : r.miss ? { ms: 6000 } : undefined);
@@ -30208,7 +30444,8 @@ const RESET_WIPE = {
       "hive-seen-", // how far people have read (seen heads)
       "hive-ai-ok-", // "AI can read this channel" notices dismissed (AI modes)
       "hive-board-", // which issue-mode channels show as a board (issue board)
-      "hive-dmreg-", "hive-rolepick-seen-"], // a DM's write gate registered (friends and direct messages; DMs' own keys are in hive-keys-, hive-me-, hive-read-...)
+      "hive-dmreg-", "hive-rolepick-seen-",
+      "hive-warn-seen-"], // the warnings I was already told about (warnings) // a DM's write gate registered (friends and direct messages; DMs' own keys are in hive-keys-, hive-me-, hive-read-...)
     // and inside hive-prefs / hive-profile: see resetWipe
   },
   setup: { keys: [SETUP_DONE, SETUP_STEP] }, // the setup wizard runs again
