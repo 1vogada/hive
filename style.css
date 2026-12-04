@@ -165,6 +165,14 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .grip:hover::after, .grip.active::after, .grip:focus-visible::after { opacity: .8; }
 .grip:focus-visible { outline: none; }
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
+/* (resizable message box, 4 Dec 2026) drag the top edge of the message box to make it taller (wireBoxGrips) */
+body.resizing-v, body.resizing-v * { cursor: row-resize !important; user-select: none !important; }
+.grip.box-grip { top: -7px; bottom: auto; left: 16px; right: 16px; width: auto; height: 14px; z-index: 3; cursor: row-resize; }
+.grip.box-grip::after { top: 5px; bottom: auto; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--box-muted, var(--muted)); opacity: 0; }
+.composer:hover > .grip.box-grip::after, .composer:focus-within > .grip.box-grip::after { opacity: .35; }
+.grip.box-grip:hover::after, .grip.box-grip.active::after, .grip.box-grip:focus-visible::after { background: var(--accent); opacity: .9; }
+@media (hover: none) { .grip.box-grip { top: -10px; height: 20px; } .grip.box-grip::after { top: 8px; opacity: .3; } }
+@media (max-width: 680px) { .grip.box-grip { left: 8px; right: 8px; } }
 .me { display: flex; align-items: center; gap: 6px; padding: 10px; background: var(--rail); min-width: 0; }
 .me .icon-btn { padding: 6px; }
 .me-text { flex: 1; min-width: 0; }
