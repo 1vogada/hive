@@ -11004,7 +11004,7 @@ function codeBlock(src) {
   pre.append(code);
   wrap.className = "codeblock";
   const bar = document.createElement("div"), btn = document.createElement("button");
-  bar.className = "cb-bar";
+  bar.className = "codeblock-bar";
   if (lang || k) { const l = document.createElement("span"); l.className = "cb-lang"; l.textContent = (lang || k).toLowerCase(); bar.append(l); }
   btn.type = "button"; btn.className = "cb-copy"; btn.textContent = "Copy"; btn.title = "Copy the code";
   let t = 0;
