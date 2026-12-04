@@ -20365,6 +20365,18 @@ function wireBoxGrips() {
     });
     growTa(ta);
   }
+  // when the message list gets shorter (the box grows, the "Editing message" bar or the file tray opens) keep its bottom
+  // where it was, so the last messages slide up instead of hiding behind the box (4 Dec 2026)
+  if (window.ResizeObserver) for (const id of ["log", "threadLog"]) {
+    const log = $(id);
+    if (!log) continue;
+    let h = log.clientHeight;
+    new ResizeObserver(() => {
+      const nh = log.clientHeight;
+      if (nh && h && nh < h) log.scrollTop += h - nh;
+      h = nh;
+    }).observe(log);
+  }
   const regrow = () => { for (const id of ["text", "tText"]) if ($(id)) growTa($(id)); };
   addEventListener("resize", regrow);
   if (window.visualViewport) visualViewport.addEventListener("resize", regrow);
