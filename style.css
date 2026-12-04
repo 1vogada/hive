@@ -256,9 +256,9 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
 .codeblock { position: relative; margin: 4px 0; max-width: 100%; }
 .codeblock pre { margin: 0; font: 13px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; tab-size: 4; }
 .codeblock pre code { font: inherit; }
-.cb-bar { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 6px; opacity: 0; transition: opacity .12s; }
-.codeblock:hover .cb-bar, .cb-bar:focus-within { opacity: 1; }
-@media (hover: none) { .cb-bar { opacity: 1; } }
+.codeblock-bar { position: absolute; top: 4px; right: 6px; display: flex; align-items: center; gap: 6px; opacity: 0; transition: opacity .12s; }
+.codeblock:hover .codeblock-bar, .codeblock-bar:focus-within { opacity: 1; }
+@media (hover: none) { .codeblock-bar { opacity: 1; } }
 .cb-lang { font: 11px/1 ui-monospace, Consolas, monospace; color: var(--muted); }
 .cb-copy { font-size: 11px; line-height: 1; padding: 4px 8px; border-radius: 4px; border: 1px solid var(--line); background: var(--panel); color: var(--text); cursor: pointer; }
 .cb-copy:hover { background: var(--active); }
