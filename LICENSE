@@ -1,0 +1,29 @@
+Copyright (c) 2026 Ivo Petkov. All rights reserved.
+
+Hive is not open source. The source code is public so that people can read it
+and review its security. Nothing else is allowed.
+
+You MAY:
+  - read the code on GitHub, and download or clone it to read it;
+  - review it for security or quality, and report what you find to the
+    author (privately for anything that could hurt users; see SECURITY.md).
+
+You may NOT, without the author's written permission:
+  - copy the code, or any part of it, into another project;
+  - modify it, or publish changed versions;
+  - distribute, sublicense, sell or rehost it;
+  - run your own deployment of it, or use it to provide a service.
+
+Forking on GitHub is only allowed as far as GitHub's Terms of Service require
+for public repositories (viewing and forking on github.com). It does not grant
+any of the rights above.
+
+Using the official Hive app that the author runs (hive.kiripad.dev) is fine and
+is not covered by this notice.
+
+The author may publish Hive under an open licence later. Until a different
+LICENSE file says so, this notice applies to every version in this repository,
+including its history.
+
+THE CODE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND. THE AUTHOR IS NOT
+LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM IT.

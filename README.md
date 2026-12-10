@@ -2,6 +2,8 @@
 
 A small chat app with servers and channels that runs as a static page (GitHub Pages) with Supabase as the message store. Everything is end-to-end encrypted in the browser.
 
+> **Source available, not open source.** The code is public so it can be read and reviewed for security. All rights reserved: don't copy, modify, redistribute or host it without written permission. See [LICENSE](LICENSE) and [SECURITY.md](SECURITY.md).
+
 ## How it works
 
 - Every server has a random 32-byte secret. The invite link is `https://<page>/#<secret>`.
