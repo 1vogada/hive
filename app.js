@@ -2829,7 +2829,7 @@ function govDefaults() {
     // since which row (epochs), the highest version wrapped to each uid (access) and with the manage
     // token (maccess), invites, who each invite let in (admits), answered join requests (reqDone)
     // oFrom: uid -> who last wrapped the owner token to them
-    prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), oFrom: new Map(), invites: new Map(), admits: new Map(), reqDone: new Set(), approval: "auto",
+    prot: null, epoch: 0, dbE: null, epochs: [], access: new Map(), maccess: new Map(), oFrom: new Map(), invites: new Map(), admits: new Map(), reqDone: new Set(), approval: "auto",
     ckeys: new Map(), // private channels' own keys (protected servers): channel id -> {vers: [{v, at, kid, prev}], access: uid -> v}
     ttlLog: [], // disappearing-messages timer changes {ch, id, at, by, n, ttl, was}: the lines in the channel's log
     clears: new Map(), clearLog: [], // cleared channels: channel id -> cut (a row id); their lines {ch, id, at, by, n, clr} (clearing a channel)
@@ -4063,9 +4063,10 @@ function applyProt(g, e, actor) {
   };
   const kid = HEX64.test(m.kid || "") ? m.kid : null; // what this version's key hashes to (learnKey); older apps sent none
   switch (m.k) {
-    case "protect": g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.epochs = [{ e: m.e, at: e.id, kid }]; noteWraps(); break;
+    case "protect": g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.dbE = m.e; g.epochs = [{ e: m.e, at: e.id, kid }]; noteWraps(); break;
     case "keys": {
-      if (m.rot) { g.epoch = m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; }
+      // de: the database's key counter for this version, when it differs from e (a reset after an unfinished key change)
+      if (m.rot) { g.epoch = m.e; g.dbE = Number.isInteger(m.de) && m.de > 0 ? m.de : m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; }
       noteWraps();
       const a = m.admit;
       if (a && typeof a === "object" && typeof a.inv === "string" && UID_RE.test(a.u || "")) {
@@ -4112,11 +4113,22 @@ async function sendSealed(s, room, payload, layer = null) {
     const { iv, ct } = await rowFor(s, room, payload, layer);
     try { return await s.conn.send(room, iv, ct, exp); }
     catch (e) {
-      if (!isStale(e) || i >= 3 || !gated(s)) throw e;
+      if (!isStale(e) || !gated(s)) throw e;
+      if (i >= 3) throw (await stuckKey(s)) || e;
       await sleep(700 * (i + 1));
       await readMeta(s, true).catch(() => {}); // the new key, if it's for me
     }
   }
+}
+// a post refused although I'm caught up: is the database on a key nobody got (an unfinished key change)?
+async function stuckKey(s) {
+  try {
+    if (!s.g || !s.g.prot || locked(s)) return null;
+    const info = await serverRpc("hive_server_info", { p_server: s.pid });
+    if (!(info && Number.isInteger(info.epoch) && info.epoch > (s.g.dbE ?? s.g.epoch))) return null;
+    const fix = s.g.owner === s.me || (permsIn(s.g, s.me) & MOD_PERMS) ? "Fix it in Server settings → Overview → Reset server key." : "The owner or a moderator fixes it in Server settings → Overview → Reset server key.";
+    return quietError("A server key change didn't finish, so nobody can post here right now. " + fix);
+  } catch (e) { console.error(e); return null; }
 }
 // a database call that needs the write token, again after catching up when the key just changed
 async function withWrite(s, fn) {
@@ -4171,8 +4183,9 @@ async function absorbKeys(s, m, auth) {
       if (!x || typeof x !== "object") continue;
       if (!auth) { if (x.k && candAdd(s, m.e, x.k)) got = true; continue; }
       const { actor, g } = auth, owner = actor === g.owner;
-      if (x.k && await learnKey(s, g, m.e, x.k)) got = true;
-      if ((owner || isModIn(g, actor)) && typeof x.m === "string" && x.m.length >= 32 && !s.ks.m[m.e]) { s.ks.m[m.e] = x.m; saveKeys(s); }
+      const fresh = !!x.k && await learnKey(s, g, m.e, x.k); // (replaces a key of an unfinished key change: its manage token goes too)
+      if (fresh) got = true;
+      if ((owner || isModIn(g, actor)) && typeof x.m === "string" && x.m.length >= 32 && (!s.ks.m[m.e] || fresh)) { s.ks.m[m.e] = x.m; saveKeys(s); }
       if (owner && typeof x.o === "string" && x.o.length >= 32 && s.ks.o !== x.o) { s.ks.o = x.o; saveKeys(s); }
     }
   }
@@ -4278,22 +4291,47 @@ function rotateKey(s) {
   if (!s.g.prot) return Promise.resolve(0);
   if (s.rotating) return s.rotating;
   s.rotating = (async () => {
-    const g = s.g, cur0 = g.epoch, e = cur0 + 1;
-    const auth = s.ks.m[cur0] || s.ks.o;
-    if (!auth) throw new Error("This device doesn't have the server's moderator key (yet). Try again in a moment.");
+    let g = s.g, cur0 = g.epoch, e = cur0 + 1;
+    if (!(s.ks.m[cur0] || s.ks.o)) throw new Error("This device doesn't have the server's moderator key (yet). Try again in a moment.");
     if (e >= 2 && !hasKey(s, cur0)) throw new Error("You don't have the current server key.");
+    // the database's key counter. Ahead of the last key event = a key change that never finished (its
+    // app was closed between the database and the key event): nobody got that key and every post is
+    // refused. Then this reset goes after it (with the owner token if the manage token changed with it).
+    const dbE = await orphanedRotation(s);
+    if (dbE != null) { g = s.g; cur0 = g.epoch; e = cur0 + 1; }
+    const exp = g.dbE ?? cur0, pe = (dbE ?? exp) + 1;
     const K = b64u(crypto.getRandomValues(new Uint8Array(32))), M = rand(32), kid = await skidOf(K);
     s.ks.k[e] = K; s.ks.m[e] = M; s.ek.delete(e); s.wtc.delete(e); saveKeys(s); // first, so a crash can't lose the key the database already wants (nothing cached for e before now counts)
     try {
-      await serverRpc("hive_server_rotate", { p_server: s.pid, p_auth: auth, p_epoch: e, p_write_hash: await tokenHash(await writeToken(s, e)), p_manage_hash: await tokenHash(M) });
+      const args = { p_server: s.pid, p_epoch: pe, p_write_hash: await tokenHash(await writeToken(s, e)), p_manage_hash: await tokenHash(M) };
+      const auths = [...new Set([s.ks.m[cur0], s.ks.o].filter(Boolean))];
+      for (let i = 0; ; i++) {
+        try { await serverRpc("hive_server_rotate", { ...args, p_auth: auths[i] }); break; }
+        catch (err) { if (i + 1 >= auths.length || !/moderator key/i.test(err.message || "")) throw err; }
+      }
     } catch (err) { delete s.ks.k[e]; delete s.ks.m[e]; s.wtc.delete(e); s.ek.delete(e); saveKeys(s); throw err; }
     s.wEpoch = e;
     const list = [...keyMembers(s)].map(([u, ek]) => ({ u, ek, x: { e, k: K, ...(isModIn(g, u) ? { m: M } : {}) } }));
     const prev = e >= 2 ? await seal(await epochKey(s, e), "hive/prev|" + s.id + "|" + e, { k: s.ks.k[cur0] }) : null;
-    await postKeyRows(s, e, list, { k: "keys", rot: true, kid, ...(prev ? { prev } : {}) });
+    await postKeyRows(s, e, list, { k: "keys", rot: true, kid, ...(prev ? { prev } : {}), ...(pe !== e ? { de: pe } : {}) });
     return list.length;
   })().finally(() => { s.rotating = null; });
   return s.rotating;
+}
+
+// The database's key counter when it is ahead of the last key event even after catching up (a key
+// change that never finished), else null. A key event can lag the database by a moment (another
+// moderator's change in flight), so it looks twice, 4 s apart.
+async function orphanedRotation(s) {
+  const ahead = async () => {
+    await readMeta(s, true).catch(() => {});
+    const info = await serverRpc("hive_server_info", { p_server: s.pid });
+    const want = s.g.dbE ?? s.g.epoch;
+    return info && Number.isInteger(info.epoch) && info.epoch > want ? info.epoch : null;
+  };
+  if ((await ahead()) == null) return null;
+  await sleep(4000);
+  return ahead();
 }
 
 // Turns an owned server into a protected one (the owner): registers it, version 1 for everyone in
