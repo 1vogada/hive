@@ -1,6 +1,7 @@
 -- Hive: Notes to self (messages only you can ever read).
 -- Run this in the Supabase SQL editor after setup-accounts.sql and setup-accounts-v2.sql.
--- Safe to run more than once. If setup-hardening-2.sql is installed, run it again afterwards (it must run last).
+-- Safe to run more than once. Afterwards run setup-trusted.sql again if it is installed (this file puts back the
+-- normal hive_note_put), and then setup-hardening-2.sql (it must run last; it also limits how much notes can hold).
 --
 -- How it stays private:
 --   * Every note is encrypted in the browser before it is sent (AES-GCM). Normal notes use the account's vault
