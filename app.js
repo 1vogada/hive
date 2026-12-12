@@ -11346,7 +11346,14 @@ function appendMessage(s, box, m, logEl) {
   if (!m.th) { const t = threadOf(s, m.id); if (t) body.append(threadBar(s, t)); }
 
   const acts = document.createElement("div"); acts.className = "actions";
-  const mk = (label, title, fn) => { const b = document.createElement("button"); b.append(icon(label)); b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); };
+  // which buttons is decided now; the buttons themselves are made the first time the bar can show (actsFill:
+  // hover, focus, a menu on the row). A redraw of a long log no longer builds ~6 buttons and icons per row
+  const want = [];
+  const mk = (label, title, fn) => want.push([label, title, fn]);
+  acts._fill = () => {
+    acts._fill = null;
+    for (const [label, title, fn] of want) { const b = document.createElement("button"); b.append(icon(label)); b.title = title; b.setAttribute("aria-label", title); b.onclick = (e) => { e.stopPropagation(); fn(b); }; acts.append(b); }
+  };
   mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
   mk("↩", "Reply", () => startReply(m));
   if (mine && m.t && !dice) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
@@ -11366,6 +11373,13 @@ function appendMessage(s, box, m, logEl) {
   if (!logEl) fxPopNew(s, m, row); // (effect themes: new messages glow once)
   if (mine && !m.local) markDelivery(s, box, log, m);
 }
+
+// a message's action bar gets its buttons the first time it can show: the pointer over the row, focus in it, or a
+// menu opened on it (openMenu). Same buttons and order as before; only made later (see appendMessage). Until then
+// the bar is empty, and style.css keeps an empty one hidden (a row drawn under a resting pointer gets its mouseover
+// a frame later)
+function actsFill(row) { const a = row && row.querySelector && row.querySelector(":scope > .actions"); if (a && a._fill) a._fill(); }
+for (const ev of ["mouseover", "focusin"]) document.addEventListener(ev, (e) => { const r = e.target && e.target.closest ? e.target.closest(".msg") : null; if (r) actsFill(r); }, { capture: true, passive: true });
 
 // long messages: a text body over about 25 lines is cut off with a fade and "Show more"; which ones are
 // open is kept while the page is (redraws keep them open)
@@ -11920,7 +11934,7 @@ function openMenu(x, y, items, owner, kind) {
   menuEl = m;
   menuOpenedAt = Date.now();
   menuOpener = clickBtn;
-  if (owner) { menuOwner = owner; owner.classList.add("menu-open"); }
+  if (owner) { menuOwner = owner; actsFill(owner); owner.classList.add("menu-open"); } // (a message row shows its action bar: made now if it wasn't yet)
   // grouped: an emoji row first as before, else the first item of the first open section, else the first header
   const first = grouped ? m.querySelector(".emojis button") || m.querySelector(".ctx-g:not([hidden]) > button") || m.querySelector(".ctx-gh") : m.querySelector("button");
   if (first && !isTouch) first.focus({ preventScroll: true });
