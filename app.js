@@ -1101,6 +1101,9 @@ function emojiGlyph(u, pack, lazy) {
 // text: so hovering one can show its :name:, see emojiHover).
 function emojify(root, pack = S.emoji, wrap = false) {
   if (!graphemes || !root) return;
+  // no emoji anywhere in it: nothing to swap, so no walk over its text nodes (most rows of a chat; a whole log
+  // redraw walked every row two or three times). A text node with an emoji means its text has one too
+  if (!EMOJI_TEST.test(root.textContent)) return;
   const base = PACK_KEYS.has(pack) ? EMOJI_PACKS[pack].base : null;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => {
@@ -25614,7 +25617,7 @@ function cemoGlyph(u) {
 // replaces the tokens in root's text (not in code, not in the name line) with pictures / ":name:"; counts them
 function cemoFill(s, root) {
   const out = { n: 0, ok: 0 };
-  if (!root) return out;
+  if (!root || !root.textContent.includes("<:")) return out; // no token anywhere in it: no walk (most messages)
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
     acceptNode: (n) => {
       const p = n.parentElement;
