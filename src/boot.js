@@ -22,7 +22,7 @@ import { BACK, catchUpDue, sendTyping, setLastTyping, trackMe } from "./chat/liv
 import { askNotify, away, updateTitle } from "./chat/notifications.js";
 import { closeViewer } from "./chat/files.js";
 import { addFiles, clearAttach } from "./composer/attachments.js";
-import { jumpState, markSeen, pinsMenu, searchFlow } from "./chat/read-markers.js";
+import { jumpState, markSeen, pinsMenu, readSync, searchFlow } from "./chat/read-markers.js";
 import { applyTheme, settingsMenu, unlockAudio } from "./settings/sound-theme.js";
 import { acceptMention, insertAtCaret, mention, updateMention } from "./composer/mentions.js";
 import { cur, curChannel, renderAll, renderRail, renderSide } from "./render/render.js";
@@ -55,7 +55,7 @@ import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
 import { dmList } from "./dm/names.js";
 import { groupCreateFlow } from "./dm/groups.js";
-import { dmMenu, homeMenu, openHome, socialBoot } from "./dm/home.js";
+import { dmMenu, homeMenu, openHome, socialBoot, socialLoad } from "./dm/home.js";
 import {
   bootDone, firstVisit, renderGuestBar, SETUP, SETUP_DONE, SETUP_STEP, setupInvite, setupOpen, setupWizard, THEN_KEY,
 } from "./account/setup.js";
@@ -287,6 +287,9 @@ export async function main() {
 
   account.booted = accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
   account.booted.then(() => myNickSync.sync()); // private nicknames from my other devices
+  // the account's read markers right after that, while the servers load (socialBoot waits for them, and reports a failure)
+  const readFirst = account.booted.then(() => readSync.pull());
+  readFirst.catch(() => {});
   setInterval(() => { if (!document.hidden) myNickSync.sync(); }, 5 * 60000);
   if (GUEST) account.booted.then(renderGuestBar); // "saved to your account" needs the vault key, restored just now
 
@@ -297,7 +300,13 @@ export async function main() {
   const want = saved.map((x) => x.secret);
   S.order.sort((a, b) => want.indexOf(S.servers.get(a).secret) - want.indexOf(S.servers.get(b).secret));
   saveServers();
-  await socialBoot().catch((e) => console.error(e)); // friends, DMs and groups, my inbox
+  const social = await socialBoot(readFirst).catch((e) => console.error(e)); // my DM list, the account's read markers
+  // the DMs and groups, my inbox: a saved server to open (where this tab was, else the last one) doesn't wait for them, it
+  // opens while they load. A DM or Home does (navBootPlace only gives a place that is loaded)
+  const was = history.state && history.state.hiveNav, lastSrv = store.get("hive-last");
+  const early = was ? was.srv !== "home" && S.servers.has(was.srv) : !!lastSrv && S.servers.has(lastSrv);
+  const dms = social ? socialLoad().catch((e) => console.error(e)) : null;
+  if (!early) await dms;
 
   const hashMsg = msgLinkFromHash(); // a message link (#msg=…), not an invite
   if (bootHash.length > 1 && !bootLink && !hashMsg) toast("That invite link is incomplete");
@@ -313,6 +322,7 @@ export async function main() {
   else if (last === "home" || (!S.order.length && DM.social && (dmList().length || friendsList().length))) openHome();
   else if (S.order.length) await openServer(S.order[0]);
   else renderAll();
+  await dms; // (the server opened early) before a message link, an invite or the account's servers come in
   if (askBoot) inviteAsk(bootLink).catch((e) => console.error(e));
   navStart(); // back/forward from here on (this first place fixes up the current history entry)
   if (hashMsg) { clearHash(); jumpToLink(hashMsg); }

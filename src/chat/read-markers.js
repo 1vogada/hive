@@ -47,8 +47,9 @@ export function markSeen(s, chId) {
 // sleep notified about messages already read on another device. Now the markers are also kept on the account
 // (key "read", sealed with the vault key like "servers"): {v: 1, r: {channel id: created_at}}, the newest READ_MAX.
 // Merging keeps the later marker per channel, so a marker only ever moves forward, here and there.
-// Pulled before the DMs load (socialBoot, at most READ_FIRST_MS), after a sign-in, before a catch-up (at most every
-// 15 s) and every 5 minutes; pushed 3 s after a marker moves here. A marker that moved on another device takes the
+// Pulled at boot right after the sign-in check, while the servers load (readSync.pull: socialBoot waits for it, at most
+// READ_FIRST_MS, before the DMs load and a channel opens), after a sign-in, before a catch-up (at most every 15 s) and
+// every 5 minutes; pushed 3 s after a marker moves here. A marker that moved on another device takes the
 // unread count of that channel down (readApply) and closes its notification. A live message at or before the
 // channel's marker counts as seen (readSeen): no unread, no notification.
 // Not synced: thread unread counts (they only come from live rows) and "Mark unread from here" (this device only).
@@ -128,13 +129,22 @@ export const readSync = {
     this.busy = this.busy.then(() => this.run()).catch((e) => console.error(e));
     return this.busy;
   },
+  // a sync whose promise settles once the account's markers are in here, without waiting for this device's to go back up
+  // (the boot waits for it: main starts it right after the sign-in check, socialBoot waits)
+  pull() {
+    let done;
+    const p = new Promise((r) => { done = r; });
+    clearTimeout(this.timer); this.timer = 0;
+    this.busy = this.busy.then(() => this.run(done)).catch((e) => console.error(e)).finally(done);
+    return p;
+  },
   // before a catch-up: a pull at most every 15 s, and never more than 4 s of waiting
   fresh() {
     if (!this.ok()) return Promise.resolve();
     const job = Date.now() - this.pulled < 15000 ? this.busy : this.sync();
     return Promise.race([job, new Promise((r) => setTimeout(r, 4000))]);
   },
-  async run() {
+  async run(onPulled = null) {
     const token = account.token;
     if (!this.ok()) return;
     this.pulled = Date.now();
@@ -144,6 +154,7 @@ export const readSync = {
     const moved = [];
     for (const [ch, at] of Object.entries(acc || {})) if (readSet(ch, at, false)) moved.push(ch);
     if (moved.length) readApply(moved);
+    if (onPulled) onPulled();
     const mine = readLocal();
     if (acc && Object.entries(mine).every(([ch, at]) => acc[ch] === at)) return; // the account has it all
     await accountRpc("hive_set", { p_token: token, p_key: READ_ACC, p_value: await idVault.seal(READ_ACC, { v: 1, r: mine }) });
