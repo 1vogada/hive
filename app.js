@@ -10192,6 +10192,7 @@ function jumpState() {
 }
 function bumpJump() {
   const log = $("log");
+  if (pinWaits(log)) return; // going to the bottom this frame (pinLog)
   if (log.scrollHeight - log.scrollTop - log.clientHeight > 400) { S.jumpNew = (S.jumpNew || 0) + 1; jumpState(); }
 }
 
@@ -10842,9 +10843,11 @@ function renderLog({ keep = false } = {}) {
   pluginsView(); // (plugins)
   if (boardHold()) return; // a card is being dragged: redrawn on the drop (issue board)
   const log = $("log");
-  // where the log was: only a redraw in place (keep) goes back there, and reading it forces a layout of the old rows
-  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150;
+  // where the log was: only a redraw in place (keep) goes back there, and reading it forces a layout of the old rows.
+  // A pin waiting for this frame (pinLog) counts as at the bottom; this drawing places the log itself, so it goes
+  const atBottom = keep && (pinWaits(log) || log.scrollHeight - log.scrollTop - log.clientHeight < 150);
   const prevTop = keep ? log.scrollTop : 0;
+  pinDrop(log);
   log.textContent = "";
   log._last = null;
   log._markerDone = false;
@@ -11408,18 +11411,50 @@ function renderMessage(s, chId, m) {
   if (isPostChan(s, chId)) { scheduleRender(); return; } // forum / media: the post list (channel features)
   if (issueBoardOn(s, chId)) { scheduleRender(); return; } // the board: a new card (issue board)
   const rows = boxFor(s, chId).rows;
-  if (rows[rows.length - 1] !== m || m.re) { scheduleRender(); return; }
-  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
+  // a reply at the end is appended too (its quote comes from box.byId either way). It got a full redraw before, and
+  // still does when that would change more than its row (logStale) and for my own reply's "sending" copy (the real
+  // row then takes its place as it always did: adoptLocal)
+  if (rows[rows.length - 1] !== m || (m.re && (m.local || logStale(log)))) { scheduleRender(); return; }
+  // a scroll to the newest row already waiting for this frame (pinLog): the log counts as at the bottom without
+  // asking the browser, which would lay out the whole log again for every row of a burst (a catch-up after sleep)
+  const waits = pinWaits(log), end = waits ? 0 : log.scrollHeight;
+  const near = waits || end - log.scrollTop - log.clientHeight < 150;
   appendMessage(s, boxFor(s, chId), m);
-  if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
+  const mine = m.s === s.me && !m.re; // (my own reply, from another device: only when near, as before)
+  if (near || mine) pinLog(log, end, mine);
   seenSoon();
   if (issueMode(s, chId)) issueHead(s, curChannel()); // the counts (issue mode)
 }
+// what a full redraw would change besides one row, since the log was last drawn whole: the "new" line (it goes once I
+// send: S.marker), "Today" / "Yesterday" (past midnight), a message menu's highlight on its row (a redraw drops it)
+function logStale(log) { return log._marker !== S.marker || log._day !== new Date().toDateString() || !!(menuOwner && log.contains(menuOwner)); }
+// Scroll the log to its newest row before the next frame is drawn, once however many rows came in until then. Was
+// scrollTop = scrollHeight right away for every row: two layouts of the whole log per row. Whatever asks "is the log at
+// the bottom?" in between takes a waiting pin as yes (bumpJump, renderLog, patchMessage, the motion slide-in).
+// At the frame the rule is the one each row had: my own message goes to the bottom (force); else the log has to be
+// within 150 px of where its rows ended before the first of these came (end: scrollHeight then), so scrolling away
+// in the meantime keeps the pin from pulling the log back, as the next row's own check would have. (Not "scrollTop
+// unchanged": the browser moves scrollTop itself to keep the rows in view when one above changes height, e.g. the
+// delivery line moving from my last message to the new one.) renderLog, jumpTo and flashTo place the log themselves
+// and drop the pin (pinDrop).
+function pinLog(log, end, force = false) {
+  if (force) log._pinForce = true;
+  if (log._pinT) return;
+  log._pinEnd = end;
+  log._pinT = requestAnimationFrame(() => {
+    const go = log._pinForce || log.scrollTop + log.clientHeight > log._pinEnd - 150;
+    log._pinT = 0; log._pinForce = false;
+    if (go) log.scrollTop = log.scrollHeight;
+  });
+}
+function pinWaits(log) { return !!(log && log._pinT); }
+function pinDrop(log) { if (log._pinT) { cancelAnimationFrame(log._pinT); log._pinT = 0; } log._pinForce = false; }
+
 // A reaction or an edit on a message in the open channel: only its row is drawn again, as renderLog would draw it
 // there (same grouping and classes; the next full redraw gives the same DOM). False when that isn't enough or isn't
 // safe, and the caller redraws the whole log as before (scheduleRender): a full redraw already waiting, posts, the
 // issue board or issue mode, an age gate, a folded row (blocked, bot), a row that isn't drawn or is gone, an edit that
-// replies quote, a menu open on a row, a stale "new" line (I sent since), past midnight ("Today" / "Yesterday").
+// replies quote, or a log a full redraw would change elsewhere too (logStale: the "new" line, the day, a menu).
 function patchMessage(s, chId, m, kind) {
   if (kind !== "react" && kind !== "edit") return false;
   if (S.current !== s.id || s.current !== chId || renderTimer || boardHold()) return false;
@@ -11429,7 +11464,7 @@ function patchMessage(s, chId, m, kind) {
   if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
   if (kind === "edit" && box.rows.some((x) => x.re === m.id)) return false; // their reply lines show its text
   const log = $("log");
-  if (log._marker !== S.marker || log._day !== new Date().toDateString() || (menuOwner && log.contains(menuOwner))) return false;
+  if (logStale(log)) return false;
   const el = log.querySelector(`:scope > .msg[data-id="${CSS.escape(m.id)}"]`);
   if (!el) return false;
   const cont = el.classList.contains("cont");
@@ -11447,12 +11482,13 @@ function patchMessage(s, chId, m, kind) {
   if (!row || row.dataset.id !== m.id || row.classList.contains("cont") !== cont) return false;
   fxPopNew(s, m, row); // (effect themes) as appendMessage does in #log, before the next row's mb-nx
   if (el.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = log.scrollTop;
+  // where the log was, kept as the full redraw kept it; a pin waiting for this frame (pinLog) scrolls it there instead
+  const waits = pinWaits(log), atBottom = !waits && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = waits ? 0 : log.scrollTop;
   el.replaceWith(row);
   if (log._lastRow === el) log._lastRow = row;
   markDelivery(s, box, log);
   seenDraw(s, box, log, false); // a signed reaction can move a seen head
-  if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
+  if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
   pluginsView(); // (plugins: "messages") and readSoon, as renderLog does
   readSoon();
   return true;
@@ -11461,6 +11497,7 @@ function patchMessage(s, chId, m, kind) {
 function jumpTo(id, log = $("log")) {
   const el = log.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
   if (!el) return toast("That message isn't loaded");
+  pinDrop(log); // (a pin would end the smooth scroll before it starts)
   el.scrollIntoView({ block: "center", behavior: "smooth" });
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
 }
@@ -21122,6 +21159,7 @@ async function jumpToMessage(svId, ch, id, th) {
 function flashTo(id, log) {
   const el = log.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
   if (!el) return toast("That message isn't loaded");
+  pinDrop(log); // (as jumpTo)
   el.scrollIntoView({ block: "center" });
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
   jumpState();
@@ -31353,7 +31391,18 @@ const motion = (() => {
   const safe = (fn) => { try { return fn(); } catch (e) { console.error(e); } };
   const msOf = (v) => { v = String(v || "").trim(); const n = parseFloat(v); return !isFinite(n) ? 0 : /ms$/.test(v) ? n : /s$/.test(v) ? n * 1000 : n; };
   // the current timings; all 0 in a hidden tab (no frames run there, so nothing animates at all)
+  // The --m-* values only come from style.css's :root, html.reduce-motion and the prefers-reduced-motion rule
+  // (html:not(.full-motion)), so they can only change with html's classes, that media query or the tab's visibility:
+  // read once per combination instead of a getComputedStyle (a style recalculation) for every batch of DOM changes
+  const rmq = matchMedia("(prefers-reduced-motion: reduce)");
+  let tKey = "", tVal = null;
   function timing() {
+    const key = root.className + "|" + document.hidden + "|" + rmq.matches;
+    if (key === tKey && tVal) return { ...tVal };
+    tVal = timingNow(); tKey = key;
+    return { ...tVal };
+  }
+  function timingNow() {
     const cs = getComputedStyle(root), v = (k) => cs.getPropertyValue(k).trim();
     const off = document.hidden || typeof root.animate !== "function";
     const d = (k) => (off ? 0 : msOf(v(k)));
@@ -31736,6 +31785,21 @@ const motion = (() => {
     badgeSeen.set(scope.id, next);
   }
   const BADGE_SCOPES = "#serverList, #channelList, #log, #threadLog, #inboxBadge";
+  const badgeWait = new Set(); let badgeRaf = 0; // scopes whose badges are checked at the next frame (handle)
+  const slideWait = new Map(); let slideRaf = 0; // log -> [rows] that slide in at the next frame if the bottom is in view
+  function slideSoon(log, rows) {
+    if (!rows.length) return;
+    const l = slideWait.get(log) || []; l.push(rows); slideWait.set(log, l);
+    if (slideRaf) return;
+    slideRaf = requestAnimationFrame(() => {
+      slideRaf = 0;
+      const all = [...slideWait]; slideWait.clear();
+      for (const [lg, batches] of all) {
+        if (!lg.isConnected || !(lg._pinT || lg.scrollHeight - lg.scrollTop - lg.clientHeight < 150) || !shown(lg)) continue; // (_pinT: going to the bottom this frame, pinLog)
+        for (const b of batches) for (const n of b) if (n.isConnected) animIn(n, "slide", { dx: 0, dy: 8 });
+      }
+    });
+  }
   const isOurs = (n) => leaving.has(n) || (n.nodeType === 1 && (n.classList.contains("m-bd-ghost") || n.id === "toast"));
   let typingWas = "";
   function handle(recs) {
@@ -31796,11 +31860,18 @@ const motion = (() => {
       // a few new messages at the bottom, while the bottom is in view: slide up into place
       const rows = L.rows.filter((n) => n.isConnected && n.parentNode === log);
       const atEnd = rows.length && rows.length <= 4 && rows.every((n) => !n.nextElementSibling || rows.includes(n.nextElementSibling));
-      if (atEnd && t.in && log.scrollHeight - log.scrollTop - log.clientHeight < 150 && shown(log))
-        for (const n of rows) if (n.matches(".msg, .day")) animIn(n, "slide", { dx: 0, dy: 8 });
+      // "is the bottom in view" needs a layout: asked once at the frame for every batch of new rows until then (a
+      // stream of messages, a catch-up), not once per row; the rows still start sliding in the frame they first show
+      if (atEnd && t.in) slideSoon(log, rows.filter((n) => n.matches(".msg, .day")));
       reactions(log, [...rows.filter((n) => n.matches(".msg[data-id]")), ...L.inner], true, t);
     }
-    for (const sc of scopes) if (sc.isConnected) badges(sc, t);
+    // badges: when one may pop, its check (is it shown?) needs a layout, so it waits for the frame and runs once for
+    // all the changes until then (a catch-up bumps the unread badges once per row); else (no motion, hidden tab) now
+    if (!(t.move && t.big)) { for (const sc of scopes) if (sc.isConnected) badges(sc, t); }
+    else if (scopes.size) {
+      for (const sc of scopes) badgeWait.add(sc);
+      if (!badgeRaf) badgeRaf = requestAnimationFrame(() => { badgeRaf = 0; const tt = timing(), l = [...badgeWait]; badgeWait.clear(); for (const sc of l) if (sc.isConnected) badges(sc, tt); });
+    }
     for (const d of dialogs) if (d.open) sections(d, t);
     if (typing) {
       const el = $("typing"), txt = el ? el.textContent : "";
