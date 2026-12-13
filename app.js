@@ -11040,8 +11040,8 @@ function hlRegex(k) {
   if (L.deco) x.push("@[A-Za-z_][\\w.]*");
   if (L.vars) x.push("\\$\\{[^}\\n]*\\}?", "\\$[A-Za-z_]\\w*", "\\$[0-9#?@!*$-]");
   if (L.sym) x.push(":[A-Za-z_]\\w*[?!]?");
-  if (L.css) x.push("#[0-9a-fA-F]{3,8}\\b", "@[\\w-]+", "--[\\w-]+", "[\\w-]+(?=\\s*:[^:{};\\n]*[;}])");
-  if (L.keys && k !== "json") x.push("^[ \\t]*-?[ \\t]*[\\w.\"'-][\\w .\"'-]*?(?=[ \\t]*[:=](?:\\s|$))", "^\\[[^\\]\\n]*\\]");
+  if (L.css) x.push("#[0-9a-fA-F]{3,8}\\b", "@[\\w-]+", "--[\\w-]+", "(?<![\\w-])[\\w-]+(?=\\s*:[^:{};\\n]*[;}])");
+  if (L.keys && k !== "json") x.push("^[ \\t]*(?:-[ \\t]*)?[\\w.\"'-]+(?: +[\\w.\"'-]+)*(?=[ \\t]*[:=](?:\\s|$))", "^\\[[^\\]\\n]*\\]");
   if (L.triple) s.push("[rbfu]{0,2}\"\"\"[\\s\\S]*?(?:\"\"\"|" + HL_END + ")", "[rbfu]{0,2}'''[\\s\\S]*?(?:'''|" + HL_END + ")");
   for (const q of L.q || "") {
     const e = HL_ESC(q), pre = L.triple ? "[rbfu]{0,2}" : "";
@@ -11108,7 +11108,7 @@ function highlightInto(el, text, lang) {
 }
 // html / xml: comments, tags, attribute names, attribute values (the text between tags stays plain)
 function hlMarkup(el, text) {
-  const re = /(<!--[\s\S]*?(?:-->|$))|(<\/?[A-Za-z][\w:.-]*|\/?>|<!\w+|<\?\w*|\?>)|([A-Za-z_:][\w:.-]*)(?==)|("[^"]*"?|'[^']*'?)/g;
+  const re = /(<!--[\s\S]*?(?:-->|$))|(<\/?[A-Za-z][\w:.-]*|\/?>|<!\w+|<\?\w*|\?>)|(?<![\w:.-])([A-Za-z_:][\w:.-]*)(?==)|("[^"]*"?|'[^']*'?)/g;
   let i = 0, inTag = false;
   for (const m of text.matchAll(re)) {
     if (!inTag && !m[1] && !(m[2] && m[2][0] === "<")) continue; // attributes, quotes and ">" only count inside a tag
@@ -11123,17 +11123,18 @@ function hlMarkup(el, text) {
 // no language after the ```: a rough guess, or null (stays plain)
 function hlGuess(t) {
   if (t.length < 12) return null;
-  if (/^\s*[{[][\s\S]*[}\]]\s*$/.test(t) && /"[^"\n]*"\s*:/.test(t)) return "json";
-  if (/^\s*<(?:!doctype|\w+[^>]*>)/i.test(t)) return "html";
+  if (/^\s*[{[][\s\S]*[}\]]\s*$/.test(t) && /"[^"\n]*"\s*:/.test(t)) return "json"; // (both quick on any text)
+  t = t.slice(0, 4000); // enough to tell, and keeps every test below quick on huge or hostile text
+  if (/^\s*<(?:!doctype|\w+\b[^>]*>)/i.test(t)) return "html";
   if (/^(?:diff --git|@@ |--- a\/)/m.test(t)) return "diff";
   if (/\bfn\s+\w+\s*[(<]|\blet\s+mut\b|\bimpl\b.*\{|println!|use\s+std::/.test(t)) return "rust";
-  if (/^\s*(?:def|class)\s+\w+.*:\s*$|^\s*(?:from\s+\S+\s+)?import\s+\w+(?:\s+as\s+\w+)?\s*$|\bprint\(|\belif\b/m.test(t) && !/[;{]\s*$/m.test(t)) return "py";
-  if (/^\s*#include\s*[<"]/m.test(t)) return /\bstd::|\bclass\b|\bcout\b/.test(t) ? "cpp" : "c";
+  if (/^[ \t]*(?:def|class)\s+\w+.*:\s*$|^[ \t]*(?:from\s+\S+\s+)?import\s+\w+(?:\s+as\s+\w+)?\s*$|\bprint\(|\belif\b/m.test(t) && !/[;{]\s*$/m.test(t)) return "py";
+  if (/^[ \t]*#include\s*[<"]/m.test(t)) return /\bstd::|\bclass\b|\bcout\b/.test(t) ? "cpp" : "c";
   if (/\bpackage\s+main\b|\bfunc\s+\w+\(|:=/.test(t) && /\bfunc\b/.test(t)) return "go";
   if (/\bpublic\s+(?:static\s+)?(?:class|void)\b|System\.out\./.test(t)) return "java";
   if (/\b(?:select|insert\s+into|create\s+(?:table|or\s+replace|policy|function))\b/i.test(t) && /;\s*$/m.test(t)) return "sql";
   if (/\b(?:const|let|var)\s+\w+\s*=|\bfunction\s*\w*\s*\(|=>|console\.log|\bdocument\.|\bawait\b/.test(t)) return /:\s*(?:string|number|boolean)\b|\binterface\s+\w+/.test(t) ? "ts" : "js";
-  if (/^\s*(?:\$\s|sudo\s|npm\s|git\s|cd\s|echo\s|export\s+\w+=)/m.test(t)) return "sh";
+  if (/^[ \t]*(?:\$\s|sudo\s|npm\s|git\s|cd\s|echo\s|export\s+\w+=)/m.test(t)) return "sh";
   return null;
 }
 // one ``` block: the part between the fences. "```rust\n…" names the language; the language and a Copy button sit
