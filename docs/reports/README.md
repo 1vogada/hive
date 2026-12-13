@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-12-13 [split](2026-12-13-split.md): app.js (31,962 lines) and style.css split into src/: 171 modules in 18 folders and 31 stylesheets, joined back by tools/build.mjs; tools/check.mjs keeps imports and names honest; same program (build = old file + 16 setter edits and blank lines; DOM check identical). done, merged 13 Dec 2026.
 - 2026-12-13 [speedpass](2026-12-13-speedpass.md): speed pass, the never-merged PR #4 ported: reactions and edits redraw one row, action bars made on first use, one log drawing per switch, one scroll per frame for streams and catch-ups; same DOM; reactions, edits and switches to a loaded channel 2 to 4x faster. done, merged 13 Dec 2026.
 - 2026-11-23 [clientsec](2026-11-23-clientsec.md): client security audit: 35 fixes (plugin keylogger, MCP file writes, DM takeover, replay crash, spoofed names and links, CSP, framing), and what needs Ivo. done, merged 13 Dec 2026 after a recheck on that day's code.
 - 2026-11-23 [secaudit](2026-11-23-secaudit.md): backend security audit: per-IP rate limits, lockout that can't be abused, inbox rows safe from hive_expire_early, safe bucket content types (setup-hardening-2.sql). Landed 12 Dec 2026, updated for Notes to self (25 MB per account) and trusted accounts (hive-big upload rule out of the API, safe types, ticket bytes). SQL not run yet.

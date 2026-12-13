@@ -28,10 +28,10 @@ There are two kinds (see "User plugins and server plugins"):
 - From a link or a file (user plugins only): only with **developer mode** on ("Allow plugins from outside
   Hive", off by default, turning it on asks "I understand the risks").
 
-Code: the "plugins" section of `app.js` (search for `---------- plugins ----------`), with one-line hooks
-marked `// (plugins)`; the sandbox page `plugins/sandbox.txt` (stays in Hive: its runtime's hashes are in Hive's
-CSP); styles at the end of `style.css`; the tests in `plugins/tests/`. The plugins hosted with Hive are in the
-hive-plugins repo.
+Code: `src/plugins/` (built into `app.js`, see [src/README.md](src/README.md)), with one-line hooks marked
+`// (plugins)` in the other modules; the sandbox page `plugins/sandbox.txt` (stays in Hive: its runtime's hashes are
+in Hive's CSP); styles in `src/css/plugins.css`, `plugin-gallery.css` and `plugin-permissions.css`; the tests in
+`plugins/tests/`. The plugins hosted with Hive are in the hive-plugins repo.
 
 ## Using plugins
 
@@ -910,7 +910,7 @@ plugin with no permissions can do nothing but draw in its own frame.
 ### Tests
 
 - `node plugins/tests/check-sandbox.mjs`: the runtime's hash matches the policy in `sandbox.txt`,
-  `app.js` and `index.html` (`--fix` writes it).
+  `src/plugins/plugins.js` (PLUGIN_SCRIPTS) and `index.html` (`--fix` writes it).
 - Attack tests, in a `?demo=<name>` tab with a server open (demo mode only, they use `window.hivePlugins`):
   `const t = await import("./plugins/tests/run.js"); await t.run();`. It installs `plugins/tests/evil.js`
   under four ids and checks, from inside the sandbox and from Hive's side: reading Hive's DOM, storage and
