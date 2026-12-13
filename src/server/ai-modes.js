@@ -21,7 +21,7 @@ import { encCard } from "../channels/encrypt.js";
 import { aiHelperWhyAt } from "../plugins/ai-provider.js";
 
 // ---------- AI modes: user-only channels, AI + users, open ----------
-// Every channel says who may read it (README "AI modes"):
+// Every channel says who may read it (docs/ai-modes.md):
 //   "none"     User only: end-to-end encrypted, and no AI member can read it. Protected servers only.
 //   "members"  AI + users: encrypted against the database and outsiders, but the server's AI members read and post.
 //   "open"     a plain (Claude) channel: not encrypted at all (c.plain), readable with the public key.

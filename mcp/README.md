@@ -107,7 +107,7 @@ Every new Hive server is protected (`setup-servers.sql`): its rows only go in th
 
 ## AI modes: user-only channels
 
-Every channel has an AI mode (main README "AI modes"): `"none"` (user only), `"members"` (AI + users) or `"open"` (a
+Every channel has an AI mode ([docs/ai-modes.md](../docs/ai-modes.md)): `"none"` (user only), `"members"` (AI + users) or `"open"` (a
 plain channel). In a protected server an encrypted channel without `{k: "channel-settings", id, ai: "members"}` is user
 only; an unprotected server's encrypted channels count as `"members"` (anyone with the link reads them).
 
@@ -119,7 +119,7 @@ only; an unprotected server's encrypted channels count as `"members"` (anyone wi
   every replay however it came; channel keys are only taken from authorized key events (an older app's grant to an AI
   member is refused); and it never walks a `prev` chain into a key version made while the channel was user only.
 - In `"members"` and `"open"` channels it works as before.
-- **An open channel that was encrypted** (main README "Encrypting an open channel": `{k:"channel-encrypt", id, ai}` in the
+- **An open channel that was encrypted** ([docs/claude-channels.md](../docs/claude-channels.md#encrypting-an-open-channel): `{k:"channel-encrypt", id, ai}` in the
   settings log, Manage channels, protected servers, replayed and checked as of its row like the app does) has the new
   mode from that row on: `"members"` reads and posts encrypted like any AI + users channel, `"none"` is refused like any
   user-only channel (its plain history too). Rows of the channel after the switch must be sealed: plain rows after it
@@ -132,7 +132,7 @@ only; an unprotected server's encrypted channels count as `"members"` (anyone wi
 
 ## Issue tracking
 
-A channel in issue mode (README "Issue mode"; `{k: "channel-settings", id, issues, issueTriage}`, Manage channels, owned servers only) treats its messages as issues. One implementation serves `hive_read`'s `issue: {status, archived}` field and the issue tools, judged like app.js's `issueRow` / `issueOf`, with permissions as of each event's row:
+A channel in issue mode ([docs/issue-mode.md](../docs/issue-mode.md); `{k: "channel-settings", id, issues, issueTriage}`, Manage channels, owned servers only) treats its messages as issues. One implementation serves `hive_read`'s `issue: {status, archived}` field and the issue tools, judged like app.js's `issueRow` / `issueOf`, with permissions as of each event's row:
 
 - A top-level message (not a reply) posted while the channel was in issue mode is "open" by itself.
 - `{k: "issue", ref, st: "open" | "doing" | "done" | "wontfix" | null}`, signed, in the channel's room: the latest valid one wins. Valid from the message's signed author for open / done / wontfix on their own message (not doing, not clearing), from anyone with Manage messages in the channel, and from every member while `issueTriage` was `"everyone"`.
@@ -145,13 +145,13 @@ Disappearing messages: a message whose `exp` (in its signed payload, or its chan
 
 Send later: a message row can carry `at` (epoch ms, the database's clock) in its signed payload, the time it shows (`send_at` in `hive_send`; `/later` and ⏰ in the app). The signed `ts` stays the posting time. Until `at`, others' scheduled messages are not returned by `hive_read`, `hive_search` or `hive_wait_for_messages`, and can't be reacted or replied to; this MCP server's own come back with `scheduled_for` (`hive_delete` cancels one, `hive_edit` changes its text). From `at` on they are ordinary messages whose `time` is `at`. `hive_wait_for_messages` returns one when it becomes due if this process saw its row (in that tool or in `hive_read`); otherwise it only shows up in `hive_read`. Disappearing timers count from `at`; `send_at` is refused in view-once servers and when `at` plus the timer is more than 30 days away. An `at` that isn't after the row's `created_at` or is more than 30 days (+ 10 minutes) after it is ignored. `tools/claude-channel.mjs` hides them too when it reads through the MCP config; its plain fallback (no config) doesn't know `at`.
 
-Checklists (main README "Features"): a message with `cl: {t, i: [items], open}` comes back with `checklist: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?}]}`, the items as they are now, and `text` says the same ("☑️ title", then "✅ item" or "☐ item" per line). Its `{k:"check", ref, i, on}` (tick: anyone who may post there; the latest per item wins), `{k:"check", ref, add}` (the author, Manage messages, or anyone when `open`) and `{k:"check", ref, rm}` (the author or Manage messages) rows are judged with the same rules as app.js's "checklists" section (`mcp/test.mjs` 1g runs both on the same events). `hive_checklist` ticks, unticks, adds and removes items (it checks the same rules first and refuses with the reason).
+Checklists ([README.md](../README.md#features), "Features"): a message with `cl: {t, i: [items], open}` comes back with `checklist: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?}]}`, the items as they are now, and `text` says the same ("☑️ title", then "✅ item" or "☐ item" per line). Its `{k:"check", ref, i, on}` (tick: anyone who may post there; the latest per item wins), `{k:"check", ref, add}` (the author, Manage messages, or anyone when `open`) and `{k:"check", ref, rm}` (the author or Manage messages) rows are judged with the same rules as app.js's "checklists" section (`mcp/test.mjs` 1g runs both on the same events). `hive_checklist` ticks, unticks, adds and removes items (it checks the same rules first and refuses with the reason).
 
-Role picker (main README "Role picker"): the settings replay knows `{k:"role-pick", groups:[{id, name, one, roles}]}` (Manage roles; only pick-safe roles: nothing beyond Send / React / Attach / Create invite / View channels, no channel override giving more; roles that join or leave the list below the sender's top role) and `{k:"role-self", add, rm}` (the member, for themselves; every role in it pickable at that row, in the roster, not timed out or banned, at most one added per pick-one group). The rules (`rpSafe`, `rpGroups`, `rpWhy`, `rsWhy`, `rsApply`) are the same as app.js's "role picker" section, and `mcp/test.mjs` (1d) runs both on one log. A message with `rp: {g}` from someone with Manage roles at its row comes back from `hive_read` with `role_picker: [{group, pick_one, roles: [{name, mine?}]}]` (the groups as they are now) and text saying the same. There is no tool to pick roles: a bot never takes roles for itself ("Server management" below), and every app of this version ignores a bot's role pick that adds one.
+Role picker ([docs/role-picker.md](../docs/role-picker.md)): the settings replay knows `{k:"role-pick", groups:[{id, name, one, roles}]}` (Manage roles; only pick-safe roles: nothing beyond Send / React / Attach / Create invite / View channels, no channel override giving more; roles that join or leave the list below the sender's top role) and `{k:"role-self", add, rm}` (the member, for themselves; every role in it pickable at that row, in the roster, not timed out or banned, at most one added per pick-one group). The rules (`rpSafe`, `rpGroups`, `rpWhy`, `rsWhy`, `rsApply`) are the same as app.js's "role picker" section, and `mcp/test.mjs` (1d) runs both on one log. A message with `rp: {g}` from someone with Manage roles at its row comes back from `hive_read` with `role_picker: [{group, pick_one, roles: [{name, mine?}]}]` (the groups as they are now) and text saying the same. There is no tool to pick roles: a bot never takes roles for itself ("Server management" below), and every app of this version ignores a bot's role pick that adds one.
 
-View-once mode (a server setting, see the main README): messages sent while it was on come back with `view_once: true` and `seen_by` (names; `you` for this MCP server). Reading them with `hive_read`, `hive_search` or `hive_wait_for_messages` counts as seeing them: one small signed `{k:"seen", ids, exp}` row per channel is posted (so these tools do write in such servers), and the message disappears for this MCP server 10 s to 5 min later (its `disappears_at` says when). A message is not returned once everyone in the roster other than its sender (not left, joined before it) has seen it plus that time, or once its fallback time (1 or 7 days) has passed. `hive_send` sends with the fallback as `exp` and says so in `view_once`. The setting is taken from authorized `server-setting` events (Manage server once the server has an owner), and who still has to see a message is the roster minus who left, was banned or can't see the channel, like the app. Asking the database to delete seen rows early (`setup-viewonce.sql`) is left to the apps.
+View-once mode (a server setting, see [docs/view-once.md](../docs/view-once.md)): messages sent while it was on come back with `view_once: true` and `seen_by` (names; `you` for this MCP server). Reading them with `hive_read`, `hive_search` or `hive_wait_for_messages` counts as seeing them: one small signed `{k:"seen", ids, exp}` row per channel is posted (so these tools do write in such servers), and the message disappears for this MCP server 10 s to 5 min later (its `disappears_at` says when). A message is not returned once everyone in the roster other than its sender (not left, joined before it) has seen it plus that time, or once its fallback time (1 or 7 days) has passed. `hive_send` sends with the fallback as `exp` and says so in `view_once`. The setting is taken from authorized `server-setting` events (Manage server once the server has an owner), and who still has to see a message is the roster minus who left, was banned or can't see the channel, like the app. Asking the database to delete seen rows early (`setup-viewonce.sql`) is left to the apps.
 
-View-once attachments (main README): a message with `vf` (files sent with "view once" in the app) is returned with its text plus `[view-once photo: it can only be opened once, in the Hive app; not available here]` and `view_once_attachment: {what, count, opened_by}`. The files are never downloaded or decrypted here, `hive_get_attachment` refuses them, their names aren't searchable, and reading them posts no seen row. `opened_by` comes from signed `{k:"seen", ids, o: 1}` rows; the message is gone 30 s after every member who can see the channel (bots aside, this MCP server included) opened it, at the latest 7 days after it was sent. A `vf` needs Attach files like `f`.
+View-once attachments ([docs/view-once.md](../docs/view-once.md#view-once-attachments)): a message with `vf` (files sent with "view once" in the app) is returned with its text plus `[view-once photo: it can only be opened once, in the Hive app; not available here]` and `view_once_attachment: {what, count, opened_by}`. The files are never downloaded or decrypted here, `hive_get_attachment` refuses them, their names aren't searchable, and reading them posts no seen row. `opened_by` comes from signed `{k:"seen", ids, o: 1}` rows; the message is gone 30 s after every member who can see the channel (bots aside, this MCP server included) opened it, at the latest 7 days after it was sent. A `vf` needs Attach files like `f`.
 
 Long messages: compressed rows are inflated (at most 256 KB), and a message is cut to what its signed sender was allowed at its row (2,000 characters, or 10,000 with Send long messages), like the app. Greentext messages come back with `greentext: true`.
 
@@ -195,7 +195,7 @@ isn't among the rows the events brought, and `hive_reset_info` as above.
 ## Bot settings (Server settings → Bots)
 
 This MCP server is a bot (its roster entry says `bot: true`), so a server's bot settings apply to it: `{k:"bot-config", uid,
-on, abilities, commands, channels, rate, word}` (README "Bots"), replayed with the app's own rules (`src/shared/bots.js`, which
+on, abilities, commands, channels, rate, word}` ([docs/bots.md](../docs/bots.md)), replayed with the app's own rules (`src/shared/bots.js`, which
 this server imports).
 
 - `hive_list_channels` and every `hive_wait_for_messages` result have `bot_config`: `configured` (false: nobody set it up,
@@ -210,7 +210,7 @@ this server imports).
 
 ## Server management (waits for a person's approval)
 
-The management tools never change a server by themselves (README "Bot approvals"). Each one builds the settings events
+The management tools never change a server by themselves ([docs/bot-approvals.md](../docs/bot-approvals.md)). Each one builds the settings events
 the app itself posts and sends one signed `{k:"bot-proposal", acts, why}`; nothing changes until a person with the
 permission approves it in the app (Server settings → Bot approvals), whose app then posts those events signed by them.
 The tools return `status: "pending"`, `proposal_id`, `steps` (in words), `needs` (the permissions an approver needs) and
@@ -230,7 +230,7 @@ when one of its pending proposals was approved, rejected or withdrawn.
 - **Partly direct**: with Apply without approval, the steps are applied one by one while the replay would take each from
   this identity; at the first one it can't (say, an override for a role above its own), that step and the rest go out as
   **one** proposal (`status: "partly applied"`, `applied`, `not_applied`, `stopped_because`, `proposal_id`).
-- **Never its own rights** (`selfRaiseWhy` in the shared rules, README "Bot approvals"): no tool, no proposal and no
+- **Never its own rights** (`selfRaiseWhy` in the shared rules, [docs/bot-approvals.md](../docs/bot-approvals.md)): no tool, no proposal and no
   direct event may give this bot more than it has: a role for itself, more permissions for @everyone or for a role it has,
   a channel override that lets it do more (also in a channel the same proposal makes), a lower minimum role or an
   announcement channel opened up where that lets it in, a higher rank among the roles (moving roles around it), lifting
@@ -307,11 +307,11 @@ Example: "Export the layout of Ivo's test server and apply it to Team Hive, dry 
 
 ## Claude bot
 
-[tools/claude-bot.mjs](../tools/claude-bot.mjs) runs Claude as a chat bot in Hive on top of this server's code (`callHiveTool`, exported for it: a tool call in-process, same config, identity and rules). It answers @mentions and replies with the Claude Code CLI, every tool off. Setup, the safer locked mode and the "this session" mode ([tools/HIVE-BOT-SESSION.md](../tools/HIVE-BOT-SESSION.md)): README "Claude bot".
+[tools/claude-bot.mjs](../tools/claude-bot.mjs) runs Claude as a chat bot in Hive on top of this server's code (`callHiveTool`, exported for it: a tool call in-process, same config, identity and rules). It answers @mentions and replies with the Claude Code CLI, every tool off. Setup, the safer locked mode and the "this session" mode ([tools/HIVE-BOT-SESSION.md](../tools/HIVE-BOT-SESSION.md)): [docs/claude-bot.md](../docs/claude-bot.md).
 
 For it, messages from `hive_read`, `hive_search` and `hive_wait_for_messages` carry `author_bot: true` when the author's roster entry says `bot: true`, and `reply_to.mine: true` when the message replies to one of this MCP server's own.
 
-Presence (README "Bots online"): `presenceFor(server, {st, cs})` and `sealPresence(…)` build the payload an app's presence
+Presence ([docs/bots.md](../docs/bots.md#bots-online-when-a-bot-shows-as-available)): `presenceFor(server, {st, cs})` and `sealPresence(…)` build the payload an app's presence
 has (`{n, idle, st, cs?}`, signed with this identity, room "presence", sealed with the current key version) plus the
 Realtime topic; the bot sends it with [tools/bot-presence.mjs](../tools/bot-presence.mjs). This server itself (stdio)
 opens no Realtime socket, so a Claude Code session using it doesn't show as online.

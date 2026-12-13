@@ -13,7 +13,7 @@
 -- and the same for the recovery code (salt "hive/v2-rc/" + username): rc auth and rc vault.
 -- The browser also makes the recovery code itself, so the database never knows it either.
 -- Postgres stores bcrypt(auth) and bcrypt(rc auth) in the same columns as before, and the vault
--- (a random key wrapped with "vault" and with "rc vault", see README.md) as user data "vault".
+-- (a random key wrapped with "vault" and with "rc vault", see docs/accounts.md) as user data "vault".
 --
 -- hive_users.kdf says which kind an account is: 1 = old (password sent as is), 2 = new.
 -- Old accounts keep working with the old functions (older app versions), and the new app moves

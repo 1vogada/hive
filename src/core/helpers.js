@@ -90,7 +90,7 @@ export function initials(name) {
 }
 export function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
 // The secret never stays in the address bar (screen sharing, screenshots). The visit itself stays in the browser's
-// history with the full link: replaceState can't take that out (README, Security model).
+// history with the full link: replaceState can't take that out (docs/security-model.md).
 // Keeps ?demo=... so a demo tab stays a demo tab.
 export function clearHash() { if (location.hash) history.replaceState(history.state, "", location.pathname + location.search); } // (keeps the back/forward place: navNote)
 export function secretFrom(text) {

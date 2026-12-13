@@ -10,7 +10,7 @@
 -- It does NOT make the public key harmless: anyone with it can still add rows (up to the
 -- brake's rate) to any server or room id they can see in the table. The app skips rows it
 -- can't decrypt, and reads the whole settings log by id, so junk costs time but can't hide
--- a server's name or channels. See "Security model" in README.md.
+-- a server's name or channels. See docs/security-model.md.
 
 
 -- (a) created_at = the database's time ---------------------------------------------------------

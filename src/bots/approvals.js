@@ -32,7 +32,7 @@ import { MODE_INFO } from "../channels/notify-types.js";
 import { fmtTtl } from "../features/disappearing.js";
 
 // ---------- bot approvals: what bots ask to change, approved or rejected by a person ----------
-// Server settings → Bot approvals (srvApprovals; README "Bot approvals"). The rules (bot-proposal, bot-proposal-done, the
+// Server settings → Bot approvals (srvApprovals; docs/bot-approvals.md). The rules (bot-proposal, bot-proposal-done, the
 // bypass) are in src/shared/bots.js with the bot settings rules (the MCP server runs them too). Here: the page, the plain-words preview of each
 // step (baStep), approving (baApprove: this app posts the steps itself, signed by me, then the decision), rejecting,
 // the pending count on the server name and in the server menu, and the audit log's lines.

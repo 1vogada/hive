@@ -14,6 +14,7 @@ const SUITES = [
   ["check: src/ modules, imports and names", ["tools/check.mjs"]],
   ["check: mcp/ modules, imports and names", ["tools/check-mcp.mjs"]],
   ["check: plugin sandbox CSP hashes", ["plugins/tests/check-sandbox.mjs"]],
+  ["check: links and #anchors in the Markdown files", ["tools/check-links.mjs"]],
   ["strip: the smaller files the deploy serves", ["tools/strip.test.mjs"]],
   ["mcp: the MCP server vs app.js", ["mcp/test.mjs", "--offline"]],
   ["demo-users", ["tools/demo-users.test.mjs"]],
