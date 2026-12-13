@@ -109,7 +109,8 @@ async function channels() {
     if (mk && !marks.has(r.room)) marks.set(r.room, mk);
     if (map.has(r.room)) { map.get(r.room).count++; continue; }
     if ((r.p.k || "msg") !== "msg") continue;
-    map.set(r.room, { server: r.server, room: r.room, srv: typeof r.p.srv === "string" && r.p.srv ? r.p.srv : "server " + r.server.slice(0, 6), ch: r.p.ch || "?", last: r.created_at, count: 1 });
+    // (names come from rows anyone can write: through tty like message text, so they can't steer the terminal either)
+    map.set(r.room, { server: r.server, room: r.room, srv: tty(typeof r.p.srv === "string" && r.p.srv ? r.p.srv.slice(0, 100) : "server " + r.server.slice(0, 6)), ch: tty(String(r.p.ch || "?").slice(0, 100)), last: r.created_at, count: 1 });
   }
   for (const [room, mk] of marks) if (map.has(room)) map.get(room).enc = mk;
   return [...map.values()];
@@ -153,7 +154,12 @@ function rebuild(list) {
   }
   return out.filter((m) => !m.deleted);
 }
-function show(m, byId, uid) {
+// chat text is anyone's (open channels take rows from anyone with the public key): control characters out before it
+// reaches the terminal, so a message can't move the cursor, rewrite earlier lines, set the title or send OSC 52/8 codes
+const tty = (v) => String(v ?? "").replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "\uFFFD");
+function show(m0, byId0, uid) {
+  const m = { ...m0, n: tty(m0.n), t: tty(m0.t), f: (m0.f || []).map((f) => f && { ...f, name: tty(f.name), type: tty(f.type), p: typeof f.p === "string" ? tty(f.p) : f.p }), reacts: Object.fromEntries(Object.entries(m0.reacts || {}).map(([e, w]) => [tty(e), w])) };
+  const byId = { get: (id) => { const x = byId0.get(id); return x && { ...x, n: tty(x.n), t: tty(x.t) }; } };
   const t = new Date(m.at).toLocaleString();
   const re = m.re && byId.get(m.re) ? `  ↪ ${byId.get(m.re).n}: ${byId.get(m.re).t.slice(0, 60)}\n` : "";
   const rx = Object.entries(m.reacts).filter(([, w]) => w.length).map(([e, w]) => `${e}${w.length}`).join(" ");
