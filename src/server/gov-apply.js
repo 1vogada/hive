@@ -31,7 +31,7 @@ import { splApply } from "../plugins/server-plugins.js";
 // later stops being pickable (role-self refused) though the group still lists it.
 // The welcome screen's older list (welcome.roles, {k:"self-roles"}) still works; while the welcome screen is on its
 // roles that aren't in a group count as one more "pick any" group, id "welcome" (rpGroups).
-// The rules here are pure (g, actor, m) functions; mcp/hive-mcp.mjs has the same ones, and mcp/test.mjs runs both.
+// The rules here are pure (g, actor, m) functions; the MCP server has the same ones (mcp/lib/gov.mjs), and mcp/test.mjs runs both.
 export const RP_GROUPS = 10, RP_ROLES = 25, RP_GID = /^[A-Za-z0-9_-]{4,24}$/;
 export function rpSafe(g, rid) {
   const r = g.roles.get(rid);

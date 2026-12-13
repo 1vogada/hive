@@ -23,7 +23,7 @@ import { ROOT, appFiles, splitModule, styleFiles } from "./build.mjs";
 
 const WIDTH = 120;
 const read = (f) => readFileSync(join(ROOT, f), "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
-const byName = (a, b) => { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0; };
+export const byName = (a, b) => { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0; };
 
 function listFiles(dir, ext) {
   const out = [];
@@ -44,8 +44,9 @@ export function relPath(from, to) {
   return r.startsWith(".") ? r : "./" + r;
 }
 
-export function importLine(names, from) {
-  const one = `import { ${names.join(", ")} } from "${from}";`;
+// kw "export": a re-export line (tools/check-mcp.mjs)
+export function importLine(names, from, kw = "import") {
+  const one = `${kw} { ${names.join(", ")} } from "${from}";`;
   if (one.length <= WIDTH) return one;
   const rows = [];
   let row = " ";
@@ -55,11 +56,11 @@ export function importLine(names, from) {
     row += add;
   }
   rows.push(row);
-  return `import {\n${rows.join("\n")}\n} from "${from}";`;
+  return `${kw} {\n${rows.join("\n")}\n} from "${from}";`;
 }
 
 // the names a declaration statement binds
-function declNames(d) {
+export function declNames(d) {
   if (d.type === "FunctionDeclaration" || d.type === "ClassDeclaration") return d.id ? [d.id.name] : [];
   if (d.type !== "VariableDeclaration") return [];
   const out = [];
@@ -74,7 +75,7 @@ function declNames(d) {
   d.declarations.forEach((x) => pat(x.id));
   return out;
 }
-const declKind = (d) => (d.type === "FunctionDeclaration" ? "function" : d.type === "ClassDeclaration" ? "class" : d.kind);
+export const declKind = (d) => (d.type === "FunctionDeclaration" ? "function" : d.type === "ClassDeclaration" ? "class" : d.kind);
 
 export function check({ fix = false } = {}) {
   const problems = [];

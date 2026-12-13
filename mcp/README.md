@@ -316,6 +316,43 @@ has (`{n, idle, st, cs?}`, signed with this identity, room "presence", sealed wi
 Realtime topic; the bot sends it with [tools/bot-presence.mjs](../tools/bot-presence.mjs). This server itself (stdio)
 opens no Realtime socket, so a Claude Code session using it doesn't show as online.
 
+## The code
+
+`hive-mcp.mjs` is what Claude Code runs: the MCP protocol over stdio, and the one module the tests and `tools/` import (it
+re-exports what they use from `lib/`). Everything else is in `lib/`, one ES module per area, which Node loads as it is (no
+build step):
+
+| Module | What is in it |
+|---|---|
+| `lib/core.mjs` | Limits and constants shared with app.js, logging, `fail` / `UserError`, base64url, `clean`, `secretFrom`, the one-emoji check |
+| `lib/crypto.mjs` | A server from its secret, sealing and opening rows, invites and lobbies, wrapping keys to people |
+| `lib/identity.mjs` | Signed events (`signEvent`, `verifyRow`), the database's clock, disappearing / send-later / view-once times, anonymous poll keys, this machine's identity |
+| `lib/config.mjs` | The config file (`~/.hive-mcp.json` or `HIVE_MCP_CONFIG`), the Supabase URL and key, `context()` |
+| `lib/files.mjs` | Attachments: what a message may carry, view-once kinds, telling images and text apart |
+| `lib/db.mjs` | The database's brakes (402 / 429 / 503), REST reads and inserts, `rpc` |
+| `lib/servers.mjs` | Hive resets, each server's state (per config file), finding a server and a channel by name |
+| `lib/gov.mjs` | Governance ported from app.js: permissions, roles, AI modes, channel and nickname rules, the role picker, private channels' key rules |
+| `lib/bot-rules.mjs` | Bot settings and bot approvals (the same code as app.js between the markers), and what this bot refuses |
+| `lib/replay.mjs` | Rekeys, protected servers, `authorize` / `applyGov` / `applyMeta`, `govReplay` |
+| `lib/keys.mjs` | Server key versions, private channels' keys, opening rows, replaying the settings log |
+| `lib/meta.mjs` | The settings log kept on disk (`.hive-mcp-cache`), `refreshMeta` |
+| `lib/live.mjs` | Live rows over Realtime (`feedOf`, the waits) |
+| `lib/messages.mjs` | Rows to messages: decoding, the gate, `buildChannel`, `fmtMsg`, history, send later, view-once seen rows |
+| `lib/features.mjs` | Dice, polls, role picker cards, checklists, issues |
+| `lib/posting.mjs` | Writing rows: `sendRow`, `postEvent`, knocking, the roster entry, `insert` |
+| `lib/joining.mjs` | Joining a protected server with an invite (pending joins, the lobby) |
+| `lib/tool-args.mjs` | What the tools take and say: message ids and times, text, server and channel flags |
+| `lib/manage.mjs`, `lib/layouts.mjs` | Server management (proposals and direct acts), layouts |
+| `lib/tools/` | The tools, in groups (`chat`, `issues`, `manage`, `messages`, in the order `tools/list` gives them), and the argument shapes they share (`schema`) |
+
+After an edit, `node tools/check-mcp.mjs --fix` writes the import lines and `export`s, and `node tools/check-mcp.mjs`
+checks them (`node tools/test.mjs` runs it too): every name a module uses is declared, imported or a Node global,
+top-level names are unique across the modules, and nothing reads another module's `const` while the modules load in an
+import cycle. A new module goes in `lib/`; using one of its names elsewhere is enough for `--fix` to import it. What the
+tests or `tools/` need from `lib/` gets re-exported by `hive-mcp.mjs` (add the name to one of its `export { … } from`
+lines; `--fix` moves it to the module that has it). `lib/` never imports `hive-mcp.mjs`. What differs per identity (each
+server's state, the reset check) is kept per config file, so `tools/demo-users.mjs` runs several people in one process.
+
 ## Test
 
 ```bash

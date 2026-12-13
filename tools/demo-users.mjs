@@ -21,8 +21,8 @@
 //   each person's config keeps only what the join needs (the invite's id and lobby, then the server secret).
 //
 // How: every person has its own identity file <dir>/<id>.json in the MCP server's config format (name, servers,
-// identity, pendingJoins) plus a "demo" entry, and its own instance of mcp/hive-mcp.mjs (imported with ?person=<id>,
-// so the module's caches never mix identities). The module does the security-relevant part: deriving the server,
+// identity, pendingJoins) plus a "demo" entry. mcp/hive-mcp.mjs is loaded once for all of them: it keeps each config
+// file's servers apart (mcp/lib/servers.mjs keys them by config path). The module does the security-relevant part: deriving the server,
 // replaying and checking the settings log, which keys count (configuredServer). This file only builds and posts rows:
 //   - join: the same protocol as hive_add_server (open the invite, signed {k:"join", inv, ek, name} in the lobby, wait
 //     for a {k:"grant"} that hands over the server secret), but the roster entry it posts afterwards is a person's:
@@ -194,12 +194,9 @@ async function hkdfHex(raw, info) {
 const aesKey = (raw) => subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 
 // ---------- people ----------
-// one person: its config file, its own instance of the MCP module, its identity
-const instances = new Map();
-async function personModule(id) {
-  if (!instances.has(id)) instances.set(id, import(pathToFileURL(MCP_FILE).href + "?person=" + encodeURIComponent(id)));
-  return instances.get(id);
-}
+// one person: its config file, its identity, the MCP module (the same one for everybody: its state is per config file)
+let mcpModule = null;
+const mcp = () => (mcpModule ||= import(pathToFileURL(MCP_FILE).href));
 // the module reads its config path from HIVE_MCP_CONFIG on every call: everything here runs one person at a time
 const use = (P) => { process.env.HIVE_MCP_CONFIG = P.path; return P.M; };
 async function openPerson(dir, script, p, { create = false } = {}) {
@@ -213,7 +210,7 @@ async function openPerson(dir, script, p, { create = false } = {}) {
       servers: (conf && conf.servers) || [] };
     writeJson(path, conf);
   }
-  const P = { id: p.id, name: p.name, about, path, M: await personModule(p.id) };
+  const P = { id: p.id, name: p.name, about, path, M: await mcp() };
   use(P);
   P.who = await P.M.loadIdentity(path, { ecdh: true }); // made on first use, kept in the file (never printed)
   return P;
@@ -446,8 +443,7 @@ async function cmdJoin(o) {
   const people = pick(script, o.only);
   let I = null;
   if (link) {
-    // (inviteFrom of any person's module: the same function)
-    const M = await personModule(people[0].id);
+    const M = await mcp();
     I = M.inviteFrom(link);
     if (!I) fail("That is not a Hive invite link (it should end in #i. followed by 43 characters). Make one in Hive: Server settings → Invites.");
   }

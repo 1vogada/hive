@@ -31,7 +31,7 @@ import { mfEl } from "../chat/extras.js";
 // key that lands on someone else's item. At most CL_MAX items are on the list at once; adds past that are ignored.
 // Older apps ignore "check" rows (an unknown kind), so they keep showing the items as posted, unticked.
 // Not scheduled (send later) and not editable as a list: the message's text edit only changes the fallback.
-// >>> checklist rules (mcp/test.mjs slices this out and compares it with mcp/hive-mcp.mjs's copy)
+// >>> checklist rules (mcp/test.mjs slices this out and compares it with mcp/lib/features.mjs's copy)
 const CL_MAX = 30, CL_ITEM = 100, CL_TITLE = 200, CL_ADD = 10;
 const CL_KEY = /^(\d{1,2}|\d{1,18}\.\d{1,2})$/;
 export function cleanChecklist(x) {

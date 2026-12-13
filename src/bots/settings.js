@@ -40,7 +40,7 @@ import { scheduleThreadRender } from "../threads/panel.js";
 //     A modified bot can ignore them; every app still drops what it posts against them, but nobody can stop it reading.
 //     Who can read a channel at all is the AI mode's job (user only = no key for any bot).
 
-// >>> bot settings rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
+// >>> bot settings rules (mcp/lib/bot-rules.mjs has the same code; mcp/test.mjs compares the two)
 export const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false,
   channels: false, roles: false, moderate: false, invites: false, server: false }; // management (bot approvals): off until someone turns it on
 export const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize: true, tldr: true, translate: true, issues: true, help: true };
@@ -104,7 +104,7 @@ export function botCmdWhy(a, uid, name, chId = null) {
 // the command word of a bot called name, when its settings don't give one: "Claude" -> "claude"
 export const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^[0-9]+/, "").slice(0, 16); return w.length >= 2 ? w : "bot"; };
 // <<< bot settings rules
-// >>> bot approvals rules (mcp/hive-mcp.mjs has the same code; mcp/test.mjs compares the two)
+// >>> bot approvals rules (mcp/lib/bot-rules.mjs has the same code; mcp/test.mjs compares the two)
 // A bot never changes the server by itself: it proposes, and a person approves (Server settings → Bot approvals).
 //   {k:"bot-proposal", acts: [1–PROP_ACTS management events], why?: the bot's reason}  signed by a bot (isBotIn). Nothing
 //     changes yet. acts are the very settings events the app posts (BOT_MGMT kinds, only PROP_FIELDS), except: an invite
