@@ -24,19 +24,24 @@ import { notesDraw } from "./view.js";
 //   Normal notes: sealed with the account's vault key (AAD NOTE_AAD). {v: 1, t: text}.
 //   Hidden notes (tier 2): not shown, or even hinted at, until unlocked with their own password: type /unlock in Notes
 //     to self (the first time it sets the password). Key = PBKDF2-SHA256(password, random 16-byte salt, 600 000
-//     rounds) → AES-GCM (AAD HID_AAD), kept in memory only, never stored or sent. In the database hidden notes look
-//     exactly like normal ones ({iv, ct}), so nobody can tell whether, or how many, there are. The account keeps
-//     {v: 1, salt, it, chk} under key "hidden", sealed with the vault key; chk = {ok: 1} sealed with the hidden key,
-//     to tell a wrong password. A forgotten password can't be recovered: Reset deletes every note the vault key can't
+//     rounds) → AES-GCM (AAD HID_AAD), kept in memory only, never stored or sent. In the database a hidden note's row
+//     looks like a normal one ({iv, ct}), but the database can tell that hidden notes are set up (the account has the
+//     "hidden" key), and a password change or reset touches all of them at once, which shows which rows they are.
+//     Nobody can read them. The account keeps {v: 1, salt, it, chk} under key "hidden", sealed with the vault key;
+//     chk = {ok: 1} sealed with the hidden key, to tell a wrong password. While a password change is moving the notes
+//     over it also has old = the old key, sealed with the new one (AAD HID_OLD): a change that stops halfway (tab closed,
+//     connection lost) is finished at the next unlock with the new password (hidFinish), so no note is ever left under
+//     a key nobody can make again. A forgotten password can't be recovered: Reset deletes every note the vault key can't
 //     open (the hidden ones). Locks again (key and decrypted text forgotten) after HID_IDLE without use, HID_AWAY in
 //     another tab or window, when you leave Notes to self, type /lock, sign out, or close the tab.
-export const NOTE_MAX = 4000, NOTE_AAD = "hive/note/v1", HID_AAD = "hive/note-hidden/v1", HID_CHK = "hive/hidden-check/v1";
+export const NOTE_MAX = 4000, NOTE_AAD = "hive/note/v1", HID_AAD = "hive/note-hidden/v1", HID_CHK = "hive/hidden-check/v1", HID_OLD = "hive/hidden-old/v1";
 export const HID_ACC = "hidden", HID_ROUNDS = 600000, HID_IDLE = 5 * 60e3, HID_AWAY = 60e3, NOTES_PAGE = 500;
 export const NV = {
   rows: new Map(), // id → {id, at, up (ms), b: {iv, ct} as stored, t: text (null: doesn't open, e.g. a hidden note while locked), h: hidden, wait: being saved}
   st: "", err: "", tok: "", busy: null, // st: "" (not loaded) | "loading" | "ok" | "missing" (no setup-notes.sql) | "error"
   att: [], // files picked for the next note (File objects; dropped when hidden notes lock or the tab changes)
   hk: null, hid: false, edit: null, el: null, idle: 0, away: 0, // hk: the hidden key while unlocked; hid: showing the hidden notes
+  hko: null, // the previous password's key while a password change hasn't moved every hidden note over yet (hidFinish)
 };
 export const notesOk = () => !!account.token && !!idVault.key;
 const notesMissing = (e) => !!e && (["PGRST202", "42883", "42P01"].includes(e.code) || /could not find the function|hive_note/i.test(e.message || ""));
@@ -52,10 +57,11 @@ export function notesReset() {
 export async function noteOpen(r) {
   r.f = [];
   if (!r.b || typeof r.b !== "object") { r.t = null; return; }
-  const got = (o, h) => { r.t = typeof o.t === "string" ? o.t : ""; r.f = noteFilesOk(o.f); r.h = h; };
+  const got = (o, h, old = false) => { r.t = typeof o.t === "string" ? o.t : ""; r.f = noteFilesOk(o.f); r.h = h; r.old = old; };
   try { return got(await unseal(idVault.key, NOTE_AAD, r.b.iv, r.b.ct), false); } catch {}
   if (NV.hk) try { return got(await unseal(NV.hk, HID_AAD, r.b.iv, r.b.ct), true); } catch {}
-  r.t = null; r.h = false;
+  if (NV.hko) try { return got(await unseal(NV.hko, HID_AAD, r.b.iv, r.b.ct), true, true); } catch {} // (still under the old password)
+  r.t = null; r.h = false; r.old = false;
 }
 // ---- files in notes: each one encrypted here with its own random AES-GCM key (AAD "note-file:" + path) and uploaded to
 // the "hive" bucket under a random 64-hex folder (setup-storage.sql's rule). The key, name and type only live inside the

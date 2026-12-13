@@ -1,4 +1,4 @@
-import { $ } from "../core/constants.js";
+import { $, DEMO } from "../core/constants.js";
 import { copy, store, toast } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon, setIcon } from "../ui/icons.js";
@@ -17,8 +17,8 @@ import {
   NOTE_FILES, NOTE_MAX, noteDelete, noteEdit, noteFileEl, noteList, notesLoad, notesOn, notesSend, NV,
 } from "./notes.js";
 import {
-  FLASH_KEY, FLASH_MAX, FLASH_MIN, flashAt, flashPaint, flashPrefs, flashSet, hidArm, hidChangePw, hidLock, hidReset,
-  hidShow, hidUnlock,
+  FLASH_KEY, FLASH_MAX, FLASH_MIN, flashAt, flashPaint, flashPrefs, flashSet, hidArm, hidChangePw, hidLock, hidRecord,
+  hidReset, hidShow, hidUnlock,
 } from "./hidden.js";
 import { openHome } from "../dm/home.js";
 
@@ -225,3 +225,4 @@ export function openNotes() {
   $("app").classList.remove("show-side");
   setTimeout(() => { const ta = NV.el && NV.el.querySelector("textarea"); if (ta && !ta.closest("[hidden]") && matchMedia("(hover: hover)").matches) ta.focus(); }, 0);
 }
+if (DEMO) window.hiveNotes = { NV, hidRecord, openNotes, notesLoad }; // test handle (hidden notes password change)

@@ -6,17 +6,19 @@ import { idVault } from "../account/vault.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import {
-  HID_AAD, HID_ACC, HID_AWAY, HID_CHK, HID_IDLE, HID_ROUNDS, noteFilesForget, noteOpen, notesOk, notesOn, NV,
+  HID_AAD, HID_ACC, HID_AWAY, HID_CHK, HID_IDLE, HID_OLD, HID_ROUNDS, noteFilesForget, noteOpen, notesOk, notesOn, NV,
 } from "./notes.js";
 import { notesDraw, notesTray } from "./view.js";
 
 // ---- hidden notes (tier 2)
+// (extractable: a password change keeps this key, sealed with the new one, until every note has moved over; it only
+// ever lives in memory, like before)
 async function hidKey(pw, salt, it) {
   const base = await crypto.subtle.importKey("raw", enc.encode(String(pw).normalize("NFC")), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: it }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: it }, base, { name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
 }
 // the account's hidden-notes record {salt, it, chk}, or null when there is none yet
-async function hidRecord() {
+export async function hidRecord() {
   const blob = await accountRpc("hive_get", { p_token: account.token, p_key: HID_ACC });
   const o = blob && blob.v ? await idVault.unseal(HID_ACC, blob) : null;
   return o && typeof o.salt === "string" && o.chk && Number.isFinite(o.it) ? o : null;
@@ -58,14 +60,35 @@ export async function hidUnlock() {
     run: async (pw) => {
       const key = await hidKey(pw, unb64u(rec.salt), it);
       try { await unseal(key, HID_CHK, rec.chk.iv, rec.chk.ct); } catch { throw new Error("Wrong password"); }
-      await hidOpened(key);
+      // a password change that stopped halfway: the old key comes with the new password (hidFinish moves the rest)
+      let old = null;
+      if (rec.old) try { old = await crypto.subtle.importKey("raw", unb64u((await unseal(key, HID_OLD, rec.old.iv, rec.old.ct)).k), "AES-GCM", true, ["encrypt", "decrypt"]); } catch {}
+      await hidOpened(key, old);
+      if (old) hidFinish(rec).catch((e) => console.error(e)); // (in the background; tried again at the next unlock)
     }, fb: { busy: "Unlocking…", done: "Unlocked", fail: "Not unlocked" } });
 }
-async function hidOpened(key) {
-  NV.hk = key;
+async function hidOpened(key, old = null) {
+  NV.hk = key; NV.hko = old;
   for (const r of NV.rows.values()) if (r.t == null) await noteOpen(r);
   hidArm();
   hidShow(true);
+}
+// moves every hidden note still under the old password (NV.hko) to the current one, then drops the old key from the
+// account's record rec. Only once every note is loaded: a note it didn't see would be left under a key nobody has.
+async function hidFinish(rec) {
+  const key = NV.hk;
+  if (!key || !NV.hko || NV.st !== "ok") return;
+  for (const r of [...NV.rows.values()].filter((x) => x.h && x.old && x.t != null)) {
+    const b = await seal(key, HID_AAD, r.f && r.f.length ? { v: 1, t: r.t, f: r.f } : { v: 1, t: r.t });
+    await accountRpc("hive_note_put", { p_token: account.token, p_id: r.id, p_body: b });
+    r.b = b; r.old = false;
+  }
+  if (NV.hk !== key) return; // locked meanwhile: the next unlock finishes
+  const now = await hidRecord();
+  if (!now || !now.old || now.chk.ct !== rec.chk.ct) return; // finished, reset or changed again elsewhere
+  const { old, ...done } = now;
+  await hidSaveRec(done);
+  NV.hko = null;
 }
 export function hidShow(on) {
   NV.hid = !!(on && NV.hk); NV.edit = null; NV.att = []; notesTray();
@@ -78,7 +101,7 @@ export function hidLock(why = "") {
   clearTimeout(NV.idle); clearTimeout(NV.away); NV.idle = NV.away = 0;
   if (!NV.hk) return;
   const wasHid = NV.hid;
-  NV.hk = null; NV.hid = false;
+  NV.hk = null; NV.hko = null; NV.hid = false;
   for (const r of NV.rows.values()) if (r.h) { noteFilesForget(r.f || []); r.t = null; r.f = []; r.h = false; }
   if (NV.edit && !NV.rows.get(NV.edit)?.t) NV.edit = null;
   if (wasHid && NV.el) { const ta = NV.el.querySelector("textarea"); if (ta) ta.value = ""; NV.att = []; notesTray(); }
@@ -102,14 +125,24 @@ export async function hidChangePw() {
     run: async (pw) => {
       if ([...pw].length < HID_PW_MIN) throw new Error(`At least ${HID_PW_MIN} characters`);
       if (pw !== again.value) throw new Error("The two passwords don't match");
+      if (NV.st !== "ok") throw new Error("Your notes are still loading. Try again in a moment.");
+      const prev = await hidRecord();
+      if (!prev) throw new Error("Hidden notes were reset on another device.");
+      if (NV.hko) await hidFinish(prev); // an earlier change that stopped halfway: finish it first
+      if (NV.hko) throw new Error("An earlier password change hasn't finished yet. Try again in a moment.");
       const { key, rec } = await hidMake(pw);
-      const hid = [...NV.rows.values()].filter((r) => r.h && r.t != null);
-      const sealed = [];
-      for (const r of hid) sealed.push([r, await seal(key, HID_AAD, r.f && r.f.length ? { v: 1, t: r.t, f: r.f } : { v: 1, t: r.t })]);
-      // the notes first: if this stops halfway, the old password still opens the rest (and the new record isn't there yet)
-      for (const [r, b] of sealed) { await accountRpc("hive_note_put", { p_token: account.token, p_id: r.id, p_body: b }); r.b = b; }
-      await hidSaveRec(rec);
-      NV.hk = key; hidArm();
+      // the new record goes first and keeps the old key, sealed with the new one: from here on only the new password
+      // opens anything, and if this stops halfway (tab closed, connection lost), the next unlock with the new password
+      // still opens every note and finishes moving them (hidFinish). Before, the notes moved first under a key whose
+      // salt was only saved at the end: stopping halfway lost them for good.
+      const raw = new Uint8Array(await crypto.subtle.exportKey("raw", NV.hk));
+      const next = { ...rec, old: await seal(key, HID_OLD, { k: b64u(raw) }) };
+      raw.fill(0);
+      await hidSaveRec(next);
+      NV.hko = NV.hk; NV.hk = key; hidArm();
+      for (const r of NV.rows.values()) if (r.h && r.t != null) r.old = true;
+      try { await hidFinish(next); }
+      catch (e) { console.error(e); toast("Password changed. Some hidden notes still have to move over: that finishes the next time you unlock them."); }
     }, fb: { busy: "Changing…", done: "Changed", fail: "Not changed" } });
   again.value = "";
 }
