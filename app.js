@@ -10441,7 +10441,7 @@ function insertAtCaret(text, ta = $("text")) {
 const cur = () => S.servers.get(S.current) || null;
 const curChannel = () => { const s = cur(); return s && s.current ? s.channels.get(s.current) : null; };
 
-function renderAll() { renderRail(); renderSide(); renderHead(); renderLog(); renderMembers(); renderTyping(); renderStatus(); renderMe(); updateTitle(); }
+function renderAll({ log = true } = {}) { renderRail(); renderSide(); renderHead(); if (log) renderLog(); renderMembers(); renderTyping(); renderStatus(); renderMe(); updateTitle(); }
 
 function unreadOf(s) { let n = 0; for (const v of s.unread.values()) n += v; return n; }
 
@@ -11678,7 +11678,10 @@ async function openServer(id, chId) {
   if (chId && s.channels.has(chId)) { if (canSee(s, chId)) s.current = chId; else toast("You don't have access to that channel"); }
   pickChannel(s);
   navNote();
-  renderAll();
+  // the channel opens right below and draws the log itself, before anything else can change it: renderAll's own
+  // log drawing would be thrown away at once (a server switch built every row of the log two times more)
+  const opens = !!s.current && canSee(s, s.current);
+  renderAll({ log: !opens });
   if (s.current) await openChannel(s, s.current);
 }
 
@@ -11696,10 +11699,15 @@ async function openChannel(s, chId) {
   S.marker = { chId, at: readAt(chId) };
   S.jumpNew = 0;
   renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
+  // already loaded, or still loading from an earlier call: the renderLog right here draws all there is, so the log
+  // isn't drawn a second time below (that came a moment later, before any rows still loading were in). A channel
+  // switch used to build every row twice
+  const had = boxFor(s, chId).loaded;
   renderLog();
   if (!nsfwBlocked(s, s.channels.get(chId))) await loadChannel(s, chId); // (age-restricted: after the click-through)
   if (S.current === s.id && s.current === chId) {
-    renderLog(); renderHead();
+    if (!had) renderLog();
+    renderHead();
     const line = $("log").querySelector(".new-line");
     if (line) line.scrollIntoView({ block: "center" });
     if (!away()) markSeen(s, chId);
