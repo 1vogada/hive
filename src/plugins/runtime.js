@@ -136,7 +136,9 @@ function plFocusCheck() {
   try { if (back) back.focus(); else window.focus(); } catch {}
 }
 if (window.self === window.top) {
-  document.addEventListener("focusin", (e) => { const t = e.target; if (!(t && t.tagName === "IFRAME" && t.classList.contains("pl-frame"))) PLF.prev = t; }, true);
+  // focus back in Hive forgets the frame it was allowed in: a frame that pulls the keyboard back the moment the
+  // person clicks Hive's message box (it got a click earlier, so the browser lets it) is judged again, not waved through
+  document.addEventListener("focusin", (e) => { const t = e.target; if (!(t && t.tagName === "IFRAME" && t.classList.contains("pl-frame"))) { PLF.prev = t; PLF.ok = null; } }, true);
   document.addEventListener("keydown", (e) => { PLF.keyAt = Date.now(); if (e.key === "Tab") PLF.tabAt = PLF.keyAt; }, true);
   window.addEventListener("blur", () => setTimeout(plFocusCheck, 0));
   // focus moving from one frame to another never comes back through this window (no blur here): a slow look as well,

@@ -281,9 +281,9 @@ async function runGallery({ check, until }) {
   const d = r.list && r.list.dice;
   ck("the plugin list has Dice's icon (pinned), tags and changelog", !!d && d.icon === "icon.svg" && /^[0-9a-f]{64}$/.test(d.files["icon.svg"] || "") && d.tags.includes("dice") && !!d.changelog[d.version], d ? JSON.stringify({ icon: d.icon, tags: d.tags }) : r.err);
   if (!d) return;
-  // 1. the real icon: checked, shown from a blob
+  // 1. the real icon: checked, shown from a data: URL (an SVG; a blob: one opened in a tab would be Hive's origin)
   const url = await H.plAsset(d, "icon.svg").catch((x) => "refused: " + x.message);
-  ck("an icon whose SHA-256 matches the list loads as a blob: picture", /^blob:/.test(url) && (await loads(url)) > 0, url);
+  ck("an SVG icon whose SHA-256 matches the list loads as a data: picture (never blob:)", /^data:image\/svg\+xml/.test(url) && (await loads(url)) > 0, url.slice(0, 80));
   // 2. a wrong hash
   await refused("an icon whose SHA-256 doesn't match the list is refused", H.plAsset({ ...d, files: { ...d.files, "icon.svg": "0".repeat(64) } }, "icon.svg"), /doesn't match/);
   await refused("an icon the list has no fingerprint for is refused", H.plAsset({ ...d, files: { "manifest.json": d.files["manifest.json"] } }, "icon.svg"), /no fingerprint/);
@@ -301,6 +301,14 @@ async function runGallery({ check, until }) {
   await refused("an HTML page named .svg is refused", H.plAssetCheck("icon.svg", page, await sha(page)), /isn't an SVG/);
   const ent = enc('<?xml version="1.0"?><!DOCTYPE svg [<!ENTITY a "aaaa">]><svg xmlns="http://www.w3.org/2000/svg">&a;</svg>');
   await refused("an SVG with a DOCTYPE or entities is refused", H.plAssetCheck("icon.svg", ent, await sha(ent)), /DOCTYPE/);
+  // scripts the old check missed: a namespace prefix, character references, a line break inside javascript:, XHTML
+  for (const [what, t] of [
+    ["a <s:script> (namespace prefix)", '<svg xmlns="http://www.w3.org/2000/svg"><s:script xmlns:s="http://www.w3.org/2000/svg">parent.plgPwn = 1</s:script></svg>'],
+    ["a link spelled with character references", '<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink"><a x:href="&#106;avascript:parent.plgPwn=1"><rect width="9" height="9"/></a></svg>'],
+    ["a javascript: link split by a line break", '<svg xmlns="http://www.w3.org/2000/svg"><a href="java\nscript:parent.plgPwn=1"><rect width="9" height="9"/></a></svg>'],
+    ["XHTML elements", '<svg xmlns="http://www.w3.org/2000/svg"><h:img xmlns:h="http://www.w3.org/1999/xhtml" src="x"/></svg>'],
+    ["a <svg:foreignObject>", '<svg:svg xmlns:svg="http://www.w3.org/2000/svg"><svg:foreignObject/></svg:svg>'],
+  ]) { const b = enc(t); await refused(`an SVG with ${what} is refused`, H.plAssetCheck("icon.svg", b, await sha(b)), /scripts or embedded|character references|isn't an SVG/); }
   await refused("a file kind Hive doesn't show is refused", H.plAssetCheck("icon.html", svg, await sha(svg)), /not a picture/);
   const okBlob = await H.plAssetCheck("icon.svg", svg, await sha(svg)).catch(() => null);
   ck("a good SVG's blob gets the SVG type from Hive (not from the site)", !!okBlob && okBlob.type === "image/svg+xml", okBlob && okBlob.type);
@@ -340,7 +348,8 @@ async function runGallery({ check, until }) {
   await until(() => g.querySelector('[data-plg="dice"] .pl-gicon img') && g.querySelector('[data-plg="pip-companion"] .pl-gicon img'), 8000);
   const dc = g.querySelector('[data-plg="dice"]'), di = dc && dc.querySelector(".pl-gicon img");
   await until(() => di && di.naturalWidth > 0, 3000);
-  ck("the gallery lists the plugin list's plugins with their checked icons", !!di && di.src.startsWith("blob:") && di.naturalWidth > 0 && [...g.querySelectorAll("img")].every((i) => i.src.startsWith("blob:")), di ? di.src : "no icon");
+  const made = (u) => u.startsWith("blob:") || u.startsWith("data:image/svg+xml"); // made by Hive from checked bytes, never the site's URL
+  ck("the gallery lists the plugin list's plugins with their checked icons", !!di && made(di.src) && di.naturalWidth > 0 && [...g.querySelectorAll("img")].every((i) => made(i.src)), di ? di.src.slice(0, 80) : "no icon");
   const careful = g.querySelector('[data-plg="pip-companion"] .pl-risk.r2');
   const dv = (H.PL.regx.list && H.PL.regx.list.dice && H.PL.regx.list.dice.version) || "?"; // (the list's version: 1.2.0 since permissions)
   ck("a card says what's new and marks careful permissions in words", !!dc && dc.textContent.includes("What's new in " + dv) && !!careful && /careful/.test(careful.textContent), dv);
