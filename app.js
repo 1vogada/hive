@@ -10842,8 +10842,9 @@ function renderLog({ keep = false } = {}) {
   pluginsView(); // (plugins)
   if (boardHold()) return; // a card is being dragged: redrawn on the drop (issue board)
   const log = $("log");
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
-  const prevTop = log.scrollTop;
+  // where the log was: only a redraw in place (keep) goes back there, and reading it forces a layout of the old rows
+  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150;
+  const prevTop = keep ? log.scrollTop : 0;
   log.textContent = "";
   log._last = null;
   log._markerDone = false;
@@ -13898,7 +13899,7 @@ function renderThread({ keep = false } = {}) {
   if (!c) return closeThread();
   renderThreadHead();
   const log = $("threadLog");
-  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = log.scrollTop;
+  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = keep ? log.scrollTop : 0; // (as renderLog)
   log.textContent = "";
   log._last = null;
   log._markerDone = true;
