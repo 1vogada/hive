@@ -1,0 +1,68 @@
+# Hive docs
+
+One page per feature. What Hive is, how it works and what it can do: the [README](../README.md).
+
+## Servers, channels and people
+
+- [Protected servers](protected-servers.md): a server key that changes when someone is kicked or banned, invites with limits, a database that refuses posts without the key
+- [Friends and direct messages](friends-and-dms.md): Home, friends, DMs and group DMs, blocking
+- [Role picker](role-picker.md): members give themselves roles
+- [Nicknames](nicknames.md): a name for one server, and who may set it
+- [Warnings](warnings.md): /warn, !warn and the warnings list
+- [Trusted accounts and Hive managers](trusted-accounts.md): lifting upload and notes limits for people you trust
+- [Issue mode](issue-mode.md): a channel that tracks its messages as issues
+- [Clearing a channel](clearing-a-channel.md): every message of a channel removed at once
+
+## Messages
+
+- [Disappearing messages](disappearing-messages.md): a channel timer, or one message at a time
+- [View-once mode and attachments](view-once.md): messages that go once everyone has seen them; pictures and files that open once
+- [Send later](send-later.md): scheduled messages
+- [File previews](file-previews.md): text, CSV, audio, video and PDF files shown under their message
+- [Notes to self](notes-to-self.md): a chat with yourself that only you can read
+- [Notifications](notifications.md): what the bell gives you, and its limits
+
+## AI and bots
+
+- [AI modes](ai-modes.md): who can read a channel: users only, AI and users, or open
+- [AI helper](ai-helper.md): the plugin that writes drafts and catch-ups with your own API key
+- [Claude bot](claude-bot.md): Claude answering in Hive: how to run it, what goes to Anthropic
+- [Jira and Confluence bot](jira-bot.md): Atlassian changes posted into channels
+- [Bots](bots.md): what each bot may do, its commands, when it shows online
+- [Bot approvals](bot-approvals.md): bots change a server only with a person's OK
+- [Demo people for a test server](demo-people.md): made-up colleagues for a test server
+- [Claude channels](claude-channels.md): the old unencrypted channels, and encrypting one
+
+## Plugins, settings and menus
+
+- [Plugins](plugins.md): finding and turning on plugins, their permissions, server plugins (the API: [PLUGINS.md](../PLUGINS.md))
+- [Where settings are](settings.md): the Settings groups and their pages
+- [Chat box settings](chat-box-settings.md): greentext, preview before sending and the other message box options
+- [Grouped menus](menus.md): long right-click menus folded into groups
+
+## Accounts, security and running a Hive
+
+- [Accounts](accounts.md): your identity, servers and settings on every device, and what the database can see
+- [Security model](security-model.md): what protects what, and the security notes
+- [Setup](setup.md): your own Hive: Supabase, the setup files in order, and the state of each
+- [Reset](reset.md): starting a whole Hive over
+- [Things Ivo asked for that are easy to forget](ivo-asked.md): how a feature is shipped and checked
+
+## History
+
+- [Handoff of 20 Nov 2026](handoff-2026-11-20.md): where things stood: machines, the build log from 4 to 20 Nov, branches, what was open
+- [Reports](reports/README.md): one per piece of work, newest first
+- [Moving Hive to hive.kiripad.dev](DOMAIN-MOVE.md): why Hive moved to its own domain, and how
+
+## Elsewhere in the repo
+
+- [PLUGINS.md](../PLUGINS.md): the plugin API, permissions and sandbox
+- [mcp/README.md](../mcp/README.md): the MCP server for Claude
+- [src/README.md](../src/README.md): the app's code: the map, the build and its rules
+- [CLAUDE.md](../CLAUDE.md): notes for working on the code
+- [tools/HIVE-BOT-SESSION.md](../tools/HIVE-BOT-SESSION.md): the Claude bot's rules in an interactive session
+
+A new feature gets its own page here and a line above. `node tools/check-links.mjs` (part of `node tools/test.mjs`)
+checks that every link between the pages, and every `#heading` one names, still leads somewhere.
+
+Until 13 Dec 2026 these pages were sections of README.md and parts of HANDOFF.md ([how they moved](reports/2026-12-13-docs.md)).

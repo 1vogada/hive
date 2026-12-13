@@ -1,0 +1,38 @@
+# Accounts: your identity, servers, favorites and settings on every device
+
+Accounts are optional; chatting needs no account. A Hive account keeps, for every device you sign in on:
+
+- **your identity**: the signing key your roles and ownership are tied to, so you are the same person (same roles, same servers you own) everywhere,
+- **your server list**: signing in on a new device joins all your servers; joining or leaving a server anywhere updates the list,
+- GIF favorites (star a GIF in the picker, or right-click one in the chat) and your settings.
+
+How to use it:
+
+- Settings ⚙ > "Sign in or create account". An account is a username and a password, no email.
+- When you create the account you get a recovery code (like `ABCD-EFGH-JKLM-NPQR`). It is the only way back in if you forget the password: "Forgot password? Use your recovery code" sets a new password and gives you a new code (the old one stops working). Nobody can reset it for you.
+- 10 wrong passwords or codes in a row lock the account for 15 minutes.
+- Changing the password signs out your other devices. Signing out keeps this device's identity and servers.
+- Signing in on a device that already had its own identity switches it to the account's identity (the page reloads). In each server where only the old identity was a member, the device posts a "rekey" signed by the old key and agreed to by the new one, and the roles move over. Where both identities are members already, the old one keeps its roles and the account's identity keeps its own (ask an admin to give them again if needed).
+- Accounts made before `setup-accounts-v2.sql` move to the new sign-in the next time they sign in, and get a new recovery code then (shown once).
+
+Setup: run `setup-accounts.sql` and then `setup-accounts-v2.sql` in the SQL Editor (after `setup.sql`). They add tables plus functions the page calls with the anon key. The tables themselves can't be read or written with that key. Each account can store up to 20 keys of 256 KB each. Favorites use one key (`gif_favs`); when they would go over 256 KB the oldest are dropped.
+
+## What the database (and whoever runs it) can see
+
+The password and the recovery code never leave your browser. The browser stretches each one with PBKDF2-SHA256 (600 000 rounds, salted with the username) and splits the result with HKDF into an **auth** value and a **vault** key. Only auth goes to the database, which stores it as a bcrypt hash. The recovery code is made by the browser too.
+
+| The database operator sees | They never see |
+| --- | --- |
+| usernames, when accounts were made, failed tries | your password or recovery code |
+| bcrypt hashes of auth and recovery auth (values derived from the password and code, not the password and code) | your identity's private key |
+| session tokens as SHA-256 hashes | server secrets (invite links), server names in your list |
+| encrypted blobs: the vault (a random vault key, encrypted twice: with the password's and with the recovery code's vault key), the identity and the server list (encrypted with the vault key), their sizes and when they change | the vault key itself |
+| GIF favorites and settings (as before; settings hold no secrets, only server ids and channel ids) | |
+
+Someone who copies the database can still try to guess a weak password offline (bcrypt, then 600 000 PBKDF2 rounds per guess for the vault), so use a good password. The recovery code (80 random bits) can't be guessed.
+
+**If you forget both the password and the recovery code, your identity and synced server list are gone for good.** Nobody, including whoever runs the database, can get them back. Your devices keep what they have locally; servers can be joined again with their invite links, and roles and ownership can be given to your new identity again by the server's owner or admins.
+
+Older app versions still work with accounts that haven't moved to the new sign-in yet; once an account has moved, only the new app can sign in to it.
+
+In demo mode a stand-in in the browser's localStorage plays the database, so you can try accounts without Supabase. It is not secure, so don't use a real password there.

@@ -1,0 +1,237 @@
+Every change made to a moved piece (move.mjs; headings, links, see-references, fixes)
+
+docs/plugins.md ← README "Plugins"
+  heading: ## Plugins  →  # Plugins
+  link: ](PLUGINS.md)  →  ](../PLUGINS.md)
+
+docs/ai-modes.md ← README "AI modes: who can read a channel"
+  heading: ## AI modes: who can read a channel  →  # AI modes: who can read a channel
+  fix: can read and post (see below).  →  can read and post (see [Claude channels](claude-channels.md)).
+  fix: an existing one can be encrypted ("Encrypting an open channel").  →  an existing one can be encrypted ([Encrypting an open channel](claude-channels.md#encrypting-an-open-channel)).
+  link: ](mcp/README.md)  →  ](../mcp/README.md)
+
+docs/claude-channels.md ← README "Claude channels (not encrypted)"
+  heading: ## Claude channels (not encrypted)  →  # Claude channels (not encrypted)
+  heading: ### Encrypting an open channel  →  ## Encrypting an open channel
+  link: ](mcp/README.md)  →  ](../mcp/README.md)
+
+docs/claude-bot.md ← README "Claude bot"
+  heading: ## Claude bot  →  # Claude bot
+  heading: ### Mode A setup  →  ## Mode A setup
+  heading: ### API backend, abuse guard, Jev gate, forget  →  ## API backend, abuse guard, Jev gate, forget
+  heading: ### What goes to Anthropic  →  ## What goes to Anthropic
+  heading: ### Mode B  →  ## Mode B
+  link: ](tools/HIVE-BOT-SESSION.md)  →  ](../tools/HIVE-BOT-SESSION.md)
+  link: ](mcp/README.md)  →  ](../mcp/README.md)
+
+docs/jira-bot.md ← README "Jira and Confluence bot"
+  heading: ## Jira and Confluence bot  →  # Jira and Confluence bot
+  heading: ### Jira bot setup  →  ## Jira bot setup
+
+docs/demo-people.md ← README "Demo people for a test server"
+  heading: ## Demo people for a test server  →  # Demo people for a test server
+
+docs/bots.md ← README "Bots: what each bot may do, and its commands"
+  heading: ## Bots: what each bot may do, and its commands  →  # Bots: what each bot may do, and its commands
+  heading: ### Bots online: when a bot shows as available  →  ## Bots online: when a bot shows as available
+  see: see "Bot approvals"  →  see [Bot approvals](bot-approvals.md)
+  see: see "Bot approvals" below  →  see [Bot approvals](bot-approvals.md)
+
+docs/bot-approvals.md ← README "Bot approvals: bots change the server only with a person's OK"
+  heading: ## Bot approvals: bots change the server only with a person's OK  →  # Bot approvals: bots change the server only with a person's OK
+  link: ](mcp/README.md)  →  ](../mcp/README.md)
+
+docs/protected-servers.md ← README "Protected servers"
+  heading: ## Protected servers  →  # Protected servers
+
+docs/disappearing-messages.md ← README "Disappearing messages"
+  heading: ## Disappearing messages  →  # Disappearing messages
+
+docs/role-picker.md ← README "Role picker (self-assignable roles)"
+  heading: ## Role picker (self-assignable roles)  →  # Role picker (self-assignable roles)
+
+docs/warnings.md ← README "Warnings (/warn, !warn)"
+  heading: ## Warnings (/warn, !warn)  →  # Warnings (/warn, !warn)
+
+docs/nicknames.md ← README "Nicknames"
+  heading: ## Nicknames  →  # Nicknames
+
+docs/notes-to-self.md ← README "Notes to self (only you can read them)"
+  heading: ## Notes to self (only you can read them)  →  # Notes to self (only you can read them)
+
+docs/trusted-accounts.md ← README "Trusted accounts and Hive managers"
+  heading: ## Trusted accounts and Hive managers  →  # Trusted accounts and Hive managers
+
+docs/send-later.md ← README "Send later (scheduled messages)"
+  heading: ## Send later (scheduled messages)  →  # Send later (scheduled messages)
+
+docs/view-once.md ← README "View-once mode (disappear after seen)"
+  heading: ## View-once mode (disappear after seen)  →  # View-once mode (disappear after seen)
+
+docs/settings.md ← README "Where settings are"
+  heading: ## Where settings are  →  # Where settings are
+
+docs/chat-box-settings.md ← README "Chat box settings"
+  heading: ## Chat box settings  →  # Chat box settings
+
+docs/menus.md ← README "Grouped menus"
+  heading: ## Grouped menus  →  # Grouped menus
+
+docs/clearing-a-channel.md ← README "Clearing a channel"
+  heading: ## Clearing a channel  →  # Clearing a channel
+
+docs/issue-mode.md ← README "Issue mode"
+  heading: ## Issue mode  →  # Issue mode
+
+docs/friends-and-dms.md ← README "Friends and direct messages"
+  heading: ## Friends and direct messages  →  # Friends and direct messages
+
+docs/security-model.md ← README "Security model"
+  heading: ## Security model  →  # Security model
+  fix: encrypt existing ones ("Encrypting an open channel").  →  encrypt existing ones ([Encrypting an open channel](claude-channels.md#encrypting-an-open-channel)).
+
+docs/security-model.md ← HANDOFF "6. Security notes"
+  fix: ## 6. Security notes  →  ## Security notes
+  fix: See README "Security model".  →  See [Security model](#security-model) above.
+  fix: - Open items: section 5, points 5 and 6.  →  - Open items: [the 20 Nov handoff](handoff-2026-11-20.md), section 5, points 5 and 6.
+
+docs/setup.md ← README "Setup"
+  heading: ## Setup  →  # Setup
+  see: see "Reset"  →  see [Reset](reset.md)
+  see: see "Reset" below  →  see [Reset](reset.md)
+  see: see "Trusted accounts"  →  see [Trusted accounts](trusted-accounts.md)
+
+docs/setup.md ← HANDOFF "2. Database"
+  fix: ## 2. Database  →  ## Database: every setup file and its state
+  fix: What breaks without each one: README → Setup.  →  What breaks without each one: [Setup](#setup) above.
+  link: ](docs/reports/2026-11-23-secaudit.md)  →  ](reports/2026-11-23-secaudit.md)
+
+docs/accounts.md ← README "Accounts: your identity, servers, favorites and settings on every device"
+  heading: ## Accounts: your identity, servers, favorites and settings on every device  →  # Accounts: your identity, servers, favorites and settings on every device
+  heading: ### What the database (and whoever runs it) can see  →  ## What the database (and whoever runs it) can see
+
+docs/reset.md ← README "Reset: starting the whole Hive over"
+  heading: ## Reset: starting the whole Hive over  →  # Reset: starting the whole Hive over
+  link: ](mcp/README.md)  →  ](../mcp/README.md)
+
+docs/file-previews.md ← README "File previews"
+  heading: ## File previews  →  # File previews
+
+docs/ai-helper.md ← README "AI helper (a plugin, your own API key)"
+  heading: ## AI helper (a plugin, your own API key)  →  # AI helper (a plugin, your own API key)
+  see: see "AI modes"  →  see [AI modes](ai-modes.md)
+
+docs/notifications.md ← README "Notifications"
+  heading: ## Notifications  →  # Notifications
+
+docs/ivo-asked.md ← HANDOFF "7. Things Ivo asked for that are easy to forget"
+  heading: ## 7. Things Ivo asked for that are easy to forget  →  # 7. Things Ivo asked for that are easy to forget
+  fix: # 7. Things Ivo asked for  →  # Things Ivo asked for
+
+README.md ← README "How it works"
+  see: See "Protected servers" below  →  See [Protected servers](docs/protected-servers.md)
+
+README.md ← README "Features"
+  see: See "Friends and direct messages" below  →  See [Friends and direct messages](docs/friends-and-dms.md)
+  see: See "File previews" below  →  See [File previews](docs/file-previews.md)
+  see: See "AI helper" below  →  See [AI helper](docs/ai-helper.md)
+  see: See "AI modes" below  →  See [AI modes](docs/ai-modes.md)
+  see: See "Bots" below  →  See [Bots](docs/bots.md)
+  see: See "Bot approvals" below  →  See [Bot approvals](docs/bot-approvals.md)
+  see: See "Disappearing messages" below  →  See [Disappearing messages](docs/disappearing-messages.md)
+  see: See "View-once mode" below  →  See [View-once mode](docs/view-once.md)
+  see: See "Chat box settings"  →  See [Chat box settings](docs/chat-box-settings.md)
+  see: See "Role picker" below  →  See [Role picker](docs/role-picker.md)
+  see: See "Clearing a channel" below  →  See [Clearing a channel](docs/clearing-a-channel.md)
+  see: See "Plugins" below  →  See [Plugins](docs/plugins.md)
+  see:  and "Where settings are" below  →   and [Where settings are](docs/settings.md)
+  anchor: ](#grouped-menus)  →  ](docs/menus.md)
+
+README.md ← README "Files"
+  fix: - `HANDOFF.md`: where development stands (for the next session)  →  - `docs/`: one page per feature (index: [docs/README.md](docs/README.md)), the 20 Nov 2026 handoff and the reports of past work (`docs/reports/`)
+  see: see "Claude bot"  →  see [Claude bot](docs/claude-bot.md)
+  see: see "Jira and Confluence bot"  →  see [Jira and Confluence bot](docs/jira-bot.md)
+  see: see "Demo people for a test server"  →  see [Demo people for a test server](docs/demo-people.md)
+  see: see "Reset"  →  see [Reset](docs/reset.md)
+
+docs/handoff-2026-11-20.md ← HANDOFF "(top)"
+  link: ](README.md)  →  ](../README.md)
+  link: ](mcp/README.md)  →  ](../mcp/README.md)
+
+docs/handoff-2026-11-20.md ← HANDOFF "3. What's in the app (changelog since 4 Nov)"
+  link: ](docs/reports/2026-11-06-reset.md)  →  ](reports/2026-11-06-reset.md)
+  link: ](docs/reports/2026-11-06-disappear.md)  →  ](reports/2026-11-06-disappear.md)
+  link: ](docs/reports/2026-11-06-channels.md)  →  ](reports/2026-11-06-channels.md)
+  link: ](docs/reports/2026-11-06-seenmode.md)  →  ](reports/2026-11-06-seenmode.md)
+  link: ](docs/reports/2026-11-06-fb2.md)  →  ](reports/2026-11-06-fb2.md)
+  link: ](docs/reports/2026-11-06-dms.md)  →  ](reports/2026-11-06-dms.md)
+  link: ](docs/reports/2026-11-06-dms.md)  →  ](reports/2026-11-06-dms.md)
+  link: ](docs/reports/2026-11-06-dmbubbles.md)  →  ](reports/2026-11-06-dmbubbles.md)
+  link: ](docs/reports/2026-11-06-seenheads.md)  →  ](reports/2026-11-06-seenheads.md)
+  link: ](docs/reports/2026-11-06-rxseen.md)  →  ](reports/2026-11-06-rxseen.md)
+  link: ](docs/reports/2026-11-06-purge.md)  →  ](reports/2026-11-06-purge.md)
+  link: ](docs/reports/2026-11-06-chatbox.md)  →  ](reports/2026-11-06-chatbox.md)
+  link: ](docs/reports/2026-11-09-embedsai.md)  →  ](reports/2026-11-09-embedsai.md)
+  link: ](docs/reports/2026-11-09-issues.md)  →  ](reports/2026-11-09-issues.md)
+  link: ](docs/reports/2026-11-09-uiicons.md)  →  ](reports/2026-11-09-uiicons.md)
+  link: ](PLUGINS.md)  →  ](../PLUGINS.md)
+  link: ](docs/reports/2026-11-09-plugins.md)  →  ](reports/2026-11-09-plugins.md)
+  link: ](docs/reports/2026-11-09-mcpprot.md)  →  ](reports/2026-11-09-mcpprot.md)
+  link: ](docs/reports/2026-11-09-memtabs.md)  →  ](reports/2026-11-09-memtabs.md)
+  link: ](PLUGINS.md)  →  ](../PLUGINS.md)
+  link: ](docs/reports/2026-11-09-srvplugins.md)  →  ](reports/2026-11-09-srvplugins.md)
+  link: ](docs/reports/2026-11-09-main.md)  →  ](reports/2026-11-09-main.md)
+  link: ](docs/reports/2026-11-09-claudebot.md)  →  ](reports/2026-11-09-claudebot.md)
+  link: ](docs/reports/2026-11-09-invitedlg.md)  →  ](reports/2026-11-09-invitedlg.md)
+  link: ](docs/reports/2026-11-09-aimodes.md)  →  ](reports/2026-11-09-aimodes.md)
+  link: ](docs/reports/2026-11-09-chanadd.md)  →  ](reports/2026-11-09-chanadd.md)
+  link: ](docs/reports/2026-11-09-seenfix.md)  →  ](reports/2026-11-09-seenfix.md)
+  link: ](docs/reports/2026-11-09-dicecmds.md)  →  ](reports/2026-11-09-dicecmds.md)
+  link: ](docs/reports/2026-11-09-rollhint.md)  →  ](reports/2026-11-09-rollhint.md)
+  link: ](docs/reports/2026-11-09-rollhint.md)  →  ](reports/2026-11-09-rollhint.md)
+  link: ](docs/reports/2026-11-09-encchan.md)  →  ](reports/2026-11-09-encchan.md)
+  link: ](docs/reports/2026-11-09-installbtn.md)  →  ](reports/2026-11-09-installbtn.md)
+  link: ](docs/reports/2026-11-09-invitesafe.md)  →  ](reports/2026-11-09-invitesafe.md)
+  link: ](docs/reports/2026-11-16-cbdrawer.md)  →  ](reports/2026-11-16-cbdrawer.md)
+  link: ](docs/reports/2026-11-09-uipolish.md)  →  ](reports/2026-11-09-uipolish.md)
+  link: ](docs/reports/2026-11-09-botopts.md)  →  ](reports/2026-11-09-botopts.md)
+  link: ](docs/reports/2026-11-09-issueboard.md)  →  ](reports/2026-11-09-issueboard.md)
+  link: ](docs/reports/2026-11-09-sendlater.md)  →  ](reports/2026-11-09-sendlater.md)
+  link: ](docs/reports/2026-11-09-catchup.md)  →  ](reports/2026-11-09-catchup.md)
+  link: ](docs/reports/2026-11-09-plgallery.md)  →  ](reports/2026-11-09-plgallery.md)
+  link: ](docs/reports/2026-11-09-rolepick.md)  →  ](reports/2026-11-09-rolepick.md)
+  link: ](docs/reports/2026-11-09-scrollbars.md)  →  ](reports/2026-11-09-scrollbars.md)
+  link: ](docs/reports/2026-11-16-plstore.md)  →  ](reports/2026-11-16-plstore.md)
+  link: ](docs/reports/2026-11-16-plperms.md)  →  ](reports/2026-11-16-plperms.md)
+  link: ](docs/reports/2026-11-16-pippet.md)  →  ](reports/2026-11-16-pippet.md)
+  link: ](docs/reports/2026-11-16-botpresence.md)  →  ](reports/2026-11-16-botpresence.md)
+  link: ](docs/reports/2026-11-16-botpresence.md)  →  ](reports/2026-11-16-botpresence.md)
+  link: ](docs/reports/2026-11-16-nickperms.md)  →  ](reports/2026-11-16-nickperms.md)
+  link: ](docs/reports/2026-11-16-edithist.md)  →  ](reports/2026-11-16-edithist.md)
+  link: ](docs/reports/2026-11-16-pollanon.md)  →  ](reports/2026-11-16-pollanon.md)
+  link: ](docs/reports/2026-11-16-checklist.md)  →  ](reports/2026-11-16-checklist.md)
+  link: ](docs/reports/2026-11-16-vofile.md)  →  ](reports/2026-11-16-vofile.md)
+  link: ](docs/reports/2026-11-16-aitranslate.md)  →  ](reports/2026-11-16-aitranslate.md)
+  link: ](docs/reports/2026-11-16-voicetx.md)  →  ](reports/2026-11-16-voicetx.md)
+  link: ](docs/reports/2026-11-16-jirabot.md)  →  ](reports/2026-11-16-jirabot.md)
+  link: ](docs/reports/2026-11-16-mcpmanage.md)  →  ](reports/2026-11-16-mcpmanage.md)
+  link: ](docs/reports/2026-11-16-mcptools.md)  →  ](reports/2026-11-16-mcptools.md)
+  link: ](docs/reports/2026-11-16-demousers.md)  →  ](reports/2026-11-16-demousers.md)
+  link: ](docs/reports/2026-11-16-cbdrawer.md)  →  ](reports/2026-11-16-cbdrawer.md)
+  link: ](docs/reports/2026-11-16-ctxgroups.md)  →  ](reports/2026-11-16-ctxgroups.md)
+  link: ](docs/reports/2026-11-17-fxthemes.md)  →  ](reports/2026-11-17-fxthemes.md)
+  link: ](docs/reports/2026-11-17-stickysave.md)  →  ](reports/2026-11-17-stickysave.md)
+  link: ](docs/reports/2026-11-17-fxmore.md)  →  ](reports/2026-11-17-fxmore.md)
+  link: ](docs/reports/2026-11-17-setaudit.md)  →  ](reports/2026-11-17-setaudit.md)
+  link: ](docs/reports/2026-11-17-msgstyle.md)  →  ](reports/2026-11-17-msgstyle.md)
+  link: ](docs/reports/2026-11-17-perfaudit.md)  →  ](reports/2026-11-17-perfaudit.md)
+  link: ](docs/reports/2026-11-17-glassopt.md)  →  ](reports/2026-11-17-glassopt.md)
+  link: ](docs/reports/2026-11-18-egress.md)  →  ](reports/2026-11-18-egress.md)
+  link: ](docs/reports/2026-11-18-botpush.md)  →  ](reports/2026-11-18-botpush.md)
+  link: ](docs/reports/2026-11-18-cardfx.md)  →  ](reports/2026-11-18-cardfx.md)
+  link: ](docs/reports/2026-11-18-redesign.md)  →  ](reports/2026-11-18-redesign.md)
+  link: ](docs/reports/2026-11-18-cardplus.md)  →  ](reports/2026-11-18-cardplus.md)
+  link: ](docs/reports/2026-11-18-memberfx.md)  →  ](reports/2026-11-18-memberfx.md)
+  link: ](docs/reports/2026-11-18-quickreact.md)  →  ](reports/2026-11-18-quickreact.md)
+  link: ](docs/reports/2026-11-20-litecards.md)  →  ](reports/2026-11-20-litecards.md)
+  link: ](docs/reports/2026-11-20-msgcards.md)  →  ](reports/2026-11-20-msgcards.md)

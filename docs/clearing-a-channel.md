@@ -1,0 +1,16 @@
+# Clearing a channel
+
+Moderators can remove every message of a channel at once: right-click the channel → **Clear channel…**, Channel settings → Overview → Clear channel, or type `/clear` in the channel's message box.
+
+- **Who**: the owner and anyone with **Manage messages** in that channel (a role, or the channel's own permissions; Administrators too). People without it don't see the menu item, the settings card or the `/clear` command, and every Hive ignores a clear they send anyway. In a server nobody owns anyone may (like the other channel settings there). Not in direct messages or group DMs.
+- **Confirmation**: a dialog names the channel and says that every message goes for everyone and it can't be undone. In a channel with 50 or more messages (or more than one page of history) you type the channel's name to confirm. Cancel changes nothing.
+- **What goes**: every message in the channel up to that moment, with its edits, reactions, pins, polls, files (from view) and threads (a thread on a cleared message goes as a whole, including anything posted in it later). Search, the inbox, pinned messages and saved messages drop them too; replies to them say "cleared message". New messages show as usual. The channel shows "#general was cleared by Alice" where the messages were, and the audit log has it.
+- **How it works**: a signed `{k:"channel-clear", id, upto}` event in the server's settings log. `upto` is the newest row the moderator's Hive had seen, so a message that came in at that moment isn't taken along; nothing after the event itself can be cleared by it. Every Hive replays the settings log in row order and checks the permission as of that row, so a reload, another device and someone who joins later see the same thing. The event is sealed with the server key like every channel setting (also for a private channel): it holds only the channel id and a row id.
+- **In the database** (protected servers, `setup-clear.sql`): right after the event the moderator's Hive deletes the channel's rows and its threads' rows with the server's manage token (`hive_channel_clear`). Before that it loads the channel's whole history once, to find every thread.
+
+What it does not do:
+
+- **Servers that aren't protected: hidden, not deleted.** The database can't tell who is a moderator there (roles live in the encrypted, signed settings log) and anyone with the public key can see room ids, so there is no safe way to let the public key delete a channel. The encrypted rows stay in the table; anyone with the invite link could still decrypt them with their own tools. Protect the server if that matters.
+- In a protected server the rows also stay (and are only hidden) when `setup-clear.sql` hasn't been run (the moderator gets a note), when the moderator's device doesn't have the server's moderator key (someone who only has Manage messages through a channel's own permissions, for example; the dialog says so), and for rows from before the server was protected.
+- **Files stay in the storage bucket** as ciphertext nothing points to anymore (SQL can't delete Storage files).
+- What people already read, saved elsewhere, screenshotted or got as a notification, they keep. An older Hive that doesn't know clearing keeps showing the messages until it is updated.
