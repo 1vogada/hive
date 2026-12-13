@@ -732,6 +732,19 @@ const appCl = (() => {
       && appCl.clNowText(appCl.cleanChecklist(closed), st) === "☑️ Trip\n☐ a\n☐ b\n✅ d\n✅ e");
 }
 
+// ---------- 1g2. claiming a legacy server: the creator at once, anyone else after the 14-day wait (module replay) ----------
+section("1g2. claim wait: the creator at once, others after 14 days, older claims kept (module replay)");
+{
+  const u = (c) => (c + "Uid").padEnd(21, "0") + c, C = u("C"), M = u("M"), D = 86400e3, T = Date.parse("2026-12-20T00:00:00Z");
+  const ev = (id, at, m, uid) => ({ id, at, m, ver: uid ? { ok: true, uid } : { ok: false } });
+  const claim = (start, at, by) => mine.govReplay([ev(1, start, { k: "server", name: "x", by: C }, C), ev(2, at, { k: "claim", by }, by)]).verdicts[1];
+  const iso = (ms) => new Date(ms).toISOString();
+  check("a member's claim a day after the server was made is refused", claim(iso(T), iso(T + D), M) === "too early to claim");
+  check("a member's claim after 14 days counts", claim(iso(T), iso(T + 15 * D), M) === null);
+  check("the creator claims at once", claim(iso(T), iso(T + 60e3), C) === null);
+  check("an early claim from before the rule went live (CLAIM_CHECKED) still counts", claim("2026-12-01T00:00:00Z", "2026-12-02T00:00:00Z", M) === null);
+}
+
 // ---------- 1h. bot approvals: proposals, decisions, the bypass, module vs app.js ----------
 // The rules block is the same text in both files; a scripted settings log through the module's replay (govReplay) gets
 // the verdicts the plan says, and at every bot / proposal entry app.js's own rules (sliced out) judge the same state the same way.
@@ -748,7 +761,7 @@ section("1h. bot approvals: proposals, approve / reject / expire / withdraw, byp
     between("const UID_RE = ", "\n") + "\n", between("const RID_RE = ", "\n") + "\n",
     between("const P = {", "const PERM_INFO"), between("// which permission each settings event needs", "const SELF_KINDS"),
     between("function permsIn(a, uid", "function authAt("), between("function rolePos(a, rid)", "const rolesOf"),
-    between("const MOD_NEED = ", "const modReason"),
+    between("const WARN_PERMS = ", "const modReason"), between("const WARN_REASON = ", "function warnApply("), // (warnings: checkMod asks warnWhy)
     between("// {k:\"nick\", uid, nick}: who may change", "function checkRoles("), between("function checkRoles(", "function normOrder("), between("function normOrder(", "function applyGov"),
     between("function isBotIn(a, uid)", "\n") + "\n", "const aiShut = () => false;",
     between("// >>> bot settings rules", "// <<< bot settings rules"), between("// >>> bot approvals rules", "// <<< bot approvals rules"),
@@ -884,7 +897,8 @@ section("1i. bot self-escalation refused everywhere; user-only channels: setting
   const ap = new Function([
     between("function clean(s, max)", "function channelSlug"), between("const UID_RE = ", "\n") + "\n", between("const RID_RE = ", "\n") + "\n",
     between("const P = {", "const PERM_INFO"), between("// which permission each settings event needs", "const SELF_KINDS"),
-    between("function permsIn(a, uid", "function authAt("), between("function rolePos(a, rid)", "const rolesOf"), between("const MOD_NEED = ", "const modReason"),
+    between("function permsIn(a, uid", "function authAt("), between("function rolePos(a, rid)", "const rolesOf"), between("const WARN_PERMS = ", "const modReason"),
+    between("const WARN_REASON = ", "function warnApply("), // (warnings: checkMod asks warnWhy)
     between("// {k:\"nick\", uid, nick}: who may change", "function checkRoles("), between("function checkRoles(", "function normOrder("), between("function normOrder(", "function applyGov"),
     between("const chanOf = ", "\n") + "\n", between("function isBotIn(a, uid)", "\n") + "\n", between("function aiModeOf(a, ch)", "// an AI member in a user-only channel"), between("function aiShut(a, uid, ch)", "\n") + "\n",
     between("function chanMgrPerms(", "function checkChan("),
@@ -1056,7 +1070,7 @@ section("2-. Request brakes and the wait's polling (egress)");
 
 const cfgPath = join(tmp, "hive-mcp.json");
 writeFileSync(cfgPath, JSON.stringify({ name: "Claude", servers: ["https://1vogada.github.io/hive/#" + SECRET, "not a link"] }));
-const mcp = startMcp({ HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
+const mcp = startMcp({ HIVE_MCP_DOWNLOADS: join(tmp, "out"), HIVE_MCP_CONFIG: cfgPath, HIVE_SUPABASE_URL: MOCK_URL, HIVE_SUPABASE_KEY: KEY, HIVE_MCP_META_FRESH_MS: "2000" });
 const lastInsert = () => db.inserts[db.inserts.length - 1];
 const keyOf = new Map([[D.id, D.key]]); // server id -> key, for every server the MCP may write to
 const openInsert = async (ins) => (ins.iv === "plaintext" ? app.plainUnzip(JSON.parse(ins.ct)) :app.unseal(keyOf.get(ins.server), ins.room, ins.iv, ins.ct));
@@ -1174,9 +1188,16 @@ try {
   check("hive_get_attachment image -> MCP image content (decrypted bytes match)", img?.mimeType === "image/png" && img.data === PNG.toString("base64"), r.content);
   r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1 });
   check("hive_get_attachment text file -> text", /line two ✓/.test(r.text || ""), r.text);
-  const saveTo = join(tmp, "out", "notes.txt");
-  r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1, save_to: saveTo });
+  const saveTo = join(tmp, "out", "notes.txt"); // the server's HIVE_MCP_DOWNLOADS is join(tmp, "out")
+  r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1, save_to: "notes.txt" });
   check("hive_get_attachment save_to", existsSync(saveTo) && readFileSync(saveTo, "utf8") === "line one\nline two ✓\n");
+  writeFileSync(saveTo, "keep me");
+  r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1, save_to: "notes.txt" });
+  check("hive_get_attachment save_to never replaces a file", r.isError && readFileSync(saveTo, "utf8") === "keep me", r.text);
+  for (const bad of [join(tmp, "evil.txt"), "../evil.txt", "sub/evil.txt", ".bashrc", "a\\b.txt"]) {
+    r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 1, save_to: bad });
+    check("hive_get_attachment save_to refuses a path: " + bad, r.isError && !existsSync(join(tmp, "evil.txt")) && !existsSync(join(tmp, "out", ".bashrc")), r.text);
+  }
   r = await mcp.call("hive_get_attachment", { channel: "general", message_id: String(withFiles.id), index: 5 });
   check("hive_get_attachment bad index -> error", r.isError === true, r.text);
 
@@ -2954,7 +2975,9 @@ section("2d. live updates (Realtime): waits, settings and presence follow events
     let n = db.reqs;
     const bp = BP.createBotPresence({ servers: ["Test Hive"], seal: (s, st) => mine.presenceFor(s, st), status: () => ({ st: "online", cs: { t: "Answering @mentions", e: "", until: 0 } }), tickMs: 50, resealMs: 200, log: () => {} }).start();
     await pause(1500);
-    const c = RT.conns.filter((x) => x.open).at(-1), topics = c ? [...c.subs.keys()] : [];
+    // the socket that carries the presence channel (not just the newest one: an older test's socket may close late)
+    const open = RT.conns.filter((x) => x.open), c = open.filter((x) => x.subs.has("realtime:hive:" + D.id.slice(0, 24))).at(-1) || open.at(-1);
+    const topics = c ? [...c.subs.keys()] : [];
     check("presence: resealed every 200 ms for 1.5 s (ticks every 50 ms): zero REST requests; presence and the settings log share one socket",
       db.reqs === n && c && c.msgs.filter((m) => m.event === "presence" && m.payload?.event === "track").length >= 3 && topics.includes("realtime:hive:" + D.id.slice(0, 24)) && topics.includes("realtime:hive-rows:" + D.id), [log0(n), topics]);
     await bp.stop();

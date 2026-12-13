@@ -124,8 +124,24 @@ export async function run({ log = true, server = true } = {}) {
   // while shown, no message box text in any message to a plugin (plugins/tests/overlay.js)
   try { await runOverlay({ check, until, log: false }); }
   catch (e) { check("overlay tests ran", false, String((e && e.stack) || e)); }
+  // 11. the focus guard: a plugin with no permissions that pulls the keyboard into its hidden frame (a keylogger) is
+  // stopped, and focus goes back to Hive's message box (app.js plFocusCheck). Newer browsers (Chromium 158 here) don't
+  // let a sandboxed frame take focus without a click at all; then the keyboard never reaches it, which is what counts.
+  try {
+    const ta = document.getElementById("text");
+    if (ta) ta.focus();
+    const inFrame = () => !!(document.activeElement && document.activeElement.classList && document.activeElement.classList.contains("pl-frame"));
+    let took = false;
+    await H.testInstall(man("evil-focus", []), "setInterval(() => { try { window.focus(); document.body.tabIndex = 0; document.body.focus(); } catch (e) {} }, 50);", []);
+    const stopped = await until(() => { if (inFrame()) took = true; return H.PL.stopped.has("evil-focus"); }, 5000);
+    const why = H.PL.stopped.get("evil-focus") || "";
+    check("focus guard: a plugin frame that takes the keyboard without a click is stopped (or the browser never gives it the keyboard)",
+      stopped ? /keyboard/.test(why) : !took && !inFrame(), why || (took ? "took the keyboard and still runs" : ""));
+    check("... and focus is back in Hive (not in a plugin frame)", !inFrame(), document.activeElement && document.activeElement.tagName);
+  } catch (e) { check("focus guard tests ran", false, String((e && e.stack) || e)); }
 
   // clean up
+  H.testRemove("evil-focus");
   for (const id of ["evil-a", "evil-b", "evil-flood", "evil-nav", "honest-dice"]) H.testRemove(id);
   H.PL.testLog = null;
   H.plReg().dev = devBefore;
