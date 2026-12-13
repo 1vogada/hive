@@ -203,7 +203,7 @@ function contextAt(target, x, y) {
   const rb = target.closest(".rail-btn");
   if (rb && rb.dataset.server) { serverMenuAt(S.servers.get(rb.dataset.server), x, y); return true; }
   if (rb && rb.id === "addServer") { addMenu(x, y); return true; }
-  const mem = target.closest(".member-list li");
+  const mem = target.closest(".member-list li[data-member]"); // (not a heading like "Online — 3", or the empty list's note)
   if (mem && s) { memberMenu(s, { s: mem.dataset.member, n: mem.dataset.name }, x, y); return true; }
   if (target.closest(".server-title") && s) { serverMenuAt(s, x, y); return true; }
   return false;
