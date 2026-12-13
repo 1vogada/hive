@@ -1807,6 +1807,8 @@ The MCP can manage a server now, but every change waits for a person unless the 
   online (presence was only sealed). A captured signed payload can still be replayed for up to 40 minutes; unsigned
   presence of people on older apps still shows.
 - Open items: section 5, points 5 and 6.
+- 13 Dec 2026 end-to-end audit (PRs 22 to 28, 30, 31): `docs/reports/2026-12-13-secaudit.md` has every finding, what
+  is still open, and Ivo's steps (the SQL from PR 24 isn't active until he runs it).
 
 ## 7. Things Ivo asked for that are easy to forget
 
