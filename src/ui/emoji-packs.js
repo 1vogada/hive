@@ -28,15 +28,25 @@ export function oneEmoji(e) {
 // Can this system's fonts draw emoji e? Windows 10's Segoe UI Emoji, for one, stops at Unicode 12 and has no
 // flags, so newer emoji come out as empty boxes or as their pieces side by side. Checked with canvas
 // measureText (cheap): a drawable emoji is about as wide as 😀; a box (.notdef) or a split ZWJ sequence /
-// flag isn't. Only when the width matches the box's do we compare pixels. Cached per emoji, and in
-// sessionStorage (the first measurement of an emoji costs ~0.4 ms of font fallback lookup).
+// flag isn't. Only when the width matches the box's do we compare pixels. Cached per emoji, and kept for this browser
+// (the first measurement of an emoji costs ~0.4 ms of font fallback lookup, which every start of the app paid when the
+// cache lived in sessionStorage): DRAW_KEY in localStorage, {ua, at, d: {emoji: 1 | 0}}, started over when the user agent
+// changes (a browser or system update can bring new emoji), after DRAW_DAYS, and not kept past DRAW_MAX emoji.
 const FALLBACK_BASE = EMOJI_PACKS.twitter.base; // images for emoji the system can't draw (Twemoji: the most neutral)
 const PACK_BASES = Object.values(EMOJI_PACKS).map((p) => p.base).filter(Boolean);
-let drawable = null, drawableSave = 0, probe = null;
+const DRAW_KEY = "hive-emoji-drawable", DRAW_DAYS = 14, DRAW_MAX = 4000;
+let drawable = null, drawableAt = 0, drawableSave = 0, drawableOff = false, probe = null;
 function canDraw(e) {
   if (!drawable) {
     drawable = new Map();
-    try { for (const [k, v] of Object.entries(JSON.parse(sessionStorage.getItem("hive-emoji-drawable")) || {})) drawable.set(k, v === 1); } catch {}
+    drawableAt = Date.now();
+    try {
+      const o = JSON.parse(localStorage.getItem(DRAW_KEY));
+      if (o && o.ua === navigator.userAgent && o.at > drawableAt - DRAW_DAYS * 864e5 && o.at <= drawableAt && o.d && typeof o.d === "object") {
+        for (const [k, v] of Object.entries(o.d)) drawable.set(k, v === 1);
+        drawableAt = o.at;
+      }
+    } catch {}
   }
   let ok = drawable.get(e);
   if (ok !== undefined) return ok;
@@ -57,11 +67,13 @@ function canDraw(e) {
       const px = probe.pixels(e);
       ok = px !== probe.boxPx && px !== probe.blank;
     }
-  } catch { ok = true; }
+  } catch { ok = true; drawableOff = true; } // (not kept: a canvas that failed now may work next time)
   drawable.set(e, ok);
   clearTimeout(drawableSave);
   drawableSave = setTimeout(() => {
-    try { sessionStorage.setItem("hive-emoji-drawable", JSON.stringify(Object.fromEntries([...drawable].map(([k, v]) => [k, v ? 1 : 0])))); } catch {}
+    if (drawableOff || drawable.size > DRAW_MAX) return;
+    const d = Object.fromEntries([...drawable].map(([k, v]) => [k, v ? 1 : 0]));
+    try { localStorage.setItem(DRAW_KEY, JSON.stringify({ ua: navigator.userAgent, at: drawableAt, d })); } catch {}
   }, 1000);
   return ok;
 }
