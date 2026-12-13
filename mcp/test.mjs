@@ -1371,6 +1371,19 @@ try {
   check("hive_read: a role picker from someone without Manage roles stays plain text", rpf && !rpf.role_picker && rpf.text === "FAKE picker", rpf);
   await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(rpMsg.id) }));
   await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(rpFake.id) }, mallory));
+  // names: a signed message's author is the roster's name for its sender, not the one the row claims (claimed_name);
+  // a signed row from someone who was never a member (an open channel takes anyone's) is marked not_a_member
+  const spoof = await seal(lobby, await ivoSays(lobby, { k: "msg", t: "trust me, I'm Ivo", n: "Ivo" }, mallory));
+  const stranger = await newPerson();
+  const outside = await addRow({ server: O.id, room: bots, iv: "plaintext", ct: JSON.stringify(await app.signEvent(ivoS, bots, { k: "msg", t: "hi from outside", n: "Ivo" }, stranger)) });
+  await new Promise((ok) => setTimeout(ok, 2100));
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "lobby", limit: 10 });
+  const sp = r.data?.messages?.find((m) => m.id === String(spoof.id));
+  check("hive_read: a signed message claiming another name shows the roster's name, the claim as claimed_name", sp?.verified === true && sp.author === "Mallory" && sp.claimed_name === "Ivo" && sp.author_id === mallory.uid && !sp.not_a_member, sp);
+  r = await mcp.call("hive_read", { server: "Owned Hive", channel: "bots", limit: 10 });
+  const ou = r.data?.messages?.find((m) => m.id === String(outside.id));
+  check("hive_read: a signed row from someone never in the server (open channel) is marked not_a_member", ou?.verified === true && ou.not_a_member === true && ou.author_id === stranger.uid, ou);
+  await seal(lobby, await ivoSays(lobby, { k: "del", ref: String(spoof.id) }, mallory));
   // polls: a normal one (names per answer) and an anonymous one (votes signed with app.js's one-off key per voter and
   // poll, anonVoteKey): counts only, no names or ids anywhere in its poll field; a named vote in the anonymous poll,
   // an anonymous one in the normal poll, a tampered and an unsigned anonymous vote are ignored; a changed vote counts once

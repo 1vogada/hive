@@ -2385,7 +2385,7 @@ function toMsg(srv, ch, ev) {
   if (cl) m.cl = cl;
   if (vof.length) m.vof = vof;
   m.exp0 = m.exp; // before "seen" shortened it
-  govMsg(srv, m, gate);
+  govMsg(srv, m, gate, !!ev.pt);
   return m;
 }
 // when a message disappears (0: never): its own exp, or its channel's timer as of its row (created_at + ttl),
@@ -2428,8 +2428,14 @@ async function markSeen(ctx, srv, ch, list, signal) {
 }
 const expired = (x) => x > 0 && x <= nowSrv();
 // govMsg / govFx / mayEdit / mayDelete / applyFx: as in app.js (srv.me = my uid, srv.lme = my old sender id)
-function govMsg(srv, msg, gate) {
+function govMsg(srv, msg, gate, pt = false) {
   msg.v = gate.ok; msg.sec = gate.sec;
+  // a signed sender's name is the one the roster has (what the app shows, app.js govMsg), never the one the row
+  // claims: that one only as claimed_name. Someone who was never in the roster but signed a row in an open
+  // channel of an owned server (anyone with its public key can) is marked not a member.
+  const r = gate.ok && UID_RE.test(msg.s) ? srv.g.roster.get(msg.s) : null;
+  if (r && r.name && r.name !== msg.n) { msg.cn = msg.n; msg.n = r.name; }
+  msg.out = !!(pt && gate.ok && gate.sec && !srv.g.roster.has(msg.s));
   if (!gate.ok) { msg.ls = msg.s; if (msg.s === srv.lme && !gate.sec) msg.s = srv.me; } // my own pre-signing messages
 }
 function govFx(f, gate, p) {
@@ -2592,8 +2598,10 @@ function snippet(m, max) {
 function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   const o = { id: m.id, time: m.at };
   if (channel) o.channel = "#" + channel.name;
-  o.author = m.n;
+  o.author = m.n; // the name the server knows for author_id (signed messages); claimed_name: what the message itself says
+  if (m.cn && m.cn !== m.n) o.claimed_name = m.cn;
   o.author_id = m.s;
+  if (m.out) o.not_a_member = true; // signed, but by someone who isn't in this server (an open channel takes anyone's rows)
   if (m.s === srv.me) o.mine = true;
   if ((srv.g.roster.get(m.s) || {}).bot) o.author_bot = true; // its roster entry says bot: true (an MCP server or another bot)
   o.verified = !!m.v; // signed, and the signature checks out: author_id is really who sent it
@@ -2618,7 +2626,7 @@ function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   }
   if (m.edited) o.edited = true;
   if (m.gt) o.greentext = true; // the sender has greentext on: their lines starting with ">" are 4chan-style greentext, not quotes
-  if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who.values()], ...(who.has(srv.me) ? { mine: true } : {}) }));
+  if (m.reacts.size) o.reactions = [...m.reacts].map(([e, who]) => ({ emoji: e, count: who.size, by: [...who].map(([u, n]) => (srv.g.roster.get(u) || {}).name || n), ...(who.has(srv.me) ? { mine: true } : {}) }));
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
   if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text is its plain-text version)
@@ -3708,7 +3716,7 @@ const TOOLS = [
   },
   {
     name: "hive_read", title: "Read channel",
-    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). A view-once attachment (a photo, video or file sent with \"view once\" in the app) is never fetched or shown here: the message has view_once_attachment: {what, count, opened_by} and its text says \"[view-once photo: …]\"; it is gone once everyone has opened it in the app, at the latest 7 days after it was sent. In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A poll has poll: {question, multiple_answers, ends_at?, ended, total_votes, answers: [{text, votes, percent, by (voters' names), mine?}]}; an anonymous poll has anonymous: true and no names at all (nobody can tell who voted, this tool included). Vote with hive_poll. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same (this bot never picks roles for itself). A checklist has checklist: {title, others_can_add, done, total, items: [{key, text, done, ...}]}; tick, add or remove items with hive_checklist. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
+    description: "Read recent messages of a Hive channel, oldest first, as they currently look in the app (edits, deletes and reactions applied). Each message has id, time, author, text, and when present reply_to (with a snippet of the original), reactions, edited, pinned, attachments (index/name/type/size; fetch one with hive_get_attachment), disappears_at (a disappearing message; once that time has passed it is gone and not returned). A view-once attachment (a photo, video or file sent with \"view once\" in the app) is never fetched or shown here: the message has view_once_attachment: {what, count, opened_by} and its text says \"[view-once photo: …]\"; it is gone once everyone has opened it in the app, at the latest 7 days after it was sent. In a server with view-once mode on, messages have view_once: true and seen_by, and reading them here counts as seeing them (a small signed \"seen\" row is posted, so this tool writes in such servers): they disappear for you shortly after, and for everyone once everyone has seen them. Messages you sent through this tool have mine: true (reply_to too, when the original is yours); author_bot: true marks authors whose roster entry is a bot. In a channel with issue mode on, every message has issue: {status: open, doing (in progress), done, wontfix, or null (not an issue); archived: true|false} (archived issues are hidden in the app's main view). A dice roll (/roll in the app) has dice: {spec, sides, rolls, mod, total}, made by the roller's app; its text is the same in words. A poll has poll: {question, multiple_answers, ends_at?, ended, total_votes, answers: [{text, votes, percent, by (voters' names), mine?}]}; an anonymous poll has anonymous: true and no names at all (nobody can tell who voted, this tool included). Vote with hive_poll. A role picker (an admin's \"Pick your roles\" card in the app, members click it to take roles) has role_picker: [{group, pick_one, roles: [{name, mine?}]}] as the roles are set up now, and its text says the same (this bot never picks roles for itself). A checklist has checklist: {title, others_can_add, done, total, items: [{key, text, done, ...}]}; tick, add or remove items with hive_checklist. greentext: true means the sender writes 4chan-style: lines starting with \">\" are greentext (the \">\" is part of the text, not a quote) and \">>12345\" points to message 12345. verified: true means the message is signed and author_id is provably its sender; author is the name the server knows for that id (claimed_name, when present, is another name the message itself claims: proof of nothing); not_a_member: true marks a signed message from someone who isn't in the server (an open channel takes rows from anyone with its link); in an owned server (owned: true) unsigned messages from old app versions show with verified: false, and unsigned or forged edits, deletes and reactions are ignored. Messages scheduled by others (send later) don't appear before their time; then they show with that time as their time. Your own scheduled ones show with scheduled_for (cancel with hive_delete). To page back, pass the id of the oldest message you have as `before`.",
     inputSchema: {
       type: "object",
       properties: {

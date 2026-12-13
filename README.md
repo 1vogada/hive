@@ -205,7 +205,7 @@ Instead of the CLI, the bot can answer through the Anthropic API with your own k
 
 Every trigger then passes these steps, in order; a step that says no ends it:
 
-1. **Access list** (`"access": {"allow": [...], "deny": [...]}`, names or ids; empty allow = everyone).
+1. **Access list** (`"access": {"allow": [...], "deny": [...]}`, member ids or names; empty allow = everyone). Use ids on the allow list: a name there only counts on a signed message whose sender the server knows by that name, and members pick their own names, so the bot warns about names there at start. A name on the deny list always counts, even when a message only claims it.
 2. **Abuse guard** (`"guard"`, on by default, both backends): a local slur filter before any model call (look-alikes, separators and accents are seen through; the words are kept in ROT13 in the code; `extraWords` adds your own). A hit is a strike; `strikes` (3) within `strikeWindowHours` (24) blocks the person for `blockDays` (7), silently. Per person `perMinute` (5) and `perDay` (50) requests. Kept in the state file next to the config.
 3. **Jev risk gate** (`"jev": {"enabled": true, "keyFile": "~/.hive-bot-jev-key.txt"}`): TypeSafe AI's Jev rates the message (`POST https://api.typesafe.ai/v1/systemone`): a `risk` score from 0 (harmless) to 3 (clearly harmful) and an `injection` yes/no. It goes on only when risk ≤ `maxRisk` (1.5; set to 1.8 on the home PC) and injection ≤ `maxInjection` (0.7). Fails closed: Jev unreachable means no answer. A held message gets a reply "🛡️ Jev flagged this message (…), so I'm not answering it." (`"notice": false` keeps it silent); `strikeOnRisk: true` also counts a strike.
 4. **Claude** answers.
