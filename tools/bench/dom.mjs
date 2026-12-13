@@ -301,6 +301,8 @@ await afterBob("catch-up of 60 missed rows");
 
 const errs = { base: realErrors(errors.base), branch: realErrors(errors.branch) };
 console.log("page errors:", JSON.stringify(errs));
+const blocked = (list) => list.filter((e) => e.startsWith("blocked")).reduce((m, e) => { const h = (/https?:\/\/([^/]+)/.exec(e) || [0, "(console line)"])[1]; m[h] = (m[h] || 0) + 1; return m; }, {});
+console.log("blocked requests (left out above):", JSON.stringify({ base: blocked(errors.base), branch: blocked(errors.branch) }));
 if (errs.base.length || errs.branch.length) allOk = false;
 if (OUT) writeFileSync(OUT, JSON.stringify({ results, errors: errs }, null, 1));
 console.log(allOk ? "ALL SAME" : "SOME DIFFERENCES (see above)");
