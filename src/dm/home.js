@@ -444,16 +444,23 @@ export function usSocialPrivacy(el) {
     usHr());
 }
 
-// --- boot: after the saved servers. The DMs and groups, my inbox, the account's copy, the directory
-export async function socialBoot() {
-  if (!ID.ek) return;
+// --- boot: after the saved servers. My DM list as this device has it, and the account's read markers (readFirst: main
+// pulls them right after the sign-in check, so they mostly come in while the servers load). True: socialLoad next
+export async function socialBoot(readFirst) {
+  if (!ID.ek) return false;
   DM.social = normSocial(store.json(SOCIAL_KEY, {}));
   DM.ready = true;
   const home = $("homeBtn");
   if (home) home.onclick = () => openHome();
-  // the account's read markers before the DMs count their unread (at most READ_FIRST_MS of waiting)
-  await Promise.race([account.booted.then(() => readSync.sync()), new Promise((r) => setTimeout(r, READ_FIRST_MS))]);
+  // the account's read markers before anything counts unread: the DMs, the channel that opens (its "new" line). At most
+  // READ_FIRST_MS of waiting
+  await Promise.race([readFirst, new Promise((r) => setTimeout(r, READ_FIRST_MS))]);
   setInterval(() => { if (!document.hidden) readSync.sync(); }, 5 * 60000);
+  return true;
+}
+// then the DMs and groups, my inbox, the account's copy, the directory. A saved server that boot opens doesn't wait for
+// them (main); a DM or Home does
+export async function socialLoad() {
   await socialApply();
   inboxStart().catch((e) => console.error(e));
   setTimeout(() => { socialSync.sync(); dirPublish().catch((e) => console.error(e)); }, 3000);

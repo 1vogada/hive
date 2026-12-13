@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-12-13 [startup](2026-12-13-startup.md): start-up: a saved server opens while the DMs load, the account's read markers come during the server loads, whoami and the vault check together, supabase-js deferred, emoji checks kept between starts; first messages up to 34 % sooner (signed in, with DMs, 100 ms reads); same DOM. Bench: tools/bench/boot.mjs, seed ACCOUNT=1, demo read lag.
 - 2026-12-13 [split](2026-12-13-split.md): app.js (31,962 lines) and style.css split into src/: 171 modules in 18 folders and 31 stylesheets, joined back by tools/build.mjs; tools/check.mjs keeps imports and names honest; same program (build = old file + 16 setter edits and blank lines; DOM check identical). done, merged 13 Dec 2026.
 - 2026-12-13 [speedpass](2026-12-13-speedpass.md): speed pass, the never-merged PR #4 ported: reactions and edits redraw one row, action bars made on first use, one log drawing per switch, one scroll per frame for streams and catch-ups; same DOM; reactions, edits and switches to a loaded channel 2 to 4x faster. done, merged 13 Dec 2026.
 - 2026-11-23 [clientsec](2026-11-23-clientsec.md): client security audit: 35 fixes (plugin keylogger, MCP file writes, DM takeover, replay crash, spoofed names and links, CSP, framing), and what needs Ivo. done, merged 13 Dec 2026 after a recheck on that day's code.

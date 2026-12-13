@@ -94,6 +94,10 @@ export async function accountBoot() {
   await idVault.restore();
   if (!account.token) return;
   try {
+    // the vault key may have been replaced on another device (recovery without a readable vault): asked at the same
+    // time as whoami (one round trip less before the boot's read markers), looked at once whoami says the session holds
+    const vault = idVault.key ? accountRpc("hive_get", { p_token: account.token, p_key: "vault" }) : null;
+    if (vault) vault.catch(() => {}); // (a session that ended or no connection: whoami's answer says so)
     const me = await accountRpc("hive_whoami", { p_token: account.token });
     if (!me) { account.clear(); toast("You were signed out of your Hive account"); resetRecheck(30000); return; }
     if (me.username !== account.user) { account.user = me.username; store.set("hive-session-user", me.username); }
@@ -101,8 +105,8 @@ export async function accountBoot() {
     accFlagsLoad();
     gifFavs.load();
     settingsSync.load();
-    if (idVault.key) { // the vault key may have been replaced on another device (recovery without a readable vault)
-      const v = await accountRpc("hive_get", { p_token: account.token, p_key: "vault" });
+    if (vault) {
+      const v = await vault;
       if (!v || v.id !== idVault.id) { idVault.close(); toast("Sign in again on this device to keep your identity and servers in sync"); }
     }
   } catch (e) { console.error(e); } // offline: keep the session, try again later

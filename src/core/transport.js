@@ -239,6 +239,9 @@ export function demoConn(serverId, me, h, pid = null) {
   setTimeout(() => h.status("SUBSCRIBED"), 30);
   return {
     async history(room, { afterId = null, beforeId = null } = {}) {
+      // (benches) "hive-demo-lag": ms each read waits first, like a round trip to the database (tools/bench/boot.mjs LAG)
+      const lag = Math.min(5000, Number(store.get("hive-demo-lag")) || 0);
+      if (lag > 0) await new Promise((r) => setTimeout(r, lag));
       const mine = load().filter((r) => r.room === room).sort(byId);
       if (afterId != null) return mine.filter((r) => r.id > afterId).slice(0, PAGE);
       return mine.filter((r) => beforeId == null || r.id < beforeId).slice(-HISTORY);
