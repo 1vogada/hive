@@ -1,8 +1,8 @@
-import { clean } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { isBotIn } from "../shared/governance.js";
 import { CLOCK, PRES_CACHE, presenceSigOk, signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { sealLive, unsealLive } from "../protected/keys.js";
-import { isBotIn } from "../server/ai-modes.js";
 import { cur } from "../render/render.js";
 import { renderMembers, renderTyping } from "../render/members.js";
 import { seenReack } from "./seen-heads.js";

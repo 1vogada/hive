@@ -1,4 +1,4 @@
-import { UID_RE } from "../core/identity.js";
+import { UID_RE } from "../shared/basics.js";
 import { hoistOf, roleColor } from "./governance.js";
 import { fmtUntilShort } from "./legacy-claim.js";
 import { memberAvatar, mkEl } from "./settings-dialog.js";

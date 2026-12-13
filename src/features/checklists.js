@@ -1,8 +1,10 @@
-import { clean, toast } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
+import { CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, clEvent, clState, clText, govFx, mayDelete } from "../shared/messages.js";
+import { toast } from "../core/helpers.js";
 import { fbText, saveBar } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
-import { iCan, P } from "../server/governance.js";
-import { govFx, mayDelete } from "../server/row-gate.js";
+import { iCan } from "../server/governance.js";
 import { composerBlock } from "../server/legacy-claim.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
@@ -31,61 +33,6 @@ import { mfEl } from "../chat/extras.js";
 // key that lands on someone else's item. At most CL_MAX items are on the list at once; adds past that are ignored.
 // Older apps ignore "check" rows (an unknown kind), so they keep showing the items as posted, unticked.
 // Not scheduled (send later) and not editable as a list: the message's text edit only changes the fallback.
-// >>> checklist rules (mcp/test.mjs slices this out and compares it with mcp/lib/features.mjs's copy)
-const CL_MAX = 30, CL_ITEM = 100, CL_TITLE = 200, CL_ADD = 10;
-const CL_KEY = /^(\d{1,2}|\d{1,18}\.\d{1,2})$/;
-export function cleanChecklist(x) {
-  if (!x || typeof x !== "object" || !Array.isArray(x.i)) return null;
-  const i = x.i.slice(0, CL_MAX).map((y) => clean(y, CL_ITEM));
-  if (!i.length || i.some((y) => !y)) return null;
-  return { t: clean(x.t, CL_TITLE) || "Checklist", i, open: x.open === true };
-}
-// the message text that goes with it (2,000 characters at most: what every app shows of a message)
-export const clText = (cl) => ("☑️ " + cl.t + "\n" + cl.i.map((x) => "☐ " + x).join("\n")).slice(0, 2000);
-// the list as it is now, as text (forwarding, the MCP's text)
-export const clNowText = (cl, items) => "☑️ " + cl.t + "\n" + items.map((x) => (x.done ? "✅ " : "☐ ") + x.t).join("\n");
-// one "check" row (p: its payload; rid, at: its row id and created_at; f: govFx's {v, sec, mm, lme}) -> what of it
-// counts, or null: {ref, rid, at, s, n, v, sec, mm, lme, op: "tick" | "add" | "rm", key + on | add | rm}
-export function clEvent(p, rid, at, f) {
-  const ref = String(p.ref ?? ""), id = Number(rid);
-  if (!/^\d{1,18}$/.test(ref) || !Number.isFinite(id) || Number(ref) >= id) return null; // only about an earlier row
-  const e = { ref, rid: id, at: String(at || ""), s: String(p.s || ""), n: clean(p.n, 30) || "someone", v: !!f.v, sec: !!f.sec, mm: !!f.mm, lme: f.lme || null };
-  if (!e.s) return null;
-  if (typeof p.i === "string" && CL_KEY.test(p.i) && typeof p.on === "boolean") return { ...e, op: "tick", key: p.i, on: p.on };
-  if (Array.isArray(p.add)) {
-    const add = p.add.slice(0, CL_ADD).filter((y) => typeof y === "string").map((y) => clean(y, CL_ITEM)).filter(Boolean);
-    return add.length ? { ...e, op: "add", add } : null;
-  }
-  if (Array.isArray(p.rm)) {
-    const rm = [...new Set(p.rm.slice(0, CL_MAX * 2).filter((y) => typeof y === "string" && CL_KEY.test(y)))];
-    return rm.length ? { ...e, op: "rm", rm } : null;
-  }
-  return null;
-}
-// msg: the checklist's message (govMsg's v, s, ls), cl: its cleanChecklist, evs: its clEvents in any order ->
-// [{key, t, done, by: {s, n, at} (who ticked it) | null, add: {s, n, at} (who added it later) | null}]
-export function clState(msg, cl, evs) {
-  const items = cl.i.map((t, j) => ({ key: String(j), t, done: false, by: null, add: null }));
-  const byKey = new Map(items.map((x) => [x.key, x])), gone = new Set();
-  let live = items.length;
-  for (const e of [...evs].sort((a, b) => a.rid - b.rid)) {
-    if (e.op === "tick") {
-      const x = byKey.get(e.key);
-      if (x && !gone.has(x.key)) { x.done = e.on; x.by = e.on ? { s: e.s, n: e.n, at: e.at } : null; }
-    } else if (e.op === "add") {
-      if (!cl.open && !mayDelete(msg, e)) continue; // mayDelete: the author (mayEdit), or Manage messages
-      e.add.forEach((t, j) => {
-        if (live >= CL_MAX) return;
-        const x = { key: e.rid + "." + j, t, done: false, by: null, add: { s: e.s, n: e.n, at: e.at } };
-        items.push(x); byKey.set(x.key, x); live++;
-      });
-    } else if (e.op === "rm" && mayDelete(msg, e)) {
-      for (const k of e.rm) if (byKey.has(k) && !gone.has(k)) { gone.add(k); live--; }
-    }
-  }
-  return items.filter((x) => !gone.has(x.key));
-}
-// <<< checklist rules
 // handleRow / handleThreadRow hook for {k:"check"}: kept per message (box.checks: ref -> clEvents), judged when drawn,
 // so it doesn't matter whether the message or the event loads first. true when it changed something
 export function onCheck(box, row, p, gate) {

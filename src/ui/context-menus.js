@@ -1,9 +1,10 @@
+import { UID_RE } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { copy } from "../core/helpers.js";
-import { UID_RE } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { catOf } from "../server/lifecycle.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { claimFlow, mayClaim } from "../server/legacy-claim.js";
 import { gated, locked } from "../protected/keys.js";
 import { showInviteQr } from "../protected/invites.js";

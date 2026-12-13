@@ -1,3 +1,4 @@
+import { permsIn } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
@@ -8,7 +9,6 @@ import { account, accountRpc } from "../account/accounts.js";
 import { identitySync, idVault, prevIdentities, pwKeys, rcKeys } from "../account/vault.js";
 import { accountDialog, serverSync } from "../account/server-list.js";
 import { createServer, leaveServer, sendMeta } from "../server/lifecycle.js";
-import { permsIn } from "../server/governance.js";
 import { openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
 import { CH_TABS, CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
 import { applyTheme, settingsMenu } from "./sound-theme.js";

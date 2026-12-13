@@ -1,5 +1,6 @@
+import { P } from "../shared/governance.js";
 import { S } from "../core/state.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
 import { boxFor, IMPORTANT_RE, SILENT_RE } from "./incoming.js";

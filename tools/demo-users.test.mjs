@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Offline tests for tools/demo-users.mjs. No real database, no real server: an in-process fake Supabase (setup-servers.sql's
 // hive_post write gate, invites, lobbies; its clock 25 minutes ahead) and a protected server made with app.js's own code
-// (sliced out of app.js like mcp/test.mjs does). "Ivo's open Hive" is played here: it lets the demo people in (key event +
+// (sliced out of app.js like mcp/test.mjs does: tools/lib/app-code.mjs). "Ivo's open Hive" is played here: it lets the demo people in (key event +
 // grant) and shares the user-only channels' keys once their roster entries are out, like grantJoin / ckTick in the app.
 //
 //   node tools/demo-users.test.mjs
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { scriptProblems, parseGap, parseArgs, loadScript } from "./demo-users.mjs";
 import { attachRealtime } from "../mcp/fake-realtime.mjs";
-import { buildApp } from "./build.mjs"; // app.js as the browser gets it, built from src/
+import { loadAppFunctions } from "./lib/app-code.mjs"; // app.js's own code (built from src/), with src/shared/
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(here, "demo-users.mjs");
@@ -27,39 +27,6 @@ function check(name, ok, detail = "") {
 const section = (t) => console.log("\n" + t);
 const tmp = mkdtempSync(join(tmpdir(), "hive-demo-test-"));
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
-
-// ---------- the app's own code, sliced out of app.js (the same slices as mcp/test.mjs) ----------
-function loadAppFunctions() {
-  const src = buildApp();
-  const between = (from, to) => {
-    const a = src.indexOf(from), b = src.indexOf(to, a + 1);
-    if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from);
-    return src.slice(a, b);
-  };
-  const body = [
-    "const enc = new TextEncoder(); const dec = new TextDecoder(); const MAX_FILES = 10; const LONG_MAX = 10000;",
-    "const store = { json: (k, d = null) => d, get: () => null, set() {}, del() {} };",
-    "const gated = () => false, curEpoch = () => 0, epochKey = async (s) => s.key, chanLayer = () => null, ckKey = async () => null, ckVerKey = async () => null;",
-    between("function b64u(bytes)", "const rand ="),
-    between("const rand =", "// ?demo="),
-    between("function clean(s, max)", "function channelSlug"),
-    between("function secretFrom(text)", "async function copy("),
-    between("async function deriveServer(secret)", "// ---------- identity and signatures"),
-    between("// ---------- identity and signatures", "// ---------- transport"),
-    between("function cleanFiles(list, plain, serverId)", "const fileCache"),
-    between("const VOICE_MAX = 300", "function voiceFile(s, f)"),
-    between("const skidOf = ", "// a key from an authorized key event"),
-    between("async function writeToken(s, e)", "function layerOf(iv)"),
-    between("function layerOf(iv)", "// seal obj for a row"),
-    between("// --- wrapping keys to people", "// What a key event gives me."),
-    between("async function inviteKeys(raw)", "const inviteLink ="),
-    between("function inviteFrom(text)", "// exp: seconds"),
-    between("const kidOf = ", "async function ckKey("),
-    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity,"
-      + " sha256hex, hkdfHex, aesKey, skidOf, kidOf, writeToken, layerOf, makeWraps, unwrapFrom, inviteKeys, lobbyKeys, inviteFrom };",
-  ].join("\n");
-  return new Function(body)();
-}
 
 // ---------- 1. the script and the argument parsing ----------
 section("1. the script (tools/demo-users.json) and arguments");

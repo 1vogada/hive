@@ -1,10 +1,12 @@
-import { propState } from "../bot-rules.mjs";
-import { channelSlug, clean, fail } from "../core.mjs";
-import { chanOf, inRoster, isBotIn, nickWhy, P, permsIn, RP_GROUPS, RP_ROLES, rpSafe, SLOW_STEPS } from "../gov.mjs";
-import { nowSrv, rand, TTL_STEPS, VO_GRACE, VO_MAX, voNow } from "../identity.mjs";
-import {
-  catOrderNow, CH_MODES, chanSetActs, layoutOf, layoutPlan, parseLayout, permActs, reorder,
-} from "../layouts.mjs";
+import { clean } from "../../../src/shared/basics.js";
+import { propState } from "../../../src/shared/bots.js";
+import { chanOf, nickWhy, RP_GROUPS, RP_ROLES, rpSafe, SLOW_STEPS } from "../../../src/shared/gov-rules.js";
+import { isBotIn, P, permsIn } from "../../../src/shared/governance.js";
+import { CH_MODES, TTL_STEPS } from "../../../src/shared/messages.js";
+import { channelSlug, fail } from "../core.mjs";
+import { inRoster } from "../gov.mjs";
+import { nowSrv, rand, VO_GRACE, VO_MAX, voNow } from "../identity.mjs";
+import { catOrderNow, chanSetActs, layoutOf, layoutPlan, parseLayout, permActs, reorder } from "../layouts.mjs";
 import {
   actText, findCat, findMember, findRole, isoOf, manage, memberName, MGMT_LABEL, MGMT_NOTE, mgmtServer, permBits,
   permNames, propChunks, propOut, roleName, WHY,

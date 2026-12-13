@@ -1,12 +1,14 @@
-import { DEMO, enc } from "../core/constants.js";
-import { b64u, clean, hex, rand, store, unb64u } from "../core/helpers.js";
+import { clean, enc, UID_RE } from "../shared/basics.js";
+import { EK_RE } from "../shared/keys.js";
+import { DEMO } from "../core/constants.js";
+import { b64u, hex, rand, store, unb64u } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { canon, ECDSA_SIG, ID, importPk, UID_RE } from "../core/identity.js";
+import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { nameOf } from "../server/rekey.js";
-import { EK_RE, protAvailable, sleep } from "../protected/keys.js";
+import { protAvailable, sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { rosterOf } from "../people/profiles.js";

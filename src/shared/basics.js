@@ -1,0 +1,20 @@
+// ---------- shared rules: basics ----------
+// src/shared/ is the code the app and the MCP server (mcp/lib/) both run, one copy for both: app.js gets these modules
+// like any other, and Node imports them as they are. So nothing in here touches the page or the app's state, and a
+// module uses only the ones before it (tools/check.mjs holds them to that; src/README.md "src/shared/").
+// This one: the limits every Hive app enforces, the id format, clean().
+export const enc = new TextEncoder();
+export const dec = new TextDecoder();
+export const MAX_LEN = 2000;
+export const LONG_MAX = 10000;     // with Send long messages, and in DMs (see long messages)
+export const CT_MAX = 12000;       // the database's limit on a row's ct (setup.sql); longer rows are compressed first
+export const PLAIN_IV = "plaintext";
+export const MAX_FILE = 10 * 1024 * 1024;
+export const MAX_FILES = 10;
+export const BUCKET = "hive";
+// inflating a compressed row stops at this many bytes, so a small row can't blow up into a huge one (a zip bomb)
+export const ZIP_OUT_MAX = 256 * 1024;
+// a member's id: 22 base64url characters (uidOf)
+export const UID_RE = /^[A-Za-z0-9_-]{22}$/;
+// (bidi overrides and isolates out: "invoice\u202Efdp.exe" showed as "invoiceexe.pdf", names could run backwards)
+export function clean(s, max) { return String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, max); }

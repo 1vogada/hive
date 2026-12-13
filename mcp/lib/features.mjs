@@ -1,6 +1,8 @@
-import { clean } from "./core.mjs";
-import { authAt, chanOf, iCan, P, RP_GID, rpGroups, rpSafe } from "./gov.mjs";
-import { mayDelete } from "./messages.mjs";
+import { clean } from "../../src/shared/basics.js";
+import { chanOf, rpGroups, rpSafe } from "../../src/shared/gov-rules.js";
+import { P } from "../../src/shared/governance.js";
+import { POLL_GRACE, POLL_MAX } from "../../src/shared/messages.js";
+import { authAt, iCan } from "./gov.mjs";
 
 // ---------- message features: dice, polls, role picker cards, checklists, issues ----------
 // a /roll result (the app's dice): {spec: "2d6+3", sides, rolls: [4, 6], mod: 3, total: 13}, checked like the app does
@@ -20,13 +22,7 @@ export function cleanDice(x) {
 // an?: 1}. Per sender the latest vote (highest row id) from before the end counts, [] takes it back. An anonymous
 // poll's votes are signed with a one-off key per voter and poll and carry no name: nobody, this tool included, can
 // tell who cast them, so an anonymous poll counts only those (an: 1) and a normal poll only the others.
-export const POLL_MAX = 10, POLL_GRACE = 5000;
-export function cleanPoll(p) {
-  if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
-  const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));
-  if (a.length < 2 || a.some((x) => !x)) return null;
-  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null, ...(p.anon === true ? { anon: true } : {}) };
-}
+// (cleanPoll, POLL_MAX, POLL_GRACE: src/shared/messages.js)
 // one vote event into votes (Map ref -> Map sender -> [{a, id, at, n, an}])
 export function addVote(votes, ev) {
   const p = ev.p, ref = String(p.ref || ""), sender = String(p.s || "");
@@ -67,8 +63,6 @@ export function pollOut(poll, r) {
       ...(poll.anon ? {} : { by: r.voters[i] }), ...(r.mine.includes(i) ? { mine: true } : {}) })),
   };
 }
-// a role picker message's rp field: {g: group id | "*" (every group)}, else null
-export const cleanRp = (x) => (x && typeof x === "object" && typeof x.g === "string" && (x.g === "*" || x.g === "welcome" || RP_GID.test(x.g)) ? { g: x.g } : null);
 // the picker as it is now (the app draws the card from the current groups too): [{group, pick_one, roles: [{name, mine?}]}]
 export function rpView(srv, rp) {
   const g = srv.g, mine = new Set(g.memberRoles.get(srv.me) || []);
@@ -79,54 +73,7 @@ export function rpView(srv, rp) {
 // open}} and, in the same room, {k:"check", ref, i: item key, on} (tick / untick: anyone who may post there, the
 // latest per item wins), {k:"check", ref, add: [1-10 texts]} (the author, Manage messages, or anyone when cl.open)
 // and {k:"check", ref, rm: [item keys]} (the author or Manage messages). Keys: "0".."n-1", then "<add row id>.<j>".
-// The rules below are app.js's ">>> checklist rules" (mcp/test.mjs runs both on the same events and compares).
-export const CL_MAX = 30, CL_ITEM = 100, CL_TITLE = 200, CL_ADD = 10;
-const CL_KEY = /^(\d{1,2}|\d{1,18}\.\d{1,2})$/;
-export function cleanChecklist(x) {
-  if (!x || typeof x !== "object" || !Array.isArray(x.i)) return null;
-  const i = x.i.slice(0, CL_MAX).map((y) => clean(y, CL_ITEM));
-  if (!i.length || i.some((y) => !y)) return null;
-  return { t: clean(x.t, CL_TITLE) || "Checklist", i, open: x.open === true };
-}
-export const clText = (cl) => ("☑️ " + cl.t + "\n" + cl.i.map((x) => "☐ " + x).join("\n")).slice(0, 2000);
-export const clNowText = (cl, items) => "☑️ " + cl.t + "\n" + items.map((x) => (x.done ? "✅ " : "☐ ") + x.t).join("\n");
-export function clEvent(p, rid, at, f) {
-  const ref = String(p.ref ?? ""), id = Number(rid);
-  if (!/^\d{1,18}$/.test(ref) || !Number.isFinite(id) || Number(ref) >= id) return null; // only about an earlier row
-  const e = { ref, rid: id, at: String(at || ""), s: String(p.s || ""), n: clean(p.n, 30) || "someone", v: !!f.v, sec: !!f.sec, mm: !!f.mm, lme: f.lme || null };
-  if (!e.s) return null;
-  if (typeof p.i === "string" && CL_KEY.test(p.i) && typeof p.on === "boolean") return { ...e, op: "tick", key: p.i, on: p.on };
-  if (Array.isArray(p.add)) {
-    const add = p.add.slice(0, CL_ADD).filter((y) => typeof y === "string").map((y) => clean(y, CL_ITEM)).filter(Boolean);
-    return add.length ? { ...e, op: "add", add } : null;
-  }
-  if (Array.isArray(p.rm)) {
-    const rm = [...new Set(p.rm.slice(0, CL_MAX * 2).filter((y) => typeof y === "string" && CL_KEY.test(y)))];
-    return rm.length ? { ...e, op: "rm", rm } : null;
-  }
-  return null;
-}
-export function clState(msg, cl, evs) {
-  const items = cl.i.map((t, j) => ({ key: String(j), t, done: false, by: null, add: null }));
-  const byKey = new Map(items.map((x) => [x.key, x])), gone = new Set();
-  let live = items.length;
-  for (const e of [...evs].sort((a, b) => a.rid - b.rid)) {
-    if (e.op === "tick") {
-      const x = byKey.get(e.key);
-      if (x && !gone.has(x.key)) { x.done = e.on; x.by = e.on ? { s: e.s, n: e.n, at: e.at } : null; }
-    } else if (e.op === "add") {
-      if (!cl.open && !mayDelete(msg, e)) continue;
-      e.add.forEach((t, j) => {
-        if (live >= CL_MAX) return;
-        const x = { key: e.rid + "." + j, t, done: false, by: null, add: { s: e.s, n: e.n, at: e.at } };
-        items.push(x); byKey.set(x.key, x); live++;
-      });
-    } else if (e.op === "rm" && mayDelete(msg, e)) {
-      for (const k of e.rm) if (byKey.has(k) && !gone.has(k)) { gone.add(k); live--; }
-    }
-  }
-  return items.filter((x) => !gone.has(x.key));
-}
+// The rules (cleanChecklist, clEvent, clState, …) are the app's own: src/shared/messages.js.
 // what hive_read shows: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?}]}
 export function clView(srv, cl, items) {
   return { title: cl.t, others_can_add: cl.open, done: items.filter((x) => x.done).length, total: items.length,

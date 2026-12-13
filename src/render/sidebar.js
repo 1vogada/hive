@@ -1,9 +1,10 @@
+import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { catOf, sideGroups, sortCats, sortChannels } from "../server/lifecycle.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { cur, renderSide } from "./render.js";
 import { closeMenu, menuEl, menuOwner } from "../ui/menus.js";
 

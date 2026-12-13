@@ -25,12 +25,14 @@
 
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { botRateRefuse, botRefuse } from "./lib/bot-rules.mjs";
+import { clean } from "../src/shared/basics.js";
+import { P } from "../src/shared/governance.js";
+import { botRateRefuse, botRefuse } from "./lib/bots.mjs";
 import { configPath, context } from "./lib/config.mjs";
-import { clean, fail, log, oneEmoji, UserError } from "./lib/core.mjs";
+import { fail, log, oneEmoji, UserError } from "./lib/core.mjs";
 import { seal } from "./lib/crypto.mjs";
 import { brakeAfter, brakeCheck, withTimeout } from "./lib/db.mjs";
-import { aiRefuse, channelAi, P } from "./lib/gov.mjs";
+import { aiRefuse, channelAi } from "./lib/gov.mjs";
 import { nowSrv, signEvent } from "./lib/identity.mjs";
 import { curEpoch, epochKey, locked } from "./lib/keys.mjs";
 import { feedOf } from "./lib/live.mjs";
@@ -43,24 +45,24 @@ import { CHAT_TOOLS } from "./lib/tools/chat.mjs";
 import { ISSUE_TOOLS } from "./lib/tools/issues.mjs";
 import { MANAGE_TOOLS } from "./lib/tools/manage.mjs";
 import { MESSAGE_TOOLS } from "./lib/tools/messages.mjs";
-export { approvalRules, botRules } from "./lib/bot-rules.mjs";
+export { nickWhy, rpGroups, rpSafe, rpWhy, rsApply, rsWhy } from "../src/shared/gov-rules.js";
+export { P } from "../src/shared/governance.js";
+export { layerOf } from "../src/shared/keys.js";
+export { cleanChecklist, cleanPoll, clEvent, clNowText, clState, clText, EH_WARN } from "../src/shared/messages.js";
 export { b64u, oneEmoji, secretFrom, unb64u } from "./lib/core.mjs";
 export {
-  decryptFile, deriveServer, inviteFrom, inviteKeys, layerOf, lobbyKeys, plainUnzip, seal, senderId, sha256hex, unseal,
+  decryptFile, deriveServer, inviteFrom, inviteKeys, lobbyKeys, plainUnzip, seal, senderId, sha256hex, unseal,
   unwrapFrom,
 } from "./lib/crypto.mjs";
 export { brakeReset, brakeState } from "./lib/db.mjs";
-export {
-  cleanChecklist, cleanDice, cleanPoll, clEvent, clNowText, clState, clText, pollTally, rpView,
-} from "./lib/features.mjs";
+export { cleanDice, pollTally, rpView } from "./lib/features.mjs";
 export { cleanFiles, vofKinds, vofText } from "./lib/files.mjs";
-export { aiRules, channelAi, nickWhy, P, rpGroups, rpSafe, rpWhy, rsApply, rsWhy } from "./lib/gov.mjs";
+export { aiRules, channelAi } from "./lib/gov.mjs";
 export {
   canon, CLOCK, loadIdentity, noteClock, noteDateHeader, rand, signEvent, uidOf, verifyEvent, verifyRow,
 } from "./lib/identity.mjs";
 export { LAYOUT_V, layoutOf } from "./lib/layouts.mjs";
 export { tsNorm } from "./lib/live.mjs";
-export { EH_WARN } from "./lib/manage.mjs";
 export { buildChannel } from "./lib/messages.mjs";
 export { govReplay } from "./lib/replay.mjs";
 export { applyReset, fetchResetInfo, resetText } from "./lib/servers.mjs";

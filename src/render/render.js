@@ -1,11 +1,12 @@
+import { P } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { initials } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { muted } from "../features/gifs.js";
 import { sideGroups } from "../server/lifecycle.js";
-import { iCan, P } from "../server/governance.js";
-import { chanOf } from "../server/gov-apply.js";
+import { iCan } from "../server/governance.js";
 import { joinDialog, pendingJoins } from "../protected/joins.js";
 import { mkEl, renderServerBanner } from "../server/settings-dialog.js";
 import { chanIconEl } from "../channels/settings.js";

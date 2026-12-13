@@ -1,10 +1,12 @@
+import { clean } from "../shared/basics.js";
+import { P, permsIn } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
-import { channelSlug, clean, store, toast } from "../core/helpers.js";
+import { channelSlug, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { demoRows } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { createServer } from "../server/lifecycle.js";
-import { iCan, P, permsIn } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { updateTitle } from "../chat/notifications.js";

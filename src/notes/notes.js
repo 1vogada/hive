@@ -1,5 +1,6 @@
-import { BUCKET, DEMO, enc } from "../core/constants.js";
-import { b64u, clean, hex, rand, store, toast, unb64u } from "../core/helpers.js";
+import { BUCKET, clean, enc } from "../shared/basics.js";
+import { DEMO } from "../core/constants.js";
+import { b64u, hex, rand, store, toast, unb64u } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { CLOCK } from "../core/identity.js";
 import { getSb, netFetch } from "../core/transport.js";

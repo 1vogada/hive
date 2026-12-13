@@ -1,3 +1,4 @@
+import { cleanChecklist, cleanPoll, clEvent, clState, clText } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { account } from "../account/accounts.js";
@@ -10,8 +11,7 @@ import { updatePreview } from "./extras.js";
 import { slashCommand } from "../composer/slash.js";
 import { stashDraft, wrapComposer } from "../composer/drafts.js";
 import { jumpToLink, jumpToMessage, msgLinkUrl, parseMsgLink } from "./message-links.js";
-import { cleanPoll, pollTally } from "../features/polls.js";
-import { cleanChecklist, clEvent, clState, clText } from "../features/checklists.js";
+import { pollTally } from "../features/polls.js";
 import { closePanel } from "./side-panels.js";
 import { openSaved, savedMsgs } from "./saved.js";
 import { inboxItems, openInbox, renderInboxBadge } from "./inbox.js";

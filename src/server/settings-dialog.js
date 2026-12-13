@@ -1,12 +1,14 @@
+import { clean, UID_RE } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { clean, colorFor, initials, secretFrom, unb64u } from "../core/helpers.js";
+import { colorFor, initials, secretFrom, unb64u } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
-import { canon, UID_RE } from "../core/identity.js";
+import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon, iconText } from "../ui/icons.js";
-import { iCan, isOwner, P } from "./governance.js";
+import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { claimable, claimFlow, claimOpensAt, isCreator, mayClaim } from "./legacy-claim.js";
 import { inviteFrom } from "../protected/invites.js";

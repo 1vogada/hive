@@ -1,3 +1,4 @@
+import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
@@ -5,7 +6,7 @@ import { signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
-import { handleRow, iCan, P } from "../server/governance.js";
+import { handleRow, iCan } from "../server/governance.js";
 import { fmtUntilShort, myTimeout } from "../server/legacy-claim.js";
 import { sendSealed } from "../protected/keys.js";
 import { realDelete } from "../protected/deletes.js";

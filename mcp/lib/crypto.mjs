@@ -1,5 +1,6 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
-import { b64u, dec, enc, hex, LONG_MAX, subtle, unb64u, ZIP_OUT_MAX } from "./core.mjs";
+import { dec, enc, LONG_MAX, ZIP_OUT_MAX } from "../../src/shared/basics.js";
+import { b64u, hex, subtle, unb64u } from "./core.mjs";
 
 // ---------- crypto (mirrors deriveServer / seal / unseal in app.js) ----------
 // protected servers (app.js, "protected servers"): proof -> pid = sha256(proof) is the server's id in the
@@ -50,16 +51,6 @@ export function inviteFrom(text) {
 // what a server key version / a channel key hashes to (the key events commit to it)
 export const skidOf = (b64) => sha256hex("hive/srvkey|" + b64);
 export const kidOf = async (b64) => (await sha256hex("hive/chankey|" + b64)).slice(0, 16);
-// a row's key layer from its iv: "x:" key events (kx), "c<v>[.<channel>]:" a private channel's key,
-// "e<n>:" server key version n, else version 0 (the secret's key)
-export function layerOf(iv) {
-  const t = String(iv || "");
-  if (t.startsWith("x:")) return { L: "x", iv: t.slice(2) };
-  const c = /^c(\d{1,6})(?:\.([A-Za-z0-9_-]{4,40}))?:(.+)$/.exec(t);
-  if (c) return { L: "c", cv: Number(c[1]), ch: c[2] || null, iv: c[3] };
-  const m = /^e(\d{1,6}):(.+)$/.exec(t);
-  return m ? { L: Number(m[1]), iv: m[2] } : { L: 0, iv: t };
-}
 // unwrapping what someone wrapped to my ECDH key (ECDH P-256 + HKDF + AES-GCM, wrapKeyFor in app.js)
 export const ECDH = { name: "ECDH", namedCurve: "P-256" };
 async function wrapKeyFor(priv, pubB64, u, ctx) {

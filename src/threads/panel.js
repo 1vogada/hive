@@ -1,10 +1,10 @@
+import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { icon, iconGlyph, setIconText } from "../ui/icons.js";
 import { closeGifs } from "../features/gifs.js";
-import { chanOf } from "../server/gov-apply.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { slowExemptAt } from "../channels/slowmode.js";

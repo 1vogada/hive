@@ -52,7 +52,6 @@ const VOF_KEY = "hive-vof-opened"; // this browser: "server id|message id" of wh
 const VOF_LIMITS = "Screenshots and photos of the screen can't be stopped, and a modified Hive app could keep a copy.";
 // demo mode only: localStorage hive-demo-vof-max = seconds, a shorter fallback for trying it out
 export const vofMax = () => { const d = DEMO ? Number(store.get("hive-demo-vof-max")) : 0; return d > 0 ? Math.min(d, VOF_MAX) : VOF_MAX; };
-export const anyFiles = (p) => (Array.isArray(p.f) && p.f.length > 0) || (Array.isArray(p.vf) && p.vf.length > 0); // gateEvent: Attach files
 // what the viewer can show: img | video | text, or null
 function vofKind(f) {
   if (!f || f.voice) return null;

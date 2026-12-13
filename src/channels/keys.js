@@ -1,14 +1,15 @@
+import { UID_RE } from "../shared/basics.js";
+import { aiModeOf, aiNewVer, aiShut, P, permsIn } from "../shared/governance.js";
+import { B64K, ckAllowed, ckCur, ckDue, ckOf, KID_RE, layerOf } from "../shared/keys.js";
 import { b64u, unb64u } from "../core/helpers.js";
 import { aesKey, seal, sha256hex, unseal } from "../core/crypto.js";
-import { ID, UID_RE } from "../core/identity.js";
+import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { sendMeta } from "../server/lifecycle.js";
-import { P, permsIn } from "../server/governance.js";
-import { B64K, layerOf, locked, saveKeys, wrapList, WRAPS_PER_ROW } from "../protected/keys.js";
+import { locked, saveKeys, wrapList, WRAPS_PER_ROW } from "../protected/keys.js";
 import { holdRow, inRoster, keyMembers, makeWraps, unwrapFrom } from "../protected/wraps.js";
 import { firstHelper } from "../protected/invite-dialog.js";
-import { canSee, KID_RE } from "./private.js";
-import { aiModeOf, aiNewVer, aiShut } from "../server/ai-modes.js";
+import { canSee } from "./private.js";
 import { updateTitle } from "../chat/notifications.js";
 import { renderRail, renderSide } from "../render/render.js";
 import { renderHead, renderLog } from "../render/log.js";
@@ -17,28 +18,6 @@ import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 
 // --- the channel keys (protected servers)
-export const ckOf = (g, ch) => (g && g.ckeys && g.ckeys.get(ch)) || null;
-export const ckCur = (g, ch) => { const c = ckOf(g, ch); return c && c.vers.length ? c.vers[c.vers.length - 1] : null; };
-// the channel key version in force at a row id (0: none, the server key)
-export function ckAt(g, ch, id) { const c = ckOf(g, ch); let v = 0; if (c) for (const x of c.vers) { if (x.at < id) v = x.v; else break; } return v; }
-// may uid have the channel's key? (in the roster, not banned or replaced, sees the channel)
-export function ckAllowed(g, uid, ch) {
-  if (!uid || g.bans.has(uid) || g.moved.has(uid)) return false;
-  if (aiShut(g, uid, ch)) return false; // AI members never get a user-only channel's key, not even as the owner (AI modes)
-  if (uid === g.owner) return true;
-  const r = g.roster.get(uid);
-  return !!r && !r.left && !!(permsIn(g, uid, ch) & P.VIEW_CHANNEL);
-}
-export const ckMembers = (g) => [...g.roster.values()].filter((r) => !r.left && !g.bans.has(r.uid) && !g.moved.has(r.uid));
-// is a new version due? (version 1: someone can't see it, or it's a user-only channel (AI modes); later:
-// someone who has it can't anymore, or a user-only version would reach AI members now (aiNewVer))
-export function ckDue(g, ch) {
-  const cur = ckCur(g, ch);
-  if (!cur) return aiModeOf(g, ch) === "none" || ckMembers(g).some((r) => !ckAllowed(g, r.uid, ch));
-  if (aiNewVer(g, ch, cur)) return true;
-  for (const [u, v] of ckOf(g, ch).access) if (v >= cur.v && !ckAllowed(g, u, ch)) return true;
-  return false;
-}
 export function chanKeyWhy(s, g, e, actor) {
   const m = e.m;
   if (!g.prot) return "the server isn't protected";

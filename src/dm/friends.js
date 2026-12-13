@@ -1,9 +1,10 @@
-import { clean, secretFrom, store } from "../core/helpers.js";
-import { canon, CLOCK, ID, UID_RE } from "../core/identity.js";
+import { clean, UID_RE } from "../shared/basics.js";
+import { EK_RE, HEX64 } from "../shared/keys.js";
+import { secretFrom, store } from "../core/helpers.js";
+import { canon, CLOCK, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
-import { EK_RE, HEX64 } from "../protected/keys.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { dmEnsure, dmUnload, tokOk } from "./direct.js";

@@ -1,11 +1,13 @@
-import { MAX_FILES } from "../core/constants.js";
+import { MAX_FILES } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
+import { clNowText } from "../shared/messages.js";
 import { rand, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { BIG_FILE, bigPath, needsBig } from "../account/trusted.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { myMaxLen } from "../server/row-gate.js";
 import { canSee } from "../channels/private.js";
 import { decryptFile, encryptFile, snippet } from "./files.js";
@@ -14,7 +16,7 @@ import { sendEvent } from "./actions.js";
 import { ensureName } from "./flows.js";
 import { mfEl } from "./extras.js";
 import { jumpToMessage, whereOf } from "./message-links.js";
-import { clItemsOf, clNowText } from "../features/checklists.js";
+import { clItemsOf } from "../features/checklists.js";
 import { DM } from "../dm/friends.js";
 import { dmList, dmTitle } from "../dm/names.js";
 

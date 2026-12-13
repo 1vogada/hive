@@ -1,5 +1,6 @@
+import { clean } from "../shared/basics.js";
 import { $, DEMO } from "../core/constants.js";
-import { clean, DEMO_USER, GUEST, store, userKey } from "../core/helpers.js";
+import { DEMO_USER, GUEST, store, userKey } from "../core/helpers.js";
 import { getSb } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { account } from "./accounts.js";

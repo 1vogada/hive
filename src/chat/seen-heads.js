@@ -1,11 +1,13 @@
+import { UID_RE } from "../shared/basics.js";
+import { P, permsIn } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
 import { inviteUrl, rand, store } from "../core/helpers.js";
 import { seal } from "../core/crypto.js";
-import { canon, CLOCK, ID, signEvent, UID_RE } from "../core/identity.js";
+import { canon, CLOCK, ID, signEvent } from "../core/identity.js";
 import { demoInsert } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { addServer, createServer, enqueue, sendMeta } from "../server/lifecycle.js";
-import { authAt, can, handleRow, iCan, P, permsIn } from "../server/governance.js";
+import { authAt, can, handleRow, iCan } from "../server/governance.js";
 import {
   curEpoch, epochKey, hasKey, locked, postRow, PROT, sealRow, serverRpc, skidOf, writeToken,
 } from "../protected/keys.js";

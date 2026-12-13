@@ -1,7 +1,7 @@
 import { sharedSocket } from "../realtime.mjs";
+import { HEX64 } from "../../src/shared/keys.js";
 import { fail, log, UserError } from "./core.mjs";
 import { brake, rest, ROW, ts } from "./db.mjs";
-import { HEX64 } from "./gov.mjs";
 import { nowSrv } from "./identity.mjs";
 import { metaReplaySoon } from "./meta.mjs";
 import { label, resetAsked, shortId } from "./servers.mjs";

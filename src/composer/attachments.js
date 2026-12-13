@@ -1,5 +1,6 @@
-import { $, MAX_FILES } from "../core/constants.js";
-import { clean, rand, toast } from "../core/helpers.js";
+import { clean, MAX_FILES } from "../shared/basics.js";
+import { $ } from "../core/constants.js";
+import { rand, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { bigPath, maxFile, needsBig } from "../account/trusted.js";

@@ -1,13 +1,14 @@
+import { isBotIn, P } from "../shared/governance.js";
+import { BOT_ABL, BOT_RATE_MAX, BOT_WORD_RE, botCfgWhy, botWordOf } from "../shared/bots.js";
 import { store, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtDate, memberAvatar, mkEl, renderServerSettings, SD, srvCard, uidTag } from "../server/settings-dialog.js";
-import { aiBots, chanAi, isBotIn } from "../server/ai-modes.js";
+import { aiBots, chanAi } from "../server/ai-modes.js";
 import {
-  BOT_ABL, BOT_ABL_INFO, BOT_AT, BOT_CMD_INFO, BOT_RATE_MAX, BOT_WORD_RE, botCfgOf, botCfgWhy, botClone, botDefaults,
-  botEvent, botSame, botSummary, botWordFor, botWordOf,
+  BOT_ABL_INFO, BOT_AT, BOT_CMD_INFO, botCfgOf, botClone, botDefaults, botEvent, botSame, botSummary, botWordFor,
 } from "./settings.js";
 import { srvName } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";

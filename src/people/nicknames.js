@@ -1,5 +1,6 @@
-import { clean, store, toast } from "../core/helpers.js";
-import { ID, UID_RE } from "../core/identity.js";
+import { clean, UID_RE } from "../shared/basics.js";
+import { store, toast } from "../core/helpers.js";
+import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { accOwnsDevice, idVault } from "../account/vault.js";

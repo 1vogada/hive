@@ -1,5 +1,6 @@
+import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { clean, rand, toast } from "../core/helpers.js";
+import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";

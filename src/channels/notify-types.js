@@ -1,8 +1,10 @@
+import { P } from "../shared/governance.js";
+import { CH_MODES } from "../shared/messages.js";
 import { $ } from "../core/constants.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { icon, setIcon } from "../ui/icons.js";
-import { can, P } from "../server/governance.js";
+import { can } from "../server/governance.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { isPostChan } from "./forums.js";
 import { chanHeadExtras, nsfwBlocked } from "./options.js";
@@ -24,7 +26,6 @@ import { issueHead } from "../features/issues.js";
 //              unread counts still show
 //   important: every message notifies, even when the server or channel is muted (as if every message
 //              were /important); a /silent message in it still stays silent
-export const CH_MODES = ["normal", "silent", "important"];
 export const MODE_INFO = {
   normal: { icon: "", label: "Normal", choice: "Normal (mute works as usual)", hint: "" },
   silent: { icon: "bell-off", label: "Silent", choice: "Silent: never notifies", hint: "Silent channel: messages never notify or play a sound" },

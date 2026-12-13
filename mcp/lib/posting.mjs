@@ -1,8 +1,12 @@
 import { deflateRawSync } from "node:zlib";
-import { b64u, CT_MAX, enc, fail, log, PLAIN_IV, UserError } from "./core.mjs";
+import { CT_MAX, enc, PLAIN_IV } from "../../src/shared/basics.js";
+import { chanOf } from "../../src/shared/gov-rules.js";
+import { P } from "../../src/shared/governance.js";
+import { isStale, KEY_KINDS } from "../../src/shared/keys.js";
+import { b64u, fail, log, UserError } from "./core.mjs";
 import { seal } from "./crypto.mjs";
-import { isStale, rest, rpc } from "./db.mjs";
-import { chanOf, iCan, inRoster, KEY_KINDS, P } from "./gov.mjs";
+import { rest, rpc } from "./db.mjs";
+import { iCan, inRoster } from "./gov.mjs";
 import { noteClock, nowSrv, signEvent } from "./identity.mjs";
 import { chanLayer, ckKey, curEpoch, epochKey, gated, locked, writeToken } from "./keys.mjs";
 import { refreshMeta } from "./meta.mjs";

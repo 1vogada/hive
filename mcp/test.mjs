@@ -5,10 +5,12 @@
 //   node mcp/test.mjs --offline  skip the real-database part
 //
 // 1. Crypto: the browser app's own functions (sliced out of ../app.js, not re-implemented) against this module's.
+//    The rules both run are one copy in src/shared/ (the server imports them, app.js gets them like any module): the
+//    slices of app.js below take only the app's own code and get the shared names from there (appFn).
 // 1b. Signatures: app.js's canon / signEvent / verifyRow, sliced out the same way, against this module's
 //    identity file, signing and verification (both directions, plus tampered / stale / replayed events).
 // 1f. Nicknames: Change nickname, Manage nicknames below / same / higher, the owner exempt, granting; the module's
-//    replay against app.js's checkNick / checkRoles / normRole, sliced out.
+//    replay against the app's checkNick / normRole (src/shared/) and checkRoles (sliced out of app.js).
 // 2. Protocol + tools: spawns hive-mcp.mjs and drives it over stdio against an in-process fake Supabase
 //    (REST + storage, its clock 25 minutes ahead) that records every insert, then decrypts those inserts
 //    with app.js's unseal and checks their signatures with app.js's verifyRow. Includes an owned server
@@ -21,7 +23,8 @@
 // 2c. Protected servers: made by app.js code against a fake setup-servers.sql; the MCP joins with an invite
 //    (lobby, grant), reads every key version, posts through hive_post, survives forged key events, is kicked,
 //    let in again, knocks after a missed key change; private channels, issue tools, claude-channel.
-// 1h. Bot approvals: proposals, decisions, the bypass row by row; app.js's rules (sliced out) against the module's replay.
+// 1h. Bot approvals: proposals, decisions, the bypass row by row; the app's rules (src/shared/bots.js; checkMod and
+//    checkRoles sliced out of app.js) against the module's replay.
 //    Management tools (2c): each tool's proposal, approve / reject / withdraw by the app's events, the bypass on and off.
 // 3. Real endpoint, read-only: a freshly generated secret (a server nobody has used) -> no rows, no writes.
 
@@ -34,13 +37,14 @@ import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import * as mine from "./hive-mcp.mjs";
 import { buildApp } from "../tools/build.mjs"; // app.js as the browser gets it, built from src/
-import { mcpFiles } from "../tools/check-mcp.mjs";
+import { checkMcp, mcpFiles, sharedFiles } from "../tools/check-mcp.mjs";
+import { SHARED, appFn, appSlicer, loadAppFunctions } from "../tools/lib/app-code.mjs"; // src/shared/, and app.js's own code with it
 import { attachRealtime, realtimeTime } from "./fake-realtime.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "hive-mcp.mjs");
-// the MCP server's code as one text without `export ` (as app.js has none): mcp/hive-mcp.mjs, then mcp/lib/. The rules
-// blocks it shares with app.js are compared with app.js's text in it.
+// the MCP server's code as one text without `export ` (as app.js has none): mcp/hive-mcp.mjs, then mcp/lib/. The one
+// block it has the same as app.js but can't share (anonymous poll keys: each side's own crypto) is compared with app.js's.
 const mcpText = () => mcpFiles().map((f) => readFileSync(join(here, "..", f), "utf8")).join("\n").replace(/\r\n/g, "\n")
   .replace(/^export (?=(?:async\s+function|function|const|let|var|class)\b)/gm, "");
 const OFFLINE = process.argv.includes("--offline");
@@ -53,44 +57,17 @@ const section = (t) => console.log("\n" + t);
 const newSecret = () => randomBytes(32).toString("base64url");
 const tmp = mkdtempSync(join(tmpdir(), "hive-mcp-test-"));
 
-// ---------- the app's own code, sliced out of app.js ----------
-function loadAppFunctions() {
-  const src = buildApp();
-  const between = (from, to) => {
-    const a = src.indexOf(from), b = src.indexOf(to, a + 1);
-    if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from);
-    return src.slice(a, b);
-  };
-  const body = [
-    "const enc = new TextEncoder(); const dec = new TextDecoder(); const MAX_FILES = 10; const LONG_MAX = 10000;",
-    // the app keeps its identity in localStorage; here it lives in memory only
-    "const store = { json: (k, d = null) => d, get: () => null, set() {}, del() {} };",
-    // encryptFile / decryptFile know protected servers' key versions and private channels' keys; the test servers are legacy ones (version 0)
-    "const gated = () => false, curEpoch = () => 0, epochKey = async (s) => s.key, chanLayer = () => null, ckKey = async () => null, ckVerKey = async () => null;",
-    between("function b64u(bytes)", "const rand ="),
-    between("const rand =", "// ?demo="),
-    between("function clean(s, max)", "function channelSlug"),
-    between("function secretFrom(text)", "async function copy("),
-    between("async function deriveServer(secret)", "// ---------- identity and signatures"),
-    // identity and signatures: canon, signEvent, verifyRow / verifyEvent, uidOf, CLOCK, loadIdentity
-    between("// ---------- identity and signatures", "// ---------- transport"),
-    between("function cleanFiles(list, plain, serverId)", "const fileCache"),
-    between("const VOICE_MAX = 300", "function voiceFile(s, f)"), // voice messages: cleanVoice / voiceKeep (cleanFiles' hook)
-    // protected servers: key layers, write tokens, key wraps, invites and lobbies, key commitments
-    between("const skidOf = ", "// a key from an authorized key event"),
-    between("async function writeToken(s, e)", "function layerOf(iv)"),
-    between("function layerOf(iv)", "// seal obj for a row"),
-    between("// --- wrapping keys to people", "// What a key event gives me."),
-    between("async function inviteKeys(raw)", "const inviteLink ="),
-    between("function inviteFrom(text)", "// exp: seconds"),
-    between("const kidOf = ", "async function ckKey("),
-    between("// ---------- dice ----------", "const DICE = {"), // /roll: diceParse, diceRoll, diceText, cleanDice
-    "return { b64u, unb64u, hex, secretFrom, deriveServer, seal, unseal, plainUnzip, deflateRaw, cleanFiles, encryptFile, canon, signEvent, verifyRow, verifyEvent, uidOf, CLOCK, ID, loadIdentity, ECDSA, presenceSigOk,"
-      + " sha256hex, hkdfHex, aesKey, skidOf, kidOf, writeToken, layerOf, makeWraps, unwrapFrom, inviteKeys, lobbyKeys, inviteFrom, diceParse, diceRoll, diceText, cleanDice, anonVoteKey };",
-  ].join("\n");
-  return new Function(body)();
-}
+// ---------- the app's own code, sliced out of app.js (tools/lib/app-code.mjs) ----------
 const app = loadAppFunctions();
+
+// ---------- 0. one copy of the rules ----------
+section("0. the rules the app and the module both run: one copy (src/shared/)");
+{
+  const r = checkMcp();
+  check("tools/check-mcp.mjs: mcp/ declares none of src/shared/'s names again, it imports them", !r.problems.length && r.shared === sharedFiles().length, r.problems.slice(0, 5));
+  const names = ["P", "layerOf", "rpWhy", "rsWhy", "rsApply", "rpSafe", "rpGroups", "nickWhy", "cleanPoll", "EH_WARN"];
+  check("what the module exports of them is src/shared/'s own (the same objects, not copies)", names.every((n) => n in SHARED && mine[n] === SHARED[n]), names.filter((n) => mine[n] !== SHARED[n]));
+}
 
 // ---------- 1. crypto ----------
 section("1. crypto vs app.js");
@@ -445,23 +422,12 @@ section("1c. dice messages vs app.js");
 }
 
 // ---------- 1d. role picker (self-assignable roles): the replay rules ----------
-// The module's settings replay (govReplay: authorize + applyGov) runs a scripted log; at every role-pick / role-self
-// entry the app's own rules (sliced out of app.js) judge the same state and must agree, and rsApply must give the same roles.
+// The module's settings replay (govReplay: authorize + applyGov, its port of the app's) runs a scripted log; at every
+// role-pick / role-self entry the app's own rules (src/shared/gov-rules.js) judge the same state and must agree, and
+// rsApply must give the same roles: the replay calls the rules where and as the app does.
 section("1d. role picker: replay rules, module vs app.js");
 {
-  const src = buildApp();
-  const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
-  const rpApp = new Function([
-    between("function clean(s, max)", "function channelSlug"),
-    between("const P = {", "const PERM_INFO"),
-    between("const SELF_SAFE = ", "const selfable"),
-    between("function permsIn(a, uid", "function authAt("),
-    between("function rolePos(a, rid)", "const rolesOf"),
-    between("const normRoleList = ", "function applyGov"),
-    "const aiShut = () => false;",
-    between("// ---------- role picker: self-assignable roles (rules) ----------", "// ---------- role picker rules end ----------"),
-    "return { P, SELF_SAFE, rpSafe, rpGroups, rpWhy, rsWhy, rsApply };",
-  ].join("\n"))();
+  const rpApp = SHARED; // P, SELF_SAFE, rpSafe, rpGroups, rpWhy, rsWhy, rsApply
   const { P } = rpApp, T0 = Date.parse("2026-11-09T10:00:00Z");
   const O = "ownerUid0000000000000A", A = "adminUid0000000000000A", M = "memberUid000000000000M", N = "memberUid000000000000N", W = "memberUid000000000000W", X = "outsiderUid0000000000X";
   const log = [];
@@ -546,28 +512,15 @@ section("1d. role picker: replay rules, module vs app.js");
 
 // ---------- 1f. nicknames: who may change or reset whose nickname ----------
 // A scripted settings log through the module's replay (govReplay); at every nick / role / member-roles entry the
-// app's own rules (sliced out of app.js) judge the same state and must give the same verdict, and normRole the same role.
+// app's own rules (checkNick, normRole: src/shared/gov-rules.js; checkRoles, sliced out of app.js) judge the same state
+// and must give the same verdict, and normRole the same role.
 section("1f. nicknames: Change nickname, Manage nicknames' reach, module vs app.js");
 {
-  const src = buildApp();
-  const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
-  const nk = new Function([
-    between("function clean(s, max)", "function channelSlug"),
-    between("const UID_RE = ", "\n") + "\n",
-    between("const RID_RE = ", "\n") + "\n",
-    between("const P = {", "const PERM_INFO"),
-    between("function permsIn(a, uid", "function authAt("),
-    between("function rolePos(a, rid)", "const rolesOf"),
-    between("// {k:\"nick\", uid, nick}: who may change", "function checkRoles("),
-    between("function checkRoles(", "function normOrder("),
-    between("function normOrder(", "function applyGov"),
-    "const aiShut = () => false;",
-    "return { P, P_ALL, P_DEFAULT, checkNick, nickWhy, nickScope, checkRoles, normRole };",
-  ].join("\n"))();
+  const between = appSlicer();
+  const nk = { ...SHARED, ...appFn([between("function checkRoles(", "function applyGov")], "{ checkRoles }") }; // + P, P_ALL, P_DEFAULT, checkNick, nickWhy, nickScope, normRole
   const { P } = nk, T0 = Date.parse("2026-11-16T10:00:00Z");
-  check("app.js and the module have the same permission bits (Change nickname = 1 << 20, everything = 2^21 - 1)",
-    JSON.stringify(Object.entries(P).sort()) === JSON.stringify(Object.entries(mine.P).sort()) && P.CHANGE_NICKNAME === 1 << 20 && nk.P_ALL === (1 << 21) - 1
-      && (nk.P_DEFAULT & P.CHANGE_NICKNAME) !== 0, [Object.keys(P).length, Object.keys(mine.P).length]);
+  check("the module's permission bits are the app's (src/shared/governance.js): Change nickname = 1 << 20, everything = 2^21 - 1",
+    mine.P === P && P.CHANGE_NICKNAME === 1 << 20 && nk.P_ALL === (1 << 21) - 1 && (nk.P_DEFAULT & P.CHANGE_NICKNAME) !== 0, [Object.keys(P).length, Object.keys(mine.P).length]);
   const u = (c) => (c + "Uid").padEnd(21, "0") + c; // 22-character ids
   const O = u("O"), H = u("H"), A = u("A"), B = u("B"), L = u("L"), E = u("E"), D = u("D"), F = u("F"), MAL = u("M");
   const log = [], at = {};
@@ -682,14 +635,9 @@ section("1f. nicknames: Change nickname, Manage nicknames' reach, module vs app.
     [O, H, A, B, L, E, D, F].every((x) => [O, H, A, B, L, E, D, F].every((y) => nk.nickWhy(g1, x, y, now) === mine.nickWhy(g1, x, y, now))));
 }
 
-// ---------- 1g. checklists: app.js's rules (sliced out) against the module's, on the same events ----------
-section("1g. checklists: rules, module vs app.js");
-const appCl = (() => {
-  const src = buildApp();
-  const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
-  return new Function([between("function clean(s, max)", "function channelSlug"), between("function mayEdit(msg, f)", "// role mentions"),
-    between("// >>> checklist rules", "// <<< checklist rules"), "return { cleanChecklist, clText, clNowText, clEvent, clState, CL_MAX };"].join("\n"))();
-})();
+// ---------- 1g. checklists: the rules (src/shared/messages.js: the app's, and the module runs the same ones) ----------
+section("1g. checklists: rules (one copy for app.js and the module)");
+const appCl = SHARED; // cleanChecklist, clText, clNowText, clEvent, clState, CL_MAX
 {
   const AU = "author000000000000000a", B = "bobbob00000000000000bb", C = "carol0000000000000000c", MOD = "moder000000000000000mm";
   const msg = { id: "10", v: true, s: AU }; // a signed checklist by AU
@@ -717,12 +665,8 @@ const appCl = (() => {
   const big = { t: "Big", i: Array.from({ length: 25 }, (_, i) => "i" + i), open: true };
   const bigEvs = (X) => [0, 1, 2].map((k) => X.clEvent({ ref: "10", s: B, n: "Bob", add: Array.from({ length: 10 }, (_, j) => `n${k}.${j}`) }, 30 + k, "", signed(B))).concat(
     [X.clEvent({ ref: "10", s: AU, n: "Au", rm: ["0"] }, 40, "", signed(AU)), X.clEvent({ ref: "10", s: B, n: "Bob", add: ["after rm"] }, 41, "", signed(B))]);
-  const same = (f) => JSON.stringify(f(appCl)) === JSON.stringify(f(mine));
-  check("checklists: app.js and the module agree on cleanChecklist, clText, clEvent and clState (closed, open, full list)",
-    same((X) => [null, {}, { i: [] }, { i: ["", "a"] }, { i: ["a"], t: "", open: "yes" }, { t: "x".repeat(300), i: Array.from({ length: 40 }, (_, i) => " item\n" + i + " ") }].map(X.cleanChecklist))
-    && same((X) => X.clText(X.cleanChecklist({ t: "T", i: Array.from({ length: 30 }, () => "y".repeat(100)) })))
-    && same((X) => evs(X)) && same((X) => run(X, closed)) && same((X) => run(X, open))
-    && same((X) => X.clState(msg, X.cleanChecklist(big), bigEvs(X))) && same((X) => X.clNowText(X.cleanChecklist(closed), run(X, closed))));
+  check("checklists: the module runs the app's rules (cleanChecklist, clText, clNowText, clEvent, clState: src/shared/messages.js)",
+    ["cleanChecklist", "clText", "clNowText", "clEvent", "clState"].every((n) => typeof SHARED[n] === "function" && mine[n] === SHARED[n]));
   const st = run(appCl, closed), keys = st.map((x) => x.key);
   check("checklists (app.js rules): the author adds, others don't on a closed list; Manage messages removes, others don't; ticks by anyone, latest wins, with who",
     keys.join() === "0,1,13.0,13.1" && st.every((x) => x.t !== "by bob" && x.t !== "forged") && st[1].done === false && st[1].by === null
@@ -752,27 +696,16 @@ section("1g2. claim wait: the creator at once, others after 14 days, older claim
 }
 
 // ---------- 1h. bot approvals: proposals, decisions, the bypass, module vs app.js ----------
-// The rules block is the same text in both files; a scripted settings log through the module's replay (govReplay) gets
-// the verdicts the plan says, and at every bot / proposal entry app.js's own rules (sliced out) judge the same state the same way.
+// A scripted settings log through the module's replay (govReplay) gets the verdicts the plan says, and at every bot /
+// proposal entry the app's own rules (src/shared/bots.js, which the module runs too; checkMod and checkRoles sliced out
+// of app.js) judge the same state the same way.
 section("1h. bot approvals: proposals, approve / reject / expire / withdraw, bypass at the right rows, module vs app.js");
 {
-  const src = buildApp().replace(/\r\n/g, "\n"), msrc = mcpText();
-  const cutOf = (s) => (from, to) => { const a = s.indexOf(from), b = s.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("changed: can't find " + from); return s.slice(a, b); };
-  const between = cutOf(src), mbetween = cutOf(msrc);
-  check("the bot approvals rules and the bot settings rules are the same text in app.js and the module",
-    between("// >>> bot approvals rules", "// <<< bot approvals rules") === mbetween("// >>> bot approvals rules", "// <<< bot approvals rules")
-    && between("// >>> bot settings rules", "// <<< bot settings rules") === mbetween("// >>> bot settings rules", "// <<< bot settings rules"));
-  const ap = new Function([
-    between("function clean(s, max)", "function channelSlug"),
-    between("const UID_RE = ", "\n") + "\n", between("const RID_RE = ", "\n") + "\n",
-    between("const P = {", "const PERM_INFO"), between("// which permission each settings event needs", "const SELF_KINDS"),
-    between("function permsIn(a, uid", "function authAt("), between("function rolePos(a, rid)", "const rolesOf"),
-    between("const WARN_PERMS = ", "const modReason"), between("const WARN_REASON = ", "function warnApply("), // (warnings: checkMod asks warnWhy)
-    between("// {k:\"nick\", uid, nick}: who may change", "function checkRoles("), between("function checkRoles(", "function normOrder("), between("function normOrder(", "function applyGov"),
-    between("function isBotIn(a, uid)", "\n") + "\n", "const aiShut = () => false;",
-    between("// >>> bot settings rules", "// <<< bot settings rules"), between("// >>> bot approvals rules", "// <<< bot approvals rules"),
-    "return { P, META_NEED, permsIn, checkMod, checkRoles, botGovWhy, botDirectNo, propWhy, propDoneWhy, propActWhy, propNeed, propState, PROP_TTL, PROP_MAX };",
-  ].join("\n"))();
+  const between = appSlicer();
+  const ap = { ...SHARED, ...appFn([ // + P, META_NEED, permsIn, botGovWhy, botDirectNo, propWhy, propDoneWhy, propActWhy, propNeed, propState, PROP_TTL, PROP_MAX
+    between("function checkMod(", "const modReason"), between("const WARN_REASON = ", "function warnApply("), // (warnings: checkMod asks warnWhy)
+    between("function checkRoles(", "function applyGov"),
+  ], "{ checkMod, checkRoles }") };
   const { P } = ap, T0 = Date.parse("2026-11-16T10:00:00Z"), DAY = 86400e3;
   const u = (c) => (c + "Uid").padEnd(21, "0") + c;
   const O = u("O"), H = u("H"), B = u("B"), L = u("L"), M = u("M"), C = u("C");
@@ -837,7 +770,7 @@ section("1h. bot approvals: proposals, approve / reject / expire / withdraw, byp
   ev(B, chA("direct0006"), { name: "directOffAgain" });
   for (let i = 0; i < 26; i++) ev(B, { k: "bot-proposal", acts: [chA("many" + String(i).padStart(6, "0"))] }, { name: "many" + i });
 
-  const full = mine.govReplay(log, { channels: ["direct0004", "prop000001"] }), v = (n) => full.verdicts[at[n]], st = (id) => mine.approvalRules.propState(full.g.props.get(id), t);
+  const full = mine.govReplay(log, { channels: ["direct0004", "prop000001"] }), v = (n) => full.verdicts[at[n]], st = (id) => SHARED.propState(full.g.props.get(id), t);
   const want = {
     directNotSetUp: /needs a person's approval \(its bot settings aren't saved/, propNotSetUp: /settings aren't saved/, cfgOn: null, p1: null, propRolesOff: /may not manage roles/,
     propPlain: /unexpected field in channel/, propInvSecret: /unexpected field in invite/, propEmpty: /bad proposal/, propHuman: /only bots make proposals/,
@@ -852,7 +785,7 @@ section("1h. bot approvals: proposals, approve / reject / expire / withdraw, byp
   check("replay: every proposal, decision and bot event gets the verdict it should (" + Object.keys(want).length + " cases)", !bad.length, bad);
   check("states: approved (by Hal, with its rows), withdrawn, rejected (with the note), expired after 7 days; nothing a bot did without approval counted",
     st(P1) === "approved" && full.g.props.get(P1).done.by === H && full.g.props.get(P1).done.rows.join() === [r1, r1 + 1].join() && st(P2) === "withdrawn" && st(P4) === "rejected"
-      && full.g.props.get(P4).done.note === "not now" && st(P3) === "expired" && mine.approvalRules.propState(full.g.props.get(P3), Date.parse(log[at.p3].at) + 1000) === "pending", [st(P1), st(P2), st(P3), st(P4)]);
+      && full.g.props.get(P4).done.note === "not now" && st(P3) === "expired" && SHARED.propState(full.g.props.get(P3), Date.parse(log[at.p3].at) + 1000) === "pending", [st(P1), st(P2), st(P3), st(P4)]);
   check("bypass judged at each row: Lou's timeout from the bot counted (bypass on, its role has Timeout); its later off doesn't undo it",
     full.g.timeouts.has(L) && v("directTimeout") === null && v("directOffAgain") !== null);
   check("a bot has at most 25 open proposals (the 26th is refused)", v("many24") === null && /too many open proposals/.test(v("many25") || ""), [v("many24"), v("many25")]);
@@ -890,27 +823,15 @@ section("1h. bot approvals: proposals, approve / reject / expire / withdraw, byp
 // ---------- 1i. a bot never raises its own rights; user-only channels it manages without their key (module vs app.js) ----------
 // A scripted settings log in a protected server (govReplay) where the bot has a role with management permissions and
 // "Apply without approval": every way of raising its own rights is refused, as a direct event and as a proposal, and the
-// app's Approve check (propSelfWhy, sliced out of app.js) refuses an old proposal once it would raise them. Setting who
-// sees a user-only channel works for the bot (chanMgrPerms), its AI mode never. app.js's rules agree on every entry.
+// app's Approve check (propSelfWhy, src/shared/bots.js) refuses an old proposal once it would raise them. Setting who
+// sees a user-only channel works for the bot (chanMgrPerms), its AI mode never. The app's rules agree with the replay.
 section("1i. bot self-escalation refused everywhere; user-only channels: settings yes, AI no; module vs app.js");
 {
   const src = buildApp().replace(/\r\n/g, "\n"), msrc = mcpText();
   const cutOf = (s) => (from, to) => { const a = s.indexOf(from), b = s.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("changed: can't find " + from); return s.slice(a, b); };
-  const between = cutOf(src), mbetween = cutOf(msrc);
-  check("the anonymous poll keys block and edit history's warning are the same text in app.js and the module",
-    between("// >>> anonymous poll keys", "// <<< anonymous poll keys") === mbetween("// >>> anonymous poll keys", "// <<< anonymous poll keys") && between("const EH_WARN = ", "\n") === mbetween("const EH_WARN = ", "\n"));
-  check("chanMgrPerms is the same function in app.js and the module", between("function chanMgrPerms(", "function checkChan(") === mbetween("function chanMgrPerms(", "function checkChan("));
-  const ap = new Function([
-    between("function clean(s, max)", "function channelSlug"), between("const UID_RE = ", "\n") + "\n", between("const RID_RE = ", "\n") + "\n",
-    between("const P = {", "const PERM_INFO"), between("// which permission each settings event needs", "const SELF_KINDS"),
-    between("function permsIn(a, uid", "function authAt("), between("function rolePos(a, rid)", "const rolesOf"), between("const WARN_PERMS = ", "const modReason"),
-    between("const WARN_REASON = ", "function warnApply("), // (warnings: checkMod asks warnWhy)
-    between("// {k:\"nick\", uid, nick}: who may change", "function checkRoles("), between("function checkRoles(", "function normOrder("), between("function normOrder(", "function applyGov"),
-    between("const chanOf = ", "\n") + "\n", between("function isBotIn(a, uid)", "\n") + "\n", between("function aiModeOf(a, ch)", "// an AI member in a user-only channel"), between("function aiShut(a, uid, ch)", "\n") + "\n",
-    between("function chanMgrPerms(", "function checkChan("),
-    between("// >>> bot settings rules", "// <<< bot settings rules"), between("// >>> bot approvals rules", "// <<< bot approvals rules"),
-    "return { P, botGovWhy, botDirectNo, propWhy, propSelfWhy, selfRaiseWhy, chanMgrPerms, PROP_ACTS };",
-  ].join("\n"))();
+  check("the anonymous poll keys block is the same text in app.js and the module (not in src/shared/: each runs it on its own crypto)",
+    cutOf(src)("// >>> anonymous poll keys", "// <<< anonymous poll keys") === cutOf(msrc)("// >>> anonymous poll keys", "// <<< anonymous poll keys"));
+  const ap = SHARED; // P, botGovWhy, botDirectNo, propWhy, propSelfWhy, selfRaiseWhy, chanMgrPerms, PROP_ACTS
   const { P } = ap, T0 = Date.parse("2026-11-16T12:00:00Z");
   const u = (c) => (c + "Uid").padEnd(21, "0") + c;
   const O = u("O"), H = u("H"), B = u("B"), C = u("C"), L = u("L");
@@ -995,9 +916,9 @@ section("1i. bot self-escalation refused everywhere; user-only channels: setting
     (uo.ow.r.get("everyone") || [])[1] === P.VIEW_CHANNEL && (uo.ow.r.get("low0000001") || [])[0] === P.VIEW_CHANNEL && uo.slow === 30 && uo.issues === true && uo.ttl === 3600 && mine.aiRules.aiModeOf(g, "uoChan0001") === "none"
       && mine.aiRules.permsIn(g, B, "uoChan0001") === 0 && !mine.aiRules.ckAllowed(g, B, "uoChan0001"), [uo]);
   const lr = g.props.get(P5);
-  check("Approve, asked again later: a proposal that was harmless when made but would now raise the bot's rights is refused by the app's check and the module's",
-    /more rights/.test(ap.propSelfWhy(g, B, lr.acts) || "") && /more rights/.test(mine.approvalRules.propSelfWhy(g, B, lr.acts) || "") && mine.approvalRules.PROP_ACTS === 30 && ap.PROP_ACTS === 30);
-  // app.js's rules on each state: the gate, proposals and the user-only exemption
+  check("Approve, asked again later: a proposal that was harmless when made but would now raise the bot's rights is refused by the app's check (the module's: the same code)",
+    /more rights/.test(ap.propSelfWhy(g, B, lr.acts) || "") && ap.PROP_ACTS === 30);
+  // the app's rules on each state against the replay's verdicts: the bot gate first (as authorize), then proposals
   let agree = 0; const differ = [];
   for (let i = 0; i < log.length; i++) {
     const e = log[i], k = e.m.k, actor = e.ver.uid;
@@ -1005,12 +926,11 @@ section("1i. bot self-escalation refused everywhere; user-only channels: setting
     const pre = mine.govReplay(log.slice(0, i), { channels: chans }).g, atMs = Date.parse(e.at);
     pre.now = atMs;
     const same = (x, y) => (x === y ? 1 : (differ.push([i, k, x, y]), 0));
-    agree += same(ap.botGovWhy(pre, actor, e.m), mine.approvalRules.botGovWhy(pre, actor, e.m));
-    if (k === "bot-proposal") agree += same(ap.propWhy(pre, actor, e.m, atMs), full.verdicts[i]);
-    if (k === "channel-settings" || k === "channel-perms") agree += same(ap.chanMgrPerms(pre, actor, e.m), mine.aiRules.chanMgrPerms(pre, actor, e.m));
-    for (const a of k === "bot-proposal" ? e.m.acts : [e.m]) agree += same(ap.selfRaiseWhy(pre, actor, a), mine.approvalRules.selfRaiseWhy(pre, actor, a));
+    const gate = ap.botGovWhy(pre, actor, e.m);
+    if (gate) agree += same(gate, full.verdicts[i]); // refused by the bot gate (self-raise, user-only AI): the replay says the same
+    else if (k === "bot-proposal") agree += same(ap.propWhy(pre, actor, e.m, atMs), full.verdicts[i]);
   }
-  check(`app.js agrees with the module on every bot entry (gate, proposals, self-raise, user-only exemption: ${agree})`, !differ.length && agree >= 60, differ);
+  check(`the app's rules agree with the replay on every bot entry (gate: self-raise, user-only AI; proposals: ${agree})`, !differ.length && agree >= 30, differ);
 }
 
 // ---------- 2. protocol + tools against the fake ----------
@@ -2114,14 +2034,11 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       const pc = (r3.data?.channels || []).find((c) => c.name === "#people");
       check("AI modes: an older app's grant to the AI member is refused, the MCP still refuses to read, nothing written", r.isError === true && /user-only/.test(r.text) && !r.text.includes("PEOPLE ONLY") && pc?.ai === "none" && db.inserts.length === nB, [r.text, pc]);
     }
-    // app.js and the MCP judge the same states the same way (aiModeOf, aiShut, permsIn, ckAllowed, ckDue, botMarkWhy)
+    // the AI-mode rules (aiModeOf, aiShut, permsIn, ckAllowed, ckDue, botMarkWhy): the app's own, src/shared/, which the MCP runs too
     {
-      const src = buildApp();
-      const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
-      const appAi = new Function([
-        "const UID_RE = /^[A-Za-z0-9_-]{22}$/;", cut("const P = {", "const PERM_INFO"), cut("function permsIn(a, uid", "function authAt("), cut("function rolePos(a, rid)", "const rolesOf"),
-        "const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;", cut("const ckOf = ", "function chanKeyWhy("), cut("function isBotIn(a, uid)", "const chanAi ="),
-        "return { aiModeOf, aiShut, aiNewVer, isBotIn, botMarkWhy, permsIn, ckDue, ckAllowed };"].join("\n"))();
+      check("AI modes: the MCP's rules (aiRules) are the app's (src/shared/governance.js, gov-rules.js, keys.js), not copies",
+        Object.keys(mine.aiRules).length === 9 && Object.entries(mine.aiRules).every(([n, f]) => typeof f === "function" && f === SHARED[n]), Object.keys(mine.aiRules));
+      const appAi = SHARED;
       const U = (c) => c.repeat(22), O = U("o"), H = U("h"), B = U("b"), M = U("m"), ADM = U("a");
       const mk = (o = {}) => ({ secured: true, prot: { pid: "x", at: 1 }, owner: O, roles: new Map([["everyone", { perms: (1 << 12) | (1 << 13) | (1 << 14) | (1 << 8) | (1 << 16) }], ["adminRole1", { perms: 1 }], ["kickRole01", { perms: 1 << 4 }]]),
         roleOrder: ["adminRole1", "kickRole01"], memberRoles: new Map([[ADM, ["adminRole1"]], [M, ["kickRole01"]]]), bans: new Map(), timeouts: new Map(), moved: new Map(),
@@ -2133,11 +2050,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
         ["key v1 held by someone marked later", mk({ botMark: new Map([[H, O]]), ckeys: new Map([["cPpl", { vers: [{ v: 1, ai: "none" }], access: new Map([[O, 1], [H, 1]]) }]]) })],
         ["switched to AI + users after a user-only key", mk({ chans: new Map([["cPpl", { ai: "members", ow: { r: new Map(), m: new Map() } }]]), ckeys: new Map([["cPpl", { vers: [{ v: 1, ai: "none" }], access: new Map([[O, 1]]) }]]) })],
       ];
-      const sig = (R, g) => JSON.stringify(["cPpl", "cAi", "cOpen"].map((ch) => [R.aiModeOf(g, ch), R.ckDue(g, ch), [O, H, B, M, ADM].map((u) => [R.aiShut(g, u, ch), R.ckAllowed(g, u, ch), R.permsIn(g, u, ch) & (1 << 16)])])
-        .concat([[R.botMarkWhy(g, M, { uid: H, on: true }), R.botMarkWhy(g, M, { uid: H, on: false }), R.botMarkWhy(g, ADM, { uid: H, on: false }), R.botMarkWhy(g, H, { uid: H, on: true }), R.botMarkWhy(g, H, { uid: M, on: true }), R.botMarkWhy(g, ADM, { uid: O, on: true })]]));
-      const diff = cases.filter(([, g]) => sig(appAi, g) !== sig(mine.aiRules, g)).map(([n]) => n);
       const g0 = cases[0][1], g4 = cases[4][1], g5 = cases[5][1], g6 = cases[6][1], g2 = cases[2][1], gl = cases[1][1];
-      check("AI modes: app.js and the MCP agree on every rule (modes, permissions, keys, bot marks)", !diff.length, diff);
       check("AI modes (app.js rules): user only: a bot gets no key and no View channel, a person does; AI + users and open: the bot may",
         appAi.aiModeOf(g0, "cPpl") === "none" && !appAi.ckAllowed(g0, B, "cPpl") && appAi.ckAllowed(g0, H, "cPpl") && !(appAi.permsIn(g0, B, "cPpl") & (1 << 16)) && !!(appAi.permsIn(g0, B, "cAi") & (1 << 16)) && appAi.aiModeOf(g0, "cOpen") === "open" && appAi.ckAllowed(g0, B, "cAi"));
       check("AI modes (app.js rules): a user-only channel's key is due at once; not again while people hold it; again once a holder is marked AI or the channel became AI + users",
@@ -2231,9 +2144,8 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       iss[i1.id] === "null" && iss[i2.id] === "wontfix" && iss[i3.id] === "wontfix" && iss[i4.id] === "null" && iss[i5.id] === "done", iss);
     // the same rows through app.js's own issueRow / issueOf (gates from who had what at each row)
     {
-      const src = buildApp();
-      const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
-      const appIss = new Function("authAt", [cut("const chanOf = ", "// {k:\"nick\""), cut("const ISS_ST = {", "// filter: "), cut("function issueRow(s, box", "// what I may do now"), "return { issueRow, issueOf };"].join("\n"));
+      const cut = appSlicer();
+      const appIss = appFn(["const make = (authAt) => {", cut("const ISS_ST = {", "// filter: "), cut("function issueRow(s, box", "// what I may do now"), "return { issueRow, issueOf };", "};"], "make");
       const metaRows = db.rows.filter((x) => x.room === sim.metaRoom && x.server === sim.pid).sort((a, b) => a.id - b.id);
       const opened = [];
       for (const x of metaRows) { try { const l = A.layerOf(x.iv); if (l.L === "x") continue; opened.push({ id: x.id, m: await A.unseal(await sim.keyOf(l.L), sim.metaRoom, l.iv, x.ct) }); } catch {} }
@@ -2451,7 +2363,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     // its settings don't allow with the reason and writes nothing, leaves out other bots' rows the apps fold or ignore;
     // tools/claude-bot.mjs follows them (channels, commands, the word, pause) and --check prints the decision
     {
-      const R = mine.botRules;
+      const R = SHARED; // the bot settings rules (src/shared/bots.js)
       const BC = (o = {}) => ({ k: "bot-config", uid: PME, on: true, abilities: { ...R.BOT_ABL }, commands: Object.fromEntries(Object.keys(R.BOT_CMD).map((k) => [k, { on: true, channels: null }])), channels: null, rate: 6, ...o });
       const lsCh = async () => { const x = await pm.call("hive_list_channels"); return { bc: x.data?.bot_config, ch: Object.fromEntries((x.data?.channels || []).map((c) => [c.name, c])), text: x.text }; };
       let L = await lsCh();
@@ -2555,15 +2467,9 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       await sleep(META_WAIT);
       r = await pm.call("hive_send", { channel: "general", text: "resumed" });
       check("bot settings: resumed (defaults): posts again", !r.isError && (await openP(db.inserts.at(-1))).t === "resumed", r.text);
-      // app.js and the MCP judge the same states the same way (botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf)
+      // the bot settings rules on their own (botCfgWhy, botWhy, botCmdWhy, botWordOf: src/shared/bots.js, the app's, which the MCP runs too)
       {
-        const src = buildApp();
-        const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
-        const appBot = new Function([
-          "const UID_RE = /^[A-Za-z0-9_-]{22}$/;", cut("const P = {", "const PERM_INFO"), cut("function permsIn(a, uid", "function authAt("), cut("function rolePos(a, rid)", "const rolesOf"),
-          "const chanOf = (a, id) => (a && a.chans && a.chans.get(id)) || null;", cut("const ckOf = ", "function chanKeyWhy("), cut("function isBotIn(a, uid)", "const chanAi ="),
-          cut("// >>> bot settings rules", "// <<< bot settings rules"),
-          "return { BOT_ABL, BOT_CMD, botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf };"].join("\n"))();
+        const appBot = SHARED;
         const U = (c) => c.repeat(22), O = U("o"), H = U("h"), B = U("b"), B2 = U("c"), M = U("m"), ADM = U("a");
         const cfgOf = (o) => R.botCfgNorm({ on: true, abilities: {}, commands: {}, rate: 3, ...o });
         const mk = (o = {}) => ({ secured: true, prot: { pid: "x", at: 1 }, owner: O, roles: new Map([["everyone", { perms: (1 << 12) | (1 << 13) | (1 << 14) | (1 << 8) | (1 << 16) }], ["adminRole1", { perms: 1 }], ["srvRole001", { perms: 1 << 1 }], ["botAdmin01", { perms: 1 }]]),
@@ -2579,16 +2485,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
           ["marked bot, unmarked later", mk({ botSelf: new Set(), botCfg: new Map([[H, cfgOf({ on: false })]]) })],
         ];
         const ev = (o) => ({ k: "bot-config", uid: B, on: true, abilities: { react: false }, commands: { ask: { on: true, channels: ["cA"] } }, channels: null, rate: 5, ...o });
-        const sig = (X, g) => JSON.stringify([
-          ...["msg", "react", "vote", "check", "edit", "del", "issue", "issue-archive", "thread", "read", "attachment", "disappear", "everyone", "seen", "pin", "wait"].flatMap((k) => [null, "cA", "cB"].map((c) => [X.botWhy(g, B, k, c), X.botWhy(g, B, k, c, { thread: true, files: true }), X.botWhy(g, H, k, c)])),
-          ...["mention", "ask", "tldr", "summarize", "extra"].flatMap((k) => [null, "cA", "cB"].map((c) => X.botCmdWhy(g, B, k, c))),
-          [O, M, ADM, H, B, B2].map((a) => X.botCfgWhy(g, a, ev())), X.botCfgWhy(g, O, ev({ uid: H })), X.botCfgWhy(g, M, ev({ uid: B2 })), X.botCfgWhy(g, O, ev({ uid: B2 })),
-          X.botCfgWhy(g, O, ev({ rate: 61 })), X.botCfgWhy(g, O, ev({ word: "Claude" })), X.botCfgWhy(g, O, ev({ word: "cl" })), X.botCfgWhy(g, O, ev({ channels: [1] })), X.botCfgWhy(g, O, ev({ commands: { ask: { on: "y" } } })), X.botCfgWhy(g, O, ev({ abilities: { "Bad Key": true } })),
-          X.botCfgNorm(ev({ abilities: { react: false, future: true }, commands: { ask: { on: false, channels: ["cA", "cA"] }, later: { on: true } } })),
-          ["Claude", "  9Lives bot!", "x", "Ünïcode Bot 2", "a".repeat(30)].map(X.botWordOf)]);
-        const diff = cases.filter(([, g]) => sig(appBot, g) !== sig(R, g)).map(([n]) => n);
         const g2 = cases[2][1], g4 = cases[4][1], g0 = cases[0][1];
-        check("bot settings: app.js and the MCP agree on every rule (who may set them, what each kind of event needs, commands, the word)", !diff.length, diff);
         check("bot settings (app.js rules): Manage server above the bot may set them; a bot (even an Administrator) or someone below it may not; only bots",
           appBot.botCfgWhy(g0, M, ev()) === null && appBot.botCfgWhy(g0, B2, ev()) === "bots can't change bot settings" && appBot.botCfgWhy(g0, M, ev({ uid: B2 })) === "member isn't below them" && appBot.botCfgWhy(g0, O, ev({ uid: B2 })) === null
           && appBot.botCfgWhy(g0, H, ev()) === "missing Manage server" && appBot.botCfgWhy(g0, O, ev({ uid: H })) === "not a bot");
@@ -2605,7 +2502,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     // (posting the very events, signed by Ivo) or rejects; the MCP withdraws; with "Apply without approval" it posts directly,
     // judged row by row; kicks and bans of a protected server always wait for a person
     {
-      const R = mine.botRules, AP = mine.P;
+      const R = SHARED, AP = mine.P;
       const BCM = (o = {}, abl = {}) => ({ k: "bot-config", uid: PME, on: true, abilities: { ...R.BOT_ABL, ...abl }, commands: Object.fromEntries(Object.keys(R.BOT_CMD).map((k) => [k, { on: true, channels: null }])), channels: null, rate: 30, ...o });
       const ALL = { channels: true, roles: true, moderate: true, invites: true };
       const props = async (o = {}) => (await pm.call("hive_proposals", { ...o })).data;
@@ -2728,7 +2625,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     // channel settings, order, server settings, role picker, nicknames, pins, polls (anonymous too), checklists; layouts:
     // export, apply to an empty server (dry run, proposals approved by Ivo's events, compare), idempotent, the bypass
     {
-      const AP = mine.P, R = mine.botRules;
+      const AP = mine.P, R = SHARED;
       const BCM2 = (o = {}, abl = {}) => ({ k: "bot-config", uid: PME, on: true, abilities: { ...R.BOT_ABL, ...abl }, commands: Object.fromEntries(Object.keys(R.BOT_CMD).map((k) => [k, { on: true, channels: null }])), channels: null, rate: 30, ...o });
       const ALL5 = { channels: true, roles: true, moderate: true, invites: true, server: true };
       const metaIns = (n) => db.inserts.slice(n).filter((y) => y.room === sim.metaRoom);

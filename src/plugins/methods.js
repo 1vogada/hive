@@ -1,4 +1,5 @@
-import { $, DEMO, LONG_MAX } from "../core/constants.js";
+import { LONG_MAX } from "../shared/basics.js";
+import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { myMaxLen } from "../server/row-gate.js";

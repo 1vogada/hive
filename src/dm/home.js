@@ -1,3 +1,5 @@
+import { P } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
 import { $, DEMO } from "../core/constants.js";
 import { clearHash, colorFor, initials, isTouch, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -10,8 +12,7 @@ import { account } from "../account/accounts.js";
 import { accountDialog } from "../account/server-list.js";
 import { muted } from "../features/gifs.js";
 import { createServer, sendMeta } from "../server/lifecycle.js";
-import { iCan, isOwner, P } from "../server/governance.js";
-import { chanOf } from "../server/gov-apply.js";
+import { iCan, isOwner } from "../server/governance.js";
 import { rotateKey } from "../protected/wraps.js";
 import { memberAvatar, mkEl, renderServerBanner, uidTag } from "../server/settings-dialog.js";
 import { openProfile } from "../people/profile-card.js";

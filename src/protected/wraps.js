@@ -1,13 +1,15 @@
+import { permsIn } from "../shared/governance.js";
+import { EK_RE, KEY_KINDS, MSG_MOD } from "../shared/keys.js";
 import { b64u, rand, toast, unb64u } from "../core/helpers.js";
 import { aesKey, hkdfRaw, seal, sha256hex, unseal } from "../core/crypto.js";
 import { ECDH, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { enqueue, sendMeta } from "../server/lifecycle.js";
-import { handleRow, isOwner, permsIn, rebuildMeta } from "../server/governance.js";
+import { handleRow, isOwner, rebuildMeta } from "../server/governance.js";
 import { govChanged } from "../server/rekey.js";
 import {
-  candAdd, candKeys, EK_RE, epochKey, hasKey, KEY_KINDS, learnKey, MSG_MOD, protAvailable, saveKeys, serverRpc, skidOf,
-  sleep, WRAPS_PER_ROW, writeToken,
+  candAdd, candKeys, epochKey, hasKey, learnKey, protAvailable, saveKeys, serverRpc, skidOf, sleep, WRAPS_PER_ROW,
+  writeToken,
 } from "./keys.js";
 import { quietError } from "../server/role-picker.js";
 import { renderServerSettings, SD } from "../server/settings-dialog.js";

@@ -1,3 +1,4 @@
+import { P } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
 import { b64u, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -5,7 +6,7 @@ import { fbText, metaVerdict, saveBar, sendGov } from "../ui/save-bar.js";
 import { ECDSA, signEvent, uidOf } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { enqueue, sendMeta } from "../server/lifecycle.js";
-import { handleRow, iCan, P } from "../server/governance.js";
+import { handleRow, iCan } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { fmtDate, mkEl, openServerSettings, renderServerSettings, SD } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";

@@ -1,11 +1,14 @@
-import { $, HISTORY, PLAIN_IV } from "../core/constants.js";
-import { clean, store, toast } from "../core/helpers.js";
+import { clean, PLAIN_IV } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
+import { expField, govFx, rowPlain, textLimit } from "../shared/messages.js";
+import { $, HISTORY } from "../core/constants.js";
+import { store, toast } from "../core/helpers.js";
 import { plainUnzip } from "../core/crypto.js";
 import { S } from "../core/state.js";
 import { oneEmoji, PACK_KEYS } from "../ui/emoji-packs.js";
 import { enqueue } from "../server/lifecycle.js";
-import { can, handleRow, P, securedAt } from "../server/governance.js";
-import { gateEvent, govFx, govMsg, textLimit } from "../server/row-gate.js";
+import { can, handleRow, securedAt } from "../server/governance.js";
+import { gateEvent, govMsg } from "../server/row-gate.js";
 import { openRow, rowAllowed } from "../protected/keys.js";
 import { canSee } from "../channels/private.js";
 import { slowDrop } from "../channels/slowmode.js";
@@ -24,7 +27,7 @@ import {
 } from "./panel.js";
 import { adoptLocal, dropLocal } from "../chat/delivery.js";
 import { ackLoaded, fxNote, queueAck } from "../chat/acks.js";
-import { expField, expGoneOnArrival, expTrack, rowExp } from "../features/disappearing.js";
+import { expGoneOnArrival, expTrack, rowExp } from "../features/disappearing.js";
 import { laterHold } from "../features/send-later.js";
 import { voArrived, voAt, voSeenRow } from "../features/view-once.js";
 import { vofMsg } from "../features/view-once-files.js";
@@ -32,7 +35,7 @@ import { msgExtras } from "../chat/message-links.js";
 import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
 import { clearedId, threadCleared } from "../channels/clear.js";
-import { encHold, rowPlain } from "../channels/encrypt.js";
+import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";
 
 // ---------- threads ----------

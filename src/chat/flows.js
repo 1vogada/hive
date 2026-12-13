@@ -1,4 +1,6 @@
-import { channelSlug, clean, clearHash, GUEST, rand, secretFrom, store, toast } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { CH_MODES } from "../shared/messages.js";
+import { channelSlug, clearHash, GUEST, rand, secretFrom, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { account } from "../account/accounts.js";
@@ -17,7 +19,7 @@ import { placeChannel } from "../render/sidebar.js";
 import { renderMe } from "../render/members.js";
 import { openChannel, openServer } from "../ui/navigation.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
-import { CH_MODES, MODE_INFO } from "../channels/notify-types.js";
+import { MODE_INFO } from "../channels/notify-types.js";
 import { prefs } from "../settings/prefs.js";
 import { setLevel } from "../settings/notify-levels.js";
 import { allowPlain } from "../channels/encrypt.js";

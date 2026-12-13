@@ -1,4 +1,5 @@
-import { $, LONG_MAX } from "../core/constants.js";
+import { LONG_MAX } from "../shared/basics.js";
+import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../server/settings-dialog.js";

@@ -1,3 +1,4 @@
+import { clState } from "../shared/messages.js";
 import { HISTORY } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -9,7 +10,6 @@ import { boxFor } from "./incoming.js";
 import { fmtSize, snippet } from "./files.js";
 import { renderLog } from "../render/log.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { clState } from "../features/checklists.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 

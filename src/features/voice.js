@@ -1,6 +1,8 @@
-import { $, MAX_FILE } from "../core/constants.js";
+import { MAX_FILE } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
+import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft } from "../server/role-picker.js";
 import { mkEl } from "../server/settings-dialog.js";

@@ -1,3 +1,4 @@
+import { ONE_EMOJI } from "../shared/messages.js";
 import { S } from "../core/state.js";
 
 // ---------- emoji packs ----------
@@ -9,7 +10,6 @@ export const EMOJI_PACKS = {
 export const PACK_KEYS = new Set(Object.keys(EMOJI_PACKS));
 export const EMOJI_TEST = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u;
 export const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s)+$/u;
-const ONE_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component})+$/u;
 const graphemes = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
 // The style a message's own text is drawn in: the sender's (payload `es`), unless the viewer picked
 // "always use my emoji style" or the message is older than `es` (then the viewer's style).

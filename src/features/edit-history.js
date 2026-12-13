@@ -1,3 +1,4 @@
+import { EH_WARN } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -111,7 +112,6 @@ export const ehMenuItem = (s) => s.eh && { label: "Edit history is visible", ico
 export const EH_EDIT_NOTE = "the old text stays visible (edit history is on)";
 
 // --- Server settings → Edit history
-export const EH_WARN = "People edit messages to fix mistakes or to take back something they regret sharing. Turning this on shows everyone what they wrote before. Only turn it on where it's really needed, for example to keep evidence for moderation.";
 export function srvEditHist(s, el) {
   const owned = !!s.g.secured, manage = owned && canManageServer(s, s.me), on = !!s.eh;
   const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: on, disabled: !manage, "aria-label": "Show edit history" }); // (settings regroup) a switch: it applies at once

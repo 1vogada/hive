@@ -1,11 +1,13 @@
-import { enc } from "../core/constants.js";
-import { b64u, channelSlug, clean, store, toast, unb64u } from "../core/helpers.js";
-import { canon, ECDSA_SIG, ID, importPk, UID_RE } from "../core/identity.js";
+import { clean, enc, UID_RE } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
+import { normRole, normRoleList, selfable, setChan } from "../shared/gov-rules.js";
+import { b64u, channelSlug, store, toast, unb64u } from "../core/helpers.js";
+import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { prevIdentities } from "../account/vault.js";
 import { catName, leaveServer, sendMeta } from "./lifecycle.js";
-import { modReason, P, selfable } from "./governance.js";
-import { normRole, normRoleList, OW_INFO, setChan } from "./gov-apply.js";
+import { modReason } from "./governance.js";
+import { OW_INFO } from "./gov-apply.js";
 import { fmtSlow, renderGovHead } from "./legacy-claim.js";
 import { locked } from "../protected/keys.js";
 import { protChanged } from "../protected/invite-dialog.js";

@@ -1,4 +1,6 @@
-import { clean, toast } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { POLL_GRACE, POLL_MAX } from "../shared/messages.js";
+import { toast } from "../core/helpers.js";
 import { fbText, saveBar } from "../ui/save-bar.js";
 import { anonVoteKey, signEvent } from "../core/identity.js";
 import { icon } from "../ui/icons.js";
@@ -25,13 +27,6 @@ import { mfEl } from "../chat/extras.js";
 // their signature alone (gateEvent), so one vote per person rests on honest apps deriving one key per person.
 // An anonymous poll counts only an: 1 votes, a normal one only the others. Older apps read anon as a normal
 // poll: they count the anonymous votes (as "someone") and their own named votes, which newer apps ignore.
-const POLL_MAX = 10, POLL_GRACE = 5000; // a vote clicked just before the end may get its row a moment later
-export function cleanPoll(p) {
-  if (!p || typeof p !== "object" || !Array.isArray(p.a)) return null;
-  const a = p.a.slice(0, POLL_MAX).map((x) => clean(x, 100));
-  if (a.length < 2 || a.some((x) => !x)) return null;
-  return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null, ...(p.anon === true ? { anon: true } : {}) };
-}
 // handleRow / handleThreadRow hook for {k:"vote"}: true when it changed something
 export function onVote(box, row, p, gate = null) {
   const ref = String(p.ref || ""), sender = String(p.s || "");

@@ -12,16 +12,22 @@
 //   - top-level names are unique across src/ (app.js puts every module in one scope)
 //   - nothing runs at load time against a const/let/class that app.js only defines further down
 //   - src/main.js imports every module once, src/style.css every stylesheet once
+//   - src/shared/ (the rules the MCP server imports too, so Node loads these modules as they are): a module there uses
+//     only the src/shared/ modules before it in src/main.js and globals Node has as well, and exports every top-level
+//     name; src/package.json says "type": "module"
 // --fix can do the imports and exports; it says what is left for you.
 import { readFileSync, writeFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as acorn from "./lib/acorn.mjs";
 import { analyze } from "./lib/scope.mjs";
-import { GLOBALS } from "./lib/globals.mjs";
+import { GLOBALS, NODE_GLOBALS } from "./lib/globals.mjs";
 import { ROOT, appFiles, splitModule, styleFiles } from "./build.mjs";
 
 const WIDTH = 120;
+// the modules the MCP server imports as well (mcp/lib/): pure rules, no DOM, nothing from the rest of src/
+export const SHARED = "src/shared/";
+export const isShared = (f) => f.startsWith(SHARED);
 const read = (f) => readFileSync(join(ROOT, f), "utf8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n");
 export const byName = (a, b) => { const x = a.toLowerCase(), y = b.toLowerCase(); return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0; };
 
@@ -123,7 +129,11 @@ export function check({ fix = false } = {}) {
   const need = new Map(); // file → Map(source file → Set(names))
   for (const m of mods.values()) {
     const want = new Map();
-    const add = (src, n) => { if (!want.has(src)) want.set(src, new Set()); want.get(src).add(n); };
+    const add = (src, n, line) => {
+      if (isShared(m.file) && !isShared(src)) say(m.file, line, `uses "${n}" from ${src}: a module in src/shared/ uses only the other ones there (the MCP server loads them in Node, without the rest of the app)`);
+      else if (isShared(m.file) && pos.get(src) > pos.get(m.file)) say(m.file, line, `uses "${n}" from ${src}, which src/main.js imports later: a module in src/shared/ uses only the ones before it (Node loads them one by one)`);
+      if (!want.has(src)) want.set(src, new Set()); want.get(src).add(n);
+    };
     const loadCheck = (n, uses, src) => {
       const d = mods.get(src) && mods.get(src).decls.get(n);
       if (!d || d.kind === "function" || d.kind === "var") return;
@@ -138,7 +148,7 @@ export function check({ fix = false } = {}) {
         if (src === m.file) continue;
         const w = v.refs.find((r) => r.write);
         if (w) say(m.file, w.id.loc.start.line, `assigns to "${n}", which belongs to ${src}: an import can't be assigned to (add a setter function in ${src} and call that)`);
-        if (v.refs.length) { add(src, n); loadCheck(n, v.refs, src); }
+        if (v.refs.length) { add(src, n, v.refs[0].id.loc.start.line); loadCheck(n, v.refs, src); }
       } else if (v.refs.length && m.decls.has(n)) loadCheck(n, v.refs, m.file);
     }
     for (const [n, uses] of m.an.free) {
@@ -146,17 +156,19 @@ export function check({ fix = false } = {}) {
       if (src && src !== m.file) {
         const w = uses.find((r) => r.write);
         if (w) say(m.file, w.id.loc.start.line, `assigns to "${n}", which belongs to ${src}: an import can't be assigned to (add a setter function in ${src} and call that)`);
-        add(src, n);
+        add(src, n, uses[0].id.loc.start.line);
         loadCheck(n, uses, src);
       } else if (!GLOBALS.has(n)) {
         say(m.file, uses[0].id.loc.start.line, `"${n}" is not defined anywhere in src/ (a typo? a new browser global goes in tools/lib/globals.mjs)`);
+      } else if (isShared(m.file) && !NODE_GLOBALS.has(n)) {
+        say(m.file, uses[0].id.loc.start.line, `"${n}" is a browser global that Node doesn't have: src/shared/ runs in the MCP server too`);
       }
     }
     need.set(m.file, want);
   }
 
-  // what each module has to export
-  const exportsOf = new Map([...mods.keys()].map((f) => [f, new Set()]));
+  // what each module has to export (in src/shared/: everything, the MCP server imports from there too)
+  const exportsOf = new Map([...mods.values()].map((m) => [m.file, new Set(isShared(m.file) ? m.decls.keys() : [])]));
   for (const want of need.values()) for (const [src, names] of want) for (const n of names) exportsOf.get(src) && exportsOf.get(src).add(n);
 
   // the canonical text of each module; differences are problems, or fixes with --fix
@@ -197,6 +209,13 @@ export function check({ fix = false } = {}) {
         say(m.file, 0, why.join("; ") + ": run node tools/check.mjs --fix");
       }
     }
+  }
+
+  // Node loads src/shared/ for the MCP server: src/package.json makes src/'s .js files ES modules there
+  if (order.some(isShared)) {
+    let type = null;
+    try { type = JSON.parse(read("src/package.json")).type; } catch {}
+    if (type !== "module") say("src/package.json", 0, 'has to say "type": "module" (Node loads src/shared/ for the MCP server, as ES modules)');
   }
 
   // every file in src/ is part of the build

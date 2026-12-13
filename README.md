@@ -552,9 +552,8 @@ when requests are waiting; otherwise it is left out of the settings list.
   by the bot that asked. Refused once decided or after 7 days.
 - `bot-config` gains the abilities `channels`, `roles`, `moderate`, `invites`, `server` and `direct: true` (Apply without approval).
   An older app saving bot settings leaves them out, which turns them off.
-- The rules are one block of code (`bot approvals rules`) in app.js (src/bots/settings.js) and the MCP server
-  (mcp/lib/bot-rules.mjs), the same text in both;
-  `node mcp/test.mjs` checks that and runs both on the same log.
+- The rules are one copy, `src/shared/bots.js`, that the app and the MCP server both run;
+  `node mcp/test.mjs` runs them against the MCP server's replay of a scripted log.
 
 Limits: an older Hive app doesn't know any of this. It shows no Bot approvals page, and it still accepts a bot's own
 channel or role events (only a modified bot sends those without the bypass: Hive's MCP server doesn't). Keep everyone on

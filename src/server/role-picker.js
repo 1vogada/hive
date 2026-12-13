@@ -1,10 +1,12 @@
+import { clean } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
+import { cleanRp, RP_GROUPS, rpGroups, rpSafe, rpWhy, rsWhy, SELF_SAFE } from "../shared/gov-rules.js";
 import { DEMO } from "../core/constants.js";
-import { clean, rand, store, toast } from "../core/helpers.js";
+import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
-import { iCan, isOwner, P, PERM_INFO, SELF_SAFE } from "./governance.js";
-import { RP_GID, RP_GROUPS, rpGroups, rpSafe, rpWhy, rsWhy } from "./gov-apply.js";
+import { iCan, isOwner, PERM_INFO } from "./governance.js";
 import { mkEl } from "./settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { cur } from "../render/render.js";
@@ -103,8 +105,6 @@ export function rpOfferStep(s, c) {
 }
 
 // --- role picker messages
-// a received rp field: {g: group id | "*"}, else null
-export const cleanRp = (x) => (x && typeof x === "object" && typeof x.g === "string" && (x.g === "*" || x.g === "welcome" || RP_GID.test(x.g)) ? { g: x.g } : null);
 export const rpOf = (m) => m.rp || (m.local && m.send && cleanRp(m.send.payload.rp)) || null;
 const rpGroupsOf = (g, rp) => rpLive(g).filter((x) => rp.g === "*" || x.id === rp.g);
 // the plain-text fallback (older apps, the MCP, notifications): the groups as they are when it's posted

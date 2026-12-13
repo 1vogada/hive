@@ -1,8 +1,9 @@
+import { clean } from "../../src/shared/basics.js";
+import { B64K, HEX64, isStale } from "../../src/shared/keys.js";
 import { readConfig, readJsonFile, serverEntries, writeConfig } from "./config.mjs";
-import { clean, fail, log, secretFrom, unb64u } from "./core.mjs";
+import { fail, log, secretFrom, unb64u } from "./core.mjs";
 import { deriveServer, inviteKeys, lobbyKeys, seal, unseal, unwrapFrom } from "./crypto.mjs";
-import { isStale, rest, ROW, rpc } from "./db.mjs";
-import { B64K, HEX64 } from "./gov.mjs";
+import { rest, ROW, rpc } from "./db.mjs";
 import { myIdentity, signEvent } from "./identity.mjs";
 import { locked } from "./keys.mjs";
 import { realtimeSocket } from "./live.mjs";

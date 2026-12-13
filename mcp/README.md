@@ -1,6 +1,6 @@
 # Hive MCP server
 
-Lets Claude (Claude Code, Claude Desktop, any MCP client) read and post in Hive servers, encrypted channels and protected servers included, and keep issue-mode channels up to date. One file, no dependencies, Node 20 or newer.
+Lets Claude (Claude Code, Claude Desktop, any MCP client) read and post in Hive servers, encrypted channels and protected servers included, and keep issue-mode channels up to date. No dependencies, Node 20 or newer. Run it from a copy of this repo: besides `mcp/` it loads `config.js` and the rules it shares with the app (`src/shared/`).
 
 The server secrets from your invite links stay on your machine. The MCP server derives the keys from them the same way the browser app does, and only ids and ciphertext go to Supabase.
 
@@ -195,8 +195,8 @@ isn't among the rows the events brought, and `hive_reset_info` as above.
 ## Bot settings (Server settings → Bots)
 
 This MCP server is a bot (its roster entry says `bot: true`), so a server's bot settings apply to it: `{k:"bot-config", uid,
-on, abilities, commands, channels, rate, word}` (README "Bots"), replayed with the same rules as the app (the code between
-the `bot settings rules` markers is copied from app.js; `node mcp/test.mjs` compares the two).
+on, abilities, commands, channels, rate, word}` (README "Bots"), replayed with the app's own rules (`src/shared/bots.js`, which
+this server imports).
 
 - `hive_list_channels` and every `hive_wait_for_messages` result have `bot_config`: `configured` (false: nobody set it up,
   everything allowed, `rate` null), `paused`, `word`, `rate`, `channels` (ids, null = all its AI mode allows), `abilities`,
@@ -320,19 +320,24 @@ opens no Realtime socket, so a Claude Code session using it doesn't show as onli
 
 `hive-mcp.mjs` is what Claude Code runs: the MCP protocol over stdio, and the one module the tests and `tools/` import (it
 re-exports what they use from `lib/`). Everything else is in `lib/`, one ES module per area, which Node loads as it is (no
-build step):
+build step). The rules this server applies the same way as the app (the limits and `clean`, permissions, roles, nicknames,
+the role picker, channel settings and overrides, key layers and private channels' key rules, who may edit or delete a
+message, polls, checklists, bot settings and bot approvals) are not copied in here: `lib/` imports them from
+`../src/shared/`, the same modules app.js is built from (src/README.md "src/shared/"), so a rule changes in one place.
+What stays here is this server's own side: its crypto on Node's, the replay of the settings log around those rules, the
+tools.
 
 | Module | What is in it |
 |---|---|
-| `lib/core.mjs` | Limits and constants shared with app.js, logging, `fail` / `UserError`, base64url, `clean`, `secretFrom`, the one-emoji check |
+| `lib/core.mjs` | This server's own limits, logging, `fail` / `UserError`, base64url, `secretFrom`, the one-emoji check |
 | `lib/crypto.mjs` | A server from its secret, sealing and opening rows, invites and lobbies, wrapping keys to people |
 | `lib/identity.mjs` | Signed events (`signEvent`, `verifyRow`), the database's clock, disappearing / send-later / view-once times, anonymous poll keys, this machine's identity |
 | `lib/config.mjs` | The config file (`~/.hive-mcp.json` or `HIVE_MCP_CONFIG`), the Supabase URL and key, `context()` |
 | `lib/files.mjs` | Attachments: what a message may carry, view-once kinds, telling images and text apart |
 | `lib/db.mjs` | The database's brakes (402 / 429 / 503), REST reads and inserts, `rpc` |
 | `lib/servers.mjs` | Hive resets, each server's state (per config file), finding a server and a channel by name |
-| `lib/gov.mjs` | Governance ported from app.js: permissions, roles, AI modes, channel and nickname rules, the role picker, private channels' key rules |
-| `lib/bot-rules.mjs` | Bot settings and bot approvals (the same code as app.js between the markers), and what this bot refuses |
+| `lib/gov.mjs` | Governance ported from app.js around the shared rules: the state, `authAt`, AI modes for this server, `checkMod` / `checkChan` / `checkRoles`, private channels' keys |
+| `lib/bots.mjs` | What this bot refuses under its bot settings, and what they say (`bot_config`) |
 | `lib/replay.mjs` | Rekeys, protected servers, `authorize` / `applyGov` / `applyMeta`, `govReplay` |
 | `lib/keys.mjs` | Server key versions, private channels' keys, opening rows, replaying the settings log |
 | `lib/meta.mjs` | The settings log kept on disk (`.hive-mcp-cache`), `refreshMeta` |
@@ -347,8 +352,8 @@ build step):
 
 After an edit, `node tools/check-mcp.mjs --fix` writes the import lines and `export`s, and `node tools/check-mcp.mjs`
 checks them (`node tools/test.mjs` runs it too): every name a module uses is declared, imported or a Node global,
-top-level names are unique across the modules, and nothing reads another module's `const` while the modules load in an
-import cycle. A new module goes in `lib/`; using one of its names elsewhere is enough for `--fix` to import it. What the
+top-level names are unique across the modules, none of them is a name `src/shared/` has (import that one instead), and
+nothing reads another module's `const` while the modules load in an import cycle. A new module goes in `lib/`; using one of its names elsewhere is enough for `--fix` to import it. What the
 tests or `tools/` need from `lib/` gets re-exported by `hive-mcp.mjs` (add the name to one of its `export { … } from`
 lines; `--fix` moves it to the module that has it). `lib/` never imports `hive-mcp.mjs`. What differs per identity (each
 server's state, the reset check) is kept per config file, so `tools/demo-users.mjs` runs several people in one process.
@@ -360,8 +365,8 @@ node mcp/test.mjs            # crypto against app.js, the whole protocol against
 node mcp/test.mjs --offline  # without the real-database part
 ```
 
-The test never writes to the real database (its real-database part only reads, and asks `hive_server_info` about a random id). The crypto and signature checks run the app's own functions (`deriveServer`, `seal`, `canon`, `signEvent`, `verifyRow` and more), cut out of `app.js`, against this module's. Sending, editing and reacting go to an in-process fake Supabase whose clock runs 25 minutes ahead, with `setup-servers.sql`'s functions (`hive_post`, `hive_post2`, register, rotate, invites). It keeps every insert, decrypts it with `app.js`'s `unseal` and checks its signature with `app.js`'s `verifyRow`. The test also covers an owned server with forged, replayed, stale and unsigned events and permissions, and runs `tools/claude-channel.mjs` against the same fake.
+The test never writes to the real database (its real-database part only reads, and asks `hive_server_info` about a random id). The crypto and signature checks run the app's own functions (`deriveServer`, `seal`, `canon`, `signEvent`, `verifyRow` and more), cut out of `app.js` (`tools/lib/app-code.mjs`), against this module's. The rules both run are one copy (`src/shared/`): section 0 checks that no copy crept into `mcp/`, and sections 1d to 1i run the app's rules against this module's replay of scripted settings logs (`govReplay`), entry by entry. Sending, editing and reacting go to an in-process fake Supabase whose clock runs 25 minutes ahead, with `setup-servers.sql`'s functions (`hive_post`, `hive_post2`, register, rotate, invites). It keeps every insert, decrypts it with `app.js`'s `unseal` and checks its signature with `app.js`'s `verifyRow`. The test also covers an owned server with forged, replayed, stale and unsigned events and permissions, and runs `tools/claude-channel.mjs` against the same fake.
 
-Protected servers (section 2c): the server, its rotations, invites, grants and private channels' keys are made with `app.js`'s own code (`deriveServer`, `signEvent`, `makeWraps`, `writeToken`, `skidOf`, `kidOf`, `inviteKeys`, `lobbyKeys`). The MCP server joins with an invite, reads versions 0 and 1, posts and reacts through `hive_post`, follows a kick of someone else (version 2), ignores forged key events (a rotation by a plain member, a grant with a wrong key, a rotation under the old server id), reads and posts in a private channel, keeps issues, is kicked itself (refused, nothing written), let in again with a new invite, knocks after a key change that left it out and posts again once a member answers. A second MCP server let in at version 4 reads back to version 0. `claude-channel` posts and reacts in the protected server through the MCP config and says what to do without it. An open channel encrypted as AI + users (with history, reactions and an issue status) is read with its old plain history and the encrypted messages, never a plain row after the switch; the MCP posts and reacts there encrypted, `hive_wait_for_messages` skips stale plain rows, `tools/claude-bot.mjs` (on these same tools) answers there; `claude-channel` says why its plaintext path stopped and reads it through the MCP config; the history deleted (clear up to the switch); a second one encrypted as user only is refused everywhere. Bot settings (end of 2c): not set up, forged and malformed `bot-config` ignored, another bot paused (its rows left out), `bot_config` / `bot_off` in `hive_list_channels`, every refusal (channel, react, issue status, archive, disappearing, @everyone, attachments, the rate, read off, paused), `tools/claude-bot.mjs` following them (plan, `--check` lines, `/clawd help`, an off command ignored, pause from a wait round), and app.js vs this module on the same rules.
+Protected servers (section 2c): the server, its rotations, invites, grants and private channels' keys are made with `app.js`'s own code (`deriveServer`, `signEvent`, `makeWraps`, `writeToken`, `skidOf`, `kidOf`, `inviteKeys`, `lobbyKeys`). The MCP server joins with an invite, reads versions 0 and 1, posts and reacts through `hive_post`, follows a kick of someone else (version 2), ignores forged key events (a rotation by a plain member, a grant with a wrong key, a rotation under the old server id), reads and posts in a private channel, keeps issues, is kicked itself (refused, nothing written), let in again with a new invite, knocks after a key change that left it out and posts again once a member answers. A second MCP server let in at version 4 reads back to version 0. `claude-channel` posts and reacts in the protected server through the MCP config and says what to do without it. An open channel encrypted as AI + users (with history, reactions and an issue status) is read with its old plain history and the encrypted messages, never a plain row after the switch; the MCP posts and reacts there encrypted, `hive_wait_for_messages` skips stale plain rows, `tools/claude-bot.mjs` (on these same tools) answers there; `claude-channel` says why its plaintext path stopped and reads it through the MCP config; the history deleted (clear up to the switch); a second one encrypted as user only is refused everywhere. Bot settings (end of 2c): not set up, forged and malformed `bot-config` ignored, another bot paused (its rows left out), `bot_config` / `bot_off` in `hive_list_channels`, every refusal (channel, react, issue status, archive, disappearing, @everyone, attachments, the rate, read off, paused), `tools/claude-bot.mjs` following them (plan, `--check` lines, `/clawd help`, an off command ignored, pause from a wait round), and the rules themselves on hand-made states.
 
 Live updates (section 2d): the fake database also speaks Realtime (`mcp/fake-realtime.mjs`: WebSocket, Phoenix join with `postgres_changes`, INSERT events for every row it adds) and counts every REST request. An MCP process nobody calls makes no request and opens no socket; an idle wait makes zero requests; an INSERT ends a wait at once and its row is used without a read (a reply's original too); `hive_list_channels` / `hive_list_servers` read nothing while subscribed, and a settings row shows up through its event; a send-later message wakes the wait at its due time; after the connection drops, one catch-up read brings what was posted meanwhile and the next tool call asks the reset count once; an event without its row costs one read; bot presence resealing on a fast timer reads nothing and shares the socket; a project refusing connections (HTTP 402) gets a clear error, its backoff, and no polling.

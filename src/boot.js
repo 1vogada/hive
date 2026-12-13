@@ -1,3 +1,4 @@
+import { P } from "./shared/governance.js";
 import { $ } from "./core/constants.js";
 import { clearHash, GUEST, store, toast } from "./core/helpers.js";
 import { loadIdentity } from "./core/identity.js";
@@ -7,7 +8,7 @@ import { account } from "./account/accounts.js";
 import { accountAfterServers, accountBoot, accountDialog } from "./account/server-list.js";
 import { closeGifs, openGifs, saveServers } from "./features/gifs.js";
 import { addServer } from "./server/lifecycle.js";
-import { iCan, P } from "./server/governance.js";
+import { iCan } from "./server/governance.js";
 import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
 import { gated, locked } from "./protected/keys.js";

@@ -1,4 +1,4 @@
-import { enc } from "./constants.js";
+import { enc, UID_RE } from "../shared/basics.js";
 import { b64u, hex, rand, store, unb64u } from "./helpers.js";
 import { hkdfRaw } from "./crypto.js";
 import { sameJwk } from "../account/vault.js";
@@ -16,7 +16,6 @@ export const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
 export const ECDSA_SIG = { name: "ECDSA", hash: "SHA-256" };
 export const TS_SKEW = 10 * 60 * 1000;
 export const CLOCK = { off: 0 }; // the database's clock minus mine (from my own inserts), so ts lands in the window
-export const UID_RE = /^[A-Za-z0-9_-]{22}$/;
 export async function uidOf(raw) { return b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", raw))).slice(0, 22); }
 export function loadIdentity() {
   if (!ID.ready) ID.ready = (async () => {

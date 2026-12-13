@@ -1,8 +1,9 @@
+import { clean, UID_RE } from "../shared/basics.js";
+import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { clean, copy, toast } from "../core/helpers.js";
+import { copy, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
-import { UID_RE } from "../core/identity.js";
-import { iCan, isOwner, P, permsIn, roleColor, rolePos, rolesOf, topPos } from "./governance.js";
+import { iCan, isOwner, roleColor, rolesOf } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { saveKeys, serverRpc } from "../protected/keys.js";
 import { protTransfer } from "../protected/deletes.js";

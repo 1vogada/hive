@@ -1,16 +1,18 @@
+import { UID_RE } from "../shared/basics.js";
+import { aiModeOf, aiShut, botMarkWhy, isBotIn, P, permsIn } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
+import { ckAllowed, ckCur, ckDue, ckOf } from "../shared/keys.js";
 import { $, DEMO } from "../core/constants.js";
 import { rand, store } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
-import { UID_RE } from "../core/identity.js";
 import { ICON_EMOJI } from "../ui/icons.js";
-import { iCan, P, permsIn, topPos } from "./governance.js";
-import { chanOf } from "./gov-apply.js";
+import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { mkEl, srvCard } from "./settings-dialog.js";
 import { CH_TABS, chanIcon, renderChannelSettings } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
-import { ckAllowed, ckCur, ckDue, ckOf, ckRotate, ckSoon, ckTick } from "../channels/keys.js";
+import { ckRotate, ckSoon, ckTick } from "../channels/keys.js";
 import { dispName } from "../people/profiles.js";
 import { cur, curChannel } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -52,22 +54,6 @@ const AI_INFO = {
   open: { icon: "globe", label: "Open (not encrypted)", line: "Not encrypted: anyone with the app's public key can read and post here, Claude included.", tip: "Open: not encrypted, anyone with the app's public key can read this" },
   legacy: { icon: "unlock", label: "Unprotected server", line: "Encrypted, but anyone with the server's invite link can read it, AI included. Protect the server to choose.", tip: "Unprotected server: anyone with the invite link can read this channel, AI included" },
 };
-export function isBotIn(a, uid) { return !!a && !!uid && !!((a.botSelf && a.botSelf.has(uid)) || (a.botMark && a.botMark.has(uid))); }
-// the mode of a channel in a governance state (s.g or an authAt snapshot)
-export function aiModeOf(a, ch) {
-  const c = a && a.chans ? a.chans.get(ch) : null;
-  if (c && c.plain) return "open";
-  if (!a || a.dm) return a ? "dm" : "legacy";
-  if (!a.prot) return "legacy";
-  return c && c.ai === "members" ? "members" : "none";
-}
-// an AI member in a user-only channel: no permissions, no key
-export function aiShut(a, uid, ch) { return !!ch && isBotIn(a, uid) && aiModeOf(a, ch) === "none"; }
-// the current channel key version was made while the channel was user only, and it isn't anymore: a new version
-// without prev is due before AI members get anything
-export function aiNewVer(g, ch, cur) { return !!cur && cur.ai === "none" && aiModeOf(g, ch) !== "none"; }
-// a channel-settings event with only the AI helper (servers nobody owns may change that, like the timer)
-export const helperOnly = (m) => "aiHelper" in m && !("ttl" in m) && !("slow" in m) && !("ann" in m) && !("ai" in m);
 // chanExtraWhy's part
 export function aiSettingWhy(s, g, m) {
   if ("ai" in m) {
@@ -78,15 +64,6 @@ export function aiSettingWhy(s, g, m) {
     if (m.ai === "none" && !g.prot) return "user-only channels need a protected server";
   }
   if ("aiHelper" in m && typeof m.aiHelper !== "boolean") return "bad AI helper setting";
-  return null;
-}
-export function botMarkWhy(g, actor, m) {
-  if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || typeof m.on !== "boolean") return "bad member";
-  if (m.on && m.uid === actor) return null; // anyone may say they're an AI
-  const mine = permsIn(g, actor);
-  if (m.on ? !(mine & (P.ADMIN | P.MANAGE_SERVER | P.KICK)) : !(mine & P.ADMIN)) return m.on ? "missing Kick members, Manage server or Administrator" : "only the owner or an Administrator can take an AI mark away";
-  if (m.uid === g.owner) return "can't do that to the owner";
-  if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
   return null;
 }
 export const chanAi = (s, chId) => (s && s.g ? aiModeOf(s.g, chId) : "legacy");

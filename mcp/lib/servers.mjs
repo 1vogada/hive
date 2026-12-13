@@ -1,5 +1,6 @@
+import { clean } from "../../src/shared/basics.js";
 import { context, readJsonFile, writeConfig } from "./config.mjs";
-import { clean, fail, log } from "./core.mjs";
+import { fail, log } from "./core.mjs";
 import { deriveServer, senderId } from "./crypto.mjs";
 import { brakeAfter, brakeCheck, withTimeout } from "./db.mjs";
 import { aiRefuse, govDefaults } from "./gov.mjs";

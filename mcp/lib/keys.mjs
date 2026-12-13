@@ -1,6 +1,9 @@
+import { chanOf } from "../../src/shared/gov-rules.js";
+import { aiModeOf } from "../../src/shared/governance.js";
+import { B64K, ckAt, ckCur, ckOf, KID_RE, layerOf } from "../../src/shared/keys.js";
 import { unb64u } from "./core.mjs";
-import { aesKey, hkdfHex, kidOf, layerOf, skidOf, unseal, unwrapFrom } from "./crypto.mjs";
-import { aiModeOf, B64K, chanOf, ckAt, ckCur, ckOf, govDefaults, KID_RE } from "./gov.mjs";
+import { aesKey, hkdfHex, kidOf, skidOf, unseal, unwrapFrom } from "./crypto.mjs";
+import { govDefaults } from "./gov.mjs";
 import { verifyRow } from "./identity.mjs";
 import { applyEntry, rekeyTarget } from "./replay.mjs";
 

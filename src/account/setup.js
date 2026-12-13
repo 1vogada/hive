@@ -1,5 +1,6 @@
+import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { clean, DEMO_USER, GUEST, GUEST_PRE, secretFrom, store, toast, userKey } from "../core/helpers.js";
+import { DEMO_USER, GUEST, GUEST_PRE, secretFrom, store, toast, userKey } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "./accounts.js";
 import { afterSignIn, idVault } from "./vault.js";

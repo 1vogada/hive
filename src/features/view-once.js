@@ -1,10 +1,12 @@
+import { UID_RE } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
-import { CLOCK, UID_RE } from "../core/identity.js";
+import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { gated, withWrite } from "../protected/keys.js";
 import { mkEl, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";

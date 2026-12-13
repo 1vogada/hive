@@ -1,10 +1,11 @@
+import { P } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
 import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
-import { authAt, iCan, P } from "../server/governance.js";
-import { chanOf } from "../server/gov-apply.js";
+import { authAt, iCan } from "../server/governance.js";
 import { createInvite } from "../protected/invites.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";

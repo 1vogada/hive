@@ -1,7 +1,7 @@
-import { botRefuse } from "../bot-rules.mjs";
+import { P } from "../../../src/shared/governance.js";
+import { botRefuse } from "../bots.mjs";
 import { fail } from "../core.mjs";
 import { archiveWhy, issueOn, issueWhy } from "../features.mjs";
-import { P } from "../gov.mjs";
 import { buildChannel, fetchMessage, loadHistory, snippet } from "../messages.mjs";
 import { insert, mayWrite, needPerm } from "../posting.mjs";
 import { label, resolve } from "../servers.mjs";

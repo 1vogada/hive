@@ -1,12 +1,20 @@
+import { clean } from "../shared/basics.js";
+import { isBotIn, P, permsIn } from "../shared/governance.js";
+import { normRole } from "../shared/gov-rules.js";
+import { EH_WARN } from "../shared/messages.js";
+import {
+  BOT_ABL, BOT_CMD, BOT_MGMT, botCfgNorm, botCfgWhy, botCmdWhy, botWhy, botWordOf, PROP_FIELDS, PROP_TTL, PROP_WHY,
+  propNeed, propSelfWhy, propState,
+} from "../shared/bots.js";
 import { $, DEMO } from "../core/constants.js";
-import { channelSlug, clean } from "../core/helpers.js";
+import { channelSlug } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { catName } from "../server/lifecycle.js";
-import { authorize, iCan, P, PERM_INFO, permsIn } from "../server/governance.js";
-import { normRole, OW_INFO } from "../server/gov-apply.js";
+import { authorize, iCan, PERM_INFO } from "../server/governance.js";
+import { OW_INFO } from "../server/gov-apply.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { rotateKey } from "../protected/wraps.js";
@@ -14,22 +22,18 @@ import { banInvNote, banRevokeInvites, createInvite, revokeInvite } from "../pro
 import { quietError } from "../server/role-picker.js";
 import { fmtDate, memberAvatar, mkEl, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { ckSoon } from "../channels/keys.js";
-import { aiBots, isBotIn } from "../server/ai-modes.js";
-import {
-  BOT_ABL, BOT_CMD, BOT_MGMT, botCfgNorm, botCfgOf, botCfgWhy, botCmdMissing, botCmdWhy, botDefaults, botEvent,
-  botSlash, botSummary, botWhy, botWordOf, PROP_FIELDS, PROP_TTL, PROP_WHY, propNeed, propSelfWhy, propState,
-} from "./settings.js";
+import { aiBots } from "../server/ai-modes.js";
+import { botCfgOf, botCmdMissing, botDefaults, botEvent, botSlash, botSummary } from "./settings.js";
 import { BD } from "./settings-page.js";
 import { dispName } from "../people/profiles.js";
 import { cur } from "../render/render.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { MODE_INFO } from "../channels/notify-types.js";
 import { fmtTtl } from "../features/disappearing.js";
-import { EH_WARN } from "../features/edit-history.js";
 
 // ---------- bot approvals: what bots ask to change, approved or rejected by a person ----------
 // Server settings → Bot approvals (srvApprovals; README "Bot approvals"). The rules (bot-proposal, bot-proposal-done, the
-// bypass) are in "bot approvals rules" next to the bot settings rules. Here: the page, the plain-words preview of each
+// bypass) are in src/shared/bots.js with the bot settings rules (the MCP server runs them too). Here: the page, the plain-words preview of each
 // step (baStep), approving (baApprove: this app posts the steps itself, signed by me, then the decision), rejecting,
 // the pending count on the server name and in the server menu, and the audit log's lines.
 // Pending: everyone who sees the page; Approve / Reject only with every permission the steps need (else greyed, with

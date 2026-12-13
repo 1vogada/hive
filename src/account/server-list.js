@@ -1,5 +1,6 @@
+import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { clean, copy, GUEST, secretFrom, store, toast } from "../core/helpers.js";
+import { copy, GUEST, secretFrom, store, toast } from "../core/helpers.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "./accounts.js";
