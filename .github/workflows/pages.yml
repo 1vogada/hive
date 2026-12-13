@@ -55,6 +55,11 @@ jobs:
           rsync -a --exclude='.*' plugins-src/ _site/hive-plugins/
           test -f _site/index.html && test -f _site/app.js && test -f _site/style.css && test -f _site/plugins/sandbox.txt && test -f _site/hive-plugins/registry.json
           echo "Hive $(git -C hive rev-parse --short HEAD), plugins $(git -C plugins-src rev-parse --short HEAD)"
+      - name: Strip comments and indentation from the code
+        # app.js, theme.js, qr.js and style.css: about 30% less to download, gzipped. Every line stays on its line, so a
+        # stack trace's line number still finds the code (node tools/build.mjs --where N). tools/strip.mjs reads each
+        # result again and stops the deploy if it hasn't the same tokens on the same lines as before.
+        run: node hive/tools/strip.mjs _site
       - name: Only index.html may be a page on Hive's origin
         # Any other HTML, XHTML, XML or scripted SVG file here would run with Hive's origin when someone opens or frames
         # it (Pages can't send a policy for it), and could read Hive's storage: identity keys, server keys, AI keys.

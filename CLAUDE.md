@@ -36,7 +36,9 @@ node tools/test.mjs                            # check + Node tests; --all adds 
 
 ## Shipping
 
-Merging to `main` deploys (the "Deploy Hive" workflow). README.md "Security model" and SECURITY.md describe what must
-not break; changes to crypto, signatures or the gate (`src/server/row-gate.js`, `src/protected/`, and the rules in
-`src/shared/` it uses) need the most care.
+Merging to `main` deploys (the "Deploy Hive" workflow). The site serves app.js, theme.js, qr.js and style.css
+without comments and indentation (`tools/strip.mjs`; every line stays on its line, so `node tools/build.mjs --where N`
+still maps a live stack trace; `STRIP=1 node tools/serve-dev.mjs` serves them that way). README.md "Security model"
+and SECURITY.md describe what must not break; changes to crypto, signatures or the gate (`src/server/row-gate.js`,
+`src/protected/`, and the rules in `src/shared/` it uses) need the most care.
 Larger changes get a short report in `docs/reports/`.
