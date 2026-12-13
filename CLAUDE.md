@@ -17,7 +17,11 @@ SECURITY.md).
 - `mcp/`: the MCP server for Claude (`hive-mcp.mjs`, its code in `mcp/lib/`: mcp/README.md "The code") and its tests.
   `tools/`: bots, the dev server, the build and its checks, benches (`tools/bench/`). `plugins/`: the plugin sandbox
   page and the plugin attack tests (PLUGINS.md).
-- `setup*.sql`: the database (README.md says which to run in which order).
+- `setup*.sql`: the database (docs/setup.md says which to run in which order).
+- `docs/`: one page per feature (index: `docs/README.md`), `docs/ivo-asked.md` (things Ivo asked for that are easy
+  to forget), the reports of past work (`docs/reports/`). `README.md` is the front page: how it works, the features
+  in short, the files. A new feature gets its page in docs/ and a line in the index; `node tools/check-links.mjs` (in
+  tools/test.mjs) checks every relative link and #anchor.
 
 ## Run and test
 
@@ -38,7 +42,7 @@ node tools/test.mjs                            # check + Node tests; --all adds 
 
 Merging to `main` deploys (the "Deploy Hive" workflow). The site serves app.js, theme.js, qr.js and style.css
 without comments and indentation (`tools/strip.mjs`; every line stays on its line, so `node tools/build.mjs --where N`
-still maps a live stack trace; `STRIP=1 node tools/serve-dev.mjs` serves them that way). README.md "Security model"
+still maps a live stack trace; `STRIP=1 node tools/serve-dev.mjs` serves them that way). docs/security-model.md
 and SECURITY.md describe what must not break; changes to crypto, signatures or the gate (`src/server/row-gate.js`,
 `src/protected/`, and the rules in `src/shared/` it uses) need the most care.
 Larger changes get a short report in `docs/reports/`.

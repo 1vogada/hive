@@ -21,7 +21,7 @@
 -- Unprotected servers need no token, like everything else there: anyone with the public key can already add
 -- rows to them and read every row. So anyone with the public key could make a disappearing row of an
 -- unprotected server vanish early (not read it, not change it). That is accepted because those rows were
--- going to disappear anyway; protect the server if that matters (README, "View-once mode").
+-- going to disappear anyway; protect the server if that matters (docs/view-once.md).
 --
 -- Without this file the app still works: view-once messages are hidden on every screen once seen (the rule
 -- and the "seen" rows travel signed and encrypted), and their rows are deleted at their fallback time.

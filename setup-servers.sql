@@ -4,7 +4,7 @@
 -- Safe to run more than once: tables are only created when missing, functions and the policy are
 -- replaced. Nothing that is already stored is changed.
 --
--- What it adds (see "Security model" in README.md for the whole picture):
+-- What it adds (see docs/security-model.md for the whole picture):
 --
 --   hive_servers   one row per PROTECTED server. Its id is sha256(proof), where proof is a value the
 --                  browser derives from the server secret (HKDF "hive/server-proof/v2"), so only

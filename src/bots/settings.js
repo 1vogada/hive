@@ -12,7 +12,7 @@ import { curThread, T } from "../threads/rules.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 
 // ---------- bot settings: what each bot may do, and which of its commands members can use ----------
-// Server settings → Bots (srvBots; README "Bots"). The rules (botCfgWhy, botWhy, botCmdWhy, …) are in src/shared/bots.js,
+// Server settings → Bots (srvBots; docs/bots.md). The rules (botCfgWhy, botWhy, botCmdWhy, …) are in src/shared/bots.js,
 // which the MCP server runs too; here: the page's lists, enforcing on receipt, the bots in a channel. One signed settings
 // event per bot, replayed like every setting:
 //   {k:"bot-config", uid, on, abilities: {name: true|false}, commands: {name: {on, channels: [channel ids] | null}},

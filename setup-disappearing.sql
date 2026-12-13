@@ -15,7 +15,7 @@
 --   hive_post2(...)       hive_post (setup-servers.sql, protected servers) plus an optional expiry.
 --
 -- What the database (and anyone with the public key) learns from this: WHICH rows disappear and WHEN.
--- It still can't read them. See "Disappearing messages" in README.md.
+-- It still can't read them. See docs/disappearing-messages.md.
 --
 -- Files: attachments of a disappearing message stay in the storage bucket (SQL can't delete Storage
 -- objects). They are encrypted with the server key and only found through the message that points to
