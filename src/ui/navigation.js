@@ -1,0 +1,156 @@
+import { $ } from "../core/constants.js";
+import { clearHash, isTouch, store, toast } from "../core/helpers.js";
+import { S } from "../core/state.js";
+import { sideGroups } from "../server/lifecycle.js";
+import { canSee } from "../channels/private.js";
+import { nsfwBlocked } from "../channels/options.js";
+import { boxFor, loadChannel } from "../chat/incoming.js";
+import { away, updateTitle } from "../chat/notifications.js";
+import { jumpState, markSeen, readAt } from "../chat/read-markers.js";
+import { cur, renderAll, renderRail, renderSide } from "../render/render.js";
+import { renderHead, renderLog } from "../render/log.js";
+import { renderMembers, renderTyping } from "../render/members.js";
+import { setCompose } from "../chat/actions.js";
+import { curThread, T } from "../threads/rules.js";
+import { closeThread } from "../threads/panel.js";
+import { restoreDraft, stashDraft } from "../composer/drafts.js";
+import { openHome } from "../dm/home.js";
+
+// ---------- navigation ----------
+export function pickChannel(s) {
+  if (s.current && s.channels.has(s.current) && canSee(s, s.current)) return;
+  s.current = sideGroups(s).flatMap((g) => g.chs)[0] || null; // the top one in the sidebar
+}
+
+export async function openServer(id, chId) {
+  const s = S.servers.get(id);
+  if (!s) return;
+  stashDraft("main");
+  if (S.current !== id) setCompose(null);
+  S.current = id;
+  S.home = !!s.dm; // a DM: Home (friends and direct messages)
+  store.set("hive-last", id); // reload reopens it from here, not from the address bar
+  clearHash();
+  if (chId && s.channels.has(chId)) { if (canSee(s, chId)) s.current = chId; else toast("You don't have access to that channel"); }
+  pickChannel(s);
+  navNote();
+  // the channel opens right below and draws the log itself, before anything else can change it: renderAll's own
+  // log drawing would be thrown away at once (a server switch built every row of the log two times more)
+  const opens = !!s.current && canSee(s, s.current);
+  renderAll({ log: !opens });
+  if (s.current) await openChannel(s, s.current);
+}
+
+export async function openChannel(s, chId) {
+  if (!canSee(s, chId)) return toast("You don't have access to that channel");
+  stashDraft("main");
+  const t = curThread();
+  if (t && (T.s !== s || t.chId !== chId)) closeThread(); // the thread panel belongs to its channel
+  if (s.current !== chId) setCompose(null);
+  s.current = chId;
+  navNote(); // (before the first await: a click during loading is its own step)
+  restoreDraft("main"); // this channel's unsent text and reply
+  store.set("hive-chan-" + s.id, chId);
+  s.unread.delete(chId);
+  S.marker = { chId, at: readAt(chId) };
+  S.jumpNew = 0;
+  renderRail(); renderSide(); renderHead(); renderTyping(); renderMembers(); // (member list tabs follow the channel)
+  // already loaded, or still loading from an earlier call: the renderLog right here draws all there is, so the log
+  // isn't drawn a second time below (that came a moment later, before any rows still loading were in). A channel
+  // switch used to build every row twice
+  const had = boxFor(s, chId).loaded;
+  renderLog();
+  if (!nsfwBlocked(s, s.channels.get(chId))) await loadChannel(s, chId); // (age-restricted: after the click-through)
+  if (S.current === s.id && s.current === chId) {
+    if (!had) renderLog();
+    renderHead();
+    const line = $("log").querySelector(".new-line");
+    if (line) line.scrollIntoView({ block: "center" });
+    if (!away()) markSeen(s, chId);
+  }
+  jumpState();
+  updateTitle();
+  if (!isTouch) $("text").focus();
+}
+
+export function markRead(s, chId) {
+  for (const c of chId ? [chId] : [...s.unread.keys()]) if (s.msgs.has(c)) markSeen(s, c); // the read marker too (synced to the account)
+  if (chId) s.unread.delete(chId); else s.unread.clear();
+  renderRail(); if (S.current === s.id) renderSide(); updateTitle();
+}
+
+// ---------- back / forward ----------
+// Each server, channel, DM and Home that gets opened is a browser history entry. The address stays the
+// same: the place lives in history.state ({hiveNav: {srv: server id | "home", ch}, hiveIdx}), so the
+// browser's back/forward, Alt+←/→, a mouse's side buttons, a phone's back gesture and the ← → buttons in
+// the channel header (an installed app's window has none of its own) walk back through what was opened.
+// A reload stays where this tab was (navBootPlace), not where another tab last was (hive-last).
+const NAV = { ready: false, busy: false, idx: 0, max: 0 };
+const NAV_MAX_KEY = "hive-nav-max"; // sessionStorage: per tab, like the history itself
+function navHere() {
+  if (!S.current) return S.home ? { srv: "home", ch: null } : null;
+  const s = cur();
+  return s ? { srv: s.id, ch: s.current || null } : null;
+}
+export function navNote() {
+  if (!NAV.ready) return;
+  const here = navHere();
+  if (!here) return;
+  const st = history.state && history.state.hiveNav;
+  if (st && st.srv === here.srv && st.ch === here.ch) return;
+  // first note on this entry, or a back/forward that landed somewhere else (the channel is gone):
+  // fix up this entry instead of adding one (that would throw away the forward ones)
+  if (!st || NAV.busy) history.replaceState({ ...(history.state || {}), hiveNav: here, hiveIdx: NAV.idx }, "");
+  else {
+    NAV.idx++; NAV.max = NAV.idx;
+    history.pushState({ hiveNav: here, hiveIdx: NAV.idx }, "");
+  }
+  navSave(); navButtons();
+}
+function navSave() { try { sessionStorage.setItem(NAV_MAX_KEY, String(NAV.max)); } catch {} }
+function navButtons() {
+  const b = $("navBack"), f = $("navFwd");
+  if (b) b.disabled = NAV.idx <= 0;
+  if (f) f.disabled = NAV.idx >= NAV.max;
+}
+// the place this tab was at before a reload, if it's still here
+export function navBootPlace() {
+  const st = history.state && history.state.hiveNav;
+  if (!st) return null;
+  NAV.idx = Math.max(0, +history.state.hiveIdx || 0);
+  let max = 0;
+  try { max = +sessionStorage.getItem(NAV_MAX_KEY) || 0; } catch {}
+  NAV.max = Math.max(NAV.idx, max);
+  if (st.srv === "home" || S.servers.has(st.srv)) return st;
+  return null;
+}
+export function navStart() { NAV.ready = true; navNote(); navButtons(); }
+async function navGo(st) {
+  NAV.busy = true; // navNote only fixes up this entry: the open*() calls note synchronously, before their first await
+  let p = null;
+  try {
+    if (st.srv === "home") openHome();
+    else {
+      const s = S.servers.get(st.srv);
+      if (!s) toast("That server isn't here anymore");
+      else if (S.current === s.id && st.ch && s.channels.has(st.ch)) p = openChannel(s, st.ch);
+      else p = openServer(s.id, st.ch);
+    }
+  } finally { NAV.busy = false; }
+  if (p) await p;
+}
+export function wireNav() {
+  window.addEventListener("popstate", (e) => {
+    const st = e.state && e.state.hiveNav;
+    if (!st) return;
+    NAV.idx = Math.max(0, +e.state.hiveIdx || 0);
+    if (NAV.idx > NAV.max) { NAV.max = NAV.idx; navSave(); }
+    navButtons();
+    const here = navHere();
+    if (here && here.srv === st.srv && here.ch === st.ch) return;
+    navGo(st).catch((err) => console.error(err));
+  });
+  $("navBack").onclick = () => { if (NAV.idx > 0) history.back(); };
+  $("navFwd").onclick = () => { if (NAV.idx < NAV.max) history.forward(); };
+  navButtons();
+}

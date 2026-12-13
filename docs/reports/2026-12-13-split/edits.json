@@ -1,0 +1,82 @@
+[
+ {
+  "find": "\"dlg\" + ++fbSeq",
+  "replace": "\"dlg\" + nextFbSeq()",
+  "n": 1
+ },
+ {
+  "find": "  menuEl = m;\n  menuOpenedAt = Date.now();\n  menuOpener = clickBtn;\n",
+  "replace": "  menuOpened(m);\n",
+  "n": 2
+ },
+ {
+  "find": "menuShutBy = null;",
+  "replace": "setMenuShutBy(null);",
+  "n": 3
+ },
+ {
+  "find": "menuShutBy = menuOpener;",
+  "replace": "setMenuShutBy(menuOpener);",
+  "n": 1
+ },
+ {
+  "find": "    clickBtn = b;\n",
+  "replace": "    setClickBtn(b);\n",
+  "n": 1
+ },
+ {
+  "find": "if (clickBtn === b) clickBtn = null;",
+  "replace": "if (clickBtn === b) setClickBtn(null);",
+  "n": 1
+ },
+ {
+  "find": "  const link = menuLink, gifImg = menuGif;\n  menuLink = null; menuGif = null;\n",
+  "replace": "  const { link, gif: gifImg } = takeMenuTarget();\n",
+  "n": 1
+ },
+ {
+  "find": "  iconMode = prefs.icons;\n",
+  "replace": "  setIconModeNow(prefs.icons);\n",
+  "n": 1
+ },
+ {
+  "find": "grow(); lastTyping = 0;",
+  "replace": "grow(); setLastTyping(0);",
+  "n": 1
+ },
+ {
+  "find": "fxNewBase = fxNewSeen.get(s.id + \":\" + s.current); fxNewDrawing = true; queueMicrotask(() => { fxNewDrawing = false; });",
+  "replace": "fxNewStart(fxNewSeen.get(s.id + \":\" + s.current));",
+  "n": 1
+ },
+ {
+  "find": "let fbSeq = 0;\n",
+  "replace": "let fbSeq = 0;\nconst nextFbSeq = () => ++fbSeq; // (dialogs: a key of their own; an imported variable can't be assigned to)\n",
+  "n": 1
+ },
+ {
+  "find": "let menuOpener = null, menuShutBy = null, clickBtn = null;\n",
+  "replace": "let menuOpener = null, menuShutBy = null, clickBtn = null;\n// for other modules (an imported variable can't be assigned to): the emoji picker opens a menu of its own (menuOpened), wireMenus\n// follows the clicks (setMenuShutBy, setClickBtn)\nfunction menuOpened(m) { menuEl = m; menuOpenedAt = Date.now(); menuOpener = clickBtn; }\nfunction setMenuShutBy(b) { menuShutBy = b; }\nfunction setClickBtn(b) { clickBtn = b; }\n",
+  "n": 1
+ },
+ {
+  "find": "let menuLink = null, menuGif = null;\n",
+  "replace": "let menuLink = null, menuGif = null;\n// what was right-clicked, for messageMenu (grouped menus): read once, then forgotten\nfunction takeMenuTarget() { const t = { link: menuLink, gif: menuGif }; menuLink = null; menuGif = null; return t; }\n",
+  "n": 1
+ },
+ {
+  "find": "let iconMode = (store.json(\"hive-prefs\", {}) || {}).icons === \"emoji\" ? \"emoji\" : \"hive\"; // prefs.icons (setIconMode)\n",
+  "replace": "let iconMode = (store.json(\"hive-prefs\", {}) || {}).icons === \"emoji\" ? \"emoji\" : \"hive\"; // prefs.icons (setIconMode)\nfunction setIconModeNow(m) { iconMode = m; } // (applyIcons in prefs, when the setting changes; an imported variable can't be assigned to)\n",
+  "n": 1
+ },
+ {
+  "find": "let lastTyping = 0;\n",
+  "replace": "let lastTyping = 0;\nfunction setLastTyping(t) { lastTyping = t; } // (boot: a sent message ends the typing; an imported variable can't be assigned to)\n",
+  "n": 1
+ },
+ {
+  "find": "let fxNewBase, fxNewDrawing = false;\n",
+  "replace": "let fxNewBase, fxNewDrawing = false;\nfunction fxNewStart(base) { fxNewBase = base; fxNewDrawing = true; queueMicrotask(() => { fxNewDrawing = false; }); } // (renderLog; an imported variable can't be assigned to)\n",
+  "n": 1
+ }
+]

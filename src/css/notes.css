@@ -1,0 +1,25 @@
+/* Notes to self (notesDraw in app.js): a chat with yourself inside the Home page */
+.home-page.notes { display: flex; flex-direction: column; overflow: hidden; }
+.notes-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.notes-log { flex: 1; min-height: 0; }
+.notes-composer .input-box textarea { padding-left: 12px; padding-right: 12px; }
+.notes-empty { padding-top: 12px; }
+.note { padding-right: 72px; }
+.note.pending .text { opacity: .55; }
+.note.editing { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+.note-acts { position: absolute; right: 14px; top: -12px; display: none; gap: 2px; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; z-index: 1; }
+.note-acts .icon-btn { padding: 4px 6px; border: 0; }
+.note:hover .note-acts, .note:focus-within .note-acts { display: flex; }
+@media (hover: none) { .note:hover .note-acts { display: none; } .note { padding-right: 16px; } } /* touch: long-press opens the menu */
+/* flashlight (hidden notes): only a circle around the pointer shows (flashPaint sets --fx --fy --fr) */
+.notes-rows.flash { -webkit-mask-image: radial-gradient(circle var(--fr, 110px) at var(--fx, -9999px) var(--fy, -9999px), #000 60%, transparent 100%); mask-image: radial-gradient(circle var(--fr, 110px) at var(--fx, -9999px) var(--fy, -9999px), #000 60%, transparent 100%); }
+.notes-rows.flash .note-acts { display: none !important; } /* (the menu still opens with a right-click or long-press) */
+.flash-btn.on { color: var(--accent); }
+.flash-size { width: 90px; }
+@media (max-width: 420px) { .flash-size { width: 60px; } .notes-tabs .icon-btn { padding: 4px 6px; } }
+/* files in notes (noteFileEl) */
+.note-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
+.note-img-wrap { display: block; line-height: 0; }
+.note-img { max-width: min(360px, 100%); max-height: 280px; border-radius: 8px; background: var(--panel); min-width: 40px; min-height: 40px; object-fit: contain; }
+.note-file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 10px; text-align: left; }
+.note-file .nf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 240px; }

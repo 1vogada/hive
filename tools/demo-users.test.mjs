@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { scriptProblems, parseGap, parseArgs, loadScript } from "./demo-users.mjs";
 import { attachRealtime } from "../mcp/fake-realtime.mjs";
+import { buildApp } from "./build.mjs"; // app.js as the browser gets it, built from src/
 
 const here = dirname(fileURLToPath(import.meta.url));
 const TOOL = join(here, "demo-users.mjs");
@@ -29,7 +30,7 @@ const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
 // ---------- the app's own code, sliced out of app.js (the same slices as mcp/test.mjs) ----------
 function loadAppFunctions() {
-  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const src = buildApp();
   const between = (from, to) => {
     const a = src.indexOf(from), b = src.indexOf(to, a + 1);
     if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from);

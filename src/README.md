@@ -1,0 +1,79 @@
+# src/: Hive's code and styles
+
+Hive's code lives here as ES modules, grouped by area, and its styles as one stylesheet per area. The browser never
+loads these files. `tools/build.mjs` joins them into the two files it does load, `app.js` and `style.css`:
+
+- `app.js`: every module that `src/main.js` imports, in that order, then `main.js` itself, inside one function
+  (`(() => { "use strict"; ... })();`). Import lines and `export` keywords stay out, so all modules share one scope,
+  exactly like the one-file app.js Hive was until 13 Dec 2026. Built that way it has the same text as before the
+  split, apart from blank lines between sections and a few setters (see "Rules").
+- `style.css`: the files `src/style.css` imports, in that order (later rules win, so the order matters).
+
+Both are built by the deploy workflow (`.github/workflows/pages.yml`, after `node tools/check.mjs` passes) and by the
+dev server on every request. They are not in the repo (`.gitignore`); never commit them.
+
+## Working on it
+
+```sh
+node tools/serve-dev.mjs            # http://localhost:8788/?demo=alice (demo mode, no database); builds on every reload
+node tools/check.mjs --fix          # after an edit: rewrites import lines and exports to match what modules use
+node tools/check.mjs                # must pass (the deploy runs it): names, imports, exports, load order
+node tools/test.mjs                 # check + the Node tests (--all adds theme-codes, about 3.5 minutes)
+node tools/build.mjs                # writes app.js and style.css at the top of the repo, if you want the files
+node tools/build.mjs --where 12345  # line 12345 of app.js (from an error or a stack trace) → which src/ file and line
+```
+
+Using a function from another module: just call it, then run `node tools/check.mjs --fix`; it adds the import here and
+the `export` there. It also removes imports and exports nobody uses any more. What it can't do, it tells you: a name
+nobody defines (a typo, or a browser API to add to `tools/lib/globals.mjs`), a module that assigns to another module's
+variable, a new file that `main.js` doesn't import yet.
+
+A new module: create it in the folder of its area, add `import "./area/name.js";` to `src/main.js` at the point where
+its code should run (order matters only for code that runs while app.js loads), then `node tools/check.mjs --fix`.
+A new stylesheet: add `@import "./css/name.css";` to `src/style.css` where it belongs in the cascade.
+
+## Rules (check.mjs enforces them)
+
+- A module starts with its import lines (only `import { a, b } from "./x.js";`), then one blank line, then its code.
+  No comment above the imports; put it under them.
+- Exports only as `export function`, `export async function`, `export const`, `export let` or `export class`, at the
+  start of a line. No `export default`, no `export { }` lists.
+- Top-level names are unique across all of `src/` (they share one scope in app.js).
+- An imported variable can't be assigned to (that is ES modules' rule, and check.mjs holds the code to it). When
+  another module has to change a variable, the module that owns it gets a small setter, as these do:
+  `setMenuShutBy` / `setClickBtn` / `menuOpened` (ui/menus.js), `takeMenuTarget` (ui/context-menus.js),
+  `setIconModeNow` (ui/icons.js), `setLastTyping` (chat/live.js), `nextFbSeq` (ui/feedback.js),
+  `fxNewStart` (ui/channel-cards.js).
+- Code that runs while app.js loads (not inside a function) may not use a `const`, `let` or `class` that a later
+  module (or a later line) declares: it doesn't exist yet. Functions are fine (they exist from the start).
+- The same section comments as before mark what each part does: `// ---------- name ----------` for a section,
+  `// --- name` and `// ---- name` for parts of it. Hooks other features add to a module are marked with a comment
+  naming the feature, like `// (plugins)`.
+
+## The map
+
+Folders hold an area; files follow the order they run in (`src/main.js`).
+
+| Folder | What is in it |
+|---|---|
+| `core/` | First to run: the frame and stale-page guards, constants (and Hive's design in one comment: `constants.js`), helpers, crypto, identity keys and signatures, the database client and its brake (`transport.js`), the state `S` |
+| `ui/` | Pieces of the interface used everywhere: busy/done feedback on buttons, the save bar, icons, emoji packs, dialogs, right-click menus (`menus.js`, `grouped-menus.js`, `context-menus.js`), the emoji picker and `:shortcodes:`, navigation and back/forward, server folders, the quick switcher, the channel list's card effects, installing as an app, enter/exit animations (`motion.js`) |
+| `account/` | Accounts, trusted accounts and Hive managers, the vault (your identity on every device), the server list on the account, guest mode and the setup wizard, Hive resets |
+| `server/` | A server's life: creating and joining (`lifecycle.js`), governance (owner, roles, permissions, the settings log) and how events are applied (`gov-apply.js`), rekeys, the gate every row passes (`row-gate.js`), legacy claims, welcome screen and role picker, server settings, roles, members and the member list, warnings, AI modes, custom server emoji, the settings logs kept in this browser |
+| `protected/` | Protected servers: versioned server keys and the write gate (`keys.js`), wrapping keys to people, invites and the invite dialog, pending joins, real deletes and ownership with the database's tokens |
+| `channels/` | Channel settings, private channels and their keys, slowmode, access, options, forum and media channels, notification types, clearing a channel, encrypting an open channel |
+| `bots/` | Bot settings and their page, bot approvals |
+| `people/` | Profiles, private nicknames, encrypted pictures and cropping, the profile card, Edit profile |
+| `chat/` | Messages coming in (`incoming.js`) and going out (`sending.js`, `delivery.js`, `acks.js`), live catch-ups, presence and typing, notifications, files, read markers and pins, message actions and flows, export, seen heads, messaging extras (message links, forwarding, saved messages, reminders, the inbox, search, side panels) |
+| `render/` | Drawing: the rail and channel list (`render.js`, `sidebar.js`, `panes.js`), the channel header and log (`log.js`), the markdown formatter, code highlighting, one message (`message.js`: `appendMessage`, `patchMessage`), the member list (`members.js`) |
+| `composer/` | The message box: attachments, @mentions, slash commands, drafts, the button bar and its drawer |
+| `threads/` | Threads: who may do what (`rules.js`), sending, the panel and its message box |
+| `settings/` | Preferences (`prefs.js`), status and custom status, notification levels and keyword alerts, shortcuts, appearance, settings synced to the account, the User settings page, its search and its tabs, the effects and message style editors, chat box settings |
+| `features/` | Features of their own: GIFs, disappearing messages, send later, view-once (messages and files), edit history, polls, checklists, video embeds, voice messages and transcripts, file previews, issue mode and the issue board, dice |
+| `dm/` | Friends and direct messages: the state, 1-on-1 DMs and blocking, names, the inbox, friend actions and the username directory, group DMs, Home |
+| `notes/` | Notes to self, hidden notes and the flashlight, the view |
+| `plugins/` | Plugins (see PLUGINS.md): manifests, the plugin source, gallery pictures, running them, the RPC and methods, commands, surfaces, overlays, activity, notes, installing, permissions, updates, Settings → Plugins, server plugins, the gallery, the AI provider |
+| `boot.js`, `main.js` | `main()` wires everything up and opens the app; `main.js` lists every module in order and calls it |
+| `css/` | The stylesheets, in `src/style.css`'s order: `base.css` (colour tokens) and `layout.css` first, `effects.css` and `message-style.css` near the end |
+
+Most files begin with the section comment they had in the old app.js, so searching for a section's name still finds it.

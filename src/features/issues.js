@@ -1,0 +1,319 @@
+import { $, DEMO } from "../core/constants.js";
+import { toast } from "../core/helpers.js";
+import { withFeedback } from "../ui/feedback.js";
+import { S } from "../core/state.js";
+import { emojify } from "../ui/emoji-packs.js";
+import { authAt, iCan, P } from "../server/governance.js";
+import { chanOf } from "../server/gov-apply.js";
+import { createInvite } from "../protected/invites.js";
+import { mkEl } from "../server/settings-dialog.js";
+import { isPostChan } from "../channels/forums.js";
+import { nsfwBlocked } from "../channels/options.js";
+import { dispName } from "../people/profiles.js";
+import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
+import { snippet } from "../chat/files.js";
+import { cur, curChannel } from "../render/render.js";
+import { renderLog, scheduleRender } from "../render/log.js";
+import { confirmBox } from "../ui/dialogs.js";
+import { openMenu } from "../ui/menus.js";
+import { sendEvent, setCompose } from "../chat/actions.js";
+import { nowSrv } from "./disappearing.js";
+import { mfEl } from "../chat/extras.js";
+import { jumpToMessage } from "../chat/message-links.js";
+import { closePanel, fmtWhen, openPanel, panelItem } from "../chat/side-panels.js";
+import { issueBoardOn, issueViewToggle } from "./issue-board.js";
+
+// ---------- issue mode ----------
+// A channel can track its messages as issues (an #improvements channel: every idea or bug is one).
+//   {k:"channel-settings", id, issues: true|false, issueTriage: "everyone"|null}   in the settings log, Manage
+//                       channels (checkChan → chanExtraWhy), so only in an owned server. issueTriage "everyone": every
+//                       member may set statuses.
+//   {k:"issue", ref: "<message row id>", st: "open"|"doing"|"done"|"wontfix"|null}   signed, in the channel's room,
+//                       with the message's exp (outExp: ref). null = not an issue. The latest valid one per ref
+//                       (row-id order) wins.
+//   {k:"issue-archive", ids: ["<row id>", ... ≤ 200], un?: true}   signed, in the channel's room; exp = the latest
+//                       expiry of the messages it names when all of them disappear (else none). un: unarchive.
+// A top-level message (not a reply, not in a thread) posted while the channel was in issue mode (as of its row:
+// authAt) is "open" by itself, no event needed. Who may set a status (judged at the event's row): the message's
+// signed author (open / done / wontfix on their own), anyone with Manage messages in the channel (anyone signed in
+// a server nobody owns), and every member when issueTriage was "everyone" then. Archive / unarchive: Manage messages,
+// or the author for their own. Unsigned, forged or unauthorized events never count, the same in every app, on a
+// reload and for a late joiner.
+// Events are kept per box (box.iss / box.isa: ref -> [{rid, s, mm, tri, st | un}], row-id order) and judged when
+// needed against their message (issueOf, which knows its author), so one that arrives before its message (older
+// pages) still counts. Archived issues leave the log (appendMessage → issueHides) while the channel is in issue
+// mode; the 🗄 View archived list has them (jump shows one again, "Unarchive"). Search, the inbox, unread counts
+// and threads are unchanged. The counts and the archived list cover the loaded messages.
+export const ISS_ST = {
+  open: { label: "Open", icon: "iss-open" },
+  doing: { label: "In progress", icon: "iss-doing" },
+  done: { label: "Done", icon: "iss-done" },
+  wontfix: { label: "Won't fix", icon: "iss-wontfix" },
+};
+export const ISS_ORDER = ["open", "doing", "done", "wontfix"];
+const ISS_REF = /^\d{1,18}$/;
+const ISS_SELF = new Set(["open", "done", "wontfix"]); // what an author may set on their own message
+// filter: "<server>|<channel>" -> a status (else all); peek: "<server>|<id>" archived issues shown again (jumped to);
+// last: the last message whose issue menu was opened ({sv, ch, id, at}: /done without a reply, for ISS_LAST_MS)
+export const ISS = { filter: new Map(), peek: new Set(), last: null, sig: "" };
+const ISS_LAST_MS = 5 * 60e3; // a menu opened longer ago than this doesn't pick /done's target
+export const issueMode = (s, chId) => !!s && !!s.g && !s.dm && !!chId && !!s.channels.get(chId) && (chanOf(s.g, chId) || {}).issues === true && !isPostChan(s, chId);
+export const issueModeAt = (s, chId, rowId) => !!s && !s.dm && (chanOf(authAt(s, rowId), chId) || {}).issues === true;
+const issKey = (s, chId) => s.id + "|" + chId;
+export const issFilter = (s, chId) => ISS.filter.get(issKey(s, chId)) || "all";
+export const issueSlashOk = (k) => k === "main" && issueMode(cur(), cur() && cur().current);
+// handleRowInner's part: keep a signed issue / issue-archive event; true when it was kept
+export function issueRow(s, box, chId, row, p, gate) {
+  if (!gate.ok || s.dm) return false; // signed only
+  const rid = Number(row.id);
+  const e = { rid, s: String(p.s || ""), mm: gate.mm || !gate.sec, tri: (chanOf(authAt(s, rid), chId) || {}).issueTriage === "everyone" };
+  let kept = false;
+  const add = (map, ref, x) => {
+    if (!ISS_REF.test(ref) || Number(ref) >= rid) return; // only about earlier rows
+    const l = map.get(ref) || [];
+    if (l.length >= 200 || l.some((y) => y.rid === rid)) return;
+    let i = l.length;
+    while (i > 0 && l[i - 1].rid > rid) i--;
+    l.splice(i, 0, x);
+    map.set(ref, l);
+    kept = true;
+  };
+  if (p.k === "issue") {
+    if (!(p.st === null || (typeof p.st === "string" && Object.prototype.hasOwnProperty.call(ISS_ST, p.st)))) return false;
+    add(box.iss ||= new Map(), String(p.ref ?? ""), { ...e, st: p.st });
+  } else {
+    if (!Array.isArray(p.ids)) return false;
+    for (const x of p.ids.slice(0, 200)) add(box.isa ||= new Map(), String(x), { ...e, un: p.un === true });
+  }
+  return kept;
+}
+// a message's issue state: {st, arch} or null (not an issue)
+export function issueOf(s, box, m) {
+  if (!m || !box || m.th || m.local || m.deleted) return null;
+  const own = (e) => !!m.v && e.s === m.s;
+  let st = m.iss0 ? "open" : null, arch = false;
+  for (const e of (box.iss && box.iss.get(m.id)) || []) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st))) st = e.st;
+  for (const e of (box.isa && box.isa.get(m.id)) || []) if (e.mm || own(e)) arch = !e.un;
+  return st ? { st, arch } : null;
+}
+// what I may do now (the UI; every app checks again on arrival)
+export function issueMay(s, m, st) {
+  if (!s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, m.vch)) return true;
+  if ((chanOf(s.g, m.vch) || {}).issueTriage === "everyone") return true;
+  return !!m.v && m.s === s.me && ISS_SELF.has(st);
+}
+export const issueMayArchive = (s, m) => !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, m.vch) || (!!m.v && m.s === s.me);
+export const issueMayAny = (s, m) => ISS_ORDER.some((k) => issueMay(s, m, k)) || issueMayArchive(s, m);
+// appendMessage's part: archived issues leave the log (unless jumped to), and the filter
+export function issueHides(s, box, m) {
+  if (m.th || m.local || !m.vch || !issueMode(s, m.vch)) return false;
+  if (ISS.peek.has(s.id + "|" + m.id)) return false;
+  const i = issueOf(s, box, m), f = issFilter(s, m.vch);
+  if (i && i.arch) return true;
+  return f !== "all" && (!i || i.st !== f);
+}
+// a new event: redraw what shows it
+export function issueChanged(s, chId, viewing) {
+  if (viewing) scheduleRender(); // (renderLog → issueHead)
+}
+// the pill in an issue's name line; a click opens the status menu when I may change something
+export function issuePill(s, m, i) {
+  const st = ISS_ST[i.st], may = issueMayAny(s, m);
+  const kids = [mkEl("i", { class: "iss-dot", "aria-hidden": "true" }), mkEl("span", { text: st.label }), i.arch ? mkEl("span", { class: "iss-arch-tag", text: "· archived" }) : null];
+  if (!may) return mkEl("span", { class: "iss-pill iss-" + i.st, title: "Issue: " + st.label + (i.arch ? " (archived)" : "") }, ...kids);
+  return mkEl("button", { type: "button", class: "iss-pill iss-" + i.st, title: "Issue: " + st.label + (i.arch ? " (archived)" : "") + " · click to change", "aria-haspopup": "menu",
+    onclick: (e) => { e.stopPropagation(); const r = e.currentTarget.getBoundingClientRect(); issueMenu(s, m, r.left, r.bottom + 4, e.currentTarget); } }, ...kids);
+}
+// the menu items: the statuses I may set (not the current one), Not an issue, Archive / Unarchive
+function issueItems(s, m) {
+  const i = issueOf(s, boxFor(s, m.vch), m), now = i ? i.st : null, out = [];
+  for (const k of ISS_ORDER) if (k !== now && issueMay(s, m, k)) out.push({ label: !now && k === "open" ? "Mark as issue (Open)" : ISS_ST[k].label, icon: ISS_ST[k].icon, run: () => issueSet(s, m, k) });
+  if (now && issueMay(s, m, null)) out.push({ label: "Not an issue", icon: "✕", run: () => issueSet(s, m, null) });
+  if (now && issueMayArchive(s, m)) out.push("-", { label: i.arch ? "Unarchive" : "Archive", icon: "🗄", run: () => issueArchiveOne(s, m, i.arch) });
+  return out;
+}
+export function issueMenu(s, m, x, y, owner) {
+  ISS.last = { sv: s.id, ch: m.vch, id: m.id, at: Date.now() };
+  const items = issueItems(s, m);
+  if (!items.length) return toast("Only the person who posted it, or someone with Manage messages, can change this issue");
+  openMenu(x, y, [{ title: "Issue status" }, ...items], owner);
+}
+// messageMenu's part: Issue status ▸
+export function issueMsgMenu(s, m) {
+  if (m.th || m.local || !m.vch || !issueMode(s, m.vch)) return [];
+  ISS.last = { sv: s.id, ch: m.vch, id: m.id, at: Date.now() };
+  return issueItems(s, m).length ? [{ label: "Issue status", icon: "issue", sub: () => issueItems(s, m) }] : [];
+}
+export async function issueSet(s, m, st) {
+  if (!issueMay(s, m, st)) return toast(st === "doing" ? "Only people with Manage messages can mark an issue In progress" : "You can't change this issue's status");
+  await withFeedback(null, () => sendEvent(s, m.vch, { k: "issue", ref: m.id, st }),
+    { done: st ? `Marked ${ISS_ST[st].label}` : "No longer an issue", fail: "Status not changed" });
+}
+// archive (or unarchive) messages of a channel: one event per 200
+async function issueArchive(s, chId, list, un = false) {
+  for (let i = 0; i < list.length; i += 200) {
+    const part = list.slice(i, i + 200), exps = part.map((m) => m.exp || 0);
+    const body = { k: "issue-archive", ids: part.map((m) => m.id), ...(un ? { un: true } : {}) };
+    if (exps.every((x) => x > 0)) body.exp = Math.max(...exps); // all of them disappear: so does the event
+    await sendEvent(s, chId, body);
+  }
+}
+export function issueArchiveOne(s, m, un) {
+  if (!issueMayArchive(s, m)) return toast("Only the person who posted it, or someone with Manage messages, can archive this issue");
+  return withFeedback(null, () => issueArchive(s, m.vch, [m], un), { done: un ? "Unarchived" : "Archived: find it under View archived", fail: un ? "Not unarchived" : "Not archived" });
+}
+// /archive done: every Done and Won't fix issue of the channel (the loaded ones, after up to 10 older pages)
+async function issueArchiveDone(s, chId) {
+  const c = s.channels.get(chId);
+  if (!c || !issueMode(s, chId)) return toast("Issue mode isn't on in this channel");
+  const box = boxFor(s, chId);
+  if (!box.loaded) await loadChannel(s, chId);
+  for (let i = 0; i < 10 && box.more; i++) { const was = box.firstId; await loadOlder(s, chId); if (box.firstId === was) break; }
+  const mod = !s.g.secured || iCan(s, P.MANAGE_MESSAGES, chId);
+  const list = box.rows.filter((m) => { const i = issueOf(s, box, m); return i && !i.arch && (i.st === "done" || i.st === "wontfix") && !(m.exp && m.exp <= nowSrv()) && issueMayArchive(s, m); });
+  if (!list.length) return toast(`No Done or Won't fix issues to archive in #${c.name}` + (mod ? "" : " (you can archive your own)"));
+  const n = list.length, one = n === 1;
+  await confirmBox({
+    title: `Archive ${n} finished issue${one ? "" : "s"}?`, ok: "Archive",
+    text: `${one ? "1 issue" : n + " issues"} marked Done or Won't fix in #${c.name} will leave the channel for everyone. ` + (mod ? "" : "You can only archive your own. ") + "They stay under View archived, where they can be unarchived.",
+    run: async () => { await issueArchive(s, chId, list); return `Archived ${n}`; }, fb: { busy: "Archiving…", done: "Archived", fail: "Not archived" },
+  });
+}
+// /done, /issue <status>: the message I'm replying to, else the last one whose issue menu I opened
+export function issueTarget(s, chId) {
+  const box = boxFor(s, chId);
+  const re = S.compose && S.compose.mode === "reply" ? box.byId.get(S.compose.id) : null;
+  if (re) return re;
+  const l = ISS.last;
+  return l && l.sv === s.id && l.ch === chId && Date.now() - l.at < ISS_LAST_MS ? box.byId.get(l.id) || null : null;
+}
+export const ISS_WORDS = { open: "open", reopen: "open", doing: "doing", progress: "doing", "in-progress": "doing", wip: "doing", done: "done", fixed: "done", closed: "done",
+  wontfix: "wontfix", "won't-fix": "wontfix", "wont-fix": "wontfix", none: null, off: null, "not-an-issue": null };
+export function slashIssue(k, arg) {
+  const s = cur(), chId = s && s.current;
+  if (k !== "main" || !issueMode(s, chId)) return toast("Issue commands work in a channel with issue mode on");
+  const w = String(arg || "").trim().toLowerCase().replace(/\s+/g, "-");
+  if (!Object.prototype.hasOwnProperty.call(ISS_WORDS, w)) return toast("Usage: /issue open | doing | done | wontfix | none (as a reply to the issue)");
+  const m = issueTarget(s, chId);
+  if (!m || m.local || m.deleted) return toast("Reply to the issue first (↩ Reply), then send the command");
+  if (S.compose && S.compose.mode === "reply") setCompose(null);
+  issueSet(s, m, ISS_WORDS[w]);
+}
+export function slashArchive(k, arg) {
+  const s = cur();
+  if (k !== "main" || !s || !issueMode(s, s.current)) return toast("Issue commands work in a channel with issue mode on");
+  if (String(arg || "").trim().toLowerCase() !== "done") return toast("Usage: /archive done (archives every Done and Won't fix issue in this channel)");
+  issueArchiveDone(s, s.current);
+}
+// the filter bar under the channel header: All / Open / In progress / Done / Won't fix with counts, 🗄 View archived (N)
+function issueCounts(s, chId) {
+  const box = boxFor(s, chId), n = { all: 0, open: 0, doing: 0, done: 0, wontfix: 0, arch: 0 }, now = nowSrv();
+  for (const m of box.rows) {
+    if (m.exp && m.exp <= now) continue;
+    const i = issueOf(s, box, m);
+    if (!i) continue;
+    if (i.arch) n.arch++; else { n.all++; n[i.st]++; }
+  }
+  return n;
+}
+function issueSetFilter(s, chId, f) {
+  if (f === "all") ISS.filter.delete(issKey(s, chId)); else ISS.filter.set(issKey(s, chId), f);
+  for (const k of [...ISS.peek]) if (k.startsWith(s.id + "|")) ISS.peek.delete(k); // jumped-to archived ones go back
+  renderLog();
+}
+export function issueHead(s, c) {
+  let bar = $("issueBar");
+  const on = !!(s && c && S.current === s.id && issueMode(s, c.id) && !nsfwBlocked(s, c));
+  const p = $("mfPanel");
+  if (p && p.dataset.kind === "issues" && (!on || p.dataset.ch !== c.id || p.dataset.sv !== s.id)) closePanel(); // another channel now
+  if (!on) { if (bar) bar.remove(); ISS.sig = ""; return; }
+  const n = issueCounts(s, c.id), f = issFilter(s, c.id);
+  if (p && p.dataset.kind === "issues") drawIssueArchive(p);
+  const sig = [s.id, c.id, f, n.all, n.open, n.doing, n.done, n.wontfix, n.arch, issueBoardOn(s, c.id)].join("|"); // (issue board: List | Board)
+  if (bar && ISS.sig === sig) return;
+  ISS.sig = sig;
+  if (!bar) {
+    bar = mkEl("div", { id: "issueBar", class: "iss-bar", role: "toolbar", "aria-label": "Issues" });
+    $("log").parentElement.before(bar);
+    if (window.ResizeObserver) new ResizeObserver(() => issFade(bar.querySelector(".iss-chips"))).observe(bar);
+  }
+  const chip = (k, label) => mkEl("button", { type: "button", class: "iss-chip" + (k !== "all" ? " iss-" + k : "") + (f === k ? " on" : ""), "aria-pressed": String(f === k),
+    "data-k": k, title: k === "all" ? "Every message" : `Only ${label} issues`, onclick: () => issueSetFilter(s, c.id, k) },
+    k !== "all" ? mkEl("i", { class: "iss-dot", "aria-hidden": "true" }) : null, mkEl("span", { text: label }), mkEl("span", { class: "n", text: String(n[k]) }));
+  // the chips scroll sideways in their own strip (no scrollbar, faded edges where there's more); View archived stays
+  // outside it, so it never covers a chip. Redrawn on every filter change: keep the scroll position and the focus.
+  const old = bar.querySelector(".iss-chips"), left = old ? old.scrollLeft : 0;
+  const had = bar.contains(document.activeElement) && document.activeElement.dataset.k;
+  const strip = mkEl("div", { class: "iss-chips", onscroll: () => issFade(strip) }, chip("all", "All"), ...ISS_ORDER.map((k) => chip(k, ISS_ST[k].label)));
+  strip.addEventListener("wheel", (e) => { // a mouse wheel scrolls it sideways
+    if (strip.scrollWidth <= strip.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault(); strip.scrollLeft += e.deltaY;
+  }, { passive: false });
+  bar.textContent = "";
+  bar.append(issueViewToggle(s, c), strip,
+    mkEl("button", { type: "button", id: "issueArchBtn", class: "iss-chip iss-arch-btn", title: "Archived issues of this channel", "aria-label": `View archived (${n.arch})`, onclick: () => openIssueArchive() },
+      mkEl("span", { ico: "archive" }), mkEl("span", { class: "hide-sm", text: "View archived" }), mkEl("span", { class: "n", text: String(n.arch) })));
+  emojify(bar);
+  strip.scrollLeft = left;
+  if (had) { const b = strip.querySelector(`[data-k="${had}"]`); if (b) b.focus({ preventScroll: true }); }
+  issFade(strip);
+}
+function issFade(strip) {
+  if (!strip) return;
+  const max = strip.scrollWidth - strip.clientWidth;
+  strip.classList.toggle("fade-l", max > 1 && strip.scrollLeft > 1);
+  strip.classList.toggle("fade-r", max > 1 && strip.scrollLeft < max - 1);
+}
+// 🗄 View archived: a read-only list (status, jump, Unarchive); the loaded messages, "Load older" for more
+export function openIssueArchive() {
+  const s = cur(), c = curChannel();
+  if (!s || !c || !issueMode(s, c.id)) return toast("Issue mode isn't on in this channel");
+  const p = openPanel("issues", "Archived issues · #" + c.name, $("issueArchBtn"));
+  if (!p) return;
+  p.dataset.ch = c.id; p.dataset.sv = s.id;
+  drawIssueArchive(p);
+}
+function drawIssueArchive(p) {
+  const s = cur(), c = curChannel(), body = p._body;
+  if (!s || !c || !issueMode(s, c.id)) return;
+  const box = boxFor(s, c.id), now = nowSrv();
+  const list = box.rows.filter((m) => !(m.exp && m.exp <= now) && (issueOf(s, box, m) || {}).arch).reverse(); // newest first
+  const sig = list.map((m) => m.id + issueOf(s, box, m).st + (issueMayArchive(s, m) ? 1 : 0)).join() + "|" + box.more;
+  if (p._sig === sig) return;
+  p._sig = sig;
+  body.textContent = "";
+  if (!list.length) body.append(mfEl("p", { className: "mf-empty", textContent: box.more ? "No archived issues among the loaded messages." : "No archived issues yet. /archive done archives every Done and Won't fix issue." }));
+  for (const m of list) {
+    const i = issueOf(s, box, m);
+    const it = panelItem({ where: "#" + c.name, who: m.v ? dispName(s, m.s, m.n) : m.n, when: fmtWhen(m.at), text: snippet(m, 200), tag: ISS_ST[i.st].label, onJump: () => issueJump(s, c.id, m.id) });
+    const tag = it.querySelector(".mf-tag");
+    if (tag) tag.className = "mf-tag iss-tag iss-" + i.st;
+    if (issueMayArchive(s, m)) {
+      const b = mfEl("button", { type: "button", className: "iss-unarch", textContent: "Unarchive" });
+      b.onclick = (e) => { e.stopPropagation(); withFeedback(b, () => issueArchive(s, c.id, [m], true), { busy: "…", done: "Unarchived", fail: "Not unarchived" }); };
+      it.append(b);
+    }
+    body.append(it);
+  }
+  if (box.more) {
+    const b = mfEl("button", { type: "button", className: "older", textContent: "Load older messages" });
+    b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; loadOlder(s, c.id).then(() => { p._sig = ""; drawIssueArchive(p); }); };
+    body.append(b);
+  }
+}
+// jump to an archived issue: it shows in the log again (marked archived) until the filter changes
+export function issueJump(s, chId, id) {
+  ISS.peek.add(s.id + "|" + id);
+  ISS.filter.delete(issKey(s, chId));
+  if (S.current === s.id && s.current === chId) renderLog({ keep: true });
+  jumpToMessage(s.id, chId, id);
+}
+// Channel settings → Overview: the switch and who may triage
+export function chOverviewIssues(s, c, iss, tri) {
+  if (s.dm || isPostChan(s, c.id)) return null;
+  return mkEl("div", { class: "iss-settings" },
+    mkEl("label", { class: "check" }, iss, mkEl("span", {}, mkEl("b", { ico: "issue", text: "Issue mode" }), mkEl("br"),
+      mkEl("small", { class: "muted", text: "Every new message (not replies) becomes an issue: Open, In progress, Done or Won't fix. The author and people with Manage messages change its status; finished ones can be archived with /archive done." }))),
+    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Who can change an issue's status" }), tri));
+}
+if (DEMO) window.hiveIssues = { ISS, issueOf, issueMode, issueMay, issueSet, issueArchive, issueArchiveDone, issueCounts, openIssueArchive, sendEvent, boxFor, createInvite, cur }; // test handle

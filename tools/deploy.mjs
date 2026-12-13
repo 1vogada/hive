@@ -8,13 +8,14 @@
 //
 // Needs git and an authenticated gh CLI. No npm dependencies. It never commits anything:
 // with uncommitted or untracked files it refuses to push and lists them.
-// Exit code 0 only when the site serves the pushed app.js.
+// Exit code 0 only when the site serves the pushed app.js (which the workflow builds from src/, see tools/build.mjs).
 
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
+import { buildApp } from './build.mjs';
 
 const REPO = '1vogada/hive';
 const BRANCH = 'main';
@@ -35,8 +36,8 @@ const TTY = Boolean(process.stdout.isTTY);
 const HELP = `Usage: node tools/deploy.mjs [--no-push] [--help]
 
 Pushes ${BRANCH} to origin (one retry on failure), waits for the Pages workflow run of
-exactly that commit, then polls ${SITE}${CHECK_FILE} until it matches the committed
-${CHECK_FILE}. Shows a progress bar the whole time.
+exactly that commit, then polls ${SITE}${CHECK_FILE} until it matches ${CHECK_FILE} as built
+from the committed src/. Shows a progress bar the whole time.
 
   --no-push   do not push; track the build for the current HEAD (already pushed)
   --help      show this help
@@ -76,6 +77,19 @@ function run(cmd, args) {
 const git = async (...args) => (await run('git', args)).stdout;
 const ghApi = async (endpoint) => JSON.parse((await run('gh', ['api', endpoint])).stdout);
 const normalize = (s) => s.replace(/\r\n/g, '\n');
+
+// app.js as the workflow builds it: tools/build.mjs on HEAD's src/ (read with git, 16 files at a time)
+async function builtAtHead() {
+  const names = (await git('ls-tree', '-r', '--name-only', 'HEAD', '--', 'src')).split('\n').filter(Boolean);
+  const files = new Map();
+  for (let i = 0; i < names.length; i += 16) {
+    await Promise.all(names.slice(i, i + 16).map(async (f) => files.set(f, await git('show', `HEAD:${f}`))));
+  }
+  return buildApp(ROOT, (f) => {
+    if (!files.has(f)) throw new Error(`${f} is not in HEAD`);
+    return files.get(f);
+  });
+}
 const firstLine = (s) => String(s || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
 const errText = (e) => firstLine(e?.stderr) || e?.message || String(e);
 
@@ -228,10 +242,10 @@ async function main() {
     }
   }
   try {
-    // The committed file is what the build serves, so compare against HEAD, not the working copy.
-    expected = normalize(await git('show', `HEAD:${CHECK_FILE}`));
+    // The workflow builds app.js from the committed src/, so build it from HEAD too, not from the working copy.
+    expected = normalize(await builtAtHead());
   } catch (e) {
-    console.error(`FAILED: could not read ${CHECK_FILE} from HEAD (${errText(e)})`);
+    console.error(`FAILED: could not build ${CHECK_FILE} from HEAD's src/ (${errText(e)})`);
     return 1;
   }
 

@@ -1,0 +1,106 @@
+import { $, cfg, DEMO } from "./constants.js";
+import { ask } from "../ui/dialogs.js";
+
+// ---------- helpers ----------
+// (both run for every row's iv, ct, signature and key at load: a byte string in chunks / a plain loop is the same
+// result as the per-character iterator and callback they used, 2x and 9x faster)
+export function b64u(bytes) {
+  let s = "";
+  if (bytes instanceof Uint8Array) for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  else for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+export function unb64u(str) {
+  str = str.replace(/-/g, "+").replace(/_/g, "/");
+  while (str.length % 4) str += "=";
+  const bin = atob(str), out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+export const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+export const rand = (n) => b64u(crypto.getRandomValues(new Uint8Array(n)));
+// ?demo=alice / ?demo=bob: a test identity per tab. It gets its own copy of every per-user key
+// (name, sender ids, saved servers, settings...), while the shared demo "database"
+// (hive-demo-*) stays common, so two tabs act as two different people in the same servers.
+// Plain ?demo (or a real setup) uses the keys as they are.
+// A bare ?demo on a Hive that has a real database (a link someone sent) gets its own person "demo" too: with the
+// device's own keys, the demo's account check found no session and signed the real account out.
+export const DEMO_USER = DEMO ? ((new URLSearchParams(location.search).get("demo") || "").toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20)
+  || (cfg.supabaseUrl && cfg.supabaseAnonKey ? "demo" : "")) : "";
+export const userKey = (k) => (DEMO_USER && !k.startsWith("hive-demo-") ? "hive-as-" + DEMO_USER + ":" + k : k);
+// Guest mode (see "guest mode and the setup wizard"): a throwaway person that lives in this tab's
+// sessionStorage only, under GUEST_PRE, marked by GUEST_PRE + "on". Every per-user key goes there
+// instead of localStorage, so a guest never reads or writes the device's own identity, servers or
+// settings. The demo's shared "database" (hive-demo-*) stays in localStorage, like for everyone.
+export const GUEST_PRE = "hive-guest" + (DEMO_USER ? "-as-" + DEMO_USER : "") + ":";
+export const GUEST = (() => { try { return sessionStorage.getItem(GUEST_PRE + "on") === "1"; } catch { return false; } })();
+const guestKey = (k) => GUEST && !k.startsWith("hive-demo-");
+export const store = {
+  frozen: false, // true once a guest tab has been wiped or moved out: the page is reloading, write nothing more
+  get(k) { try { return guestKey(k) ? sessionStorage.getItem(GUEST_PRE + k) : localStorage.getItem(userKey(k)); } catch { return null; } },
+  set(k, v) { if (store.frozen) return; try { if (guestKey(k)) sessionStorage.setItem(GUEST_PRE + k, v); else localStorage.setItem(userKey(k), v); } catch {} },
+  del(k) { if (store.frozen) return; try { if (guestKey(k)) sessionStorage.removeItem(GUEST_PRE + k); else localStorage.removeItem(userKey(k)); } catch {} },
+  json(k, d) { try { return JSON.parse(store.get(k)) ?? d; } catch { return d; } },
+  // this person's keys that start with pre (as store keys, without any prefix); never the demo's
+  // shared "database", and in a plain ?demo / real tab never a ?demo=<name> person's or a guest's
+  keys(pre) {
+    const out = [];
+    try {
+      const st = GUEST ? sessionStorage : localStorage, base = GUEST ? GUEST_PRE : userKey("");
+      for (let i = 0; i < st.length; i++) {
+        const k = st.key(i);
+        if (!k || !k.startsWith(base)) continue;
+        const sk = k.slice(base.length);
+        if (sk.startsWith(pre) && !sk.startsWith("hive-demo-") && !sk.startsWith("hive-as-") && !sk.startsWith("hive-guest")) out.push(sk);
+      }
+    } catch {}
+    return out;
+  },
+};
+// opt (optional): {action: button text, run(), ms: how long it stays}
+export function toast(text, opt) {
+  // kept by reference: a dialog that redraws (textContent = "") may have taken it out of the page
+  const t = toast.el || (toast.el = $("toast"));
+  // inside the top open dialog (the top layer), so it also shows over full-screen dialogs
+  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+  if (t.parentNode !== host) host.append(t);
+  t.textContent = text;
+  t.classList.toggle("act", !!(opt && opt.action));
+  if (opt && opt.action) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "toast-act"; b.textContent = opt.action;
+    b.onclick = () => { t.classList.remove("show"); opt.run(); };
+    t.append(" ", b);
+  }
+  t.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => t.classList.remove("show"), (opt && opt.ms) || 2200);
+}
+// (bidi overrides and isolates out: "invoice\u202Efdp.exe" showed as "invoiceexe.pdf", names could run backwards)
+export function clean(s, max) { return String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, max); }
+export function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
+export function colorFor(id) {
+  let h = 0;
+  for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `hsl(${h % 360} 45% 45%)`;
+}
+export function initials(name) {
+  const parts = clean(name, 40).split(" ").filter(Boolean);
+  if (!parts.length) return "?";
+  return ([...parts[0]][0] + (parts[1] ? [...parts[1]][0] : "")).toUpperCase();
+}
+export function inviteUrl(secret) { return location.origin + location.pathname + "#" + secret; }
+// The secret never stays in the address bar (screen sharing, screenshots). The visit itself stays in the browser's
+// history with the full link: replaceState can't take that out (README, Security model).
+// Keeps ?demo=... so a demo tab stays a demo tab.
+export function clearHash() { if (location.hash) history.replaceState(history.state, "", location.pathname + location.search); } // (keeps the back/forward place: navNote)
+export function secretFrom(text) {
+  const s = String(text || "").trim();
+  const frag = s.includes("#") ? s.slice(s.lastIndexOf("#") + 1) : s;
+  try { return unb64u(frag).length === 32 ? frag : null; } catch { return null; }
+}
+export async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg || "Copied"); }
+  catch { ask({ title: "Copy this", value: text, max: 4000 }); }
+}
+export const isTouch = matchMedia("(hover: none)").matches;

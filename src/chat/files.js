@@ -1,0 +1,145 @@
+import { $, enc, MAX_FILES } from "../core/constants.js";
+import { b64u, clean, toast, unb64u } from "../core/helpers.js";
+import { icon, setIconText } from "../ui/icons.js";
+import { curEpoch, epochKey, gated, layerOf } from "../protected/keys.js";
+import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
+import { prefs } from "../settings/prefs.js";
+import { vofSnippet } from "../features/view-once-files.js";
+import { isVideo, videoFile } from "../features/embeds.js";
+import { voiceFile, voiceKeep } from "../features/voice.js";
+import { cemoPlain } from "../server/emoji.js";
+import { filePreview } from "../features/file-previews.js";
+import { motion } from "../ui/motion.js";
+
+// ---------- files ----------
+// Images we are willing to show inline. SVG is left out on purpose: decrypted files are blob:
+// URLs on our own origin, so we never render or open anything that could run script.
+export const IMG_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp"]);
+export const isImage = (f) => IMG_TYPES.has(f.type);
+export const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(0) + " KB" : (n / 1048576).toFixed(1) + " MB";
+
+export function snippet(m, max) {
+  let t = (m.t || "").replace(/\s+/g, " ").trim();
+  t = cemoPlain(t); // <:name:id> → :name: (custom server emoji)
+  if (!t && m.files && m.files.length === 1 && m.files[0].voice) t = "🎤 Voice message"; // (voice messages)
+  if (!t && m.vf && m.vf.length && !(m.files && m.files.length)) t = vofSnippet(m); // "📷 Photo · view once" (view-once attachments)
+  if (!t && m.files && m.files.length) t = m.files.length === 1 ? (isImage(m.files[0]) ? "📷 Image" : "📎 " + m.files[0].name) : `📎 ${m.files.length} files`;
+  return t.length > max ? t.slice(0, max) + "…" : t;
+}
+
+export function cleanFiles(list, plain, serverId) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const f of list.slice(0, MAX_FILES)) {
+    if (!f || typeof f.p !== "string" || !f.p.startsWith(serverId + "/") || !/^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/.test(f.p)) continue;
+    if (!plain && (typeof f.iv !== "string" || f.iv.length > 40)) continue; // (e<n>: in front in protected servers)
+    out.push({
+      p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
+      ...(f.b === 1 && /^[0-9a-f]{64}\/[0-9a-f]{32}-/.test(f.p) ? { b: 1 } : {}), // in the big files bucket (trusted accounts)
+      type: typeof f.type === "string" ? f.type.slice(0, 100).toLowerCase() : "application/octet-stream",
+      size: Number.isFinite(f.size) ? f.size : 0,
+      w: Number.isFinite(f.w) && f.w > 0 ? Math.min(f.w, 20000) : 0, h: Number.isFinite(f.h) && f.h > 0 ? Math.min(f.h, 20000) : 0,
+    });
+    voiceKeep(f, out[out.length - 1]); // voice: {d, w} (voice messages)
+  }
+  return out;
+}
+
+// a protected server's files: sealed with the server key of the moment, its version in front of the iv
+// (in a private channel with its own key: that key, "c<version>.<channel id>:" in front)
+export async function encryptFile(s, path, bytes, chId = null) {
+  const cl = chId ? chanLayer(s, chId) : null;
+  const e = gated(s) ? curEpoch(s) : 0, key = cl ? await ckKey(s, cl.c, cl.kid) : await epochKey(s, e);
+  if (!key) throw new Error(cl ? "You don't have this private channel's key yet" : "You don't have this server's current key");
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + path) }, key, bytes);
+  return { iv: (cl ? "c" + cl.v + "." + cl.c + ":" : e ? "e" + e + ":" : "") + b64u(iv), data: new Uint8Array(ct) };
+}
+export async function decryptFile(s, path, ivStr, bytes) {
+  const l = layerOf(ivStr), key = l.L === "x" ? null : l.L === "c" ? await ckVerKey(s, l.ch, l.cv) : await epochKey(s, l.L);
+  if (!key) throw new Error("no key for this file");
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(l.iv), additionalData: enc.encode("file:" + path) }, key, bytes));
+}
+const fileCache = new Map(); // path -> Promise<blob url>
+export function fileUrl(s, f) {
+  if (!fileCache.has(f.p)) {
+    const job = (async () => {
+      const bytes = await s.conn.download(f.p, !!f.b);
+      const plain = f.iv
+        ? await decryptFile(s, f.p, f.iv, bytes)
+        : bytes;
+      return URL.createObjectURL(new Blob([plain], { type: isImage(f) || isVideo(f) ? f.type : "application/octet-stream" }));
+    })();
+    job.catch(() => fileCache.delete(f.p));
+    fileCache.set(f.p, job);
+  }
+  return fileCache.get(f.p);
+}
+export async function downloadFile(s, f) {
+  try {
+    const url = await fileUrl(s, f);
+    const a = document.createElement("a");
+    a.href = url; a.download = f.name || "file";
+    document.body.append(a); a.click(); a.remove();
+  } catch (e) { console.error(e); toast("Couldn't download that file"); }
+}
+
+export function renderFiles(s, m, body) {
+  const wrap = document.createElement("div"); wrap.className = "files";
+  for (const f of m.files) {
+    if (f.voice) { wrap.append(voiceFile(s, f)); continue; } // a player (voice messages)
+    if (isImage(f)) {
+      const b = document.createElement("button");
+      b.className = "img";
+      b.title = f.name;
+      if (f.w && f.h) {
+        const scale = Math.min(1, 400 / f.w, 300 / f.h);
+        b.style.width = Math.max(40, Math.round(f.w * scale)) + "px";
+        b.style.aspectRatio = `${f.w} / ${f.h}`;
+      }
+      const img = document.createElement("img");
+      img.alt = f.name; img.draggable = false;
+      b.append(img);
+      fileUrl(s, f).then((u) => { img.src = u; b.classList.add("ready"); })
+        .catch(() => { b.classList.add("err"); setIconText(b, "⚠ couldn't load image"); });
+      b.onclick = (e) => { e.stopPropagation(); openViewer(s, f); };
+      wrap.append(b);
+    } else if (isVideo(f) && prefs.chat.embeds) {
+      wrap.append(videoFile(s, f)); // click to decrypt and play (Video embeds off: a plain file card)
+    } else {
+      wrap.append(filePreview(s, f) || fileCard(s, f)); // text, audio, video by name, PDF (file previews)
+    }
+  }
+  body.append(wrap);
+}
+// a file as a download card
+function fileCard(s, f) {
+  const b = document.createElement("button");
+  b.className = "file";
+  const ico = document.createElement("span"); ico.className = "file-ico"; ico.append(icon("file"));
+  const txt = document.createElement("span"); txt.className = "file-txt";
+  const nm = document.createElement("b"); nm.textContent = f.name;
+  const sz = document.createElement("small"); sz.textContent = fmtSize(f.size);
+  txt.append(nm, sz);
+  const dl = document.createElement("span"); dl.className = "file-dl"; dl.append(icon("download"));
+  b.append(ico, txt, dl);
+  b.onclick = (e) => { e.stopPropagation(); downloadFile(s, f); };
+  return b;
+}
+
+// full-screen image viewer
+function openViewer(s, f) {
+  closeViewer();
+  const box = document.createElement("div"); box.className = "viewer"; box.id = "viewer";
+  const img = document.createElement("img"); img.alt = f.name;
+  const bar = document.createElement("div"); bar.className = "viewer-bar";
+  const name = document.createElement("span"); name.textContent = `${f.name} · ${fmtSize(f.size)}`;
+  const dl = document.createElement("button"); dl.textContent = "⤓ Save"; dl.onclick = (e) => { e.stopPropagation(); downloadFile(s, f); };
+  const x = document.createElement("button"); x.append(icon("x")); x.setAttribute("aria-label", "Close"); x.onclick = closeViewer;
+  bar.append(name, dl, x);
+  box.append(img, bar);
+  box.onclick = (e) => { if (e.target === box) closeViewer(); };
+  document.body.append(box);
+  fileUrl(s, f).then((u) => { img.src = u; }).catch(() => { name.textContent = "Couldn't load image"; });
+}
+export function closeViewer() { const v = $("viewer"); if (!v) return; if (v.vofDone) { const d = v.vofDone; v.vofDone = null; d(); } motion.out(v); } // vofDone: view-once attachments

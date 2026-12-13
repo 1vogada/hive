@@ -1,0 +1,281 @@
+import { $, DEMO } from "../core/constants.js";
+import { copy, rand, store, toast } from "../core/helpers.js";
+import { withFeedback } from "../ui/feedback.js";
+import { sendGov } from "../ui/save-bar.js";
+import { S } from "../core/state.js";
+import { PACK_KEYS } from "../ui/emoji-packs.js";
+import { setIconText } from "../ui/icons.js";
+import { can, P } from "../server/governance.js";
+import { mkEl, openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { ckBeforeSend } from "../channels/keys.js";
+import { dispName } from "../people/profiles.js";
+import { applyFx, boxFor, insertSorted } from "./incoming.js";
+import { uploadAttachments } from "../composer/attachments.js";
+import { cur } from "../render/render.js";
+import { scheduleRender } from "../render/log.js";
+import { renderMessage } from "../render/message.js";
+import { openMenu } from "../ui/menus.js";
+import { sendEvent } from "./actions.js";
+import { curThread, T } from "../threads/rules.js";
+import { sendThreadEvent } from "../threads/sending.js";
+import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
+import { seenCovers, seenDraw } from "./seen-heads.js";
+import { usId } from "../settings/page.js";
+import { DIS, disDraw, expTrack, outExp } from "../features/disappearing.js";
+import { laterBase, laterSend } from "../features/send-later.js";
+import { voSet } from "../features/view-once.js";
+import { ehSet } from "../features/edit-history.js";
+import { vofMove } from "../features/view-once-files.js";
+import { plActErr } from "../plugins/activity.js";
+import { issueMode } from "../features/issues.js";
+
+// ---------- delivery status: sending → sent → delivered (→ read) ----------
+// A message I send shows up at once, greyed out ("sending"). Its payload carries a random client nonce
+// `cn` (inside the encrypted payload); when the row comes back (insert response or realtime echo,
+// whichever comes first) that local copy turns into the real message in place. If the insert fails it
+// turns red with Retry (same payload, same nonce) and Delete (drops it locally).
+// Acks go over the realtime channel like typing, sealed with the server key (aad "ack:" + server id):
+//   {k:"delivered", s, n, ids: [message ids]}   sent by every client for new messages from others
+//   {k:"read", s, n, ids, ts}                    only when the server's receipts setting is "read":
+//                                                messages that were on screen in a focused tab; ts: when
+//                                                (ms, sender's clock, same order as ids; older apps leave it out)
+// batched per server (one broadcast per kind every 1.5 s at most). Only my own last message shows it.
+// Demo test hook: localStorage "hive-demo-fail-once" = "1" makes the next send fail (then it's removed).
+export const receipts = new Map(); // message id -> Map(sender id -> {n, read}) from acks
+export const readSent = new Set();  // message ids I already sent a read ack for
+export const ackQ = new Map();      // server id -> {delivered: Set, read: Set, timer}
+
+// ---- server setting: message receipts. Meta event {k:"server-setting", key:"receipts", value:
+// "delivered"|"read"} (latest wins). "delivered" (default): received ✓✓ only, and clients never send
+// read acks. "read": also "read by …".
+export const RECEIPTS = { delivered: "Received only", read: "Received + read" };
+// Who may change server settings: Manage server.
+export function canManageServer(s, senderId) { return can(s, senderId, P.MANAGE_SERVER); }
+export function applyServerSetting(s, key, value, m = null) {
+  // protected servers: join requests through invites are let in automatically, or by a moderator
+  if (key === "approval" && (value === "auto" || value === "manual")) s.g.approval = value;
+  if (key === "receipts" && Object.prototype.hasOwnProperty.call(RECEIPTS, value)) {
+    s.receipts = value;
+    if (s.ready) refreshDelivery();
+  }
+  // view-once mode (see that section): {value: "on"|"off", grace, max}; it also forces receipts to "read"
+  if (key === "viewonce" && (value === "on" || value === "off")) voSet(s, value, m || {});
+  if (key === "edithist" && (value === "on" || value === "off")) ehSet(s, value); // (edit history)
+}
+// view-once mode forces "read" for the whole server, whatever the receipts setting says
+export const receiptsMode = (s) => (s.vo || s.receipts === "read" ? "read" : "delivered");
+export function receiptsMenu(s, x, y) {
+  const now = receiptsMode(s);
+  const pick = (k) => {
+    if (s.vo) return toast("Locked while view-once mode is on: everyone's reads are shown");
+    if (k === now || !canManageServer(s, s.me)) return;
+    withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" });
+  };
+  openMenu(x, y, [
+    { title: "Message receipts" + (s.vo ? " (locked by view-once mode)" : "") },
+    { label: RECEIPTS.delivered + ": ✓✓ when it reached someone", icon: now === "delivered" ? "✓" : s.vo ? "🔒" : "", run: () => pick("delivered") },
+    { label: RECEIPTS.read + ": also who read it", icon: now === "read" ? "✓" : "", run: () => pick("read") },
+    s.vo && { label: "View-once mode is on: every member's Hive reports what they've seen. Turn it off in Server settings → View-once mode to change this.", icon: "👁", run: () => openServerSettings(s, "viewonce") },
+  ]);
+}
+
+// (settings regroup) Server settings → Privacy → Read receipts: the same setting as the server menu's "Message
+// receipts…" (receiptsMenu), as a page next to View-once mode and Edit history. Same event, same rules.
+export function srvReceipts(s, el) {
+  const now = receiptsMode(s), manage = canManageServer(s, s.me);
+  const name = usId();
+  const opt = (k, text) => mkEl("label", { class: "check" },
+    mkEl("input", { type: "radio", name, value: k, checked: now === k, disabled: !manage || !!s.vo, onchange: async () => {
+      if (k === receiptsMode(s)) return;
+      await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" });
+      if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
+    } }), mkEl("span", {}, mkEl("b", { text: RECEIPTS[k] }), mkEl("br"), mkEl("small", { class: "muted", text })));
+  const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
+  el.append(srvCard("Read receipts",
+    p("What the sender of a message sees about who got it. Everyone in the server sees this setting."),
+    mkEl("div", { class: "inv-appr" }, // (the join-approval radios' look)
+      opt("delivered", "✓✓ when the message reached someone. Nobody's Hive reports what they've read."),
+      opt("read", "Also who read it: every member's Hive tells the sender when a message was on their screen.")),
+    s.vo ? mkEl("p", { class: "warn-text" }, "Locked to " + RECEIPTS.read + " while View-once mode is on: that's how messages know when to disappear. ",
+      mkEl("button", { type: "button", class: "link-btn", text: "View-once mode", onclick: () => { SD.tab = "viewonce"; renderServerSettings(); } })) : null,
+    !manage && p("Only people who can manage the server can change this."),
+    p("Also in the server's right-click menu: Message receipts. Your own overview of every server: Settings → Privacy & Safety → Read receipts.")));
+}
+
+// ---- optimistic sending
+// where: {chId} for a channel or {t: thread}; attach: files from the composer (uploaded here)
+export function sendOptimistic(s, where, payload, attach = []) {
+  const t = where.t || null;
+  const box = t ? t.box : boxFor(s, where.chId);
+  // the composer's ⏱ (one message), then the channel's timer: shown on the "sending" copy too
+  const k = t ? "thread" : "main";
+  if (payload.exp == null && DIS.next[k]) payload.exp = laterBase(payload) + DIS.next[k] * 1000;
+  if (DIS.next[k]) { DIS.next[k] = 0; disDraw(k); }
+  outExp(s, t ? t.chId : where.chId, t, payload);
+  if (payload.at) return laterSend(s, where, payload, attach); // send later: no "sending" copy in the log, it goes to Scheduled
+  const cn = rand(9);
+  payload.cn = cn;
+  const m = {
+    id: "local:" + cn, local: true, cn, state: "sending", error: "", at: new Date().toISOString(),
+    s: s.me, n: S.name || "someone", t: payload.t || "", files: [], re: payload.re || null,
+    edited: false, deleted: false, reacts: null, es: PACK_KEYS.has(S.emoji) ? S.emoji : "native",
+    sl: payload.sl === true, im: payload.im === true, gt: payload.gt === true, th: t ? t.id : undefined,
+    exp: payload.exp || 0, rex: payload.rex || 0,
+    upNames: attach.map((a) => a.name), send: { where, payload, attach },
+  };
+  expTrack(m.exp);
+  if (!box.local) box.local = new Map();
+  box.local.set(cn, m);
+  box.rows.push(m); // at the bottom, whatever the clocks say; it's re-sorted when the real row arrives
+  box.byId.set(m.id, m);
+  drawLocal(s, m, true);
+  return deliverLocal(s, m);
+}
+async function deliverLocal(s, m) {
+  const { where, payload, attach } = m.send;
+  try {
+    if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
+    if (attach.length && !payload.f && !payload.vf) {
+      await ckBeforeSend(s, where.t ? where.t.chId : where.chId); // files go under the channel's newest key
+      try { payload.f = await uploadAttachments(s, s.channels.get(where.t ? where.t.chId : where.chId) || {}, attach); vofMove(payload); } // (view-once attachments: f → vf)
+      catch (e) {
+        const msg = String(e && (e.message || e.error) || e);
+        throw new Error(/bucket/i.test(msg) ? "Image uploads aren't set up yet: run setup-storage.sql in Supabase" : "Upload failed: " + msg);
+      }
+    }
+    if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
+  } catch (e) {
+    if (!e || !e.quiet) console.error(e);
+    if (!m.local) return; // the row got in after all
+    m.state = "failed";
+    plActErr(); // (plugins)
+    m.error = String(e && (e.message || e.error) || e || "error").slice(0, 300);
+    drawLocal(s, m, false);
+    if (/upload|set up|too long/i.test(m.error)) toast(m.error);
+  }
+}
+function localBox(s, m) {
+  if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return t ? t.box : null; }
+  return m.send ? boxFor(s, m.send.where.chId) : null;
+}
+function drawLocal(s, m, fresh) {
+  if (m.th) {
+    const t = curThread();
+    if (t && t.id === m.th && T.s === s) { if (fresh) renderThreadMessage(s, t, m); else scheduleThreadRender(); }
+  } else if (S.current === s.id && m.send && s.current === m.send.where.chId) {
+    if (fresh) renderMessage(s, s.current, m); else scheduleRender();
+  }
+}
+function retryLocal(s, m) {
+  if (!m.local || m.state !== "failed") return;
+  m.state = "sending"; m.error = "";
+  drawLocal(s, m, false);
+  deliverLocal(s, m);
+}
+export function dropLocal(s, m) {
+  const box = localBox(s, m);
+  if (!box || !m.local) return;
+  if (box.local) box.local.delete(m.cn);
+  const i = box.rows.indexOf(m);
+  if (i >= 0) box.rows.splice(i, 1);
+  box.byId.delete(m.id);
+  drawLocal(s, m, false);
+}
+// handleRow's hook: the row is my message that is already showing locally → swap it in place
+export function adoptLocal(s, box, msg, cn) {
+  const m = typeof cn === "string" && box.local ? box.local.get(cn) : null;
+  if (!m || msg.s !== s.me) return false;
+  box.local.delete(cn);
+  const oldId = m.id, hadFiles = m.upNames.length > 0 || msg.files.length > 0;
+  box.byId.delete(oldId);
+  const i = box.rows.indexOf(m);
+  if (i >= 0) box.rows.splice(i, 1);
+  Object.assign(m, msg, { local: false, state: "", error: "", upNames: null, send: null });
+  insertSorted(box.rows, m);
+  box.byId.set(m.id, m);
+  const fx = box.pendingFx.get(m.id);
+  if (fx) { box.pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
+  const log = m.th ? $("threadLog") : $("log");
+  const el = log.querySelector(`.msg[data-id="${CSS.escape(oldId)}"]`);
+  if (!el) return true;
+  if (hadFiles || fx || m.cl || box.rows[box.rows.length - 1] !== m || (!m.th && issueMode(s, m.vch))) { if (m.th) scheduleThreadRender(); else scheduleRender(); return true; } // (issue mode: the pill, the counts; a checklist: its buttons)
+  // text only and still the last one: same element, no redraw
+  el.dataset.id = m.id;
+  el.classList.remove("pending", "failed");
+  for (const x of el.querySelectorAll(".local-status, .local-files")) x.remove();
+  const acts = el.querySelector(".actions");
+  if (acts) acts.hidden = false;
+  markDelivery(s, box, log);
+  return true;
+}
+// appendMessage's hook for a local message
+export function localDecorate(s, m, row, body, acts) {
+  row.classList.add(m.state === "failed" ? "failed" : "pending");
+  acts.hidden = true;
+  if (m.upNames && m.upNames.length) {
+    const u = document.createElement("div"); u.className = "local-files";
+    setIconText(u, (m.state === "failed" ? "📎 " : "⏫ Uploading… ") + m.upNames.join(", "));
+    body.append(u);
+  }
+  if (m.state !== "failed") return;
+  const st = document.createElement("div"); st.className = "local-status";
+  const why = document.createElement("span"); why.textContent = "Couldn't send"; why.title = m.error || "";
+  const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
+  st.append(why, " · ", btn("Retry", () => retryLocal(s, m)), " · ", btn("Delete", () => dropLocal(s, m)));
+  body.append(st);
+}
+export function localMenu(s, m, x, y) {
+  openMenu(x, y, [
+    { title: m.state === "failed" ? "Couldn't send" : "Sending…" },
+    m.state === "failed" && { label: "Retry", icon: "↻", run: () => retryLocal(s, m) },
+    m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
+    m.state === "failed" && { label: "Delete", icon: "🗑", danger: true, run: () => dropLocal(s, m) },
+  ]);
+}
+
+// ---- the status line on my own last message
+export function lastMine(s, box) {
+  for (let i = box.rows.length - 1; i >= 0; i--) { const r = box.rows[i]; if (r.s === s.me && !r.local && !r.deleted) return r; }
+  return null;
+}
+// (who read it: their pictures under it or further down, see "seen heads"; markDelivery leaves it to them)
+// It reached someone when: their app acked it or a later message here (acks are live only, and an app acks
+// the newest message per person when it loads a channel); or, from the rows themselves (so also after a
+// reload, from older apps, and when I was offline as the acks went out): they posted after it, reacted to
+// it or a later message, or sent any other signed row here after it (edit, delete, vote).
+export function deliveryOf(s, box, m) {
+  const by = new Map(), i = box.rows.indexOf(m), num = Number(m.id);
+  const add = (uid, n) => { if (uid && uid !== s.me && !by.has(uid)) by.set(uid, n || ""); };
+  for (let j = i; j >= 0 && j < box.rows.length; j++) {
+    const r = box.rows[j];
+    if (r.local) continue;
+    const got = receipts.get(r.id);
+    if (got) for (const [uid, x] of got) add(uid, x.n);
+    if (j > i) add(r.s, r.n);
+    if (r.rxBy) for (const [uid, x] of r.rxBy) add(uid, x.n);
+  }
+  if (box.fxBy) for (const [uid, x] of box.fxBy) if (x.id > num) add(uid, x.n);
+  if (by.size) return { kind: "delivered", text: "✓✓ Delivered", title: "Received by " + [...by].map(([uid, n]) => dispName(s, uid, n)).join(", ") };
+  return { kind: "sent", text: "✓ Sent", title: "Saved on the server. Nobody else's app has picked it up yet" };
+}
+// only: called from appendMessage for message `only`; does nothing unless that's my last one
+export function markDelivery(s, box, log, only) {
+  const m = lastMine(s, box);
+  if (only && only !== m) return;
+  for (const el of log.querySelectorAll(".dstat")) el.remove();
+  if (!m || m.vo) return; // a view-once message has its own "seen by" line (voLine)
+  if (seenCovers(s, box, m)) return; // seen: the heads say it
+  const body = log.querySelector(`.msg[data-id="${CSS.escape(m.id)}"] > .body`);
+  if (!body) return;
+  const st = deliveryOf(s, box, m);
+  const d = document.createElement("div");
+  d.className = "dstat " + st.kind; d.textContent = st.text; d.title = st.title;
+  body.append(d);
+}
+export function refreshDelivery() {
+  const s = cur();
+  if (!s) return;
+  if (s.current) { const box = boxFor(s, s.current); seenDraw(s, box, $("log"), true); markDelivery(s, box, $("log")); }
+  const t = curThread();
+  if (t && T.s === s) { seenDraw(s, t.box, $("threadLog"), true); markDelivery(s, t.box, $("threadLog")); }
+}

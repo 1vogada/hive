@@ -1,0 +1,77 @@
+:root {
+  --bg: #f6f4ef;
+  --rail: #e9e5db;
+  --side: #efece5;
+  --panel: #ffffff;
+  --hover: rgba(0,0,0,.05);
+  --active: rgba(0,0,0,.09);
+  --text: #1c1a16;
+  --muted: #6f6a60;
+  --line: #ddd8cc;
+  --accent: #966216;       /* a deeper honey than before (#b7791f): white on it 5.2:1, as text 4.7:1 on --bg (both were 3.3-3.6:1) */
+  --on-accent: #ffffff;
+  --accent-soft: rgba(150,98,22,.14);
+  --ok: #1f7a45;   /* (redesign) green and red as text reach 4.5:1 here (they were 3.4 and 4.0:1) */
+  --warn: #966216;
+  --bad: #c03c3c;
+  --badge: #c03c3c;
+  --code: rgba(0,0,0,.06);
+  --menu-shadow: 0 8px 24px rgba(0,0,0,.18);
+  --link: var(--accent);   /* the accent as text (theme.js makes it 4.5:1 for custom themes) */
+  --on-bad: #fff; --on-ok: #fff;
+  /* scrollbars (see "scrollbars" at the end; theme.js derives the same for every theme) */
+  --scroll-thumb: #adaba6; --scroll-thumb-hover: #898783; --scroll-track: transparent;
+  --scroll-size: 10px; --scroll-radius: 99px; --scroll-fx: thin;
+  color-scheme: light;
+  /* design tokens (redesign, 18 Nov): not colours (those stay the theme's), so every theme gets them for free.
+     Spacing on a 4 px grid; corner radii; a type scale (page title, section, body, row text, helper, caption);
+     the height of a control row. --ctl-line: the edge of a text field, select or colour well, worked out from
+     the theme's text and panel colours so it is 3:1 or more on the panel in every theme (WCAG 1.4.11). */
+  --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 20px; --sp-6: 24px; --sp-8: 32px;
+  --r-sm: 6px; --r-md: 8px; --r-lg: 12px;
+  --fs-title: 22px; --fs-sec: 17px; --fs-body: 15px; --fs-row: 14px; --fs-help: 13px; --fs-cap: 12px;
+  --ctl-h: 32px;
+  --ctl-line: color-mix(in srgb, var(--text) 55%, var(--panel));
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #17150f; --rail: #0f0e0a; --side: #1d1b15; --panel: #24221b;
+    --hover: rgba(255,255,255,.04); --active: rgba(255,255,255,.09);
+    --text: #ece8de; --muted: #9d968a; --line: #2f2c24;
+    --accent: #e3a92b; --on-accent: #1a1408; --accent-soft: rgba(227,169,43,.14); --warn: #e3a92b;
+    --bad: #ea6a6a; --badge: #ea6a6a; --on-bad: #1c0b0b; /* (redesign) red text 5.1:1 on the panel (was 3.7:1); dark text on red fills, like the accent */
+    --code: rgba(255,255,255,.07); --menu-shadow: 0 8px 24px rgba(0,0,0,.5);
+    --scroll-thumb: #57544d; --scroll-thumb-hover: #827f77;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #17150f; --rail: #0f0e0a; --side: #1d1b15; --panel: #24221b;
+  --hover: rgba(255,255,255,.04); --active: rgba(255,255,255,.09);
+  --text: #ece8de; --muted: #9d968a; --line: #2f2c24;
+  --accent: #e3a92b; --on-accent: #1a1408; --accent-soft: rgba(227,169,43,.14); --warn: #e3a92b;
+  --bad: #ea6a6a; --badge: #ea6a6a; --on-bad: #1c0b0b;
+  --code: rgba(255,255,255,.07); --menu-shadow: 0 8px 24px rgba(0,0,0,.5);
+  --scroll-thumb: #57544d; --scroll-thumb-hover: #827f77;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; min-width: 0; }
+button, input, textarea { font: inherit; color: inherit; }
+button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 14px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+button.danger-fill { background: var(--bad); border-color: var(--bad); color: var(--on-bad); }
+button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.icon-btn { background: transparent; border: 0; padding: 6px 8px; border-radius: 6px; color: var(--muted); white-space: nowrap; flex: none; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.muted { color: var(--muted); }
+[hidden] { display: none !important; }
+
+.app { --side-w: 240px; --mem-w: 220px; display: grid; grid-template-columns: 72px var(--side-w) minmax(0,1fr) var(--mem-w); height: 100dvh; min-width: 0;
+  grid-template-rows: minmax(0, 1fr); /* one row as tall as the screen: a long channel list scrolls instead of growing the row (and pushing the message box off the screen) */ }
+.app.no-members { grid-template-columns: 72px var(--side-w) minmax(0,1fr) 0; }
+.app.no-members .members { display: none; }

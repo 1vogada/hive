@@ -1,0 +1,93 @@
+import { inviteCard } from "../server/settings-dialog.js";
+import { atShown } from "../people/nicknames.js";
+import { GT_LINK, gtLink } from "../settings/chatbox.js";
+import { msgChip } from "../chat/message-links.js";
+
+// --- tiny safe formatter: **bold** *italic* ~~strike~~ ||spoiler|| `code` ```blocks``` > quotes, links, @mentions,
+// [masked links](https://…); line blocks (fillLines): # / ## / ### headers, -# subtext, - * 1. lists
+const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})|(\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s<>"'()]{1,2000})\))/g;
+export function fillInline(el, text) {
+  let i = 0;
+  for (const m of text.matchAll(INLINE_RE)) {
+    if (m.index > i) el.append(text.slice(i, m.index));
+    const tok = m[0];
+    let node;
+    if (m[1]) { node = document.createElement("code"); node.textContent = tok.slice(1, -1); }
+    else if (m[2]) { node = document.createElement("b"); node.textContent = tok.slice(2, -2); }
+    else if (m[3]) { node = document.createElement("s"); node.textContent = tok.slice(2, -2); }
+    else if (m[4]) {
+      node = document.createElement("span"); node.className = "spoiler"; node.textContent = tok.slice(2, -2);
+      node.title = "Spoiler, click to show";
+      node.onclick = (e) => { e.stopPropagation(); node.classList.toggle("shown"); };
+    }
+    else if (m[5]) { node = document.createElement("i"); node.textContent = tok.slice(1, -1); }
+    else if (m[6]) {
+      node = msgChip(tok) || inviteCard(tok); // a Hive message link: "jump to message" chip; an invite: a card
+      if (!node) { node = document.createElement("a"); node.href = tok; node.textContent = tok; node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    }
+    else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = atShown(tok); if (node.textContent !== tok) node.title = tok; }
+    else node = maskedLink(m[9], m[10]) || tok;
+    el.append(node);
+    i = m.index + tok.length;
+  }
+  if (i < text.length) el.append(text.slice(i));
+}
+// [label](https://…): only http(s); the real address shows on hover, and a label that looks like a
+// different address gets the real host next to it, so "[bank.com](https://evil.example)" can't fool anyone
+function maskedLink(label, href) {
+  let u;
+  try { u = new URL(href); } catch { return null; }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const a = document.createElement("a");
+  a.href = u.href; a.target = "_blank"; a.rel = "noopener noreferrer"; a.className = "masked";
+  a.textContent = label; a.title = u.href;
+  // any address-like word in the label counts ("Log in at paypal.com now", "paypal.com.", a trailing space), after
+  // folding look-alikes: NFKC (fullwidth letters), invisible format characters out, the ideographic full stops as "."
+  const host = (h) => h.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  const norm = label.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/[\u3002\uFF0E\uFF61]/g, ".");
+  const looks = [...norm.matchAll(/(?<![\p{L}\p{N}-])((?:[\p{L}\p{N}-]+\.)+[\p{L}]{2,})(?![\p{L}\p{N}-])/gu)].map((x) => x[1]);
+  let real = u.hostname;
+  try { real = decodeURIComponent(real); } catch {}
+  if (looks.some((h) => host(h) !== host(u.hostname) && host(h) !== host(real))) {
+    const h = document.createElement("span"); h.className = "masked-host"; h.textContent = " (" + u.hostname + ")";
+    a.append(h);
+  }
+  return a;
+}
+const MD_HEAD = /^(#{1,3})\s+(\S.*)$/;
+const MD_SUB = /^-#\s+(\S.*)$/;
+const MD_UL = /^(\s*)[-*]\s+(\S.*)$/;
+const MD_OL = /^(\s*)(\d{1,9})[.)]\s+(\S.*)$/;
+// o.gt: ">" lines are greentext (4chan style, the ">" stays; ">>12345" links to message 12345), see gtOf
+export function fillLines(el, text, o = {}) {
+  const lines = text.split("\n");
+  let buf = "", list = null; // list: {el, ordered} while consecutive list lines come in
+  const flush = () => { if (buf) { fillInline(el, buf); buf = ""; } };
+  const block = (tag, cls, content) => { flush(); list = null; const d = document.createElement(tag); d.className = cls; fillInline(d, content); el.append(d); return d; };
+  lines.forEach((line, i) => {
+    let m;
+    if (o.gt && line[0] === ">") {
+      const ql = line.match(GT_LINK);
+      if (ql) { const d = block("div", "gt-line", line.slice(ql[0].length)); d.prepend(gtLink(ql[1], o)); }
+      else block("div", "greentext", line);
+    }
+    else if (/^>\s?/.test(line)) block("div", "quote", line.replace(/^>\s?/, ""));
+    else if ((m = line.match(MD_SUB))) block("div", "md-sub", m[1]);
+    else if ((m = line.match(MD_HEAD))) block("div", "md-h md-h" + m[1].length, m[2]);
+    else if ((m = line.match(MD_UL) || line.match(MD_OL))) {
+      flush();
+      const ordered = m.length === 4;
+      if (!list || list.ordered !== ordered) {
+        list = { el: document.createElement(ordered ? "ol" : "ul"), ordered };
+        list.el.className = "md-list";
+        if (ordered && Number(m[2]) !== 1) list.el.start = Math.min(Number(m[2]), 1e9);
+        el.append(list.el);
+      }
+      const li = document.createElement("li");
+      if (m[1].replace(/\t/g, "  ").length >= 2) li.className = "md-in"; // indented: one level deeper
+      fillInline(li, ordered ? m[3] : m[2]);
+      list.el.append(li);
+    } else { list = null; buf += line + (i < lines.length - 1 ? "\n" : ""); }
+  });
+  flush();
+}

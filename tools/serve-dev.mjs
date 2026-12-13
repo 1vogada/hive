@@ -7,10 +7,13 @@
 // why the plugins are served under the same port instead of a second one. The default plugin source,
 // "/hive-plugins/", then finds them as it does live. To try another folder, serve it here and, in a demo tab's
 // console, hivePlugins.setSource("/other-path/") (hivePlugins.setSource(null) goes back to the default).
+// app.js and style.css are built from src/ on every request (tools/build.mjs), so a reload shows what src/ has now;
+// a module that doesn't build shows its error in the page instead.
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, join, extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { buildApp, buildStyle } from "./build.mjs";
 
 const hive = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const port = Number(process.argv[2]) || 8788;
@@ -26,6 +29,16 @@ createServer(async (req, res) => {
   if (p.endsWith("/")) p += "index.html";
   const f = resolve(join(root, p));
   if (f !== root && !f.startsWith(root + sep)) { res.writeHead(403); return res.end(); }
+  if (root === hive && (p === "/app.js" || p === "/style.css")) {
+    let body;
+    try { body = p === "/app.js" ? buildApp(hive) : buildStyle(hive); }
+    catch (e) {
+      console.error("build: " + e.message);
+      body = p === "/app.js" ? `document.body.textContent = ${JSON.stringify("Hive didn't build: " + e.message)}; throw new Error(${JSON.stringify(e.message)});` : "";
+    }
+    res.writeHead(200, { "Content-Type": TYPES[extname(p)] + "; charset=utf-8", "Cache-Control": "no-store" });
+    return res.end(body);
+  }
   try {
     const data = await readFile(f);
     res.writeHead(200, { "Content-Type": (TYPES[extname(f)] || "application/octet-stream") + "; charset=utf-8", "Cache-Control": "no-store" });

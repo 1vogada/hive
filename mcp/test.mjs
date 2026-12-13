@@ -33,6 +33,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import * as mine from "./hive-mcp.mjs";
+import { buildApp } from "../tools/build.mjs"; // app.js as the browser gets it, built from src/
 import { attachRealtime, realtimeTime } from "./fake-realtime.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -49,7 +50,7 @@ const tmp = mkdtempSync(join(tmpdir(), "hive-mcp-test-"));
 
 // ---------- the app's own code, sliced out of app.js ----------
 function loadAppFunctions() {
-  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const src = buildApp();
   const between = (from, to) => {
     const a = src.indexOf(from), b = src.indexOf(to, a + 1);
     if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from);
@@ -443,7 +444,7 @@ section("1c. dice messages vs app.js");
 // entry the app's own rules (sliced out of app.js) judge the same state and must agree, and rsApply must give the same roles.
 section("1d. role picker: replay rules, module vs app.js");
 {
-  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const src = buildApp();
   const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
   const rpApp = new Function([
     between("function clean(s, max)", "function channelSlug"),
@@ -543,7 +544,7 @@ section("1d. role picker: replay rules, module vs app.js");
 // app's own rules (sliced out of app.js) judge the same state and must give the same verdict, and normRole the same role.
 section("1f. nicknames: Change nickname, Manage nicknames' reach, module vs app.js");
 {
-  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const src = buildApp();
   const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
   const nk = new Function([
     between("function clean(s, max)", "function channelSlug"),
@@ -679,7 +680,7 @@ section("1f. nicknames: Change nickname, Manage nicknames' reach, module vs app.
 // ---------- 1g. checklists: app.js's rules (sliced out) against the module's, on the same events ----------
 section("1g. checklists: rules, module vs app.js");
 const appCl = (() => {
-  const src = readFileSync(join(here, "..", "app.js"), "utf8");
+  const src = buildApp();
   const between = (from, to) => { const a = src.indexOf(from), b = src.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("app.js changed: can't find " + from); return src.slice(a, b); };
   return new Function([between("function clean(s, max)", "function channelSlug"), between("function mayEdit(msg, f)", "// role mentions"),
     between("// >>> checklist rules", "// <<< checklist rules"), "return { cleanChecklist, clText, clNowText, clEvent, clState, CL_MAX };"].join("\n"))();
@@ -750,7 +751,7 @@ section("1g2. claim wait: the creator at once, others after 14 days, older claim
 // the verdicts the plan says, and at every bot / proposal entry app.js's own rules (sliced out) judge the same state the same way.
 section("1h. bot approvals: proposals, approve / reject / expire / withdraw, bypass at the right rows, module vs app.js");
 {
-  const src = readFileSync(join(here, "..", "app.js"), "utf8").replace(/\r\n/g, "\n"), msrc = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
+  const src = buildApp().replace(/\r\n/g, "\n"), msrc = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
   const cutOf = (s) => (from, to) => { const a = s.indexOf(from), b = s.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("changed: can't find " + from); return s.slice(a, b); };
   const between = cutOf(src), mbetween = cutOf(msrc);
   check("the bot approvals rules and the bot settings rules are the same text in app.js and the module",
@@ -888,7 +889,7 @@ section("1h. bot approvals: proposals, approve / reject / expire / withdraw, byp
 // sees a user-only channel works for the bot (chanMgrPerms), its AI mode never. app.js's rules agree on every entry.
 section("1i. bot self-escalation refused everywhere; user-only channels: settings yes, AI no; module vs app.js");
 {
-  const src = readFileSync(join(here, "..", "app.js"), "utf8").replace(/\r\n/g, "\n"), msrc = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
+  const src = buildApp().replace(/\r\n/g, "\n"), msrc = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
   const cutOf = (s) => (from, to) => { const a = s.indexOf(from), b = s.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("changed: can't find " + from); return s.slice(a, b); };
   const between = cutOf(src), mbetween = cutOf(msrc);
   check("the anonymous poll keys block and edit history's warning are the same text in app.js and the module",
@@ -2110,7 +2111,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     }
     // app.js and the MCP judge the same states the same way (aiModeOf, aiShut, permsIn, ckAllowed, ckDue, botMarkWhy)
     {
-      const src = readFileSync(join(here, "..", "app.js"), "utf8");
+      const src = buildApp();
       const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
       const appAi = new Function([
         "const UID_RE = /^[A-Za-z0-9_-]{22}$/;", cut("const P = {", "const PERM_INFO"), cut("function permsIn(a, uid", "function authAt("), cut("function rolePos(a, rid)", "const rolesOf"),
@@ -2225,7 +2226,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       iss[i1.id] === "null" && iss[i2.id] === "wontfix" && iss[i3.id] === "wontfix" && iss[i4.id] === "null" && iss[i5.id] === "done", iss);
     // the same rows through app.js's own issueRow / issueOf (gates from who had what at each row)
     {
-      const src = readFileSync(join(here, "..", "app.js"), "utf8");
+      const src = buildApp();
       const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
       const appIss = new Function("authAt", [cut("const chanOf = ", "// {k:\"nick\""), cut("const ISS_ST = {", "// filter: "), cut("function issueRow(s, box", "// what I may do now"), "return { issueRow, issueOf };"].join("\n"));
       const metaRows = db.rows.filter((x) => x.room === sim.metaRoom && x.server === sim.pid).sort((a, b) => a.id - b.id);
@@ -2551,7 +2552,7 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
       check("bot settings: resumed (defaults): posts again", !r.isError && (await openP(db.inserts.at(-1))).t === "resumed", r.text);
       // app.js and the MCP judge the same states the same way (botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf)
       {
-        const src = readFileSync(join(here, "..", "app.js"), "utf8");
+        const src = buildApp();
         const cut = (a, b) => { const x = src.indexOf(a), y = src.indexOf(b, x + 1); if (x < 0 || y < 0) throw new Error("app.js changed: " + a); return src.slice(x, y); };
         const appBot = new Function([
           "const UID_RE = /^[A-Za-z0-9_-]{22}$/;", cut("const P = {", "const PERM_INFO"), cut("function permsIn(a, uid", "function authAt("), cut("function rolePos(a, rid)", "const rolesOf"),

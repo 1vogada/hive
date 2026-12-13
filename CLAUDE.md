@@ -1,0 +1,38 @@
+# Hive: notes for working on the code
+
+Hive is an end-to-end encrypted chat (servers, channels, DMs, plugins) on a static page: GitHub Pages at
+https://hive.kiripad.dev plus a Supabase database that only sees hashes and ciphertext. Vanilla JavaScript, no
+framework, no npm at runtime. Hive is source-available, not open source: never add an open-source licence (LICENSE,
+SECURITY.md).
+
+## Where things are
+
+- `src/`: the app's code as ES modules by area, and its styles (`src/css/`). Read `src/README.md` first: the map, how
+  the build works, and the rules `tools/check.mjs` enforces.
+- `app.js` and `style.css` are build outputs (`node tools/build.mjs`), gitignored. Never edit or commit them; edit
+  `src/`. The deploy workflow builds them, after `node tools/check.mjs` passes.
+- `index.html` (the page and its CSP), `theme.js` (themes, runs before the first paint, `window.HiveTheme`), `qr.js`,
+  `config.js`, `sw.js`.
+- `mcp/`: the MCP server for Claude (`hive-mcp.mjs`) and its tests. `tools/`: bots, the dev server, the build and its
+  checks, benches (`tools/bench/`). `plugins/`: the plugin sandbox page and the plugin attack tests (PLUGINS.md).
+- `setup*.sql`: the database (README.md says which to run in which order).
+
+## Run and test
+
+```sh
+node tools/serve-dev.mjs 8788 ../hive-plugins   # http://localhost:8788/?demo=alice: demo mode, no database
+node tools/check.mjs --fix                     # after editing src/: imports and exports
+node tools/test.mjs                            # check + Node tests; --all adds theme-codes (~3.5 min)
+```
+
+- The plugin attack tests run in a `?demo=` tab: `(await import("./plugins/tests/run.js")).run()`.
+- `tools/bench/` (Playwright): demo-mode benches and a base-vs-branch DOM check (see its files' comments).
+- Known in a cloud container: claude-bot.test's "crash: a killed bot process" test and mcp/test's presence timing test
+  can fail on unmodified main too; jsDelivr is unreachable, so serve supabase-js from `npm pack` (`HIVE_SB` in
+  `tools/bench/env.mjs`).
+
+## Shipping
+
+Merging to `main` deploys (the "Deploy Hive" workflow). README.md "Security model" and SECURITY.md describe what must
+not break; changes to crypto, signatures or the gate (`src/server/row-gate.js`, `src/protected/`) need the most care.
+Larger changes get a short report in `docs/reports/`.

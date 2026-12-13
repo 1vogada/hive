@@ -1,0 +1,125 @@
+import { $ } from "../core/constants.js";
+import { initials } from "../core/helpers.js";
+import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
+import { muted } from "../features/gifs.js";
+import { sideGroups } from "../server/lifecycle.js";
+import { iCan, P } from "../server/governance.js";
+import { chanOf } from "../server/gov-apply.js";
+import { joinDialog, pendingJoins } from "../protected/joins.js";
+import { mkEl, renderServerBanner } from "../server/settings-dialog.js";
+import { chanIconEl } from "../channels/settings.js";
+import { chanPrivate } from "../channels/private.js";
+import { aiBadge } from "../server/ai-modes.js";
+import { baBadge } from "../bots/approvals.js";
+import { paintImg } from "../people/pictures.js";
+import { updateTitle } from "../chat/notifications.js";
+import { closedCats, dragEndedAt, sideDrag, toggleCat } from "./sidebar.js";
+import { renderHead, renderLog } from "./log.js";
+import { renderMe, renderMembers, renderStatus, renderTyping } from "./members.js";
+import { openChannel, openServer } from "../ui/navigation.js";
+import { channelMenu } from "../ui/emoji-hover.js";
+import { newChannelMenu } from "../ui/context-menus.js";
+import { channelRowExtras } from "../channels/notify-types.js";
+import { folderEl, railDragEndedAt, railLayout } from "../ui/server-folders.js";
+import { homeRailBtn, homeSide } from "../dm/home.js";
+
+// ---------- rendering ----------
+export const cur = () => S.servers.get(S.current) || null;
+export const curChannel = () => { const s = cur(); return s && s.current ? s.channels.get(s.current) : null; };
+
+export function renderAll({ log = true } = {}) { renderRail(); renderSide(); renderHead(); if (log) renderLog(); renderMembers(); renderTyping(); renderStatus(); renderMe(); updateTitle(); }
+
+export function unreadOf(s) { let n = 0; for (const v of s.unread.values()) n += v; return n; }
+
+export function renderRail() {
+  const list = $("serverList");
+  list.textContent = "";
+  homeRailBtn(); // the Home button (friends and direct messages)
+  // servers in folders are drawn by folderEl (comfort section); railLayout keeps S.order's order
+  const button = (id) => {
+    const s = S.servers.get(id);
+    const b = document.createElement("button");
+    b.className = "rail-btn" + (id === S.current ? " active" : "") + (muted.server(id) ? " muted-srv" : "");
+    b.title = s.name;
+    b.dataset.server = id;
+    b.setAttribute("aria-label", s.name);
+    b.textContent = initials(s.name);
+    if (s.g && s.g.profile.icon) paintImg(b, s, s.g.profile.icon);
+    const unread = unreadOf(s);
+    if (id === S.current || unread) { const pip = document.createElement("span"); pip.className = "pip"; b.prepend(pip); }
+    if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; b.append(bd); }
+    b.onclick = () => { if (Date.now() - railDragEndedAt > 300) openServer(id); };
+    return b;
+  };
+  for (const it of railLayout()) list.append(it.f ? folderEl(it.f, it.ids, button) : button(it.id));
+  // protected servers I asked to join, waiting for someone to let me in
+  for (const j of pendingJoins()) {
+    const b = mkEl("button", { class: "rail-btn pending-join", title: `Waiting to join ${j.n}`, "aria-label": `Waiting to join ${j.n}`, text: initials(j.n), onclick: () => joinDialog(j) });
+    b.append(mkEl("span", { class: "badge wait", ico: "hourglass" }));
+    list.append(b);
+  }
+}
+
+export function renderSide() {
+  if (homeSide()) return; // Home: the DM list (friends and direct messages)
+  const s = cur();
+  $("serverName").textContent = s ? s.name : "No server";
+  baBadge(s); // bot requests waiting for me (bot approvals)
+  renderServerBanner(s);
+  $("serverMenu").disabled = !s;
+  $("addChannel").hidden = !s || !iCan(s, P.MANAGE_CHANNELS);
+  const ul = $("channelList");
+  if (sideDrag) { sideDrag.dirty = true; return; } // redraw once the drag is over
+  ul.textContent = "";
+  if (!s) return;
+  const closed = closedCats(s);
+  for (const g of sideGroups(s)) {
+    if (g.cat) ul.append(catRow(s, g.cat, closed.has(g.cat)));
+    for (const chId of g.chs) {
+      // a collapsed category still shows the open channel and unread ones, like Discord
+      if (g.cat && closed.has(g.cat) && chId !== s.current && !s.unread.get(chId)) continue;
+      ul.append(channelRow(s, chId));
+    }
+  }
+}
+
+function catRow(s, catId, isClosed) {
+  const li = document.createElement("li");
+  li.className = "cat" + (isClosed ? " closed" : "");
+  li.dataset.cat = catId;
+  li.tabIndex = 0;
+  li.setAttribute("role", "button");
+  li.setAttribute("aria-expanded", String(!isClosed));
+  const caret = document.createElement("span"); caret.className = "caret"; caret.textContent = "▾";
+  const n = document.createElement("span"); n.className = "name"; n.textContent = s.cats.get(catId).name;
+  const add = document.createElement("button");
+  add.className = "icon-btn add"; add.textContent = "+"; add.title = "New channel here"; add.setAttribute("aria-label", "New channel in " + s.cats.get(catId).name);
+  add.onclick = (e) => { e.stopPropagation(); const r = add.getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4, catId); };
+  li.append(caret, n, add);
+  li.onclick = () => { if (Date.now() - dragEndedAt > 300) toggleCat(s, catId); };
+  li.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === li) { e.preventDefault(); toggleCat(s, catId); } };
+  return li;
+}
+
+function channelRow(s, chId) {
+  const c = s.channels.get(chId);
+  const li = document.createElement("li");
+  li.dataset.channel = chId;
+  const unread = s.unread.get(chId) || 0;
+  li.className = [chId === s.current ? "active" : "", unread ? "unread" : "", muted.channel(chId) ? "muted-ch" : ""].join(" ").trim();
+  const h = document.createElement("span"); h.className = "hash"; h.append(chanIconEl(s, c));
+  const n = document.createElement("span"); n.className = "name"; n.textContent = c.name;
+  li.append(h, n);
+  if (s.g && chanPrivate(s.g, chId)) li.append(mkEl("span", { class: "ch-lock", ico: "lock", title: s.g.prot && !c.plain ? "Private channel" : "Private channel (hidden, not secret: protect the server to make it truly private)" }));
+  if (s.g && (chanOf(s.g, chId) || {}).nsfw) li.append(mkEl("span", { class: "ch-lock", ico: "age", title: "Age-restricted" }));
+  const aib = aiBadge(s, chId); if (aib) li.append(aib); // user only / AI + users / open (AI modes)
+  channelRowExtras(s, chId, li, unread); // notification type icon, new-in-a-thread dot
+  if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; li.append(bd); }
+  const g = document.createElement("button");
+  g.className = "icon-btn gear"; g.append(icon("gear")); g.title = "Channel options"; g.setAttribute("aria-label", "Channel options");
+  g.onclick = (e) => { e.stopPropagation(); const r = g.getBoundingClientRect(); channelMenu(s, chId, r.left, r.bottom + 4); };
+  li.append(g);
+  li.onclick = () => { if (Date.now() - dragEndedAt < 300) return; openChannel(s, chId); $("app").classList.remove("show-side"); };
+  return li;
+}

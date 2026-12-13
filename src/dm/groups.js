@@ -1,0 +1,181 @@
+import { clean, rand, store, toast } from "../core/helpers.js";
+import { withFeedback } from "../ui/feedback.js";
+import { sendGov } from "../ui/save-bar.js";
+import { deriveServer, sha256hex } from "../core/crypto.js";
+import { ID } from "../core/identity.js";
+import { S } from "../core/state.js";
+import { emojify } from "../ui/emoji-packs.js";
+import { addServer, leaveServer, sendMeta } from "../server/lifecycle.js";
+import { isOwner } from "../server/governance.js";
+import { joiningNow, nameOf, rosterSync } from "../server/rekey.js";
+import { hasKey, PROT, protAvailable, serverRpc } from "../protected/keys.js";
+import { postKeyRows, rotateKey } from "../protected/wraps.js";
+import { grantMember } from "../protected/invite-dialog.js";
+import { protTransfer } from "../protected/deletes.js";
+import { quietError } from "../server/role-picker.js";
+import { mkEl } from "../server/settings-dialog.js";
+import { renderLog } from "../render/log.js";
+import { openServer } from "../ui/navigation.js";
+import { ask, confirmBox } from "../ui/dialogs.js";
+import { ensureName } from "../chat/flows.js";
+import { cfDialog } from "../settings/prefs.js";
+import { DM, DM_GROUP_MAX, friendsList, nowMs, peerOf, socialSave } from "./friends.js";
+import { dmChan, dmLoad } from "./direct.js";
+import { groupMembers, peerAvatarEl, peerName } from "./names.js";
+import { inboxSend } from "./inbox.js";
+import { homeSoon } from "./home.js";
+
+// --- group DMs
+export async function groupCreate(uids, name) {
+  if (!(await ensureName())) throw quietError("set your name first");
+  const people = uids.map((u) => peerOf(u)).filter((r) => r && r.st === "friend" && !r.blk && r.ek).slice(0, DM_GROUP_MAX - 1);
+  if (!people.length) throw new Error("pick at least one friend");
+  const label = clean(name, 60) || clean([S.name, ...people.map((r) => peerName(r.uid, true))].join(", "), 60); // (everyone in the group sees it: no private nicknames)
+  const secret = rand(32), d = await deriveServer(secret), prot = await protAvailable();
+  let keys = null, s = null;
+  try {
+    if (prot) {
+      keys = { k: {}, m: { 0: rand(32) }, o: rand(32) };
+      await serverRpc("hive_server_register", {
+        p_proof: d.proof, p_epoch: 0, p_write_hash: await sha256hex(d.wt0), p_manage_hash: await sha256hex(keys.m[0]),
+        p_owner_hash: await sha256hex(keys.o), p_knock_room: d.knockRoom, p_knock_hash: await sha256hex(d.knockToken),
+      });
+      store.set("hive-keys-" + d.id, JSON.stringify(keys));
+      PROT.creating.add(d.id);
+    }
+    DM.social.g[d.id] = { sec: secret, n: label, at: nowMs(), gone: 0 };
+    socialSave();
+    s = await addServer(secret, label, Date.now(), { dm: { kind: "group" } });
+    await sendMeta(s, { k: "genesis", name: label });
+    if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
+  } finally { PROT.creating.delete(d.id); if (s) s.preProt = false; }
+  await sendMeta(s, { k: "channel", id: rand(12), name: "chat" });
+  await rosterSync(s);
+  const missed = [];
+  for (const r of people) await groupInvite(s, r).catch((e) => { console.error(e); missed.push(peerName(r.uid)); });
+  await openServer(s.id);
+  return missed.length ? `Group made, but ${missed.join(", ")} couldn't be added yet`
+    : prot ? "Group made" : "Group made (setup-servers.sql isn't run: removing someone can't lock them out)";
+}
+// the current key for them (after a key change), then the secret through their inbox
+export async function groupInvite(s, r) {
+  if (s.g.prot && s.g.epoch > 0) await grantMember(s, r.uid, r.ek, false);
+  await inboxSend(r.uid, r.ek, { k: "gdm", n: S.name, ek: ID.ek, sec: s.secret, gn: s.name });
+}
+export function groupEnsure(id, g, fresh = false) {
+  if (S.servers.has(id)) return Promise.resolve(S.servers.get(id));
+  if (DM.loading.has(id)) return DM.loading.get(id);
+  const job = (async () => {
+    if (fresh) joiningNow.add(g.sec); // let in again after a kick: selfRemoved waits for my new roster entry
+    let s;
+    try { s = await addServer(g.sec, g.n || "Group", Date.now(), { dm: { kind: "group" } }); }
+    finally { if (fresh) joiningNow.delete(g.sec); }
+    await dmLoad(s);
+    return s;
+  })().finally(() => DM.loading.delete(id));
+  DM.loading.set(id, job);
+  return job;
+}
+// a group's history again (after a block or unblock: rows are filtered as they come in)
+export function groupReload(uid) {
+  for (const s of S.servers.values()) {
+    if (!s.dm || s.dm.kind !== "group" || !s.g || !s.g.roster.has(uid)) continue;
+    const ch = dmChan(s);
+    if (!ch) continue;
+    s.msgs.delete(ch);
+    dmLoad(s).then(() => { if (S.current === s.id) renderLog(); }).catch((e) => console.error(e));
+  }
+}
+export async function groupAddFlow(s) {
+  if (!isOwner(s)) return toast("Only the group's owner can add people");
+  const inside = new Set(groupMembers(s).map((r) => r.uid));
+  const room = DM_GROUP_MAX - inside.size;
+  if (room <= 0) return toast(`A group has at most ${DM_GROUP_MAX} people`);
+  await pickFriendsDialog({ title: `Add people to ${s.name}`, ok: "Add", max: room, exclude: inside, fb: { busy: "Adding…", done: "Added", fail: "Not added" }, run: async (res) => {
+    for (const uid of res.uids) { const r = peerOf(uid); if (r && r.ek) await groupInvite(s, r); }
+    return res.uids.length === 1 ? `${peerName(res.uids[0])} was added` : `${res.uids.length} people were added`;
+  } });
+}
+export async function groupRemove(s, uid) {
+  const n = nameOf(s, uid);
+  await confirmBox({
+    title: `Remove ${n} from ${s.name}?`, ok: "Remove", fb: { busy: "Removing…", done: "Removed", fail: "Not removed" },
+    text: s.g.prot ? "The group gets a new key: they can't read or post anything new." : "setup-servers.sql isn't run here, so they keep the key: only honest apps stop showing them.",
+    run: async () => { await sendGov(s, { k: "kick", uid }); if (s.g.prot) await rotateKey(s); },
+  });
+}
+export async function groupLeave(s) {
+  await confirmBox({
+    title: `Leave ${s.name}?`, text: "You only get back in when its owner adds you again.", ok: "Leave group", fb: { busy: "Leaving…", done: "Left", fail: "Not left" },
+    run: async () => {
+      const others = groupMembers(s).filter((r) => r.uid !== s.me);
+      if (isOwner(s) && others.length) { // the group goes on: the member who joined first owns it
+        const to = others.sort((a, b) => String(a.joined).localeCompare(String(b.joined)))[0].uid;
+        if (s.g.prot) await protTransfer(s, to);
+        await sendGov(s, { k: "owner", uid: to });
+      }
+      s.rosterBusy = true; // rosterSync must not join me again before I'm gone
+      try { await sendMeta(s, { k: "leave" }); } catch (e) { s.rosterBusy = false; throw e; }
+      setTimeout(() => leaveServer(s), 650); // after the dialog showed it worked
+    },
+  });
+}
+export async function groupRename(s) {
+  await ask({ title: "Rename group", value: s.name, ok: "Save", max: 60, fb: { busy: "Saving…", done: "Renamed", fail: "Not renamed" },
+    run: async (v) => { const n = clean(v, 60); if (n && n !== s.name) await sendGov(s, { k: "rename-server", name: n }); } });
+}
+// govChanged's hook: the list and the header follow names; the owner changes the key after someone left
+export function dmGovChanged(s) {
+  if (s.dm.kind === "dm") { const n = peerName(s.dm.uid); if (s.name !== n) s.name = n; }
+  else if (groupLeftWithKey(s) && !s.leaveRot) {
+    // a moment later and only if still needed: the owner's other devices see the same leave (one wins
+    // in the database, the others are refused and pick up its key event)
+    s.leaveRot = setTimeout(() => {
+      s.leaveRot = 0;
+      if (groupLeftWithKey(s)) rotateKey(s).catch((e) => console.warn("group key change after a leave:", e.message));
+    }, 400 + Math.random() * 3000);
+  }
+  homeSoon();
+}
+// a group I own where someone left on their own but still has the current key
+function groupLeftWithKey(s) {
+  const g = s.g;
+  if (!g || !g.prot || !isOwner(s) || s.rotating || !s.ready || s.gone || !hasKey(s, g.epoch)) return false;
+  return [...g.roster.values()].some((r) => r.left && !r.kicked && r.uid !== s.me && !g.moved.has(r.uid) && (g.access.get(r.uid) ?? -1) >= g.epoch);
+}
+// pick friends (at most max, not the excluded); run(res) does the work with the OK button's feedback
+function pickFriendsDialog({ title, ok, max, exclude = new Set(), name = false, run, fb = {} }) {
+  return new Promise((done) => {
+    const dlg = cfDialog("dlgPickFriends");
+    dlg.classList.add("pf-dlg");
+    const list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => peerName(a.uid).localeCompare(peerName(b.uid)));
+    const chosen = new Set();
+    const nameIn = name ? mkEl("input", { class: "pf-name", placeholder: "Group name (optional)", maxlength: "60", "aria-label": "Group name" }) : null;
+    const okBtn = mkEl("button", { type: "button", class: "primary", text: ok, disabled: true });
+    const count = mkEl("span", { class: "muted pf-count", text: `0 / ${max}` });
+    const ul = mkEl("ul", { class: "pf-list" });
+    for (const r of list) {
+      const cb = mkEl("input", { type: "checkbox" });
+      cb.onchange = () => {
+        if (cb.checked && chosen.size >= max) { cb.checked = false; return toast(`At most ${max}`); }
+        if (cb.checked) chosen.add(r.uid); else chosen.delete(r.uid);
+        okBtn.disabled = !chosen.size; count.textContent = `${chosen.size} / ${max}`;
+      };
+      ul.append(mkEl("li", {}, mkEl("label", { class: "pf-row" }, cb, peerAvatarEl(r.uid), mkEl("span", { class: "pf-n", text: peerName(r.uid) }))));
+    }
+    let res = null;
+    okBtn.onclick = async () => {
+      const want = { uids: [...chosen], name: nameIn ? clean(nameIn.value, 60) : "" };
+      if (await withFeedback(okBtn, () => run(want), fb)) { res = want; setTimeout(() => { if (dlg.open) dlg.close(); }, 600); }
+    };
+    dlg.onclose = () => done(res);
+    dlg.append(mkEl("h3", { text: title }), nameIn,
+      list.length ? ul : mkEl("p", { class: "muted", text: "No friends to pick yet. Add friends first (Home → Friends → Add friend)." }),
+      mkEl("div", { class: "row end" }, count, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), okBtn));
+    dlg.showModal();
+    emojify(dlg);
+  });
+}
+export async function groupCreateFlow() {
+  await pickFriendsDialog({ title: "New group DM", ok: "Create group", max: DM_GROUP_MAX - 1, name: true, run: (res) => groupCreate(res.uids, res.name), fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
+}

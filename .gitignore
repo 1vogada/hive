@@ -1,1 +1,4 @@
 .claude/
+# built from src/ by tools/build.mjs (the deploy workflow and tools/serve-dev.mjs build them; see src/README.md)
+/app.js
+/style.css

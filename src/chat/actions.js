@@ -1,0 +1,120 @@
+import { $ } from "../core/constants.js";
+import { toast } from "../core/helpers.js";
+import { fbText } from "../ui/save-bar.js";
+import { signEvent } from "../core/identity.js";
+import { S } from "../core/state.js";
+import { PACK_KEYS } from "../ui/emoji-packs.js";
+import { enqueue } from "../server/lifecycle.js";
+import { handleRow, iCan, P } from "../server/governance.js";
+import { fmtUntilShort, myTimeout } from "../server/legacy-claim.js";
+import { sendSealed } from "../protected/keys.js";
+import { realDelete } from "../protected/deletes.js";
+import { ckBeforeSend } from "../channels/keys.js";
+import { boxFor } from "./incoming.js";
+import { updateTitle } from "./notifications.js";
+import { snippet } from "./files.js";
+import { cur, renderRail, renderSide } from "../render/render.js";
+import { confirmBox } from "../ui/dialogs.js";
+import { qrCount } from "../ui/emoji-picker.js";
+import { T } from "../threads/rules.js";
+import { sendFor } from "../threads/sending.js";
+import { setThreadCompose, threadStartEdit, threadStartReply } from "../threads/composer.js";
+import { outExp } from "../features/disappearing.js";
+import { EH_EDIT_NOTE } from "../features/edit-history.js";
+
+// ---------- message actions ----------
+export async function sendEvent(s, chId, payload) {
+  const c = s.channels.get(chId);
+  if (!c) throw new Error("no channel");
+  await ckBeforeSend(s, chId); // private channel: a new key first when one is due
+  const body = { ...payload, n: S.name, s: s.me };
+  // others draw this message's emoji in my style (unless they chose "always use my emoji style")
+  if ((body.k || "msg") === "msg") body.es = PACK_KEYS.has(S.emoji) ? S.emoji : "native";
+  // ch so tools can find the channel by name; never the server's name (srv), that one is secret
+  if (c.plain && (body.k || "msg") === "msg") body.ch = c.name;
+  outExp(s, chId, null, body); // disappearing: exp (the channel's timer, a per-message one, or the message it is about)
+  // plain JSON, or sealed with the current server key (again with a newer one if the key changes right now),
+  // or a private channel's own key
+  const row = await sendSealed(s, c.room, await signEvent(s, c.room, body), c.plain ? "plain" : { c: chId });
+  await enqueue(s, () => handleRow(s, row, false));
+  return row; // (a forum post's thread points at it)
+}
+
+export async function react(s, m, e) {
+  if (myTimeout(s)) return toast(`You're timed out until ${fmtUntilShort(myTimeout(s).until)}`);
+  const rch = m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : s.current;
+  if (s.g && s.g.secured && !iCan(s, P.REACT, rch)) return toast("You can't add reactions in this channel");
+  const who = m.reacts && m.reacts.get(e);
+  const on = !(who && (who.has(s.me) || who.has(s.lme)));
+  try { await sendFor(s, m, { k: "react", ref: m.id, e, on }); if (on) qrCount(e); } // (quick reactions: My most used)
+  catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Couldn't react")); }
+}
+
+// now: Shift+click in the menu, deleted straight away with no "are you sure?". Resolves true once it's deleted.
+export async function deleteMessage(s, m, now = false) {
+  const run = () => sendFor(s, m, { k: "del", ref: m.id });
+  if (now) {
+    try { await run(); }
+    catch (err) { if (!err.quiet) console.error(err); toast(fbText(err, "Not deleted")); return false; }
+  } else if (!(await confirmBox({ title: "Delete message?", text: snippet(m, 140), ok: "Delete",
+    run, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return false;
+  // protected server, moderator: gone from the database too (the message, its edits and reactions)
+  if (s.g.prot) realDelete(s, m).then((n) => { if (n) toast("Deleted for good: removed from the database"); }).catch((e) => { console.error(e); toast("Hidden, but not removed from the database: " + e.message); });
+  if (S.compose && S.compose.id === m.id) setCompose(null);
+  if (T.compose && T.compose.id === m.id) setThreadCompose(null);
+  return true;
+}
+
+export function markUnreadFrom(s, m) {
+  const box = boxFor(s, s.current);
+  const n = box.rows.filter((r) => !r.deleted && r.at >= m.at && r.s !== s.me).length;
+  if (!n) return toast("Nothing from others after this");
+  s.unread.set(s.current, n);
+  renderRail(); renderSide(); updateTitle();
+  toast(`Marked ${n} as unread`);
+}
+
+export function insertMention(name, intoThread = false) {
+  const ta = intoThread ? $("tText") : $("text");
+  if ((intoThread ? $("tComposer") : $("composer")).hidden) return;
+  const add = "@" + name + " ";
+  const at = ta.selectionStart ?? ta.value.length;
+  const before = ta.value.slice(0, at);
+  ta.value = before + (before && !/\s$/.test(before) ? " " : "") + add + ta.value.slice(ta.selectionEnd ?? at);
+  ta.focus();
+  ta.dispatchEvent(new Event("input"));
+}
+
+export function setCompose(state) {
+  S.compose = state;
+  const bar = $("composeBar"), txt = $("composeBarText");
+  if (!state) { bar.hidden = true; return; }
+  bar.hidden = false;
+  txt.textContent = "";
+  const b = document.createElement("b");
+  if (state.mode === "reply") { txt.append("Replying to "); b.textContent = state.n; txt.append(b); }
+  else { b.textContent = "Editing message"; txt.append(b, cur() && cur().eh ? " · " + EH_EDIT_NOTE : "", " · Esc to cancel"); } // (edit history)
+}
+export function startReply(m) {
+  if (m.local) return;
+  if (m.th) return threadStartReply(m);
+  setCompose({ mode: "reply", id: m.id, n: m.n, x: m.exp || 0 });
+  $("text").focus();
+}
+export function startEdit(m) {
+  if (m.local) return;
+  if (m.th) return threadStartEdit(m);
+  setCompose({ mode: "edit", id: m.id, n: m.n, prev: $("text").value });
+  const ta = $("text");
+  ta.value = m.t;
+  ta.dispatchEvent(new Event("input"));
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+export function cancelCompose() {
+  if (!S.compose) return false;
+  const ta = $("text");
+  if (S.compose.mode === "edit") { ta.value = S.compose.prev || ""; ta.dispatchEvent(new Event("input")); }
+  setCompose(null);
+  return true;
+}

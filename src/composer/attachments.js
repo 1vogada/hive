@@ -1,0 +1,87 @@
+import { $, MAX_FILES } from "../core/constants.js";
+import { clean, rand, toast } from "../core/helpers.js";
+import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
+import { bigPath, maxFile, needsBig } from "../account/trusted.js";
+import { encryptFile, fmtSize, IMG_TYPES } from "../chat/files.js";
+import { curChannel } from "../render/render.js";
+import { curThread, T } from "../threads/rules.js";
+import { vofTray } from "../features/view-once-files.js";
+
+// ---------- composer attachments ----------
+async function shrinkImage(file) {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return file;
+  const bmp = await createImageBitmap(file);
+  const big = Math.max(bmp.width, bmp.height);
+  if (file.size <= 4 * 1024 * 1024 && big <= 4096) { bmp.close(); return file; }
+  const scale = Math.min(1, 2560 / big);
+  const cv = document.createElement("canvas");
+  cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+  cv.getContext("2d").drawImage(bmp, 0, 0, cv.width, cv.height);
+  bmp.close();
+  const blob = await new Promise((r) => cv.toBlob(r, "image/webp", 0.9));
+  if (!blob || blob.size >= file.size) return file;
+  return new File([blob], (file.name || "image").replace(/\.\w+$/, "") + ".webp", { type: "image/webp" });
+}
+
+// toThread: add them to the open thread's composer instead of the channel's
+export async function addFiles(list, toThread = false) {
+  if (toThread ? !curThread() : !curChannel()) return;
+  const into = toThread ? T.attach : S.attach;
+  for (const original of list) {
+    if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
+    let f = original;
+    try { f = await shrinkImage(original); } catch {}
+    if (f.size > maxFile()) { toast(`${original.name || "That file"} is over ${fmtSize(maxFile())}`); continue; }
+    if (!f.size) continue;
+    const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
+    if (IMG_TYPES.has(a.type)) {
+      a.url = URL.createObjectURL(f);
+      try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
+    }
+    into.push(a);
+  }
+  if (toThread) { renderTray($("tTray"), T.attach); $("tText").focus(); return; }
+  renderTray();
+  $("text").focus();
+}
+export function clearAttach() {
+  for (const a of S.attach) if (a.url) URL.revokeObjectURL(a.url);
+  S.attach = [];
+  renderTray();
+}
+export function renderTray(tray = $("tray"), list = S.attach) {
+  tray.textContent = "";
+  tray.hidden = !list.length;
+  list.forEach((a, i) => {
+    const item = document.createElement("div"); item.className = "tray-item";
+    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; item.append(img); }
+    else { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.append(icon("file")); item.append(ico); }
+    const nm = document.createElement("div"); nm.className = "tray-name"; nm.textContent = a.name; nm.title = `${a.name} · ${fmtSize(a.size)}`;
+    const x = document.createElement("button"); x.className = "tray-x"; x.append(icon("x")); x.title = "Remove"; x.setAttribute("aria-label", "Remove " + a.name);
+    x.onclick = () => { if (a.url) URL.revokeObjectURL(a.url); list.splice(i, 1); renderTray(tray, list); };
+    item.append(nm, x);
+    tray.append(item);
+  });
+  vofTray(tray, list); // the "view once" toggle (view-once attachments)
+}
+export async function uploadAttachments(s, c, list = S.attach) {
+  const out = [];
+  for (const a of list) {
+    const bytes = new Uint8Array(await a.file.arrayBuffer());
+    const big = needsBig(bytes.length); // over 10 MB: trusted accounts only, in the big files bucket
+    const path = big ? await bigPath(s.id) : `${s.id}/${rand(18)}`;
+    const meta = { p: path, name: a.name, type: a.type, size: a.size };
+    if (big) meta.b = 1;
+    if (a.w) { meta.w = a.w; meta.h = a.h; }
+    if (a.voice) meta.voice = a.voice; // (voice messages)
+    if (c.plain) await s.conn.upload(path, bytes, a.type, big);
+    else {
+      const { iv, data } = await encryptFile(s, path, bytes, c.id);
+      meta.iv = iv;
+      await s.conn.upload(path, data, "application/octet-stream", big);
+    }
+    out.push(meta);
+  }
+  return out;
+}

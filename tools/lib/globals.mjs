@@ -1,0 +1,26 @@
+// The globals Hive's modules in src/ may use without importing them (tools/check.mjs): JavaScript's own, the
+// browser's, and theme.js's window.HiveTheme. Any other name a module uses has to be imported from the module that
+// declares it, or declared in the module itself; that is how check.mjs catches a typo or a missing import.
+// A new browser API: add its name here (keep the list sorted within each group).
+
+const JS = `AggregateError Array ArrayBuffer Atomics BigInt BigInt64Array BigUint64Array Boolean DataView Date
+decodeURI decodeURIComponent encodeURI encodeURIComponent Error EvalError FinalizationRegistry Float32Array
+Float64Array Function globalThis Infinity Int16Array Int32Array Int8Array Intl isFinite isNaN Iterator JSON Map Math
+NaN Number Object parseFloat parseInt Promise Proxy RangeError ReferenceError Reflect RegExp Set SharedArrayBuffer
+String Symbol SyntaxError TypeError Uint16Array Uint32Array Uint8Array Uint8ClampedArray undefined URIError WeakMap
+WeakRef WeakSet`;
+
+const BROWSER = `AbortController AbortSignal addEventListener atob Audio AudioContext Blob BroadcastChannel btoa
+cancelAnimationFrame cancelIdleCallback clearInterval clearTimeout CompressionStream console createImageBitmap
+crypto CSS CustomEvent DecompressionStream devicePixelRatio dispatchEvent document DOMException DOMParser Element
+Event fetch File FileReader FormData getComputedStyle Headers history HTMLDialogElement HTMLElement HTMLInputElement
+HTMLTextAreaElement Image indexedDB innerHeight innerWidth IntersectionObserver isSecureContext KeyboardEvent
+localStorage location matchMedia MediaRecorder MessageChannel MouseEvent MutationObserver navigator Node NodeFilter
+Notification OffscreenCanvas performance PointerEvent queueMicrotask removeEventListener Request
+requestAnimationFrame requestIdleCallback ResizeObserver Response self sessionStorage setInterval setTimeout
+structuredClone TextDecoder TextEncoder URL URLSearchParams visualViewport WebSocket window Worker`;
+
+// theme.js runs first (a classic script in index.html's head) and leaves its functions on window.HiveTheme
+const HIVE = `HiveTheme`;
+
+export const GLOBALS = new Set([JS, BROWSER, HIVE].join(" ").split(/\s+/).filter(Boolean));

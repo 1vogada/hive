@@ -1,0 +1,92 @@
+/* ---------- voice messages: the 🎤 button, the recorder over the message box, the player (voice messages in app.js) ---------- */
+.voice-btn[hidden] { display: none; }
+.input-box.voice-on { position: relative; }
+.composer.voice-active > .send { display: none; }
+.voice-rec { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 2px; min-width: 0;
+  border-radius: inherit; background: var(--box, var(--panel)); color: var(--box-text, var(--text)); }
+.voice-rec .voice-x { height: 36px; font-size: 16px; }
+.voice-wait { flex: 1; min-width: 0; font-size: 13px; color: var(--box-muted, var(--muted)); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.voice-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--bad); animation: voice-blink 1.2s ease-in-out infinite; }
+@keyframes voice-blink { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .voice-dot { animation: none; } }
+.voice-time { flex: none; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.voice-max { flex: none; margin-left: -4px; font-size: 12px; color: var(--box-muted, var(--muted)); font-variant-numeric: tabular-nums; }
+.voice-meter { flex: 1; min-width: 0; height: 26px; display: flex; align-items: center; justify-content: flex-end; gap: 2px; overflow: hidden; }
+.voice-meter i { flex: 0 1 3px; min-width: 1px; height: 8%; border-radius: 2px; background: var(--bad); opacity: .85; }
+.voice-stop { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--box-line, var(--line)); background: var(--hover); color: inherit; font-weight: 600; cursor: pointer; }
+.voice-stop:hover { filter: brightness(1.08); }
+.voice-stop-ico { width: 10px; height: 10px; border-radius: 2px; background: var(--bad); }
+.voice-send { flex: none; height: 32px; padding: 0 14px; }
+.voice-rec .voice { flex: 1; max-width: none; padding: 0; border: 0; background: transparent; }
+/* the player */
+.voice { display: flex; align-items: center; gap: 8px; box-sizing: border-box; width: 100%; max-width: 360px; min-width: 0;
+  padding: 6px 10px 6px 6px; border: 1px solid var(--line); border-radius: 22px; background: var(--panel); }
+.voice-play { flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); font-size: 12px; line-height: 1; cursor: pointer; }
+.voice-play:hover { filter: brightness(1.08); }
+.voice-play.busy { opacity: .7; cursor: progress; }
+.voice-wave { flex: 1; min-width: 0; height: 28px; display: flex; align-items: center; gap: 1px; cursor: pointer; border-radius: 4px; touch-action: manipulation; }
+.voice-wave:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.voice-wave i { flex: 1 1 0; min-width: 1px; border-radius: 1px; background: var(--muted); opacity: .45; pointer-events: none; }
+.voice-wave i.on { background: var(--accent); opacity: 1; }
+.voice-dur { flex: none; min-width: 30px; text-align: right; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.voice-speed { flex: none; height: 22px; min-width: 34px; padding: 0 6px; border: 1px solid var(--line); border-radius: 11px;
+  background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+.voice-speed:hover { color: var(--text); }
+@media (max-width: 520px) {
+  .voice-rec { gap: 6px; }
+  .voice-max { display: none; }
+  .voice-stop { padding: 0 10px; }
+  .voice { gap: 6px; }
+}
+/* voice message transcripts (vtxDraw: the Transcript button and text under a player; the transcript above the message
+   box while previewing a recording, vtxRecEditor) */
+.voice-box { display: flex; flex-direction: column; gap: 4px; box-sizing: border-box; width: 100%; max-width: 360px; min-width: 0; }
+.voice-box > .voice { max-width: none; }
+.vtx[hidden] { display: none; }
+.vtx { padding: 0 6px; min-width: 0; }
+.vtx-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.vtx-btn { display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px; margin-left: -6px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer; }
+.vtx-btn:hover { color: var(--text); background: var(--hover); }
+.vtx-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.vtx-btn svg { width: 14px; height: 14px; }
+.vtx-chev { width: 5px; height: 5px; margin: 0 6px 3px 3px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform .15s; }
+.vtx-btn[aria-expanded="false"] .vtx-chev { margin: 0 6px 0 1px; transform: rotate(-45deg); }
+.vtx-run { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vtx-stop { flex: none; height: 22px; padding: 0 8px; border: 1px solid var(--line); border-radius: 11px; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; }
+.vtx-stop:hover { color: var(--text); }
+.vtx-text { margin: 2px 0 0; padding: 6px 10px; border-left: 3px solid var(--line); font-size: 13px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.vtx-text.live { color: var(--muted); }
+.vtx-note { margin-top: 2px; font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .vtx-chev { transition: none; } }
+.voice-txon { flex: none; padding: 1px 5px; border: 1px solid currentColor; border-radius: 4px; font-size: 10px; font-weight: 700; color: var(--box-muted, var(--muted)); }
+.voice-tx-edit { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 3; display: flex; flex-direction: column; gap: 4px;
+  padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 4px 16px rgba(0, 0, 0, .18); }
+.voice-tx-edit.off { flex-direction: row; align-items: center; gap: 8px; }
+.voice-tx-head { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.voice-tx-head label { flex: 1; min-width: 0; }
+.voice-tx-x { width: 26px; height: 26px; }
+.voice-tx-note { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); }
+.voice-tx-in { box-sizing: border-box; width: 100%; min-height: 44px; max-height: 30vh; resize: vertical; padding: 6px 8px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-size: 13px; }
+.voice-tx-in:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+/* custom server emoji: Server settings → Emoji, and the pictures in messages (cemoImg; sizes come from img.emoji) */
+img.emoji.cemoji { object-fit: contain; }
+.cemo-up { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cemo-up input:not([type=file]) { flex: 1 1 200px; min-width: 0; }
+.cemo-list { display: flex; flex-direction: column; }
+.cemo-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 2px; border-bottom: 1px solid var(--line); }
+.cemo-row:last-child { border-bottom: 0; }
+.cemo-pic { width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; }
+.cemo-pic img.emoji { width: 32px; height: 32px; margin: 0; vertical-align: middle; }
+.cemo-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.cemo-name input { width: 100%; max-width: 260px; min-width: 0; }
+.cemo-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cemo-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.cemo-acts .danger { color: var(--bad); }
+@media (max-width: 480px) {
+  .cemo-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .cemo-acts { grid-column: 2; justify-content: flex-start; }
+}
