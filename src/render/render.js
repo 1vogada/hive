@@ -37,28 +37,45 @@ export function renderRail() {
   list.textContent = "";
   homeRailBtn(); // the Home button (friends and direct messages)
   // servers in folders are drawn by folderEl (comfort section); railLayout keeps S.order's order
-  const button = (id) => {
-    const s = S.servers.get(id);
-    const b = document.createElement("button");
-    b.className = "rail-btn" + (id === S.current ? " active" : "") + (muted.server(id) ? " muted-srv" : "");
-    b.title = s.name;
-    b.dataset.server = id;
-    b.setAttribute("aria-label", s.name);
-    b.textContent = initials(s.name);
-    if (s.g && s.g.profile.icon) paintImg(b, s, s.g.profile.icon);
-    const unread = unreadOf(s);
-    if (id === S.current || unread) { const pip = document.createElement("span"); pip.className = "pip"; b.prepend(pip); }
-    if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; b.append(bd); }
-    b.onclick = () => { if (Date.now() - railDragEndedAt > 300) openServer(id); };
-    return b;
-  };
-  for (const it of railLayout()) list.append(it.f ? folderEl(it.f, it.ids, button) : button(it.id));
+  for (const it of railLayout()) list.append(it.f ? folderEl(it.f, it.ids, railButton) : railButton(it.id));
   // protected servers I asked to join, waiting for someone to let me in
   for (const j of pendingJoins()) {
     const b = mkEl("button", { class: "rail-btn pending-join", title: `Waiting to join ${j.n}`, "aria-label": `Waiting to join ${j.n}`, text: initials(j.n), onclick: () => joinDialog(j) });
     b.append(mkEl("span", { class: "badge wait", ico: "hourglass" }));
     list.append(b);
   }
+}
+
+function railButton(id) {
+  const s = S.servers.get(id);
+  const b = document.createElement("button");
+  b.className = "rail-btn" + (id === S.current ? " active" : "") + (muted.server(id) ? " muted-srv" : "");
+  b.title = s.name;
+  b.dataset.server = id;
+  b.setAttribute("aria-label", s.name);
+  b.textContent = initials(s.name);
+  if (s.g && s.g.profile.icon) paintImg(b, s, s.g.profile.icon);
+  const unread = unreadOf(s);
+  if (id === S.current || unread) { const pip = document.createElement("span"); pip.className = "pip"; b.prepend(pip); }
+  if (unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = unread > 99 ? "99+" : unread; b.append(bd); }
+  b.onclick = () => { if (Date.now() - railDragEndedAt > 300) openServer(id); };
+  return b;
+}
+
+// A channel's unread count changed (a message came in, or it was read): only what shows that count is drawn again,
+// as renderRail / renderSide draw it: the server's button on the rail and, while the server is open, the channel's
+// row. Everything else draws the whole rail or list as before: a server in a folder (the folder adds them up), a
+// DM (Home's button and list), a row that comes or goes because its category is collapsed, a drag in the list.
+export function unreadDrawn(s, chId) {
+  const b = !s.dm && $("serverList").querySelector(`:scope > .rail-btn[data-server="${CSS.escape(s.id)}"]`);
+  if (b) b.replaceWith(railButton(s.id)); else renderRail();
+  if (S.current !== s.id) return;
+  const li = !s.dm && !sideDrag && $("channelList").querySelector(`:scope > li[data-channel="${CSS.escape(chId)}"]`);
+  let cat = li && li.previousElementSibling;
+  while (cat && !cat.classList.contains("cat")) cat = cat.previousElementSibling;
+  // a collapsed category shows only the open channel and unread ones (renderSide)
+  const stays = li && !(cat && cat.classList.contains("closed") && chId !== s.current && !s.unread.get(chId));
+  if (stays) li.replaceWith(channelRow(s, chId)); else renderSide();
 }
 
 export function renderSide() {

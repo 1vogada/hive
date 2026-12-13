@@ -21,9 +21,9 @@ import { nickOf } from "../people/nicknames.js";
 import { alertFor, away, updateTitle } from "./notifications.js";
 import { cleanFiles, isImage } from "./files.js";
 import { bumpJump, markSeen, readSeen } from "./read-markers.js";
-import { renderRail, renderSide } from "../render/render.js";
+import { renderRail, renderSide, unreadDrawn } from "../render/render.js";
 import { renderHead, renderLog, scheduleRender } from "../render/log.js";
-import { patchMessage, renderMessage } from "../render/message.js";
+import { dropMessage, patchMessage, refDrawn, renderMessage } from "../render/message.js";
 import { renderTyping } from "../render/members.js";
 import { openChannel, pickChannel } from "../ui/navigation.js";
 import { shouldNotify } from "../channels/notify-types.js";
@@ -203,7 +203,7 @@ export async function handleRowInner(s, row, live) {
       if (!viewing && readSeen(chId, msg.at)) { /* read on another device already (read markers on the account) */ }
       else if (!viewing || away()) {
         s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
-        renderRail(); if (S.current === s.id) renderSide();
+        unreadDrawn(s, chId); // the server's button and the channel's row, not the whole rail and list
         updateTitle();
         if (mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t)) countMention(s, chId); // for the quick switcher's @ marker
         // /silent or a silent channel: never; /important or an important channel: always; else unless muted
@@ -219,8 +219,10 @@ export async function handleRowInner(s, row, live) {
     return;
   }
 
-  if (kind === "vote") { if (gate.ok && !gate.anon) fxNote(box, p.s, id, p.n); if (onVote(box, row, p, gate) && viewing && !box.batch) scheduleRender(); return; } // poll votes
-  if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate) && viewing && !box.batch) scheduleRender(); return; } // checklist ticks and items
+  // poll votes, checklist ticks and items: the poll's / checklist's row is drawn again (only it, when that is enough;
+  // nothing when that message isn't loaded here)
+  if (kind === "vote") { if (gate.ok && !gate.anon) fxNote(box, p.s, id, p.n); if (onVote(box, row, p, gate) && viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); return; }
+  if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate) && viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); return; }
 
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, null); return; } // view-once: signed only
 
@@ -231,7 +233,7 @@ export async function handleRowInner(s, row, live) {
     if (!ref) return;
     if (p.on === false) box.pins.delete(ref);
     else { box.pins.set(ref, { id: ref, n: clean(p.pn, 30) || "someone", t: typeof p.pt === "string" ? p.pt.slice(0, 300) : "", at: typeof p.pat === "string" ? p.pat : row.created_at, by: clean(p.n, 30), exp, rid: id }); expTrack(exp); }
-    if (viewing && !box.batch) { scheduleRender(); renderHead(); }
+    if (viewing && !box.batch) { refDrawn(s, chId, box, ref, kind); renderHead(); }
     return;
   }
 
@@ -247,7 +249,7 @@ export async function handleRowInner(s, row, live) {
     const target = box.byId.get(ref);
     if (target) {
       applyFx(target, f);
-      if (viewing && !box.batch && !patchMessage(s, chId, target, kind)) scheduleRender(); // (only its row, when that is enough)
+      if (viewing && !box.batch && !(kind === "del" ? target.deleted && dropMessage(s, chId, target.id) : patchMessage(s, chId, target, kind))) scheduleRender(); // (only its row, when that is enough)
     } else {
       const list = box.pendingFx.get(ref) || [];
       if (list.length < 100) list.push(f);

@@ -15,7 +15,7 @@ import { canSee } from "../channels/private.js";
 import { isBotUid } from "../server/ai-modes.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
-import { fmtTime } from "../render/message.js";
+import { fmtTime, patchMessage } from "../render/message.js";
 import { sendEvent } from "../chat/actions.js";
 import { curThread } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
@@ -116,11 +116,14 @@ export function voCheck(s, box, m) {
 }
 export function voArrived(s, box, id, t, draw) {
   const m = box.byId.get(id);
-  if (m && m.vo && voCheck(s, box, m) && draw) voRedraw(s, box, t);
+  if (m && m.vo && voCheck(s, box, m) && draw) voRedraw(s, box, t, [m]);
 }
-export function voRedraw(s, box, t) {
+// list: the messages whose "seen" line or time left changed. A few: only their rows (patchMessage), when that is
+// enough; else (or no list) the whole log as before
+export function voRedraw(s, box, t, list = null) {
   if (t) { if (curThread() === t) scheduleThreadRender(); return; }
-  if (S.current === s.id && s.current && s.msgs.get(s.current) === box) scheduleRender();
+  if (S.current !== s.id || !s.current || s.msgs.get(s.current) !== box) return;
+  if (!list || list.length > 8 || !list.every((m) => patchMessage(s, s.current, m, "vo"))) scheduleRender();
 }
 // roster or access changed: everything loaded again
 export function voRecheck(s) {
@@ -140,15 +143,15 @@ export function voSeenRow(s, box, row, p, t) {
   box.seenBy ||= new Map(); box.seenRows ||= new Map(); box.openBy ||= new Map();
   box.seenRows.set(String(rid), ids);
   const into = p.o === 1 ? box.openBy : box.seenBy; // o: 1: opened a view-once attachment (view-once attachments)
-  let redraw = false;
+  const redraw = [];
   for (const id of ids) {
     let by = into.get(id);
     if (!by) into.set(id, (by = new Map()));
     if (!(by.get(uid) <= at)) by.set(uid, at); // the first time counts
     const m = box.byId.get(id);
-    if (m && voCheck(s, box, m)) redraw = true;
+    if (m && voCheck(s, box, m)) redraw.push(m);
   }
-  if (redraw && !box.batch) voRedraw(s, box, t);
+  if (redraw.length && !box.batch) voRedraw(s, box, t, redraw);
 }
 export function voSeenQueue(s, box, m, chId, t) {
   const key = s.id + "|" + m.id;

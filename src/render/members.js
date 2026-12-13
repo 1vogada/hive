@@ -43,6 +43,7 @@ export function renderMembers() {
     if (!groups.length) ul.append(mkEl("li", { class: "mempty", text: tab === "out" ? `Everyone here can see #${c.name}` : `Nobody can see #${c.name}` }));
   } else memTabsDraw(null);
   if (!s) return;
+  s.memAt = Date.now(); // drawn as of now (onPresence: timeoutEnded)
   groups = groups || memberGroups(s); // hoisted roles, Online, Offline
   for (const g of groups) {
     if (groups.length > 1 || g.title !== "Online") ul.append(mkEl("li", { class: "mgroup", text: `${g.title} — ${g.list.length}` }));

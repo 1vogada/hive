@@ -26,7 +26,7 @@ import { addFiles, clearAttach } from "./composer/attachments.js";
 import { jumpState, markSeen, pinsMenu, readSync, searchFlow } from "./chat/read-markers.js";
 import { applyTheme, settingsMenu, unlockAudio } from "./settings/sound-theme.js";
 import { acceptMention, insertAtCaret, mention, updateMention } from "./composer/mentions.js";
-import { cur, curChannel, renderAll, renderRail, renderSide } from "./render/render.js";
+import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
 import { applyPaneWidths, toggleSide, updateSideBtn, wireSideLayout } from "./render/panes.js";
 import { renderHead } from "./render/log.js";
@@ -260,7 +260,7 @@ export async function main() {
     if (document.hidden) return;
     const s = cur();
     if (!away() && s && s.current) {
-      if (s.unread.has(s.current)) { s.unread.delete(s.current); renderRail(); renderSide(); }
+      if (s.unread.has(s.current)) { s.unread.delete(s.current); unreadDrawn(s, s.current); }
       markSeen(s, s.current);
     }
     updateTitle();

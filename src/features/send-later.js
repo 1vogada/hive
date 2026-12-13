@@ -15,7 +15,7 @@ import { alertFor, away, updateTitle } from "../chat/notifications.js";
 import { snippet } from "../chat/files.js";
 import { uploadAttachments } from "../composer/attachments.js";
 import { bumpJump, markSeen, readSeen } from "../chat/read-markers.js";
-import { cur, renderRail, renderSide } from "../render/render.js";
+import { cur, renderSide, unreadDrawn } from "../render/render.js";
 import { fmtTime, renderMessage } from "../render/message.js";
 import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "../chat/actions.js";
@@ -245,7 +245,7 @@ function laterLand(s, box, chId, t, m) {
     if (!viewing && readSeen(chId, m.at)) { /* read on another device already */ }
     else if (!viewing || away()) {
       s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
-      renderRail(); if (S.current === s.id) renderSide();
+      unreadDrawn(s, chId);
       updateTitle();
       if (mentionsMe(m.t, m.ev, s) || keywordHit(m.t)) countMention(s, chId);
       if (shouldNotify(s, chId, m)) alertFor(s, chId, m);
