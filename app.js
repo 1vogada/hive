@@ -3825,6 +3825,7 @@ function renderGovHead(s, c) {
   if (pb) {
     pb.hidden = !st;
     setIconText(pb, st === "waiting" ? "🔒 This server's key changed while your Hive couldn't get it. Someone in the server lets you back in automatically as soon as they're online."
+      + (isOwner(s) && s.ks.o ? " If nobody does, you can reset the key: Server settings → Overview." : "")
       : st ? "🔒 You don't have this protected server's key: you were removed, or you came in with an old link. Ask someone in it for an invite." : "");
   }
   const ta = $("text");
@@ -4055,7 +4056,7 @@ async function sealRow(s, room, obj, layer = null, zip = false) {
   if (layer === "x") { const r = await seal(s.kx, room, obj); return { iv: "x:" + r.iv, ct: r.ct }; }
   if (layer && layer.c) { // a private channel's key (chanLayer)
     const key = await ckKey(s, layer.c, layer.kid);
-    if (!key) throw quietError("You don't have this private channel's key yet. Someone who has it shares it with you automatically when they're online.");
+    if (!key) throw quietError("You don't have this private channel's key yet. Someone who has it shares it with you automatically when they're online. If nobody does, someone with Manage channels can reset it in the channel's settings → Access.");
     const r = await seal(key, room, obj, zip);
     return { iv: "c" + layer.v + ":" + r.iv, ct: r.ct };
   }
@@ -4225,7 +4226,7 @@ async function stuckKey(s) {
   try {
     if (!s.g || !s.g.prot || locked(s)) return null;
     const info = await serverRpc("hive_server_info", { p_server: s.pid });
-    if (!(info && Number.isInteger(info.epoch) && info.epoch > (s.g.dbE ?? s.g.epoch))) return null;
+    if (!(info && Number.isInteger(info.epoch) && info.epoch !== (s.g.dbE ?? s.g.epoch))) return null; // ahead, or behind (a key event the database never took)
     const fix = s.g.owner === s.me || (permsIn(s.g, s.me) & MOD_PERMS) ? "Fix it in Server settings → Overview → Reset server key." : "The owner or a moderator fixes it in Server settings → Overview → Reset server key.";
     return quietError("A server key change didn't finish, so nobody can post here right now. " + fix);
   } catch (e) { console.error(e); return null; }
@@ -4386,25 +4387,34 @@ async function postKeyRows(s, e, list, first) {
 const tokenHash = (t) => sha256hex(t);
 
 // A new server key: kick, ban, "Reset server key". The database first (only one change per version
-// wins), then the key event with a wrap for everyone who stays.
-function rotateKey(s) {
+// wins), then the key event with a wrap for everyone who stays. force: the owner's reset without the
+// current key (Overview, when nobody gives it to them)
+function rotateKey(s, force = false) {
   if (!s.g.prot) return Promise.resolve(0);
   if (s.rotating) return s.rotating;
   s.rotating = (async () => {
     let g = s.g, cur0 = g.epoch, e = cur0 + 1;
-    if (!(s.ks.m[cur0] || s.ks.o)) throw new Error("This device doesn't have the server's moderator key (yet). Try again in a moment.");
-    if (e >= 2 && !hasKey(s, cur0)) throw new Error("You don't have the current server key.");
-    // the database's key counter. Ahead of the last key event = a key change that never finished (its
-    // app was closed between the database and the key event): nobody got that key and every post is
-    // refused. Then this reset goes after it (with the owner token if the manage token changed with it).
-    const dbE = await orphanedRotation(s);
+    // what the database may take: the manage token of this version, my newest ones (a key event that
+    // never reached the database left it on an older one), the owner token
+    const myAuths = () => [...new Set([s.ks.m[cur0], ...Object.keys(s.ks.m).map(Number).filter(Number.isInteger).sort((a, b) => b - a).slice(0, 3).map((x) => s.ks.m[x]), s.ks.o].filter(Boolean))];
+    if (!myAuths().length) throw new Error("This device doesn't have the server's moderator key (yet). Try again in a moment.");
+    // the database's key counter, when it isn't where the key events say. Ahead: a key change that never
+    // finished (its app was closed between the database and the key event), so nobody got that key and
+    // every post is refused. Behind: a key event that never went to the database (or a wrong de), so
+    // nobody can post with that key. Either way this reset goes right after the database's counter.
+    const dbE = await keyCounterOff(s);
     if (dbE != null) { g = s.g; cur0 = g.epoch; e = cur0 + 1; }
-    const exp = g.dbE ?? cur0, pe = (dbE ?? exp) + 1;
+    // Without the current key (nobody gave it to me: a moderator may have changed it and kept it to
+    // themselves) only the owner's reset (force), or anyone's when the database and the key events
+    // disagree. The new key then can't carry the old one (prev): newcomers can't read back past it.
+    const old = e >= 2 && hasKey(s, cur0);
+    if (e >= 2 && !old && !(force && s.ks.o) && dbE == null) throw new Error("You don't have the current server key.");
+    const pe = (dbE ?? g.dbE ?? cur0) + 1;
     const K = b64u(crypto.getRandomValues(new Uint8Array(32))), M = rand(32), kid = await skidOf(K);
     s.ks.k[e] = K; s.ks.m[e] = M; s.ek.delete(e); s.wtc.delete(e); saveKeys(s); // first, so a crash can't lose the key the database already wants (nothing cached for e before now counts)
     try {
       const args = { p_server: s.pid, p_epoch: pe, p_write_hash: await tokenHash(await writeToken(s, e)), p_manage_hash: await tokenHash(M) };
-      const auths = [...new Set([s.ks.m[cur0], s.ks.o].filter(Boolean))];
+      const auths = myAuths().filter((t) => t !== M);
       for (let i = 0; ; i++) {
         try { await serverRpc("hive_server_rotate", { ...args, p_auth: auths[i] }); break; }
         catch (err) { if (i + 1 >= auths.length || !/moderator key/i.test(err.message || "")) throw err; }
@@ -4412,26 +4422,27 @@ function rotateKey(s) {
     } catch (err) { delete s.ks.k[e]; delete s.ks.m[e]; s.wtc.delete(e); s.ek.delete(e); saveKeys(s); throw err; }
     s.wEpoch = e;
     const list = [...keyMembers(s)].map(([u, ek]) => ({ u, ek, x: { e, k: K, ...(isModIn(g, u) ? { m: M } : {}) } }));
-    const prev = e >= 2 ? await seal(await epochKey(s, e), "hive/prev|" + s.id + "|" + e, { k: s.ks.k[cur0] }) : null;
+    const prev = old ? await seal(await epochKey(s, e), "hive/prev|" + s.id + "|" + e, { k: s.ks.k[cur0] }) : null;
     await postKeyRows(s, e, list, { k: "keys", rot: true, kid, ...(prev ? { prev } : {}), ...(pe !== e ? { de: pe } : {}) });
     return list.length;
   })().finally(() => { s.rotating = null; });
   return s.rotating;
 }
 
-// The database's key counter when it is ahead of the last key event even after catching up (a key
-// change that never finished), else null. A key event can lag the database by a moment (another
-// moderator's change in flight), so it looks twice, 4 s apart.
-async function orphanedRotation(s) {
-  const ahead = async () => {
+// The database's key counter when it isn't where the key events say even after catching up, else null.
+// Ahead: a key change that never finished. A key event can lag the database by a moment (another
+// moderator's change in flight), so that is looked at twice, 4 s apart. Behind: no honest app posts a
+// key event before the database took it, so once is enough.
+async function keyCounterOff(s) {
+  const off = async () => {
     await readMeta(s, true).catch(() => {});
     const info = await serverRpc("hive_server_info", { p_server: s.pid });
-    const want = s.g.dbE ?? s.g.epoch;
-    return info && Number.isInteger(info.epoch) && info.epoch > want ? info.epoch : null;
+    return info && Number.isInteger(info.epoch) && info.epoch !== (s.g.dbE ?? s.g.epoch) ? info.epoch : null;
   };
-  if ((await ahead()) == null) return null;
+  const d = await off();
+  if (d == null || d < (s.g.dbE ?? s.g.epoch)) return d;
   await sleep(4000);
-  return ahead();
+  return off();
 }
 
 // Turns an owned server into a protected one (the owner): registers it, version 1 for everyone in
@@ -4514,6 +4525,24 @@ async function revokeInvite(s, inv) {
   await serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: ik.revoke });
   await sendGov(s, { k: "invite-revoke", id: inv.id });
 }
+// After a ban: the banned person could read every invite link in the settings log, so they could come
+// straight back as someone new. Every open invite stops working in the database (anyone with the link may
+// revoke it there) and is marked revoked in the settings log where I may (my own, or Manage server).
+// Returns how many.
+async function banRevokeInvites(s) {
+  if (!s.g || !s.g.prot) return 0;
+  let n = 0;
+  for (const inv of [...s.g.invites.values()].slice(0, 200)) {
+    if (!inv || inv.revoked || !B64K.test(inv.i || "") || (inv.exp && inv.exp < Date.now())) continue;
+    try {
+      await serverRpc("hive_invite_revoke", { p_id: inv.id, p_auth: (await inviteKeys(unb64u(inv.i))).revoke });
+      n++;
+      if (inv.by === s.me || iCan(s, P.MANAGE_SERVER)) await sendGov(s, { k: "invite-revoke", id: inv.id });
+    } catch (e) { console.error(e); }
+  }
+  return n;
+}
+const banInvNote = (n) => n ? ` ${n} open invite${n === 1 ? " was" : "s were"} revoked too (they could have come back with one as someone new): make a new one when you need it.` : "";
 // the copy-invite buttons: a legacy server's secret link, or a new 7-day invite
 async function copyInvite(s) {
   if (!gated(s)) return copy(inviteUrl(s.secret), "Invite link copied. Anyone with it can join, share it privately");
@@ -6380,10 +6409,14 @@ function ckNote(s, c) {
   box.append(mkEl("p", { itext: `🛡 Truly private: new messages here are sealed with the channel's own key (version ${cur.v}). Only people who can see the channel get it, and it changes when someone loses access.` }),
     mkEl("p", { class: "muted small", text: `Messages from before ${since ? fmtWhen(since) : "its first key"} stay readable with the server key. What someone already read, they keep. The database still sees when and how much is posted here.` }));
   if (waiting.length) box.append(mkEl("p", { class: "muted small", text: "Waiting for the key: " + waiting.map((r) => dispName(s, r.uid, r.name)).join(", ") + " (anyone who has it gives it to them when online)." }));
-  if (!ckHave(s, c.id, cur.kid)) box.append(mkEl("p", { class: "muted small", itext: "🔒 This device doesn't have the channel's current key yet." }));
-  else if (iCan(s, P.MANAGE_CHANNELS, c.id)) box.append(mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: "Reset channel key…", onclick: async () => {
+  // Without the current key a manager can still reset it: someone who could see the channel may have made
+  // a new version and kept it to themselves (any member may when one is due), which freezes it for everyone else
+  const have = ckHave(s, c.id, cur.kid), manage = iCan(s, P.MANAGE_CHANNELS, c.id), by = cur.by && cur.by !== s.me ? (s.g.roster.has(cur.by) ? nameOf(s, cur.by) + " " : "") + "#" + cur.by.slice(0, 6) : "";
+  if (!have) box.append(mkEl("p", { class: "muted small", itext: `🔒 This device doesn't have the channel's current key yet (version ${cur.v}${by ? ", made by " + by : ""}). Anyone who has it gives it to you when they're online.` + (manage ? " If nobody does, you can still reset it:" : "") }));
+  if (manage) box.append(mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: have ? "Reset channel key…" : "Reset channel key anyway…", onclick: async () => {
     let did = false;
-    if (!(await confirmBox({ title: "Reset this channel's key?", text: "Everyone who can see the channel gets a new key; anyone who still has the old one can't read anything new here.", ok: "Reset key",
+    if (!(await confirmBox({ title: "Reset this channel's key?", text: have ? "Everyone who can see the channel gets a new key; anyone who still has the old one can't read anything new here."
+      : `Only if nobody gives you the current key: ${by || "someone"} may have made it and kept it to themselves. Everyone who can see the channel gets a new key from you. What was posted with the key you don't have stays unreadable to you, and people who get access later can't read back past this point.`, ok: "Reset key",
       run: async () => { did = await ckRotate(s, c.id); }, fb: { busy: "Changing the key…", done: "Done", fail: "Key not changed" } }))) return;
     toast(did ? "New channel key" : "Someone else changed it just now");
     renderChannelSettings();
@@ -6855,14 +6888,20 @@ function protCard(s) {
     card.append(mkEl("p", { itext: `🛡 Protected server · key version ${g.epoch}` }),
       mkEl("p", { class: "muted", text: "Kicks and bans are real here: the server key changes, the removed person can't read anything new, and the database refuses their posts. People join with invites that expire or can be revoked. What someone already read before they were removed, they keep." }));
     if (waiting.length || without.length) card.append(mkEl("p", { class: "muted", text: [waiting.length && `Waiting for the current key: ${waiting.map((u) => nameOf(s, u)).join(", ")} (anyone online gives it to them).`, without.length && `On an older Hive, no key until they update: ${without.map((r) => r.name).join(", ")}.`].filter(Boolean).join(" ") }));
-    if (locked(s)) card.append(mkEl("p", { class: "muted", itext: "🔒 This device doesn't have the current key." }));
-    else if (mod) card.append(mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: "Reset server key…", onclick: async () => {
+    // force: the owner without the current key (nobody gives it to them; a moderator may have changed it
+    // and kept it to themselves): the owner token still lets them make a new one for everyone
+    const reset = (force) => mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: force ? "Reset server key anyway…" : "Reset server key…", onclick: async () => {
       let n = 0;
-      if (await confirmBox({ title: "Reset the server key?", text: "Everyone in the server gets a new key; anyone who still has the old one (someone you removed, a device you lost) can't read or post anything new. Useful after taking moderator roles away, too.", ok: "Reset key",
-        run: async () => { n = await rotateKey(s); }, fb: { busy: "Changing the key…", done: "Done", fail: "Key not changed" } }))
+      if (await confirmBox({ title: "Reset the server key?", text: force
+        ? "Only if nobody gives you the current key: a moderator may have changed it and kept it to themselves. Everyone in the server gets a new key from you. What was posted with the key you don't have stays unreadable to you, and people who join later can't read back past this point. Then check who has moderator roles."
+        : "Everyone in the server gets a new key; anyone who still has the old one (someone you removed, a device you lost) can't read or post anything new. Useful after taking moderator roles away, too.", ok: "Reset key",
+        run: async () => { n = await rotateKey(s, force); }, fb: { busy: "Changing the key…", done: "Done", fail: "Key not changed" } }))
         toast(`New server key (version ${s.g.epoch}) for ${n} ${n === 1 ? "person" : "people"}`);
       if (SD.s === s) renderServerSettings();
-    } })));
+    } }));
+    const ownerKey = isOwner(s) && !!s.ks.o;
+    if (locked(s)) card.append(mkEl("p", { class: "muted", itext: "🔒 This device doesn't have the current key." + (ownerKey ? " If nobody gives it to you, you can still reset it:" : "") }), ...(ownerKey ? [reset(true)] : []));
+    else if (mod) card.append(reset(false));
     return card;
   }
   if (PROT.sql === false) {
@@ -7480,7 +7519,8 @@ async function modFlow(s, uid, name, kind) {
       title: kind === "timeout" ? `Timeout ${name}` : kind === "kick" ? `Kick ${name}` : `Ban ${name}`,
       hint: kind === "timeout" ? "They can still read, but can't send, react or start threads until it runs out."
         : kind === "kick" ? "They leave the server. They can come back with the invite link."
-        : "They leave the server, can't come back, and whatever they send from now on is hidden. Their earlier messages stay.",
+        : "They leave the server, can't come back, and whatever they send from now on is hidden. Their earlier messages stay."
+          + (s.g.prot && [...s.g.invites.values()].some((i) => i && !i.revoked) ? " Open invites are revoked too: they could read the links, so they could come back as someone new." : ""),
       placeholder: "Reason (optional, shows in the audit log)", ok: kind === "timeout" ? "Timeout" : kind === "kick" ? "Kick" : "Ban", max: 200,
       select: kind === "timeout" ? { label: "Duration", value: "10m", options: TIMEOUTS.map(([v, l]) => [v, l]) } : null,
       run: (res) => {
@@ -7496,8 +7536,9 @@ async function modFlow(s, uid, name, kind) {
     toast(did);
     // protected: a new server key for everyone else, and the database stops taking their posts
     if (s.g.prot && (kind === "kick" || kind === "ban")) {
-      try { await rotateKey(s); toast(`${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new`); }
-      catch (e) { console.error(e); toast(`${name} is out, but the server key didn't change: ${e.message} (Server settings → Overview → Reset server key)`); }
+      const inv = kind === "ban" ? banInvNote(await banRevokeInvites(s)) : "";
+      try { await rotateKey(s); toast(`${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new.` + inv); }
+      catch (e) { console.error(e); toast(`${name} is out, but the server key didn't change: ${e.message} (Server settings → Overview → Reset server key).` + inv); }
     }
   }
   if (SD.s === s) renderServerSettings();
@@ -8779,7 +8820,8 @@ async function baApprove(s, p) {
       else {
         const row = await sendGov(s, baEvent(a));
         rows.push(Number(row.id));
-        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { try { await rotateKey(s); } catch (e) { console.error(e); keyNote = ` The server key didn't change (${e.message}): Server settings → Overview → Reset server key.`; } }
+        if (a.k === "ban" && s.g.prot) keyNote += banInvNote(await banRevokeInvites(s));
+        if ((a.k === "kick" || a.k === "ban") && s.g.prot) { try { await rotateKey(s); } catch (e) { console.error(e); keyNote += ` The server key didn't change (${e.message}): Server settings → Overview → Reset server key.`; } }
         if (a.k === "channel-settings" && "ai" in a) ckSoon(s, 300); // a new channel key for the new AI mode (AI modes)
       }
     } catch (e) { stop = { i, why: e.refusal ? refusalText(e.refusal) : e.message || String(e) }; }
@@ -14799,7 +14841,7 @@ if (DEMO) window.hiveGov = { S, ID, P, can, iCan, permsIn, authAt, signEvent, se
 if (DEMO) Object.assign(window.hiveGov, { createServer, joinSecret, setName, openServer, openProfile, editProfileDialog, saveProfile, uploadImage, cropImage, profileLocal, SD, CS, openChannelSettings, dispName, sendEvent, inviteUrl });
 if (DEMO) window.hiveTest = { S, T, thr, shouldNotify, channelMode, canCloseThread, canRenameThread, canManageChannel, receipts, receiptsMode, scanReads, connStatus, RX, SEEN, seenPlaces, seenStore, seenReack, deliveryOf, askAcks, ackLoaded };
 // demo only: protected servers, for tests (demoInsert: a direct insert with the public key, past the gate)
-if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, inviteAsk, inviteMine, copyInvite, openInviteDialog, invTerms, catchUp, readMeta, makeWraps, unwrapFrom, skidOf, epochKey, hasKey };
+if (DEMO) window.hiveProt = { PROT, protectServer, rotateKey, createInvite, revokeInvite, banRevokeInvites, joinInvite, serverRpc, demoInsert, demoDb, locked, curEpoch, sealRow, postRow, writeToken, grantJoin, openJoins, joinWhy, pendingJoins, JOINS, realDelete, keyMembers, inviteFrom, inviteAsk, inviteMine, copyInvite, openInviteDialog, invTerms, catchUp, readMeta, makeWraps, unwrapFrom, skidOf, epochKey, hasKey };
 
 // demo only: what an old client sends (unsigned), to test legacy servers and claims
 async function rawMeta(s, obj) {
