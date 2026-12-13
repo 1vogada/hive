@@ -18,6 +18,8 @@
 //   server "Other":  #general 150 messages
 // alice's last place is Bench #general. The text and order come from a fixed pseudo-random sequence; keys, ids and
 // times differ per run (so make one state and copy it, as above, rather than seeding each checkout).
+// ACCOUNT=1: alice also signs up for a demo account (signed in, so the boot pulls its read markers; the demo's account
+// calls take 120 ms each) and has a DM with bob (40 messages, loaded at boot with the DMs). For boot.mjs.
 import { writeFileSync } from "node:fs";
 import { launch, context, open, settle, realErrors } from "./env.mjs";
 
@@ -147,6 +149,25 @@ await fill(BENCH, "big", 600);
 await fill(BENCH, "two", 150, 0.08);
 await fill(OTHER, "general", 150, 0.05);
 
+// ---- ACCOUNT=1: alice's demo account (made in the sign-in dialog that a boot can end with) and a DM with bob
+if (process.env.ACCOUNT) {
+  const bob = await B.evaluate(() => ({ uid: window.hiveDm.ID.uid, ek: window.hiveDm.ID.ek }));
+  await A.evaluate(() => sessionStorage.setItem("hive-then-as-alice", "signin"));
+  await A.reload();
+  await A.waitForSelector("#dlgAccount[open]", { timeout: 60000 });
+  await A.click("#dlgAccount .link-btn:has-text('Create an account')");
+  const f = A.locator("#dlgAccount input");
+  await f.nth(0).fill("alicebench"); await f.nth(1).fill("bench-password-1"); await f.nth(2).fill("bench-password-1");
+  await A.click("#dlgAccount button[type=submit]");
+  await A.check("#accSaved", { timeout: 60000 });
+  await A.click("#dlgAccount button.primary:has-text('Done')");
+  await A.waitForFunction(() => window.hiveDm.account.token && window.hiveDm.readSync.ok(), null, { timeout: 60000 });
+  await A.evaluate(async (bob) => { await window.hiveDm.dmOpenWith(bob.uid, { ek: bob.ek, n: "Bob" }); }, bob);
+  await A.waitForFunction(() => { const s = window.hiveDm.cur(); return s && s.dm; }, null, { timeout: 30000 });
+  for (let i = 0; i < 40; i++) await A.evaluate((t) => window.hiveDm.submitComposer(t), pick(PLAIN) + " (dm " + i + ")");
+  await settle(A, 800);
+}
+
 // ---- alice reads #general, then looks at #two while bob writes six more there: unread for her ("new" line)
 await A.evaluate(async (srv) => {
   const g = window.hiveGov, s = g.S.servers.get(srv);
@@ -166,6 +187,7 @@ const gen = await A.evaluate((srv) => {
   localStorage.setItem("hive-as-alice:hive-chan-" + srv, id);
   return id;
 }, BENCH);
+if (process.env.ACCOUNT) await A.evaluate(() => window.hiveDm.readSync.sync()); // read markers up on the account, as 3 s after reading
 await settle(A, 500);
 
 // ---- save, and copy to the other origins
