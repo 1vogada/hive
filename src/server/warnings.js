@@ -1,11 +1,12 @@
+import { clean, UID_RE } from "../shared/basics.js";
+import { P, permsIn, RID_RE, topPos, WARN_PERMS } from "../shared/governance.js";
+import { nickWhy } from "../shared/gov-rules.js";
 import { $, DEMO } from "../core/constants.js";
-import { clean, rand, store, toast } from "../core/helpers.js";
+import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText, refusalText, sendGov } from "../ui/save-bar.js";
-import { UID_RE } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { iCan, isOwner, P, permsIn, RID_RE, topPos, WARN_PERMS } from "./governance.js";
-import { nickWhy } from "./gov-apply.js";
+import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
 import { dispName, srvName } from "../people/profiles.js";

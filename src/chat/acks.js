@@ -1,5 +1,5 @@
+import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { clean } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { sealLive, unsealLive } from "../protected/keys.js";
 import { canSee } from "../channels/private.js";

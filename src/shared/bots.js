@@ -1,31 +1,27 @@
-import { fail } from "./core.mjs";
-import {
-  aiModeOf, chanOf, isBotIn, MOD_NEED, normOrder, normRole, normRoleList, P, permsIn, RID_RE, rolePos, TIMEOUT_MAX,
-  topPos,
-} from "./gov.mjs";
-import { UID_RE } from "./identity.mjs";
-import { label } from "./servers.mjs";
+import { UID_RE } from "./basics.js";
+import { aiModeOf, isBotIn, MOD_NEED, P, permsIn, RID_RE, rolePos, TIMEOUT_MAX, topPos } from "./governance.js";
+import { chanOf, normOrder, normRole, normRoleList } from "./gov-rules.js";
 
-// ---------- bot settings (app.js "bot settings": the same rules, copied between the markers) ----------
-// {k:"bot-config", uid, on, abilities, commands, channels, rate, word?}: what a bot may do in a server, set in Server settings →
-// Bots (Manage server). This MCP server is a bot: it refuses what its own settings don't allow (botRefuse), with the reason,
-// and drops other bots' rows that the apps ignore or fold (gateRow). No settings saved for it: nothing extra is restricted.
-// >>> bot settings rules (mcp/lib/bot-rules.mjs has the same code; mcp/test.mjs compares the two)
-const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false,
+// ---------- shared rules: bots ----------
+// (src/shared/: the app and the MCP server both run this, see src/README.md)
+// What a bot may do (Server settings → Bots) and bot approvals. The pages and the rest: src/bots/.
+
+// --- bot settings
+export const BOT_ABL = { read: true, files: false, post: true, react: true, edit: true, threads: true, attach: false, disappear: false, everyone: false, issues: false, archive: false,
   channels: false, roles: false, moderate: false, invites: false, server: false }; // management (bot approvals): off until someone turns it on
-const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize: true, tldr: true, translate: true, issues: true, help: true };
-const BOT_RATE = 6, BOT_RATE_MAX = 60;
-const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
+export const BOT_CMD = { mention: true, reply: true, every: true, ask: true, summarize: true, tldr: true, translate: true, issues: true, help: true };
+export const BOT_RATE = 6, BOT_RATE_MAX = 60;
+export const BOT_KEY_RE = /^[a-z][a-z0-9-]{0,23}$/, BOT_WORD_RE = /^[a-z][a-z0-9]{1,15}$/;
 // the ability each kind of channel event (or MCP action) needs
-const BOT_NEED = { msg: "post", react: "react", vote: "react", check: "post", edit: "edit", del: "edit", issue: "issues", "issue-archive": "archive",
+export const BOT_NEED = { msg: "post", react: "react", vote: "react", check: "post", edit: "edit", del: "edit", issue: "issues", "issue-archive": "archive",
   thread: "threads", "thread-name": "threads", "thread-state": "threads", "thread-tags": "threads",
   read: "read", attachment: "files", disappear: "disappear", everyone: "everyone" };
-const BOT_NO = { post: "may not post messages", react: "may not react", edit: "may not edit or delete its messages", threads: "may not post in threads",
+export const BOT_NO = { post: "may not post messages", react: "may not react", edit: "may not edit or delete its messages", threads: "may not post in threads",
   attach: "may not send files", disappear: "may not send disappearing messages", everyone: "may not ping @everyone, @here or roles",
   issues: "may not change issue statuses", archive: "may not archive issues", read: "may not read channel history", files: "may not open attachments" };
-const botObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
-const botChOk = (v) => v === null || (Array.isArray(v) && v.length <= 200 && v.every((x) => typeof x === "string" && x.length > 0 && x.length <= 40));
-const botChList = (v) => (Array.isArray(v) ? [...new Set(v)] : null);
+export const botObj = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+export const botChOk = (v) => v === null || (Array.isArray(v) && v.length <= 200 && v.every((x) => typeof x === "string" && x.length > 0 && x.length <= 40));
+export const botChList = (v) => (Array.isArray(v) ? [...new Set(v)] : null);
 // authorize's part
 export function botCfgWhy(g, actor, m) {
   if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
@@ -61,7 +57,7 @@ export function botWhy(a, uid, kind, chId = null, o = {}) {
   return null;
 }
 // may members use bot uid's command name in channel chId (null: anywhere)? null or why not
-function botCmdWhy(a, uid, name, chId = null) {
+export function botCmdWhy(a, uid, name, chId = null) {
   const c = a && a.botCfg && isBotIn(a, uid) ? a.botCfg.get(uid) : null;
   if (!c) return null;
   if (!c.on) return "paused";
@@ -72,9 +68,9 @@ function botCmdWhy(a, uid, name, chId = null) {
   return null;
 }
 // the command word of a bot called name, when its settings don't give one: "Claude" -> "claude"
-const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^[0-9]+/, "").slice(0, 16); return w.length >= 2 ? w : "bot"; };
-// <<< bot settings rules
-// >>> bot approvals rules (mcp/lib/bot-rules.mjs has the same code; mcp/test.mjs compares the two)
+export const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/^[0-9]+/, "").slice(0, 16); return w.length >= 2 ? w : "bot"; };
+
+// --- bot approvals
 // A bot never changes the server by itself: it proposes, and a person approves (Server settings → Bot approvals).
 //   {k:"bot-proposal", acts: [1–PROP_ACTS management events], why?: the bot's reason}  signed by a bot (isBotIn). Nothing
 //     changes yet. acts are the very settings events the app posts (BOT_MGMT kinds, only PROP_FIELDS), except: an invite
@@ -96,26 +92,26 @@ const botWordOf = (name) => { const w = String(name || "").toLowerCase().replace
 //   another AI member more. Proposals with such an act don't count (propWhy), its own direct events neither (botDirectNo),
 //   and the app's Approve checks it again on the state at that moment (propSelfWhy). A bot never takes self-assignable
 //   roles either (role-self / self-roles that add one).
-const BOT_MGMT = { channel: "channels", "rename-channel": "channels", topic: "channels", "delete-channel": "channels", order: "channels", "channel-category": "channels",
+export const BOT_MGMT = { channel: "channels", "rename-channel": "channels", topic: "channels", "delete-channel": "channels", order: "channels", "channel-category": "channels",
   "channel-mode": "channels", "channel-settings": "channels", "channel-perms": "channels", category: "channels", "rename-category": "channels", "delete-category": "channels",
   "category-order": "channels", role: "roles", "role-delete": "roles", "role-order": "roles", "member-roles": "roles", "role-pick": "roles",
   timeout: "moderate", kick: "moderate", ban: "moderate", unban: "moderate", nick: "moderate", invite: "invites", "invite-revoke": "invites",
   "rename-server": "server", "server-profile": "server", "server-setting": "server", welcome: "server" };
 export const BOT_MGMT_NO = { channels: "may not manage channels", roles: "may not manage roles", moderate: "may not moderate members", invites: "may not create or revoke invites", server: "may not change the server's settings" };
-const BOT_SELF_GOV = new Set(["member", "profile", "leave", "rekey", "keys", "chan-keys", "self-roles", "role-self", "bot-proposal", "bot-proposal-done"]);
+export const BOT_SELF_GOV = new Set(["member", "profile", "leave", "rekey", "keys", "chan-keys", "self-roles", "role-self", "bot-proposal", "bot-proposal-done"]);
 export const PROP_TTL = 7 * 86400e3, PROP_ACTS = 30, PROP_MAX = 25, PROP_LEN = 6000, PROP_WHY = 300;
-const PROP_FIELDS = { channel: ["id", "name", "cat", "ai", "ann", "type", "mode"], "rename-channel": ["id", "name"], topic: ["id", "topic"], "delete-channel": ["id"], order: ["ids"],
+export const PROP_FIELDS = { channel: ["id", "name", "cat", "ai", "ann", "type", "mode"], "rename-channel": ["id", "name"], topic: ["id", "topic"], "delete-channel": ["id"], order: ["ids"],
   "channel-category": ["id", "cat"], "channel-mode": ["id", "mode"], "channel-settings": ["id", "slow", "ttl", "ann", "ai", "aiHelper", "issues", "issueTriage", "minRole"], "channel-perms": ["id", "t", "tid", "a", "d"],
   category: ["id", "name"], "rename-category": ["id", "name"], "delete-category": ["id"], "category-order": ["ids"],
   role: ["rid", "name", "color", "perms", "pv", "pn", "hoist", "mentionable", "nickSame", "nickHigher"], "role-delete": ["rid"], "role-order": ["ids"], "member-roles": ["uid", "roles"], "role-pick": ["groups"],
   timeout: ["uid", "dur", "reason"], kick: ["uid", "reason"], ban: ["uid", "reason"], unban: ["uid"], nick: ["uid", "nick"], invite: ["exp", "max", "ch"], "invite-revoke": ["id"],
   "rename-server": ["name"], "server-profile": ["desc"], "server-setting": ["key", "value", "grace", "max"], welcome: ["on", "rules", "roles"] };
-const PROP_SETTINGS = ["viewonce", "edithist", "receipts"]; // the server settings a bot may ask for (not join approval)
+export const PROP_SETTINGS = ["viewonce", "edithist", "receipts"]; // the server settings a bot may ask for (not join approval)
 // what the approver needs for each ability's acts (moderation: MOD_NEED per kind; nicknames: Manage nicknames)
-const PROP_PERM = { channels: P.MANAGE_CHANNELS, roles: P.MANAGE_ROLES, invites: P.CREATE_INVITE, server: P.MANAGE_SERVER };
+export const PROP_PERM = { channels: P.MANAGE_CHANNELS, roles: P.MANAGE_ROLES, invites: P.CREATE_INVITE, server: P.MANAGE_SERVER };
 export const propNeed = (acts) => acts.reduce((p, a) => p | (a.k === "nick" ? P.MANAGE_NICKNAMES : PROP_PERM[BOT_MGMT[a.k]] || MOD_NEED[a.k] || 0), 0);
 // what only a person's app can do, even with bypass on (null: a bot may do it directly)
-function botDirectNo(g, actor, m) {
+export function botDirectNo(g, actor, m) {
   if ((m.k === "kick" || m.k === "ban") && g.prot) return "kicks and bans in a protected server change the server key: a person has to approve them";
   if (m.k === "channel" && m.plain === true) return "bots can't make open (not encrypted) channels";
   if (m.k === "channel-settings" && "ai" in m) return "who can read a channel (its AI mode) is changed only by a person";
@@ -124,7 +120,7 @@ function botDirectNo(g, actor, m) {
   return selfRaiseWhy(g, actor, m);
 }
 // what act a would do to the parts of state g that decide someone's rights (null: nothing that matters here)
-function raiseSim(g, a) {
+export function raiseSim(g, a) {
   const blank = { slow: 0, ann: false, ttl: 0, ow: { r: new Map(), m: new Map() } };
   switch (a.k) {
     case "role": { const old = g.roles.get(a.rid); return old ? { ...g, roles: new Map(g.roles).set(a.rid, normRole(a.rid, a, old)) } : null; } // a new role: nobody has it yet
@@ -149,7 +145,7 @@ function raiseSim(g, a) {
   }
 }
 // does uid have more in state b than in a: a permission (server-wide or in any channel) or a higher rank among the roles?
-function rightsUp(a, b, uid) {
+export function rightsUp(a, b, uid) {
   if (permsIn(b, uid) & ~permsIn(a, uid)) return true;
   for (const id of new Set([...a.chans.keys(), ...b.chans.keys()])) if (permsIn(b, uid, id) & ~permsIn(a, uid, id)) return true;
   const t0 = topPos(a, uid), t1 = topPos(b, uid);
@@ -172,7 +168,7 @@ export function selfRaiseWhy(g, bot, a) {
   return other && isBotIn(g, other) && rightsUp(base, after, other) ? "a bot can't give another bot more rights: a person does that in the app" : null;
 }
 // every act of a proposal by bot: the first reason one would raise its rights, or null (the app's Approve asks this again)
-const propSelfWhy = (g, bot, acts) => { for (const a of Array.isArray(acts) ? acts : []) { const w = selfRaiseWhy(g, bot, a); if (w) return w; } return null; };
+export const propSelfWhy = (g, bot, acts) => { for (const a of Array.isArray(acts) ? acts : []) { const w = selfRaiseWhy(g, bot, a); if (w) return w; } return null; };
 // authorize's part, before the kind's own checks: null, or why a bot's settings event doesn't count
 export function botGovWhy(g, actor, m) {
   if (!g.secured || !actor || !isBotIn(g, actor) || m.k === "bot-config") return null; // bot-config: botCfgWhy says bots can't
@@ -238,32 +234,3 @@ export function propApply(g, e, actor) {
 }
 // "pending" | "approved" | "rejected" | "withdrawn" | "expired" (now: ms)
 export const propState = (p, now) => (p.done ? (p.done.w ? "withdrawn" : p.done.ok ? "approved" : "rejected") : now >= p.at + PROP_TTL ? "expired" : "pending");
-// <<< bot approvals rules
-// what this MCP server's settings say, for hive_list_channels / hive_wait_for_messages and tools/claude-bot.mjs. Not set
-// up: everything allowed (only roles and AI modes limit it), rate null (the bot's own limits only)
-export function botConfigOut(srv, name = "Claude") {
-  const g = srv.g, c = g.secured && isBotIn(g, srv.me) ? g.botCfg.get(srv.me) : null;
-  const word = (c && c.word) || botWordOf((g.roster.get(srv.me) || {}).name || name);
-  if (!c) return { configured: false, paused: false, word, rate: null, channels: null, abilities: Object.fromEntries(Object.keys(BOT_ABL).map((k) => [k, !BOT_MGMT_NO[k]])), apply_without_approval: false, commands: Object.fromEntries(Object.keys(BOT_CMD).map((k) => [k, { on: true, channels: null }])) };
-  return { configured: true, paused: !c.on, word, rate: c.rate, channels: c.ch, abilities: { ...c.abl }, apply_without_approval: !!c.direct, commands: Object.fromEntries(Object.entries(c.cmd).map(([k, v]) => [k, { on: v.on, channels: v.ch }])),
-    set_by: c.by ? (g.roster.get(c.by) || {}).name || "#" + c.by.slice(0, 6) : null, set_at: c.at || null };
-}
-// a tool call this MCP server's bot settings don't allow: a clear error (kind: as botWhy's; ch: the channel)
-export function botRefuse(srv, kind, ch = null) {
-  if (!srv.g.secured) return;
-  const why = botWhy(srv.g, srv.me, kind, ch ? ch.id : null);
-  if (!why) return;
-  const what = why === "paused" ? "this bot is paused" : why === "not active in this channel" ? `this bot isn't active in #${ch ? ch.name : "this channel"}` : "this bot " + why;
-  fail(`Not allowed by the bot settings of "${label(srv)}" (Server settings → Bots): ${what}.${["read", "attachment", "wait"].includes(kind) ? "" : " Every Hive app would ignore or hide it."} Someone with Manage server can change that.`);
-}
-// its rate (messages a minute in one channel): the apps fold what goes over it, so it's refused here first
-export function botRateRefuse(srv, ch) {
-  const c = srv.g.secured && isBotIn(srv.g, srv.me) ? srv.g.botCfg.get(srv.me) : null;
-  if (!c) return;
-  const now = Date.now(), list = ((srv.botSent ||= new Map()).get(ch.id) || []).filter((t) => t > now - 60e3);
-  srv.botSent.set(ch.id, list);
-  if (list.length >= c.rate) fail(`Not allowed by the bot settings of "${label(srv)}" (Server settings → Bots): at most ${c.rate} message${c.rate === 1 ? "" : "s"} a minute in #${ch.name}; try again in ${Math.ceil((list[0] + 60e3 - now) / 1000)} s. Every Hive app would fold the extra ones away.`);
-}
-export const botSentNote = (srv, ch) => { const l = (srv.botSent ||= new Map()).get(ch.id) || []; l.push(Date.now()); srv.botSent.set(ch.id, l); };
-export const botRules = { BOT_ABL, BOT_CMD, botCfgWhy, botCfgNorm, botWhy, botCmdWhy, botWordOf }; // (bot settings, compared with app.js in mcp/test.mjs)
-export const approvalRules = { BOT_MGMT, PROP_FIELDS, PROP_TTL, PROP_ACTS, botGovWhy, botDirectNo, propActWhy, propWhy, propDoneWhy, propNeed, propState, selfRaiseWhy, propSelfWhy }; // (bot approvals, compared with app.js in mcp/test.mjs)

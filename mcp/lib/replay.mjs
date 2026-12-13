@@ -1,12 +1,19 @@
-import { botCfgNorm, botCfgWhy, botGovWhy, propApply, propDoneWhy, propWhy } from "./bot-rules.mjs";
-import { channelSlug, clean, enc, subtle, unb64u } from "./core.mjs";
+import { clean, enc, UID_RE } from "../../src/shared/basics.js";
+import { botCfgNorm, botCfgWhy, botGovWhy, propApply, propDoneWhy, propWhy } from "../../src/shared/bots.js";
 import {
-  applyChanKeys, AUTH_KINDS, authSnap, B64K, botMarkWhy, catName, CHAN_KINDS, chanKeyWhy, chanOf, checkChan, checkMod,
-  checkNick, checkRoles, checkWelcome, clearWhy, EK_RE, encWhy, GOV_KINDS, govDefaults, helperOnly, HEX64, KEY_KINDS,
-  LOCKED_KINDS, META_NEED, MOD_KINDS, MOD_PERMS, normOrder, normRole, normRoleList, P, permsIn, PROT_KINDS, rpNorm,
-  rpWhy, rsApply, rsWhy, SELF_KINDS, selfable, setChan, ttlOk, ttlOnly,
+  chanOf, checkNick, checkWelcome, normOrder, normRole, normRoleList, rpNorm, rpWhy, rsApply, rsWhy, selfable, setChan,
+} from "../../src/shared/gov-rules.js";
+import {
+  AUTH_KINDS, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, GOV_KINDS, helperOnly, LOCKED_KINDS, META_NEED,
+  MOD_KINDS, P, permsIn, SELF_KINDS,
+} from "../../src/shared/governance.js";
+import { B64K, EK_RE, HEX64, KEY_KINDS, MOD_PERMS, PROT_KINDS, protLayerWhy } from "../../src/shared/keys.js";
+import { ttlOnly } from "../../src/shared/messages.js";
+import { channelSlug, subtle, unb64u } from "./core.mjs";
+import {
+  applyChanKeys, authSnap, catName, chanKeyWhy, checkChan, checkMod, checkRoles, clearWhy, encWhy, govDefaults, ttlOk,
 } from "./gov.mjs";
-import { ECDSA_SIG, importPk, UID_RE, voNorm } from "./identity.mjs";
+import { ECDSA_SIG, importPk, voNorm } from "./identity.mjs";
 import { absorbChanKeys, absorbKeys } from "./keys.mjs";
 
 // ---------- governance: rekeys, protected servers, authorizing and applying settings events, the replay ----------
@@ -52,16 +59,7 @@ function rekeyState(g, from, rk) {
   if (g.botMark.has(from)) g.botMark.set(to, g.botMark.get(from));
   if (g.botCfg.has(from)) { g.botCfg.set(to, g.botCfg.get(from)); g.botCfg.delete(from); } // (bot settings)
 }
-// --- protected servers: which key layer a settings row may use, and who may post key events
-function protLayerWhy(g, e) {
-  const x = e.ep === "x";
-  if (KEY_KINDS.has(e.m.k) !== x) return "sealed with the wrong key";
-  if (g.prot && e.id > g.prot.at) {
-    if (e.srv !== g.prot.pid) return "not posted through the protected server";
-    if (!x && e.ep < g.epoch) return "sealed with an old server key";
-  }
-  return null;
-}
+// --- protected servers: who may post key events (which key layer a settings row may use: protLayerWhy, src/shared/keys.js)
 function protWhy(srv, g, e, actor) {
   const m = e.m, k = m.k;
   if (k === "protect") {
@@ -103,9 +101,7 @@ function applyProt(g, e, actor) {
   else if (m.k === "invite-revoke") g.invites.set(m.id, { ...g.invites.get(m.id), revoked: true });
 }
 
-// null when the event may happen, else why not (authorize in app.js)
-const CLAIM_WAIT = 14 * 86400e3; // app.js CLAIM_WAIT
-const CLAIM_CHECKED = Date.parse("2026-12-14T00:00:00Z"); // app.js CLAIM_CHECKED
+// null when the event may happen, else why not (authorize in app.js; CLAIM_WAIT, CLAIM_CHECKED: src/shared/governance.js)
 export function authorize(srv, e, actor) {
   const g = srv.g, m = e.m, k = m.k;
   if (g.deleted) return "server deleted";

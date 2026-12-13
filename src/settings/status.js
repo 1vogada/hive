@@ -1,5 +1,6 @@
+import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { clean, toast } from "../core/helpers.js";
+import { toast } from "../core/helpers.js";
 import { saveBar } from "../ui/save-bar.js";
 import { PRES_RESIGN } from "../core/identity.js";
 import { S } from "../core/state.js";

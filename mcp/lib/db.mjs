@@ -90,4 +90,3 @@ export async function rpc(ctx, fn, args, signal) {
   noteDateHeader(r, t0);
   return data;
 }
-export const isStale = (e) => !!e && (e.hint === "hive-stale" || /key changed/i.test(e.message || ""));

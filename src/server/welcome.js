@@ -1,8 +1,11 @@
-import { clean, initials, store, toast } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { P, rolePos, topPos } from "../shared/governance.js";
+import { SELF_SAFE } from "../shared/gov-rules.js";
+import { initials, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
-import { iCan, isOwner, P, rolePos, SELF_SAFE, topPos } from "./governance.js";
+import { iCan, isOwner } from "./governance.js";
 import { rpChips, rpHeld, rpLive, rpOffered, rpSeenKey, rpSend } from "./role-picker.js";
 import { mkEl, renderServerSettings, SD, srvCard } from "./settings-dialog.js";
 import { paintImg } from "../people/pictures.js";

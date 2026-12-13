@@ -1,5 +1,6 @@
+import { clean } from "../shared/basics.js";
 import { DEMO } from "../core/constants.js";
-import { clean, store, toast } from "../core/helpers.js";
+import { store, toast } from "../core/helpers.js";
 import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";

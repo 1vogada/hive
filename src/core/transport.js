@@ -1,4 +1,5 @@
-import { BUCKET, cfg, HISTORY, PAGE } from "./constants.js";
+import { BUCKET } from "../shared/basics.js";
+import { cfg, HISTORY, PAGE } from "./constants.js";
 import { b64u, store, toast, unb64u } from "./helpers.js";
 import { BIG_BUCKET } from "../account/trusted.js";
 import { demoDb } from "../protected/deletes.js";

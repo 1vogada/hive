@@ -1,11 +1,11 @@
-import { LONG_MAX, MAX_LEN } from "../core/constants.js";
-import { clean } from "../core/helpers.js";
-import { UID_RE, verifyRow } from "../core/identity.js";
-import { authAt, iCan, P, permsIn, rolesOf } from "./governance.js";
-import { botWhy } from "../bots/settings.js";
+import { clean, LONG_MAX, MAX_LEN, UID_RE } from "../shared/basics.js";
+import { P, permsIn } from "../shared/governance.js";
+import { anyFiles } from "../shared/messages.js";
+import { botWhy } from "../shared/bots.js";
+import { verifyRow } from "../core/identity.js";
+import { authAt, iCan, rolesOf } from "./governance.js";
 import { rosterOf, srvName } from "../people/profiles.js";
 import { nickOf } from "../people/nicknames.js";
-import { anyFiles } from "../features/view-once-files.js";
 
 // --- channel and thread rows: one gate before anything is applied.
 // null: drop it. Else {ok: signed and valid, sec: the server had an owner at that row, ev: may ping
@@ -40,9 +40,6 @@ export async function gateEvent(s, row, p, chId = null) {
   if (bot && kind !== "msg") return null;
   return { ok: true, sec: true, ev: !!(perms & P.MENTION_EVERYONE) && !botWhy(a, ver.uid, "everyone"), mm: !!(perms & P.MANAGE_MESSAGES), lm: dmLong || !!(perms & P.LONG_MESSAGES), bot };
 }
-// how much text a message (or edit) may carry: LONG_MAX when its signed sender had Send long messages at
-// that row (owned servers), or in a DM; else MAX_LEN. Longer text is cut, not dropped.
-export const textLimit = (gate) => (gate && gate.lm ? LONG_MAX : MAX_LEN);
 // the same limit for me, now, in a channel (the composers, see lenCount)
 export const myMaxLen = (s, chId) => (s && s.dm ? LONG_MAX : s && s.g && s.g.secured && iCan(s, P.LONG_MESSAGES, chId) ? LONG_MAX : MAX_LEN);
 export const tooLongText = (s, limit) => limit > MAX_LEN ? `Messages can be ${LONG_MAX.toLocaleString("en")} characters`
@@ -58,20 +55,6 @@ export function govMsg(s, msg, gate) {
   if (gate.ok && UID_RE.test(msg.s) && (rosterOf(s, msg.s) || nickOf(s, msg.s))) msg.n = clean(srvName(s, msg.s, msg.n), 40) || msg.n;
   if (!gate.ok) { msg.ls = msg.s; if (msg.s === s.lme && !gate.sec) msg.s = s.me; } // my own pre-signing messages
 }
-export function govFx(f, gate, p) {
-  f.v = gate.ok; f.sec = gate.sec; f.mm = gate.mm;
-  f.lme = gate.ok && typeof p.lme === "string" ? p.lme : null;
-}
-// edit (and delete) of msg by f's sender: a signed message only by its signer; an unsigned one by the
-// same sender id while nobody owns the server, never after (moderators can still delete it)
-export function mayEdit(msg, f) {
-  if (msg.v) return !!f.v && f.s === msg.s;
-  if (f.sec) return false;
-  // msg.ls = the message's original sender id: govMsg swaps my own old messages over to my new uid,
-  // so edits/deletes I made before signing (f.s = that old id) must still match it
-  return f.s === msg.s || (!!msg.ls && f.s === msg.ls) || (!!f.lme && f.lme === (msg.ls || msg.s));
-}
-export const mayDelete = (msg, f) => mayEdit(msg, f) || (!!f.sec && !!f.v && !!f.mm);
 // role mentions: "@Role" pings its members when the role is mentionable or the sender may ping everyone
 export function mentionsMyRole(s, t, ev) {
   if (!s || !s.g || !s.g.secured) return false;

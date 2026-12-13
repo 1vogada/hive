@@ -1,19 +1,25 @@
-import { clean } from "../core/helpers.js";
-import { ID, noteClock, UID_RE, verifyRow } from "../core/identity.js";
+import { clean, UID_RE } from "../shared/basics.js";
+import {
+  AUTH_KINDS, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, GOV_KINDS, helperOnly, isBotIn, LEGACY_AUTH,
+  LOCKED_KINDS, META_NEED, MOD_KINDS, MOD_NEED, P, P_DEFAULT, permsIn, SELF_KINDS, TIMEOUT_MAX, topPos,
+} from "../shared/governance.js";
+import { checkNick, checkWelcome, rpWhy, rsWhy } from "../shared/gov-rules.js";
+import { KEY_KINDS, PROT_KINDS, protLayerWhy } from "../shared/keys.js";
+import { ttlOnly } from "../shared/messages.js";
+import { BOT_MGMT, botCfgWhy, botGovWhy, propDoneWhy, propWhy } from "../shared/bots.js";
+import { ID, noteClock, verifyRow } from "../core/identity.js";
 import { applyMeta, enqueue } from "./lifecycle.js";
-import { applyGov, checkChan, checkNick, checkRoles, rpSafe, rpWhy, rsWhy } from "./gov-apply.js";
+import { applyGov, checkChan, checkRoles } from "./gov-apply.js";
 import {
   describeMeta, joiningNow, rekeySync, rekeyTarget, rekeyWhy, rosterSync, selfRemoved, serverGone,
 } from "./rekey.js";
-import { KEY_KINDS, PROT_KINDS, protLayerWhy, protWhy } from "../protected/keys.js";
+import { protWhy } from "../protected/keys.js";
 import { absorbKeys } from "../protected/wraps.js";
 import { protAfterLoad } from "../protected/invite-dialog.js";
 import { chanKeyWhy, chanSeeChanged } from "../channels/keys.js";
 import { warnWhy } from "./warnings.js";
-import { aiShut, botMarkWhy, helperOnly, isBotIn } from "./ai-modes.js";
-import { BOT_MGMT, botCfgWhy, botGovWhy, propDoneWhy, propWhy } from "../bots/settings.js";
 import { handleRowInner } from "../chat/incoming.js";
-import { ttlOk, ttlOnly } from "../features/disappearing.js";
+import { ttlOk } from "../features/disappearing.js";
 import { dmChannel } from "../dm/direct.js";
 import { clearWhy } from "../channels/clear.js";
 import { encWhy } from "../channels/encrypt.js";
@@ -70,18 +76,6 @@ import { splWhy } from "../plugins/server-plugins.js";
 // Server profile: {k:"server-profile", desc, icon, banner} (Manage server; fields left out stay as they were,
 //   older clients only send desc). icon/banner: image refs encrypted with the server key, see profiles.
 // Messages in channels and threads are checked against the state as of their row id (authAt).
-export const P = {
-  ADMIN: 1 << 0, MANAGE_SERVER: 1 << 1, MANAGE_ROLES: 1 << 2, MANAGE_CHANNELS: 1 << 3, KICK: 1 << 4, BAN: 1 << 5,
-  MANAGE_MESSAGES: 1 << 6, MENTION_EVERYONE: 1 << 7, CREATE_INVITE: 1 << 8, VIEW_AUDIT_LOG: 1 << 9,
-  MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
-  VIEW_CHANNEL: 1 << 16, // see channels (private channels: see "channel features"); on for @everyone by default
-  LONG_MESSAGES: 1 << 17, // messages up to LONG_MAX instead of MAX_LEN (see long messages)
-  MANAGE_EMOJI: 1 << 18, // the server's custom emoji (see custom server emoji)
-  MANAGE_PLUGINS: 1 << 19, // turn the server's plugins on and off, and what they may do (see plugins, "server plugins")
-  CHANGE_NICKNAME: 1 << 20, // set and reset your own nickname; on for @everyone by default (see nicknames, checkNick)
-};
-export const P_ALL = (1 << 21) - 1;
-export const P_DEFAULT = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL | P.CHANGE_NICKNAME;
 export const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog lists them in this order
   ["ADMIN", "Administrator", "Every permission below. Only the owner can transfer or delete the server."],
   ["MANAGE_SERVER", "Manage server", "Rename the server, change its description and settings."],
@@ -105,24 +99,6 @@ export const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog l
   ["CHANGE_NICKNAME", "Change nickname", "Set and reset their own nickname in this server. On for @everyone unless you turn it off."],
   ["MANAGE_NICKNAMES", "Manage nicknames", "Change and reset other members' nicknames below their own top role (the two options below can widen that). Only the owner changes the owner's nickname."],
 ];
-// which permission each settings event needs (unknown kinds: MANAGE_SERVER)
-const META_NEED = {
-  server: P.MANAGE_SERVER, "rename-server": P.MANAGE_SERVER, "server-profile": P.MANAGE_SERVER, "server-setting": P.MANAGE_SERVER,
-  channel: P.MANAGE_CHANNELS, "rename-channel": P.MANAGE_CHANNELS, topic: P.MANAGE_CHANNELS, "delete-channel": P.MANAGE_CHANNELS,
-  order: P.MANAGE_CHANNELS, category: P.MANAGE_CHANNELS, "rename-category": P.MANAGE_CHANNELS, "delete-category": P.MANAGE_CHANNELS,
-  "category-order": P.MANAGE_CHANNELS, "channel-category": P.MANAGE_CHANNELS, "channel-mode": P.MANAGE_CHANNELS,
-};
-const SELF_KINDS = new Set(["member", "profile", "leave"]);
-const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "warn", "unwarn", "welcome", "self-roles"]); // (warn, unwarn: warnings)
-const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
-const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
-  "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self", "bot-proposal", "bot-proposal-done"]); // need an owner first (bot approvals: bot-proposal(-done); role picker: role-pick, role-self; (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
-const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
-const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "role-self", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // change who may do what (role-self: role picker; protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: what a bot may do)
-const CLAIM_CHECKED = Date.parse("2026-12-14T00:00:00Z"); // claims from then on must respect CLAIM_WAIT (authorize); set just after this rule went live, so no claim every app accepted before goes back
-export const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long
-export const RID_RE = /^[A-Za-z0-9_-]{6,24}$/;
-const LEGACY_AUTH = { secured: false };
 
 function govDefaults() {
   return {
@@ -178,38 +154,6 @@ export async function handleRow(s, row, live) {
 }
 
 // --- permissions
-// ch: a channel id (its overrides apply), at: the time to judge timeouts by (ms; default: the
-// settings event being applied, else now)
-export function permsIn(a, uid, ch = null, at = a.now ?? Date.now()) {
-  if (!a.secured) return P_ALL; // legacy server nobody owns: old rules
-  if (!uid) return 0;
-  if (a.moved && a.moved.has(uid)) return 0; // a key replaced by a rekey
-  if (ch && aiShut(a, uid, ch)) return 0; // an AI member in a user-only channel: nothing there, owner and Administrators included (AI modes)
-  if (uid === a.owner) return P_ALL;
-  if (a.bans && a.bans.has(uid)) return 0;
-  let p = a.roles.get("everyone").perms;
-  for (const rid of a.memberRoles.get(uid) || []) { const r = a.roles.get(rid); if (r) p |= r.perms; }
-  if (p & P.ADMIN) return P_ALL;
-  if (ch) p = chanPerms(a, uid, ch, p);
-  const to = a.timeouts && a.timeouts.get(uid);
-  if (to && at < to.until) return p & P.VIEW_CHANNEL; // timed out: read only
-  return p;
-}
-// a channel's type and overrides on top of the server-wide permissions (see channel-perms)
-function chanPerms(a, uid, ch, p) {
-  const c = a.chans && a.chans.get(ch);
-  if (!c) return p;
-  if (c.ann && !(p & (P.MANAGE_SERVER | P.MANAGE_CHANNELS))) p &= ~P.SEND; // announcement: only managers post (unless an override allows)
-  const ev = c.ow.r.get("everyone");
-  if (ev) p = (p & ~ev[1]) | ev[0];
-  let A = 0, D = 0;
-  for (const rid of a.memberRoles.get(uid) || []) { const o = c.ow.r.get(rid); if (o) { A |= o[0]; D |= o[1]; } }
-  p = (p & ~D) | A;
-  const mo = c.ow.m.get(uid);
-  if (mo) p = (p & ~mo[1]) | mo[0];
-  if (c.minRole && topPos(a, uid) < (a.roles.has(c.minRole) ? rolePos(a, c.minRole) : Infinity)) p &= ~P.VIEW_CHANNEL; // minimum role (deleted role: nobody)
-  return p & P.VIEW_CHANNEL ? p : 0; // can't see it: nothing else in it either
-}
 export function authAt(s, rowId) {
   const h = s.authHist;
   if (!s.g) return LEGACY_AUTH;
@@ -223,17 +167,6 @@ export function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (perms
 export const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, Date.now()) & perm) === perm; // me, now (for the UI)
 export const securedAt = (s) => !!s.g && authAt(s, s.evalAt).secured;
 export const isOwner = (s, uid = s.me) => !!s.g && s.g.secured && s.g.owner === uid;
-export function rolePos(a, rid) {
-  if (rid === "everyone") return 0;
-  const i = a.roleOrder.indexOf(rid);
-  return i < 0 ? -1 : a.roleOrder.length - i;
-}
-export function topPos(a, uid) {
-  if (uid === a.owner) return Infinity;
-  let best = 0;
-  for (const rid of a.memberRoles.get(uid) || []) best = Math.max(best, rolePos(a, rid));
-  return best;
-}
 export const rolesOf = (a, uid) => { const mine = new Set(a.memberRoles.get(uid) || []); return a.roleOrder.filter((rid) => mine.has(rid)); }; // top first
 export function roleColor(a, uid) {
   if (!a.secured) return null;
@@ -369,9 +302,6 @@ export function authorize(s, e, actor) {
 }
 // kick / ban / unban / timeout / warn / unwarn: the permission (warnings: any one of the three), and (but unban) a
 // target below the actor
-export const WARN_PERMS = P.KICK | P.BAN | P.TIMEOUT;
-export const MOD_NEED = { kick: P.KICK, ban: P.BAN, unban: P.BAN, timeout: P.TIMEOUT, warn: WARN_PERMS, unwarn: WARN_PERMS };
-export const TIMEOUT_MAX = 8 * 86400e3;
 function checkMod(g, actor, m, at) {
   if (typeof m.uid !== "string" || !UID_RE.test(m.uid)) return "bad member";
   if (!(permsIn(g, actor) & MOD_NEED[m.k])) return "missing permission";
@@ -384,15 +314,3 @@ function checkMod(g, actor, m, at) {
   return null;
 }
 export const modReason = (m) => clean(m.reason, 200);
-export const SELF_SAFE = P.SEND | P.REACT | P.ATTACH | P.CREATE_INVITE | P.VIEW_CHANNEL | P.CHANGE_NICKNAME; // what a self-assignable role may carry
-export const selfable = (g, rid) => g.welcome.roles.includes(rid) && rpSafe(g, rid); // (role picker: rpSafe also looks at channel overrides)
-function checkWelcome(g, actor, m) {
-  if (!(permsIn(g, actor) & P.MANAGE_SERVER)) return "missing Manage server";
-  if (typeof m.on !== "boolean" || (m.rules != null && typeof m.rules !== "string") || !Array.isArray(m.roles) || m.roles.length > 25) return "bad welcome screen";
-  for (const rid of m.roles) {
-    const r = g.roles.get(rid);
-    if (!r || rid === "everyone" || !rpSafe(g, rid)) return "a role can't be self-assignable";
-    if (actor !== g.owner && rolePos(g, rid) >= topPos(g, actor)) return "role isn't below theirs";
-  }
-  return null;
-}

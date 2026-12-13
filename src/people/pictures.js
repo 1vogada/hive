@@ -1,4 +1,4 @@
-import { enc } from "../core/constants.js";
+import { enc } from "../shared/basics.js";
 import { b64u, colorFor, hex, initials, rand, toast, unb64u } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";

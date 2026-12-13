@@ -1,10 +1,13 @@
+import { clean } from "../../src/shared/basics.js";
 import {
   BOT_MGMT_NO, PROP_ACTS, PROP_LEN, PROP_TTL, PROP_WHY, propActWhy, propNeed, propState, selfRaiseWhy,
-} from "./bot-rules.mjs";
-import { b64u, channelSlug, clean, fail, unb64u } from "./core.mjs";
+} from "../../src/shared/bots.js";
+import { isBotIn, P } from "../../src/shared/governance.js";
+import { EH_WARN } from "../../src/shared/messages.js";
+import { b64u, channelSlug, fail, unb64u } from "./core.mjs";
 import { inviteKeys, lobbyKeys, seal, sha256hex } from "./crypto.mjs";
 import { rpc } from "./db.mjs";
-import { catName, govDefaults, isBotIn, P } from "./gov.mjs";
+import { catName, govDefaults } from "./gov.mjs";
 import { nowSrv } from "./identity.mjs";
 import { curEpoch, writeToken } from "./keys.mjs";
 import { refreshMeta } from "./meta.mjs";
@@ -164,8 +167,6 @@ export function actText(srv, a, made = {}) {
   }
 }
 const actsText = (srv, acts, made = {}) => acts.map((a) => actText(srv, a, made));
-// edit history's warning: the same words as app.js EH_WARN (mcp/test.mjs compares them)
-export const EH_WARN = "People edit messages to fix mistakes or to take back something they regret sharing. Turning this on shows everyone what they wrote before. Only turn it on where it's really needed, for example to keep evidence for moderation.";
 // a proposal as the tools show it
 export function propOut(ctx, srv, p) {
   const st = propState(p, nowSrv()), d = p.done, out = { id: String(p.id), status: st, proposed_by: memberName(srv, p.by), ...(p.by === srv.me ? { mine: true } : {}), proposed_at: isoOf(p.at), steps: actsText(srv, p.acts), ...(p.why ? { why: p.why } : {}) };

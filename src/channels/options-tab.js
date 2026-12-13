@@ -1,11 +1,13 @@
-import { clean, rand, toast } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
+import { chanOf, SLOW_STEPS } from "../shared/gov-rules.js";
+import { rand, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
 import { iconGlyph, iconName } from "../ui/icons.js";
-import { iCan, P } from "../server/governance.js";
-import { chanOf, SLOW_STEPS } from "../server/gov-apply.js";
+import { iCan } from "../server/governance.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { mkEl, srvCard } from "../server/settings-dialog.js";
 import { CH_TABS, CS, renderChannelSettings } from "./settings.js";

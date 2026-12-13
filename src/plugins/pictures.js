@@ -1,4 +1,4 @@
-import { enc } from "../core/constants.js";
+import { enc } from "../shared/basics.js";
 import { hex, store } from "../core/helpers.js";
 import { sha256hex } from "../core/crypto.js";
 import { icon } from "../ui/icons.js";

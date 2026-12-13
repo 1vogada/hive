@@ -1,6 +1,7 @@
+import { UID_RE } from "../shared/basics.js";
+import { isBotIn } from "../shared/governance.js";
 import { $, GROUP_MS } from "../core/constants.js";
 import { colorFor, initials, toast } from "../core/helpers.js";
-import { UID_RE } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { EMOJI_TEST, emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
@@ -10,7 +11,6 @@ import { memberAvatar, mkEl } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
 import { openProfile } from "../people/profile-card.js";
-import { isBotIn } from "../server/ai-modes.js";
 import { botFold, botOffText } from "../bots/settings.js";
 import { dispName, srvName } from "../people/profiles.js";
 import { myNick } from "../people/nicknames.js";

@@ -1,6 +1,7 @@
+import { P, permsIn } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
 import { CLOCK } from "../core/identity.js";
-import { authAt, P, permsIn } from "../server/governance.js";
-import { chanOf } from "../server/gov-apply.js";
+import { authAt } from "../server/governance.js";
 
 // --- slowmode: who's exempt, threads, and the receivers' side
 // exempt: no owner yet, the owner, Manage messages or Manage channels there, or one of the channel's exempt roles

@@ -5,8 +5,9 @@ loads these files. `tools/build.mjs` joins them into the two files it does load,
 
 - `app.js`: every module that `src/main.js` imports, in that order, then `main.js` itself, inside one function
   (`(() => { "use strict"; ... })();`). Import lines and `export` keywords stay out, so all modules share one scope,
-  exactly like the one-file app.js Hive was until 13 Dec 2026. Built that way it has the same text as before the
-  split, apart from blank lines between sections and a few setters (see "Rules").
+  exactly like the one-file app.js Hive was until 13 Dec 2026. Built that way it had the same text as before the
+  split, apart from blank lines between sections and a few setters (see "Rules"); since then, the rules in `shared/`
+  come first (see "src/shared/").
 - `style.css`: the files `src/style.css` imports, in that order (later rules win, so the order matters).
 
 Both are built by the deploy workflow (`.github/workflows/pages.yml`, after `node tools/check.mjs` passes) and by the
@@ -46,6 +47,9 @@ A new stylesheet: add `@import "./css/name.css";` to `src/style.css` where it be
   `fxNewStart` (ui/channel-cards.js).
 - Code that runs while app.js loads (not inside a function) may not use a `const`, `let` or `class` that a later
   module (or a later line) declares: it doesn't exist yet. Functions are fine (they exist from the start).
+- A module in `shared/` uses only the `shared/` modules before it (in `main.js`'s order) and only globals that both the
+  browser and Node have, and exports every top-level name; `src/package.json` has to say `"type": "module"`. See
+  "src/shared/" below.
 - The same section comments as before mark what each part does: `// ---------- name ----------` for a section,
   `// --- name` and `// ---- name` for parts of it. Hooks other features add to a module are marked with a comment
   naming the feature, like `// (plugins)`.
@@ -56,6 +60,7 @@ Folders hold an area; files follow the order they run in (`src/main.js`).
 
 | Folder | What is in it |
 |---|---|
+| `shared/` | The rules the MCP server runs too, one copy (see "src/shared/" below): limits and `clean`, permissions and the kinds of settings events, roles, nicknames, the role picker, channel settings and overrides, key layers and private channels' key rules, message rules (edit, delete, polls, checklists, disappearing), bot settings and bot approvals |
 | `core/` | First to run: the frame and stale-page guards, constants (and Hive's design in one comment: `constants.js`), helpers, crypto, identity keys and signatures, the database client and its brake (`transport.js`), the state `S` |
 | `ui/` | Pieces of the interface used everywhere: busy/done feedback on buttons, the save bar, icons, emoji packs, dialogs, right-click menus (`menus.js`, `grouped-menus.js`, `context-menus.js`), the emoji picker and `:shortcodes:`, navigation and back/forward, server folders, the quick switcher, the channel list's card effects, installing as an app, enter/exit animations (`motion.js`) |
 | `account/` | Accounts, trusted accounts and Hive managers, the vault (your identity on every device), the server list on the account, guest mode and the setup wizard, Hive resets |
@@ -77,3 +82,31 @@ Folders hold an area; files follow the order they run in (`src/main.js`).
 | `css/` | The stylesheets, in `src/style.css`'s order: `base.css` (colour tokens) and `layout.css` first, `effects.css` and `message-style.css` near the end |
 
 Most files begin with the section comment they had in the old app.js, so searching for a section's name still finds it.
+
+## src/shared/
+
+The code the app and the MCP server (`mcp/lib/`) both run, one copy for both, so a rule changes in one place and
+the two can't drift apart. app.js gets these modules like any other (they come right after `core/guards.js` in
+`main.js`); the MCP server imports them as they are (`import { permsIn } from "../../src/shared/governance.js"`), which
+is why `src/package.json` says `"type": "module"`.
+
+| File | What is in it |
+|---|---|
+| `basics.js` | The limits every Hive app enforces (text, files, rows), `UID_RE`, `clean` |
+| `governance.js` | Permission bits and `permsIn` / `chanPerms` / `rolePos`, the kinds of settings events and what each needs, AI modes (`aiModeOf`, `aiShut`, `isBotIn`), bot marks |
+| `gov-rules.js` | The role picker, the welcome screen's check, channel settings and overrides (`setChan`, `chanOf`), nicknames, `normRole` / `normOrder` |
+| `keys.js` | Which key layer a row may use (`layerOf`, `protLayerWhy`), private channels' key rules (`ckOf` … `ckDue`) |
+| `messages.js` | `textLimit`, `govFx`, `mayEdit` / `mayDelete`, `rowPlain`, disappearing times, edit history's warning, polls, checklists |
+| `bots.js` | Bot settings (`botCfgWhy`, `botWhy`, `botCmdWhy`) and bot approvals (`botGovWhy`, `propWhy`, `selfRaiseWhy`, …) |
+
+What may go in: code with no page, no app state and no I/O, which only uses other `shared/` modules before it and
+globals that Node has too (`tools/lib/globals.mjs`: GLOBALS and NODE_GLOBALS); `tools/check.mjs` refuses anything
+else, and `tools/check-mcp.mjs` refuses a second copy of one of these names in `mcp/`. Crypto stays out: the app's runs
+on WebCrypto and the MCP server's on Node's, so `b64u`, `hkdf`, signing and verifying are each side's own.
+
+Moving another rule here: cut it out of its module into the `shared/` file of its area (or a new one, imported from
+`main.js` after the ones it uses), run `node tools/check.mjs --fix`, then delete the MCP server's copy and run
+`node tools/check-mcp.mjs --fix`, which imports the shared one wherever the copy was used. `node mcp/test.mjs` runs
+the app's rules against the MCP server's replay of scripted settings logs (sections 0 and 1d to 1i). Several of these
+rules are part of the gate every row passes (`textLimit`, `govFx`, `mayEdit`, `mayDelete`, `layerOf`, `protLayerWhy`):
+change them with the same care as `server/row-gate.js`.

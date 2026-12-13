@@ -1,5 +1,5 @@
+import { UID_RE } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { UID_RE } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { memberAvatar, mkEl } from "../server/settings-dialog.js";
 import { srvName } from "../people/profiles.js";

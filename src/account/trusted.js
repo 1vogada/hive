@@ -1,4 +1,4 @@
-import { enc, MAX_FILE } from "../core/constants.js";
+import { enc, MAX_FILE } from "../shared/basics.js";
 import { hex, rand, store, toast } from "../core/helpers.js";
 import { account, accountRpc } from "./accounts.js";
 import { fmtDate, mkEl } from "../server/settings-dialog.js";

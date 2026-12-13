@@ -1,3 +1,4 @@
+import { P } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
 import { copy, rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -5,7 +6,7 @@ import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
 import { setIconText } from "../ui/icons.js";
-import { can, P } from "../server/governance.js";
+import { can } from "../server/governance.js";
 import { mkEl, openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { dispName } from "../people/profiles.js";

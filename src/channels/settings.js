@@ -1,11 +1,14 @@
+import { clean } from "../shared/basics.js";
+import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
+import { chanOf, SLOW_STEPS } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
-import { channelSlug, clean } from "../core/helpers.js";
+import { channelSlug } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { iCan, isOwner, P, permsIn, rolePos, topPos } from "../server/governance.js";
-import { chanOf, OW_INFO, SLOW_STEPS } from "../server/gov-apply.js";
+import { iCan, isOwner } from "../server/governance.js";
+import { OW_INFO } from "../server/gov-apply.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { memberAvatar, mkEl, rosterAll, setNavTabs, srvCard, stickyWatch, uidTag } from "../server/settings-dialog.js";

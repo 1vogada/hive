@@ -1,8 +1,9 @@
+import { UID_RE } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { copy, isTouch, toast } from "../core/helpers.js";
-import { UID_RE } from "../core/identity.js";
 import { gifFavs, gifUrlsIn, toggleGifFav } from "../features/gifs.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { rpOf } from "../server/role-picker.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { openProfile } from "../people/profile-card.js";

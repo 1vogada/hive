@@ -1,12 +1,14 @@
+import { clean, UID_RE } from "../shared/basics.js";
+import { EK_RE, isStale } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
-import { b64u, clean, store, toast, unb64u } from "../core/helpers.js";
+import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { deriveServer, hkdfHex, hkdfRaw, sha256hex } from "../core/crypto.js";
-import { ECDH, ID, UID_RE } from "../core/identity.js";
+import { ECDH, ID } from "../core/identity.js";
 import { getSb } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { addServer, applyMeta, sendMeta } from "../server/lifecycle.js";
 import { nameOf } from "../server/rekey.js";
-import { EK_RE, isStale, protAvailable, serverRpc } from "../protected/keys.js";
+import { protAvailable, serverRpc } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
 import { demoServerRpc } from "../protected/deletes.js";
 import { myProfile, rosterOf } from "../people/profiles.js";

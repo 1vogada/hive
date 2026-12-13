@@ -1,4 +1,10 @@
 import "./core/guards.js";
+import "./shared/basics.js";
+import "./shared/governance.js";
+import "./shared/gov-rules.js";
+import "./shared/keys.js";
+import "./shared/messages.js";
+import "./shared/bots.js";
 import "./core/constants.js";
 import "./core/helpers.js";
 import "./ui/feedback.js";

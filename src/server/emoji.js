@@ -1,10 +1,12 @@
+import { clean } from "../shared/basics.js";
+import { P, permsIn } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
-import { clean, rand, toast } from "../core/helpers.js";
+import { rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { EMOJI_TEST, ONLY_EMOJI } from "../ui/emoji-packs.js";
-import { iCan, P, permsIn } from "./governance.js";
+import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
 import { fmtDate, mkEl, renderServerSettings, srvCard } from "./settings-dialog.js";

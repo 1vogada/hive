@@ -1,4 +1,5 @@
-import { clean, store } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { store } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
 import { canon, ID } from "../core/identity.js";

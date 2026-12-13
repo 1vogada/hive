@@ -1,12 +1,13 @@
-import { CT_MAX, DEMO, enc, PLAIN_IV } from "../core/constants.js";
+import { CT_MAX, enc, PLAIN_IV, UID_RE } from "../shared/basics.js";
+import { P, permsIn } from "../shared/governance.js";
+import { B64K, ckAt, HEX64, isStale, layerOf, MOD_PERMS } from "../shared/keys.js";
+import { DEMO } from "../core/constants.js";
 import { b64u, store, unb64u } from "../core/helpers.js";
 import { aesKey, CAN_ZIP, deflateRaw, hkdfHex, seal, sha256hex, unseal } from "../core/crypto.js";
-import { UID_RE } from "../core/identity.js";
 import { getSb } from "../core/transport.js";
-import { P, permsIn } from "../server/governance.js";
 import { demoServerRpc } from "./deletes.js";
 import { quietError } from "../server/role-picker.js";
-import { chanLayer, ckAt, ckKey, ckVerKey } from "../channels/keys.js";
+import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { readMeta } from "../server/settings-logs.js";
 import { disRpc, withExpiry } from "../features/disappearing.js";
 import { resetRecheck } from "../account/resets.js";
@@ -53,14 +54,7 @@ import { resetRecheck } from "../account/resets.js";
 // Old secret links still open the server, but new people can't read anything after the protect event
 //   or post anything at all: the app tells them to ask for an invite.
 export const PROT = { sql: null, probe: null, creating: new Set() }; // sql: setup-servers.sql there? (null: not asked yet)
-const MOD_PERMS = P.KICK | P.BAN | P.MANAGE_SERVER;  // may change the server key
-export const MSG_MOD = MOD_PERMS | P.MANAGE_MESSAGES;       // gets the manage token
-export const KEY_KINDS = new Set(["protect", "keys"]);
-export const PROT_KINDS = new Set(["protect", "keys", "invite", "invite-revoke", "join-deny"]);
 export const WRAPS_PER_ROW = 25;
-export const EK_RE = /^[A-Za-z0-9_-]{87}$/;   // a raw P-256 public key (65 bytes)
-export const HEX64 = /^[0-9a-f]{64}$/;
-export const B64K = /^[A-Za-z0-9_-]{43}$/;    // 32 bytes
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // the database functions of setup-servers.sql (demo mode: demoServerRpc)
@@ -84,7 +78,6 @@ export async function serverRpc(fn, args) {
   PROT.sql = true;
   return data;
 }
-export const isStale = (e) => !!e && (e.hint === "hive-stale" || /key changed/i.test(e.message || ""));
 // is setup-servers.sql there? (asked once)
 export function protAvailable() {
   if (PROT.sql != null) return Promise.resolve(PROT.sql);
@@ -161,14 +154,6 @@ export async function writeToken(s, e) {
   if (!s.wtc.has(e)) s.wtc.set(e, await hkdfHex(unb64u(s.ks.k[e]), "hive/write/v2"));
   return s.wtc.get(e);
 }
-export function layerOf(iv) {
-  const t = String(iv || "");
-  if (t.startsWith("x:")) return { L: "x", iv: t.slice(2) };
-  const c = /^c(\d{1,6})(?:\.([A-Za-z0-9_-]{4,40}))?:(.+)$/.exec(t); // a private channel's own key, version cv (files: and the channel)
-  if (c) return { L: "c", cv: Number(c[1]), ch: c[2] || null, iv: c[3] };
-  const m = /^e(\d{1,6}):(.+)$/.exec(t);
-  return m ? { L: Number(m[1]), iv: m[2] } : { L: 0, iv: t };
-}
 // seal obj for a row: layer "x" (key events), or a key version (default: the current one); zip: see seal
 export async function sealRow(s, room, obj, layer = null, zip = false) {
   if (layer === "x") { const r = await seal(s.kx, room, obj); return { iv: "x:" + r.iv, ct: r.ct }; }
@@ -222,17 +207,6 @@ export function rowAllowed(s, row, L, chId = null, cv = 0) {
   const need = chId ? ckAt(g, chId, Number(row.id)) : 0;
   if (need || L === "c") return L === "c" && cv >= need && need > 0;
   return L === "plain" || L >= epochAt(g, Number(row.id));
-}
-// the settings log's own rule (authorize): key events only in layer x, nothing else there; after the
-// protect event only rows through pid, never sealed with an older version than the one in force
-export function protLayerWhy(g, e) {
-  const x = e.ep === "x";
-  if (KEY_KINDS.has(e.m.k) !== x) return "sealed with the wrong key";
-  if (g.prot && e.id > g.prot.at) {
-    if (e.srv !== g.prot.pid) return "not posted through the protected server";
-    if (!x && e.ep < g.epoch) return "sealed with an old server key";
-  }
-  return null;
 }
 // authorize's part for PROT_KINDS (after: signed, not banned, the server has an owner)
 // a key event's wraps: a list of objects ({u, …}); a null or a string in it broke describeMeta and the replay

@@ -1,4 +1,4 @@
-import { enc } from "../core/constants.js";
+import { enc } from "../shared/basics.js";
 import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { account, accountRpc } from "../account/accounts.js";

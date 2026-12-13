@@ -1,5 +1,6 @@
+import { clean } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { clean, initials, rand, toast } from "../core/helpers.js";
+import { initials, rand, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { saveServers } from "../features/gifs.js";
 import { renderRail, unreadOf } from "../render/render.js";

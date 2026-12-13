@@ -1,5 +1,6 @@
+import { clean } from "../shared/basics.js";
 import { $, DEMO, QUICK } from "../core/constants.js";
-import { clean, store } from "../core/helpers.js";
+import { store } from "../core/helpers.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
 import { icon, ICON_EMOJI, ICON_SVG, iconMode, iconName, iconsRefresh, setIconModeNow } from "../ui/icons.js";
 import { setEmojiStyle, setTheme } from "./sound-theme.js";

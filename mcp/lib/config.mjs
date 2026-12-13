@@ -2,7 +2,8 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSy
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { clean, fail, secretFrom } from "./core.mjs";
+import { clean } from "../../src/shared/basics.js";
+import { fail, secretFrom } from "./core.mjs";
 
 // ---------- config ----------
 const here = dirname(fileURLToPath(import.meta.url)); // mcp/lib

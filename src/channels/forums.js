@@ -1,12 +1,14 @@
-import { $, MAX_FILES } from "../core/constants.js";
-import { clean, rand } from "../core/helpers.js";
+import { clean, MAX_FILES } from "../shared/basics.js";
+import { P } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
+import { $ } from "../core/constants.js";
+import { rand } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { canon } from "../core/identity.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { maxFile } from "../account/trusted.js";
-import { iCan, P } from "../server/governance.js";
-import { chanOf } from "../server/gov-apply.js";
+import { iCan } from "../server/governance.js";
 import { myMaxLen } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";

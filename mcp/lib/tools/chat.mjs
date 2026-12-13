@@ -1,15 +1,17 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { botConfigOut, botRateRefuse, botRefuse, botSentNote, botWhy, propState } from "../bot-rules.mjs";
+import { BUCKET, dec, LONG_MAX, MAX_FILE, MAX_FILES, MAX_LEN } from "../../../src/shared/basics.js";
+import { botWhy, propState } from "../../../src/shared/bots.js";
+import { P } from "../../../src/shared/governance.js";
+import { layerOf } from "../../../src/shared/keys.js";
+import { botConfigOut, botRateRefuse, botRefuse, botSentNote } from "../bots.mjs";
 import { context, downloadsDir, readConfig, saveName, serverEntries, writeConfig } from "../config.mjs";
-import {
-  BUCKET, dec, fail, log, LONG_MAX, MAX_FILE, MAX_FILES, MAX_IMAGE, MAX_LEN, MAX_TEXT, oneEmoji, secretFrom,
-} from "../core.mjs";
-import { decryptFile, inviteFrom, layerOf } from "../crypto.mjs";
+import { fail, log, MAX_IMAGE, MAX_TEXT, oneEmoji, secretFrom } from "../core.mjs";
+import { decryptFile, inviteFrom } from "../crypto.mjs";
 import { brakeAfter, brakeCheck, rest, withTimeout } from "../db.mjs";
 import { issueOn } from "../features.mjs";
 import { looksText, sniffImage, vofText } from "../files.mjs";
-import { aiRefuse, channelAi, iCan, inRoster, P } from "../gov.mjs";
+import { aiRefuse, channelAi, iCan, inRoster } from "../gov.mjs";
 import { LATER_MAX, LATER_MIN, nowSrv, PER_MSG_MAX, PER_MSG_MIN, voNow } from "../identity.mjs";
 import { checkPending, joinInviteTool, pendingJoins } from "../joining.mjs";
 import { ckVerKey, epochKey, locked } from "../keys.mjs";

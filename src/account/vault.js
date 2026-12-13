@@ -1,5 +1,5 @@
-import { enc } from "../core/constants.js";
-import { b64u, clean, GUEST, hex, store, toast, unb64u } from "../core/helpers.js";
+import { clean, enc } from "../shared/basics.js";
+import { b64u, GUEST, hex, store, toast, unb64u } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { adoptEcdh, ECDH, ECDSA, loadIdentity, uidOf } from "../core/identity.js";
 import { S } from "../core/state.js";

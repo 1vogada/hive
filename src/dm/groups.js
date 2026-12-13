@@ -1,4 +1,5 @@
-import { clean, rand, store, toast } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";

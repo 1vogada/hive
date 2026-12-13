@@ -1,11 +1,14 @@
-import { $, DEMO, PLAIN_IV } from "../core/constants.js";
-import { clean, copy, rand, toast } from "../core/helpers.js";
+import { clean, PLAIN_IV } from "../shared/basics.js";
+import { P, permsIn } from "../shared/governance.js";
+import { setChan } from "../shared/gov-rules.js";
+import { rowPlain } from "../shared/messages.js";
+import { $, DEMO } from "../core/constants.js";
+import { copy, rand, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { enqueue } from "../server/lifecycle.js";
-import { iCan, P, permsIn } from "../server/governance.js";
-import { setChan } from "../server/gov-apply.js";
+import { iCan } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { holdRow, unlockRows } from "../protected/wraps.js";
 import { quietError } from "../server/role-picker.js";
@@ -52,7 +55,6 @@ import { clearChannel, CLR, mayClear } from "./clear.js";
 // Issue statuses, pins, reactions and edits of old messages stay (new ones are encrypted rows like any other) unless
 // the history is deleted; threads started before the switch go on, encrypted from the switch on.
 export const allowPlain = () => { try { return localStorage.getItem("hive-allow-plain") === "1"; } catch { return false; } };
-export const rowPlain = (c, id) => !!c && (c.plain || (c.encAt > 0 && Number(id) < c.encAt));
 export const encAtOf = (s, m) => { const c = s && m && m.vch ? s.channels.get(m.vch) : null; return (c && c.encAt) || 0; };
 const ENC = { held: 0 }; // rows held back (encHold), for the test handle
 // authorize's part

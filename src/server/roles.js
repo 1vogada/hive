@@ -1,9 +1,11 @@
-import { clean, colorFor, rand } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
+import { nickScope } from "../shared/gov-rules.js";
+import { colorFor, rand } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
-import { iCan, isOwner, P, PERM_INFO, permsIn, rolePos, topPos } from "./governance.js";
-import { nickScope } from "./gov-apply.js";
+import { iCan, isOwner, PERM_INFO } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError, rpDraft, rpEditorSection, rpEditSave, rpSummary } from "./role-picker.js";
 import { mkEl, renderServerSettings, rosterAll, SD, srvCard, uidTag } from "./settings-dialog.js";

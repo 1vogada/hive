@@ -1,6 +1,6 @@
+import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
+import { chanOf, SLOW_STEPS } from "../shared/gov-rules.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
-import { P, permsIn, rolePos, topPos } from "../server/governance.js";
-import { chanOf, SLOW_STEPS } from "../server/gov-apply.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { CH_TYPES, normTags } from "./forums.js";
 import { ARCH_STEPS, archLabel } from "./options.js";
@@ -37,7 +37,6 @@ import { aiSettingWhy } from "../server/ai-modes.js";
 // private channel's room (every app drops them: no permission, wrong key), and everyone in the server
 // sees how many rows it gets, when, and how big. Messages from before the channel's first key stay
 // sealed with the server key.
-export const KID_RE = /^[0-9a-f]{16}$/;
 // may uid (default: me) see this channel? Legacy servers nobody owns: everything is visible.
 export function canSee(s, chId, uid = s && s.me) {
   if (!s || !s.g || !s.g.secured) return true;

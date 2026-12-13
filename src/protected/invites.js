@@ -1,10 +1,12 @@
+import { P } from "../shared/governance.js";
+import { B64K } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
 import { b64u, copy, inviteUrl, toast, unb64u } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { aesKey, hkdfHex, hkdfRaw, seal, sha256hex } from "../core/crypto.js";
 import { CLOCK } from "../core/identity.js";
-import { iCan, P } from "../server/governance.js";
-import { B64K, gated, locked, serverRpc, withWrite } from "./keys.js";
+import { iCan } from "../server/governance.js";
+import { gated, locked, serverRpc, withWrite } from "./keys.js";
 import { tokenHash } from "./wraps.js";
 import { mkEl } from "../server/settings-dialog.js";
 

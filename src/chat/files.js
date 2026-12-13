@@ -1,7 +1,9 @@
-import { $, enc, MAX_FILES } from "../core/constants.js";
-import { b64u, clean, toast, unb64u } from "../core/helpers.js";
+import { clean, enc, MAX_FILES } from "../shared/basics.js";
+import { layerOf } from "../shared/keys.js";
+import { $ } from "../core/constants.js";
+import { b64u, toast, unb64u } from "../core/helpers.js";
 import { icon, setIconText } from "../ui/icons.js";
-import { curEpoch, epochKey, gated, layerOf } from "../protected/keys.js";
+import { curEpoch, epochKey, gated } from "../protected/keys.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { prefs } from "../settings/prefs.js";
 import { vofSnippet } from "../features/view-once-files.js";

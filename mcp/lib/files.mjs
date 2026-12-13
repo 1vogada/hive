@@ -1,4 +1,5 @@
-import { clean, dec, MAX_FILES, MAX_TEXT } from "./core.mjs";
+import { clean, dec, MAX_FILES } from "../../src/shared/basics.js";
+import { MAX_TEXT } from "./core.mjs";
 
 // ---------- files ----------
 export function cleanFiles(list, plain, serverId) {
@@ -27,7 +28,6 @@ export function vofText(kinds) {
   const n = kinds.length, one = kinds.every((k) => k === kinds[0]) ? kinds[0] : "file";
   return "view-once " + (n === 1 ? one : n + " " + one + "s");
 }
-export const anyFiles = (p) => (Array.isArray(p.f) && p.f.length > 0) || (Array.isArray(p.vf) && p.vf.length > 0);
 // what the bytes really are (the type in a message is whatever the sender claimed)
 export function sniffImage(b) {
   if (b.length > 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return "image/png";

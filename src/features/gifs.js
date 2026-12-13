@@ -1,4 +1,5 @@
-import { $, cfg, enc } from "../core/constants.js";
+import { enc } from "../shared/basics.js";
+import { $, cfg } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";

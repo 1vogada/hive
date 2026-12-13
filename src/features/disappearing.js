@@ -1,3 +1,6 @@
+import { P } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
+import { expField, TTL_STEPS } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
@@ -5,8 +8,7 @@ import { getSb } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { iconGlyph, setIcon } from "../ui/icons.js";
-import { authAt, iCan, P } from "../server/governance.js";
-import { chanOf } from "../server/gov-apply.js";
+import { authAt, iCan } from "../server/governance.js";
 import { demoServerRpc } from "../protected/deletes.js";
 import { quietError } from "../server/role-picker.js";
 import { mkEl, openServerSettings } from "../server/settings-dialog.js";
@@ -47,16 +49,13 @@ import { clearCut } from "../channels/clear.js";
 // The rows themselves: expires_at = exp (setup-disappearing.sql), deleted by hive_sweep(), which every
 // open Hive calls on start and about every 10 minutes (once for all its tabs). Without that SQL the
 // app sends without expires_at and only hides (DIS.sql = false; admins get a one-time note).
-const TTL_STEPS = [0, 300, 3600, 28800, 86400, 604800]; // off, 5 min, 1 h, 8 h, 1 day, 7 days
 const TTL_DEMO = 10;                                    // demo mode only: 10 seconds, for trying it out
 export const ttlOk = (v) => TTL_STEPS.includes(v) || (DEMO && v === TTL_DEMO);
-export const ttlOnly = (m) => "ttl" in m && !("slow" in m) && !("ann" in m);
 const ttlChoices = () => [...(DEMO ? [TTL_DEMO] : []), ...TTL_STEPS.slice(1)]; // the composer's ⏱ menu
 export function ttlMenuSteps(cur) { const l = [...TTL_STEPS, ...(DEMO ? [TTL_DEMO] : [])]; if (cur && !l.includes(cur)) l.push(cur); return l.sort((a, b) => a - b); }
 export const EXP_MAX = 30 * 86400e3 + 5 * 60e3; // the database takes expiries up to 30 days ahead
 const PER_MSG_MAX = 7 * 86400;          // /disappear: at most 7 days
 export const nowSrv = () => Date.now() + CLOCK.off;
-export const expField = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
 export const chanTtl = (s, chId) => (((s && s.g && chanOf(s.g, chId)) || {}).ttl) || 0;
 export const goneSet = (s) => (s.goneIds ||= new Set()); // ids of messages that disappeared (this session)
 export function fmtTtl(sec) {

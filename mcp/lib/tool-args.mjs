@@ -1,8 +1,11 @@
-import { botWhy } from "./bot-rules.mjs";
-import { fail, LONG_MAX, MAX_LEN } from "./core.mjs";
+import { LONG_MAX, MAX_LEN } from "../../src/shared/basics.js";
+import { botWhy } from "../../src/shared/bots.js";
+import { chanOf } from "../../src/shared/gov-rules.js";
+import { P } from "../../src/shared/governance.js";
+import { fail } from "./core.mjs";
 import { rest } from "./db.mjs";
 import { issueOn } from "./features.mjs";
-import { channelAi, chanOf, iCan, inRoster, P } from "./gov.mjs";
+import { channelAi, iCan, inRoster } from "./gov.mjs";
 import { chanLayer, ckHave } from "./keys.mjs";
 import { tsNorm, tsOut } from "./live.mjs";
 import { accessWhy } from "./posting.mjs";

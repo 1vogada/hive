@@ -1,3 +1,4 @@
+import { clean } from "../shared/basics.js";
 import { $, cfg, DEMO } from "./constants.js";
 import { ask } from "../ui/dialogs.js";
 
@@ -76,8 +77,6 @@ export function toast(text, opt) {
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => t.classList.remove("show"), (opt && opt.ms) || 2200);
 }
-// (bidi overrides and isolates out: "invoice\u202Efdp.exe" showed as "invoiceexe.pdf", names could run backwards)
-export function clean(s, max) { return String(s ?? "").replace(/[\u202A-\u202E\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, max); }
 export function channelSlug(s) { return clean(s, 40).toLowerCase().replace(/[^a-z0-9\-_ ]/g, "").replace(/ /g, "-") || "channel"; }
 export function colorFor(id) {
   let h = 0;

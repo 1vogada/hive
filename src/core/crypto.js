@@ -1,4 +1,4 @@
-import { dec, enc, LONG_MAX } from "./constants.js";
+import { dec, enc, LONG_MAX, ZIP_OUT_MAX } from "../shared/basics.js";
 import { b64u, hex, unb64u } from "./helpers.js";
 
 // ---------- crypto ----------
@@ -50,7 +50,6 @@ export async function unseal(key, aad, iv, ct) {
 
 // --- long messages: a row whose ct would be over CT_MAX is deflated first (see rowFor). Inflating stops
 // at ZIP_OUT_MAX bytes, so a small row can't blow up into a huge one (a zip bomb).
-const ZIP_OUT_MAX = 256 * 1024;
 export const CAN_ZIP = (() => { try { new CompressionStream("deflate-raw"); new DecompressionStream("deflate-raw"); return true; } catch { return false; } })();
 export async function deflateRaw(bytes) {
   return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer());

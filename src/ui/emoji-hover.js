@@ -1,8 +1,9 @@
+import { P } from "../shared/governance.js";
 import { $, FALLBACK_EMOJI } from "../core/constants.js";
 import { copy, isTouch, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojiGlyph } from "./emoji-packs.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { locked } from "../protected/keys.js";
 import { chanIcon, openChannelSettings } from "../channels/settings.js";
 import { isPostChan } from "../channels/forums.js";

@@ -1,10 +1,12 @@
+import { clean } from "../shared/basics.js";
+import { B64K, HEX64 } from "../shared/keys.js";
 import { $, DEMO } from "../core/constants.js";
-import { clean, clearHash, DEMO_USER, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
+import { clearHash, DEMO_USER, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
 import { deriveServer, seal, unseal } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";
 import { demoConn, supabaseConn } from "../core/transport.js";
 import { S } from "../core/state.js";
-import { B64K, HEX64, locked, serverRpc } from "./keys.js";
+import { locked, serverRpc } from "./keys.js";
 import { unwrapFrom } from "./wraps.js";
 import { inviteFrom, inviteKeys, lobbyKeys } from "./invites.js";
 import { mkEl } from "../server/settings-dialog.js";

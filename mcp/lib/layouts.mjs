@@ -1,14 +1,17 @@
-import { propState } from "./bot-rules.mjs";
-import { channelSlug, clean, fail } from "./core.mjs";
-import { aiModeOf, catName, chanOf, OW_BITS, P, RP_GROUPS, rpGroups, SLOW_STEPS } from "./gov.mjs";
-import { nowSrv, rand, TTL_STEPS, VO_GRACE, VO_MAX, voNow } from "./identity.mjs";
+import { clean } from "../../src/shared/basics.js";
+import { propState } from "../../src/shared/bots.js";
+import { chanOf, OW_BITS, RP_GROUPS, rpGroups, SLOW_STEPS } from "../../src/shared/gov-rules.js";
+import { aiModeOf, P } from "../../src/shared/governance.js";
+import { CH_MODES, TTL_STEPS } from "../../src/shared/messages.js";
+import { channelSlug, fail } from "./core.mjs";
+import { catName } from "./gov.mjs";
+import { nowSrv, rand, VO_GRACE, VO_MAX, voNow } from "./identity.mjs";
 import { actsWhy, permBits, permNames } from "./manage.mjs";
 import { label } from "./servers.mjs";
 
 // ---------- more server management: channel settings, order, server settings, role picker, nicknames, layouts ----------
 // Same machinery as manage.mjs (manage: bypass where the replay would take it from me, the rest as proposals). Every act is the
 // app's own event; selfRaiseWhy refuses anything that would give this bot more rights before anything is written.
-export const CH_MODES = ["normal", "silent", "important"];
 const OW_ALIAS = { view: "VIEW_CHANNEL", send: "SEND", react: "REACT", attach: "ATTACH", manage_messages: "MANAGE_MESSAGES", manage_threads: "MANAGE_THREADS" };
 // permission names for a channel override -> bits (only what overrides can carry)
 function owBits(list, what) {

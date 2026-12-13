@@ -1,9 +1,11 @@
+import { clean } from "../shared/basics.js";
+import { P, permsIn } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
-import { clean, store, toast } from "../core/helpers.js";
+import { store, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
-import { iCan, P, permsIn } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtDate, mkEl, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";

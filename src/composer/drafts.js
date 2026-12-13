@@ -1,5 +1,6 @@
-import { $, LONG_MAX } from "../core/constants.js";
-import { clean, store, toast } from "../core/helpers.js";
+import { clean, LONG_MAX } from "../shared/basics.js";
+import { $ } from "../core/constants.js";
+import { store, toast } from "../core/helpers.js";
 import { warnBang } from "../server/warnings.js";
 import { cur } from "../render/render.js";
 import { setCompose } from "../chat/actions.js";

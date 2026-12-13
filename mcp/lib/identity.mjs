@@ -1,5 +1,6 @@
+import { enc, UID_RE } from "../../src/shared/basics.js";
 import { configPath, readJsonFile, writeConfig } from "./config.mjs";
-import { b64u, enc, fail, hex, subtle, unb64u } from "./core.mjs";
+import { b64u, fail, hex, subtle, unb64u } from "./core.mjs";
 import { ECDH, hkdfRaw } from "./crypto.mjs";
 
 // ---------- identity and signatures (mirrors the same section of app.js) ----------
@@ -11,17 +12,15 @@ import { ECDH, hkdfRaw } from "./crypto.mjs";
 const ECDSA = { name: "ECDSA", namedCurve: "P-256" };
 export const ECDSA_SIG = { name: "ECDSA", hash: "SHA-256" };
 const TS_SKEW = 10 * 60 * 1000;
-export const UID_RE = /^[A-Za-z0-9_-]{22}$/;
 const FX_KINDS = new Set(["edit", "del", "react"]);
 // the database's clock minus ours. from: "insert" once measured from the created_at of one of our own
 // inserts (like app.js), "date" while only an HTTP Date header has been seen (before the first insert)
 export const CLOCK = { off: 0, from: null };
 // disappearing messages (see app.js): exp (epoch ms, the database's clock) in the signed payload; a
-// channel's timer from {k:"channel-settings", id, ttl: seconds}; expires_at on the row for hive_sweep()
-export const TTL_STEPS = [0, 300, 3600, 28800, 86400, 604800];
+// channel's timer from {k:"channel-settings", id, ttl: seconds}; expires_at on the row for hive_sweep() (TTL_STEPS,
+// expField: src/shared/messages.js)
 export const PER_MSG_MIN = 60, PER_MSG_MAX = 7 * 86400;
 export const nowSrv = () => Date.now() + CLOCK.off;
-export const expField = (v) => (Number.isFinite(v) && v > 0 ? Math.round(v) : 0);
 // send later (see app.js, "send later"): a message row may carry at (epoch ms, the database's clock, signed), when it is
 // delivered. Others don't see it before then (hive_read, hive_search, hive_wait_for_messages, fetching it by id); it is
 // placed at that time, and its disappearing timers count from it. My own show with scheduled_for.

@@ -1,5 +1,9 @@
+import { clean } from "../shared/basics.js";
+import { P, rolePos, topPos } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
+import { ckCur } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
-import { channelSlug, clean, copy, rand, store, toast } from "../core/helpers.js";
+import { channelSlug, copy, rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
@@ -7,8 +11,7 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { muted } from "../features/gifs.js";
 import { catOf, sideGroups } from "../server/lifecycle.js";
-import { iCan, isOwner, P, rolePos, topPos } from "../server/governance.js";
-import { chanOf } from "../server/gov-apply.js";
+import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { locked, PROT, protAvailable, serverRpc, withWrite } from "../protected/keys.js";
@@ -23,7 +26,6 @@ import {
 } from "../server/settings-dialog.js";
 import { chanIconEl, openChannelSettings, renderChannelSettings } from "./settings.js";
 import { canSee, chanPrivate } from "./private.js";
-import { ckCur } from "./keys.js";
 import { CH_TYPES } from "./forums.js";
 import { aiInfoLines } from "../server/ai-modes.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";

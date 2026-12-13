@@ -1,11 +1,13 @@
+import { P } from "../shared/governance.js";
+import { EK_RE, HEX64 } from "../shared/keys.js";
 import { rand, store } from "../core/helpers.js";
 import { sha256hex } from "../core/crypto.js";
 import { ID } from "../core/identity.js";
 import { demoInsert, demoRows } from "../core/transport.js";
 import { sendMeta } from "../server/lifecycle.js";
-import { iCan, P } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { EK_RE, HEX64, locked, saveKeys, serverRpc, sleep } from "./keys.js";
+import { locked, saveKeys, serverRpc, sleep } from "./keys.js";
 import { isModIn, makeWraps, rotateKey, tokenHash } from "./wraps.js";
 import { demoDisMissing, demoSweep, EXP_MAX } from "../features/disappearing.js";
 import { demoVoMissing } from "../features/view-once.js";

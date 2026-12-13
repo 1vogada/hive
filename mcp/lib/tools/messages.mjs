@@ -1,7 +1,9 @@
-import { botRateRefuse, botRefuse, botSentNote } from "../bot-rules.mjs";
-import { clean, fail } from "../core.mjs";
-import { CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, cleanChecklist, clText, POLL_MAX } from "../features.mjs";
-import { iCan, P } from "../gov.mjs";
+import { clean } from "../../../src/shared/basics.js";
+import { P } from "../../../src/shared/governance.js";
+import { CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, cleanChecklist, clText, POLL_MAX } from "../../../src/shared/messages.js";
+import { botRateRefuse, botRefuse, botSentNote } from "../bots.mjs";
+import { fail } from "../core.mjs";
+import { iCan } from "../gov.mjs";
 import { anonVoteKey, nowSrv, signEvent, voNow } from "../identity.mjs";
 import { isoOf } from "../manage.mjs";
 import { buildChannel, fetchMessage, loadHistory, snippet } from "../messages.mjs";

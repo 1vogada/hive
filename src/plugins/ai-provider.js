@@ -1,6 +1,6 @@
+import { chanOf } from "../shared/gov-rules.js";
 import { DEMO } from "../core/constants.js";
 import { GUEST, store, toast } from "../core/helpers.js";
-import { chanOf } from "../server/gov-apply.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { chanAi } from "../server/ai-modes.js";
 import { curThread, T } from "../threads/rules.js";

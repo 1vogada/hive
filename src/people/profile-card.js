@@ -1,9 +1,10 @@
+import { clean, UID_RE } from "../shared/basics.js";
+import { P, topPos } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { clean, copy, toast } from "../core/helpers.js";
+import { copy, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
-import { UID_RE } from "../core/identity.js";
-import { iCan, isOwner, P, rolesOf, topPos } from "../server/governance.js";
+import { iCan, isOwner, rolesOf } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { rotateKey } from "../protected/wraps.js";
 import { banInvNote, banRevokeInvites } from "../protected/invites.js";

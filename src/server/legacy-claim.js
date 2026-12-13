@@ -1,10 +1,11 @@
+import { CLAIM_WAIT, P } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { icon, iconGlyph, setIconText } from "../ui/icons.js";
-import { CLAIM_WAIT, iCan, isOwner, P } from "./governance.js";
-import { chanOf } from "./gov-apply.js";
+import { iCan, isOwner } from "./governance.js";
 import { locked } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
 import { needsWelcome, openWelcome } from "./welcome.js";

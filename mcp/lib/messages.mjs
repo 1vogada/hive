@@ -1,14 +1,20 @@
-import { botWhy } from "./bot-rules.mjs";
-import { clean, fail, log, LONG_MAX, MAX_LEN, oneEmoji, PLAIN_IV } from "./core.mjs";
+import { clean, LONG_MAX, PLAIN_IV, UID_RE } from "../../src/shared/basics.js";
+import { botWhy } from "../../src/shared/bots.js";
+import { chanOf, cleanRp } from "../../src/shared/gov-rules.js";
+import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
+import {
+  anyFiles, cleanChecklist, cleanPoll, clEvent, clNowText, clState, expField, govFx, mayDelete, mayEdit, rowPlain,
+  textLimit,
+} from "../../src/shared/messages.js";
+import { fail, log, oneEmoji } from "./core.mjs";
 import { plainUnzip } from "./crypto.mjs";
 import { rest, ROW, ts } from "./db.mjs";
 import {
-  addVote, cleanChecklist, cleanDice, cleanPoll, cleanRp, clEvent, clNowText, clState, clView, issueEvent, issueModeAt,
-  issueOn, issueState, pollOut, pollTally, rpView,
+  addVote, cleanDice, clView, issueEvent, issueModeAt, issueOn, issueState, pollOut, pollTally, rpView,
 } from "./features.mjs";
-import { anyFiles, cleanFiles, VOF_GRACE, VOF_MAX, vofKinds, vofText } from "./files.mjs";
-import { authAt, channelAi, chanOf, isBotIn, P, permsIn, rowPlain } from "./gov.mjs";
-import { expField, laterOf, nowSrv, UID_RE, verifyRow, voAt } from "./identity.mjs";
+import { cleanFiles, VOF_GRACE, VOF_MAX, vofKinds, vofText } from "./files.mjs";
+import { authAt, channelAi } from "./gov.mjs";
+import { laterOf, nowSrv, verifyRow, voAt } from "./identity.mjs";
 import { openRow, rowAllowed } from "./keys.mjs";
 import { insert } from "./posting.mjs";
 
@@ -59,9 +65,6 @@ export async function gateEvents(srv, events) {
   return events.filter((ev) => ev.gate);
 }
 const LEGACY_GATE = { ok: false, sec: false, mm: false, lm: false };
-// how much text a message (or edit) may carry: LONG_MAX when its signed sender had Send long messages at
-// that row (owned servers), else MAX_LEN. Longer text is cut, like the app does.
-const textLimit = (gate) => (gate && gate.lm ? LONG_MAX : MAX_LEN);
 export function toMsg(srv, ch, ev) {
   const p = ev.p, gate = ev.gate || LEGACY_GATE;
   const files = cleanFiles(p.f, ev.pt ?? ch.plain, srv.id);
@@ -137,17 +140,6 @@ function govMsg(srv, msg, gate, pt = false) {
   msg.out = !!(pt && gate.ok && gate.sec && !srv.g.roster.has(msg.s));
   if (!gate.ok) { msg.ls = msg.s; if (msg.s === srv.lme && !gate.sec) msg.s = srv.me; } // my own pre-signing messages
 }
-function govFx(f, gate, p) {
-  f.v = gate.ok; f.sec = gate.sec; f.mm = gate.mm;
-  f.lme = gate.ok && typeof p.lme === "string" ? p.lme : null;
-}
-// a signed message only by its signer; an unsigned one by the same sender id while nobody owns the server
-function mayEdit(msg, f) {
-  if (msg.v) return !!f.v && f.s === msg.s;
-  if (f.sec) return false;
-  return f.s === msg.s || (!!msg.ls && f.s === msg.ls) || (!!f.lme && f.lme === (msg.ls || msg.s));
-}
-export const mayDelete = (msg, f) => mayEdit(msg, f) || (!!f.sec && !!f.v && !!f.mm);
 function applyFx(msg, f) {
   if (f.k === "edit") {
     if (f.t == null || !mayEdit(msg, f)) return;

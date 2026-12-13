@@ -1,6 +1,7 @@
-import { clean, store } from "../core/helpers.js";
+import { clean } from "../shared/basics.js";
+import { EK_RE } from "../shared/keys.js";
+import { store } from "../core/helpers.js";
 import { canon, ID } from "../core/identity.js";
-import { EK_RE } from "../protected/keys.js";
 import { myNick, nickOf } from "./nicknames.js";
 
 // ---------- profiles: picture, banner, about me, pronouns ----------

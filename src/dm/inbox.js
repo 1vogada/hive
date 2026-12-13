@@ -1,10 +1,11 @@
-import { DEMO, enc, MAX_PAGES, PAGE } from "../core/constants.js";
-import { b64u, clean, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
+import { clean, enc } from "../shared/basics.js";
+import { EK_RE } from "../shared/keys.js";
+import { DEMO, MAX_PAGES, PAGE } from "../core/constants.js";
+import { b64u, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
 import { deriveServer, hkdfHex, seal, unseal } from "../core/crypto.js";
 import { ECDH, ID, signEvent, verifyEvent } from "../core/identity.js";
 import { demoConn, demoInsert, getSb, supabaseConn } from "../core/transport.js";
 import { S } from "../core/state.js";
-import { EK_RE } from "../protected/keys.js";
 import { wrapKeyFor } from "../protected/wraps.js";
 import { away } from "../chat/notifications.js";
 import { ding } from "../settings/sound-theme.js";
