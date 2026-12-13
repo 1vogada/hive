@@ -1,5 +1,4 @@
-import { fillLines } from "./markdown.js";
-import { fillPlain } from "../settings/chatbox-layout.js";
+import { fillLines, fillPlain } from "./markdown.js";
 
 // --- syntax highlighting for ``` blocks (```rust, ```js, ```py …) and code file previews. A small tokenizer per
 // language: every token becomes a <span> with textContent (never innerHTML), so code can't inject anything.

@@ -1,3 +1,4 @@
+import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { EMOJI_PACKS, PACK_KEYS } from "../ui/emoji-packs.js";
@@ -8,8 +9,12 @@ import { askNotify } from "../chat/notifications.js";
 import { renderLog } from "../render/log.js";
 import { openMenu } from "../ui/menus.js";
 import { editName } from "../chat/flows.js";
-import { prefs } from "./prefs.js";
-import { comfortMenuItems } from "./sync.js";
+import { prefs, STATUSES } from "./prefs.js";
+import { myStatus, statusMenu } from "./status.js";
+import { notifDialog } from "./notify-levels.js";
+import { quickSwitcher } from "../ui/quick-switcher.js";
+import { shortcutSheet } from "./shortcuts.js";
+import { appearanceDialog } from "./appearance.js";
 import { openUserSettings } from "./page.js";
 import { installApp, isInstalledApp } from "../ui/install-app.js";
 
@@ -156,6 +161,16 @@ export function setEmojiMine(on) {
   store.set("hive-emoji-mode", on ? "mine" : "sender");
   renderLog({ keep: true });
   toast(on ? "Showing all emoji in your style" : "Showing emoji as each sender chose");
+}
+// extra items for the ⚙ settings menu
+function comfortMenuItems() {
+  return [
+    { label: "Status: " + STATUSES[myStatus()] + "…", icon: "🟢", run: () => { const r = $("meAvatar").getBoundingClientRect(); statusMenu(r.left, r.top - 8); } },
+    { label: "Notification settings & keyword alerts…", icon: "🔔", run: notifDialog },
+    { label: "Appearance…", icon: "🎨", run: appearanceDialog },
+    { label: "Quick switcher (Ctrl+K)", icon: "🔎", run: quickSwitcher },
+    { label: "Keyboard shortcuts (Ctrl+/)", icon: "⌨", run: shortcutSheet },
+  ];
 }
 export function settingsMenu(x, y) {
   const notif = "Notification" in window ? Notification.permission : "none";

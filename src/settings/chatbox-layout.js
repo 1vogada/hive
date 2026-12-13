@@ -1,7 +1,7 @@
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
-import { inviteCard, mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../server/settings-dialog.js";
 import { fillText } from "../render/highlight.js";
 import { openMenu } from "../ui/menus.js";
 import { prefs } from "./prefs.js";
@@ -10,7 +10,6 @@ import { usH, usHr, usId, usP, usRadios, usRow, usSelect, usSwitch } from "./pag
 import { pvOn, setChat, setPv } from "./chatbox.js";
 import { CB_SLOTS, CB_SW, CBD, cbDragWire, cbLay, cbLayMove, cbName, cbSlotEls } from "../composer/drawer.js";
 import { mdPreview, togglePreview } from "../chat/extras.js";
-import { msgChip } from "../chat/message-links.js";
 import { dmList, dmTitle } from "../dm/names.js";
 
 // ---- Settings → Chat box: the same layout as two rows of tiles, In the bar / In the drawer
@@ -164,20 +163,4 @@ export function usGreentext(el, sw) {
       ["quote", "Always as quotes", ""],
       ["green", "Always as greentext", ""],
     ], c.gtView, (v) => setChat("gtView", v, true)));
-}
-// markdown off: the text as typed; links (and Hive message links / invites) and @mentions still work
-const PLAIN_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
-export function fillPlain(el, text) {
-  let i = 0;
-  for (const m of text.matchAll(PLAIN_RE)) {
-    if (m.index > i) el.append(text.slice(i, m.index));
-    let node;
-    if (m[1]) {
-      node = msgChip(m[0]) || inviteCard(m[0]);
-      if (!node) { node = document.createElement("a"); node.href = m[0]; node.textContent = m[0]; node.target = "_blank"; node.rel = "noopener noreferrer"; }
-    } else { node = document.createElement("span"); node.className = "at"; node.textContent = m[0]; }
-    el.append(node);
-    i = m.index + m[0].length;
-  }
-  if (i < text.length) el.append(text.slice(i));
 }

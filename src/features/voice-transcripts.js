@@ -1,11 +1,9 @@
 import { DEMO } from "../core/constants.js";
-import { copy, toast } from "../core/helpers.js";
+import { toast } from "../core/helpers.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { msgLinkUrl, whereOf } from "../chat/message-links.js";
-import { fileBytes, forwardFlow } from "../chat/forwarding.js";
+import { fileBytes } from "../chat/forwarding.js";
 import { cleanVoice, fmtVoice, VOICE_TX_MAX, vrec } from "./voice.js";
-import { remindDialog, remOf, savedMsgs, toggleSaved } from "../chat/saved.js";
 import { PL, plGranted } from "../plugins/plugins.js";
 import { PL_USER_ONLY } from "../plugins/overlay.js";
 import { plPrivacySoon, plQuery, plUse } from "../plugins/permissions.js";
@@ -280,17 +278,3 @@ export function vtxRecVoice(rr) {
   return t ? { ...rr.voice, tx: t } : rr.voice;
 }
 if (DEMO) window.hiveVoiceTx = { vtxSR, vtxTrackOk, vtxAvail, vtxStatus, vtxListen, vtxClip, vtxPlugin, vtxMem, vtxOpen, VTX, vtxClean, vtxSoon, cleanVoice, get userOnly() { return PL_USER_ONLY; } }; // tests: plugins/tests/voicetx.js
-
-// ---- messageMenu hook
-export function msgMenuExtras(s, m) {
-  if (m.local || /^local:/.test(m.id)) return [];
-  const w = whereOf(s, m);
-  const isSaved = savedMsgs.has(s.id, m.id);
-  return [
-    { label: "Copy message link", icon: "🔗", run: () => copy(msgLinkUrl(s.id, w.ch, m.id, w.th), "Message link copied. It only works for people in this server") },
-    // view-once messages: no forwarding, no saving (a copy elsewhere would outlive it); removing still works
-    !m.vo && { label: "Forward", icon: "↪", run: () => forwardFlow(s, m) },
-    (!m.vo || isSaved) && { label: isSaved ? "Remove from saved" : "Save message", icon: "🔖", run: () => toggleSaved(s, m) },
-    !m.vo && { label: remOf(s.id, m.id) ? "Change reminder…" : "Remind me…", icon: "⏰", run: () => remindDialog(s, m) },
-  ];
-}

@@ -33,10 +33,10 @@ import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
 import { openMenu } from "./ui/menus.js";
+import { openEmojiPicker } from "./ui/emoji-picker.js";
 import {
   acceptEmojiSug, closeEmojiSug, emojiSug, loadShortcodes, shortcodes, shortcodesWanted, shortcodeTyped, updateEmojiSug,
 } from "./ui/shortcodes.js";
-import { openEmojiPicker } from "./ui/emoji-hover.js";
 import { addMenu, newChannelMenu, serverMenuAt, wireMenus } from "./ui/context-menus.js";
 import { cancelCompose, deleteMessage, startEdit } from "./chat/actions.js";
 import { createFlow, ensureName, joinFlow } from "./chat/flows.js";
@@ -50,7 +50,7 @@ import { wireComfort } from "./settings/sync.js";
 import { openUserSettings } from "./settings/page.js";
 import { cbOut, sendKey, wireChatbox } from "./settings/chatbox.js";
 import { cbAnchor } from "./composer/drawer.js";
-import { growTa } from "./chat/extras.js";
+import { growTa } from "./composer/box.js";
 import { jumpToLink, msgLinkFromHash } from "./chat/message-links.js";
 import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";

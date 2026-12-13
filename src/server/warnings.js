@@ -1,16 +1,14 @@
 import { clean, UID_RE } from "../shared/basics.js";
-import { P, permsIn, RID_RE, topPos, WARN_PERMS } from "../shared/governance.js";
-import { nickWhy } from "../shared/gov-rules.js";
+import { permsIn, RID_RE, topPos, WARN_PERMS } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
 import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
-import { fbText, refusalText, sendGov } from "../ui/save-bar.js";
+import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
-import { iCan, isOwner } from "./governance.js";
+import { isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
 import { dispName, srvName } from "../people/profiles.js";
-import { NICK_MAX, nickOf } from "../people/nicknames.js";
 import { away } from "../chat/notifications.js";
 import { cur } from "../render/render.js";
 import { openServer } from "../ui/navigation.js";
@@ -236,39 +234,3 @@ function warnNotice(s) {
   else confirmBox({ title: "⚠ " + title, text, ok: "OK" });
 }
 if (DEMO) window.hiveWarn = { warnTarget, warnSend, unwarnSend, warnsOf, warnBang, warnRefusal, openWarnings, cur: () => cur() }; // test handle
-// the replay's own rule (nickWhy), for me now: null = may, else the refusal
-export const nickWhyMe = (s, uid) => !s || !s.g ? "no server" : nickWhy(s.g, s.me, uid, Date.now());
-export const mayNick = (s, uid) => !nickWhyMe(s, uid);
-async function nickFlow(s, uid) {
-  const now = nickOf(s, uid), who = uid === s.me ? "your" : nameOf(s, uid) + "'s";
-  await ask({ title: `Change ${who} nickname`, hint: `Only in ${s.name}. Leave it empty to reset it.`, value: now, placeholder: nameOf(s, uid), ok: "Save", max: NICK_MAX,
-    run: async (n) => { if (clean(n, NICK_MAX) !== now) await sendGov(s, { k: "nick", uid, nick: clean(n, NICK_MAX) }); },
-    fb: { done: "Saved", fail: "Nickname not changed" } });
-}
-async function nickReset(s, uid) {
-  const self = uid === s.me, who = self ? "Your" : nameOf(s, uid) + "'s";
-  await withFeedback(null, () => sendGov(s, { k: "nick", uid, nick: null }), { done: `${who} nickname was reset`, fail: "Nickname not reset" });
-}
-// Change nickname… / Reset nickname for a member menu. Shown: my own always (greyed with the reason when my roles
-// don't allow it), someone else's when I have Manage nicknames (greyed when their role is out of my reach), else
-// left out. Reset only while there is a nickname.
-export function nickItems(s, uid) {
-  if (!s || !s.g || !UID_RE.test(uid || "")) return [];
-  const self = uid === s.me, why = nickWhyMe(s, uid);
-  if (why && !self && !(s.g.secured && iCan(s, P.MANAGE_NICKNAMES))) return [];
-  const tip = why ? refusalText(why).replace(/^./, (c) => c.toUpperCase()) : "";
-  const has = !!nickOf(s, uid);
-  return [
-    { label: self ? "Change my nickname…" : "Change nickname…", icon: "✎", disabled: !!why, tip, run: why ? null : () => nickFlow(s, uid) },
-    has && { label: self ? "Reset my nickname" : "Reset nickname", icon: "undo", disabled: !!why, tip, run: why ? null : () => nickReset(s, uid) },
-  ].filter(Boolean);
-}
-// @name in a message opens that member's card (nickname or name, as typed)
-export function memberByName(s, name) {
-  const want = String(name || "").toLowerCase();
-  if (!s || !s.g || !want) return null;
-  const is = (uid, n) => dispName(s, uid, n).toLowerCase() === want || srvName(s, uid, n).toLowerCase() === want || n.toLowerCase() === want; // (my private nickname too)
-  for (const r of s.g.roster.values()) if (!r.left && is(r.uid, r.name)) return r.uid;
-  const p = s.members.find((m) => UID_RE.test(m.s) && is(m.s, m.n));
-  return p ? p.s : null;
-}

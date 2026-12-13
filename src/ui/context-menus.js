@@ -1,7 +1,7 @@
 import { UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { copy } from "../core/helpers.js";
+import { copy, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { catOf } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
@@ -12,28 +12,32 @@ import { openInviteDialog } from "../protected/invite-dialog.js";
 import { needsWelcome, openWelcome } from "../server/welcome.js";
 import { openRolePicker, rpOffered } from "../server/role-picker.js";
 import { openServerSettings } from "../server/settings-dialog.js";
+import { chanIcon, openChannelSettings } from "../channels/settings.js";
+import { isPostChan } from "../channels/forums.js";
+import { channelInvite, cloneChannelFlow, openChanInfo } from "../channels/options.js";
 import { memberRoleItems } from "../server/members.js";
 import { modItems, openProfile } from "../people/profile-card.js";
-import { memberByName, nickItems } from "../server/warnings.js";
 import { aiMemberItems } from "../server/ai-modes.js";
 import { baCount } from "../bots/approvals.js";
-import { dispName, srvName } from "../people/profiles.js";
-import { myNickItems } from "../people/nicknames.js";
+import { dispName, memberByName, srvName } from "../people/profiles.js";
+import { myNickItems, nickItems } from "../people/nicknames.js";
 import { editProfileDialog } from "../people/edit-profile.js";
 import { boxFor } from "../chat/incoming.js";
-import { cur, unreadOf } from "../render/render.js";
-import { closedCats, moveCategory, placeChannel, toggleCat } from "../render/sidebar.js";
+import { cur, curChannel, unreadOf } from "../render/render.js";
+import { channelSteps, closedCats, moveCategory, placeChannel, toggleCat } from "../render/sidebar.js";
 import { chanAccItems } from "../render/members.js";
 import { markRead, openServer } from "./navigation.js";
 import {
   clickBtn, closeMenu, menuEl, menuOpenedAt, menuOpener, menuShutBy, menuSub, openMenu, setClickBtn, setMenuShutBy,
 } from "./menus.js";
 import { messageMenu } from "./grouped-menus.js";
-import { channelMenu } from "./emoji-hover.js";
+import { exportChannelFlow } from "../chat/export.js";
 import { insertMention } from "../chat/actions.js";
 import {
-  addCategoryFlow, addChannelFlow, createFlow, deleteCategory, joinFlow, leaveFlow, renameCategory, renameServer,
+  addCategoryFlow, addChannelFlow, createFlow, deleteCategory, deleteChannel, joinFlow, leaveFlow, renameCategory,
+  renameChannel, renameServer, setTopic,
 } from "../chat/flows.js";
+import { canManageChannel, channelMode, channelModeMenu, MODE_INFO } from "../channels/notify-types.js";
 import { T, threadMsg } from "../threads/rules.js";
 import { canManageServer, RECEIPTS, receiptsMenu, receiptsMode } from "../chat/delivery.js";
 import { levelMenuItem } from "../settings/notify-levels.js";
@@ -42,10 +46,43 @@ import { pvMenuItem } from "../settings/chatbox.js";
 import { ehMenuItem } from "../features/edit-history.js";
 import { socialMemberItems } from "../dm/friend-actions.js";
 import { homeContextAt } from "../dm/home.js";
-import { allowPlain } from "../channels/encrypt.js";
+import { clearChannelFlow, mayClear } from "../channels/clear.js";
+import { allowPlain, encryptChannelFlow, mayEncrypt } from "../channels/encrypt.js";
+import { pluginChanItems } from "../plugins/surfaces.js";
 import { splDialog, splList } from "../plugins/server-plugins.js";
 
-export function moveToCategoryMenu(s, chId, x, y) {
+// a channel's menu: right-click in the channel list, or its row's ⚙ (Channel options)
+export function channelMenu(s, chId, x, y) {
+  const c = s.channels.get(chId);
+  if (!c) return;
+  const steps = channelSteps(s, chId);
+  const mc = iCan(s, P.MANAGE_CHANNELS);
+  openMenu(x, y, [
+    { title: chanIcon(s, c) + (chanIcon(s, c) === "#" ? "" : " ") + c.name },
+    s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
+    ...pluginChanItems(s, chId), // (plugins: ui:banner's channel menu entries, the AI helper's "Catch up…")
+    levelMenuItem("c", s, chId, x, y),
+    canManageChannel(s, s.me) && { label: `Notification type: ${MODE_INFO[channelMode(s, chId)].label}…`, icon: MODE_INFO[channelMode(s, chId)].icon || "🔔", run: () => channelModeMenu(s, chId, x, y) },
+    { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
+    !isPostChan(s, chId) && { label: "Export messages…", icon: "⬇", run: () => exportChannelFlow(s, chId) },
+    c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
+    mayEncrypt(s, chId) && { label: "Encrypt channel…", icon: "lock", run: () => encryptChannelFlow(s, chId) }, // (encrypting an open channel)
+    mc && "-",
+    mc && steps.up && { label: "Move up", icon: "↑", run: () => placeChannel(s, chId, steps.up) },
+    mc && steps.down && { label: "Move down", icon: "↓", run: () => placeChannel(s, chId, steps.down) },
+    mc && s.cats.size && { label: "Move to category…", icon: "▤", run: () => moveToCategoryMenu(s, chId, x, y) },
+    { label: "Channel settings", icon: "⚙", run: () => openChannelSettings(s, chId) },
+    { label: "Channel info", icon: "ℹ️", run: async () => { if (S.current !== s.id || s.current !== chId) await openServer(s.id, chId); if (curChannel() && curChannel().id === chId) openChanInfo(); } }, // (channel features)
+    mc && { label: "Clone channel", icon: "⧉", run: () => cloneChannelFlow(s, chId) },
+    s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { label: "Invite to this channel…", icon: "🔗", run: () => channelInvite(s, chId) },
+    mc && { label: c.topic ? "Change topic" : "Set topic", icon: "💬", run: () => setTopic(s, chId) },
+    mc && { label: "Rename channel", icon: "✎", run: () => renameChannel(s, chId) },
+    mayClear(s, chId) && { label: "Clear channel…", icon: "🧹", danger: true, run: () => clearChannelFlow(s, chId) }, // (clearing a channel)
+    mc && { label: "Delete channel", icon: "🗑", danger: true, run: () => deleteChannel(s, chId) },
+  ], $("channelList").querySelector(`li[data-channel="${CSS.escape(chId)}"]`), "channel");
+}
+
+function moveToCategoryMenu(s, chId, x, y) {
   const c = s.channels.get(chId);
   const now = catOf(s, chId);
   if (!c) return;

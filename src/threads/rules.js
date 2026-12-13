@@ -31,9 +31,9 @@ import { expGoneOnArrival, expTrack, rowExp } from "../features/disappearing.js"
 import { laterHold } from "../features/send-later.js";
 import { voArrived, voAt, voSeenRow } from "../features/view-once.js";
 import { vofMsg } from "../features/view-once-files.js";
-import { msgExtras } from "../chat/message-links.js";
 import { onVote } from "../features/polls.js";
 import { onCheck } from "../features/checklists.js";
+import { msgExtras } from "../chat/extras-wiring.js";
 import { clearedId, threadCleared } from "../channels/clear.js";
 import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";

@@ -140,7 +140,7 @@ export function plRunCommand(r, name, k, arg) {
   const st = composeOf(k), re = st && st.mode === "reply" ? st.id : null;
   if (re) { if (thread) setThreadCompose(null); else setCompose(null); }
   plComposerOpen(r, k); // sending its command counts like a click on its entry: composer.insert into this box for 30 s
-  r.clickUntil = Date.now() + 30000; // (and plClicked / plGesture: it may open its panel for it)
+  r.clickUntil = Date.now() + 30000; // (plGesture: it may open its panel for it)
   const now = Date.now();
   for (const [x, v] of r.cmdTokens) if (v.used || now - v.at > PL_CMD_MS) r.cmdTokens.delete(x);
   if (r.cmdTokens.size >= 5) return toast(`🧩 ${r.man.name} is still busy with your last commands`);

@@ -6,6 +6,7 @@ import { S } from "../core/state.js";
 import { EMOJI_TEST, emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { renderGifs } from "../features/gifs.js";
+import { roleColor } from "../server/governance.js";
 import { rpCard, rpOf } from "../server/role-picker.js";
 import { memberAvatar, mkEl } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
@@ -14,7 +15,6 @@ import { openProfile } from "../people/profile-card.js";
 import { botFold, botOffText } from "../bots/settings.js";
 import { dispName, srvName } from "../people/profiles.js";
 import { myNick } from "../people/nicknames.js";
-import { decorateAuthor } from "../people/edit-profile.js";
 import { boxFor, mentionsMe } from "../chat/incoming.js";
 import { renderFiles, snippet } from "../chat/files.js";
 import { curChannel } from "./render.js";
@@ -37,7 +37,7 @@ import { expTag, nowSrv, replyGone } from "../features/disappearing.js";
 import { voLine } from "../features/view-once.js";
 import { ehTag } from "../features/edit-history.js";
 import { vofCard } from "../features/view-once-files.js";
-import { renderMsgExtras } from "../chat/message-links.js";
+import { renderMsgExtras } from "../chat/extras-wiring.js";
 import { isBlocked } from "../dm/friends.js";
 import { clearedId } from "../channels/clear.js";
 import { encAtOf } from "../channels/encrypt.js";
@@ -69,6 +69,12 @@ export function fmtDay(d) {
   return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: d.getFullYear() === t.getFullYear() ? undefined : "numeric" });
 }
 
+// the author's name (appendMessage): role color, and the "unverified" mark once the server has an owner
+function decorateAuthor(s, m, who, meta) {
+  if (!s.g || m.local) return;
+  if (m.v) { const c = roleColor(s.g, m.s); if (c) who.style.color = c; return; }
+  if (m.v === false && s.g.secured) meta.append(mkEl("span", { class: "tag unverified", text: "unverified", title: "Sent before this server had an owner, without a signature. It can't be checked who sent it." }));
+}
 // BOT tag: only in plaintext Claude channels, for the ids the CLI ("claude") and the MCP server
 // ("claude-<hash>") post as. It's only a label: in a plaintext channel anyone can post as anyone.
 // Encrypted channels show no BOT tag until bots can prove who they are (signatures).

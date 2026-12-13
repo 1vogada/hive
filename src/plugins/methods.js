@@ -24,9 +24,7 @@ import { PL_MAGIC } from "./pictures.js";
 import { plPost, plStop } from "./runtime.js";
 import { plChanInfo, plCurrent, plEvery, plMsg, plOnline, plVisible } from "./rpc.js";
 import { PL_CMD_MAX, PL_CMD_MS, plAskSend, plCmdArgs, plCmdReserved, plSlashChanged } from "./commands.js";
-import {
-  plBannersDraw, plClicked, plCloseSurface, plComposerBtn, plComposerWin, plOpenPanel, plOpenPip,
-} from "./surfaces.js";
+import { plBannersDraw, plCloseSurface, plComposerBtn, plComposerWin, plOpenPanel, plOpenPip } from "./surfaces.js";
 import { OV, plOvDraw, plOvHits, plOvMenu, plOvOpen, plOvPaint, plOvSetOff } from "./overlay.js";
 import { plActWatch } from "./activity.js";
 import { plNoteHide, plNoteShow } from "./notes.js";
@@ -69,7 +67,7 @@ export const PLUGIN_RPC = {
     run(r, fr) {
       const x = plCurrent(r);
       if (!x) throw plErr("no_channel");
-      if (!plClicked(r, fr)) throw plErr("needs_click");
+      if (!plGesture(r, fr)) throw plErr("needs_click");
       const { s, c } = x;
       markRead(s, c.id);
       markSeen(s, c.id);
@@ -229,14 +227,14 @@ export const PLUGIN_RPC = {
     async run(r, fr, a) {
       // a window over other apps only straight after a click (the browser's rule too)
       // (and the click was the plugin's: any click in Hive also makes the page active)
-      if (!(navigator.userActivation && navigator.userActivation.isActive) || !plClicked(r, fr)) throw plErr("needs_click");
+      if (!(navigator.userActivation && navigator.userActivation.isActive) || !plGesture(r, fr)) throw plErr("needs_click");
       return plOpenPip(r, a);
     },
   },
   "ui.pip.close": { perm: "ui:pip", use: false, run(r) { plCloseSurface(r, "pip"); return true; } },
   // only for a click of the person's (its entry, bar, command, or in its frame): a panel it opens itself made "only while
   // its window is open" permissions always on, and reopening at once when closed kept them on
-  "ui.panel.open": { perm: "ui:panel", run(r, fr) { if (!r.panel && !plClicked(r, fr)) throw plErr("needs_click", "Only right after you click something of the plugin's."); return plOpenPanel(r, "panel"); } },
+  "ui.panel.open": { perm: "ui:panel", run(r, fr) { if (!r.panel && !plGesture(r, fr)) throw plErr("needs_click", "Only right after you click something of the plugin's."); return plOpenPanel(r, "panel"); } },
   "ui.panel.close": { perm: "ui:panel", run(r) { plCloseSurface(r, "panel"); return true; } },
   "ui.close": { surface: ["pip", "panel"], run(r, fr) { plCloseSurface(r, fr.surface); return true; } },
   // plugin commands (ui:command, see "plugin commands" below)
@@ -357,7 +355,7 @@ export const PLUGIN_RPC = {
   "ai.stop": { perm: "ai:generate", use: false, args: { job: "str?:32" }, run(r, fr, a) { const j = r.ai; if (!j || (a.job && j.job !== a.job)) return false; j.ctl.abort(); return true; } },
   "ai.settings": { // Settings → AI keys (where the key is added), only right after a click
     perm: "ai:generate", use: false,
-    run(r, fr) { if (!plClicked(r, fr)) throw plErr("needs_click"); openUserSettings("ai"); return true; },
+    run(r, fr) { if (!plGesture(r, fr)) throw plErr("needs_click"); openUserSettings("ai"); return true; },
   },
   // (permissions, 16 Nov 2026) "granted" | "denied" | "prompt" (it may ask: permissions.request after a click of yours)
   "permissions.query": { args: { name: "str:40" }, run(r, fr, a) { return plQuery(r, a.name); } },

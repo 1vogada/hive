@@ -9,8 +9,8 @@ import { away } from "../chat/notifications.js";
 import { addFiles, renderTray } from "../composer/attachments.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { cur, renderSide } from "../render/render.js";
+import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { loadShortcodes, shortcodes, shortcodesWanted } from "../ui/shortcodes.js";
-import { openEmojiPicker } from "../ui/emoji-hover.js";
 import { deleteMessage, insertMention } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
 import { catchUpThreads, curThread, T, threadMsg } from "./rules.js";
@@ -20,7 +20,7 @@ import { prefs } from "../settings/prefs.js";
 import { cbOut, sendKey } from "../settings/chatbox.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { EH_EDIT_NOTE } from "../features/edit-history.js";
-import { growTa } from "../chat/extras.js";
+import { growTa } from "../composer/box.js";
 
 // ---- the panel's composer
 export function setThreadCompose(state) {

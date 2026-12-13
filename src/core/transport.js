@@ -1,8 +1,8 @@
 import { BUCKET } from "../shared/basics.js";
-import { cfg, HISTORY, PAGE } from "./constants.js";
+import { cfg, DEMO, HISTORY, PAGE } from "./constants.js";
 import { b64u, store, toast, unb64u } from "./helpers.js";
 import { BIG_BUCKET } from "../account/trusted.js";
-import { demoDb } from "../protected/deletes.js";
+import { demoDb, demoServerRpc } from "../protected/deletes.js";
 import { renderStatus } from "../render/members.js";
 import { demoDisMissing, EXP_MAX, withExpiry } from "../features/disappearing.js";
 
@@ -22,6 +22,16 @@ export function getSb() {
     });
   }
   return sbClient;
+}
+// the database functions of the other setup files (setup-disappearing.sql, setup-viewonce.sql, setup-clear.sql,
+// setup-block.sql; demo: demoServerRpc), their errors as they come. Not serverRpc: it takes a missing function for a
+// missing setup-servers.sql
+export async function dbRpc(fn, args) {
+  if (DEMO) return demoServerRpc(fn, args);
+  let data, error;
+  try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String((e && e.message) || e) }; }
+  if (error) throw Object.assign(new Error(error.message || "Something went wrong."), { code: error.code, hint: error.hint || "" });
+  return data;
 }
 
 // ---------- the database's brake ----------

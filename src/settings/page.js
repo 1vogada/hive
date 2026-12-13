@@ -2,6 +2,7 @@ import { $ } from "../core/constants.js";
 import { copy, store } from "../core/helpers.js";
 import { account } from "../account/accounts.js";
 import { mkEl } from "../server/settings-dialog.js";
+import { phoneLayout } from "../render/panes.js";
 import { closeMenu } from "../ui/menus.js";
 import { setFlash, setSearchBox, usFindEntries } from "./search.js";
 import { usAccount, usData, usLogout, usPrivacy, usProfile } from "./tab-account.js";
@@ -49,7 +50,6 @@ export const usTabOf = (id) => US_TABS.find((t) => t.id && t.id === id);
 const usResolve = (id) => (usTabOf(id) ? [id, ""] : Object.prototype.hasOwnProperty.call(US_ALIAS, id || "") ? [US_ALIAS[id][0], US_ALIAS[id][1] || ""] : [null, ""]);
 export const US = { tab: "account", inSection: true, seq: 0, ver: null, q: "" };
 US.tab = usResolve(store.get(US_TAB_KEY))[0] || "account";
-const usNarrow = () => matchMedia("(max-width: 680px)").matches;
 export const usIsOpen = () => { const d = $("dlgUser"); return !!(d && d.open); };
 // tab: open that section (an old id lands where that is now, US_ALIAS); without it the last one (on a phone: the
 // section list). anchor: a heading or row title in it to scroll to and flash (setFlash)
@@ -63,7 +63,7 @@ export function openUserSettings(tab, anchor = "") {
   const [t, a] = usResolve(typeof tab === "string" ? tab : "");
   if (t) US.tab = t;
   if (!usTabOf(US.tab)) US.tab = "account";
-  US.inSection = !!t || !usNarrow();
+  US.inSection = !!t || !phoneLayout();
   if (!dlg.open) US.q = ""; // a fresh search each time the page opens
   renderUserSettings();
   if (!dlg.open) dlg.showModal();
@@ -77,7 +77,7 @@ export function usGo(id, anchor = "") {
   US.tab = t; US.inSection = true;
   store.set(US_TAB_KEY, t);
   usRenderSection();
-  if (usNarrow()) usFocus();
+  if (phoneLayout()) usFocus();
   if (anchor || a) usJump(anchor || a);
 }
 // scroll to a heading / setting in the open section and flash it; the focus goes to its control (or the heading)
@@ -90,7 +90,7 @@ export function usJump(title) {
 function usFocus() {
   const d = $("dlgUser");
   if (!d) return;
-  const el = usNarrow() && US.inSection ? d.querySelector(".us-back") : US.q.trim() ? d.querySelector(".set-q") : d.querySelector(`.us-tab[data-tab="${US.tab}"]`);
+  const el = phoneLayout() && US.inSection ? d.querySelector(".us-back") : US.q.trim() ? d.querySelector(".set-q") : d.querySelector(`.us-tab[data-tab="${US.tab}"]`);
   if (el) el.focus();
 }
 // redraw after a change made elsewhere (sign in, synced settings...), but not under someone's

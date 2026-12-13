@@ -4,14 +4,12 @@ import { withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
 import { canon, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { roleColor } from "../server/governance.js";
 import { rosterSync } from "../server/rekey.js";
 import { mkEl } from "../server/settings-dialog.js";
-import { mayNick, nickWhyMe } from "../server/warnings.js";
 import {
   ABOUT_MAX, normAbout, normColor, normImg, normProf, PROFILE_KEY, profileLocal, PRONOUNS_MAX, rosterOf,
 } from "./profiles.js";
-import { NICK_MAX, nickOf } from "./nicknames.js";
+import { mayNick, NICK_MAX, nickOf, nickWhyMe } from "./nicknames.js";
 import { cropImage, pickImage, profileCardEl, uploadImage } from "./pictures.js";
 import { cur } from "../render/render.js";
 import { renderMe } from "../render/members.js";
@@ -155,11 +153,4 @@ async function saveProfileExtras(d) {
   if (typeof sav === "string") sav = await uploadImage(s, new Uint8Array(await d.savBlob.arrayBuffer()), true);
   if (sav) store.set("hive-sav-" + s.id, JSON.stringify(sav)); else store.del("hive-sav-" + s.id);
   if ((d.nick || "") !== nickOf(s, s.me) && mayNick(s, s.me)) await sendGov(s, { k: "nick", uid: s.me, nick: d.nick || "" });
-}
-
-// appendMessage's hook: role color on the name, and the "unverified" mark once the server has an owner
-export function decorateAuthor(s, m, who, meta) {
-  if (!s.g || m.local) return;
-  if (m.v) { const c = roleColor(s.g, m.s); if (c) who.style.color = c; return; }
-  if (m.v === false && s.g.secured) meta.append(mkEl("span", { class: "tag unverified", text: "unverified", title: "Sent before this server had an owner, without a signature. It can't be checked who sent it." }));
 }

@@ -1,4 +1,4 @@
-import { clean } from "../shared/basics.js";
+import { clean, UID_RE } from "../shared/basics.js";
 import { EK_RE } from "../shared/keys.js";
 import { store } from "../core/helpers.js";
 import { canon, ID } from "../core/identity.js";
@@ -66,4 +66,13 @@ export function dispName(s, uid, fb) { return myNick(uid) || srvName(s, uid, fb)
 export function srvName(s, uid, fb) {
   const r = rosterOf(s, uid);
   return nickOf(s, uid) || (r && r.name) || fb || (s && s.members && (s.members.find((x) => x.s === uid) || {}).n) || "#" + String(uid || "").slice(0, 6);
+}
+// @name in a message opens that member's card (nickname or name, as typed)
+export function memberByName(s, name) {
+  const want = String(name || "").toLowerCase();
+  if (!s || !s.g || !want) return null;
+  const is = (uid, n) => dispName(s, uid, n).toLowerCase() === want || srvName(s, uid, n).toLowerCase() === want || n.toLowerCase() === want; // (my private nickname too)
+  for (const r of s.g.roster.values()) if (!r.left && is(r.uid, r.name)) return r.uid;
+  const p = s.members.find((m) => UID_RE.test(m.s) && is(m.s, m.n));
+  return p ? p.s : null;
 }

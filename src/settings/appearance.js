@@ -8,8 +8,7 @@ import {
   MENU_GROUPS, MENU_MIN, MENU_OPEN, menuGroupOf, menuGroups, menuOpenState, messageMenu, normMenus, resetMenuSections,
   setMenusGrouped,
 } from "../ui/grouped-menus.js";
-import { channelMenu } from "../ui/emoji-hover.js";
-import { categoryMenu, memberMenu, serverMenuAt } from "../ui/context-menus.js";
+import { categoryMenu, channelMenu, memberMenu, serverMenuAt } from "../ui/context-menus.js";
 import { cfDialog, elt, prefs, savePrefs, setIconMode } from "./prefs.js";
 import { openUserSettings } from "./page.js";
 import { themeChoices } from "./tab-appearance.js";
