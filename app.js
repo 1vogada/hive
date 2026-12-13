@@ -25639,7 +25639,7 @@ if (DEMO) window.hiveEmoji = { cemoList, cemoFind, cemoWhy, cemoOut, cemoToken, 
 // ---------- plugins ----------
 // Custom features in sandboxed iframes (PLUGINS.md has the API, the permissions and the threat model).
 //
-// Every running plugin is one or more iframes of plugins/sandbox.html with sandbox="allow-scripts"
+// Every running plugin is one or more iframes of plugins/sandbox.txt with sandbox="allow-scripts"
 // and NOT allow-same-origin: an opaque origin, so no access to this page's DOM, storage, keys or
 // account. The frame's own Content Security Policy takes the network away. Hive and the frame talk
 // only over a MessagePort handed over once, in the frame's first "init" message; no other frame can
@@ -25683,12 +25683,13 @@ const PLUGIN_BUILTIN_REG = {
 };
 const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG); // (kept in step with PLUGIN_BUILTIN_REG by plRegUse)
 const PLUGIN_SRV = "hive-plugin-srv", PLUGIN_SDATA = "hive-plugin-sdata-";
-const PLUGIN_SANDBOX = "plugins/sandbox.html"; // fetched once, then each frame's srcdoc
-// The runtime inline in sandbox.html, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
+const PLUGIN_SANDBOX = "plugins/sandbox.txt"; // fetched once as text, then each frame's srcdoc. Never an .html file: opened
+// as a page on this site it would run with Hive's origin (its runtime also refuses to start anywhere but a sandboxed srcdoc)
+// The runtime inline in sandbox.txt, by its hashes (LF and CRLF), and the plugins' code as blob: URLs.
 // A srcdoc frame keeps this page's policy too, so index.html's script-src lists the same (the frames
 // get the intersection: these, nothing else). plugins/tests/check-sandbox.mjs keeps the hashes right.
-const PLUGIN_SCRIPTS = "'sha256-OgJH68/cjOCYXFV/IhAHTrvh+THSWzNCO5dz7oTYL8M=' 'sha256-+3vDS8H1T0XAeN5a/rjouw0UbImUUYkOJFKjmnREBCE=' blob:";
-// sandbox.html's own policy, set again on the iframe (csp=, Chrome's embedded enforcement)
+const PLUGIN_SCRIPTS = "'sha256-O/cyr6xlenbQo0BMep8GrNMohbSwNb4VjreoZXEA798=' 'sha256-W5U4zWjUoYJzaeoaOM089zxfyYrQAZ+x75wpd5aRjrE=' blob:";
+// sandbox.txt's own policy, set again on the iframe (csp=, Chrome's embedded enforcement)
 const PLUGIN_CSP = "default-src 'none'; script-src " + PLUGIN_SCRIPTS + "; style-src 'unsafe-inline'; img-src data: blob:; media-src 'none'; font-src 'none'; connect-src 'none'; frame-src 'none'; child-src 'none'; worker-src 'none'; manifest-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'";
 const PLUGIN_ALLOW = "camera 'none'; microphone 'none'; geolocation 'none'; display-capture 'none'; clipboard-read 'none'; clipboard-write 'none'; payment 'none'; usb 'none'; fullscreen 'none'";
 const PLUGIN_MAX_CODE = 512 * 1024, PLUGIN_MAX_MANIFEST = 16 * 1024, PLUGIN_MAX_DATA = 256 * 1024, PLUGIN_MAX_MSG = 64 * 1024;
@@ -25760,7 +25761,7 @@ const PL = {
   ctx: "", pres: "",      // the last channel key and presence list told to plugins
   viewT: 0, presT: 0,
   pipOwner: null,         // the plugin whose window is the page's one Document PiP window
-  sandbox: "",            // plugins/sandbox.html, every frame's srcdoc
+  sandbox: "",            // plugins/sandbox.txt, every frame's srcdoc
   sandboxP: null, sandboxErr: "",
   loading: new Map(),     // id → promise of plLoadBuiltin
   srv: null,              // "hive-plugin-srv": my choices about server plugins
@@ -26279,7 +26280,7 @@ function plFrame(r, surface, parent) {
   f.className = "pl-frame pl-" + surface;
   const fr = { r, surface, f, port: null, doc, loads: 0, n: ++PL.seq };
   f.addEventListener("load", () => {
-    // the first load is sandbox.html; a second one means the plugin navigated its frame away: stop it
+    // the first load is the sandbox page; a second one means the plugin navigated its frame away: stop it
     if (++fr.loads > 1) { if (PL.run.get(r.key) === r) plStop(r.key, "it tried to leave its sandbox page"); return; }
     if (PL.run.get(r.key) !== r || !r.frames.has(fr)) return;
     const ch = new MessageChannel();
