@@ -8,7 +8,8 @@ SECURITY.md).
 ## Where things are
 
 - `src/`: the app's code as ES modules by area, and its styles (`src/css/`). Read `src/README.md` first: the map, how
-  the build works, and the rules `tools/check.mjs` enforces.
+  the build works, and the rules `tools/check.mjs` enforces. `src/shared/` holds the rules the MCP server runs too
+  (one copy: it imports them); never copy a rule into `mcp/`, move it there instead (src/README.md "src/shared/").
 - `app.js` and `style.css` are build outputs (`node tools/build.mjs`), gitignored. Never edit or commit them; edit
   `src/`. The deploy workflow builds them, after `node tools/check.mjs` passes.
 - `index.html` (the page and its CSP), `theme.js` (themes, runs before the first paint, `window.HiveTheme`), `qr.js`,
@@ -36,5 +37,6 @@ node tools/test.mjs                            # check + Node tests; --all adds 
 ## Shipping
 
 Merging to `main` deploys (the "Deploy Hive" workflow). README.md "Security model" and SECURITY.md describe what must
-not break; changes to crypto, signatures or the gate (`src/server/row-gate.js`, `src/protected/`) need the most care.
+not break; changes to crypto, signatures or the gate (`src/server/row-gate.js`, `src/protected/`, and the rules in
+`src/shared/` it uses) need the most care.
 Larger changes get a short report in `docs/reports/`.
