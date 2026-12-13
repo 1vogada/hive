@@ -42,11 +42,22 @@ jobs:
       - name: Assemble the site
         run: |
           mkdir -p _site/hive-plugins
-          # Same as the old branch build: everything except dot folders (.git, .github, .claude)
-          rsync -a --exclude='.*' hive/ _site/
+          # Everything except dot folders (.git, .github, .claude) and what only developers use: the Node tools, the
+          # MCP server, docs and the plugin attack tests stay in the repo but are not put on Hive's own origin.
+          rsync -a --exclude='.*' --exclude='/tools/' --exclude='/mcp/' --exclude='/docs/' --exclude='/plugins/tests/' hive/ _site/
           rsync -a --exclude='.*' plugins-src/ _site/hive-plugins/
-          test -f _site/index.html && test -f _site/hive-plugins/registry.json
+          test -f _site/index.html && test -f _site/plugins/sandbox.txt && test -f _site/hive-plugins/registry.json
           echo "Hive $(git -C hive rev-parse --short HEAD), plugins $(git -C plugins-src rev-parse --short HEAD)"
+      - name: Only index.html may be a page on Hive's origin
+        # Any other HTML, XHTML, XML or scripted SVG file here would run with Hive's origin when someone opens or frames
+        # it (Pages can't send a policy for it), and could read Hive's storage: identity keys, server keys, AI keys.
+        run: |
+          cd _site
+          pages=$(find . -type f \( -iname '*.html' -o -iname '*.htm' -o -iname '*.shtml' -o -iname '*.xhtml' -o -iname '*.xht' -o -iname '*.xml' -o -iname '*.xsl' -o -iname '*.xslt' -o -iname '*.svgz' -o -iname '*.mht' -o -iname '*.mhtml' \) ! -path './index.html')
+          if [ -n "$pages" ]; then echo "::error::Pages on Hive's origin besides index.html:"; echo "$pages"; exit 1; fi
+          svgs=$(find . -type f -iname '*.svg' -exec grep -liE '<script|javascript:|[[:space:]]on[a-z]+[[:space:]]*=|foreignobject|href[[:space:]]*=|<!entity|xml-stylesheet|<iframe|<embed|<object' {} + || true)
+          if [ -n "$svgs" ]; then echo "::error::SVG files that could run script or load something:"; echo "$svgs"; exit 1; fi
+          echo "ok: index.html is the only page"
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

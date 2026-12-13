@@ -1,8 +1,9 @@
 // Checks that the plugin sandbox's Content Security Policy allows exactly its inline runtime.
-// Plugin frames are srcdoc frames of plugins/sandbox.html. Its inline <script> (the runtime) is
+// Plugin frames are srcdoc frames of plugins/sandbox.txt (an HTML page kept as .txt, so it is never served as a page on
+// Hive's own site). Its inline <script> (the runtime) is
 // allowed by its SHA-256 hash, for both LF and CRLF line endings (a Windows clone with
 // core.autocrlf serves CRLF), in three places that must agree:
-//   plugins/sandbox.html  its own policy
+//   plugins/sandbox.txt   its own policy
 //   app.js                PLUGIN_SCRIPTS (the iframe's csp= and the picture-in-picture window's policy)
 //   index.html            Hive's page policy, which a srcdoc frame keeps too
 // Run after changing the runtime:
@@ -14,10 +15,10 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const files = ["plugins/sandbox.html", "app.js", "index.html"].map((f) => join(root, f));
+const files = ["plugins/sandbox.txt", "app.js", "index.html"].map((f) => join(root, f));
 const html = readFileSync(files[0], "utf8");
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
-if (!m) { console.error("no inline <script> in sandbox.html"); process.exit(1); }
+if (!m) { console.error("no inline <script> in sandbox.txt"); process.exit(1); }
 const lf = m[1].replace(/\r\n/g, "\n");
 const h = (s) => "'sha256-" + createHash("sha256").update(s, "utf8").digest("base64") + "'";
 const want = `${h(lf)} ${h(lf.replace(/\n/g, "\r\n"))}`;

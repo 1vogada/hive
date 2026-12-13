@@ -29,7 +29,7 @@ There are two kinds (see "User plugins and server plugins"):
   Hive", off by default, turning it on asks "I understand the risks").
 
 Code: the "plugins" section of `app.js` (search for `---------- plugins ----------`), with one-line hooks
-marked `// (plugins)`; the sandbox page `plugins/sandbox.html` (stays in Hive: its runtime's hashes are in Hive's
+marked `// (plugins)`; the sandbox page `plugins/sandbox.txt` (stays in Hive: its runtime's hashes are in Hive's
 CSP); styles at the end of `style.css`; the tests in `plugins/tests/`. The plugins hosted with Hive are in the
 hive-plugins repo.
 
@@ -595,7 +595,7 @@ plugin's own frame is the plugin's problem, but it's good manners.
 
 ### The API (version 1)
 
-`window.hive` (set up by the runtime in `plugins/sandbox.html` before the plugin's code runs):
+`window.hive` (set up by the runtime in `plugins/sandbox.txt` before the plugin's code runs):
 
 | | |
 |---|---|
@@ -840,7 +840,7 @@ way for as long as it can. A plugin can feature-test with `hive.call("x").catch(
 3. A permission: an entry in `PLUGIN_PERMS` with a plain-language label and description, and a risk, and one in
    `PL_PERM_UI` (icon, the question's wording, `inUse`: may be "only while its window is open", `sens`: counts for recent
    use and the privacy dot). A method that holds a sensitive permission without using it (a status call) sets `use: false`.
-4. A helper in the runtime (`plugins/sandbox.html`), then `node plugins/tests/check-sandbox.mjs --fix`
+4. A helper in the runtime (`plugins/sandbox.txt`), then `node plugins/tests/check-sandbox.mjs --fix`
    (the runtime is allowed by its hash in three places).
 5. A row in the tables above, and an attack in `plugins/tests/evil.js` if it opens anything new.
 
@@ -852,10 +852,15 @@ plugin with no permissions can do nothing but draw in its own frame.
 ### How
 
 - **Sandboxed frame, opaque origin.** Every plugin frame is an `<iframe sandbox="allow-scripts">` whose
-  `srcdoc` is `plugins/sandbox.html`, with **no** `allow-same-origin`: its origin is `null`. It can't touch
+  `srcdoc` is `plugins/sandbox.txt`, with **no** `allow-same-origin`: its origin is `null`. It can't touch
   Hive's DOM, JavaScript objects, localStorage, IndexedDB or cookies (it has no storage of its own either),
   can't navigate the top page, open popups, submit forms, download, or use camera, microphone, location,
   clipboard, payment or USB (`allow` attribute).
+- **Never a page on Hive's site.** The sandbox page is HTML kept in a `.txt` file: Hive fetches it as text and only
+  ever uses it as a `srcdoc`. Served as `.html`, any website could frame it, hand it code, and that code would run
+  with Hive's own origin and read Hive's storage (fixed 13 Dec 2026). The runtime also refuses to start unless it is
+  a sandboxed srcdoc (`location.href` is `about:srcdoc` and the origin is `null`), and the deploy
+  (`.github/workflows/pages.yml`) fails if the site has any page besides `index.html` or a scripted SVG.
 - **No network.** The sandbox page's Content Security Policy (also set as the iframe's `csp` attribute) is
   `default-src 'none'`: no fetch, XHR, WebSocket, EventSource, beacons, images, fonts, media, nested frames,
   workers or form targets anywhere. Scripts: only the inline runtime (by its SHA-256 hash) and the plugin's
@@ -904,7 +909,7 @@ plugin with no permissions can do nothing but draw in its own frame.
 
 ### Tests
 
-- `node plugins/tests/check-sandbox.mjs`: the runtime's hash matches the policy in `sandbox.html`,
+- `node plugins/tests/check-sandbox.mjs`: the runtime's hash matches the policy in `sandbox.txt`,
   `app.js` and `index.html` (`--fix` writes it).
 - Attack tests, in a `?demo=<name>` tab with a server open (demo mode only, they use `window.hivePlugins`):
   `const t = await import("./plugins/tests/run.js"); await t.run();`. It installs `plugins/tests/evil.js`
