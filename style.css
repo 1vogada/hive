@@ -297,6 +297,7 @@ html.wall-glass .rail, html.wall-glass .side, html.wall-glass .members, html.wal
   background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: var(--menu-shadow); z-index: 2;
 }
 .msg:hover .actions, .msg.menu-open .actions { display: flex; }
+.msg:hover .actions:empty, .msg.menu-open .actions:empty { display: none; } /* not made yet (actsFill in app.js): nothing to show */
 .actions button { border: 0; background: transparent; padding: 3px 7px; border-radius: 6px; font-size: 14px; }
 .actions button:hover { background: var(--hover); }
 @media (hover: none) { .msg:hover .actions { display: none; } .msg:hover { background: none; } }
