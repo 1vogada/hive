@@ -4,12 +4,12 @@ import { seal, unseal } from "../core/crypto.js";
 import { adoptEcdh, ECDH, ECDSA, loadIdentity, uidOf } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "./accounts.js";
-import { serverSync } from "./server-list.js";
+import { serverListDrop, serverSync } from "./server-list.js";
 import { gifFavs } from "../features/gifs.js";
 import { rosterSync } from "../server/rekey.js";
 import { protRescan } from "../protected/wraps.js";
-import { myNickSync } from "../people/nicknames.js";
-import { readSync } from "../chat/read-markers.js";
+import { myNicksDrop, myNickSync } from "../people/nicknames.js";
+import { readDropAll, readSync } from "../chat/read-markers.js";
 import { settingsSync } from "../settings/sync.js";
 import { DM, socialSync } from "../dm/friends.js";
 import { dirPublish } from "../dm/friend-actions.js";
@@ -105,6 +105,10 @@ export function prevIdentities() {
   return prevIdsP;
 }
 export const sameJwk = (a, b) => !!a && !!b && a.x === b.x && a.y === b.y;
+// this device uses the signed-in account's identity (identitySync tags it with acct): only then is what's on this
+// device the account's. A device that still holds ANOTHER account's identity (they signed out, someone else signed
+// in) syncs nothing of its own into this account: not its servers, read markers or private nicknames.
+export const accOwnsDevice = () => { const id = store.json("hive-identity", null); return !!id && !!account.user && id.acct === account.user; };
 // After signing in (and on every start while signed in): the account's identity becomes this
 // device's. None in the account yet: this device's is uploaded. A different one here: it's kept in
 // hive-identity-prev (so its roles can move over with a rekey), the account's takes its place, the
@@ -147,6 +151,7 @@ export async function identitySync() {
   // a guest's automatic "Guest-1234" isn't a name the account's identity should take into its
   // servers (rosterSync posts nothing until a name is set)
   if (GUEST && /^Guest-\d{4}$/.test(store.get("hive-name") || "")) store.del("hive-name");
+  const other = !!(local && local.acct && local.acct !== account.user); // ANOTHER account's identity is on this device
   // This device's identity becomes a previous one (its roles, and ownership, move to the account's
   // identity on the next start, see rekeySync) only when it was this device's own or this account's.
   // One that belongs to ANOTHER account (someone signed out here, then someone else signed in) is
@@ -161,7 +166,11 @@ export async function identitySync() {
   // sync after it puts it in the account
   const ecdh = acc.epriv && acc.epub ? { epriv: acc.epriv, epub: acc.epub } : {};
   store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub, ...ecdh, acct: account.user }));
-  await serverSync.sync({ join: false }).catch((e) => console.error(e)); // the account's servers: joined after the reload
+  // that other account's servers (with their invite secrets), leaves, read markers and private nicknames are in their
+  // account, and they go with their identity: never into this account, and never joined under its identity after the
+  // reload. (Only another ACCOUNT's: a device identity that was nobody's merges into the account, as above.)
+  if (other) { serverListDrop(); readDropAll(); myNicksDrop(); }
+  await serverSync.sync({ join: false, device: !other }).catch((e) => console.error(e)); // the account's servers: joined after the reload
   await Promise.allSettled([gifFavs.flush(), settingsSync.flush()]);
   try { sessionStorage.setItem("hive-switched", "1"); } catch {}
   location.reload();

@@ -4,7 +4,9 @@ import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "./accounts.js";
 import { ACCF, accFlagsLoad, trustDialog } from "./trusted.js";
-import { afterSignIn, idVault, newRecoveryCode, normCode, pwKeys, rcKeys, unwrapVault, wrapVault } from "./vault.js";
+import {
+  accOwnsDevice, afterSignIn, idVault, newRecoveryCode, normCode, pwKeys, rcKeys, unwrapVault, wrapVault,
+} from "./vault.js";
 import { gifFavs } from "../features/gifs.js";
 import { addServer } from "../server/lifecycle.js";
 import { myNickSync } from "../people/nicknames.js";
@@ -30,10 +32,12 @@ export function noteLeft(id) {
   gone[id] = Date.now();
   store.set(SERVERS_GONE, JSON.stringify(Object.fromEntries(Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 500))));
 }
+// another account's server list leaves this device (identitySync, when someone else signs in here)
+export function serverListDrop() { S.order.length = 0; store.set("hive-servers", "[]"); store.del(SERVERS_GONE); }
 export const serverSync = {
   timer: 0, gen: 0, busy: Promise.resolve(),
   touch() {
-    if (!account.token || !idVault.key || !S.serversLoaded) return;
+    if (!account.token || !idVault.key || !S.serversLoaded || !accOwnsDevice()) return;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.sync(), 2000);
   },
@@ -45,9 +49,10 @@ export const serverSync = {
     this.busy = this.busy.then(() => (g === this.gen ? this.run(opts) : null)).catch((e) => console.error(e));
     return this.busy;
   },
-  async run({ join = true } = {}) {
+  // device: false: this device's servers and leaves aren't merged in (identitySync: they were another account's)
+  async run({ join = true, device = true } = {}) {
     const token = account.token, g = this.gen;
-    if (!token || !idVault.key) return;
+    if (!token || !idVault.key || !accOwnsDevice()) return;
     const blob = await accountRpc("hive_get", { p_token: token, p_key: "servers" });
     const acc = (await idVault.unseal("servers", blob)) || { list: [], gone: {} }; // throws (and writes nothing) when it doesn't open
     if (g !== this.gen) return;
@@ -55,14 +60,14 @@ export const serverSync = {
     const accList = (Array.isArray(acc.list) ? acc.list : []).filter((e) => e && typeof e.id === "string" && secretFrom(e.secret)).map(entry);
     const accGone = acc.gone && typeof acc.gone === "object" ? acc.gone : {};
     const gone = { ...accGone };
-    for (const [id, t] of Object.entries(store.json(SERVERS_GONE, {}))) if (!(gone[id] >= t)) gone[id] = t;
+    if (device) for (const [id, t] of Object.entries(store.json(SERVERS_GONE, {}))) if (!(gone[id] >= t)) gone[id] = t;
     const byId = new Map(accList.map((e) => [e.id, e]));
-    for (const id of S.order) {
+    if (device) for (const id of S.order) {
       const s = S.servers.get(id), old = byId.get(id);
       byId.set(id, entry({ id, secret: s.secret, name: s.name, at: Math.max(s.joinedAt || 1, old ? old.at : 0) }));
     }
     const live = [...byId.values()].filter((e) => !(gone[e.id] >= e.at));
-    const missing = live.filter((e) => !S.servers.has(e.id));
+    const missing = live.filter((e) => !device || !S.servers.has(e.id));
     if (missing.length && !join) { // before a reload: into the saved list, the next start joins them
       const saved = store.json("hive-servers", []);
       store.set("hive-servers", JSON.stringify([...saved, ...missing.map((e) => ({ secret: e.secret, name: e.name, at: e.at }))]));

@@ -2,7 +2,7 @@ import { clean, store, toast } from "../core/helpers.js";
 import { ID, UID_RE } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "../account/accounts.js";
-import { idVault } from "../account/vault.js";
+import { accOwnsDevice, idVault } from "../account/vault.js";
 import { renderGovHead } from "../server/legacy-claim.js";
 import { memberByName } from "../server/warnings.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
@@ -26,6 +26,8 @@ export const NICK_MAX = 32;
 // travels too. Pulled after a sign-in, at start and every 5 minutes; pushed 2 s after a change here.
 const MYNICK_KEY = "hive-nicks", MYNICK_ACC = "nicks", MYNICK_CAP = 3000;
 let myNicks = null; // {uid: {n, at}}, read from the store on first use
+// another account's nicknames leave this device (identitySync, when someone else signs in here)
+export function myNicksDrop() { store.del(MYNICK_KEY); myNicks = null; }
 function normMyNicks(o) {
   const src = o && typeof o === "object" && o.n && typeof o.n === "object" ? o.n : {}, out = {};
   for (const [uid, e] of Object.entries(src).slice(0, MYNICK_CAP * 2)) {
@@ -99,7 +101,7 @@ export function myNickItems(uid, name) {
 }
 export const myNickSync = {
   timer: 0, busy: Promise.resolve(),
-  ok() { return !!account.token && !!idVault.key; },
+  ok() { return !!account.token && !!idVault.key && accOwnsDevice(); }, // (like readSync: never into another account)
   touch() {
     if (!this.ok()) return;
     clearTimeout(this.timer);

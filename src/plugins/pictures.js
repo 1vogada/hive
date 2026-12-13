@@ -10,9 +10,9 @@ import {
 } from "./source.js";
 
 // ---- the gallery's pictures (a plugin's icon and screenshots): pinned by SHA-256 in the plugin list like the code,
-// checked here byte by byte, then shown only as <img src="blob:..."> made by Hive. Never inline SVG markup, never the
-// site's own URL or Content-Type: an SVG in an <img> runs no script and loads nothing, and the blob's type comes from
-// the checked file kind. Anything off (hash, size, kind) → refused, and the card shows Hive's plain puzzle icon.
+// checked here byte by byte, then shown only as <img> from a URL made by Hive (blob:, or data: for an SVG). Never inline
+// SVG markup, never the site's own URL or Content-Type: an SVG in an <img> runs no script and loads nothing, and the
+// type comes from the checked file kind. Anything off (hash, size, kind) → refused, and the card shows Hive's plain puzzle icon.
 export const PLUGIN_MAX_ICON = 64 * 1024, PLUGIN_MAX_SHOT = 512 * 1024;
 export const PL_MAGIC = { png: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], jpg: [0xff, 0xd8, 0xff], jpeg: [0xff, 0xd8, 0xff] };
 // bytes of path → a Blob of its own kind, or throws (too big, not that kind of file, SHA-256 not the list's)
@@ -27,10 +27,14 @@ export async function plAssetCheck(path, bytes, hash, max = PLUGIN_MAX_ICON) {
     try { t = new TextDecoder("utf-8", { fatal: true }).decode(b); } catch { throw new Error(`${path} isn't an SVG (not text): refused`); }
     t = plNorm(t.replace(/^\ufeff/, ""));
     if (/<!DOCTYPE|<!ENTITY/i.test(t)) throw new Error(`${path} has a DOCTYPE or entities: refused`);
+    // character references (&#106;) could spell out what the checks below look for: an icon needs none
+    if (/&#/.test(t)) throw new Error(`${path} has character references: refused`);
     if (!/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(t)) throw new Error(`${path} isn't an SVG: refused`);
-    // a picture, not a page: no scripts, event handlers, embedded HTML or script links (a blob: SVG opened in a tab is a
-    // document of this origin; the CSP holds today, this keeps it that way)
-    if (/<script|<foreignObject|<iframe|<embed|<object|\son[a-z]+\s*=|javascript:|data:text\/html|<\?xml-stylesheet/i.test(t)) throw new Error(`${path} has scripts or embedded pages: refused`);
+    // a picture, not a page: no scripts (with or without a namespace prefix: <s:script>), event handlers, embedded
+    // HTML, XHTML elements or script links, also when spaces or line breaks split them (a URL drops those). It's
+    // shown from a data: URL (plAsset), which has no origin even when opened in a tab; this keeps it a picture anyway.
+    if (/<(?:[\w.-]+:)?(?:script|foreignObject|iframe|embed|object|handler|listener|meta|link|base)[\s/>]|\son[a-z]+\s*=|<\?xml-stylesheet|xhtml/i.test(t)
+      || /javascript:|vbscript:|data:text\/html/i.test(t.replace(/\s+/g, ""))) throw new Error(`${path} has scripts or embedded pages: refused`);
     data = enc.encode(t);
   } else {
     const ok = ext === "webp" ? String.fromCharCode(...b.slice(0, 4)) === "RIFF" && String.fromCharCode(...b.slice(8, 12)) === "WEBP"
@@ -62,6 +66,9 @@ export function plAsset(e, path, { max = PLUGIN_MAX_ICON, src = PL.regx.src } = 
     if (!hash) throw new Error(`The plugin list has no fingerprint for ${e.id}/${path}`);
     const url = new URL(path, new URL(e.id + "/", plSourceCheck(src)));
     const blob = await plAssetCheck(path, await plFetchBytes(url.href, max), hash, max);
+    // an SVG as a data: URL, never blob:: a blob: SVG opened in its own tab ("Open image in new tab") is a document
+    // of Hive's origin, a data: one has none. Pictures (PNG, JPEG, WebP) can't run anything, they stay blobs.
+    if (blob.type === PL_PIC.svg) return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(await blob.text());
     return URL.createObjectURL(blob);
   })();
   PL_ASSETS.set(key, p);
