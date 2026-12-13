@@ -465,7 +465,11 @@ section("11. abuse guard: slur filter, strikes, block, per-person limits, access
   const snap = G.snapshot(), G2 = new B.Guard(cfg.guard, { now: () => clock.t, state: JSON.parse(JSON.stringify(snap)) });
   check("state survives a restart (snapshot -> new Guard)", G2.check("s|u4", "hi").why === "day");
   const A = new B.Guard(cfg.guard, { access: { allow: ["ivo", "bob-id"], deny: ["bob-id"] }, now: () => clock.t });
-  check("access list: allow by name or id, deny wins, others ignored", A.check("s|x", "hi", { name: "Ivo" }).ok && A.check("s|b", "hi", { id: "bob-id", name: "Bob" }).why === "access" && A.check("s|c", "hi", { name: "Carol" }).why === "access");
+  check("access list: allow by id or by the name the server knows, deny wins, others ignored", A.check("s|x", "hi", { id: "ivo-id", name: "Ivo", named: true }).ok && A.check("s|b", "hi", { id: "bob-id", name: "Bob", named: true }).why === "access" && A.check("s|c", "hi", { name: "Carol", named: true }).why === "access");
+  check("access list: a name the message only claims (unsigned, or not a member) doesn't get past allow", A.check("s|m", "hi", { id: "mallory-id", name: "Ivo" }).why === "access" && A.check("s|m2", "hi", { name: "Ivo" }).why === "access");
+  check("access list: deny by name counts even when only claimed", new B.Guard(cfg.guard, { access: { allow: [], deny: ["mallory"] }, now: () => clock.t }).check("s|m3", "hi", { id: "x-id", name: "Mallory" }).why === "access");
+  const cw = B.normalizeConfig ? B.normalizeConfig({ access: { allow: ["ivo", "AbCdEfGhIjKlMnOpQrStUv"] } }) : null;
+  check("config: names on the allow list give a warning, ids don't", !cw || (cw.warnings.some((w) => /access\.allow has names \(ivo\)/.test(w)) && !cw.warnings.some((w) => /abcdefghij/i.test(w))), cw && cw.warnings);
 
   // in the bot: no model call for a slur, guard log has no message text
   const hive = fakeHive({ channels: CHANNELS });

@@ -161,6 +161,8 @@ export function normalizeConfig(raw) {
   const ac = r.access && typeof r.access === "object" && !Array.isArray(r.access) ? r.access : {};
   const list = (v, what) => { if (v == null) return []; if (!Array.isArray(v)) { errors.push(`${what} must be a list`); return []; } return v.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim().toLowerCase().slice(0, 100)); };
   cfg.access = { allow: list(ac.allow, "access.allow"), deny: list(ac.deny, "access.deny") };
+  const named = cfg.access.allow.filter((x) => !/^[a-z0-9_-]{22}$/.test(x)); // member ids are 22 characters
+  if (named.length) warnings.push(`access.allow has names (${named.slice(0, 5).join(", ")}): a name only counts on a signed message from a member, and members pick their own names, so anyone can take one. Put member ids there instead (the log shows the id of everyone the bot doesn't answer).`);
   if (r.jev != null && (typeof r.jev !== "object" || Array.isArray(r.jev))) errors.push("jev must be an object");
   const jj = r.jev && typeof r.jev === "object" && !Array.isArray(r.jev) ? r.jev : {};
   for (const k of Object.keys(jj)) if (!(k in JEV_DEFAULTS)) warnings.push(`jev.${k} is not a known setting (ignored)`);
@@ -794,12 +796,14 @@ export class Guard {
     this.res = slurRegexes(g.extraWords);
   }
   blockedUntil(uk) { const u = this.state.blocked[uk]; return u && u > this.now() ? u : null; }
-  // who: { id, name } -> { ok: true } | { ok: false, why: "access" | "blocked" | "slur" | "minute" | "day", strikes?, blockedNow? }
+  // who: { id, name, named } -> { ok: true } | { ok: false, why: "access" | "blocked" | "slur" | "minute" | "day", strikes?, blockedNow? }
+  // named: name is the one the server knows for id (a signed message from a member: the MCP server's author), not just
+  // what the message claims. Only then does a name on the allow list count; a name on the deny list always does.
   check(uk, text, who = {}) {
     const t = this.now();
-    const ids = [who.id, who.name].filter(Boolean).map((x) => String(x).toLowerCase());
-    if (this.access.deny.some((d) => ids.includes(d))) return { ok: false, why: "access" };
-    if (this.access.allow.length && !this.access.allow.some((a) => ids.includes(a))) return { ok: false, why: "access" };
+    const low = (x) => (x ? String(x).toLowerCase() : null), id = low(who.id), name = low(who.name);
+    if (this.access.deny.some((d) => d === id || d === name)) return { ok: false, why: "access" };
+    if (this.access.allow.length && !this.access.allow.some((a) => a === id || (who.named && a === name))) return { ok: false, why: "access" };
     if (!this.g.enabled) return { ok: true };
     if (this.blockedUntil(uk)) return { ok: false, why: "blocked" };
     if (this.state.blocked[uk]) delete this.state.blocked[uk];
@@ -953,7 +957,7 @@ export function createBot({ hive, ask, cfg, loadConfig = null, log = () => {}, o
       const sw = cmd ? (cmd.cmd === "help" ? "help" : null) : c ? c.cmd : TRIGGER_CMD[kind]; // the Bots page's switch for it (none for admin commands)
       // the server's bot settings (Server settings → Bots): a trigger or command turned off there is ignored (no strike, no model call)
       if (sw && !cmdOn(bc, sw, p.ch.id)) { log(`${c ? "/" + word + " " + c.cmd : cmd ? cmd.cmd : kind} in ${server}/#${chName} (message ${m.id}): turned off there by the server's bot settings, ignored`); continue; }
-      const g = guard.check(server + "|" + (m.author_id || m.author), m.text, { id: m.author_id, name: m.author });
+      const g = guard.check(server + "|" + (m.author_id || m.author), m.text, { id: m.author_id, name: m.author, named: m.verified === true && !!m.author_id && !m.not_a_member });
       if (!g.ok) {
         stats.guarded++;
         const why = { access: "not on the access list", blocked: "blocked", slur: g.blockedNow ? `slur filter, strike ${g.strikes}: blocked for ${cfg.guard.blockDays} days` : `slur filter, strike ${g.strikes} of ${cfg.guard.strikes}`, minute: `over ${cfg.guard.perMinute} per minute`, day: `over ${cfg.guard.perDay} per day` }[g.why];
