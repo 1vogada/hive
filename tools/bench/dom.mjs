@@ -11,18 +11,23 @@
 //
 // Steps (alice's page; bob's page, in the same browser, sends): boot; another channel; back to a loaded one; another
 // server; back; a channel not loaded yet; a thread opened; another emoji style (pictures) and back; then on Bench
-// #general reactions and edits (a branch may redraw only the reacted-to row: that result is also compared with a forced
-// full redraw in the same page, and how many rows each side replaced is listed); the message action bar after a hover,
-// after focus moved into a row and with a message menu open on the row; bob streaming 40 events into the open channel
-// (messages, replies, a custom emoji token, reactions to new and old rows, edits) with alice at the bottom; alice
-// sending through the composer while scrolled up (a message, replies); a catch-up of 60 rows alice missed.
+// #general reactions, edits, a poll vote, checklist ticks, pins, a thread started and deletes (a branch may redraw
+// only the rows it touches: that result is also compared with a forced full redraw in the same page, and how many rows
+// each side replaced is listed); the message action bar after a hover, after focus moved into a row and with a
+// message menu open on the row; bob streaming 40 events into the open channel (messages, replies, a custom emoji
+// token, reactions to new and old rows, edits) with alice at the bottom; bob writing in another channel and another
+// server (the unread badges on the rail and in the channel list, also in a collapsed category); bob's disappearing
+// messages running out; alice sending through the composer while scrolled up (a message, replies); a catch-up of 60
+// rows alice missed; last, view-once mode: who has seen a message (its "seen" line, its time left), both ways.
 //
 // What is normalised before comparing, and why: the time-relative text a full redraw would recompute ("5m ago" on
 // thread bars, the ticking time left of disappearing / view-once messages), the effect themes' --fx-new-d delay, and
 // action bars: a branch that makes a row's bar on first use (actsFill) has empty bars until then, so every bar (main
 // log and thread pane) is filled before a dump (the same function a hover calls) and empty ones are counted separately. The "N messages
 // scheduled here" chip (send later) is refreshed before each dump: a 1.5 s ticker draws it first, whenever that runs.
-// After bob or alice send, the two sides ran at different times: sent times (title and time text) are normalised too.
+// After bob or alice send, the two sides ran at different times: sent times (title and time text) are normalised too,
+// and so is when a message disappears (data-exp: a view-once message's comes from when it was seen) and when each
+// seen head saw it (their data-sig and title).
 // Waits that keep timing out of the result: after alice's own messages, 2.5 s for bob's page to acknowledge them
 // (delivered acks are batched for 1.5 s); before the catch-up, until alice's page sees bob's newest row in the demo
 // table (Chromium passes localStorage writes on to the other pages a moment later) and any catch-up already running.
@@ -46,7 +51,8 @@ async function side(name, url) {
         .replace(/(<span class="exp-left">)[^<]*/g, "$1<left>").replace(/(class="exp-tag[^"]*"[^>]*title=")[^"]*/g, "$1<left>")
         .replace(/(class="vo-left"[^>]*>)[^<]*/g, "$1<left>")
         .replace(/\s*--fx-new-d:[^;"]*;?/g, "").replace(/ style=""/g, "");
-      return times ? h.replace(/title="\d+\/\d+\/\d+, [^"]*"/g, 'title="<when>"').replace(/(class="(?:time|side-time|mb-time)"[^>]*>)[^<]*/g, "$1<t>") : h;
+      return times ? h.replace(/title="\d+\/\d+\/\d+, [^"]*"/g, 'title="<when>"').replace(/(class="(?:time|side-time|mb-time)"[^>]*>)[^<]*/g, "$1<t>").replace(/ data-exp="\d+"/g, ' data-exp="<exp>"')
+        .replace(/ data-sig="[^"]*"/g, (x) => x.replace(/:\d{10,}/g, ":<at>")).replace(/(title="Seen by [^"]*?· )[^"]*"/g, '$1<t>"') : h;
     };
     window.__mut = { rem: 0, add: 0 };
     new MutationObserver((recs) => { for (const r of recs) if (r.target === log) { __mut.rem += r.removedNodes.length; __mut.add += r.addedNodes.length; } }).observe(log, { childList: true });
@@ -128,6 +134,14 @@ const PICKS = {
   ownQuoted: (rows, box, s) => rows.filter((r) => { const m = box.byId.get(r.dataset.id); return m && m.s === s.me && m.t && box.rows.some((x) => x.re === m.id); }).slice(-1)[0],
   topInView: (rows) => rows.find((r) => r.getBoundingClientRect().top > 80),
   lastRow: (rows) => rows[rows.length - 1],
+  poll: (rows, box) => rows.find((r) => (box.byId.get(r.dataset.id) || {}).poll),
+  checklist: (rows, box) => rows.find((r) => (box.byId.get(r.dataset.id) || {}).cl),
+  unpinnedInView: (rows, box) => rows.find((r) => r.getBoundingClientRect().top > 80 && !box.pins.has(r.dataset.id)),
+  pinned: (rows, box) => rows.filter((r) => box.pins.has(r.dataset.id)).slice(-1)[0],
+  noThread: (rows, box) => rows.filter((r) => !r.querySelector(".thread-bar") && (box.byId.get(r.dataset.id) || {}).t).slice(-5)[0],
+  contMid: (rows) => rows.filter((r) => r.classList.contains("cont") && r.nextElementSibling && r.nextElementSibling.classList.contains("cont")).slice(-1)[0],
+  firstWithCont: (rows) => rows.filter((r) => r.classList.contains("first") && r.nextElementSibling && r.nextElementSibling.classList.contains("cont")).slice(-2)[0],
+  quoted: (rows, box) => rows.filter((r) => box.rows.some((x) => x.re === r.dataset.id && !x.deleted)).slice(-1)[0],
 };
 const EVENTS = [
   ["reaction on a continued row", "contRow", { k: "react", e: "👍", on: true }],
@@ -138,20 +152,32 @@ const EVENTS = [
   ["reaction on the last row", "lastRow", { k: "react", e: "🔥", on: true }],
   ["edit of my message (no reply quotes it)", "ownNotQuoted", { k: "edit", t: "edited: **bold**, `code` and an emoji 🙂" }],
   ["edit of my message that a reply quotes", "ownQuoted", { k: "edit", t: "edited, and a reply quotes this" }],
+  ["a poll vote", "poll", { k: "vote", answers: [1] }],
+  ["a checklist tick", "checklist", { k: "check", i: "1", on: true }],
+  ["a checklist item added", "checklist", { k: "check", add: ["Bench item"] }],
+  ["a pin on a row in view", "unpinnedInView", (m) => ({ k: "pin", on: true, pn: m.n, pt: (m.t || "").slice(0, 300), pat: m.at })],
+  ["an unpin", "pinned", { k: "pin", on: false }],
+  ["a thread started on a row", "noThread", { k: "thread", id: "benchThread01", name: "Bench thread" }],
+  ["a delete of a continued row with another under it", "contMid", { k: "del" }],
+  ["a delete of a first row with a continued one under it", "firstWithCont", { k: "del" }],
+  ["a delete of a row a reply quotes", "quoted", { k: "del" }],
+  ["a delete of the last row", "lastRow", { k: "del" }],
 ];
 for (const [name, pick, payload] of EVENTS) {
   const out = await Promise.all(sides.map(async (x) => {
-    const r = await x.page.evaluate(async ([pick, payload]) => {
+    const make = typeof payload === "function" ? payload.toString() : null; // (a payload made from the picked message)
+    const r = await x.page.evaluate(async ([pick, payload, make]) => {
       const { s, chId, box } = __ctx();
       const log = document.getElementById("log");
       const rows = [...log.querySelectorAll(":scope > .msg[data-id]")];
       const el = new Function("rows", "box", "s", "return (" + pick + ")(rows, box, s)")(rows, box, s);
       if (!el) return { err: "no row for " + pick };
+      const p = make ? new Function("m", "return (" + make + ")(m)")(box.byId.get(el.dataset.id)) : payload;
       __mut.rem = 0; __mut.add = 0;
-      await hiveChan.sendEvent(s, chId, { ...payload, ref: el.dataset.id });
+      await hiveChan.sendEvent(s, chId, { ...p, ref: el.dataset.id });
       await new Promise((r) => setTimeout(r, 120)); await __frame();
       return { id: el.dataset.id, mut: { ...__mut } };
-    }, [PICKS[pick].toString(), payload]);
+    }, [PICKS[pick].toString(), make ? null : payload, make]);
     await settle(x.page, 300);
     const after = await x.page.evaluate(() => __dump());
     await x.page.evaluate(() => __full());
@@ -252,6 +278,53 @@ async function afterBob(name) {
 await Promise.all(sides.map((x) => bobRun(x, 40, 7, false)));
 await afterBob("bob streams 40 events, alice at the bottom");
 
+// ---- unread badges: bob writes in another channel and another server while alice reads Bench #general. Base draws
+// the rail and the channel list whole; a branch may draw only the server's button and the channel's row
+const bobSay = (x, srv, ch, list) => x.bob.evaluate(async ([srv, ch, list]) => {
+  const s = [...hiveGov.S.servers.values()].find((v) => v.name === srv);
+  const chId = [...s.channels.values()].find((c) => c.name === ch).id;
+  for (const t of list) await hiveGov.sendEvent(s, chId, { k: "msg", t });
+}, [srv, ch, list]);
+async function sideStep(name, fn) {
+  await Promise.all(sides.map(async (x) => { await fn(x); await settle(x.page, 800, 20000); }));
+  const [a, b] = await dumps(true);
+  compare(name, a, b);
+}
+await sideStep("bob writes in #two: its unread badge (rail and channel list)", (x) => bobSay(x, "Bench", "two", ["in two, 1", "in two, 2"]));
+await sideStep("bob writes in Other: its button on the rail", (x) => bobSay(x, "Other", "general", ["in other"]));
+await sideStep("#two moved into a category, collapsed (unread: it still shows)", (x) => x.page.evaluate(async () => {
+  const { s, c } = __by("Bench", "two");
+  await hiveBots.sendGov(s, { k: "category", id: "benchFolded1", name: "Folded" });
+  await hiveBots.sendGov(s, { k: "channel-category", id: c.id, cat: "benchFolded1" });
+  await new Promise((r) => setTimeout(r, 400));
+  document.querySelector('#channelList li.cat[data-cat="benchFolded1"]').click();
+}));
+await sideStep("alice reads #two and goes back: it folds away", (x) => x.page.evaluate(async () => {
+  const a = __by("Bench", "two"), b = __by("Bench", "general");
+  await hiveChan.openChannel(a.s, a.c.id);
+  await new Promise((r) => setTimeout(r, 300));
+  await hiveChan.openChannel(b.s, b.c.id);
+}));
+await sideStep("bob writes in #two again: it shows in the collapsed category", (x) => bobSay(x, "Bench", "two", ["in two, 3"]));
+await sideStep("and once more: only its count changes", (x) => bobSay(x, "Bench", "two", ["in two, 4"]));
+
+// ---- disappearing messages (bob's, 2.5 s): base redraws the log when one runs out; a branch may take out its row
+async function expStep(name, list) {
+  await Promise.all(sides.map(async (x) => {
+    await x.page.evaluate(async () => { const { s, c } = __by("Bench", "general"); await hiveChan.sendEvent(s, c.id, { k: "msg", t: "alice, before bob's" }); });
+    await x.bob.evaluate(async (list) => {
+      const s = [...hiveGov.S.servers.values()].find((v) => v.name === "Bench");
+      const ch = [...s.channels.values()].find((c) => c.name === "general").id;
+      for (const [t, ms] of list) await hiveGov.sendEvent(s, ch, { k: "msg", t, ...(ms ? { exp: Date.now() + ms } : {}) });
+    }, list);
+  }));
+  await Promise.all(sides.map((x) => x.page.waitForTimeout(3500)));
+  await afterBob(name);
+}
+await expStep("bob's first message disappears, his next one starts his run now", [["this one disappears", 2500], ["and this one stays", 0]]);
+await expStep("bob's middle message disappears", [["one", 0], ["two disappears", 2500], ["three", 0]]);
+await expStep("bob's last message disappears", [["gone in a moment", 2500]]);
+
 // alice sends through the composer while scrolled up: a message goes to the bottom, a reply stays where it was
 for (const [label, up, reply] of [["a message, 600 px up", 600, false], ["a reply, 600 px up", 600, true], ["a reply, 80 px up", 80, true]]) {
   const d = await Promise.all(sides.map(async (x) => {
@@ -298,6 +371,31 @@ await Promise.all(sides.map((x, i) => x.page.evaluate(async (last) => {
   await idle(); await hiveProt.catchUp(s); await idle();
 }, lastIds[i])));
 await afterBob("catch-up of 60 missed rows");
+
+// ---- view-once mode (last: its messages run out later). A "seen" row (each member's page sends one at most every
+// 2.5 s, naming what it saw) changes those messages' rows: base redraws the log for it, a branch may draw only them
+async function voStep(name, fn, wait) {
+  await Promise.all(sides.map(async (x) => { await x.page.evaluate(() => { __mut.rem = 0; }); await fn(x); await x.page.waitForTimeout(wait); }));
+  const rem = await Promise.all(sides.map((x) => x.page.evaluate(() => __mut.rem)));
+  const out = await Promise.all(sides.map(async (x) => {
+    await settle(x.page, 800, 20000);
+    const after = await x.page.evaluate(() => __dump(true));
+    await x.page.evaluate(() => __full());
+    await settle(x.page, 300);
+    return { after, full: await x.page.evaluate(() => __dump(true)) };
+  }));
+  compare(`${name}: base vs branch`, out[0].after, out[1].after, { note: `rows replaced meanwhile: base ${rem[0]}, branch ${rem[1]}` });
+  compare(`${name}: branch vs a forced full redraw`, out[1].after, out[1].full);
+}
+await voStep("view-once mode turned on", (x) => x.page.evaluate(async () => {
+  const { s } = __by("Bench", "general");
+  await hiveBots.sendGov(s, { k: "server-setting", key: "viewonce", value: "on", grace: 300, max: 86400 });
+}), 1000);
+await voStep("bob's view-once messages, seen by alice", (x) => bobSay(x, "Bench", "general", ["vo one", "vo two", "vo three"]), 6000);
+await voStep("alice's view-once message, seen by bob", (x) => x.page.evaluate(async () => {
+  const { s, c } = __by("Bench", "general");
+  await hiveChan.sendEvent(s, c.id, { k: "msg", t: "alice, view-once" });
+}), 6000);
 
 const errs = { base: realErrors(errors.base), branch: realErrors(errors.branch) };
 console.log("page errors:", JSON.stringify(errs));

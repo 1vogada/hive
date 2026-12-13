@@ -20,7 +20,7 @@ import { applyFx, boxFor, insertSorted, mentionsMe, readForward } from "../chat/
 import { alertFor, away } from "../chat/notifications.js";
 import { cleanFiles } from "../chat/files.js";
 import { renderSide } from "../render/render.js";
-import { scheduleRender } from "../render/log.js";
+import { refDrawn } from "../render/message.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import {
   refreshThreadBar, renderThread, renderThreadHead, renderThreadMessage, renderThreadsBtn, scheduleThreadRender,
@@ -266,7 +266,7 @@ export async function threadEvent(s, chId, p, row, draw) {
     if (early) { st.early.delete(id); for (const f of early) applyThreadFx(s, t, f); }
     const waiting = s.pending.get(t.room); // its messages that came before we knew the thread
     if (waiting) { s.pending.delete(t.room); for (const r of waiting) await handleRow(s, r, true); }
-    if (draw) scheduleRender();
+    if (draw) refDrawn(s, chId, boxFor(s, chId), ref, "thread"); // the parent's row: its thread bar
     if (curThread() === t) renderThread({ keep: true });
     return;
   }

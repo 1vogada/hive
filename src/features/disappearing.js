@@ -16,7 +16,7 @@ import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
-import { fmtDay, fmtTime } from "../render/message.js";
+import { dropMessage, fmtDay, fmtTime } from "../render/message.js";
 import { openMenu } from "../ui/menus.js";
 import { cancelCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
@@ -209,7 +209,7 @@ export function expTrack(at) {
 }
 function expPurge() {
   EXPQ.at = Infinity; EXPQ.timer = 0;
-  const now = nowSrv(), gone = [], changed = new Set();
+  const now = nowSrv(), gone = [], changed = new Set(), more = new Set(); // more: changed by more than rows that went
   let next = Infinity;
   const later = (x) => { if (x > now && x < next) next = x; };
   for (const s of S.servers.values()) {
@@ -217,7 +217,7 @@ function expPurge() {
     const sweepBox = (box, chId, t) => {
       for (let i = box.rows.length - 1; i >= 0; i--) {
         const m = box.rows[i];
-        if (m.rex) { if (m.rex > now) later(m.rex); else if (!m.rexDone) { m.rexDone = true; changed.add(box); } }
+        if (m.rex) { if (m.rex > now) later(m.rex); else if (!m.rexDone) { m.rexDone = true; changed.add(box); more.add(box); } }
         if (!m.exp) continue;
         if (m.exp > now) { later(m.exp); continue; }
         box.rows.splice(i, 1);
@@ -228,7 +228,7 @@ function expPurge() {
         changed.add(box);
       }
       for (const [ref, p] of box.pins) {
-        if (ids.has(ref) || (p.exp && p.exp <= now)) { box.pins.delete(ref); changed.add(box); } else if (p.exp) later(p.exp);
+        if (ids.has(ref) || (p.exp && p.exp <= now)) { box.pins.delete(ref); changed.add(box); more.add(box); } else if (p.exp) later(p.exp);
       }
     };
     for (const [chId, box] of s.msgs) sweepBox(box, chId, null);
@@ -236,7 +236,7 @@ function expPurge() {
       if (!t.gone && ((t.exp && t.exp <= now) || (t.ref && ids.has(t.ref)))) {
         t.gone = true; t.unread = 0;
         gone.push({ s, chId: t.chId, t, thread: true });
-        changed.add(boxFor(s, t.chId)); // its bar under the parent
+        changed.add(boxFor(s, t.chId)); more.add(boxFor(s, t.chId)); // its bar under the parent
       } else if (t.exp && !t.gone) later(t.exp);
       sweepBox(t.box, t.chId, t);
     }
@@ -244,17 +244,21 @@ function expPurge() {
   for (const x of savedMsgs.items) if (x.x) later(x.x);
   if (next < Infinity) expTrack(next);
   savedExpire(gone);
-  if (gone.length || changed.size) expAfter(gone, changed);
+  if (gone.length || changed.size) expAfter(gone, changed, more);
 }
 // after expPurge: everything that showed or pointed to what just disappeared
-function expAfter(gone, changed) {
+function expAfter(gone, changed, more) {
   for (const g of gone) {
     if (g.thread) { if (curThread() === g.t) { closeThread(); toast("That thread disappeared"); } continue; }
     if (S.compose && S.compose.id === g.id) cancelCompose(); // replying to it, or editing it
     if (T.compose && T.compose.id === g.id) cancelThreadCompose();
   }
   const s = cur();
-  if (s && s.current && changed.has(boxFor(s, s.current))) { scheduleRender(); renderHead(); }
+  const box = s && s.current ? boxFor(s, s.current) : null;
+  if (box && changed.has(box)) { // only the rows that went, when that is enough (dropMessage); else the whole log
+    if (more.has(box) || !gone.every((g) => g.thread || g.t || g.s !== s || g.chId !== s.current || dropMessage(s, s.current, g.id))) scheduleRender();
+    renderHead();
+  }
   const t = curThread();
   if (t && changed.has(t.box)) scheduleThreadRender();
   if (gone.some((g) => g.thread) && s) { renderSide(); renderThreadsBtn(s); }

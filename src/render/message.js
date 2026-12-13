@@ -141,7 +141,7 @@ export function appendMessage(s, box, m, logEl) {
     const signed = m.v || m.local;
     const av = signed ? memberAvatar(dispName(s, m.s, m.n), m.s, "avatar", s) : mkEl("div", { class: "avatar", text: initials(m.n) });
     if (!signed) av.style.background = colorFor(m.s);
-    if (m.v) { av.classList.add("clickable"); av.onclick = (e) => { e.stopPropagation(); openProfile(s, m.s, m.n, av); }; }
+    if (m.v) avatarOpens(s, m, av);
     gutter.append(av);
   }
   if (m.re) {
@@ -245,6 +245,9 @@ export function appendMessage(s, box, m, logEl) {
   if (mine && !m.local) markDelivery(s, box, log, m);
 }
 
+// a signed message's picture opens the sender's profile (adoptLocal: my own message, once the database took it)
+export function avatarOpens(s, m, av) { av.classList.add("clickable"); av.onclick = (e) => { e.stopPropagation(); openProfile(s, m.s, m.n, av); }; }
+
 // a message's action bar gets its buttons the first time it can show: the pointer over the row, focus in it, or a
 // menu opened on it (openMenu). Same buttons and order as before; only made later (see appendMessage). Until then
 // the bar is empty, and style.css keeps an empty one hidden (a row drawn under a resting pointer gets its mouseover
@@ -277,10 +280,10 @@ export function renderMessage(s, chId, m) {
   if (isPostChan(s, chId)) { scheduleRender(); return; } // forum / media: the post list (channel features)
   if (issueBoardOn(s, chId)) { scheduleRender(); return; } // the board: a new card (issue board)
   const rows = boxFor(s, chId).rows;
-  // a reply at the end is appended too (its quote comes from box.byId either way). It got a full redraw before, and
-  // still does when that would change more than its row (logStale) and for my own reply's "sending" copy (the real
-  // row then takes its place as it always did: adoptLocal)
-  if (rows[rows.length - 1] !== m || (m.re && (m.local || logStale(log)))) { scheduleRender(); return; }
+  // a reply at the end is appended too (its quote comes from box.byId either way), my own reply's "sending" copy as
+  // well (adoptLocal then turns it into the real row). It got a full redraw before, and still does when that would
+  // change more than its row (logStale)
+  if (rows[rows.length - 1] !== m || (m.re && logStale(log))) { scheduleRender(); return; }
   // a scroll to the newest row already waiting for this frame (pinLog): the log counts as at the bottom without
   // asking the browser, which would lay out the whole log again for every row of a burst (a catch-up after sleep)
   const waits = pinWaits(log), end = waits ? 0 : log.scrollHeight;
@@ -316,22 +319,26 @@ function pinLog(log, end, force = false) {
 export function pinWaits(log) { return !!(log && log._pinT); }
 export function pinDrop(log) { if (log._pinT) { cancelAnimationFrame(log._pinT); log._pinT = 0; } log._pinForce = false; }
 
-// A reaction or an edit on a message in the open channel: only its row is drawn again, as renderLog would draw it
-// there (same grouping and classes; the next full redraw gives the same DOM). False when that isn't enough or isn't
-// safe, and the caller redraws the whole log as before (scheduleRender): a full redraw already waiting, posts, the
-// issue board or issue mode, an age gate, a folded row (blocked, bot), a row that isn't drawn or is gone, an edit that
-// replies quote, or a log a full redraw would change elsewhere too (logStale: the "new" line, the day, a menu).
-export function patchMessage(s, chId, m, kind) {
-  if (kind !== "react" && kind !== "edit") return false;
+// A change to one message in the open channel: only its row is drawn again, as renderLog would draw it there (same
+// grouping and classes; the next full redraw gives the same DOM). The kinds: a reaction, an edit, a poll vote (or the
+// poll ended), a checklist tick or item, a pin, a thread started on it, a view-once message seen (its "seen" line, its
+// time left), my own message the database took (adopt: its row still has the sending copy's id, oldId). False when
+// that isn't enough or isn't safe, and the caller redraws the whole log as before (scheduleRender): a full redraw
+// already waiting, posts, the issue board or issue mode, an age gate, a folded row (blocked, bot), a row that isn't
+// drawn or is gone, an edit (or adopt) that replies quote, or a log a full redraw would change elsewhere too
+// (logStale: the "new" line, the day, a menu).
+const PATCH_KINDS = new Set(["react", "edit", "vote", "check", "pin", "thread", "vo", "adopt"]);
+export function patchMessage(s, chId, m, kind, oldId = m.id) {
+  if (!PATCH_KINDS.has(kind)) return false;
   if (S.current !== s.id || s.current !== chId || renderTimer || boardHold()) return false;
   const c = s.channels.get(chId), box = boxFor(s, chId);
   if (!c || box.batch || isPostChan(s, chId) || issueBoardOn(s, chId) || issueMode(s, chId) || nsfwBlocked(s, c)) return false;
   if (m.deleted || m.local || m.th || m.botOff || (m.exp && m.exp <= nowSrv())) return false;
   if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
-  if (kind === "edit" && box.rows.some((x) => x.re === m.id)) return false; // their reply lines show its text
+  if ((kind === "edit" || kind === "adopt") && box.rows.some((x) => x.re === m.id)) return false; // their reply lines show its text
   const log = $("log");
   if (logStale(log)) return false;
-  const el = log.querySelector(`:scope > .msg[data-id="${CSS.escape(m.id)}"]`);
+  const el = log.querySelector(`:scope > .msg[data-id="${CSS.escape(oldId)}"]`);
   if (!el) return false;
   const cont = el.classList.contains("cont");
   let prev = null; // a continued row: the message above it (renderLog's log._last there)
@@ -356,6 +363,68 @@ export function patchMessage(s, chId, m, kind) {
   seenDraw(s, box, log, false); // a signed reaction can move a seen head
   if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
   pluginsView(); // (plugins: "messages") and readSoon, as renderLog does
+  readSoon();
+  return true;
+}
+
+// a vote, a tick, a pin or a new thread on message ref (kind as patchMessage): its row drawn again. A message that
+// isn't loaded here (an older page) has no row: nothing in the log shows it
+export function refDrawn(s, chId, box, ref, kind) {
+  const m = box.byId.get(String(ref || ""));
+  if (m && !patchMessage(s, chId, m, kind)) scheduleRender();
+}
+
+// A message in the open channel is gone (deleted, or it disappeared): its row goes, with the day line or "new" line
+// drawn for it, and the message after it is drawn again as renderLog would draw it now that it follows the one before
+// (grouping, its own day line, mb-nx on the row above). False when that isn't enough or isn't safe, and the caller
+// redraws the whole log (scheduleRender): the cases patchMessage refuses, a message replies quote ("deleted message"),
+// the "new" line drawn before it, or anything around it but rows (a timer note, a folded run, a row being sent).
+const isLeadLine = (el) => !!el && (el.classList.contains("day") || el.classList.contains("new-line"));
+const dropRowOk = (el, box) => !!el && el.classList.contains("msg") && !!el.dataset.id && !el.classList.contains("pending") && !el.classList.contains("failed") && box.byId.has(el.dataset.id);
+export function dropMessage(s, chId, id) {
+  if (S.current !== s.id || s.current !== chId || renderTimer || boardHold()) return false;
+  const c = s.channels.get(chId), box = boxFor(s, chId);
+  if (!c || box.batch || isPostChan(s, chId) || issueBoardOn(s, chId) || issueMode(s, chId) || nsfwBlocked(s, c)) return false;
+  if (box.rows.some((x) => x.re === id && !x.deleted)) return false; // their reply lines show it
+  const log = $("log");
+  if (logStale(log)) return false;
+  const el = log.querySelector(`:scope > .msg[data-id="${CSS.escape(id)}"]`);
+  if (!el || el.classList.contains("pending") || el.classList.contains("failed")) return false;
+  const lead = []; // what appendMessage drew for it before its row: a day line, the "new" line
+  for (let p = el.previousElementSibling; isLeadLine(p); p = p.previousElementSibling) lead.unshift(p);
+  if (lead.some((x) => x.classList.contains("new-line"))) return false;
+  // the row above (renderLog's log._last when this message was drawn), or the top of the log
+  const above = (lead[0] || el).previousElementSibling;
+  let prevRow = null, prev = null;
+  if (dropRowOk(above, box)) { prevRow = above; prev = box.byId.get(above.dataset.id); }
+  else if (!above || !(above.classList.contains("intro") || above.classList.contains("older"))) return false;
+  // the message after it: its day line / "new" line, then its row; or nothing (it was the last)
+  const nextLead = [];
+  let next = el.nextElementSibling;
+  for (; isLeadLine(next); next = next.nextElementSibling) nextLead.push(next);
+  if (next ? !dropRowOk(next, box) : nextLead.length) return false;
+  let row = null, drawn = null;
+  if (next) {
+    const nl = log.querySelector(":scope > .new-line");
+    const tmp = document.createElement("div");
+    tmp._last = prev; tmp._markerDone = !!nl && !!(nl.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const m = box.byId.get(next.dataset.id);
+    appendMessage(s, box, m, tmp);
+    drawn = [...tmp.children];
+    row = drawn[drawn.length - 1];
+    if (!row || row.dataset.id !== m.id || !drawn.slice(0, -1).every(isLeadLine)) return false;
+    fxPopNew(s, m, row); // (effect themes) as in patchMessage
+    if (next.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
+  }
+  const waits = pinWaits(log), atBottom = !waits && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = waits ? 0 : log.scrollTop;
+  for (const x of [...lead, el, ...nextLead]) x.remove();
+  if (prevRow) prevRow.classList.toggle("mb-nx", !!row && row.classList.contains("cont")); // (message style) the row under it continues it
+  if (next) { next.replaceWith(...drawn); if (log._lastRow === next) log._lastRow = row; }
+  else { log._last = prev; log._lastRow = prevRow; } // it was the last: the next message appended follows the one above
+  markDelivery(s, box, log);
+  seenDraw(s, box, log, false);
+  if (!waits) { if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop; }
+  pluginsView();
   readSoon();
   return true;
 }

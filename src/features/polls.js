@@ -11,6 +11,7 @@ import { ckBeforeSend } from "../channels/keys.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
 import { fillInline } from "../render/markdown.js";
+import { patchMessage } from "../render/message.js";
 import { ensureName } from "../chat/flows.js";
 import { canPostInThread, curThread, T } from "../threads/rules.js";
 import { sendFor } from "../threads/sending.js";
@@ -77,7 +78,7 @@ export function renderPoll(s, box, m, poll, body, text, log) {
   if (poll.anon) {
     const ak = m.local ? null : anonVoteKey(s.id, m.id);
     me = ak && ak.v ? ak.v.uid : null;
-    if (ak && !ak.v) ak.then(() => (m.th ? scheduleThreadRender() : scheduleRender()), () => {});
+    if (ak && !ak.v) ak.then(() => pollRedraw(s, m), () => {});
   }
   const { counts, voters, total, mine } = pollTally(s, box, m, poll, me);
   const card = mfEl("div", { className: "poll" + (ended ? " ended" : "") + (poll.multi ? " multi" : "") + (poll.anon ? " anon" : "") });
@@ -115,9 +116,11 @@ export function renderPoll(s, box, m, poll, body, text, log) {
   else body.append(card);
   // redraw when it ends (timers past ~24 days would overflow)
   if (!ended && poll.end && poll.end - Date.now() < 2e9 && !pollTimers.has(m.id)) {
-    pollTimers.set(m.id, setTimeout(() => { pollTimers.delete(m.id); if (m.th) scheduleThreadRender(); else scheduleRender(); }, poll.end - Date.now() + 500));
+    pollTimers.set(m.id, setTimeout(() => { pollTimers.delete(m.id); pollRedraw(s, m); }, poll.end - Date.now() + 500));
   }
 }
+// the poll's row drawn again (only it, when that is enough), or its thread's panel
+function pollRedraw(s, m) { if (m.th) scheduleThreadRender(); else if (!patchMessage(s, m.vch, m, "vote")) scheduleRender(); }
 async function castVote(s, m, answers) {
   try { await (m.poll && m.poll.anon ? sendAnonVote(s, m, answers) : sendFor(s, m, { k: "vote", ref: m.id, answers })); }
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); }

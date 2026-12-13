@@ -73,9 +73,15 @@ export async function onPresence(s, list) {
   const had = new Set((s.members || []).map((x) => x.s));
   if (out.some((x) => x.s !== s.me && !had.has(x.s))) seenReack(s); // someone came online: how far I've read (seen heads)
   s.members = out;
-  if (S.current === s.id) renderMembers();
+  // the member list is drawn again only when this sync changed it: a presence re-signed every PRES_RESIGN with the
+  // same status changes nothing on screen. (The list also shows timeouts: one that ran out since it was drawn does.)
+  const key = JSON.stringify(out), same = key === s.presKey && !timeoutEnded(s);
+  s.presKey = key;
+  if (S.current === s.id && !same) renderMembers();
   if (s.dm) homeSoon(); // friends' online dots
 }
+// a timeout that ended after the member list was last drawn for this server (memberRow shows a timer while it lasts)
+const timeoutEnded = (s) => !!(s.g && s.g.timeouts) && [...s.g.timeouts.values()].some((t) => t.until <= Date.now() && t.until > (s.memAt || 0));
 export async function onTyping(s, p) {
   let m;
   try { m = await unsealLive(s, "typing:" + s.id, p.iv, p.ct); } catch { return; }

@@ -14,7 +14,7 @@ import { applyFx, boxFor, insertSorted } from "./incoming.js";
 import { uploadAttachments } from "../composer/attachments.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
-import { renderMessage } from "../render/message.js";
+import { avatarOpens, patchMessage, renderMessage } from "../render/message.js";
 import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "./actions.js";
 import { curThread, T } from "../threads/rules.js";
@@ -199,11 +199,17 @@ export function adoptLocal(s, box, msg, cn) {
   const log = m.th ? $("threadLog") : $("log");
   const el = log.querySelector(`.msg[data-id="${CSS.escape(oldId)}"]`);
   if (!el) return true;
-  if (hadFiles || fx || m.cl || box.rows[box.rows.length - 1] !== m || (!m.th && issueMode(s, m.vch))) { if (m.th) scheduleThreadRender(); else scheduleRender(); return true; } // (issue mode: the pill, the counts; a checklist: its buttons)
+  if (hadFiles || fx || m.cl || box.rows[box.rows.length - 1] !== m || (!m.th && issueMode(s, m.vch))) { // (issue mode: the pill, the counts; a checklist: its buttons)
+    if (m.th) scheduleThreadRender();
+    else if (box.rows[box.rows.length - 1] !== m || !patchMessage(s, m.vch, m, "adopt", oldId)) scheduleRender(); // still the last one: only its row
+    return true;
+  }
   // text only and still the last one: same element, no redraw
   el.dataset.id = m.id;
   el.classList.remove("pending", "failed");
   for (const x of el.querySelectorAll(".local-status, .local-files")) x.remove();
+  const av = m.v && el.querySelector(":scope > .gutter > .avatar:not(.clickable)");
+  if (av) avatarOpens(s, m, av); // signed now: the picture opens my profile, as a full redraw draws it
   const acts = el.querySelector(".actions");
   if (acts) acts.hidden = false;
   markDelivery(s, box, log);
