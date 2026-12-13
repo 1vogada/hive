@@ -9531,7 +9531,7 @@ async function handleRowInner(s, row, live) {
     const target = box.byId.get(ref);
     if (target) {
       applyFx(target, f);
-      if (viewing && !box.batch) scheduleRender();
+      if (viewing && !box.batch && !patchMessage(s, chId, target, kind)) scheduleRender(); // (only its row, when that is enough)
     } else {
       const list = box.pendingFx.get(ref) || [];
       if (list.length < 100) list.push(f);
@@ -10835,7 +10835,7 @@ function renderHead() {
 let renderTimer = 0;
 function scheduleRender() {
   clearTimeout(renderTimer);
-  renderTimer = setTimeout(() => renderLog({ keep: true }), 16);
+  renderTimer = setTimeout(() => { renderTimer = 0; renderLog({ keep: true }); }, 16); // (0 again: patchMessage knows none is waiting)
 }
 
 function renderLog({ keep = false } = {}) {
@@ -10847,6 +10847,7 @@ function renderLog({ keep = false } = {}) {
   log.textContent = "";
   log._last = null;
   log._markerDone = false;
+  log._marker = S.marker; log._day = new Date().toDateString(); // the "new" line and "Today" / "Yesterday" as drawn (patchMessage)
   const s = cur();
   if (!s) return;
   fxNewBase = fxNewSeen.get(s.id + ":" + s.current); fxNewDrawing = true; queueMicrotask(() => { fxNewDrawing = false; }); // (effect themes: new messages glow once)
@@ -11281,7 +11282,7 @@ function appendMessage(s, box, m, logEl) {
     sp.textContent = !orig ? (replyGone(s, { id: m.re, x: m.rex }) ? "⏱ message disappeared" : clearedId(s, m.vch, m.re) ? "cleared message" : "an older message") : orig.deleted ? "deleted message" : snippet(orig, 120);
     if (orig && !orig.deleted) { sp.dataset.es = msgPack(orig); emojify(sp, sp.dataset.es); }
     rl.append(b, sp);
-    rl.onclick = () => jumpTo(m.re, log);
+    rl.onclick = () => jumpTo(m.re, log.isConnected ? log : rl.closest(".log") || log); // (drawn aside, then moved into the log: patchMessage)
     body.append(rl);
   }
   if (!cont) {
@@ -11412,6 +11413,48 @@ function renderMessage(s, chId, m) {
   if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
   seenSoon();
   if (issueMode(s, chId)) issueHead(s, curChannel()); // the counts (issue mode)
+}
+// A reaction or an edit on a message in the open channel: only its row is drawn again, as renderLog would draw it
+// there (same grouping and classes; the next full redraw gives the same DOM). False when that isn't enough or isn't
+// safe, and the caller redraws the whole log as before (scheduleRender): a full redraw already waiting, posts, the
+// issue board or issue mode, an age gate, a folded row (blocked, bot), a row that isn't drawn or is gone, an edit that
+// replies quote, a menu open on a row, a stale "new" line (I sent since), past midnight ("Today" / "Yesterday").
+function patchMessage(s, chId, m, kind) {
+  if (kind !== "react" && kind !== "edit") return false;
+  if (S.current !== s.id || s.current !== chId || renderTimer || boardHold()) return false;
+  const c = s.channels.get(chId), box = boxFor(s, chId);
+  if (!c || box.batch || isPostChan(s, chId) || issueBoardOn(s, chId) || issueMode(s, chId) || nsfwBlocked(s, c)) return false;
+  if (m.deleted || m.local || m.th || m.botOff || (m.exp && m.exp <= nowSrv())) return false;
+  if (m.v && m.s !== s.me && !(s.dm && s.dm.kind === "dm") && isBlocked(m.s)) return false;
+  if (kind === "edit" && box.rows.some((x) => x.re === m.id)) return false; // their reply lines show its text
+  const log = $("log");
+  if (log._marker !== S.marker || log._day !== new Date().toDateString() || (menuOwner && log.contains(menuOwner))) return false;
+  const el = log.querySelector(`:scope > .msg[data-id="${CSS.escape(m.id)}"]`);
+  if (!el) return false;
+  const cont = el.classList.contains("cont");
+  let prev = null; // a continued row: the message above it (renderLog's log._last there)
+  if (cont) {
+    let p = el.previousElementSibling;
+    while (p && !p.classList.contains("msg")) p = p.previousElementSibling;
+    prev = p && p.dataset.id ? box.byId.get(p.dataset.id) : null;
+    if (!prev) return false;
+  }
+  const tmp = document.createElement("div");
+  tmp._last = prev; tmp._markerDone = true;
+  appendMessage(s, box, m, tmp);
+  const row = tmp.querySelector(":scope > .msg");
+  if (!row || row.dataset.id !== m.id || row.classList.contains("cont") !== cont) return false;
+  fxPopNew(s, m, row); // (effect themes) as appendMessage does in #log, before the next row's mb-nx
+  if (el.classList.contains("mb-nx")) row.classList.add("mb-nx"); // (message style) the row under it continues it
+  const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = log.scrollTop;
+  el.replaceWith(row);
+  if (log._lastRow === el) log._lastRow = row;
+  markDelivery(s, box, log);
+  seenDraw(s, box, log, false); // a signed reaction can move a seen head
+  if (atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
+  pluginsView(); // (plugins: "messages") and readSoon, as renderLog does
+  readSoon();
+  return true;
 }
 
 function jumpTo(id, log = $("log")) {
