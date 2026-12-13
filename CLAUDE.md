@@ -13,8 +13,9 @@ SECURITY.md).
   `src/`. The deploy workflow builds them, after `node tools/check.mjs` passes.
 - `index.html` (the page and its CSP), `theme.js` (themes, runs before the first paint, `window.HiveTheme`), `qr.js`,
   `config.js`, `sw.js`.
-- `mcp/`: the MCP server for Claude (`hive-mcp.mjs`) and its tests. `tools/`: bots, the dev server, the build and its
-  checks, benches (`tools/bench/`). `plugins/`: the plugin sandbox page and the plugin attack tests (PLUGINS.md).
+- `mcp/`: the MCP server for Claude (`hive-mcp.mjs`, its code in `mcp/lib/`: mcp/README.md "The code") and its tests.
+  `tools/`: bots, the dev server, the build and its checks, benches (`tools/bench/`). `plugins/`: the plugin sandbox
+  page and the plugin attack tests (PLUGINS.md).
 - `setup*.sql`: the database (README.md says which to run in which order).
 
 ## Run and test
@@ -22,6 +23,7 @@ SECURITY.md).
 ```sh
 node tools/serve-dev.mjs 8788 ../hive-plugins   # http://localhost:8788/?demo=alice: demo mode, no database
 node tools/check.mjs --fix                     # after editing src/: imports and exports
+node tools/check-mcp.mjs --fix                 # the same after editing mcp/ (the MCP server's modules)
 node tools/test.mjs                            # check + Node tests; --all adds theme-codes (~3.5 min)
 ```
 
