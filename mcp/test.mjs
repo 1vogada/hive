@@ -34,10 +34,15 @@ import { fileURLToPath } from "node:url";
 import { createHash, randomBytes } from "node:crypto";
 import * as mine from "./hive-mcp.mjs";
 import { buildApp } from "../tools/build.mjs"; // app.js as the browser gets it, built from src/
+import { mcpFiles } from "../tools/check-mcp.mjs";
 import { attachRealtime, realtimeTime } from "./fake-realtime.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const SCRIPT = join(here, "hive-mcp.mjs");
+// the MCP server's code as one text without `export ` (as app.js has none): mcp/hive-mcp.mjs, then mcp/lib/. The rules
+// blocks it shares with app.js are compared with app.js's text in it.
+const mcpText = () => mcpFiles().map((f) => readFileSync(join(here, "..", f), "utf8")).join("\n").replace(/\r\n/g, "\n")
+  .replace(/^export (?=(?:async\s+function|function|const|let|var|class)\b)/gm, "");
 const OFFLINE = process.argv.includes("--offline");
 let passed = 0, failed = 0;
 function check(name, ok, detail = "") {
@@ -751,7 +756,7 @@ section("1g2. claim wait: the creator at once, others after 14 days, older claim
 // the verdicts the plan says, and at every bot / proposal entry app.js's own rules (sliced out) judge the same state the same way.
 section("1h. bot approvals: proposals, approve / reject / expire / withdraw, bypass at the right rows, module vs app.js");
 {
-  const src = buildApp().replace(/\r\n/g, "\n"), msrc = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
+  const src = buildApp().replace(/\r\n/g, "\n"), msrc = mcpText();
   const cutOf = (s) => (from, to) => { const a = s.indexOf(from), b = s.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("changed: can't find " + from); return s.slice(a, b); };
   const between = cutOf(src), mbetween = cutOf(msrc);
   check("the bot approvals rules and the bot settings rules are the same text in app.js and the module",
@@ -889,11 +894,11 @@ section("1h. bot approvals: proposals, approve / reject / expire / withdraw, byp
 // sees a user-only channel works for the bot (chanMgrPerms), its AI mode never. app.js's rules agree on every entry.
 section("1i. bot self-escalation refused everywhere; user-only channels: settings yes, AI no; module vs app.js");
 {
-  const src = buildApp().replace(/\r\n/g, "\n"), msrc = readFileSync(SCRIPT, "utf8").replace(/\r\n/g, "\n");
+  const src = buildApp().replace(/\r\n/g, "\n"), msrc = mcpText();
   const cutOf = (s) => (from, to) => { const a = s.indexOf(from), b = s.indexOf(to, a + 1); if (a < 0 || b < 0) throw new Error("changed: can't find " + from); return s.slice(a, b); };
   const between = cutOf(src), mbetween = cutOf(msrc);
   check("the anonymous poll keys block and edit history's warning are the same text in app.js and the module",
-    between("// >>> anonymous poll keys", "// <<< anonymous poll keys") === mbetween("// >>> anonymous poll keys", "// <<< anonymous poll keys") && between("const EH_WARN = ", "\n") === mbetween("export const EH_WARN = ", "\n").replace(/^export /, ""));
+    between("// >>> anonymous poll keys", "// <<< anonymous poll keys") === mbetween("// >>> anonymous poll keys", "// <<< anonymous poll keys") && between("const EH_WARN = ", "\n") === mbetween("const EH_WARN = ", "\n"));
   check("chanMgrPerms is the same function in app.js and the module", between("function chanMgrPerms(", "function checkChan(") === mbetween("function chanMgrPerms(", "function checkChan("));
   const ap = new Function([
     between("function clean(s, max)", "function channelSlug"), between("const UID_RE = ", "\n") + "\n", between("const RID_RE = ", "\n") + "\n",

@@ -24,3 +24,13 @@ structuredClone TextDecoder TextEncoder URL URLSearchParams visualViewport WebSo
 const HIVE = `HiveTheme`;
 
 export const GLOBALS = new Set([JS, BROWSER, HIVE].join(" ").split(/\s+/).filter(Boolean));
+
+// The globals the MCP server's modules (mcp/hive-mcp.mjs, mcp/lib/) may use without importing them
+// (tools/check-mcp.mjs): JavaScript's own and Node's. Node's modules (node:fs, …) are imported, never globals.
+const NODE = `AbortController AbortSignal atob Blob btoa BroadcastChannel Buffer clearImmediate clearInterval clearTimeout
+CompressionStream console crypto CustomEvent DecompressionStream DOMException Event EventTarget fetch File FormData
+global Headers MessageChannel MessageEvent MessagePort navigator performance process queueMicrotask ReadableStream
+Request Response setImmediate setInterval setTimeout structuredClone TextDecoder TextEncoder TransformStream URL
+URLSearchParams WebAssembly WebSocket WritableStream`;
+
+export const NODE_GLOBALS = new Set([JS, NODE].join(" ").split(/\s+/).filter(Boolean));

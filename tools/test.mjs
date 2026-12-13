@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SUITES = [
   ["check: src/ modules, imports and names", ["tools/check.mjs"]],
+  ["check: mcp/ modules, imports and names", ["tools/check-mcp.mjs"]],
   ["check: plugin sandbox CSP hashes", ["plugins/tests/check-sandbox.mjs"]],
   ["mcp: the MCP server vs app.js", ["mcp/test.mjs", "--offline"]],
   ["demo-users", ["tools/demo-users.test.mjs"]],
