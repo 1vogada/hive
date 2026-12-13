@@ -4,12 +4,12 @@ import { B64K, ckAt, HEX64, isStale, layerOf, MOD_PERMS } from "../shared/keys.j
 import { DEMO } from "../core/constants.js";
 import { b64u, store, unb64u } from "../core/helpers.js";
 import { aesKey, CAN_ZIP, deflateRaw, hkdfHex, seal, sha256hex, unseal } from "../core/crypto.js";
-import { getSb } from "../core/transport.js";
+import { dbRpc, getSb } from "../core/transport.js";
 import { demoServerRpc } from "./deletes.js";
 import { quietError } from "../server/role-picker.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { readMeta } from "../server/settings-logs.js";
-import { disRpc, withExpiry } from "../features/disappearing.js";
+import { withExpiry } from "../features/disappearing.js";
 import { resetRecheck } from "../account/resets.js";
 
 // ---------- protected servers: versioned server keys, a write gate, invites ----------
@@ -279,7 +279,7 @@ export async function postRow(s, room, iv, ct, token = null, exp = null) {
   if (!gated(s) && !token) return s.rawSend(room, iv, ct, exp);
   const p_token = token || await writeToken(s, curEpoch(s));
   const args = { p_server: s.pid, p_room: room, p_iv: iv, p_ct: ct, p_token };
-  const r = await withExpiry(exp, (x) => (x == null ? serverRpc("hive_post", args) : disRpc("hive_post2", { ...args, p_expires_at: new Date(x).toISOString() })));
+  const r = await withExpiry(exp, (x) => (x == null ? serverRpc("hive_post", args) : dbRpc("hive_post2", { ...args, p_expires_at: new Date(x).toISOString() })));
   return { id: Number(r.id), server: s.pid, room, iv, ct, created_at: r.created_at };
 }
 // one row's {iv, ct}. A message or edit that wouldn't fit the database's ct limit (long messages) is

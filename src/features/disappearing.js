@@ -4,12 +4,11 @@ import { expField, TTL_STEPS } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
-import { getSb } from "../core/transport.js";
+import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { iconGlyph, setIcon } from "../ui/icons.js";
 import { authAt, iCan } from "../server/governance.js";
-import { demoServerRpc } from "../protected/deletes.js";
 import { quietError } from "../server/role-picker.js";
 import { mkEl, openServerSettings } from "../server/settings-dialog.js";
 import { openChannelSettings } from "../channels/settings.js";
@@ -110,15 +109,6 @@ export async function withExpiry(exp, insert) {
     throw e;
   }
 }
-// setup-disappearing.sql's functions (demo: demoServerRpc); not serverRpc, which would take a missing
-// function for a missing setup-servers.sql
-export async function disRpc(fn, args) {
-  if (DEMO) return demoServerRpc(fn, args);
-  let data, error;
-  try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String((e && e.message) || e) }; }
-  if (error) throw Object.assign(new Error(error.message || "Something went wrong."), { code: error.code, hint: error.hint || "" });
-  return data;
-}
 // demo stand-in for hive_sweep(): every demo row whose expires_at has passed
 export function demoSweep() {
   const now = Date.now(), keys = [];
@@ -143,7 +133,7 @@ export async function hiveSweep(force = false) {
   let total = 0;
   for (let i = 0; i < 10; i++) {
     let r;
-    try { r = await disRpc("hive_sweep", {}); }
+    try { r = await dbRpc("hive_sweep", {}); }
     catch (e) { if (disMissing(e)) disNoSql(); else console.warn("hive_sweep:", e.message || e); return total; }
     DIS.sql = true;
     total += (r && r.deleted) || 0;

@@ -13,7 +13,7 @@ import {
 } from "./settings-dialog.js";
 import { setMemberRole } from "./roles.js";
 import { modItems, openProfile } from "../people/profile-card.js";
-import { nickItems } from "./warnings.js";
+import { nickItems } from "../people/nicknames.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { menuEl, openMenu, refreshSubMenu } from "../ui/menus.js";
 

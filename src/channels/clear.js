@@ -3,7 +3,7 @@ import { P, permsIn } from "../shared/governance.js";
 import { $, DEMO } from "../core/constants.js";
 import { channelSlug, store, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
-import { demoRows } from "../core/transport.js";
+import { dbRpc, demoRows } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { createServer } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
@@ -19,7 +19,6 @@ import { joinSecret } from "../chat/flows.js";
 import { curThread, T, threadsIn } from "../threads/rules.js";
 import { closeThread, renderThreadsBtn, scheduleThreadRender } from "../threads/panel.js";
 import { cancelThreadCompose } from "../threads/composer.js";
-import { disRpc } from "../features/disappearing.js";
 import { savedChanged, savedMsgs } from "../chat/saved.js";
 import { renderInboxBadge } from "../chat/inbox.js";
 
@@ -183,7 +182,7 @@ export async function clearChannel(s, chId, { upto: cutAt = 0 } = {}) {
     let total = 0;
     for (let i = 0; i < rooms.length; i += 200) {
       for (let k = 0; k < 40; k++) { // 5000 rows per call
-        const r = await disRpc("hive_channel_clear", { p_server: s.pid, p_auth: auth, p_rooms: rooms.slice(i, i + 200), p_upto: cut });
+        const r = await dbRpc("hive_channel_clear", { p_server: s.pid, p_auth: auth, p_rooms: rooms.slice(i, i + 200), p_upto: cut });
         CLR.sql = true;
         total += (r && r.deleted) || 0;
         if (!r || !r.more) break;

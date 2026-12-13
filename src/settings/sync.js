@@ -15,15 +15,15 @@ import { applyTheme, settingsMenu } from "./sound-theme.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { joinSecret } from "../chat/flows.js";
-import { applyIcons, normPrefs, prefs, PREFS_KEY, savePrefs, STATUSES } from "./prefs.js";
+import { applyIcons, normPrefs, prefs, PREFS_KEY, savePrefs } from "./prefs.js";
 import {
   activity, bumpActivity, myStatus, refreshStatus, renderMyStatus, setCustom, setStatus, statusMenu,
 } from "./status.js";
-import { keywordHit, mentionsOf, notifDialog, notifLevel, setLevel } from "./notify-levels.js";
+import { keywordHit, mentionsOf, notifLevel, setLevel } from "./notify-levels.js";
 import { dropServer, railLayout, wireRailDrag } from "../ui/server-folders.js";
-import { quickResults, quickSwitcher } from "../ui/quick-switcher.js";
-import { shortcutSheet, wireDialogEsc, wireShortcuts } from "./shortcuts.js";
-import { appearanceDialog, applyLook } from "./appearance.js";
+import { quickResults } from "../ui/quick-switcher.js";
+import { wireDialogEsc, wireShortcuts } from "./shortcuts.js";
+import { applyLook } from "./appearance.js";
 import { closeUserSettings, openUserSettings, US, US_ALIAS, US_TABS, usGo, usJump, usRefresh } from "./page.js";
 import {
   CH_FIND, chFindEntries, setFind, setFlash, setNorm, SRV_FIND, srvFindEntries, US_FIND, usFindEntries,
@@ -172,18 +172,8 @@ export function applySynced(v) {
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
 const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr"];
 
-// extra items for the ⚙ settings menu
-export function comfortMenuItems() {
-  return [
-    { label: "Status: " + STATUSES[myStatus()] + "…", icon: "🟢", run: () => { const r = $("meAvatar").getBoundingClientRect(); statusMenu(r.left, r.top - 8); } },
-    { label: "Notification settings & keyword alerts…", icon: "🔔", run: notifDialog },
-    { label: "Appearance…", icon: "🎨", run: appearanceDialog },
-    { label: "Quick switcher (Ctrl+K)", icon: "🔎", run: quickSwitcher },
-    { label: "Keyboard shortcuts (Ctrl+/)", icon: "⌨", run: shortcutSheet },
-  ];
-}
-
-// wires everything in this section; called once from main()
+// called once from main(): the status menu and activity, shortcuts, Escape in dialogs, the look, dragging in the
+// server rail, and saving these settings
 export function wireComfort() {
   const av = $("meAvatar");
   av.tabIndex = 0;

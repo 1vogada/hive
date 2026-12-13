@@ -115,7 +115,6 @@ export function socialSave() {
   homeSoon();
 }
 export const isBlocked = (uid) => !!(DM.social && DM.social.p[uid] && DM.social.p[uid].blk);
-const isFriend = (uid) => !!(DM.social && DM.social.p[uid] && DM.social.p[uid].st === "friend" && !DM.social.p[uid].blk);
 export const dmOpen = (r) => !!r && r.dmo > r.dmc;
 export const friendsList = () => (DM.social ? Object.values(DM.social.p).filter((r) => r.st === "friend" && !r.blk) : []);
 export const pendingIn = () => (DM.social ? Object.values(DM.social.p).filter((r) => r.st === "in" && !r.blk) : []);

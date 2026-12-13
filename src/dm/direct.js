@@ -1,16 +1,14 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import { EK_RE, isStale } from "../shared/keys.js";
-import { DEMO } from "../core/constants.js";
 import { b64u, store, toast, unb64u } from "../core/helpers.js";
 import { deriveServer, hkdfHex, hkdfRaw, sha256hex } from "../core/crypto.js";
 import { ECDH, ID } from "../core/identity.js";
-import { getSb } from "../core/transport.js";
+import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { addServer, applyMeta, sendMeta } from "../server/lifecycle.js";
 import { nameOf } from "../server/rekey.js";
 import { protAvailable, serverRpc } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
-import { demoServerRpc } from "../protected/deletes.js";
 import { myProfile, rosterOf } from "../people/profiles.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
 import { away } from "../chat/notifications.js";
@@ -82,22 +80,13 @@ export async function dmTokens(sec) {
   const d = await deriveServer(sec), raw = unb64u(sec);
   return { d, derived: { o: await hkdfHex(raw, "hive/dm/owner/v1"), w: d.wt0, m: await hkdfHex(raw, "hive/dm/manage/v1"), k: d.knockToken } };
 }
-// setup-block.sql's function (demo: demoServerRpc); not serverRpc, which takes a missing function for a
-// missing setup-servers.sql
-async function blockRpc(fn, args) {
-  if (DEMO) return demoServerRpc(fn, args);
-  let data, error;
-  try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String((e && e.message) || e) }; }
-  if (error) throw Object.assign(new Error(error.message || "Something went wrong."), { code: error.code, hint: error.hint || "" });
-  return data;
-}
 const blockMissing = (e) => !!e && (["PGRST202", "42883"].includes(e.code) || /could not find the function/i.test(e.message || ""));
 // the DM's tokens become t (auth: the owner token in force). setup-block.sql does it in one step and also
 // changes the knock token and revokes invites; without it: hive_server_set_owner + hive_server_rotate
 async function dmSetTokens(pid, auth, t) {
   const h = { p_write_hash: await sha256hex(t.w), p_manage_hash: await sha256hex(t.m), p_owner_hash: await sha256hex(t.o), p_knock_hash: await sha256hex(t.k) };
   if (DM.blockSql !== false) {
-    try { const r = await blockRpc("hive_server_set_tokens", { p_server: pid, p_owner: auth, ...h }); DM.blockSql = true; return r; }
+    try { const r = await dbRpc("hive_server_set_tokens", { p_server: pid, p_owner: auth, ...h }); DM.blockSql = true; return r; }
     catch (e) { if (!blockMissing(e)) throw e; DM.blockSql = false; console.warn("setup-block.sql isn't run: blocking leaves the DM's knock room open"); }
   }
   await serverRpc("hive_server_set_owner", { p_server: pid, p_owner: auth, p_owner_hash: h.p_owner_hash });

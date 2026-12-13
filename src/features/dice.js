@@ -16,7 +16,6 @@ const DICE_SIDES = [4, 6, 8, 10, 12, 20, 100];
 const DICE_MAX_N = 20, DICE_MAX_MOD = 999, DICE_MS = 800; // DICE_MS: style.css --dice-ms
 const DICE_RE = /^(\d{1,2})?d(\d{1,3})([+-]\d{1,3})?$/;
 const DICE_PARTIAL = /^(\d{1,2})?(d(\d{1,3}([+-]\d{0,3})?)?)?$/; // what can still become a valid spec while typing
-const DICE_OPTS = ["d20", "d6", "2d6", "d4", "d8", "d10", "d12", "d100", "4d6", "2d6+3", "d20+5"];
 // "2d6+3" → {n, sides, mod, spec}; "" → null; anything else → {err}
 export function diceParse(raw) {
   const t = String(raw ?? "").trim().toLowerCase().replace(/\s+/g, "");

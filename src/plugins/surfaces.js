@@ -185,8 +185,6 @@ export function plComposerWin(r, fr) {
   if (fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f) return { k: "main", here: draftHere("main"), until: Date.now() };
   return null;
 }
-// did the person just click one of r's things (its entry, bar or command within 30 s, or in its panel / window now)?
-export const plClicked = (r, fr) => Date.now() <= r.clickUntil || !!(fr && fr.surface !== "background" && navigator.userActivation && navigator.userActivation.isActive && fr.doc.activeElement === fr.f);
 // hook in channelMenu: the plugins' channel menu entries (ui:banner); picking one opens that channel first
 export function pluginChanItems(s, chId) {
   if (!PL.run.size) return [];

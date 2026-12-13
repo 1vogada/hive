@@ -1,7 +1,7 @@
-import { MAX_FILES } from "../shared/basics.js";
+import { clean, MAX_FILES } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { clNowText } from "../shared/messages.js";
-import { rand, toast } from "../core/helpers.js";
+import { channelSlug, rand, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
@@ -15,7 +15,7 @@ import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "./actions.js";
 import { ensureName } from "./flows.js";
 import { mfEl } from "./extras.js";
-import { jumpToMessage, whereOf } from "./message-links.js";
+import { ID_RE, jumpToMessage, whereOf } from "./message-links.js";
 import { clItemsOf } from "../features/checklists.js";
 import { DM } from "../dm/friends.js";
 import { dmList, dmTitle } from "../dm/names.js";
@@ -23,6 +23,18 @@ import { dmList, dmTitle } from "../dm/names.js";
 // ---- 4. forwarding: {k:"msg", t, f, fw:{ch, n, at, tn?, cid?, id?, tid?, lost?}}. Attachments are
 // downloaded, decrypted and uploaded again for the target (encrypted with its key, or plain for a
 // not-encrypted channel); cid/id/tid (to jump to the original) only when it stays in the same server.
+// a forwarded message's fw as msgExtras keeps it: only these fields, each checked
+export function cleanFw(f) {
+  if (!f || typeof f !== "object") return null;
+  return {
+    ch: channelSlug(f.ch), n: clean(f.n, 30) || "someone", at: typeof f.at === "string" ? f.at.slice(0, 40) : "",
+    tn: clean(f.tn, 100), cid: typeof f.cid === "string" && ID_RE.test(f.cid) ? f.cid : null,
+    id: typeof f.id === "string" && /^\d{1,18}$/.test(f.id) ? f.id : null,
+    tid: typeof f.tid === "string" && ID_RE.test(f.tid) ? f.tid : null,
+    lost: Number.isInteger(f.lost) && f.lost > 0 ? Math.min(f.lost, MAX_FILES) : 0,
+    dm: f.dm === 1 ? 1 : 0, // from a DM or group DM (no channel name worth showing)
+  };
+}
 export function renderFwHead(s, m, body, text) {
   const f = m.fw;
   const head = mfEl("div", { className: "fwd-head" }, mfEl("span", { className: "fwd-ico", textContent: "↪" }), "Forwarded from ",

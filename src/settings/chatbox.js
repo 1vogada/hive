@@ -26,7 +26,8 @@ import {
 import { CB_ED } from "./chatbox-layout.js";
 import { DIS, outExp } from "../features/disappearing.js";
 import { laterBase, laterNote } from "../features/send-later.js";
-import { CMP, growTa, refreshComposer, updatePreview } from "../chat/extras.js";
+import { growTa } from "../composer/box.js";
+import { CMP, refreshComposer, updatePreview } from "../chat/extras.js";
 import { hideSlash } from "../composer/slash.js";
 import { stashDraft } from "../composer/drafts.js";
 import { dmTitle } from "../dm/names.js";

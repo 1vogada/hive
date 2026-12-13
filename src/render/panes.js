@@ -1,6 +1,6 @@
 import { $ } from "../core/constants.js";
 import { store } from "../core/helpers.js";
-import { wireBoxGrips } from "../chat/extras.js";
+import { wireBoxGrips } from "../composer/box.js";
 
 // ---------- channel sidebar: collapse and resize ----------
 const PANES = {

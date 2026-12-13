@@ -5,6 +5,7 @@ import { store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
+import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
@@ -20,7 +21,7 @@ import { curThread } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { canManageServer, refreshDelivery } from "../chat/delivery.js";
-import { disRpc, expTrack, fmtIn, fmtTtl, goneSet, hiveSweep, nowSrv } from "./disappearing.js";
+import { expTrack, fmtIn, fmtTtl, goneSet, hiveSweep, nowSrv } from "./disappearing.js";
 import { vofLine } from "./view-once-files.js";
 
 // ---------- view-once mode ("disappear after seen") ----------
@@ -223,8 +224,8 @@ async function voFlush() {
 }
 function voRpc(s, ids, until) {
   const args = { p_ids: ids, p_until: new Date(until).toISOString() };
-  if (gated(s)) return withWrite(s, (tok) => disRpc("hive_expire_early_p", { p_server: s.pid, p_token: tok, ...args }));
-  return disRpc("hive_expire_early", args);
+  if (gated(s)) return withWrite(s, (tok) => dbRpc("hive_expire_early_p", { p_server: s.pid, p_token: tok, ...args }));
+  return dbRpc("hive_expire_early", args);
 }
 const voMissing = (e) => !!e && (["PGRST202", "42883"].includes(e.code) || /could not find the function|hive_expire_early/i.test(e.message || ""));
 export const demoVoMissing = () => DEMO && !!store.get("hive-demo-novo"); // demo: act as if setup-viewonce.sql wasn't run

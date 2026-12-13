@@ -91,3 +91,19 @@ export function fillLines(el, text, o = {}) {
   });
   flush();
 }
+// markdown off: the text as typed; links (and Hive message links / invites) and @mentions still work
+const PLAIN_RE = /(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})/g;
+export function fillPlain(el, text) {
+  let i = 0;
+  for (const m of text.matchAll(PLAIN_RE)) {
+    if (m.index > i) el.append(text.slice(i, m.index));
+    let node;
+    if (m[1]) {
+      node = msgChip(m[0]) || inviteCard(m[0]);
+      if (!node) { node = document.createElement("a"); node.href = m[0]; node.textContent = m[0]; node.target = "_blank"; node.rel = "noopener noreferrer"; }
+    } else { node = document.createElement("span"); node.className = "at"; node.textContent = m[0]; }
+    el.append(node);
+    i = m.index + m[0].length;
+  }
+  if (i < text.length) el.append(text.slice(i));
+}
