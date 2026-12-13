@@ -1065,7 +1065,7 @@ Click the bell to allow notifications. You get one for new messages while the ta
 
 ## Files
 
-- `index.html` and `src/`: the app. `src/` holds its code as modules by area and its styles (see [src/README.md](src/README.md)); `tools/build.mjs` joins them into `app.js` and `style.css`, the two files the browser loads. Those two are built by the deploy workflow and by `tools/serve-dev.mjs`, and are not in the repo. `node tools/check.mjs` checks the modules' imports and names, `node tools/test.mjs` runs the tests
+- `index.html` and `src/`: the app. `src/` holds its code as modules by area and its styles (see [src/README.md](src/README.md)); `tools/build.mjs` joins them into `app.js` and `style.css`, the two files the browser loads. Those two are built by the deploy workflow and by `tools/serve-dev.mjs`, and are not in the repo; the deploy serves them, `theme.js` and `qr.js` without comments and indentation (`tools/strip.mjs`, every line kept on its line). `node tools/check.mjs` checks the modules' imports and names, `node tools/test.mjs` runs the tests
 - `theme.js`: themes, loaded in `<head>` so the theme is set before the first paint (`window.HiveTheme`)
 - `qr.js`: the invite QR code encoder (`window.HiveQR`)
 - `config.js`: Supabase URL + anon key

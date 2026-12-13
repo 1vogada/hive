@@ -11,7 +11,10 @@ loads these files. `tools/build.mjs` joins them into the two files it does load,
 - `style.css`: the files `src/style.css` imports, in that order (later rules win, so the order matters).
 
 Both are built by the deploy workflow (`.github/workflows/pages.yml`, after `node tools/check.mjs` passes) and by the
-dev server on every request. They are not in the repo (`.gitignore`); never commit them.
+dev server on every request. They are not in the repo (`.gitignore`); never commit them. The deploy then takes the
+comments and indentation out of them (and out of `theme.js` and `qr.js`: `tools/strip.mjs`, about 30% less to
+download), keeping every line on its line, so `--where` below works on a stack trace from the live site too.
+`STRIP=1 node tools/serve-dev.mjs` serves them stripped like that.
 
 ## Working on it
 

@@ -16,6 +16,7 @@ import { fileURLToPath } from 'node:url';
 import os from 'node:os';
 import path from 'node:path';
 import { buildApp } from './build.mjs';
+import { stripJs } from './strip.mjs';
 
 const REPO = '1vogada/hive';
 const BRANCH = 'main';
@@ -78,17 +79,18 @@ const git = async (...args) => (await run('git', args)).stdout;
 const ghApi = async (endpoint) => JSON.parse((await run('gh', ['api', endpoint])).stdout);
 const normalize = (s) => s.replace(/\r\n/g, '\n');
 
-// app.js as the workflow builds it: tools/build.mjs on HEAD's src/ (read with git, 16 files at a time)
+// app.js as the workflow builds and serves it: tools/build.mjs on HEAD's src/ (read with git, 16 files at a time),
+// then tools/strip.mjs
 async function builtAtHead() {
   const names = (await git('ls-tree', '-r', '--name-only', 'HEAD', '--', 'src')).split('\n').filter(Boolean);
   const files = new Map();
   for (let i = 0; i < names.length; i += 16) {
     await Promise.all(names.slice(i, i + 16).map(async (f) => files.set(f, await git('show', `HEAD:${f}`))));
   }
-  return buildApp(ROOT, (f) => {
+  return stripJs(buildApp(ROOT, (f) => {
     if (!files.has(f)) throw new Error(`${f} is not in HEAD`);
     return files.get(f);
-  });
+  }));
 }
 const firstLine = (s) => String(s || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
 const errText = (e) => firstLine(e?.stderr) || e?.message || String(e);
