@@ -1,9 +1,9 @@
 -- Hive: trusted accounts and Hive managers.
--- Run this in the Supabase SQL editor AFTER every other setup file (it replaces hive_set, hive__put,
--- hive_note_put and hive_dir_lookup with versions that know about trusted accounts). Run it AGAIN whenever you
--- re-run setup-accounts-v2.sql, setup-notes.sql or setup-friends.sql. Safe to run more than once: columns and
--- tables are only added when missing, nothing is dropped or emptied. If setup-hardening-2.sql is installed, run
--- that again afterwards (it must stay last).
+-- Run this in the Supabase SQL editor AFTER every other setup file except setup-hardening-2.sql (it replaces
+-- hive_set, hive__put, hive_note_put and hive_dir_lookup with versions that know about trusted accounts), then run
+-- setup-hardening-2.sql again: that one always runs last. Run this AGAIN whenever you re-run
+-- setup-accounts-v2.sql, setup-notes.sql or setup-friends.sql. Safe to run more than once: columns and tables are
+-- only added when missing, nothing is emptied (12 Dec 2026: the old public.hive__big_ok is dropped, see below).
 --
 -- What it adds:
 --   * hive_users.manager: a Hive manager. Only this SQL editor makes one (no function can):
@@ -28,12 +28,19 @@
 --
 -- Undo: drop policy "hive big upload" on storage.objects;
 --       drop function public.hive_my_flags(text), public.hive_mgr_users(text, text),
---         public.hive_mgr_set_trusted(text, text, boolean), public.hive_big_ticket(text), public.hive__big_ok(text),
+--         public.hive_mgr_set_trusted(text, text, boolean), public.hive_big_ticket(text), hive_private.hive__big_ok(text),
 --         public.hive__trusted(uuid), public.hive__lim(uuid, bigint, bigint);
 --       drop table public.hive_trust_log, public.hive_upload_tickets;
 --       then re-run setup-accounts-v2.sql, setup-notes.sql and setup-friends.sql (their normal versions).
 
 create extension if not exists pgcrypto with schema extensions;
+
+-- The upload rule for "hive-big" lives in schema hive_private (also used by setup-hardening-2.sql), which the API
+-- doesn't serve: storage policies can call it, the public key can't call it as /rpc/... (12 Dec 2026: it was in
+-- "public" before, where anyone could call it and mark a ticket used without uploading anything).
+create schema if not exists hive_private;
+revoke all on schema hive_private from public;
+grant usage on schema hive_private to anon, authenticated, service_role;
 
 -- ---------- tables ----------
 alter table public.hive_users add column if not exists manager    boolean not null default false;
@@ -245,10 +252,16 @@ begin
      or (select count(*) from public.hive_upload_tickets where user_id = v_id and created_at > now() - interval '1 day') >= 400 then
     raise exception 'Too many big files for now. Wait a while and try again.';
   end if;
-  select coalesce(sum(coalesce((o.metadata ->> 'size')::bigint, 52428800)), 0) into v_bytes
+  -- bytes today: used tickets count their file's size, tickets still open count as a full file (12 Dec 2026: before,
+  -- only used ones counted, so taking 60 tickets first and uploading afterwards got past the 2 GB)
+  select coalesce(sum(case
+           when k.used_at is null then 52428800
+           else coalesce((select (o.metadata ->> 'size')::bigint from storage.objects o
+                           where o.bucket_id = 'hive-big' and split_part(o.name, '/', 2) like k.ticket || '-%' limit 1), 0)
+         end), 0) into v_bytes
     from public.hive_upload_tickets k
-    join storage.objects o on o.bucket_id = 'hive-big' and split_part(o.name, '/', 2) like k.ticket || '-%'
-   where k.user_id = v_id and k.created_at > now() - interval '1 day' and k.used_at is not null;
+   where k.user_id = v_id and k.created_at > now() - interval '1 day'
+     and (k.used_at is not null or k.expires_at > now());
   if v_bytes >= 2147483648 then
     raise exception 'You have uploaded 2 GB of big files today. Wait a while and try again.';
   end if;
@@ -258,7 +271,7 @@ end $$;
 
 -- the "hive-big" upload rule: <64 hex folder>/<ticket>-<name>, the ticket unused, not expired, its account still trusted.
 -- Marks the ticket used (only sticks when the upload goes through: a failed one rolls back).
-create or replace function public.hive__big_ok(p_name text) returns boolean
+create or replace function hive_private.hive__big_ok(p_name text) returns boolean
 language plpgsql volatile security definer set search_path = '' as $$
 declare
   t text;
@@ -276,26 +289,32 @@ begin
 end $$;
 
 -- ---------- the big files bucket ----------
-insert into storage.buckets (id, name, public, file_size_limit)
-values ('hive-big', 'hive-big', true, 52428800)  -- 50 MB per file (the Free plan's most)
-on conflict (id) do update set public = true, file_size_limit = 52428800;
+-- Only content types a browser won't run as a page (the bucket is public; the app always uploads
+-- application/octet-stream and keeps the real type inside the message). Same list as setup-hardening-2.sql's.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('hive-big', 'hive-big', true, 52428800,  -- 50 MB per file (the Free plan's most)
+        array['application/octet-stream', 'image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif',
+              'audio/*', 'video/*', 'application/pdf', 'text/plain'])
+on conflict (id) do update set public = true, file_size_limit = 52428800, allowed_mime_types = excluded.allowed_mime_types;
 
 drop policy if exists "hive big upload" on storage.objects;
 create policy "hive big upload" on storage.objects
   for insert to anon
-  with check (bucket_id = 'hive-big' and public.hive__big_ok(name));
+  with check (bucket_id = 'hive-big' and hive_private.hive__big_ok(name));
+-- the old place of the upload rule (before 12 Dec 2026), callable through the API
+drop function if exists public.hive__big_ok(text);
 
 -- ---------- who may call what ----------
 revoke all on function
   public.hive__trusted(uuid), public.hive__lim(uuid, bigint, bigint), public.hive__need_manager(text),
   public.hive__put(uuid, text, jsonb), public.hive_set(text, text, jsonb), public.hive_note_put(text, uuid, jsonb),
   public.hive_dir_lookup(text, text), public.hive_my_flags(text), public.hive_mgr_users(text, text),
-  public.hive_mgr_set_trusted(text, text, boolean), public.hive_big_ticket(text), public.hive__big_ok(text)
+  public.hive_mgr_set_trusted(text, text, boolean), public.hive_big_ticket(text), hive_private.hive__big_ok(text)
 from public, anon, authenticated;
 grant execute on function
   public.hive_set(text, text, jsonb), public.hive_note_put(text, uuid, jsonb), public.hive_dir_lookup(text, text),
   public.hive_my_flags(text), public.hive_mgr_users(text, text), public.hive_mgr_set_trusted(text, text, boolean),
-  public.hive_big_ticket(text), public.hive__big_ok(text)
+  public.hive_big_ticket(text)
 to anon;
--- the upload rule runs as whoever uploads
-grant execute on function public.hive__big_ok(text) to authenticated;
+-- the upload rule runs as whoever uploads (not through the API: hive_private isn't served)
+grant execute on function hive_private.hive__big_ok(text) to anon, authenticated;

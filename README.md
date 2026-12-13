@@ -651,12 +651,12 @@ Some limits keep one person from wrecking a Hive (thousands of huge uploads, end
   | | normal | trusted |
   |---|---|---|
   | file size (messages, notes, forwards) | 10 MB | 50 MB |
-  | files over 10 MB | none | 60 an hour, 400 a day, 2 GB a day |
+  | files over 10 MB | none | 60 an hour, 400 a day, 2 GB a day (tickets not used yet count as 50 MB each) |
   | saved settings | 20 keys × 256 KB | 60 keys × 1 MB |
-  | notes to self | 10 000, 60 a minute | 100 000, 300 a minute |
+  | notes to self | 10 000, 60 a minute, 25 MB in all | 100 000, 300 a minute, 100 MB in all |
   | username lookups | 30 per 10 min, 200 a day | 150 per 10 min, 1000 a day |
 
-- **How big files stay safe**: they go to a second bucket, `hive-big`, where the public key can only add a file whose name starts with a one-time ticket from `hive_big_ticket` (trusted accounts only, one file, 30 minutes). The normal `hive` bucket keeps its 10 MB limit. Big files are encrypted like any other file. The 50 MB cap is the Supabase Free plan's most; on Pro you can raise `file_size_limit` of `hive-big`.
+- **How big files stay safe**: they go to a second bucket, `hive-big`, where the public key can only add a file whose name starts with a one-time ticket from `hive_big_ticket` (trusted accounts only, one file, 30 minutes), and only as a harmless content type (the app always uploads `application/octet-stream`). The 25 MB / 100 MB of notes and the per-address limits come from `setup-hardening-2.sql`. The normal `hive` bucket keeps its 10 MB limit. Big files are encrypted like any other file. The 50 MB cap is the Supabase Free plan's most; on Pro you can raise `file_size_limit` of `hive-big`.
 - **Not changed**: message flood limits (60 rows in 10 s per channel and server) and message length. Messages are end-to-end encrypted and carry no account, so the server can't tell who sent them.
 
 ## Send later (scheduled messages)
@@ -892,7 +892,7 @@ What this version protects (every server):
 - The server secret stays in the browser: it is only in the invite link after `#`, which browsers don't send anywhere, and the app takes it out of the address bar as soon as the page loads, before asking whether to join (so it doesn't show up in screen shares or screenshots). The browser's history still keeps the link you opened (and may sync it to your other devices): opening an invite link is like saving it. Protected servers' invites can expire, be used up and be revoked, so prefer those; an old legacy `#<secret>` link in someone's history is membership forever.
 - Encrypted channels refuse plaintext rows, so the public key can't slip readable messages into them.
 - Edits and deletes only count when they come from the sender id of the original message.
-- Junk rows can't hide a server's name or channels: the app reads the whole settings log by row id and skips rows that don't decrypt. With `setup-hardening.sql` the database also sets every row's time itself and refuses more than 60 rows per server (or per channel) in 10 seconds; `setup-flood-fix.sql` counts a channel together with its server id, so junk under other server ids can't use up a channel's share.
+- Junk rows can't hide a server's name or channels: the app reads the whole settings log by row id and skips rows that don't decrypt. With `setup-hardening.sql` the database also sets every row's time itself and refuses more than 60 rows per server (or per channel) in 10 seconds; `setup-flood-fix.sql` counts a channel together with its server id, so junk under other server ids can't use up a channel's share. `setup-hardening-2.sql` adds limits per client address on top: rows and bytes added, sign-ins, sign-ups, server registrations, invites, lookups and uploads; someone with many addresses can still add up to those limits from each.
 
 What it does not protect:
 
@@ -921,7 +921,9 @@ What it does not protect:
    11. `setup-block.sql` (after step 6): blocking locks the 1-on-1 DM in one step, knock room and invites included (`hive_server_set_tokens`). Safe to run again. Without it blocking still locks the DM through two older functions; without step 6 blocking only hides.
    12. `setup-clear.sql` (after step 6): clearing a channel in a protected server deletes its rows from the database (`hive_channel_clear`, manage or owner token). Safe to run again. Without it cleared channels are only hidden.
    13. `setup-flood-fix.sql` (after step 5): the flood brake counts a room together with its server id (60 rows in 10 seconds per server and room). Safe to run again. Without it someone with the public key can freeze any channel or inbox by adding junk rows with its room id under other server ids.
-   14. `setup-trusted.sql` (with accounts, run it after all the others): trusted accounts and Hive managers (see "Trusted accounts"). Safe to run again; run it again after re-running `setup-accounts-v2.sql`, `setup-notes.sql` or `setup-friends.sql`. Without it everyone has the normal limits and the Trusted accounts menu item doesn't show.
+   14. `setup-notes.sql` (with accounts): Notes to self (`hive_notes`, `hive_notes_list`, `hive_note_put`, `hive_note_del`, `hive_notes_count`). Safe to run again. Without it Notes to self says "Server setup needed".
+   15. `setup-trusted.sql` (with accounts, after the others above): trusted accounts and Hive managers (see "Trusted accounts"). Safe to run again; run it again after re-running `setup-accounts-v2.sql`, `setup-notes.sql` or `setup-friends.sql`. Without it everyone has the normal limits and the Trusted accounts menu item doesn't show.
+   Last, after every other file (and again whenever you re-run any of them): `setup-hardening-2.sql`, per-IP limits (sign-in, sign-up, registering servers, invites, lookups, rows and bytes added, notes written, uploads), wrong passwords slow down the address instead of locking the account, `hive_expire_early` can't touch inbox rows, both file buckets only take harmless content types, notes are capped per account (25 MB, trusted 100 MB), and new tables and functions aren't reachable with the public key by default. Safe to run again. Afterwards check once that it sees your own address: `select k from hive_private.hive_rl order by win desc limit 20;` (see docs/reports/2026-11-23-secaudit.md). Without it one client can fill the database, keep any account locked, or wipe every pending friend request.
 3. Copy the project URL and the anon / publishable key from Project Settings > API into `config.js`.
    The anon key is meant to be public; row level security only allows reading and adding rows.
 4. Push the folder to a GitHub repo and turn on Pages (Settings > Pages > Deploy from branch > `main` / root).

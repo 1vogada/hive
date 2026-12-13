@@ -848,8 +848,13 @@ function supabaseConn(serverId, me, h, pid = null) {
     // false: the channel isn't joined (the socket is down or rejoining), nothing went out; acks lost like this are
     // sent again when it's back (connStatus → seenReack)
     ack(iv, ct) { if (!live) return false; ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); return true; },
-    // big: the "hive-big" bucket (trusted accounts, setup-trusted.sql), the path from bigPath
-    async upload(path, bytes, type, big = false) {
+    // big: the "hive-big" bucket (trusted accounts, setup-trusted.sql), the path from bigPath.
+    // Always stored as application/octet-stream, whatever the file is (the type argument is ignored): the buckets
+    // are public, and a stored text/html or image/svg+xml would be a page anyone could open on the project's address.
+    // Hive never uses the stored type (fileUrl/download read the bytes and make their own blob); the real type is in
+    // the message. setup-hardening-2.sql makes the buckets refuse such types too.
+    async upload(path, bytes, _type, big = false) {
+      const type = "application/octet-stream";
       const { error } = await sb.storage.from(big ? BIG_BUCKET : BUCKET).upload(path, new Blob([bytes], { type }), { contentType: type, upsert: false });
       if (error) throw error;
     },
