@@ -39,14 +39,21 @@ jobs:
           repository: 1vogada/hive-plugins
           token: ${{ secrets.HIVE_PLUGINS_TOKEN }}
           path: plugins-src
+      - name: Check src/ and build app.js and style.css from it
+        # check.mjs: every name defined or imported, imports and exports as they should be (src/README.md). A src/ that
+        # fails it doesn't go live; the site keeps the last good build.
+        run: |
+          node hive/tools/check.mjs
+          node hive/tools/build.mjs
       - name: Assemble the site
         run: |
           mkdir -p _site/hive-plugins
           # Everything except dot folders (.git, .github, .claude) and what only developers use: the Node tools, the
-          # MCP server, docs and the plugin attack tests stay in the repo but are not put on Hive's own origin.
-          rsync -a --exclude='.*' --exclude='/tools/' --exclude='/mcp/' --exclude='/docs/' --exclude='/plugins/tests/' hive/ _site/
+          # MCP server, docs, src/ (built into app.js and style.css above) and the plugin attack tests stay in the
+          # repo but are not put on Hive's own origin.
+          rsync -a --exclude='.*' --exclude='/tools/' --exclude='/mcp/' --exclude='/docs/' --exclude='/src/' --exclude='/plugins/tests/' hive/ _site/
           rsync -a --exclude='.*' plugins-src/ _site/hive-plugins/
-          test -f _site/index.html && test -f _site/plugins/sandbox.txt && test -f _site/hive-plugins/registry.json
+          test -f _site/index.html && test -f _site/app.js && test -f _site/style.css && test -f _site/plugins/sandbox.txt && test -f _site/hive-plugins/registry.json
           echo "Hive $(git -C hive rev-parse --short HEAD), plugins $(git -C plugins-src rev-parse --short HEAD)"
       - name: Only index.html may be a page on Hive's origin
         # Any other HTML, XHTML, XML or scripted SVG file here would run with Hive's origin when someone opens or frames

@@ -1,0 +1,47 @@
+import { UID_RE } from "../core/identity.js";
+import { hoistOf, roleColor } from "./governance.js";
+import { fmtUntilShort } from "./legacy-claim.js";
+import { memberAvatar, mkEl } from "./settings-dialog.js";
+import { openProfile } from "../people/profile-card.js";
+import { aiMemberTag } from "./ai-modes.js";
+import { dispName } from "../people/profiles.js";
+import { memberStatusClass, memberText } from "../settings/status.js";
+
+// --- member list (right side): hoisted roles, then Online, then Offline (the roster minus who's here)
+// keep(m): only these members (the member list tabs, renderMembers)
+export function memberGroups(s, keep = null) {
+  const g = s.g, online = new Map();
+  for (const m of s.members) if (!online.has(m.s) && !(g && g.bans.has(m.s)) && (!keep || keep(m))) online.set(m.s, m);
+  const groups = [], used = new Set();
+  if (g && g.secured) for (const rid of g.roleOrder) {
+    const r = g.roles.get(rid);
+    if (!r || !r.hoist) continue;
+    const list = [...online.values()].filter((m) => !used.has(m.s) && hoistOf(g, m.s) === rid);
+    for (const m of list) used.add(m.s);
+    if (list.length) groups.push({ title: r.name, list });
+  }
+  const rest = [...online.values()].filter((m) => !used.has(m.s));
+  if (rest.length) groups.push({ title: "Online", list: rest });
+  const here = keep ? new Set(s.members.filter((m) => !(g && g.bans.has(m.s))).map((m) => m.s)) : online; // online but in the other tab: not offline here
+  const off = g ? [...g.roster.values()].filter((r) => !r.left && !here.has(r.uid)).map((r) => ({ s: r.uid, n: r.name, offline: true })).filter((m) => !keep || keep(m)).sort((a, b) => a.n.localeCompare(b.n)) : [];
+  if (off.length) groups.push({ title: "Offline", list: off });
+  return groups;
+}
+export function memberRow(s, m) {
+  const li = mkEl("li", {});
+  li.dataset.member = m.s;
+  const shown = UID_RE.test(m.s) ? dispName(s, m.s, m.n) : m.n;
+  li.dataset.name = shown;
+  if (m.offline) { li.className = "offline"; li.title = "Offline"; } else memberStatusClass(li, m); // online / idle / dnd / invisible
+  const n = mkEl("span", { class: "name", text: shown });
+  const c = s.g && roleColor(s.g, m.s);
+  if (c) n.style.color = c;
+  li.append(memberAvatar(shown, m.s, "avatar sm", s), m.offline ? n : memberText(m, n));
+  if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", ico: "crown" }));
+  const to = s.g && s.g.secured && s.g.timeouts.get(m.s);
+  if (to && to.until > Date.now()) li.append(mkEl("span", { class: "crown", title: "Timed out until " + fmtUntilShort(to.until), ico: "timer" }));
+  const bt = aiMemberTag(s, m.s); if (bt) li.append(bt); // an AI member (AI modes)
+  if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
+  li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n, li); };
+  return li;
+}

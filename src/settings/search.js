@@ -1,0 +1,277 @@
+import { $ } from "../core/constants.js";
+import { S } from "../core/state.js";
+import { mkEl, openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
+import { CH_TABS, CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
+import { cur, curChannel } from "../render/render.js";
+import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";
+
+// ---- settings search (settings regroup): one box at the top of the nav in User, Server and Channel settings.
+// Entries {label, path, words, run}: every word typed has to be in the label, the path or the words (any case). Enter
+// or a click runs it: open that page and setFlash its heading or row (the titles below are the texts on the page, so a
+// renamed row needs its entry renamed too; a title that isn't on the page, e.g. a row shown only when signed in, just
+// opens the page). The index is hand-written so it can carry other words people search for ("dark mode", "mute").
+// [page id, title on the page ("" = the page itself), more words]
+export const US_FIND = [
+  ["account", "Hive account", "sign in sign up log in login create account register"],
+  ["account", "Password|Hive account", "change password"],
+  ["account", "Identity and server sync|Hive account", "sync devices"],
+  ["account", "Recovery code|Hive account", "forgot password recover reset"],
+  ["account", "Your identity", "key signing signature"],
+  ["account", "User ID", "uid id"],
+  ["account", "Safety number", "verify fingerprint"],
+  ["account", "Setup wizard", "first run onboarding start again"],
+  ["profile", "", "name display name avatar picture photo banner pronouns about me bio nickname per server"],
+  ["status", "Status", "online idle away do not disturb dnd invisible offline"],
+  ["status", "Custom status", "status message emoji what's up clear after"],
+  ["privacy", "Who can send you direct messages", "dm direct messages pm private messages"],
+  ["privacy", "Who can send you friend requests", "friends friend request directory findable username"],
+  ["privacy", "Blocked people", "block blocked unblock"],
+  ["privacy", "Appear offline (Invisible)", "invisible hide online"],
+  ["privacy", "Read receipts", "seen read receipts"],
+  ["privacy", "Channels that aren't encrypted", "plain unencrypted open lock claude"],
+  ["data", "This device", "storage identity servers"],
+  ["data", "Install Hive as an app", "install pwa app shortcut"],
+  ["data", "Export and import settings", "backup export import json file"],
+  ["data", "Clear local data", "reset wipe delete everything clear storage danger"],
+  ["appearance", "Theme", "dark mode light mode colours colors theme night"],
+  ["appearance", "Theme", "custom theme new theme editor make my own theme share theme code", "Your own theme"],
+  ["appearance", "Theme", "channel cards smash knock chips hover animation slide left right direction see-through transparent channel list sidebar background glass card tilt lean 3d floating rounded intensity strength blur opacity tint corners radius margin rim padding spacing distance speed",
+    "Channel cards, see-through or glass channel list (your own theme › Effects)"],
+  ["appearance", "Theme", "member cards member list members right panel see-through transparent glass card tilt lean knock chips slide",
+    "Member cards, see-through or glass member list (your own theme › Effects)"],
+  ["appearance", "Add a theme someone shared", "theme code import paste hive-theme"],
+  ["appearance", "Background", "wallpaper picture image gradient background colour"],
+  ["appearance", "Dim|Background", "background dim darker readability"],
+  ["appearance", "Blur|Background", "background blur"],
+  ["appearance", "Group long menus", "right-click menus context menu sections grouped"],
+  ["appearance", "UI icons", "icons line icons emoji icons buttons"],
+  ["appearance", "Emoji style", "emoji apple twitter twemoji native"],
+  ["appearance", "Use my emoji style for everyone's messages", "emoji others sender"],
+  ["accessibility", "Animations", "reduced motion reduce motion animation motion sickness"],
+  ["accessibility", "Theme effects", "effects glow gradients calm fx sparkle"],
+  ["accessibility", "Lighter effects", "slow computer weak laptop performance lag blur glass gpu graphics faster lite"],
+  ["accessibility", "Message text size", "font size chat font bigger text zoom larger"],
+  ["accessibility", "The theme's message font and colours", "font typeface message text style weight line height shadow colours colors ignore theme readability"],
+  ["accessibility", "Text size in the message box", "font size typing box composer"],
+  ["accessibility", "High contrast themes", "contrast high contrast readability"],
+  ["accessibility", "Keyboard", "keyboard shortcuts screen reader"],
+  ["messages", "Compact mode", "dense density avatars cozy"],
+  ["messages", "Message bubbles", "bubbles chat bubbles use bubbles messenger whatsapp imessage speech"],
+  ["messages", "My messages on the right", "bubbles right side mine own messages align"],
+  ["messages", "Message cards", "cards card frosted glass blur panels boxes rounded messages groups translucent"],
+  ["messages", "Space between message groups", "spacing gap padding"],
+  ["messages", "Formatting", "markdown bold italic code"],
+  ["messages", "Big emoji", "jumbo emoji large"],
+  ["messages", "Video embeds", "youtube video player embed"],
+  ["messages", "File previews", "files attachments pdf audio text preview"],
+  ["messages", "Greentext (4chan style)", "greentext quote > lines 4chan"],
+  ["messages", "Quick reactions", "reactions react emoji right-click menu long-press favourite favorite most used frequent my own picks custom change reorder"],
+  ["messages", "Reset layout and text size", "reset message display default"],
+  ["chatbox", "Sending", "enter key ctrl enter new line send shift"],
+  ["chatbox", "Ask before sending long messages", "long message confirm"],
+  ["chatbox", "Send a typing indicator", "typing is typing"],
+  ["chatbox", "Preview before sending", "preview confirm before send"],
+  ["chatbox", "@mention suggestions", "mention autocomplete names"],
+  ["chatbox", ":emoji: suggestions", "emoji autocomplete"],
+  ["chatbox", "Turn :name: into emoji", "shortcodes emoji"],
+  ["chatbox", "Turn :) into emoji", "emoticons smileys"],
+  ["chatbox", "Slash command hints", "commands slash /"],
+  ["chatbox", "Spellcheck", "spelling spell check"],
+  ["chatbox", "Keep drafts per channel", "drafts unsent"],
+  ["chatbox", "Formatting preview under the box", "markdown preview"],
+  ["chatbox", "Buttons: the bar and the drawer", "buttons drawer toolbar gif poll checklist attach send button layout"],
+  ["chatbox", "Box height before it scrolls", "height size message box"],
+  ["notifications", "Popups for new messages", "desktop notifications popups browser push"],
+  ["notifications", "Sounds", "sound ding ping audio mute volume notification sound"],
+  ["notifications", "Default for servers you join", "default level all mentions nothing"],
+  ["notifications", "Let /important through Do not disturb", "dnd important"],
+  ["notifications", "Keyword alerts", "keywords highlight words"],
+  ["notifications", "Notifications per server", "mute server level"],
+  ["language", "Language", "english locale"],
+  ["language", "Time format", "clock 24-hour 12-hour am pm"],
+  ["keybinds", "", "shortcuts hotkeys keyboard keys"],
+  ["plugins", "Find plugins in Browse plugins", "store gallery browse install plugins add-ons"],
+  ["plugins", "Permission manager", "plugin permissions"],
+  ["plugins", "Your plugins", "installed plugins"],
+  ["plugins", "Developer mode", "plugins from a link file outside"],
+  ["plugins", "Server plugins", "server plugins turn off for me"],
+  ["ai", "API key", "ai key anthropic claude openai provider model"],
+];
+// the server's and the channel's pages (SRV_TABS / CH_TABS ids): also found from User settings while one is open
+export const SRV_FIND = [
+  ["overview", "Server", "server name icon banner description rename picture"],
+  ["overview", "Ownership", "owner transfer claim delete server"],
+  ["overview", "Protection", "protect protected secure kicks"],
+  ["roles", "", "role roles permissions colour color admin moderator self-assignable"],
+  ["members", "", "members people kick nickname timeout"],
+  ["invites", "Create an invite", "invite link qr expire"],
+  ["invites", "Join requests", "join approval approve manual automatic let in"],
+  ["emoji", "Custom emoji", "emoji upload server emoji"],
+  ["welcome", "Welcome screen", "rules welcome new members onboarding"],
+  ["welcome", "Self-assignable roles", "role picker pick roles"],
+  ["bans", "", "ban unban banned"],
+  ["audit", "", "audit log history who changed"],
+  ["receipts", "Read receipts", "receipts read seen delivered"],
+  ["viewonce", "Disappear after seen", "view-once view once disappear ephemeral"],
+  ["edithist", "Edit history", "edits edited old versions history"],
+  ["plugins", "Plugins", "server plugins turn on for everyone"],
+  ["bots", "Bots", "bot claude mcp commands what bots may do"],
+  ["approvals", "Bot approvals", "approve bot proposals approvals"],
+];
+export const CH_FIND = [
+  ["overview", "Name", "channel name rename"],
+  ["overview", "Topic", "channel topic"],
+  ["overview", "Slowmode", "slow mode rate limit"],
+  ["overview", "Announcement channel", "announcement read-only"],
+  ["overview", "Disappearing messages", "disappear timer expire ephemeral self-destruct ttl"],
+  ["overview", "Issue mode", "issues bugs ideas tracker triage"],
+  ["overview", "Clear channel", "clear delete all messages wipe purge"],
+  ["options", "Slowmode in its threads", "thread slowmode exempt roles"],
+  ["options", "Type: text, forum or media", "forum media gallery tags posts channel type"],
+  ["options", "Icon (an emoji instead of #)", "channel icon emoji"],
+  ["options", "Age-restricted channel", "nsfw age 18+ adult"],
+  ["options", "Archive threads after no messages for", "auto-archive threads archive"],
+  ["options", "Default notifications", "channel default notifications"],
+  ["options", "Description", "channel description info"],
+  ["options", "Guidelines", "rules guidelines pinned"],
+  ["access", "Who can see", "private channel minimum role visibility"],
+  ["access", "Who can post", "posting requires a role read-only"],
+  ["perms", "", "permissions overrides role permissions member override"],
+  ["ai", "Who can read", "ai claude bots read user-only"],
+  ["ai", "AI helper", "allow ai helper plugin"],
+];
+export const setNorm = (t) => String(t || "").toLowerCase().replace(/[\s ]+/g, " ").replace(/^[^\p{L}\p{N}@:>/]+/u, "").trim();
+// words: the typed words; entries: [{label, path, words, run}] → the matches, best first (a label that starts with
+// the first word, then labels holding every word, then the entry's own words; only when none of those match, what
+// just its page's name matches). A typed word matches the start of a word: "ban" finds Bans, not Banner.
+const setWords = (t) => " " + setNorm(t).replace(/[^\p{L}\p{N}@>/+]+/gu, " ") + " "; // ":emoji:" is the word emoji
+export function setFind(entries, words) {
+  const out = [], has = (hay, w) => hay.includes(" " + w);
+  words = words.map((w) => setWords(w).trim()).join(" ").split(" ").filter(Boolean);
+  if (!words.length) return [];
+  for (const e of entries) {
+    const lab = setWords(e.label), own = lab + setWords(e.words), hay = own + setWords(e.path);
+    if (!words.every((w) => has(hay, w))) continue;
+    out.push([e, lab.startsWith(" " + words[0]) ? 0 : words.every((w) => has(lab, w)) ? 1 : words.every((w) => has(own, w)) ? 2 : 3]);
+  }
+  const best = out.some((x) => x[1] < 3);
+  return out.filter((x) => !best || x[1] < 3).sort((a, b) => a[1] - b[1]).map((x) => x[0]);
+}
+// the search box with its list of matches. onQuery(text) on every change (the nav hides its pages while there is text)
+export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Search settings" }) {
+  const id = usId();
+  const input = mkEl("input", { type: "search", id, class: "set-q", placeholder: label, autocomplete: "off", spellcheck: false, "aria-label": label,
+    "aria-controls": id + "-r", "aria-describedby": id + "-n", enterKeyHint: "go" });
+  input.value = q;
+  const list = mkEl("div", { id: id + "-r", class: "set-hits", role: "group", "aria-label": "Matching settings", hidden: true });
+  const live = mkEl("p", { id: id + "-n", class: "set-live", "aria-live": "polite" });
+  const draw = () => {
+    const words = setNorm(input.value).split(" ").filter(Boolean);
+    list.textContent = "";
+    list.hidden = !words.length;
+    onQuery(input.value);
+    if (!words.length) { live.textContent = ""; return; }
+    const hits = setFind(entries(), words).slice(0, 40);
+    live.textContent = hits.length ? `${hits.length} setting${hits.length === 1 ? "" : "s"} found` : "Nothing found";
+    if (!hits.length) list.append(mkEl("p", { class: "set-none", text: "Nothing found. Try another word, like dark, sound, emoji or invite." }));
+    for (const e of hits) list.append(mkEl("button", { type: "button", class: "set-hit", onclick: () => e.run() },
+      mkEl("span", { class: "set-hit-t", text: e.label }), mkEl("span", { class: "set-hit-p", text: e.path })));
+  };
+  input.oninput = draw;
+  input.onkeydown = (e) => {
+    if (e.key === "Escape" && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ""; draw(); } // Esc clears first, then closes
+    else if (e.key === "Enter") { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.click(); } }
+    else if (e.key === "ArrowDown") { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.focus(); } }
+  };
+  list.onkeydown = (e) => {
+    const all = [...list.querySelectorAll(".set-hit")], i = all.indexOf(document.activeElement);
+    if (i < 0) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); const j = i + (e.key === "ArrowDown" ? 1 : -1); (j < 0 ? input : all[Math.min(j, all.length - 1)]).focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); input.focus(); }
+  };
+  return { el: mkEl("div", { class: "set-search", role: "search" }, input, live, list), input, draw };
+}
+// scroll to the heading / setting called title inside root and flash it; the focus goes to its switch, menu or button
+// (never into a text box, which would open a phone's keyboard), else to the heading. false: not on the page
+const FLASH_SEL = ".us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-card > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
+// title: "Dim|Background" tries Dim, then its section (a row that only shows sometimes)
+export function setFlash(root, title) {
+  const all = [...root.querySelectorAll(FLASH_SEL)].filter((n) => n.getClientRects().length);
+  let hit = null;
+  for (const t of String(title || "").split("|")) {
+    const want = setNorm(t);
+    hit = want && (all.find((n) => setNorm(n.textContent) === want) || all.find((n) => setNorm(n.textContent).startsWith(want)));
+    if (hit) break;
+  }
+  if (!hit) return false;
+  const box = hit.matches("h2.us-h, h3.us-h, button") ? hit : hit.closest(".us-row, fieldset, .us-form, .srv-field, label.check, .srv-card, .us-card") || hit;
+  box.scrollIntoView({ block: "center" });
+  box.classList.remove("set-flash");
+  void box.offsetWidth; // restart the flash on a second jump
+  box.classList.add("set-flash");
+  setTimeout(() => box.classList.remove("set-flash"), 2200);
+  const ctl = hit.matches("button") ? hit : box.querySelector("input[type=checkbox]:not(:disabled), input[type=radio]:checked:not(:disabled), input[type=range], select:not(:disabled), button:not(:disabled)");
+  if (ctl) ctl.focus({ preventScroll: true });
+  else { if (!hit.hasAttribute("tabindex")) hit.tabIndex = -1; hit.focus({ preventScroll: true }); }
+  return true;
+}
+// a server's / channel's entries for the search (only the pages this person sees there)
+export function srvFindEntries(s, prefix = "") {
+  if (!s || !s.g) return [];
+  const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
+  const out = [];
+  for (const t of tabs) out.push({ label: t.label, path: prefix + (t.grp || ""), words: "", run: () => setOpenSrv(s, t.id, "") });
+  for (const [id, title, words] of SRV_FIND) {
+    const t = tabs.find((x) => x.id === id);
+    if (t && title && title !== t.label) out.push({ label: title, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenSrv(s, id, title) });
+    else if (t) out[tabs.indexOf(t)].words += " " + words;
+  }
+  return out;
+}
+export function chFindEntries(s, c, prefix = "") {
+  if (!s || !s.g || !c) return [];
+  const tabs = CH_TABS.filter((t) => !t.show || t.show(s));
+  const out = [];
+  for (const t of tabs) out.push({ label: t.label, path: prefix + (t.grp || ""), words: "", run: () => setOpenCh(s, c.id, t.id, "") });
+  for (const [id, title, words] of CH_FIND) {
+    const t = tabs.find((x) => x.id === id);
+    if (t && title && title !== t.label) out.push({ label: title, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenCh(s, c.id, id, title) });
+    else if (t) out[tabs.indexOf(t)].words += " " + words;
+  }
+  return out;
+}
+function setOpenSrv(s, tab, title) {
+  closeUserSettings();
+  const d = $("dlgServer");
+  if (d && d.open && SD.s === s) { SD.tab = tab; renderServerSettings(); } else openServerSettings(s, tab);
+  const body = $("dlgServer") && $("dlgServer").querySelector(".srv-content");
+  if (body && title) setFlash(body, title);
+}
+function setOpenCh(s, chId, tab, title) {
+  closeUserSettings();
+  const d = $("dlgChannel");
+  if (d && d.open && CS.s === s && CS.chId === chId) { CS.tab = tab; renderChannelSettings(); } else openChannelSettings(s, chId, tab);
+  const body = $("dlgChannel") && $("dlgChannel").querySelector(".srv-content");
+  if (body && title) setFlash(body, title);
+}
+// User settings' entries: its pages and settings, then the open server's and channel's settings
+export function usFindEntries() {
+  const out = [], tabs = US_TABS.filter((t) => t.id);
+  let grp = "";
+  const grpOf = {};
+  for (const t of US_TABS) { if (t.group) grp = t.group; else grpOf[t.id] = grp; }
+  for (const t of tabs) out.push({ label: t.label, path: grpOf[t.id], words: t.lead || "", run: () => usGo(t.id) });
+  for (const [id, title, words, label] of US_FIND) {
+    const t = usTabOf(id);
+    if (!t) continue;
+    if (!title) { out[tabs.indexOf(t)].words += " " + words; continue; }
+    out.push({ label: label || title.split("|")[0], path: t.label, words, run: () => usGo(id, title) });
+  }
+  const s = cur();
+  if (s && s.g && !s.dm && !S.home) {
+    out.push(...srvFindEntries(s, "Server settings (" + s.name + ") › "));
+    const c = curChannel();
+    if (c && s.channels.has(c.id)) out.push(...chFindEntries(s, c, "Channel settings (#" + c.name + ") › "));
+  }
+  return out;
+}

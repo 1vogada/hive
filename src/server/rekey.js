@@ -1,0 +1,287 @@
+import { enc } from "../core/constants.js";
+import { b64u, channelSlug, clean, store, toast, unb64u } from "../core/helpers.js";
+import { canon, ECDSA_SIG, ID, importPk, UID_RE } from "../core/identity.js";
+import { S } from "../core/state.js";
+import { prevIdentities } from "../account/vault.js";
+import { catName, leaveServer, sendMeta } from "./lifecycle.js";
+import { modReason, P, selfable } from "./governance.js";
+import { normRole, normRoleList, OW_INFO, setChan } from "./gov-apply.js";
+import { fmtSlow, renderGovHead } from "./legacy-claim.js";
+import { locked } from "../protected/keys.js";
+import { protChanged } from "../protected/invite-dialog.js";
+import { ownerKeyToMe } from "../protected/deletes.js";
+import { closeServerSettings, refreshServerSettings, SD } from "./settings-dialog.js";
+import { CS, refreshChannelSettings } from "../channels/settings.js";
+import { chanExtraDesc } from "../channels/private.js";
+import { chanSeeChanged } from "../channels/keys.js";
+import { warnFind } from "./warnings.js";
+import { botCfgDesc } from "../bots/settings.js";
+import { baBadge, baDesc } from "../bots/approvals.js";
+import { myProfile, sameProf } from "../people/profiles.js";
+import { NICK_MAX } from "../people/nicknames.js";
+import { curChannel } from "../render/render.js";
+import { scheduleRender } from "../render/log.js";
+import { renderMe, renderMembers } from "../render/members.js";
+import { refreshSubMenu } from "../ui/menus.js";
+import { MODE_INFO } from "../channels/notify-types.js";
+import { fmtTtl } from "../features/disappearing.js";
+import { voNorm, voRecheck } from "../features/view-once.js";
+import { dmGovChanged } from "../dm/groups.js";
+import { clearPurge } from "../channels/clear.js";
+import { encPurge } from "../channels/encrypt.js";
+import { cemoDesc } from "./emoji.js";
+import { splDesc } from "../plugins/server-plugins.js";
+
+// --- rekey: the same person under a new key (see the comment at the top of this section)
+// {uid, ok}: the new key's uid, and whether its signature (nsig) agrees to this move; null when bad
+export async function rekeyTarget(s, m, ver) {
+  if (!ver.ok || typeof m.newPk !== "string" || typeof m.nsig !== "string") return null;
+  const k = await importPk(m.newPk);
+  if (!k) return null;
+  let ok = false;
+  try { ok = await crypto.subtle.verify(ECDSA_SIG, k.key, unb64u(m.nsig), enc.encode(rekeyText(s, ver.uid, m.newPk))); } catch {}
+  return { uid: k.uid, ok };
+}
+const rekeyText = (s, oldUid, newPk) => "hive-rekey|" + s.id + "|" + oldUid + "|" + newPk;
+// is uid already somebody in this server? (then a rekey may not take it over)
+function uidKnown(g, uid) {
+  if (g.roster.has(uid) || g.memberRoles.has(uid) || g.owner === uid || g.moved.has(uid) || (g.bans && g.bans.has(uid)) || g.nicks.has(uid) || g.timeouts.has(uid) || g.warns.has(uid)) return true;
+  for (const to of g.moved.values()) if (to === uid) return true;
+  return false;
+}
+export function rekeyWhy(g, e, actor) {
+  if (!actor) return "unsigned";
+  const rk = e.rk;
+  if (!rk || !rk.ok) return "the new key didn't sign it";
+  if (rk.uid === actor) return "same key";
+  if (uidKnown(g, rk.uid)) return "the new key is already in this server";
+  return null;
+}
+// moves everything the server knows per uid; per-uid state added later (timeouts, member
+// overrides, ...) belongs here too
+export function rekeyState(g, from, rk) {
+  const to = rk.uid;
+  g.moved.set(from, to);
+  const r = g.roster.get(from);
+  // not the old ECDH key: keys wrapped to it would only open on the device that moved, not on the new
+  // identity's others. No key until the new identity's profile event brings its own (rosterSync).
+  if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to, ek: null }); }
+  const roles = g.memberRoles.get(from);
+  if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
+  if (g.owner === from) g.owner = to;
+  if (g.bans && g.bans.has(from)) g.bans.set(to, g.bans.get(from)); // the old uid stays banned too
+  // profile fields ride on the roster entry (moved above); nickname, timeout, member overrides:
+  if (g.nicks.has(from)) { g.nicks.set(to, g.nicks.get(from)); g.nicks.delete(from); }
+  if (g.timeouts.has(from)) g.timeouts.set(to, g.timeouts.get(from)); // the old uid has no permissions anyway
+  if (g.warns.has(from)) { g.warns.set(to, g.warns.get(from)); g.warns.delete(from); } // (warnings)
+  for (const [id, c] of g.chans) if (c.ow.m.has(from)) {
+    const m = new Map(c.ow.m);
+    m.set(to, m.get(from)); m.delete(from);
+    setChan(g, id, { ow: { r: c.ow.r, m } });
+  }
+  for (const ck of g.ckeys.values()) if (ck.access.has(from)) { ck.access.set(to, Math.max(ck.access.get(to) ?? -1, ck.access.get(from))); ck.access.delete(from); } // private channels' keys
+  if (g.botSelf.has(from)) g.botSelf.add(to); // an AI member stays one under its new key (AI modes)
+  if (g.botCfg.has(from)) { g.botCfg.set(to, g.botCfg.get(from)); g.botCfg.delete(from); } // and keeps its bot settings (bot settings)
+  if (g.botMark.has(from)) g.botMark.set(to, g.botMark.get(from));
+}
+// boot hook (govAfterLoad): keys this device used before it took over my account's identity
+// (hive-identity-prev) post a rekey to my current key in every server where they are somebody.
+export async function rekeySync(s) {
+  const prev = await prevIdentities();
+  if (!prev.length || !s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rekeyBusy) return;
+  s.rekeyBusy = true;
+  let moved = false;
+  try {
+    for (const p of prev) {
+      const g = s.g;
+      if (p.uid === ID.uid || g.moved.has(p.uid)) continue;
+      const there = g.roster.has(p.uid) || g.memberRoles.has(p.uid) || g.owner === p.uid;
+      if (!there) continue; // nothing to move
+      if (uidKnown(g, ID.uid)) {
+        // my current key is already somebody here, so the old key's place can't move over with a rekey.
+        // If the old key owns the server, it hands ownership to my current key instead (signed by the
+        // old key, like any transfer), as long as my current key is a member in good standing.
+        const me = g.roster.get(ID.uid);
+        if (g.secured && g.owner === p.uid && me && !me.left && !(g.bans && (g.bans.has(ID.uid) || g.bans.has(p.uid))) && !g.moved.has(ID.uid)) {
+          await sendMeta(s, { k: "owner", uid: ID.uid }, p);
+          await ownerKeyToMe(s);
+          break;
+        }
+        continue;
+      }
+      const nsig = b64u(new Uint8Array(await crypto.subtle.sign(ECDSA_SIG, ID.priv, enc.encode(rekeyText(s, p.uid, ID.pk)))));
+      await sendMeta(s, { k: "rekey", newPk: ID.pk, nsig }, p);
+      await ownerKeyToMe(s);
+      moved = true;
+      break; // one old key per server: after that my new uid exists here
+    }
+  } catch (e) { console.error(e); } finally { s.rekeyBusy = false; }
+  if (moved) rosterSync(s); // my ECDH key in my moved roster entry right away (skipped while rekeyBusy)
+}
+export function nameOf(s, uid) {
+  if (!uid) return "someone";
+  const r = s.g && s.g.roster.get(uid);
+  if (r) return r.name;
+  const p = s.members.find((x) => x.s === uid);
+  return p ? p.n : "#" + uid.slice(0, 6);
+}
+// the audit log's line, made before the event is applied (so it can name what was there before)
+export function describeMeta(s, m) {
+  const g = s.g;
+  const ch = (id) => (s.channels.get(id) ? "#" + s.channels.get(id).name : "a channel");
+  const cat = (id) => (s.cats.get(id) ? s.cats.get(id).name : "a category");
+  const role = (rid) => (g.roles.get(rid) ? g.roles.get(rid).name : "a role");
+  if (m.k === "emoji" || m.k === "emoji-delete") return cemoDesc(s, m); // (custom server emoji)
+  if (m.k === "server-plugin") return splDesc(s, m); // (plugins)
+  if (m.k === "bot-config") return botCfgDesc(s, m); // (bot settings)
+  if (m.k === "bot-proposal" || m.k === "bot-proposal-done") return baDesc(s, m); // (bot approvals)
+  switch (m.k) {
+    case "genesis": return `created the server "${clean(m.name, 60)}"`;
+    case "server": return `named the server "${clean(m.name, 60)}"`;
+    case "rename-server": return `renamed the server from "${s.name}" to "${clean(m.name, 60)}"`;
+    case "server-profile": {
+      const what = ["desc", "icon", "banner"].filter((k) => Object.prototype.hasOwnProperty.call(m, k)).map((k) => ({ desc: "description", icon: "icon", banner: "banner" })[k]);
+      return `changed the server ${what.join(", ") || "profile"}`;
+    }
+    case "server-setting":
+      if (m.key === "viewonce" && (m.value === "on" || m.value === "off")) { const v = voNorm(m); return m.value === "on" ? `turned on view-once mode (gone ${fmtTtl(v.grace)} after everyone saw it, at the latest after ${fmtTtl(v.max)})` : "turned off view-once mode"; }
+      if (m.key === "edithist" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "turned on edit history (members can see earlier versions of messages edited from now on)" : "turned off edit history (earlier versions are hidden again)";
+      return `set ${clean(m.key, 30)} to ${clean(String(m.value), 30)}`;
+    case "channel": return `created ${m.plain ? "the not-encrypted channel" : "channel"} #${channelSlug(m.name)}`;
+    case "rename-channel": return `renamed ${ch(m.id)} to #${channelSlug(m.name)}`;
+    case "topic": return `changed the topic of ${ch(m.id)}`;
+    case "delete-channel": return `deleted ${ch(m.id)}`;
+    case "channel-clear": return `cleared ${ch(m.id)} (every message before this)`;
+    case "channel-encrypt": return `encrypted ${ch(m.id)} (${m.ai === "none" ? "user only" : "AI + users"}; it was open)`;
+    case "order": return "reordered the channels";
+    case "category": return `created the category ${catName(m.name)}`;
+    case "rename-category": return `renamed the category ${cat(m.id)} to ${catName(m.name)}`;
+    case "delete-category": return `deleted the category ${cat(m.id)}`;
+    case "category-order": return "reordered the categories";
+    case "channel-category": return `moved ${ch(m.id)} ${typeof m.cat === "string" ? "to " + cat(m.cat) : "out of its category"}`;
+    case "channel-mode": return `made ${ch(m.id)} ${(MODE_INFO[m.mode] || MODE_INFO.normal).label.toLowerCase()}`;
+    case "bot-mark": return m.on ? (m.uid === m.s ? "said they're an AI member" : `marked ${nameOf(s, m.uid)} as an AI member`) : `took the AI mark away from ${nameOf(s, m.uid)}`; // (AI modes)
+    case "claim": return "claimed ownership of the server";
+    case "channel-perms": {
+      const who = m.t === "r" ? (m.tid === "everyone" ? "@everyone" : role(m.tid)) : nameOf(s, m.tid);
+      const bits = (x) => OW_INFO.filter(([b]) => x & b).map(([, l]) => l.toLowerCase()).join(", ");
+      return `changed ${who}'s permissions in ${ch(m.id)}` + (m.a ? `: allowed ${bits(m.a)}` : "") + (m.d ? `${m.a ? "," : ":"} denied ${bits(m.d)}` : "") + (!m.a && !m.d ? " back to the default" : "");
+    }
+    case "channel-settings": {
+      const parts = [];
+      if ("slow" in m) parts.push(m.slow ? `slowmode ${fmtSlow(m.slow)}` : "slowmode off");
+      if ("ann" in m) parts.push(m.ann ? "an announcement channel" : "a normal text channel");
+      parts.push(...chanExtraDesc(s, m)); // channel features
+      if ("ttl" in m) parts.push(m.ttl ? `disappearing messages ${fmtTtl(m.ttl)}` : "disappearing messages off");
+      return `set ${ch(m.id)}: ${parts.join(", ") || "no change"}`;
+    }
+    case "welcome": return m.on ? "updated the welcome screen and rules" : "turned the welcome screen off";
+    case "role-pick": return Array.isArray(m.groups) && m.groups.length ? "set the role picker: " + m.groups.map((x) => clean(x.name, 40) + (x.one ? " (pick one)" : "") + ": " + (Array.isArray(x.roles) ? x.roles : []).map(role).join(", ")).join("; ") : "turned the role picker off"; // (role picker)
+    case "role-self": { const a = (Array.isArray(m.add) ? m.add : []).map(role), r = (Array.isArray(m.rm) ? m.rm : []).map(role); return [a.length && "picked " + a.join(", "), r.length && "dropped " + r.join(", ")].filter(Boolean).join(" and ") || "picked no roles"; }
+    case "self-roles": { const l = (Array.isArray(m.roles) ? m.roles : []).filter((rid) => selfable(g, rid)).map(role); return l.length ? `picked their roles: ${l.join(", ")}` : "cleared their self-assigned roles"; }
+    case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
+    case "ban": return `banned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
+    case "unban": return `unbanned ${nameOf(s, m.uid)}`;
+    case "warn": return `warned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : ""); // (warnings)
+    case "unwarn": return m.wid === "*" ? `cleared ${nameOf(s, m.uid)}'s warnings` : `removed a warning from ${nameOf(s, m.uid)}` + (warnFind(g, m.uid, m.wid) ? `: ${warnFind(g, m.uid, m.wid).reason || "no reason"}` : "");
+    case "timeout": return typeof m.until === "number" && m.until > (m.ts || 0)
+      ? `timed out ${nameOf(s, m.uid)} until ${new Date(m.until).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` + (modReason(m) ? `: ${modReason(m)}` : "")
+      : `removed ${nameOf(s, m.uid)}'s timeout`;
+    case "nick": { const n = clean(m.nick, NICK_MAX), self = m.uid === m.s; return n ? (self ? `set their nickname to ${n}` : `set ${nameOf(s, m.uid)}'s nickname to ${n}`) : self ? "reset their nickname" : `reset ${nameOf(s, m.uid)}'s nickname`; }
+    case "owner": return `transferred ownership to ${nameOf(s, m.uid)}`;
+    case "delete-server": return "deleted the server";
+    case "role": {
+      const old = g.roles.get(m.rid);
+      if (!old) return `created the role ${clean(m.name, 40) || "new role"}`;
+      const nr = normRole(m.rid, m, old), nk = []; // nickname rights are spelled out (who may rename whom)
+      if ((nr.perms ^ old.perms) & P.CHANGE_NICKNAME) nk.push(nr.perms & P.CHANGE_NICKNAME ? "may change their own nickname" : "may no longer change their own nickname");
+      if (!!nr.nickSame !== !!old.nickSame) nk.push(nr.nickSame ? "may change nicknames of members with the same top role" : "may no longer change nicknames of members with the same top role");
+      if (!!nr.nickHigher !== !!old.nickHigher) nk.push(nr.nickHigher ? "may change nicknames of members with a higher role" : "may no longer change nicknames of members with a higher role");
+      return `updated the role ${role(m.rid)}` + (nk.length ? ": " + nk.join(", ") : "");
+    }
+    case "role-delete": return `deleted the role ${role(m.rid)}`;
+    case "role-order": return "reordered the roles";
+    case "member-roles": {
+      const before = new Set(g.memberRoles.get(m.uid) || []), after = normRoleList(g, m.roles);
+      const add = after.filter((r) => !before.has(r)).map(role), del = [...before].filter((r) => !after.includes(r)).map(role);
+      return `changed ${nameOf(s, m.uid)}'s roles` + (add.length ? `: added ${add.join(", ")}` : "") + (del.length ? `${add.length ? "," : ":"} removed ${del.join(", ")}` : "");
+    }
+    case "member": return "joined the server";
+    case "profile": { const r = g.roster.get(m.s); return r && r.name === clean(m.name, 30) ? "updated their profile" : `changed their name to ${clean(m.name, 30)}`; }
+    case "leave": return "left the server";
+    case "rekey": return "moved to a new key (signed in to their Hive account)";
+    case "protect": return "protected the server: real kicks and bans, invites that expire";
+    case "keys": {
+      const n = Array.isArray(m.w) ? m.w.length : 0;
+      if (m.rot) return `changed the server key (version ${m.e})`;
+      if (m.admit && UID_RE.test(m.admit.u || "")) return `let ${nameOf(s, m.admit.u)} in with an invite`;
+      return `shared the server key with ${n === 1 && Array.isArray(m.w) ? nameOf(s, m.w[0].u) : n + " members"}`;
+    }
+    case "invite": return "created an invite" + (m.exp ? ` (expires ${new Date(m.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "");
+    case "invite-revoke": return "revoked an invite";
+    case "join-deny": return `turned down ${UID_RE.test(m.u || "") ? nameOf(s, m.u) + "'s" : "a"} join request`;
+    case "chan-keys": return m.rot ? `changed the key of ${ch(m.id)} (version ${m.cv})` : `shared the key of ${ch(m.id)} with ${Array.isArray(m.w) && m.w.length === 1 ? nameOf(s, m.w[0].u) : (Array.isArray(m.w) ? m.w.length : 0) + " members"}`;
+    default: return `${clean(m.k, 30)}`;
+  }
+}
+// after a settings event while the server is up: redraw what depends on it
+export function govChanged(s) {
+  if (s.g.deleted) return serverGone(s);
+  if (selfRemoved(s)) return;
+  if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); baBadge(s); }
+  if (SD.s === s) refreshServerSettings();
+  if (CS.s === s) refreshChannelSettings();
+  rosterSync(s); // e.g. a server that got an owner before I had a roster entry
+  protChanged(s); // protected: join requests, knocks, keys for members who miss them
+  chanSeeChanged(s); // private channels: shown / hidden, their keys (channel features)
+  voRecheck(s); // view-once: who still has to see a message may have changed (left, kicked, access)
+  clearPurge(s); // cleared channels: what was loaded before the clear was known goes
+  encPurge(s); // encrypted open channels: plaintext rows after the switch go, encrypted ones held back come in
+  if (s.dm) dmGovChanged(s); // DMs and groups: names in the list, a new key after someone left a group
+  refreshSubMenu(); // an open Roles ▸ submenu follows (member roles, hierarchy)
+}
+export function serverGone(s) {
+  if (s.gone || !S.servers.has(s.id)) return;
+  s.gone = true;
+  if (SD.s === s) closeServerSettings();
+  leaveServer(s);
+  toast(`"${s.name}" was deleted by its owner`);
+}
+// my own roster entry: join once, then post a profile event when my name or profile changed ON THIS
+// DEVICE since it last posted here (see myProfile). Several devices share one identity (account sync),
+// each with its own name and maybe its own local profile: answering every other device's profile
+// event with mine would ping-pong forever, so the last one posted wins. The same unchanged profile
+// isn't re-sent within a minute either (a refused one would otherwise go out on every settings event).
+export async function rosterSync(s) {
+  if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rosterBusy || s.rekeyBusy || !S.name) return;
+  if (selfRemoved(s)) return; // kicked or banned: leaves instead
+  if (locked(s)) return; // protected, and I don't have its key (yet): nothing I post would count
+  const r = s.g.roster.get(s.me), want = myProfile(s), mine = canon(want);
+  const nameKey = "hive-roster-name-" + s.id + "-" + s.me, profKey = "hive-roster-prof-" + s.id + "-" + s.me;
+  const k = !r || r.left ? "member"
+    : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine)
+      || (ID.ek && r.ek !== ID.ek) ? "profile" : null; // my ECDH key isn't a per-device choice: it must be the one there
+  if (!k) return;
+  const sig = k + canon(want);
+  if (s.rosterTry && s.rosterTry.sig === sig && Date.now() - s.rosterTry.at < 60000) return;
+  s.rosterTry = { sig, at: Date.now() };
+  s.rosterBusy = true;
+  try { await sendMeta(s, { k, name: S.name, ...want }); store.set(nameKey, S.name); store.set(profKey, mine); } catch (e) { console.error(e); } finally { s.rosterBusy = false; }
+}
+// kicked or banned: an honest client leaves the server here (a kick only counts if it came after my
+// latest join: joining again with the invite link is allowed after a kick, not after a ban)
+export const joiningNow = new Set(); // secrets being joined right now from an invite link
+export function selfRemoved(s) {
+  const g = s.g;
+  if (!g || !g.secured || s.gone || !s.ready) return false;
+  const ban = g.bans.get(s.me), r = g.roster.get(s.me);
+  if (r && !r.left) s.joining = false;
+  const kick = r && r.left && r.kicked;
+  if (!ban && (!kick || s.joining)) return false;
+  const why = (ban || kick).reason;
+  s.gone = true;
+  if (SD.s === s) closeServerSettings();
+  leaveServer(s);
+  toast(`You were ${ban ? "banned" : "kicked"} from "${s.name}"` + (why ? `: ${why}` : ""));
+  return true;
+}

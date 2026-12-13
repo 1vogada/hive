@@ -1,0 +1,209 @@
+import { $ } from "../core/constants.js";
+import { isTouch, toast } from "../core/helpers.js";
+import { S } from "../core/state.js";
+import { emojify, msgPack } from "../ui/emoji-packs.js";
+import { icon, iconGlyph, setIconText } from "../ui/icons.js";
+import { closeGifs } from "../features/gifs.js";
+import { chanOf } from "../server/gov-apply.js";
+import { fmtSlow } from "../server/legacy-claim.js";
+import { mkEl } from "../server/settings-dialog.js";
+import { slowExemptAt } from "../channels/slowmode.js";
+import { isPostChan, postTagChips, postThreadHead } from "../channels/forums.js";
+import { threadArchived } from "../channels/options.js";
+import { aiThreadHead } from "../server/ai-modes.js";
+import { boxFor } from "../chat/incoming.js";
+import { snippet } from "../chat/files.js";
+import { cur, curChannel, renderSide } from "../render/render.js";
+import { phoneLayout } from "../render/panes.js";
+import { scheduleRender } from "../render/log.js";
+import { appendMessage, jumpTo } from "../render/message.js";
+import { openChannel, openServer } from "../ui/navigation.js";
+import { openMenu } from "../ui/menus.js";
+import {
+  canCloseThread, canPostInThread, canRenameThread, curThread, fmtAgo, loadOlderThread, loadThread, T, threadCount,
+  threadLastAt, threadsIn, threadUnreadIn,
+} from "./rules.js";
+import { clearThreadAttach, setThreadCompose } from "./composer.js";
+import { readSoon } from "../chat/acks.js";
+import { seenDraw, seenSoon } from "../chat/seen-heads.js";
+import { lenCount } from "../chat/extras.js";
+import { draftCtx, restoreDraft, stashDraft } from "../composer/drafts.js";
+import { voiceSync } from "../features/voice.js";
+
+// ---- panel
+export async function openThread(s, id) {
+  const t = s.thr && s.thr.byId.get(id);
+  if (!t || t.stub || t.lost || !s.channels.has(t.chId)) return toast("That thread isn't loaded");
+  if (t.gone) return toast("That thread disappeared");
+  if (S.current !== s.id) await openServer(s.id, t.chId);
+  else if (s.current !== t.chId) await openChannel(s, t.chId);
+  if (curThread() !== t) { closeThread(); $("tText").value = ""; }
+  T.s = s; T.id = id;
+  restoreDraft("thread");
+  t.unread = 0;
+  $("app").classList.add("thread-open");
+  $("app").classList.remove("show-members");
+  $("threadPane").hidden = false;
+  renderThread();
+  renderSide(); renderThreadsBtn(s); refreshThreadBar(s, t);
+  await loadThread(s, t);
+  if (curThread() === t && !isTouch && !$("tComposer").hidden) $("tText").focus();
+}
+export async function openThreadIn(serverId, id) { const s = S.servers.get(serverId); if (s) await openThread(s, id); }
+export function closeThread() {
+  stashDraft("thread"); draftCtx.thread = null;
+  const g = $("gifPanel"); if (g && g.closest("#threadPane")) closeGifs();
+  T.s = null; T.id = null;
+  setThreadCompose(null);
+  clearThreadAttach();
+  $("threadPane").hidden = true;
+  $("app").classList.remove("thread-open");
+}
+
+// the "🧵 name · N messages · last activity" bar under a message that has a thread
+export function threadBar(s, t) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "thread-bar" + (t.closed ? " closed" : "") + (t.unread ? " unread" : "");
+  b.dataset.thread = t.id;
+  const ico = document.createElement("span"); ico.className = "tb-ico"; ico.append(icon(t.closed ? "lock" : "thread"));
+  const nm = document.createElement("b"); nm.textContent = t.name;
+  const info = document.createElement("span"); info.className = "tb-info";
+  const n = threadCount(t), parts = [];
+  if (t.box.loaded) parts.push(`${n}${t.box.more ? "+" : ""} message${n === 1 && !t.box.more ? "" : "s"}`);
+  parts.push(fmtAgo(threadLastAt(t)));
+  if (t.closed) parts.push("closed");
+  info.textContent = parts.filter(Boolean).join(" · ");
+  b.append(ico, nm, info);
+  if (t.unread) { const bd = document.createElement("span"); bd.className = "badge"; bd.textContent = t.unread > 99 ? "99+" : t.unread; b.append(bd); }
+  b.title = "Open thread: " + t.name;
+  b.onclick = (e) => { e.stopPropagation(); openThread(s, t.id); };
+  emojify(b);
+  if (!t.box.loaded) loadThread(s, t); // for the count; only threads under messages on screen
+  return b;
+}
+export function refreshThreadBar(s, t) {
+  if (S.current !== s.id || s.current !== t.chId) return;
+  if (isPostChan(s, t.chId)) return scheduleRender(); // a forum / media channel's post list (channel features)
+  const old = $("log").querySelector(`.thread-bar[data-thread="${CSS.escape(t.id)}"]`);
+  if (old) old.replaceWith(threadBar(s, t));
+}
+export function renderThreadsBtn(s) {
+  const c = cur() === s ? curChannel() : null;
+  $("threadsBtn").classList.toggle("has-new", !!(c && threadUnreadIn(s, c.id)));
+}
+// the 🧵 button in the channel header: the channel's threads, open ones first, then closed
+export function threadsMenu() {
+  const s = cur(), c = curChannel();
+  if (!s || !c) return;
+  const r = $("threadsBtn").getBoundingClientRect();
+  const list = threadsIn(s, c.id);
+  if (!list.length) return openMenu(r.left, r.bottom + 4, [{ title: `Threads in #${c.name}` }, { label: "No threads yet. Hover a message → 🧵 to start one", icon: "🧵", run: () => {} }]);
+  const recent = (a, b) => (threadLastAt(a) < threadLastAt(b) ? 1 : -1);
+  const shut = (t) => t.closed || threadArchived(s, t); // archived ones go with the closed ones (channel features)
+  const open = list.filter((t) => !shut(t)).sort(recent), closed = list.filter(shut).sort(recent);
+  const item = (t) => {
+    if (!t.box.loaded) loadThread(s, t);
+    const n = threadCount(t);
+    const bits = [t.name, t.box.loaded ? `${n}${t.box.more ? "+" : ""} msg` : "", fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""];
+    return { label: bits.filter(Boolean).join(" · "), icon: t.closed ? "🔒" : threadArchived(s, t) ? "🗄" : "🧵", run: () => openThread(s, t.id) };
+  };
+  openMenu(r.left, r.bottom + 4, [
+    { title: `Threads in #${c.name}` },
+    ...open.map(item),
+    closed.length && "-",
+    closed.length && { title: "Closed and archived" },
+    ...closed.map(item),
+  ]);
+}
+
+let threadRenderTimer = 0;
+export function scheduleThreadRender() {
+  clearTimeout(threadRenderTimer);
+  threadRenderTimer = setTimeout(() => renderThread({ keep: true }), 16);
+}
+export function renderThreadHead() {
+  const t = curThread();
+  if (!t) return;
+  const s = T.s, c = s.channels.get(t.chId);
+  const nm = $("threadName");
+  nm.textContent = t.name; nm.title = t.name;
+  emojify(nm);
+  $("threadChan").replaceChildren(...(c ? [icon(c.plain ? "unlock" : "hash"), c.name] : []));
+  $("threadClosedTag").hidden = !t.closed;
+  const mayClose = canCloseThread(s, t, s.me);
+  const cb = $("threadCloseBtn");
+  cb.hidden = !mayClose;
+  setIconText(cb, t.closed ? "↺ Reopen" : "🔒 Close");
+  cb.title = t.closed ? "Reopen this thread" : "Close this thread (people can still read it)";
+  $("threadRename").hidden = !canRenameThread(s, t, s.me);
+  postThreadHead(s, t); // a forum post's tags, archived threads (channel features)
+  const canPost = canPostInThread(s, t, s.me);
+  if (!canPost) setThreadCompose(null);
+  $("tComposer").hidden = !canPost;
+  voiceSync("thread"); // the 🎤 button (voice messages)
+  $("tTray").hidden = !canPost || !T.attach.length;
+  $("tClosed").hidden = canPost;
+  $("tReopen").hidden = !(t.closed && mayClose);
+  $("threadPlain").hidden = !(c && c.plain);
+  const ts = c && s.g && s.g.secured ? (chanOf(s.g, c.id) || {}).tslow : 0; // the channel's thread slowmode
+  $("tText").placeholder = ts ? `Message this thread · ${iconGlyph("slow")}slowmode ${fmtSlow(ts)}${slowExemptAt(s.g, s.me, c.id) ? " (you're exempt)" : ""}` : "Message this thread";
+  aiThreadHead(s, c); // threads follow their channel's AI mode and AI helper (AI modes)
+  lenCount("thread");
+}
+export function renderThread({ keep = false } = {}) {
+  const t = curThread();
+  if (!t) return;
+  const s = T.s, c = s.channels.get(t.chId);
+  if (!c) return closeThread();
+  renderThreadHead();
+  const log = $("threadLog");
+  const atBottom = keep && log.scrollHeight - log.scrollTop - log.clientHeight < 150, prevTop = keep ? log.scrollTop : 0; // (as renderLog)
+  log.textContent = "";
+  log._last = null;
+  log._markerDone = true;
+  if (t.box.more) {
+    const b = document.createElement("button");
+    b.className = "older"; b.textContent = "Load older messages";
+    b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; loadOlderThread(s, t); };
+    log.append(b);
+  } else log.append(threadIntro(s, t, c));
+  for (const m of t.box.rows) appendMessage(s, t.box, m, log);
+  seenDraw(s, t.box, log, false);
+  readSoon();
+  if (!keep || atBottom) log.scrollTop = log.scrollHeight; else log.scrollTop = prevTop;
+}
+function threadIntro(s, t, c) {
+  const intro = document.createElement("div"); intro.className = "intro thread-intro";
+  const h = document.createElement("h2"); h.append(icon("thread"), " " + t.name);
+  const p = document.createElement("p");
+  p.textContent = `${t.starterN} started this thread in ${c.plain ? "🔓" : "#"}${c.name}.` + (t.box.loaded ? "" : " Loading…");
+  intro.append(h, p);
+  const parent = boxFor(s, t.chId).byId.get(t.ref);
+  if (parent && !parent.deleted && isPostChan(s, t.chId)) { // a forum / media post: the whole first message (channel features)
+    const op = mkEl("div", { class: "forum-op" });
+    op._last = null; op._markerDone = true;
+    appendMessage(s, boxFor(s, t.chId), parent, op);
+    for (const x of op.querySelectorAll(".thread-bar, .day")) x.remove();
+    intro.append(postTagChips(s, t), op);
+  } else if (parent && !parent.deleted) {
+    const rl = document.createElement("div"); rl.className = "reply-line thread-parent";
+    const b = document.createElement("b"); b.textContent = parent.n;
+    const sp = document.createElement("span"); sp.textContent = snippet(parent, 200);
+    sp.dataset.es = msgPack(parent); emojify(sp, sp.dataset.es);
+    rl.append(b, sp);
+    rl.title = "Show it in the channel";
+    rl.onclick = () => { if (phoneLayout()) closeThread(); jumpTo(parent.id); };
+    intro.append(rl);
+  }
+  emojify(intro);
+  return intro;
+}
+export function renderThreadMessage(s, t, m) {
+  const log = $("threadLog");
+  if (t.box.rows[t.box.rows.length - 1] !== m || m.re) return scheduleThreadRender();
+  const near = log.scrollHeight - log.scrollTop - log.clientHeight < 150;
+  appendMessage(s, t.box, m, log);
+  if (near || m.s === s.me) log.scrollTop = log.scrollHeight;
+  seenSoon();
+}

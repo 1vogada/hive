@@ -1,0 +1,363 @@
+/* dialogs */
+dialog {
+  border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
+  padding: 20px; width: min(400px, calc(100vw - 24px)); max-width: none; box-shadow: var(--menu-shadow);
+}
+dialog::backdrop { background: rgba(0,0,0,.5); }
+dialog h3 { margin: 0 0 6px; overflow-wrap: anywhere; font-size: 18px; font-weight: 650; line-height: 1.3; }
+dialog p.muted { line-height: 1.45; }
+dialog p { margin: 0 0 14px; font-size: 14px; overflow-wrap: anywhere; }
+dialog input:not([type="checkbox"]) { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; background: var(--bg); margin-bottom: 14px; }
+.check { display: flex; align-items: flex-start; gap: 8px; font-size: 14px; margin: -4px 0 14px; cursor: pointer; }
+.check input { margin-top: 3px; }
+
+/* server settings (full screen), roles, members, audit log, profile */
+dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); }
+.srv-wrap { display: grid; grid-template-columns: minmax(170px, 24%) minmax(0, 1fr); height: 100%; }
+.srv-nav { background: var(--side); display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 48px 12px 16px; overflow-y: auto; }
+.srv-nav > * { width: 200px; max-width: 100%; flex: none; } /* flex: none: in a long nav the server's name was squeezed to nothing under the search box */
+/* (redesign) the same nav as User settings: sentence-case group titles, entries in the text colour, the open one marked */
+.srv-nav-title { font-size: var(--fs-row); font-weight: 700; color: var(--text); padding: 0 10px 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.srv-nav button { text-align: left; border: 0; background: transparent; padding: 7px 10px; border-radius: var(--r-sm); color: var(--text); font-size: var(--fs-body); }
+.srv-nav button:hover { background: var(--hover); }
+.srv-nav button.on { background: var(--active); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.srv-body { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.srv-body header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 40px 32px 8px; max-width: 820px; width: 100%; }
+.srv-body header h2 { margin: 0; font-size: var(--fs-title); font-weight: 700; letter-spacing: -.01em; }
+.srv-body header .icon-btn { font-size: 18px; border: 1px solid var(--line); border-radius: 50%; width: 36px; height: 36px; padding: 0; }
+.srv-content { --pad-b: 40px; flex: 1; min-height: 0; overflow-y: auto; padding: 8px 32px var(--pad-b); max-width: 820px; width: 100%; display: flex; flex-direction: column; gap: var(--sp-4); }
+.srv-content input:not([type="checkbox"]):not([type="color"]), .srv-content textarea, .srv-content select {
+  width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 8px 10px; background: var(--panel); color: var(--text); font: inherit; margin: 0;
+}
+.srv-content input[type="checkbox"] { accent-color: var(--accent); }
+.srv-content .row select { width: auto; flex: 1; min-width: 0; }
+.srv-content textarea { resize: vertical; }
+.srv-card { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); padding: var(--sp-4); display: flex; flex-direction: column; gap: var(--sp-3); }
+.srv-card h3 { margin: 0; font-size: var(--fs-sec); font-weight: 650; line-height: 1.3; }
+.srv-card p { margin: 0; font-size: var(--fs-row); line-height: 1.45; }
+.srv-card p.muted { font-size: var(--fs-help); }
+.srv-card summary { cursor: pointer; font-size: 14px; }
+.srv-field { display: flex; flex-direction: column; gap: 4px; }
+.srv-field > span { font-size: var(--fs-help); font-weight: 600; color: var(--text); }
+.srv-content .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: flex-start; }
+.srv-content .row.end { justify-content: flex-end; }
+.srv-content .check { margin: 0; }
+.srv-owner { display: flex; align-items: center; gap: 8px; }
+.uid { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--muted); }
+.small { font-size: 12px; }
+.danger-text { color: var(--bad) !important; }
+.roles-grid { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 16px; align-items: start; }
+.role-col { display: flex; flex-direction: column; gap: 8px; position: sticky; top: 0; }
+.role-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
+.role-list li { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 6px; cursor: pointer; border: 2px solid transparent; }
+.role-list li:hover { background: var(--hover); }
+.role-list li.on { background: var(--active); font-weight: 600; }
+.role-list li.dragging { opacity: .4; }
+.role-list li.drop-above { border-top-color: var(--accent); }
+.role-list li.drop-below { border-bottom-color: var(--accent); }
+.role-list .grip-dots { color: var(--muted); font-size: 11px; letter-spacing: -2px; cursor: grab; width: 10px; }
+.role-list li:not(.movable) .nm { margin-left: 18px; }
+.role-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.role-list .n { color: var(--muted); font-size: 12px; }
+.role-list .dot, .role-chip i { width: 10px; height: 10px; border-radius: 50%; flex: none; display: inline-block; }
+.role-edit { border: 1px solid var(--line); border-radius: 12px; background: var(--panel); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.role-edit h3, .role-edit h4 { margin: 4px 0 0; }
+.role-edit h4 { font-size: var(--fs-help); font-weight: 650; color: var(--muted); }
+.role-edit p { margin: 0; font-size: 14px; }
+.role-edit input[type="color"] { width: 48px; height: 32px; padding: 0 2px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+/* the action bar of a long form (Save, Reset, Delete...): stays in view at the very bottom of the settings
+   page while scrolling (bottom = minus the page's bottom padding, so nothing shows below it), and sits
+   after the last field once scrolled to the end */
+.srv-content .sticky { position: sticky; bottom: calc(-1 * var(--pad-b)); z-index: 3; background: var(--bg); margin: 0 -8px; padding: 10px 8px;
+  border-top: 1px solid var(--line); transition: box-shadow .15s; }
+.srv-content .sticky.floating { box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); } /* only while more is below (stickyWatch) */
+.role-edit .sticky, .srv-card .sticky { background: var(--panel); }
+.srv-card .sticky { margin: 0 -16px; padding: 10px 16px; }
+/* the save bar (saveBar in app.js): Save / Apply / Create and their Cancel, Discard... at the bottom of whatever scrolls
+   (a settings page, a dialog), the content passing under it; after the last field once scrolled to the end. While
+   something is unsaved: "Unsaved changes" on the left and the save button highlighted. Theme colours only. */
+.save-bar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px;
+  background: var(--bg); border-top: 1px solid var(--line); padding: 10px 0; transition: box-shadow .15s, border-color .15s; }
+.save-bar.floating { box-shadow: 0 -8px 12px -10px rgba(0, 0, 0, .3); }
+.save-note { margin-right: auto; min-width: 0; font-size: 13px; color: var(--muted); }
+.save-note:empty { display: none; }
+.save-bar.dirty { border-top-color: var(--accent); }
+.save-bar.dirty .save-note { color: var(--text); font-weight: 600; }
+.save-bar.dirty .save-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
+button.primary.save-hl:not(:disabled) { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent); }
+/* the scroller leaves room for it: a field reached with Tab or the phone keyboard isn't left under the bar */
+.srv-content, .us-scroll, dialog:not(.srv-dlg):has(.save-bar), dialog.welcome-dlg form { scroll-padding-bottom: 72px; }
+/* user settings: the page's own background, a little wider than the form */
+.us-content .save-bar { margin: 12px -12px 0; padding: 10px 12px; }
+/* dialogs (not the full-screen settings ones): flush with the dialog's bottom and sides (its padding), on its panel colour */
+dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 14px 14px; }
+dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; }
+dialog.pe-dlg .save-bar { margin-right: 0; padding-right: 0; border-radius: 0 0 0 14px; }
+@media (max-width: 680px) { dialog.pe-dlg .save-bar { margin-right: -20px; padding-right: 20px; border-radius: 0 0 14px 14px; } }
+@media (max-width: 520px) { dialog.inv-dlg .save-bar { bottom: -16px; margin: 10px -16px -16px; padding: 12px 16px; } }
+/* a phone on its side, or a short window: the bar would take too much of the height, so it scrolls with the page */
+@media (max-height: 420px) { .save-bar, .srv-content .sticky { position: static; } }
+.perm-list { display: flex; flex-direction: column; }
+.perm { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); cursor: pointer; }
+.perm > span { display: flex; flex-direction: column; min-width: 0; }
+.perm small { font-size: 12px; }
+.perm input { width: 18px; height: 18px; flex: none; }
+.perm.admin b { color: var(--bad); }
+/* Manage nicknames' two drop-downs (nickScopeEditor), indented under that permission */
+.perm-sub { display: flex; flex-direction: column; gap: 6px; padding: 6px 0 10px 12px; border-bottom: 1px solid var(--line); border-left: 2px solid var(--line); margin-left: 4px; }
+.perm-sub .perm-scope { display: flex; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; margin: 0; }
+.perm-sub .perm-scope > span { font-size: 13px; }
+.perm-sub select { min-width: 140px; max-width: 100%; }
+.role-members, .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.role-chip { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: 12px; padding: 1px 8px; font-size: 12px; background: var(--bg); max-width: 100%; }
+.role-chip .x { border: 0; background: none; padding: 0 0 0 2px; color: var(--muted); font-size: 11px; }
+.role-chip .x:hover { color: var(--bad); }
+.mem-table { display: flex; flex-direction: column; }
+.mem-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 10px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.mem-row .nm { font-weight: 600; }
+.mem-row .avatar { position: relative; }
+.mem-row.online .avatar::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); border: 2px solid var(--bg); }
+.crown { margin-left: 4px; font-size: 12px; flex: none; }
+.audit { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.audit li { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.audit li > div { min-width: 0; overflow-wrap: anywhere; }
+.tag.unverified { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 600; cursor: help; }
+.member-list li.mgroup { font-size: 12px; font-weight: 600; color: var(--muted); padding: 14px 8px 4px; min-height: 0; cursor: default; } /* (sentence case, like the channel categories) */
+.member-list li.mgroup:hover { background: none; }
+.member-list li { cursor: pointer; }
+/* offline: the picture fades and the name goes to the muted colour (4.5:1 on the panel), instead of the whole row at
+   half opacity (which took the text well under 4.5:1) */
+.member-list li.offline .avatar { opacity: .5; }
+.member-list li.offline .name, .member-list li.offline .you { color: var(--muted); }
+.member-list li.offline .avatar::after { display: none; }
+/* member list tabs: "In #channel" / "Others" (renderMembers) */
+/* the tabs (In #channel / Others / All): 32 px targets, a little room between them, the open one in the text colour
+   with the accent underline (the only accent here: what is selected) */
+.mem-tabs { display: flex; gap: 2px; margin: 2px 8px 4px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; }
+.mem-tab { display: flex; align-items: center; gap: 5px; min-width: 0; min-height: 32px; padding: 6px 7px 5px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: none; color: var(--muted); font-size: 13px; font-weight: 600; }
+.mem-tab:first-child { flex: 0 1 auto; } /* the channel name gives way first */
+.mem-tab:not(:first-child) { flex: none; }
+.mem-tab:hover { background: var(--hover); color: var(--text); }
+.mem-tab.on { color: var(--text); border-bottom-color: var(--accent); }
+.mem-tab:focus-visible { outline-offset: -2px; }
+.mem-tab .mt-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mem-tab .mt-n { flex: none; min-width: 16px; padding: 0 4px; border-radius: 9px; background: var(--active); font-size: 11px; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+.mem-tab.on .mt-n { background: var(--accent-soft); }
+.member-list li.mempty { justify-content: center; text-align: center; color: var(--muted); font-size: 13px; padding: 18px 8px; cursor: default; }
+.member-list li.mempty:hover { background: none; }
+@media (forced-colors: active) { .mem-tab.on { border-bottom-color: Highlight; } .mem-tab .mt-n { border: 1px solid CanvasText; } }
+/* Add to / Remove from #channel on a member row (chanAccBtn): on hover / focus, always on touch screens */
+.member-list li .mem-acc { margin-left: auto; padding: 3px 6px; opacity: 0; }
+.member-list li:hover .mem-acc, .member-list li:focus-within .mem-acc, .member-list li .mem-acc:focus-visible { opacity: 1; }
+.member-list li .mem-acc:hover { color: var(--accent); }
+.member-list li .mem-acc.rm:hover { color: var(--bad); }
+.member-list li .mem-acc.off { opacity: 0; color: var(--muted); }
+.member-list li:hover .mem-acc.off, .member-list li:focus-within .mem-acc.off { opacity: .5; }
+.member-list li .mem-acc[aria-disabled=true] { cursor: not-allowed; }
+.member-list li .mem-acc.off:hover { color: var(--muted); background: var(--hover); }
+@media (hover: none) { .member-list li .mem-acc { opacity: 1; } .member-list li .mem-acc.off { opacity: .5; } }
+.ctx button.dis { opacity: .55; }
+.chan-acc-opts { display: grid; gap: 6px; margin: 4px 0 8px; }
+dialog.profile-dlg { width: min(360px, calc(100vw - 24px)); }
+.profile-top { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
+.profile-top h3 { margin: 0; }
+.avatar.lg { width: 56px; height: 56px; font-size: 20px; }
+.profile-dlg h4 { margin: 14px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.profile-dlg p { margin: 6px 0; }
+.profile-dlg .chips { margin: 4px 0; }
+.safety { font: 600 15px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; background: var(--code); border-radius: 8px; padding: 8px 10px; text-align: center; }
+.banner.claim { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); }
+.banner.claim span { flex: 1; min-width: 200px; }
+.banner.claim button { padding: 4px 12px; font-size: 13px; }
+/* protected servers: no key banner, pending joins on the rail, the Invites tab, the waiting dialog */
+.banner.prot { color: var(--text); background: var(--accent-soft); }
+#dlgConfirmText { white-space: pre-line; }
+.rail-btn.pending-join { opacity: .6; border: 2px dashed var(--muted); }
+.rail-btn .badge.wait { background: var(--panel); color: var(--text); font-size: 10px; padding: 0 3px; }
+.inv-opts { display: flex; gap: 12px; flex-wrap: wrap; }
+.inv-opts .srv-field { flex: 1 1 140px; min-width: 0; }
+.inv-out { display: flex; gap: 8px; align-items: center; }
+.inv-out[hidden] { display: none; }
+.inv-out input { flex: 1; min-width: 0; font: 13px ui-monospace, SFMono-Regular, Consolas, monospace; }
+.inv-appr { display: flex; flex-direction: column; gap: 6px; }
+.srv-content .inv-appr input[type="radio"] { width: 16px; height: 16px; margin: 2px 0 0; padding: 0; flex: none; accent-color: var(--accent); }
+.mem-row.inv-row, .mem-row.inv-req { grid-template-columns: auto minmax(0, 1fr) 0 auto; }
+.mem-row.inv-row.dead { opacity: .55; }
+.mem-row .row { flex-wrap: wrap; justify-content: flex-end; }
+.join-wait { max-width: 420px; }
+.join-wait h3 { margin-top: 0; }
+/* "Join a server?" for an invite link from outside (inviteAsk) */
+.inv-ask .inv-ask-srv { padding: 4px 0 14px; }
+/* invite QR codes: plain #000 on #fff whatever the theme (the white is inside the svg), since
+   scanners want dark on light; small enough to leave the buttons on screen on a short phone */
+dialog.qr-dlg { width: min(400px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+.qr-box { width: min(100%, 340px, max(180px, calc(100dvh - 250px))); margin: 6px auto 12px; border-radius: 8px; overflow: hidden; }
+.qr-box svg { display: block; width: 100%; height: auto; aspect-ratio: 1; }
+/* the invite dialog (openInviteDialog): preset chips (radios), Custom opens a number box, then the link */
+dialog.inv-dlg { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+dialog.inv-dlg h3 { display: flex; align-items: center; gap: 6px; }
+.inv-pick { border: 0; padding: 0; margin: 0 0 14px; min-width: 0; }
+.inv-pick legend, .inv-ch > label { padding: 0; margin-bottom: 6px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); }
+.inv-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.inv-chip { position: relative; display: inline-flex; cursor: pointer; }
+dialog.inv-dlg .inv-chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; opacity: 0; cursor: pointer; }
+.inv-chip span { padding: 5px 11px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: var(--bg); white-space: nowrap; }
+.inv-chip:hover span { border-color: var(--muted); }
+.inv-chip input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.inv-chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.inv-custom { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; color: var(--muted); }
+.inv-custom[hidden] { display: none; }
+dialog.inv-dlg .inv-custom input { width: 96px; margin: 0; padding: 6px 9px; }
+.inv-ch { margin-bottom: 14px; }
+.inv-ch select { width: 100%; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); color: var(--text); font: inherit; font-size: 14px; }
+dialog.inv-dlg p.small { margin-bottom: 10px; }
+.inv-sum { margin: 0 0 14px; padding: 8px 11px; border-radius: 8px; background: var(--accent-soft); font-size: 14px; font-weight: 600; }
+.inv-sum.err { background: transparent; border: 1px solid var(--bad); color: var(--bad); font-weight: 400; }
+dialog.inv-dlg .inv-out input { margin-bottom: 6px; }
+dialog.inv-dlg p.inv-copied { min-height: 1em; margin-bottom: 8px; }
+dialog.inv-dlg .row.end button .ui-ico { vertical-align: -2px; }
+@media (max-width: 520px) {
+  dialog.inv-dlg { padding: 16px; }
+  dialog.inv-dlg .row.end { justify-content: stretch; }
+  dialog.inv-dlg .row.end > button { flex: 1 1 auto; }
+}
+@media (max-width: 520px) {
+  .mem-row.inv-row, .mem-row.inv-req { grid-template-columns: auto minmax(0, 1fr); }
+  .mem-row.inv-row > .row, .mem-row.inv-req > .row { grid-column: 1 / -1; justify-content: flex-start; }
+  .mem-row.inv-row > div:nth-child(3), .mem-row.inv-req > div:nth-child(3) { display: none; }
+}
+textarea:disabled { cursor: not-allowed; }
+@media (max-width: 680px) {
+  .srv-wrap { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .srv-nav { flex-direction: row; align-items: center; padding: 8px; overflow-x: auto; }
+  .srv-nav > * { width: auto; flex: none; }
+  .srv-nav-title { display: none; }
+  .srv-body header { padding: 12px 16px 4px; }
+  .srv-content { --pad-b: 24px; padding: 8px 16px var(--pad-b); }
+  .roles-grid { grid-template-columns: 1fr; }
+  .role-col { position: static; }
+  .mem-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .mem-row .chips { grid-column: 2 / 4; grid-row: 2; }
+}
+
+/* account dialog (sign in, create account, recovery code, change password) */
+.acc-dlg p.muted { color: var(--muted); }
+.acc-field { display: block; }
+.acc-field > span { display: block; font-size: 13px; font-weight: 600; margin: 0 0 4px; }
+.acc-field input { margin-bottom: 12px !important; }
+.acc-pw { position: relative; }
+.acc-dlg .acc-pw input { padding-right: 42px; }
+.acc-eye {
+  position: absolute; top: 1px; right: 1px; bottom: 13px; width: 38px; padding: 0;
+  display: grid; place-items: center; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--muted);
+}
+.acc-eye:hover, .acc-eye[aria-pressed="true"] { color: var(--text); }
+.acc-eye:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.acc-err { color: var(--bad); font-weight: 600; margin: -2px 0 12px !important; }
+.acc-wait { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin: -2px 0 12px !important; }
+.acc-wait[hidden] { display: none; }
+.acc-wait::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: acc-spin .8s linear infinite; }
+@keyframes acc-spin { to { transform: rotate(360deg); } }
+.acc-note { font-weight: 600; }
+.acc-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0 0 14px; }
+.link-btn {
+  border: 0; background: none; padding: 2px 0; color: var(--link); font: inherit; font-size: 13px;
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left;
+}
+.link-btn:hover { text-decoration-thickness: 2px; }
+.acc-code-row { display: flex; gap: 8px; align-items: stretch; margin: 0 0 14px; }
+.acc-code {
+  flex: 1; min-width: 0; padding: 10px 12px; border: 1px dashed var(--accent); border-radius: 8px; background: var(--accent-soft);
+  font: 700 17px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .06em; text-align: center;
+  overflow-wrap: anywhere; user-select: all;
+}
+.acc-dlg button:disabled:not(.busy) { opacity: .45; cursor: not-allowed; }
+/* Trusted accounts dialog (Hive managers, trustDialog in app.js) */
+.trust-dlg { width: min(460px, calc(100vw - 32px)); }
+.trust-dlg input[type="search"] { width: 100%; margin-bottom: 10px; }
+.trust-list { max-height: min(50vh, 380px); overflow-y: auto; margin: 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
+.trust-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.trust-who { display: flex; flex-direction: column; min-width: 0; }
+.trust-who b { overflow-wrap: anywhere; }
+.trust-who .muted { color: var(--muted); font-size: 12px; }
+.trust-row button { flex: none; }
+button.busy { opacity: .7; cursor: progress; }
+button.busy::after { content: "…"; }
+.gif-status .link-btn { display: block; margin: 6px auto 0; font-size: inherit; text-align: center; }
+/* feedback on save buttons (withFeedback in app.js): busy → "✓ Saved" or a red reason next to the button */
+button.fb-busy { opacity: .75; cursor: progress; }
+button.fb-done, button.fb-done:disabled { color: var(--ok); border-color: var(--ok); opacity: 1; }
+button.primary.fb-done { background: var(--ok); border-color: var(--ok); color: #fff; }
+html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-ease), color var(--m-in) var(--m-ease), border-color var(--m-in) var(--m-ease); }
+.fb-status { display: block; font-size: 13px; line-height: 1.35; margin: 4px 0; }
+.fb-status[hidden] { display: none; }
+.fb-status.err { color: var(--bad); font-weight: 600; }
+.row > .fb-status { flex: 1 1 100%; margin: 0; text-align: right; }
+
+.toast {
+  position: fixed; left: 50%; bottom: 90px; transform: translateX(-50%); z-index: 150;
+  background: var(--text); color: var(--bg); padding: 8px 14px; border-radius: 8px; font-size: 13px;
+  opacity: 0; transition: opacity .2s; pointer-events: none; max-width: calc(100vw - 24px); text-align: center;
+}
+.toast.show { opacity: 1; }
+.scrim { display: none; }
+.only-sm { display: none; }
+
+@media (max-width: 1000px) {
+  .app, .app.no-members { grid-template-columns: 72px var(--side-w) minmax(0,1fr); }
+  .members {
+    position: fixed; right: 0; top: 0; bottom: 0; width: min(240px, 85vw); z-index: 30;
+    transform: translateX(100%); transition: transform .2s; display: flex; border-left: 1px solid var(--line);
+  }
+  .app.show-members .members { transform: none; }
+  .app.no-members .members { display: flex; }
+  .mem-grip { display: none; }
+  .app.show-members .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
+}
+@media (max-width: 680px) {
+  .app, .app.no-members { grid-template-columns: minmax(0,1fr); }
+  .rail, .side { position: fixed; top: 0; bottom: 0; z-index: 30; transition: transform .2s; }
+  .rail { left: 0; width: 72px; transform: translateX(-100vw); }
+  .side { left: 72px; width: min(240px, calc(100vw - 72px)); transform: translateX(-100vw); }
+  .app.show-side .rail, .app.show-side .side { transform: none; }
+  .app.show-side .scrim { display: block; position: fixed; inset: 0; background: rgba(0,0,0,.4); z-index: 20; }
+  .only-sm { display: inline-block; }
+  .hide-sm { display: none; }
+  .chan-head { padding-left: 4px; }
+  .side-grip { display: none; }
+  .msg { padding: 2px 12px; gap: 10px; }
+  .composer { padding-left: 12px; padding-right: 12px; }
+  .compose-bar, .tray { margin: 0 12px; }
+}
+/* collapsed channel list (desktop and tablet; the phone keeps its drawer). The sidebar leaves the grid,
+   so the chat moves into its column. */
+@media (min-width: 681px) {
+  .app.side-collapsed { grid-template-columns: 72px minmax(0,1fr) var(--mem-w); }
+  .app.side-collapsed.no-members { grid-template-columns: 72px minmax(0,1fr) 0; }
+  .app.side-collapsed .side { display: none; }
+}
+@media (min-width: 681px) and (max-width: 1000px) {
+  .app.side-collapsed, .app.side-collapsed.no-members { grid-template-columns: 72px minmax(0,1fr); }
+}
+@media (max-width: 400px) {
+  .send-txt { display: none; }
+  .send-ico { display: inline; }
+  .composer .send { width: 44px; padding: 0; }
+  .msg { padding: 2px 8px; gap: 8px; }
+  .gutter, .msg .avatar { width: 28px; }
+  .msg .avatar { height: 28px; font-size: 12px; }
+  .composer { padding-left: 8px; padding-right: 8px; gap: 6px; }
+  .compose-bar, .tray { margin: 0 8px; }
+  .input-box .icon-btn { padding: 0 6px; }
+  .log .intro { padding: 16px 8px 8px; }
+  .log .intro h2 { font-size: 20px; }
+  .day { margin-left: 8px; margin-right: 8px; }
+  .typing { padding: 0 8px; }
+}
+@media (max-width: 260px) {
+  .gutter { display: none; }
+  .msg .gutter { display: none; }
+  .chan-head .hash { display: none; }
+  #toggleMembers span { display: none; }
+  #emojiBtn { display: none; }
+}

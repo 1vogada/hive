@@ -1,0 +1,117 @@
+import { $, DEMO } from "../core/constants.js";
+import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
+import { renderGovHead } from "../server/legacy-claim.js";
+import { chanIcon, chanIconEl } from "../channels/settings.js";
+import { isPostChan, renderPosts } from "../channels/forums.js";
+import { nsfwBlocked, renderNsfwGate } from "../channels/options.js";
+import { aiHead, aiIntro } from "../server/ai-modes.js";
+import { boxFor, loadOlder } from "../chat/incoming.js";
+import { updateTitle } from "../chat/notifications.js";
+import { cur, curChannel } from "./render.js";
+import { appendMessage, pinDrop, pinWaits } from "./message.js";
+import { setCompose } from "../chat/actions.js";
+import { renderHeadExtras } from "../channels/notify-types.js";
+import { readSoon } from "../chat/acks.js";
+import { seenDraw } from "../chat/seen-heads.js";
+import { fxNewSeen, fxNewStart } from "../ui/channel-cards.js";
+import { appendTtlNote, ttlNotes } from "../features/disappearing.js";
+import { dmIntro } from "../dm/names.js";
+import { homeHead } from "../dm/home.js";
+import { encBanner } from "../channels/encrypt.js";
+import { pluginsView } from "../plugins/rpc.js";
+import { issueHead } from "../features/issues.js";
+import { boardHold, issueBoardOn, renderIssueBoard } from "../features/issue-board.js";
+
+export function renderHead() {
+  const s = cur();
+  const c = curChannel();
+  $("chanName").textContent = c ? c.name : s ? "no channels" : "welcome";
+  $("chanIcon").replaceChildren(c ? chanIconEl(s, c) : icon("hash"));
+  $("chanTopic").textContent = c && c.topic ? c.topic : "";
+  $("chanTopic").title = c && c.topic ? c.topic : "";
+  $("searchBtn").hidden = !c;
+  $("pinsBtn").hidden = !c;
+  const pinCount = c ? boxFor(s, s.current).pins.size : 0;
+  $("pinsBtn").title = pinCount ? `${pinCount} pinned` : "Pinned messages";
+  $("invite").hidden = !s;
+  $("toggleMembers").hidden = !s;
+  $("demo").hidden = !DEMO;
+  $("plainBanner").hidden = !(c && c.plain);
+  encBanner(s, c); // "Encrypt it" for those who may (encrypting an open channel)
+  $("welcome").hidden = !!s;
+  $("log").hidden = !s;
+  $("composer").hidden = !c;
+  if (!c) setCompose(null);
+  if (c) $("text").placeholder = `Message ${chanIcon(s, c)}${c.name}${c.plain ? " (not encrypted)" : ""}`;
+  aiHead(s, c); // the AI + users warning, the AI helper's buttons (AI modes)
+  renderHeadExtras(s, c);
+  renderGovHead(s, c);
+  homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
+  updateTitle();
+  pluginsView(); // (plugins)
+}
+
+export let renderTimer = 0;
+export function scheduleRender() {
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(() => { renderTimer = 0; renderLog({ keep: true }); }, 16); // (0 again: patchMessage knows none is waiting)
+}
+
+export function renderLog({ keep = false } = {}) {
+  pluginsView(); // (plugins)
+  if (boardHold()) return; // a card is being dragged: redrawn on the drop (issue board)
+  const log = $("log");
+  // where the log was: only a redraw in place (keep) goes back there, and reading it forces a layout of the old rows.
+  // A pin waiting for this frame (pinLog) counts as at the bottom; this drawing places the log itself, so it goes
+  const atBottom = keep && (pinWaits(log) || log.scrollHeight - log.scrollTop - log.clientHeight < 150);
+  const prevTop = keep ? log.scrollTop : 0;
+  pinDrop(log);
+  log.textContent = "";
+  log._last = null;
+  log._markerDone = false;
+  log._marker = S.marker; log._day = new Date().toDateString(); // the "new" line and "Today" / "Yesterday" as drawn (patchMessage)
+  const s = cur();
+  if (!s) return;
+  fxNewStart(fxNewSeen.get(s.id + ":" + s.current)); // (effect themes: new messages glow once)
+  const c = curChannel();
+  const box = c ? boxFor(s, s.current) : null;
+  if (c && nsfwBlocked(s, c)) return renderNsfwGate(s, c, log); // age-restricted, not clicked through yet (channel features)
+  if (c && isPostChan(s, c.id)) return renderPosts(s, c, log, box, keep ? prevTop : 0); // forum / media channel (channel features)
+  if (c && issueBoardOn(s, c.id)) return renderIssueBoard(s, c, log, box, keep ? prevTop : 0); // List | Board: the board (issue board)
+  if (box && box.more) {
+    const b = document.createElement("button");
+    b.className = "older"; b.textContent = "Load older messages";
+    b.onclick = () => { b.disabled = true; b.textContent = "Loading…"; loadOlder(s, s.current); };
+    log.append(b);
+  } else {
+    const intro = document.createElement("div");
+    intro.className = "intro";
+    const h = document.createElement("h2");
+    const p = document.createElement("p");
+    if (c && s.dm) dmIntro(s, h, p);
+    else if (c) {
+      h.textContent = `Welcome to ${chanIcon(s, c)}${c.name}`;
+      p.textContent = aiIntro(s, c); // what the channel's mode means (AI modes)
+    } else {
+      h.textContent = "No channels yet";
+      p.textContent = "Make one with the + next to Channels.";
+    }
+    intro.append(h, p);
+    log.append(intro);
+  }
+  if (!c) return;
+  // "Alice turned on disappearing messages: 1 day" lines go between the messages, by time
+  const notes = ttlNotes(s, s.current, box);
+  let ni = 0;
+  for (const m of box.rows) {
+    while (ni < notes.length && Date.parse(notes[ni].at) <= Date.parse(m.at)) appendTtlNote(s, log, notes[ni++]);
+    appendMessage(s, box, m);
+  }
+  while (ni < notes.length) appendTtlNote(s, log, notes[ni++]);
+  seenDraw(s, box, log, false); // who has read how far
+  readSoon(); // and what I can see now counts as read
+  issueHead(s, c); // the filter's counts, the archived list (issue mode)
+  if (!keep || atBottom) log.scrollTop = log.scrollHeight;
+  else log.scrollTop = prevTop;
+}

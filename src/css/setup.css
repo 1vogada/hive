@@ -1,0 +1,49 @@
+/* setup wizard (new people) and the guest strip */
+dialog.setup-dlg { width: min(560px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); padding: 0; overflow-y: auto; }
+.setup-card { display: flex; flex-direction: column; gap: 14px; padding: 18px 22px 20px; min-height: min(480px, calc(100dvh - 16px)); }
+.setup-top { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.setup-count { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.setup-dots { display: flex; gap: 5px; }
+.setup-dots span { width: 22px; height: 4px; border-radius: 2px; background: var(--line); }
+.setup-dots span.on { background: var(--accent); }
+.setup-skip { margin-left: auto; }
+.setup-body { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.setup-body h2 { margin: 6px 0 6px; font-size: 22px; overflow-wrap: anywhere; }
+.setup-dlg p.setup-lead { color: var(--muted); font-size: 15px; margin: 0 0 16px; }
+.setup-dlg p.setup-note { color: var(--muted); font-size: 13px; margin: 0 0 12px; }
+.setup-choices { display: flex; flex-direction: column; gap: 8px; }
+.setup-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 10px; background: var(--bg); min-width: 0; }
+.setup-choice:hover, .setup-choice:focus-visible { border-color: var(--accent); }
+.setup-choice-title { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 700; }
+.setup-choice-desc { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.setup-form { display: flex; flex-direction: column; }
+.setup-join { display: flex; gap: 8px; align-items: flex-start; }
+.setup-join input { flex: 1; min-width: 0; }
+.setup-join button { flex: none; }
+.setup-or { color: var(--muted); font-size: 13px; text-align: center; margin: 4px 0 10px; }
+.setup-body > button { align-self: flex-start; }
+.setup-theme { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.setup-radio { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); cursor: pointer; }
+.setup-radio:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+dialog .setup-radio input[type="radio"] { width: auto; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+.setup-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.setup-foot .row { display: flex; gap: 8px; margin-left: auto; }
+.setup-foot > .primary:only-child, .setup-foot > :first-child:empty + .primary { margin-left: auto; }
+@media (max-width: 480px) {
+  dialog.setup-dlg { width: 100vw; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  .setup-card { min-height: 100%; padding: 14px 16px 16px; }
+  .setup-body h2 { font-size: 19px; }
+}
+@media (max-width: 300px) {
+  .setup-join { flex-direction: column; align-items: stretch; }
+  .setup-card { padding: 12px; }
+}
+/* the "Hive was reset" notice (resetNotice in app.js): the setup wizard's card */
+.reset-dlg .setup-card { min-height: 0; }
+.reset-dlg .setup-body { gap: 0; }
+.reset-dlg p.reset-when { color: var(--muted); font-size: 14px; margin: 0 0 14px; }
+.reset-note { margin: 0 0 16px; padding: 10px 14px; border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; background: var(--accent-soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.reset-dlg .setup-foot { margin-top: 8px; }
+.banner.guest { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; color: var(--text); background: var(--accent-soft); padding: 6px 12px; }
+.banner.guest span { flex: 1 1 180px; min-width: 0; font-weight: 600; }
+.banner.guest button { padding: 3px 10px; font-size: 13px; }

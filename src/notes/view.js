@@ -1,0 +1,227 @@
+import { $ } from "../core/constants.js";
+import { copy, store, toast } from "../core/helpers.js";
+import { emojify } from "../ui/emoji-packs.js";
+import { icon, setIcon } from "../ui/icons.js";
+import { account } from "../account/accounts.js";
+import { maxFile } from "../account/trusted.js";
+import { idVault } from "../account/vault.js";
+import { accountDialog } from "../account/server-list.js";
+import { mkEl } from "../server/settings-dialog.js";
+import { fmtSize } from "../chat/files.js";
+import { fillText } from "../render/highlight.js";
+import { fmtDay, fmtTime } from "../render/message.js";
+import { confirmBox } from "../ui/dialogs.js";
+import { menuShift, openMenu } from "../ui/menus.js";
+import { DM } from "../dm/friends.js";
+import {
+  NOTE_FILES, NOTE_MAX, noteDelete, noteEdit, noteFileEl, noteList, notesLoad, notesOn, notesSend, NV,
+} from "./notes.js";
+import {
+  FLASH_KEY, FLASH_MAX, FLASH_MIN, flashAt, flashPaint, flashPrefs, flashSet, hidArm, hidChangePw, hidLock, hidReset,
+  hidShow, hidUnlock,
+} from "./hidden.js";
+import { openHome } from "../dm/home.js";
+
+// ---- the view (in #homePage while Notes to self is open)
+function notesHead() {
+  setIcon($("chanIcon"), NV.hid ? "lock" : "file-text");
+  $("chanName").textContent = NV.hid ? "Hidden notes" : "Notes to self";
+  $("chanTopic").textContent = NV.hid ? "Only with your hidden password" : "Only you can read these";
+  $("chanTopic").title = "";
+}
+function notesBuild() {
+  const log = mkEl("div", { class: "log notes-log", role: "log", "aria-label": "Your notes" });
+  const ta = mkEl("textarea", { rows: 1, maxlength: NOTE_MAX, placeholder: "Note to self", "aria-label": "Note to self" });
+  const bar = mkEl("div", { class: "compose-bar notes-edit-bar", hidden: true });
+  const pick = mkEl("input", { type: "file", multiple: true, hidden: true });
+  const attach = mkEl("button", { type: "button", class: "icon-btn", ico: "attach", title: "Add files (or paste or drop them). They're encrypted like the note", "aria-label": "Add files", onclick: () => pick.click() });
+  const tray = mkEl("div", { class: "tray notes-tray", hidden: true });
+  const add = (list) => {
+    const files = [...(list || [])].filter((f) => f && f.size != null);
+    if (!files.length) return false;
+    if (NV.edit) { toast("Finish editing first: files go with a new note"); return true; }
+    for (const f of files) {
+      if (f.size > maxFile()) { toast(`${f.name} is too big (${fmtSize(maxFile())} at most)`); continue; }
+      if (NV.att.length >= NOTE_FILES) { toast(`At most ${NOTE_FILES} files in one note`); break; }
+      NV.att.push(f);
+    }
+    notesTray(); ta.focus();
+    return true;
+  };
+  pick.onchange = () => { add(pick.files); pick.value = ""; };
+  ta.addEventListener("paste", (e) => { if (e.clipboardData && e.clipboardData.files.length && add(e.clipboardData.files)) e.preventDefault(); });
+  const form = mkEl("form", { class: "composer notes-composer" }, mkEl("div", { class: "input-box" }, attach, ta, pick),
+    mkEl("button", { class: "primary send", type: "submit", "aria-label": "Send" }, mkEl("span", { class: "send-txt", text: "Send" }), mkEl("span", { class: "send-ico" }, icon("send"))));
+  const tabs = mkEl("div", { class: "home-tabs notes-tabs", role: "tablist", "aria-label": "Notes", hidden: true });
+  const el = mkEl("div", { class: "notes-view" }, tabs, log, bar, tray, form);
+  el.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files") && !form.hidden) e.preventDefault(); });
+  el.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files.length && !form.hidden) { e.preventDefault(); e.stopPropagation(); add(e.dataTransfer.files); } });
+  const grow = () => { ta.style.height = "auto"; ta.style.height = Math.min(ta.scrollHeight + 2, 180) + "px"; };
+  ta.addEventListener("input", grow);
+  const submit = async () => {
+    const v = ta.value, cmd = v.trim().toLowerCase();
+    if (cmd === "/unlock" || cmd === "/hidden") { ta.value = ""; grow(); return hidUnlock(); }
+    if (cmd === "/lock") { ta.value = ""; grow(); if (NV.hk) hidLock("Hidden notes locked"); return; }
+    const id = NV.edit, files = id ? [] : NV.att.splice(0);
+    if (!id && !v.trim() && !files.length) return;
+    ta.value = ""; grow(); NV.edit = null; notesTray(); notesDraw();
+    try { if (id) await noteEdit(id, v); else await notesSend(v, files); }
+    catch (e) {
+      console.error(e);
+      if (!ta.value) { ta.value = v; grow(); NV.edit = id; if (!NV.att.length) NV.att = files; notesTray(); notesDraw(); }
+      toast((id ? "Not saved: " : "Not sent: ") + e.message);
+    }
+  };
+  form.onsubmit = (e) => { e.preventDefault(); submit(); };
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); submit(); }
+    else if (e.key === "Escape" && NV.edit) { e.preventDefault(); e.stopPropagation(); NV.edit = null; ta.value = ""; grow(); notesDraw(); }
+    else if (e.key === "ArrowUp" && !ta.value) { // edit my last note, like in a chat
+      const last = noteList(NV.hid).filter((r) => !r.wait).pop();
+      if (last) { e.preventDefault(); noteStartEdit(last.id); }
+    }
+  });
+  for (const ev of ["keydown", "pointerdown"]) el.addEventListener(ev, hidArm, { passive: true });
+  log.addEventListener("mousemove", (e) => flashAt(e.clientX, e.clientY), { passive: true });
+  log.addEventListener("mouseleave", () => flashAt(-9999, -9999), { passive: true });
+  log.addEventListener("scroll", flashPaint, { passive: true });
+  for (const ev of ["touchstart", "touchmove"]) log.addEventListener(ev, (e) => { const t = e.touches[0]; if (t) flashAt(t.clientX, t.clientY - 40); }, { passive: true }); // (a bit above the finger, so it doesn't cover the light)
+  for (const ev of ["touchend", "touchcancel"]) log.addEventListener(ev, (e) => { if (!e.touches.length) flashAt(-9999, -9999); }, { passive: true });
+  el.addEventListener("contextmenu", (e) => {
+    const row = e.target.closest(".note[data-id]");
+    if (!row || e.target.closest("a")) return;
+    e.preventDefault(); e.stopPropagation();
+    noteMenu(row.dataset.id, e.clientX, e.clientY);
+  });
+  return el;
+}
+// the files waiting to go with the next note
+export function notesTray() {
+  const tray = NV.el && NV.el.querySelector(".notes-tray");
+  if (!tray) return;
+  tray.textContent = "";
+  tray.hidden = !NV.att.length;
+  NV.att.forEach((f, i) => tray.append(mkEl("div", { class: "tray-item" },
+    mkEl("div", { class: "tray-ico" }, icon(/^image\//.test(f.type) ? "image" : "file")),
+    mkEl("div", { class: "tray-name", text: f.name, title: `${f.name} · ${fmtSize(f.size)}` }),
+    mkEl("button", { type: "button", class: "tray-x", ico: "x", title: "Remove", "aria-label": "Remove " + f.name, onclick: () => { NV.att.splice(i, 1); notesTray(); } }))));
+}
+function noteStartEdit(id) {
+  const r = NV.rows.get(id), ta = NV.el && NV.el.querySelector("textarea");
+  if (!r || r.t == null || !ta) return;
+  NV.edit = id; ta.value = r.t; ta.dispatchEvent(new Event("input")); notesDraw();
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+function noteMenu(id, x, y) {
+  const r = NV.rows.get(id);
+  if (!r || r.t == null) return;
+  openMenu(x, y, [
+    { label: "Edit", icon: "edit", run: () => noteStartEdit(id) },
+    { label: "Copy text", icon: "copy", run: () => copy(r.t, "Copied") },
+    "-",
+    { label: "Delete", icon: "trash", danger: true, run: () => {
+      const go = () => noteDelete(id).catch((e) => toast("Not deleted: " + e.message));
+      if (menuShift) return go(); // Shift+click: no "are you sure?"
+      confirmBox({ title: "Delete this note?", text: "It's gone for good, on every device.", ok: "Delete" }).then((ok) => ok && go());
+    } },
+  ]);
+}
+function notesRow(r, prev) {
+  const d = new Date(r.at), first = !prev || prev.at < r.at - 7 * 60e3 || fmtDay(new Date(prev.at)) !== fmtDay(d);
+  const text = mkEl("div", { class: "text" });
+  fillText(text, r.t);
+  const files = (r.f || []).length ? mkEl("div", { class: "note-files" }, ...r.f.map(noteFileEl)) : null;
+  const upping = r.wait && r.up_n && r.f.length < r.up_n ? mkEl("div", { class: "muted small", text: `Encrypting and uploading ${r.up_n} file${r.up_n === 1 ? "" : "s"}…` }) : null;
+  const act = (ico, title, fn, cls = "") => mkEl("button", { type: "button", class: "icon-btn" + cls, ico, title, "aria-label": title, onclick: (e) => { e.stopPropagation(); fn(e); } });
+  const row = mkEl("div", { class: "msg mine note" + (first ? " first" : "") + (r.wait ? " pending" : "") + (NV.edit === r.id ? " editing" : ""), "data-id": r.id },
+    mkEl("div", { class: "gutter" }, first ? null : mkEl("span", { class: "side-time", text: fmtTime(d) })),
+    mkEl("div", { class: "body" },
+      first ? mkEl("div", { class: "meta" }, mkEl("span", { class: "time", text: fmtTime(d), title: d.toLocaleString() })) : null,
+      r.t ? text : null, files, upping, r.up && r.up - r.at > 2000 ? mkEl("span", { class: "edited", text: "(edited)", title: "Edited " + new Date(r.up).toLocaleString() }) : null),
+    mkEl("div", { class: "note-acts" },
+      act("edit", "Edit", () => noteStartEdit(r.id)),
+      act("more", "More", (e) => { const b = e.currentTarget.getBoundingClientRect(); noteMenu(r.id, b.left, b.bottom + 4); })));
+  return row;
+}
+function notesTabs(tabs) {
+  tabs.hidden = !NV.hk;
+  tabs.textContent = "";
+  if (!NV.hk) return;
+  const tab = (h, label, ico) => mkEl("button", { type: "button", class: "home-tab" + (NV.hid === h ? " on" : ""), role: "tab", "aria-selected": String(NV.hid === h), ico, onclick: () => { if (NV.hid !== h) hidShow(h); } }, label);
+  tabs.append(tab(false, "Notes", "file-text"), tab(true, "Hidden", "unlock"), mkEl("span", { class: "spacer" }),
+    mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Hidden notes options", "aria-label": "Hidden notes options", onclick: (e) => {
+      const b = e.currentTarget.getBoundingClientRect();
+      openMenu(b.left, b.bottom + 4, [{ title: "Hidden notes" }, { label: "Change password…", icon: "key", run: hidChangePw }, { label: "Delete all hidden notes…", icon: "trash", danger: true, run: hidReset }]);
+    } }),
+    mkEl("button", { type: "button", class: "icon-btn", ico: "lock", text: "Lock", title: "Lock hidden notes (or type /lock)", onclick: () => hidLock("Hidden notes locked") }));
+  if (!NV.hid) return;
+  const fp = flashPrefs();
+  const size = mkEl("input", { type: "range", class: "flash-size", min: FLASH_MIN, max: FLASH_MAX, step: 10, value: fp.r, title: "Flashlight size", "aria-label": "Flashlight size", hidden: !fp.on });
+  size.oninput = () => { store.set(FLASH_KEY, JSON.stringify({ ...flashPrefs(), r: Number(size.value) })); flashPaint(); };
+  tabs.children[2].after(mkEl("button", { type: "button", class: "icon-btn flash-btn" + (fp.on ? " on" : ""), ico: "eye", text: "Flashlight", "aria-pressed": String(fp.on),
+    title: fp.on ? "Flashlight on: only what's under the pointer (or your finger) shows. Click to turn it off (Ctrl+.)" : "Flashlight off. Click to show only what's under the pointer (Ctrl+.)",
+    onclick: () => flashSet({ on: !flashPrefs().on }) }), size);
+}
+// draws Notes to self into #homePage when it's open (keeps the draft and the scroll position); toBottom: scroll down
+export function notesDraw(toBottom = false) {
+  if (!notesOn()) return;
+  const page = $("homePage");
+  if (!page || page.hidden) return;
+  notesHead();
+  if (!NV.el) NV.el = notesBuild();
+  if (NV.el.parentNode !== page) { page.textContent = ""; page.append(NV.el); toBottom = true; }
+  page.classList.add("notes");
+  const [tabs, log, bar, tray, form] = NV.el.children, ta = form.querySelector("textarea");
+  notesTabs(tabs);
+  const stick = toBottom || log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.textContent = "";
+  form.hidden = true;
+  const msg = (text, ...btns) => log.append(mkEl("div", { class: "intro" }, mkEl("h2", { text: "Notes to self" }), mkEl("p", { text }), btns.length ? mkEl("div", { class: "row" }, ...btns) : null));
+  if (!account.token) msg("Write yourself notes, links and reminders that only you can ever read. They're encrypted in your browser and synced to your Hive account, so sign in or make an account first.",
+    mkEl("button", { type: "button", class: "primary", text: "Sign in or create account", onclick: () => accountDialog("signin") }));
+  else if (!idVault.key) msg("Enter your password once on this device: your notes are encrypted with a key that only comes with it.",
+    mkEl("button", { type: "button", class: "primary", text: "Enter password", onclick: () => accountDialog("signin", { reason: "Enter your password once on this device to open your notes and keep your identity and servers in sync." }) }));
+  else if (NV.st === "missing") msg("Server setup needed: this Hive's database doesn't have notes yet. Whoever runs it has to run setup-notes.sql in Supabase (SQL editor).");
+  else if (NV.st === "error") msg("Couldn't load your notes: " + NV.err, mkEl("button", { type: "button", text: "Try again", onclick: () => { NV.st = ""; notesLoad(); } }));
+  else if (NV.st !== "ok") { msg("Loading your notes…"); if (!NV.st) notesLoad(); }
+  else {
+    const list = noteList(NV.hid);
+    log.append(mkEl("div", { class: "intro" },
+      mkEl("h2", { itext: NV.hid ? "🔒 Hidden notes" : "Notes to self" }),
+      mkEl("p", { text: NV.hid
+        ? "Encrypted with your hidden notes password, which never leaves this browser. They lock again after 5 minutes without use, when you leave, or with /lock. Forget the password and they're gone for good." + (flashPrefs().on ? " Flashlight is on: move the pointer over a note (on a phone, hold a finger on it) to read it." : "")
+        : "Only you can read these. They're encrypted in your browser before they're saved, with a key only your signed-in devices have: nobody else, not even this Hive's admins, can see them." })));
+    if (!list.length) log.append(mkEl("p", { class: "fr-empty notes-empty", text: NV.hid ? "No hidden notes yet." : "No notes yet. Write something below: a link, a draft, a reminder." }));
+    const rows = mkEl("div", { class: "notes-rows" + (NV.hid && flashPrefs().on ? " flash" : "") });
+    let prev = null, day = "";
+    for (const r of list) {
+      const dl = fmtDay(new Date(r.at));
+      if (dl !== day) { rows.append(mkEl("div", { class: "day", text: dl })); day = dl; prev = null; }
+      rows.append(notesRow(r, prev)); prev = r;
+    }
+    log.append(rows);
+    form.hidden = false;
+    ta.placeholder = NV.hid ? "Hidden note" : "Note to self";
+  }
+  const e = NV.edit && NV.rows.get(NV.edit);
+  bar.hidden = !e;
+  bar.textContent = "";
+  if (e) bar.append(mkEl("span", { text: "Editing a note · Enter saves (empty deletes) · Esc cancels" }),
+    mkEl("button", { type: "button", class: "icon-btn", ico: "x", title: "Cancel (Esc)", "aria-label": "Cancel", onclick: () => { NV.edit = null; ta.value = ""; ta.dispatchEvent(new Event("input")); notesDraw(); } }));
+  emojify(log);
+  if (stick) log.scrollTop = log.scrollHeight;
+  flashPaint();
+}
+// leaving Notes to self: the hidden notes lock, the page goes back to the friends list
+export function notesLeave() {
+  if (NV.hk) hidLock();
+  const page = $("homePage");
+  if (page) page.classList.remove("notes");
+  if (NV.el && NV.el.parentNode) NV.el.remove();
+}
+export function openNotes() {
+  DM.view = "notes";
+  openHome();
+  $("app").classList.remove("show-side");
+  setTimeout(() => { const ta = NV.el && NV.el.querySelector("textarea"); if (ta && !ta.closest("[hidden]") && matchMedia("(hover: hover)").matches) ta.focus(); }, 0);
+}

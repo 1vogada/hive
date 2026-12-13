@@ -1,0 +1,129 @@
+/* ---------- plugins (PLUGINS.md) ---------- */
+#plHost { position: fixed; width: 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+#plHost iframe { width: 0; height: 0; border: 0; }
+/* ui:overlay (Pip): Hive's canvas over the open channel's messages, under the jump button, popups, menus, toasts and dialogs;
+   only the hit areas the plugin reports take the pointer */
+.pl-ov { position: absolute; z-index: 4; pointer-events: none; overflow: hidden; contain: strict; }
+.pl-ov[hidden], .pl-ov-hit[hidden] { display: none; }
+.pl-ov-cv { position: absolute; inset: 0; width: 100%; height: 100%; image-rendering: crisp-edges; image-rendering: pixelated; pointer-events: none; }
+.pl-ov-hit { position: absolute; pointer-events: auto; touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; }
+.pl-ov-hit:focus-visible { outline: 2px dashed var(--accent); outline-offset: 2px; }
+.pl-ov-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* a plugin's window: Hive's own title bar (so nobody mistakes plugin content for Hive), a slot for Hive's questions, the frame */
+.pl-win { display: flex; flex-direction: column; background: var(--bg); color: var(--text); min-width: 0; min-height: 0; }
+.pl-head { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; background: var(--rail); border-bottom: 1px solid var(--line); font-size: 13px; user-select: none; flex: none; }
+.pl-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--warn); white-space: nowrap; }
+.pl-name { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-x { padding: 4px 8px; }
+.pl-body { flex: 1; min-height: 0; display: flex; }
+.pl-body iframe { flex: 1; width: 100%; height: 100%; border: 0; background: var(--bg); }
+.pl-ask { flex: none; padding: 10px 12px; background: var(--panel); border-bottom: 2px solid var(--accent); box-shadow: var(--menu-shadow); }
+.pl-ask-head { font-size: 13px; font-weight: 600; margin-bottom: 6px; overflow-wrap: anywhere; }
+.pl-ask-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font-size: 14px; }
+.pl-ask-btns { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.pl-ask-btns button:disabled { opacity: .55; cursor: default; }
+.pl-float { position: fixed; z-index: 60; width: 340px; height: 460px; min-width: 240px; min-height: 220px; max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px);
+  border: 1px solid var(--line); border-radius: 12px; overflow: hidden; resize: both; box-shadow: var(--menu-shadow); }
+.pl-float .pl-head { cursor: move; touch-action: none; }
+.pl-pip-body { margin: 0; height: 100vh; overflow: hidden; background: var(--bg); }
+.pl-pip-body .pl-win { height: 100vh; }
+/* asking on the page (no plugin window open) */
+dialog.pl-ask-dlg { width: min(460px, calc(100vw - 32px)); }
+/* install / permissions */
+dialog.pl-dlg { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
+dialog.pl-dlg h4 { margin: 16px 0 6px; }
+.pl-dlg-meta { margin-bottom: 6px; overflow-wrap: anywhere; }
+.pl-from { overflow-wrap: anywhere; }
+.pl-warn { color: var(--bad); background: rgba(209,75,75,.08); background: color-mix(in srgb, var(--bad) 8%, transparent); border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+.pl-fp { display: flex; flex-direction: column; gap: 2px; margin: 8px 0; }
+.pl-fp code, .pl-fp-line { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
+.pl-perm-list { display: flex; flex-direction: column; gap: 4px; }
+.pl-perm { display: flex; gap: 10px; align-items: flex-start; padding: 8px; border-radius: 8px; cursor: pointer; }
+.pl-perm:hover { background: var(--hover); }
+dialog .pl-perm input[type="checkbox"] { width: auto; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+.pl-perm.pl-sub { margin-left: 28px; }
+.pl-perm-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.pl-perm-label { font-weight: 600; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.pl-perm .us-desc { margin: 0; }
+/* Settings → Plugins */
+.us-card.pl-card { display: block; }
+.pl-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.pl-card-title { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.pl-card .us-desc { margin: 6px 0 0; }
+.pl-granted { margin: 4px 0 0; padding-left: 20px; font-size: 13px; }
+.pl-card .us-btns { margin-top: 10px; }
+/* server plugins: Settings → Plugins halves, Server settings → Plugins, Server menu → Plugins in this server */
+.us-h.pl-scope-h { font-size: 17px; margin: 18px 0 4px; display: flex; align-items: center; gap: 8px; }
+.pl-srv-h { margin: 14px 0 6px; font-size: 14px; overflow-wrap: anywhere; }
+.spl-card { margin-bottom: 8px; }
+.pl-perm.spl-perm { cursor: default; }
+.pl-perm.spl-perm:hover { background: none; }
+.spl-on { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; flex: none; }
+.spl-on input { width: auto; }
+.srv-card input.us-switch:disabled, .spl-dlg input.us-switch:disabled { opacity: .5; cursor: default; }
+.srv-card h4.spl-h4 { margin: 4px 0 0; font-size: 13px; }
+.srv-card .pl-perm input[type="checkbox"] { width: auto; margin: 3px 0 0; flex: none; accent-color: var(--accent); }
+.spl-log { margin: 0; padding-left: 18px; font-size: 13px; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+dialog.spl-dlg .spl-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+@media (max-width: 520px) { .srv-card .pl-card-head { flex-wrap: wrap; } }
+/* file previews (text, code, CSV, audio, PDF attachments) */
+.files .fp { display: flex; flex-direction: column; width: min(100%, 520px); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; min-width: 0; overflow: hidden; }
+.fp-head { display: flex; align-items: center; gap: 10px; padding: 8px 6px 8px 12px; min-width: 0; }
+.fp-head .file-ico { font-size: 22px; }
+.fp-dl { font-size: 18px; flex: none; }
+.fp-body { border-top: 1px solid var(--line); padding: 6px 10px 8px; min-width: 0; }
+.fp-wait { font-size: 13px; color: var(--muted); padding: 4px 2px; }
+.fp-show { font-size: 13px; padding: 5px 10px; }
+.fp-view { min-width: 0; }
+.fp-view.fold { max-height: calc(12 * 1.45em + 8px); overflow: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.fp-view.fold.open { max-height: 480px; overflow: auto; -webkit-mask-image: none; mask-image: none; }
+.fp-pre { margin: 0; padding: 4px 2px; font: 12.5px/1.45 ui-monospace, SFMono-Regular, Consolas, monospace; white-space: pre; overflow-x: auto; tab-size: 4; color: var(--text); }
+.fp-pre code { font: inherit; background: none; padding: 0; }
+.fp-md { font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.fp-table-wrap { overflow-x: auto; }
+.fp-table { border-collapse: collapse; font-size: 12.5px; line-height: 1.45; }
+.fp-table th, .fp-table td { border: 1px solid var(--line); padding: 2px 8px; text-align: left; vertical-align: top; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-table th { background: var(--code); font-weight: 600; }
+.fp-note { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.fp-more { font-size: 12px; margin-top: 4px; }
+.fp-media { display: flex; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding: 8px 10px; min-width: 0; }
+.fp-media audio { width: 100%; height: 36px; }
+.fp-play { width: 36px; height: 36px; border-radius: 50%; padding: 0; flex: none; display: grid; place-items: center; font-size: 14px; background: var(--accent); color: var(--on-accent, #fff); border: 0; }
+.fp-hint { font-size: 13px; color: var(--muted); }
+a.fp-open, button.fp-open { display: inline-block; font-size: 13px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--link); text-decoration: none; }
+
+/* AI keys (Settings; the AI UI itself is the AI helper plugin) */
+.ai-privacy { flex-direction: column; align-items: flex-start; gap: 6px; }
+.ai-privacy p { margin: 0; }
+.ai-key-row { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.us-dlg .ai-key-row input.us-input { min-width: 0; flex: 1; width: auto; }
+
+/* issue mode: the status pill on an issue, the filter bar under the channel header, the archived list */
+:root { --iss-open: var(--ok); --iss-doing: var(--warn); --iss-done: color-mix(in srgb, #8957e5 78%, var(--text)); --iss-wontfix: var(--muted); }
+.iss-open { --c: var(--iss-open); } .iss-doing { --c: var(--iss-doing); } .iss-done { --c: var(--iss-done); } .iss-wontfix { --c: var(--iss-wontfix); }
+.iss-pill { display: inline-flex; align-items: center; gap: 5px; align-self: center; font-size: 11px; font-weight: 700; line-height: 1.2; padding: 2px 8px; border-radius: 999px; flex: none;
+  border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); background: color-mix(in srgb, var(--c) 14%, transparent); color: var(--c); cursor: default; white-space: nowrap; }
+button.iss-pill { cursor: pointer; }
+button.iss-pill:hover { border-color: var(--c); background: color-mix(in srgb, var(--c) 24%, transparent); }
+.iss-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--c, currentColor); flex: none; }
+.iss-arch-tag { font-weight: 600; opacity: .85; }
+.iss-bar { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-bottom: 1px solid var(--line); flex: none; min-width: 0; }
+/* the chips scroll sideways in their own strip (issueHead), without a scrollbar track; faded edges where there's more.
+   View archived sits outside it, so it never covers a chip. */
+.iss-chips { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  padding: 2px; scroll-padding-inline: 24px; --fl: 0px; --fr: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, #000 var(--fl), #000 calc(100% - var(--fr)), transparent 100%); }
+.iss-chips::-webkit-scrollbar { display: none; }
+.iss-chips.fade-l { --fl: 28px; }
+.iss-chips.fade-r { --fr: 28px; }
+.iss-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; background: transparent; color: var(--muted); white-space: nowrap; flex: none; }
+.iss-chip:hover { color: var(--text); background: var(--hover); }
+.iss-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
+.iss-chip .n { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text); opacity: .75; }
+.mf-tag.iss-tag { background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+.iss-arch-btn { margin-left: auto; }
+.iss-arch-btn:hover { text-decoration: underline; }
+.iss-unarch { margin-top: 6px; padding: 3px 10px; font-size: 12px; }
+.iss-settings { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+@media (max-width: 680px) { .iss-bar { padding: 3px 4px; gap: 4px; } .iss-chips { gap: 4px; } .iss-chip { padding: 3px 8px; } }

@@ -3,9 +3,9 @@
 // Hive's own site). Its inline <script> (the runtime) is
 // allowed by its SHA-256 hash, for both LF and CRLF line endings (a Windows clone with
 // core.autocrlf serves CRLF), in three places that must agree:
-//   plugins/sandbox.txt   its own policy
-//   app.js                PLUGIN_SCRIPTS (the iframe's csp= and the picture-in-picture window's policy)
-//   index.html            Hive's page policy, which a srcdoc frame keeps too
+//   plugins/sandbox.txt     its own policy
+//   src/plugins/plugins.js  PLUGIN_SCRIPTS (the iframe's csp= and the picture-in-picture window's policy)
+//   index.html              Hive's page policy, which a srcdoc frame keeps too
 // Run after changing the runtime:
 //   node plugins/tests/check-sandbox.mjs          (check; exit code 1 when out of date)
 //   node plugins/tests/check-sandbox.mjs --fix    (write the new hashes into all three)
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const files = ["plugins/sandbox.txt", "app.js", "index.html"].map((f) => join(root, f));
+const files = ["plugins/sandbox.txt", "src/plugins/plugins.js", "index.html"].map((f) => join(root, f));
 const html = readFileSync(files[0], "utf8");
 const m = html.match(/<script>([\s\S]*?)<\/script>/);
 if (!m) { console.error("no inline <script> in sandbox.txt"); process.exit(1); }
