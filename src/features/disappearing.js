@@ -30,6 +30,7 @@ import { CMP } from "../chat/extras.js";
 import { savedChanged, savedMsgs } from "../chat/saved.js";
 import { renderInboxBadge } from "../chat/inbox.js";
 import { clearCut } from "../channels/clear.js";
+import { cancelSplitCompose, SP, splitChat, splitView } from "./split.js";
 
 // ---------- disappearing messages ----------
 // Two ways a message disappears:
@@ -252,7 +253,10 @@ function expAfter(gone, changed, more) {
     if (g.thread) { if (curThread() === g.t) { closeThread(); toast("That thread disappeared"); } continue; }
     if (S.compose && S.compose.id === g.id) cancelCompose(); // replying to it, or editing it
     if (T.compose && T.compose.id === g.id) cancelThreadCompose();
+    if (SP.compose && SP.compose.id === g.id) cancelSplitCompose();
   }
+  const sv = splitView(); // the chat beside
+  if (sv && changed.has(sv.box)) splitChat(sv.s, sv.chId);
   const s = cur();
   const box = s && s.current ? boxFor(s, s.current) : null;
   if (box && changed.has(box)) { // only the rows that went, when that is enough (dropMessage); else the whole log

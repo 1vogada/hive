@@ -24,7 +24,6 @@ import { baCount } from "../bots/approvals.js";
 import { dispName, memberByName, srvName } from "../people/profiles.js";
 import { myNickItems, nickItems } from "../people/nicknames.js";
 import { editProfileDialog } from "../people/edit-profile.js";
-import { boxFor } from "../chat/incoming.js";
 import { cur, curChannel, unreadOf } from "../render/render.js";
 import { channelSteps, closedCats, moveCategory, placeChannel, toggleCat } from "../render/sidebar.js";
 import { chanAccItems } from "../render/members.js";
@@ -40,7 +39,6 @@ import {
   renameChannel, renameServer, setTopic,
 } from "../chat/flows.js";
 import { canManageChannel, channelMode, channelModeMenu, MODE_INFO } from "../channels/notify-types.js";
-import { T, threadMsg } from "../threads/rules.js";
 import { canManageServer, RECEIPTS, receiptsMenu, receiptsMode } from "../chat/delivery.js";
 import { levelMenuItem } from "../settings/notify-levels.js";
 import { folderMenu, folderMenuItem } from "./server-folders.js";
@@ -54,6 +52,7 @@ import { allowPlain, encryptChannelFlow, mayEncrypt } from "../channels/encrypt.
 import { pluginChanItems } from "../plugins/surfaces.js";
 import { splDialog, splList } from "../plugins/server-plugins.js";
 import { canJumpDate, jumpDateDialog } from "../chat/jump-date.js";
+import { rowMsg, splitItem } from "../features/split.js";
 
 // a channel's menu: right-click in the channel list, or its row's ⚙ (Channel options)
 export function channelMenu(s, chId, x, y) {
@@ -65,6 +64,7 @@ export function channelMenu(s, chId, x, y) {
     { title: chanIcon(s, c) + (chanIcon(s, c) === "#" ? "" : " ") + c.name },
     s.unread.get(chId) && { label: "Mark as read", icon: "✓", run: () => markRead(s, chId) },
     ...pluginChanItems(s, chId), // (plugins: ui:banner's channel menu entries, the AI helper's "Catch up…")
+    splitItem(s, chId), // (two chats side by side)
     levelMenuItem("c", s, chId, x, y),
     canManageChannel(s, s.me) && { label: `Notification type: ${MODE_INFO[channelMode(s, chId)].label}…`, icon: MODE_INFO[channelMode(s, chId)].icon || "🔔", run: () => channelModeMenu(s, chId, x, y) },
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
@@ -200,11 +200,11 @@ function contextAt(target, x, y) {
   const s = cur();
   const msgEl = target.closest(".msg");
   // a name or picture in a message, or an @mention: that member's menu (a signed message only)
-  const pm = msgEl && s && personAt(s, target, msgEl);
-  if (pm) { memberMenu(msgEl.closest("#threadLog") ? T.s || s : s, pm, x, y); return true; }
-  if (msgEl && s && s.current) {
-    const m = msgEl.closest("#threadLog") ? threadMsg(msgEl.dataset.id) : boxFor(s, s.current).byId.get(msgEl.dataset.id);
-    if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; menuGif = target.closest(".files .gif img"); messageMenu(s, m, x, y); return true; }
+  const pm = msgEl && personAt(target, msgEl);
+  if (pm) { memberMenu(rowMsg(msgEl).s, pm, x, y); return true; }
+  if (msgEl) {
+    const { s: ms, m } = rowMsg(msgEl); // (the chat beside may be another server's)
+    if (m) { const a = target.closest("a"); menuLink = a ? a.href : null; menuGif = target.closest(".files .gif img"); messageMenu(ms, m, x, y); return true; }
   }
   if (homeContextAt(target, x, y)) return true; // Home: the DM list (friends and direct messages)
   const li = target.closest(".channel-list li");
@@ -223,8 +223,9 @@ function contextAt(target, x, y) {
 }
 
 // the member a right-click in a message is about: its author's name or picture, or an @mention
-function personAt(s, target, msgEl) {
-  const sv = msgEl.closest("#threadLog") ? T.s || s : s;
+function personAt(target, msgEl) {
+  const { s: sv, m } = rowMsg(msgEl);
+  if (!sv) return null;
   const at = target.closest(".text .at");
   if (at) {
     // "@Carol," — the mention token can carry the punctuation after the name
@@ -233,7 +234,6 @@ function personAt(s, target, msgEl) {
     return uid ? { s: uid, n: memberByName(sv, raw) ? raw : bare } : null;
   }
   if (!target.closest(".meta .who, .gutter .avatar")) return null;
-  const m = msgEl.closest("#threadLog") ? threadMsg(msgEl.dataset.id) : s.current ? boxFor(s, s.current).byId.get(msgEl.dataset.id) : null;
   return m && m.v && UID_RE.test(m.s || "") ? { s: m.s, n: dispName(sv, m.s, m.n) } : null;
 }
 export function wireMenus() {

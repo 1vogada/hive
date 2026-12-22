@@ -169,7 +169,7 @@ function comfortMenuItems() {
     { label: "Status: " + STATUSES[myStatus()] + "…", icon: "🟢", run: () => { const r = $("meAvatar").getBoundingClientRect(); statusMenu(r.left, r.top - 8); } },
     { label: "Notification settings & keyword alerts…", icon: "🔔", run: notifDialog },
     { label: "Appearance…", icon: "🎨", run: appearanceDialog },
-    { label: "Quick switcher" + keyHint("quick"), icon: "🔎", run: quickSwitcher },
+    { label: "Quick switcher" + keyHint("quick"), icon: "🔎", run: () => quickSwitcher() },
     { label: "Keyboard shortcuts" + keyHint("list"), icon: "⌨", run: shortcutSheet },
     { label: "What's new", icon: "✨", run: openNews },
   ];

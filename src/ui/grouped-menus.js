@@ -1,6 +1,5 @@
 import { UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { $ } from "../core/constants.js";
 import { copy, isTouch, toast } from "../core/helpers.js";
 import { gifFavs, gifUrlsIn, toggleGifFav } from "../features/gifs.js";
 import { iCan } from "../server/governance.js";
@@ -27,6 +26,7 @@ import { crOf } from "../calls/record.js";
 import { pluginMsgItems } from "../plugins/activity.js";
 import { issueMsgMenu } from "../features/issues.js";
 import { diceOf } from "../features/dice.js";
+import { inSplit, logFor } from "../features/split.js";
 
 // ---------- grouped menus ----------
 // Settings → Appearance → Menus → "Group long menus" (prefs.menus: {grouped, open: {kind: {group: open?}}}, synced).
@@ -136,8 +136,8 @@ export function resetMenuSections() { prefs.menus.open = {}; savePrefs(); }
 export function messageMenu(s, m, x, y) {
   if (m.local) return localMenu(s, m, x, y);
   const mine = m.s === s.me;
-  const mod = !!s.g && s.g.secured && iCan(s, P.MANAGE_MESSAGES, m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : s.current);
-  const owner = (m.th ? $("threadLog") : $("log")).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`);
+  const mod = !!s.g && s.g.secured && iCan(s, P.MANAGE_MESSAGES, m.th ? ((s.thr && s.thr.byId.get(m.th)) || {}).chId : m.vch || s.current);
+  const owner = logFor(s, m).querySelector(`.msg[data-id="${CSS.escape(m.id)}"]`);
   const thread = m.th ? null : threadOf(s, m.id);
   const { link, gif: gifImg } = takeMenuTarget();
   // GIF favorites: the GIF that was right-clicked, else every GIF in the message
@@ -160,7 +160,7 @@ export function messageMenu(s, m, x, y) {
     "-",
     { label: "Reply", icon: "↩", run: () => startReply(m) },
     thread && { label: `Open thread: ${thread.name}`, icon: "🧵", run: () => openThread(s, thread.id) },
-    !m.th && !thread && canStartThread(s, s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
+    !m.th && !thread && canStartThread(s, m.vch || s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
     mine && m.t && !diceOf(m) && !crOf(m) && !rpOf(m) && { label: "Edit message", icon: "✎", run: () => startEdit(m) }, // (dice)
     m.edited && ehVersions(s, m).length > 0 && { label: "Edit history", icon: "edit", run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) },
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
@@ -168,12 +168,12 @@ export function messageMenu(s, m, x, y) {
     ...msgMenuExtras(s, m), // copy message link, forward, save
     ...pluginMsgItems(s, m), // (plugins)
     ...issueMsgMenu(s, m), // Issue status ▸ (issue mode)
-    !m.th && (mod || !s.g.secured) && { label: boxFor(s, s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
+    !m.th && (mod || !s.g.secured) && { label: boxFor(s, m.vch || s.current).pins.has(m.id) ? "Unpin message" : "Pin message", icon: "📌", run: () => togglePin(s, m) },
     ...(m.files || []).map((f) => ({ label: `Save ${f.name}`, icon: "⤓", run: () => downloadFile(s, f) })),
     ...favItems,
     link &&{ label: "Copy link", icon: "🔗", run: () => copy(link, "Link copied") },
     link && { label: "Open link", icon: "↗", run: () => window.open(link, "_blank", "noopener,noreferrer") },
-    !mine && { label: `Mention ${m.v ? dispName(s, m.s, m.n) : m.n}`, icon: "@", run: () => insertMention(m.v ? srvName(s, m.s, m.n) : m.n, !!m.th) },
+    !mine && { label: `Mention ${m.v ? dispName(s, m.s, m.n) : m.n}`, icon: "@", run: () => insertMention(m.v ? srvName(s, m.s, m.n) : m.n, inSplit(s, m) ? "split" : !!m.th) },
     !m.th && { label: "Mark unread from here", icon: "●", run: () => markUnreadFrom(s, m) },
     UID_RE.test(m.s) && { label: "View profile", icon: "👤", run: () => openProfile(s, m.s, m.n) },
     (mine || mod) && "-",

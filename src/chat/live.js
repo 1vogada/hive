@@ -97,10 +97,9 @@ export async function onTyping(s, p) {
 }
 let lastTyping = 0;
 export function setLastTyping(t) { lastTyping = t; } // (boot: a sent message ends the typing; an imported variable can't be assigned to)
-export async function sendTyping() {
-  const s = cur();
-  if (!prefs.chat.typing || !s || !s.current || Date.now() - lastTyping < 3000) return; // (chat box settings)
+export async function sendTyping(s = cur(), chId = s && s.current) {
+  if (!prefs.chat.typing || !s || !chId || Date.now() - lastTyping < 3000) return; // (chat box settings)
   lastTyping = Date.now();
-  const sl = await sealLive(s, "typing:" + s.id, { n: S.name, s: s.me, c: s.current });
+  const sl = await sealLive(s, "typing:" + s.id, { n: S.name, s: s.me, c: chId });
   if (sl) s.conn.typing(sl.iv, sl.ct);
 }

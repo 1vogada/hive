@@ -71,6 +71,7 @@
       <button class="icon-btn" id="calBtn" title="Calendar: events, your tasks, birthdays" aria-label="Calendar"><span class="ui-ico" data-ico="calendar" aria-hidden="true"></span></button>
       <button class="icon-btn inbox-btn" id="inboxBtn" title="Inbox: mentions and replies" aria-label="Inbox"><span class="ui-ico" data-ico="inbox" aria-hidden="true"></span><span class="mf-badge" id="inboxBadge" hidden></span></button>
       <button class="icon-btn" id="invite" title="Invite people (right-click: quick copy or QR code)" aria-label="Invite people"><span class="ui-ico" data-ico="link" aria-hidden="true"></span><span class="hide-sm"> Invite</span></button>
+      <button class="icon-btn" id="splitBtn" title="Two chats side by side" aria-label="Two chats side by side"><span class="ui-ico" data-ico="split" aria-hidden="true"></span></button>
       <button class="icon-btn" id="toggleMembers" title="Members" aria-label="Members"><span class="ui-ico" data-ico="users" aria-hidden="true"></span> <span id="onlineCount">0</span></button>
       <button class="icon-btn" id="dmMenuBtn" title="Conversation options" aria-label="Conversation options" hidden><span class="ui-ico" data-ico="more" aria-hidden="true"></span></button>
     </header>
@@ -121,6 +122,42 @@
     </form>
     <div id="drop" class="drop" hidden><div>Drop to add to your message</div></div>
   </main>
+
+  <!-- a second chat beside the main one (features/split.js) -->
+  <aside class="split-pane" id="splitPane" aria-label="The chat beside" hidden>
+    <div class="grip split-grip" id="splitGrip" role="separator" aria-orientation="vertical" aria-label="Width of the chat beside" title="Drag to resize, double-click for half and half" tabindex="0"></div>
+    <header class="chan-head split-head">
+      <span class="hash" id="splitIcon"></span>
+      <div class="thread-title">
+        <h2 id="splitName"></h2>
+        <span class="thread-chan" id="splitSrv"></span>
+      </div>
+      <span class="spacer"></span>
+      <button class="icon-btn" id="splitSwap" title="Swap with the main chat" aria-label="Swap with the main chat"><span class="ui-ico" data-ico="swap" aria-hidden="true"></span></button>
+      <button class="icon-btn" id="splitX" title="Close this side" aria-label="Close this side"><span class="ui-ico" data-ico="x" aria-hidden="true"></span></button>
+    </header>
+    <div id="splitPlain" class="banner warn" hidden><span class="ui-ico" data-ico="globe" aria-hidden="true"></span> Not encrypted: anyone with the app's public key can read this.</div>
+    <div id="splitAi" class="banner ai" role="note" hidden><span class="ui-ico" data-ico="bot" aria-hidden="true"></span> <b>AI can read this channel.</b></div>
+    <div class="log-wrap">
+      <div id="splitLog" class="log"></div>
+    </div>
+    <div id="splitTyping" class="typing"></div>
+    <div id="splitBar" class="compose-bar" hidden>
+      <span id="splitBarText"></span>
+      <button class="icon-btn" id="splitBarCancel" title="Cancel (Esc)" aria-label="Cancel"><span class="ui-ico" data-ico="x" aria-hidden="true"></span></button>
+    </div>
+    <div id="splitTray" class="tray" hidden></div>
+    <div id="splitSame" class="split-same" hidden>This chat stays here. Open another one and it takes the other side.</div>
+    <form id="splitForm" class="composer">
+      <div class="input-box">
+        <button type="button" class="icon-btn" id="splitAttach" title="Add files" aria-label="Add files"><span class="ui-ico" data-ico="attach" aria-hidden="true"></span></button>
+        <textarea id="splitText" rows="1" maxlength="2000" placeholder="Message"></textarea>
+        <button type="button" class="icon-btn" id="splitEmoji" title="Emoji" aria-label="Emoji"><span class="ui-ico" data-ico="smile" aria-hidden="true"></span></button>
+      </div>
+      <input type="file" id="splitFile" multiple hidden>
+      <button class="primary send" type="submit" aria-label="Send"><span class="send-txt">Send</span><span class="send-ico"><span class="ui-ico" data-ico="send" aria-hidden="true"></span></span></button>
+    </form>
+  </aside>
 
   <!-- thread panel (right side; covers the chat on narrow screens) -->
   <aside class="thread-pane" id="threadPane" aria-label="Thread" hidden>

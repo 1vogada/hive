@@ -29,6 +29,7 @@ import { encWhy } from "../channels/encrypt.js";
 import { cemoWhy } from "./emoji.js";
 import { sndWhy } from "./sounds.js";
 import { splWhy } from "../plugins/server-plugins.js";
+import { splitRow } from "../features/split.js";
 
 // ---------- server governance: owner, roles, permissions, audit log ----------
 // The server's state is a deterministic replay of its WHOLE settings log in row-id order. Each event
@@ -156,7 +157,7 @@ export async function govAfterLoad(s) {
 export async function handleRow(s, row, live) {
   const prev = s.evalAt, prevTs = s.evalTs;
   s.evalAt = Number(row.id); s.evalTs = Date.parse(row.created_at) || Date.now();
-  try { return await handleRowInner(s, row, live); } finally { s.evalAt = prev; s.evalTs = prevTs; }
+  try { return await handleRowInner(s, row, live); } finally { s.evalAt = prev; s.evalTs = prevTs; splitRow(s, row); } // (two chats side by side)
 }
 
 // --- permissions
