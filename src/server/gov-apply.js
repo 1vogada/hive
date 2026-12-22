@@ -123,7 +123,7 @@ export function applyGov(s, e, actor) {
       const patch = {}, ai0 = aiModeOf(g, m.id);
       if ("slow" in m) patch.slow = m.slow;
       if ("ann" in m) patch.ann = m.ann;
-      chanExtraPatch(m, patch); // channel features
+      chanExtraPatch(m, patch, chanOf(g, m.id) || {}); // channel features
       if ("ttl" in m) {
         patch.ttl = m.ttl;
         const was = (chanOf(g, m.id) || {}).ttl || 0;

@@ -15,12 +15,13 @@ import { inDnd, myStatus } from "../settings/status.js";
 import { openUserSettings } from "../settings/page.js";
 import { dmShown, dmTitle } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
-import { CALL, callAllowed, callPeople, callsUrl, roomOf } from "./core.js";
+import { CALL, callAllowed, callPeople, callSpeaks, callsUrl, roomOf } from "./core.js";
 import {
   callCheck, callPrefs, canShare, cbrSdp, joinCall, leaveCall, moveCall, pttWire, setCam, setDeaf, setMuted, setPtt,
   setScreen, setTalk, setVolume, speakingNow, volumeOf,
 } from "./room.js";
 import { sbDraw, sbOpen, sbToggle } from "./board.js";
+import { stageCrowd, stageHand, stageMenu } from "./stage.js";
 import { canPop, popDraw, popOpen, popTalking, popToggle, popWire } from "./popout.js";
 
 // ---------- calls: what you see ----------
@@ -44,19 +45,20 @@ export function callsDrawn(s) {
 // --- the channel list: who is in a voice channel, under its row
 export function callRows(s, chId) {
   if (!callsUrl() || !isVoiceChan(s, chId)) return [];
-  return callPeople(s, chId).map((p) => {
+  const all = callPeople(s, chId), list = all.filter((p) => callSpeaks(s, p.uid, chId)), fans = all.length - list.length;
+  return [...list.map((p) => {
     const li = mkEl("li", { class: "call-who", "data-call": p.id, title: dispName(s, p.uid, p.n) }, memberAvatar(dispName(s, p.uid, p.n), p.uid, "avatar xs", s), mkEl("span", { class: "name", text: dispName(s, p.uid, p.n) }), ...marks(p));
     li.onclick = () => openServer(s.id, chId);
     li.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); personMenu(p, e.clientX, e.clientY); };
     return li;
-  });
+  }), ...(fans ? [mkEl("li", { class: "call-who fans", text: fans + " listening", onclick: () => openServer(s.id, chId) })] : [])];
 }
 export const marks = (p) => [p.sc && mkEl("span", { class: "call-mark live", ico: "monitor", title: "Sharing their screen" }), p.v && mkEl("span", { class: "call-mark", ico: "camera", title: "Camera on" }),
   p.df ? mkEl("span", { class: "call-mark off", ico: "headphones-off", title: "Deafened" }) : p.mu && mkEl("span", { class: "call-mark off", ico: "mic-off", title: "Muted" })].filter(Boolean);
 function personMenu(p, x, y) {
   if (!CALL.me || p.id === CALL.me.id) return;
-  const v = volumeOf(p.uid);
-  openMenu(x, y, [{ title: "Volume, only for you" }, ...[100, 75, 50, 25, 0].map((n) => ({ label: (v === n ? "✓ " : "   ") + (n ? n + "%" : "Muted for me"), icon: "", run: () => setVolume(p.uid, n) }))]);
+  const v = volumeOf(p.uid), { s, ch } = CALL.me;
+  openMenu(x, y, [...stageMenu(s, ch, p), { title: "Volume, only for you" }, ...[100, 75, 50, 25, 0].map((n) => ({ label: (v === n ? "✓ " : "   ") + (n ? n + "%" : "Muted for me"), icon: "", run: () => setVolume(p.uid, n) }))]);
 }
 
 // --- a DM's header: call, video call
@@ -84,14 +86,16 @@ function callPanel() {
     document.querySelector("#main > .log-wrap").before(el);
   }
   el.hidden = !show;
-  if (!show) { el.querySelector(".call-tiles").textContent = ""; sbDraw(el, null); return; }
+  if (!show) { el.querySelector(".call-tiles").textContent = ""; stageCrowd(el, s, "", []); sbDraw(el, null); return; }
   const mine = CALL.me && inHere(s, c.id) ? CALL.me : null;
   const tiles = el.querySelector(".call-tiles"), ctl = el.querySelector(".call-ctl");
   // tiles are kept while their person and kind stay, so a playing video isn't torn out of the page on every change
   const want = [];
   const list = mine && !people.some((p) => p.id === mine.id) ? [...people, meIn(mine)] : people;
+  stageCrowd(el, s, c.id, list, personMenu);
   for (const p of list) {
-    if (mine && p.id === mine.id) Object.assign(p, { mu: mine.muted, df: mine.deaf, v: mine.cam, sc: mine.screen });
+    if (!callSpeaks(s, p.uid, c.id)) continue;
+    if (mine && p.id === mine.id) Object.assign(p, { mu: mine.muted, df: mine.deaf, v: mine.cam, sc: mine.screen, h: mine.hand });
     if (mine && mine.tracks.has(p.id + "|screen")) want.push([p, "screen"]);
     want.push([p, "cam"]);
   }
@@ -113,9 +117,9 @@ function callPanel() {
   el.classList.toggle("has-video", !!tiles.querySelector("video"));
   el.classList.toggle("has-big", !!V.big);
   el.classList.toggle("empty", !want.length);
-  sbDraw(el, mine);
+  sbDraw(el, mine && mine.speaks ? mine : null);
   const wait = !!CALL.wait && inHere(s, c.id) && !mine;
-  const sig = JSON.stringify([s.id, c.id, wait, mine && [mine.state, mine.muted, mine.deaf, mine.cam, mine.screen, mine.peers.size, mine.tracks.size > 0, talkSig(), popOpen(), sbOpen()], people.length, callAllowed(s, s.me, c.id), callAloneText(s, mine)]);
+  const sig = JSON.stringify([s.id, c.id, wait, mine && [mine.state, mine.muted, mine.deaf, mine.cam, mine.screen, mine.speaks, mine.hand, mine.peers.size, mine.tracks.size > 0, talkSig(), popOpen(), sbOpen()], people.length, callAllowed(s, s.me, c.id), callAloneText(s, mine)]);
   if (ctl.dataset.sig === sig && ctl.childNodes.length) return; // (focus stays on the button just pressed)
   const focus = ctl.contains(document.activeElement) ? document.activeElement.dataset.b : "";
   ctl.dataset.sig = sig;
@@ -124,7 +128,7 @@ function callPanel() {
   if (focus) { const b = ctl.querySelector(`[data-b="${focus}"]`); if (b) b.focus(); }
 }
 const callAloneText = (s, c) => (c && !c.peers.size ? (s.dm ? "Calling…" : "Nobody else is here yet") : "");
-const meIn = (c) => ({ id: c.id, uid: c.s.me, n: S.name, at: c.at, mu: c.muted, df: c.deaf, v: c.cam, sc: c.screen });
+const meIn = (c) => ({ id: c.id, uid: c.s.me, n: S.name, at: c.at, mu: c.muted, df: c.deaf, v: c.cam, sc: c.screen, h: c.hand });
 function tileDraw(s, mine, t, p, kind, key) {
   const x = mine && mine.tracks.get(key), face = t.querySelector(".call-face"), name = t.querySelector(".call-name");
   const isMe = !!mine && p.id === mine.id, nm = isMe ? "You" : dispName(s, p.uid, p.n);
@@ -141,10 +145,11 @@ function tileDraw(s, mine, t, p, kind, key) {
 }
 function lobby(s, c, people) {
   const may = callAllowed(s, s.me, c.id);
+  const talks = callSpeaks(s, s.me, c.id);
   const say = people.length ? `${people.length} in the call` : "Nobody is in here";
   return [mkEl("span", { class: "call-note", text: may ? say : say + ". You can't talk in this channel" }),
-    may && mkEl("button", { type: "button", class: "primary call-join", ico: "phone", text: s.dm ? "Join the call" : "Join voice", onclick: () => joinCall(s, c.id) }),
-    may && mkEl("button", { type: "button", class: "call-join", ico: "camera", text: "Join with video", onclick: () => joinCall(s, c.id, { cam: true }) })].filter(Boolean);
+    may && mkEl("button", { type: "button", class: "primary call-join", ico: "phone", text: s.dm ? "Join the call" : talks ? "Join voice" : "Listen", onclick: () => joinCall(s, c.id) }),
+    may && talks && mkEl("button", { type: "button", class: "call-join", ico: "camera", text: "Join with video", onclick: () => joinCall(s, c.id, { cam: true }) })].filter(Boolean);
 }
 // push to talk: hold it, for people without the key at hand (phones, the floating window)
 const talkSig = () => (callPrefs.ptt ? callPrefs.pk.name : "");
@@ -164,11 +169,12 @@ function controls(c, all, cam = all) {
   const b = (id, x) => { x.dataset.b = id; return x; };
   return [
     all && talkBtn(c),
-    b("mic", btn(c.muted ? "mic-off" : "mic", c.muted ? "Unmute" : "Mute", () => setMuted(!c.muted), c.muted ? "off" : "", c.muted)),
-    b("deaf", btn(c.deaf ? "headphones-off" : "headphones", c.deaf ? "Undeafen" : "Deafen: hear nobody, and mute yourself", () => setDeaf(!c.deaf), c.deaf ? "off" : "", c.deaf)),
-    cam && b("cam", btn(c.cam ? "camera" : "camera-off", c.cam ? "Turn the camera off" : "Turn the camera on", () => setCam(!c.cam), c.cam ? "on" : "", c.cam)),
-    all && canShare() && b("scr", btn("monitor", c.screen ? "Stop sharing your screen" : "Share your screen", () => setScreen(!c.screen), c.screen ? "on" : "", c.screen)),
-    all && b("snd", btn("music", sbOpen() ? "Close the soundboard" : "Soundboard: play a sound for everyone here", () => sbToggle(callPanel), sbOpen() ? "on" : "", sbOpen())),
+    !c.speaks && all && b("hand", btn("hand", c.hand ? "Lower your hand" : "Raise your hand: ask to speak", stageHand, c.hand ? "on" : "", c.hand)),
+    c.speaks && b("mic", btn(c.muted ? "mic-off" : "mic", c.muted ? "Unmute" : "Mute", () => setMuted(!c.muted), c.muted ? "off" : "", c.muted)),
+    b("deaf", btn(c.deaf ? "headphones-off" : "headphones", c.deaf ? "Undeafen" : c.speaks ? "Deafen: hear nobody, and mute yourself" : "Deafen: hear nobody", () => setDeaf(!c.deaf), c.deaf ? "off" : "", c.deaf)),
+    cam && c.speaks && b("cam", btn(c.cam ? "camera" : "camera-off", c.cam ? "Turn the camera off" : "Turn the camera on", () => setCam(!c.cam), c.cam ? "on" : "", c.cam)),
+    all && c.speaks && canShare() && b("scr", btn("monitor", c.screen ? "Stop sharing your screen" : "Share your screen", () => setScreen(!c.screen), c.screen ? "on" : "", c.screen)),
+    all && c.speaks && b("snd", btn("music", sbOpen() ? "Close the soundboard" : "Soundboard: play a sound for everyone here", () => sbToggle(callPanel), sbOpen() ? "on" : "", sbOpen())),
     all && document.fullscreenEnabled && c.tracks.size > 0 && b("full", btn("expand", "Full screen", () => { const p = $("callPanel"); if (document.fullscreenElement) document.exitFullscreen(); else p.requestFullscreen().catch(() => toast("Full screen didn't open")); })),
     all && canPop() && b("pop", btn("pip", popOpen() ? "Close the floating window" : "Pop out: a small window that stays on top", popToggle, popOpen() ? "on" : "", popOpen())),
     all && b("set", btn("gear", "Voice & Video settings", () => { if (document.fullscreenElement) document.exitFullscreen(); openUserSettings("calls"); })),
@@ -183,7 +189,7 @@ function callBar() {
     let el = $(id);
     if (!c) { if (el) el.remove(); continue; }
     if (!el) { el = mkEl("div", { id, class: "call-bar", role: "status" }); before.before(el); }
-    const mine = CALL.me, sig = JSON.stringify([c.s.id, c.ch, where(c.s, c.ch), mine && [mine.state, mine.muted, mine.deaf]]);
+    const mine = CALL.me, sig = JSON.stringify([c.s.id, c.ch, where(c.s, c.ch), mine && [mine.state, mine.muted, mine.deaf, mine.speaks]]);
     if (el.dataset.sig === sig) continue;
     el.dataset.sig = sig;
     const go = mkEl("button", { type: "button", class: "call-go", title: "Go to the call", onclick: () => { openServer(c.s.id, c.ch); $("app").classList.remove("show-side"); } },

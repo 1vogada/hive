@@ -106,7 +106,7 @@ rtc:
   node_ip: $IP
   use_external_ip: false
 room:
-  max_participants: 25
+  max_participants: 100
   empty_timeout: 20
   departure_timeout: 5
 turn: {enabled: false}

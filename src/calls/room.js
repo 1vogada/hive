@@ -2,9 +2,10 @@ import { dec } from "../shared/basics.js";
 import { store, toast, unb64u } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import {
-  CALL, callAllowed, callPeople, callsUrl, callTrack, KEY_RING, newCall, peersIn, roomOf, wantKeys,
+  CALL, callAllowed, callMax, callPeople, callSpeaks, callsUrl, callTrack, KEY_RING, newCall, peersIn, roomOf, wantKeys,
 } from "./core.js";
 import { sbStop } from "./board.js";
+import { stageCheck } from "./stage.js";
 import { callsDrawn, callTick } from "./view.js";
 import { crSend } from "./record.js";
 
@@ -117,6 +118,8 @@ export async function joinCall(s, ch, keep = {}) {
   if (!canCall()) return toast("This browser can't encrypt calls, so Hive doesn't start one. A current Chrome, Edge, Firefox or Safari can.");
   if (!callAllowed(s, s.me, ch)) return toast("You can't talk in this channel");
   if (CALL.me && CALL.me.s === s && CALL.me.ch === ch && !keep.move) return;
+  if (!keep.move && callPeople(s, ch).length >= callMax(s, ch)) return toast("This call is full: " + callMax(s, ch) + " people");
+  const talks = callSpeaks(s, s.me, ch); // no: in a stage's audience, without a microphone
   const turn = ++joining;
   if (CALL.me) await leaveCall({ keepMic: !!keep.move, stay: true });
   CALL.wait = { s, ch };
@@ -126,7 +129,7 @@ export async function joinCall(s, ch, keep = {}) {
   const drop = () => { if (mic) mic.stop(); };
   try {
     const LK = await loadLib();
-    if (!mic && !keep.noMic) {
+    if (!mic && !keep.noMic && talks) {
       try { mic = await LK.createLocalAudioTrack(micOpts()); }
       catch (e) { toast(e && e.name === "NotAllowedError" ? "Hive may not use your microphone: you can listen, and allow it in the browser's address bar" : "No microphone found: you can listen"); }
     }
@@ -150,7 +153,7 @@ export async function joinCall(s, ch, keep = {}) {
     c.state = "on"; setTimeout(() => { c.tries = 0; }, 30000);
     gate(c);
     if (mic) { await c.lk.localParticipant.publishTrack(mic, { source: LK.Track.Source.Microphone }); if (c.muted) await mic.mute(); gate(c); hear(c, c.id, mic.mediaStreamTrack); }
-    if (keep.cam) await setCam(true);
+    if (keep.cam && c.speaks) await setCam(true);
     callsDrawn(s);
     callTick();
   } catch (e) {
@@ -254,6 +257,7 @@ function callAudioBox() {
 export async function setMuted(on) {
   const c = CALL.me;
   if (!c) return;
+  if (!on && !c.speaks) return;
   if (!on && !c.mic) { // no microphone so far: ask for it again
     try { c.mic = await lib().createLocalAudioTrack(micOpts()); c.noMic = false; }
     catch { return toast("Hive may not use your microphone. Allow it in the browser's address bar."); }
@@ -280,7 +284,7 @@ export async function setDeaf(on) {
 }
 export async function setCam(on) {
   const c = CALL.me;
-  if (!c || c.camBusy || c.cam === on) return;
+  if (!c || c.camBusy || c.cam === on || (on && !c.speaks)) return;
   c.camBusy = true;
   try {
     if (on) {
@@ -303,7 +307,7 @@ export async function setCam(on) {
 }
 export async function setScreen(on) {
   const c = CALL.me;
-  if (!c || c.scrBusy || c.screen === on) return;
+  if (!c || c.scrBusy || c.screen === on || (on && !c.speaks)) return;
   c.scrBusy = true;
   try {
     if (on) {
@@ -325,6 +329,14 @@ export async function setScreen(on) {
   } catch (e) {
     if (!(e && e.name === "NotAllowedError")) { console.error(e); toast("Couldn't share the screen"); } // (NotAllowedError: the picker was closed)
   } finally { c.scrBusy = false; callsDrawn(c.s); }
+}
+// off the stage: microphone, camera and screen go (stage.js)
+export async function stageOff(c) {
+  if (c.cam) await setCam(false);
+  if (c.screen) await setScreen(false);
+  const mic = c.mic;
+  c.mic = null; c.noMic = true; c.muted = true;
+  if (mic) { unhear(c, c.id); await c.lk.localParticipant.unpublishTrack(mic); mic.stop(); }
 }
 // another microphone, camera or speaker, also in the middle of a call. kind: "mic" | "cam" | "out"
 export async function setDevice(kind, id) {
@@ -389,6 +401,8 @@ export async function callCheck() {
   if (S.servers.get(c.s.id) !== c.s || !callAllowed(c.s, c.s.me, c.ch)) { await leaveCall(); return toast("You can't talk in that channel anymore, so you left the call"); }
   peersIn(c);
   applyVolumes(c);
+  await stageCheck(c);
+  if (CALL.me !== c) return;
   wantKeys(c);
   const room = await roomOf(c.s, c.ch);
   if (CALL.me === c && room && room !== c.room) moveCall(c, "key");
