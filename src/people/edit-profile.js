@@ -1,112 +1,106 @@
 import { clean } from "../shared/basics.js";
-import { store } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
-import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
+import { colorFor, isTouch, store } from "../core/helpers.js";
+import { refusalText, sendGov } from "../ui/save-bar.js";
 import { canon, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu } from "../kit/menu.js";
+import { fmColor, fmField, fmGroup, fmLabel, fmLive, fmPicture } from "../kit/form.js";
+import { lsTabs } from "../kit/list.js";
+import { fmChoose } from "../kit/choose.js";
+import { dialogBox } from "../kit/dialog.js";
 import { rosterSync } from "../server/rekey.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { badgesOf } from "../server/badges.js";
 import {
   ABOUT_MAX, normAbout, normColor, normImg, normProf, PROFILE_KEY, profileLocal, PRONOUNS_MAX, rosterOf,
 } from "./profiles.js";
-import { normBd, normTz, timeRows } from "./local-time.js";
-import { normNs, nsRow } from "./name-style.js";
+import { normBd, normTz, timePart } from "./local-time.js";
+import { normNs, nsPart } from "./name-style.js";
 import { mayNick, NICK_MAX, nickOf, nickWhyMe } from "./nicknames.js";
-import { cropImage, pickImage, profileCardEl, uploadImage } from "./pictures.js";
-import { cur } from "../render/render.js";
+import { paintImg, profileCardEl, uploadImage } from "./pictures.js";
+import { cropImage, pickImage } from "./crop.js";
+import { cur, serverPic } from "../render/render.js";
 import { renderMe } from "../render/members.js";
 import { setName } from "../chat/flows.js";
-import { cfDialog, prefs } from "../settings/prefs.js";
+import { prefs } from "../settings/prefs.js";
 import { myStatus } from "../settings/status.js";
 import { railOrder } from "../ui/server-folders.js";
 
-// --- Edit profile: name, pronouns, about me, picture, banner or accent color, with a live preview.
+// ---------- Edit profile ----------
+// One form in two places: the window (editProfileDialog) and Settings → Profile (settings/tab-account.js). In cards what can
+// be changed, beside it (on a phone above it) the card as people will see it, live. Everything is a draft until Save; the
+// nickname and picture for one server are a draft for each server that was looked at, and all saved together.
 // Saving posts a profile event to every server you're in (rosterSync).
-// The form itself is profileEditor, shared by this dialog and Settings → Profile (inline).
-export function editProfileDialog(here = null) { // here: a server, to open at its "only in this server" part
+export const PF_COLORS = [["#d6455d", "Red"], ["#d9702b", "Orange"], ["#c99a1b", "Honey"], ["#3f9d57", "Green"], ["#3b7dd8", "Blue"], ["#8a5cd6", "Purple"], ["#c9479b", "Pink"]];
+export function editProfileDialog(here = null) { // here: a server, to open at the part for that one
   closeMenu();
-  const dlg = cfDialog("dlgProfileEdit");
-  dlg.classList.add("pe-dlg");
-  const ed = profileEditor({ ...(here && here.g ? { srv: here } : {}), onCancel: () => dlg.close(), onSaved: () => dlg.close() });
-  dlg.append(mkEl("h3", { text: "Edit profile" }), mkEl("p", { class: "muted", text: "Everyone in your servers sees this (encrypted like your messages)." }), ed.el);
-  dlg.showModal();
-  const part = here && here.g && dlg.querySelector(".pe-server");
-  if (part) { part.scrollIntoView({ block: "center" }); const f = part.querySelector("input:not([disabled]), button"); if (f) f.focus({ preventScroll: true }); } else ed.focus();
+  let w = null;
+  const ed = profileEditor({ srv: here && here.g ? here : null, changed: () => { if (w && !ed.dirty()) w.clean(); } });
+  w = dialogBox({ id: "dlgProfileEdit", size: "lg", cls: "pf-box", title: "Edit profile", icon: "smile", sub: "How everyone in your servers sees you. Encrypted, like your messages.", guard: true, body: ed.el, focus: isTouch || (here && here.g) ? "none" : ed.name,
+    acts: [{ label: "Cancel", close: true }, { label: "Save", primary: true, fb: ed.fb, run: () => (ed.ok() ? ed.save().then(() => true) : false) }] });
+  if (here && here.g) ed.toServer();
 }
-// opts: srv (the server for the "only in this server" part; default the open one), pickServer (a
-// drop-down to switch that server, for the settings page), onSaved, onCancel, cancelText.
-// Returns {el, focus}.
-export function profileEditor({ srv, pickServer = false, onSaved = null, onCancel = null, cancelText = "Cancel" } = {}) {
+// srv: the server whose part is open to begin with (else the open one). changed(): after every change
+// → {el, name: the first field, ok(): can it be saved (it says why not), save(), dirty(), toServer(), fb: withFeedback's words}
+export function profileEditor({ srv = null, changed = null } = {}) {
+  const servers = railOrder().map((id) => S.servers.get(id)).filter((s) => s && s.g && !s.dm);
+  let one = srv && servers.includes(srv) ? srv : servers.includes(cur()) ? cur() : servers[0] || null, view = srv ? "one" : "all";
   // start from what the server shows (another device of mine may have changed it), else this device's copy
   // ...but right after I saved, the server's copy lags until my profile event comes back: use what I just saved
-  const s0 = srv !== undefined ? srv : cur(), r0 = s0 && rosterOf(s0, s0.me);
+  const s0 = one || cur(), r0 = s0 && rosterOf(s0, s0.me), any = cur() || [...S.servers.values()][0] || null;
   const p = justSavedProfile && Date.now() - justSavedProfile.at < 5 * 60e3 ? profileLocal() : r0 && !r0.left ? normProf(r0, {}) : profileLocal();
   const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac, tz: p.tz, bd: p.bd, ns: p.ns };
-  const preview = mkEl("div", { class: "pe-preview" });
-  // (save bar) what was there when the form opened; the server part again when the settings page switches server
-  const PK = ["name", "pr", "about", "av", "bn", "ac", "tz", "bd", "ns", "nick", "sav"], base = {};
-  const rebase = (keys) => { for (const k of keys) base[k] = canon(d[k] == null ? null : d[k]); };
-  let bar = null;
+  const state = () => canon(["name", "pr", "about", "av", "bn", "ac", "tz", "bd", "ns"].map((k) => (d[k] == null ? null : d[k]))), base = state();
+  const per = new Map(), sig = (x) => canon([x.nick, x.sav || null]); // server id → {srv, nick, sav, savBlob, was}
+  const mine = (s) => { let x = per.get(s.id); if (!x) { x = { srv: s, nick: nickOf(s, s.me), sav: normImg(store.json("hive-sav-" + s.id, null)) }; x.was = sig(x); per.set(s.id, x); } return x; };
+  const dirty = () => state() !== base || [...per.values()].some((x) => sig(x) !== x.was);
+
+  // the card, for everyone or in that one server: it follows what is being changed
+  const form = mkEl("div", { class: "pf-form" }), memo = mkEl("input", { type: "hidden" }), card = mkEl("div", { class: "pf-card", inert: true }), live = mkEl("div", { class: "pf-live", role: "group", "aria-label": "How people see you" });
   const draw = () => {
-    const sv = d.srv || s0;
-    if (bar) bar.saveCheck();
-    preview.textContent = "";
-    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, ns: d.ns, badges: sv ? badgesOf(sv, sv.me) : [], av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
+    const x = view === "one" && one ? mine(one) : null, sv = x ? x.srv : any;
+    card.replaceChildren(profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: x && x.nick && x.nick !== d.name ? x.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, ns: d.ns,
+      badges: x ? badgesOf(sv, sv.me) : [], av: (x && x.sav) || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
+    form.style.setProperty("--pf-bn", d.ac || colorFor(ID.uid || S.name || "?")); // (the banner's small picture)
+    memo.value = dirty() ? "changed" : "";
+    if (changed) changed();
   };
-  const name = mkEl("input", { value: d.name, maxLength: 30, placeholder: "Your name", "aria-label": "Display name", oninput: () => { d.name = clean(name.value, 30); draw(); } });
-  const pr = mkEl("input", { value: d.pr, maxLength: PRONOUNS_MAX, placeholder: "they/them", "aria-label": "Pronouns", oninput: () => { d.pr = clean(pr.value, PRONOUNS_MAX); draw(); } });
-  const count = mkEl("span", { class: "pe-count" });
-  const about = mkEl("textarea", { rows: 4, maxLength: ABOUT_MAX, placeholder: "A little about you", "aria-label": "About me", oninput: () => { d.about = normAbout(about.value); count.textContent = `${about.value.length}/${ABOUT_MAX}`; draw(); } });
-  about.value = d.about; count.textContent = `${d.about.length}/${ABOUT_MAX}`;
-  const imgRow = (label, key, crop) => imgPicker(d, key, label, crop, draw);
-  const col = mkEl("input", { type: "color", value: d.ac || "#b7791f", disabled: !d.ac, "aria-label": "Accent color", oninput: () => { d.ac = col.value; draw(); } });
-  const noCol = mkEl("input", { type: "checkbox", checked: !d.ac, onchange: () => { d.ac = noCol.checked ? null : col.value; col.disabled = noCol.checked; draw(); } });
-  const err = mkEl("p", { class: "acc-err", hidden: true });
-  const save = mkEl("button", { type: "submit", class: "primary", text: "Save", "data-fb": "profile-save" });
-  // the "only in this server" part; the settings page can switch the server it is for
-  const extrasBox = mkEl("div", { class: "pe-extras" });
-  const fillExtras = (s) => {
-    for (const k of ["srv", "sav", "savBlob"]) delete d[k];
-    d.nick = "";
-    extrasBox.textContent = "";
-    const x = editProfileExtras(s, d, draw);
-    if (x) extrasBox.append(x);
-    rebase(["nick", "sav"]);
+  const see = (v) => { view = v; live.replaceChildren(...[one && lsTabs({ look: "seg", label: "How people see you", on: v, set: (id) => see(id), tabs: [{ id: "all", label: "Everywhere" }, { id: "one", label: one.name }] }), card].filter(Boolean)); draw(); };
+
+  const noPic = !any && "Join or create a server first: pictures are stored with your servers.";
+  const picture = (x, key, o) => fmLive((again) => (key === "av" && !faces.length && faces.push(again), fmPicture({ ...o, on: !!x[key], off: noPic, hint: noPic || o.hint, make: () => { const el = o.empty(); paintImg(el, any, x[key]); return el; },
+    pick: async () => { const f = await pickImage(), blob = f && (await cropImage(f, o.crop)); if (!blob) return; x[key] = URL.createObjectURL(blob); x[key + "Blob"] = blob; again(); draw(); },
+    clear: () => { x[key] = null; again(); draw(); } })));
+  const faces = [], face = () => memberAvatar(d.name || S.name || "?", ID.uid, "avatar", null); // faces: draw my initials again (another name)
+  const name = fmField({ id: "pfName", label: "Display name", value: d.name, max: 30, input: (v) => { d.name = clean(v, 30); draw(); }, set: () => { for (const f of faces) f(); }, check: (v) => (clean(v, 30) ? "" : "Your name can't be empty.") });
+  const pr = fmField({ label: "Pronouns", optional: true, value: d.pr, max: PRONOUNS_MAX, placeholder: "they/them", input: (v) => { d.pr = clean(v, PRONOUNS_MAX); draw(); } });
+  const about = fmField({ label: "About me", rows: 4, value: d.about, max: ABOUT_MAX, count: true, placeholder: "A little about you", input: (v) => { d.about = normAbout(v); draw(); } });
+  const bnCol = fmLive((again) => fmColor({ title: "Banner colour", desc: d.bn ? "Your picture covers it." : "For a banner without a picture.", palette: PF_COLORS, def: "Your own colour", value: d.ac, live: (c) => { d.ac = c; draw(); }, set: () => again() }));
+  const banner = picture(d, "bn", { label: "Banner", hint: "The wide picture on top of your card.", shape: "wide", crop: { w: 600, h: 240, title: "Your banner" }, empty: () => mkEl("div", { class: "pf-banner" }) });
+  const list = servers.map((s) => ({ value: s.id, label: s.name, pic: () => serverPic(s, "avatar sm"), sub: nickOf(s, s.me) ? `You are ${nickOf(s, s.me)} here` : store.get("hive-sav-" + s.id) ? "A picture of its own" : "" }));
+  let nick = null;
+  const onePart = one && fmLive((again) => {
+    const x = mine(one), nw = nickWhyMe(one, one.me); // Change nickname off for my roles: the field stays, greyed, with the reason
+    const why = nw && refusalText(nw).replace(/^./, (c) => c.toUpperCase()) + ".";
+    nick = fmField({ id: "pfNick", label: "Nickname", optional: true, value: x.nick, max: NICK_MAX, placeholder: d.name || "nickname", off: why || "", hint: why || "", input: (v) => { x.nick = clean(v, NICK_MAX); draw(); } });
+    if (why) nick.querySelector(".fm-hint").dataset.nickWhy = "";
+    return fmGroup({ title: servers.length > 1 ? "Only in one server" : "Only in " + one.name, desc: "Shown there instead of your name and picture.", cls: "pf-one" },
+      servers.length > 1 && fmLabel({ label: "Server" }, fmChoose({ label: "Server", items: list, value: one.id, set: (id) => { one = S.servers.get(id) || one; again(); see("one"); } })),
+      nick, picture(x, "sav", { label: "Picture", hint: "For this server only.", crop: { w: 256, h: 256, round: true, title: "Your picture in " + one.name }, empty: () => { const el = face(); paintImg(el, any, d.av); return el; } }));
+  });
+  form.append(
+    fmGroup({ title: "Name" }, name, pr, nsPart(d, draw)),
+    fmGroup({ title: "Pictures" }, picture(d, "av", { label: "Profile picture", hint: "Shown beside everything you write.", crop: { w: 256, h: 256, round: true, title: "Your profile picture" }, empty: face }), banner, bnCol),
+    fmGroup({ title: "About you", desc: "Only what you fill in is shown." }, about, ...timePart(d, draw)), ...[onePart].filter(Boolean), memo);
+  // what is being changed is what the card shows
+  form.addEventListener("focusin", (e) => { const v = onePart && e.target.closest(".pf-one") ? "one" : "all"; if (one && v !== view) see(v); });
+  see(view);
+  return {
+    el: mkEl("div", { class: "pf" }, form, live), name: name.input, dirty, ok: () => name.ok(),
+    save: () => saveProfile({ ...d, per: [...per.values()].filter((x) => sig(x) !== x.was) }), fb: { done: S.servers.size > 1 ? "Saved in all your servers" : "Saved", fail: "Not saved" },
+    toServer: () => { const g = form.querySelector(".pf-one"); if (!g) return; g.scrollIntoView({ block: "center" }); if (nick && !isTouch) (nick.input.disabled ? g.querySelector("button:not([disabled])") || g : nick.input).focus({ preventScroll: true }); },
   };
-  fillExtras(s0);
-  rebase(PK);
-  let pickRow = null;
-  if (pickServer && s0 && S.servers.size > 1) {
-    const sel = mkEl("select", { onchange: () => { fillExtras(S.servers.get(sel.value)); draw(); } });
-    for (const id of railOrder()) { const sv = S.servers.get(id); if (sv && sv.g) sel.append(mkEl("option", { value: id, text: sv.name })); }
-    sel.value = s0.id;
-    pickRow = mkEl("label", { class: "srv-field pe-pick" }, mkEl("span", { text: "Server nickname and picture: which server" }), sel);
-  }
-  const form = mkEl("form", { class: "pe-form", noValidate: true },
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Display name" }), name),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Pronouns" }), pr),
-    imgRow("Profile picture", "av", { w: 256, h: 256, round: true, title: "Crop your profile picture" }),
-    imgRow("Banner", "bn", { w: 600, h: 240, title: "Crop your banner" }),
-    mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Banner color (without a banner image)" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " Default"))),
-    mkEl("label", { class: "srv-field" }, mkEl("span", {}, "About me ", count), about),
-    nsRow(d, draw),
-    ...timeRows(d, draw),
-    pickRow,
-    extrasBox,
-    err,
-    bar = saveBar(save, { before: onCancel && mkEl("button", { type: "button", class: "ghost", text: cancelText, onclick: onCancel }),
-      dirty: () => PK.some((k) => canon(d[k] == null ? null : d[k]) !== base[k]) }));
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    if (!d.name) { err.textContent = "Your name can't be empty."; err.hidden = false; return; }
-    err.hidden = true;
-    if (!(await withFeedback(save, () => saveProfile(d), { done: S.servers.size > 1 ? "Saved in all your servers" : "Saved", fail: "Not saved" }))) return;
-    if (onSaved) setTimeout(onSaved, 700); // the check shows first (the settings page redraws, the dialog closes)
-  };
-  draw();
-  return { el: mkEl("div", { class: "pe-grid" }, form, preview), focus: () => name.focus() };
 }
 // Upload… / Remove for one picture of a draft: d[key] becomes a blob: url (new), null (removed) or stays a ref
 export function imgPicker(d, key, label, crop, draw) {
@@ -122,19 +116,6 @@ export function imgPicker(d, key, label, crop, draw) {
   } });
   return mkEl("div", { class: "srv-field" }, mkEl("span", { text: label }), mkEl("div", { class: "row" }, up, rm));
 }
-// the "only in this server" part of Edit profile: a picture of its own and a nickname
-function editProfileExtras(s, d, draw) {
-  if (!s || !s.g) return null;
-  d.srv = s; d.sav = normImg(store.json("hive-sav-" + s.id, null)); d.nick = nickOf(s, s.me);
-  const nw = nickWhyMe(s, s.me); // Change nickname off for my roles: the field stays, greyed, with the reason
-  const nick = mkEl("input", { value: d.nick, maxLength: NICK_MAX, placeholder: d.name || "nickname", "aria-label": "Nickname in " + s.name, disabled: !!nw, title: nw ? refusalText(nw) : "", oninput: () => { d.nick = clean(nick.value, NICK_MAX); draw(); } });
-  return mkEl("div", { class: "pe-server" },
-    mkEl("h4", { text: "Only in " + s.name }),
-    mkEl("p", { class: "muted small", text: "Shown instead of your name and picture in this server." }),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Nickname" }), nick),
-    nw && mkEl("p", { class: "muted small", "data-nick-why": "", text: refusalText(nw).replace(/^./, (c) => c.toUpperCase()) + "." }),
-    imgPicker(d, "sav", "Server picture", { w: 256, h: 256, round: true, title: "Crop your picture for " + s.name }, draw));
-}
 let justSavedProfile = null; // {at}: the editor shows this device's saved copy for a while after Save
 // uploads new pictures (a blob: url in d means "new"), stores the profile and syncs every server
 export async function saveProfile(d) {
@@ -147,7 +128,7 @@ export async function saveProfile(d) {
   const av = await up("av"), bn = await up("bn");
   store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac), tz: normTz(d.tz), bd: normBd(d.bd), ns: normNs(d.ns) }));
   justSavedProfile = { at: Date.now() };
-  await saveProfileExtras(d);
+  for (const x of d.per || [d]) await saveProfileExtras(x); // (d.per: the nickname and picture of each server that has other ones now)
   if (d.name && d.name !== S.name) setName(d.name); // re-syncs every server too
   else for (const sv of S.servers.values()) { sv.rosterTry = null; rosterSync(sv); }
   renderMe();

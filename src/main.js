@@ -76,6 +76,7 @@ import "./people/name-style.js";
 import "./people/private-notes.js";
 import "./people/nicknames.js";
 import "./people/pictures.js";
+import "./people/crop.js";
 import "./people/edit-profile.js";
 import "./chat/incoming.js";
 import "./server/settings-logs.js";

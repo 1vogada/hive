@@ -1,4 +1,6 @@
 import { colorFor, copy, GUEST } from "../core/helpers.js";
+import { withFeedback } from "../ui/feedback.js";
+import { saveBar } from "../ui/save-bar.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
@@ -16,7 +18,6 @@ import { cur } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { prefs, STATUSES } from "./prefs.js";
 import { customLine, myStatus } from "./status.js";
-import { railOrder } from "../ui/server-folders.js";
 import { closeUserSettings, usGo, usRefresh, usRenderSection } from "./page.js";
 import { wipeDevice } from "./tab-data.js";
 import { guestKeep, guestLeave, setupWizard } from "../account/setup.js";
@@ -93,7 +94,13 @@ export function usAccount(el) {
 
 // --- Profile: the same form as the Edit profile window, with a save bar
 export function usProfile(el) {
-  const s = cur() || railOrder().map((id) => S.servers.get(id)).find((x) => x && x.g) || null;
-  const ed = profileEditor({ srv: s, pickServer: true, cancelText: "Reset", onSaved: () => usRenderSection({ keepScroll: true }), onCancel: () => usRenderSection({ keepScroll: true }) });
-  el.append(mkEl("div", { class: "us-profile" }, ed.el));
+  let bar = null;
+  const again = () => usRenderSection({ keepScroll: true }), ed = profileEditor({ changed: () => { if (bar) bar.saveCheck(); } });
+  const save = mkEl("button", { type: "submit", class: "primary", text: "Save", "data-fb": "profile-save" });
+  const form = mkEl("form", { noValidate: true, class: "pf-page" }, ed.el, bar = saveBar(save, { dirty: ed.dirty, discard: again }));
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    if (ed.ok() && (await withFeedback(save, ed.save, ed.fb))) setTimeout(again, 700); // (the check shows first)
+  };
+  el.append(form);
 }

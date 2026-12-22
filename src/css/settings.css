@@ -309,11 +309,6 @@ button.us-tnew:hover { color: var(--text); }
   .us-seg label { padding: 6px 10px; }
 }
 
-.us-profile .pe-form .srv-field > span { font-size: var(--fs-cap); }
-@media (max-width: 1100px) {
-  .us-profile .pe-grid { grid-template-columns: 1fr; }
-  .us-profile .pe-preview { position: static; order: -1; max-width: 340px; }
-}
 @media (max-width: 860px) {
   .us-wrap { grid-template-columns: 236px minmax(0, 1fr); } .us-nav-in { width: 236px; padding-left: 12px; }
   .us-col { padding: 40px 24px 60px; } .us-tools { width: 56px; }

@@ -98,8 +98,6 @@ html.m-ready .us-content .save-bar.dirty { transition-duration: var(--m-in); }
 /* dialogs (not the full-screen settings ones): flush with the dialog's bottom and sides (its padding), on its panel colour */
 dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 var(--r-lg) var(--r-lg); }
 dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; }
-dialog.pe-dlg .save-bar { margin-right: 0; padding-right: 0; border-radius: 0 0 0 var(--r-lg); }
-@media (max-width: 680px) { dialog.pe-dlg .save-bar { margin-right: -20px; padding-right: 20px; border-radius: 0 0 var(--r-lg) var(--r-lg); } }
 @media (max-width: 520px) { dialog.inv-dlg .save-bar { bottom: -16px; margin: 10px -16px -16px; padding: 12px 16px; } }
 /* a phone on its side, or a short window: the bar would take too much of the height, so it scrolls with the page */
 @media (max-height: 420px) { .save-bar, .srv-content .sticky { position: static; } }

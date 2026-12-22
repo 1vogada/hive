@@ -24,7 +24,8 @@ import { memberAvatar, openServerSettings, SD } from "../server/settings-dialog.
 import { CS, openChannelSettings } from "../channels/settings.js";
 import { openProfile } from "../people/profile-card.js";
 import { dispName, profileLocal } from "../people/profiles.js";
-import { cropImage, uploadImage } from "../people/pictures.js";
+import { uploadImage } from "../people/pictures.js";
+import { cropImage } from "../people/crop.js";
 import { editProfileDialog, saveProfile } from "../people/edit-profile.js";
 import { catchUp, readMeta } from "../server/settings-logs.js";
 import { fmtTime } from "../render/message.js";
