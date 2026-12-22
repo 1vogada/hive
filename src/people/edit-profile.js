@@ -6,10 +6,12 @@ import { canon, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { rosterSync } from "../server/rekey.js";
 import { mkEl } from "../server/settings-dialog.js";
+import { badgesOf } from "../server/badges.js";
 import {
   ABOUT_MAX, normAbout, normColor, normImg, normProf, PROFILE_KEY, profileLocal, PRONOUNS_MAX, rosterOf,
 } from "./profiles.js";
 import { normBd, normTz, timeRows } from "./local-time.js";
+import { normNs, nsRow } from "./name-style.js";
 import { mayNick, NICK_MAX, nickOf, nickWhyMe } from "./nicknames.js";
 import { cropImage, pickImage, profileCardEl, uploadImage } from "./pictures.js";
 import { cur } from "../render/render.js";
@@ -41,17 +43,17 @@ export function profileEditor({ srv, pickServer = false, onSaved = null, onCance
   // ...but right after I saved, the server's copy lags until my profile event comes back: use what I just saved
   const s0 = srv !== undefined ? srv : cur(), r0 = s0 && rosterOf(s0, s0.me);
   const p = justSavedProfile && Date.now() - justSavedProfile.at < 5 * 60e3 ? profileLocal() : r0 && !r0.left ? normProf(r0, {}) : profileLocal();
-  const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac, tz: p.tz, bd: p.bd };
+  const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac, tz: p.tz, bd: p.bd, ns: p.ns };
   const preview = mkEl("div", { class: "pe-preview" });
   // (save bar) what was there when the form opened; the server part again when the settings page switches server
-  const PK = ["name", "pr", "about", "av", "bn", "ac", "tz", "bd", "nick", "sav"], base = {};
+  const PK = ["name", "pr", "about", "av", "bn", "ac", "tz", "bd", "ns", "nick", "sav"], base = {};
   const rebase = (keys) => { for (const k of keys) base[k] = canon(d[k] == null ? null : d[k]); };
   let bar = null;
   const draw = () => {
     const sv = d.srv || s0;
     if (bar) bar.saveCheck();
     preview.textContent = "";
-    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
+    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, ns: d.ns, badges: sv ? badgesOf(sv, sv.me) : [], av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
   };
   const name = mkEl("input", { value: d.name, maxLength: 30, placeholder: "Your name", "aria-label": "Display name", oninput: () => { d.name = clean(name.value, 30); draw(); } });
   const pr = mkEl("input", { value: d.pr, maxLength: PRONOUNS_MAX, placeholder: "they/them", "aria-label": "Pronouns", oninput: () => { d.pr = clean(pr.value, PRONOUNS_MAX); draw(); } });
@@ -89,6 +91,7 @@ export function profileEditor({ srv, pickServer = false, onSaved = null, onCance
     imgRow("Banner", "bn", { w: 600, h: 240, title: "Crop your banner" }),
     mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Banner color (without a banner image)" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " Default"))),
     mkEl("label", { class: "srv-field" }, mkEl("span", {}, "About me ", count), about),
+    nsRow(d, draw),
     ...timeRows(d, draw),
     pickRow,
     extrasBox,
@@ -142,7 +145,7 @@ export async function saveProfile(d) {
     return uploadImage(s, new Uint8Array(await d[key + "Blob"].arrayBuffer()), true);
   };
   const av = await up("av"), bn = await up("bn");
-  store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac), tz: normTz(d.tz), bd: normBd(d.bd) }));
+  store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac), tz: normTz(d.tz), bd: normBd(d.bd), ns: normNs(d.ns) }));
   justSavedProfile = { at: Date.now() };
   await saveProfileExtras(d);
   if (d.name && d.name !== S.name) setName(d.name); // re-syncs every server too

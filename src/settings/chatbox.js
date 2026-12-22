@@ -11,6 +11,7 @@ import { insertAtCaret, mention } from "../composer/mentions.js";
 import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { appendMessage, jumpTo } from "../render/message.js";
+import { renderMembers } from "../render/members.js";
 import { openMenu } from "../ui/menus.js";
 import { emojiSug, inCode, replaceShortcodes } from "../ui/shortcodes.js";
 import { cancelCompose, setCompose } from "../chat/actions.js";
@@ -242,7 +243,7 @@ export function applyChat(redraw = true) {
   updatePreview("main"); updatePreview("thread");
   cbFitSoon("main"); cbFitSoon("thread"); // the buttons that show or their layout changed: bar, drawer, what fits (composer drawer)
   if (CB_ED.wrap && CB_ED.wrap.isConnected) CB_ED.draw(); // Settings → Chat box's bar / drawer tiles
-  if (redraw) { if (cur()) renderLog({ keep: true }); if (curThread()) renderThread({ keep: true }); }
+  if (redraw) { if (cur()) { renderLog({ keep: true }); renderMembers(); } if (curThread()) renderThread({ keep: true }); }
 }
 export function wireChatbox() {
   for (const [k, id] of [["main", "pvChip"], ["thread", "tPvChip"]]) {

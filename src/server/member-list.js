@@ -1,10 +1,12 @@
 import { UID_RE } from "../shared/basics.js";
-import { hoistOf, roleColor } from "./governance.js";
+import { hoistOf } from "./governance.js";
 import { fmtUntilShort } from "./legacy-claim.js";
 import { memberAvatar, mkEl } from "./settings-dialog.js";
+import { badgeMarks } from "./badges.js";
 import { openProfile } from "../people/profile-card.js";
 import { aiMemberTag } from "./ai-modes.js";
 import { dispName } from "../people/profiles.js";
+import { paintName } from "../people/name-style.js";
 import { memberStatusClass, memberText } from "../settings/status.js";
 
 // --- member list (right side): hoisted roles, then Online, then Offline (the roster minus who's here)
@@ -34,12 +36,12 @@ export function memberRow(s, m) {
   li.dataset.name = shown;
   if (m.offline) { li.className = "offline"; li.title = "Offline"; } else memberStatusClass(li, m); // online / idle / dnd / invisible
   const n = mkEl("span", { class: "name", text: shown });
-  const c = s.g && roleColor(s.g, m.s);
-  if (c) n.style.color = c;
+  if (s.g) paintName(n, s, m.s); // role color or their own name style
   li.append(memberAvatar(shown, m.s, "avatar sm", s), m.offline ? n : memberText(m, n));
   if (s.g && s.g.secured && m.s === s.g.owner) li.append(mkEl("span", { class: "crown", title: "Server owner", ico: "crown" }));
   const to = s.g && s.g.secured && s.g.timeouts.get(m.s);
   if (to && to.until > Date.now()) li.append(mkEl("span", { class: "crown", title: "Timed out until " + fmtUntilShort(to.until), ico: "timer" }));
+  const bd = badgeMarks(s, m.s); if (bd) li.append(bd); // (badges)
   const bt = aiMemberTag(s, m.s); if (bt) li.append(bt); // an AI member (AI modes)
   if (m.s === s.me) li.append(mkEl("span", { class: "you", text: "(you)" }));
   li.onclick = () => { if (UID_RE.test(m.s)) openProfile(s, m.s, m.n, li); };

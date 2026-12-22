@@ -222,3 +222,25 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .st-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-track i { display: block; height: 12px; min-width: 2px; border-radius: 0 4px 4px 0; background: var(--accent); }
 .st-n { font-variant-numeric: tabular-nums; }
+
+/* ---------- name styles and badges (people/name-style.js, server/badges.js) ---------- */
+.ns { color: var(--ns-a); }
+/* readable on any theme: a dark color gets lighter on a dark theme, a light one darker on a light theme */
+@supports (color: light-dark(oklch(from red min(l, .5) c h), red)) {
+  .ns { --ns-x: light-dark(oklch(from var(--ns-a) min(l, .55) c h), oklch(from var(--ns-a) max(l, .7) c h));
+    --ns-y: light-dark(oklch(from var(--ns-b) min(l, .55) c h), oklch(from var(--ns-b) max(l, .7) c h)); color: var(--ns-x); }
+}
+.ns-grad { background: linear-gradient(90deg, var(--ns-x, var(--ns-a)), var(--ns-y, var(--ns-b))); background-clip: text; -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+.ns-glow { filter: drop-shadow(0 0 4px color-mix(in srgb, var(--ns-a) 60%, transparent)); }
+.ns-shimmer { background-image: linear-gradient(90deg, var(--ns-x, var(--ns-a)) 0 35%, var(--ns-y, var(--ns-b)) 50%, var(--ns-x, var(--ns-a)) 65% 100%); background-size: 300% 100%; animation: ns-shimmer 5s linear infinite; }
+@keyframes ns-shimmer { from { background-position: 100% 0; } to { background-position: -50% 0; } }
+@media (prefers-reduced-motion: reduce) { .ns-shimmer { animation: none; } }
+@media (forced-colors: active) { .ns-grad { background: none; -webkit-text-fill-color: currentColor; } }
+.ns-more { flex-wrap: wrap; align-items: center; }
+.ns-more[hidden] { display: none; }
+.bdg-marks { display: inline-flex; gap: 2px; flex: none; font-size: .85em; line-height: 1; align-items: center; }
+.pc-badges { margin-top: 8px; }
+.bdg-new { align-items: center; }
+.bdg-new input { flex: 1; min-width: 0; }
+.bdg-pick { font-size: 22px; line-height: 1; padding: 6px 10px; }
+.bdg-people { max-height: 45vh; overflow: auto; display: grid; gap: 4px; margin: 8px 0; }
