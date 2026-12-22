@@ -1,0 +1,12 @@
+/* the shared whiteboard (features/whiteboard.js); the tools and the canvas are the picture editor's (image-editor.css) */
+.wb-title { display: none; }
+.wb-card { display: flex; align-items: center; gap: var(--sp-3); max-width: 460px; margin: 4px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
+.wb-ico .ui-ico { width: 26px; height: 26px; color: var(--accent); }
+.wb-info { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: var(--fs-body); }
+.wb-info .muted { font-size: var(--fs-help); }
+.wb-stage { background: var(--side); }
+.wb-stage .ed-cv { background: #fff; box-shadow: 0 0 0 1px var(--line); border-radius: 4px; }
+.wb-stage .ed-cv[data-tool="look"] { cursor: default; }
+.wb-foot { align-items: center; }
+.wb-who { flex: 1; min-width: 0; font-size: var(--fs-help); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 680px) { .wb-foot { flex-wrap: wrap; } .wb-who { flex-basis: 100%; white-space: normal; } }

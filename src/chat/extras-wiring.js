@@ -35,6 +35,7 @@ import { wireTableMaths } from "../features/table-maths.js";
 import { wireTimes } from "../features/times.js";
 import { wireJumpDate } from "./jump-date.js";
 import { wireSwipeReply } from "./swipe-reply.js";
+import { cleanWb, renderWb, wireWhiteboard } from "../features/whiteboard.js";
 
 // ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, checklist, forwarded-from, dice, role picker)
 export function msgExtras(s, msg, p, live) {
@@ -54,6 +55,8 @@ export function msgExtras(s, msg, p, live) {
   if (dice) { msg.dice = dice; diceArrived(msg, live); }
   const cr = s.dm && cleanCr(p.cr); // a call that was, or was missed (calls)
   if (cr) msg.cr = cr;
+  const wb = cleanWb(p.wb); // a whiteboard
+  if (wb) msg.wb = wb;
   mfxArrived(msg, p, live); // (message effects)
   inboxSoon(); // debounced badge recount (history loads count too: older than "read" just isn't new)
 }
@@ -68,6 +71,8 @@ export function renderMsgExtras(s, box, m, body, text, log) {
   if (cl) renderChecklist(s, box, m, cl, body, text);
   const game = !poll && !cl && (m.game || (m.local && m.send && cleanGame(m.send.payload.game)));
   if (game) renderGame(s, box, m, game, body, text); // (games)
+  const wb = !poll && !cl && !game && (m.wb || (m.local && m.send && cleanWb(m.send.payload.wb)));
+  if (wb) renderWb(s, m, wb, body, text); // (whiteboard)
   mfxDraw(m, body); // (message effects)
   if (m.t && prefs.chat.embeds) { try { renderEmbeds(m, body); } catch (e) { console.warn("embeds:", e); } } // one odd link must never blank the channel
 }
@@ -91,7 +96,7 @@ export function wireMsgExtras() {
   wireDisappear(); // ⏱ in both composers
   wireLater(); // ⏰ Send later in both composers (send later)
   wireOutbox();
-  wireTableMaths(); wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
+  wireTableMaths(); wireWhiteboard(); wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;
   $("tasksBtn").onclick = openTasks;

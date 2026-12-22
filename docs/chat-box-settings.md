@@ -32,7 +32,7 @@ with your account) and takes effect at once.
   On touch screens hold an icon to pick it up. A dot on ^ means a button in the drawer is on (a ⏱ timer, a ⏰ time, the
   formatting preview); its tooltip says which. A narrow window keeps as many bar icons as fit and puts the rest at the top
   of the drawer, without changing your layout. The thread panel uses the same layout. A switched-off button is in neither
-  place. Stored as `chat.cbLay`, "bar ids|drawer ids" (`voice,gif,emoji|vid,poll,check,sheet,time,effect,dis,later,fmt,plugins`; plugins
+  place. Stored as `chat.cbLay`, "bar ids|drawer ids" (`voice,gif,emoji|vid,poll,check,sheet,board,time,effect,dis,later,fmt,plugins`; plugins
   `pl:<id>`, server plugins `pl:s.<id>`; empty = the default), so it follows your account to your other devices.
 - **Settings → Messages → What messages show:** formatting on/off (off: text as typed, links and @mentions still work), big emoji, video embeds
   (off: uploaded videos are plain files too), file previews.

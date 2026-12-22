@@ -12,7 +12,7 @@ import { cfDialog } from "../settings/prefs.js";
 // happens on this device; what is sent is the finished picture, never the original or the steps.
 // The steps (ED.ops) are in pixels of the picture as it is at that step. `done` is the picture with every step in it,
 // drawn again from the source on undo; the one being made is only drawn on screen until it's let go.
-const DRAW_COLS = ["#e5383b", "#ff9f1c", "#ffd60a", "#2fb344", "#2f7de1", "#8e44ec", "#ffffff", "#111111"];
+export const DRAW_COLS = ["#e5383b", "#ff9f1c", "#ffd60a", "#2fb344", "#2f7de1", "#8e44ec", "#ffffff", "#111111"];
 const ED_TOOLS = [["crop", "Crop", "crop"], ["pen", "Draw", "edit"], ["arrow", "Arrow", "arrow"], ["box", "Box", "square"], ["text", "Text", "text"], ["blur", "Blur", "droplet"], ["cover", "Cover: nothing under it is left in the picture", "cover"]];
 const ED_SIZES = [["S", 0.003, "Thin"], ["M", 0.006, "Medium"], ["L", 0.013, "Thick"]];
 let edTool = "pen", edCol = DRAW_COLS[0], edSize = 1; // kept for the next picture
@@ -21,7 +21,7 @@ const rectOf = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Mat
 const within = (r, W, H) => { const x = Math.max(0, Math.floor(r.x)), y = Math.max(0, Math.floor(r.y)); return { x, y, w: Math.min(W, Math.ceil(r.x + r.w)) - x, h: Math.min(H, Math.ceil(r.y + r.h)) - y }; };
 
 // a line through points [{x, y}] with round corners (the whiteboard draws with it too)
-function strokePath(g, pts, col, w) {
+export function strokePath(g, pts, col, w) {
   g.strokeStyle = g.fillStyle = col; g.lineWidth = w; g.lineCap = g.lineJoin = "round";
   if (pts.length === 1) { g.beginPath(); g.arc(pts[0].x, pts[0].y, w / 2, 0, Math.PI * 2); g.fill(); return; }
   g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
@@ -64,7 +64,7 @@ function edApply(c, op) {
   edDraw(g, op, c);
   return c;
 }
-function edDraw(g, op, src) {
+export function edDraw(g, op, src) {
   if (op.k === "pen") strokePath(g, op.pts, op.col, op.w);
   else if (op.k === "arrow") arrowPath(g, op.a, op.b, op.col, op.w);
   else if (op.k === "box") { const r = rectOf(op.a, op.b); g.strokeStyle = op.col; g.lineWidth = op.w; g.lineJoin = "round"; g.strokeRect(r.x, r.y, r.w, r.h); }

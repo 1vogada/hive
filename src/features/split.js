@@ -368,7 +368,7 @@ export function wireSplit() {
     if (e.key === "Enter" && !e.isComposing && sendKey(e)) { e.preventDefault(); form.requestSubmit(); }
     else if (e.key === "Escape") { if (cancelSplitCompose()) e.preventDefault(); else if (SP.attach.length) { e.preventDefault(); clearSplitAttach(); } }
     else if (e.key === "ArrowUp" && !ta.value) {
-      const v = splitView(), m = v && v.box.rows.findLast((r) => r.s === v.s.me && !r.deleted && !r.local && !r.dice && r.t);
+      const v = splitView(), m = v && v.box.rows.findLast((r) => r.s === v.s.me && !r.deleted && !r.local && !r.dice && !r.wb && r.t);
       if (m) { e.preventDefault(); splitEdit(m); }
     }
   });

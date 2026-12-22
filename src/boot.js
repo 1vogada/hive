@@ -231,7 +231,7 @@ export async function main() {
       const s = cur();
       if (!s || !s.current) return;
       const rows = boxFor(s, s.current).rows;
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local && !rows[i].dice && !rows[i].game) { e.preventDefault(); startEdit(rows[i]); break; }
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local && !rows[i].dice && !rows[i].game && !rows[i].wb) { e.preventDefault(); startEdit(rows[i]); break; }
     }
   });
   let sending = false;

@@ -156,6 +156,13 @@ export function supabaseConn(serverId, me, h, pid = null) {
     ack(iv, ct) { if (!live) return false; ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); return true; },
     // a call's keys, sealed for the people in it (src/calls/core.js); false like ack
     call(iv, ct) { if (!live) return false; ch.send({ type: "broadcast", event: "call", payload: { iv, ct } }).catch(() => {}); return true; },
+    // a whiteboard's own channel (features/whiteboard.js), only for the people who have it open: send → false when it isn't joined
+    board(topic, onMsg, onLive) {
+      let up = false;
+      const c = sb.channel("hive-wb:" + topic, { config: { broadcast: { self: false } } });
+      c.on("broadcast", { event: "wb" }, ({ payload }) => onMsg(payload)).subscribe((st) => { up = st === "SUBSCRIBED"; onLive(up); });
+      return { send(iv, ct) { if (!up) return false; c.send({ type: "broadcast", event: "wb", payload: { iv, ct } }).catch(() => {}); return true; }, close() { up = false; sb.removeChannel(c); } };
+    },
     // big: the "hive-big" bucket (trusted accounts, setup-trusted.sql), the path from bigPath.
     // Always stored as application/octet-stream, whatever the file is (the type argument is ignored): the buckets
     // are public, and a stored text/html or image/svg+xml would be a page anyone could open on the project's address.
@@ -278,6 +285,12 @@ export function demoConn(serverId, me, h, pid = null) {
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
     ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); return true; },
     call(iv, ct) { bc.postMessage({ type: "call", payload: { iv, ct } }); return true; },
+    board(topic, onMsg, onLive) {
+      const c = new BroadcastChannel("hive-demo-wb-" + topic);
+      c.onmessage = (e) => onMsg(e.data);
+      setTimeout(() => onLive(true), 30);
+      return { send(iv, ct) { c.postMessage({ iv, ct }); return true; }, close() { c.close(); } };
+    },
     // small files (profile pictures, server icons) also go to localStorage, so every demo tab and
     // server finds them after a reload; bigger ones only live in the open tabs
     async upload(path, bytes) {
