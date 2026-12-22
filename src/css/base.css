@@ -31,7 +31,9 @@
   --r-sm: 6px; --r-md: 8px; --r-lg: 12px;
   --fs-title: 22px; --fs-sec: 17px; --fs-body: 15px; --fs-row: 14px; --fs-help: 13px; --fs-cap: 12px;
   --ctl-h: 32px;
-  --ctl-line: color-mix(in srgb, var(--text) 58%, var(--panel));
+  --ctl-line: light-dark(color-mix(in srgb, var(--text) 58%, var(--panel)), color-mix(in srgb, var(--text) 40%, var(--panel)));
+  --track: color-mix(in srgb, var(--text) 20%, var(--panel)); /* a slider's empty part */
+  --ctl-w: 220px; /* the width of a drop-down or a slider in a settings row: one column */
   /* a plain button and a field, the same in every menu, dialog and settings page (docs/menu-style.md) */
   --btn: color-mix(in srgb, var(--text) 7%, var(--panel)); --btn-hover: color-mix(in srgb, var(--text) 13%, var(--panel));
   --btn-line: color-mix(in srgb, var(--text) 24%, var(--panel)); --field: var(--bg);
@@ -70,6 +72,20 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
 button.danger-fill { background: var(--bad); border-color: var(--bad); color: var(--on-bad); }
 button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* one drop-down: the field's look with Hive's own chevron (two short strokes), not the browser's */
+select:not([multiple], [size]) { appearance: none; -webkit-appearance: none; cursor: pointer; text-overflow: ellipsis;
+  background-image: linear-gradient(45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%), linear-gradient(-45deg, transparent 38%, var(--muted) 38% 62%, transparent 62%);
+  background-size: 6px 6px; background-position: right 15px center, right 11px center; background-repeat: no-repeat; }
+:is(dialog, body) select:not([multiple], [size]) { padding-right: 30px; }
+/* one slider: a thin track filled with the accent up to the round thumb (--p, 0 to 1: rangeFill in core/helpers.js) */
+input[type="range"] { appearance: none; -webkit-appearance: none; height: var(--ctl-h); background: none; cursor: pointer;
+  --fill: calc(8px + (100% - 16px) * var(--p, 0)); }
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, var(--accent) var(--fill), var(--track) var(--fill)); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border: 0; border-radius: 50%; background: var(--accent); }
+input[type="range"]::-moz-range-track { height: 6px; border-radius: 999px; background: linear-gradient(to right, var(--accent) var(--fill), var(--track) var(--fill)); }
+input[type="range"]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); }
+@media (prefers-contrast: more) { :root { --ctl-line: color-mix(in srgb, var(--text) 75%, var(--panel)); --track: color-mix(in srgb, var(--text) 45%, var(--panel)); } }
+@media (forced-colors: active) { select:not([multiple], [size]), input[type="range"], input[type="range"]::-webkit-slider-thumb { appearance: auto; -webkit-appearance: auto; } }
 .icon-btn { background: transparent; border: 0; padding: 6px 8px; border-radius: 6px; color: var(--muted); white-space: nowrap; flex: none; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .muted { color: var(--muted); }

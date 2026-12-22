@@ -1,5 +1,5 @@
 import { enc } from "../shared/basics.js";
-import { b64u, colorFor, hex, initials, rand, toast, unb64u } from "../core/helpers.js";
+import { b64u, colorFor, hex, initials, rand, rangeFill, toast, unb64u } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
@@ -88,7 +88,7 @@ export function cropImage(file, { w, h, round = false, title = "Crop the picture
         c.drawImage(bmp, ox, oy, bmp.width * sc(), bmp.height * sc());
       };
       const slider = mkEl("input", { type: "range", min: "1", max: "5", step: "0.01", value: "1", "aria-label": "Zoom" });
-      const zoomTo = (z, cx = VW / 2, cy = VH / 2) => { z = Math.min(5, Math.max(1, z)); const k = z / zoom; ox = cx - (cx - ox) * k; oy = cy - (cy - oy) * k; zoom = z; slider.value = String(z); draw(); };
+      const zoomTo = (z, cx = VW / 2, cy = VH / 2) => { z = Math.min(5, Math.max(1, z)); const k = z / zoom; ox = cx - (cx - ox) * k; oy = cy - (cy - oy) * k; zoom = z; slider.value = String(z); rangeFill(slider); draw(); };
       slider.oninput = () => zoomTo(Number(slider.value));
       let drag = null;
       cv.onpointerdown = (e) => { cv.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY, ox, oy }; };
@@ -116,6 +116,7 @@ export function cropImage(file, { w, h, round = false, title = "Crop the picture
         mkEl("label", { class: "crop-zoom" }, mkEl("span", { text: "Zoom" }), slider),
         mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => finish(null) }), ok));
       dlg.showModal();
+      rangeFill(slider);
       draw();
       cv.focus();
     }).catch(() => { toast("That picture can't be read"); resolve(null); });

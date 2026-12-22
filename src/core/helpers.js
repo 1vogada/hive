@@ -103,3 +103,5 @@ export async function copy(text, msg) {
   catch { ask({ title: "Copy this", value: text, max: 4000 }); }
 }
 export const isTouch = matchMedia("(hover: none)").matches;
+// how full a slider's track is drawn (base.css "one slider"): call it after every change of its value
+export const rangeFill = (r) => r.style.setProperty("--p", String((r.value - r.min) / (r.max - r.min || 1)));
