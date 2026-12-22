@@ -1,5 +1,6 @@
 import { CT_MAX, enc, PLAIN_IV, UID_RE } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
+import { invExtra, invExtraWhy, invRoleGive } from "../shared/gov-rules.js";
 import { B64K, ckAt, HEX64, isStale, layerOf, MOD_PERMS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { b64u, store, unb64u } from "../core/helpers.js";
@@ -246,7 +247,7 @@ export function protWhy(s, g, e, actor) {
   if (k === "invite") {
     if (!(permsIn(g, actor) & P.CREATE_INVITE)) return "missing Create invite";
     const okExp = m.exp === null || Number.isFinite(m.exp), okMax = m.max === null || (Number.isInteger(m.max) && m.max > 0);
-    return HEX64.test(m.id || "") && B64K.test(m.i || "") && B64K.test(m.g || "") && okExp && okMax && !g.invites.has(m.id) ? null : "bad invite";
+    return HEX64.test(m.id || "") && B64K.test(m.i || "") && B64K.test(m.g || "") && okExp && okMax && !g.invites.has(m.id) ? invExtraWhy(g, actor, m) : "bad invite";
   }
   if (k === "invite-revoke") {
     const inv = g.invites.get(m.id);
@@ -275,12 +276,13 @@ export function applyProt(g, e, actor) {
       noteWraps();
       const a = m.admit;
       if (a && typeof a === "object" && typeof a.inv === "string" && UID_RE.test(a.u || "")) {
+        g.gave = invRoleGive(g, a, (g.admits.get(a.inv) || new Set()).size, Date.parse(e.at) || 0) ? e.id : 0; // (invites that give a role)
         g.admits.set(a.inv, new Set([...(g.admits.get(a.inv) || []), a.u]));
         if (a.req != null) g.reqDone.add(String(a.req));
       }
       break;
     }
-    case "invite": g.invites.set(m.id, { id: m.id, i: m.i, g: m.g, exp: m.exp, max: m.max, by: actor, at: e.at, row: e.id, revoked: false }); break;
+    case "invite": g.invites.set(m.id, { id: m.id, i: m.i, g: m.g, exp: m.exp, max: m.max, by: actor, at: e.at, row: e.id, revoked: false, ...invExtra(m) }); break;
     case "invite-revoke": g.invites.set(m.id, { ...g.invites.get(m.id), revoked: true }); break;
     case "join-deny": g.reqDone.add(String(m.req)); break;
   }

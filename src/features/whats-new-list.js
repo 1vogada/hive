@@ -8,6 +8,10 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "inviterole", at: "2026-12-22", title: "Invites that give a role",
+    text: "Everyone who joins with the link gets the role you picked. Press Invite at the top of a channel: Gives the role and Label are below Max uses." },
+  { id: "ends", at: "2026-12-22", title: "Bans and roles that end by themselves",
+    text: "Ban someone for a day, or give a role for a week: right-click a person, then Ban… or Roles → Role for a while…" },
   { id: "tasks", at: "2026-12-22", title: "Tasks",
     text: "Point at a checklist item and click the person icon to give it to someone with a day (issues have it in their status menu). The checklist button at the top right lists everything that is yours." },
   { id: "dm-turns", at: "2026-12-22", title: "DM keys that keep changing",

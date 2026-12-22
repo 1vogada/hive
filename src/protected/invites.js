@@ -30,7 +30,7 @@ export function inviteFrom(text) {
   try { return unb64u(I).length === 32 ? I : null; } catch { return null; }
 }
 // exp: seconds (0 = never), max: uses (0 = no limit). Returns the link.
-export async function createInvite(s, exp, max, chId = null, out = null) { // out.row: the invite event's row (bot approvals)
+export async function createInvite(s, exp, max, chId = null, out = null, { role = null, label = "" } = {}) { // out.row: the invite event's row (bot approvals)
   if (locked(s)) throw new Error("You don't have this server's current key");
   const I = crypto.getRandomValues(new Uint8Array(32)), G = crypto.getRandomValues(new Uint8Array(32));
   const ik = await inviteKeys(I), lob = await lobbyKeys(G);
@@ -40,7 +40,7 @@ export async function createInvite(s, exp, max, chId = null, out = null) { // ou
     p_server: s.pid, p_token: wt, p_id: ik.id, p_iv: blob.iv, p_ct: blob.ct, p_lobby_room: lob.room, p_lobby_hash: await tokenHash(lob.token),
     p_revoke_hash: await tokenHash(ik.revoke), p_expires_in: exp || null, p_max_uses: max || null,
   }));
-  const row = await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null });
+  const row = await sendGov(s, { k: "invite", id: ik.id, i: b64u(I), g: b64u(G), exp: exp ? Math.round(Date.now() + CLOCK.off + exp * 1000) : null, max: max || null, ...(role ? { role } : {}), ...(label ? { label } : {}) });
   if (out) out.row = row;
   return inviteLink(b64u(I));
 }

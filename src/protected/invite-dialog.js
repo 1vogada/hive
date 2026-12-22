@@ -1,5 +1,6 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
+import { INV_LABEL, invRoleable } from "../shared/gov-rules.js";
 import { B64K, EK_RE, layerOf } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
 import { copy, inviteUrl, store, toast, unb64u } from "../core/helpers.js";
@@ -24,7 +25,7 @@ import { trackMe } from "../chat/live.js";
 // "Invite to this channel…", Server settings → Invites). People who may create invites pick how long the link
 // works, how many people it lets in and (protected servers) which channel it opens; then the same dialog
 // shows the link with Copy, QR code and Share. A legacy server only has its one secret link: that's shown.
-// What hive_invites can't hold (a label, a role on join, approval per invite) isn't offered.
+// A role on join and a label ride on the invite event in the settings log (docs/invites.md).
 // opt.ch: the channel to start on (a channel invite).
 export function openInviteDialog(s, opt = {}) {
   if (!s || s.dm) return;
@@ -34,7 +35,7 @@ export function openInviteDialog(s, opt = {}) {
     document.body.append(dlg);
   }
   const name = s.name || "Hive server", prot = gated(s);
-  const st = { exp: INV_DEF.exp, max: INV_DEF.max, ch: opt.ch && s.channels.has(opt.ch) ? opt.ch : "", customExp: false, customMax: false, days: 3, uses: 3 };
+  const st = { exp: INV_DEF.exp, max: INV_DEF.max, ch: opt.ch && s.channels.has(opt.ch) ? opt.ch : "", customExp: false, customMax: false, days: 3, uses: 3, role: "", label: "" };
   fbReset("inv-dlg-make"); fbReset("inv-dlg-quick");
   const head = (lead) => [mkEl("h3", { id: "invDlgTitle", itext: "🔗 Invite people to " + name }), mkEl("p", { id: "invDlgLead", class: "muted", itext: lead })];
   const done = () => mkEl("button", { type: "button", class: "primary", text: "Done", onclick: () => dlg.close() });
@@ -67,7 +68,7 @@ export function openInviteDialog(s, opt = {}) {
   const made = (link, inv) => {
     if (!dlg.open) return copy(link, "Invite link copied");
     const status = linkView(link, "Your invite link is ready.", "Whoever opens it asks to join. You can revoke it any time in Server settings → Invites.",
-      invTerms(inv) + (chName(inv.ch) ? " · opens #" + chName(inv.ch) : ""), invQrNote(inv));
+      invTerms(inv) + (chName(inv.ch) ? " · opens #" + chName(inv.ch) : "") + (inv.role ? " · gives " + s.g.roles.get(inv.role).name : ""), invQrNote(inv));
     Promise.resolve().then(() => navigator.clipboard.writeText(link))
       .then(() => { status.textContent = "Copied to your clipboard."; }, () => {});
   };
@@ -105,6 +106,14 @@ export function openInviteDialog(s, opt = {}) {
     mkEl("option", { value: "", text: "Where the server usually opens" }),
     chans.map((id) => mkEl("option", { value: id, text: "#" + chName(id) + (chanPrivate(s.g, id) ? " (private)" : ""), selected: id === st.ch })));
   const chF = chSel && mkEl("div", { class: "srv-field inv-ch" }, mkEl("label", { for: "invDlgCh", text: "Opens channel" }), chSel);
+  // the role people get, and a label only members see
+  const rids = s.g.roleOrder.filter((rid) => invRoleable(s.g, s.me, rid)), roleName = (rid) => (s.g.roles.get(rid) || {}).name || "";
+  const roleSel = rids.length > 0 && mkEl("select", { id: "invDlgRole", onchange: () => { st.role = roleSel.value; sync(); } },
+    mkEl("option", { value: "", text: "No role" }), rids.map((rid) => mkEl("option", { value: rid, text: roleName(rid) })));
+  const roleF = roleSel ? mkEl("div", { class: "srv-field inv-ch" }, mkEl("label", { for: "invDlgRole", text: "Gives the role" }), roleSel)
+    : iCan(s, P.MANAGE_ROLES) && s.g.roleOrder.length > 0 && mkEl("p", { class: "muted small", text: "None of your roles can come with an invite: only roles without moderation or management permissions can." });
+  const labIn = mkEl("input", { id: "invDlgLabel", maxLength: INV_LABEL, placeholder: "For example: friends from school", autocomplete: "off", oninput: () => { st.label = labIn.value; } });
+  const labF = mkEl("div", { class: "srv-field inv-ch" }, mkEl("label", { for: "invDlgLabel", text: "Label (members can see it)" }), labIn);
   const appr = mkEl("p", { class: "muted small", itext: s.g.approval === "manual"
     ? "🛡 Join requests wait for a moderator in this server (Server settings → Invites)."
     : "🛡 People with a valid link are let in automatically by any member's Hive (Server settings → Invites)." });
@@ -116,24 +125,24 @@ export function openInviteDialog(s, opt = {}) {
     let exp = st.exp, max = st.max;
     if (st.customExp) { const d = Number(st.days); if (!Number.isInteger(d) || d < 1 || d > 30) return { err: "Valid for: pick 1 to 30 days." }; exp = d * 86400; }
     if (st.customMax) { const n = Number(st.uses); if (!Number.isInteger(n) || n < 1 || n > 1000) return { err: "Max uses: pick 1 to 1000 people." }; max = n; }
-    return { exp, max, ch: st.ch || null };
+    return { exp, max, ch: st.ch || null, role: st.role || null, label: clean(st.label, INV_LABEL) };
   };
   sync = () => {
     expF._custom.hidden = !st.customExp; maxF._custom.hidden = !st.customMax;
     const p = chosen();
     make.disabled = !!p.err;
     sum.classList.toggle("err", !!p.err);
-    sum.textContent = p.err || invTerms({ exp: p.exp ? Date.now() + p.exp * 1000 : null, max: p.max }) + (chName(p.ch) ? " · opens #" + chName(p.ch) : "");
+    sum.textContent = p.err || invTerms({ exp: p.exp ? Date.now() + p.exp * 1000 : null, max: p.max }) + (chName(p.ch) ? " · opens #" + chName(p.ch) : "") + (p.role ? " · gives " + roleName(p.role) : "");
   };
   const create = async (btn, p) => {
     let link = null;
-    await withFeedback(btn, async () => { link = await createInvite(s, p.exp, p.max, p.ch); }, { busy: "Creating…", done: "Created", fail: "No invite made" });
-    if (link) made(link, { exp: p.exp ? Date.now() + p.exp * 1000 : null, max: p.max, ch: p.ch });
+    await withFeedback(btn, async () => { link = await createInvite(s, p.exp, p.max, p.ch, null, p); }, { busy: "Creating…", done: "Created", fail: "No invite made" });
+    if (link) made(link, { exp: p.exp ? Date.now() + p.exp * 1000 : null, max: p.max, ch: p.ch, role: p.role });
   };
   make.onclick = () => { const p = chosen(); if (!p.err) create(make, p); };
   quick.onclick = () => create(quick, { exp: INV_DEF.exp, max: INV_DEF.max, ch: st.ch || null });
   show(head("Whoever opens the link asks to join. It works until it expires, is used up or is revoked (Server settings → Invites)."),
-    expF, maxF, chF, appr, sum,
+    expF, maxF, chF, roleF, labF, appr, sum,
     saveBar(make, { before: [quick, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() })], track: false }));
   sync();
   const first = expF.querySelector("input:checked");

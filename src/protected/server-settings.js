@@ -9,7 +9,7 @@ import { keyless, keyMembers, protectServer, rotateKey } from "./wraps.js";
 import { copyInvite, inviteLink, invQrNote, invTerms, qrDialog, revokeInvite, showInviteQr } from "./invites.js";
 import { grantJoin, joinWhy, openInviteDialog, openJoins } from "./invite-dialog.js";
 import {
-  fmtDate, memberAvatar, mkEl, refreshServerSettings, renderServerSettings, SD, srvCard, srvSection, uidTag,
+  fmtDate, memberAvatar, mkEl, refreshServerSettings, renderServerSettings, roleChip, SD, srvCard, srvSection, uidTag,
 } from "../server/settings-dialog.js";
 import { confirmBox } from "../ui/dialogs.js";
 
@@ -93,7 +93,7 @@ export function srvInvites(s, el) {
     const why = joinWhy(s, r), inv = g.invites.get(r.inv);
     list.append(mkEl("div", { class: "mem-row inv-req" }, memberAvatar(r.n, r.uid, "avatar sm", s),
       mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: r.n }), " ", mkEl("span", { class: "uid", text: uidTag(r.uid) })),
-        mkEl("div", { class: "muted small", text: `asked ${fmtDate(r.at)} ${new Date(r.at).toLocaleTimeString([], { timeStyle: "short" })}` + (inv ? ` · invite by ${nameOf(s, inv.by)}` : "") + (why ? ` · can't get in: ${why}` : manual ? " · waiting for a moderator" : " · being let in…") })),
+        mkEl("div", { class: "muted small", text: `asked ${fmtDate(r.at)} ${new Date(r.at).toLocaleTimeString([], { timeStyle: "short" })}` + (inv ? ` · invite by ${nameOf(s, inv.by)}` + (inv.label ? ` (${inv.label})` : "") + (inv.role && g.roles.has(inv.role) ? `, gives ${g.roles.get(inv.role).name}` : "") : "") + (why ? ` · can't get in: ${why}` : manual ? " · waiting for a moderator" : " · being let in…") })),
       mkEl("div", {}),
       mod ? mkEl("div", { class: "row" },
         !why && mkEl("button", { type: "button", class: "primary", text: "Let in", "data-fb": "join-in:" + r.req, onclick: async (e) => {
@@ -127,7 +127,8 @@ export function srvInvites(s, el) {
     const uses = invTerms({ exp: until, max: inv.max }, joined, !!state) + (db ? ` · opened ${db.uses}×` : "");
     const mayRevoke = !state && (inv.by === s.me || iCan(s, P.MANAGE_SERVER));
     tbl.append(mkEl("div", { class: "mem-row inv-row" + (state ? " dead" : "") }, memberAvatar(nameOf(s, inv.by), inv.by, "avatar sm", s),
-      mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: nameOf(s, inv.by) }), " · ", mkEl("span", { class: "muted", text: fmtDate(inv.at) })),
+      mkEl("div", { class: "who-col" }, mkEl("div", {}, inv.label ? mkEl("span", { class: "nm", text: inv.label }) : mkEl("span", { class: "nm", text: nameOf(s, inv.by) }), " · ", mkEl("span", { class: "muted", text: (inv.label ? nameOf(s, inv.by) + " · " : "") + fmtDate(inv.at) }),
+        inv.role && g.roles.has(inv.role) ? [" ", roleChip(g.roles.get(inv.role))] : null),
         mkEl("div", { class: "muted small", text: [head, uses].filter(Boolean).join(" · ") })),
       mkEl("div", {}),
       mkEl("div", { class: "row" },

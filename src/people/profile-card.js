@@ -10,6 +10,7 @@ import { rotateKey } from "../protected/wraps.js";
 import { banInvNote, banRevokeInvites } from "../protected/invites.js";
 import { mkEl, renderServerSettings, safetyNumber, SD } from "../server/settings-dialog.js";
 import { memberRoleItems } from "../server/members.js";
+import { endPick } from "../server/ends.js";
 import { warnItems } from "../server/warnings.js";
 import { aiBotTip, aiMemberItems, isBotUid } from "../server/ai-modes.js";
 import { avatarRef, memberByName, srvName } from "./profiles.js";
@@ -45,7 +46,7 @@ export function openProfile(s, uid, name, anchor) {
   const info = {
     uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null,
     cs: pres ? pres.cs : uid === s.me ? prefs.custom : null, st: pres ? pres.st : "offline",
-    roles: g.secured ? rolesOf(g, uid).map((rid) => g.roles.get(rid)) : [], joined: r && r.joined, owner: g.secured && uid === g.owner, you: uid === s.me,
+    roles: g.secured ? rolesOf(g, uid).map((rid) => g.roles.get(rid)) : [], ends: g.roleEnds.get(uid), joined: r && r.joined, owner: g.secured && uid === g.owner, you: uid === s.me,
     bot: isBotUid(s, uid) ? aiBotTip(s, uid) : null, // the BOT tag next to the name (AI modes)
   };
   const card = profileCardEl(s, info);
@@ -120,18 +121,21 @@ async function modFlow(s, uid, name, kind) {
   const did = kind === "untimeout" ? `${name}'s timeout is lifted` : kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`;
   if (kind === "untimeout") await withFeedback(null, () => sendGov(s, { k: "timeout", uid, until: 0 }), { done: did, fail: "Timeout not lifted" });
   else {
+    const end = kind === "ban" ? endPick("Forever") : null;
     const res = await ask({
       title: kind === "timeout" ? `Timeout ${name}` : kind === "kick" ? `Kick ${name}` : `Ban ${name}`,
       hint: kind === "timeout" ? "They can still read, but can't send, react or start threads until it runs out."
         : kind === "kick" ? "They leave the server. They can come back with the invite link."
-        : "They leave the server, can't come back, and whatever they send from now on is hidden. Their earlier messages stay."
+        : "They leave the server, can't come back while the ban lasts, and whatever they send is hidden. Their earlier messages stay. After a ban with an end they need an invite to come back."
           + (s.g.prot && [...s.g.invites.values()].some((i) => i && !i.revoked) ? " Open invites are revoked too: they could read the links, so they could come back as someone new." : ""),
       placeholder: "Reason (optional, shows in the audit log)", ok: kind === "timeout" ? "Timeout" : kind === "kick" ? "Kick" : "Ban", max: 200,
       select: kind === "timeout" ? { label: "Duration", value: "10m", options: TIMEOUTS.map(([v, l]) => [v, l]) } : null,
+      extra: end && end.el,
       run: (res) => {
         const reason = clean(typeof res === "string" ? res : res.value, 200);
         const ev = { k: kind, uid };
         if (reason) ev.reason = reason;
+        if (end) { const t = end.get(); if (t) ev.until = t; }
         if (kind === "timeout") ev.until = Date.now() + (TIMEOUTS.find((t) => t[0] === res.choice) || TIMEOUTS[2])[2];
         return sendGov(s, ev);
       },

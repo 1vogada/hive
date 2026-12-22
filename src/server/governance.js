@@ -1,17 +1,19 @@
 import { clean, UID_RE } from "../shared/basics.js";
 import {
-  AUTH_KINDS, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, GOV_KINDS, helperOnly, isBotIn, LEGACY_AUTH,
-  LOCKED_KINDS, META_NEED, MOD_KINDS, MOD_NEED, P, P_DEFAULT, permsIn, SELF_KINDS, TIMEOUT_MAX, topPos,
+  AUTH_KINDS, authPick, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, endExpired, GOV_KINDS, helperOnly, isBotIn,
+  LEGACY_AUTH, LOCKED_KINDS, META_NEED, MOD_KINDS, MOD_NEED, nextEnd, P, P_DEFAULT, permsIn, SELF_KINDS, TIMEOUT_MAX,
+  topPos,
 } from "../shared/governance.js";
 import { checkNick, checkWelcome, rpWhy, rsWhy } from "../shared/gov-rules.js";
 import { KEY_KINDS, PROT_KINDS, protLayerWhy } from "../shared/keys.js";
 import { ttlOnly } from "../shared/messages.js";
 import { BOT_MGMT, botCfgWhy, botGovWhy, propDoneWhy, propWhy } from "../shared/bots.js";
 import { ID, noteClock, verifyRow } from "../core/identity.js";
+import { S } from "../core/state.js";
 import { applyMeta, enqueue } from "./lifecycle.js";
 import { applyGov, checkChan, checkRoles } from "./gov-apply.js";
 import {
-  describeMeta, joiningNow, rekeySync, rekeyTarget, rekeyWhy, rosterSync, selfRemoved, serverGone,
+  describeMeta, govChanged, joiningNow, rekeySync, rekeyTarget, rekeyWhy, rosterSync, selfRemoved, serverGone,
 } from "./rekey.js";
 import { protWhy } from "../protected/keys.js";
 import { absorbKeys } from "../protected/wraps.js";
@@ -19,7 +21,7 @@ import { protAfterLoad } from "../protected/invite-dialog.js";
 import { chanKeyWhy, chanSeeChanged } from "../channels/keys.js";
 import { warnWhy } from "./warnings.js";
 import { handleRowInner } from "../chat/incoming.js";
-import { ttlOk } from "../features/disappearing.js";
+import { nowSrv, ttlOk } from "../features/disappearing.js";
 import { dmChannel } from "../dm/direct.js";
 import { dmKeyApply, dmKeyWhy } from "../dm/turns.js";
 import { clearWhy } from "../channels/clear.js";
@@ -105,7 +107,7 @@ function govDefaults() {
   return {
     seen: 0, v2: false, secured: false, securedAt: 0, owner: null, deleted: false,
     roles: new Map([["everyone", { id: "everyone", name: "@everyone", color: null, perms: P_DEFAULT, hoist: false, mentionable: false }]]),
-    roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, pick: [], pickSince: 0, nicks: new Map(), timeouts: new Map(), warns: new Map(), chans: new Map(),
+    roleOrder: [], memberRoles: new Map(), roleEnds: new Map(), bans: new Map(), roster: new Map(), profile: { desc: "" }, welcome: { on: false, rules: "", roles: [], since: 0 }, pick: [], pickSince: 0, nicks: new Map(), timeouts: new Map(), warns: new Map(), chans: new Map(),
     audit: [], ignored: 0, ignoredList: [], creatorBy: null, createdAt: null,
     moved: new Map(), // old uid -> new uid, from rekeys
     // protected servers: prot {pid, at: row id of the protect event}, the key version in force and
@@ -141,6 +143,7 @@ export async function govAfterLoad(s) {
   s.conn.send = async (...a) => { const t0 = Date.now(); const row = await send(...a); noteClock(row, t0); return row; };
   for (const r of s.metaHeld.splice(0)) await enqueue(s, () => handleRow(s, r, true));
   if (s.g.deleted) return serverGone(s);
+  endNow(s); endSoon(s);
   if (selfRemoved(s)) return;
   rekeySync(s).finally(() => rosterSync(s)); // my old key's rekey first: a roster entry for my new uid would block it
   protAfterLoad(s); // protected servers: deleted in the database? lobbies, knocks, keys for others
@@ -155,16 +158,10 @@ export async function handleRow(s, row, live) {
 }
 
 // --- permissions
-export function authAt(s, rowId) {
-  const h = s.authHist;
-  if (!s.g) return LEGACY_AUTH;
-  if (rowId == null || !h.length || rowId > h[h.length - 1].id) return s.g;
-  let lo = 0, hi = h.length - 1, best = -1;
-  while (lo <= hi) { const mid = (lo + hi) >> 1; if (h[mid].id < rowId) { best = mid; lo = mid + 1; } else hi = mid - 1; }
-  return best < 0 ? LEGACY_AUTH : h[best];
-}
+// the state a row is judged by; at: its time (ms), for bans and roles that end
+export const authAt = (s, rowId, at = null) => (s.g ? authPick(s.g, s.authHist, rowId, at) : LEGACY_AUTH);
 // may uid do perm? While a row is being handled: as of that row; otherwise now
-export function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt), uid, ch, s.evalTs ?? Date.now()) & perm) === perm; }
+export function can(s, uid, perm, ch = null) { return !s || !s.g ? true : (permsIn(authAt(s, s.evalAt, s.evalTs), uid, ch, s.evalTs ?? Date.now()) & perm) === perm; }
 export const iCan = (s, perm, ch = null) => !!s && !!s.g && (permsIn(s.g, s.me, ch, Date.now()) & perm) === perm; // me, now (for the UI)
 export const securedAt = (s) => !!s.g && authAt(s, s.evalAt).secured;
 export const isOwner = (s, uid = s.me) => !!s.g && s.g.secured && s.g.owner === uid;
@@ -185,7 +182,7 @@ export async function metaArrived(s, row, m, ep = 0) {
   if (!m || typeof m !== "object" || typeof m.k !== "string") return;
   const e = { id: Number(row.id), at: row.created_at, m, ver: await verifyRow(s, row, m), ep, srv: row.server || null };
   if (m.k === "rekey") e.rk = await rekeyTarget(s, m, e.ver); // async check once, the replay stays sync
-  if (e.id > s.metaApplied && !s.metaDefer) { // (a bad event is skipped here too, like in rebuildMeta)
+  if (e.id > s.metaApplied && !s.metaDefer && !(s.g.endedNow > Date.parse(e.at))) { // (else it is from before something endNow took away: replay) // (a bad event is skipped here too, like in rebuildMeta)
     s.metaLog.push(e);
     try { await applyEntry(s, e); } catch (err) { delete s.g.now; console.warn("Hive: settings event", e.id, "skipped:", err && err.message); }
     return;
@@ -195,6 +192,25 @@ export async function metaArrived(s, row, m, ep = 0) {
   s.metaLog.splice(i, 0, e);
   if (s.metaDefer) { s.metaDirty = true; return; } // unlockRows rebuilds once at the end
   await rebuildMeta(s);
+  endNow(s);
+}
+// bans and roles that end by themselves: taken out of the state when their time comes, not only at the next settings
+// event (endSoon: the timer; the replay gives the same result later). A little late on purpose: clocks differ
+const END_LATE = 2000;
+function endNow(s) {
+  const t = nowSrv() - END_LATE;
+  if (!s.g || !endExpired(s.g, t)) return false;
+  s.g.endedNow = t;
+  return true;
+}
+export function endSoon(s) {
+  clearTimeout(s.endTimer);
+  const t = s.g ? nextEnd(s.g) : Infinity;
+  if (t === Infinity || s.gone) return;
+  s.endTimer = setTimeout(() => enqueue(s, async () => {
+    if (s.gone || !S.servers.has(s.id)) return;
+    if (endNow(s)) govChanged(s); else endSoon(s);
+  }), Math.min(Math.max(t - nowSrv() + END_LATE + 100, 1000), 864e5));
 }
 export async function rebuildMeta(s) {
   Object.assign(s, { channels: new Map(), chOrder: [], created: [], orderPref: null, rooms: new Map(), cats: new Map(), catOrder: [], catCreated: [], catPref: null, chCat: new Map() });
@@ -218,6 +234,7 @@ async function applyEntry(s, e) {
   if (m.k === "server" && g.creatorBy == null) g.creatorBy = typeof m.by === "string" ? m.by : "";
   const actor = e.ver.ok ? e.ver.uid : null;
   g.now = Date.parse(e.at) || 0; // timeouts are judged by the row's time, so a replay gives the same state
+  endExpired(g, g.now); // bans and roles that ran out before this event
   const why = authorize(s, e, actor);
   if (why) {
     g.ignored++;
@@ -234,10 +251,10 @@ async function applyEntry(s, e) {
   if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
   delete g.now;
   g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
-  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0) s.authHist.push(authSnap(g, e.id)); // a new AI member changes who may see user-only channels (AI modes)
+  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0 || g.gave === e.id) s.authHist.push(authSnap(g, e.id)); // a new AI member changes who may see user-only channels (AI modes)
 }
 function authSnap(g, id) {
-  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
+  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), roleEnds: new Map(g.roleEnds), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
     prot: !!g.prot, dm: !!g.dm, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
 }
 // null when the event may happen, else why not
@@ -312,6 +329,7 @@ function checkMod(g, actor, m, at) {
   if (m.uid === actor) return "can't do that to themselves";
   if (m.uid === g.owner) return "can't do that to the owner";
   if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  if (m.k === "ban" && "until" in m && !(Number.isFinite(m.until) && m.until > at)) return "bad ban end";
   if (m.k === "timeout" && (typeof m.until !== "number" || !(m.until <= at + TIMEOUT_MAX))) return "bad timeout";
   if (m.k === "warn" || m.k === "unwarn") return warnWhy(g, m); // (warnings)
   return null;

@@ -15,7 +15,7 @@ const SLOW_GRACE = 2000; // ms: clocks and the trip to the database
 // a message (row) that came sooner after the same sender's previous one in this box than the slowmode
 // as of that row allows (row times): every app drops it. thread: the channel's thread slowmode
 export function slowDrop(s, box, row, uid, chId, thread) {
-  const a = authAt(s, Number(row.id)), c = chanOf(a, chId), sl = c ? (thread ? c.tslow : c.slow) || 0 : 0;
+  const a = authAt(s, Number(row.id), Date.parse(row.created_at) || Date.now()), c = chanOf(a, chId), sl = c ? (thread ? c.tslow : c.slow) || 0 : 0;
   if (!sl || !uid || !a.secured || slowExemptAt(a, uid, chId)) return false;
   const at = Date.parse(row.created_at);
   for (let i = box.rows.length - 1; i >= 0; i--) {

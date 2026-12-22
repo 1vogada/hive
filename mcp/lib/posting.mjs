@@ -6,7 +6,7 @@ import { isStale, KEY_KINDS } from "../../src/shared/keys.js";
 import { b64u, fail, log, UserError } from "./core.mjs";
 import { seal } from "./crypto.mjs";
 import { rest, rpc } from "./db.mjs";
-import { iCan, inRoster } from "./gov.mjs";
+import { authAt, iCan, inRoster } from "./gov.mjs";
 import { noteClock, nowSrv, signEvent } from "./identity.mjs";
 import { chanLayer, ckKey, curEpoch, epochKey, gated, locked, writeToken } from "./keys.mjs";
 import { refreshMeta } from "./meta.mjs";
@@ -101,7 +101,7 @@ export async function postEvent(ctx, srv, room, signed, layer, signal) {
 export function accessWhy(srv) {
   const g = srv.g, r = g.roster.get(srv.me);
   if (g.deleted) return `The owner deleted "${label(srv)}".`;
-  if (g.secured && g.bans.has(srv.me)) return `This MCP server was banned from "${label(srv)}".`;
+  if (g.secured && authAt(srv, null).bans.has(srv.me)) return `This MCP server was banned from "${label(srv)}".`;
   if (g.secured && r && r.left && r.kicked) return `This MCP server was kicked from "${label(srv)}". To come back it needs to be let in again: ${g.prot ? "a new invite link (…#i.…)" : "the invite link"}, added with hive_add_server.`;
   if (locked(srv)) return inRoster(srv)
     ? `The key of the protected server "${label(srv)}" changed (version ${g.epoch}) and nobody has shared the new one with this MCP server yet. It asked for it (a knock in the server); any member's Hive that is open shares it automatically. Try again later.`
@@ -127,7 +127,7 @@ export function needPerm(srv, ch, perm, what) {
 // a protected server whose key I don't have, while I'm in its roster: ask in the knock room (knockMaybe in
 // app.js); any member's app that is online wraps the current key to me. At most every 10 minutes per version.
 export async function knock(ctx, srv, signal) {
-  if (!locked(srv) || !inRoster(srv) || srv.g.bans.has(srv.me) || !srv.who.ek) return false;
+  if (!locked(srv) || !inRoster(srv) || authAt(srv, null).bans.has(srv.me) || !srv.who.ek) return false;
   if (srv.knockE === srv.g.epoch && Date.now() - srv.knockAt < 600000) return false;
   srv.knockE = srv.g.epoch; srv.knockAt = Date.now();
   try {

@@ -1,12 +1,12 @@
 import { clean, enc, UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
-import { normRole, normRoleList, selfable, setChan } from "../shared/gov-rules.js";
+import { INV_LABEL, normRole, normRoleList, selfable, setChan } from "../shared/gov-rules.js";
 import { b64u, channelSlug, store, toast, unb64u } from "../core/helpers.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { prevIdentities } from "../account/vault.js";
 import { catName, leaveServer, sendMeta } from "./lifecycle.js";
-import { modReason } from "./governance.js";
+import { endSoon, modReason } from "./governance.js";
 import { OW_INFO } from "./gov-apply.js";
 import { fmtSlow, renderGovHead } from "./legacy-claim.js";
 import { locked } from "../protected/keys.js";
@@ -16,6 +16,7 @@ import { closeServerSettings, refreshServerSettings, SD } from "./settings-dialo
 import { CS, refreshChannelSettings } from "../channels/settings.js";
 import { chanExtraDesc } from "../channels/private.js";
 import { chanSeeChanged } from "../channels/keys.js";
+import { fmtEnd } from "./ends.js";
 import { warnFind } from "./warnings.js";
 import { botCfgDesc } from "../bots/settings.js";
 import { baBadge, baDesc } from "../bots/approvals.js";
@@ -70,6 +71,7 @@ export function rekeyState(g, from, rk) {
   if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to, ek: null }); }
   const roles = g.memberRoles.get(from);
   if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
+  if (g.roleEnds.has(from)) { g.roleEnds.set(to, g.roleEnds.get(from)); g.roleEnds.delete(from); }
   if (g.owner === from) g.owner = to;
   if (g.bans && g.bans.has(from)) g.bans.set(to, g.bans.get(from)); // the old uid stays banned too
   // profile fields ride on the roster entry (moved above); nickname, timeout, member overrides:
@@ -183,7 +185,7 @@ export function describeMeta(s, m) {
     case "role-self": { const a = (Array.isArray(m.add) ? m.add : []).map(role), r = (Array.isArray(m.rm) ? m.rm : []).map(role); return [a.length && "picked " + a.join(", "), r.length && "dropped " + r.join(", ")].filter(Boolean).join(" and ") || "picked no roles"; }
     case "self-roles": { const l = (Array.isArray(m.roles) ? m.roles : []).filter((rid) => selfable(g, rid)).map(role); return l.length ? `picked their roles: ${l.join(", ")}` : "cleared their self-assigned roles"; }
     case "kick": return `kicked ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
-    case "ban": return `banned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : "");
+    case "ban": return `banned ${nameOf(s, m.uid)}` + (m.until ? ` until ${fmtEnd(m.until)}` : "") + (modReason(m) ? `: ${modReason(m)}` : "");
     case "unban": return `unbanned ${nameOf(s, m.uid)}`;
     case "warn": return `warned ${nameOf(s, m.uid)}` + (modReason(m) ? `: ${modReason(m)}` : ""); // (warnings)
     case "unwarn": return m.wid === "*" ? `cleared ${nameOf(s, m.uid)}'s warnings` : `removed a warning from ${nameOf(s, m.uid)}` + (warnFind(g, m.uid, m.wid) ? `: ${warnFind(g, m.uid, m.wid).reason || "no reason"}` : "");
@@ -207,7 +209,8 @@ export function describeMeta(s, m) {
     case "member-roles": {
       const before = new Set(g.memberRoles.get(m.uid) || []), after = normRoleList(g, m.roles);
       const add = after.filter((r) => !before.has(r)).map(role), del = [...before].filter((r) => !after.includes(r)).map(role);
-      return `changed ${nameOf(s, m.uid)}'s roles` + (add.length ? `: added ${add.join(", ")}` : "") + (del.length ? `${add.length ? "," : ":"} removed ${del.join(", ")}` : "");
+      return `changed ${nameOf(s, m.uid)}'s roles` + (add.length ? `: added ${add.join(", ")}` : "") + (del.length ? `${add.length ? "," : ":"} removed ${del.join(", ")}` : "")
+        + (m.ends && typeof m.ends === "object" ? Object.entries(m.ends).map(([rid, v]) => (v ? `${add.length || del.length ? "," : ":"} ${role(rid)} until ${fmtEnd(v)}` : `${add.length || del.length ? "," : ":"} ${role(rid)} has no end any more`)).join("") : "");
     }
     case "member": return "joined the server";
     case "profile": { const r = g.roster.get(m.s); return r && r.name === clean(m.name, 30) ? "updated their profile" : `changed their name to ${clean(m.name, 30)}`; }
@@ -217,10 +220,10 @@ export function describeMeta(s, m) {
     case "keys": {
       const n = Array.isArray(m.w) ? m.w.length : 0;
       if (m.rot) return `changed the server key (version ${m.e})`;
-      if (m.admit && UID_RE.test(m.admit.u || "")) return `let ${nameOf(s, m.admit.u)} in with an invite`;
+      if (m.admit && UID_RE.test(m.admit.u || "")) return `let ${nameOf(s, m.admit.u)} in with an invite` + (g.invites.get(m.admit.inv) && g.invites.get(m.admit.inv).label ? ` (${g.invites.get(m.admit.inv).label})` : "");
       return `shared the server key with ${n === 1 && Array.isArray(m.w) ? nameOf(s, m.w[0].u) : n + " members"}`;
     }
-    case "invite": return "created an invite" + (m.exp ? ` (expires ${new Date(m.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "");
+    case "invite": return "created an invite" + (m.exp ? ` (expires ${new Date(m.exp).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })})` : "") + (m.max ? `, ${m.max} use${m.max === 1 ? "" : "s"}` : "") + (typeof m.role === "string" ? `, gives ${role(m.role)}` : "") + (clean(m.label, INV_LABEL) ? `: ${clean(m.label, INV_LABEL)}` : "");
     case "invite-revoke": return "revoked an invite";
     case "join-deny": return `turned down ${UID_RE.test(m.u || "") ? nameOf(s, m.u) + "'s" : "a"} join request`;
     case "chan-keys": return m.rot ? `changed the key of ${ch(m.id)} (version ${m.cv})` : `shared the key of ${ch(m.id)} with ${Array.isArray(m.w) && m.w.length === 1 ? nameOf(s, m.w[0].u) : (Array.isArray(m.w) ? m.w.length : 0) + " members"}`;
@@ -230,6 +233,7 @@ export function describeMeta(s, m) {
 // after a settings event while the server is up: redraw what depends on it
 export function govChanged(s) {
   if (s.g.deleted) return serverGone(s);
+  endSoon(s); // the next ban or role that ends by itself
   if (selfRemoved(s)) return;
   if (S.current === s.id) { renderMembers(); renderGovHead(s, curChannel()); scheduleRender(); renderMe(); baBadge(s); }
   if (SD.s === s) refreshServerSettings();
@@ -285,6 +289,6 @@ export function selfRemoved(s) {
   s.gone = true;
   if (SD.s === s) closeServerSettings();
   leaveServer(s);
-  toast(`You were ${ban ? "banned" : "kicked"} from "${s.name}"` + (why ? `: ${why}` : ""));
+  toast(`You were ${ban ? "banned" : "kicked"} from "${s.name}"` + (ban && ban.until ? ` until ${fmtEnd(ban.until)}` : "") + (why ? `: ${why}` : ""));
   return true;
 }
