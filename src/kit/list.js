@@ -7,7 +7,8 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 
 // ---------- lists ----------
 // Rows of people, servers, messages, rules...: in a window, a side panel or a settings page.
-//   lsList({label, rows, empty, plain, sort})   rows in a card (plain: without one). empty: lsEmpty's words for no rows
+//   lsList({label, rows, empty, plain, sort, few})   rows in a card (plain: without one). empty: lsEmpty's words for no rows
+//                                               few: 6: only the first six, and a button for the rest (rows as objects: made then)
 //   lsRow(row)                                  one of them
 //   lsEmpty({icon, title, text, act})           nothing here yet: what belongs here, and how it gets here
 //   lsFind({label, value, input(q)})            a search box      lsBar(...)  a line of them and buttons above a list
@@ -50,9 +51,14 @@ export function lsRow(o) {
 }
 export function lsList(o) {
   if (Array.isArray(o)) o = { rows: o };
-  const rows = some(o.rows).map((r) => (r.nodeType ? r : lsRow(r)));
-  if (!rows.length && o.empty) return lsEmpty(o.empty);
-  const el = mkEl("div", { class: clsOf("ls", o.plain ? "plain" : "fm-card", o.cls), role: "group", "aria-label": o.label, id: o.id }, rows);
+  const all = some(o.rows), make = (r) => (r.nodeType ? r : lsRow(r)), few = o.few && all.length > o.few + 1 ? o.few : all.length;
+  if (!all.length && o.empty) return lsEmpty(o.empty);
+  const el = mkEl("div", { class: clsOf("ls", o.plain ? "plain" : "fm-card", o.cls), role: "group", "aria-label": o.label, id: o.id }, all.slice(0, few).map(make));
+  if (few < all.length) el.append(mkEl("button", { type: "button", class: "ls-rest", onclick: (e) => {
+    const rest = all.slice(few).map(make);
+    e.currentTarget.replaceWith(...rest);
+    const first = rest[0].querySelector("button, input"); if (first) first.focus({ preventScroll: true });
+  } }, icon("chevdown"), `Show ${all.length - few} more`));
   if (o.sort) lsSort(el, { done: o.sort });
   return el;
 }
