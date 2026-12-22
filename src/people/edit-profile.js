@@ -109,7 +109,7 @@ export function profileEditor({ srv, pickServer = false, onSaved = null, onCance
   return { el: mkEl("div", { class: "pe-grid" }, form, preview), focus: () => name.focus() };
 }
 // Upload… / Remove for one picture of a draft: d[key] becomes a blob: url (new), null (removed) or stays a ref
-export function imgPicker(d, key, label, crop, draw) {
+function imgPicker(d, key, label, crop, draw) {
   const rm = mkEl("button", { type: "button", class: "ghost", text: "Remove", hidden: !d[key], onclick: () => { d[key] = null; rm.hidden = true; draw(); } });
   const up = mkEl("button", { type: "button", text: "Upload…", onclick: async () => {
     const f = await pickImage();

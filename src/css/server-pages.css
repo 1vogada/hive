@@ -1,0 +1,13 @@
+/* ===== Server settings, the pages about the server itself (server/overview.js, emoji.js, sounds.js, welcome.js, commands.js, badges.js, panic.js, features/stats.js): only what no part of the kit has ===== */
+
+/* the server's card: its banner, the icon on the banner's edge, its name, how many are in it, what it is about */
+.srv-hero-top > *, dialog .srv-hero-top > button.fm-pic.wide { display: block; width: 100%; aspect-ratio: 4; border: 0; border-radius: 0; background: color-mix(in srgb, var(--accent) 14%, var(--card, var(--panel))); }
+.srv-hero-top img, .srv-hero-i img { display: block; width: 100%; height: 100%; object-fit: cover; }
+dialog .srv-hero-top > button.fm-pic.wide:has(.srv-hero-none) { aspect-ratio: 6; } .srv-hero-none.srv-hero-none { grid-auto-flow: column; justify-content: center; gap: 8px; color: var(--muted); font-size: var(--fs-row); font-weight: 600; } .srv-hero-none > .ui-ico { font-size: 18px; }
+.srv-hero-in { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 14px; padding: 12px var(--sp-4) var(--sp-4); }
+.srv-hero-i > *, dialog .srv-hero-i > button.fm-pic { position: relative; display: grid; place-items: center; width: 84px; height: 84px; margin: -48px 0 0 -4px; border: 4px solid var(--card, var(--panel)); border-radius: 24px; background: var(--rail); font-size: 24px; font-weight: 700; overflow: hidden; }
+.srv-hero.flat .srv-hero-i > * { margin: 4px 0 0; border: 0; }
+.srv-hero-t { display: flex; flex-direction: column; min-width: 0; font-size: var(--fs-help); color: var(--muted); }
+.srv-hero-n { font-size: var(--fs-title); font-weight: 700; line-height: 1.25; letter-spacing: -.01em; color: var(--text); overflow-wrap: anywhere; }
+.srv-hero.flat .srv-hero-t { align-self: center; }
+dialog .srv-hero-d { grid-column: 1 / -1; margin: 12px 0 0; font-size: var(--fs-row); line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; }
