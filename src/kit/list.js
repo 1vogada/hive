@@ -23,6 +23,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //                                                   on or off: on: true | false, and name: what stays the same about it)
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
 //   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
+//   page   run opens that page inside a settings page (its sub): the way back puts the focus on this row again
 const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
 function lsRow(o) {
@@ -36,7 +37,7 @@ function lsRow(o) {
   const tick = o.tick !== undefined && mkEl("input", { type: "checkbox", class: "ls-tick", "aria-label": typeof o.title === "string" ? o.title : null, disabled: !!o.off });
   if (tick) { tick.checked = !!o.tick; tick.onchange = () => o.set(tick.checked, tick); }
   // (the title is the button and covers the whole row, so the row can hold more buttons and still be one for a screen reader)
-  const title = o.run && !tick ? mkEl("button", { type: "button", class: "ls-t ls-main", disabled: !!o.off, "aria-current": o.on ? "true" : null, onclick: (e) => o.run(e) }, o.title) : mkEl("span", { class: "ls-t" }, o.title);
+  const title = o.run && !tick ? mkEl("button", { type: "button", class: "ls-t ls-main", disabled: !!o.off, "aria-current": o.on ? "true" : null, "data-sub": o.page, onclick: (e) => o.run(e) }, o.title) : mkEl("span", { class: "ls-t" }, o.title);
   row.append(...some(
     o.grip && mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": `Move ${typeof o.title === "string" ? o.title : "this"}` }),
     tick, (o.pic || o.icon) && mkEl("span", { class: clsOf("ls-pic", !o.pic && "sym") }, o.pic || icon(o.icon)),
@@ -74,7 +75,7 @@ export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
 }
 // a list that may be very long: its rows are made while it is scrolled. row(item) → lsRow's words or an element;
 // .items(list): others in it now (a search, a filter)
-function lsLong({ items = [], row, step = 60, empty, label, cls }) {
+export function lsLong({ items = [], row, step = 60, empty, label, cls }) {
   const box = mkEl("div", { class: clsOf("ls fm-card", cls), role: "group", "aria-label": label }), end = mkEl("div", { class: "ls-end" });
   const el = mkEl("div", { class: "ls-long" });
   let list = items, n = 0;
@@ -86,7 +87,7 @@ function lsLong({ items = [], row, step = 60, empty, label, cls }) {
   return el;
 }
 const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
-function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
+export function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
   const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; } };
   for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: "ls-n", text: t.n > 99 ? "99+" : String(t.n) })));

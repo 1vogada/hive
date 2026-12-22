@@ -43,6 +43,7 @@ label.fm-t { cursor: pointer; }
 label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
 .fm-row.busy { cursor: progress; }
 .fm-row.wide > .fm-ctl > select { width: var(--ctl-w); }
+.fm-flip { flex: none; display: grid; place-items: center; min-width: 48px; min-height: 36px; cursor: pointer; } .fm-flip.busy { cursor: progress; } .fm-flip:has(> :disabled) { cursor: not-allowed; }
 .fm-row.stack { flex-wrap: wrap; } .fm-row.stack > .fm-ctl { flex: 1 1 100%; justify-content: flex-start; margin: 0; }
 @container (max-width: 460px) {
   .fm-row.wide { flex-wrap: wrap; } .fm-row.wide > .fm-text { flex-basis: 60%; }
@@ -146,5 +147,5 @@ dialog button.fm-pic { position: relative; flex: none; width: 76px; height: 76px
 .fm-card > .fm-fold { border: 0; border-radius: 0; background: none; } .fm-card > * + .fm-fold { border-top: 1px solid var(--line); }
 .us-content > :is(.fm-fold, .fm-card, .fm-btns, .ls-bar) { margin-bottom: var(--sp-4); }
 
-@media (hover: none) { .fm-slide .fm-undo { width: 36px; height: 36px; } button.fm-q::after { content: ""; position: absolute; inset: -12px; } .fm-row { min-height: 56px; } .fm-box { min-height: 44px; } :is(dialog, .home-page, .mf-panel, .ls-pick) .fm-box .fm-in.fm-in { min-height: 42px; font-size: 16px; } :is(dialog, .home-page, .mf-panel, .ls-pick) .fm-box .fm-in-b { width: 40px; height: 40px; } :is(dialog, .home-page, .mf-panel) button.fm-btn { min-height: 40px; } :is(dialog, .home-page, .mf-panel) button.fm-btn.small-btn { min-height: 36px; } :is(dialog, .home-page, .mf-panel) button.fm-sw { width: 32px; height: 32px; } :is(dialog, .home-page, .mf-panel) select.fm-select.fm-select { min-height: 42px; font-size: 16px; } .chips > .fm-opts > .fm-opt { min-height: 38px; } .seg > .fm-opts > .fm-opt { padding-block: 9px; } }
+@media (hover: none) { .fm-slide .fm-undo { width: 36px; height: 36px; } button.fm-q::after { content: ""; position: absolute; inset: -12px; } .fm-row { min-height: 56px; } .fm-flip { min-height: 44px; } .fm-box { min-height: 44px; } :is(dialog, .home-page, .mf-panel, .ls-pick) .fm-box .fm-in.fm-in { min-height: 42px; font-size: 16px; } :is(dialog, .home-page, .mf-panel, .ls-pick) .fm-box .fm-in-b { width: 40px; height: 40px; } :is(dialog, .home-page, .mf-panel) button.fm-btn { min-height: 40px; } :is(dialog, .home-page, .mf-panel) button.fm-btn.small-btn { min-height: 36px; } :is(dialog, .home-page, .mf-panel) button.fm-sw { width: 32px; height: 32px; } :is(dialog, .home-page, .mf-panel) select.fm-select.fm-select { min-height: 42px; font-size: 16px; } .chips > .fm-opts > .fm-opt { min-height: 38px; } .seg > .fm-opts > .fm-opt { padding-block: 9px; } }
 @media (forced-colors: active) { .fm-opt.on { outline: 2px solid Highlight; outline-offset: -2px; } .fm-sw { forced-color-adjust: none; } }

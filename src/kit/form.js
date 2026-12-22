@@ -11,6 +11,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmGroup({title, desc, icon, act, foot, id}, ...rows)   a titled card of rows. act: a button beside the title
 //   fmRow(row)         one line: what it is on the left, its control on the right
 //   fmSwitch({...row, on, set(on)})                        on or off; the whole row can be clicked
+//   fmFlip({label, on, set(on)})                           the switch alone, for the end of a list's row (kit/list.js acts)
 //   fmSelect({...row, options, value, set(v)})             a drop-down: [[value, label]] or {group, options}
 //   fmSlider({...row, min, max, step, value, unit | show(v), live(v), set(v), def})   def: a small ↺ puts it back
 //                                                          stops: [[value, "5 minutes"], ...] in place of min, max, step
@@ -85,6 +86,13 @@ export function fmSwitch(o) {
   c.onchange = () => { const on = c.checked; waits(c, row, o.set(on, c), () => { c.checked = !on; }); };
   return row;
 }
+export function fmFlip({ label, on, set, off, id }) {
+  const c = mkEl("input", { type: "checkbox", role: "switch", class: "us-switch", id: id || kitId(), disabled: !!off, "aria-label": label }), l = mkEl("label", { class: "fm-flip", title: typeof off === "string" ? off : null }, c);
+  c.checked = !!on;
+  c.onchange = () => { const v = c.checked; waits(c, l, set(v, c), () => { c.checked = !v; }); };
+  l.input = c;
+  return l;
+}
 const optionsInto = (s, list) => { for (const x of list) { if (x.group) { const g = mkEl("optgroup", { label: x.group }); optionsInto(g, x.options); s.append(g); } else s.append(mkEl("option", { value: String(x[0]), text: x[1], disabled: !!x[2] })); } };
 // the drop-down alone (in a field, a toolbar)
 export function fmDrop({ options, value, set, id, label, off, cls }) {
@@ -134,7 +142,7 @@ export function fmGroup(o, ...rows) {
     kids.length > 0 && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
     o.foot && mkEl("p", { class: "fm-foot" }, o.foot));
 }
-function fmMore(o, ...rows) {
+export function fmMore(o, ...rows) {
   const d = mkEl("details", { class: "fm-fold", open: !!o.open, id: o.id }, mkEl("summary", {}, faceOf(o), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, o.label), o.desc && mkEl("span", { class: "fm-d" }, o.desc)), pillOf(o.badge)), mkEl("div", { class: "fm-fold-in" }, nodes(rows)));
   if (o.toggle) d.ontoggle = () => o.toggle(d.open);
   return d;
@@ -161,7 +169,7 @@ export function fmPick({ title, desc, more, options, value, set, look = "rows", 
   fs.append(box);
   return fs;
 }
-function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
+export function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
   const has = (v) => (on instanceof Set ? on.has(v) : [].concat(on || []).includes(v)), did = desc && kitId();
   const fs = mkEl("fieldset", { class: named("fm-pick ticks", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off }, title && mkEl("legend", { class: "fm-h" }, title), desc && mkEl("p", { class: "fm-gd", id: did }, desc));
   const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts" });
@@ -282,9 +290,9 @@ function fmPicture({ label, hint, src, make, shape = "round", pick, clear, off, 
 }
 
 // ---- words and buttons
-const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
+export const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
-const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
+export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
 // how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
 function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
@@ -312,7 +320,7 @@ export function fmBtn(o) {
   };
   return b;
 }
-const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
+export const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
 // copies value; the button says so. say: a toast as well ("Invite link copied")
 function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
   let t = 0;
