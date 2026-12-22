@@ -18,6 +18,7 @@ import { srvRoles } from "./roles.js";
 import { deleteServerFlow, srvAudit, srvBans, srvMembers, transferFlow } from "./members.js";
 import { fmtEnd } from "./ends.js";
 import { srvCommands } from "./commands.js";
+import { srvBadges } from "./badges.js";
 import { srvBots } from "../bots/settings-page.js";
 import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
@@ -49,6 +50,7 @@ export const SRV_TABS = [
   { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
   { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
   { id: "commands", label: "Commands", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
+  { id: "badges", label: "Badges", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
   { id: "stats", label: "Statistics", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
   { id: "roles", label: "Roles", render: srvRoles, grp: "People" },
   { id: "members", label: "Members", render: srvMembers, grp: "People" },

@@ -138,6 +138,7 @@ export function usMessages(el) {
     sw("jumbo", "Big emoji", "A message of only emoji shows them large.", true),
     sw("embeds", "Video embeds", "YouTube and video links get a player under the message (it only loads when you click it). Off: uploaded videos show as plain files too.", true),
     sw("files", "File previews", "Text, Markdown, code, JSON and CSV files show their first lines (small ones decrypt by themselves when you scroll to them, bigger ones on a click). Audio files get a player, PDFs an Open button. Everything is decrypted in your browser and never run: code shows as plain text. Off: every file is a download card.", true));
+  el.append(sw("nstyle", "Name styles", "People can give their name its own colors and an effect. Off: names only have the color of their role.", true));
   el.append(sw("mfx", "Message effects", "Confetti, fireworks and the others play over the chat when a message comes with one. Off: only when you press the button under it. They never play by themselves while Animations is set to Reduce."),
     sw("swipe", "Swipe to reply", "On a touch screen, drag a message to the left to reply to it."));
   usGreentext(el, sw);

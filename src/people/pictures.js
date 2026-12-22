@@ -4,7 +4,9 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { fmtDate, mkEl, roleChip, uidTag } from "../server/settings-dialog.js";
+import { badgeChip } from "../server/badges.js";
 import { bdText, tzText } from "./local-time.js";
+import { paintNs } from "./name-style.js";
 import { decryptFile, encryptFile } from "../chat/files.js";
 import { cfDialog } from "../settings/prefs.js";
 import { customLine } from "../settings/status.js";
@@ -143,13 +145,16 @@ export function profileCardEl(s, info) {
   if (info.st) av.dataset.st = info.st;
   const sec = (title, ...kids) => mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: title }), ...kids);
   const about = info.about ? mkEl("div", { class: "pc-about", text: info.about }) : null;
+  const nm = mkEl("span", { text: info.nick || info.name || "someone" });
+  paintNs(nm, info.ns); // (name styles)
   const body = mkEl("div", { class: "pc-body" },
     mkEl("div", { class: "pc-names" },
-      mkEl("h3", { class: "pc-name", text: info.nick || info.name || "someone" }, info.bot ? [" ", mkEl("span", { class: "tag bot-tag", text: "BOT", title: info.bot })] : null), // (AI modes)
+      mkEl("h3", { class: "pc-name" }, nm, info.bot ? [" ", mkEl("span", { class: "tag bot-tag", text: "BOT", title: info.bot })] : null), // (AI modes)
       mkEl("div", { class: "pc-sub" }, info.nick ? mkEl("span", { text: info.name + " " }) : null, info.uid ? mkEl("span", { class: "uid", text: uidTag(info.uid) }) : null,
         info.pr ? mkEl("span", { class: "pc-pr", text: " · " + info.pr }) : null,
         info.owner ? mkEl("span", {}, " · ", icon("crown"), " owner") : null, info.you ? mkEl("span", { class: "muted", text: " · you" }) : null)),
     info.cs ? mkEl("div", { class: "pc-cs" }, customLine(info.cs)) : null,
+    info.badges && info.badges.length ? mkEl("div", { class: "chips pc-badges" }, info.badges.map(badgeChip)) : null, // (badges)
     about && sec("About me", about),
     info.tz ? sec("Local time", mkEl("div", { text: tzText(info.tz) })) : null, // (local time and birthday)
     info.bd ? sec("Birthday", mkEl("div", { text: bdText(info.bd, info.tz) })) : null,

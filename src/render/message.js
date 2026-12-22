@@ -6,14 +6,15 @@ import { S } from "../core/state.js";
 import { EMOJI_TEST, emojify, msgPack, ONLY_EMOJI } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { renderGifs } from "../features/gifs.js";
-import { roleColor } from "../server/governance.js";
 import { rpCard, rpOf } from "../server/role-picker.js";
 import { memberAvatar, mkEl } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
+import { badgeMarks } from "../server/badges.js";
 import { openProfile } from "../people/profile-card.js";
 import { botFold, botOffText } from "../bots/settings.js";
 import { dispName, srvName } from "../people/profiles.js";
+import { paintName } from "../people/name-style.js";
 import { myNick } from "../people/nicknames.js";
 import { boxFor, mentionsMe } from "../chat/incoming.js";
 import { renderFiles, snippet } from "../chat/files.js";
@@ -76,7 +77,11 @@ export function fmtDay(d) {
 // the author's name (appendMessage): role color, and the "unverified" mark once the server has an owner
 function decorateAuthor(s, m, who, meta) {
   if (!s.g || m.local) return;
-  if (m.v) { const c = roleColor(s.g, m.s); if (c) who.style.color = c; return; }
+  if (m.v) {
+    paintName(who, s, m.s); // role color or their own name style
+    const b = badgeMarks(s, m.s); if (b) meta.append(b); // (badges)
+    return;
+  }
   if (m.v === false && s.g.secured) meta.append(mkEl("span", { class: "tag unverified", text: "unverified", title: "Sent before this server had an owner, without a signature. It can't be checked who sent it." }));
 }
 // BOT tag: only in plaintext Claude channels, for the ids the CLI ("claude") and the MCP server

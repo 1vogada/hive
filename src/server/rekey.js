@@ -18,6 +18,7 @@ import { chanExtraDesc } from "../channels/private.js";
 import { chanSeeChanged } from "../channels/keys.js";
 import { fmtEnd } from "./ends.js";
 import { scmdText } from "./commands.js";
+import { badgeText } from "./badges.js";
 import { warnFind } from "./warnings.js";
 import { botCfgDesc } from "../bots/settings.js";
 import { baBadge, baDesc } from "../bots/approvals.js";
@@ -88,6 +89,7 @@ export function rekeyState(g, from, rk) {
   if (g.botSelf.has(from)) g.botSelf.add(to); // an AI member stays one under its new key (AI modes)
   if (g.botCfg.has(from)) { g.botCfg.set(to, g.botCfg.get(from)); g.botCfg.delete(from); } // and keeps its bot settings (bot settings)
   if (g.botMark.has(from)) g.botMark.set(to, g.botMark.get(from));
+  if (g.badgeOf && g.badgeOf.has(from)) { g.badgeOf.set(to, [...new Set([...(g.badgeOf.get(to) || []), ...g.badgeOf.get(from)])]); g.badgeOf.delete(from); } // (badges)
 }
 // boot hook (govAfterLoad): keys this device used before it took over my account's identity
 // (hive-identity-prev) post a rekey to my current key in every server where they are somebody.
@@ -151,6 +153,7 @@ export function describeMeta(s, m) {
     }
     case "server-setting":
       if (m.key === "cmd") return scmdText(s, m.value);
+      if (m.key === "badge" || m.key === "badge-give") return badgeText(s, m.key, m.value);
       if (m.key === "viewonce" && (m.value === "on" || m.value === "off")) { const v = voNorm(m); return m.value === "on" ? `turned on view-once mode (gone ${fmtTtl(v.grace)} after everyone saw it, at the latest after ${fmtTtl(v.max)})` : "turned off view-once mode"; }
       if (m.key === "edithist" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "turned on edit history (members can see earlier versions of messages edited from now on)" : "turned off edit history (earlier versions are hidden again)";
       return `set ${clean(m.key, 30)} to ${clean(String(m.value), 30)}`;

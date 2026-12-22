@@ -3,6 +3,7 @@ import { EK_RE } from "../shared/keys.js";
 import { store } from "../core/helpers.js";
 import { canon, ID } from "../core/identity.js";
 import { normBd, normTz } from "./local-time.js";
+import { normNs } from "./name-style.js";
 import { myNick, nickOf } from "./nicknames.js";
 
 // ---------- profiles: picture, banner, about me, pronouns ----------
@@ -10,7 +11,7 @@ import { myNick, nickOf } from "./nicknames.js";
 //   {k:"member"|"profile", name, about, pr, av, bn, ac, sav}
 //     about: "About me" (190 chars)   pr: pronouns (40)   ac: accent color "#rrggbb" (shown without a banner)
 //     av: profile picture   bn: banner image   sav: picture for this server only (wins over av there)
-//     tz, bd: time zone and birthday (local-time.js)
+//     tz, bd: time zone and birthday (local-time.js)   ns: name style (name-style.js)
 //   A field the row leaves out stays as it was (older clients only send the name); null clears it.
 // Pictures are cropped and resized in the browser (256×256 webp, banners 600×240), encrypted with a
 // random AES-GCM key made for that one file and uploaded ONCE to the bucket under a random folder:
@@ -51,14 +52,15 @@ export function normProf(m, old) {
     bot: has("bot") ? m.bot === true : !!old.bot, // self-declared (e.g. the Claude MCP server): a label, not proof
     // the identity's ECDH public key: protected servers wrap their key to it (signed with the event)
     tz: has("tz") ? normTz(m.tz) : old.tz || null, bd: has("bd") ? normBd(m.bd) : old.bd || null, // (local time and birthday)
+    ns: has("ns") ? normNs(m.ns) : old.ns || null, // (name styles)
     ek: has("ek") ? (typeof m.ek === "string" && EK_RE.test(m.ek) ? m.ek : null) : old.ek || null,
   };
 }
-const PROF_KEYS = ["about", "pr", "av", "bn", "ac", "sav", "ek", "tz", "bd"];
+const PROF_KEYS = ["about", "pr", "av", "bn", "ac", "sav", "ek", "tz", "bd", "ns"];
 export const sameProf = (r, want) => PROF_KEYS.every((k) => canon(r[k] ?? null) === canon(want[k] ?? null));
 // what I want my servers to show: hive-profile (every server) + hive-sav-<server id> (that one only)
 // what rosterSync remembers having posted: the newer fields only when set, so that updating Hive alone posts nothing
-export function profSig(want) { const w = { ...want }; for (const k of ["tz", "bd"]) if (w[k] == null) delete w[k]; return canon(w); }
+export function profSig(want) { const w = { ...want }; for (const k of ["tz", "bd", "ns"]) if (w[k] == null) delete w[k]; return canon(w); }
 export const PROFILE_KEY = "hive-profile";
 export function profileLocal() { const p = store.json(PROFILE_KEY, {}); return normProf(p && typeof p === "object" ? p : {}, {}); }
 export function myProfile(s) { const p = profileLocal(); return { ...p, sav: normImg(store.json("hive-sav-" + s.id, null)), ek: ID.ek || null }; }
