@@ -191,7 +191,7 @@ function pwMeter() {
   };
   return el;
 }
-const hiveMark = () => mkEl("img", { class: "hive-mark", src: "icon.svg", alt: "", width: "40", height: "40", draggable: "false" });
+export const hiveMark = () => mkEl("img", { class: "hive-mark", src: "icon.svg", alt: "", width: "40", height: "40", draggable: "false" });
 
 // The account window: sign in, create an account, forgot the password (the recovery code), change it. One window, its
 // steps drawn in place. Resolves true once signed in (after the recovery code has been saved, for new codes).

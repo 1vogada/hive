@@ -25,7 +25,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
 const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
-function lsRow(o) {
+export function lsRow(o) {
   const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.name || a.label}${typeof o.title === "string" ? ": " + o.title : ""}`, "aria-pressed": a.on === undefined ? null : String(!!a.on), disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
   const row = mkEl("div", { class: clsOf("ls-row", o.run && "can", o.on && "on", o.tone, o.off && "off", o.cls), "data-id": o.id, title: typeof o.off === "string" ? o.off : o.tip });
   if (o.menu) {

@@ -18,7 +18,7 @@ dialog :is(input:not([type="checkbox"], [type="radio"]), select, textarea):disab
 /* one tick box and radio button */
 dialog input:is([type="checkbox"]:not(.us-switch), [type="radio"]) { width: 16px; height: 16px; flex: none; accent-color: var(--accent); cursor: pointer; }
 /* the buttons of a dialog, a row or a save bar: one size */
-dialog :is(.row, .save-bar, .us-btns, .us-row-ctl, .us-copy, .setup-foot .row, .pl-ask-btns) > button:not(.icon-btn, .link-btn, .x) { min-height: 34px; padding: 5px 14px; font-size: var(--fs-row); }
+dialog :is(.row, .save-bar, .us-btns, .us-row-ctl, .us-copy, .pl-ask-btns) > button:not(.icon-btn, .link-btn, .x) { min-height: 34px; padding: 5px 14px; font-size: var(--fs-row); }
 dialog button:disabled:not(.busy, .fb-busy, .fb-done, .us-tab) { opacity: .5; cursor: not-allowed; }
 .check { display: flex; align-items: flex-start; gap: 8px; font-size: var(--fs-row); margin: -4px 0 14px; cursor: pointer; }
 .check input { margin-top: 3px; }
