@@ -23,6 +23,7 @@ import { plCmdMissing, plSlash } from "../plugins/commands.js";
 import {
   ISS_WORDS, issueSlashOk, issueTarget, openIssueArchive, slashArchive, slashIssue,
 } from "../features/issues.js";
+import { openTasks } from "../features/tasks.js";
 import { timeCmd } from "../features/times.js";
 
 // ---- 7. slash commands: "/" at the start opens a list; Tab/Enter picks, the command runs on send.
@@ -54,6 +55,7 @@ const issPre = (k) => { const s = cur(); return !s || issueTarget(s, s.current) 
 const REST = (n, req = true) => [{ n, rest: true, req }];
 export const SLASH = [
   { c: "poll", a: "[question]", d: "Create a poll", args: REST("question", false), run: (k, arg) => openPollDialog(k, arg) },
+  { c: "tasks", a: "", d: "Show the tasks people gave you", run: () => openTasks() },
   { c: "checklist", a: "[title]", d: "Create a checklist everyone here can tick", args: REST("title", false), run: (k, arg) => openChecklistDialog(k, arg) },
   { c: "gif", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
   { c: "giphy", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },

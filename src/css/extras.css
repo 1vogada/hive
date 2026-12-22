@@ -84,6 +84,28 @@
 .cl-rm { flex: none; width: 22px; height: 22px; padding: 2px; opacity: 0; }
 .cl-item:hover .cl-rm, .cl-rm:focus-visible { opacity: .7; }
 @media (hover: none) { .cl-rm { opacity: .5; } }
+/* tasks: the person and day on a checklist item, an issue, a board card; the My tasks panel */
+.task-chip { flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 60%; min-height: 0; padding: 1px 7px; border: 1px solid var(--line); border-radius: 999px; background: transparent; color: var(--muted); font-size: var(--fs-cap); font-weight: 600; line-height: 1.4; white-space: nowrap; }
+button.task-chip:hover { color: var(--text); border-color: var(--muted); }
+.task-who { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.task-day { display: inline-flex; align-items: center; gap: 3px; flex: none; }
+.task-day .ui-ico, .task-day svg { width: 12px; height: 12px; }
+.task-chip.me { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); }
+.task-chip.late .task-day, .task-item.late .mf-when { color: var(--bad); }
+.task-chip.done { opacity: .6; }
+.meta .task-chip { align-self: center; }
+.task-dlg select, .task-dlg input[type="date"] { width: 100%; box-sizing: border-box; }
+.task-dlg .task-text { overflow-wrap: anywhere; }
+.task-dlg .acc-field { margin-bottom: 10px; }
+.task-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; }
+.task-quick button { padding: 3px 9px; min-height: 0; font-size: var(--fs-help); }
+.mf-item.task-item { padding: 7px 10px 7px 40px; }
+.task-item .cl-check { position: absolute; left: 10px; top: 13px; }
+.task-item.done .cl-check { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.task-item.done .mf-text { color: var(--muted); }
+.task-item .mf-when { font-weight: 600; }
+.task-of { display: block; font-size: var(--fs-cap); color: var(--muted); }
+.task-more { align-self: center; margin: 4px 0; }
 .cl-empty { font-size: var(--fs-help); color: var(--muted); }
 .checklist .poll-foot .link-btn { font-size: var(--fs-cap); }
 .cl-dlg .cl-hint { font-size: var(--fs-cap); margin: 4px 0 8px; }

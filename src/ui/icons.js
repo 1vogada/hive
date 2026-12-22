@@ -131,6 +131,7 @@ export const ICON_SVG = {
   "iss-wontfix": '<circle cx="12" cy="12" r="5" stroke-width="3"/>',
   puzzle: '<path d="M3.75 7.75h4.25a2.5 2.5 0 1 1 4 0h4.25V12a2.5 2.5 0 1 1 0 4v4.25H3.75z"/>', // plugins
   pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect class="f" x="12" y="12" width="6.5" height="4.5" rx="1"/>', // a plugin's floating window
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 2.5v4M16 2.5v4"/>',
   board: '<rect x="3.5" y="4" width="4.5" height="16" rx="1"/><rect x="9.75" y="4" width="4.5" height="10" rx="1"/><rect x="16" y="4" width="4.5" height="13" rx="1"/>', // the issue board (List | Board)
   checklist: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><path d="M5.3 7.1l1.5 1.5 3.4-3.7M13.5 7h7M13.5 17h7"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/>', // checklist messages, /checklist
   dice: '<rect x="3.5" y="3.5" width="17" height="17" rx="4"/><circle class="f" cx="8.5" cy="8.5" r="1.4"/><circle class="f" cx="12" cy="12" r="1.4"/><circle class="f" cx="15.5" cy="15.5" r="1.4"/>', // dice messages, /roll
@@ -148,7 +149,7 @@ export const ICON_EMOJI = {
   bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", "mic-off": "🔇", phone: "📞", "phone-off": "📵", camera: "📹", "camera-off": "🙈", headphones: "🎧", "headphones-off": "🙉", expand: "⛶", moon: "🌙", sun: "☀️", monitor: "🖥", globe: "🌐",
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
-  "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋", checklist: "☑️",
+  "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋", calendar: "📅", checklist: "☑️",
 };
 // other glyphs the code used for the same things
 const ICON_ALIAS = {

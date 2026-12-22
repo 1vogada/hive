@@ -45,8 +45,11 @@ import { cemoMsg } from "../server/emoji.js";
 import { PL } from "../plugins/plugins.js";
 import { pluginsView } from "../plugins/rpc.js";
 import { plNotesEl } from "../plugins/notes.js";
-import { issueHead, issueHides, issueMayAny, issueMenu, issueMode, issueOf, issuePill } from "../features/issues.js";
+import {
+  issueHead, issueHides, issueMayAny, issueMayGive, issueMenu, issueMode, issueOf, issuePill,
+} from "../features/issues.js";
 import { boardHold, issueBoardOn } from "../features/issue-board.js";
+import { taskChip, taskDialog } from "../features/tasks.js";
 import { diceCard, diceOf } from "../features/dice.js";
 
 // prefs.clock: "auto" (the browser's own format), "24" or "12". The same as d.toLocaleTimeString([], options), but
@@ -168,6 +171,7 @@ export function appendMessage(s, box, m, logEl) {
     const t = document.createElement("span"); t.className = "time"; t.textContent = fmtTime(when); t.title = when.toLocaleString();
     meta.append(t);
     if (iss) meta.append(issuePill(s, m, iss)); // (issue mode)
+    if (iss && iss.task) meta.append(taskChip(s, iss.task, iss.st === "done" || iss.st === "wontfix", issueMayGive(s, m) ? () => taskDialog(s, { m, key: null, text: snippet(m, 100), task: iss.task }) : null)); // (tasks)
     body.append(meta);
   }
   const pinned = box.pins.has(m.id);
