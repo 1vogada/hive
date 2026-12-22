@@ -138,6 +138,7 @@ export function describeMeta(s, m) {
   if (m.k === "bot-config") return botCfgDesc(s, m); // (bot settings)
   if (m.k === "bot-proposal" || m.k === "bot-proposal-done") return baDesc(s, m); // (bot approvals)
   switch (m.k) {
+    case "dm-key": return "changed the conversation's key";
     case "genesis": return `created the server "${clean(m.name, 60)}"`;
     case "server": return `named the server "${clean(m.name, 60)}"`;
     case "rename-server": return `renamed the server from "${s.name}" to "${clean(m.name, 60)}"`;

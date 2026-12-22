@@ -2,6 +2,7 @@ import { clean, enc, MAX_FILES } from "../shared/basics.js";
 import { layerOf } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
 import { b64u, toast, unb64u } from "../core/helpers.js";
+import { aesKey } from "../core/crypto.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { curEpoch, epochKey, gated } from "../protected/keys.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
@@ -9,6 +10,7 @@ import { prefs } from "../settings/prefs.js";
 import { vofSnippet } from "../features/view-once-files.js";
 import { isVideo, videoFile } from "../features/embeds.js";
 import { voiceFile, voiceKeep } from "../features/voice.js";
+import { dmkLayer } from "../dm/turns.js";
 import { cemoPlain } from "../server/emoji.js";
 import { filePreview } from "../features/file-previews.js";
 import { motion } from "../ui/motion.js";
@@ -34,7 +36,7 @@ export function cleanFiles(list, plain, serverId) {
   const out = [];
   for (const f of list.slice(0, MAX_FILES)) {
     if (!f || typeof f.p !== "string" || !f.p.startsWith(serverId + "/") || !/^[0-9a-f]{64}\/[A-Za-z0-9_-]{8,64}$/.test(f.p)) continue;
-    if (!plain && (typeof f.iv !== "string" || f.iv.length > 40)) continue; // (e<n>: in front in protected servers)
+    if (!plain && (typeof f.iv !== "string" || f.iv.length > (f.iv[0] === "k" ? 80 : 40))) continue; // (e<n>: in front in protected servers, k<key>: in DMs)
     out.push({
       p: f.p, iv: plain ? null : f.iv, name: clean(f.name, 120) || "file",
       ...(f.b === 1 && /^[0-9a-f]{64}\/[0-9a-f]{32}-/.test(f.p) ? { b: 1 } : {}), // in the big files bucket (trusted accounts)
@@ -49,7 +51,13 @@ export function cleanFiles(list, plain, serverId) {
 
 // a protected server's files: sealed with the server key of the moment, its version in front of the iv
 // (in a private channel with its own key: that key, "c<version>.<channel id>:" in front)
+// (in a 1-on-1 DM whose keys change: a key of its own, "k<key>:" in front; the message around it is what protects it)
 export async function encryptFile(s, path, bytes, chId = null) {
+  if (chId && await dmkLayer(s, null)) {
+    const raw = crypto.getRandomValues(new Uint8Array(32)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode("file:" + path) }, await aesKey(raw), bytes);
+    return { iv: "k" + b64u(raw) + ":" + b64u(iv), data: new Uint8Array(ct) };
+  }
   const cl = chId ? chanLayer(s, chId) : null;
   const e = gated(s) ? curEpoch(s) : 0, key = cl ? await ckKey(s, cl.c, cl.kid) : await epochKey(s, e);
   if (!key) throw new Error(cl ? "You don't have this private channel's key yet" : "You don't have this server's current key");
@@ -58,7 +66,7 @@ export async function encryptFile(s, path, bytes, chId = null) {
   return { iv: (cl ? "c" + cl.v + "." + cl.c + ":" : e ? "e" + e + ":" : "") + b64u(iv), data: new Uint8Array(ct) };
 }
 export async function decryptFile(s, path, ivStr, bytes) {
-  const l = layerOf(ivStr), key = l.L === "x" ? null : l.L === "c" ? await ckVerKey(s, l.ch, l.cv) : await epochKey(s, l.L);
+  const l = layerOf(ivStr), key = l.L === "x" || l.L === "d" ? null : l.L === "k" ? await aesKey(unb64u(l.key)) : l.L === "c" ? await ckVerKey(s, l.ch, l.cv) : await epochKey(s, l.L);
   if (!key) throw new Error("no key for this file");
   return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(l.iv), additionalData: enc.encode("file:" + path) }, key, bytes));
 }
