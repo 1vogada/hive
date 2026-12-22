@@ -65,6 +65,8 @@ export const ICON_SVG = {
   calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 2.5v4.5M16 2.5v4.5"/>', // jump to a date
   party: '<path d="M8.5 9L3 21l12-5.5z"/><path d="M14 8.5c1-1 1-2.5 0-4M16 11c1.5-1.5 3.5-1.5 5-.5M12.5 11.5L18 6"/><path d="M19 3h.01M21 6.5h.01M17.5 15.5h.01"/>', // message effects
   crop: '<path d="M7 2.5V17h14.5M2.5 7H17v14.5"/>', // the picture editor and the whiteboard
+  easel: '<rect x="3" y="4" width="18" height="12.5" rx="1.5"/><path d="M8 20.5l2-4M16 20.5l-2-4M7 12.5c1.5-4 3-4 4-1.5s2.5 1.5 5.5-3"/>',
+  eraser: '<path d="M4.5 15.5L14 6a2 2 0 0 1 2.8 0l3.2 3.2a2 2 0 0 1 0 2.8L12 20H8.5l-4-4a.4.4 0 0 1 0-.5zM9.5 10.5l6 6M12 20h8"/>',
   split: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/>',
   swap: '<path d="M4 8.5h15M15.5 5l3.5 3.5-3.5 3.5M20 15.5H5M8.5 12L5 15.5 8.5 19"/>',
   arrow: '<path d="M5 19L19 5M10 5h9v9"/>',
@@ -155,7 +157,7 @@ export const ICON_EMOJI = {
   "user-x": "👢", "user-plus": "➕", "user-minus": "➖", plus: "+", minus: "−", more: "⋯", bell: "🔔", "bell-off": "🔕",
   gear: "⚙", download: "⤓", upload: "⤒", menu: "☰", hash: "#", x: "✕", check: "✓", attach: "📎", smile: "😀",
   poll: "📊", eye: "👁", send: "➤", back: "←", next: "→", up: "↑", down: "↓", chevup: "⌃", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
-  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", sigma: "Σ", table: "▦", hourglass: "⏳", crop: "✂️", split: "◫", swap: "⇄", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
+  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", sigma: "Σ", table: "▦", hourglass: "⏳", crop: "✂️", easel: "🎨", eraser: "🧽", split: "◫", swap: "⇄", arrow: "↗", square: "▭", cover: "⬛", text: "T", droplet: "💧", rotate: "⟳", redo: "↻", clock: "🕒", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
   external: "↗", info: "ℹ️", alert: "❗", warn: "⚠", block: "🚫", at: "@", play: "▶", keyboard: "⌨", tag: "🏷",

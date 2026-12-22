@@ -239,7 +239,7 @@ export function appendMessage(s, box, m, logEl) {
   };
   mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
   mk("↩", "Reply", () => startReply(m));
-  if (mine && m.t && !dice && !crec) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
+  if (mine && m.t && !dice && !crec && !m.wb) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
   if (!m.th && !threadOf(s, m.id) && canStartThread(s, m.vch || s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
   if (!m.th && !m.local && m.vch && issueMode(s, m.vch) && issueMayAny(s, m)) mk("issue", "Issue status", (b) => { const r = b.getBoundingClientRect(); issueMenu(s, m, r.left, r.bottom + 4); }); // (issue mode)
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
