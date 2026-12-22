@@ -1,6 +1,16 @@
 # Small message tools
 
-Reminders, checklists, times, jumping to a date, message effects and swipe to reply. None of them needs anything in the database.
+Forwarding, reminders, checklists, times, jumping to a date, message effects and swipe to reply. None of them needs anything in the database.
+
+## Forward a message
+
+- Right-click a message (or long-press it) → **Forward…**. Tick up to five places: the ones you wrote in last are on top, then your DMs, then every server with the channels you can write in. Type to find one (`#gen`, a server's name, a friend).
+- **Your own words** go as a message of yours right after the copy. Not in a channel with slowmode, which lets one message through at a time; the window says so.
+- The copy says where it came from and who wrote it; in the same server a click on that jumps to the original. Out of a DM it only says "a direct message". Attachments are downloaded, decrypted and encrypted again for each place.
+- From an encrypted channel into one that isn't, the window warns and the button says **Forward anyway**. A disappearing message's copy disappears at the same time as the original; a view-once message can't be forwarded.
+- A poll goes as text without the voting, an event as text with its time, a checklist as it is now.
+- When it doesn't get through somewhere, the window stays open and says why: that place is still ticked, so **Forward** tries it again. Closing the window halfway stops it.
+- Forums and media channels aren't in the list (a message there needs a post of its own). Code: `src/chat/forwarding.js`.
 
 ## Remind me about a message
 

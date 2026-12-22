@@ -39,7 +39,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - Thin, rounded scrollbars in the theme's colours everywhere (no grey arrow buttons); a custom theme can set the thumb colour, width (thin / normal), style (rounded / square) and "only while scrolling or pointed at" (Settings → Appearance → New theme / Edit → Scrollbars; saved in the theme and its share code). High contrast gets a wider, light thumb on a visible track; Windows high-contrast mode keeps the system's own
 - Grouped right-click menus (Settings → Appearance → Menus → Group long menus, off by default): long menus get sections you open and close (Actions, Notifications, Organise, Edit & settings, Copy & share, Plugins, Danger zone), and each kind of menu remembers which ones you left open. See [Grouped menus](docs/menus.md)
 - A setup wizard on the first visit (account, sign in, this device only or guest; name; theme; join or create), guest tabs that keep nothing after the tab closes, and invite QR codes
-- Forward messages to a channel, a DM or a group DM. Messages from people you blocked fold into one "N blocked messages · Show" line
+- Forward a message to up to five channels, DMs and group DMs at once, with words of your own. Messages from people you blocked fold into one "N blocked messages · Show" line
 - Remind me on a message (quick times or a date; kept with your saved messages, pops up while Hive is open): [docs/message-tools.md](docs/message-tools.md)
 - Export a channel's messages (channel menu → Export messages…) as .txt or .json, decrypted in your browser; view-once and disappearing messages and threads are left out
 - Voice messages (🎤 in the message box, up to 5 minutes, sent as an attachment like any file, never autoplay)

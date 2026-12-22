@@ -112,7 +112,7 @@ async function drawSaved(p) {
 }
 
 // a message as a quote, on top of the windows that are about one (remind me, forward, a new time for a message)
-const msgQuote = (s, m) => { const who = m.v ? dispName(s, m.s, m.n) : m.n || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: snippet(m, 240) }); };
+export const msgQuote = (s, m) => { const who = m.v ? dispName(s, m.s, m.n) : m.n || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: snippet(m, 240) }); };
 
 // ---- reminders: "Remind me…" saves the message (see saved messages) with rem: when (ms). Every open
 // Hive checks them; a due one pops up (notification + toast) once, remFired syncs with the saved list.

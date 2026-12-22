@@ -117,13 +117,8 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .inbox-btn { position: relative; }
 .mf-badge { position: absolute; right: 0; top: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-md); background: var(--badge); color: var(--on-bad); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 
-/* forward: channel picker */
-.pick-dlg .pick-list { max-height: min(50vh, 420px); overflow-y: auto; margin: 0 0 12px; display: flex; flex-direction: column; }
-.pick-server { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 8px 6px 2px; }
-.pick-ch { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; text-align: left; padding: 6px 8px; border-radius: var(--r-sm); }
-.pick-ch:hover, .pick-ch:focus-visible { background: var(--accent); color: var(--on-accent); }
-.pick-ch .hash { color: inherit; opacity: .7; }
-.pick-ch small { opacity: .7; }
+/* forward: why it didn't go to a place, in full */
+.fwd-dlg .ls-o .ls-s { white-space: normal; }
 
 /* events and the calendar (src/features/events.js) */
 .evt { display: flex; gap: 12px; max-width: min(100%, 460px); margin: 4px 0 2px; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); }
