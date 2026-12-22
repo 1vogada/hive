@@ -9,14 +9,14 @@ import { keyless, keyMembers, protectServer, rotateKey } from "./wraps.js";
 import { copyInvite, inviteLink, invQrNote, invTerms, qrDialog, revokeInvite, showInviteQr } from "./invites.js";
 import { grantJoin, joinWhy, openInviteDialog, openJoins } from "./invite-dialog.js";
 import {
-  fmtDate, memberAvatar, mkEl, refreshServerSettings, renderServerSettings, SD, srvCard, uidTag,
+  fmtDate, memberAvatar, mkEl, refreshServerSettings, renderServerSettings, SD, srvCard, srvSection, uidTag,
 } from "../server/settings-dialog.js";
 import { confirmBox } from "../ui/dialogs.js";
 
 // ---------- protected servers in Server settings: the Protection card and the Invites tab ----------
 // Overview's Protection card: protected or not, and the way there
 export function protCard(s) {
-  const g = s.g, card = srvCard("Protection");
+  const g = s.g, card = mkEl("div", { class: "srv-card" }), section = srvSection("Protection", card);
   if (g.prot) {
     const mod = isOwner(s) || iCan(s, P.KICK) || iCan(s, P.BAN) || iCan(s, P.MANAGE_SERVER);
     const waiting = [...keyMembers(s).keys()].filter((u) => u !== s.me && (g.access.get(u) ?? -1) < g.epoch);
@@ -38,11 +38,11 @@ export function protCard(s) {
     const ownerKey = isOwner(s) && !!s.ks.o;
     if (locked(s)) card.append(mkEl("p", { class: "muted", itext: "🔒 This device doesn't have the current key." + (ownerKey ? " If nobody gives it to you, you can still reset it:" : "") }), ...(ownerKey ? [reset(true)] : []));
     else if (mod) card.append(reset(false));
-    return card;
+    return section;
   }
   if (PROT.sql === false) {
     card.append(mkEl("p", { class: "muted", text: "Server setup needed: protected servers (invites that expire, real kicks and bans) need setup-servers.sql in this Hive's database." }));
-    return card;
+    return section;
   }
   if (PROT.sql == null) protAvailable().then(() => { if (SD.s === s) refreshServerSettings(); });
   card.append(mkEl("p", { class: "muted", text: "Not protected: the invite link is the key. Anyone who ever had it can read everything, kicks and bans only work on honest apps, and links can't expire or be revoked." }));
@@ -54,7 +54,7 @@ export function protCard(s) {
       without.length ? mkEl("p", { class: "muted", itext: `⚠ On an older Hive (they get the key once they update): ${without.map((r) => r.name).join(", ")}` }) : null,
       mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "primary", text: "Protect this server…", disabled: PROT.sql !== true, onclick: () => protectServer(s) })));
   }
-  return card;
+  return section;
 }
 
 // the Invites tab: a legacy server's one link; a protected server's new invites, join requests and invites so far

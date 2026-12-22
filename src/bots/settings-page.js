@@ -20,7 +20,7 @@ export function srvBots(s, el) {
   const bots = aiBots(s), mayAny = iCan(s, P.MANAGE_SERVER) && !isBotIn(s.g, s.me);
   const search = bots.length ? mkEl("input", { type: "search", class: "bot-search", placeholder: "Filter abilities and commands…", "aria-label": "Filter abilities and commands", value: BD.q }) : null;
   if (search) search.oninput = () => { BD.q = search.value; botFilter(el); };
-  el.append(srvCard("Bots",
+  el.append(srvCard(null,
     mkEl("p", { class: "muted", text: "Bots are members that are AI programs: they say so themselves (like Claude) or an admin marked them. Choose, per bot, what it may do in this server and which of its commands people can use. Until a bot's settings are saved, only its roles and the channels' AI modes limit it." }),
     !mayAny && mkEl("p", { class: "muted", text: "You need Manage server to change these. You can still see what each bot may do." }),
     search));

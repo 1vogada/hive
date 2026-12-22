@@ -7,7 +7,7 @@ import { saveBar, sendGov } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { iCan, isOwner } from "./governance.js";
 import { rpChips, rpHeld, rpLive, rpOffered, rpSeenKey, rpSend } from "./role-picker.js";
-import { mkEl, renderServerSettings, SD, srvCard } from "./settings-dialog.js";
+import { mkEl, renderServerSettings, SD, srvCard, srvSwitch } from "./settings-dialog.js";
 import { paintImg } from "../people/pictures.js";
 import { cur } from "../render/render.js";
 import { renderHead } from "../render/log.js";
@@ -84,11 +84,11 @@ export function srvWelcome(s, el) {
     if (await withFeedback(save, () => sendGov(s, ev), { done: "Saved", fail: "Not saved" })) renderServerSettings();
   } });
   el.append(
-    srvCard("Welcome screen", mkEl("label", { class: "check" }, on, mkEl("span", { text: "Show new members a welcome screen with the rules. They accept the rules before they can chat." })),
+    srvCard("Welcome screen", srvSwitch(on, "Show it to new members", "They see the rules and accept them before they can chat."),
       mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Rules" }), rules),
       mkEl("p", { class: "muted small", text: "Kept by up-to-date Hive apps: someone on an old version, or a modified one, can still post without accepting." })),
     srvCard("Self-assignable roles", mkEl("p", { class: "muted", text: "Set them up in Roles: open a role and tick “Members can pick this role themselves”, in a group (pick any or pick one). Members pick them on this welcome screen, from the server menu and on role picker messages." }),
-      mkEl("button", { type: "button", class: "ghost", text: "Open Roles", onclick: () => { SD.tab = "roles"; renderServerSettings(); } }),
+      mkEl("div", { class: "row" }, mkEl("button", { type: "button", text: "Open Roles", onclick: () => { SD.tab = "roles"; renderServerSettings(); } })),
       w.roles.length ? mkEl("details", {}, mkEl("summary", { text: "Older list (welcome screen only)" }), mkEl("p", { class: "muted small", text: "Roles ticked here count as one more group, “Roles”, while the welcome screen is on." }), list) : null), // (role picker)
     manage ? saveBar(save, { before: mkEl("button", { type: "button", class: "ghost", text: "Preview", onclick: () => openWelcome(s) }), discard: () => renderServerSettings() })
       : mkEl("p", { class: "muted", text: "You need Manage server to change these." }));

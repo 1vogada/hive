@@ -9,7 +9,7 @@ import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { openRow } from "../protected/keys.js";
 import { createInvite } from "../protected/invites.js";
-import { mkEl, rosterAll, srvCard } from "../server/settings-dialog.js";
+import { mkEl, rosterAll, srvCard, srvSwitch } from "../server/settings-dialog.js";
 import { CH_TABS, CS, renderChannelSettings } from "./settings.js";
 import { canSee, chanPrivate } from "./private.js";
 import { slowExemptAt } from "./slowmode.js";
@@ -67,7 +67,7 @@ function chAccessTab(s, el, c) {
   el.append(srvCard("Who can see #" + c.name,
     mkEl("p", { itext: priv ? "🔒 Private: only the roles and members allowed below (and the owner and Administrators) see it." : "🌐 Everyone in the server can see it." }),
     note,
-    mkEl("label", { class: "check" }, privBox, mkEl("span", {}, mkEl("b", { text: "Private channel" }), mkEl("br"), mkEl("small", { class: "muted", text: "@everyone can't see it; the roles you tick can. Single members: Permissions tab → View channel." }))),
+    srvSwitch(privBox, "Private channel", "@everyone can't see it; the roles you tick can. Single members: Permissions tab → View channel."),
     mkEl("h4", { text: "Roles that can see it" }), roles,
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Minimum role" }), min),
     mkEl("p", { class: "muted small", text: "Only members whose highest role is this one or above can see the channel, whatever else they're allowed." }),

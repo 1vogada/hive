@@ -9,7 +9,7 @@ import { saveBar, sendGov } from "../ui/save-bar.js";
 import { ICON_EMOJI } from "../ui/icons.js";
 import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { mkEl, srvCard } from "./settings-dialog.js";
+import { mkEl, srvCard, srvSwitch } from "./settings-dialog.js";
 import { CH_TABS, chanIcon, renderChannelSettings } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { ckRotate, ckSoon, ckTick } from "../channels/keys.js";
@@ -171,9 +171,9 @@ export function aiPicker(s, { open = true } = {}) {
     open && ["open", "🌐 Open (not encrypted)", "Anyone with the app's public key can read and post, Claude included.", false],
   ].filter(Boolean);
   const box = mkEl("fieldset", { class: "ai-pick" }, mkEl("legend", { text: "Who can read it" }),
-    opts.map(([v, l, d, off]) => mkEl("label", { class: "check" + (off ? " off" : "") },
+    mkEl("div", { class: "inv-appr" }, opts.map(([v, l, d, off]) => mkEl("label", { class: "check" + (off ? " off" : "") },
       mkEl("input", { type: "radio", name, value: v, disabled: off, checked: v === (prot ? "none" : "members") }),
-      mkEl("span", {}, mkEl("b", { itext: l }), mkEl("br"), mkEl("small", { class: "muted", text: d })))));
+      mkEl("span", {}, mkEl("b", { itext: l }), mkEl("br"), mkEl("small", { class: "muted", text: d }))))));
   box.value = () => (box.querySelector("input:checked") || {}).value || (prot ? "none" : "members");
   return box;
 }
@@ -200,7 +200,7 @@ function chAiTab(s, el, c) {
   el.append(srvCard("Who can read #" + c.name,
     mkEl("p", { class: "ai-now ai-now-" + mode, itext: `${ICON_EMOJI[i.icon]} ${i.label}: ${i.line}` }),
     c.plain ? encCard(s, c)
-      : mkEl("div", { class: "ai-pick" },
+      : mkEl("div", { class: "inv-appr" },
         radio("none", "🛡 User only", g.prot ? "End-to-end encrypted. AI members never get this channel's key: they can't read it, post in it or see it, whatever their roles." : "Needs a protected server: in this one, anyone with the invite link can read every channel.", !g.prot),
         radio(g.prot ? "members" : "legacy", g.prot ? "🤖 AI + users" : "🔐 Encrypted", g.prot ? "Encrypted against the database and outsiders, but AI members can read and post. Everyone sees a warning in the channel." : "Unprotected server: anyone with the invite link can read it, AI included.", !g.prot)),
     !c.plain && manage && g.prot ? saveBar(save, { discard: () => renderChannelSettings() }) : null,
@@ -212,8 +212,7 @@ function chAiTab(s, el, c) {
   const sw = mkEl("input", { type: "checkbox", checked: !!x.aiHelper, disabled: !manage });
   sw.onchange = () => withFeedback(null, () => sendGov(s, { k: "channel-settings", id: c.id, aiHelper: sw.checked }), { done: sw.checked ? "AI helper allowed here" : "AI helper off here", fail: "Not changed" }).then(() => renderChannelSettings());
   el.append(srvCard("✨ AI helper",
-    mkEl("label", { class: "check" }, sw, mkEl("span", {}, mkEl("b", { text: "Allow the AI helper" }), mkEl("br"),
-      mkEl("small", { class: "muted", text: "Lets people use their own AI key here through a plugin (the AI helper: drafts with /ai, Catch up), and in its threads. Off by default." }))),
+    srvSwitch(sw, "Allow the AI helper", "Lets people use their own AI key here through a plugin (the AI helper: drafts with /ai, Catch up), and in its threads. Off by default."),
     mkEl("p", { class: "muted small", text: mode === "none"
       ? "Never in a user-only channel: Hive refuses every AI request there, whatever this switch says."
       : "With it on, such a plugin can also send messages from here to the person's AI provider, if they let it read the channel." }),

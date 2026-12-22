@@ -118,7 +118,7 @@ export const usP = (text, cls = "us-desc") => mkEl("p", { class: cls, text });
 export function usRow({ title, desc = "", ctl = null, id = "", cls = "" }) {
   const did = id && desc ? id + "-d" : null;
   const text = mkEl("div", { class: "us-row-text" },
-    id ? mkEl("label", { class: "us-row-title", for: id, text: title }) : mkEl("div", { class: "us-row-title", text: title }),
+    id ? mkEl("label", { class: "us-row-title", for: id, itext: title }) : mkEl("div", { class: "us-row-title", itext: title }),
     desc && mkEl("p", { class: "us-desc", id: did, text: desc }));
   const row = mkEl("div", { class: "us-row" + (cls ? " " + cls : "") }, text, ctl && mkEl("div", { class: "us-row-ctl" }, ctl));
   if (did) { const c = row.querySelector("#" + id); if (c) c.setAttribute("aria-describedby", did); }

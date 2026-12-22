@@ -1,12 +1,12 @@
 /* view-once attachments: the tray's toggle, the placeholder card, the viewer */
-.vof-tog { flex: none; width: 72px; height: 72px; padding: 6px 4px; border-radius: 6px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+.vof-tog { flex: none; width: 72px; height: 72px; padding: 6px 4px; border-radius: var(--r-sm); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
   background: var(--panel); border: 1px dashed var(--line); color: var(--muted); font-size: 11px; line-height: 1.2; text-align: center; }
 .vof-tog:hover { color: var(--text); border-color: var(--muted); }
 .vof-tog.on { background: var(--accent); border: 1px solid var(--accent); color: var(--on-accent); }
 .vof-tog[aria-disabled="true"] { opacity: .5; cursor: not-allowed; }
-.vof-one { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 2px solid currentColor; border-radius: 50%; font-weight: 700; font-size: 12px; line-height: 1; flex: none; }
+.vof-one { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 2px solid currentColor; border-radius: 50%; font-weight: 700; font-size: var(--fs-cap); line-height: 1; flex: none; }
 .tray.vof-on .tray-item img { filter: blur(6px) saturate(.7); }
-.files .vof-card { display: flex; align-items: center; gap: 12px; width: min(100%, 320px); min-height: 64px; padding: 12px 14px; text-align: left; border: 1px solid var(--line); border-radius: 10px;
+.files .vof-card { display: flex; align-items: center; gap: 12px; width: min(100%, 320px); min-height: 64px; padding: 12px 14px; text-align: left; border: 1px solid var(--line); border-radius: var(--r-md);
   color: var(--text); cursor: pointer;
   background: radial-gradient(circle at 18% 30%, var(--accent-soft), transparent 60%), radial-gradient(circle at 85% 75%, rgba(127,127,127,.18), transparent 55%), var(--panel); }
 .files .vof-card:hover:not([aria-disabled="true"]) { border-color: var(--accent); }
@@ -17,17 +17,17 @@
 .vof-ico .vof-one { position: absolute; right: -4px; bottom: -4px; width: 18px; height: 18px; font-size: 10px; border-width: 2px; background: var(--panel); }
 .vof-card.opened .vof-ico { color: var(--muted); }
 .vof-viewer .vof-stage { flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; user-select: none; -webkit-user-select: none; }
-.vof-viewer .vof-stage img, .vof-viewer .vof-stage video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+.vof-viewer .vof-stage img, .vof-viewer .vof-stage video { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: var(--r-sm); }
 .vof-viewer .vof-stage img { pointer-events: none; -webkit-user-drag: none; -webkit-touch-callout: none; }
-.vof-viewer .vof-text { max-width: min(100%, 900px); max-height: 100%; overflow: auto; margin: 0; padding: 16px; border-radius: 8px; background: var(--panel); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; }
-.vof-viewer .vof-wait { color: #ddd; font-size: 14px; }
-.vof-viewer .vof-note { margin-top: 6px; color: #bbb; font-size: 12px; text-align: center; max-width: 560px; }
+.vof-viewer .vof-text { max-width: min(100%, 900px); max-height: 100%; overflow: auto; margin: 0; padding: 16px; border-radius: var(--r-md); background: var(--panel); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-help); }
+.vof-viewer .vof-wait { color: #ddd; font-size: var(--fs-row); }
+.vof-viewer .vof-note { margin-top: 6px; color: #bbb; font-size: var(--fs-cap); text-align: center; max-width: 560px; }
 
 /* bot approvals (Server settings → Bot approvals; the count on the server name and in the settings nav) */
-.ba-badge { min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--badge); color: var(--on-bad); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; flex: none; vertical-align: middle; }
+.ba-badge { min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 999px; background: var(--badge); color: var(--on-bad); font-size: 11px; font-weight: 700; display: inline-grid; place-items: center; flex: none; vertical-align: middle; }
 .server-title .ba-badge { margin: 0 4px 0 6px; }
 .ba-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.ba-item { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.ba-item { border: 1px solid var(--line); border-radius: var(--r-md); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
 .ba-item.ba-pending { border-color: var(--accent); }
 .ba-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ba-head .muted { margin-left: auto; }
@@ -37,7 +37,7 @@
 .ba-steps .ba-danger { color: var(--bad); font-weight: 600; }
 .ba-cant { margin: 0; }
 .ba-acts { gap: 8px; }
-.bot-direct { background: rgba(209,75,75,.06); background: color-mix(in srgb, var(--bad) 6%, transparent); border-radius: 8px; }
+.bot-direct { background: rgba(209,75,75,.06); background: color-mix(in srgb, var(--bad) 6%, transparent); border-radius: var(--r-md); }
 @media (max-width: 600px) { .ba-head .muted { margin-left: 0; flex-basis: 100%; } }
 @media (forced-colors: active) { .ba-badge { border: 1px solid CanvasText; } }
 .ba-acts button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(1); }

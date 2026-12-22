@@ -92,7 +92,7 @@ export function srvReceipts(s, el) {
       if (SD.s === s) renderServerSettings(); // a refused one goes back to what it is
     } }), mkEl("span", {}, mkEl("b", { text: RECEIPTS[k] }), mkEl("br"), mkEl("small", { class: "muted", text })));
   const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
-  el.append(srvCard("Read receipts",
+  el.append(srvCard(null,
     p("What the sender of a message sees about who got it. Everyone in the server sees this setting."),
     mkEl("div", { class: "inv-appr" }, // (the join-approval radios' look)
       opt("delivered", "✓✓ when the message reached someone. Nobody's Hive reports what they've read."),

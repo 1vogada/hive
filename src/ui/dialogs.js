@@ -18,9 +18,10 @@ function fbDialog(okBtn, run, fb, close) {
     withFeedback(okBtn, () => run(answer), fb).then((ok) => { if (ok) setTimeout(() => close(v), 600); else running = false; });
   };
 }
+const DANGER = /^(delete|remove|clear|leave|revoke|reset|block|ban|kick|log out|sign out|turn off|transfer|make .*owner|i understand)/i;
 // extra (optional): an element shown above the drop-down (e.g. a choice; the caller reads it), gone again on close
 // password: a password field (dots, not trimmed, emptied again on close)
-export function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = false, extra = null, password = false }) {
+export function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = DANGER.test(ok), extra = null, password = false }) {
   return new Promise((resolve) => {
     const dlg = $("dlgInput"), f = $("dlgInputField");
     for (const x of dlg.querySelectorAll(".ask-extra")) x.remove();
@@ -61,10 +62,12 @@ export function ask({ title, hint = "", value = "", placeholder = "", ok = "OK",
     f.focus(); f.select();
   });
 }
+// a red button is for what takes something away or can't be undone; every other question gets the accent
 // extra (optional): (dlg) => an element shown under the text (e.g. a choice), gone again on close
-export function confirmBox({ title, text = "", ok = "OK", run = null, fb = {}, extra = null }) {
+export function confirmBox({ title, text = "", ok = "OK", run = null, fb = {}, extra = null, danger = DANGER.test(ok) }) {
   return new Promise((resolve) => {
     const dlg = $("dlgConfirm");
+    $("dlgConfirmOk").classList.toggle("danger-fill", danger);
     $("dlgConfirmTitle").textContent = title;
     $("dlgConfirmText").textContent = text;
     $("dlgConfirmText").hidden = !text;

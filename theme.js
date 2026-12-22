@@ -78,9 +78,9 @@ function derive(b, over, scroll) {
   t.onAccent = isHex(b.on) ? b.on : ink(b.accent);
   t.accentSoft = rgba(b.accent, dark ? 0.16 : 0.14);
   t.link = ensure(b.accent, [b.bg, b.panel], 4.5, b.text);
-  t.ok = ensure(dark ? "#3fb871" : "#2f9e5b", [b.bg], 4.5, b.text);
-  t.warn = ensure(dark ? "#e3a92b" : "#a8701c", [b.bg], 4.5, b.text);
-  t.bad = ensure(dark ? "#e5605e" : "#d14b4b", [b.bg], 4.5, b.text);
+  t.ok = ensure(dark ? "#3fb871" : "#2f9e5b", [b.bg, b.panel], 4.5, b.text);
+  t.warn = ensure(dark ? "#e3a92b" : "#a8701c", [b.bg, b.panel], 4.5, b.text);
+  t.bad = ensure(dark ? "#e5605e" : "#d14b4b", [b.bg, b.panel], 4.5, b.text);
   t.greentext = ensure(dark ? "#789922" : "#577510", [b.bg, b.panel], 4.5, b.text); // 4chan's green, darker on light grounds
   t.onOk = ink(t.ok);
   t.onBad = contrast("#ffffff", t.bad) >= 3 ? "#ffffff" : "#111111"; // badges stay white on red where they can
@@ -132,7 +132,7 @@ const PRESETS = {
       accentSoft: "rgba(150,98,22,.14)", link: "#966216", ok: "#1f7a45", warn: "#966216", bad: "#c03c3c", badge: "#c03c3c", onBad: "#ffffff", onOk: "#ffffff", code: "rgba(0,0,0,.06)" } },
   dark: { name: "Dark", css: true, b: { bg: "#17150f", panel: "#24221b", text: "#ece8de", accent: "#e3a92b", on: "#1a1408" },
     over: { rail: "#0f0e0a", side: "#1d1b15", muted: "#9d968a", line: "#2f2c24", hover: "rgba(255,255,255,.04)", active: "rgba(255,255,255,.09)",
-      accentSoft: "rgba(227,169,43,.14)", link: "#e3a92b", ok: "#2f9e5b", warn: "#e3a92b", bad: "#ea6a6a", badge: "#ea6a6a", onBad: "#1c0b0b", onOk: "#ffffff", code: "rgba(255,255,255,.07)" } },
+      accentSoft: "rgba(227,169,43,.14)", link: "#e3a92b", ok: "#4cb37a", warn: "#e3a92b", bad: "#ea6a6a", badge: "#ea6a6a", onBad: "#1c0b0b", onOk: "#0b1a11", code: "rgba(255,255,255,.07)" } },
   midnight: { name: "Midnight", desc: "True black for OLED screens", b: { bg: "#000000", panel: "#121316", text: "#e6e7ea", accent: "#8ab4ff" },
     over: { rail: "#000000", side: "#08090b", line: "#202227" } },
   paper: { name: "Paper", desc: "Warm sepia, easy on the eyes", b: { bg: "#f3ead7", panel: "#fbf6ea", text: "#3a2e20", accent: "#9a5b1e", on: "#fffaf0" },

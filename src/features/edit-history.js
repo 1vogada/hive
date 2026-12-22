@@ -7,7 +7,7 @@ import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { nameOf } from "../server/rekey.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl, openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { mkEl, openServerSettings, renderServerSettings, SD, srvCard, srvSwitch } from "../server/settings-dialog.js";
 import { boxFor } from "../chat/incoming.js";
 import { cur } from "../render/render.js";
 import { fillText } from "../render/highlight.js";
@@ -114,7 +114,7 @@ export const EH_EDIT_NOTE = "the old text stays visible (edit history is on)";
 // --- Server settings → Edit history
 export function srvEditHist(s, el) {
   const owned = !!s.g.secured, manage = owned && canManageServer(s, s.me), on = !!s.eh;
-  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: on, disabled: !manage, "aria-label": "Show edit history" }); // (settings regroup) a switch: it applies at once
+  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: on, disabled: !manage }); // (settings regroup) a switch: it applies at once
   tog.onchange = async () => {
     const ok = tog.checked ? await ehConfirm(s)
       : await withFeedback(null, () => sendGov(s, { k: "server-setting", key: "edithist", value: "off" }), { done: "Edit history is off: earlier versions are hidden again", fail: "Not changed" });
@@ -122,9 +122,9 @@ export function srvEditHist(s, el) {
   };
   const last = [...s.g.audit].reverse().find((a) => a.k === "server-setting" && / edit history/.test(a.desc || ""));
   const p = (text, cls = "muted") => mkEl("p", { class: cls, text });
-  el.append(srvCard("Edit history",
+  el.append(srvCard(null,
     p(EH_WARN, "warn-text"),
-    mkEl("label", { class: "check vo-toggle" }, tog, mkEl("span", { text: on ? "On: members can click (edited) to see what a message said before" : "Off: earlier versions stay hidden (the default)" })),
+    srvSwitch(tog, "Show edit history", on ? "On: members can click (edited) to see what a message said before." : "Off: earlier versions stay hidden (the default)."),
     on && last && p(`Turned on by ${last.actor ? nameOf(s, last.actor) : last.n}, ${fmtWhen(last.at)}.`),
     !owned && p("Only in a server with an owner (claim ownership first), so that only people who can manage the server can turn it on."),
     owned && !manage && p("Only people who can manage the server can change this.")));

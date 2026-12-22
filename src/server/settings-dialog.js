@@ -27,6 +27,7 @@ import { openServer } from "../ui/navigation.js";
 import { closeMenu } from "../ui/menus.js";
 import { srvReceipts } from "../chat/delivery.js";
 import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "../settings/frame.js";
+import { usId, usRow } from "../settings/page.js";
 import { srvFindEntries } from "../settings/search.js";
 import { srvViewOnce } from "../features/view-once.js";
 import { srvEditHist } from "../features/edit-history.js";
@@ -155,7 +156,17 @@ export function stickyWatch(content) {
   if (window.ResizeObserver) { const ro = new ResizeObserver(() => (content.isConnected ? soon() : ro.disconnect())); ro.observe(content); }
   soon();
 }
-export function srvCard(title, ...kids) { return mkEl("div", { class: "srv-card" }, title && mkEl("h3", { itext: title }), ...kids); }
+// a section of a settings page: its heading, then its panel (User settings' look: usH and a group of rows). No heading
+// when it would only repeat the page's title
+export function srvCard(title, ...kids) { return srvSection(title, mkEl("div", { class: "srv-card" }, ...kids)); }
+export function srvSection(title, card) { return title ? mkEl("section", { class: "srv-sec" }, mkEl("h3", { itext: title }), card) : card; }
+// an on/off setting in a panel, the same row and switch as User settings' (usRow, usSwitch)
+export function srvSwitch(input, title, desc = "") {
+  input.id = input.id || usId();
+  input.classList.add("us-switch");
+  input.setAttribute("role", "switch");
+  return usRow({ id: input.id, title, desc, ctl: input });
+}
 function modeText(s) {
   const g = s.g;
   if (g.v2) return "Signed server: it was made with an owner, and only signed changes from people with the right permissions count.";
@@ -209,7 +220,7 @@ function srvOverview(s, el) {
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Description" }), desc),
     manage ? bar : mkEl("p", { class: "muted", text: "You need Manage server to change these." })));
 
-  const own = srvCard("Ownership", mkEl("p", { class: "muted", text: modeText(s) }));
+  const own = mkEl("div", { class: "srv-card" }, mkEl("p", { class: "muted", text: modeText(s) }));
   if (g.secured) {
     own.append(mkEl("div", { class: "srv-owner" }, memberAvatar(nameOf(s, g.owner), g.owner), mkEl("b", { text: nameOf(s, g.owner) }), mkEl("span", { class: "uid", text: uidTag(g.owner) }), g.owner === s.me && mkEl("span", { class: "muted", text: "(you)" })));
   } else if (claimable(s)) {
@@ -221,7 +232,7 @@ function srvOverview(s, el) {
       mkEl("button", { type: "button", text: "Transfer ownership…", onclick: () => transferFlow(s) }),
       mkEl("button", { type: "button", class: "danger-fill", text: "Delete server…", onclick: () => deleteServerFlow(s) })));
   }
-  el.append(own);
+  el.append(srvSection("Ownership", own));
   el.append(protCard(s));
   el.append(srvCard("Your identity", mkEl("p", { class: "muted", text: "Everything you send is signed with a key that lives in this browser. Others see you as:" }),
     mkEl("div", { class: "srv-owner" }, memberAvatar(S.name || "?", s.me), mkEl("b", { text: S.name || "you" }), mkEl("span", { class: "uid", text: uidTag(s.me) })),

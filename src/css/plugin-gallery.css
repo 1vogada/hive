@@ -1,12 +1,12 @@
 /* ---------- plugin bars (ui:banner) above the messages, pinned plugin buttons, the store's way in (app.js plugins) ---------- */
 .pl-banners { display: grid; gap: 0; border-bottom: 1px solid var(--line); }
 .pl-banners[hidden] { display: none; }
-.pl-banner { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 14px; background: var(--accent-soft); font-size: 13px; min-width: 0; }
+.pl-banner { display: flex; align-items: center; gap: 8px; padding: 5px 8px 5px 14px; background: var(--accent-soft); font-size: var(--fs-help); min-width: 0; }
 .pl-banner + .pl-banner { border-top: 1px solid var(--line); }
 .pl-banner-ico { color: var(--accent); display: inline-flex; flex: none; }
 .pl-banner-who { color: var(--muted); white-space: nowrap; flex: none; }
 .pl-banner-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pl-banner-btn { flex: none; padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 999px; border: 1px solid var(--accent); background: var(--panel); color: var(--text); cursor: pointer; }
+.pl-banner-btn { flex: none; padding: 3px 10px; font-size: var(--fs-cap); font-weight: 600; border-radius: 999px; border: 1px solid var(--accent); background: var(--panel); color: var(--text); cursor: pointer; }
 .pl-banner-btn:hover, .pl-banner-btn:focus-visible { background: var(--accent); color: var(--on-accent); }
 .pl-banner-x { flex: none; }
 @media (max-width: 680px) { .pl-banner-who { display: none; } }
@@ -17,7 +17,7 @@
 .us-card.pl-empty p { margin: 0; }
 /* a plugin's note under a message (ui:note: a translation), only on this device */
 .pl-notes { display: grid; gap: 4px; margin: 3px 0 2px; }
-.pl-note { border-left: 2px solid var(--accent-soft); padding: 1px 0 1px 8px; font-size: 13px; min-width: 0; }
+.pl-note { border-left: 2px solid var(--accent-soft); padding: 1px 0 1px 8px; font-size: var(--fs-help); min-width: 0; }
 .pl-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pl-note-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; font-size: 11px; color: var(--muted); }
 .pl-note-who { display: inline-flex; align-items: center; gap: 3px; min-width: 0; }
@@ -27,8 +27,8 @@
 
 
 /* ---------- plugin gallery (Settings / Server settings → Plugins → Browse plugins; app.js "the plugin gallery") ---------- */
-.pl-gicon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: 11px; background: var(--accent-soft); color: var(--warn); font-size: 22px; overflow: hidden; }
-.pl-gicon.sm { width: 24px; height: 24px; border-radius: 6px; font-size: 14px; }
+.pl-gicon { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: var(--r-md); background: var(--accent-soft); color: var(--warn); font-size: 22px; overflow: hidden; }
+.pl-gicon.sm { width: 24px; height: 24px; border-radius: var(--r-sm); font-size: var(--fs-row); }
 .pl-gicon.pic { background: none; }
 .pl-gicon img { display: block; width: 100%; height: 100%; object-fit: contain; }
 .pl-card.flash { animation: flash 1.2s ease-out; }
@@ -39,57 +39,57 @@ dialog.pl-gallery > * { padding-left: 20px; padding-right: 20px; }
 .pl-g-head h3 { display: flex; align-items: center; gap: 8px; margin: 0; }
 dialog.pl-gallery > p.us-desc { margin: 4px 0 2px; }
 .pl-g-srcrow { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-.pl-g-src { font-size: 12.5px; overflow-wrap: anywhere; }
-.pl-g-srcrow button { padding: 3px 10px; font-size: 13px; }
+.pl-g-src { font-size: var(--fs-cap); overflow-wrap: anywhere; }
+.pl-g-srcrow button { padding: 3px 10px; font-size: var(--fs-help); }
 .pl-g-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-top: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
 dialog.pl-gallery input.pl-g-q { flex: 1 1 220px; width: auto; min-width: 0; margin: 0; padding: 7px 11px; }
 .pl-g-tools .us-select { flex: none; }
-.pl-g-chk { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; cursor: pointer; white-space: nowrap; }
+.pl-g-chk { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-row); cursor: pointer; white-space: nowrap; }
 .pl-g-chk input { margin: 0; accent-color: var(--accent); }
-dialog.pl-gallery p.pl-g-count { margin: 8px 0 0; font-size: 12.5px; }
+dialog.pl-gallery p.pl-g-count { margin: 8px 0 0; font-size: var(--fs-cap); }
 .pl-g-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); align-content: start; gap: 12px; padding-top: 8px; padding-bottom: 20px; }
 .pl-g-empty { grid-column: 1 / -1; color: var(--muted); text-align: center; padding: 30px 0; }
-.pl-g-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; background: var(--bg); border: 1px solid var(--line); border-radius: 12px; }
+.pl-g-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 14px; background: var(--bg); border: 1px solid var(--line); border-radius: var(--r-lg); }
 .pl-g-card p { margin: 0; }
 .pl-g-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .pl-g-title { min-width: 0; }
 .pl-g-title h4 { margin: 0; font-size: 16px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 8px; overflow-wrap: anywhere; }
-.pl-g-ver { font-size: 12px; font-weight: 600; color: var(--muted); }
-.pl-g-by { font-size: 12.5px; overflow-wrap: anywhere; }
+.pl-g-ver { font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
+.pl-g-by { font-size: var(--fs-cap); overflow-wrap: anywhere; }
 .pl-g-link { color: var(--link); }
 .pl-g-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .pl-g-srvpill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.pl-g-desc { font-size: 14px; overflow-wrap: anywhere; }
+.pl-g-desc { font-size: var(--fs-row); overflow-wrap: anywhere; }
 .pl-g-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .pl-g-meta .us-pill { display: inline-flex; align-items: center; gap: 4px; }
-.pl-g-tag { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.pl-g-cmds { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; overflow-wrap: anywhere; }
-.pl-g-h { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin-bottom: 4px; }
-.pl-g-perms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
-.pl-g-perms summary { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; cursor: pointer; padding: 3px 4px; border-radius: 6px; list-style: none; }
+.pl-g-tag { font-size: var(--fs-cap); color: var(--muted); overflow-wrap: anywhere; }
+.pl-g-cmds { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--fs-cap); overflow-wrap: anywhere; }
+.pl-g-h { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); margin-bottom: 4px; }
+.pl-g-perms { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-help); }
+.pl-g-perms summary { display: flex; align-items: center; justify-content: space-between; gap: 4px 8px; cursor: pointer; padding: 3px 4px; border-radius: var(--r-sm); list-style: none; }
 .pl-g-perms summary::-webkit-details-marker { display: none; }
 .pl-g-perms summary:hover { background: var(--hover); }
 .pl-g-perms summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.pl-g-perms details p { margin: 2px 4px 6px 4px; font-size: 12.5px; }
+.pl-g-perms details p { margin: 2px 4px 6px 4px; font-size: var(--fs-cap); }
 .pl-g-none { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 4px; }
-.pl-risk { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 9px; white-space: nowrap; }
+.pl-risk { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; white-space: nowrap; }
 .pl-risk.r0 { background: rgba(47,158,91,.13); background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); }
 .pl-risk.r1 { background: var(--hover); color: var(--muted); }
 .pl-risk.r2 { background: rgba(209,75,75,.12); background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); }
 .pl-g-plabel { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.pl-g-new { font-size: 13px; border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; overflow-wrap: anywhere; }
+.pl-g-new { font-size: var(--fs-help); border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; overflow-wrap: anywhere; }
 .pl-g-new summary { cursor: pointer; color: var(--muted); margin-top: 4px; }
 .pl-g-new ul { margin: 4px 0 0; padding-left: 18px; }
 .pl-g-shots { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
-.pl-g-shot { flex: none; padding: 0; border-radius: 8px; overflow: hidden; height: 90px; background: var(--panel); }
+.pl-g-shot { flex: none; padding: 0; border-radius: var(--r-md); overflow: hidden; height: 90px; background: var(--panel); }
 .pl-g-shot img { display: block; height: 100%; width: auto; }
 .pl-g-shot.big { height: auto; width: 100%; }
 .pl-g-shot.big img { width: 100%; height: auto; }
 .pl-g-acts { display: flex; flex-direction: column; gap: 6px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--line); }
 .pl-g-actrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
-.pl-g-actrow button { padding: 6px 12px; font-size: 13.5px; }
-.pl-g-for { flex: 1 0 100%; font-size: 12px; font-weight: 700; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pl-g-acts .us-desc.small { font-size: 12.5px; margin: 0; }
+.pl-g-actrow button { padding: 6px 12px; font-size: var(--fs-help); }
+.pl-g-for { flex: 1 0 100%; font-size: var(--fs-cap); font-weight: 700; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-g-acts .us-desc.small { font-size: var(--fs-cap); margin: 0; }
 .pl-card-title .pl-gicon.sm { margin-right: 2px; }
 @media (max-width: 560px) {
   dialog.pl-gallery { width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border: 0; border-radius: 0; }

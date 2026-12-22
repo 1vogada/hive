@@ -225,6 +225,12 @@ export function check({ fix = false } = {}) {
   const cssSet = new Set(css);
   if (cssSet.size !== css.length) problems.push("src/style.css imports a stylesheet twice");
   for (const f of css) { try { read(f); } catch { say(f, 0, "src/style.css imports it, but it isn't there"); } }
+  // menus, dialogs and settings use the shared sizes and corners (docs/menu-style.md), so they can't drift apart again
+  const OWN_SIZES = new Set(["base", "layout", "messages", "message-style", "motion", "scrollbars", "voice", "icons"].map((x) => `src/css/${x}.css`));
+  for (const f of css) if (!OWN_SIZES.has(f)) read(f).split("\n").forEach((line, i) => {
+    const m = /font-size: (12|13|14|15|17)px|border-radius: (6|8|12)px/.exec(line);
+    if (m) say(f, i + 1, `"${m[0]}": use the token (--fs-*, --r-*; docs/menu-style.md)`);
+  });
   for (const f of listFiles("src", ".css")) if (f !== "src/style.css" && !cssSet.has(f)) say(f, 0, "src/style.css doesn't import it, so it isn't in style.css");
 
   return { problems, fixed, modules: mods.size, names: owner.size };

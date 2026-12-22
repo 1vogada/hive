@@ -7,7 +7,7 @@
 .note { padding-right: 72px; }
 .note.pending .text { opacity: .55; }
 .note.editing { background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
-.note-acts { position: absolute; right: 14px; top: -12px; display: none; gap: 2px; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; z-index: 1; }
+.note-acts { position: absolute; right: 14px; top: -12px; display: none; gap: 2px; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); z-index: 1; }
 .note-acts .icon-btn { padding: 4px 6px; border: 0; }
 .note:hover .note-acts, .note:focus-within .note-acts { display: flex; }
 @media (hover: none) { .note:hover .note-acts { display: none; } .note { padding-right: 16px; } } /* touch: long-press opens the menu */
@@ -20,6 +20,6 @@
 /* files in notes (noteFileEl) */
 .note-files { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; }
 .note-img-wrap { display: block; line-height: 0; }
-.note-img { max-width: min(360px, 100%); max-height: 280px; border-radius: 8px; background: var(--panel); min-width: 40px; min-height: 40px; object-fit: contain; }
+.note-img { max-width: min(360px, 100%); max-height: 280px; border-radius: var(--r-md); background: var(--panel); min-width: 40px; min-height: 40px; object-fit: contain; }
 .note-file { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 8px 10px; text-align: left; }
 .note-file .nf-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; max-width: 240px; }
