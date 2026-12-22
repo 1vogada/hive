@@ -39,6 +39,64 @@ export const WARN_PERMS = P.KICK | P.BAN | P.TIMEOUT;
 export const MOD_NEED = { kick: P.KICK, ban: P.BAN, unban: P.BAN, timeout: P.TIMEOUT, warn: WARN_PERMS, unwarn: WARN_PERMS };
 export const TIMEOUT_MAX = 8 * 86400e3;
 
+// --- bans and roles that end by themselves (docs/ends.md)
+// {k:"ban", uid, until: ms} and {k:"member-roles", uid, roles, ends: {rid: ms, 0 = no end}}. In the state (a server's g,
+// or an authAt snapshot) a ban's entry has until, and roleEnds is uid -> Map(rid -> ms). A replay takes what ran out
+// before an event away first (endExpired with the event's own time), and authPick judges a row by its own time, so
+// every app gets the same answer whenever it looks.
+export function nextEnd(a) {
+  let t = Infinity;
+  if (a.bans) for (const b of a.bans.values()) if (b.until) t = Math.min(t, b.until);
+  if (a.roleEnds) for (const m of a.roleEnds.values()) for (const v of m.values()) t = Math.min(t, v);
+  return t;
+}
+// takes away what has ended at t; true when something did. New maps, the old ones stay as they were (snapshots share them)
+export function endExpired(a, t) {
+  if (!(nextEnd(a) <= t)) return false;
+  a.bans = new Map([...a.bans].filter(([, b]) => !(b.until && b.until <= t)));
+  const roles = new Map(a.memberRoles), ends = new Map();
+  for (const [uid, m] of a.roleEnds) {
+    const left = new Map([...m].filter(([, v]) => v > t));
+    if (left.size < m.size) roles.set(uid, (roles.get(uid) || []).filter((rid) => !m.has(rid) || left.has(rid)));
+    if (left.size) ends.set(uid, left);
+  }
+  a.memberRoles = roles; a.roleEnds = ends; a.endedAt = t;
+  return true;
+}
+// why a "member-roles" event's ends are bad, or null (at: the event's time)
+export function roleEndsWhy(m, at) {
+  if (!("ends" in m)) return null;
+  if (!m.ends || typeof m.ends !== "object" || Array.isArray(m.ends)) return "bad role end";
+  return Object.entries(m.ends).every(([rid, v]) => m.roles.includes(rid) && (v === 0 || (Number.isFinite(v) && v > at))) ? null : "bad role end";
+}
+// after a change of uid's roles: the ends an event sets (ends), and none for a role they no longer have
+export function roleEndsSet(g, uid, ends = {}) {
+  const has = g.memberRoles.get(uid) || [], m = new Map(g.roleEnds.get(uid) || []);
+  for (const [rid, v] of Object.entries(ends)) if (v) m.set(rid, v); else m.delete(rid);
+  for (const rid of [...m.keys()]) if (!has.includes(rid)) m.delete(rid);
+  g.roleEnds = new Map(g.roleEnds);
+  if (m.size) g.roleEnds.set(uid, m); else g.roleEnds.delete(uid);
+}
+// the state a row is judged by: g now, or the snapshot (h: authSnaps, by id) before it; at: the row's time (ms)
+export function authPick(g, h, rowId, at = null) {
+  let a = g;
+  if (rowId != null && h.length) {
+    if (rowId <= h[h.length - 1].id) {
+      let lo = 0, hi = h.length - 1, best = -1;
+      while (lo <= hi) { const mid = (lo + hi) >> 1; if (h[mid].id < rowId) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+      if (best < 0) return LEGACY_AUTH;
+      a = h[best];
+    } else if (at != null && g.endedAt && at < g.endedAt) a = h[h.length - 1]; // from before something in g ran out
+  }
+  if (at == null || !(nextEnd(a) <= at)) return a;
+  const old = a.endCopy; // the copy made for an earlier row (snapshots only: g changes)
+  if (old && old.endedAt <= at && nextEnd(old) > at) return old;
+  const c = { ...a, endCopy: null };
+  endExpired(c, at);
+  if (a !== g) a.endCopy = c;
+  return c;
+}
+
 // --- permissions
 // ch: a channel id (its overrides apply), at: the time to judge timeouts by (ms; default: the
 // settings event being applied, else now)

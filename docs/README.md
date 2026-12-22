@@ -5,9 +5,11 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 ## Servers, channels and people
 
 - [Protected servers](protected-servers.md): a server key that changes when someone is kicked or banned, invites with limits, a database that refuses posts without the key
+- [Invites that give a role](invites.md): a role and a label on an invite link
 - [Friends and direct messages](friends-and-dms.md): Home, friends, DMs and group DMs, blocking
 - [Role picker](role-picker.md): members give themselves roles
 - [Nicknames](nicknames.md): a name for one server, and who may set it
+- [Bans and roles with an end](ends.md): a ban or a role that ends by itself
 - [Warnings](warnings.md): /warn, !warn and the warnings list
 - [Trusted accounts and Hive managers](trusted-accounts.md): lifting upload and notes limits for people you trust
 - [Issue mode](issue-mode.md): a channel that tracks its messages as issues

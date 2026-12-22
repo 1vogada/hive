@@ -14,7 +14,7 @@ import { nickOf } from "../people/nicknames.js";
 export async function gateEvent(s, row, p, chId = null) {
   const ver = await verifyRow(s, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
-  const a = authAt(s, Number(row.id)), kind = p.k || "msg";
+  const a = authAt(s, Number(row.id), Date.parse(row.created_at) || Date.now()), kind = p.k || "msg";
   // a vote in an anonymous poll (an: 1) is signed by a one-off key that is nobody's identity (anonVoteKey): there
   // is no one to check roles, bans, timeouts or bot settings against, so it only has to be signed (polls)
   if (kind === "vote" && p.an === 1) return ver.ok ? { ok: true, sec: !!a.secured, anon: true, ev: false, mm: false, lm: false } : null;
