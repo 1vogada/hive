@@ -93,3 +93,21 @@ export function dragDown(box, scroller, close) {
   box.addEventListener("touchend", end);
   box.addEventListener("touchcancel", end);
 }
+// a list or a window's middle that scrolls: .up and .down say whether there is more above and below (a fade, a line)
+export function moreMarks(el) {
+  el.classList.toggle("up", el.scrollTop > 2);
+  el.classList.toggle("down", el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+}
+// a sheet along the bottom of a phone sits above the on-screen keyboard while that is open: --kb is what the keyboard
+// covers and --vh the height that is left. Returns what ends it.
+export function aboveKeys(el) {
+  const vv = window.visualViewport;
+  if (!vv) return () => {};
+  const fit = () => {
+    el.style.setProperty("--kb", Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) + "px");
+    el.style.setProperty("--vh", Math.round(vv.height) + "px");
+  };
+  fit();
+  vv.addEventListener("resize", fit); vv.addEventListener("scroll", fit);
+  return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
+}

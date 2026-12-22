@@ -154,14 +154,14 @@ export async function runVoiceTx({ log = true } = {}) {
     fake.avail = "unavailable"; await again(); await wait(300);
     ck("no speech pack for the language: says so", lastVtx().textContent.includes("no on-device speech pack"), lastVtx().textContent);
     fake.avail = "downloadable"; srLog.length = 0; await again();
-    const dlg = document.getElementById("dlgConfirm");
-    await until(() => dlg.open, 2000);
-    ck("pack not downloaded yet: Hive asks before the browser downloads it", dlg.open && document.getElementById("dlgConfirmTitle").textContent.includes("speech pack"), document.getElementById("dlgConfirmTitle").textContent);
+    const asks = () => { const d = document.getElementById("dlgConfirm"); return !!d && d.open; };
+    await until(asks, 2000);
+    ck("pack not downloaded yet: Hive asks before the browser downloads it", asks() && document.getElementById("dlgConfirmTitle").textContent.includes("speech pack"), document.getElementById("dlgConfirmTitle").textContent);
     document.getElementById("dlgConfirmCancel").click();
     await wait(300);
     ck("…Cancel: nothing installed", !srLog.some((x) => x[0] === "install"), JSON.stringify(srLog));
     fake.avail = "downloadable"; await again();
-    await until(() => dlg.open, 2000);
+    await until(asks, 2000);
     document.getElementById("dlgConfirmOk").click();
     await until(() => [...V.vtxMem.values()].some((m) => m.st === "done"), 15000);
     ck("…Download: the browser's install(), then the transcript", srLog.some((x) => x[0] === "install") && lastVtx().textContent.includes(fake.words), lastVtx().textContent);

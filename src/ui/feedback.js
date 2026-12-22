@@ -4,7 +4,8 @@ import { motion } from "./motion.js";
 
 // ---------- feedback: busy → done / error on the button that started it ----------
 // withFeedback(btn, fn, {busy, done, fail}) runs fn with the button disabled and saying `busy`. Then:
-//   ok:     "✓ " + done on the button for a moment (fn may return a string to say instead)
+//   ok:     "✓ " + done on the button for a moment (fn may return a string to say instead; false: nothing was
+//           done, the button just comes back)
 //   failed: the button comes back and fail + ": " + why (fbText) shows in red next to it; the inputs stay
 //           as they are. Returns true when it worked.
 // btn null, or a button that is gone or in a closed dialog by the end (a menu, a dialog that closed): a toast.
@@ -14,7 +15,7 @@ const FB = new Map(); // key -> {st: "busy"|"done"|"error", busy, done, msg, at}
 const FB_LABEL = new WeakMap(); // button -> its own label (nodes: emojify may have put images in it)
 const FB_DONE_MS = 1500, FB_ERR_MS = 30000;
 let fbSeq = 0;
-export const nextFbSeq = () => ++fbSeq; // (dialogs: a key of their own; an imported variable can't be assigned to)
+const nextFbSeq = () => ++fbSeq; // (dialogs: a key of their own; an imported variable can't be assigned to)
 const fbVisible = (el) => !!el && el.isConnected && (!el.closest("dialog") || el.closest("dialog").open);
 const fbFind = (key, btn) => (btn && btn.isConnected && btn.dataset.fb === key ? btn : document.querySelector(`[data-fb="${CSS.escape(key)}"]`));
 function fbStatus(btn, make) {
@@ -67,6 +68,7 @@ export async function withFeedback(btn, fn, o = {}) {
   set({ st: "busy", busy: o.busy || "Saving…" });
   try {
     const r = await fn();
+    if (r === false) { set(null); return false; }
     const done = typeof r === "string" ? r : o.done || "Saved";
     const sb = btn && btn.isConnected && btn.closest(".save-bar"); // (save bar) what's in the fields now is saved
     if (sb && sb.saveClean) sb.saveClean();

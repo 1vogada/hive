@@ -1,0 +1,213 @@
+import { isTouch } from "../core/helpers.js";
+import { emojify } from "../ui/emoji-packs.js";
+import { icon, iconText } from "../ui/icons.js";
+import { mkEl } from "./el.js";
+import { menuEl, menuJustOpened, openMenu } from "./menu.js";
+import { fmBtn, fmPill, kitId } from "./form.js";
+
+// ---------- lists ----------
+// Rows of people, servers, messages, rules...: in a window, a side panel or a settings page.
+//   lsList({label, rows, empty, plain, sort})   rows in a card (plain: without one). empty: lsEmpty's words for no rows
+//   lsRow(row)                                  one of them
+//   lsEmpty({icon, title, text, act})           nothing here yet: what belongs here, and how it gets here
+//   lsFind({label, value, input(q)})            a search box      lsBar(...)  a line of them and buttons above a list
+//   lsTabs({tabs: [{id, label, icon, n}], on, set(id), look})   "line" (default) or "seg"
+//   lsStats([{value, label, icon, tone, run}])  a few numbers as tiles
+//   lsWait(n)                                   rows on their way
+//   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
+//   lsSort(box, {done(ids)})                    rows that can be dragged into another order (a row with id and grip: true)
+// A row: {title, pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
+//   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end
+//   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
+//   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
+const clsOf = (...a) => a.filter(Boolean).join(" ");
+const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
+const textOf = (t) => (typeof t === "string" ? iconText(t) : t);
+function lsRow(o) {
+  const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.label}${typeof o.title === "string" ? ": " + o.title : ""}`, disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
+  const row = mkEl("div", { class: clsOf("ls-row", o.run && "can", o.on && "on", o.tone, o.off && "off", o.cls), "data-id": o.id, title: typeof o.off === "string" ? o.off : o.tip });
+  if (o.menu) {
+    const at = (p) => openMenu(p, o.menu, { owner: row, label: typeof o.title === "string" ? o.title : "Menu", align: "end" });
+    acts.push(mkEl("button", { type: "button", class: "icon-btn ls-act more", ico: "more", title: "More", "aria-label": `More: ${typeof o.title === "string" ? o.title : ""}`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => { e.stopPropagation(); at(e.currentTarget); } }));
+    row.oncontextmenu = (e) => { e.preventDefault(); if (!(menuEl && menuJustOpened())) at({ x: e.clientX, y: e.clientY }); };
+  }
+  const tick = o.tick !== undefined && mkEl("input", { type: "checkbox", class: "ls-tick", "aria-label": typeof o.title === "string" ? o.title : null, disabled: !!o.off });
+  if (tick) { tick.checked = !!o.tick; tick.onchange = () => o.set(tick.checked, tick); }
+  // (the title is the button and covers the whole row, so the row can hold more buttons and still be one for a screen reader)
+  const title = o.run && !tick ? mkEl("button", { type: "button", class: "ls-t ls-main", disabled: !!o.off, "aria-current": o.on ? "true" : null, onclick: (e) => o.run(e) }, textOf(o.title)) : mkEl("span", { class: "ls-t" }, textOf(o.title));
+  row.append(...some(
+    o.grip && mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": `Move ${typeof o.title === "string" ? o.title : "this"}` }),
+    tick, (o.pic || o.icon) && mkEl("span", { class: clsOf("ls-pic", !o.pic && "sym") }, o.pic || icon(o.icon)),
+    mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, textOf(o.sub)), some(o.body)),
+    (o.value !== undefined && o.value !== "" || o.when) && mkEl("span", { class: "ls-v" }, o.when || String(o.value)),
+    acts.length && mkEl("span", { class: "ls-acts" }, acts),
+    o.run && o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" })));
+  if (tick) row.onclick = (e) => { if (!e.target.closest("button, a, input")) tick.click(); };
+  emojify(row);
+  return row;
+}
+function lsList(o) {
+  if (Array.isArray(o)) o = { rows: o };
+  const rows = some(o.rows).map((r) => (r.nodeType ? r : lsRow(r)));
+  if (!rows.length && o.empty) return lsEmpty(o.empty);
+  const el = mkEl("div", { class: clsOf("ls", o.plain ? "plain" : "fm-card", o.cls), role: "group", "aria-label": o.label, id: o.id }, rows);
+  if (o.sort) lsSort(el, { done: o.sort });
+  return el;
+}
+export function lsEmpty(o) {
+  const acts = some(o.act || []).map((a) => (a.nodeType ? a : fmBtn(a)));
+  return mkEl("div", { class: clsOf("ls-empty", o.small && "small", o.cls) }, o.icon && mkEl("span", { class: "ls-empty-i" }, icon(o.icon)), o.title && mkEl("b", {}, o.title), o.text && mkEl("p", {}, o.text), acts.length && mkEl("div", { class: "fm-btns" }, acts));
+}
+export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
+  const i = mkEl("input", { type: "search", id: id || kitId(), class: "fm-in", placeholder: label, "aria-label": label, autocomplete: "off", spellcheck: "false", enterkeyhint: "search" });
+  i.value = value;
+  const x = mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "x", title: "Clear", "aria-label": "Clear the search", hidden: !value });
+  const go = () => { x.hidden = !i.value; if (input) input(i.value); };
+  i.oninput = go;
+  x.onclick = () => { i.value = ""; go(); i.focus(); };
+  i.addEventListener("keydown", (e) => { if (e.key === "Escape" && i.value) { e.preventDefault(); e.stopPropagation(); i.value = ""; go(); } else if (keys) keys(e); });
+  const el = mkEl("div", { class: clsOf("fm-box ls-find", cls), role: "search" }, mkEl("span", { class: "fm-in-i" }, icon("search")), i, x);
+  el.input = i;
+  return el;
+}
+const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
+function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
+  const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
+  const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; } };
+  for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: "ls-n", text: t.n > 99 ? "99+" : String(t.n) })));
+  el.onkeydown = (e) => {
+    const all = [...el.children], i = all.indexOf(document.activeElement), d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d || i < 0) return;
+    e.preventDefault();
+    const b = all[(i + d + all.length) % all.length];
+    b.focus(); b.click();
+  };
+  paint(on);
+  el.pick = paint;
+  return el;
+}
+const lsStats = (list) => mkEl("div", { class: "ls-stats" }, some(list).map((s) => mkEl(s.run ? "button" : "div", { type: s.run ? "button" : null, class: clsOf("ls-stat", s.tone), onclick: s.run, title: s.tip }, s.icon && icon(s.icon), mkEl("b", {}, String(s.value)), mkEl("span", {}, s.label))));
+const lsWait = (n = 3) => mkEl("div", { class: "ls-wait", role: "status", "aria-label": "Loading" }, Array.from({ length: n }, (_, i) => mkEl("div", {}, mkEl("i", { class: "p" }), mkEl("i", { style: `width:${[62, 48, 70, 55][i % 4]}%` }))));
+
+// how well text matches what was typed (q in lower case): higher is better, -1 not at all. A piece of it first (at the
+// start of a word best), else its letters in order
+function fuzzy(q, text) {
+  const t = text.toLowerCase();
+  const i = t.indexOf(q);
+  if (i >= 0) return 1000 - i * 5 - (t.length - q.length) + (i === 0 || /[\s\-_.]/.test(t[i - 1]) ? 300 : 0);
+  let score = 0, from = 0, prev = -2;
+  for (const ch of q) {
+    const j = t.indexOf(ch, from);
+    if (j < 0) return -1;
+    score += j === prev + 1 ? 15 : 1;
+    if (j === 0 || /[\s\-_.]/.test(t[j - 1])) score += 10;
+    prev = j; from = j + 1;
+  }
+  return score - t.length * 0.5;
+}
+// ---- a list to pick from. The search box keeps the focus; ↑ ↓ move, Enter picks.
+//   items    [{value, label, sub, words, pic: () => element | icon, group, note, badge, off}] or (q) => those
+//   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back)
+//   search   the box's words (false: no box)   empty: lsEmpty's words when nothing matches   max  rows drawn at once
+//   on the element: .input, .draw() after items changed, .focus()
+function lsPick({ items, pick, on = null, search = "Search", empty = null, max = 150, label = "Pick one", cls, rank = null }) {
+  const lid = kitId(), list = mkEl("div", { class: "ls-opts", id: lid, role: "listbox", "aria-label": label, "aria-multiselectable": on ? "true" : null, tabindex: search === false ? "0" : null });
+  let shown = [], at = -1, q = "";
+  const mark = (i, scroll = true) => {
+    const all = list.querySelectorAll(".ls-o");
+    if (at >= 0 && all[at]) all[at].classList.remove("at");
+    at = i;
+    const b = all[i], box = find ? find.input : list;
+    if (!b) { box.removeAttribute("aria-activedescendant"); return; }
+    b.classList.add("at");
+    box.setAttribute("aria-activedescendant", b.id);
+    if (scroll) b.scrollIntoView({ block: "nearest" });
+  };
+  const choose = (it, e) => { if (!it || it.off) return; pick(it, e); if (on) draw(true); };
+  const keys = (e) => {
+    const n = shown.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) mark((at + (e.key === "ArrowDown" ? 1 : -1) + n) % n); }
+    else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); if (n) mark(Math.max(0, Math.min(n - 1, at + (e.key === "PageDown" ? 8 : -8)))); }
+    else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); }
+  };
+  const find = search === false ? null : lsFind({ label: search, keys, input: (v) => { q = v; draw(); } });
+  if (find) for (const [k, v] of [["role", "combobox"], ["aria-expanded", "true"], ["aria-controls", lid], ["aria-autocomplete", "list"]]) find.input.setAttribute(k, v);
+  else list.onkeydown = keys;
+  function draw(stay = false) {
+    const was = stay ? at : -1, top = list.scrollTop, w = q.trim().toLowerCase();
+    let all = (typeof items === "function" ? items(q) : items).filter(Boolean);
+    if (w && typeof items !== "function") all = all.map((it) => [it, Math.max(fuzzy(w, it.label), it.words ? fuzzy(w, it.words) - 200 : -1, it.sub && typeof it.sub === "string" ? fuzzy(w, it.sub) - 400 : -1)]).filter((x) => x[1] >= 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
+    else if (rank && !w) all = rank(all);
+    shown = all.slice(0, max);
+    const out = [];
+    let grp = null;
+    shown.forEach((it, i) => {
+      if (!w && it.group && it.group !== grp) { grp = it.group; out.push(mkEl("div", { class: "ls-og", role: "presentation", text: grp })); }
+      const yes = on ? on.has(it.value) : it.on;
+      out.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
+        on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
+        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, textOf(it.label)), it.sub && mkEl("span", { class: "ls-s" }, textOf(it.sub))), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
+    });
+    if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
+    list.replaceChildren(...(out.length ? out : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));
+    emojify(list);
+    if (stay) list.scrollTop = top;
+    mark(stay ? Math.min(was, shown.length - 1) : (find && (!isTouch || w)) || !find ? 0 : -1, false);
+  }
+  const el = mkEl("div", { class: clsOf("ls-pick", cls) }, find, list);
+  el.input = find ? find.input : list;
+  el.draw = () => draw(true);
+  el.items = (x) => { items = x; draw(true); };
+  draw();
+  return el;
+}
+
+// ---- rows in an order of your own: drag one by its grip, or focus the grip and press ↑ ↓. done(ids) after each move
+function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
+  let d = null;
+  const rows = () => [...box.querySelectorAll(row)];
+  const place = (el, all, to) => { const rest = all.filter((x) => x !== el); if (rest[to]) rest[to].before(el); else rest[rest.length - 1].after(el); };
+  const tell = () => done(rows().map((r) => r.dataset.id));
+  const lay = () => { for (const [i, r] of d.all.entries()) { if (r === d.el) continue; const by = i > d.from && i <= d.to ? -d.h : i < d.from && i >= d.to ? d.h : 0; r.style.translate = by ? `0 ${by}px` : ""; } };
+  const move = (y) => {
+    const dy = y - d.y + (d.sc ? d.sc.scrollTop - d.st : 0), mid = d.box[d.from].top + d.h / 2 + dy;
+    d.el.style.translate = `0 ${dy}px`;
+    let to = d.box.findIndex((r) => mid < r.top + r.height / 2);
+    if (to < 0) to = d.all.length - 1; else if (to > d.from) to -= 1;
+    d.box.forEach((r, i) => { if (i > d.from && mid > r.top + r.height / 2) to = Math.max(to, i); });
+    if (to !== d.to) { d.to = to; lay(); }
+  };
+  const end = (keep) => {
+    if (!d) return;
+    const { el, all, from, to } = d;
+    for (const r of all) { r.style.translate = ""; }
+    el.classList.remove("lift"); box.classList.remove("sorting");
+    d = null;
+    if (keep && to !== from) { place(el, all, to); tell(); }
+  };
+  box.addEventListener("pointerdown", (e) => {
+    const g = e.target.closest(grip), el = g && g.closest(".ls-row"), all = rows(), from = all.indexOf(el);
+    if (!g || e.button || from < 0 || all.length < 2) return;
+    e.preventDefault(); g.focus({ preventScroll: true });
+    let sc = box; while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+    d = { el, all, from, to: from, y: e.clientY, h: el.offsetHeight, box: all.map((r) => r.getBoundingClientRect()), sc, st: sc ? sc.scrollTop : 0 };
+    g.setPointerCapture(e.pointerId);
+    el.classList.add("lift"); box.classList.add("sorting");
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!d) return;
+    if (d.sc) { const r = d.sc.getBoundingClientRect(); if (e.clientY < r.top + 32) d.sc.scrollTop -= 8; else if (e.clientY > r.bottom - 32) d.sc.scrollTop += 8; }
+    move(e.clientY);
+  });
+  box.addEventListener("pointerup", () => end(true));
+  box.addEventListener("pointercancel", () => end(false));
+  box.addEventListener("keydown", (e) => {
+    const g = e.target.closest(grip), by = e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" ? 1 : 0;
+    if (e.key === "Escape" && d) { e.preventDefault(); e.stopPropagation(); end(false); return; }
+    if (!g || !by || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault(); e.stopPropagation();
+    const all = rows(), el = g.closest(".ls-row"), i = all.indexOf(el);
+    if (!all[i + by]) return;
+    place(el, all, i + by); g.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); tell();
+  });
+}

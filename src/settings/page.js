@@ -1,9 +1,11 @@
 import { $ } from "../core/constants.js";
 import { copy, rangeFill, store } from "../core/helpers.js";
+import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu } from "../kit/menu.js";
 import { account } from "../account/accounts.js";
 import { phoneLayout } from "../render/panes.js";
+import { customText, mePic } from "../menus/me.js";
 import { usKeybinds } from "./shortcuts.js";
 import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "./frame.js";
 import { setFlash, usFindEntries } from "./search.js";
@@ -30,23 +32,23 @@ const US_TAB_KEY = "hive-us-tab"; // the last section, this browser only
 // followed by one usP line; the settings search (US_FIND) jumps to those headings and to row titles.
 export const US_TABS = [
   { group: "User settings" },
-  { id: "account", label: "My Account", render: usAccount, lead: "Your Hive account, password, recovery and the key that signs what you send." },
-  { id: "profile", label: "Profile", render: usProfile },
-  { id: "status", label: "Status", render: usStatus, lead: "Online, idle, do not disturb or invisible, and a custom status line." },
-  { id: "privacy", label: "Privacy & Safety", render: usPrivacy, lead: "Who can reach you, what others can see, and which channels aren't encrypted." },
-  { id: "data", label: "Devices & Data", render: usData, lead: "What Hive keeps in this browser: export, import, install, or clear it." },
+  { id: "account", label: "My Account", icon: "user", render: usAccount, lead: "Your Hive account, password, recovery and the key that signs what you send." },
+  { id: "profile", label: "Profile", icon: "smile", render: usProfile, lead: "How everyone in your servers sees you. Encrypted, like your messages." },
+  { id: "status", label: "Status", icon: "moon", render: usStatus, lead: "Online, idle, do not disturb or invisible, and a custom status line." },
+  { id: "privacy", label: "Privacy & Safety", icon: "shield", render: usPrivacy, lead: "Who can reach you, what others can see, and which channels aren't encrypted." },
+  { id: "data", label: "Devices & Data", icon: "database", render: usData, lead: "What Hive keeps in this browser: export, import, install, or clear it." },
   { group: "App settings" },
-  { id: "appearance", label: "Appearance", render: usAppearance, lead: "Theme, background, menus, icons and emoji style." },
-  { id: "accessibility", label: "Accessibility", render: usAccessibility, lead: "Motion, theme effects, text size and contrast, in one place." },
-  { id: "messages", label: "Messages", render: usMessages, lead: "How messages look for you: layout, formatting, embeds, file previews and greentext." },
-  { id: "chatbox", label: "Chat box", render: usChatbox, lead: "Writing and sending: Enter, typing helpers, preview before sending, and the message box's buttons." }, // (chat box settings)
-  { id: "notifications", label: "Notifications & Sounds", render: usNotifications, lead: "Popups, sounds, keyword alerts and how much each server notifies you." },
-  { id: "calls", label: "Voice & Video", render: usCalls, lead: "Microphone, camera and speakers for calls, and what rings." },
-  { id: "language", label: "Language & Time", render: usLanguage },
-  { id: "keybinds", label: "Keybinds", render: usKeybinds },
+  { id: "appearance", label: "Appearance", icon: "palette", render: usAppearance, lead: "Theme, background, menus, icons and emoji style." },
+  { id: "accessibility", label: "Accessibility", icon: "access", render: usAccessibility, lead: "Motion, theme effects, text size and contrast, in one place." },
+  { id: "messages", label: "Messages", icon: "chat", render: usMessages, lead: "How messages look for you: layout, formatting, embeds, file previews and greentext." },
+  { id: "chatbox", label: "Chat box", icon: "edit", render: usChatbox, lead: "Writing and sending: Enter, typing helpers, preview before sending, and the message box's buttons." }, // (chat box settings)
+  { id: "notifications", label: "Notifications & Sounds", icon: "bell", render: usNotifications, lead: "Popups, sounds, keyword alerts and how much each server notifies you." },
+  { id: "calls", label: "Voice & Video", icon: "mic", render: usCalls, lead: "Microphone, camera and speakers for calls, and what rings." },
+  { id: "language", label: "Language & Time", icon: "globe", render: usLanguage, lead: "How times and dates are written." },
+  { id: "keybinds", label: "Keybinds", icon: "keyboard", render: usKeybinds, lead: "Click a shortcut, then press the new keys. They are the same on every device you're signed in on." },
   { group: "Plugins & AI" },
-  { id: "plugins", label: "Plugins", render: usPlugins }, // (plugins)
-  { id: "ai", label: "AI keys", render: usAi }, // (AI provider for plugins)
+  { id: "plugins", label: "Plugins", icon: "puzzle", render: usPlugins, lead: "More features, each walled off in a sandbox: a plugin never sees your keys, and only gets what you allow." }, // (plugins)
+  { id: "ai", label: "AI keys", icon: "sparkle", render: usAi, lead: "Your own key for an AI provider, for the plugins you let use it." }, // (AI provider for plugins)
 ];
 // old section ids (deep links, a saved last section) → [section, heading to jump to]
 export const US_ALIAS = { sounds: ["notifications", "Sounds"], a11y: ["accessibility"], access: ["accessibility"], display: ["messages"] };
@@ -101,7 +103,8 @@ export function usRenderSection({ keepScroll = false, nav = false } = {}) {
   if (!d) return;
   const t = usTabOf(US.tab) || usTabOf("account");
   drawFrame(d, {
-    key: "user", title: "Settings", label: "Settings sections", tabs: usNavTabs(), on: t.id, inSection: US.inSection, keepScroll, nav,
+    key: "user", title: "Settings", label: "Settings sections", tabs: usNavTabs(),
+    card: { key: [S.name, S.pic, customText(), account.token, account.user].map(String).join("|"), pic: mePic, title: S.name || "You", sub: account.token ? "@" + account.user : "Not signed in", tip: "Your profile", run: () => usGo("profile") }, on: t.id, inSection: US.inSection, keepScroll, nav,
     go: (id) => usGo(id), back: () => { US.inSection = false; frameSection(d, false); }, close: closeUserSettings, render: (el) => t.render(el),
     search: { q: US.q, entries: usFindEntries, onQuery: (q) => { US.q = q; } },
     foot: { key: !!account.token, make: () => {

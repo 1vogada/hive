@@ -16,7 +16,7 @@ import { CH_TYPES } from "./forums.js";
 import { ARCH_STEPS, archLabel } from "./options.js";
 
 // --- Channel settings → Options: the channel features' channel-settings fields, one Save for all
-CH_TABS.push({ id: "options", label: "Type & options", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured, grp: "Channel" });
+CH_TABS.push({ id: "options", label: "Type & options", icon: "sliders", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured, grp: "Channel" });
 // what an Options field is when the channel doesn't set it (to compare a kept draft with)
 const OPT_DEF = { tslow: 0, sx: [], type: "text", fsort: "latest", tags: [], icon: null, nsfw: false, arch: 0, notif: null, desc: "", guide: "" };
 function chOptionsTab(s, el, c) {

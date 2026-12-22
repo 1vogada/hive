@@ -27,7 +27,7 @@ import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
 import { paintImg, uploadImage } from "../people/pictures.js";
 import { imgPicker } from "../people/edit-profile.js";
-import { cur } from "../render/render.js";
+import { cur, serverPic } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { openServer } from "../ui/navigation.js";
 import { srvReceipts } from "../chat/delivery.js";
@@ -50,25 +50,25 @@ export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser
 // (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
 // openServerSettings(s, "<id>") from elsewhere still lands on its tab
 export const SRV_TABS = [
-  { id: "overview", label: "Overview", render: srvOverview, grp: "Server" },
-  { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
-  { id: "sounds", label: "Sounds", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
-  { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
-  { id: "commands", label: "Commands", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
-  { id: "badges", label: "Badges", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
-  { id: "stats", label: "Statistics", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
-  { id: "roles", label: "Roles", render: srvRoles, grp: "People" },
-  { id: "members", label: "Members", render: srvMembers, grp: "People" },
-  { id: "invites", label: "Invites", render: srvInvites, grp: "People" },
-  { id: "panic", label: "Panic button", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
-  { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
-  { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
-  { id: "receipts", label: "Read receipts", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
-  { id: "viewonce", label: "View-once mode", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
-  { id: "edithist", label: "Edit history", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
-  { id: "plugins", label: "Plugins", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
-  { id: "bots", label: "Bots", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
-  { id: "approvals", label: "Bot approvals", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
+  { id: "overview", label: "Overview", icon: "home", render: srvOverview, grp: "Server" },
+  { id: "emoji", label: "Emoji", icon: "smile", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
+  { id: "sounds", label: "Sounds", icon: "music", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
+  { id: "welcome", label: "Welcome", icon: "hand", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
+  { id: "commands", label: "Commands", icon: "terminal", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
+  { id: "badges", label: "Badges", icon: "medal", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
+  { id: "stats", label: "Statistics", icon: "poll", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
+  { id: "roles", label: "Roles", icon: "tag", render: srvRoles, grp: "People" },
+  { id: "members", label: "Members", icon: "users", render: srvMembers, grp: "People" },
+  { id: "invites", label: "Invites", icon: "link", render: srvInvites, grp: "People" },
+  { id: "panic", label: "Panic button", icon: "alert", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
+  { id: "bans", label: "Bans", icon: "hammer", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
+  { id: "audit", label: "Audit log", icon: "history", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
+  { id: "receipts", label: "Read receipts", icon: "checks", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
+  { id: "viewonce", label: "View-once mode", icon: "hourglass", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
+  { id: "edithist", label: "Edit history", icon: "edit", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
+  { id: "plugins", label: "Plugins", icon: "puzzle", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
+  { id: "bots", label: "Bots", icon: "bot", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
+  { id: "approvals", label: "Bot approvals", icon: "shield", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
 ];
 export const uidTag = (uid) => (uid ? "#" + uid.slice(0, 6) : "");
 export const fmtDate = (at) => (at ? new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -129,7 +129,8 @@ export function renderServerSettings({ nav = false } = {}) {
   const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
   if (!tabs.some((t) => t.id === SD.tab)) SD.tab = "overview";
   drawFrame(d, {
-    key: s.id, title: s.name, label: "Server settings sections", cls: "srv-content", emoji: true, keepScroll: true, nav,
+    key: s.id, title: "Server settings", label: "Server settings sections",
+    card: { key: s.name + "|" + canon(s.g.profile.icon || null) + s.g.roster.size, pic: () => serverPic(s), title: s.name, sub: `${[...s.g.roster.values()].filter((r) => !r.left).length} members`, }, cls: "srv-content", emoji: true, keepScroll: true, nav,
     tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0 })), on: SD.tab, inSection: SD.inSection,
     go: (id) => { SD.tab = id; SD.inSection = true; renderServerSettings(); }, back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
     render: (el) => tabs.find((t) => t.id === SD.tab).render(s, el),

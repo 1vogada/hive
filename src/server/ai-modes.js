@@ -178,7 +178,7 @@ export function aiPicker(s, { open = true } = {}) {
   return box;
 }
 // Channel settings → AI
-CH_TABS.push({ id: "ai", label: "AI", render: (s, el, c) => chAiTab(s, el, c), show: (s) => !s.dm, grp: "AI" });
+CH_TABS.push({ id: "ai", label: "AI", icon: "bot", render: (s, el, c) => chAiTab(s, el, c), show: (s) => !s.dm, grp: "AI" });
 function chAiTab(s, el, c) {
   const g = s.g, mode = chanAi(s, c.id), x = chanOf(g, c.id) || {};
   const manage = g.secured ? iCan(s, P.MANAGE_CHANNELS, c.id) : true;

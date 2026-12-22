@@ -546,8 +546,10 @@ export const motion = (() => {
   const ready = () => root.classList.toggle("m-ready", !document.hidden);
   setTimeout(() => { ready(); document.addEventListener("visibilitychange", ready); }, 600);
 
-  // in: animate el in now (kind: pop | reveal | fade | from-bottom... as data-motion), out: animate out + remove
+  // in: animate el in now (kind: pop | reveal | fade | from-bottom... as data-motion), out: animate out + remove,
+  // nudge: a short shake ("not yet": something typed would be lost)
   return {
+    nudge(el) { const t = timing(); if (el && t.in && t.move) safe(() => el.animate([{ translate: "0px" }, { translate: "-7px" }, { translate: "6px" }, { translate: "-4px" }, { translate: "0px" }], { duration: 260, easing: "ease-out" })); },
     in(el, kind = "pop") { if (el && kind) { el.setAttribute("data-motion", kind); seen.delete(el); safe(() => enter(el)); } },
     out(el) { safe(() => leave(el)); },
   };

@@ -2,7 +2,7 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { byKeys, dragDown, floatHost, headingTo, placeFloat } from "./float.js";
+import { aboveKeys, byKeys, dragDown, floatHost, headingTo, moreMarks, placeFloat } from "./float.js";
 import { drawRows, menuHead } from "./menu-rows.js";
 import { motion } from "../ui/motion.js";
 
@@ -50,7 +50,7 @@ export function closeMenu() {
   menuEl = null; menuOwner = null; opener = null; onclose = null; backTo = null; levels = []; sheet = null;
   clearTimeout(hoverT);
   const inside = dlg ? dlg.contains(a) : all.some((lv) => lv.el.contains(a));
-  if (dlg) { if (dlg.open) dlg.close(); dlg.remove(); } else for (const x of all.length ? all.map((lv) => lv.el).reverse() : [el]) motion.out(x);
+  if (dlg) { dlg._off(); if (dlg.open) dlg.close(); dlg.remove(); } else for (const x of all.length ? all.map((lv) => lv.el).reverse() : [el]) motion.out(x);
   // the focus goes back where it was, so a dialog an entry opens can hand it back too (not into a text box on a touch screen: the keyboard would jump up)
   if (inside && to && to.isConnected && !(isTouch && to.matches("textarea, input"))) to.focus({ preventScroll: true });
   if (cb) cb();
@@ -78,6 +78,7 @@ export function openMenu(at, items, o = {}) {
     dragDown(sheet, () => levels.length && levels[levels.length - 1].list, closeMenu);
     document.body.append(sheet);
     sheet.showModal();
+    sheet._off = aboveKeys(sheet);
     levels = [lv];
     opened(sheet, at, o);
     lv.el.focus({ preventScroll: true });
@@ -175,11 +176,7 @@ function paint(lv, head, items) {
 // a sheet's submenu: the way back on its top
 const menuBack = (lv, h) => mkEl("div", { class: "mn-head back" }, mkEl("button", { type: "button", tabindex: "-1", class: "icon-btn mn-hd-b", ico: "back", title: "Back", "aria-label": "Back", onclick: () => closeFrom(lv.depth) }),
   mkEl("span", { class: "mn-hd-text" }, mkEl("span", { class: "mn-hd-t", text: (h && h.title) || lv.el.getAttribute("aria-label") }), h && h.sub && mkEl("span", { class: "mn-hd-s", text: h.sub })));
-function fade(lv) {
-  const l = lv.list;
-  l.classList.toggle("up", l.scrollTop > 2);
-  l.classList.toggle("down", l.scrollTop + l.clientHeight < l.scrollHeight - 2);
-}
+const fade = (lv) => moreMarks(lv.list);
 function settle(lv) { // its height changed: still on screen
   if (!sheet) { const r = lv.el.getBoundingClientRect(); if (r.bottom > innerHeight - 8) lv.el.style.top = Math.max(8, innerHeight - r.height - 8) + "px"; }
   fade(lv);
@@ -191,7 +188,7 @@ function closeFrom(depth) {
   for (const lv of levels.splice(depth).reverse()) {
     const had = lv.el.contains(document.activeElement);
     if (lv.row) lv.row.setAttribute("aria-expanded", "false");
-    if (sheet) { lv.el.remove(); lv.up.el.hidden = false; if (had) lv.up.el.focus({ preventScroll: true }); } else { if (had && lv.row && lv.row.isConnected) lv.row.focus({ preventScroll: true }); motion.out(lv.el); }
+    if (sheet) { lv.el.remove(); lv.up.el.hidden = false; motion.in(lv.up.el, "from-left"); if (had) lv.up.el.focus({ preventScroll: true }); } else { if (had && lv.row && lv.row.isConnected) lv.row.focus({ preventScroll: true }); motion.out(lv.el); }
   }
 }
 const closeSub = () => closeFrom(1);
@@ -205,7 +202,7 @@ function openSub(up, b, it, focus) {
     lv.el.classList.remove("ctx", "ctx-sub");
     up.el.hidden = true;
     up.el.after(lv.el);
-    motion.in(lv.el, "slide", { dx: 24, dy: 0 });
+    motion.in(lv.el, "from-right");
   } else floatHost().append(lv.el);
   levels.push(lv);
   b.setAttribute("aria-expanded", "true");

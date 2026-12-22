@@ -1,20 +1,23 @@
 import { $ } from "../core/constants.js";
 import { emojify } from "../ui/emoji-packs.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { phoneLayout } from "../render/panes.js";
 import { setSearchBox } from "./search.js";
 
 // ---------- the settings frame ----------
-// The one full-screen frame of User, Server and Channel settings (until 22 Dec 2026 each drew its own): a nav with a
-// search box and grouped tabs on the left, the open page on the right, Esc or ✕ closes. On a phone (≤ 680 px) the nav
-// is the first screen and a page opens over it with a back button.
+// The one full-screen frame of User, Server and Channel settings: a nav with a search box and grouped pages on the left,
+// the open page on the right, Esc or ✕ closes. On a phone (≤ 680 px) the nav is the first screen and a page opens over
+// it with a back button.
 //
 // drawFrame(dlg, o) draws both. The nav is only built again when what it shows changed (its tabs, badges, title), so a
 // redraw of the page keeps the nav's scroll place, the search text and the keyboard focus. The page is always drawn new;
 // when it is the same page again (keepScroll) it stays scrolled where it was and the focus goes back to the same control.
 //   key:      whose settings these are (a server's id...): another one's nav is never kept
 //   title:    the nav's title; label: what the nav is called for a screen reader
-//   tabs:     [{id, label, grp, lead, badge}] in order; a new grp starts a group; badge: a count next to the label
+//   card:     {key, pic: () => element, title, sub, run, tip}: who or what they are about, on top (key: drawn again when it changes)
+//   tabs:     [{id, label, icon, grp, lead, badge, tools}] in order; a new grp starts a group; badge: a count next to the
+//             label; lead: the line under the page's title; tools: () => buttons beside it (kit/form.js fmBtn)
 //   on:       the open tab's id; inSection: phones: the page is open (else the nav)
 //   render:   (content) => draws the page
 //   go(id), back(), close(): a tab picked, the back button, ✕
@@ -36,20 +39,22 @@ function frameClose(close) {
   return mkEl("button", { type: "button", class: "icon-btn us-close", title: "Close (Esc)", "aria-label": "Close settings", onclick: close },
     mkEl("span", { class: "us-x", ico: "x" }), mkEl("span", { class: "us-esc", text: "ESC" }));
 }
+const frameCard = (c) => mkEl(c.run ? "button" : "div", { type: c.run ? "button" : null, class: "us-who", title: c.tip, onclick: c.run },
+  mkEl("span", { class: "us-who-pic" }, c.pic()), mkEl("span", { class: "us-who-t" }, mkEl("b", {}, c.title), c.sub && mkEl("span", {}, c.sub)), c.run && mkEl("span", { class: "fm-go", "aria-hidden": "true" }));
 function frameNav(o) {
   const tabsBox = mkEl("div", { class: "us-tabs" });
   // while the search box has text, its matches replace the tabs
   const search = setSearchBox({ ...o.search, onQuery: (q) => { o.search.onQuery(q); tabsBox.hidden = !!q.trim(); } });
-  let grp = null;
+  let grp = null, box = null;
   for (const t of o.tabs) {
-    if (t.grp && t.grp !== grp) { grp = t.grp; tabsBox.append(mkEl("div", { class: "us-nav-title", text: grp })); }
-    tabsBox.append(mkEl("button", { type: "button", class: "us-tab", "data-tab": t.id, text: t.label, onclick: () => o.go(t.id) },
+    if (!box || (t.grp || "") !== grp) { grp = t.grp || ""; box = mkEl("div", { class: "us-grp", role: "group", "aria-label": grp || null }); tabsBox.append(...(grp ? [mkEl("div", { class: "us-nav-title", text: grp })] : []), box); }
+    box.append(mkEl("button", { type: "button", class: "us-tab", "data-tab": t.id, onclick: () => o.go(t.id) }, t.icon && icon(t.icon), mkEl("span", { class: "us-tab-l", text: t.label }),
       t.badge > 0 && mkEl("span", { class: "ba-badge", text: t.badge > 9 ? "9+" : String(t.badge), title: t.badge + " waiting for you" })));
   }
   if (o.foot) tabsBox.append(mkEl("div", { class: "us-nav-sep", role: "separator" }), ...o.foot.make());
   search.draw();
   const nav = mkEl("nav", { class: "us-nav", "aria-label": o.label },
-    mkEl("div", { class: "us-nav-in" }, mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: o.title }), frameClose(o.close)), search.el, tabsBox));
+    mkEl("div", { class: "us-nav-in" }, mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: o.title }), frameClose(o.close)), o.card && frameCard(o.card), search.el, tabsBox));
   // ↑ ↓ Home End move between the entries (not inside the search box, which has its own)
   nav.onkeydown = (e) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -78,7 +83,7 @@ function focusBack(content, spot) {
 }
 export function drawFrame(dlg, o) {
   const tab = o.tabs.find((t) => t.id === o.on);
-  const sig = JSON.stringify([o.key, o.title, o.foot && o.foot.key, o.tabs.map((t) => [t.id, t.label, t.grp, t.badge])]);
+  const sig = JSON.stringify([o.key, o.title, o.foot && o.foot.key, o.card && o.card.key, o.tabs.map((t) => [t.id, t.label, t.grp, t.badge])]);
   let f = FRAMES.get(dlg);
   if (!f || f.sig !== sig || o.nav || !f.wrap.isConnected) {
     const nav = frameNav(o), body = mkEl("section", { class: "us-body", "aria-labelledby": dlg.id + "Title" });
@@ -103,9 +108,10 @@ export function drawFrame(dlg, o) {
   } });
   const content = mkEl("div", { class: "us-content" + (o.cls ? " " + o.cls : "") });
   o.render(content);
+  const tools = tab.tools ? tab.tools() : null;
   const scroller = mkEl("div", { class: "us-scroll" },
-    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, mkEl("h2", { id: dlg.id + "Title", text: tab.label })),
-      tab.lead && mkEl("p", { class: "us-desc us-lead", text: tab.lead }), content),
+    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, tab.icon && mkEl("span", { class: "dlg-ico us-head-i" }, icon(tab.icon)),
+      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: tab.label }), tab.lead && mkEl("p", { class: "us-desc us-lead", text: tab.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)), content),
     mkEl("div", { class: "us-tools" }, frameClose(o.close)));
   if (o.emoji) emojify(content);
   f.body.replaceChildren(scroller);

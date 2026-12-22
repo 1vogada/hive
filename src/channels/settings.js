@@ -28,8 +28,8 @@ export const CS = { s: null, chId: null, tab: "overview", target: null, draft: n
 // nav sorts by CH_ORDER so they land in their group. Ids unchanged (chanAccLink's "perms" / "access" / "ai" links)
 const CH_ORDER = ["overview", "options", "access", "perms", "ai"];
 export const CH_TABS = [
-  { id: "overview", label: "Overview", render: chOverview, grp: "Channel" },
-  { id: "perms", label: "Permissions", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" },
+  { id: "overview", label: "Overview", icon: "hash", render: chOverview, grp: "Channel" },
+  { id: "perms", label: "Permissions", icon: "shield", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" },
 ];
 // tab: open that page; without it the first one (on a phone: the list of pages)
 export function openChannelSettings(s, chId, tab = "") {
@@ -52,7 +52,8 @@ export function renderChannelSettings({ nav = false } = {}) {
   const tabs = CH_TABS.filter((t) => !t.show || t.show(s)).map((t, i) => [t, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map((x) => x[0]);
   if (!tabs.some((t) => t.id === CS.tab)) CS.tab = "overview";
   drawFrame(d, {
-    key: s.id + ":" + c.id, title: chanIcon(s, c) + " " + c.name, label: "Channel settings sections", cls: "srv-content", emoji: true, keepScroll: true, nav,
+    key: s.id + ":" + c.id, title: "Channel settings", label: "Channel settings sections",
+    card: { key: c.name + "|" + chanIcon(s, c), pic: () => mkEl("span", { class: "us-who-sym" }, chanIconEl(s, c)), title: c.name, sub: s.name }, cls: "srv-content", emoji: true, keepScroll: true, nav,
     tabs, on: CS.tab, inSection: CS.inSection,
     go: (id) => { CS.tab = id; CS.inSection = true; renderChannelSettings(); }, back: () => { CS.inSection = false; frameSection(d, false); }, close: closeChannelSettings,
     render: (el) => tabs.find((t) => t.id === CS.tab).render(s, el, c),

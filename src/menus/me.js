@@ -28,8 +28,8 @@ import { installApp, isInstalledApp } from "../ui/install-app.js";
 // A click on my picture at the bottom left (or a right-click anywhere on that bar): my status, and the settings I change
 // often, without opening Settings.
 const meMenu = (at) => openKind("me", at, {}, { side: "top" });
-const mePic = (cls = "avatar") => paintMe(mkEl("span", { class: cls }));
-const customText = () => (prefs.custom ? [prefs.custom.e, prefs.custom.t].filter(Boolean).join(" ") : "");
+export const mePic = (cls = "avatar") => paintMe(mkEl("span", { class: cls }));
+export const customText = () => (prefs.custom ? [prefs.custom.e, prefs.custom.t].filter(Boolean).join(" ") : "");
 menuKind("me", {
   name: "You", where: "Click your picture at the bottom left", quick: ["settings", "find", "keys", "news"], open: ["main", "edit"],
   head: () => ({ title: S.name || "You", sub: customText() || (account.token ? "@" + account.user : "Not signed in"), pic: () => mePic(), tip: "Edit profile", run: () => editProfileDialog(),

@@ -1,0 +1,297 @@
+import { copy, rangeFill, toast } from "../core/helpers.js";
+import { withFeedback } from "../ui/feedback.js";
+import { fbText } from "../ui/save-bar.js";
+import { emojify } from "../ui/emoji-packs.js";
+import { icon, iconText } from "../ui/icons.js";
+import { mkEl } from "./el.js";
+import { openEmojiPicker } from "../ui/emoji-picker.js";
+
+// ---------- forms ----------
+// What settings pages and windows are made of. Every builder gives back one element.
+//   fmGroup({title, desc, icon, act, foot, id}, ...rows)   a titled card of rows. act: a button beside the title
+//   fmRow(row)         one line: what it is on the left, its control on the right
+//   fmSwitch({...row, on, set(on)})                        on or off; the whole row can be clicked
+//   fmSelect({...row, options, value, set(v)})             a drop-down: [[value, label]] or {group, options}
+//   fmSlider({...row, min, max, step, value, unit | show(v), live(v), set(v), def})   def: a small ↺ puts it back
+//   fmPick({title, desc, options, value, set(v), look})    one of a few: "rows" (default), "cards", "seg"
+//   fmTicks({title, desc, options, on, set(v, on), look})  any of a few: "rows" or "chips"
+//   fmField({label, value, ...})                           text, a number, a date, a password, several lines
+//   fmColor({...row, value, palette, set(v), live(v), def})   a colour: a few to click, and your own
+//   fmPicture({label, hint, src, shape, pick, clear})      a picture with its preview
+//   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
+//   fmFacts([{label, value, copy, mono}])                  things to read, not to change
+//   fmCopy({value, label, say, mono})                      something to copy
+//   fmBtn({label, icon, run, primary, danger, ghost, fb})  a button that shows how its work goes; fmBtns(...) a line of them
+//   fmMore({label}, ...rows)                               what few people need: folded away
+// A row: {title, desc, icon | pic, badge, more, id, off, tone, cls, ...}
+//   desc   one line under the title. more: a longer explanation behind a small "?" (never a wall of text on the page)
+//   ctl    its control, or several     value  what it is set to now     go  () => ...: the whole row opens something
+//   sub    rows that belong to it (what only matters while it is on), one step in
+//   off    why it can't be changed now: greyed, with the reason in place of desc
+// set may give back a promise: the control waits for it, and goes back to what it was when it fails (or says false).
+let kitN = 0;
+export const kitId = () => "k" + ++kitN;
+const named = (...a) => a.filter(Boolean).join(" ");
+const nodes = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
+// the text fields, ticks and choices in root as one string: has anything been changed? (windows, the save bar)
+export const fieldState = (root, not = null) => [...root.querySelectorAll("input, select, textarea")]
+  .filter((f) => !(not && not.contains(f)) && f.type !== "file" && f.type !== "search").map((f) => (f.type === "checkbox" || f.type === "radio" ? (f.checked ? "1" : "0") : f.value)).join("\u0001");
+
+export function fmPill(text, tone = "") { return mkEl("span", { class: named("fm-pill", tone), itext: text }); }
+const pillOf = (b) => (!b ? null : b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone));
+// a small "?" that shows and hides a longer explanation (more), and the paragraph itself
+function helpOf(text) {
+  const p = mkEl("p", { class: "fm-help", id: kitId(), hidden: true }, text);
+  const b = mkEl("button", { type: "button", class: "fm-q", title: "More about this", "aria-label": "More about this", "aria-expanded": "false", "aria-controls": p.id, text: "?" });
+  b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); };
+  return [b, p];
+}
+const faceOf = (o) => (o.pic ? mkEl("span", { class: "fm-ico pic" }, o.pic) : o.icon ? mkEl("span", { class: "fm-ico" }, icon(o.icon)) : null);
+
+// ---- a line
+function fmRow(o) {
+  const tid = o.tid || kitId(), did = kitId(), why = typeof o.off === "string" ? o.off : "", desc = why || o.desc, [q, help] = o.more ? helpOf(o.more) : [];
+  const ctl = nodes(o.ctl), label = o.id && !o.sw;
+  const text = mkEl("div", { class: "fm-text" },
+    mkEl("div", { class: "fm-th" }, mkEl(label ? "label" : "span", { class: "fm-t", id: tid, for: label ? o.id : null }, typeof o.title === "string" ? iconText(o.title) : o.title), pillOf(o.badge), q),
+    desc && mkEl("p", { class: "fm-d", id: did }, desc), help);
+  const right = nodes(o.value !== undefined && o.value !== "" && mkEl("span", { class: "fm-v" }, String(o.value)), ctl, o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" }));
+  const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
+    faceOf(o), text, right.length && mkEl("div", { class: "fm-ctl" }, right));
+  // the control says what it is and what it does (the row's own words)
+  const c = row.querySelector(".fm-ctl :is(input, select, textarea)");
+  if (c) { if (!label && !c.getAttribute("aria-label")) c.setAttribute("aria-labelledby", tid); if (desc) c.setAttribute("aria-describedby", did); }
+  if (o.sub === undefined) return row;
+  return mkEl("div", { class: "fm-item" }, row, nodes(o.sub).length ? mkEl("div", { class: "fm-sub" }, nodes(o.sub)) : null);
+}
+// a control whose set gave back a promise: it waits, and goes back when that failed
+function waits(c, box, r, back) {
+  if (!r || typeof r.then !== "function") { if (r === false) back(); return; }
+  c.disabled = true; box.classList.add("busy");
+  r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => { c.disabled = false; box.classList.remove("busy"); });
+}
+function fmSwitch(o) {
+  const c = mkEl("input", { type: "checkbox", role: "switch", class: "us-switch", id: o.id || kitId(), disabled: !!o.off });
+  c.checked = !!o.on;
+  const row = fmRow({ ...o, ctl: [o.ctl, c], sw: true });
+  c.onchange = () => { const on = c.checked; waits(c, row, o.set(on, c), () => { c.checked = !on; }); };
+  return row;
+}
+const optionsInto = (s, list) => { for (const x of list) { if (x.group) { const g = mkEl("optgroup", { label: x.group }); optionsInto(g, x.options); s.append(g); } else s.append(mkEl("option", { value: String(x[0]), text: x[1], disabled: !!x[2] })); } };
+// the drop-down alone (in a field, a toolbar)
+export function fmDrop({ options, value, set, id, label, off, cls }) {
+  const s = mkEl("select", { id: id || kitId(), class: named("fm-select", cls), "aria-label": label, disabled: !!off });
+  optionsInto(s, options);
+  s.value = String(value);
+  let was = s.value;
+  s.onchange = () => { const v = s.value; waits(s, s, set && set(v, s), () => { s.value = was; }); was = s.value; };
+  return s;
+}
+function fmSelect(o) {
+  const s = fmDrop({ ...o, label: null });
+  return fmRow({ ...o, id: s.id, value: undefined, ctl: [s, o.ctl], cls: named("wide", o.cls) });
+}
+function fmSlider(o) {
+  const say = o.show || ((v) => v + (o.unit || "")), id = o.id || kitId();
+  const r = mkEl("input", { type: "range", id, min: String(o.min), max: String(o.max), step: String(o.step || 1), class: "fm-range", disabled: !!o.off });
+  const out = mkEl("output", { class: "fm-out", for: id });
+  const back = o.def !== undefined && mkEl("button", { type: "button", class: "icon-btn fm-undo", ico: "undo", title: `Back to ${say(o.def)}`, "aria-label": `Back to ${say(o.def)}` });
+  const paint = () => { const v = +r.value; out.textContent = say(v); r.setAttribute("aria-valuetext", say(v)); rangeFill(r); if (back) back.style.visibility = v === o.def || o.off ? "hidden" : ""; };
+  r.value = String(o.value);
+  r.oninput = () => { paint(); if (o.live) o.live(+r.value); };
+  r.onchange = () => { if (o.set) o.set(+r.value); };
+  if (back) back.onclick = () => { r.value = String(o.def); r.oninput(); r.onchange(); r.focus(); };
+  paint();
+  return fmRow({ ...o, value: undefined, id, ctl: mkEl("div", { class: "fm-slide" }, back, r, out), cls: named("wide", o.cls) });
+}
+
+// ---- a card of lines
+function fmGroup(o, ...rows) {
+  if (typeof o === "string") o = { title: o };
+  const act = o.act && (o.act.nodeType ? o.act : fmBtn({ small: true, ...o.act })), kids = nodes(rows), lvl = "h" + (o.level || 3);
+  const [q, help] = o.more ? helpOf(o.more) : [];
+  return mkEl("section", { class: named("fm-group", o.cls), id: o.id },
+    (o.title || act) && mkEl("div", { class: "fm-gh" }, o.title && mkEl(lvl, { class: "fm-h" }, o.icon && icon(o.icon), typeof o.title === "string" ? iconText(o.title) : o.title, pillOf(o.badge)), q, act),
+    o.desc && mkEl("p", { class: "fm-gd" }, o.desc), help,
+    kids.length && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
+    o.foot && mkEl("p", { class: "fm-foot" }, o.foot));
+}
+function fmMore(o, ...rows) {
+  const d = mkEl("details", { class: "fm-fold", open: !!o.open, id: o.id }, mkEl("summary", {}, faceOf(o), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, o.label), o.desc && mkEl("span", { class: "fm-d" }, o.desc)), pillOf(o.badge)), mkEl("div", { class: "fm-fold-in" }, nodes(rows)));
+  if (o.toggle) d.ontoggle = () => o.toggle(d.open);
+  return d;
+}
+
+// ---- one of a few, any of a few. options: [[value, label, desc, icon]] or [{value, label, desc, icon, pic, extra, off}]
+const optOf = (x) => (Array.isArray(x) ? { value: x[0], label: x[1], desc: x[2], icon: x[3] } : x);
+function fmPick({ title, desc, more, options, value, set, look = "rows", cls, id, label, off }) {
+  const name = kitId(), did = desc && kitId(), [q, help] = more ? helpOf(more) : [];
+  const fs = mkEl("fieldset", { class: named("fm-pick", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off },
+    title && mkEl("legend", { class: "fm-h" }, title, q), desc && mkEl("p", { class: "fm-gd", id: did }, desc), help);
+  const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts" });
+  let was = null;
+  const paint = () => { for (const l of box.children) l.classList.toggle("on", l.querySelector("input").checked); };
+  for (const x of options.map(optOf)) {
+    const r = mkEl("input", { type: "radio", name, value: String(x.value), disabled: !!x.off });
+    r.checked = x.value === value;
+    if (r.checked) was = r;
+    r.onchange = () => { if (!r.checked) return; const from = was; was = r; paint(); waits(r, box, set && set(x.value, r), () => { was = from; if (from) from.checked = true; else r.checked = false; paint(); }); };
+    const words = mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, look === "seg" && x.icon ? [icon(x.icon), " "] : null, x.label, pillOf(x.badge)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc));
+    box.append(mkEl("label", { class: named("fm-opt", x.off && "off", x.cls), title: x.tip }, r, look === "seg" ? null : faceOf(x), words, x.extra));
+  }
+  paint();
+  fs.append(box);
+  return fs;
+}
+function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
+  const has = (v) => (on instanceof Set ? on.has(v) : [].concat(on || []).includes(v)), did = desc && kitId();
+  const fs = mkEl("fieldset", { class: named("fm-pick ticks", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off }, title && mkEl("legend", { class: "fm-h" }, title), desc && mkEl("p", { class: "fm-gd", id: did }, desc));
+  const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts" });
+  for (const x of options.map(optOf)) {
+    const c = mkEl("input", { type: "checkbox", value: String(x.value), disabled: !!x.off });
+    c.checked = has(x.value);
+    const l = mkEl("label", { class: named("fm-opt", x.off && "off", c.checked && "on", x.cls), title: x.tip }, c, faceOf(x), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, x.label, pillOf(x.badge)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc)), x.extra);
+    c.onchange = () => { const v = c.checked; l.classList.toggle("on", v); waits(c, l, set && set(x.value, v, c), () => { c.checked = !v; l.classList.toggle("on", !v); }); };
+    box.append(l);
+  }
+  fs.append(box);
+  return fs;
+}
+// one tick box with its words (in a window: "Also delete their messages")
+export function fmTick(o) {
+  const c = mkEl("input", { type: "checkbox", id: o.id || kitId(), disabled: !!o.off });
+  c.checked = !!o.on;
+  c.onchange = () => { if (o.set) o.set(c.checked, c); };
+  const l = mkEl("label", { class: named("fm-tick", o.off && "off", o.cls) }, c, mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t", id: o.tid }, o.title), (typeof o.off === "string" ? o.off : o.desc) && mkEl("span", { class: "fm-d" }, typeof o.off === "string" ? o.off : o.desc)));
+  l.input = c;
+  return l;
+}
+
+// ---- text. fmField({label, value, type, ...}) → an element with .input, .value and .err(text)
+//   type    "text" | "password" (with an eye) | "search" | "number" (min, max, step) | "date" | "time" | "datetime-local" | "url"
+//   rows    several lines (it grows with what is in it, up to max rows)
+//   hint    a line under it     optional  says so beside the label     placeholder, max (letters: a counter near the end)
+//   icon, before, after   an icon or a few letters inside the box ("#", "@", "px"); emoji: a button that adds one
+//   input(v), set(v)   while typing; when done     check(v)  → why it isn't right ("" when it is), shown under it
+//   label: null and aria: the box alone, for a window that asks one thing
+export function fmField(o) {
+  const id = o.id || kitId(), hid = kitId(), rows = o.rows || 0, pw = o.type === "password", num = o.type === "number";
+  const i = rows ? mkEl("textarea", { rows: String(rows), class: "fm-in" }) : mkEl("input", { type: o.type || "text", class: "fm-in" });
+  for (const [k, v] of Object.entries({ id, placeholder: o.placeholder, "aria-label": o.label ? null : o.aria, name: o.name, autocomplete: o.autocomplete || "off", inputmode: o.inputmode || (num ? "numeric" : null), enterkeyhint: o.enter, min: o.min, max: num || /date|time/.test(o.type || "") ? o.max : null, step: o.step, spellcheck: o.spellcheck === false ? "false" : null, list: o.list }))
+    if (v != null) i.setAttribute(k, String(v));
+  const limit = num || /date|time/.test(o.type || "") ? 0 : o.max || 0;
+  if (limit) i.maxLength = limit;
+  if (o.off) i.disabled = true;
+  if (o.readonly) i.readOnly = true;
+  i.value = o.value === undefined || o.value === null ? "" : String(o.value);
+  const hint = mkEl("span", { class: "fm-hint", id: hid }, o.hint || ""), count = mkEl("span", { class: "fm-count", "aria-hidden": "true" });
+  const under = mkEl("div", { class: "fm-under" }, hint, count), tail = [];
+  const eye = pw && mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "eye", title: "Show", "aria-label": "Show what is typed", "aria-pressed": "false" });
+  if (eye) { eye.onclick = () => { const on = i.type === "password"; i.type = on ? "text" : "password"; eye.replaceChildren(icon(on ? "eye-off" : "eye")); eye.title = on ? "Hide" : "Show"; eye.setAttribute("aria-pressed", String(on)); i.focus(); }; tail.push(eye); }
+  if (num && !o.plain) {
+    const step = (d) => { const s = +(o.step || 1); i.value = String(Math.max(o.min === undefined ? -Infinity : +o.min, Math.min(o.max === undefined ? Infinity : +o.max, (+i.value || 0) + d * s))); i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); };
+    tail.push(mkEl("button", { type: "button", class: "icon-btn fm-in-b", tabindex: "-1", ico: "minus", "aria-label": "Less", disabled: !!o.off, onclick: () => step(-1) }), mkEl("button", { type: "button", class: "icon-btn fm-in-b", tabindex: "-1", ico: "plus", "aria-label": "More", disabled: !!o.off, onclick: () => step(1) }));
+  }
+  if (o.emoji) {
+    const b = mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: "smile", title: "Emoji", "aria-label": "Add an emoji", "aria-haspopup": "dialog", disabled: !!o.off });
+    b.onclick = () => openEmojiPicker(b, { title: "Emoji", pick: (e) => { const a = i.selectionStart === null ? i.value.length : i.selectionStart, z = i.selectionEnd === null ? a : i.selectionEnd; i.setRangeText(typeof e === "string" ? e : String(e), a, z, "end"); i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); } });
+    tail.push(b);
+  }
+  const box = mkEl("div", { class: named("fm-box", rows && "tall", o.mono && "mono") }, o.icon && mkEl("span", { class: "fm-in-i" }, icon(o.icon)), o.before && mkEl("span", { class: "fm-in-t" }, o.before), i, o.after && mkEl("span", { class: "fm-in-t" }, o.after), tail);
+  box.onpointerdown = (e) => { if (e.target === box || e.target.closest(".fm-in-i, .fm-in-t")) { e.preventDefault(); i.focus(); } };
+  const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), box, under);
+  let bad = "";
+  const paint = () => {
+    const left = limit - i.value.length;
+    count.textContent = limit && (o.count || left <= Math.max(10, limit * 0.2)) ? `${i.value.length}/${limit}` : "";
+    count.classList.toggle("near", !!limit && left <= 0);
+    under.hidden = !hint.textContent && !count.textContent;
+  };
+  el.input = i;
+  Object.defineProperty(el, "value", { get: () => i.value, set: (v) => { i.value = v; paint(); } });
+  // why it isn't right, in place of the hint, until it is typed in again; "" takes it away. Gives back whether it is fine
+  el.err = (text) => {
+    bad = text || "";
+    hint.replaceChildren(...(bad ? [icon("alert"), " ", bad] : nodes(o.hint)));
+    el.classList.toggle("bad", !!bad);
+    if (bad) i.setAttribute("aria-invalid", "true"); else i.removeAttribute("aria-invalid");
+    hint.setAttribute("role", bad ? "alert" : "none");
+    paint();
+    return !bad;
+  };
+  el.ok = () => { const ok = el.err(o.check ? o.check(i.value) : ""); if (!ok) i.focus(); return ok; };
+  i.setAttribute("aria-describedby", hid);
+  i.addEventListener("input", () => { if (bad) el.err(""); else paint(); if (o.input) o.input(i.value, el); });
+  if (o.set) i.addEventListener("change", () => o.set(i.value, el));
+  paint();
+  return el;
+}
+// a control with its name above it, for what fmField doesn't make (a drop-down in a form, a list of chips)
+export function fmLabel(o, ...ctl) {
+  const c = nodes(ctl), id = kitId(), one = c.length === 1 && c[0].matches && c[0].matches("select, input, textarea") ? c[0] : null;
+  if (one && !one.id) one.id = kitId();
+  return mkEl("div", { class: named("fm-field", o.cls), role: one ? null : "group", "aria-labelledby": one ? null : id }, mkEl(one ? "label" : "span", { class: "fm-lab", id, for: one ? one.id : null }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), c, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint)));
+}
+const fmCols = (...f) => mkEl("div", { class: "fm-cols" }, nodes(f)); // fields side by side while there is room
+
+// ---- a colour. palette: ["#hex", ...]; value null: none (def says what that means: "Same as the theme")
+function fmColor(o) {
+  const id = o.id || kitId(), pal = o.palette || [];
+  let v = o.value || "";
+  const well = mkEl("input", { type: "color", id, class: "fm-well", disabled: !!o.off, title: "Your own colour", "aria-label": `${o.title}: your own colour` });
+  const box = mkEl("div", { class: "fm-colors", role: "group", "aria-label": o.title });
+  const paint = () => { for (const b of box.querySelectorAll(".fm-sw")) { const on = (b.dataset.v || "").toLowerCase() === v.toLowerCase(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } if (v) well.value = v; well.classList.toggle("none", !v); };
+  const pick = (c) => { v = c; paint(); if (o.live) o.live(c || null); if (o.set) o.set(c || null); };
+  if (o.def) box.append(mkEl("button", { type: "button", class: "fm-sw none", "data-v": "", title: o.def, "aria-label": o.def, disabled: !!o.off, onclick: () => pick("") }));
+  for (const c of pal) box.append(mkEl("button", { type: "button", class: "fm-sw", "data-v": c, style: `--c:${c}`, title: c, "aria-label": c, disabled: !!o.off, onclick: () => pick(c) }));
+  well.oninput = () => { v = well.value; paint(); if (o.live) o.live(v); };
+  well.onchange = () => { v = well.value; if (o.set) o.set(v); };
+  box.append(well);
+  paint();
+  return fmRow({ ...o, value: undefined, ctl: box, cls: named("wide colors", o.cls) });
+}
+// ---- a picture and its preview. shape "round" | "square" | "wide"; src: what shows now ("" for none; make: () => an
+// element instead, e.g. initials); pick(): choose another; clear(): take it away
+function fmPicture({ label, hint, src, make, shape = "round", pick, clear, off, cls }) {
+  const now = src ? mkEl("img", { src, alt: "" }) : make ? make() : mkEl("span", { class: "fm-pic-none" }, icon("image"));
+  const b = mkEl("button", { type: "button", class: named("fm-pic", shape), disabled: !!off, title: src ? "Change picture" : "Choose a picture", "aria-label": `${label}: ${src ? "change" : "choose"} picture`, onclick: (e) => pick(e.currentTarget) }, now, mkEl("span", { class: "fm-pic-o" }, icon("edit")));
+  return mkEl("div", { class: named("fm-picture", shape, cls) }, b, mkEl("div", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, label), hint && mkEl("span", { class: "fm-d" }, hint),
+    mkEl("div", { class: "fm-btns" }, fmBtn({ label: src ? "Change…" : "Upload…", icon: "upload", small: true, off, run: () => pick(b) }), src && clear && fmBtn({ label: "Remove", ghost: true, small: true, off, run: () => clear() }))));
+}
+
+// ---- words and buttons
+const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
+const NOTE_ICON = { warn: "warn", bad: "alert", ok: "check", "": "info" };
+function fmNote(o) {
+  if (typeof o === "string") o = { text: o };
+  return mkEl("div", { class: named("fm-note", o.tone, o.cls), role: o.tone === "bad" ? "alert" : "note", id: o.id }, icon(o.icon || NOTE_ICON[o.tone || ""]), mkEl("div", { class: "fm-text" }, o.title && mkEl("b", {}, o.title), o.text && mkEl("span", {}, o.text), nodes(o.body)), o.act && (o.act.nodeType ? o.act : fmBtn({ small: true, ...o.act })));
+}
+export function fmBtn(o) {
+  const b = mkEl("button", { type: "button", id: o.id, class: named(o.primary && "primary", o.danger && (o.primary ? "danger-fill" : "us-danger"), o.ghost && "ghost", o.small && "small-btn", "fm-btn", o.cls), title: (typeof o.off === "string" && o.off) || o.tip, disabled: !!o.off, "aria-label": o.aria, "data-fb": o.fbKey });
+  if (o.icon) b.append(icon(o.icon), o.label ? " " : "");
+  if (o.label) b.append(o.label);
+  b.onclick = (e) => {
+    const r = o.run(e, b);
+    if (r && typeof r.then === "function" && o.fb !== false) { let v; withFeedback(b, async () => { v = await r; return v; }, o.fb || {}); }
+  };
+  return b;
+}
+const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
+// copies value; the button says so. say: a toast as well ("Invite link copied")
+function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
+  let t = 0;
+  const b = mkEl("button", { type: "button", class: named("fm-btn", small && "small-btn", primary && "primary") });
+  const paint = (done) => b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + (done ? "Copied" : label)] : []));
+  if (!label) b.setAttribute("aria-label", "Copy");
+  b.onclick = async () => { await copy(typeof value === "function" ? value() : value, say || "Copied"); paint(true); clearTimeout(t); t = setTimeout(() => paint(false), 1600); };
+  paint(false);
+  return b;
+}
+function fmCopy(o) {
+  const code = mkEl("code", { class: named("fm-code", o.cls), tabindex: "0", text: o.value || "…" });
+  const line = mkEl("div", { class: "fm-copy" }, code, fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn }));
+  return o.label ? mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, o.label), line, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint))) : line;
+}
+const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
+// a sample of what a setting does, in a frame of its own
+const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
