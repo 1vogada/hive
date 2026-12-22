@@ -25,6 +25,7 @@ label.fm-row:has(> .fm-ctl > input:focus-visible) { background: color-mix(in srg
 .fm-ico { flex: none; width: 22px; display: grid; place-items: center; color: var(--muted); font-size: 18px; }
 .fm-ico.pic { width: auto; min-width: 22px; }
 .fm-ico.pic > * { width: 32px; height: 32px; }
+.fm-ico.dot { height: auto; border-radius: 0; background: none; } /* (.dot alone is the status dot of layout.css) */
 .fm-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 .fm-th { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
 .fm-t { min-width: 0; font-size: var(--fs-body); font-weight: 500; line-height: 1.35; color: var(--text); overflow-wrap: anywhere; }
@@ -48,11 +49,14 @@ label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
   .fm-row.wide { flex-wrap: wrap; } .fm-row.wide > .fm-text { flex-basis: 60%; }
   .fm-row.wide > .fm-ctl { flex: 1 1 100%; margin: 0; } .fm-row.wide > .fm-ctl > :is(select, .fm-slide, .fm-choose) { flex: 1; width: 100%; }
 }
+@container (max-width: 580px) { .fm-row.colors { flex-wrap: wrap; } .fm-row.colors > .fm-text { flex-basis: 60%; } .fm-row.colors > .fm-ctl { flex: 1 1 100%; justify-content: flex-start; margin: 0; } .fm-row.colors .fm-colors { justify-content: flex-start; } }
 /* what belongs to the line above it: one step in */
 .fm-sub { border-top: 1px solid var(--line); background: color-mix(in srgb, var(--text) 2.5%, transparent); }
 .fm-sub > * + * { border-top: 1px solid var(--line); }
 .fm-sub > :is(.fm-row, .fm-item > .fm-row) { padding-left: var(--sp-8); }
 .fm-sub > :not(.fm-row, .fm-item) { margin: 0; padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-8); }
+/* a choice there has the title of a line (float: a legend stays inside the padding of its fieldset) */
+:is(.fm-sub, .fm-fold-in) > .fm-pick > legend.fm-h { float: left; width: 100%; margin: 0 0 var(--sp-2); font-size: var(--fs-body); font-weight: 500; } :is(.fm-sub, .fm-fold-in) > .fm-pick > legend ~ * { clear: both; }
 
 /* one of a few, any of a few */
 .fm-pick { min-width: 0; margin: 0 0 var(--sp-8); padding: 0; border: 0; }
@@ -61,7 +65,7 @@ label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
 .dlg-body > .fm-pick { margin: 0; } .dlg-body > .fm-pick > legend.fm-h { margin-bottom: 6px; font-size: var(--fs-help); font-weight: 600; } /* (one of a form's fields) */
 .fm-pick > legend:has(+ .fm-gd) { margin-bottom: var(--sp-1); }
 .fm-opt { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 11px var(--sp-4); cursor: pointer; }
-.fm-opt.off { opacity: .5; cursor: not-allowed; }
+.fm-opt.off, .fm-pick:disabled .fm-opt { opacity: .5; cursor: not-allowed; }
 dialog .fm-opt > input { flex: none; margin: 0; }
 .rows > .fm-opts > .fm-opt:hover:not(.off) { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .rows:not(.ticks) > .fm-opts > .fm-opt.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -141,13 +145,13 @@ dialog button.fm-pic { position: relative; flex: none; width: 76px; height: 76px
 .fm-copy { display: flex; align-items: stretch; gap: 8px; min-width: 0; } .fm-code { flex: 1; min-width: 0; display: flex; align-items: center; min-height: 34px; padding: 5px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--code); font: 13px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
 :is(dialog, .home-page, .mf-panel) .fm-facts { margin: 0; } .fm-facts > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 40px; padding: 7px 0; font-size: var(--fs-row); } .fm-facts > div + div { border-top: 1px solid var(--line); } .fm-card > .fm-facts > div { padding-inline: var(--sp-4); }
 .fm-facts dt { display: flex; align-items: center; gap: 8px; color: var(--muted); } .fm-facts dd { display: flex; align-items: center; gap: 6px; min-width: 0; margin: 0; text-align: right; overflow-wrap: anywhere; } .fm-facts dd.mono { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
-.fm-preview { margin: 0 0 var(--sp-5); padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); overflow: hidden; }
+.fm-field > .fm-preview.fm-preview { margin: 0; } .fm-preview { margin: 0 0 var(--sp-5); padding: 12px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--bg); overflow: hidden; }
 /* what few people need */
 .fm-fold { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card, var(--panel)); overflow: clip; } .fm-fold > summary { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px var(--sp-4); cursor: pointer; list-style: none; } .fm-fold > summary::-webkit-details-marker { display: none; }
 .fm-fold > summary::after { content: ""; flex: none; width: 8px; height: 8px; margin: 0 3px; border: solid var(--muted); border-width: 0 1.75px 1.75px 0; transform: rotate(45deg) translate(-2px, -2px); transition: transform .15s; } .fm-fold[open] > summary::after { transform: rotate(-135deg) translate(-2px, -2px); }
 .fm-fold > summary:hover { background: color-mix(in srgb, var(--text) 4%, transparent); } .fm-fold > summary:focus-visible { outline-offset: -3px; border-radius: var(--r-lg); } .fm-fold-in > * { border-top: 1px solid var(--line); } .fm-fold-in > :not(.fm-row, .fm-item, .fm-pick, .fm-sub) { margin: 0; padding: var(--sp-3) var(--sp-4); }
 .fm-card > .fm-fold { border: 0; border-radius: 0; background: none; } .fm-card > * + .fm-fold { border-top: 1px solid var(--line); }
-.us-content > :is(.fm-fold, .fm-card, .fm-btns, .ls-bar) { margin-bottom: var(--sp-4); }
+.us-content > :is(.fm-fold, .fm-card, .fm-btns, .ls-bar, .ls-long) { margin-bottom: var(--sp-4); }
 
 @media (hover: none) { .fm-slide .fm-undo { width: 36px; height: 36px; } button.fm-q::after { content: ""; position: absolute; inset: -12px; } .fm-row { min-height: 56px; } .fm-box { min-height: 44px; } :is(dialog, .home-page, .mf-panel, .ls-pick) .fm-box .fm-in.fm-in { min-height: 42px; font-size: 16px; } :is(dialog, .home-page, .mf-panel, .ls-pick) .fm-box .fm-in-b { width: 40px; height: 40px; } :is(dialog, .home-page, .mf-panel) button.fm-btn { min-height: 40px; } :is(dialog, .home-page, .mf-panel) button.fm-btn.small-btn { min-height: 36px; } :is(dialog, .home-page, .mf-panel) button.fm-sw { width: 32px; height: 32px; } :is(dialog, .home-page, .mf-panel) select.fm-select.fm-select { min-height: 42px; font-size: 16px; } .chips > .fm-opts > .fm-opt { min-height: 38px; } :is(dialog, .home-page, .mf-panel) .fm-ready > button { min-height: 36px; } .seg > .fm-opts > .fm-opt { padding-block: 9px; } }
 @media (forced-colors: active) { .fm-opt.on { outline: 2px solid Highlight; outline-offset: -2px; } .fm-sw { forced-color-adjust: none; } }

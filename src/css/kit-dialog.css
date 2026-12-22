@@ -44,7 +44,7 @@ dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24v
 .dlg-foot[hidden] { display: none; }
 .dlg-body.down + .dlg-foot { padding-top: 14px; border-top-color: var(--line); }
 dialog.dlg .dlg-foot > button { min-height: 36px; padding: 6px 16px; font-size: var(--fs-row); }
-.dlg-foot > .dlg-l { margin-right: auto; }
+.dlg-foot > .dlg-l { margin-right: auto; } .dlg-foot > .dlg-l:empty { position: absolute; } /* (words that come later take no room yet) */
 .dlg .dlg-say { flex: 1 1 100%; margin: 0; font-size: var(--fs-help); font-weight: 600; line-height: 1.4; color: var(--bad); }
 .dlg-say[data-tone="warn"] { color: var(--warn); } .dlg-say[data-tone="ok"] { color: var(--ok); } .dlg-say[data-tone="note"] { color: var(--muted); font-weight: 400; }
 /* a question: its words line up with the title, past the icon */
