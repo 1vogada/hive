@@ -19,7 +19,7 @@ import { archLabel, chanGuideEl, threadArchived } from "./options.js";
 import { dispName } from "../people/profiles.js";
 import { loadOlder } from "../chat/incoming.js";
 import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
-import { uploadAttachments } from "../composer/attachments.js";
+import { cleanedFile, uploadAttachments } from "../composer/attachments.js";
 import { renderLog } from "../render/log.js";
 import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "../chat/actions.js";
@@ -30,7 +30,7 @@ import { openThread, renderThread } from "../threads/panel.js";
 import { isVideo, VIDEO_TYPES } from "../features/embeds.js";
 
 // --- forum and media channels
-// channel-settings {type: "text"|"forum"|"media", tags: [{id, n, e}], fsort: "latest"|"created"} (and
+// channel-settings {type: "text"|"forum"|"media"|"voice", tags: [{id, n, e}], fsort: "latest"|"created"} (and
 // {k:"channel", ..., type} at creation; older apps see a text channel). In a forum or media channel every
 // post is a thread: its first message in the channel (the post's text and files), then
 // {k:"thread", id, ref, name: title, tags: [tag ids]} on it. {k:"thread-tags", id, tags} changes a
@@ -41,11 +41,13 @@ export const CH_TYPES = {
   text: { icon: "#", label: "Text", hint: "" },
   forum: { icon: "💬", label: "Forum", hint: "Every post is a thread with a title and tags; the channel shows a list of posts." },
   media: { icon: "🖼", label: "Media", hint: "Every post needs a picture or video; the channel shows them as a gallery, each with its own thread." },
+  voice: { icon: "🔊", label: "Voice", hint: "Join it to talk, with camera and screen sharing if you like. It has a text chat too." }, // (calls)
 };
 Object.setPrototypeOf(CH_TYPES, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 const TAG_ID = /^[A-Za-z0-9_-]{1,16}$/;
 const chanType = (s, chId) => { const c = s && s.g ? chanOf(s.g, chId) : null; return c && CH_TYPES[c.type] ? c.type : "text"; };
-export const isPostChan = (s, chId) => chanType(s, chId) !== "text";
+export const isPostChan = (s, chId) => { const t = chanType(s, chId); return t === "forum" || t === "media"; };
+export const isVoiceChan = (s, chId) => chanType(s, chId) === "voice"; // (calls)
 // a channel's tags, or null when they're bad
 export function normTags(list) {
   if (!Array.isArray(list) || list.length > 20) return null;
@@ -154,7 +156,9 @@ function newPostDialog(s, c) {
     const ok = await withFeedback(go, async () => {
       lastSent.set(c.id, Date.now());
       const list = [];
-      for (const f of files.slice(0, MAX_FILES)) {
+      for (const orig of files.slice(0, MAX_FILES)) {
+        const f = await cleanedFile(orig); // no location in photos
+        if (!f) throw quietError(`${orig.name || "a picture"} looks damaged, so its location can't be taken out`);
         const a = { file: f, name: clean(f.name, 120) || "file", type: f.type || "application/octet-stream", size: f.size, w: 0, h: 0 };
         if (IMG_TYPES.has(a.type)) { try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {} }
         list.push(a);

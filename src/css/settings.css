@@ -345,3 +345,7 @@ dialog .set-search input.set-q:focus-visible { outline: 2px solid var(--accent);
 @media (max-width: 680px) {
     .us-lead { margin: 0 0 16px !important; }
 }
+/* a time field in a row; rows that wait for the switch above them */
+dialog input.us-time { width: auto; min-width: 110px; margin: 0; }
+.us-row.us-off { opacity: .6; }
+.us-ver .us-news { align-self: flex-start; padding: 0; font-size: var(--fs-cap); }

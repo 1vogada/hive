@@ -204,13 +204,13 @@ async function socialEvent(from, p, live) {
   socialSave();
   socialApply();
 }
-function socialNotify(title, body, onclick) {
+export function socialNotify(title, body, onclick, tag = "hive-social") {
   toast(title);
   if (inDnd()) return;
   ding();
   if (!("Notification" in window) || Notification.permission !== "granted" || !away()) return;
   try {
-    const n = new Notification(title, { body, tag: "hive-social", silent: true, icon: "icon-192.png" });
+    const n = new Notification(title, { body, tag, silent: true, icon: "icon-192.png" });
     n.onclick = () => { window.focus(); n.close(); if (onclick) onclick(); };
   } catch {}
 }

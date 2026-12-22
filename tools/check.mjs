@@ -223,6 +223,11 @@ export function check({ fix = false } = {}) {
   const proj = /supabaseUrl:\s*"https:\/\/([^"/]+)"/.exec(read("config.js")), conn = /connect-src ([^;"]*)/.exec(read("index.html"));
   const sb = conn ? conn[1].split(/\s+/).filter((x) => /supabase|\*/.test(x)).sort().join(" ") : "";
   if (proj && sb !== `https://${proj[1]} wss://${proj[1]}`) say("index.html", 0, `connect-src has to allow exactly https://${proj[1]} and wss://${proj[1]} (config.js), not "${sb}"`);
+  // the same for the call server (callsUrl): that one and no other, and none while calls are off
+  const calls = /callsUrl:\s*"([^"]*)"/.exec(read("config.js")), host = calls && calls[1].replace(/^https:\/\//, "");
+  const inCsp = conn ? conn[1].split(/\s+/).filter((x) => /^wss:/.test(x) && !/supabase/.test(x)).join(" ") : "";
+  if (calls && inCsp !== (host ? "wss://" + host : "")) say("index.html", 0, `connect-src has to match callsUrl in config.js ("${calls[1]}"): https:// and wss:// of it, not "${inCsp}"`);
+  if (host && !conn[1].split(/\s+/).includes("https://" + host)) say("index.html", 0, `connect-src needs https://${host} too (callsUrl in config.js)`);
 
   // every file in src/ is part of the build
   for (const f of listFiles("src", ".js")) if (!pos.has(f)) say(f, 0, "src/main.js doesn't import it, so it isn't in app.js (add an import line where it should run)");

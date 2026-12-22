@@ -20,7 +20,7 @@ function owBits(list, what) {
   if (bits & ~OW_BITS) fail(`${what}: a channel override can only allow or deny ${permNames(OW_BITS).join(", ")} (not ${permNames(bits & ~OW_BITS).join(", ")}).`);
   return bits;
 }
-const typeOf = (x) => (x && x.ann ? "announcement" : x && (x.type === "forum" || x.type === "media") ? x.type : "text");
+const typeOf = (x) => (x && x.ann ? "announcement" : x && ["forum", "media", "voice"].includes(x.type) ? x.type : "text");
 const aiArg = (v) => (v === "ai_and_users" ? "members" : v === "user_only" ? "none" : fail(`ai must be "user_only" or "ai_and_users".`));
 // a channel's settings, by the tools' and layouts' names, as the app's events: only what differs from now. cur: its g.chans
 // entry ({} for a channel that is still to be made), roleOf: role name -> id (null: leave that one out)
@@ -201,7 +201,7 @@ export function layoutPlan(srv, L, parts) {
     if (chIds.has(nm)) { skipped.push(`#${nm} (exists)`); order.chans.push(chIds.get(nm)); return; }
     if (pend.chans.has(nm)) { waiting.push(`#${nm}`); return; }
     const id = rand(12), ev = { k: "channel", id, name: nm }, type = c.type || "text";
-    if (!["text", "announcement", "forum", "media"].includes(type)) { refused.push({ what: `#${nm}`, why: `unknown type "${type}"` }); return; }
+    if (!["text", "announcement", "forum", "media", "voice"].includes(type)) { refused.push({ what: `#${nm}`, why: `unknown type "${type}"` }); return; }
     if (cid) ev.cat = cid;
     if (type === "announcement") ev.ann = true; else if (type !== "text") ev.type = type;
     if (c.ai === "open") { refused.push({ what: `#${nm}`, why: "open (not encrypted) channels are made only by a person (Create channel → Open)" }); return; }

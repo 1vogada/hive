@@ -6,9 +6,11 @@ import { sealLive, unsealLive } from "../protected/keys.js";
 import { cur } from "../render/render.js";
 import { renderMembers, renderTyping } from "../render/members.js";
 import { seenReack } from "./seen-heads.js";
+import { friendPresence } from "../dm/friend-online.js";
 import { prefs } from "../settings/prefs.js";
 import { myStatus, presenceExtra, presenceOf } from "../settings/status.js";
 import { homeSoon } from "../dm/home.js";
+import { CALL, callPresence, callsIn } from "../calls/core.js";
 
 // ---------- catch-ups on focus / visibility / online ----------
 // The realtime socket brings rows as they come; a catch-up (catchUp, catchUpThreads) reads what it may have missed,
@@ -35,11 +37,11 @@ export function catchUpDue(s, ev, key = "caughtAt") {
 // ---------- presence + typing ----------
 export async function trackMe(s) {
   s.trackedAt = Date.now(); // (bot presence) re-signed every PRES_RESIGN (refreshStatus)
-  if (myStatus() === "invisible") { if (s.conn.untrack) s.conn.untrack(); return; } // not in presence at all
+  if (myStatus() === "invisible" && !(CALL.me && CALL.me.s === s)) { if (s.conn.untrack) s.conn.untrack(); return; } // not in presence at all (but in a call you are there: calls)
   // signed by me (bot presence: presenceSigOk), so nobody else can claim it
-  const sl = await sealLive(s, "presence:" + s.id, await signEvent(s, "presence", { n: S.name || "someone", ...presenceExtra() }));
+  const sl = await sealLive(s, "presence:" + s.id, await signEvent(s, "presence", { n: S.name || "someone", ...presenceExtra(), ...(await callPresence(s)) }));
   if (!sl) { if (s.conn.untrack) s.conn.untrack(); return; } // protected and I don't have its key
-  s.conn.track(sl.iv, sl.ct);
+  if (S.servers.get(s.id) === s) s.conn.track(sl.iv, sl.ct); // (left or removed meanwhile: the socket is closed)
 }
 export async function onPresence(s, list) {
   s.lastPresence = list; // to redraw after my own status changes
@@ -67,6 +69,7 @@ export async function onPresence(s, list) {
     seen.add(m.s);
     out.push({ s: m.s, n: clean(m.n, 30) || "someone", ...presenceOf(m) });
   }
+  await callsIn(s, got.filter((x) => x.signed && x.m.call).map((x) => x.m), seq); // who is in which call (calls)
   if (seq !== s.presSeq) return;
   out.sort((a, b) => (a.idle - b.idle) || a.n.localeCompare(b.n));
   if (invisible) out.push({ s: s.me, n: S.name || "someone", st: "invisible", idle: false, cs: prefs.custom }); // only I see me
@@ -78,6 +81,7 @@ export async function onPresence(s, list) {
   const key = JSON.stringify(out), same = key === s.presKey && !timeoutEnded(s);
   s.presKey = key;
   if (S.current === s.id && !same) renderMembers();
+  friendPresence(s); // (friend is online)
   if (s.dm) homeSoon(); // friends' online dots
 }
 // a timeout that ended after the member list was last drawn for this server (memberRow shows a timer while it lasts)

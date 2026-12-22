@@ -20,7 +20,12 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Send later](send-later.md): scheduled messages
 - [File previews](file-previews.md): text, CSV, audio, video and PDF files shown under their message
 - [Notes to self](notes-to-self.md): a chat with yourself that only you can read
-- [Notifications](notifications.md): what the bell gives you, and its limits
+- [Notifications](notifications.md): what the bell gives you, quiet hours, a ping when a friend comes online, the number on the app icon
+- [Photos without their location, and hiding the chat](looking-away-and-photos.md): what is taken out of files you send; blurring the chat while another window is in front
+
+## Calls
+
+- [Voice and video calls](calls.md): voice channels, calls in DMs, camera and screen sharing, what keeps them private, and your own call server
 
 ## AI and bots
 
@@ -36,6 +41,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 ## Plugins, settings and menus
 
 - [Plugins](plugins.md): finding and turning on plugins, their permissions, server plugins (the API: [PLUGINS.md](../PLUGINS.md))
+- [What's new](whats-new.md): the list after an update, and how to add to it
 - [Where settings are](settings.md): the Settings groups and their pages
 - [Chat box settings](chat-box-settings.md): greentext, preview before sending and the other message box options
 - [The look of menus, dialogs and settings](menu-style.md): the shared buttons, fields, switches, headings and sizes

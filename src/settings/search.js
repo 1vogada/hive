@@ -12,6 +12,9 @@ import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";
 // opens the page). The index is hand-written so it can carry other words people search for ("dark mode", "mute").
 // [page id, title on the page ("" = the page itself), more words]
 export const US_FIND = [
+  ["calls", "Devices", "microphone mic camera webcam speakers headset voice video call"],
+  ["calls", "Calls", "noise suppression ring ringing call"],
+  ["calls", "Privacy", "call encryption encrypted"],
   ["account", "Hive account", "sign in sign up log in login create account register"],
   ["account", "Password|Hive account", "change password"],
   ["account", "Identity and server sync|Hive account", "sync devices"],
@@ -27,6 +30,7 @@ export const US_FIND = [
   ["privacy", "Who can send you friend requests", "friends friend request directory findable username"],
   ["privacy", "Blocked people", "block blocked unblock"],
   ["privacy", "Appear offline (Invisible)", "invisible hide online"],
+  ["privacy", "Hide the chat when I look away", "blur blurred hide messages window focus screen shoulder privacy"],
   ["privacy", "Read receipts", "seen read receipts"],
   ["privacy", "Channels that aren't encrypted", "plain unencrypted open lock claude"],
   ["data", "This device", "storage identity servers"],
@@ -85,6 +89,9 @@ export const US_FIND = [
   ["notifications", "Sounds", "sound ding ping audio mute volume notification sound"],
   ["notifications", "Default for servers you join", "default level all mentions nothing"],
   ["notifications", "Let /important through Do not disturb", "dnd important"],
+  ["notifications", "Number on the app icon", "badge unread count taskbar dock icon"],
+  ["notifications", "Quiet hours", "quiet hours schedule night sleep do not disturb dnd automatic time"],
+  ["notifications", "When a friend comes online", "friend online alert ping comes online"],
   ["notifications", "Keyword alerts", "keywords highlight words"],
   ["notifications", "Notifications per server", "mute server level"],
   ["language", "Language", "english locale"],
@@ -240,7 +247,7 @@ export function chFindEntries(s, c, prefix = "") {
   }
   return out;
 }
-function setOpenSrv(s, tab, title) {
+export function setOpenSrv(s, tab, title) {
   closeUserSettings();
   const d = $("dlgServer");
   if (d && d.open && SD.s === s) { SD.tab = tab; SD.inSection = true; renderServerSettings(); } else openServerSettings(s, tab);

@@ -14,6 +14,7 @@ import { mkEl } from "../server/settings-dialog.js";
 import { rosterOf } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { ensureName } from "../chat/flows.js";
+import { fonItem } from "./friend-online.js";
 import { prefs } from "../settings/prefs.js";
 import { DIR_PUB, DM, nowMs, peerOf, socialApply, socialSave } from "./friends.js";
 import { blockedBy, dmDbBlock, dmOpenFrom, tokOk } from "./direct.js";
@@ -116,6 +117,7 @@ export function friendItems(uid, name, ek) {
     !blk && st === "out" && { label: "Cancel friend request", icon: "✕", run: () => socialDo(null, () => friendDrop(uid, "cancel"), { fail: "Not cancelled" }) },
     !blk && st === "in" && { label: "Accept friend request", icon: "✓", run: () => socialDo(null, () => friendAccept(uid), { fail: "Not accepted" }) },
     !blk && st === "in" && { label: "Ignore friend request", icon: "✕", run: () => socialDo(null, () => friendDrop(uid, "decline")) },
+    !blk && st === "friend" && fonItem(uid, name), // (friend is online)
     !blk && st === "friend" && { label: "Remove friend", icon: "➖", danger: true, run: () => friendDrop(uid, "remove") },
     blk ? { label: "Unblock", icon: "↺", run: () => socialDo(null, () => friendUnblock(uid)) } : { label: "Block", icon: "⛔", danger: true, run: () => friendBlock(uid, name) },
   ].filter(Boolean);

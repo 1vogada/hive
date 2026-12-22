@@ -45,6 +45,7 @@ import { curThread } from "./threads/rules.js";
 import { openThreadIn } from "./threads/panel.js";
 import { wireThreads } from "./threads/composer.js";
 import { wireReceipts } from "./chat/acks.js";
+import { newsBoot } from "./features/whats-new.js";
 import { prefs } from "./settings/prefs.js";
 import { wireComfort } from "./settings/sync.js";
 import { openUserSettings } from "./settings/page.js";
@@ -57,6 +58,7 @@ import { DM, friendsList } from "./dm/friends.js";
 import { dmList } from "./dm/names.js";
 import { groupCreateFlow } from "./dm/groups.js";
 import { dmMenu, homeMenu, openHome, socialBoot, socialLoad } from "./dm/home.js";
+import { wireCalls } from "./calls/view.js";
 import {
   bootDone, firstVisit, renderGuestBar, SETUP, SETUP_DONE, SETUP_STEP, setupInvite, setupOpen, setupWizard, THEN_KEY,
 } from "./account/setup.js";
@@ -87,7 +89,7 @@ export async function main() {
   // what the last reload was for: a guest moved in ("kept"), or left guest mode to sign in ("signin")
   let then = "";
   try { then = sessionStorage.getItem(THEN_KEY) || ""; sessionStorage.removeItem(THEN_KEY); } catch {}
-  const setupAt = store.get(SETUP_STEP);
+  const setupAt = store.get(SETUP_STEP), brandNew = firstVisit() || !!setupAt;
   // after a reset notice: "Create a new account" opens it at once, "Continue without" starts at the name
   if (resetThen || firstVisit() || (setupAt && !store.get(SETUP_DONE))) {
     applyTheme();
@@ -185,6 +187,7 @@ export async function main() {
   wireSideLayout();
   wireThreads();
   wireReceipts();
+  wireCalls();
   wireProfiles();
   $("toggleMembers").onclick = () => {
     if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");
@@ -329,6 +332,7 @@ export async function main() {
   if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
   accountAfterServers(); // identity and server list from my account (may switch identity and reload)
   bootDone();
+  newsBoot(brandNew); // (what's new)
   if (then === "kept") toast(account.user ? "This browser now uses your account " + account.user : "Your guest is now this browser's own");
   else if (then === "signin" && !setupOpen() && !account.token) accountDialog("signin");
 }
