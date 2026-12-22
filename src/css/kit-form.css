@@ -57,7 +57,7 @@ label.fm-row.off, button.fm-row.off { cursor: not-allowed; }
 /* one of a few, any of a few */
 .fm-pick { min-width: 0; margin: 0 0 var(--sp-8); padding: 0; border: 0; }
 .fm-pick:last-child, .fm-group .fm-pick { margin-bottom: 0; }
-.fm-pick > legend.fm-h { margin: 0 0 var(--sp-2); }
+.fm-pick > legend.fm-h { width: 100%; margin: 0 0 var(--sp-2); }
 .dlg-body > .fm-pick { margin: 0; } .dlg-body > .fm-pick > legend.fm-h { margin-bottom: 6px; font-size: var(--fs-help); font-weight: 600; } /* (one of a form's fields) */
 .fm-pick > legend:has(+ .fm-gd) { margin-bottom: var(--sp-1); }
 .fm-opt { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 11px var(--sp-4); cursor: pointer; }
