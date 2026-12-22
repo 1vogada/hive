@@ -25,6 +25,7 @@ import { closePanel } from "./side-panels.js";
 import { openSaved, remindDialog, remOf, savedMsgs, toggleSaved } from "./saved.js";
 import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
+import { openTasks } from "../features/tasks.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
 import { wireTimes } from "../features/times.js";
 import { wireJumpDate } from "./jump-date.js";
@@ -77,6 +78,7 @@ export function wireMsgExtras() {
   wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;
+  $("tasksBtn").onclick = openTasks;
   // message links: jump inside the app instead of navigating
   document.addEventListener("click", (e) => {
     const a = e.target.closest && e.target.closest("a[href]");

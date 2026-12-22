@@ -12,6 +12,8 @@ export const NEWS = [
     text: "Pick your own keys for the quick switcher, moving between channels and the rest, or turn one off." },
   { id: "sizes", at: "2026-12-22", title: "Message sizes are hidden",
     text: "The database can no longer tell a one-word answer from a paragraph. This happens by itself in encrypted channels and DMs." },
+  { id: "tasks", at: "2026-12-22", title: "Tasks",
+    text: "Point at a checklist item and click the person icon to give it to someone with a day (issues have it in their status menu). The checklist button at the top right lists everything that is yours." },
   { id: "dm-turns", at: "2026-12-22", title: "DM keys that keep changing",
     text: "A direct message gets a new key every day you both use it, so a stolen key can't open your old messages. It starts by itself once both of you have opened this Hive. The conversation's menu says when the key last changed." },
   { id: "effects", at: "2026-12-22", title: "Message effects", go: ["user", "messages", "Message effects"],

@@ -21,9 +21,10 @@ import { fmtWhen } from "../chat/side-panels.js";
 import { isBlocked } from "../dm/friends.js";
 import { cemoMsg } from "../server/emoji.js";
 import {
-  ISS, ISS_ORDER, ISS_ST, issFilter, issueArchiveOne, issueHead, issueJump, issueMay, issueMayArchive, issueMode,
-  issueOf, issueSet,
+  ISS, ISS_ORDER, ISS_ST, issFilter, issueArchiveOne, issueGive, issueHead, issueJump, issueMay, issueMayArchive,
+  issueMayGive, issueMode, issueOf, issueSet,
 } from "./issues.js";
+import { taskChip, taskDialog } from "./tasks.js";
 import { diceOf } from "./dice.js";
 
 // ---------- issue board ----------
@@ -68,7 +69,7 @@ export function issueViewToggle(s, c) {
 // a card's issue: the real one, or where I just moved it while the event is on its way
 function boardIssue(s, box, m) {
   const i = issueOf(s, box, m), p = BOARD.pend.get(s.id + "|" + m.id);
-  return i && p ? { st: p, arch: i.arch, pend: true } : i;
+  return i && p ? { st: p, arch: i.arch, task: i.task, pend: true } : i;
 }
 // why I may not move it there ("" when I may)
 function boardWhyNot(s, m, st) {
@@ -153,6 +154,7 @@ function boardCard(s, c, box, m, i, nRe) {
     if (rx.length > 3) el.append(mkEl("span", { class: "iss-card-more", text: "+" + (rx.length - 3) }));
     foot.append(el);
   }
+  if (i.task) foot.append(taskChip(s, i.task, i.st === "done" || i.st === "wontfix", issueMayGive(s, m) ? () => taskDialog(s, { m, key: null, text: snippet(m, 100), task: i.task }) : null));
   foot.append(mkEl("span", { class: "spacer" }), mkEl("button", { type: "button", class: "iss-card-btn iss-card-jump", title: "Show this message in the List", onclick: () => boardJump(s, c.id, m.id) }, icon("external"), mkEl("span", { text: "Jump" })));
   const menu = mkEl("button", { type: "button", class: "iss-card-btn iss-card-menu", title: "Issue status", "aria-label": "Issue status", "aria-haspopup": "menu", onclick: (e) => boardMenuAt(s, m, e.currentTarget) }, icon("more"));
   const card = mkEl("div", { class: "iss-card iss-" + i.st + (i.pend ? " pending" : ""), role: "listitem", tabindex: "0", "data-id": m.id, "aria-describedby": "issBoardHint",
@@ -194,6 +196,7 @@ function boardMenu(s, m, x, y, owner) {
   }
   const more = [];
   if (issueMay(s, m, null)) more.push({ label: "Not an issue", icon: "✕", run: () => issueSet(s, m, null) });
+  if (issueMayGive(s, m)) more.push(issueGive(s, m, i));
   if (issueMayArchive(s, m)) more.push({ label: "Archive", icon: "🗄", run: () => issueArchiveOne(s, m, false) });
   const t = threadOf(s, m.id);
   if (t) more.push({ label: "Open thread", icon: "thread", run: () => openThread(s, t.id) });

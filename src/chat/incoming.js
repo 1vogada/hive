@@ -46,6 +46,7 @@ import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
 import { issueChanged, issueModeAt, issueRow } from "../features/issues.js";
+import { taskRow } from "../features/tasks.js";
 
 // ---------- incoming rows ----------
 export function boxFor(s, chId) {
@@ -222,11 +223,11 @@ export async function handleRowInner(s, row, live) {
   // poll votes, checklist ticks and items: the poll's / checklist's row is drawn again (only it, when that is enough;
   // nothing when that message isn't loaded here)
   if (kind === "vote") { if (gate.ok && !gate.anon) fxNote(box, p.s, id, p.n); if (onVote(box, row, p, gate) && viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); return; }
-  if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate) && viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); return; }
+  if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate)) { if (viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); taskRow(s, chId, null, box, row, p, live); } return; }
 
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, null); return; } // view-once: signed only
 
-  if (kind === "issue" || kind === "issue-archive") { if (issueRow(s, box, chId, row, p, gate) && !box.batch) issueChanged(s, chId, viewing); return; } // (issue mode)
+  if (kind === "issue" || kind === "issue-archive") { if (issueRow(s, box, chId, row, p, gate)) { if (!box.batch) issueChanged(s, chId, viewing); taskRow(s, chId, null, box, row, p, live); } return; } // (issue mode)
 
   if (kind === "pin") {
     const ref = String(p.ref || "");
