@@ -5,6 +5,7 @@ import { ACCF, accFlagsLoad, demoAccountRpc } from "./trusted.js";
 import { idVault } from "./vault.js";
 import { serverSync } from "./server-list.js";
 import { gifFavs } from "../features/gifs.js";
+import { pnoteSync } from "../people/private-notes.js";
 import { myNickSync } from "../people/nicknames.js";
 import { readSync } from "../chat/read-markers.js";
 import { settingsSync } from "../settings/sync.js";
@@ -41,6 +42,7 @@ export const account = {
     serverSync.reset();
     readSync.reset();
     myNickSync.reset();
+    pnoteSync.reset();
     idVault.close();
     notesReset(); // (forgets the notes and locks the hidden ones)
   },

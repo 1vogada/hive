@@ -5,6 +5,11 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 ## Servers, channels and people
 
 - [Protected servers](protected-servers.md): a server key that changes when someone is kicked or banned, invites with limits, a database that refuses posts without the key
+- [Copy a server's layout](copy-layout.md): a new server with the same channels and roles
+- [Your profile](profile.md): a picture per server, local time and birthday, private notes about people
+- [Events and calendar](events.md): plan something with a time, see who's coming, reminders, a month view
+- [Server statistics](statistics.md): busy hours and active channels, counted in your own app
+- [Custom commands](commands.md): a server's own /commands with a fixed answer
 - [Invites that give a role](invites.md): a role and a label on an invite link
 - [Friends and direct messages](friends-and-dms.md): Home, friends, DMs and group DMs, blocking
 - [Role picker](role-picker.md): members give themselves roles

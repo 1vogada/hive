@@ -14,6 +14,7 @@ import {
 import { acceptSlash, hideSlash, slash, slashCommand, updateSlash } from "./slash.js";
 import { openPollDialog } from "../features/polls.js";
 import { openChecklistDialog } from "../features/checklists.js";
+import { openEventDialog } from "../features/events.js";
 
 // ---- 11. drafts: unsent text (and who you're replying to) per channel and per thread, kept in
 // localStorage ("hive-draft-<server>-<channel>", "hive-draft-t-<server>-<thread>"), cleared on send
@@ -93,5 +94,6 @@ export function wrapComposer(k) {
   }, true);
   $(c.btn).onclick = togglePreview;
   $(c.poll).onclick = () => openPollDialog(k, "");
+  $(c.evt).onclick = () => openEventDialog(k, "");
   $(c.cl).onclick = () => openChecklistDialog(k, "");
 }

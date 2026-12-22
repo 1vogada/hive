@@ -136,3 +136,12 @@ dialog.welcome-dlg form { display: flex; flex-direction: column; gap: 12px; padd
 .role-chip > .ui-ico svg { width: 11px; height: 11px; }
 .end-pick { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
 .end-pick select, .end-pick input, .role-for-dlg select { width: 100%; box-sizing: border-box; }
+
+/* custom commands (src/server/commands.js) */
+.scmd-row { display: flex; align-items: center; gap: 8px; }
+.scmd-txt { flex: 1; min-width: 0; }
+.scmd-ans { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.scmd-dlg textarea { width: 100%; box-sizing: border-box; resize: vertical; }
+
+/* private notes on the profile card (src/people/private-notes.js) */
+.pc-note { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; font-size: var(--fs-row); }

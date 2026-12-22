@@ -17,10 +17,11 @@ import { CS, refreshChannelSettings } from "../channels/settings.js";
 import { chanExtraDesc } from "../channels/private.js";
 import { chanSeeChanged } from "../channels/keys.js";
 import { fmtEnd } from "./ends.js";
+import { scmdText } from "./commands.js";
 import { warnFind } from "./warnings.js";
 import { botCfgDesc } from "../bots/settings.js";
 import { baBadge, baDesc } from "../bots/approvals.js";
-import { myProfile, sameProf } from "../people/profiles.js";
+import { myProfile, profSig, sameProf } from "../people/profiles.js";
 import { NICK_MAX } from "../people/nicknames.js";
 import { curChannel } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
@@ -149,6 +150,7 @@ export function describeMeta(s, m) {
       return `changed the server ${what.join(", ") || "profile"}`;
     }
     case "server-setting":
+      if (m.key === "cmd") return scmdText(s, m.value);
       if (m.key === "viewonce" && (m.value === "on" || m.value === "off")) { const v = voNorm(m); return m.value === "on" ? `turned on view-once mode (gone ${fmtTtl(v.grace)} after everyone saw it, at the latest after ${fmtTtl(v.max)})` : "turned off view-once mode"; }
       if (m.key === "edithist" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "turned on edit history (members can see earlier versions of messages edited from now on)" : "turned off edit history (earlier versions are hidden again)";
       if (m.key === "panic" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "pressed the panic button" : "lifted the panic button";
@@ -264,7 +266,7 @@ export async function rosterSync(s) {
   if (!s.ready || s.gone || !S.servers.has(s.id) || !s.g.seen || s.g.deleted || s.rosterBusy || s.rekeyBusy || !S.name) return;
   if (selfRemoved(s)) return; // kicked or banned: leaves instead
   if (locked(s)) return; // protected, and I don't have its key (yet): nothing I post would count
-  const r = s.g.roster.get(s.me), want = myProfile(s), mine = canon(want);
+  const r = s.g.roster.get(s.me), want = myProfile(s), mine = profSig(want);
   const nameKey = "hive-roster-name-" + s.id + "-" + s.me, profKey = "hive-roster-prof-" + s.id + "-" + s.me;
   const k = !r || r.left ? "member"
     : (r.name !== S.name && store.get(nameKey) !== S.name) || (!sameProf(r, want) && store.get(profKey) !== mine)
