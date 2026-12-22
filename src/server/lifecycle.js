@@ -24,6 +24,7 @@ import { setChannelMode } from "../channels/notify-types.js";
 import { rememberKey, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { applyServerSetting } from "../chat/delivery.js";
+import { obFlush } from "../chat/outbox.js";
 import { connStatus, onAck } from "../chat/acks.js";
 import { SEEN, seenKey } from "../chat/seen-heads.js";
 import { dmChannel, dmInit, dmLeft } from "../dm/direct.js";
@@ -78,6 +79,7 @@ export async function addServer(secret, cachedName, at = Date.now(), opts = {}) 
   s.ready = true;
   trackMe(s); // after the settings log: a protected server's presence is sealed with its current key
   await govAfterLoad(s);
+  obFlush(s); // messages that waited for the internet
   renderRail();
   return s;
 }

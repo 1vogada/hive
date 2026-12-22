@@ -8,6 +8,10 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "edit-picture", at: "2026-12-22", title: "Edit a picture before sending",
+    text: "Add a picture, then click it above the message box: crop, draw, arrows, text, blur or cover something." },
+  { id: "outbox", at: "2026-12-22", title: "Sends when you're back online",
+    text: "Messages you write without internet wait in the chat and go out by themselves, also after closing Hive." },
   { id: "effects", at: "2026-12-22", title: "Message effects", go: ["user", "messages", "Message effects"],
     text: "Send a message with confetti, fireworks, hearts, balloons, snow or a shake: the ^ button in the message box, then 🎉." },
   { id: "times", at: "2026-12-22", title: "Times in everyone's own time zone",

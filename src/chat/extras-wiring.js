@@ -9,6 +9,7 @@ import { can } from "../server/governance.js";
 import { boxFor } from "./incoming.js";
 import { menuEl } from "../ui/menus.js";
 import { sendEvent } from "./actions.js";
+import { wireOutbox } from "./outbox.js";
 import { prefs } from "../settings/prefs.js";
 import { wireDisappear } from "../features/disappearing.js";
 import { wireLater } from "../features/send-later.js";
@@ -74,6 +75,7 @@ export function wireMsgExtras() {
   wrapComposer("thread");
   wireDisappear(); // ⏱ in both composers
   wireLater(); // ⏰ Send later in both composers (send later)
+  wireOutbox();
   wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;

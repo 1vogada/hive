@@ -39,7 +39,7 @@ const RESET_WIPE = {
   account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved", "hive-settings-of"] },
   identity: { keys: ["hive-identity", "hive-identity-prev", "hive-ecdh-prev"] },
   servers: {
-    keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved", "hive-vo-note",
+    keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved", "hive-vo-note", "hive-outbox",
       "hive-social", "hive-inbox-cur", "hive-dir-pub"], // friends and direct messages: friends, DMs, groups, blocks; the inbox cursor; the directory card
     // per server, channel or thread: <prefix><id>... (hive-draft- also covers hive-draft-t-, and
     // hive-mute- the server and channel mute flags)
