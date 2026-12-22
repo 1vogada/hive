@@ -68,6 +68,12 @@ What it does not protect:
 - The other person in a 1-on-1 DM knows its key. A group invite, a secret link or a stored server with that key is
   never opened as a group or server (`isDmSecret`, `src/dm/direct.js`): there they could own the conversation.
   Check: `tools/bench/dm-key.mjs`.
+- 1-on-1 DMs change their keys every day they're used ([how](friends-and-dms.md), `src/dm/turns.js`): both identity keys
+  and the whole database open only what was sent before the first change. Still open: whoever has a person's browser
+  storage or account password reads what that person can. Someone with a stolen signing key can post a key as them. A
+  database that hides the key changes can hold a DM on its newest key, not bring back an older one. The rows' `iv` shows
+  which messages share a key. DM settings, names, typing and presence stay under the first key. Never go back to a
+  Hive without `turns.js`: it can't open these messages. Check: `tools/bench/dm-turns.mjs`.
 - `script-src blob:` in the CSP is there for plugins: their sandbox frames inherit the page's policy and load the plugin
   as a blob script. `connect-src` names this Hive's own Supabase project, not `*.supabase.co`.
 - 22 Dec 2026 audit: `docs/reports/2026-12-22-secaudit.md` (what was found, fixed, and is still open).
