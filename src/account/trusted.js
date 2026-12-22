@@ -108,7 +108,7 @@ export async function demoAccountRpc(fn, a) {
   const newToken = async (n) => {
     for (const [k, s] of Object.entries(db.sessions)) if (s.exp < Date.now()) delete db.sessions[k];
     const t = hex(crypto.getRandomValues(new Uint8Array(32)));
-    db.sessions[await sha(t)] = { u: n, at: Date.now(), exp: Date.now() + 90 * 864e5 };
+    db.sessions[await sha(t)] = { id: crypto.randomUUID(), u: n, at: Date.now(), exp: Date.now() + 90 * 864e5 };
     return t;
   };
   const sessionUser = async (t) => {
@@ -126,6 +126,7 @@ export async function demoAccountRpc(fn, a) {
   const checkKey = (k) => { if (typeof k !== "string" || !/^[a-z0-9_-]{1,40}$/.test(k)) raise("Bad key."); };
   const checkName = (n) => { if (!/^[a-z0-9_.-]{3,24}$/.test(n)) raise("Usernames are 3 to 24 characters: letters, numbers, dot, dash or underscore."); };
   const name = String(a.p_username ?? "").trim().toLowerCase();
+  if (store.get("hive-demo-no-devices") && /^hive_(device|delete_account)/.test(fn)) raise("Not found", "PGRST202");
   switch (fn) {
     case "hive_signup": {
       checkName(name);
@@ -229,6 +230,33 @@ export async function demoAccountRpc(fn, a) {
     case "hive_logout":
       if (typeof a.p_token === "string" && /^[0-9a-f]{64}$/.test(a.p_token)) { delete db.sessions[await sha(a.p_token)]; save(); }
       return null;
+    // ---- setup-devices.sql (localStorage "hive-demo-no-devices" plays a database without it)
+    case "hive_device_put": {
+      await needUser(a.p_token); const s = db.sessions[await sha(a.p_token)];
+      s.id ||= crypto.randomUUID(); s.seen = Date.now(); if (a.p_label) s.label = a.p_label;
+      save(); return { id: s.id };
+    }
+    case "hive_devices": {
+      const n = await needUser(a.p_token), mine = await sha(a.p_token);
+      return Object.entries(db.sessions).filter(([, s]) => s.u === n && s.exp > Date.now() && s.id).sort((x, y) => y[1].at - x[1].at)
+        .map(([k, s]) => ({ id: s.id, at: new Date(s.at).toISOString(), seen: s.seen ? new Date(s.seen).toISOString() : null, label: s.label || null, me: k === mine }));
+    }
+    case "hive_device_out": {
+      const n = await needUser(a.p_token), mine = await sha(a.p_token);
+      let c = 0;
+      for (const [k, s] of Object.entries(db.sessions)) if (s.u === n && k !== mine && (!a.p_id || s.id === a.p_id)) { delete db.sessions[k]; (db.outs ||= {})[k] = { at: new Date().toISOString(), wipe: a.p_wipe || null }; c++; }
+      save(); return c;
+    }
+    case "hive_device_why": return (db.outs || {})[await sha(String(a.p_token))] || null;
+    case "hive_delete_account": {
+      const n = await needUser(a.p_token), u = db.users[n];
+      if (kdfOf(u) !== 2) raise("This account still uses the old sign-in. Please sign in again first.");
+      const l = lockedMsg(u); if (l) return { error: l };
+      if (u.pass !== await pwHash(n, String(a.p_auth ?? ""))) return fail(u, "The password is wrong.");
+      for (const [k, s] of Object.entries(db.sessions)) if (s.u === n) delete db.sessions[k];
+      delete db.users[n]; delete db.data[n]; if (db.notes) delete db.notes[n];
+      save(); return { ok: true };
+    }
     case "hive_whoami": { const n = await sessionUser(a.p_token); return n ? { username: n } : null; }
     // trusted accounts (setup-trusted.sql). Demo only: the first account made in this browser is a Hive manager.
     case "hive_my_flags": {

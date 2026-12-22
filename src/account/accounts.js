@@ -10,7 +10,7 @@ import { myNickSync } from "../people/nicknames.js";
 import { readSync } from "../chat/read-markers.js";
 import { settingsSync } from "../settings/sync.js";
 import { notesReset } from "../notes/notes.js";
-import { resetRecheck } from "./resets.js";
+import { sessionEnded } from "./devices.js";
 
 // ---------- accounts ----------
 // Username + password + one recovery code, for things that follow you to other devices (GIF
@@ -55,7 +55,7 @@ export async function accountRpc(fn, args) {
     try { ({ data, error } = await getSb().rpc(fn, args)); } catch (e) { error = { message: String(e && e.message || e) }; }
   }
   if (error) {
-    if (error.code === "28000") { account.clear(); resetRecheck(30000); } // session ended on the server (or the Hive was reset)
+    if (error.code === "28000") sessionEnded(); // session ended on the server (or the Hive was reset)
     const offline = !error.code && /fetch|network/i.test(error.message || "");
     const e = new Error(offline ? "Couldn't reach the server. Check your connection and try again." : error.message || "Something went wrong.");
     e.code = error.code;

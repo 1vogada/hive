@@ -19,6 +19,8 @@ export const US_FIND = [
   ["account", "Password|Hive account", "change password"],
   ["account", "Identity and server sync|Hive account", "sync devices"],
   ["account", "Recovery code|Hive account", "forgot password recover reset"],
+  ["account", "Where you're signed in|Hive account", "devices sessions sign out other devices log out everywhere lost phone stolen new sign-in"],
+  ["account", "Delete my account|Hive account", "delete account remove close account erase"],
   ["account", "Your identity", "key signing signature"],
   ["account", "User ID", "uid id"],
   ["account", "Safety number", "verify fingerprint"],

@@ -253,4 +253,68 @@ begin
   raise notice 'ok: notes from one address grow by at most 8 MB an hour; same-size edits still go through';
 end $$;
 
+-- devices, deleting an account, push (setup-devices.sql) ---------------------------------------------------------
+do $$
+declare a text; b text; c text; r json; v uuid; n int; uid uuid; seal jsonb := '{"vid":"v","iv":"aaaa","ct":"bbbb"}';
+begin
+  perform set_config('request.headers', '', true);
+  a := public.hive_signup_v2('sqldev', repeat('a', 64), repeat('b', 64)) ->> 'token';
+  b := public.hive_login('sqldev', repeat('a', 64)) ->> 'token';
+  c := public.hive_login('sqldev', repeat('a', 64)) ->> 'token';
+  select id into uid from public.hive_users where username = 'sqldev';
+  v := (public.hive_device_put(b, seal) ->> 'id')::uuid;
+  r := public.hive_devices(a);
+  if json_array_length(r) <> 3 then raise exception 'devices: %', r; end if;
+  if (select count(*) from json_array_elements(r) x where (x ->> 'me')::boolean) <> 1 then raise exception 'which one is me: %', r; end if;
+  if (select x -> 'label' ->> 'ct' from json_array_elements(r) x where (x ->> 'id')::uuid = v) <> 'bbbb' then raise exception 'label missing'; end if;
+  begin perform public.hive_device_put(b, '"x"'); raise exception 'junk label taken'; exception when others then if sqlerrm <> 'Bad device data.' then raise; end if; end;
+  -- someone else's token can't touch it
+  if public.hive_device_out(public.hive_login('sqltest', repeat('a', 64)) ->> 'token', v) <> 0 then raise exception 'signed out a stranger''s device'; end if;
+  n := public.hive_device_out(a, v, seal);
+  if n <> 1 or public.hive_whoami(b) is not null then raise exception 'sign out didn''t work'; end if;
+  if public.hive_device_why(b) -> 'wipe' ->> 'ct' <> 'bbbb' or public.hive_device_why(a) is not null or public.hive_device_why('x') is not null then raise exception 'why'; end if;
+  begin perform public.hive_device_out(a, null, seal); raise exception 'erase all taken'; exception when others then if sqlerrm <> 'Bad device data.' then raise; end if; end;
+  n := public.hive_device_out(a);
+  if n <> 1 or public.hive_whoami(c) is not null or public.hive_whoami(a) is null then raise exception 'sign out the others'; end if;
+  raise notice 'ok: devices: listed, named, signed out one by one or all but this one, only by their own account';
+
+  insert into public.hive_notes (user_id, id, body) values (uid, gen_random_uuid(), '{"iv":"a","ct":"b"}');
+  insert into public.hive_trust_log (by_name, target, trusted) values ('boss', 'sqldev', true), ('sqldev', 'other', true);
+  r := public.hive_delete_account(a, repeat('c', 64));
+  if r ->> 'error' <> 'The password is wrong.' or public.hive_whoami(a) is null then raise exception 'wrong password: %', r; end if;
+  r := public.hive_delete_account(a, repeat('a', 64));
+  if (r ->> 'ok') <> 'true' then raise exception 'delete: %', r; end if;
+  select (select count(*) from public.hive_users where id = uid) + (select count(*) from public.hive_sessions where user_id = uid)
+       + (select count(*) from public.hive_user_data where user_id = uid) + (select count(*) from public.hive_notes where user_id = uid)
+       + (select count(*) from hive_private.hive_note_bytes where user_id = uid)
+       + (select count(*) from public.hive_trust_log where target = 'sqldev' or by_name = 'sqldev') into n;
+  if n <> 0 then raise exception '% rows left of a deleted account', n; end if;
+  perform public.hive_signup_v2('sqldev', repeat('a', 64), repeat('b', 64));
+  raise notice 'ok: deleting an account needs the password and leaves nothing of it';
+end $$;
+
+do $$
+declare t1 text := repeat('A', 22); t2 text := repeat('B', 22); me text := repeat('C', 22); n int; r record;
+begin
+  perform public.hive_push_set(repeat('1', 64), 'https://fcm.googleapis.com/fcm/send/one', array[t1, me]);
+  perform public.hive_push_set(repeat('2', 64), 'https://web.push.apple.com/two', array[t1, t2]);
+  perform public.hive_push_set(repeat('3', 64), 'https://updates.push.services.mozilla.com/wpush/v2/three', array[t2]);
+  for r in select * from (values ('https://evil.example/x'), ('https://fcm.googleapis.com.evil.example/x'), ('http://fcm.googleapis.com/x'), ('https://evilpush.apple.com/x'), ('https://x@fcm.googleapis.com/x')) v(u) loop
+    begin perform public.hive_push_set(repeat('4', 64), r.u, array[t1]); raise exception 'took %', r.u; exception when others then if sqlerrm not like 'This browser%' then raise; end if; end;
+  end loop;
+  select count(*) into n from public.hive_push_take(array[t1], me, null);
+  if n <> 1 then raise exception 'the sender''s own devices should be skipped, got %', n; end if;
+  select count(*) into n from public.hive_push_take(array[t1, t2], null, null);
+  if n <> 2 then raise exception 'one was just woken, two are left: got %', n; end if;
+  select count(*) into n from public.hive_push_take(array[t1, t2], null, null);
+  if n <> 0 then raise exception 'not again within 30 seconds: got %', n; end if;
+  perform public.hive_push_set(repeat('1', 64));
+  if (select count(*) from hive_private.hive_push_subs) <> 2 then raise exception 'turning it off'; end if;
+  if public.hive_push_keys('p1', '{"d":1}') ->> 'pub' <> 'p1' or public.hive_push_keys('p2', '{"d":2}') ->> 'pub' <> 'p1' then raise exception 'the key must stay'; end if;
+  if has_function_privilege('anon', 'public.hive_push_take(text[], text, text)', 'execute') or has_function_privilege('anon', 'public.hive_push_keys(text, jsonb)', 'execute')
+     or has_function_privilege('anon', 'public.hive_push_drop(text[])', 'execute') then raise exception 'anon can call the push functions'; end if;
+  if not has_function_privilege('service_role', 'public.hive_push_take(text[], text, text)', 'execute') then raise exception 'the Edge Function can''t call its own'; end if;
+  raise notice 'ok: push: browser makers'' servers only, once per 30 seconds, not the sender''s own devices, only for the Edge Function';
+end $$;
+
 do $$ begin raise notice 'all checks passed'; end $$;

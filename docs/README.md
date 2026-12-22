@@ -24,6 +24,9 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Tasks](tasks.md): a checklist item or an issue given to someone with a day, and the My tasks list
 - [Clearing a channel](clearing-a-channel.md): every message of a channel removed at once
 
+- [Your devices](devices.md): where you're signed in, signing a device out or erasing it, the new sign-in warning
+- [Deleting your account](delete-account.md): what goes and what stays
+
 ## Messages
 
 - [Disappearing messages](disappearing-messages.md): a channel timer, or one message at a time
