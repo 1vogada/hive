@@ -15,6 +15,7 @@ to be styled again. The comment at the top of each file lists every option; this
 | One or several out of a longer list (a person, a role, a channel) | `fmChoose({items: personItems(s)})`, in a window of its own: `pickBox({...})` | `kit/choose.js`, the items: `ui/choosers.js` |
 | An emoji, allow or deny, a list of short words | `fmEmoji`, `fmTri`, `fmWords` | `kit/choose.js` |
 | A day, a time, "in 1 hour", "for 7 days" | `fmDate`, `fmTime`, `fmWhen`, `fmAmount`, `calMonth` | `kit/when.js` |
+| Files to add: dropped, pasted or chosen | `fmFiles({label, accept, add})` | `kit/form.js` |
 | Rows of people, servers, files, things with a ⋯ | `lsList`, `lsRow`, `lsFind`, `lsTabs`, `lsEmpty`... | `kit/list.js` |
 | A list beside the chat | `sidePanel(kind, {title, icon, btn, draw})` | `kit/panel.js` |
 | A page in User, Server or Channel settings | an entry in `US_TABS`, `SRV_TABS`, `CH_TABS` + the form parts | `settings/frame.js` |
@@ -57,6 +58,8 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - Cancel on the left, the main button last. The main button says what it does ("Post event", never "OK" or "Submit").
   Red only for what takes something away.
 - `guard: true` where someone writes more than a line: Esc asks once more.
+- Better still, keep what was written for the next time (a new post in a forum does): then nothing has to ask, ✕ is the way
+  out, and no Cancel is needed. A long text that may be pasted takes `over: true`, so nothing of it is cut off silently.
 - A window that shows something in the middle of its work gets `fmProgress`, not a line of text that changes.
 - Several steps are one window: `w.set({ title, body, acts, back, step: [2, 3], dir: 1 })`.
 - Nothing to save in it: no buttons at the bottom, ✕ is the way out. Only when someone has to have read it: one primary

@@ -25,6 +25,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //                                                          auto: "Same as the accent", shown: () => "#hex": without a colour of
 //                                                          its own it follows another one, ↺ goes back to that; .sync() after it changed
 //   fmPicture({label, hint, src, shape, pick, clear, bare})   a picture with its preview; bare: only the picture, to click
+//   fmFiles({label, hint, accept, many, big, add(files)})   a place to drop files on, or to click and choose them
 //   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
 //   fmFacts([{label, value, copy, mono}])                  things to read, not to change
 //   fmPoints([{icon, title, text, tone}])                  what something does, point by point (instead of a paragraph)
@@ -189,7 +190,7 @@ export function fmPick({ title, desc, more, options, value, set, look = "rows", 
   fs.append(box);
   return fs;
 }
-function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
+export function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
   const has = (v) => (on instanceof Set ? on.has(v) : [].concat(on || []).includes(v)), did = desc && kitId();
   const fs = mkEl("fieldset", { class: named("fm-pick ticks", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off }, title && mkEl("legend", { class: "fm-h" }, title), desc && mkEl("p", { class: "fm-gd", id: did }, desc));
   const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts" });
@@ -216,6 +217,7 @@ export function fmTick(o) {
 // ---- text. fmField({label, value, type, ...}) → an element with .input, .value and .err(text)
 //   type    "text" | "password" (with an eye) | "search" | "number" (min, max, step) | "date" | "time" | "datetime-local" | "url"
 //   rows    several lines (it grows with what is in it, up to max rows)
+//   over    more than max can be typed or pasted: nothing is cut off, .ok() says by how much it is too long
 //   hint    a line under it     optional  says so beside the label     placeholder, max (letters: a counter near the end)
 //   icon, before, after   an icon or a few letters inside the box ("#", "@", "px"); emoji: a button that adds one
 //   tool    {icon, label, run(button, el)}: another small button in the box
@@ -230,7 +232,7 @@ export function fmField(o) {
   for (const [k, v] of Object.entries({ id, placeholder: o.placeholder, "aria-label": o.label ? null : o.aria, name: o.name, autocomplete: o.autocomplete || "off", inputmode: o.inputmode || (num ? "numeric" : null), enterkeyhint: o.enter, min: o.min, max: num || /date|time/.test(o.type || "") ? o.max : null, step: o.step, spellcheck: o.spellcheck === false ? "false" : null, list: o.list }))
     if (v != null) i.setAttribute(k, String(v));
   const limit = num || /date|time/.test(o.type || "") ? 0 : o.max || 0;
-  if (limit) i.maxLength = limit;
+  if (limit && !o.over) i.maxLength = limit;
   if (o.off) i.disabled = true;
   if (o.readonly) i.readOnly = true;
   i.value = o.value === undefined || o.value === null ? "" : String(o.value);
@@ -275,7 +277,8 @@ export function fmField(o) {
     paint();
     return !bad;
   };
-  el.ok = () => { const ok = el.err(o.check ? o.check(i.value) : ""); if (!ok) i.focus(); return ok; };
+  const tooLong = () => { const n = o.over ? i.value.length - limit : 0; return n > 0 ? (n === 1 ? "One letter too many" : `${n.toLocaleString("en")} letters too many`) : ""; };
+  el.ok = () => { const ok = el.err((o.check && o.check(i.value)) || tooLong()); if (!ok) i.focus(); return ok; };
   i.setAttribute("aria-describedby", hid);
   i.addEventListener("input", () => { if (bad) el.err(""); else paint(); if (o.input) o.input(i.value, el); });
   if (o.set) i.addEventListener("change", () => o.set(i.value, el));
@@ -339,6 +342,27 @@ function fmPicture({ label, hint, src, make, on = !!src, shape = "round", pick, 
     mkEl("div", { class: "fm-btns" }, fmBtn({ label: on ? "Change…" : "Upload…", icon: "upload", small: true, off, run: () => pick(b) }), on && clear && fmBtn({ label: "Remove", ghost: true, small: true, off, run: () => clear() }))));
 }
 
+// ---- files: a place to drop them on, or to click and choose them. add(list) gets them, one unless many.
+//   accept  "image/*,video/*"     big  tall, while the files are what a window is about and there are none yet (toggle its class)
+//   .from(root)   files dropped or pasted anywhere in root (a whole window) come here too
+export function fmFiles({ label, hint, icon: ic = "upload", accept, many, big, add, id, cls }) {
+  const pick = mkEl("input", { type: "file", accept, multiple: !!many });
+  const el = mkEl("button", { type: "button", id, class: named("fm-files", big && "big", cls), onclick: () => pick.click() }, icon(ic), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, label), hint && mkEl("span", { class: "fm-d" }, hint)));
+  const take = (list) => { const l = [...(list || [])].slice(0, many ? undefined : 1); if (l.length) add(l); return l.length > 0; }, has = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+  pick.onchange = () => { take(pick.files); pick.value = ""; };
+  el.from = (root) => {
+    let deep = 0;
+    const over = (on) => { if (!on) deep = 0; el.classList.toggle("over", on); };
+    root.addEventListener("dragenter", (e) => { if (has(e)) { e.preventDefault(); deep++; over(true); } });
+    root.addEventListener("dragover", (e) => { if (has(e)) e.preventDefault(); });
+    root.addEventListener("dragleave", (e) => { if (has(e) && --deep <= 0) over(false); });
+    root.addEventListener("drop", (e) => { if (has(e)) { e.preventDefault(); over(false); take(e.dataTransfer.files); } });
+    root.addEventListener("paste", (e) => { if (e.clipboardData && take(e.clipboardData.files)) e.preventDefault(); });
+    return el;
+  };
+  return el;
+}
+
 // ---- words and buttons
 const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
@@ -393,7 +417,7 @@ function fmCopy(o) {
 }
 export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
 // a sample of what a setting does, in a frame of its own
-const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
+export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
 
 // ---- drawn again: the control that has the focus in what is about to be replaced, and the same one afterwards (the nth of
 // its kind, if it still says the same: ids are new on every draw)
