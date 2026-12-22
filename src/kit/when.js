@@ -100,11 +100,11 @@ export function calMonth(o) {
 // ---- a day, a time. Typed as the browser does it; the button in the box opens Hive's own month or list. A phone keeps its
 // own wheel, and Firefox its own calendar (it can't be switched off there)
 const ownPicker = () => !isTouch && !("MozAppearance" in document.documentElement.style);
-export function fmDate(o) {
+function fmDate(o) {
   const f = fmField({ ...o, type: "date", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "calendar", label: "Pick a day", run: (b) => openPop(b, (lv) => calMonth({ value: f.value, min: o.min, max: o.max, marks: o.marks, pick: (d) => { lv.close(); f.put(d); } }), { label: "Pick a day", align: "end", cls: "mn-cal", focus: () => document.querySelector(".mn-cal .cal-day[tabindex='0']") }) } });
   return f;
 }
-export function fmTime(o) {
+function fmTime(o) {
   const f = fmField({ ...o, type: "time", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "clock", label: "Pick a time", run: (b) => openMenu(b, () => Array.from({ length: 48 }, (_, i) => {
     const d = new Date(2024, 0, 1, Math.floor(i / 2), (i % 2) * 30), v = clockValue(d);
     return { label: fmtTime(d), picked: v === f.value, run: () => f.put(v) };

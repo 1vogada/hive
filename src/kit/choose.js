@@ -65,7 +65,7 @@ export function fmChoose(o) {
   const open = (b) => {
     const all = list(), on = many ? new Set(v) : null;
     openPop(many ? el : b, (lv) => {
-      const p = lsPick({ on, search: o.search === undefined ? (all.length > 7 ? "Search" : false) : o.search, label: name || "Pick one", empty: o.empty, items: [!many && o.none && { value: "", label: o.none, icon: "minus", on: v === "" }, ...all.map((it) => ({ ...it, pic: it.pic || (it.color ? () => mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` }) : undefined), on: !many && it.value === v }))].filter(Boolean),
+      const p = lsPick({ on, search: o.search === undefined ? (all.length > 7 ? "Search" : false) : o.search, label: name || "Pick one", empty: o.empty, items: [!many && o.none && { value: "", label: o.none, icon: "minus", on: v === "" }, ...all.map((it) => ({ ...it, on: !many && it.value === v }))].filter(Boolean),
         pick: (it) => {
           if (!many) { lv.close(); if (it.value !== v) change(it.value); return; }
           if (on.has(it.value)) on.delete(it.value); else if (o.max && on.size >= o.max) { toast(`At most ${o.max}`); return; } else on.add(it.value);

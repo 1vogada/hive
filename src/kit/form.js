@@ -117,7 +117,7 @@ export function fmSlider(o) {
   if (o.stops) return stopSlider(o);
   const say = o.show || ((v) => v + (o.unit || "")), id = o.id || kitId();
   const r = mkEl("input", { type: "range", id, min: String(o.min), max: String(o.max), step: String(o.step || 1), class: "fm-range", disabled: !!o.off });
-  const out = mkEl("output", { class: "fm-out", for: id });
+  const out = mkEl("output", { class: "fm-out", for: id, style: o.room ? `min-width:${o.room + 2}ch` : null }); // (room: letters. So the slider keeps its length while it moves)
   const back = o.def !== undefined && mkEl("button", { type: "button", class: "icon-btn fm-undo", ico: "undo", title: `Back to ${say(o.def)}`, "aria-label": `Back to ${say(o.def)}` });
   const paint = () => { const v = +r.value; out.textContent = say(v); r.setAttribute("aria-valuetext", say(v)); rangeFill(r); if (back) back.style.visibility = v === o.def || o.off ? "hidden" : ""; };
   r.value = String(o.value);
@@ -138,7 +138,7 @@ function stopSlider(o) {
   const st = o.stops.some(([v]) => v === o.value) || o.value === undefined || o.value === null ? o.stops : [...o.stops, [o.value, o.show ? o.show(o.value) : String(o.value) + (o.unit || "")]].sort((a, b) => a[0] - b[0]);
   const at = (v) => Math.max(0, st.findIndex(([x]) => x === v)), of = (i) => st[i][0];
   return fmSlider({ ...o, stops: null, min: 0, max: st.length - 1, step: 1, value: at(o.value), def: o.def === undefined ? undefined : at(o.def), show: (i) => st[i][1],
-    live: o.live && ((i) => o.live(of(i))), set: o.set && ((i) => o.set(of(i))), cls: named("stops", o.cls) });
+    room: Math.max(...st.map((x) => x[1].length)), live: o.live && ((i) => o.live(of(i))), set: o.set && ((i) => o.set(of(i))), cls: named("stops", o.cls) });
 }
 
 // ---- a card of lines
@@ -146,7 +146,7 @@ export function fmGroup(o, ...rows) {
   if (typeof o === "string") o = { title: o };
   const act = o.act && (o.act.nodeType ? o.act : fmBtn({ small: true, ...o.act })), kids = nodes(rows), lvl = "h" + (o.level || 3);
   const [q, help] = o.more ? helpOf(o.more) : [];
-  return mkEl("section", { class: named("fm-group", o.cls), id: o.id },
+  return mkEl("section", { class: named("fm-group", !o.title && !act && "untitled", o.cls), id: o.id },
     (o.title || act) && mkEl("div", { class: "fm-gh" }, o.title && mkEl(lvl, { class: "fm-h" }, o.icon && icon(o.icon), typeof o.title === "string" ? iconText(o.title) : o.title, pillOf(o.badge)), q, act),
     o.desc && mkEl("p", { class: "fm-gd" }, o.desc), help,
     kids.length > 0 && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
@@ -208,7 +208,7 @@ export function fmTick(o) {
   const c = mkEl("input", { type: "checkbox", id: o.id || kitId(), disabled: !!o.off });
   c.checked = !!o.on;
   c.onchange = () => { if (o.set) o.set(c.checked, c); };
-  const l = mkEl("label", { class: named("fm-tick", o.off && "off", o.cls) }, c, mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t", id: o.tid }, o.title), (typeof o.off === "string" ? o.off : o.desc) && mkEl("span", { class: "fm-d" }, typeof o.off === "string" ? o.off : o.desc)));
+  const l = mkEl("label", { class: named("fm-tick", o.off && "off", o.cls) }, c, mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t", id: o.tid }, o.title), ((typeof o.off === "string" && o.off) || o.desc) && mkEl("span", { class: "fm-d" }, (typeof o.off === "string" && o.off) || o.desc)));
   l.input = c;
   return l;
 }
@@ -341,7 +341,7 @@ export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter
 // keys to press together, as key caps
 const fmKeys = (keys) => mkEl("span", { class: "fm-keys" }, keys.map((k) => mkEl("kbd", {}, k)));
 // how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
-export function fmProgress({ label, text = "" } = {}) {
+function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
   const el = mkEl("div", { class: "fm-progress" }, bar, out);
   el.set = (part, say) => {
@@ -388,7 +388,7 @@ function fmCopy(o) {
 }
 export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
 // a sample of what a setting does, in a frame of its own
-export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
+const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
 
 // ---- drawn again: the control that has the focus in what is about to be replaced, and the same one afterwards (the nth of
 // its kind, if it still says the same: ids are new on every draw)

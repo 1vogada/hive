@@ -129,7 +129,7 @@ function fuzzy(q, text) {
   return score - t.length * 0.5;
 }
 // ---- a list to pick from. The search box keeps the focus; ↑ ↓ move, Enter picks.
-//   items    [{value, label, sub, words, pic: () => element | icon, group, note, badge, off}] or (q) => those
+//   items    [{value, label, sub, words, pic: () => element | color | icon, group, note, badge, off}] or (q) => those
 //   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back)
 //   search   the box's words (false: no box)   empty: lsEmpty's words when nothing matches   max  rows drawn at once
 //   on the element: .input, .draw() after items changed, .focus()
@@ -168,7 +168,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
       if (!w && it.group && it.group !== grp) { grp = it.group; out.push(mkEl("div", { class: "ls-og", role: "presentation", text: grp })); }
       const yes = on ? on.has(it.value) : it.on;
       out.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
-        on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
+        on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.color ? mkEl("span", { class: "ls-pic" }, mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` })) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
         mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, it.label), it.sub && mkEl("span", { class: "ls-s" }, it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
