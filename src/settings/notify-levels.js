@@ -9,7 +9,7 @@ import { chanDefaultLevel } from "../channels/options.js";
 import { cur, renderRail, renderSide } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { fmtTime } from "../render/message.js";
-import { elt, LEVELS, normPrefs, prefs, savePrefs } from "./prefs.js";
+import { LEVELS, normPrefs, prefs, savePrefs } from "./prefs.js";
 import { openUserSettings } from "./page.js";
 
 // ---------- notification levels: All messages / Only @mentions / Nothing ----------
@@ -117,7 +117,7 @@ export function highlightKeywords(el) {
     re.lastIndex = 0;
     for (const m of t.matchAll(re)) {
       if (m.index > i) frag.append(t.slice(i, m.index));
-      frag.append(elt("mark", { className: "kw", textContent: m[0] }));
+      frag.append(mkEl("mark", { class: "kw", text: m[0] }));
       i = m.index + m[0].length;
     }
     if (i < t.length) frag.append(t.slice(i));

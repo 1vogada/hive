@@ -18,7 +18,7 @@ import { cur } from "../render/render.js";
 import { fmtTime } from "../render/message.js";
 import { renderMe } from "../render/members.js";
 import { quietEnd } from "./quiet-hours.js";
-import { elt, normCustom, prefs, savePrefs, STATUSES } from "./prefs.js";
+import { normCustom, prefs, savePrefs, STATUSES } from "./prefs.js";
 import { usGo } from "./page.js";
 
 // ---------- your status: online / idle / do not disturb / invisible ----------
@@ -89,9 +89,9 @@ export function renderMyStatus() {
   if (prefs.custom) { el.append(customLine(prefs.custom)); el.title = (prefs.custom.e ? prefs.custom.e + " " : "") + prefs.custom.t; }
 }
 export function customLine(cs) {
-  const sp = elt("span", { className: "cstatus" });
-  if (cs.e) sp.append(elt("span", { className: "cs-emoji", textContent: cs.e }));
-  if (cs.t) sp.append(elt("span", { className: "cs-text", textContent: cs.t }));
+  const sp = mkEl("span", { class: "cstatus" });
+  if (cs.e) sp.append(mkEl("span", { class: "cs-emoji", text: cs.e }));
+  if (cs.t) sp.append(mkEl("span", { class: "cs-text", text: cs.t }));
   emojify(sp);
   return sp;
 }
@@ -102,7 +102,7 @@ export function memberStatusClass(li, m) {
   li.title = st === "invisible" ? "Invisible (only you see yourself)" : STATUSES[st];
 }
 export function memberText(m, nameEl) {
-  const box = elt("div", { className: "mtext" }, nameEl);
+  const box = mkEl("div", { class: "mtext" }, nameEl);
   if (m.cs) box.append(customLine(m.cs));
   return box;
 }
