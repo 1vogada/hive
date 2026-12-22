@@ -8,6 +8,8 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "backup", at: "2026-12-22", title: "Encrypted backup",
+    text: "Your keys and all your chats in one locked file, and back again. Making one shows a warning on all your devices, because whoever opens that file is you.", go: ["user", "data", "Encrypted backup"] },
   { id: "devices", at: "2026-12-22", title: "Where you're signed in",
     text: "See every device signed in to your account and sign any of them out, or have Hive erased on a lost one. When someone signs in, your other devices ask you if it was you.", go: ["user", "account", "Where you're signed in"] },
   { id: "delete-account", at: "2026-12-22", title: "Delete my account",

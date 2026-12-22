@@ -38,7 +38,7 @@ const devKnown = () => { const k = store.json(DEV_KNOWN, null); return k && k.ac
 const devSave = (k) => store.set(DEV_KNOWN, JSON.stringify({ ...k, ids: k.ids.slice(-60) }));
 
 // "Chrome on Windows", "Hive app on Android"
-function deviceName(ua = navigator.userAgent, app = isInstalledApp()) {
+export function deviceName(ua = navigator.userAgent, app = isInstalledApp()) {
   const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) ? "iPad" : /Android/.test(ua) ? "Android"
     : /Windows/.test(ua) ? "Windows" : /CrOS/.test(ua) ? "ChromeOS" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Linux/.test(ua) ? "Linux" : "";
   const br = app ? "Hive app" : /Edg(A|iOS)?\//.test(ua) ? "Edge" : /OPR\//.test(ua) ? "Opera" : /SamsungBrowser/.test(ua) ? "Samsung Internet" : /Firefox|FxiOS/.test(ua) ? "Firefox"

@@ -164,7 +164,7 @@ const PW_MIN = 10;
 const PW_COMMON = new Set(("password passwort parola qwerty qwertyuiop qwertz azerty asdfghjkl zxcvbnm letmein iloveyou welcome admin administrator "
   + "football baseball basketball monkey dragon sunshine princess superman batman pokemon minecraft trustno changeme whatever computer internet "
   + "login master secret hello hive hivechat discord abc abcdef abcdefg abcdefgh abcdefghij").split(" "));
-function pwWeak(user, pw) {
+export function pwWeak(user, pw) {
   const p = String(pw).toLowerCase(), u = String(user || "").toLowerCase();
   if ([...p].length < PW_MIN) return `The password needs at least ${PW_MIN} characters. A few random words work well.`;
   if (new Set(p).size < 5) return "That password repeats the same few characters. A few random words work well.";
