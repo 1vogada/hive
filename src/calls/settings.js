@@ -6,7 +6,7 @@ import { callPrefs, canCall, saveCallPrefs, setDevice, setPtt } from "./room.js"
 
 // ---------- calls: Settings → Voice & Video ----------
 const KEY_NAMES = { Space: "Space", ControlLeft: "Left Ctrl", ControlRight: "Right Ctrl", AltLeft: "Left Alt", AltRight: "Right Alt", ShiftLeft: "Left Shift", ShiftRight: "Right Shift" };
-const keyName = (e) => KEY_NAMES[e.code] || (e.key.length === 1 ? e.key.toUpperCase() : e.key === "Dead" || e.key === "Unidentified" ? e.code : e.key);
+const pttKeyName = (e) => KEY_NAMES[e.code] || (e.key.length === 1 ? e.key.toUpperCase() : e.key === "Dead" || e.key === "Unidentified" ? e.code : e.key);
 export function usCalls(el) {
   if (!callsUrl()) { el.append(usP("This Hive has no call server, so there are no voice or video calls (docs/calls.md).")); return; }
   if (!canCall()) el.append(usP("This browser can't encrypt calls, so Hive won't start one here. A current Chrome, Edge, Firefox or Safari can."));
@@ -36,7 +36,7 @@ export function usCalls(el) {
     key.textContent = "Press a key…";
     const got = (e) => {
       e.preventDefault(); e.stopImmediatePropagation(); stop();
-      if (e.code && e.code !== "Escape") setPtt({ pk: { code: e.code, name: keyName(e) } });
+      if (e.code && e.code !== "Escape") setPtt({ pk: { code: e.code, name: pttKeyName(e) } });
       key.textContent = callPrefs.pk.name;
     };
     const lost = () => { stop(); key.textContent = callPrefs.pk.name; };

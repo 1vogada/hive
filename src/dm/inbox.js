@@ -1,4 +1,4 @@
-import { clean, enc } from "../shared/basics.js";
+import { clean, CT_MAX, enc } from "../shared/basics.js";
 import { EK_RE } from "../shared/keys.js";
 import { DEMO, MAX_PAGES, PAGE } from "../core/constants.js";
 import { b64u, rand, secretFrom, store, toast, unb64u } from "../core/helpers.js";
@@ -46,7 +46,9 @@ export async function inboxSend(uid, ek, body) {
   const ev = await signEvent({ id: ids.id, lme: null }, ids.room, { ...body, to: uid });
   const eph = await crypto.subtle.generateKey(ECDH, true, ["deriveBits"]);
   const epk = b64u(new Uint8Array(await crypto.subtle.exportKey("raw", eph.publicKey)));
-  const sl = await seal(await wrapKeyFor(eph.privateKey, ek, uid, "inbox/" + ids.id), ids.room, ev);
+  const key = await wrapKeyFor(eph.privateKey, ek, uid, "inbox/" + ids.id);
+  let sl = await seal(key, ids.room, ev, false, true);
+  if (epk.length + 1 + sl.ct.length > CT_MAX) sl = await seal(key, ids.room, ev); // (the last padding step leaves no room for epk)
   await inboxInsert(ids.id, ids.room, sl.iv, epk + "." + sl.ct);
 }
 export async function inboxStart() {

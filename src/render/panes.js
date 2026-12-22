@@ -1,5 +1,6 @@
 import { $ } from "../core/constants.js";
 import { store } from "../core/helpers.js";
+import { keyHint } from "../settings/shortcuts.js";
 import { wireBoxGrips } from "../composer/box.js";
 
 // ---------- channel sidebar: collapse and resize ----------
@@ -27,7 +28,7 @@ export function applyPaneWidths() {
 export function updateSideBtn() {
   const b = $("openSide");
   const phone = phoneLayout(), hidden = $("app").classList.contains("side-collapsed");
-  b.title = phone ? "Show channels" : (hidden ? "Show channels" : "Hide channels") + " (Ctrl+\\)";
+  b.title = phone ? "Show channels" : (hidden ? "Show channels" : "Hide channels") + keyHint("side");
   b.setAttribute("aria-label", phone || hidden ? "Show channels" : "Hide channels");
   b.setAttribute("aria-expanded", String(phone ? $("app").classList.contains("show-side") : !hidden));
 }
@@ -76,11 +77,5 @@ export function wireSideLayout() {
   applyPaneWidths();
   updateSideBtn();
   addEventListener("resize", () => { applyPaneWidths(); updateSideBtn(); });
-  // Ctrl+\ (Cmd+\ on a Mac). Ctrl+Shift+B is taken: bookmarks bar in Chrome/Edge, Library in Firefox.
-  document.addEventListener("keydown", (e) => {
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.code !== "Backslash" && e.key !== "\\")) return;
-    if (document.querySelector("dialog[open]")) return;
-    e.preventDefault();
-    toggleSide();
-  });
+  // (the shortcut, Ctrl+\: settings/shortcuts.js)
 }

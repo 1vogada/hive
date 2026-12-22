@@ -3,7 +3,7 @@ import { EK_RE, HEX64 } from "../shared/keys.js";
 import { rand, store } from "../core/helpers.js";
 import { sha256hex } from "../core/crypto.js";
 import { ID } from "../core/identity.js";
-import { demoInsert, demoRows } from "../core/transport.js";
+import { demoInsert, demoNet, demoRows } from "../core/transport.js";
 import { sendMeta } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
@@ -67,6 +67,7 @@ export async function ownerTakeover(s, tried) {
 // ("hive-demo-srv", shared by every demo tab, like the database). Not secure, only for trying it out.
 export function demoDb() { const d = store.json("hive-demo-srv", null) || {}; d.servers ||= {}; d.invites ||= {}; return d; }
 export async function demoServerRpc(fn, a) {
+  demoNet();
   await sleep(40);
   const db = demoDb(), save = () => store.set("hive-demo-srv", JSON.stringify(db));
   const raise = (msg, hint) => { const e = new Error(msg); e.code = "P0001"; if (hint) e.hint = hint; throw e; };

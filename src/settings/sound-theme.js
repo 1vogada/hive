@@ -14,7 +14,7 @@ import { prefs, STATUSES } from "./prefs.js";
 import { myStatus, statusMenu } from "./status.js";
 import { notifDialog } from "./notify-levels.js";
 import { quickSwitcher } from "../ui/quick-switcher.js";
-import { shortcutSheet } from "./shortcuts.js";
+import { keyHint, shortcutSheet } from "./shortcuts.js";
 import { appearanceDialog } from "./appearance.js";
 import { openUserSettings } from "./page.js";
 import { installApp, isInstalledApp } from "../ui/install-app.js";
@@ -169,8 +169,8 @@ function comfortMenuItems() {
     { label: "Status: " + STATUSES[myStatus()] + "…", icon: "🟢", run: () => { const r = $("meAvatar").getBoundingClientRect(); statusMenu(r.left, r.top - 8); } },
     { label: "Notification settings & keyword alerts…", icon: "🔔", run: notifDialog },
     { label: "Appearance…", icon: "🎨", run: appearanceDialog },
-    { label: "Quick switcher (Ctrl+K)", icon: "🔎", run: quickSwitcher },
-    { label: "Keyboard shortcuts (Ctrl+/)", icon: "⌨", run: shortcutSheet },
+    { label: "Quick switcher" + keyHint("quick"), icon: "🔎", run: quickSwitcher },
+    { label: "Keyboard shortcuts" + keyHint("list"), icon: "⌨", run: shortcutSheet },
     { label: "What's new", icon: "✨", run: openNews },
   ];
 }
@@ -179,7 +179,7 @@ export function settingsMenu(x, y) {
   const th = (v, label) => ({ label: (S.theme === v ? "✓ " : "   ") + label, icon: v === "dark" ? "🌙" : v === "light" ? "☀️" : "🖥", run: () => setTheme(v) });
   openMenu(x, y, [
     { title: S.name || "You" },
-    { label: "All settings… (Ctrl+,)", icon: "⚙", run: () => openUserSettings() },
+    { label: "All settings…" + keyHint("settings"), icon: "⚙", run: () => openUserSettings() },
     { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     { label: "Change my name", icon: "✎", run: editName },
     "-",

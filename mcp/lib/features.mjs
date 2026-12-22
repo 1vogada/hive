@@ -1,7 +1,7 @@
 import { clean } from "../../src/shared/basics.js";
 import { chanOf, rpGroups, rpSafe } from "../../src/shared/gov-rules.js";
 import { P } from "../../src/shared/governance.js";
-import { POLL_GRACE, POLL_MAX } from "../../src/shared/messages.js";
+import { cleanTask, POLL_GRACE, POLL_MAX } from "../../src/shared/messages.js";
 import { authAt, iCan } from "./gov.mjs";
 
 // ---------- message features: dice, polls, role picker cards, checklists, issues ----------
@@ -74,10 +74,16 @@ export function rpView(srv, rp) {
 // latest per item wins), {k:"check", ref, add: [1-10 texts]} (the author, Manage messages, or anyone when cl.open)
 // and {k:"check", ref, rm: [item keys]} (the author or Manage messages). Keys: "0".."n-1", then "<add row id>.<j>".
 // The rules (cleanChecklist, clEvent, clState, …) are the app's own: src/shared/messages.js.
+// a task's person and day (app: src/features/tasks.js), as hive_read and hive_issues show them
+export function taskView(srv, t) {
+  if (!t) return {};
+  const r = t.u && srv.g.roster.get(t.u);
+  return { ...(t.u ? { assigned_to: t.u === srv.me ? "you" : r ? r.name : "someone", assigned_to_id: t.u } : {}), ...(t.d ? { due: t.d } : {}) };
+}
 // what hive_read shows: {title, others_can_add, done, total, items: [{key, text, done, by?, by_id?, at?, added_by?}]}
 export function clView(srv, cl, items) {
   return { title: cl.t, others_can_add: cl.open, done: items.filter((x) => x.done).length, total: items.length,
-    items: items.map((x) => ({ key: x.key, text: x.t, done: x.done, ...(x.by ? { by: x.by.s === srv.me ? "you" : x.by.n, by_id: x.by.s, at: x.by.at } : {}), ...(x.add ? { added_by: x.add.s === srv.me ? "you" : x.add.n } : {}) })) };
+    items: items.map((x) => ({ key: x.key, text: x.t, done: x.done, ...(x.by ? { by: x.by.s === srv.me ? "you" : x.by.n, by_id: x.by.s, at: x.by.at } : {}), ...(x.add ? { added_by: x.add.s === srv.me ? "you" : x.add.n } : {}), ...taskView(srv, x.task) })) };
 }
 // Issue mode (app.js "issue mode"): {k:"issue", ref, st: "open"|"doing"|"done"|"wontfix"|null} and
 // {k:"issue-archive", ids: [row ids ≤ 200], un?: true}, signed, in the channel's room; the latest valid one per ref
@@ -99,21 +105,26 @@ export function issueEvent(srv, ch, ev, iss) {
     const l = map.get(ref) || [];
     if (l.length < 200 && !l.some((y) => y.rid === rid)) { l.push(x); map.set(ref, l); }
   };
-  if (ev.kind === "issue") { if (p.st === null || ISS_ST.has(p.st)) add(iss.st, String(p.ref ?? ""), { ...e, st: p.st }); }
+  if (ev.kind === "issue" && p.as) { const as = cleanTask(p.as); if (as) add(iss.task ||= new Map(), String(p.ref ?? ""), { ...e, as }); }
+  else if (ev.kind === "issue") { if (p.st === null || ISS_ST.has(p.st)) add(iss.st, String(p.ref ?? ""), { ...e, st: p.st }); }
   else if (Array.isArray(p.ids)) for (const x of p.ids.slice(0, 200)) add(iss.arch, String(x), { ...e, un: p.un === true });
 }
 export function issueState(m, iss) {
   const own = (e) => !!m.v && e.s === m.s, byRow = (a, b) => a.rid - b.rid;
   let st = m.iss0 ? "open" : null, arch = false, by = null;
-  for (const e of (iss.st.get(m.id) || []).sort(byRow)) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st))) { st = e.st; by = e; }
+  const tasks = ((iss.task && iss.task.get(m.id)) || []).filter((e) => e.mm || e.tri || own(e)).sort(byRow); // who it was given to
+  const given = (e) => { let u = null; for (const t of tasks) if (t.rid < e.rid) u = t.as.u; return u === e.s; };
+  for (const e of (iss.st.get(m.id) || []).sort(byRow)) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st)) || (e.st && given(e))) { st = e.st; by = e; }
   for (const e of (iss.arch.get(m.id) || []).sort(byRow)) if (e.mm || own(e)) arch = !e.un;
-  return { status: st, archived: !!st && arch, ...(by ? { by: by.n, at: by.at } : {}) };
+  const last = tasks[tasks.length - 1], task = last && (last.as.u || last.as.d) ? last.as : null;
+  return { status: st, archived: !!st && arch, ...(st && task ? { task } : {}), ...(by ? { by: by.n, at: by.at } : {}) };
 }
 // what this MCP server may do to message m now (issueMay / issueMayArchive in app.js); null, or why not
 export function issueWhy(srv, ch, m, st) {
   const g = srv.g;
   if (!g.secured || iCan(srv, P.MANAGE_MESSAGES, ch.id) || (chanOf(g, ch.id) || {}).issueTriage === "everyone") return null;
   if (m.v && m.s === srv.me && ISS_SELF.has(st)) return null;
+  if (st && m.iss && m.iss.task && m.iss.task.u === srv.me) return null; // given to it
   return st === "doing" ? "Only people with Manage messages can mark an issue In progress (this MCP server lacks it in #" + ch.name + ")."
     : m.v && m.s === srv.me ? "On its own message this MCP server may set open, done or wontfix; clearing the status needs Manage messages."
     : `Only the person who posted message ${m.id}, or someone with Manage messages in #${ch.name}, can change its issue status (this MCP server is neither, and the channel's triage isn't set to everyone).`;

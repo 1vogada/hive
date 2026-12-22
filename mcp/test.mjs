@@ -91,6 +91,22 @@ section("1. crypto vs app.js");
   check("module seal(zip) -> app unseal", JSON.stringify(await app.unseal(a.key, "room-z", z1.iv, z1.ct)) === JSON.stringify(long) && z1.ct.length < 2000, z1.ct.length);
   const z2 = await app.seal(a.key, "room-z", long, true);
   check("app seal(zip) -> module unseal", JSON.stringify(await mine.unseal(m.key, "room-z", z2.iv, z2.ct)) === JSON.stringify(long));
+  // sizes hidden: short and longer messages come out equally long, padded rows open on both sides, and by an app
+  // that knows nothing of padding (JSON.parse skips spaces, inflate reads the stored block in front)
+  const same = [];
+  for (const t of ["yes", "a paragraph ".repeat(30)]) for (const [x, y, k1, k2] of [[mine, app, m.key, a.key], [app, mine, a.key, m.key]]) {
+    const o = { k: "msg", t, n: "x" }, r = await x.seal(k1, "room-p", o, false, true);
+    same.push(r.ct.length);
+    if (JSON.stringify(await y.unseal(k2, "room-p", r.iv, r.ct)) !== JSON.stringify(o)) same.push("unreadable");
+  }
+  check("padded: 3 and 360 characters are the same size, read by both", new Set(same).size === 1 && same[0] === 1387, same.join());
+  const noise = { k: "msg", t: Array.from({ length: 9000 }, (_, i) => String.fromCharCode(33 + (i * i * 7 + i * 13) % 90)).join("") };
+  for (const [what, x, y, k1, k2] of [["module", mine, app, m.key, a.key], ["app", app, mine, a.key, m.key]]) for (const [n, o] of [["long", long], ["noisy", noise]]) {
+    const r = await x.seal(k1, "room-p", o, true, true);
+    check(`padded and compressed (${n}, ${what}): one of the sizes, read by the other`, [1387, 2752, 5483, 12000].includes(r.ct.length) && JSON.stringify(await y.unseal(k2, "room-p", r.iv, r.ct)) === JSON.stringify(o), r.ct.length);
+  }
+  const edge = { t: "x".repeat(8984 - 8) }, er = await app.seal(a.key, "room-p", edge, false, true), over = await app.seal(a.key, "room-p", { t: edge.t + "x" }, false, true);
+  check("padded: the largest step is exactly the row limit", er.ct.length === 12000 && over.ct.length > 12000, er.ct.length + " " + over.ct.length);
   // a zip bomb (a small row that inflates past the cap) is refused by both, not inflated
   const bomb = { k: "msg", t: " ".repeat(3_000_000) };
   const zb = await app.seal(a.key, "room-z", bomb, true);
@@ -677,6 +693,13 @@ const appCl = SHARED; // cleanChecklist, clText, clNowText, clEvent, clState, CL
   const sb = appCl.clState(msg, appCl.cleanChecklist(big), bigEvs(appCl));
   check(`checklists (app.js rules): at most ${appCl.CL_MAX} items; adds past that are dropped, room made by a removal is used by later adds`,
     sb.length === 30 && sb.at(-2).t === "n0.4" && sb.at(-1).t === "after rm" && !sb.some((x) => x.t === "i0"), sb.map((x) => x.t));
+  { // tasks: an item given to someone, with a day
+    const U = "u".repeat(22), as = (x, rid, f = signed(B)) => appCl.clEvent({ ref: "10", s: B, n: "Bob", i: "1", as: x }, rid, "", f);
+    const task = (...e) => { const x = appCl.clState(msg, appCl.cleanChecklist(closed), e.filter(Boolean).reverse())[1].task; return x && [x.u, x.d, x.rid].join(); };
+    check("tasks (app.js rules): the latest signed one wins, both null clears it, a removed item has none; bad people, days and unsigned rows never count",
+      task(as({ u: U, d: "2026-12-24" }, 11), as({ u: null, d: "2026-12-25" }, 12)) === ",2026-12-25,12" && task(as({ u: U, d: null }, 11), as({ u: null, d: null }, 12)) === null
+        && [{ u: "x", d: null }, { u: U, d: "2026-13-40" }, { u: U, d: "24-12-2026" }, { u: 5 }, [], "x"].every((x) => as(x, 11) === null) && as({ u: U, d: null }, 11, { v: false, sec: false }) === null);
+  }
   check("checklists: the plain-text fallback (older apps), cut to 2,000 characters; the as-it-is-now text",
     appCl.clText({ t: "Trip", i: ["a", "b"] }) === "☑️ Trip\n☐ a\n☐ b" && appCl.clText({ t: "T", i: Array.from({ length: 30 }, () => "y".repeat(100)) }).length === 2000
       && appCl.clNowText(appCl.cleanChecklist(closed), st) === "☑️ Trip\n☐ a\n☐ b\n✅ d\n✅ e");
@@ -2131,6 +2154,20 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     check("unarchive: {un: true}, back in the list", !r.isError && (await openP(db.inserts.at(-1))).un === true && (await pm.call("hive_issues", { channel: "improvements" })).data?.issues?.some((x) => x.id === String(i5.id)), r.text);
     r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: ["999999"] });
     check("hive_issue_archive: unknown ids refused", r.isError === true, r.text);
+    // tasks: an issue given to Carol: her status counts from then on, whatever it is; giving takes Manage messages or the author
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), st: "doing" }); // not hers yet: ignored
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), as: { u: carol.uid, d: null } }); // she can't give herself one: ignored
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), st: "doing" });
+    r = await pm.call("hive_issues", { channel: "improvements" });
+    const i5was = r.data?.issues?.find((x) => x.id === String(i5.id));
+    await say(ivo, room[IMPR], { k: "issue", ref: String(i5.id), as: { u: carol.uid, d: "2026-12-24" } });
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), st: "doing" });
+    r = await pm.call("hive_issues", { channel: "improvements" });
+    const i5now = r.data?.issues?.find((x) => x.id === String(i5.id));
+    check("tasks: who an issue is given to may set its status, from then on; hive_issues says who and when", i5was?.status === "done" && !i5was.due && i5now?.status === "doing" && i5now.assigned_to_id === carol.uid && i5now.due === "2026-12-24", [i5was, i5now]);
+    await say(ivo, room[IMPR], { k: "issue", ref: String(i5.id), as: { u: null, d: null } });
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), st: "wontfix" }); // not hers any more: ignored
+    await say(ivo, room[IMPR], { k: "issue", ref: String(i5.id), st: "done" });
     // triage "everyone": every member may set any status (as of the event's row)
     await gov(ivo, { k: "channel-settings", id: IMPR, issueTriage: "everyone" });
     await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "wontfix" });

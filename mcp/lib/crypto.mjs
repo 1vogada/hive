@@ -1,5 +1,5 @@
 import { deflateRawSync, inflateRawSync } from "node:zlib";
-import { dec, enc, LONG_MAX, ZIP_OUT_MAX } from "../../src/shared/basics.js";
+import { dec, enc, LONG_MAX, padBytes, padZip, ZIP_OUT_MAX } from "../../src/shared/basics.js";
 import { b64u, hex, subtle, unb64u } from "./core.mjs";
 
 // ---------- crypto (mirrors deriveServer / seal / unseal in app.js) ----------
@@ -62,11 +62,12 @@ export async function unwrapFrom(who, ctx, epk, w) {
   if (!who.epriv || typeof epk !== "string" || !w || typeof w.iv !== "string" || typeof w.ct !== "string") return null;
   try { return await unseal(await wrapKeyFor(who.epriv, epk, w.u, ctx), "hive/wrap|" + ctx + "|" + w.u, w.iv, w.ct); } catch { return null; }
 }
-// zip: [0x00] + deflate-raw(JSON) instead of the JSON (long messages; 0x00 never starts JSON)
-export async function seal(key, aad, obj, zip = false) {
+// zip: [0x00] + deflate-raw(JSON) instead of the JSON (long messages; 0x00 never starts JSON); pad: hide its size
+export async function seal(key, aad, obj, zip = false, pad = false) {
   const iv = globalThis.crypto.getRandomValues(new Uint8Array(12));
   let pt = enc.encode(JSON.stringify(obj));
-  if (zip) { const z = deflateRawSync(pt); pt = new Uint8Array(z.length + 1); pt.set(z, 1); }
+  if (zip) { const z = deflateRawSync(pt); if (pad) pt = padZip(z); else { pt = new Uint8Array(z.length + 1); pt.set(z, 1); } }
+  else if (pad) pt = padBytes(pt);
   const ct = await subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, pt);
   return { iv: b64u(iv), ct: b64u(new Uint8Array(ct)) };
 }

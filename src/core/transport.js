@@ -179,6 +179,8 @@ export function supabaseConn(serverId, me, h, pid = null) {
 // Demo: same interface, but over BroadcastChannel + localStorage (tabs of one browser only).
 // The demo "table": rows per server id ("hive-demo-rows-<id>"), ids from one counter for all servers
 // (like the database's identity column), so rows under a server's two ids sort into one log.
+// localStorage "hive-offline-demo" = "1": this person has no internet (outbox.js)
+export function demoNet() { if (store.get("hive-offline-demo")) throw new TypeError("Failed to fetch"); }
 export function demoRows(serverId) {
   const rowsKey = "hive-demo-rows-" + serverId, seqKey = "hive-demo-seq-" + serverId;
   const all = store.json(rowsKey, []);
@@ -262,6 +264,7 @@ export function demoConn(serverId, me, h, pid = null) {
   return {
     async history(room, { afterId = null, beforeId = null } = {}) {
       // (benches) "hive-demo-lag": ms each read waits first, like a round trip to the database (tools/bench/boot.mjs LAG)
+      demoNet();
       const lag = Math.min(5000, Number(store.get("hive-demo-lag")) || 0);
       if (lag > 0) await new Promise((r) => setTimeout(r, lag));
       const mine = load().filter((r) => r.room === room).sort(byId);
@@ -269,7 +272,7 @@ export function demoConn(serverId, me, h, pid = null) {
       return mine.filter((r) => beforeId == null || r.id < beforeId).slice(-HISTORY);
     },
     async idAt(room, iso) { const r = load().filter((x) => x.room === room && Date.parse(x.created_at) >= Date.parse(iso)).sort(byId)[0]; return r ? r.id : null; },
-    async send(room, iv, ct, exp = null) { return withExpiry(exp, async (x) => demoInsert(serverId, room, iv, ct, true, x)); },
+    async send(room, iv, ct, exp = null) { demoNet(); return withExpiry(exp, async (x) => demoInsert(serverId, room, iv, ct, true, x)); },
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
@@ -278,6 +281,7 @@ export function demoConn(serverId, me, h, pid = null) {
     // small files (profile pictures, server icons) also go to localStorage, so every demo tab and
     // server finds them after a reload; bigger ones only live in the open tabs
     async upload(path, bytes) {
+      demoNet();
       files.set(path, bytes); bc.postMessage({ type: "file", path, bytes });
       if (bytes.length < 200000) try { store.set("hive-demo-file-" + path, b64u(bytes)); } catch {}
     },

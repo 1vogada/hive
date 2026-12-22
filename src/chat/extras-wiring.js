@@ -9,6 +9,7 @@ import { can } from "../server/governance.js";
 import { boxFor } from "./incoming.js";
 import { menuEl } from "../ui/menus.js";
 import { sendEvent } from "./actions.js";
+import { wireOutbox } from "./outbox.js";
 import { prefs } from "../settings/prefs.js";
 import { wireDisappear } from "../features/disappearing.js";
 import { wireLater } from "../features/send-later.js";
@@ -26,6 +27,7 @@ import { openSaved, remindDialog, remOf, savedMsgs, toggleSaved } from "./saved.
 import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
 import { cleanCr } from "../calls/record.js";
+import { openTasks } from "../features/tasks.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
 import { wireTimes } from "../features/times.js";
 import { wireJumpDate } from "./jump-date.js";
@@ -77,9 +79,11 @@ export function wireMsgExtras() {
   wrapComposer("thread");
   wireDisappear(); // ⏱ in both composers
   wireLater(); // ⏰ Send later in both composers (send later)
+  wireOutbox();
   wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;
+  $("tasksBtn").onclick = openTasks;
   // message links: jump inside the app instead of navigating
   document.addEventListener("click", (e) => {
     const a = e.target.closest && e.target.closest("a[href]");
