@@ -3,7 +3,7 @@ import { S } from "../core/state.js";
 import { memberAvatar, mkEl } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { openServer } from "../ui/navigation.js";
-import { CALL, callPeople } from "./core.js";
+import { CALL, callPeople, callSpeaks } from "./core.js";
 import { pttShown, pttWire } from "./room.js";
 import { btn, callWhere, marks, popControls } from "./view.js";
 
@@ -52,6 +52,7 @@ export function popDraw() {
   const { s, ch } = c, want = [];
   for (const p of callPeople(s, ch)) {
     const mine = p.id === c.id;
+    if (!callSpeaks(s, p.uid, ch)) continue; // (a stage's audience)
     if (c.tracks.has(p.id + "|screen") && !mine) want.unshift([p, "screen"]); // (my own screen in a window on my screen: mirrors in mirrors)
     want.push([p, "cam"]);
   }
@@ -78,7 +79,7 @@ export function popDraw() {
     t.querySelector(".call-name").replaceChildren(...(kind === "screen" ? [] : marks({ ...p, sc: 0, v: 0 })), mkEl("span", { text: kind === "screen" ? name + "'s screen" : name }));
   });
   pop.tiles.classList.toggle("has-video", pop.vids.size > 0);
-  const sig = JSON.stringify([s.id, ch, c.state, c.muted, c.deaf, c.cam, callWhere(s, ch)]);
+  const sig = JSON.stringify([s.id, ch, c.state, c.muted, c.deaf, c.cam, c.speaks, callWhere(s, ch)]);
   if (sig === pop.sig) return;
   pop.sig = sig;
   pop.head.replaceChildren(mkEl("span", { class: "call-where", text: callWhere(s, ch) + (s.dm ? "" : " · " + s.name) }),

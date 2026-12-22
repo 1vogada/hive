@@ -264,7 +264,7 @@ async function applyMeta(srv, m, e) {
     if (["normal", "silent", "important"].includes(m.mode)) srv.chMode.set(m.id, m.mode);
     if (m.ann === true) setChan(srv.g, m.id, { ann: true });
     if (m.plain === true || m.ai === "members") setChan(srv.g, m.id, m.plain === true ? { plain: true } : { ai: "members" }); // (AI modes)
-    if (["forum", "media", "voice"].includes(m.type)) setChan(srv.g, m.id, { type: m.type });
+    if (["forum", "media", "voice", "stage"].includes(m.type)) setChan(srv.g, m.id, { type: m.type });
   } else if (m.k === "rename-channel") {
     const c = srv.channels.get(m.id);
     if (c) c.name = channelSlug(m.name);

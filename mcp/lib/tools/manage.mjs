@@ -51,7 +51,7 @@ export const MANAGE_TOOLS = [
     description: "Propose a new channel, optionally in a category, with a topic and the same settings hive_channel_settings has (slowmode, disappearing timer, issue mode, notifications, AI helper, minimum role), and visible only to some roles (visible_to: @everyone can't see it, those roles can). type: text (default), announcement (only Manage server / Manage channels post), forum, media, or voice (people talk in it; it has a text chat too. No bot can be in a call). ai (protected servers): user_only (default: no bot can read it, not even this one) or ai_and_users (bots like this one can read and post). With Apply without approval on, what this bot may do is applied at once and whatever it can't (say, an override for a role above its own) waits as ONE proposal for the rest. A user-only channel's key is never shared with this bot, also when it made the channel." + MGMT_NOTE,
     inputSchema: { type: "object", properties: { server: SERVER, name: { type: "string", maxLength: 40, description: "Channel name, e.g. jira-updates." },
       category: { type: "string", description: "Category name or id (hive_manage_info)." }, topic: { type: "string", maxLength: 200 },
-      type: { type: "string", enum: ["text", "announcement", "forum", "media", "voice"], default: "text" }, ai: { type: "string", enum: ["user_only", "ai_and_users"], description: "Who can read it (protected servers)." },
+      type: { type: "string", enum: ["text", "announcement", "forum", "media", "voice", "stage"], default: "text" }, ai: { type: "string", enum: ["user_only", "ai_and_users"], description: "Who can read it (protected servers)." },
       slowmode_seconds: { type: "integer", enum: SLOW_STEPS }, disappear_seconds: { type: "integer", enum: TTL_STEPS }, issue_mode: { type: "boolean" }, issue_triage: { type: "string", enum: ["moderators", "everyone"] },
       notifications: { type: "string", enum: CH_MODES }, ai_helper: { type: "boolean" }, min_role: { type: "string" },
       visible_to: { type: "array", items: { type: "string" }, maxItems: 20, description: "Role names or ids: only these roles (and admins) see it." }, why: WHY },
@@ -62,7 +62,7 @@ export const MANAGE_TOOLS = [
       if (!clean(a.name, 40)) fail("Give the channel a name.");
       const id = rand(12), ev = { k: "channel", id, name: channelSlug(a.name) }, roleOf = (r) => findRole(srv, r);
       if (a.category) ev.cat = findCat(srv, a.category);
-      if (a.type === "announcement") ev.ann = true; else if (["forum", "media", "voice"].includes(a.type)) ev.type = a.type;
+      if (a.type === "announcement") ev.ann = true; else if (["forum", "media", "voice", "stage"].includes(a.type)) ev.type = a.type;
       if (a.ai === "ai_and_users") { if (!srv.g.prot) fail("AI modes only exist in protected servers: here anyone with the link can read every channel."); ev.ai = "members"; }
       const acts = [ev];
       if (clean(a.topic, 200)) acts.push({ k: "topic", id, topic: clean(a.topic, 200) });

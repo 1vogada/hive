@@ -16,7 +16,7 @@ import { server as tokenServer } from "../calls-server/token.mjs";
 import { open, realErrors, settle } from "./env.mjs";
 const { chromium } = createRequire(import.meta.url)("playwright");
 
-const URL_ = process.argv[2], SHOTS = process.argv[3], ONLY = process.env.ONLY; // ONLY=voice or ONLY=dm: just that part
+const URL_ = process.argv[2], SHOTS = process.argv[3], ONLY = process.env.ONLY; // ONLY=voice, ONLY=dm or ONLY=stage: just that part
 if (!URL_ || !process.env.LIVEKIT) { console.error("usage: LIVEKIT=<binary> node tools/bench/calls.mjs <hive url> [screenshot folder]"); process.exit(2); }
 let bad = 0;
 const errors = [];
@@ -96,7 +96,7 @@ const inCall = (n) => until(P[n], () => hiveCalls.CALL.me && hiveCalls.CALL.me.s
 const hears = (page, k) => until(page, (k) => { const c = hiveCalls.CALL.me; if (!c || c.peers.size !== k || c.keyed.size !== k) return false; window.heard ||= new Set(); for (const [id, l] of c.levels) { l.an.getByteTimeDomainData(l.buf); if (id !== c.id && l.buf.some((v) => Math.abs(v - 128) > 4)) window.heard.add(id); } return [...c.peers.keys()].every((id) => window.heard.has(id)); }, k);
 const st = (page) => page.evaluate(() => { const c = hiveCalls.CALL.me; if (!c) return { gone: true, toasts: window.toasts }; return { state: c.state, peers: c.peers.size, keyed: c.keyed.size, n: c.n, tracks: [...c.tracks.keys()].length, heard: [...(window.heard || [])].length, remote: c.lk.remoteParticipants.size, toasts: window.toasts }; });
 await alice.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close())); // ("Copy this", the invite: no clipboard here)
-if (ONLY !== "dm") {
+if (!ONLY || ONLY === "voice") {
 await join(alice); check("alice joins", await inCall("alice"), errors);
 if (bad) process.exit((lk.kill(), 1));
 await join(bob); check("bob joins", await inCall("bob"), errors);
@@ -244,8 +244,37 @@ check("and hear each other there", await until(bob, (r) => hiveCalls.CALL.me && 
 await alice.evaluate(() => hiveCalls.leaveCall()); await bob.evaluate(() => hiveCalls.leaveCall());
 
 }
+// --- a stage: alice (Manage channels) speaks, bob listens, asks, speaks, and is sent back. carol only listens
+if (ONLY === "stage") {
+  await alice.evaluate(async (id) => { const s = hiveGov.S.servers.get(id); await hiveGov.sendMeta(s, { k: "channel", id: "stagechan001", name: "town-hall", type: "stage" }); await hiveGov.openServer(s.id, "stagechan001"); }, mk.id);
+  for (const p of [bob, carol]) { await until(p, (id) => hiveGov.S.servers.get(id).channels.has("stagechan001"), mk.id); await p.evaluate((id) => hiveGov.openServer(id, "stagechan001"), mk.id); }
+  mk.ch = "stagechan001";
+  check("a listener is offered Listen, a host Join voice", await until(bob, () => /Listen/.test(document.getElementById("callPanel").textContent) && !/video/.test(document.getElementById("callPanel").textContent)) && await until(alice, () => /Join voice/.test(document.getElementById("callPanel").textContent)), "");
+  await join(alice); await inCall("alice");
+  await bob.evaluate(() => { window.asked = 0; const o = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices); navigator.mediaDevices.getUserMedia = (...a) => { window.asked++; return o(...a); }; });
+  await bob.click("#callPanel .call-join"); await inCall("bob"); await join(carol); await inCall("carol");
+  const from = (page, uid, on = true) => until(page, ([uid, on]) => { const c = hiveCalls.CALL.me, p = [...c.peers.values()].find((x) => x.uid === uid), l = p && c.levels.get(p.id); if (!on) return !l; if (!l) return false; l.an.getByteTimeDomainData(l.buf); return l.buf.some((v) => Math.abs(v - 128) > 4); }, [uid, on]);
+  const aId = await alice.evaluate(() => hiveGov.ID.uid), bId = await bob.evaluate(() => hiveGov.ID.uid);
+  check("the audience hears the host", await from(bob, aId) && await from(carol, aId), await st(bob));
+  check("without a microphone, a key or buttons to speak", await bob.evaluate(() => { const c = hiveCalls.CALL.me; return !window.asked && !c.mic && !c.K && !document.querySelector('#callPanel [data-b="mic"], #callPanel [data-b="cam"], #callPanel [data-b="snd"]'); }), await st(bob));
+  await bob.evaluate(() => { const c = hiveCalls.CALL.me; c.speaks = true; return hiveCalls.setMuted(false); }); // a changed app that speaks anyway
+  await alice.waitForTimeout(1500);
+  check("someone who speaks anyway isn't heard", await alice.evaluate((u) => { const c = hiveCalls.CALL.me, p = [...c.peers.values()].find((x) => x.uid === u); return !c.keyed.has(p.id); }, bId), await st(alice));
+  check("and his own app puts him back", await until(bob, () => { const c = hiveCalls.CALL.me; return !c.speaks && !c.mic; }), await st(bob));
+  await bob.click('#callPanel [data-b="hand"]');
+  check("the host sees the raised hand", await until(alice, () => !!document.querySelector("#callPanel .call-fan.hand button")), await alice.evaluate(() => document.getElementById("callPanel").innerText));
+  await shot(alice, "12-stage"); await shot(bob, "13-listening");
+  await alice.click("#callPanel .call-fan.hand button");
+  check("let up: bob gets the buttons", await until(bob, () => !!document.querySelector('#callPanel [data-b="mic"]')), await st(bob));
+  await bob.click('#callPanel [data-b="mic"]');
+  check("and everyone hears him", await from(alice, bId) && await from(carol, bId), await st(alice));
+  await alice.evaluate(async ([id, uid]) => { await hiveGov.sendMeta(hiveGov.S.servers.get(id), { k: "channel-settings", id: "stagechan001", spk: { uid, on: false } }); }, [mk.id, bId]);
+  check("sent back: his microphone is off, his key gone", await until(bob, () => { const c = hiveCalls.CALL.me; return !c.speaks && !c.mic; }) && await until(alice, (u) => { const c = hiveCalls.CALL.me; return ![...c.peers.values()].some((p) => p.uid === u && c.keyed.has(p.id)); }, bId), await st(alice));
+  check("a listener can't let himself up", await bob.evaluate(async ([id, uid]) => { const s = hiveGov.S.servers.get(id); try { await hiveGov.sendMeta(s, { k: "channel-settings", id: "stagechan001", spk: { uid, on: true } }); } catch {} await new Promise((r) => setTimeout(r, 2500)); return !hiveCalls.CALL.me.speaks; }, [mk.id, bId]), "");
+  for (const p of [alice, bob, carol]) await p.evaluate(() => hiveCalls.leaveCall());
+}
 // --- a DM rings
-if (ONLY !== "voice") {
+if (!ONLY || ONLY === "dm") {
 const uid = {}, ek = {};
 for (const n of ["alice", "bob"]) { uid[n] = await P[n].evaluate(() => hiveDm.ID.uid); ek[n] = await P[n].evaluate(() => hiveDm.ID.ek); }
 await bob.evaluate(([u, k]) => hiveDm.dmOpenWith(u, { ek: k, n: "Alice" }), [uid.alice, ek.alice]);

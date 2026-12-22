@@ -20,7 +20,7 @@ import { nowSrv } from "./identity.mjs";
 // detailed checks of forum/media channel fields (tags, sort order, icon, ...).
 // The rules themselves (permissions, event kinds, what each event may do) are the app's own code, in src/shared/: this
 // is the replay around them.
-const CH_TYPES = new Set(["text", "forum", "media", "voice"]);
+const CH_TYPES = new Set(["text", "forum", "media", "voice", "stage"]);
 export const ttlOk = (v) => TTL_STEPS.includes(v);
 
 export function govDefaults() {

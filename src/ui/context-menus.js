@@ -114,7 +114,8 @@ export function categoryMenu(s, catId, x, y) {
     mc && s.g.secured && { label: "New announcement channel here", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     mc && s.g.secured && { label: "New forum channel here", icon: "💬", run: () => addChannelFlow(s, false, catId, false, "forum") },
     mc && s.g.secured && { label: "New media channel here", icon: "🖼", run: () => addChannelFlow(s, false, catId, false, "media") },
-    callsUrl() && s.g && s.g.secured && { label: "New voice channel", icon: "🔊", run: () => addChannelFlow(s, false, catId, false, "voice") }, // (calls)
+    mc && callsUrl() && s.g && s.g.secured && { label: "New voice channel", icon: "🔊", run: () => addChannelFlow(s, false, catId, false, "voice") }, // (calls)
+    mc && callsUrl() && s.g && s.g.secured && { label: "New stage channel", icon: "🎤", run: () => addChannelFlow(s, false, catId, false, "stage") }, // (calls)
     mc && "-",
     mc && i > 0 && { label: "Move category up", icon: "↑", run: () => moveCategory(s, catId, -1) },
     mc && i < s.catOrder.length - 1 && { label: "Move category down", icon: "↓", run: () => moveCategory(s, catId, 1) },
@@ -132,6 +133,7 @@ export function newChannelMenu(s, x, y, catId = null) {
     s.g && s.g.secured && { label: "New forum channel", icon: "💬", run: () => addChannelFlow(s, false, catId, false, "forum") },
     s.g && s.g.secured && { label: "New media channel", icon: "🖼", run: () => addChannelFlow(s, false, catId, false, "media") },
     callsUrl() && s.g && s.g.secured && { label: "New voice channel", icon: "🔊", run: () => addChannelFlow(s, false, catId, false, "voice") }, // (calls)
+    callsUrl() && s.g && s.g.secured && { label: "New stage channel", icon: "🎤", run: () => addChannelFlow(s, false, catId, false, "stage") }, // (calls)
     !catId && { label: "New category", icon: "▤", run: () => addCategoryFlow(s) },
   ]);
 }
