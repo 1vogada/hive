@@ -1,21 +1,24 @@
 import { clean } from "../shared/basics.js";
-import { $ } from "../core/constants.js";
 import { GUEST, store, toast } from "../core/helpers.js";
 import { unseal } from "../core/crypto.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
+import { fmBtn, fmField, fmGroup, fmLive, fmNote, fmPoints, fmTick } from "../kit/form.js";
+import { lsEmpty, lsList, lsWait } from "../kit/list.js";
+import { whenText } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { account, accountRpc } from "./accounts.js";
 import { idVault, pwKeys } from "./vault.js";
 import { accountDialog } from "./server-list.js";
 import { sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
 import { sleep } from "../protected/keys.js";
-import { fmtWhen } from "../render/message.js";
-import { ask, confirmBox } from "../ui/dialogs.js";
-import { usBtn, usH, usP, usPill, usRefresh, usRow } from "../settings/page.js";
-import { wipeDevice } from "../settings/tab-account.js";
+import { confirmBox } from "../ui/dialogs.js";
+import { usRefresh } from "../settings/page.js";
+import { wipeDevice } from "../settings/tab-data.js";
 import { guestWipe } from "./setup.js";
 import { resetRecheck } from "./resets.js";
+import { askStrip } from "./strip.js";
+import { backupFlow } from "./backup.js";
 import { isInstalledApp } from "../ui/install-app.js";
 
 // ---------- your devices: where you're signed in, the new sign-in warning, deleting the account ----------
@@ -77,30 +80,35 @@ async function devicesAsk() {
   devicesBar();
 }
 const devWhat = (d) => d.name || "A device without a name";
+const devIcon = (d) => (/iPhone|iPad|Android/.test(d.name) ? "mobile" : "monitor");
 function devicesPing() {
   if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
   const opts = { body: `${devWhat(DEV.fresh[0])}. Was this you?`, tag: "hive-signin", icon: "icon-192.png", data: {} };
   try { if (S.swReg) S.swReg.showNotification("New sign-in to your Hive account", opts).catch(() => {}); else new Notification("New sign-in to your Hive account", opts); } catch {}
 }
+// "It was me": this sign-in is known here from now on
+function devKnow(d) {
+  const k = devKnown();
+  if (k) devSave({ ...k, ids: [...k.ids, d.id] });
+  DEV.fresh = DEV.fresh.filter((x) => x.id !== d.id);
+  devicesBar();
+}
 // the strip under the header: stays until it's answered
 function devicesBar() {
-  let bar = $("signinBar");
-  const d = account.token ? DEV.fresh[0] : null;
-  if (!d) { if (bar) bar.remove(); return; }
-  if (!bar) { bar = mkEl("div", { id: "signinBar", class: "banner claim", role: "alert" }); $("demo").after(bar); }
-  const more = DEV.fresh.length - 1;
-  bar.textContent = "";
-  bar.append(mkEl("span", { text: `New sign-in to your account: ${devWhat(d)}, ${fmtWhen(d.at)}. Was this you?${more ? ` (${more} more after this)` : ""}` }),
-    usBtn("It was me", () => { const k = devKnown(); if (k) devSave({ ...k, ids: [...k.ids, d.id] }); DEV.fresh = DEV.fresh.filter((x) => x.id !== d.id); devicesBar(); }),
-    usBtn("Not me", () => notMe(d), "danger-fill"));
+  const d = account.token ? DEV.fresh[0] : null, more = DEV.fresh.length - 1;
+  askStrip("signinBar", d && { icon: devIcon(d), title: "New sign-in to your account", text: `${devWhat(d)}, ${whenText(d.at)}. Was this you?${more > 0 ? ` (${more} more after this)` : ""}`,
+    acts: [{ label: "It was me", run: () => { devKnow(d); usRefresh(); } }, { label: "Not me", danger: true, fb: NOT_ME_FB, run: () => notMe(d) }] });
 }
+const NOT_ME_FB = { busy: "Signing it out…", done: "Signed out", fail: "Not signed out" };
 async function notMe(d) {
-  try { await accountRpc("hive_device_out", { p_token: account.token, p_id: d.id }); } catch (e) { return toast(e.message); }
+  await accountRpc("hive_device_out", { p_token: account.token, p_id: d.id });
   await devicesCheck(true).catch(() => {});
   usRefresh();
-  if (await confirmBox({ title: "Signed out. Now change your password", ok: "Change password", danger: false,
-    text: "Whoever signed in knows your password, and may have copied your server list and keys while they were in. A new password keeps them from signing in again. Tell people in your private servers too: an admin can change a protected server's key." }))
-    accountDialog("change");
+  confirmBox({ title: "Signed out. Now change your password", ok: "Change password…", icon: "key", tone: "warn", danger: false, cancel: "Not now", size: "md", text: "Whoever signed in knows your password.",
+    extra: () => fmPoints([
+      { icon: "key", title: "A new password keeps them out", text: "Without one they can sign in again." },
+      { icon: "copy", title: "They may have copied your server list and keys", text: "Tell the people in your private servers: an admin can change a protected server's key." }]) })
+    .then((yes) => yes && accountDialog("change").then(() => usRefresh({ nav: true })));
 }
 export function devicesStart() {
   devicesCheck();
@@ -124,81 +132,89 @@ export async function sessionEnded(say = "") {
     if (o && o.dev === k.me && o.at > k.at) return GUEST ? guestWipe() : wipeDevice();
   }
   usRefresh({ nav: true });
-  if (await confirmBox({ title: "This device was signed out", ok: "Sign in again", danger: false,
-    text: `Another device signed in to your account signed this one out (${fmtWhen(why.at)}). If that wasn't you, someone knows your password: sign in here and change it, or use your recovery code.` }))
+  if (await confirmBox({ title: "This device was signed out", ok: "Sign in again", icon: "logout", tone: "warn", danger: false, cancel: "Not now",
+    text: `Another device signed in to your account signed this one out (${whenText(why.at)}). If that wasn't you, someone knows your password: sign in here and change it, or use your recovery code.` }))
     accountDialog("signin").then(() => usRefresh({ nav: true }));
 }
 
-// --- the section in Settings → My Account
-export function usDevices(el) {
-  el.append(usH("Where you're signed in"));
-  const box = mkEl("div", { class: "us-wall" }, usP("Looking…"));
-  el.append(box);
-  const draw = () => {
-    box.textContent = "";
-    if (DEV.missing) return box.append(usP("Not set up on this Hive yet: its owner has to run setup-devices.sql."));
-    if (!DEV.list) return box.append(usP("Couldn't load your devices. Check your connection."));
-    const known = devKnown();
-    for (const d of DEV.list) {
-      const isNew = known && !d.me && !known.ids.includes(d.id);
-      box.append(usRow({ title: devWhat(d), desc: `Signed in ${fmtWhen(d.at)}` + (d.me ? "" : d.seen ? `, last here ${fmtWhen(d.seen)}` : ""),
-        ctl: d.me ? usPill("This device", "ok") : mkEl("div", { class: "us-btns" }, isNew ? usPill("New", "warn") : null, usBtn("Sign out", () => outFlow(d))) }));
-    }
-    if (DEV.list.length > 2) box.append(mkEl("div", { class: "us-btns" }, usBtn("Sign out all other devices", outAllFlow, "us-danger")));
-    box.append(usP("Hive tells you on your other devices when someone signs in to your account."));
+// --- "Where you're signed in", in Settings → My Account
+export function devicesPart() {
+  let state = DEV.list || DEV.missing ? "" : "wait", draw = () => {};
+  const look = () => devicesCheck(true).then(() => { state = ""; }, () => { state = "fail"; }).then(() => draw());
+  const again = { label: "Try again", icon: "refresh", run: () => { if (!DEV.list) { state = "wait"; draw(); } look(); } };
+  const row = (d) => {
+    const isNew = DEV.fresh.some((x) => x.id === d.id), what = devWhat(d);
+    return { icon: devIcon(d), title: what, badges: [d.me && { text: "This device", tone: "ok" }, isNew && { text: "New", tone: "warn" }],
+      sub: `Signed in ${whenText(d.at)}` + (d.me || !d.seen ? "" : ` · last here ${whenText(d.seen)}`),
+      acts: d.me ? [] : isNew ? [{ words: true, label: "It was me", aria: `It was me: ${what}`, run: () => { devKnow(d); draw(); } }, { words: true, label: "Not me", aria: `It was not me: sign out ${what}`, danger: true, fb: NOT_ME_FB, run: () => notMe(d) }]
+        : [{ words: true, label: "Sign out", aria: `Sign out ${what}`, run: () => { outFlow(d); } }] };
   };
-  if (DEV.list) draw();
-  devicesCheck(true).then(draw, draw);
+  const body = () => {
+    if (DEV.missing) return lsEmpty({ small: true, icon: "monitor", text: "Not set up on this Hive yet: its owner has to run setup-devices.sql." });
+    if (!DEV.list) return state === "fail" ? lsEmpty({ small: true, icon: "warn", title: "Couldn't load your devices", text: "Check your connection.", act: again }) : lsWait(2);
+    const rank = (d) => (d.me ? 2 : DEV.fresh.some((x) => x.id === d.id) ? 1 : 0);
+    return lsList({ label: "Where you're signed in", rows: [...DEV.list].sort((a, b) => rank(b) - rank(a) || (b.seen || b.at) - (a.seen || a.at)).map(row) });
+  };
+  const el = fmLive((redo) => {
+    draw = redo;
+    return fmGroup({ title: "Where you're signed in", bare: true, desc: "Hive tells you on your other devices when someone signs in to your account.",
+      more: "A device's name is encrypted with your account's key: the database keeps it, but can't read it. Signing a device out stops its sync. What Hive already keeps on it stays there, unless you also erase it.",
+      act: DEV.list && DEV.list.length > 2 && fmBtn({ label: "Sign out all others…", small: true, run: () => { outAllFlow(); } }),
+      foot: DEV.list && state === "fail" && "Couldn't check just now: this is from earlier." }, body());
+  });
+  look();
+  return el;
 }
 async function outFlow(d) {
-  const wipe = idVault.key ? mkEl("input", { type: "checkbox", id: "devWipe" }) : null;
-  if (!(await confirmBox({ title: `Sign out ${devWhat(d)}?`, ok: "Sign out",
+  const wipe = idVault.key ? fmTick({ id: "devWipe", title: "Also erase Hive on it", desc: "Lost it, or it's someone else's? It erases itself the next time Hive opens there with internet." }) : null;
+  if (!(await confirmBox({ title: `Sign out ${devWhat(d)}?`, ok: "Sign out", extra: () => wipe,
     text: "It stops syncing with your account. What Hive already keeps on it (your identity and the servers you're in) stays there, so whoever has it could still read those servers.",
-    extra: wipe && (() => mkEl("label", { class: "check", for: "devWipe" }, wipe, mkEl("span", { text: "Lost it, or it's someone else's? Also erase Hive on it, the next time Hive opens there with internet." }))),
     run: async () => {
-      const order = wipe && wipe.checked ? await idVault.seal("wipe", { dev: d.id, at: Date.now() }) : null;
+      const order = wipe && wipe.input.checked ? await idVault.seal("wipe", { dev: d.id, at: Date.now() }) : null;
       await accountRpc("hive_device_out", { p_token: account.token, p_id: d.id, p_wipe: order });
-    }, fb: { done: "Signed out", fail: "Not signed out" } }))) return;
+    }, fb: { busy: "Signing it out…", done: "Signed out", fail: "Not signed out" } }))) return;
   await devicesCheck(true).catch(() => {});
   usRefresh();
 }
 async function outAllFlow() {
-  if (!(await confirmBox({ title: "Sign out all other devices?", ok: "Sign out all", danger: true,
-    text: "Every device but this one stops syncing with your account. What Hive already keeps on them stays there. If someone knows your password, change it too: that also signs the others out.",
-    run: () => accountRpc("hive_device_out", { p_token: account.token }), fb: { done: "Signed out", fail: "Not signed out" } }))) return;
+  const n = DEV.list.filter((d) => !d.me).length;
+  if (!(await confirmBox({ title: `Sign out your ${n} other devices?`, ok: "Sign out all", danger: true, size: "md",
+    text: "They stop syncing with your account. What Hive already keeps on them stays there.",
+    extra: (box) => fmNote({ icon: "key", text: "Does someone know your password? Change it instead: that signs the others out too, and keeps them out.", act: { label: "Change password…", run: () => { box._w.close(); accountDialog("change").then(() => usRefresh({ nav: true })); } } }),
+    run: () => accountRpc("hive_device_out", { p_token: account.token }).then(() => true), fb: { busy: "Signing them out…", done: "Signed out", fail: "Not signed out" } }))) return;
   await devicesCheck(true).catch(() => {});
   usRefresh();
 }
 
-// --- Delete my account
-export function usDeleteAccount(el) {
-  el.append(usRow({ title: "Delete my account", cls: "us-danger-row",
-    desc: "Removes your account and everything saved in it for good, and erases Hive on this device.", ctl: usBtn("Delete my account…", deleteAccountFlow, "us-danger") }));
-}
-async function deleteAccountFlow() {
-  const servers = [...S.servers.values()].filter((s) => !s.dm), own = servers.filter((s) => isOwner(s));
+// --- Delete my account: what goes and what stays, then the password
+export function deleteAccountFlow() {
+  const servers = [...S.servers.values()].filter((s) => !s.dm), own = servers.filter((s) => isOwner(s)), them = own.length > 1 ? "them" : "it";
   const names = own.slice(0, 5).map((s) => s.name).join(", ") + (own.length > 5 ? ` and ${own.length - 5} more` : "");
-  const leave = servers.length > own.length ? mkEl("input", { type: "checkbox", id: "delLeave", checked: true }) : null;
-  const li = (text) => mkEl("li", { text });
-  const extra = () => mkEl("div", { class: "del-acc" }, mkEl("ul", { class: "us-list" },
-      li(`Gone for good: your username ${account.user}, your identity, server list, friends, settings and Notes to self. The recovery code stops working too.`),
-      li("Messages you sent stay in their servers and chats, where the people in them can read them. Delete the ones you don't want there first."),
-      li("Your other devices are signed out, but what Hive keeps on them stays until you clear it there."),
-      li("Someone else can take your username later."),
-      own.length ? mkEl("li", { class: "warn-text", text: `You own ${names}. Nobody else can become the owner once you're gone: hand ${own.length > 1 ? "them" : "it"} over or delete ${own.length > 1 ? "them" : "it"} first.` }) : null),
-    leave ? mkEl("label", { class: "check", for: "delLeave" }, leave, mkEl("span", { text: "Leave my servers too, so I'm off their member lists" })) : null);
-  if (!(await confirmBox({ title: "Delete your account?", text: "This can't be undone.", ok: "Go on", danger: true, extra }))) return;
-  const done = await ask({ title: "Enter your password to delete your account", hint: "This is the last step: your account is gone when you press Delete.", ok: "Delete my account", max: 200, password: true,
-    run: async (pw) => {
-      if (!pw) throw new Error("Enter your password.");
-      try { await accountRpc("hive_delete_account", { p_token: account.token, p_auth: (await pwKeys(account.user, pw)).auth }); }
-      catch (e) { throw devNo(e) ? new Error("Not set up on this Hive yet: its owner has to run setup-devices.sql.") : e; }
-    }, fb: { done: "Deleted", fail: "Not deleted" } });
-  if (done === null) return;
-  account.clear();
-  if (leave && leave.checked) {
-    toast("Leaving your servers…");
-    await Promise.race([sleep(8000), Promise.allSettled(servers.filter((s) => !isOwner(s)).map((s) => sendMeta(s, { k: "leave" })))]);
-  }
-  return GUEST ? guestWipe() : wipeDevice();
+  const leave = servers.length > own.length ? fmTick({ id: "delLeave", title: "Leave my servers too", desc: "So you're off their member lists.", on: true }) : null;
+  const pw = fmField({ id: "delPw", label: "Your password", type: "password", max: 200, autocomplete: "current-password" });
+  const what = [
+    own.length > 0 && fmNote({ tone: "bad", title: `You own ${names}`, text: `Nobody else can become the owner once you're gone. Hand ${them} over or delete ${them} first.` }),
+    fmPoints([
+      { icon: "trash", tone: "bad", title: "Gone for good", text: `Your username ${account.user}, your identity, server list, friends, settings and Notes to self. The recovery code stops working, and this device is erased too.` },
+      { icon: "chat", title: "What you wrote stays", text: "Your messages stay in their servers and chats, where the people in them can read them. Delete the ones you don't want there first." },
+      { icon: "monitor", title: "Your other devices are signed out", text: "What Hive keeps on them stays until you clear it there." },
+      { icon: "user", title: "Your username becomes free", text: "Someone else can take it later." }]),
+    leave,
+    fmNote({ icon: "download", text: "Want to keep your messages, or come back one day? Make an encrypted backup first.", act: { label: "Back up…", run: () => { w.close(); backupFlow(); } } })];
+  const first = (dir = 0) => ({ title: "Delete your account?", sub: "This can't be undone.", body: what, back: null, step: [1, 2], dir, acts: [{ label: "Cancel", close: true }, { label: "Go on", primary: true, danger: true, keep: true, run: () => { w.set(last()); } }] });
+  const last = () => ({ title: "Enter your password", sub: "This is the last step: your account is gone when you press Delete.", body: pw, back: () => w.set(first(-1)), step: [2, 2], dir: 1,
+    acts: [{ label: "Cancel", close: true }, { label: "Delete my account", primary: true, danger: true, fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" }, run: gone }] });
+  const gone = async () => {
+    if (!pw.value) throw new Error("Enter your password.");
+    try { await accountRpc("hive_delete_account", { p_token: account.token, p_auth: (await pwKeys(account.user, pw.value)).auth }); }
+    catch (e) { throw devNo(e) ? new Error("Not set up on this Hive yet: its owner has to run setup-devices.sql.") : e; }
+    account.clear();
+    if (leave && leave.input.checked) {
+      w.say("Leaving your servers…", "ok");
+      await Promise.race([sleep(8000), Promise.allSettled(servers.filter((s) => !isOwner(s)).map((s) => sendMeta(s, { k: "leave" })))]);
+    }
+    return true;
+  };
+  const w = dialogBox({ id: "dlgDelAcc", icon: "trash", tone: "danger", size: "md", ...first() });
+  return w.done.then((ok) => (ok ? (GUEST ? guestWipe() : wipeDevice()) : undefined));
 }

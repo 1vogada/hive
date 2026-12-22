@@ -1,32 +1,35 @@
 import { clean, enc } from "../shared/basics.js";
 import { $, HISTORY } from "../core/constants.js";
 import { DEMO_USER, store, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
+import { fbText } from "../ui/save-bar.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { fmBtn, fmFacts, fmField, fmGroup, fmNote, fmPick, fmPoints, fmProgress, fmRow } from "../kit/form.js";
+import { lsEmpty, lsFind, lsList, lsRow } from "../kit/list.js";
+import { dayText, dayValue, whenText } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { account, accountRpc } from "./accounts.js";
 import { idVault } from "./vault.js";
 import { accountDialog, pwWeak, signOut } from "./server-list.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
-import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
 import { pushOff } from "../chat/push.js";
 import { fmtSize, snippet } from "../chat/files.js";
-import { fmtWhen } from "../render/message.js";
-import { ask, confirmBox } from "../ui/dialogs.js";
+import { confirmBox } from "../ui/dialogs.js";
 import { loadThread, threadsIn, trackThreadIds } from "../threads/rules.js";
-import { cfDialog } from "../settings/prefs.js";
-import { usBtn, usH, usRow } from "../settings/page.js";
-import { usLocalKeys } from "../settings/tab-account.js";
+import { usRefresh } from "../settings/page.js";
+import { usLocalKeys } from "../settings/tab-data.js";
 import { DM } from "../dm/friends.js";
 import { dmkSync } from "../dm/turns.js";
 import { dmTitle } from "../dm/names.js";
 import { noteList, notesLoad, notesOk } from "../notes/notes.js";
 import { SETUP_DONE } from "./setup.js";
 import { clearedId } from "../channels/clear.js";
+import { askStrip } from "./strip.js";
 import { deviceName } from "./devices.js";
 
 // ---------- encrypted backup: keys and chats as one locked file ----------
@@ -95,8 +98,8 @@ async function bkChats(say, go) {
   let n = 0;
   for (const [s, chId] of todo) {
     if (!go()) return null;
-    say(`Reading your chats: ${n++} of ${todo.length}`);
     const c = s.channels.get(chId), box = boxFor(s, chId), where = s.dm ? dmTitle(s) : s.name;
+    say(`Reading ${s.dm ? where : `#${c.name} in ${where}`} (${n + 1} of ${todo.length})`, n++ / todo.length);
     try {
       if (!box.loaded) await loadChannel(s, chId);
       if (!box.loaded || !(await bkOlder(s, c.room, box, "firstId", go))) bad.push(s.dm ? where : `#${c.name} in ${where}`);
@@ -116,69 +119,63 @@ function bkKeys() {
   for (const k of usLocalKeys()) if (!BK_SKIP.test(k)) keys[k] = store.get(k);
   return keys;
 }
-function backupFlow() {
-  const dlg = cfDialog("dlgBackup");
-  let live = true;
-  const field = (label) => { const i = mkEl("input", { type: "password", autocomplete: "new-password", maxLength: 200 }); return { i, el: mkEl("label", { class: "acc-field" }, mkEl("span", { text: label }), i) }; };
-  const pw = field("Password for this file"), pw2 = field("Password again");
-  const chats = mkEl("input", { type: "checkbox", id: "bkChats", checked: true });
-  const say = mkEl("p", { class: "muted small", role: "status" });
-  const ok = mkEl("button", { type: "submit", class: "danger-fill", text: "Make the backup" });
-  const shut = () => { live = false; if (dlg.open) dlg.close(); };
-  const form = mkEl("form", { noValidate: true }, mkEl("h3", { text: "Back up your keys and chats" }),
-    mkEl("div", { class: "exported-box" }, mkEl("b", { text: "This takes your whole Hive out of Hive." }),
-      mkEl("p", { text: "Whoever has the file and its password can read everything in it and write as you, and that can't be taken back." + (account.token ? " All your devices will show that you exported it." : "") })),
-    pw.el, pw2.el,
-    mkEl("label", { class: "check", for: "bkChats" }, chats, mkEl("span", { text: "Put the text of all my chats in it too. Without it: only the keys, which open the chats again as long as this Hive's database is there." })),
-    mkEl("p", { class: "muted small", text: "Nobody can open the file without the password, you included. Pictures and other files, view-once and disappearing messages aren't in it." }),
-    say, mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: shut }), ok));
-  dlg.oncancel = () => { live = false; };
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    let file = null, res = null;
-    const worked = await withFeedback(ok, async () => {
-      const weak = pwWeak(account.user, pw.i.value);
-      if (weak) throw quietError(weak);
-      if (pw.i.value !== pw2.i.value) throw quietError("the two passwords don't match");
-      const go = () => live;
+// the window: what goes in it and what that means, a password for the file, the work, and what is out there now
+export function backupFlow() {
+  let live = true, chats = true;
+  const pw = fmField({ id: "bkPw", label: "Password for this file", type: "password", max: 200, autocomplete: "new-password", hint: "Nobody can open the file without it, you included. A few random words work well.", check: (v) => pwWeak(account.user, v) });
+  const pw2 = fmField({ id: "bkPw2", label: "The same password again", type: "password", max: 200, autocomplete: "new-password", check: (v) => (v === pw.value ? "" : "The two passwords don't match.") });
+  const bar = fmProgress({ label: "Making your backup" }), cancel = { label: "Cancel", close: true };
+  const what = fmPick({ title: "What goes in it", more: "Never in it: pictures and other files (their names are), view-once and disappearing messages, hidden notes, your account's sign-in, AI keys and plugins.", value: "all",
+    options: [["all", "Keys and chats", "Also the text of every chat you can read, so you can read them from the file.", "chat"], ["keys", "Only the keys", "They open your chats again as long as this Hive's database is there.", "key"]], set: (v) => { chats = v === "all"; } });
+  const first = (dir = 0) => ({ title: "Back up your keys and chats", sub: "One file with your whole Hive, locked with a password.", icon: "download", tone: "danger", step: [1, 3], back: null, dir,
+    body: [fmNote({ tone: "bad", icon: "warn", title: "This takes your whole Hive out of Hive", text: "Whoever has the file and its password can read everything in it and write as you, and that can't be taken back." + (account.token ? " All your devices will show that you exported it." : "") }), what],
+    acts: [cancel, { label: "Next", primary: true, danger: false, keep: true, run: () => { w.set(second(1)); } }] });
+  const second = (dir) => ({ title: "Pick a password for the file", sub: "Not your Hive password: one of its own.", icon: "key", tone: "", step: [2, 3], back: () => w.set(first(-1)), dir, body: [pw, pw2],
+    acts: [cancel, { label: "Make the backup", primary: true, danger: true, keep: true, run: () => (pw.ok() && pw2.ok() ? make() : false) }] });
+  const make = async () => {
+    w.set({ title: "Making your backup", sub: "Leave this window open until it's done.", icon: "download", tone: "", step: [3, 3], back: null, dir: 1, body: bar, acts: [{ label: "Stop", close: true }] });
+    bar.set(null, "Getting ready");
+    let file = null, res = { chats: [], bad: [] }, notes = [];
+    const go = () => live;
+    try {
       if (DM.ready) await dmkSync(); // the newest DM keys first
-      res = chats.checked ? await bkChats((t) => { say.textContent = t; }, go) : { chats: [], bad: [] };
+      if (chats) res = await bkChats((t, part) => bar.set(part * 0.9, t), go);
       if (!live) return;
-      let notes = [];
-      if (notesOk()) { say.textContent = "Reading your notes"; await notesLoad(); notes = noteList(false).map((r) => ({ at: r.at, t: r.t })); }
-      say.textContent = "Locking the file";
+      if (notesOk()) { bar.set(0.92, "Reading your notes"); await notesLoad(); notes = noteList(false).map((r) => ({ at: r.at, t: r.t })); }
+      bar.set(0.95, "Locking the file");
       const at = Date.now();
-      file = await bkSeal({ v: 1, at, name: S.name, uid: ID.uid, acct: account.user, keys: bkKeys(), chats: res.chats, notes }, pw.i.value);
+      file = await bkSeal({ v: 1, at, name: S.name, uid: ID.uid, acct: account.user, keys: bkKeys(), chats: res.chats, notes }, pw.value);
       if (!live) return;
       await exportNoted(at); // first the note, then the file
-    }, { busy: "Making it…", done: "Made", fail: "Not made" });
-    say.textContent = "";
-    if (!worked || !live || !file) return;
+    } catch (e) {
+      console.error(e);
+      if (live) { w.set(second(-1)); w.say(fbText(e, "Not made")); }
+      return;
+    }
+    if (!live) return;
     const a = mkEl("a", { href: URL.createObjectURL(file), download: `hive-${new Date().toISOString().slice(0, 10)}.hivebackup` });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 120000);
-    shut();
     exportBar();
-    exportedBox(file.size, res);
+    w.el.classList.add("dlg-loud");
+    w.set({ ...exportedLook(file.size, res), step: null, dir: 1 });
+    const ok = $("dlgBackupOk"); if (ok) ok.focus();
   };
-  dlg.append(form);
-  dlg.showModal();
-  pw.i.focus();
+  const w = dialogBox({ id: "dlgBackup", size: "md", guard: true, ...first(), onclose: () => { live = false; usRefresh(); } });
 }
 // right after: what's out there now
-function exportedBox(size, res) {
-  const dlg = cfDialog("dlgBackup"), n = res.chats.reduce((k, c) => k + c.m.length, 0);
-  const ok = mkEl("button", { type: "button", class: "danger-fill", text: "I understand", onclick: () => dlg.close() });
-  dlg.append(mkEl("div", { class: "exported-box big" }, mkEl("b", { text: "⚠ YOUR HIVE HAS BEEN EXPORTED" }),
-      mkEl("p", { text: `A ${fmtSize(size)} file with your keys${n ? ` and ${n.toLocaleString()} message${n === 1 ? "" : "s"}` : ""} is now outside Hive, in this device's downloads.` })),
-    mkEl("ul", { class: "us-list" }, mkEl("li", { text: "Whoever gets the file and its password can read all of it and write as you. Changing your Hive password doesn't undo that." }),
-      mkEl("li", { text: "Keep it somewhere only you can get to, and don't keep the password next to it. Delete copies you don't need." }),
-      account.token ? mkEl("li", { text: "Every device signed in to your account shows that this happened." }) : null,
-      res.bad.length ? mkEl("li", { class: "warn-text", text: `Not complete, couldn't be read to the start: ${res.bad.slice(0, 6).join(", ")}${res.bad.length > 6 ? ` and ${res.bad.length - 6} more` : ""}.` }) : null),
-    mkEl("div", { class: "row end" }, ok));
-  dlg.showModal();
-  ok.focus();
+function exportedLook(size, res) {
+  const n = res.chats.reduce((k, c) => k + c.m.length, 0);
+  return { title: "YOUR HIVE HAS BEEN EXPORTED", icon: "warn", tone: "danger", sub: `A ${fmtSize(size)} file with your keys${n ? ` and ${n.toLocaleString()} message${n === 1 ? "" : "s"}` : ""} is now outside Hive, in this device's downloads.`,
+    body: [
+      fmPoints([
+        { icon: "key", tone: "bad", title: "Whoever gets the file and its password is you", text: "They can read all of it and write as you. Changing your Hive password doesn't undo that." },
+        { icon: "lock", tone: "bad", title: "Keep it where only you can get to it", text: "Not next to its password. Delete the copies you don't need." },
+        account.token && { icon: "bell", title: "All your devices say so", text: "Every device signed in to your account shows that this happened." }]),
+      res.bad.length > 0 && fmNote({ tone: "warn", title: "It isn't complete", text: `Couldn't be read to the start: ${res.bad.slice(0, 6).join(", ")}${res.bad.length > 6 ? ` and ${res.bad.length - 6} more` : ""}.` })],
+    acts: [{ label: "I understand", primary: true, danger: true }] };
 }
+const exportedBox = (size, res) => dialogBox({ id: "dlgBackup", size: "md", cls: "dlg-loud", focus: "ok", ...exportedLook(size, res) });
 
 // --- "your Hive was exported": on this device, and on every device of the account
 const expNorm = (l) => (Array.isArray(l) ? l : []).filter((x) => x && Number.isFinite(x.at)).map((x) => ({ at: x.at, dev: clean(x.dev, 60) }));
@@ -218,20 +215,20 @@ export function exportsStart() {
   setInterval(() => exportsCheck(), 15 * 60000);
 }
 function exportBar() {
-  let bar = $("exportBar");
   const k = expLoad(), x = k.list.filter((e) => !k.ok.includes(e.at)).pop();
-  if (!x) { if (bar) bar.remove(); return; }
-  if (!bar) { bar = mkEl("div", { id: "exportBar", class: "banner exported", role: "alert" }); $("demo").after(bar); }
   const done = () => { const now = expLoad(); now.ok = now.list.map((e) => e.at); expSave(now); exportBar(); };
-  bar.replaceChildren(mkEl("span", {}, mkEl("b", { text: "⚠ YOUR HIVE HAS BEEN EXPORTED. " }),
-      `A file with your keys and chats was made on ${x.dev || "one of your devices"}, ${fmtWhen(x.at)}. Whoever opens it can read everything and write as you.`),
-    usBtn("That was me", done), usBtn("It wasn't me", async () => {
-      if (await confirmBox({ title: "Someone took a copy of your Hive", ok: "Change password", danger: false,
-        text: "Your keys are in that file, and a new password alone doesn't change them. 1: Change your password, which signs your other devices out. 2: Tell the people in your servers; an admin can remove your old self and change a protected server's key. 3: Make a new account, and join again from there. 4: Don't trust new messages from your old one." })) {
-        done();
-        if (account.token) accountDialog("change");
-      }
-    }));
+  askStrip("exportBar", x && { tone: "bad", icon: "warn", title: "YOUR HIVE HAS BEEN EXPORTED.", text: `A file with your keys and chats was made on ${x.dev || "one of your devices"}, ${whenText(x.at)}. Whoever opens it can read everything and write as you.`,
+    acts: [{ label: "That was me", run: done }, { label: "It wasn't me", run: () => { exportStolen(done); } }] });
+}
+async function exportStolen(done) {
+  if (!(await confirmBox({ title: "Someone took a copy of your Hive", ok: account.token ? "Change password…" : "I'll do that", icon: "alert", tone: "danger", danger: false, size: "md", text: "Your keys are in that file, and a new password alone doesn't change them. Do all of this:",
+    extra: () => fmPoints([
+      account.token && { icon: "key", title: "1. Change your password", text: "That signs your other devices out." },
+      { icon: "users", title: `${account.token ? 2 : 1}. Tell the people in your servers`, text: "An admin can remove your old self and change a protected server's key." },
+      { icon: "user-plus", title: `${account.token ? 3 : 2}. Make a new account`, text: "And join your servers again from there." },
+      { icon: "block", title: `${account.token ? 4 : 3}. Don't trust new messages from your old one`, text: "Tell your friends the same." }]) }))) return;
+  done();
+  if (account.token) accountDialog("change");
 }
 
 // --- opening one
@@ -245,28 +242,27 @@ async function backupOpen(f) {
   if (f.size > BK_MAX) return toast("That file is too big for a Hive backup");
   const bytes = new Uint8Array(await f.arrayBuffer());
   if (!bkIs(bytes)) return toast("That isn't a Hive backup file");
-  let o = null;
-  const r = await ask({ title: "Open a backup", hint: "The password you gave this file when it was made.", ok: "Open", max: 200, password: "off",
-    run: async (pw) => { o = await bkOpen(bytes, pw); }, fb: { busy: "Opening…", done: "Open", fail: "Not opened" } });
-  if (r === null || !o) return;
-  const dlg = cfDialog("dlgBackup"), n = o.chats.reduce((k, c) => k + c.m.length, 0);
+  const pw = fmField({ id: "bkOpenPw", label: "Its password", type: "password", max: 200, autocomplete: "off", hint: "The one this file got when it was made." });
+  const w = dialogBox({ id: "dlgBackup", size: "sm", title: "Open a backup", icon: "unlock", sub: clean(f.name, 80), body: pw,
+    acts: [{ label: "Cancel", close: true }, { label: "Open", primary: true, keep: true, fb: { busy: "Opening…", done: "Open", fail: "Not opened" }, run: async () => { const o = await bkOpen(bytes, pw.value); setTimeout(() => backupInside(o)); } }] });
+  return w;
+}
+// what is in it, and what to do with it
+function backupInside(o) {
+  const chats = o.chats.filter((c) => c && Array.isArray(c.m)), n = chats.reduce((k, c) => k + c.m.length, 0), notes = (Array.isArray(o.notes) ? o.notes : []).length;
   let servers = [];
   try { servers = JSON.parse(o.keys["hive-servers"] || "[]"); } catch {}
-  const row = (k, v) => mkEl("li", {}, mkEl("span", { class: "us-kv-k", text: k }), mkEl("span", { text: v }));
-  const read = mkEl("button", { type: "button", text: "Read the chats", onclick: () => { dlg.close(); backupRead(o); } });
-  read.disabled = !n && !(o.notes || []).length;
-  dlg.append(mkEl("h3", { text: "Backup of " + (clean(o.name, 40) || "a Hive without a name") }),
-    mkEl("ul", { class: "us-kv" }, row("Made", new Date(o.at).toLocaleString()), row("Servers", String(Array.isArray(servers) ? servers.length : 0)), row("Messages", n.toLocaleString()), o.acct ? row("Account", clean(o.acct, 24)) : null),
-    mkEl("p", { class: "muted small", text: "Restoring replaces the Hive on this device: its identity, servers and settings. It doesn't bring back a deleted account or messages that are gone from the database; those you can read here." }),
-    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Close", onclick: () => dlg.close() }), read,
-      mkEl("button", { type: "button", class: "primary", text: "Restore on this device…", onclick: () => backupRestore(o) })));
-  dlg.showModal();
+  dialogBox({ id: "dlgBackup", size: "md", icon: "archive", title: "Backup of " + (clean(o.name, 40) || "a Hive without a name"), sub: `Made ${whenText(o.at)}.`, body: [
+    fmFacts([o.acct && { icon: "user", label: "Account", value: "@" + clean(o.acct, 24) }, { icon: "home", label: "Servers", value: String(Array.isArray(servers) ? servers.length : 0) },
+      { icon: "chat", label: "Messages", value: n ? `${n.toLocaleString()} in ${chats.length} chat${chats.length === 1 ? "" : "s"}` : "None" }, notes > 0 && { icon: "edit", label: "Notes to self", value: notes.toLocaleString() }]),
+    fmGroup({ foot: "Restoring doesn't bring back a deleted account, or messages that are gone from the database. Those you can read here." }, fmRow({ title: "Read the chats", icon: "chat", desc: "From the file: nothing goes online.", off: !n && !notes ? "Only the keys are in this one." : "", go: () => backupRead(o) }),
+      fmRow({ title: "Restore on this device…", icon: "upload", desc: "Puts its identity, servers and settings in place of the ones in this browser.", go: () => { backupRestore(o); } }))],
+    acts: [{ label: "Close", close: true }] });
 }
 async function backupRestore(o) {
   const has = !!store.get("hive-identity") && (S.servers.size > 0 || !!account.token);
-  if (!(await confirmBox({ title: "Restore this backup?", ok: "Restore", danger: has,
-    text: (has ? "The Hive on this device now is replaced: " + (account.token && idVault.key ? "you're signed out, and signing in again brings that one back. " : "it's gone unless you back it up first. ") : "")
-      + "The page reloads afterwards. If you have a Hive account, sign in again then." }))) return;
+  if (!(await confirmBox({ title: "Restore this backup?", ok: "Restore", danger: has, text: "The page reloads afterwards. If you have a Hive account, sign in again then.",
+    extra: () => has && fmNote({ tone: "bad", title: "The Hive on this device now is replaced", text: account.token && idVault.key ? "You're signed out. Signing in again brings that one back." : "It's gone unless you back it up first." }) }))) return;
   await pushOff();
   if (account.token) await signOut();
   for (const k of usLocalKeys()) if (!/^hive-(reset-|demo|kdf2)/.test(k)) store.del(k); // (which resets this browser knows of stays: an older backup isn't from before the last one)
@@ -278,37 +274,63 @@ async function backupRestore(o) {
   store.frozen = true; // nothing this tab still has in memory is written over it
   location.reload();
 }
-// the chats in a backup, read from the file: nothing goes online
+// the chats in a backup, read from the file: nothing goes online. Left the chats (a search looks through all of them),
+// right the one that is open, newest at the bottom
+const BK_PAGE = 200;
 function backupRead(o) {
-  const dlg = cfDialog("dlgBackup"), list = mkEl("div", { class: "bk-log", tabindex: "0" });
-  const chats = [...o.chats, ...((o.notes || []).length ? [{ where: "Notes to self", ch: "", dm: true, m: o.notes }] : [])];
-  const pick = mkEl("select", { "aria-label": "Chat" });
-  for (const g of new Set(chats.map((c) => c.where + (c.dm ? "" : " ")))) { // (a DM and a server with one name stay apart)
-    const own = chats.map((c, i) => [c, i]).filter(([c]) => c.where + (c.dm ? "" : " ") === g);
-    pick.append(mkEl("optgroup", { label: g.trim() }, own.map(([c, i]) => mkEl("option", { value: String(i), text: (c.ch ? `#${c.ch} · ${g.trim()}` : g.trim()) + ` (${c.m.length.toLocaleString()})` }))));
-  }
-  let from = 0;
-  const line = (m) => mkEl("div", { class: "bk-msg" }, mkEl("div", {}, m.n ? mkEl("b", { text: m.n }) : null, mkEl("span", { class: "muted small", text: new Date(m.at).toLocaleString() })),
-    m.t ? mkEl("p", { text: m.t }) : null, (m.f || []).map((f) => mkEl("p", { class: "muted small", text: "File: " + f })));
-  const more = usBtn("Show older", () => { const h = list.scrollHeight; older(); list.scrollTop += list.scrollHeight - h; });
-  const older = () => {
-    const c = chats[Number(pick.value)], to = from; from = Math.max(0, to - 200);
-    more.remove();
-    list.prepend(...(from ? [more] : []), ...c.m.slice(from, to).map(line));
+  const str = (x, n) => (typeof x === "string" ? x : "").slice(0, n);
+  const chats = [...o.chats, ...((o.notes || []).length ? [{ where: "Notes to self", ch: "", dm: true, m: o.notes, note: true }] : [])].filter((c) => c && Array.isArray(c.m) && c.m.length)
+    .map((c) => ({ dm: !!c.dm, note: !!c.note, where: str(c.where, 100) || "Without a name", ch: str(c.ch, 200), m: c.m }));
+  for (const c of chats) { c.name = c.ch ? "#" + c.ch : c.where; c.g = c.note ? "Notes" : c.dm ? "Direct messages" : c.where; }
+  const order = [...new Set(chats.map((c) => (c.dm ? "" : c.where)))]; // the servers as they come, then direct messages, then notes
+  chats.sort((a, b) => a.dm - b.dm || a.note - b.note || (a.dm ? 0 : order.indexOf(a.where) - order.indexOf(b.where)));
+  let on = chats[0], q = "", from = 0, tm = 0;
+  const hits = (c) => (q ? c.m.filter((m) => str(m.t, 1e5).toLowerCase().includes(q) || str(m.n, 100).toLowerCase().includes(q)) : c.m);
+  const side = mkEl("div", { class: "bk-side" }), log = mkEl("div", { class: "bk-log", tabindex: "0", role: "log", "aria-label": "Messages" }), head = mkEl("div", { class: "bk-head" });
+  const words = (t) => { // the found words marked, as text
+    if (!q) return [t];
+    const out = [], low = t.toLowerCase();
+    for (let i = 0; ;) { const j = low.indexOf(q, i); if (j < 0) { out.push(t.slice(i)); return out; } out.push(t.slice(i, j), mkEl("mark", {}, t.slice(j, j + q.length))); i = j + q.length; }
   };
-  const show = () => { list.textContent = ""; from = chats[Number(pick.value)].m.length; older(); list.scrollTop = list.scrollHeight; };
-  pick.onchange = show;
-  dlg.append(mkEl("h3", { text: "Chats in this backup" }), pick, list, mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "primary", text: "Done", onclick: () => dlg.close() })));
-  dlg.showModal();
-  show();
+  const line = (m) => mkEl("div", { class: "bk-msg" }, mkEl("div", { class: "bk-msg-h" }, m.n && mkEl("b", {}, str(m.n, 100)), mkEl("time", {}, new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))),
+    m.t && mkEl("p", {}, words(str(m.t, 1e5))), (Array.isArray(m.f) ? m.f : []).map((f) => mkEl("p", { class: "bk-file" }, icon("file"), " ", str(f, 200))));
+  const page = () => {
+    const l = hits(on), to = from;
+    from = Math.max(0, to - BK_PAGE);
+    const out = from ? [fmBtn({ label: "Show older", small: true, cls: "bk-more", run: () => { const h = log.scrollHeight; const b = log.querySelector(".bk-more"); if (b) b.remove(); page(); log.scrollTop += log.scrollHeight - h; } })] : [];
+    let day = "";
+    for (const m of l.slice(from, to)) { const d = dayValue(new Date(m.at)); if (d !== day) out.push(mkEl("div", { class: "bk-day" }, mkEl("span", {}, dayText(day = d)))); out.push(line(m)); }
+    log.prepend(...out);
+  };
+  const show = () => {
+    const l = hits(on);
+    head.replaceChildren(mkEl("button", { type: "button", class: "icon-btn bk-back", ico: "back", title: "All chats", "aria-label": "All chats", onclick: () => { w.el.classList.remove("bk-open"); const b = side.querySelector(".ls-row.on button"); if (b) b.focus(); } }),
+      mkEl("b", {}, on.name), mkEl("span", {}, `${on.dm ? "" : on.where + " · "}${q ? `${l.length.toLocaleString()} found` : `${l.length.toLocaleString()} message${l.length === 1 ? "" : "s"}`}`));
+    log.replaceChildren(); from = l.length;
+    if (l.length) page(); else log.append(lsEmpty({ small: true, icon: "search", text: "Nothing in this chat." }));
+    log.scrollTop = log.scrollHeight;
+  };
+  const row = (c, n) => lsRow({ icon: c.note ? "edit" : c.dm ? "chat" : "hash", title: c.ch || c.where, on: c === on, value: n.toLocaleString(), run: () => { on = c; draw(); show(); w.el.classList.add("bk-open"); if (matchMedia("(max-width: 680px)").matches) head.querySelector("button").focus(); } });
+  const list = mkEl("div", { class: "bk-chats" });
+  const draw = () => {
+    const all = chats.map((c) => [c, hits(c).length]).filter(([c, n]) => n || (q && c.name.toLowerCase().includes(q))), out = [];
+    let was = null;
+    for (const [c, n] of all) { if (c.g !== was) out.push(mkEl("div", { class: "ls-og" }, was = c.g)); out.push(row(c, n)); }
+    list.replaceChildren(...(out.length ? out : [lsEmpty({ small: true, icon: "search", text: "Nothing found." })]));
+    if (q && all.length && !all.some(([c]) => c === on)) { on = all[0][0]; return draw(); }
+  };
+  side.append(lsFind({ label: "Search all chats", input: (v) => { clearTimeout(tm); tm = setTimeout(() => { q = v.trim().toLowerCase(); draw(); show(); }, 150); } }), list);
+  const w = dialogBox({ id: "dlgBackup", size: "xl", cls: "bk-read", icon: "archive", title: "Chats in this backup", sub: `${clean(o.name, 40) || "Without a name"}, ${whenText(o.at)}. Read from the file: nothing goes online.`, back: () => backupInside(o), focus: "none",
+    body: mkEl("div", { class: "bk-cols" }, side, mkEl("div", { class: "bk-main" }, head, log)) });
+  draw(); show();
 }
 
-// --- the section in Settings → Devices & Data
-export function usBackup(el) {
+// --- the part of Settings → Devices & Data
+export function backupPart() {
   const k = expLoad();
-  el.append(usH("Encrypted backup"),
-    usRow({ title: "Back up your keys and chats", desc: "One file, locked with a password: your identity, servers and their keys, friends, settings and the text of your chats.", ctl: usBtn("Make a backup…", backupFlow, "primary") }),
-    usRow({ title: "Open a backup", desc: "Restore it on this device, or only read the chats in it.", ctl: usBtn("Open…", backupPick) }));
-  if (k.list.length) el.append(mkEl("div", { class: "exported-box" }, mkEl("b", { text: `⚠ Exported ${k.list.length === 1 ? "once" : k.list.length + " times"}` }),
-    mkEl("p", { text: "Copies of your Hive may still exist: " + k.list.slice(-5).reverse().map((x) => `${fmtWhen(x.at)} on ${x.dev || "a device"}`).join("; ") + (k.list.length > 5 ? " and earlier" : "") + "." })));
+  return [fmGroup({ title: "Encrypted backup", desc: "Your whole Hive in one file, locked with a password.", more: "In it: your identity, servers and their keys, friends, private nicknames and notes, drafts, settings and, if you like, the text of every chat you can read. Not in it: pictures and other files, view-once and disappearing messages, your sign-in, AI keys and plugins." },
+    fmRow({ title: "Back up your keys and chats", icon: "download", desc: "Whoever has the file and its password can read it all and write as you.", ctl: fmBtn({ label: "Make a backup…", run: () => { backupFlow(); } }) }),
+    fmRow({ title: "Open a backup", icon: "upload", desc: "Restore it on this device, or only read the chats in it.", ctl: fmBtn({ label: "Choose a file…", aria: "Open a backup: choose a file", run: () => { backupPick(); } }) })),
+  k.list.length > 0 && fmGroup({ title: `Exported ${k.list.length === 1 ? "once" : k.list.length + " times"}`, bare: true, level: 3, desc: "Copies of your Hive may still exist. Delete the ones you don't need." },
+    lsList({ label: "Backups that were made", few: 3, rows: [...k.list].reverse().map((x) => ({ icon: "warn", tone: "bad", title: x.dev || "A device without a name", sub: `Made ${whenText(x.at)}` })) }))].filter(Boolean);
 }

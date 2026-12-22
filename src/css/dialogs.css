@@ -367,15 +367,3 @@ html.m-ready button.fb-done { transition: background-color var(--m-in) var(--m-e
   #toggleMembers span { display: none; }
   #emojiBtn { display: none; }
 }
-/* "your Hive was exported": as loud as Hive gets */
-.banner.exported { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--bad); color: var(--on-bad); }
-.banner.exported span { flex: 1; min-width: 200px; }
-.banner.exported button { padding: 4px 12px; font-size: var(--fs-help); background: transparent; color: var(--on-bad); border-color: currentColor; }
-.exported-box { background: var(--bad); color: var(--on-bad); border-radius: var(--r-md); padding: var(--sp-3) var(--sp-4); margin: 0 0 var(--sp-3); font-size: var(--fs-row); }
-.exported-box p { margin: 4px 0 0; color: inherit; }
-.exported-box.big { font-size: var(--fs-body); }
-.exported-box.big b { font-size: var(--fs-sec); }
-.bk-log { height: min(420px, 55dvh); overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); margin: var(--sp-3) 0; }
-.bk-msg { margin: 0 0 var(--sp-3); }
-.bk-msg b { margin-right: 8px; }
-.bk-msg p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

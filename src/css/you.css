@@ -1,0 +1,34 @@
+/* ===== the settings about you: my card, a strip that asks something, the space Hive uses, a backup being read ===== */
+
+/* me as others see me (settings/tab-account.js) */
+.me-card { margin-bottom: 32px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--card, var(--panel)); }
+.me-card-b { height: 84px; background-size: cover; background-position: center; } .me-card-b > img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.me-card-in { display: flex; align-items: flex-end; gap: 14px; padding: 0 var(--sp-4) var(--sp-4); margin-top: -28px; }
+.me-card .av-wrap { flex: none; } .me-card .avatar { width: 76px; height: 76px; font-size: 26px; box-shadow: 0 0 0 5px var(--card, var(--panel)); } .me-card .st-dot { width: 20px; height: 20px; right: 0; bottom: 0; border-width: 4px; border-color: var(--card, var(--panel)); }
+.me-card-t { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; padding-top: 36px; } .me-card-n { font-size: var(--fs-sec); font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; } .me-card-s { font-size: var(--fs-help); color: var(--muted); }
+
+/* a strip under the header that waits for an answer (account/strip.js) */
+.banner.asks { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; color: var(--text); background: var(--accent-soft); } .banner.asks > .ui-ico { font-size: 18px; color: var(--link); }
+.banner.asks > p { flex: 1 1 240px; min-width: 0; margin: 0; } .asks-b { display: flex; flex-wrap: wrap; gap: 8px; }
+.banner.asks button { min-height: 30px; padding: 4px 12px; font-size: var(--fs-help); }
+.banner.asks.bad { background: var(--bad); color: var(--on-bad); } .banner.asks.bad > .ui-ico { color: inherit; } .banner.asks.bad button { background: transparent; color: inherit; border-color: currentColor; }
+
+/* what takes the space in this browser (settings/tab-data.js): one colour, from strong to faint */
+.data-use { padding: 14px var(--sp-4); } .data-use-h { display: flex; justify-content: space-between; gap: 12px; font-size: var(--fs-row); } .data-use-h > span { color: var(--muted); font-size: var(--fs-help); }
+.data-bar { display: flex; gap: 2px; height: 10px; margin: 10px 0 12px; border-radius: 999px; overflow: hidden; } .data-bar > i { flex: 0 1 0; min-width: 4px; }
+:is(.data-bar, .data-key) i.u0 { background: var(--accent); } :is(.data-bar, .data-key) i.u1 { background: color-mix(in srgb, var(--accent) 72%, var(--panel)); } :is(.data-bar, .data-key) i.u2 { background: color-mix(in srgb, var(--accent) 48%, var(--panel)); } :is(.data-bar, .data-key) i.u3 { background: color-mix(in srgb, var(--text) 55%, var(--panel)); } :is(.data-bar, .data-key) i.u4 { background: color-mix(in srgb, var(--text) 28%, var(--panel)); }
+ul.data-key { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 4px 24px; margin: 0; padding: 0; list-style: none; font-size: var(--fs-help); } .data-key > li { display: flex; align-items: center; gap: 8px; min-width: 0; } .data-key i { flex: none; width: 10px; height: 10px; border-radius: 3px; } .data-key span { flex: 1; min-width: 0; color: var(--muted); } .data-key b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.data-use > .fm-note { margin-top: 12px; }
+
+/* a backup that was just made: as loud as Hive gets */
+dialog.dlg-loud .dlg-head { padding-bottom: 16px; margin-bottom: 16px; background: var(--bad); color: var(--on-bad); } dialog.dlg-loud .dlg-head :is(h3, .dlg-sub, .dlg-tool) { color: inherit; } dialog.dlg-loud .dlg-ico { background: color-mix(in srgb, var(--on-bad) 18%, transparent); color: inherit; }
+
+/* the chats in a backup (account/backup.js) */
+.bk-read .dlg-body { display: flex; padding: 0; overflow: hidden; } .bk-cols { flex: 1; display: grid; grid-template-columns: 280px minmax(0, 1fr); min-height: 0; border-top: 1px solid var(--line); }
+.bk-side { display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 12px 8px; border-right: 1px solid var(--line); } .bk-side > .ls-find { flex: none; } .bk-chats { flex: 1; min-height: 0; overflow-y: auto; } .bk-chats > .ls-row { min-height: 42px; padding: 4px 10px; border-radius: var(--r-md); } .bk-chats .ls-pic { width: 24px; height: 24px; background: none; font-size: 16px; }
+.bk-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; } .bk-head { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 6px 16px; border-bottom: 1px solid var(--line); } .bk-head > span { color: var(--muted); font-size: var(--fs-help); } .bk-back { display: none; }
+.bk-log { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 16px 16px; } .bk-msg { padding: 5px 0; } .bk-msg-h { display: flex; align-items: baseline; gap: 8px; } .bk-msg-h > b { font-size: var(--fs-row); } .bk-msg-h > time { color: var(--muted); font-size: var(--fs-cap); }
+dialog .bk-msg p { margin: 1px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-row); line-height: 1.45; } dialog .bk-msg p.bk-file { color: var(--muted); font-size: var(--fs-help); } .bk-msg mark { border-radius: 3px; background: color-mix(in srgb, var(--accent) 40%, transparent); color: inherit; }
+.bk-day { display: flex; align-items: center; gap: 12px; margin: 14px 0 6px; color: var(--muted); font-size: var(--fs-cap); font-weight: 600; } .bk-day::before, .bk-day::after { content: ""; flex: 1; height: 1px; background: var(--line); } .bk-more { display: block; margin: 4px auto 8px; }
+@media (max-width: 680px) { .bk-cols { grid-template-columns: minmax(0, 1fr); } .bk-side { border-right: 0; } .bk-read:not(.bk-open) .bk-main, .bk-read.bk-open .bk-side { display: none; } .bk-back { display: grid; } }
+@media (hover: none) { .banner.asks button { min-height: 38px; } }
