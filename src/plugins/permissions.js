@@ -1,11 +1,16 @@
 import { $ } from "../core/constants.js";
 import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { emojify } from "../ui/emoji-packs.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
+import { fmBtn, fmBtns, fmDrop, fmMore, fmPill, fmPoints, fmText, fmTick, focusBack, focusSpot } from "../kit/form.js";
+import { lsEmpty, lsFind, lsTabs } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { fmtAgo } from "../threads/rules.js";
-import { usBtn, usId, usIsOpen, usP, usPill, usRefresh, usSelect, usSwitch } from "../settings/page.js";
+import { usIsOpen, usRefresh } from "../settings/page.js";
 import { vtxSoon } from "../features/voice-transcripts.js";
 import { dmTitle } from "../dm/names.js";
 import {
@@ -13,16 +18,17 @@ import {
   plReg, plSave, plStateOk, PLUGIN_PERMS,
 } from "./plugins.js";
 import { hasOwn } from "./source.js";
-import { plIconEl, plLoadBuiltin, plRegEntry } from "./pictures.js";
+import { plLoadBuiltin } from "./pictures.js";
 import { plPost, plStop } from "./runtime.js";
 import { plCurrent } from "./rpc.js";
-import { mkElIn, plSlashChanged } from "./commands.js";
+import { plSlashChanged } from "./commands.js";
 import { plComposerBtn, plToolbar } from "./surfaces.js";
+import { plByRisk, plCareful, plFace, plMeans, plNamed, plPermRow, plQuestion, plWords } from "./parts.js";
 import { plRestart, plSetOn } from "./install.js";
 import {
   plServerable, splCfg, splDescOf, splKey, splList, splMine, splSavePrefs, splSetMine, splSoon, splWant,
 } from "./server-plugins.js";
-import { PL_RISK } from "./gallery.js";
+import { plStateBadge } from "./plugin-page.js";
 
 // ---- permissions, Android-style (PLUGINS.md "Permissions"): required and optional permissions, the states (Allowed,
 // Only while its window is open, Ask every time, Denied), Hive's runtime question, the permission manager, recent use
@@ -71,54 +77,25 @@ export async function plRequest(r, fr, a) {
   // (no answer: closed with Escape or ✕, the plugin stopped; nothing is counted)
   return plQuery(r, p) === "granted" ? "granted" : "denied";
 }
-// Hive's question, drawn by Hive (in the plugin's window when it came from there, else a dialog on the page): what,
-// where, the plugin's reasons as text, Allow / Only this time / Deny, and after one Deny "Don't ask again". The buttons
-// wait 0.7 s, like the send question, so a plugin can't time one of your clicks onto them.
+// Hive's question, drawn by Hive (parts.js plQuestion: in the plugin's window when it came from there, else one on the page):
+// what and where, the plugin's reasons in quotes, what the permission means. Two answers of the same weight, and one tick
+// that keeps the answer: without it a yes lasts until the plugin stops, and after a no it may ask again (PL_DENY_MAX times)
 function plAskPerm(r, fr, p, reason, denied) {
-  const surf = fr.surface === "pip" ? r.pip : fr.surface === "panel" ? r.panel : null;
-  const d = PLUGIN_PERMS[p], ui = PL_PERM_UI[p] || {}, why = (r.man.reasons && r.man.reasons[p]) || "", risk = PL_RISK[d.risk] || PL_RISK[1];
-  const title = `Allow ${r.man.name}${r.sid ? " (server plugin)" : ""} to ${plAskText(r, p)}?`;
-  return new Promise((resolve) => {
-    let done = false, tidy = () => {};
-    const finish = (v) => { if (done) return; done = true; r.asking = null; if (PL.asking === r) PL.asking = null; tidy(); resolve(v); };
-    r.asking = finish; PL.asking = r;
-    const box = (doc) => {
-      const never = denied >= 1 ? mkElIn(doc, "input", { type: "checkbox", id: "plAskNever" + ++PL.seq }) : null;
-      const b = (text, cls, v) => { const x = mkElIn(doc, "button", { type: "button", class: cls, text, disabled: true, "data-pl-ask": v }); x.onclick = () => finish(v === "deny" && never && never.checked ? "never" : v); return x; };
-      const btns = [b("Deny", "ghost", "deny"), b("Only this time", "", "once"), b("Allow", "primary", "allow")];
-      setTimeout(() => { for (const x of btns) x.disabled = false; }, 700);
-      const parts = [
-        mkElIn(doc, "div", { class: "pl-ask-head", ico: ui.ico || "puzzle", text: title }),
-        mkElIn(doc, "div", { class: "pl-ask-pills" }, mkElIn(doc, "span", { class: "pl-risk " + risk.cls, ico: risk.ico, text: risk.text }), mkElIn(doc, "span", { class: "us-pill", text: d.label })),
-        why && mkElIn(doc, "p", { class: "pl-ask-why", text: "Why it asks: " + why }),
-        reason && mkElIn(doc, "p", { class: "pl-ask-why", text: `${r.man.name} says: “${reason}”` }),
-        mkElIn(doc, "p", { class: "us-desc", text: r.sid ? splDescOf(p) : d.desc }),
-        never && mkElIn(doc, "label", { class: "pl-ask-never", for: never.id }, never, mkElIn(doc, "span", { text: "Don't ask again" })),
-        mkElIn(doc, "div", { class: "pl-ask-btns" }, ...btns),
-      ].filter(Boolean);
-      return { parts, first: btns[0] };
-    };
-    if (surf && surf.ask && surf.ask.hidden) {
-      const { parts, first } = box(surf.ask.ownerDocument);
-      surf.ask.textContent = "";
-      surf.ask.setAttribute("aria-label", title);
-      surf.ask.append(...parts);
-      surf.ask.hidden = false;
-      const was = surf.onClose;
-      surf.onClose = () => finish(null);
-      first.focus();
-      tidy = () => { surf.ask.hidden = true; surf.ask.textContent = ""; surf.onClose = was || null; };
-    } else {
-      const dlg = mkEl("dialog", { class: "pl-ask-dlg pl-perm-ask", "aria-label": title });
-      const { parts, first } = box(document);
-      dlg.append(...parts);
-      dlg.oncancel = (e) => { e.preventDefault(); finish(null); };
-      document.body.append(dlg);
-      dlg.showModal();
-      first.focus();
-      tidy = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-    }
+  const d = PLUGIN_PERMS[p], why = (r.man.reasons && hasOwn(r.man.reasons, p) && r.man.reasons[p]) || "", last = denied + 1 >= PL_DENY_MAX, s = r.sid && S.servers.get(r.sid);
+  const keep = fmTick({ title: "Remember my answer", desc: `You can change it at any time in ${r.sid ? "the server's menu → Plugins" : "Settings → Plugins"}.`, cls: "pl-ask-keep", set: (on) => { q.say("deny", on || last ? "Never" : "Not now"); q.say("allow", on ? "Always allow" : "Allow this time"); } });
+  const q = plQuestion(r, fr, {
+    head: `Allow ${r.man.name}${r.sid ? " (server plugin)" : ""} to ${plAskText(r, p)}?`,
+    sub: s ? `Turned on for everyone in ${s.name}` : r.rec.src === "builtin" ? "A plugin you added, hosted with Hive" : r.rec.src === "url" ? "A plugin you added from a link" : "A plugin you added from a file",
+    body: [
+      (why || reason) && mkEl("div", { class: "pl-ask-says" }, mkEl("b", {}, r.man.name, " says"), [why, reason].filter(Boolean).map((x) => mkEl("p", {}, "“", x, "”"))),
+      mkEl("p", { class: "pl-ask-means" + (d.risk >= 2 ? " careful" : ""), ico: d.risk >= 2 ? "warn" : "info" }, mkEl("span", {}, d.risk >= 2 && mkEl("b", {}, "Careful. "), r.sid ? splDescOf(p) : d.desc)),
+      denied > 0 && mkEl("p", { class: "pl-ask-means", ico: "history" }, mkEl("span", {}, "You said no to this before. Say no again and it won't ask any more.")),
+      keep],
+    acts: [{ v: "deny", label: last ? "Never" : "Not now", wait: true }, { v: "allow", label: "Allow this time", wait: true }], cls: "pl-perm-ask",
+    ends: () => { r.asking = null; if (PL.asking === r) PL.asking = null; },
   });
+  r.asking = q.close; PL.asking = r;
+  return q.done.then((v) => (v === "allow" ? (keep.input.checked ? "allow" : "once") : v === "deny" ? (keep.input.checked ? "never" : "deny") : null));
 }
 // a plugin as the permission manager sees it: {key, id, sid, s, man, name, on, scope}
 const plRecMan = (rec) => (rec.src === "builtin" && typeof rec.code !== "string" ? (PL.built.get(rec.id) && PL.built.get(rec.id).man) || rec.manifest : rec.manifest);
@@ -127,7 +104,7 @@ export function plTargets() {
   const out = [];
   for (const rec of Object.values(plReg().list)) {
     const man = plRecMan(rec);
-    if (man) out.push({ key: rec.id, id: rec.id, sid: null, s: null, man, name: man.name, on: !!rec.on, scope: "Your plugin" });
+    if (man) out.push({ key: rec.id, id: rec.id, sid: null, s: null, man, name: man.name, on: !!rec.on, scope: "Your plugin", face: () => plFace(rec.id, rec.src !== "builtin") });
   }
   out.sort((a, b) => a.name.localeCompare(b.name));
   for (const sid of S.order) {
@@ -136,14 +113,14 @@ export function plTargets() {
       if (!plServerable(e.id)) continue;
       const b = PL.built.get(e.id);
       if (!b) { plLoadBuiltin(e.id).then(plmRedraw); continue; }
-      if (b.man) out.push({ key: splKey(sid, e.id), id: e.id, sid, s, man: b.man, name: b.man.name, on: !splMine(sid, e.id).off, scope: "Server plugin · " + s.name });
+      if (b.man) out.push({ key: splKey(sid, e.id), id: e.id, sid, s, man: b.man, name: b.man.name, on: !splMine(sid, e.id).off, scope: "In " + s.name, face: () => plFace(e.id) });
     }
   }
   return out;
 }
 // every permission it declares with my setting; a server plugin also lists what the server doesn't give it ("nosrv")
 // and what no server plugin ever gets ("never"), shown but never a switch
-function plTargetCfg(t) {
+export function plTargetCfg(t) {
   if (t.sid) return t.s ? splCfg(t.s, t.id, t.man, { all: true }) : [];
   const rec = plReg().list[t.id];
   return rec ? plDeclared(t.man).filter((p) => hasOwn(PLUGIN_PERMS, p)).map((p) => ({ p, req: !plIsOpt(t.man, p), st: plRecState(rec, t.man, p), careful: PLUGIN_PERMS[p].risk >= 2 })) : [];
@@ -279,145 +256,127 @@ function plPrivacyMenu(at) {
     items.push({ note: `${nm}: ${act.join(", ")}`, icon: "puzzle" }, { label: `Stop ${nm}`, icon: "stop", danger: true, run: () => plStop(r.key, "you stopped it") });
   }
   if (!items.length) items.push({ note: "Nothing was used in the last 15 seconds." });
-  items.push("-", { label: "Permission manager", icon: "shield", run: () => plPermManager({ tab: "use" }) });
+  items.push("-", { label: "Recent use and permissions…", icon: "shield", run: () => plPermManager({ tab: "use" }) });
   openMenu(at, items, { kind: "plugin", label: "Plugins using your things now", align: "end", head: { title: "Using your things now", sub: "In the last 15 seconds", icon: "eye" } });
 }
 
-// --- the permission manager: Settings → Plugins → Permission manager, a plugin card's Permissions, the dot's menu
-// By plugin (each permission: icon, plain name, risk, its reason, required / optional, my setting, last use), By
-// permission (Android's: "Read the channel you have open" → which plugins have what), Recent use, Never available.
-const PLM = { tab: "plugin", focus: "" };
+
+// ---- one permission of a plugin with my setting for it: on the plugin's page, in the permission manager.
+// Optional ones (and the careful ones of a server plugin, required or not) are one of the four states. Required ones are a
+// switch that is on: turned off, it offers to turn the whole plugin off instead. What the server or Hive doesn't give is
+// only said. by: the row is about the plugin (a list of who has this permission); mark: say "Required" too
+const plmStateText = (x) => (x.st === "off" ? "Off" : x.st === "never" ? "Never for server plugins" : x.st === "nosrv" ? "Not allowed by the server" : PL_STATES[x.st] || x.st);
+const plMine = (t, x) => !x.req || !!(t.sid && x.careful); // (is it mine to decide?)
+export function plPermLine(t, x, again, { by = false, mark = true } = {}) {
+  const d = PLUGIN_PERMS[x.p], used = plLastUse(t.key, x.p), no = x.st === "ask" ? plDenials(t, x.p) : 0, fixed = x.st === "never" || x.st === "nosrv";
+  const say = [by && t.scope, used ? "Used " + fmtAgo(used) : t.on && !fixed && PL_PERM_UI[x.p] && PL_PERM_UI[x.p].sens && "Not used yet", no > 0 && `You said no ${no === 1 ? "once" : no + " times"}`].filter(Boolean).join(" · ");
+  const o = { p: x.p, man: t.man, srv: !!t.sid, say: [say], badges: [!fixed && x.req && (x.srvReq ? fmPill("Required here") : mark && fmPill("Required"))],
+    ...(by ? { title: plWords(t.name), icon: null, pic: t.face(), more: null } : {}) };
+  const name = `${d.label} for ${t.name}${t.sid && t.s ? " in " + t.s.name : ""}`;
+  if (fixed) return plPermRow({ ...o, value: plmStateText(x), cls: "fixed" });
+  if (!plMine(t, x)) return plNamed(plPermRow({ ...o, on: x.st === "allow", set: async (v) => {
+    if (v) { plSetPerm(t, x.p, "allow"); again(); return true; }
+    const ok = await confirmBox({ title: `${t.name} needs this`, ok: "Turn off the plugin", text: `It can't work without "${d.label}". Turn the plugin off instead${t.sid ? " (for you, in " + t.s.name + ")" : ""}?` });
+    if (ok) { if (t.sid) splSetMine(t.sid, t.id, { off: true }); else await plSetOn(t.id, false); again(); }
+    return ok;
+  } }), name + (x.st === "allow" ? " (it can't work without this)" : ""));
+  const sel = fmDrop({ options: Object.entries(PL_STATES).filter(([k]) => plStateOk(x.p, k)), value: x.st, set: (v) => { plSetPerm(t, x.p, v); again(); } });
+  return plNamed(plPermRow({ ...o, ctl: sel, cls: "wide" }), name);
+}
+// what t may do, in two parts: mine to decide, and what comes with it (required, or not given by the server)
+export function plPermParts(t) {
+  const cfg = plByRisk(plTargetCfg(t), (x) => x.p);
+  return { mine: cfg.filter((x) => plMine(t, x) && x.st !== "never" && x.st !== "nosrv"), fixed: cfg.filter((x) => !plMine(t, x) && x.st !== "never" && x.st !== "nosrv"), not: cfg.filter((x) => x.st === "never" || x.st === "nosrv") };
+}
+// "2 allowed · 1 asks first · 1 denied"
+function plPermSum(t) {
+  const n = { allow: 0, open: 0, ask: 0, deny: 0, off: 0 };
+  for (const x of plTargetCfg(t)) if (x.st in n) n[x.st]++;
+  const yes = n.allow + n.open, no = n.deny + n.off;
+  return [yes && `${yes} allowed`, n.ask && `${n.ask} ${n.ask === 1 ? "asks" : "ask"} you first`, no && `${no} denied`].filter(Boolean).join(" · ") || (plTargetCfg(t).length ? "The server lets it do nothing" : "Asks for nothing");
+}
+// what t used lately, newest first: the same thing in the same place in a row counts as one line
+export function plUseLines(key) {
+  const out = [], l = plUseLog()[key];
+  for (const e of Array.isArray(l) ? l.slice().reverse() : []) {
+    const was = out[out.length - 1];
+    if (was && was.p === e.p && was.ch === (e.ch || "")) was.n++; else out.push({ p: e.p, ch: e.ch || "", at: e.at, n: 1 });
+  }
+  return out;
+}
+export const plUseList = (key) => mkEl("ul", { class: "plm-log" }, plUseLines(key).map((e) => mkEl("li", { title: new Date(e.at).toLocaleString() }, mkEl("span", { class: "fm-ico" }, icon((hasOwn(PL_PERM_UI, e.p) && PL_PERM_UI[e.p].ico) || "puzzle")),
+  mkEl("span", { class: "fm-text" }, mkEl("span", {}, hasOwn(PLUGIN_PERMS, e.p) ? PLUGIN_PERMS[e.p].label : e.p, e.n > 1 && ` (${e.n} times)`), e.ch && mkEl("span", { class: "fm-d", text: e.ch })), mkEl("span", { class: "fm-v", text: fmtAgo(e.at) }))));
+
+// ---- the permission manager: "Permissions" in Settings → Plugins, the privacy light's menu
+// By plugin, By permission ("Read the channel you have open": who has it), Recent use, and what no plugin can ever get.
+const PLM = { tab: "plugin", open: new Set(), q: "", used: false };
 function plmRedraw() { const d = document.querySelector("dialog.plm-dlg"); if (d && d.redraw) d.redraw(); }
 export function plPermManager({ key = "", tab = "" } = {}) {
-  const old = document.querySelector("dialog.plm-dlg");
-  if (old) { if (old.open) old.close(); old.remove(); }
-  PLM.focus = key || "";
-  PLM.tab = tab || (key ? "plugin" : PLM.tab);
-  const dlg = mkEl("dialog", { class: "pl-dlg plm-dlg", "aria-label": "Plugin permissions" });
-  const tabs = mkEl("div", { class: "plm-tabs", role: "tablist", "aria-label": "Show permissions" });
-  const body = mkEl("div", { class: "plm-body", role: "tabpanel" });
-  const TABS = [["plugin", "By plugin"], ["perm", "By permission"], ["use", "Recent use"], ["never", "Never available"]];
-  let first = true;
+  Object.assign(PLM, { tab: tab || (key ? "plugin" : PLM.tab), q: "", used: false });
+  if (key) PLM.open = new Set([key]);
+  const body = mkEl("div", { class: "plm-body", role: "tabpanel", "aria-label": "Permissions" });
   const draw = () => {
-    if (!dlg.isConnected) return;
-    const fx = document.activeElement && dlg.contains(document.activeElement) ? document.activeElement.getAttribute("data-plm-ctl") : null;
-    tabs.textContent = "";
-    for (const [k, label] of TABS) {
-      const b = mkEl("button", { type: "button", role: "tab", class: "plm-tab" + (PLM.tab === k ? " on" : ""), "aria-selected": String(PLM.tab === k), "data-plm-tab": k, text: label });
-      b.onclick = () => { PLM.tab = k; PLM.focus = ""; draw(); };
-      tabs.append(b);
-    }
-    body.textContent = "";
-    const ts = plTargets();
-    if (PLM.tab === "plugin") plmByPlugin(body, ts, draw);
-    else if (PLM.tab === "perm") plmByPerm(body, ts, draw);
-    else if (PLM.tab === "use") plmRecent(body, ts, draw);
-    else plmNever(body);
-    if (fx) { const n = body.querySelector(`[data-plm-ctl="${CSS.escape(fx)}"]`); if (n) n.focus({ preventScroll: true }); }
-    if (first && PLM.focus) { const c = body.querySelector(`[data-plm="${CSS.escape(PLM.focus)}"]`); if (c) setTimeout(() => c.scrollIntoView({ block: "start" }), 30); }
-    first = false;
+    const ts = plTargets(), spot = focusSpot(body);
+    if (!key && ts.length === 1) PLM.open.add(ts[0].key);
+    body.replaceChildren(...(PLM.tab === "plugin" ? plmByPlugin(ts, draw) : PLM.tab === "perm" ? plmByPerm(ts, draw) : PLM.tab === "use" ? plmRecent(ts, draw) : plmNever()));
+    emojify(body);
+    if (spot) focusBack(body, spot);
   };
-  dlg.redraw = draw;
-  const done = mkEl("button", { type: "button", class: "primary", text: "Done" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  done.onclick = close;
-  dlg.oncancel = (ev) => { ev.preventDefault(); close(); };
-  dlg.append(mkEl("h3", { ico: "shield", text: "Plugin permissions" }),
-    usP("What each plugin may do, like the permissions of apps on a phone. Required ones are what a plugin can't work without: to take one away, turn the plugin off. Optional ones are yours to set: Allowed, Only while its window is open, Ask every time (the plugin asks you when it needs it) or Denied."),
-    tabs, body, mkEl("div", { class: "row end" }, done));
-  document.body.append(dlg);
-  dlg.showModal();
+  const tabs = lsTabs({ label: "Show permissions", on: PLM.tab, set: (id) => { PLM.tab = id; draw(); }, tabs: [{ id: "plugin", label: "By plugin" }, { id: "perm", label: "By permission" }, { id: "use", label: "Recent use" }, { id: "never", label: "Never available" }] });
+  for (const b of tabs.children) b.dataset.plmTab = b.dataset.id;
+  const w = dialogBox({ id: "dlgPlPerms", cls: "plm-dlg", title: "Plugin permissions", sub: "What each plugin may do, and what it used lately.", icon: "shield", size: "lg", focus: "none", body: [tabs, body] });
+  w.el.redraw = draw;
   draw();
+  const at = key && body.querySelector(`[data-plm="${CSS.escape(key)}"]`);
+  if (at) requestAnimationFrame(() => at.scrollIntoView({ block: "start" }));
 }
-const plmStateText = (x) => (x.st === "off" ? "Off (turned off before)" : x.st === "never" ? "Never for server plugins" : x.st === "nosrv" ? "Not allowed by the server" : PL_STATES[x.st] || x.st);
-function plmBadge(t, x) {
-  if (x.st === "never" || x.st === "nosrv") return usPill(x.st === "never" ? "Never here" : "Server: not allowed");
-  if (x.srvReq) return usPill("Required here", "warn");
-  return x.req ? usPill(x.careful && t.sid ? "Required · your OK" : "Required", "warn") : usPill("Optional");
+function plmFold(t, o, ...rows) {
+  const f = fmMore({ label: plWords(t.name), pic: t.face(), open: PLM.open.has(t.key), toggle: (on) => { if (on) PLM.open.add(t.key); else PLM.open.delete(t.key); }, ...o }, ...rows);
+  f.dataset.plm = t.key;
+  return f;
 }
-// the control for one permission of one plugin: required → a switch that, turned off, offers to turn the plugin off
-// instead; optional (and careful ones of a server plugin) → the states; the server's or Hive's limits → text only
-function plmControl(t, x, draw) {
-  const label = `${PLUGIN_PERMS[x.p].label} for ${t.name}${t.sid ? " in " + t.s.name : ""}`, ctl = t.key + "|" + x.p;
-  if (x.st === "never" || x.st === "nosrv") return mkEl("span", { class: "plm-fixed", text: plmStateText(x) });
-  if (x.req && !(t.sid && x.careful)) {
-    const sw = usSwitch(usId(), x.st === "allow", async (v) => {
-      if (v) { plSetPerm(t, x.p, "allow"); return draw(); }
-      const ok = await confirmBox({ title: `${t.name} needs this`, ok: "Turn off the plugin", text: `"${PLUGIN_PERMS[x.p].label}" is required: ${t.name} can't work without it. Turn off the plugin instead${t.sid ? " (for you, in " + t.s.name + ")" : ""}?` });
-      if (ok) { if (t.sid) splSetMine(t.sid, t.id, { off: true }); else await plSetOn(t.id, false); }
-      draw();
-    });
-    sw.setAttribute("aria-label", label + (x.st === "allow" ? " (required: on while the plugin is on)" : ""));
-    sw.setAttribute("data-plm-ctl", ctl);
-    return mkEl("span", { class: "plm-sw" }, sw, mkEl("span", { class: "us-desc", text: x.st === "allow" ? "On" : "Off" }));
+function plmByPlugin(ts, draw) {
+  if (!ts.length) return [lsEmpty({ icon: "puzzle", title: "No plugins yet", text: "You have none, and none is on in your servers." })];
+  const list = mkEl("div", { class: "plm-folds" }), fill = () => {
+    const q = PLM.q.trim().toLowerCase(), some = ts.filter((t) => !q || `${t.name} ${t.scope}`.toLowerCase().includes(q));
+    list.replaceChildren(...some.map((t) => {
+      const { mine, fixed, not } = plPermParts(t);
+      return plmFold(t, { desc: [t.scope, " · ", plPermSum(t)], badge: plStateBadge(t) }, [...mine, ...fixed, ...not].map((x) => plPermLine(t, x, draw)),
+        !mine.length && !fixed.length && !not.length && fmText("It asks for no permissions."),
+        t.sid && fmText(`What the admins of ${t.s.name} allow is the most it can get. The careful ones also need your own yes.`));
+    }));
+    if (!some.length) list.append(lsEmpty({ small: true, icon: "search", title: "Nothing found", text: "Try another word." }));
+    emojify(list);
+  };
+  fill();
+  return [ts.length > 8 && lsFind({ label: "Find a plugin or a server", value: PLM.q, input: (v) => { PLM.q = v; fill(); } }), list, fmMore({ label: "What the choices mean", icon: "info" }, fmPoints([
+    { icon: "check", title: PL_STATES.allow, text: "It can do this whenever it runs." },
+    { icon: "pip", title: PL_STATES.open, text: "Not in the background: only while you see its panel or floating window." },
+    { icon: "hand", title: PL_STATES.ask, text: "Hive asks you when it needs this, right after you clicked something of the plugin's. Yes lasts until it stops, unless you say to remember it." },
+    { icon: "block", title: PL_STATES.deny, text: "It gets nothing, and it can't ask." },
+    { icon: "lock", title: "Required", text: "It can't work without this. To take it away, turn the plugin off." }]))].filter(Boolean);
+}
+function plmByPerm(ts, draw) {
+  const out = [], none = [];
+  for (const p of plByRisk(Object.keys(PLUGIN_PERMS))) {
+    const rows = ts.map((t) => [t, plTargetCfg(t).find((x) => x.p === p)]).filter((e) => e[1]), d = PLUGIN_PERMS[p], id = "p:" + p;
+    if (!rows.length) { none.push(d.label); continue; }
+    const f = fmMore({ label: d.label, icon: (PL_PERM_UI[p] || {}).ico || "puzzle", desc: rows.map(([t], i) => [i > 0 && ", ", t.name, t.sid && ` (${t.s.name})`]).flat().filter(Boolean), badge: d.risk >= 2 && plCareful(), open: PLM.open.has(id), toggle: (on) => { if (on) PLM.open.add(id); else PLM.open.delete(id); } },
+      fmText(plMeans(p)), rows.map(([t, x]) => plPermLine(t, x, draw, { by: true })));
+    f.dataset.plmP = p;
+    out.push(f);
   }
-  const opts = Object.entries(PL_STATES).filter(([k]) => plStateOk(x.p, k));
-  const sel = usSelect(usId(), opts, x.st, (v) => { plSetPerm(t, x.p, v); draw(); });
-  sel.setAttribute("aria-label", label);
-  sel.setAttribute("data-plm-ctl", ctl);
-  return sel;
+  return [out.length ? mkEl("div", { class: "plm-folds" }, out) : lsEmpty({ icon: "shield", title: "Nothing asked for", text: "None of your plugins asks for a permission." }), none.length > 0 && fmMore({ label: "No plugin asks for these", icon: "minus", badge: String(none.length) }, fmText(none.join(", ") + "."))].filter(Boolean);
 }
-function plmRow(t, x, draw, { name = false } = {}) {
-  const d = PLUGIN_PERMS[x.p], ui = PL_PERM_UI[x.p] || {}, risk = PL_RISK[d.risk] || PL_RISK[1];
-  const why = t.man.reasons && t.man.reasons[x.p], used = plLastUse(t.key, x.p);
-  return mkEl("div", { class: "plm-row", "data-plm-perm": x.p },
-    mkEl("span", { class: "plm-ico", ico: name ? "puzzle" : ui.ico || "puzzle", "aria-hidden": "true" }),
-    mkEl("div", { class: "plm-text" },
-      mkEl("div", { class: "plm-label" }, mkEl("b", { text: name ? t.name : d.label }), name && mkEl("span", { class: "us-desc", text: t.scope }),
-        !name && mkEl("span", { class: "pl-risk " + risk.cls, ico: risk.ico, text: risk.text }), plmBadge(t, x)),
-      why && mkEl("p", { class: "us-desc plm-why", text: "Why: " + why }),
-      !name && mkEl("details", { class: "plm-more" }, mkEl("summary", { text: "What this means" }), mkEl("p", { text: t.sid ? splDescOf(x.p) : d.desc })),
-      mkEl("p", { class: "us-desc small plm-used", text: (used ? "Used " + fmtAgo(used) : ui.sens ? "Not used yet" : "") + (x.st === "ask" && plDenials(t, x.p) ? ` · denied ${plDenials(t, x.p)}×` : "") })),
-    plmControl(t, x, draw));
+function plmRecent(ts, draw) {
+  const used = ts.filter((t) => plUseLines(t.key).length);
+  if (!used.length) return [lsEmpty({ icon: "history", title: "Nothing yet", text: "Each time a plugin reads messages, sees who's online, sends as you, uses your AI key or opens a floating window, it shows here. Only on this device, the last 50 per plugin, never what was written." })];
+  used.sort((a, b) => plUseLines(b.key)[0].at - plUseLines(a.key)[0].at);
+  if (!PLM.used) { PLM.used = true; if (!used.some((t) => PLM.open.has(t.key))) PLM.open.add(used[0].key); } // (the latest one is open to begin with)
+  return [mkEl("div", { class: "plm-folds" }, used.map((t) => {
+    const l = plUseLines(t.key);
+    return plmFold(t, { desc: [t.scope, ` · used ${fmtAgo(l[0].at)}`] }, plUseList(t.key),
+      fmBtns(fmBtn({ label: "Clear", icon: "broom", small: true, aria: `Clear the recent use of ${t.name}`, run: () => { plUseForget((k) => k === t.key); draw(); } })));
+  })), mkEl("p", { class: "fm-foot" }, "Kept on this device only: the last 50 uses per plugin, never what was written.")];
 }
-function plmCardHead(t) {
-  const running = PL.run.has(t.key), stopped = PL.stopped.get(t.key);
-  return mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" },
-    plIconEl(plRegEntry(t.id), "sm"), mkEl("b", { text: t.name }), usPill(t.scope),
-    !t.on ? usPill(t.sid ? "Off for you" : "Off") : stopped ? usPill("Stopped", "bad") : running ? usPill("Running", "ok") : null));
-}
-function plmByPlugin(body, ts, draw) {
-  if (!ts.length) return body.append(usP("No plugins yet: none installed, and none on in your servers."));
-  for (const t of ts) {
-    const cfg = plTargetCfg(t);
-    const card = mkEl("div", { class: "us-card plm-card", "data-plm": t.key }, plmCardHead(t));
-    if (!cfg.length) card.append(usP("It asks for no permissions."));
-    for (const x of cfg.filter((y) => y.req)) card.append(plmRow(t, x, draw));
-    for (const x of cfg.filter((y) => !y.req)) card.append(plmRow(t, x, draw));
-    if (t.sid) card.append(usP(`What ${t.s.name}'s admins allow is the most it can get. Careful ones also need your own OK; you can deny optional ones for yourself.`, "us-desc small"));
-    body.append(card);
-  }
-}
-function plmByPerm(body, ts, draw) {
-  const unused = [];
-  for (const p of Object.keys(PLUGIN_PERMS)) {
-    const rows = ts.map((t) => [t, plTargetCfg(t).find((x) => x.p === p)]).filter((e) => e[1]);
-    if (!rows.length) { unused.push(PLUGIN_PERMS[p].label); continue; }
-    const d = PLUGIN_PERMS[p], risk = PL_RISK[d.risk] || PL_RISK[1];
-    body.append(mkEl("div", { class: "us-card plm-card", "data-plm-p": p },
-      mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[p] || {}).ico || "puzzle", "aria-hidden": "true" }), mkEl("b", { text: d.label }), mkEl("span", { class: "pl-risk " + risk.cls, ico: risk.ico, text: risk.text }))),
-      usP(d.desc),
-      ...rows.map(([t, x]) => plmRow(t, x, draw, { name: true }))));
-  }
-  if (unused.length) body.append(usP("No plugin asks for: " + unused.join(", ") + "."));
-}
-function plmRecent(body, ts, draw) {
-  let any = false;
-  for (const t of ts) {
-    const l = plUseLog()[t.key];
-    if (!Array.isArray(l) || !l.length) continue;
-    any = true;
-    const clear = usBtn("Clear", () => { plUseForget((k) => k === t.key); draw(); }, "ghost");
-    clear.setAttribute("aria-label", `Clear the recent use of ${t.name}`);
-    body.append(mkEl("div", { class: "us-card plm-card", "data-plm": t.key }, plmCardHead(t),
-      mkEl("ul", { class: "plm-log" }, ...l.slice().reverse().map((e) => mkEl("li", { title: new Date(e.at).toLocaleString() },
-        mkEl("span", { class: "plm-ico", ico: (PL_PERM_UI[e.p] || {}).ico || "puzzle", "aria-hidden": "true" }),
-        mkEl("span", { text: `${hasOwn(PLUGIN_PERMS, e.p) ? PLUGIN_PERMS[e.p].label : e.p} · ${fmtAgo(e.at)}${e.ch ? " · " + e.ch : ""}` })))),
-      mkEl("div", { class: "row end" }, clear)));
-  }
-  if (!any) body.append(usP("Nothing yet. Each time a plugin reads messages, sees who's online, sends as you, uses your AI key or opens a floating window, it shows here (the last 50 per plugin, on this device, no message content)."));
-}
-function plmNever(body) {
-  body.append(usP("These are never permissions: no plugin can get them, whatever you, an admin or the plugin say, so there is nothing to switch."),
-    mkEl("ul", { class: "plm-never" }, ...PL_NEVER.map(([a, b]) => mkEl("li", {}, mkEl("span", { class: "plm-ico", ico: "lock", "aria-hidden": "true" }), mkEl("span", {}, mkEl("b", { text: a + ": " }), mkEl("span", { text: b }))))));
-}
+const plmNever = () => [mkEl("p", { class: "fm-foot" }, "No plugin can ever get these, whatever you, an admin or the plugin say. So there is nothing to switch."), mkEl("div", { class: "plm-never fm-card" }, fmPoints(PL_NEVER.map(([title, text]) => ({ icon: "lock", title, text }))))];

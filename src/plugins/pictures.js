@@ -76,8 +76,8 @@ export function plAsset(e, path, { max = PLUGIN_MAX_ICON, src = PL.regx.src } = 
   return p;
 }
 // a plugin's icon: Hive's puzzle icon at once, replaced by the checked picture when there is one
-export function plIconEl(e, cls = "") {
-  const box = mkEl("span", { class: "pl-gicon" + (cls ? " " + cls : ""), "aria-hidden": "true" }, icon("puzzle"));
+export function plIconEl(e) {
+  const box = mkEl("span", { class: "pl-gicon", "aria-hidden": "true" }, icon("puzzle"));
   if (e && e.icon) plAsset(e, e.icon).then((url) => {
     const img = mkEl("img", { alt: "", src: url, draggable: "false", decoding: "async", referrerpolicy: "no-referrer" });
     box.textContent = "";

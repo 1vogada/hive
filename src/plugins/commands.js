@@ -3,6 +3,8 @@ import { $ } from "../core/constants.js";
 import { rand, toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
+import { nameOf } from "../server/rekey.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
 import { setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
@@ -14,8 +16,10 @@ import { PL, plGranted, plLine, plReg, plText, PLUGIN_BUILTIN, PLUGIN_BUILTIN_RE
 import { plName } from "./pictures.js";
 import { plEmit, plGrant, plStart } from "./runtime.js";
 import { plComposerOpen } from "./surfaces.js";
+import { plQuestion } from "./parts.js";
 import { plSetOn } from "./install.js";
-import { splAllow, splDialog, splEntry, splKey, splMine, splSetMine, splSync } from "./server-plugins.js";
+import { splAllow, splEntry, splKey, splMine, splSetMine, splSync } from "./server-plugins.js";
+import { splDialog } from "./server-page.js";
 import { plGallery } from "./gallery.js";
 import { diceWhy } from "../features/dice.js";
 
@@ -150,49 +154,17 @@ export function plRunCommand(r, name, k, arg) {
   setTimeout(() => { const v = r.cmdTokens.get(token); if (v && !v.used && PL.run.get(r.key) === r) toast(`🧩 ${r.man.name} didn't answer /${name}`); }, 4000);
 }
 
-// ---- asking before a plugin sends: in the window the request came from (the PiP window, a panel,
-// or a dialog on the page). The text is shown as text; Send can't be clicked for a moment, so a
-// plugin can't time a click of yours onto it.
+// ---- asking before a plugin sends: the message as it is, as whom and where (parts.js plQuestion: in the window the request
+// came from, else in one on the page). It stands there letter by letter, as text, so no formatting or link hides anything.
+// "Don't send" has the focus and Send can't be pressed for a moment, so a plugin can't time a click of yours onto it.
 export function plAskSend(r, fr, s, c, text, re) {
-  const where = s.dm ? dmTitle(s) : `#${c.name} in ${s.name}`;
-  const surf = fr.surface === "pip" ? r.pip : fr.surface === "panel" ? r.panel : null;
-  return new Promise((resolve) => {
-    let done = false;
-    const finish = (v) => { if (done) return; done = true; tidy(); resolve(v); };
-    const box = (doc) => {
-      const send = mkElIn(doc, "button", { type: "button", class: "primary", text: "Send", disabled: true });
-      const cancel = mkElIn(doc, "button", { type: "button", class: "ghost", text: "Cancel" });
-      setTimeout(() => { send.disabled = false; }, 700);
-      send.onclick = () => finish(true);
-      cancel.onclick = () => finish(false);
-      const parts = [
-        mkElIn(doc, "div", { class: "pl-ask-head", ico: "puzzle", text: `${r.man.name} wants to send this as you to ${where}` + (re ? " (as a reply)" : "") }),
-        mkElIn(doc, "div", { class: "pl-ask-text", text }),
-        mkElIn(doc, "div", { class: "pl-ask-btns" }, cancel, send),
-      ];
-      return { parts, send, cancel };
-    };
-    let tidy = () => {};
-    if (surf && surf.ask) {
-      const { parts, cancel } = box(surf.ask.ownerDocument);
-      surf.ask.textContent = "";
-      surf.ask.append(...parts);
-      surf.ask.hidden = false;
-      surf.onClose = () => finish(false);
-      cancel.focus();
-      tidy = () => { surf.ask.hidden = true; surf.ask.textContent = ""; surf.onClose = null; };
-    } else {
-      const dlg = mkEl("dialog", { class: "pl-ask-dlg", "aria-label": "A plugin wants to send a message" });
-      const { parts, cancel } = box(document);
-      dlg.append(...parts);
-      dlg.oncancel = (e) => { e.preventDefault(); finish(false); };
-      document.body.append(dlg);
-      dlg.showModal();
-      cancel.focus();
-      tidy = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-    }
-    r.askClose = () => finish(false); // the plugin stops: the question goes
-  });
+  const me = nameOf(s, s.me), where = s.dm ? dmTitle(s) : `#${c.name} in ${s.name}`;
+  const q = plQuestion(r, fr, {
+    head: `${r.man.name}${r.sid ? " (server plugin)" : ""} wants to send this as you to ${where}`, sub: re ? "As a reply to a message there" : "", cls: "pl-send-ask",
+    body: [mkEl("div", { class: "pl-ask-msg" }, memberAvatar(me, s.me, "avatar", s), mkEl("div", {}, mkEl("b", { text: me }), mkEl("div", { class: "pl-ask-text", tabindex: "0", role: "group", "aria-label": "The message", text })))],
+    acts: [{ v: "no", label: "Don't send", focus: true }, { v: "send", label: "Send", wait: true }] });
+  r.askClose = q.close; // (the plugin stops: the question goes)
+  return q.done.then((v) => v === "send");
 }
 // mkEl for another document (the PiP window)
 export function mkElIn(doc, tag, props = {}, ...kids) {

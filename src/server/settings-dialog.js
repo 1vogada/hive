@@ -40,7 +40,7 @@ import { pageBase } from "../chat/message-links.js";
 import { callsUrl } from "../calls/core.js";
 import { srvEmoji } from "./emoji.js";
 import { srvSounds } from "./sounds.js";
-import { srvPlugins } from "../plugins/server-plugins.js";
+import { srvPlugins, srvPluginsSub, srvPluginsTools } from "../plugins/server-page.js";
 import { srvStats } from "../features/stats.js";
 
 // ---------- server settings dialog, member list, profiles ----------
@@ -69,7 +69,7 @@ export const SRV_TABS = [
   { id: "receipts", label: "Read receipts", icon: "checks", lead: "What the sender of a message sees about who got it.", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
   { id: "viewonce", label: "View-once mode", icon: "hourglass", lead: "Messages that go away once everyone has seen them.", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
   { id: "edithist", label: "Edit history", icon: "edit", lead: "Whether people can see what a message said before it was edited.", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
-  { id: "plugins", label: "Plugins", icon: "puzzle", lead: "More features for everyone in this server, each walled off in a sandbox.", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
+  { id: "plugins", label: "Plugins", icon: "puzzle", lead: "More features for everyone in this server, each walled off in a sandbox.", render: (s, el, sub) => srvPlugins(s, el, sub), tools: (s) => srvPluginsTools(s), sub: (s, id) => srvPluginsSub(s, id), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
   { id: "bots", label: "Bots", icon: "bot", lead: "Members that are programs, and what each of them may do here.", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
   { id: "approvals", label: "Bot approvals", icon: "shield", lead: "What a bot asks to change waits here until someone says yes.", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
 ];

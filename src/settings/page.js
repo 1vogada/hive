@@ -16,7 +16,7 @@ import { usMessages } from "./tab-messages.js";
 import { usLanguage, usNotifications, usStatus, usVersion } from "./tab-more.js";
 import { usChatbox } from "./chatbox-layout.js";
 import { usCalls } from "../calls/settings.js";
-import { usPlugins } from "../plugins/settings.js";
+import { usPlugins, usPluginsSub, usPluginsTools } from "../plugins/settings.js";
 import { usAi } from "../plugins/ai-provider.js";
 
 // ---------- user settings page ----------
@@ -49,7 +49,7 @@ export const US_TABS = [
   { id: "language", label: "Language & Time", icon: "globe", render: usLanguage, lead: "How times and dates are written." },
   { id: "keybinds", label: "Keybinds", icon: "keyboard", render: usKeybinds, lead: "Click a shortcut, then press the new keys. They are the same on every device you're signed in on." },
   { group: "Plugins & AI" },
-  { id: "plugins", label: "Plugins", icon: "puzzle", render: usPlugins, lead: "More features, each walled off in a sandbox: a plugin never sees your keys, and only gets what you allow." }, // (plugins)
+  { id: "plugins", label: "Plugins", icon: "puzzle", render: usPlugins, sub: usPluginsSub, tools: usPluginsTools, lead: "More features, each walled off in a sandbox: none of them sees your keys." }, // (plugins)
   { id: "ai", label: "AI keys", icon: "sparkle", render: usAi, lead: "Your own key for an AI provider, for the plugins you let use it." }, // (AI provider for plugins)
 ];
 // old section ids (deep links, a saved last section) → [section, heading to jump to]

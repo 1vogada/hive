@@ -2,28 +2,20 @@ import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
-import { fbReset, withFeedback } from "../ui/feedback.js";
-import { saveBar, sendGov } from "../ui/save-bar.js";
+import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
-import { menuAdd } from "../kit/menu-parts.js";
 import { iCan } from "../server/governance.js";
-import { nameOf } from "../server/rekey.js";
-import { fmtDate, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { renderServerSettings, SD } from "../server/settings-dialog.js";
 import { cur } from "../render/render.js";
-import { usHr, usIsOpen, usP, usRefresh, usSwitch } from "../settings/page.js";
 import {
-  PL, PL_STATES, plDeclared, plIsOpt, plStateOk, PLUGIN_BUILTIN, PLUGIN_BUILTIN_REG, PLUGIN_PERMS, PLUGIN_SDATA,
-  PLUGIN_SRV,
+  PL, plDeclared, plIsOpt, plStateOk, PLUGIN_BUILTIN_REG, PLUGIN_PERMS, PLUGIN_SDATA, PLUGIN_SRV,
 } from "./plugins.js";
-import { plFp } from "./manifests.js";
-import { hasOwn, plRefreshRegistry, plSource } from "./source.js";
-import { plIconEl, plLoadBuiltin, plName, plRegEntry, plSandbox } from "./pictures.js";
+import { hasOwn, plRefreshRegistry } from "./source.js";
+import { plLoadBuiltin, plName, plSandbox } from "./pictures.js";
 import { plLaunch, plPermText, plSalt, plStop } from "./runtime.js";
 import { PL_USER_ONLY } from "./overlay.js";
-import { plPermManager, plUseForget } from "./permissions.js";
-import { plSourceBox } from "./updates.js";
-import { plGallery } from "./gallery.js";
+import { plUseForget } from "./permissions.js";
+import { splDialog } from "./server-page.js";
 
 // ---- server plugins
 // A server's admins turn plugins on for everyone in it. The signed settings log carries it, replayed in row order
@@ -126,7 +118,7 @@ export function splSetMine(sid, id, patch) {
 }
 // permissions a newer version of a plugin hosted with Hive added (PLUGIN_BUILTIN_REG since) that server s doesn't
 // give it yet (Dice 1.1.0's "Add slash commands" in a server that turned Dice on before)
-function splNewPerms(s, id) {
+export function splNewPerms(s, id) {
   const e = splEntry(s, id), b = PL.built.get(id), since = Object.prototype.hasOwnProperty.call(PLUGIN_BUILTIN_REG, id) && PLUGIN_BUILTIN_REG[id].since;
   if (!e || !since || !b || !b.man) return [];
   return b.man.permissions.filter((p) => Object.prototype.hasOwnProperty.call(since, p) && !e.perms.includes(p));
@@ -189,7 +181,9 @@ export function splCfg(s, id, man, { all = false } = {}) {
   }
   return out;
 }
-// what it may do there whatever its windows (Allowed): splWant's signature, the member cards
+// is a careful one waiting for my own yes? (the admins allow it, but it only gets it once I say so)
+export const splAsks = (s, id, man) => splCfg(s, id, man).some((x) => x.careful && x.st === "ask");
+// what it may do there whatever its windows (Allowed): splWant's signature
 export const splPerms = (s, id, man) => splCfg(s, id, man).filter((x) => x.st === "allow").map((x) => x.p);
 // is r's server the open one, and is it still on there (for me)?
 export function splHere(r) {
@@ -269,174 +263,4 @@ export function pluginsServerLeft(sid) {
   const all = splPrefs();
   if (Object.prototype.hasOwnProperty.call(all, sid)) { delete all[sid]; splSavePrefs(); }
   plUseForget((k) => k.startsWith(splKey(sid, ""))); // (permissions) and what they used there
-}
-// --- Server settings → Plugins (Manage plugins changes them; everyone sees them)
-export function srvPlugins(s, el) {
-  const may = iCan(s, P.MANAGE_PLUGINS);
-  // (the plugin store) only the ones that are on here; the others are turned on from Browse plugins
-  const ids = [...PLUGIN_BUILTIN.filter(plServerable), ...(DEMO ? [...PL.testSrv] : [])].filter((id) => !!splEntry(s, id));
-  const missing = ids.filter((id) => !PL.built.has(id));
-  if (missing.length) Promise.all(missing.map(plLoadBuiltin)).then(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); });
-  el.append(srvCard(null,
-    mkEl("p", { class: "muted", text: "Plugins add features for everyone in this server. They come with Hive: nobody downloads or installs anything, turning one on (Browse plugins) is all it takes. Each member's Hive runs it walled off in a sandbox, only while they have this server open. It only sees this server (never other servers, direct messages or anyone's account), and only what you allow. Only the ones that are on are listed here." }),
-    mkEl("p", { class: "muted", text: "Members can turn a plugin off for themselves. \"Careful\" permissions (reading everything, sending messages as the member) also need each member's own OK." }),
-    !may && mkEl("p", { class: "muted", text: "You need Manage plugins to change these." }),
-    mkEl("div", { class: "us-btns" }, mkEl("button", { type: "button", class: "primary", ico: "search", text: "Browse plugins", "data-plg-open": "server", onclick: () => plGallery({ s }) })), // (the gallery)
-    ids.length > 0 && plSourceBox("server")));
-  if (!splList(s).length) el.append(srvCard(null, mkEl("p", { class: "muted", text: may ? "No plugins are on in this server yet. Browse plugins to find one and turn it on for everyone here." : "No plugins are on in this server." })));
-  for (const id of ids) {
-    const b = PL.built.get(id), e = s.g.plugins.get(id);
-    if (!b) { el.append(srvCard(plName(id), mkEl("p", { class: "muted", text: "Loading…" }))); continue; }
-    if (!b.man) { el.append(srvCard(plName(id), mkEl("p", { class: "muted", text: "Couldn't be loaded" + (b.err ? ": " + b.err : "") }))); continue; }
-    const man = b.man, on = !!(e && e.on), fid = "spl-" + id;
-    const onBox = mkEl("input", { type: "checkbox", id: fid + "-on", class: "us-switch", role: "switch", disabled: !may, "aria-label": `${man.name} on for this server` });
-    onBox.checked = on;
-    // (permissions) the plugin's required and optional ones; an optional one that's allowed here can be made
-    // "required here" (members can't deny it for themselves; careful ones still need each member's OK)
-    const checks = new Map(), reqs = new Map(), list = mkEl("div", { class: "pl-perm-list" });
-    for (const p of plDeclared(man)) {
-      const d = PLUGIN_PERMS[p], opt = plIsOpt(man, p), c = mkEl("input", { type: "checkbox", id: fid + "-" + p.replace(/[^a-z]/g, "-"), disabled: !may });
-      c.checked = e ? e.perms.includes(p) : d.risk < 2;
-      checks.set(p, c);
-      let rq = null;
-      if (opt && !PL_USER_ONLY.has(p)) {
-        rq = mkEl("input", { type: "checkbox", id: c.id + "-req", disabled: !may || !c.checked, "data-spl-req": p });
-        rq.checked = !!(e && Array.isArray(e.req) && e.req.includes(p));
-        reqs.set(p, rq);
-        c.addEventListener("change", () => { rq.disabled = !may || !c.checked; if (!c.checked) rq.checked = false; });
-      }
-      const why = man.reasons && man.reasons[p];
-      list.append(mkEl("div", { class: "pl-perm spl-adm-perm" }, c, mkEl("span", { class: "pl-perm-text" },
-        mkEl("label", { class: "pl-perm-label", for: c.id, text: d.label }, mkEl("span", { class: "us-pill", text: opt ? "optional" : "required" }), d.risk >= 2 && mkEl("span", { class: "us-pill bad", text: "careful: each member decides too" })),
-        why && mkEl("span", { class: "us-desc plm-why", text: "Why: " + why }),
-        mkEl("span", { class: "us-desc", text: splDescOf(p) }),
-        rq && mkEl("label", { class: "spl-req", for: rq.id }, rq, mkEl("span", { text: "Required for this server (members can't deny it for themselves)" })))));
-    }
-    if (!plDeclared(man).length) list.append(mkEl("p", { class: "muted", text: "It asks for no permissions." }));
-    const save = mkEl("button", { type: "button", class: "primary", text: "Save", "data-fb": fid, hidden: !may });
-    save.onclick = () => withFeedback(save, async () => {
-      const perms = plDeclared(man).filter((p) => checks.get(p).checked), want = onBox.checked;
-      const req = [...reqs].filter(([p, x]) => x.checked && perms.includes(p)).map(([p]) => p);
-      const cur0 = s.g.plugins.get(id), same = (a, b) => a.length === b.length && a.every((p) => b.includes(p));
-      if ((!cur0 && !want) || (cur0 && cur0.on === want && (!want || (same(cur0.perms, perms) && same(cur0.req || [], req))))) return "No change";
-      await sendGov(s, { k: "server-plugin", id, on: want, perms, req });
-      splMarkSeen(s);
-      if (PLUGIN_BUILTIN_REG[id] && PLUGIN_BUILTIN_REG[id].since) splSetAsked(s, id, Object.keys(PLUGIN_BUILTIN_REG[id].since)); // decided here: no "allow?" notice later
-      setTimeout(() => { if (SD.s === s && SD.tab === "plugins") renderServerSettings(); }, 50);
-      return want ? (cur0 && cur0.on ? "Saved" : "Turned on") : "Turned off";
-    }, { busy: "Saving…", fail: "Not saved" });
-    const state = e ? `${on ? "On" : "Off"} for this server · ${on ? "turned on" : "turned off"} by ${e.by ? nameOf(s, e.by) : "someone"} · ${fmtDate(on ? e.since || e.at : e.at)}` : "Off for this server";
-    // a newer version asks for more than this server gives it (Dice 1.1.0: slash commands): say so, with one click
-    const neu = on ? splNewPerms(s, id) : [];
-    let newBox = null;
-    if (neu.length) {
-      const allow = mkEl("button", { type: "button", class: "primary", text: "Allow", "data-fb": fid + "-new", hidden: !may });
-      allow.onclick = () => withFeedback(allow, async () => { if (!(await splAllow(s, id, neu))) throw new Error("Not saved"); return "Allowed"; }, { busy: "Saving…", fail: "Not saved" });
-      newBox = mkEl("div", { class: "spl-new" }, mkEl("p", { class: "pl-warn", text: `New in ${man.name} ${man.version}: it can ${neu.map((p) => plPermText(id, p)).join(", ")}. Not allowed here yet${may ? "" : " (someone with Manage plugins can allow it)"}.` }), may && allow);
-    }
-    el.append(srvCard(null,
-      mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(plRegEntry(id), "sm"), mkEl("b", { text: man.name }), mkEl("span", { class: "us-pill", text: "v" + man.version }), on && mkEl("span", { class: "us-pill ok", text: "On" })),
-        mkEl("label", { class: "spl-on", for: onBox.id }, onBox, mkEl("span", { text: "On for everyone here" }))),
-      man.description && mkEl("p", { class: "muted", text: man.description }),
-      mkEl("p", { class: "muted small", text: state }),
-      newBox,
-      mkEl("p", { class: "muted small pl-fp-line", title: b.hash, text: `Hosted with Hive (${(b.src || plSource().url || "")}${id}/) · fingerprint ${plFp(b.hash)}…` }),
-      b.stale && mkEl("p", { class: "muted small", text: `Saved copy: ${b.stale}. This device runs ${b.version}, the last version that was checked.` }),
-      mkEl("h4", { class: "spl-h4", text: "What it may do here" }), list,
-      may && saveBar(save, { discard: () => { fbReset(fid); renderServerSettings(); } })));
-  }
-  // on in this server, but this Hive doesn't have it (a newer Hive turned it on)
-  for (const e of splList(s).filter((x) => !ids.includes(x.id))) {
-    const off = mkEl("button", { type: "button", text: "Turn off", "data-fb": "spl-off-" + e.id, hidden: !may });
-    off.onclick = () => withFeedback(off, async () => { await sendGov(s, { k: "server-plugin", id: e.id, on: false, perms: [], req: [] }); setTimeout(() => renderServerSettings(), 50); return "Turned off"; }, { busy: "Saving…", fail: "Not saved" });
-    el.append(srvCard(e.id, mkEl("p", { class: "muted", text: "On for this server, but this version of Hive doesn't have this plugin, so it doesn't run here." }), may && mkEl("div", { class: "row end" }, off)));
-  }
-  if (iCan(s, P.VIEW_AUDIT_LOG)) {
-    const log = s.g.audit.filter((a) => a.k === "server-plugin").slice(-20).reverse();
-    el.append(srvCard("Changes", log.length ? mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))
-      : mkEl("p", { class: "muted", text: "No plugin has been turned on here yet." })));
-  }
-}
-// --- what a member sees: one card per plugin that's on in server s (the dialog, and Settings → Plugins)
-function splMemberCard(s, e, redraw) {
-  const id = e.id, known = plServerable(id), b = PL.built.get(id), man = b && b.man, key = splKey(s.id, id);
-  if (known && !b) plLoadBuiltin(id).then(redraw);
-  const mine = splMine(s.id, id), on = !mine.off, uid = (s.id + "-" + id).replace(/[^\w-]/g, "");
-  const sw = usSwitch("spl-me-" + uid, on && known, (v) => { splSetMine(s.id, id, { off: !v }); redraw(); });
-  sw.setAttribute("aria-label", `${plName(id)} on for me in ${s.name}`);
-  if (!known) sw.disabled = true;
-  const pills = [];
-  if (!known) pills.push(mkEl("span", { class: "us-pill warn", text: "Not in this version of Hive" }));
-  else if (!on) pills.push(mkEl("span", { class: "us-pill", text: "Off for you" }));
-  else if (PL.stopped.get(key)) pills.push(mkEl("span", { class: "us-pill bad", text: "Stopped: " + PL.stopped.get(key) }));
-  else if (PL.run.has(key)) pills.push(mkEl("span", { class: "us-pill ok", text: "Running" }));
-  else if (S.current !== s.id || S.home) pills.push(mkEl("span", { class: "us-pill", text: "Runs while this server is open" }));
-  const perms = (man ? plDeclared(man) : Object.keys(PLUGIN_PERMS)).filter((p) => e.perms.includes(p) && PLUGIN_PERMS[p]);
-  const cfg = man ? splCfg(s, id, man, { all: true }) : [], badge = (p) => { const x = cfg.find((y) => y.p === p); return x ? mkEl("span", { class: "us-pill" + (x.req ? " warn" : ""), text: x.srvReq ? "required here" : x.req ? "required" : `optional · ${(PL_STATES[x.st] || x.st).toLowerCase()}` }) : null; }; // (permissions)
-  const ok = Array.isArray(mine.ok) ? mine.ok : [];
-  const list = mkEl("div", { class: "pl-perm-list" });
-  for (const p of perms) {
-    const d = PLUGIN_PERMS[p];
-    if (d.risk >= 2) {
-      const c = mkEl("input", { type: "checkbox", id: "spl-ok-" + uid + "-" + p.replace(/[^a-z]/g, "-"), disabled: !on || !known });
-      c.checked = ok.includes(p);
-      c.onchange = () => { const set = new Set(splMine(s.id, id, true).ok || []); if (c.checked) set.add(p); else set.delete(p); splSetMine(s.id, id, { ok: [...set] }); redraw(); };
-      list.append(mkEl("label", { class: "pl-perm", for: c.id }, c, mkEl("span", { class: "pl-perm-text" },
-        mkEl("span", { class: "pl-perm-label", text: d.label }, mkEl("span", { class: "us-pill bad", text: "careful" }), badge(p)),
-        mkEl("span", { class: "us-desc", text: splDescOf(p) + " The server allows it, but it only gets this when you tick it." }))));
-    } else list.append(mkEl("div", { class: "pl-perm spl-perm" }, mkEl("span", { class: "pl-perm-text" }, mkEl("span", { class: "pl-perm-label", text: d.label }, badge(p)), mkEl("span", { class: "us-desc", text: splDescOf(p) }))));
-  }
-  if (!perms.length) list.append(usP("The server lets it do nothing."));
-  const neu = known ? splNewPerms(s, id) : []; // (a newer version's permission the server hasn't given yet)
-  return mkEl("div", { class: "us-card pl-card spl-card" },
-    mkEl("div", { class: "pl-card-head" }, mkEl("div", { class: "pl-card-title" }, plIconEl(known ? plRegEntry(id) : null, "sm"), mkEl("b", { text: plName(id) }), ...pills), sw),
-    man && man.description && usP(man.description),
-    usP(`Turned on for ${s.name} by ${e.by ? nameOf(s, e.by) : "someone"}${e.since ? " · " + fmtDate(e.since) : ""} · comes with Hive, nothing to install`),
-    perms.length > 0 && usP("What it may do here:"), list,
-    neu.length > 0 && mkEl("p", { class: "pl-warn", text: `Version ${man.version} can also ${neu.map((p) => plPermText(id, p)).join(", ")}, but this server doesn't allow that yet. ${iCan(s, P.MANAGE_PLUGINS) ? "You can allow it in Server settings → Plugins." : "An admin can allow it in Server settings → Plugins."}` }),
-    b && b.hash && mkEl("p", { class: "us-desc pl-fp-line", title: b.hash, text: "Fingerprint " + plFp(b.hash) + "…" }),
-    known && man && mkEl("div", { class: "us-btns" }, // (permissions) the manager on this one; a plugin I stopped can start again
-      mkEl("button", { type: "button", text: "Permissions", "aria-label": `Permissions of ${man.name} in ${s.name}`, onclick: () => plPermManager({ key }) }),
-      PL.stopped.get(key) && mkEl("button", { type: "button", text: "Start again", onclick: () => { PL.stopped.delete(key); splSync(); redraw(); } })));
-}
-menuAdd("server", "main", { id: "plugins", name: "Plugins in this server", short: "Plugins", icon: "puzzle", at: 60, make: ({ s }) => { const n = splList(s).length; return n > 0 && { value: String(n), run: () => splDialog(s) }; } });
-// Server menu → Plugins in this server
-export function splDialog(s) {
-  const old = document.querySelector("dialog.spl-dlg");
-  if (old) { if (old.open) old.close(); old.remove(); }
-  const dlg = mkEl("dialog", { class: "pl-dlg spl-dlg", "aria-label": `Plugins in ${s.name}` });
-  const body = mkEl("div", { class: "spl-list" });
-  const draw = () => {
-    if (!dlg.isConnected) return;
-    body.textContent = "";
-    const list = splList(s);
-    if (!list.length) body.append(usP("This server uses no plugins right now."));
-    for (const e of list) body.append(splMemberCard(s, e, draw));
-  };
-  dlg.redraw = draw;
-  const done = mkEl("button", { type: "button", class: "primary", text: "Done" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  done.onclick = close;
-  dlg.oncancel = (ev) => { ev.preventDefault(); close(); };
-  dlg.append(mkEl("h3", { ico: "puzzle", text: `Plugins in ${s.name}` }),
-    usP("The server's admins turned these on for everyone here. They come with Hive, so there's nothing to install. Each runs walled off in a sandbox on your device, only while you have this server open, and only sees this server: never your other servers, your direct messages or your account. Turn one off and it stays off for you."),
-    body, mkEl("div", { class: "row end" }, done));
-  document.body.append(dlg);
-  dlg.showModal();
-  draw();
-  done.focus();
-}
-// Settings → Plugins, second half
-export function usServerPlugins(el) {
-  el.append(usHr(), mkEl("h2", { class: "us-h pl-scope-h", ico: "puzzle", text: "Server plugins" }));
-  el.append(usP("Turned on by a server's admins for everyone there. They run only while you have that server open, only see that server, and keep their data per server on this device (deleted when you leave it). You can turn any of them off for yourself."));
-  let any = false;
-  for (const id of S.order) {
-    const s = S.servers.get(id), list = splList(s);
-    if (!list.length) continue;
-    any = true;
-    el.append(mkEl("h4", { class: "pl-srv-h", text: s.name }));
-    for (const e of list) el.append(splMemberCard(s, e, () => { if (usIsOpen()) usRefresh(); }));
-  }
-  if (!any) el.append(usP("None of your servers use plugins."));
 }
