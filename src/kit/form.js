@@ -4,6 +4,7 @@ import { fbText } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon, iconText } from "../ui/icons.js";
 import { mkEl } from "./el.js";
+import { openMenu } from "./menu.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 
 // ---------- forms ----------
@@ -19,7 +20,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmTicks({title, desc, options, on, set(v, on), look})  any of a few: "rows" or "chips"
 //   fmField({label, value, ...})                           text, a number, a date, a password, several lines
 //   fmColor({...row, value, palette, set(v), live(v), def})   a colour: a few to click, and your own
-//   fmPicture({label, hint, src, shape, pick, clear})      a picture with its preview
+//   fmPicture({label, hint, src, shape, pick, clear, bare})   a picture with its preview; bare: only the picture, to click
 //   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
 //   fmFacts([{label, value, copy, mono}])                  things to read, not to change
 //   fmPoints([{icon, title, text, tone}])                  what something does, point by point (instead of a paragraph)
@@ -281,12 +282,17 @@ function fmColor(o) {
   return fmRow({ ...o, value: undefined, ctl: box, cls: named("wide colors", o.cls) });
 }
 // ---- a picture and its preview. shape "round" | "square" | "wide"; src: what shows now ("" for none; make: () => an
-// element instead, e.g. initials); pick(): choose another; clear(): take it away
-function fmPicture({ label, hint, src, make, shape = "round", pick, clear, off, cls }) {
-  const now = src ? mkEl("img", { src, alt: "" }) : make ? make() : mkEl("span", { class: "fm-pic-none" }, icon("image"));
-  const b = mkEl("button", { type: "button", class: named("fm-pic", shape), disabled: !!off, title: src ? "Change picture" : "Choose a picture", "aria-label": `${label}: ${src ? "change" : "choose"} picture`, onclick: (e) => pick(e.currentTarget) }, now, mkEl("span", { class: "fm-pic-o" }, icon("edit")));
+// element instead: initials, or a picture that has to be decrypted first, with on: true while there is one); pick(): choose
+// another; clear(): take it away
+// bare: the picture alone, as one button, where it stands in a card of its own (a banner, an icon): a click picks one, or
+// asks "Change" or "Remove" in a small menu when there is one
+export function fmPicture({ label, hint, src, make, on = !!src, shape = "round", pick, clear, bare, off, cls }) {
+  const now = src ? mkEl("img", { src, alt: "" }) : make ? make() : mkEl("span", { class: "fm-pic-none" }, icon("image")), asks = bare && on && clear;
+  const ask = (b) => openMenu(b, [{ label: "Change picture…", icon: "upload", run: () => { pick(b); } }, { label: "Remove it", icon: "trash", danger: true, run: () => { clear(); } }], { label });
+  const b = mkEl("button", { type: "button", class: named("fm-pic", shape, bare && "bare", bare && cls), disabled: !!off, title: on ? "Change picture" : "Choose a picture", "aria-label": `${label}: ${on ? "change" : "choose"} picture`, "aria-haspopup": asks ? "menu" : null, onclick: (e) => { if (asks) ask(e.currentTarget); else pick(e.currentTarget); } }, now, mkEl("span", { class: "fm-pic-o" }, icon("edit")));
+  if (bare) return b;
   return mkEl("div", { class: named("fm-picture", shape, cls) }, b, mkEl("div", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, label), hint && mkEl("span", { class: "fm-d" }, hint),
-    mkEl("div", { class: "fm-btns" }, fmBtn({ label: src ? "Change…" : "Upload…", icon: "upload", small: true, off, run: () => pick(b) }), src && clear && fmBtn({ label: "Remove", ghost: true, small: true, off, run: () => clear() }))));
+    mkEl("div", { class: "fm-btns" }, fmBtn({ label: on ? "Change…" : "Upload…", icon: "upload", small: true, off, run: () => pick(b) }), on && clear && fmBtn({ label: "Remove", ghost: true, small: true, off, run: () => clear() }))));
 }
 
 // ---- words and buttons
@@ -331,7 +337,7 @@ function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "cop
   paint(false);
   return b;
 }
-function fmCopy(o) {
+export function fmCopy(o) {
   const code = mkEl("code", { class: named("fm-code", o.cls), tabindex: "0", text: o.value || "…" });
   const line = mkEl("div", { class: "fm-copy" }, code, fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn }));
   return o.label ? mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, o.label), line, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint))) : line;
