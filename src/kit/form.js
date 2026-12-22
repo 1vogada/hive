@@ -28,7 +28,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmMore({label}, ...rows)                               what few people need: folded away
 //   fmLive((again) => element)                             a part that draws itself again: call again() after a change
 //   kit/choose.js: fmChoose (people, roles, channels...), fmEmoji, fmTri (allow or deny), fmWords    kit/when.js: fmWhen, fmDate, fmTime, fmAmount
-// A row: {title, desc, icon | pic, badge, more, id, off, tone, cls, ...}
+// A row: {title, desc, icon | pic | color, badge, more, id, off, tone, cls, ...}   (color: a dot, for a role)
 //   desc   one line under the title. more: a longer explanation behind a small "?" (never a wall of text on the page)
 //   ctl    its control, or several     value  what it is set to now     go  () => ...: the whole row opens something
 //   sub    rows that belong to it (what only matters while it is on), one step in
@@ -52,7 +52,7 @@ function helpOf(text) {
   p.onclick = (e) => e.preventDefault(); // (it is inside the switch's label)
   return [b, p];
 }
-const faceOf = (o) => (o.pic ? mkEl("span", { class: "fm-ico pic" }, o.pic) : o.icon ? mkEl("span", { class: "fm-ico" }, icon(o.icon)) : null);
+const faceOf = (o) => (o.pic ? mkEl("span", { class: "fm-ico pic" }, o.pic) : o.color ? mkEl("span", { class: "fm-ico dot" }, mkEl("i", { class: "fm-ch-dot", style: `background:${o.color}` })) : o.icon ? mkEl("span", { class: "fm-ico" }, icon(o.icon)) : null);
 
 // ---- a line
 export function fmRow(o) {
@@ -140,7 +140,7 @@ function fmMore(o, ...rows) {
   return d;
 }
 
-// ---- one of a few, any of a few. options: [[value, label, desc, icon]] or [{value, label, desc, icon, pic, extra, off}]
+// ---- one of a few, any of a few. options: [[value, label, desc, icon]] or [{value, label, desc, icon, pic, color, extra, off}]
 const optOf = (x) => (Array.isArray(x) ? { value: x[0], label: x[1], desc: x[2], icon: x[3] } : x);
 export function fmPick({ title, desc, more, options, value, set, look = "rows", cls, id, label, off }) {
   const name = kitId(), did = desc && kitId(), [q, help] = more ? helpOf(more) : [];
@@ -191,6 +191,8 @@ export function fmTick(o) {
 //   hint    a line under it     optional  says so beside the label     placeholder, max (letters: a counter near the end)
 //   icon, before, after   an icon or a few letters inside the box ("#", "@", "px"); emoji: a button that adds one
 //   tool    {icon, label, run(button, el)}: another small button in the box
+//   ready   ["Spam", "Insults"]: ready answers as small buttons under the box: a click adds one to what is there, one more
+//           click takes it out again
 //   input(v), set(v)   while typing; when done     check(v)  → why it isn't right ("" when it is), shown under it
 //   label: null and aria: the box alone, for a window that asks one thing
 export function fmField(o) {
@@ -219,9 +221,12 @@ export function fmField(o) {
   if (o.tool) tail.push(mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: o.tool.icon, title: o.tool.label, "aria-label": o.tool.label, "aria-haspopup": "dialog", disabled: !!o.off, onclick: (e) => o.tool.run(e.currentTarget, el) }));
   const box = mkEl("div", { class: named("fm-box", rows && "tall", o.mono && "mono") }, o.icon && mkEl("span", { class: "fm-in-i" }, icon(o.icon)), o.before && mkEl("span", { class: "fm-in-t" }, o.before), i, o.after && mkEl("span", { class: "fm-in-t" }, o.after), tail);
   box.onpointerdown = (e) => { if (e.target === box || e.target.closest(".fm-in-i, .fm-in-t")) { e.preventDefault(); i.focus(); } };
-  const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), box, under);
+  const said = () => i.value.split(/\s*,\s*/).filter(Boolean), is = (x) => (y) => x.toLowerCase() === y.toLowerCase();
+  const ready = o.ready && !o.off && mkEl("div", { class: "fm-ready", role: "group", "aria-label": "Ready answers" }, o.ready.map((x) => mkEl("button", { type: "button", onclick: () => { const l = said(), to = (l.some(is(x)) ? l.filter((y) => !is(x)(y)) : [...l, x]).join(", "); if (!limit || to.length <= limit) el.put(to); } }, x)));
+  const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), box, ready, under);
   let bad = "";
   const paint = () => {
+    if (ready) { const l = said(); for (const b of ready.children) b.setAttribute("aria-pressed", String(l.some(is(b.textContent)))); }
     const left = limit - i.value.length;
     count.textContent = limit && (o.count || left <= Math.max(10, limit * 0.2)) ? `${i.value.length}/${limit}` : "";
     count.classList.toggle("near", !!limit && left <= 0);
