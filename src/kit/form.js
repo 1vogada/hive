@@ -261,7 +261,7 @@ export function fmLabel(o, ...ctl) {
 }
 export const fmCols = (...f) => mkEl("div", { class: "fm-cols" }, nodes(f)); // fields side by side while there is room
 
-// ---- a colour. palette: ["#hex", ...]; value null: none (def says what that means: "Same as the theme")
+// ---- a colour. palette: ["#hex", ...] or [["#hex", "Red"], ...] (its name, as a tooltip and for a screen reader); value null: none (def says what that means: "Same as the theme")
 function fmColor(o) {
   const id = o.id || kitId(), pal = o.palette || [];
   let v = o.value || "";
@@ -270,7 +270,7 @@ function fmColor(o) {
   const paint = () => { for (const b of box.querySelectorAll(".fm-sw")) { const on = (b.dataset.v || "").toLowerCase() === v.toLowerCase(); b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); } if (v) well.value = v; well.classList.toggle("none", !v); };
   const pick = (c) => { v = c; paint(); if (o.live) o.live(c || null); if (o.set) o.set(c || null); };
   if (o.def) box.append(mkEl("button", { type: "button", class: "fm-sw none", "data-v": "", title: o.def, "aria-label": o.def, disabled: !!o.off, onclick: () => pick("") }));
-  for (const c of pal) box.append(mkEl("button", { type: "button", class: "fm-sw", "data-v": c, style: `--c:${c}`, title: c, "aria-label": c, disabled: !!o.off, onclick: () => pick(c) }));
+  for (const [c, say = c] of pal.map((x) => [].concat(x))) box.append(mkEl("button", { type: "button", class: "fm-sw", "data-v": c, style: `--c:${c}`, title: say, "aria-label": say, disabled: !!o.off, onclick: () => pick(c) }));
   well.oninput = () => { v = well.value; paint(); if (o.live) o.live(v); };
   well.onchange = () => { v = well.value; if (o.set) o.set(v); };
   box.append(well);
