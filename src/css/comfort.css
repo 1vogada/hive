@@ -106,7 +106,7 @@ body.rail-dragging, body.rail-dragging * { cursor: grabbing !important; }
 .cf-dlg .swatches input.sw-custom { width: 36px; height: 30px; padding: 0 2px; margin: 0; border-radius: var(--r-md); cursor: pointer; }
 
 /* ===== hide the chat when you look away (settings/look-away.js): no transition, so a window switcher's picture is blurred too ===== */
-html.look-away :is(.log, .home-page, .mf-panel, .viewer, .tray, .md-preview, .typing, .compose-bar, #text, #tText, #splitText, #dmBubbles, #chanName, #chanTopic, .thread-title,
+html.look-away :is(.log, .home-page, .mf-panel, .viewer, .tray, .md-preview, .typing, .compose-bar, .wb-stage, #text, #tText, #splitText, #dmBubbles, #chanName, #chanTopic, .thread-title,
   .channel-list .dm-text, .member-list, .channel-list .name, #dlgProfile, #dlgQuick) { filter: blur(9px) !important; transition: none !important; }
 
 /* ===== what's new (features/whats-new.js) ===== */

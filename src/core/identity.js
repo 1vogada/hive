@@ -210,7 +210,7 @@ export async function verifyEvent(s, row, p) {
 export const PRES_FRESH = 40 * 60e3, PRES_RESIGN = 10 * 60e3;
 export const PRES_CACHE = new Map();
 // {ok: true, uid} | {ok: false, why: "unsigned" | "bad" | "stale"}
-export async function presenceSigOk(serverId, p, now, cache = null) {
+export async function presenceSigOk(serverId, p, now, cache = null, room = "presence") {
   if (!p || typeof p !== "object" || p.sig == null) return { ok: false, why: "unsigned" };
   if (p.v !== 2 || typeof p.sig !== "string" || typeof p.pk !== "string" || typeof p.s !== "string" || !UID_RE.test(p.s) || typeof p.ts !== "number" || typeof p.nc !== "string") return { ok: false, why: "bad" };
   if (!(Math.abs(now - p.ts) <= PRES_FRESH)) return { ok: false, why: "stale" };
@@ -218,7 +218,7 @@ export async function presenceSigOk(serverId, p, now, cache = null) {
     const k = await importPk(p.pk);
     if (!k || k.uid !== p.s) return false;
     const { sig, ...rest } = p;
-    try { return await crypto.subtle.verify(ECDSA_SIG, k.key, unb64u(sig), enc.encode(canon(rest) + "|" + serverId + "|presence")); } catch { return false; }
+    try { return await crypto.subtle.verify(ECDSA_SIG, k.key, unb64u(sig), enc.encode(canon(rest) + "|" + serverId + "|" + room)); } catch { return false; }
   };
   let good;
   if (cache) {

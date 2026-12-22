@@ -8,6 +8,8 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "whiteboard", at: "2026-12-22", title: "Whiteboard",
+    text: "Draw together live, then post it as a picture: the ^ button in the message box, then the board, or type /whiteboard." },
   { id: "split", at: "2026-12-22", title: "Two chats side by side",
     text: "Keep one chat open while you write in another: the button with two halves at the top of a chat, or right-click a channel or DM. On a computer." },
   { id: "devices", at: "2026-12-22", title: "Where you're signed in",
