@@ -50,6 +50,8 @@ export function dialogBox(o) {
   const say = mkEl("p", { class: "dlg-say", role: "alert", hidden: true });
   const form = mkEl("form", { class: "dlg-form", id: name + "Form", noValidate: true, autocomplete: "off" }, head, body, foot);
   const el = mkEl("dialog", { id: name, class: ["dlg", "dlg-" + o.size, o.top && "dlg-top", o.cls].filter(Boolean).join(" "), tabindex: "-1", "aria-labelledby": name + "Title" }, !full && mkEl("div", { class: "mn-grab", "aria-hidden": "true" }), form);
+  // the box someone was writing in: the browser gives it the focus back when the window goes, but with the caret at the start
+  const from = document.activeElement, caret = from && from.selectionStart != null ? [from.selectionStart, from.selectionEnd, from.selectionDirection] : null;
   let ended = false, held = 0, was = "", keys = () => {}, end = null, work = null; // work: what the pressed button is doing, a promise of its answer (null: it didn't work)
   const w = { el, body, form, done: new Promise((r) => { end = r; }) };
   el._w = w;
@@ -57,6 +59,7 @@ export function dialogBox(o) {
     if (ended) return;
     ended = true; keys();
     if (el.open) el.close();
+    if (caret && document.activeElement === from) from.setSelectionRange(...caret);
     el.remove();
     end(v === null && work ? work : v); // (closed while it ran or said that it worked: who asked still gets the answer)
     if (o.onclose) o.onclose(v);
