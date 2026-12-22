@@ -113,12 +113,6 @@ html.look-away :is(.log, .home-page, .mf-panel, .viewer, .tray, .md-preview, .ty
 .news-bar .news-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border: 0; background: var(--accent-soft); color: var(--text); padding: 7px 10px; font-size: var(--fs-row); text-align: left; }
 .news-bar .news-open:hover { background: var(--active); }
 .news-bar .badge { margin-left: auto; position: static; background: var(--accent); color: var(--on-accent); }
-dialog#dlgNews { width: min(540px, calc(100vw - 24px)); }
-.news-list { list-style: none; margin: var(--sp-2) 0 var(--sp-3); padding: 0; max-height: min(520px, 60dvh); overflow-y: auto; }
-.news-list li { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) 2px; border-top: 1px solid var(--line); }
-.news-list li:first-child { border-top: 0; }
-.news-text { flex: 1; min-width: 0; }
-.news-text h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 2px; font-size: var(--fs-body); }
-.news-text p { margin: 0; font-size: var(--fs-row); line-height: 1.4; color: var(--muted); }
-.news-text p.news-day { font-size: var(--fs-cap); margin-top: 3px; }
-.news-list button { flex: none; }
+.news { display: flex; flex-direction: column; gap: 18px; } .news > .fm-group { margin: 0; } .news .ls-pic { align-self: flex-start; margin-top: 2px; } #dlgNews .dlg-body { outline: none; }
+.news-go { color: var(--link); font-weight: 600; white-space: nowrap; }
+@media (max-width: 680px) { .news-go { display: none; } }
