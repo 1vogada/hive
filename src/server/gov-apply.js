@@ -18,6 +18,7 @@ import { ttlOk } from "../features/disappearing.js";
 import { clearApply } from "../channels/clear.js";
 import { encApply } from "../channels/encrypt.js";
 import { cemoApply } from "./emoji.js";
+import { sndApply } from "./sounds.js";
 import { splApply } from "../plugins/server-plugins.js";
 
 export function checkChan(s, g, actor, m) {
@@ -122,7 +123,7 @@ export function applyGov(s, e, actor) {
       const patch = {}, ai0 = aiModeOf(g, m.id);
       if ("slow" in m) patch.slow = m.slow;
       if ("ann" in m) patch.ann = m.ann;
-      chanExtraPatch(m, patch); // channel features
+      chanExtraPatch(m, patch, chanOf(g, m.id) || {}); // channel features
       if ("ttl" in m) {
         patch.ttl = m.ttl;
         const was = (chanOf(g, m.id) || {}).ttl || 0;
@@ -170,6 +171,7 @@ export function applyGov(s, e, actor) {
     case "channel-clear": clearApply(g, e, actor); break; // (clearing a channel)
     case "channel-encrypt": encApply(s, g, e, actor); break; // (encrypting an open channel)
     case "emoji": case "emoji-delete": cemoApply(g, e, actor); break; // (custom server emoji)
+    case "sound": case "sound-delete": sndApply(g, e, actor); break; // (the soundboard)
     case "server-plugin": splApply(s, g, e, actor); break; // (plugins)
   }
 }

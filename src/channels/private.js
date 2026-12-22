@@ -1,10 +1,13 @@
+import { UID_RE } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { chanOf, SLOW_STEPS } from "../shared/gov-rules.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
+import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { CH_TYPES, normTags } from "./forums.js";
 import { ARCH_STEPS, archLabel } from "./options.js";
 import { aiSettingWhy } from "../server/ai-modes.js";
+import { SPK_MAX } from "../calls/stage.js";
 
 // ---------- channel features: private channels and their keys ----------
 // Private channels. VIEW_CHANNEL (P) is a permission like the others: on for @everyone by default (an
@@ -73,12 +76,13 @@ export function chanExtraWhy(s, g, actor, m) {
   if ("guide" in m && (typeof m.guide !== "string" || m.guide.length > 2000)) return "bad guidelines";
   if ("issues" in m && typeof m.issues !== "boolean") return "bad issue mode"; // (issue mode)
   if ("issueTriage" in m && m.issueTriage !== null && m.issueTriage !== "everyone") return "bad issue triage";
+  if ("spk" in m && (!m.spk || typeof m.spk !== "object" || !UID_RE.test(m.spk.uid || "") || typeof m.spk.on !== "boolean" || (m.spk.on && ((chanOf(g, m.id) || {}).spk || []).length >= SPK_MAX))) return "bad speaker"; // (a stage's speakers: calls/stage.js)
   const aw = aiSettingWhy(s, g, m); // (AI modes)
   if (aw) return aw;
   return null;
 }
 // ...and how they change the channel (g.chans entry)
-export function chanExtraPatch(m, patch) {
+export function chanExtraPatch(m, patch, old) {
   if ("minRole" in m) patch.minRole = m.minRole || null;
   if ("tslow" in m) patch.tslow = m.tslow;
   if ("sx" in m) patch.sx = [...new Set(m.sx)];
@@ -93,6 +97,7 @@ export function chanExtraPatch(m, patch) {
   if ("guide" in m) patch.guide = m.guide.replace(/\r/g, "").trim();
   if ("issues" in m) patch.issues = m.issues; // (issue mode)
   if ("issueTriage" in m) patch.issueTriage = m.issueTriage || null;
+  if ("spk" in m) patch.spk = [...(old.spk || []).filter((u) => u !== m.spk.uid), ...(m.spk.on ? [m.spk.uid] : [])];
   if ("ai" in m) patch.ai = m.ai; // (AI modes)
   if ("aiHelper" in m) patch.aiHelper = m.aiHelper;
 }
@@ -110,6 +115,7 @@ export function chanExtraDesc(s, m) {
   if ("arch" in m) out.push(m.arch ? `threads archived after ${archLabel(m.arch)} without messages` : "threads never archived");
   if ("notif" in m) out.push(m.notif ? `default notifications: ${m.notif === "all" ? "all messages" : m.notif === "mentions" ? "only @mentions" : "nothing"}` : "default notifications: the server's");
   if ("desc" in m) out.push(m.desc ? "a new description" : "no description");
+  if (m.spk && typeof m.spk === "object") out.push(`${nameOf(s, m.spk.uid)} ${m.spk.on ? "may speak" : "may no longer speak"}`);
   if ("guide" in m) out.push(m.guide ? "new guidelines" : "no guidelines");
   if ("issues" in m) out.push(m.issues ? "issue mode on" : "issue mode off"); // (issue mode)
   if ("issueTriage" in m) out.push(m.issueTriage === "everyone" ? "everyone can change issue statuses" : "only authors and Manage messages change issue statuses");

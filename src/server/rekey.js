@@ -35,6 +35,7 @@ import { dmGovChanged } from "../dm/groups.js";
 import { clearPurge } from "../channels/clear.js";
 import { encPurge } from "../channels/encrypt.js";
 import { cemoDesc } from "./emoji.js";
+import { sndDesc } from "./sounds.js";
 import { splDesc } from "../plugins/server-plugins.js";
 
 // --- rekey: the same person under a new key (see the comment at the top of this section)
@@ -139,6 +140,7 @@ export function describeMeta(s, m) {
   const cat = (id) => (s.cats.get(id) ? s.cats.get(id).name : "a category");
   const role = (rid) => (g.roles.get(rid) ? g.roles.get(rid).name : "a role");
   if (m.k === "emoji" || m.k === "emoji-delete") return cemoDesc(s, m); // (custom server emoji)
+  if (m.k === "sound" || m.k === "sound-delete") return sndDesc(s, m); // (the soundboard)
   if (m.k === "server-plugin") return splDesc(s, m); // (plugins)
   if (m.k === "bot-config") return botCfgDesc(s, m); // (bot settings)
   if (m.k === "bot-proposal" || m.k === "bot-proposal-done") return baDesc(s, m); // (bot approvals)
@@ -156,6 +158,7 @@ export function describeMeta(s, m) {
       if (m.key === "badge" || m.key === "badge-give") return badgeText(s, m.key, m.value);
       if (m.key === "viewonce" && (m.value === "on" || m.value === "off")) { const v = voNorm(m); return m.value === "on" ? `turned on view-once mode (gone ${fmtTtl(v.grace)} after everyone saw it, at the latest after ${fmtTtl(v.max)})` : "turned off view-once mode"; }
       if (m.key === "edithist" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "turned on edit history (members can see earlier versions of messages edited from now on)" : "turned off edit history (earlier versions are hidden again)";
+      if (m.key === "panic" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "pressed the panic button" : "lifted the panic button";
       return `set ${clean(m.key, 30)} to ${clean(String(m.value), 30)}`;
     case "channel": return `created ${m.plain ? "the not-encrypted channel" : "channel"} #${channelSlug(m.name)}`;
     case "rename-channel": return `renamed ${ch(m.id)} to #${channelSlug(m.name)}`;

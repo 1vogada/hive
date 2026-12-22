@@ -2,8 +2,10 @@ import { dec } from "../shared/basics.js";
 import { store, toast, unb64u } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import {
-  CALL, callAllowed, callPeople, callsUrl, callTrack, KEY_RING, newCall, peersIn, roomOf, wantKeys,
+  CALL, callAllowed, callMax, callPeople, callSpeaks, callsUrl, callTrack, KEY_RING, newCall, peersIn, roomOf, wantKeys,
 } from "./core.js";
+import { sbStop } from "./board.js";
+import { stageCheck } from "./stage.js";
 import { callsDrawn, callTick } from "./view.js";
 import { crSend } from "./record.js";
 
@@ -57,8 +59,9 @@ function privatePC() {
 
 // --- this device's choices (Settings → Voice & Video), in this browser only
 // mic, cam, out: device ids ("" the system's default); ns: noise suppression; ring: calls ring; vol: {uid: 0..100}
+// sb: hear the soundboard; sbVol: how loud, 0..100
 // ptt: push to talk, with the key pk {code, name}
-export const callPrefs = { mic: "", cam: "", out: "", ns: true, ptt: false, pk: { code: "Backquote", name: "`" }, ring: true, vol: {}, ...store.json("hive-calls", {}) };
+export const callPrefs = { mic: "", cam: "", out: "", ns: true, ptt: false, pk: { code: "Backquote", name: "`" }, ring: true, sb: true, sbVol: 60, vol: {}, ...store.json("hive-calls", {}) };
 export function saveCallPrefs(patch) { Object.assign(callPrefs, patch); store.set("hive-calls", JSON.stringify(callPrefs)); }
 
 // --- push to talk: the microphone's track is switched off here except while the key (or the button in the call) is
@@ -115,6 +118,8 @@ export async function joinCall(s, ch, keep = {}) {
   if (!canCall()) return toast("This browser can't encrypt calls, so Hive doesn't start one. A current Chrome, Edge, Firefox or Safari can.");
   if (!callAllowed(s, s.me, ch)) return toast("You can't talk in this channel");
   if (CALL.me && CALL.me.s === s && CALL.me.ch === ch && !keep.move) return;
+  if (!keep.move && callPeople(s, ch).length >= callMax(s, ch)) return toast("This call is full: " + callMax(s, ch) + " people");
+  const talks = callSpeaks(s, s.me, ch); // no: in a stage's audience, without a microphone
   const turn = ++joining;
   if (CALL.me) await leaveCall({ keepMic: !!keep.move, stay: true });
   CALL.wait = { s, ch };
@@ -124,7 +129,7 @@ export async function joinCall(s, ch, keep = {}) {
   const drop = () => { if (mic) mic.stop(); };
   try {
     const LK = await loadLib();
-    if (!mic && !keep.noMic) {
+    if (!mic && !keep.noMic && talks) {
       try { mic = await LK.createLocalAudioTrack(micOpts()); }
       catch (e) { toast(e && e.name === "NotAllowedError" ? "Hive may not use your microphone: you can listen, and allow it in the browser's address bar" : "No microphone found: you can listen"); }
     }
@@ -148,7 +153,7 @@ export async function joinCall(s, ch, keep = {}) {
     c.state = "on"; setTimeout(() => { c.tries = 0; }, 30000);
     gate(c);
     if (mic) { await c.lk.localParticipant.publishTrack(mic, { source: LK.Track.Source.Microphone }); if (c.muted) await mic.mute(); gate(c); hear(c, c.id, mic.mediaStreamTrack); }
-    if (keep.cam) await setCam(true);
+    if (keep.cam && c.speaks) await setCam(true);
     callsDrawn(s);
     callTick();
   } catch (e) {
@@ -166,6 +171,7 @@ export async function leaveCall({ keepMic = false, stay = false } = {}) {
   if (w) callsDrawn(w.s);
   if (!c) return;
   clearTimeout(c.timer);
+  sbStop();
   for (const l of c.levels.values()) l.stop();
   for (const t of c.tracks.values()) t.el.remove();
   for (const x of [c.camT, c.scrT, c.scrA]) if (x) x.stop();
@@ -251,6 +257,7 @@ function callAudioBox() {
 export async function setMuted(on) {
   const c = CALL.me;
   if (!c) return;
+  if (!on && !c.speaks) return;
   if (!on && !c.mic) { // no microphone so far: ask for it again
     try { c.mic = await lib().createLocalAudioTrack(micOpts()); c.noMic = false; }
     catch { return toast("Hive may not use your microphone. Allow it in the browser's address bar."); }
@@ -265,7 +272,7 @@ export async function setMuted(on) {
   gate(c);
   callTrack(c.s); callsDrawn(c.s);
 }
-function deafNow(c) { for (const x of c.tracks.values()) if (x.t.kind === "audio") x.el.muted = c.deaf; }
+function deafNow(c) { if (c.deaf) sbStop(); for (const x of c.tracks.values()) if (x.t.kind === "audio") x.el.muted = c.deaf; }
 export async function setDeaf(on) {
   const c = CALL.me;
   if (!c) return;
@@ -277,7 +284,7 @@ export async function setDeaf(on) {
 }
 export async function setCam(on) {
   const c = CALL.me;
-  if (!c || c.camBusy || c.cam === on) return;
+  if (!c || c.camBusy || c.cam === on || (on && !c.speaks)) return;
   c.camBusy = true;
   try {
     if (on) {
@@ -300,7 +307,7 @@ export async function setCam(on) {
 }
 export async function setScreen(on) {
   const c = CALL.me;
-  if (!c || c.scrBusy || c.screen === on) return;
+  if (!c || c.scrBusy || c.screen === on || (on && !c.speaks)) return;
   c.scrBusy = true;
   try {
     if (on) {
@@ -323,9 +330,18 @@ export async function setScreen(on) {
     if (!(e && e.name === "NotAllowedError")) { console.error(e); toast("Couldn't share the screen"); } // (NotAllowedError: the picker was closed)
   } finally { c.scrBusy = false; callsDrawn(c.s); }
 }
+// off the stage: microphone, camera and screen go (stage.js)
+export async function stageOff(c) {
+  if (c.cam) await setCam(false);
+  if (c.screen) await setScreen(false);
+  const mic = c.mic;
+  c.mic = null; c.noMic = true; c.muted = true;
+  if (mic) { unhear(c, c.id); await c.lk.localParticipant.unpublishTrack(mic); mic.stop(); }
+}
 // another microphone, camera or speaker, also in the middle of a call. kind: "mic" | "cam" | "out"
 export async function setDevice(kind, id) {
   saveCallPrefs({ [kind]: id });
+  if (kind === "out") earsOut();
   const c = CALL.me;
   if (!c) return;
   try {
@@ -345,12 +361,19 @@ function applyVolumes(c) {
   for (const x of c.tracks.values()) if (x.t.kind === "audio") { const p = c.peers.get(x.id); x.el.volume = p ? volumeOf(p.uid) / 100 : 1; }
 }
 
+// the page's one AudioContext for calls: measures who speaks, plays the soundboard (on the speakers picked for calls)
+export function callEars() {
+  if (!ears) { ears = new AudioContext(); earsOut(); }
+  return ears;
+}
+function earsOut() { if (ears && ears.setSinkId) ears.setSinkId(callPrefs.out || "").catch((e) => console.warn("[calls] speakers", e)); }
+
 // --- who is speaking: measured here, from the sound I hear (the server isn't told)
 function hear(c, id, track) {
   unhear(c, id);
   if (!track) return;
   try {
-    ears ||= new AudioContext();
+    callEars();
     if (ears.state === "suspended") ears.resume().catch(() => {});
     const src = ears.createMediaStreamSource(new MediaStream([track])), an = ears.createAnalyser();
     an.fftSize = 512;
@@ -378,6 +401,8 @@ export async function callCheck() {
   if (S.servers.get(c.s.id) !== c.s || !callAllowed(c.s, c.s.me, c.ch)) { await leaveCall(); return toast("You can't talk in that channel anymore, so you left the call"); }
   peersIn(c);
   applyVolumes(c);
+  await stageCheck(c);
+  if (CALL.me !== c) return;
   wantKeys(c);
   const room = await roomOf(c.s, c.ch);
   if (CALL.me === c && room && room !== c.room) moveCall(c, "key");

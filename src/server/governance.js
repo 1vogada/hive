@@ -4,7 +4,7 @@ import {
   LEGACY_AUTH, LOCKED_KINDS, META_NEED, MOD_KINDS, MOD_NEED, nextEnd, P, P_DEFAULT, permsIn, SELF_KINDS, TIMEOUT_MAX,
   topPos,
 } from "../shared/governance.js";
-import { checkNick, checkWelcome, rpWhy, rsWhy } from "../shared/gov-rules.js";
+import { checkNick, checkWelcome, panicApply, panicJoinNo, rpWhy, rsWhy } from "../shared/gov-rules.js";
 import { KEY_KINDS, PROT_KINDS, protLayerWhy } from "../shared/keys.js";
 import { ttlOnly } from "../shared/messages.js";
 import { BOT_MGMT, botCfgWhy, botGovWhy, propDoneWhy, propWhy } from "../shared/bots.js";
@@ -27,6 +27,7 @@ import { dmKeyApply, dmKeyWhy } from "../dm/turns.js";
 import { clearWhy } from "../channels/clear.js";
 import { encWhy } from "../channels/encrypt.js";
 import { cemoWhy } from "./emoji.js";
+import { sndWhy } from "./sounds.js";
 import { splWhy } from "../plugins/server-plugins.js";
 import { splitRow } from "../features/split.js";
 
@@ -85,7 +86,7 @@ export const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog l
   ["MANAGE_SERVER", "Manage server", "Rename the server, change its description and settings."],
   ["MANAGE_ROLES", "Manage roles", "Create, edit, order and hand out roles below their own top role."],
   ["MANAGE_CHANNELS", "Manage channels", "Create, rename, move and delete channels and categories."],
-  ["MANAGE_EMOJI", "Manage emoji", "Upload, rename and delete the server's custom emoji."],
+  ["MANAGE_EMOJI", "Manage emoji and sounds", "Add, rename and delete the server's custom emoji and its soundboard sounds."],
   ["MANAGE_PLUGINS", "Manage plugins", "Turn plugins on and off for everyone in the server, and choose what they may do. Each member can still turn one off for themselves."],
   ["MANAGE_MESSAGES", "Manage messages", "Delete other people's messages, pin messages."],
   ["MANAGE_THREADS", "Manage threads", "Rename, close and reopen anyone's threads, post in closed ones."],
@@ -123,6 +124,7 @@ function govDefaults() {
     botSelf: new Set(), botMark: new Map(), // AI members: uids whose roster entry ever said bot: true; uid -> who marked them (AI modes)
     plugins: new Map(), // server plugins: id -> {id, on, perms, by, at, since} (plugins, "server plugins")
     botCfg: new Map(), // bot settings: bot uid -> {on, abl, cmd, ch, rate, word, direct, by, at, id} (bot settings)
+    panic: null, // the panic button: {id, at, by} while it's on (server/panic.js)
     props: new Map(), // bots' proposals: row id -> {id, by, at, acts, why, done} (bot approvals)
   };
 }
@@ -249,14 +251,15 @@ async function applyEntry(s, e) {
   const desc = desc0 + (g.secured && actor && BOT_MGMT[m.k] && isBotIn(g, actor) ? " · applied directly by the bot (Apply without approval)" : ""), bots0 = g.botSelf.size; // (bot approvals)
   if (m.k === "dm-key") await dmKeyApply(s, e, actor);
   else if (GOV_KINDS.has(m.k)) applyGov(s, e, actor); else await applyMeta(s, m);
+  const panic = panicApply(g, e, actor, !!s.dm); // (the panic button)
   if (KEY_KINDS.has(m.k)) await absorbKeys(s, m, { actor, g, id: e.id }); // the keys it wraps to me count now that it's authorized
   delete g.now;
   g.audit.push({ id: e.id, at: e.at, actor, n: clean(m.n, 30) || "someone", k: m.k, desc, target: typeof m.uid === "string" ? m.uid : null });
-  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0 || g.gave === e.id) s.authHist.push(authSnap(g, e.id)); // a new AI member changes who may see user-only channels (AI modes)
+  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0 || g.gave === e.id || panic) s.authHist.push(authSnap(g, e.id)); // a new AI member changes who may see user-only channels (AI modes)
 }
 function authSnap(g, id) {
   return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), roleEnds: new Map(g.roleEnds), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
-    prot: !!g.prot, dm: !!g.dm, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
+    prot: !!g.prot, dm: !!g.dm, panic: g.panic, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
 }
 // null when the event may happen, else why not
 export function authorize(s, e, actor) {
@@ -278,6 +281,7 @@ export function authorize(s, e, actor) {
   if (k === "nick") return checkNick(g, actor, m);
   if (k === "channel-clear") return clearWhy(s, g, m, actor); // also in a server nobody owns (clearing a channel)
   if (k === "emoji" || k === "emoji-delete") return cemoWhy(s, g, m, actor); // also in a server nobody owns (custom server emoji)
+  if (k === "sound" || k === "sound-delete") return sndWhy(s, g, m, actor); // the same (the soundboard)
   if (k === "server-plugin") return splWhy(s, g, m, actor); // owned servers only (plugins, "server plugins")
   if (!g.secured) {
     // claiming: the creator at once, anyone else only CLAIM_WAIT after the server's first event (the same rule as
@@ -301,6 +305,7 @@ export function authorize(s, e, actor) {
     const r = g.roster.get(actor);
     if (r && r.left && r.kicked && (g.access.get(actor) ?? -1) <= (r.kicked.e ?? -1)) return "kicked, not let in again";
   }
+  if (panicJoinNo(g, k, actor)) return "the panic button is on"; // (nobody new meanwhile)
   if (SELF_KINDS.has(k)) return null;
   if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";

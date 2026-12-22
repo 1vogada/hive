@@ -1,5 +1,6 @@
 import { clean, enc, UID_RE } from "../shared/basics.js";
 import { isBotIn, P, permsIn } from "../shared/governance.js";
+import { chanOf } from "../shared/gov-rules.js";
 import { ckCur, EK_RE, layerOf } from "../shared/keys.js";
 import { cfg, DEMO } from "../core/constants.js";
 import { b64u, store, unb64u } from "../core/helpers.js";
@@ -7,7 +8,9 @@ import { aesKey, hkdfHex, hkdfRaw, seal, unseal } from "../core/crypto.js";
 import { canon, CLOCK, ECDH, ECDSA_SIG, importPk, signEvent } from "../core/identity.js";
 import { curEpoch, gated, locked, sealLive, unsealLive } from "../protected/keys.js";
 import { chanLayer, ckKey } from "../channels/keys.js";
+import { isStageChan } from "../channels/forums.js";
 import { trackMe } from "../chat/live.js";
+import { sbIn } from "./board.js";
 import { callsDrawn } from "./view.js";
 
 // ---------- calls: who is in one, and their keys ----------
@@ -16,8 +19,8 @@ import { callsDrawn } from "./view.js";
 // server must not have a part in: who is in the call, and the keys. room.js talks to the server, view.js draws.
 //
 // Who is in it: my presence (trackMe) carries `call` while I'm in one:
-//   {ch, id, pk, at, mu?, df?, v?, sc?}  ch: the channel, id: my random name on the call server (a new one every time I
-//   join), pk: a public key made for this call, at: when I joined, mu/df/v/sc: muted, deafened, camera on, sharing.
+//   {ch, id, pk, at, mu?, df?, v?, sc?, h?}  ch: the channel, id: my random name on the call server (a new one every time I
+//   join), pk: a public key made for this call, at: when I joined, mu/df/v/sc: muted, deafened, camera on, sharing, a raised hand on a stage.
 // Presence is signed (signEvent) and sealed with the server's key; in a private channel `call` is sealed once more with
 // the channel's own key ({iv: "c<v>:…", ct}), so the others only see that I'm in some call. Older apps ignore it.
 //
@@ -49,12 +52,21 @@ export function callsUrl() {
 export function callAllowed(s, uid, ch) {
   const c = s.channels.get(ch);
   if (!c || c.plain || !uid || !s.g || isBotIn(s.g, uid)) return false;
-  const need = P.VIEW_CHANNEL | P.SEND;
+  const need = P.VIEW_CHANNEL | (isStageChan(s, ch) ? 0 : P.SEND); // (listening on a stage: whoever sees the channel)
   if ((permsIn(s.g, uid, ch, Date.now() + CLOCK.off) & need) !== need) return false;
   if (!s.g.secured) return true;
   const r = s.g.roster.get(uid);
   return !r || !r.left; // (someone who just joined may not be in the roster yet: they have the key, and signed)
 }
+
+// --- stage channels (stage.js): who runs one, and who may be heard and seen in the call (elsewhere: everyone in it)
+const permsNow = (s, uid, ch) => permsIn(s.g, uid, ch, Date.now() + CLOCK.off);
+export const callHost = (s, uid, ch) => !s.dm && !!(permsNow(s, uid, ch) & P.MANAGE_CHANNELS);
+export function callSpeaks(s, uid, ch) {
+  if (!isStageChan(s, ch)) return true;
+  return !!(permsNow(s, uid, ch) & P.SEND) && (callHost(s, uid, ch) || ((chanOf(s.g, ch) || {}).spk || []).includes(uid));
+}
+export const callMax = (s, ch) => (isStageChan(s, ch) ? 100 : 25);
 
 // --- the channel's key, for the room and for sealing
 // a private channel's own key, else the server's current one
@@ -94,7 +106,7 @@ const sealedRight = (s, o) => !!o && !!o.m && typeof o.m === "object" && typeof 
 export async function callPresence(s) {
   const c = CALL.me;
   if (!c || c.s !== s || !c.id) return {};
-  const me = { ch: c.ch, id: c.id, pk: c.pk, at: c.at, ...(c.muted ? { mu: 1 } : {}), ...(c.deaf ? { df: 1 } : {}), ...(c.cam ? { v: 1 } : {}), ...(c.screen ? { sc: 1 } : {}) };
+  const me = { ch: c.ch, id: c.id, pk: c.pk, at: c.at, ...(c.muted ? { mu: 1 } : {}), ...(c.deaf ? { df: 1 } : {}), ...(c.cam ? { v: 1 } : {}), ...(c.screen ? { sc: 1 } : {}), ...(c.hand ? { h: 1 } : {}) };
   if (!ckCur(s.g, c.ch)) return { call: me };
   const x = await sealCall(s, c.ch, "call:" + s.id, me);
   return x ? { call: x } : {};
@@ -111,7 +123,7 @@ export async function callsIn(s, list, seq) {
     if (!CALL_ID_RE.test(x.id || "") || !EK_RE.test(x.pk || "") || !callAllowed(s, m.s, x.ch)) continue;
     if (!next.has(x.ch)) next.set(x.ch, new Map());
     const of = next.get(x.ch);
-    if (of.size < 50 && !of.has(x.id)) of.set(x.id, { id: x.id, uid: m.s, n: clean(m.n, 30) || "someone", pk: x.pk, at: Number(x.at) || 0, mu: !!x.mu, df: !!x.df, v: !!x.v, sc: !!x.sc });
+    if (of.size < 120 && !of.has(x.id)) of.set(x.id, { id: x.id, uid: m.s, n: clean(m.n, 30) || "someone", pk: x.pk, at: Number(x.at) || 0, mu: !!x.mu, df: !!x.df, v: !!x.v, sc: !!x.sc, h: !!x.h });
   }
   if (seq !== s.presSeq) return;
   const was = s.callsKey || "";
@@ -129,7 +141,7 @@ export const callPeople = (s, ch) => [...((s.calls && s.calls.get(ch)) || new Ma
 export async function newCall(s, ch, room, id) {
   const kp = await crypto.subtle.generateKey(ECDH, false, ["deriveBits"]);
   return { s, ch, room, id, pk: b64u(new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey))), epriv: kp.privateKey, at: Math.round(Date.now() + CLOCK.off),
-    muted: false, deaf: false, cam: false, screen: false, peers: new Map(), gone: new Map(), out: new Set(), keyed: new Map(), n: 0, K: null, held: [], timer: 0, chain: Promise.resolve(), asked: new Map(), told: new Map() };
+    muted: false, deaf: false, cam: false, screen: false, speaks: callSpeaks(s, s.me, ch), hand: false, peers: new Map(), gone: new Map(), out: new Set(), keyed: new Map(), n: 0, K: null, held: [], timer: 0, chain: Promise.resolve(), asked: new Map(), told: new Map() };
 }
 // the others in my call changed (presence, or the call server says someone's connection is gone: c.out)
 export function peersIn(c) {
@@ -166,11 +178,12 @@ async function pairKey(c, theirPk, from, to) {
   return aesKey(await hkdfRaw(new Uint8Array(bits), "hive/call-key/v1|" + c.room + "|" + from + "|" + to));
 }
 const wrapAad = (c, from, to, n) => "hive/call-key|" + c.room + "|" + from + "|" + to + "|" + n;
-function rotateSoon(c, ms = 200) {
+export function rotateSoon(c, ms = 200) {
   clearTimeout(c.timer);
   c.timer = setTimeout(() => { c.chain = c.chain.then(() => (CALL.me === c ? rotate(c) : null)).catch((e) => console.error(e)); }, ms);
 }
 async function rotate(c) {
+  if (!c.speaks) { c.K = null; return; } // (in a stage's audience: I send nothing)
   const first = !c.K, n = ++c.n;
   c.K = crypto.getRandomValues(new Uint8Array(32));
   await sendKeys(c, [...c.peers.values()]);
@@ -185,7 +198,7 @@ async function sendKeys(c, to) {
 }
 // signed by me, sealed like the channel. The realtime channel is down for a moment: once more a little later (and whoever
 // misses a key asks for it, wantKeys)
-async function sayCall(c, body, again = 5) {
+export async function sayCall(c, body, again = 5) {
   const s = c.s, x = await sealCall(s, c.ch, "callmsg:" + s.id, await signEvent(s, "call", { ...body, ch: c.ch, id: c.id }));
   if (CALL.me !== c || !x) return;
   if (s.conn.call(x.iv, x.ct) === false && again > 0) setTimeout(() => { if (CALL.me === c && (body.k !== "keys" || body.n === c.n)) sayCall(c, body, again - 1).catch((e) => console.error(e)); }, 1500);
@@ -215,6 +228,8 @@ async function keysIn(c, m) {
     c.told.set(p.id, Date.now());
     return sendKeys(c, [p]);
   }
+  if (!callSpeaks(c.s, p.uid, c.ch)) return; // from a stage's audience: no key, no sound
+  if (m.k === "sb") return sbIn(c, p, m); // (the soundboard: board.js)
   if (m.k !== "keys" || !Number.isInteger(m.n) || m.n < 1 || m.n < (c.keyed.get(p.id) || 0)) return; // (an older key again: a copy)
   const x = m.w && typeof m.w === "object" && Object.hasOwn(m.w, c.id) ? m.w[c.id] : null;
   if (!x || typeof x.iv !== "string" || typeof x.ct !== "string") return;
@@ -229,7 +244,7 @@ async function keysIn(c, m) {
 export function wantKeys(c, force = null) {
   const now = Date.now(), from = [];
   for (const id of c.peers.keys()) {
-    if (c.keyed.has(id) && id !== force) { c.asked.delete(id); continue; }
+    if ((c.keyed.has(id) && id !== force) || !callSpeaks(c.s, c.peers.get(id).uid, c.ch)) { c.asked.delete(id); continue; }
     const t = c.asked.get(id);
     if (t == null) { c.asked.set(id, now); if (id !== force) continue; }
     else if (now - t < 3000) continue;

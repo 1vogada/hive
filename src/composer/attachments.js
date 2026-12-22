@@ -105,6 +105,7 @@ export async function uploadAttachments(s, c, list = S.attach) {
     if (big) meta.b = 1;
     if (a.w) { meta.w = a.w; meta.h = a.h; }
     if (a.voice) meta.voice = a.voice; // (voice messages)
+    if (a.vmsg) meta.vmsg = a.vmsg; // (video messages)
     if (c.plain) await s.conn.upload(path, bytes, a.type, big);
     else {
       const { iv, data } = await encryptFile(s, path, bytes, c.id);

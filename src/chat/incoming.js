@@ -16,6 +16,7 @@ import { lobbyRow } from "../protected/invite-dialog.js";
 import { canSee } from "../channels/private.js";
 import { slowDrop } from "../channels/slowmode.js";
 import { absorbChanKeys, ckHold, walkChanPrev } from "../channels/keys.js";
+import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { nickOf } from "../people/nicknames.js";
 import { alertFor, away, updateTitle } from "./notifications.js";
@@ -45,6 +46,7 @@ import { clearedId } from "../channels/clear.js";
 import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
+import { onGame } from "../plugins/games.js";
 import { issueChanged, issueModeAt, issueRow } from "../features/issues.js";
 import { taskRow } from "../features/tasks.js";
 import { splitSees } from "../features/split.js";
@@ -185,7 +187,7 @@ export async function handleRowInner(s, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // a bot's message its settings don't allow: folded (bot settings)
-    if (gate.ok && gate.sec && slowDrop(s, box, row, msg.s, chId, false)) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, chId, false) || panicDrop(s, row, msg.s, chId, p))) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, chId, null, msg, row, p)) return; // send later: not due yet, hidden until its time (or placed at it)
     if (live) pluginMsgLive(s, chId, msg); // (plugins)
@@ -226,6 +228,8 @@ export async function handleRowInner(s, row, live) {
   if (kind === "vote") { if (gate.ok && !gate.anon) fxNote(box, p.s, id, p.n); if (onVote(box, row, p, gate) && viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); return; }
   if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate)) { if (viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); taskRow(s, chId, null, box, row, p, live); } return; }
 
+  if (kind === "game") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onGame(s, chId, null, box, row, p, gate, live) && viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); return; } // moves in a plugin's game
+
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, null); return; } // view-once: signed only
 
   if (kind === "issue" || kind === "issue-archive") { if (issueRow(s, box, chId, row, p, gate)) { if (!box.batch) issueChanged(s, chId, viewing); taskRow(s, chId, null, box, row, p, live); } return; } // (issue mode)
@@ -239,6 +243,7 @@ export async function handleRowInner(s, row, live) {
     return;
   }
 
+  if (kind === "edit" && gate.ok && panicDrop(s, row, String(p.s || ""), chId, p)) return; // (the panic button: no link edited in)
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,

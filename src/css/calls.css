@@ -34,6 +34,21 @@
 .call-ctl .call-btn.off { color: var(--bad); }
 .call-ctl .call-btn.hang, .call-ring .call-btn.hang { background: var(--bad); border-color: transparent; color: var(--on-bad); }
 .call-join { height: 34px; padding: 0 14px; }
+/* a stage's audience (src/calls/stage.js) */
+.call-crowd { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-height: 96px; overflow: auto; }
+.call-fan { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 30px; padding: 0 10px 0 5px; border: 1px solid var(--line); border-radius: 15px; background: var(--panel); font-size: var(--fs-help); }
+.call-fan .avatar.xs { width: 20px; height: 20px; font-size: 9px; border-radius: 50%; }
+.call-fan .name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-fan.hand { border-color: var(--accent); }
+.call-fan button { height: 22px; padding: 0 8px; margin-right: -6px; border-radius: 11px; font-size: var(--fs-cap); }
+.channel-list li.call-who.fans { color: var(--muted); }
+/* the soundboard (src/calls/board.js), and what someone just played on their tile */
+.call-board { flex: none; max-height: 168px; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); }
+.call-board p { margin: 0 0 8px; }
+.call-snds { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 6px; }
+.call-snd { min-width: 0; height: 36px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-snd.add { background: transparent; border-style: dashed; color: var(--muted); }
+.call-sb { position: absolute; right: 6px; top: 6px; max-width: calc(100% - 12px); padding: 2px 8px; border-radius: var(--r-sm); font-size: var(--fs-cap); font-weight: 600; background: var(--accent); color: var(--on-accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* the channel list: who is in a voice channel */
 .channel-list li.call-who { padding: 3px 8px 3px 30px; gap: 7px; font-size: var(--fs-help); font-weight: 400; min-height: 26px; }
 .call-who .avatar.xs { width: 20px; height: 20px; font-size: 9px; border-radius: 50%; flex: none; }

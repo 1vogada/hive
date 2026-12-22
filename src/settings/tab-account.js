@@ -22,6 +22,7 @@ import {
 } from "./page.js";
 import { usSocialPrivacy } from "../dm/home.js";
 import { guestKeep, guestLeave, guestWipe, setupWizard } from "../account/setup.js";
+import { usDeleteAccount, usDevices } from "../account/devices.js";
 import { installApp, isInstalledApp } from "../ui/install-app.js";
 
 // --- My Account
@@ -74,6 +75,7 @@ export function usAccount(el) {
           ctl: usBtn("Sync identity and servers…", () => usAccountDialog("signin", { reason: "Enter your password once on this device to keep your identity and server list in sync." }), "primary") }),
       usRow({ title: "Recovery code", desc: "You saw it once: when you made the account or last reset your password. It's the only way back in if you forget your password, and nobody can reset it for you. Keep it in a password manager. Resetting your password with it gives you a new one." }),
       mkEl("div", { class: "us-btns" }, usBtn("Sign out", usLogout, "us-danger")));
+    usDevices(el);
   }
   el.append(usHr(), usH("Your identity"),
     usP("Messages, reactions and changes you make are signed with a key that lives in this browser" + (account.token && idVault.key ? " (and, encrypted, in your account)" : "") + "."),
@@ -82,6 +84,7 @@ export function usAccount(el) {
   // the setup wizard again (its own spot, away from Appearance)
   el.append(usHr(), usH("Setup"),
     usRow({ title: "Setup wizard", desc: "The first-run steps again: account, name, light or dark, and joining a server.", ctl: usBtn("Run setup again", () => { closeUserSettings(); setupWizard({ again: true }); }) }));
+  if (account.token) { el.append(usHr(), usH("Danger zone")); usDeleteAccount(el); }
 }
 
 // --- Profile: the Edit profile form itself, inline
@@ -136,7 +139,7 @@ async function usClearLocal() {
   await wipeDevice();
 }
 // everything Hive keeps here for this person, then a fresh start
-async function wipeDevice() {
+export async function wipeDevice() {
   await HiveTheme.dropAllImgs(); // background images (IndexedDB)
   try { if (window.indexedDB && !DEMO_USER) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (sealed, but they show which servers this device was in)
   for (const k of usLocalKeys()) store.del(k);

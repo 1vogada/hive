@@ -36,7 +36,7 @@ export const RESET = { info: null, known: null, tried: 0, checking: null, stoppe
 // appearance, the default notification level, keywords, status, clock, GIF panel and pane sizes,
 // the display name and the profile's text. A NEW key that belongs to an account or a server goes here.
 const RESET_WIPE = {
-  account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved", "hive-settings-of"] },
+  account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved", "hive-settings-of", "hive-devices"] },
   identity: { keys: ["hive-identity", "hive-identity-prev", "hive-ecdh-prev"] },
   servers: {
     keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved", "hive-vo-note", "hive-outbox", "hive-split", "hive-events",
@@ -133,7 +133,7 @@ function resetWipe(scope) {
 // goes. Their servers with the keys, drafts and read places, their friends, DMs and groups (these used to be merged
 // into the new account), keys this device used before theirs, their plugins, AI key, name and profile. It is all in
 // their own account, apart from unsent drafts, plugins and the AI key. (Their settings: settingsSync.load.)
-const TAKEOVER = ["hive-identity-prev", "hive-ecdh-prev", "hive-ai", "hive-ai-moved", "hive-name", PROFILE_KEY, "hive-nicks", "hive-pnotes",
+const TAKEOVER = ["hive-identity-prev", "hive-ecdh-prev", "hive-ai", "hive-ai-moved", "hive-devices", "hive-name", PROFILE_KEY, "hive-nicks", "hive-pnotes",
   "hive-emoji-recent", "hive-react-counts", "hive-klipy-id", "hive-sound-custom", "hive-sound-name", "hive-sound-vol", "hive-notes-flash"]; // (not hive-kdf2: the new account is in it by now, the guard against sending its password the old way)
 export function takeoverWipe() {
   const parts = [RESET_WIPE.servers, RESET_WIPE.plugins], keys = new Set([...TAKEOVER, ...parts.flatMap((g) => g.keys)]), pre = parts.flatMap((g) => g.prefixes);

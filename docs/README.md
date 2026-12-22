@@ -10,17 +10,22 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Events and calendar](events.md): plan something with a time, see who's coming, reminders, a month view
 - [Server statistics](statistics.md): busy hours and active channels, counted in your own app
 - [Badges and name styles](badges.md): small marks a server gives to people, and colors for your own name
+- [Mini games](games.md): chess, four in a row and quizzes in a channel (the Games plugin)
 - [Custom commands](commands.md): a server's own /commands with a fixed answer
 - [Invites that give a role](invites.md): a role and a label on an invite link
 - [Friends and direct messages](friends-and-dms.md): Home, friends, DMs and group DMs, blocking
 - [Role picker](role-picker.md): members give themselves roles
 - [Nicknames](nicknames.md): a name for one server, and who may set it
+- [Panic button](panic-button.md): one click against a raid: no new members, slowmode on, links off
 - [Bans and roles with an end](ends.md): a ban or a role that ends by itself
 - [Warnings](warnings.md): /warn, !warn and the warnings list
 - [Trusted accounts and Hive managers](trusted-accounts.md): lifting upload and notes limits for people you trust
 - [Issue mode](issue-mode.md): a channel that tracks its messages as issues
 - [Tasks](tasks.md): a checklist item or an issue given to someone with a day, and the My tasks list
 - [Clearing a channel](clearing-a-channel.md): every message of a channel removed at once
+
+- [Your devices](devices.md): where you're signed in, signing a device out or erasing it, the new sign-in warning
+- [Deleting your account](delete-account.md): what goes and what stays
 
 ## Messages
 
@@ -30,6 +35,8 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Editing a picture before sending](picture-editor.md): crop, draw, arrows, text, blur, cover
 - [Sending when back online](outbox.md): messages written without internet wait and go out by themselves
 - [Two chats side by side](split-view.md): one chat stays open while you're in another
+- [Video messages](video-messages.md): a short clip from your camera
+- [Tables and maths](tables-and-maths.md): tables and formulas drawn in messages
 - [Small message tools](message-tools.md): times in everyone's own time zone, jump to a date, message effects, swipe to reply
 - [File previews](file-previews.md): text, CSV, audio, video and PDF files shown under their message
 - [Notes to self](notes-to-self.md): a chat with yourself that only you can read

@@ -171,7 +171,7 @@ export async function applyMeta(s, m) {
     if (s.g) setChan(s.g, m.id, {}); // every channel has its entry, so the rules tell a known channel from one a proposal makes (bot approvals)
     if (m.ann === true && s.g) setChan(s.g, m.id, { ann: true }); // announcement channel
     if (s.g && (m.plain === true || m.ai === "members")) setChan(s.g, m.id, m.plain === true ? { plain: true } : { ai: "members" }); // AI modes: open, or AI + users from the start
-    if ((m.type === "forum" || m.type === "media" || m.type === "voice") && s.g) setChan(s.g, m.id, { type: m.type }); // forum / media channel (channel features), voice channel (calls)
+    if ((m.type === "forum" || m.type === "media" || m.type === "voice" || m.type === "stage") && s.g) setChan(s.g, m.id, { type: m.type }); // forum / media channel (channel features), voice channel (calls)
     sortChannels(s);
     s.rooms.set(room, m.id);
     const waiting = s.pending.get(room);

@@ -19,6 +19,7 @@ import { deleteServerFlow, srvAudit, srvBans, srvMembers, transferFlow } from ".
 import { fmtEnd } from "./ends.js";
 import { srvCommands } from "./commands.js";
 import { srvBadges } from "./badges.js";
+import { mayPanic, srvPanic } from "./panic.js";
 import { srvBots } from "../bots/settings-page.js";
 import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
@@ -35,7 +36,9 @@ import { srvFindEntries } from "../settings/search.js";
 import { srvViewOnce } from "../features/view-once.js";
 import { srvEditHist } from "../features/edit-history.js";
 import { pageBase } from "../chat/message-links.js";
+import { callsUrl } from "../calls/core.js";
 import { srvEmoji } from "./emoji.js";
+import { srvSounds } from "./sounds.js";
 import { srvPlugins } from "../plugins/server-plugins.js";
 import { srvStats } from "../features/stats.js";
 
@@ -48,6 +51,7 @@ export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser
 export const SRV_TABS = [
   { id: "overview", label: "Overview", render: srvOverview, grp: "Server" },
   { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
+  { id: "sounds", label: "Sounds", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
   { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
   { id: "commands", label: "Commands", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
   { id: "badges", label: "Badges", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
@@ -55,6 +59,7 @@ export const SRV_TABS = [
   { id: "roles", label: "Roles", render: srvRoles, grp: "People" },
   { id: "members", label: "Members", render: srvMembers, grp: "People" },
   { id: "invites", label: "Invites", render: srvInvites, grp: "People" },
+  { id: "panic", label: "Panic button", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
   { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
   { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
   { id: "receipts", label: "Read receipts", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too

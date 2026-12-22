@@ -19,6 +19,7 @@ import { replyExp } from "./disappearing.js";
 import { CMP, composeOf } from "../chat/extras.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { vtxDraw, vtxRecEditor, vtxRecEnd, vtxRecStart, vtxRecVoice } from "./voice-transcripts.js";
+import { vmsgSync } from "./video-message.js";
 
 // ---------- voice messages ----------
 // The 🎤 button in both message boxes (only where I may attach files): click to record (MediaRecorder:
@@ -65,7 +66,7 @@ export function voiceFile(s, f) {
 }
 
 // where a voice message from this message box would go, or null (no box, can't post, can't attach)
-function voiceTarget(k) {
+export function voiceTarget(k) {
   if (k === "thread") {
     const t = curThread(), s = T.s;
     if (!t || !s || !canPostInThread(s, t, s.me)) return null;
@@ -89,6 +90,7 @@ export function voiceSync(k) {
   }
   const tgt = voiceTarget(k);
   b.hidden = !tgt;
+  vmsgSync(k); // 📹, under the same rules (video messages)
   if (vrec && vrec.k === k && (!tgt || tgt.s !== vrec.s || tgt.chId !== vrec.chId || tgt.t !== vrec.t)) voiceDiscard(true);
 }
 function micError(e) {
@@ -348,7 +350,7 @@ function voicePaint(st, only = null) {
     speed.setAttribute("aria-label", `Playback speed ${st.speed}×`);
   }
 }
-async function voiceToggle(st) {
+export async function voiceToggle(st) {
   if (st.busy) return;
   if (st.audio && !st.audio.paused) { st.audio.pause(); return; }
   if (!st.audio) {

@@ -339,7 +339,7 @@ export function pinDrop(log) { if (log._pinT) { cancelAnimationFrame(log._pinT);
 // already waiting, posts, the issue board or issue mode, an age gate, a folded row (blocked, bot), a row that isn't
 // drawn or is gone, an edit (or adopt) that replies quote, or a log a full redraw would change elsewhere too
 // (logStale: the "new" line, the day, a menu).
-const PATCH_KINDS = new Set(["react", "edit", "vote", "check", "pin", "thread", "vo", "adopt"]);
+const PATCH_KINDS = new Set(["react", "edit", "vote", "check", "game", "pin", "thread", "vo", "adopt"]);
 export function patchMessage(s, chId, m, kind, oldId = m.id) {
   if (!PATCH_KINDS.has(kind)) return false;
   if (S.current !== s.id || s.current !== chId || renderTimer || boardHold()) return false;

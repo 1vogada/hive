@@ -13,6 +13,7 @@ import { voiceFile, voiceKeep } from "../features/voice.js";
 import { dmkLayer } from "../dm/turns.js";
 import { cemoPlain } from "../server/emoji.js";
 import { filePreview } from "../features/file-previews.js";
+import { vmsgFile, vmsgKeep } from "../features/video-message.js";
 import { timePlain } from "../features/times.js";
 import { motion } from "../ui/motion.js";
 
@@ -27,6 +28,7 @@ export function snippet(m, max) {
   let t = (m.t || "").replace(/\s+/g, " ").trim();
   t = timePlain(cemoPlain(t)); // <:name:id> → :name: (custom server emoji), <t:…> → the time
   if (!t && m.files && m.files.length === 1 && m.files[0].voice) t = "🎤 Voice message"; // (voice messages)
+  if (!t && m.files && m.files.length === 1 && m.files[0].vmsg) t = "📹 Video message"; // (video messages)
   if (!t && m.vf && m.vf.length && !(m.files && m.files.length)) t = vofSnippet(m); // "📷 Photo · view once" (view-once attachments)
   if (!t && m.files && m.files.length) t = m.files.length === 1 ? (isImage(m.files[0]) ? "📷 Image" : "📎 " + m.files[0].name) : `📎 ${m.files.length} files`;
   return t.length > max ? t.slice(0, max) + "…" : t;
@@ -46,6 +48,7 @@ export function cleanFiles(list, plain, serverId) {
       w: Number.isFinite(f.w) && f.w > 0 ? Math.min(f.w, 20000) : 0, h: Number.isFinite(f.h) && f.h > 0 ? Math.min(f.h, 20000) : 0,
     });
     voiceKeep(f, out[out.length - 1]); // voice: {d, w} (voice messages)
+    vmsgKeep(f, out[out.length - 1]); // vmsg: {d, th} (video messages)
   }
   return out;
 }
@@ -99,6 +102,7 @@ export function renderFiles(s, m, body) {
   const wrap = document.createElement("div"); wrap.className = "files";
   for (const f of m.files) {
     if (f.voice) { wrap.append(voiceFile(s, f)); continue; } // a player (voice messages)
+    if (f.vmsg) { wrap.append(vmsgFile(s, f)); continue; } // (video messages)
     if (isImage(f)) {
       const b = document.createElement("button");
       b.className = "img";
