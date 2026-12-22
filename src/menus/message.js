@@ -1,3 +1,4 @@
+import { UID_RE } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { copy, toast } from "../core/helpers.js";
@@ -8,6 +9,7 @@ import { gifFavs, gifUrlsIn, toggleGifFav } from "../features/gifs.js";
 import { iCan } from "../server/governance.js";
 import { rpOf } from "../server/role-picker.js";
 import { memberAvatar } from "../server/settings-dialog.js";
+import { openProfile } from "../people/profile-card.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
 import { copyImage, downloadFile, isImage, snippet } from "../chat/files.js";
@@ -16,7 +18,7 @@ import { insertAtCaret } from "../composer/mentions.js";
 import { actsFill } from "../render/message.js";
 import { emojiChip, openEmojiPicker, quickRow } from "../ui/emoji-picker.js";
 import { personCtx, personHead } from "./member.js";
-import { deleteMessage, markUnreadFrom, react, startEdit, startReply } from "../chat/actions.js";
+import { deleteMessage, insertMention, markUnreadFrom, react, startEdit, startReply } from "../chat/actions.js";
 import { canStartThread, curThread, threadOf } from "../threads/rules.js";
 import { startThreadFlow } from "../threads/sending.js";
 import { openThread } from "../threads/panel.js";
@@ -55,7 +57,7 @@ menuKind("message", {
   quick: ["reply", "edit", "thread", "forward", "copy"], open: ["main", "edit", "share"],
   owner: (c) => c.row,
   // on a phone the sheet covers the message: say which one it is
-  head: (c) => menuAsSheet() && { title: c.m.v ? dispName(c.s, c.m.s, c.m.n) : c.m.n, sub: snippet(c.m, 90) || "Message", pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s) },
+  head: (c) => menuAsSheet() && { title: c.m.v ? dispName(c.s, c.m.s, c.m.n) : c.m.n, sub: snippet(c.m, 90).replace(/\|\|.+?\|\|/g, "▒▒▒") || "Message", pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s) },
   // Settings → Messages → Quick reactions
   top: ({ s, m }) => [{ emojis: [...quickRow(s), "…"], label: "Quick reactions", mine: new Set([...(m.reacts || [])].filter(([, who]) => who.has(s.me)).map(([e]) => e)), pick: (e) => {
     if (e !== "…") { react(s, m, e); return false; }
@@ -72,8 +74,9 @@ menuAdd("message", "main", [
   { id: "quote", name: "Quote the marked words", short: "Quote", icon: "quote", at: 30, make: (c) => c.sel && { hint: c.sel.length > 60 ? c.sel.slice(0, 60) + "…" : c.sel, run: () => quoteIn(c, c.sel) } },
   { id: "gt", name: "Quote as >>number", short: ">>No.", icon: "quote", at: 40, make: ({ m }) => prefs.chat.gt && { label: "Quote as >>" + m.id, run: () => gtQuote(m) } }, // greentext post link (chat box settings)
   { id: "person", name: "The person who wrote it", short: "Person", icon: "user", at: 50, make: (c) => {
-    if (!c.m.v) return null;
-    const p = personCtx(c.s, c.m.s, c.m.n, inSplit(c.s, c.m) ? "split" : !!c.m.th);
+    const into = inSplit(c.s, c.m) ? "split" : !!c.m.th;
+    if (!c.m.v) return [!c.mine && { label: "Mention " + c.m.n, icon: "at", run: () => insertMention(c.m.n, into) }, UID_RE.test(c.m.s || "") && { label: "View profile", run: () => openProfile(c.s, c.m.s, c.m.n) }]; // (not signed: only a name)
+    const p = personCtx(c.s, c.m.s, c.m.n, into);
     return { label: p.me ? "You" : p.shown, pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s), subHead: personHead(p), sub: () => menuFor("member", p, { plain: true }) };
   } },
   { id: "reacts", name: "Who reacted", short: "Reactions", icon: "smile", at: 60, make: ({ s, m }) => m.reacts && m.reacts.size > 0 && { label: "Reactions", value: String([...m.reacts.values()].reduce((n, who) => n + who.size, 0)), sub: () => reactsList(s, m) } },
@@ -92,14 +95,15 @@ menuAdd("message", "edit", [
   { id: "history", name: "Edit history", short: "History", icon: "history", at: 20, make: ({ s, m }) => m.edited && ehVersions(s, m).length > 0 && { value: String(ehVersions(s, m).length), run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) } },
 ]);
 menuAdd("message", "share", [
-  { id: "copy", name: "Copy text", short: "Copy", icon: "copy", at: 10, make: ({ m, sel }) => (sel ? { label: "Copy the marked words", run: () => copy(sel, "Copied") } : m.t && { run: () => copy(m.t, "Message copied") }) },
+  { id: "copy", name: "Copy text", short: "Copy", icon: "copy", at: 10, make: ({ m, sel }) => [m.t && { run: () => copy(m.t, "Message copied") }, sel && { id: "copy-sel", label: "Copy the marked words", hint: sel.length > 60 ? sel.slice(0, 60) + "…" : sel, run: () => copy(sel, "Copied") }] },
   { id: "link-copy", name: "Copy link", icon: "link", at: 30, make: ({ link }) => link && { hint: shortUrl(link), run: () => copy(link, "Link copied") } },
   { id: "link-open", name: "Open link", icon: "external", at: 31, make: ({ link }) => link && { run: () => window.open(link, "_blank", "noopener,noreferrer") } },
   { id: "image", name: "Copy picture", short: "Picture", icon: "image", at: 40, make: ({ s, m, file }) => { const f = pictureOf(m, file); return f && !m.vo && { run: () => copyImage(s, f) }; } },
   { id: "save-file", name: "Save files", short: "Files", icon: "download", at: 50, make: ({ s, m, file }) => {
     const l = m.files || [];
-    if (file || l.length === 1) return l.length && { label: "Save " + (file || l[0]).name, run: () => downloadFile(s, file || l[0]) };
-    return l.length > 1 && { label: "Save files", value: String(l.length), sub: () => [{ label: "Save all", icon: "download", run: () => l.forEach((f) => downloadFile(s, f)) }, "-", ...l.map((f) => ({ label: f.name, icon: isImage(f) ? "image" : "file", run: () => downloadFile(s, f) }))] };
+    const one = file || (l.length === 1 && l[0]);
+    return [one && { label: "Save " + one.name, run: () => downloadFile(s, one) },
+      l.length > 1 && { id: "save-files", label: one ? "Save its files" : "Save files", value: String(l.length), sub: () => [{ label: "Save all", icon: "download", run: () => l.forEach((f) => downloadFile(s, f)) }, "-", ...l.map((f) => ({ label: f.name, icon: isImage(f) ? "image" : "file", run: () => downloadFile(s, f) }))] }];
   } },
 ]);
 menuAdd("message", "danger", { id: "delete", name: "Delete message", short: "Delete", icon: "trash", at: 90, make: ({ s, m, mine, mod }) => (mine || mod) && { danger: true, tip: "Shift+click: delete without asking", run: () => deleteMessage(s, m, menuShift) } });

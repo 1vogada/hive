@@ -3,7 +3,7 @@ import { copy } from "../core/helpers.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { isOwner, rolesOf } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { memberAvatar, uidTag } from "../server/settings-dialog.js";
+import { closeServerSettings, memberAvatar, uidTag } from "../server/settings-dialog.js";
 import { transferTo } from "../server/members.js";
 import { openProfile } from "../people/profile-card.js";
 import { dispName, rosterOf, srvName } from "../people/profiles.js";
@@ -32,12 +32,16 @@ export function personHead(c) {
     pic: () => memberAvatar(c.name, c.uid, "avatar", c.s), tip: "View profile", run: c.signed ? () => openProfile(c.s, c.uid, c.name) : null,
   };
 }
-export const memberMenu = (s, who, at, o = {}) => openKind("member", at, { ...personCtx(s, who.s, who.n, o.into), table: o.table, caller: o.caller }, o);
+// table: the list in Server settings → Members, which goes by the names everyone sees
+export function memberMenu(s, who, at, o = {}) {
+  const c = personCtx(s, who.s, who.n, o.into);
+  return openKind("member", at, { ...c, shown: o.table ? c.name : c.shown, table: o.table, caller: o.caller }, o);
+}
 
 menuKind("member", { at: 20, name: "Person", icon: "user", where: "Right-click a name or a picture", quick: ["profile", "message", "mention"], open: ["main"], head: personHead });
 menuAdd("member", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: (c) => c.signed && { run: () => openProfile(c.s, c.uid, c.name) } },
-  { id: "message", name: "Message", icon: "chat", at: 20, make: (c) => c.signed && !c.me && DM.social && { run: () => dmOpenFrom(c.s, c.uid) } },
+  { id: "message", name: "Message", icon: "chat", at: 20, make: (c) => c.signed && !c.me && DM.social && { run: () => { if (c.table) closeServerSettings(); dmOpenFrom(c.s, c.uid); } } },
   { id: "mention", name: "Mention", icon: "at", at: 30, make: (c) => !c.me && !c.table && { run: () => insertMention(c.said, c.into) } }, // (the name others see)
   { id: "profile-edit", name: "Edit profile", short: "Edit", icon: "edit", at: 40, make: (c) => c.me && { run: () => editProfileDialog() } },
 ]);

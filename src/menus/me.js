@@ -9,8 +9,8 @@ import { accountMenuItems } from "../account/server-list.js";
 import { editProfileDialog } from "../people/edit-profile.js";
 import { askNotify } from "../chat/notifications.js";
 import {
-  previewSound, setEmojiStyle, setSoundName, setSoundOn, setSoundVol, setTheme, soundPref, SOUNDS, themeName,
-  uploadSound,
+  previewSound, setEmojiMine, setEmojiStyle, setSoundName, setSoundOn, setSoundVol, setTheme, soundPref, SOUNDS,
+  themeName, uploadSound,
 } from "../settings/sound-theme.js";
 import { paintMe } from "../render/members.js";
 import { openNews } from "../features/whats-new.js";
@@ -43,14 +43,18 @@ menuAdd("me", "main", [
 menuAdd("me", "notify", [
   { id: "notif", name: "Notifications", short: "Alerts", icon: "bell", at: 10, make: () => {
     const p = "Notification" in window ? Notification.permission : "none";
-    return { value: p === "granted" ? "On" : p === "denied" ? "Blocked" : p === "none" ? "Not possible here" : "Off", icon: p === "granted" ? "bell" : "bell-off", run: () => (p === "granted" ? openUserSettings("notifications") : askNotify()) };
+    return { value: p === "granted" ? "On" : p === "denied" ? "Blocked" : p === "none" ? "Not possible here" : "Off", icon: p === "granted" ? "bell" : "bell-off", sub: () => [
+      p !== "granted" && p !== "none" && { label: "Turn on notifications", icon: "bell", hint: p === "denied" ? "The browser blocks them for now" : "The browser asks you once", run: () => askNotify() },
+      { label: "Notification settings", icon: "gear", hint: "Per server, quiet hours, Do not disturb", run: () => openUserSettings("notifications") },
+      { label: "Words that notify you", icon: "at", value: prefs.keywords.length ? String(prefs.keywords.length) : "", run: () => openUserSettings("notifications", "Keyword alerts") }] };
   } },
   { id: "sound", name: "Sounds", icon: "volume", at: 20, make: () => ({ icon: S.sound ? "volume" : "volume-off", value: S.sound ? soundName(soundPref.name) : "Off", sub: soundList }) },
 ]);
 menuAdd("me", "edit", [
   { id: "theme", name: "Theme", icon: "palette", at: 10, make: () => ({ value: S.theme === "system" ? "System" : themeName(S.theme), search: "Search themes", sub: themeList }) },
   { id: "size", name: "Text size", icon: "text", at: 20, make: () => ({ range: { min: 12, max: 20, value: prefs.look.font, def: 15, unit: " px", input: (v) => setLook("font", v) } }) },
-  { id: "emoji", name: "Emoji style", short: "Emoji", icon: "smile", at: 30, make: () => ({ value: ((EMOJI_PACKS[S.emoji] || {}).label || "").replace(/ \(.*/, ""), sub: () => Object.entries(EMOJI_PACKS).map(([k, p]) => ({ label: p.label, picked: S.emoji === k, keep: true, run: () => setEmojiStyle(k) })) }) },
+  { id: "emoji", name: "Emoji style", short: "Emoji", icon: "smile", at: 30, make: () => ({ value: ((EMOJI_PACKS[S.emoji] || {}).label || "").replace(/ \(.*/, ""), sub: () => [...Object.entries(EMOJI_PACKS).map(([k, p]) => ({ label: p.label, picked: S.emoji === k, keep: true, run: () => setEmojiStyle(k) })),
+    { title: "Other people's emoji" }, { label: "As each sender chose", picked: !S.emojiMine, keep: true, run: () => setEmojiMine(false) }, { label: "Always in my style", picked: S.emojiMine, keep: true, run: () => setEmojiMine(true) }] }) },
   { id: "settings", name: "All settings", short: "Settings", icon: "gear", at: 40, make: () => ({ kbd: keyText("settings"), run: () => openUserSettings() }) },
   { id: "find", name: "Quick switcher", short: "Find", icon: "search", at: 50, make: () => ({ kbd: keyText("quick"), run: () => quickSwitcher() }) },
   { id: "keys", name: "Keyboard shortcuts", short: "Shortcuts", icon: "keyboard", at: 60, make: () => ({ kbd: keyText("list"), run: () => shortcutSheet() }) },

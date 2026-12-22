@@ -85,7 +85,7 @@ export function normQr(o) {
 // muted for a while: when it ends, and the level it goes back to ("" = as the server says)
 function normMutes(o) {
   const out = {};
-  if (o && typeof o === "object" && !Array.isArray(o)) for (const [k, v] of Object.entries(o).slice(0, 300)) if (/^[sc]-.{1,98}$/.test(k) && Array.isArray(v) && Number.isFinite(v[0]) && v[0] > 0) out[k] = [v[0], isKey(LEVELS, v[1]) && v[1] !== "none" ? v[1] : ""];
+  if (o && typeof o === "object" && !Array.isArray(o)) for (const [k, v] of Object.entries(o).slice(0, 300)) if (/^[sc]-.{1,98}$/.test(k) && Array.isArray(v) && Number.isFinite(v[0]) && v[0] >= 0) out[k] = [v[0], isKey(LEVELS, v[1]) && v[1] !== "none" ? v[1] : ""];
   return out;
 }
 export function normPrefs(o) {

@@ -273,7 +273,7 @@ function expAfter(gone, changed, more) {
   if (gone.length) {
     renderInboxBadge(); // also redraws an open inbox
     const p = $("mfPanel");
-    if (p && p.dataset.kind === "search" && p._run) p._run();
+    if (p) (p._run || p.draw)(); // whatever list is open
   }
 }
 // saved messages: entries of messages that disappeared (x: their expiry, kept with the entry)

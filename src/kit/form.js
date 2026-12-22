@@ -45,6 +45,7 @@ function helpOf(text) {
   const p = mkEl("p", { class: "fm-help", id: kitId(), hidden: true }, text);
   const b = mkEl("button", { type: "button", class: "fm-q", title: "More about this", "aria-label": "More about this", "aria-expanded": "false", "aria-controls": p.id, text: "?" });
   b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); p.hidden = !p.hidden; b.setAttribute("aria-expanded", String(!p.hidden)); };
+  p.onclick = (e) => e.preventDefault(); // (it is inside the switch's label)
   return [b, p];
 }
 const faceOf = (o) => (o.pic ? mkEl("span", { class: "fm-ico pic" }, o.pic) : o.icon ? mkEl("span", { class: "fm-ico" }, icon(o.icon)) : null);
@@ -68,8 +69,9 @@ export function fmRow(o) {
 // a control whose set gave back a promise: it waits, and goes back when that failed
 function waits(c, box, r, back) {
   if (!r || typeof r.then !== "function") { if (r === false) back(); return; }
+  const had = c === document.activeElement;
   c.disabled = true; box.classList.add("busy");
-  r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => { c.disabled = false; box.classList.remove("busy"); });
+  r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => { c.disabled = false; box.classList.remove("busy"); const a = document.activeElement; if (had && (!a || a === document.body)) c.focus({ preventScroll: true }); });
 }
 export function fmSwitch(o) {
   const c = mkEl("input", { type: "checkbox", role: "switch", class: "us-switch", id: o.id || kitId(), disabled: !!o.off });
@@ -85,7 +87,7 @@ export function fmDrop({ options, value, set, id, label, off, cls }) {
   optionsInto(s, options);
   s.value = String(value);
   let was = s.value;
-  s.onchange = () => { const v = s.value; waits(s, s, set && set(v, s), () => { s.value = was; }); was = s.value; };
+  s.onchange = () => { const v = s.value, from = was; was = v; waits(s, s, set && set(v, s), () => { s.value = was = from; }); };
   return s;
 }
 export function fmSelect(o) {
@@ -136,7 +138,7 @@ export function fmPick({ title, desc, more, options, value, set, look = "rows", 
     const r = mkEl("input", { type: "radio", name, value: String(x.value), disabled: !!x.off });
     r.checked = x.value === value;
     if (r.checked) was = r;
-    r.onchange = () => { if (!r.checked) return; const from = was; was = r; paint(); waits(r, box, set && set(x.value, r), () => { was = from; if (from) from.checked = true; else r.checked = false; paint(); }); };
+    r.onchange = () => { if (!r.checked) return; const from = was; was = r; paint(); waits(r, box, set && set(x.value, r), () => { if (was !== r) return; was = from; if (from) from.checked = true; else r.checked = false; paint(); }); };
     const words = mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, look === "seg" && x.icon ? [icon(x.icon), " "] : null, x.label, pillOf(x.badge)), (x.off || x.desc) && mkEl("span", { class: "fm-d" }, x.off || x.desc));
     box.append(mkEl("label", { class: named("fm-opt", x.off && "off", x.cls), title: x.tip }, r, look === "seg" ? null : faceOf(x), words, x.extra));
   }

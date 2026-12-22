@@ -67,6 +67,7 @@ function fmtWith(k, d) {
   return f.format(d);
 }
 export const fmtTime = (d) => fmtWith(prefs.clock === "12" ? "t12" : prefs.clock === "24" ? "t24" : "t", d);
+export function fmtWhen(at) { const d = new Date(at); return isNaN(d) ? "" : d.toDateString() === new Date().toDateString() ? fmtTime(d) : d.toLocaleDateString() + " " + fmtTime(d); } // (with the day, unless it is today)
 // the narrow one next to grouped messages: no AM/PM (the group's first message has it)
 export const fmtShort = (d) => (prefs.clock === "12" ? fmtWith("t12", d).replace(/\s*[ap]\.?\s?m\.?$/i, "") : fmtWith("t24", d));
 export function fmtDay(d) {

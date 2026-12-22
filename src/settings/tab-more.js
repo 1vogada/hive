@@ -8,7 +8,7 @@ import { mkEl } from "../kit/el.js";
 import { ALERT_COOLDOWN, askNotify, updateTitle } from "../chat/notifications.js";
 import { usPush } from "../chat/push.js";
 import { previewSound, setSoundName, setSoundOn, setSoundVol, soundPref, SOUNDS, uploadSound } from "./sound-theme.js";
-import { fmtTime } from "../render/message.js";
+import { fmtTime, fmtWhen } from "../render/message.js";
 import { quietEnd } from "./quiet-hours.js";
 import { usFriendOnline } from "../dm/friend-online.js";
 import { openNews } from "../features/whats-new.js";
@@ -19,7 +19,6 @@ import { railOrder } from "../ui/server-folders.js";
 import {
   US, usBtn, usH, usHr, usId, usP, usPill, usRadios, usRange, usRenderSection, usRow, usSelect, usSwitch,
 } from "./page.js";
-import { fmtWhen } from "../chat/side-panels.js";
 import { isInstalledApp } from "../ui/install-app.js";
 
 // --- Notifications
@@ -47,16 +46,18 @@ export function usNotifications(el) {
   usFriendOnline(el);
   // keywords
   const kid = usId();
-  const kw = mkEl("textarea", { id: kid, class: "us-text", rows: 4, placeholder: "release\nbeekeeping\nmy nickname" });
-  kw.value = prefs.keywords.join("\n");
-  const save = mkEl("button", { type: "submit", class: "primary", text: "Save keywords", disabled: true });
+  const kw = mkEl("textarea", { id: kid, class: "us-text us-kw", rows: 4, placeholder: "release\nbeekeeping\nmy nickname" });
+  const was = document.querySelector("#dlgUser[open] .us-kw"), typed = was && was.form.querySelector(".save-bar.dirty") ? was.value : null; // (a switch of this page draws it again: what is typed stays)
+  kw.value = typed === null ? prefs.keywords.join("\n") : typed;
+  const save = mkEl("button", { type: "submit", class: "primary", text: "Save keywords", disabled: typed === null });
   kw.oninput = () => { save.disabled = kw.value === prefs.keywords.join("\n"); };
-  const kwBar = saveBar(save, { dirty: () => kw.value !== prefs.keywords.join("\n") });
+  const kwBar = saveBar(save, { dirty: () => kw.value !== prefs.keywords.join("\n"), discard: () => { kw.value = prefs.keywords.join("\n"); save.disabled = true; kwBar.saveCheck(); } });
   el.append(usHr(), usH("Keyword alerts"),
     mkEl("form", { class: "us-form", onsubmit: (e) => { e.preventDefault(); setKeywords(kw.value); kw.value = prefs.keywords.join("\n"); save.disabled = true; kwBar.saveCheck(); } },
       mkEl("label", { class: "us-row-title", for: kid, text: "Words that notify you like an @mention" }),
       usP("One word or phrase per line, any case. Matching words are highlighted, and notify you unless the channel is set to Nothing."),
       kw, kwBar));
+  if (typed !== null) kwBar.saveCheck();
   // per server
   const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
   el.append(usHr(), usH("Notifications per server"),

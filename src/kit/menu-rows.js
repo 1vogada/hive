@@ -82,7 +82,7 @@ function tileRow(it, lv) {
   const list = it.tiles.filter(Boolean);
   if (!list.length) return null;
   return mkEl("div", { class: "mn-tiles", role: "group", "aria-label": it.label || "Quick actions", style: `--n:${Math.min(5, list.length)}` },
-    ...list.map((x) => wireItem(mkEl("button", { type: "button", tabindex: "-1", role: roleOf(x), title: x.short && x.short !== x.label ? x.label : null, "aria-label": x.label,
+    ...list.map((x) => wireItem(mkEl("button", { type: "button", tabindex: "-1", role: roleOf(x), title: [x.short && x.short !== x.label && x.label, x.hint].filter(Boolean).join(" · ") || null, "aria-label": [x.label, x.hint].filter(Boolean).join(", "),
       class: cls("mn-tile", x.danger && "danger", x.off && "off", x.on && "on") },
     face(x), mkEl("span", { class: "mn-tt", text: x.short || x.label }), x.badge > 0 && mkEl("span", { class: "mn-badge", text: x.badge > 99 ? "99+" : String(x.badge) })), x, lv)));
 }

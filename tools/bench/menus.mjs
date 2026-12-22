@@ -2,6 +2,8 @@
 //   keys      right-click and button menus with the mouse and the keyboard: arrows, letters, submenus, Esc, focus going
 //             back; switches; a mouse crossing other entries on its way to a submenu
 //   touch     a phone: a long press, the sheet, a submenu over it and back, dragging it down, a tap beside it
+//   windows   questions and forms: a double click or tap, a held Enter, a password never in clear, pressed twice, closed
+//             while it works, typed text kept (Esc, news from others), a sheet's list and grips don't drag it away
 //   mine      Settings → Menus: hide, quick buttons, order by keyboard and by dragging, grouped and smaller menus, reset
 //   pages     every page of User, Server and Channel settings on a computer and a phone: nothing breaks, nothing is
 //             wider than its box, every control has a name, and what the settings search promises is really there
@@ -11,7 +13,7 @@
 import { launch, context, open, settle, realErrors } from "./env.mjs";
 
 const URL_ = process.argv[2], ONLY = (process.argv[3] || "").split(",").filter(Boolean);
-if (!URL_) { console.error("usage: node tools/bench/menus.mjs <hive url> [keys,touch,mine,pages]"); process.exit(2); }
+if (!URL_) { console.error("usage: node tools/bench/menus.mjs <hive url> [keys,touch,windows,mine,pages]"); process.exit(2); }
 let bad = 0;
 const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok || got === undefined ? "" : ": " + JSON.stringify(got)}`); };
 const browser = await launch();
@@ -89,11 +91,12 @@ const parts = {
     await p.locator('.mn.ctx:not([inert]) [data-id="mute"]').click();
     check("a switch in a menu leaves it open", (await menu(p)).n === 1 && (await e("notifLevel(cur(), cur().current)")) === "none", await menu(p));
     await p.locator('.mn.ctx:not([inert]) [data-id="mute"]').click(); await p.keyboard.press("Escape");
+    check("... and off again, it is what it was", (await e("notifLevel(cur(), cur().current)")) === "mentions", await e("notifLevel(cur(), cur().current)"));
     // muted for a while
     await e(`setLevel("c", cur().current, "none", 60)`);
     check("muted for an hour", await e(`notifLevel(cur(), cur().current) === "none" && prefs.notif.u["c-" + cur().current][0] > Date.now() + 59 * 60e3`));
     await e(`(prefs.notif.u["c-" + cur().current][0] = Date.now() - 1, muteTick())`);
-    check("... and back after it", (await e("notifLevel(cur(), cur().current)")) === "all" && await e(`!prefs.notif.u["c-" + cur().current]`), await e("notifLevel(cur(), cur().current)"));
+    check("... and back after it", (await e("notifLevel(cur(), cur().current)")) === "mentions" && await e(`!prefs.notif.u["c-" + cur().current]`), await e("notifLevel(cur(), cur().current)"));
     // the message menu: Shift+F10 on a message, and its quick row
     await p.locator("#log .msg").last().click({ button: "right" }); m = await menu(p);
     check("a message has a menu", m.kind === "message" && m.labels.includes("Delete message"), m);
@@ -132,6 +135,79 @@ const parts = {
     await done();
   },
 
+  async windows() {
+    {
+      const { p, done, e } = await start("windows, computer");
+      const chan = p.locator("#channelList li").filter({ hasText: "general" }).first();
+      // a double click on an entry: its window comes up under the second click
+      await chan.click({ button: "right" });
+      const del = await p.locator('.mn.ctx:not([inert]) [data-id="delete"]').boundingBox();
+      await p.mouse.dblclick(del.x + 40, del.y + del.height / 2); await p.waitForTimeout(150);
+      check("a double click on an entry leaves its question open", (await p.locator("#dlgConfirm[open]").count()) === 1);
+      await p.keyboard.press("Escape");
+      // Enter held down since the menu isn't an answer
+      await p.locator("#log .msg").last().hover(); await p.locator("#log .msg").last().click({ button: "right" });
+      const had = await p.locator("#log .msg").count();
+      await p.keyboard.press("End"); await p.keyboard.press("ArrowUp"); await p.keyboard.down("Enter"); for (let i = 0; i < 8; i++) await p.keyboard.down("Enter"); await p.keyboard.up("Enter"); await p.waitForTimeout(150);
+      check("a held Enter doesn't answer the question it opened", (await p.locator("#dlgConfirm[open]").count()) === 1 && (await p.locator("#log .msg").count()) === had);
+      await p.keyboard.press("Escape");
+      // a password, and work that takes a moment
+      await e(`(window.__got = undefined, window.__runs = 0, ask({ title: "Unlock", password: "off", ok: "Unlock", run: () => { window.__runs++; return new Promise((r) => setTimeout(r, 400)); }, fb: { done: "Unlocked" } }).then((v) => { window.__got = v; }), 0)`);
+      await p.locator("#dlgInputField").fill("s3cret-words");
+      const said = new Set(), ok = p.locator("#dlgInputOk");
+      await ok.click();
+      for (let i = 0; i < 14; i++) { const t = await p.evaluate(() => { const b = document.getElementById("dlgInputOk"); if (b && i_click(b)) b.click(); return (b ? b.textContent : "") + "|" + (document.getElementById("toast") || {}).textContent; function i_click(x) { return !x.disabled && x.classList.contains("fb-done"); } }).catch(() => ""); said.add(t); await p.waitForTimeout(70); }
+      await p.waitForTimeout(400);
+      check("a password is never written out", ![...said].some((t) => t.includes("s3cret")) && [...said].some((t) => t.includes("Unlocked")), [...said]);
+      check("the answer comes back, and it ran once", (await p.evaluate(() => [window.__got, window.__runs])).join() === "s3cret-words,1", await p.evaluate(() => [window.__got, window.__runs]));
+      await e(`(window.__got = undefined, ask({ title: "Name", value: "x", run: () => new Promise((r) => setTimeout(r, 300)) }).then((v) => { window.__got = v; }), 0)`);
+      await ok.click(); await p.keyboard.press("Escape"); await p.waitForTimeout(450);
+      check("closed while it works: who asked still hears that it worked", (await p.evaluate(() => window.__got)) === "x", await p.evaluate(() => window.__got));
+      // what is typed on a settings page stays when others do something, and leaving asks first
+      await e(`openChannelSettings(cur(), cur().current, "overview")`);
+      const d = p.locator("#dlgChannel[open]"), topic = d.locator("textarea, input").nth(1);
+      await topic.fill("a new topic"); await d.locator(".us-head h2").click(); await p.evaluate(() => document.activeElement.blur());
+      await e("refreshChannelSettings()");
+      check("news from others doesn't take what I typed", (await topic.inputValue()) === "a new topic", await topic.inputValue());
+      await p.keyboard.press("Escape");
+      check("leaving with unsaved changes asks first", (await d.count()) === 1 && /Save or discard/.test(await d.locator(".save-note").first().textContent()));
+      await topic.press("End"); await p.keyboard.type("!"); await p.keyboard.press("Escape");
+      check("... and again after more was typed", (await d.count()) === 1);
+      await p.keyboard.press("Escape"); await p.waitForTimeout(200);
+      check("twice in a row means it", (await d.count()) === 0);
+      // a side panel gives the focus back to its button
+      await p.locator("#inboxBtn").focus(); await p.keyboard.press("Enter"); await p.waitForTimeout(200);
+      await p.locator('#mfPanel [aria-label="Close"]').click(); await p.waitForTimeout(300);
+      check("a closed side panel gives the focus back", (await p.evaluate(() => document.activeElement.id)) === "inboxBtn", await p.evaluate(() => document.activeElement.id || document.activeElement.tagName));
+      await done();
+    }
+    const { p, done, e } = await start("windows, phone", { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } });
+    const cdp = await p.context().newCDPSession(p), touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
+    const drag = async (x, y, dy) => { await touch("touchStart", [[x, y]]); for (let i = 1; i <= 12; i++) { await touch("touchMove", [[x, y + dy * i / 12]]); await p.waitForTimeout(16); } await touch("touchEnd", []); await p.waitForTimeout(500); };
+    // a double tap on Delete: the red button comes up under the finger
+    const msg = await p.locator("#log .msg").last().boundingBox(), n = await p.locator("#log .msg").count();
+    await touch("touchStart", [[msg.x + 120, msg.y + msg.height / 2]]); await p.waitForTimeout(700); await touch("touchEnd", []); await p.waitForTimeout(350);
+    const row = p.locator('dialog.mn-sheet[open] [data-id="delete"]'); await row.scrollIntoViewIfNeeded(); await p.waitForTimeout(100);
+    const at = await row.boundingBox(), tap = async () => { await touch("touchStart", [[at.x + at.width / 2, at.y + at.height / 2]]); await touch("touchEnd", []); };
+    await tap(); await p.waitForTimeout(90); await tap(); await p.waitForTimeout(400);
+    check("a double tap on Delete doesn't answer the question", (await p.locator("#dlgConfirm[open]").count()) === 1 && (await p.locator("#log .msg").count()) === n);
+    await p.locator("#dlgConfirmCancel").tap(); await p.waitForTimeout(300);
+    // a sheet with a list, and rows to drag
+    await e(`(window.__pick = lsPick({ on: new Set(), search: "Find", items: Array.from({ length: 60 }, (_, i) => ({ value: i, label: "star friend " + i })), pick: () => {} }), dialogBox({ id: "dlgTry", title: "New group", size: "md", body: [window.__pick], acts: [{ label: "Create", primary: true, run: () => true }] }), 0)`);
+    await p.waitForTimeout(400);
+    const opts = p.locator("#dlgTry .ls-opts"), L = await opts.boundingBox();
+    await drag(L.x + 100, L.y + L.height - 40, -220); const y = await opts.evaluate((x) => x.scrollTop);
+    await drag(L.x + 100, L.y + 60, 160);
+    check("scrolling back up in a sheet's list doesn't drag the sheet", y > 50 && (await opts.evaluate((x) => x.scrollTop)) < y && (await p.evaluate(() => { const d = document.getElementById("dlgTry"); return !!d && d.open && !d.style.translate; })), y);
+    check("names stay as they are", (await p.locator("#dlgTry .ls-t").first().textContent()) === "star friend 0", await p.locator("#dlgTry .ls-t").first().textContent());
+    await e(`(document.getElementById("dlgTry")._w.close(), openPollDialog("chan", "What?"), 0)`); await p.waitForTimeout(400);
+    const lines = p.locator("#dlgPoll .ls-line input"); await lines.nth(0).fill("one"); await lines.nth(1).fill("two");
+    const g = await p.locator("#dlgPoll .ls-line .ls-grip").first().boundingBox();
+    await drag(g.x + g.width / 2, g.y + g.height / 2, 60);
+    check("a grip moves its row, not the sheet", (await p.locator("#dlgPoll[open]").count()) === 1 && (await lines.evaluateAll((l) => l.map((x) => x.value))).slice(0, 2).join() === "two,one", await lines.evaluateAll((l) => l.map((x) => x.value)));
+    await done();
+  },
+
   async mine() {
     const { p, done, e } = await start("mine");
     const openIt = async () => { await p.locator("#log .msg").last().click({ button: "right" }); const m = await menu(p); await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); return m.labels; };
@@ -140,9 +216,9 @@ const parts = {
     await p.locator(".mn.ctx:not([inert]) .mn-tune").click();
     const dlg = p.locator("#dlgUser[open]");
     check("Customise this menu opens its page", (await dlg.locator(".us-head h2").textContent()) === "Message menu", await dlg.locator(".us-head h2").textContent());
-    await dlg.locator('.ls-row[data-id="save"] [aria-label^="Hide it"]').click();
-    await dlg.locator('.ls-row[data-id="pin"] [aria-label^="Take it out of the quick buttons"], .ls-row[data-id="reply"] [aria-label^="Take it out of the quick buttons"]').first().click();
-    await dlg.locator('.ls-row[data-id="pin"] [aria-label^="Make it a quick button"]').click();
+    await dlg.locator('.ls-row[data-id="save"] [aria-label^="Hidden"]').click();
+    await dlg.locator('.ls-row[data-id="pin"] [aria-label^="Quick button"][aria-pressed="true"], .ls-row[data-id="reply"] [aria-label^="Quick button"][aria-pressed="true"]').first().click();
+    await dlg.locator('.ls-row[data-id="pin"] [aria-label^="Quick button"]').click();
     const quick = await e(`menuQuick("message")`);
     check("a quick button out and another in", !quick.includes("reply") && quick.includes("pin"), quick);
     // the order: by keyboard, then by dragging

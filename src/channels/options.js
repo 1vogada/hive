@@ -27,16 +27,17 @@ import { canSee, chanPrivate } from "./private.js";
 import { CH_TYPES, isVoiceChan } from "./forums.js";
 import { aiInfoLines } from "../server/ai-modes.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
-import { pinsMenu } from "../chat/read-markers.js";
+import { pinsMenu, pinsOf } from "../chat/read-markers.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderHead, renderLog } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
+import { fmtWhen } from "../render/message.js";
 import { openChannel } from "../ui/navigation.js";
 import { ask } from "../ui/dialogs.js";
 import { threadLastAt, threadsIn } from "../threads/rules.js";
 import { threadsMenu } from "../threads/panel.js";
 import { levelItems } from "../settings/notify-levels.js";
-import { fmtWhen } from "../chat/side-panels.js";
+import { dmTitle } from "../dm/names.js";
 
 // --- channel options: NSFW, icon, auto-archive, default notifications, description, guidelines
 // channel-settings {nsfw: bool, icon: one emoji | null, arch: seconds (ARCH_STEPS, 0 = never),
@@ -97,10 +98,12 @@ export function chanHeadExtras(s, c) {
     if (c) x.title = id === "chanTopic" && c.topic ? c.topic + " · click for channel info" : "Channel info";
   }
   const p = panelOf("info");
-  if (p && c) p.set(chanInfoHead(s, c)).draw();
+  if (p) { if (c) p.set(chanInfoHead(s, c)).draw(); else closePanel(); }
+  const q = panelOf("pins");
+  if (q) { if (!c) closePanel(); else { if (q._ch !== c.id) q.set({ sub: pinsOf(s, c) }); q._ch = c.id; q.draw(); } }
 }
 // click its name: everything about the channel in one place
-const chanInfoHead = (s, c) => ({ title: (["#", "🔓"].includes((CH_TYPES[(chanOf(s.g, c.id) || {}).type] || CH_TYPES.text).icon) ? "#" : "") + c.name, sub: s.name,
+const chanInfoHead = (s, c) => ({ title: s.dm ? dmTitle(s) : (["#", "🔓"].includes((CH_TYPES[(chanOf(s.g, c.id) || {}).type] || CH_TYPES.text).icon) ? "#" : "") + c.name, sub: s.dm ? "" : s.name,
   tools: [{ icon: "bell", label: "Notifications for this channel", run: (e) => openMenu(e.currentTarget, () => levelItems({ s, chId: c.id }), { label: "Notify me", align: "end" }) }, { icon: "gear", label: "Channel settings", run: () => openChannelSettings(s, c.id) }] });
 export function openChanInfo() {
   const s = cur(), c = curChannel();

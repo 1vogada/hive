@@ -7,7 +7,7 @@ import { account } from "../account/accounts.js";
 import { phoneLayout } from "../render/panes.js";
 import { customText, mePic } from "../menus/me.js";
 import { usKeybinds } from "./shortcuts.js";
-import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "./frame.js";
+import { drawFrame, frameFocus, frameNews, frameSection, settingsDialog } from "./frame.js";
 import { setFlash, usFindEntries } from "./search.js";
 import { usAccount, usData, usLogout, usPrivacy, usProfile } from "./tab-account.js";
 import { usAccessibility, usAppearance } from "./tab-appearance.js";
@@ -91,14 +91,8 @@ export function usJump(title) {
   const body = d && d.querySelector(".us-body");
   if (body) setFlash(body, title);
 }
-// redraw after a change made elsewhere (sign in, synced settings...), but not under someone's
-// fingers (a focused text box) and not over a half-edited profile
-export function usRefresh({ nav = false } = {}) {
-  const d = $("dlgUser");
-  if (!d || !d.open || typingIn(d)) return;
-  if (US.tab === "profile" && !nav) return;
-  usRenderSection({ keepScroll: true });
-}
+// redraw after a change made elsewhere (sign in, synced settings...); not over a half-edited profile
+export function usRefresh({ nav = false } = {}) { if (US.tab !== "profile" || nav) frameNews($("dlgUser"), () => usRenderSection({ keepScroll: true })); }
 // the tabs as the frame wants them: each with its group
 const usNavTabs = () => { let grp = ""; return US_TABS.flatMap((t) => { if (t.group) { grp = t.group; return []; } return [{ ...t, grp }]; }); };
 export function usRenderSection({ keepScroll = false, nav = false } = {}) {

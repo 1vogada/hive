@@ -1,7 +1,9 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
+import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
+import { DLG_STACK, topDialog } from "../kit/float.js";
 import { closeMenu, menuEl } from "../kit/menu.js";
 import { sideGroups } from "../server/lifecycle.js";
 import { markSeen } from "../chat/read-markers.js";
@@ -150,18 +152,6 @@ export function shortcutSheet() {
 // so a confirm over Server settings could take both with it. We cancel the key and send the top dialog its cancel
 // event ourselves: its oncancel handlers run as before, and preventDefault there still keeps it open. Things that
 // handle Escape themselves (menus, the emoji picker, popups, the image viewer) preventDefault first or are skipped.
-const DLG_STACK = [];
-function topDialog() {
-  for (let i = DLG_STACK.length - 1; i >= 0; i--) {
-    const d = DLG_STACK[i];
-    let modal = false;
-    try { modal = d.open && d.isConnected && d.matches(":modal"); } catch { modal = d.open && d.isConnected; }
-    if (modal && !d.hasAttribute("data-m-ghost")) return d;
-    DLG_STACK.splice(i, 1);
-  }
-  const a = document.activeElement;
-  return (a && a.closest && a.closest("dialog[open]:not([data-m-ghost])")) || null;
-}
 export function wireDialogEsc() {
   const DP = window.HTMLDialogElement && HTMLDialogElement.prototype;
   if (!DP || !DP.showModal || DP.showModal.escStack) return;
@@ -194,8 +184,8 @@ export function wireShortcuts() {
     if (!act) return;
     const run = {
       quick: () => { if (!open) return () => quickSwitcher(); return open.id === "dlgQuick" ? () => open.close() : null; },
-      list: () => { if (!open) return shortcutSheet; return open.id === "dlgUser" ? () => usGo("keybinds") : null; }, // the list is a section there
-      settings: () => { if (!open) return () => openUserSettings(); return open.id === "dlgUser" ? closeUserSettings : null; },
+      list: () => { if (!open) return shortcutSheet; return open.id === "dlgUser" ? () => { if (!saveHolds(open)) usGo("keybinds"); } : null; }, // the list is a section there
+      settings: () => { if (!open) return () => openUserSettings(); return open.id === "dlgUser" ? () => { if (!saveHolds(open)) closeUserSettings(); } : null; },
       side: () => !open && toggleSide,
       chUp: () => !open && (() => stepChannel(-1)), chDown: () => !open && (() => stepChannel(1)),
       unUp: () => !open && (() => stepUnread(-1)), unDown: () => !open && (() => stepUnread(1)),

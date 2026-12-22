@@ -1,9 +1,10 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { nickScope } from "../shared/gov-rules.js";
+import { $ } from "../core/constants.js";
 import { colorFor, rand } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
-import { saveBar, sendGov } from "../ui/save-bar.js";
+import { saveBar, saveHolds, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { mkEl } from "../kit/el.js";
 import { iCan, isOwner, PERM_INFO } from "./governance.js";
@@ -32,7 +33,7 @@ export function srvRoles(s, el) {
     const r = g.roles.get(rid);
     const movable = rid !== "everyone" && canEditRole(s, rid);
     const li = mkEl("li", { class: (rid === SD.role ? "on" : "") + (movable ? " movable" : ""), "data-rid": rid, draggable: movable ? "true" : null, tabindex: 0,
-      onclick: () => { if (SD.role !== rid) { SD.role = rid; SD.draft = null; renderServerSettings(); } },
+      onclick: () => { if (SD.role !== rid && !saveHolds($("dlgServer"))) { SD.role = rid; SD.draft = null; renderServerSettings(); } },
       onkeydown: (e) => { if (e.key === "Enter") li.click(); } },
     movable && mkEl("span", { class: "grip-dots", text: "⋮⋮", title: "Drag to reorder" }),
     mkEl("i", { class: "dot", style: `background:${r.color || "var(--muted)"}` }), mkEl("span", { class: "nm", text: r.name }), mkEl("span", { class: "n", text: String(count(rid)) }));

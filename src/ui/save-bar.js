@@ -16,23 +16,27 @@ import { motion } from "./motion.js";
 //   before:  other buttons, left of save (Cancel, Delete, Preview…)
 //   dirty:   () => bool | string, for pages that keep a draft across redraws. Without it the bar compares the
 //            fields (inputs, selects, textareas) in root with how they were when it was first shown.
+//   holds:   () => bool: does leaving the page need asking? (a bar that says "Not saved yet" about something nobody touched)
 //   root:    where the fields are (default: the bar's parent); typing, changes and clicks in it re-check
 //   track:   false for a form that makes something new (a poll, an invite link): just the bar, no hint
 // bar.saveCheck() re-checks after a change made in code. When withFeedback reports a save from the bar as done,
 // the fields as they are now become the new starting point (bar.saveClean).
-export function saveBar(save, { before = [], dirty = null, discard = null, root = null, track = true, cls = "" } = {}) {
+export function saveBar(save, { before = [], dirty = null, discard = null, root = null, track = true, holds = null, cls = "" } = {}) {
   const note = mkEl("span", { class: "save-note", "aria-live": "polite" });
   const disc = discard && mkEl("button", { type: "button", class: "ghost", text: "Discard", title: "Put back what is saved", hidden: true, onclick: discard });
   const bar = mkEl("div", { class: "row end sticky save-bar" + (track && ![].concat(before).some(Boolean) ? "" : " keep") + (cls ? " " + cls : "") }, note, ...[].concat(before), disc, save);
   let base = null, r = null, fresh = false; // fresh: just saved, and dirty() may not know yet (until the next edit)
   const check = () => {
     const v = !track || (dirty && fresh) ? false : dirty ? dirty() : r ? fieldState(r, bar) !== base : false;
+    const was = bar.classList.contains("dirty");
     bar.classList.toggle("dirty", !!v); bar.classList.remove("held");
+    if (was && !v) bar.dispatchEvent(new CustomEvent("saveclean", { bubbles: true })); // (settings/frame.js: news that waited can be drawn)
     note.textContent = v ? (typeof v === "string" ? v : "Unsaved changes") : "";
     if (save) save.classList.toggle("save-hl", !!v);
     if (disc) disc.hidden = !v;
   };
-  const edited = () => { fresh = false; check(); };
+  const edited = () => { fresh = false; bar.heldAt = 0; check(); };
+  bar.saveHolds = holds;
   bar.saveCheck = edited; // after an edit made in code (a picture picked, a draft changed by a button)
   bar.saveClean = () => { if (r) base = fieldState(r, bar); fresh = true; check(); };
   if (!track) { requestAnimationFrame(() => saveBarFloat(bar)); return bar; }
@@ -54,13 +58,15 @@ export function saveBar(save, { before = [], dirty = null, discard = null, root 
 // someone is about to leave root while something in it isn't saved: the first time its bar shakes and says so, and true
 // comes back (don't leave yet); again within a few seconds, and they mean it
 export function saveHolds(root) {
-  const bar = root && root.querySelector(".save-bar.dirty");
+  const bar = root && [...root.querySelectorAll(".save-bar.dirty")].find((b) => !b.saveHolds || b.saveHolds());
   if (!bar || Date.now() - (bar.heldAt || 0) < 6000) return false;
   bar.heldAt = Date.now(); bar.classList.add("held");
   bar.querySelector(".save-note").textContent = "Save or discard this first";
+  bar.scrollIntoView({ block: "nearest" });
   motion.nudge(bar);
   return true;
 }
+export const unsaved = (root) => [...root.querySelectorAll(".save-bar.dirty")].some((b) => !b.saveHolds || b.saveHolds());
 // the bar's "more below" shadow (style.css .save-bar.floating): only while it floats over content that goes on under it
 function saveBarFloat(bar) {
   // the area that scrolls it: looked up once (getComputedStyle up the tree), again only if the bar has moved

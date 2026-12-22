@@ -10,8 +10,8 @@ import { nameOf } from "./rekey.js";
 import { openJoins, protSoon } from "../protected/invite-dialog.js";
 import { quietError } from "./role-picker.js";
 import { renderServerSettings, SD, srvCard } from "./settings-dialog.js";
+import { fmtWhen } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { fmtWhen } from "../chat/side-panels.js";
 
 // ---------- the panic button ----------
 // For a raid: one click and nobody new gets in, every channel and thread has a slowmode and links are off, until it is

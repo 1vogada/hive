@@ -43,7 +43,7 @@ export async function hidUnlock() {
   try { rec = await hidRecord(); } catch (e) { return toast("Couldn't check: " + e.message); }
   if (!rec) { // the first time: pick the password
     const again = hidAgainField();
-    await ask({ title: "Set a password for hidden notes", password: true, max: 200, ok: "Set password", extra: again, placeholder: "Password",
+    await ask({ title: "Set a password for hidden notes", password: "new-password", max: 200, ok: "Set password", extra: again, placeholder: "Password",
       hint: "Hidden notes are encrypted with this password and only appear after you type /unlock here. Nobody can reset it for you: if you forget it, your hidden notes are lost for good.",
       run: async (pw) => {
         if ([...pw].length < HID_PW_MIN) throw new Error(`At least ${HID_PW_MIN} characters`);
@@ -57,7 +57,7 @@ export async function hidUnlock() {
     return;
   }
   const it = Math.min(Math.max(rec.it | 0, 100000), 5000000);
-  await ask({ title: "Unlock hidden notes", password: true, max: 200, ok: "Unlock", placeholder: "Password",
+  await ask({ title: "Unlock hidden notes", password: "off", max: 200, ok: "Unlock", placeholder: "Password",
     run: async (pw) => {
       const key = await hidKey(pw, unb64u(rec.salt), it);
       try { await unseal(key, HID_CHK, rec.chk.iv, rec.chk.ct); } catch { throw new Error("Wrong password"); }
@@ -121,7 +121,7 @@ document.addEventListener("visibilitychange", () => {
 export async function hidChangePw() {
   if (!NV.hk) return;
   const again = hidAgainField();
-  await ask({ title: "Change the hidden notes password", password: true, max: 200, ok: "Change", extra: again, placeholder: "New password",
+  await ask({ title: "Change the hidden notes password", password: "new-password", max: 200, ok: "Change", extra: again, placeholder: "New password",
     hint: "Every hidden note is encrypted again with the new one. If you forget it, your hidden notes are lost for good.",
     run: async (pw) => {
       if ([...pw].length < HID_PW_MIN) throw new Error(`At least ${HID_PW_MIN} characters`);

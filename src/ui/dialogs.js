@@ -13,6 +13,8 @@ const SAYS = [
   [/^(allow|turn on|enable|trust)/i, "shield"], [/^i understand/i, "alert"],
 ];
 const iconFor = (ok, danger) => { const hit = SAYS.find(([re]) => re.test(ok)); return hit ? hit[1] : danger ? "alert" : "info"; };
+// what the work gave back: false keeps the window open, words of its own go on the button, anything else is just "it worked"
+const said = (r) => (r === false || typeof r === "string" ? r : true);
 const lookOf = ({ icon, ok, danger, tone }) => ({ icon: icon === undefined ? iconFor(ok, danger) : icon || null, tone: tone || (danger ? "danger" : "") });
 
 // ask({title, hint, value, placeholder, ok, max, ...}) → what was typed (trimmed), null on Cancel
@@ -21,27 +23,30 @@ const lookOf = ({ icon, ok, danger, tone }) => ({ icon: icon === undefined ? ico
 //   run(answer): work done while the window stays open (busy, then done on the button; fb: withFeedback's words). It only
 //          closes once that worked; a failure shows beside the button and keeps what was typed.
 //   extra: an element of your own under the field. password: dots, not trimmed. rows: several lines. emoji: a button
-//          that adds one. label, before, need (the button waits until something is typed), check(v) → why it isn't right
+//          that adds one. label, before, need (the button waits until something is typed), valid(v) → why it isn't right
+//   password: true for the account's own password; "new-password" or "off" for any other one (what a password manager may do)
 export function ask({ title, hint = "", value = "", placeholder = "", ok = "OK", max = 60, check = null, checked = false, select = null, run = null, fb = {}, danger = DANGER.test(ok), extra = null, password = false, icon, tone, label = null, rows = 0, emoji = false, before = null, need = false, valid = null }) {
-  const f = fmField({ id: "dlgInputField", label, aria: title, value, placeholder, max, rows, emoji, before, type: password ? "password" : "text", check: valid, autocomplete: password ? "current-password" : "off", input: (v) => { if (need) w.ready(!!v.trim()); } });
+  const f = fmField({ id: "dlgInputField", label, aria: title, value, placeholder, max, rows, emoji, before, type: password ? "password" : "text", check: valid, autocomplete: password === true ? "current-password" : password || "off", input: (v) => { if (need) w.ready(!!v.trim()); } });
   const sel = select && fmDrop({ id: "dlgInputSelect", options: select.options, value: select.value });
   const tick = check && fmTick({ id: "dlgInputCheck", title: check, on: checked });
+  let answer = null; // (never what the button says: it may be a password)
   const w = dialogBox({
     id: "dlgInput", title, sub: hint, ...lookOf({ icon, ok, danger, tone }), body: [f, extra, sel && fmLabel({ label: select.label }, sel), tick], focus: f.input,
     acts: [{ label: "Cancel", close: true }, { label: ok, primary: true, danger, off: need && !value.trim() ? "Type something first" : "", fb, run: () => {
       if (!f.ok()) return false;
-      const v = password ? f.value : f.value.trim(), answer = check || select ? { value: v, checked: !!tick && tick.input.checked, choice: sel ? sel.value : null } : v;
-      return run ? Promise.resolve(run(answer)).then((r) => (r === false ? false : answer)) : answer;
+      const v = password ? f.value : f.value.trim();
+      answer = check || select ? { value: v, checked: !!tick && tick.input.checked, choice: sel ? sel.value : null } : v;
+      return run ? Promise.resolve(run(answer)).then(said) : true;
     } }],
   });
-  return w.done;
+  return w.done.then((v) => (v === null || v === false ? null : answer));
 }
 // confirmBox({title, text, ok, ...}) → true or false. run, fb, danger, icon as in ask
 // extra: (dlg) => an element shown under the text (a choice; the caller reads it); cancel: another word for Cancel
 export function confirmBox({ title, text = "", ok = "OK", run = null, fb = {}, extra = null, danger = DANGER.test(ok), icon, tone, cancel = "Cancel", size = "sm" }) {
   const w = dialogBox({
     id: "dlgConfirm", title, sub: text, size, ...lookOf({ icon, ok, danger, tone }), body: (box) => (extra ? extra(box.el) : null), focus: "ok",
-    acts: [{ label: cancel, close: true }, { label: ok, primary: true, danger, fb, run: () => (run ? Promise.resolve(run(true)).then((r) => r !== false) : true) }],
+    acts: [{ label: cancel, close: true }, { label: ok, primary: true, danger, fb, run: () => (run ? Promise.resolve(run(true)).then(said) : true) }],
   });
-  return w.done.then((v) => !!v);
+  return w.done.then((v) => v !== null && v !== false);
 }

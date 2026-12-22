@@ -45,15 +45,15 @@ function menuEditor(el, kind) {
   const plus = fmBtn({ label: "Add", icon: "plus", small: true, off: full && `${QUICK_MAX} is all that fits: take one out first`, run: (e, b) => openMenu(b, () => free.flatMap((g) => [{ title: g.title }, ...g.parts.map((p) => ({ label: p.name, icon: p.icon, run: () => add(p.id) }))]), { label: "Add a quick button", search: "Find an entry", align: "end" }) && undefined });
   const rows = mkEl("div", { class: "mnu-rows" },
     fmGroup({ title: "Quick buttons", desc: `Up to ${QUICK_MAX}, in a row at the top. They show where they make sense: Edit only on your own messages.`, act: plus, bare: true },
-      lsList({ label: "Quick buttons", sort: (ids) => { menuSetQuick(kind, ids); paint(); },
+      lsList({ label: "Quick buttons", sort: (ids) => { menuSetQuick(kind, ids); again(); },
         rows: quick.map((id) => ({ id, grip: true, icon: parts.get(id).icon, title: parts.get(id).name, off: hidden.has(id), acts: [{ icon: "x", label: "Take it out of the row", run: () => { menuSetQuick(kind, quick.filter((x) => x !== id)); again(); } }] })),
         empty: { small: true, icon: "star", title: "No quick buttons", text: "Add the ones you use most." } })),
-    secs.map((g) => fmGroup({ title: g.title, bare: true }, lsList({ label: g.title, sort: (ids) => { menuOrder(kind, g.sec, ids); paint(); },
+    secs.map((g) => fmGroup({ title: g.title, bare: true }, lsList({ label: g.title, sort: (ids) => { menuOrder(kind, g.sec, ids); again(); },
       rows: g.parts.map((p) => {
         const gone = hidden.has(p.id), star = quick.includes(p.id);
         return { id: p.id, grip: g.parts.length > 1, icon: p.icon, title: p.name, cls: gone ? "gone" : "", acts: [
-          !gone && { icon: star ? "star-fill" : "star", label: star ? "Take it out of the quick buttons" : "Make it a quick button", off: !star && full && `${QUICK_MAX} quick buttons is all that fits`, run: () => { if (star) { menuSetQuick(kind, quick.filter((x) => x !== p.id)); again(); } else add(p.id); } },
-          { icon: gone ? "eye-off" : "eye", label: gone ? "Show it again" : "Hide it", run: () => { menuHide(kind, p.id, !gone); again(); } }] };
+          !gone && { icon: star ? "star-fill" : "star", name: "Quick button", on: star, label: star ? "Take it out of the quick buttons" : "Make it a quick button", off: !star && full && `${QUICK_MAX} quick buttons is all that fits`, run: () => { if (star) { menuSetQuick(kind, quick.filter((x) => x !== p.id)); again(); } else add(p.id); } },
+          { icon: gone ? "eye-off" : "eye", name: "Hidden", on: gone, label: gone ? "Show it again" : "Hide it", run: () => { menuHide(kind, p.id, !gone); again(); } }] };
       }) }))),
     mkEl("p", { class: "fm-foot" }, "Plugins and new features add entries too. What you haven't moved keeps its usual place, and an entry only shows where it can do something."));
   const pv = mkEl("div", { class: "mn ctx mnu-pv", inert: true, "aria-hidden": "true" });

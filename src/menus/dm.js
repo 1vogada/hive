@@ -57,7 +57,7 @@ menuAdd("dm", "main", [
   { id: "call", name: "Call", icon: "phone", at: 20, make: ({ s, ch }) => mayRing(s, ch) && { run: () => joinCall(s, ch) } },
   { id: "video", name: "Video call", short: "Video", icon: "camera", at: 21, make: ({ s, ch }) => mayRing(s, ch) && { run: () => joinCall(s, ch, { cam: true }) } },
   { id: "people", name: "Members", icon: "users", at: 25, make: ({ s, one }) => !one && { value: String(groupMembers(s).length), search: groupMembers(s).length > 9 && "Search members",
-    sub: () => groupMembers(s).map((r) => ({ label: r.uid === s.me ? r.name + " (you)" : peerName(r.uid), pic: () => memberAvatar(r.name, r.uid, "avatar", s), badge: r.uid === s.g.owner ? "owner" : "", run: () => openProfile(s, r.uid, r.name) })) } },
+    sub: () => groupMembers(s).map((r) => ({ label: r.uid === s.me ? r.name + " (you)" : peerName(r.uid), pic: () => memberAvatar(r.name, r.uid, "avatar", s), value: r.uid === s.g.owner ? "Owner" : "", run: () => openProfile(s, r.uid, r.name) })) } },
   { id: "add", name: "Add people", short: "Add", icon: "user-plus", at: 26, make: ({ s, one }) => !one && isOwner(s) && { run: () => groupAddFlow(s) } },
   { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (c) => c.ch && { run: () => open(c, () => openSearchPanel("")) } },
   { id: "pins", name: "Pinned messages", short: "Pins", icon: "pin", at: 40, make: (c) => { const n = c.ch ? boxFor(c.s, c.ch).pins.size : 0; return n > 0 && { value: String(n), run: () => open(c, pinsMenu) }; } },
@@ -88,7 +88,7 @@ menuAdd(["dm", "friend"], "share", { id: "copy-id", name: "Copy user id", short:
 menuAdd("dm", "danger", [
   { id: "remove", name: "Remove someone", short: "Remove", icon: "user-x", at: 80, make: ({ s, one }) => {
     const others = one || !isOwner(s) ? [] : groupMembers(s).filter((r) => r.uid !== s.me);
-    return others.length > 0 && { danger: true, sub: () => others.map((r) => ({ label: peerName(r.uid), pic: () => memberAvatar(r.name, r.uid, "avatar", s), run: () => groupRemove(s, r.uid) })) };
+    return others.length > 0 && { danger: true, sub: () => others.map((r) => ({ label: peerName(r.uid), value: r.name === peerName(r.uid) ? "" : r.name, pic: () => memberAvatar(r.name, r.uid, "avatar", s), run: () => groupRemove(s, r.uid) })) };
   } },
   { id: "leave", name: "Leave group", short: "Leave", icon: "logout", at: 90, make: ({ s, one }) => !one && { danger: true, run: () => groupLeave(s) } },
 ]);

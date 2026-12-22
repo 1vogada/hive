@@ -12,9 +12,9 @@ import { dispName } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { isImage, snippet } from "./files.js";
 import { cur } from "../render/render.js";
+import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
 import { isVideo, urlsIn, VIDEO_URL, YT_RE } from "../features/embeds.js";
-import { fmtWhen } from "./side-panels.js";
 import { canJumpDate, jumpDateDialog } from "./jump-date.js";
 
 // ---- 10. search: the whole server (every channel, plus open threads), loaded + fetched history.

@@ -153,14 +153,14 @@ function splitGrip(px, save) {
 
 // ---- the button in the channel header, and the menu entry of a channel or DM
 function splitMenu() {
-  const s = cur(), here = s && s.current && !isPostChan(s, s.current), nm = here ? splitName(s, s.current) : "", open = !!SP.sid;
+  const s = cur(), here = s && s.current && !isPostChan(s, s.current), nm = here ? splitName(s, s.current) : "", open = !!SP.sid, other = splitS();
   openMenu($("splitBtn"), [
     here && !splitSame() && { label: `Keep ${nm} open beside`, icon: "pin", hint: "Then open another chat, this one stays", run: () => { openSplit(s, s.current); if (splitShown()) toast("Now open another chat, this one stays beside it"); } },
     { label: "Open another chat beside", icon: "split", hint: "Pick any channel or conversation", run: splitPick },
     open && "-",
-    open && !splitSame() && { label: "Swap the two", icon: "swap", run: splitSwap },
+    other && !splitSame() && { label: "Swap the two", icon: "swap", run: splitSwap },
     open && { label: "Close the chat beside", icon: "x", run: () => closeSplit() },
-  ], { kind: "split", label: "Two chats side by side", align: "end", head: { title: "Two chats side by side", sub: open ? "Beside: " + splitName(splitS(), SP.chId) : "Read and write in both", icon: "split" } });
+  ], { kind: "split", label: "Two chats side by side", align: "end", head: { title: "Two chats side by side", sub: other ? "Beside: " + splitName(other, SP.chId) : "Read and write in both", icon: "split" } });
 }
 function splitPick() {
   quickSwitcher({ hint: "Pick the chat to open beside this one · ↑↓ to choose · Enter to open · Esc to close", only: (it) => (it.kind === "channel" || it.kind === "dm") && !!it.at, go: (it) => openSplit(it.at.s, it.at.ch) });

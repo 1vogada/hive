@@ -3,7 +3,7 @@ import { fbText } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { aboveKeys, dragDown, moreMarks, placeFloat } from "./float.js";
+import { aboveKeys, cameUp, dragDown, moreMarks, placeFloat } from "./float.js";
 import { fieldState } from "./form.js";
 import { motion } from "../ui/motion.js";
 
@@ -48,7 +48,7 @@ export function dialogBox(o) {
   const say = mkEl("p", { class: "dlg-say", role: "alert", hidden: true });
   const form = mkEl("form", { class: "dlg-form", id: name + "Form", noValidate: true, autocomplete: "off" }, head, body, foot);
   const el = mkEl("dialog", { id: name, class: ["dlg", "dlg-" + o.size, o.top && "dlg-top", o.cls].filter(Boolean).join(" "), tabindex: "-1", "aria-labelledby": name + "Title" }, !full && mkEl("div", { class: "mn-grab", "aria-hidden": "true" }), form);
-  let ended = false, held = 0, was = "", keys = () => {}, end = null;
+  let ended = false, held = 0, was = "", keys = () => {}, end = null, work = null; // work: what the pressed button is doing, a promise of its answer (null: it didn't work)
   const w = { el, body, form, done: new Promise((r) => { end = r; }) };
   el._w = w;
   w.close = (v = null) => {
@@ -56,7 +56,7 @@ export function dialogBox(o) {
     ended = true; keys();
     if (el.open) el.close();
     el.remove();
-    end(v);
+    end(v === null && work ? work : v); // (closed while it ran or said that it worked: who asked still gets the answer)
     if (o.onclose) o.onclose(v);
   };
   w.dirty = () => fieldState(body) !== was;
@@ -86,7 +86,7 @@ export function dialogBox(o) {
     emojify(head);
   };
   const press = async (a, b) => {
-    if (b.disabled || b.getAttribute("aria-busy") === "true") return;
+    if (work || b.disabled || b.getAttribute("aria-busy") === "true") return;
     if (!a.run) { w.close(a.close ? null : a.value === undefined ? true : a.value); return; }
     w.say("");
     const out = (v) => { if (!a.keep && v !== false) w.close(v === undefined ? true : v); };
@@ -96,7 +96,9 @@ export function dialogBox(o) {
     let v;
     const t = performance.now();
     // (what took a moment says that it worked before the window goes; what was done at once just closes it)
-    if (await withFeedback(b, async () => { v = await r; return v === false ? false : typeof v === "string" ? v : (a.fb || {}).done || "Done"; }, a.fb)) setTimeout(() => out(v), a.keep || performance.now() - t < 250 ? 0 : 600);
+    const run = withFeedback(b, async () => { v = await r; return v === false ? false : typeof v === "string" ? v : (a.fb || {}).done || "Done"; }, a.fb);
+    if (!a.keep) work = run.then((ok) => (ok ? (v === undefined ? true : v) : null));
+    if (await run) setTimeout(() => out(v), a.keep || performance.now() - t < 250 ? 0 : 600); else work = null;
   };
   const drawActs = () => {
     const all = partsOf(o.acts).map((a) => {
@@ -153,8 +155,11 @@ export function dialogBox(o) {
   };
   drawHead(); drawActs(); drawBody();
   document.body.append(el);
+  // a key that is still held, and the second half of a double click or tap (cameUp), are not for the window that just came up
+  el.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.repeat && !e.target.closest("textarea")) { e.preventDefault(); e.stopPropagation(); } }, true);
+  cameUp();
   el.showModal();
-  if (phone) { keys = aboveKeys(el); if (!full) dragDown(el, () => body, () => leave(!!o.guard)); }
+  if (phone) { keys = aboveKeys(el); if (!full) dragDown(el, () => leave(!!o.guard)); }
   else if (o.at) { el.classList.add("dlg-at"); placeFloat(el, o.at, { side: o.side || "right", align: o.align || "start", gap: o.gap === undefined ? 10 : o.gap }); }
   land();
   w.clean(); marks();

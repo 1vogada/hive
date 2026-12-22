@@ -12,7 +12,7 @@ import { threadMenu } from "./thread.js";
 import { curThread, T } from "../threads/rules.js";
 import { folderMenu } from "../ui/server-folders.js";
 import { homeContextAt } from "../dm/home.js";
-import { rowMsg } from "../features/split.js";
+import { rowMsg, splitView } from "../features/split.js";
 
 // ---------- what a right-click means ----------
 // One place decides which menu a right-click (or a long press on a phone) opens: the first of these that says yes. at:
@@ -20,7 +20,7 @@ import { rowMsg } from "../features/split.js";
 function contextAt(target, at) {
   const s = cur(), near = (q) => target.closest(q);
   const msgEl = near(".msg"), bar = near(".thread-bar");
-  if (bar && s) return threadMenu(s, s.thr && s.thr.byId.get(bar.dataset.thread), at);
+  if (bar && msgEl) { const { s: ms } = rowMsg(msgEl), open = ms && threadMenu(ms, ms.thr && ms.thr.byId.get(bar.dataset.thread), at); if (open) return open; } // (one that is gone: the message's menu)
   // a name or picture in a message, or an @mention: that member's menu (a signed message only)
   const pm = msgEl && personAt(target, msgEl);
   if (pm) return memberMenu(rowMsg(msgEl).s, pm, at, { into: msgEl.closest("#threadLog") ? true : msgEl.closest("#splitLog") ? "split" : false });
@@ -37,7 +37,7 @@ function contextAt(target, at) {
   if (near(".server-title") && s) return serverMenuAt(s, at);
   if (near("#invite")) return inviteMenu(at);
   if (near(".thread-head") && T.s) return threadMenu(T.s, curThread(), at);
-  if (near(".chan-head") && !near("button") && s && s.current) return channelMenu(s, s.current, at);
+  if (near(".chan-head") && !near("button")) { const v = near(".split-head") ? splitView() : s && { s, chId: s.current }; if (v && v.chId) return channelMenu(v.s, v.chId, at); }
   return null;
 }
 

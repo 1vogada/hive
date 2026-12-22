@@ -34,9 +34,9 @@ export function usCalls(el) {
       : !canCall() ? fmNote({ tone: "warn", title: "This browser can't encrypt calls", text: "So Hive won't start one here. A current Chrome, Edge, Firefox or Safari can." }) : "",
     fmLive((again) => { redraw = again; return fmGroup({ title: "Devices" },
       pick("Microphone", "mic", "audioinput", "mic"), pick("Camera", "camera", "videoinput", "cam"), "setSinkId" in HTMLMediaElement.prototype && pick("Speakers", "headphones", "audiooutput", "out"),
-      !list.some((d) => d.label) && fmRow({ title: "Show device names", icon: "info", desc: "The browser tells their names once Hive may use the microphone. Nothing is recorded.", ctl: fmBtn({ label: "Allow", small: true, run: async () => {
+      !list.some((d) => d.label) && fmRow({ title: "Show device names", icon: "info", desc: "The browser tells their names once Hive may use the microphone. Nothing is recorded.", ctl: fmBtn({ label: "Allow", small: true, fb: { busy: "Asking…", done: "Allowed" }, run: async () => {
         try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); load(); }
-        catch { toast("The browser said no. Allow it in the address bar."); }
+        catch { toast("The browser said no. Allow it in the address bar."); return false; }
       } }) })); }),
     fmLive((again) => fmGroup({ title: "Calls" },
       fmSwitch({ title: "Push to talk", desc: "Your microphone is only on while you hold a key, or the button in the call.", on: callPrefs.ptt, set: (on) => { setPtt({ ptt: on }); again(); },

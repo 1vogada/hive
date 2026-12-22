@@ -10,7 +10,7 @@ import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { can } from "../server/governance.js";
-import { renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
 import { badgeApply } from "../server/badges.js";
@@ -81,7 +81,7 @@ const RC_HINT = { delivered: "✓✓ when it reached someone", read: "Also who h
 menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Message receipts", short: "Receipts", icon: "checks", at: 60, make: ({ s }) => canManageServer(s, s.me) && { value: RECEIPTS[receiptsMode(s)], sub: () => [
   ...Object.keys(RECEIPTS).map((k) => ({ label: RECEIPTS[k], hint: RC_HINT[k], picked: receiptsMode(s) === k, off: s.vo && k !== "read" ? "Locked while view-once mode is on: everyone's reads are shown" : "",
     run: () => (k === receiptsMode(s) ? null : withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" })) })),
-  s.vo && { note: "View-once mode is on, so every member's Hive says what it has seen.", icon: "eye" },
+  s.vo && (s.dm ? { note: "View-once mode is on, so every member's Hive says what it has seen.", icon: "eye" } : { label: "View-once mode is on", hint: "So every member's Hive says what it has seen", icon: "eye", run: () => openServerSettings(s, "viewonce") }),
 ] } });
 
 // (settings regroup) Server settings → Privacy → Read receipts: the same setting as the server menu's "Message

@@ -200,7 +200,7 @@ export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Sea
       mkEl("span", {}, mkEl("span", { class: "set-hit-t", text: e.label }), mkEl("span", { class: "set-hit-p", text: e.path }))));
   };
   input.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.click(); } }
+    if (e.key === "Enter" && !e.isComposing) { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.click(); } }
     else if (e.key === "ArrowDown") { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.focus(); } }
   });
   list.onkeydown = (e) => {

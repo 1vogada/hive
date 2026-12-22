@@ -168,7 +168,6 @@ import "./features/checklists.js";
 import "./features/embeds.js";
 import "./features/voice.js";
 import "./features/voice-transcripts.js";
-import "./chat/side-panels.js";
 import "./chat/saved.js";
 import "./chat/inbox.js";
 import "./chat/search.js";

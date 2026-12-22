@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { saveHolds } from "../ui/save-bar.js";
+import { saveHolds, unsaved } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
@@ -36,6 +36,8 @@ export function settingsDialog(id, label, onNew) {
     dlg = mkEl("dialog", { id, class: "srv-dlg us-dlg", "aria-label": label });
     if (onNew) onNew(dlg);
     dlg.addEventListener("cancel", (e) => { if (e.target === dlg && saveHolds(dlg)) e.preventDefault(); }); // (Esc)
+    const late = () => setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news); }, 0);
+    dlg.addEventListener("focusout", late); dlg.addEventListener("saveclean", late);
     document.body.append(dlg);
   }
   return dlg;
@@ -74,16 +76,25 @@ function frameNav(o) {
   return nav;
 }
 export function drawFrame(dlg, o) {
+  dlg._news = null; // (what is drawn now is as new as it gets)
   const tab = o.tabs.find((t) => t.id === o.on);
   const sig = JSON.stringify([o.key, o.title, o.foot && o.foot.key, o.card && o.card.key, o.tabs.map((t) => [t.id, t.label, t.grp, t.badge])]);
   let f = FRAMES.get(dlg);
-  if (!f || f.sig !== sig || o.nav || !f.wrap.isConnected) {
-    const nav = frameNav(o), body = mkEl("section", { class: "us-body", "aria-labelledby": dlg.id + "Title" });
+  const same = !!f && f.wrap.isConnected && f.key === o.key;
+  if (!same || f.sig !== sig || o.nav) {
+    const nav = frameNav(o), body = same ? f.body : mkEl("section", { class: "us-body", "aria-labelledby": dlg.id + "Title" });
     nav.addEventListener("click", (e) => { if (e.target.closest("button") && !e.target.closest(".ls-find") && saveHolds(dlg)) { e.preventDefault(); e.stopPropagation(); } }, true);
     if (o.emoji) emojify(nav);
-    f = { sig, wrap: mkEl("div", { class: "us-wrap" }, nav, body), nav, body, on: "", key: f && f.key };
-    FRAMES.set(dlg, f);
-    dlg.replaceChildren(f.wrap);
+    if (same) { // the page stays, and so do the nav's scroll place and focus
+      const spot = focusSpot(f.nav), y = f.nav.scrollTop;
+      f.nav.replaceWith(nav); nav.scrollTop = y;
+      if (spot) focusBack(nav, spot);
+      Object.assign(f, { sig, nav });
+    } else {
+      f = { sig, wrap: mkEl("div", { class: "us-wrap" }, nav, body), nav, body, on: "", key: f && f.key };
+      FRAMES.set(dlg, f);
+      dlg.replaceChildren(f.wrap);
+    }
   }
   for (const b of f.nav.querySelectorAll(".us-tab[data-tab]")) {
     const on = b.dataset.tab === tab.id;
@@ -131,8 +142,13 @@ export function frameFocus(dlg) {
 }
 // phones: into the page or back to the nav, nothing drawn again
 export function frameSection(dlg, inSection) { const f = FRAMES.get(dlg); if (f) f.wrap.classList.toggle("in-section", inSection); }
-// a text box someone is typing in: news from elsewhere waits instead of redrawing under their fingers
-export function typingIn(dlg) {
+// something changed elsewhere: draw() draws the page again. Not under someone's fingers (a text box with the focus) and not
+// over what they haven't saved: then it waits until they are done
+export function frameNews(dlg, draw) {
+  if (!dlg || !dlg.open) return;
+  if (typingIn(dlg) || unsaved(dlg)) dlg._news = draw; else draw();
+}
+function typingIn(dlg) {
   const a = document.activeElement;
   return !!a && dlg.contains(a) && !a.closest(".us-nav") && a.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea, select");
 }

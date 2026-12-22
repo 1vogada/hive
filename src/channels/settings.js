@@ -4,7 +4,7 @@ import { chanOf, SLOW_STEPS } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
 import { channelSlug } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
-import { saveBar, sendGov } from "../ui/save-bar.js";
+import { saveBar, saveHolds, sendGov } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu } from "../kit/menu.js";
@@ -16,7 +16,7 @@ import { memberAvatar, rosterAll, srvCard, srvSwitch, stickyWatch, uidTag } from
 import { CH_TYPES } from "./forums.js";
 import { dispName } from "../people/profiles.js";
 import { phoneLayout } from "../render/panes.js";
-import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "../settings/frame.js";
+import { drawFrame, frameFocus, frameNews, frameSection, settingsDialog } from "../settings/frame.js";
 import { chFindEntries } from "../settings/search.js";
 import { DIS, fmtTtl, ttlMenuSteps } from "../features/disappearing.js";
 import { clearChannelFlow, mayClear } from "./clear.js";
@@ -55,17 +55,13 @@ export function renderChannelSettings({ nav = false } = {}) {
     key: s.id + ":" + c.id, title: "Channel settings", label: "Channel settings sections",
     card: { key: c.name + "|" + chanIcon(s, c), pic: () => mkEl("span", { class: "us-who-sym" }, chanIconEl(s, c)), title: c.name, sub: s.name }, cls: "srv-content", emoji: true, keepScroll: true, nav,
     tabs, on: CS.tab, inSection: CS.inSection,
-    go: (id) => { CS.tab = id; CS.inSection = true; renderChannelSettings(); }, back: () => { CS.inSection = false; frameSection(d, false); }, close: closeChannelSettings,
+    go: (id) => { CS.tab = id; CS.inSection = true; renderChannelSettings(); if (phoneLayout()) frameFocus(d); }, back: () => { CS.inSection = false; frameSection(d, false); }, close: closeChannelSettings,
     render: (el) => tabs.find((t) => t.id === CS.tab).render(s, el, c),
     search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; }, label: "Search these settings" },
   });
   stickyWatch(d.querySelector(".us-scroll"));
 }
-export function refreshChannelSettings() {
-  const d = $("dlgChannel");
-  if (!d || !CS.s || !d.open || typingIn(d)) return;
-  renderChannelSettings();
-}
+export function refreshChannelSettings() { if (CS.s) frameNews($("dlgChannel"), renderChannelSettings); } // (on news)
 // (channel features: an icon emoji of its own, forum 💬 and media 🖼 channels)
 export const chanIcon = (s, c) => { const x = chanOf(s.g, c.id) || {}; return c.plain ? "🔓" : x.icon || (x.ann ? "📢" : (CH_TYPES[x.type] || CH_TYPES.text).icon); };
 // the same as an element: a UI icon for the types, the channel's own emoji as text (UI icons)
@@ -138,7 +134,7 @@ function chPermsTab(s, el, c) {
   const list = mkEl("ul", { class: "role-list" });
   const item = (t, tid) => {
     const on = T.t === t && T.tid === tid, r = t === "r" ? g.roles.get(tid) : null;
-    list.append(mkEl("li", { class: on ? "on" : "", tabindex: 0, onclick: () => { CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); }, onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); } },
+    list.append(mkEl("li", { class: on ? "on" : "", tabindex: 0, onclick: () => { if (saveHolds($("dlgChannel"))) return; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); }, onkeydown: (e) => { if (e.key === "Enter") e.currentTarget.click(); } },
       t === "r" ? mkEl("i", { class: "dot", style: `background:${(r && r.color) || "var(--muted)"}` }) : memberAvatar(label(t, tid), tid, "avatar xs", s), mkEl("span", { class: "nm", text: label(t, tid) })));
   };
   item("r", "everyone");
@@ -148,7 +144,7 @@ function chPermsTab(s, el, c) {
     mkEl("option", { value: "", text: "+ Add a role or member…" }),
     mkEl("optgroup", { label: "Roles" }, g.roleOrder.filter((rid) => !ow.r.has(rid) && canTarget("r", rid)).map((rid) => mkEl("option", { value: "r:" + rid, text: g.roles.get(rid).name }))),
     mkEl("optgroup", { label: "Members" }, rosterAll(s).filter((m) => !ow.m.has(m.uid) && canTarget("m", m.uid)).map((m) => mkEl("option", { value: "m:" + m.uid, text: `${dispName(s, m.uid, m.name)} ${uidTag(m.uid)}` }))));
-  add.onchange = () => { if (!add.value) return; const [t, tid] = [add.value.slice(0, 1), add.value.slice(2)]; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); };
+  add.onchange = () => { if (!add.value) return; if (saveHolds($("dlgChannel"))) { add.value = ""; return; } const [t, tid] = [add.value.slice(0, 1), add.value.slice(2)]; CS.target = { t, tid }; CS.draft = null; renderChannelSettings(); };
   const left = mkEl("div", { class: "role-col" }, list, add,
     mkEl("button", { type: "button", itext: "🔒 Make read-only", disabled: !manage, title: "@everyone: deny Send messages", "data-fb": "ch-readonly:" + c.id,
       onclick: (e) => setOverride(s, c, "r", "everyone", ((ow.r.get("everyone") || [0, 0])[0]) & ~P.SEND, ((ow.r.get("everyone") || [0, 0])[1]) | P.SEND, e.currentTarget, "Read-only now") }));

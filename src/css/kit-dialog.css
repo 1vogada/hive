@@ -69,4 +69,4 @@ dialog.dlg-at::backdrop { background: transparent; }
   dialog.dlg .dlg-foot > button.ghost { background: var(--btn); color: var(--text); }
 }
 /* a phone on its side: the whole height for what is in it */
-@media (max-height: 420px) { dialog.dlg:not(.dlg-at) { max-height: 100dvh; } .dlg-head { padding-top: 10px; } .dlg-body { padding-top: 10px; } .dlg-foot { padding-block: 8px; } }
+@media (max-height: 420px) { dialog.dlg:not(.dlg-at) { max-height: 100dvh; } dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { overflow-y: auto; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) > .dlg-form { flex: none; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-body { overflow: visible; } .dlg-head { padding-top: 10px; } .dlg-body { padding-top: 10px; } .dlg-foot { padding-block: 8px; } }

@@ -12,9 +12,9 @@ import { account, accountRpc } from "../account/accounts.js";
 import { memberAvatar } from "../server/settings-dialog.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
+import { fmtWhen } from "../render/message.js";
 import { expTrack, savedExpire } from "../features/disappearing.js";
 import { ID_RE, jumpToMessage, whereOf } from "./message-links.js";
-import { fmtWhen } from "./side-panels.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.
@@ -98,7 +98,7 @@ async function drawSaved(p) {
     const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.items.indexOf(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
     if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: fmtWhen(x.at), off: true, acts: [remove] })); continue; }
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
-    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? "" : s.name + " › "}#${c ? c.name : clean(d.cn, 40) || "?"}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
+    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
       badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + fmtRem(x.rem))] : [],
       run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [remove] }));
   }

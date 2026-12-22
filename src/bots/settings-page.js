@@ -207,7 +207,7 @@ function botCard(s, r, bots) {
     abl, cmds, where,
     log.length > 0 && mkEl("details", { class: "bot-log" }, mkEl("summary", { text: `Changes (${log.length})` }),
       mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))),
-    may && saveBar(save, { before: reset, cls: "bot-foot", dirty: () => (!saved ? "Not saved yet" : !botSame(d, saved) && "Unsaved changes"), // (save bar)
+    may && saveBar(save, { before: reset, cls: "bot-foot", holds: () => BD.drafts.has(key), dirty: () => (!saved ? "Not saved yet" : !botSame(d, saved) && "Unsaved changes"), // (save bar)
       discard: saved && (() => { BD.drafts.delete(key); fbReset(save.dataset.fb); renderServerSettings(); }) }));
   const card = mkEl("div", { class: "srv-card bot-card" + (d.on ? "" : " bot-paused") }, head, preview, body);
   const warn = card.querySelector(".bot-warn");

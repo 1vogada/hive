@@ -23,11 +23,11 @@ import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { snippet } from "../chat/files.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderLog, scheduleRender } from "../render/log.js";
+import { fmtWhen } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent, setCompose } from "../chat/actions.js";
 import { nowSrv } from "./disappearing.js";
 import { jumpToMessage } from "../chat/message-links.js";
-import { fmtWhen } from "../chat/side-panels.js";
 import { issueBoardOn, issueViewToggle } from "./issue-board.js";
 import { taskDialog } from "./tasks.js";
 

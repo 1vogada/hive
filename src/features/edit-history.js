@@ -13,13 +13,13 @@ import { openServerSettings, renderServerSettings, SD, srvCard, srvSwitch } from
 import { boxFor } from "../chat/incoming.js";
 import { cur } from "../render/render.js";
 import { fillText } from "../render/highlight.js";
+import { fmtWhen } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { curThread } from "../threads/rules.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { canManageServer } from "../chat/delivery.js";
 import { cfDialog } from "../settings/prefs.js";
 import { gtOf, msgFmt } from "../settings/chatbox.js";
-import { fmtWhen } from "../chat/side-panels.js";
 
 // ---------- edit history (a server setting, off by default) ----------
 // Ivo doesn't like this one: people edit to fix mistakes or to take back what they regret sharing. So:

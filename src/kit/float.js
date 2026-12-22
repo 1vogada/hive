@@ -45,7 +45,20 @@ export function placeFloat(el, at, { side = "bottom", align = "start", gap = nul
   return side;
 }
 // where something new has to go to be seen and used: inside the open dialog on top (what is behind it takes no input), else the page
-export const floatHost = () => [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+export const floatHost = () => topDialog() || document.body;
+// the open windows in the order they were opened (settings/shortcuts.js keeps it), whatever their place in the page
+export const DLG_STACK = [];
+export function topDialog() {
+  for (let i = DLG_STACK.length - 1; i >= 0; i--) {
+    const d = DLG_STACK[i];
+    let modal = false;
+    try { modal = d.open && d.isConnected && d.matches(":modal"); } catch { modal = d.open && d.isConnected; }
+    if (modal && !d.hasAttribute("data-m-ghost")) return d;
+    DLG_STACK.splice(i, 1);
+  }
+  const a = document.activeElement;
+  return (a && a.closest && a.closest("dialog[open]:not([data-m-ghost])")) || null;
+}
 // is a mouse on its way from a to box r? (p inside the triangle from a to r's near side: a submenu stays open meanwhile)
 export function headingTo(p, a, r) {
   const x = r.left >= a.x ? r.left : r.right <= a.x ? r.right : null;
@@ -58,14 +71,24 @@ export function headingTo(p, a, r) {
 // a click nothing is marked yet)
 let lastInput = "pointer";
 export const byKeys = () => lastInput === "keys";
-addEventListener("pointerdown", () => { lastInput = "pointer"; }, true);
+// something new came up where the pointer may be (a window, a sheet, another list in it): cameUp(). The second half of a
+// double click or tap is on the same spot a moment later: it was not meant for what is there now
+let cameAt = 0, down0 = null, down1 = null;
+export const cameUp = () => { cameAt = performance.now(); };
+addEventListener("pointerdown", (e) => { lastInput = "pointer"; down0 = down1; down1 = { t: performance.now(), x: e.clientX, y: e.clientY }; }, true);
+addEventListener("click", (e) => {
+  if (!e.detail || !down0 || down0.t > cameAt || down1.t < cameAt || down1.t - down0.t > 400 || Math.hypot(down1.x - down0.x, down1.y - down0.y) > 30) return;
+  e.preventDefault(); e.stopPropagation();
+}, true);
 addEventListener("keydown", (e) => { if (!["Shift", "Control", "Alt", "Meta"].includes(e.key)) lastInput = "keys"; }, true);
-// a bottom sheet goes away when it is dragged down: by its top anywhere, by its list (scroller()) when that is at the top
-export function dragDown(box, scroller, close) {
+// a bottom sheet goes away when it is dragged down: by its top anywhere, by a list in it when that is at the top
+export function dragDown(box, close) {
   let x0 = 0, y0 = 0, t0 = 0, dy = 0, may = false, on = false;
   box.addEventListener("touchstart", (e) => {
-    const t = e.touches[0], sc = scroller();
-    may = e.touches.length === 1 && !(e.target.closest && e.target.closest("input, textarea, select")) && !(sc && sc.contains(e.target) && sc.scrollTop > 0);
+    if (on) return; // (a second finger: the first one still drags it)
+    const t = e.touches[0];
+    may = e.touches.length === 1 && !(e.target.closest && e.target.closest("input, textarea, select, .ls-grip"));
+    for (let n = e.target; may && n; n = n === box ? null : n.parentElement) if (n.scrollTop > 0) may = false;
     x0 = t.clientX; y0 = t.clientY; t0 = Date.now(); on = false; dy = 0;
   }, { passive: true });
   box.addEventListener("touchmove", (e) => {

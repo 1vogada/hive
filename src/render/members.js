@@ -143,7 +143,7 @@ function chanAccLink(s, x) {
 menuAdd("member", "edit", { id: "chan-access", name: "Add to or remove from this channel", short: "Access", icon: "user-plus", at: 50, make: ({ s, uid }) => {
   const x = chanAccOf(s, uid);
   if (!x || (x.why && !x.link)) return null; // the owner / Administrators: only the hover button says why
-  return { label: x.label, icon: x.add ? "user-plus" : "user-minus", ...(x.why ? { hint: x.why, run: chanAccLink(s, x) } : { run: () => chanAccFlow(s, uid) }) };
+  return { label: x.label, icon: x.add ? "user-plus" : "user-minus", danger: !x.add, ...(x.why ? { hint: x.why, run: chanAccLink(s, x) } : { run: () => chanAccFlow(s, uid) }) };
 } });
 // the hover / focus button on a member list row (renderMembers)
 function chanAccBtn(s, uid) {

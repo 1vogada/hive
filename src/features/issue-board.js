@@ -13,12 +13,12 @@ import { snippet } from "../chat/files.js";
 import { jumpState } from "../chat/read-markers.js";
 import { renderLog, scheduleRender } from "../render/log.js";
 import { fillText } from "../render/highlight.js";
+import { fmtWhen } from "../render/message.js";
 import { sendEvent } from "../chat/actions.js";
 import { loadThread, threadCount, threadOf } from "../threads/rules.js";
 import { openThread } from "../threads/panel.js";
 import { msgFmt } from "../settings/chatbox.js";
 import { nowSrv } from "./disappearing.js";
-import { fmtWhen } from "../chat/side-panels.js";
 import { isBlocked } from "../dm/friends.js";
 import { cemoMsg } from "../server/emoji.js";
 import {
@@ -198,7 +198,7 @@ function boardMenu(s, m, at, owner = at) {
     t && { label: "Open thread", icon: "thread", run: () => openThread(s, t.id) },
     { label: "Jump to message", icon: "external", run: () => boardJump(s, m.vch, m.id) },
     issueMayArchive(s, m) && { label: "Archive", icon: "archive", hint: "Out of the board, under View archived", run: () => issueArchiveOne(s, m, false) },
-  ], { kind: "issue", label: "Issue", owner, head: { title: snippet(m, 60) || "Issue", sub: m.n, icon: "issue" } });
+  ], { kind: "issue", label: "Issue", owner, head: { title: m.v && m.s !== s.me && isBlocked(m.s) ? "Message from someone you blocked" : snippet(m, 60) || "Issue", sub: m.v ? dispName(s, m.s, m.n) : m.n, icon: "issue" } });
 }
 // move a card: refused with the reason, else shown at once and sent; back where it was if the send fails
 async function boardMove(s, m, st) {

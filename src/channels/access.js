@@ -19,12 +19,12 @@ import { postRoleCard } from "./options.js";
 import { setMemberRole } from "../server/roles.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
+import { fmtWhen } from "../render/message.js";
 import { openChannel } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { openThread } from "../threads/panel.js";
-import { fmtWhen } from "../chat/side-panels.js";
 
 // --- Channel settings → Access: who can see the channel (and, in a protected server, its key)
 CH_TABS.push({ id: "access", label: "Access", icon: "lock", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" });

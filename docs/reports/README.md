@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-12-22 [menus](2026-12-22-menus.md): every menu, question window and side panel from one kit (`src/kit/`): features add their own entries, people hide, order and star them (Settings → Menus), windows are sheets on a phone; `tools/bench/menus.mjs` uses them like a person. first part done, the other windows and pages follow.
 - 2026-12-22 [dm-turns](2026-12-22-dm-turns.md): 1-on-1 DMs get a new key every day they're used (`src/dm/turns.js`): a stolen identity key and the whole database no longer open old messages. done, merged into main.
 - 2026-12-22 [calls](2026-12-22-calls.md): voice and video calls, end-to-end encrypted, over an own LiveKit server. done.
 - 2026-12-22 [secaudit](2026-12-22-secaudit.md): security audit from scratch: a friend could take over a DM with them (fixed), signing out can clear the device, stricter page policy, passwords, notes and deploy, a daily check of the live site. done, merged into main.

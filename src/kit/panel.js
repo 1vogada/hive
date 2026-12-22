@@ -21,7 +21,13 @@ import { motion } from "../ui/motion.js";
 //                   it. words: a button with its label. fixed: why the tick can't be changed. late: the time in red
 //   pnHead(text, note)   a heading between items (a day, a server)
 const kidsOf = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
-export function closePanel() { const p = $("mfPanel"); if (p) motion.out(p); }
+export function closePanel() {
+  const p = $("mfPanel");
+  if (!p) return;
+  const had = p.contains(document.activeElement);
+  motion.out(p);
+  if (had && p._btn && p._btn.isConnected) p._btn.focus({ preventScroll: true });
+}
 export const panelOf = (kind) => { const p = $("mfPanel"); return p && p.isConnected && p.dataset.kind === kind ? p : null; };
 export function sidePanel(kind, o) {
   const was = panelOf(kind);
@@ -34,10 +40,12 @@ export function sidePanel(kind, o) {
     Object.assign(o, x);
     if (["title", "sub", "icon", "tools"].some((k) => k in x)) {
       const tools = kidsOf(o.tools).map((t) => (t.nodeType ? t : mkEl("button", { type: "button", class: "icon-btn pn-tool", ico: t.icon, id: t.id, title: t.label, "aria-label": t.label, disabled: !!t.off, onclick: (e) => t.run(e, p) })));
+      const spot = focusSpot(head);
       head.replaceChildren(...kidsOf(o.icon && mkEl("span", { class: "dlg-ico pn-ico" }, icon(o.icon)),
         mkEl("div", { class: "pn-t" }, mkEl("h3", {}, o.title), o.sub && mkEl("p", {}, o.sub)), tools,
         mkEl("button", { type: "button", class: "icon-btn pn-tool", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: closePanel })));
       emojify(head);
+      if (spot) focusBack(head, spot);
     }
     if ("top" in x) { const spot = focusSpot(top); top.replaceChildren(...kidsOf(o.top)); top.hidden = !top.childNodes.length; emojify(top); if (spot) focusBack(top, spot); }
     return p;

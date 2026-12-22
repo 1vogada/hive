@@ -14,10 +14,10 @@ import { memberAvatar } from "./settings-dialog.js";
 import { dispName, srvName } from "../people/profiles.js";
 import { away } from "../chat/notifications.js";
 import { cur } from "../render/render.js";
+import { fmtWhen } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { T } from "../threads/rules.js";
-import { fmtWhen } from "../chat/side-panels.js";
 
 // ---------- warnings: /warn, !warn, /warnings, /unwarn ----------
 // Discord-bot style warnings, kept in the server's signed settings log like kicks and timeouts (so every app checks

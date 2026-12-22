@@ -192,4 +192,5 @@ dialog.mn-sheet:not([open]) { display: none; }
   .mn :is(.mn-i, .mn-fold, .mn-tile, .mn-segb, .mn-e):is(:hover, :focus) { outline: 2px solid Highlight; outline-offset: -2px; }
   .mn-sw { border: 1px solid ButtonText; background: Canvas; } .mn-sw::before { background: ButtonText; } .mn-sw.on { background: Highlight; forced-color-adjust: none; } .mn-sw.on::before { background: HighlightText; }
   .mn-segb.on { border: 1px solid Highlight; }
+  .mn .mn-sws, .mn-dot { forced-color-adjust: none; } .mn-tile.on { outline: 2px solid Highlight; outline-offset: -2px; }
 }

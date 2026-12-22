@@ -31,7 +31,7 @@ import { cur, serverPic } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { openServer } from "../ui/navigation.js";
 import { srvReceipts } from "../chat/delivery.js";
-import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "../settings/frame.js";
+import { drawFrame, frameFocus, frameNews, frameSection, settingsDialog } from "../settings/frame.js";
 import { usId, usRow } from "../settings/page.js";
 import { srvFindEntries } from "../settings/search.js";
 import { srvViewOnce } from "../features/view-once.js";
@@ -46,7 +46,7 @@ import { srvStats } from "../features/stats.js";
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
 // only need an entry here and a render function.
-export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, q: "", inSection: true };
+export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", q: "", inSection: true };
 // (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
 // openServerSettings(s, "<id>") from elsewhere still lands on its tab
 export const SRV_TABS = [
@@ -106,33 +106,25 @@ export function openServerSettings(s, tab = "") {
   closeMenu();
   const dlg = settingsDialog("dlgServer", "Server settings", (d) => {
     d.addEventListener("close", () => { SD.s = null; });
-    d.addEventListener("focusout", () => setTimeout(() => { if (SD.dirty && !typingIn(d)) refreshServerSettings(); }, 0));
   });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
-  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, pic: null, inSection: !!tab || !phoneLayout() });
+  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, inSection: !!tab || !phoneLayout() });
   renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
 }
 export function closeServerSettings() { const d = $("dlgServer"); SD.s = null; if (d && d.open) d.close(); }
-// redraw on news, but not under someone's fingers: a focused text box waits until it loses focus
-export function refreshServerSettings() {
-  const d = $("dlgServer");
-  if (!d || !SD.s) return;
-  if (typingIn(d)) { SD.dirty = true; return; }
-  renderServerSettings();
-}
+export function refreshServerSettings() { if (SD.s) frameNews($("dlgServer"), renderServerSettings); } // (on news)
 export function renderServerSettings({ nav = false } = {}) {
   const d = $("dlgServer"), s = SD.s;
   if (!d || !s) return;
-  SD.dirty = false;
   const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
   if (!tabs.some((t) => t.id === SD.tab)) SD.tab = "overview";
   drawFrame(d, {
     key: s.id, title: "Server settings", label: "Server settings sections",
     card: { key: s.name + "|" + canon(s.g.profile.icon || null) + s.g.roster.size, pic: () => serverPic(s), title: s.name, sub: `${[...s.g.roster.values()].filter((r) => !r.left).length} members`, }, cls: "srv-content", emoji: true, keepScroll: true, nav,
     tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0 })), on: SD.tab, inSection: SD.inSection,
-    go: (id) => { SD.tab = id; SD.inSection = true; renderServerSettings(); }, back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
+    go: (id) => { SD.tab = id; SD.inSection = true; renderServerSettings(); if (phoneLayout()) frameFocus(d); }, back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
     render: (el) => tabs.find((t) => t.id === SD.tab).render(s, el),
     search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; }, label: "Search these settings" },
   });

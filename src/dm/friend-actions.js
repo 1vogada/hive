@@ -74,11 +74,12 @@ export async function friendDrop(uid, why = "remove") {
   await confirmBox({ title: `Remove ${peerName(uid)}?`, text: "You stop being friends. Your direct messages stay.", ok: "Remove friend", run: go, fb: { busy: "Removing…", done: "Removed", fail: "Not removed" } });
   return "";
 }
-export async function friendBlock(uid, name) {
+// name: what they call themselves (kept with the block); shown: what I call them
+export async function friendBlock(uid, name, shown = "") {
   const r = peerOf(uid, true);
   if (!r || r.blk) return;
   await confirmBox({
-    title: `Block ${name || peerName(uid)}?`, ok: "Block", fb: { busy: "Blocking…", done: "Blocked", fail: "Not blocked" },
+    title: `Block ${shown || name || peerName(uid)}?`, ok: "Block", fb: { busy: "Blocking…", done: "Blocked", fail: "Not blocked" },
     text: (await protAvailable())
       ? "They're told, and stop being your friend. The database stops taking anything in your direct messages, from them and from you, until you unblock them. Their friend requests and messages in groups are hidden, on all your devices (with a Hive account)."
       : "They're told, and stop being your friend. This Hive's database isn't set up for more (setup-servers.sql), so blocking only HIDES them: they could still add messages to your DM, you just never see them.",
@@ -124,7 +125,7 @@ menuAdd(["member", "friend", "dm"], "main", { id: "friend", name: "Add friend", 
 }[friendSt(c)]) });
 menuAdd(["member", "friend", "dm"], "danger", [
   { id: "friend-drop", name: "Remove friend", short: "Unfriend", icon: "user-minus", at: 10, make: (c) => friendSt(c) === "friend" && { danger: true, run: () => friendDrop(c.uid, "remove") } },
-  { id: "block", name: "Block", icon: "block", at: 20, make: (c) => { const st = friendSt(c); return st && (st === "blocked" ? { label: "Unblock", icon: "undo", run: () => socialDo(null, () => friendUnblock(c.uid)) } : { danger: true, run: () => friendBlock(c.uid, c.name) }); } },
+  { id: "block", name: "Block", icon: "block", at: 20, make: (c) => { const st = friendSt(c); return st && (st === "blocked" ? { label: "Unblock", icon: "undo", run: () => socialDo(null, () => friendUnblock(c.uid)) } : { danger: true, run: () => friendBlock(c.uid, c.name, c.shown) }); } },
 ]);
 // the profile card's friend button
 export function friendCardBtn(s, uid, close) {

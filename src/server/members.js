@@ -47,8 +47,8 @@ export function srvMembers(s, el) {
   draw();
   el.append(mkEl("p", { class: "muted", text: "Everyone who joined with this version of Hive, online or not. People on older versions only show while they're online." }), q, table);
 }
-// the member's menu, with what only fits here (the owner hands the server over); Edit roles would only come back here
-const memberActions = (s, m, at) => memberMenu(s, { s: m.uid, n: m.name }, at, { table: true, skip: ["roles-edit"] });
+// the member's menu, with what only fits here (the owner hands the server over)
+const memberActions = (s, m, at) => memberMenu(s, { s: m.uid, n: m.name }, at, { table: true });
 // --- roles from a member's menu: right-click a member (member list, a name, picture or @mention in a message,
 // the profile card's ⋯) → Roles ▸, a tick box per role. A toggle sends the member's new role list
 // (member-roles) through sendGov, says how it went in a toast, and the tick boxes follow what's accepted
@@ -91,11 +91,11 @@ function roleSubItems(s, uid) {
   return list.length ? list : [{ note: "This server has no roles yet" }];
 }
 menuAdd("member", "edit", [
-  { id: "roles", name: "Roles", icon: "tag", at: 30, make: ({ s, uid, signed }) => {
+  { id: "roles", name: "Roles", icon: "tag", at: 30, make: ({ s, uid, signed, table }) => {
     const g = s.g, n = signed && g && g.secured ? (g.memberRoles.get(uid) || []).filter((r) => g.roles.has(r)).length : 0;
     return signed && g && g.secured && g.roleOrder.length > 0 && (iCan(s, P.MANAGE_ROLES) || n > 0) && { value: n ? String(n) : "", search: g.roleOrder.length > 9 && "Search roles", sub: () => [...roleSubItems(s, uid), "-",
       roleTimeable(s, uid).length > 0 && { label: "Give a role for a while", icon: "hourglass", run: () => roleForDialog(s, uid) },
-      iCan(s, P.MANAGE_ROLES) && { label: "Everyone's roles", icon: "users", hint: "Members in Server settings", run: () => openMemberRoles(s, uid) }] };
+      iCan(s, P.MANAGE_ROLES) && !table && { label: "Open in Server settings", icon: "gear", hint: "Their roles under Members", run: () => openMemberRoles(s, uid) }] };
   } },
 ]);
 // Edit roles…: Server settings → Members, filtered to that person, with their menu and its Roles open

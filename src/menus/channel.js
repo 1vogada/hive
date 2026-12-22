@@ -18,6 +18,7 @@ import { curChannel } from "../render/render.js";
 import { channelSteps, closeCats, closedCats, moveCategory, placeChannel, toggleCat } from "../render/sidebar.js";
 import { markRead, openServer } from "../ui/navigation.js";
 import { exportChannelFlow } from "../chat/export.js";
+import { dmMenu } from "./dm.js";
 import {
   addCategoryFlow, addChannelFlow, deleteCategory, deleteChannel, renameCategory, renameChannel, setTopic,
 } from "../chat/flows.js";
@@ -44,6 +45,7 @@ async function inChannel({ s, chId }, run) {
   if (S.current === s.id && c && c.id === chId) run();
 }
 export function channelMenu(s, chId, at) {
+  if (s.dm) return dmMenu(s, at); // (a conversation's one channel is nobody's to rename or delete)
   const c = s.channels.get(chId);
   return c && openKind("channel", at, { s, chId, c, x: chanOf(s.g, chId) || {}, mc: iCan(s, P.MANAGE_CHANNELS) });
 }

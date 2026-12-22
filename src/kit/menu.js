@@ -2,7 +2,7 @@ import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
-import { aboveKeys, byKeys, dragDown, floatHost, headingTo, moreMarks, placeFloat } from "./float.js";
+import { aboveKeys, byKeys, cameUp, dragDown, floatHost, headingTo, moreMarks, placeFloat } from "./float.js";
 import { drawRows, menuHead } from "./menu-rows.js";
 import { motion } from "../ui/motion.js";
 
@@ -40,7 +40,7 @@ function opened(el, at, o) {
   if (o.owner) { menuOwner = o.owner; menuOwner.classList.add("menu-open"); }
 }
 // something else that floats like a menu: it closes the same way (a click beside it, Esc, another menu)
-export function popOpened(el, o = {}) { backTo = null; opened(el, null, o); }
+export function popOpened(el, o = {}) { const back = document.activeElement; opened(el, null, o); backTo = back; }
 
 export function closeMenu() {
   if (!menuEl) return;
@@ -49,7 +49,7 @@ export function closeMenu() {
   if (opener) opener.setAttribute("aria-expanded", "false");
   menuEl = null; menuOwner = null; opener = null; onclose = null; backTo = null; levels = []; sheet = null;
   clearTimeout(hoverT);
-  const inside = dlg ? dlg.contains(a) : all.some((lv) => lv.el.contains(a));
+  const inside = dlg ? !a || a === document.body || dlg.contains(a) : all.length ? all.some((lv) => lv.el.contains(a)) : el.contains(a);
   if (dlg) { dlg._off(); if (dlg.open) dlg.close(); dlg.remove(); } else for (const x of all.length ? all.map((lv) => lv.el).reverse() : [el]) motion.out(x);
   // the focus goes back where it was, so a dialog an entry opens can hand it back too (not into a text box on a touch screen: the keyboard would jump up)
   if (inside && to && to.isConnected && !(isTouch && to.matches("textarea, input"))) to.focus({ preventScroll: true });
@@ -78,12 +78,13 @@ export function openMenu(at, items, o = {}) {
     const off = (e) => { const r = sheet.getBoundingClientRect(); return e.target === sheet && (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right); };
     sheet.onpointerdown = (e) => { beside = off(e); };
     sheet.onclick = (e) => { if (beside && off(e)) closeMenu(); beside = false; };
-    dragDown(sheet, () => levels.length && levels[levels.length - 1].list, closeMenu);
+    dragDown(sheet, closeMenu);
     document.body.append(sheet);
     sheet.showModal();
-    sheet._off = aboveKeys(sheet);
+    sheet._off = aboveKeys(sheet); cameUp();
     levels = [lv];
     opened(sheet, at, o);
+    backTo = back;
     lv.el.focus({ preventScroll: true });
   } else {
     floatHost().append(lv.el);
@@ -141,19 +142,22 @@ function found(items, q) {
   return hits.length ? hits : [{ note: "Nothing matches" }];
 }
 function fill(lv, head) {
-  const a = document.activeElement, was = lv.list.contains(a) ? { i: stops(lv.list).indexOf(a), id: a.dataset.id } : null, top = lv.list.scrollTop;
+  const spot = () => { const a = document.activeElement; return lv.list.contains(a) ? { i: stops(lv.list).indexOf(a), id: a.dataset.id, top: lv.list.scrollTop } : null; }, was = spot();
+  const back = (was) => {
+    if (!was) return;
+    lv.list.scrollTop = was.top;
+    const now = stops(lv.list), to = (was.id && now.find((b) => b.dataset.id === was.id)) || now[Math.min(was.i, now.length - 1)];
+    if (to) to.focus({ preventScroll: true }); else lv.el.focus({ preventScroll: true });
+  };
   let items = typeof lv.items === "function" ? lv.items() : lv.items;
   if (items && typeof items.then === "function") {
-    items.then((r) => r || [], (e) => { console.error(e); return [{ note: "This didn't load. Try again in a moment.", icon: "warn", tone: "bad" }]; }).then((r) => { lv.data = r; if (levels.includes(lv)) { paint(lv, head, r); place(lv); } });
+    items.then((r) => r || [], (e) => { console.error(e); return [{ note: "This didn't load. Try again in a moment.", icon: "warn", tone: "bad" }]; }).then((r) => { lv.data = r; if (levels.includes(lv)) { const at = spot(); paint(lv, head, r); place(lv); back(at); } });
     if (lv.data.length) return; // (drawn again: what it had stays until the new list is there)
     items = [{ el: () => mkEl("div", { class: "mn-wait", role: "status", "aria-label": "Loading" }, ...[70, 52, 62].map((w) => mkEl("i", { style: `width:${w}%` }))) }];
   }
   lv.data = items;
   paint(lv, head, items);
-  if (!was) return;
-  lv.list.scrollTop = top;
-  const now = stops(lv.list), to = (was.id && now.find((b) => b.dataset.id === was.id)) || now[Math.min(was.i, now.length - 1)];
-  if (to) to.focus({ preventScroll: true }); else lv.el.focus({ preventScroll: true });
+  back(was);
 }
 function paint(lv, head, items) {
   const list = items.filter(Boolean), rows = drawRows(lv.q.trim() ? found(list, lv.q) : list, lv);
@@ -191,7 +195,7 @@ function closeFrom(depth) {
   for (const lv of levels.splice(depth).reverse()) {
     const had = lv.el.contains(document.activeElement);
     if (lv.row) lv.row.setAttribute("aria-expanded", "false");
-    if (sheet) { lv.el.remove(); lv.up.el.hidden = false; motion.in(lv.up.el, "from-left"); if (had) lv.up.el.focus({ preventScroll: true }); } else { if (had && lv.row && lv.row.isConnected) lv.row.focus({ preventScroll: true }); motion.out(lv.el); }
+    if (sheet) { cameUp(); lv.el.remove(); lv.up.el.hidden = false; motion.in(lv.up.el, "from-left"); if (had) lv.up.el.focus({ preventScroll: true }); } else { if (had && lv.row && lv.row.isConnected) lv.row.focus({ preventScroll: true }); motion.out(lv.el); }
   }
 }
 const closeSub = () => closeFrom(1);
@@ -202,7 +206,7 @@ function openSub(up, b, it, focus) {
   closeFrom(up.depth + 1);
   const lv = level(it.sub, { label: it.label, head: sheet ? { title: it.label } : it.subHead, search: it.search, wide: it.wide }, up, b);
   if (sheet) {
-    lv.el.classList.remove("ctx", "ctx-sub");
+    lv.el.classList.remove("ctx", "ctx-sub"); cameUp();
     up.el.hidden = true;
     up.el.after(lv.el);
     motion.in(lv.el, "from-right");
@@ -275,6 +279,8 @@ function typeTo(lv, ch) {
 function menuKey(e, lv) {
   if (e.defaultPrevented) return;
   e.stopPropagation(); // the menu's keys are its own, not the page's shortcuts
+  if (e.isComposing || e.keyCode === 229) return; // (the key belongs to what is being written)
+  if (e.key === "Enter" && e.repeat) return e.preventDefault(); // (still held from opening it)
   const a = document.activeElement, here = stops(lv.el).includes(a) && a !== lv.find ? a : null, typing = a === lv.find;
   const k = e.key === "Tab" ? (e.shiftKey ? "ArrowUp" : "ArrowDown") : e.key;
   if (e.key !== "Tab" && (e.ctrlKey || e.metaKey || e.altKey)) return;
@@ -284,7 +290,7 @@ function menuKey(e, lv) {
     if (lv.depth) closeFrom(lv.depth); else closeMenu();
     return;
   }
-  if (typing && k === "Enter") { e.preventDefault(); const b = stops(lv.list)[0]; if (b) b.click(); return; }
+  if (typing && k === "Enter") { e.preventDefault(); const b = lv.q.trim() && stops(lv.list)[0]; if (b) b.click(); return; }
   if (typing && !["ArrowDown", "ArrowUp"].includes(k)) return;
   if (["ArrowDown", "ArrowUp", "Home", "End"].includes(k)) {
     e.preventDefault();

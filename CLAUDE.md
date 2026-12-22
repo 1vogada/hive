@@ -34,7 +34,9 @@ node tools/test.mjs                            # check + Node tests; --all adds 
 ```
 
 - The plugin attack tests run in a `?demo=` tab: `(await import("./plugins/tests/run.js")).run()`.
-- `tools/bench/` (Playwright): demo-mode benches and a base-vs-branch DOM check (see its files' comments).
+- `tools/bench/` (Playwright): demo-mode benches and a base-vs-branch DOM check (see its files' comments). `menus.mjs` uses
+  every kind of menu and window with the mouse, the keyboard and touch, and opens every settings page: run it after a change
+  to `src/kit/`, a menu or a window (docs/menu-style.md says how to build one).
 - Known in a cloud container: claude-bot.test's "crash: a killed bot process" test and mcp/test's presence timing test
   can fail on unmodified main too; jsDelivr is unreachable, so serve supabase-js from `npm pack` (`HIVE_SB` in
   `tools/bench/env.mjs`).

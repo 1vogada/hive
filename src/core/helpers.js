@@ -1,5 +1,6 @@
 import { clean } from "../shared/basics.js";
 import { $, cfg, DEMO } from "./constants.js";
+import { floatHost } from "../kit/float.js";
 import { ask } from "../ui/dialogs.js";
 
 // ---------- helpers ----------
@@ -63,7 +64,7 @@ export function toast(text, opt) {
   // kept by reference: a dialog that redraws (textContent = "") may have taken it out of the page
   const t = toast.el || (toast.el = $("toast"));
   // inside the top open dialog (the top layer), so it also shows over full-screen dialogs
-  const host = [...document.querySelectorAll("dialog[open]")].pop() || document.body;
+  const host = floatHost();
   if (t.parentNode !== host) host.append(t);
   t.textContent = text;
   t.classList.toggle("act", !!(opt && opt.action));

@@ -1,6 +1,6 @@
 import { isTouch } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
-import { icon, iconText } from "../ui/icons.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "./el.js";
 import { menuEl, menuJustOpened, openMenu } from "./menu.js";
 import { fmBtn, fmPill, kitId } from "./form.js";
@@ -18,14 +18,14 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsSort(box, {done(ids)})                    rows that can be dragged into another order (a row with id and grip: true)
 //   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
 // A row: {title, pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
-//   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end
+//   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end (one that is
+//                                                   on or off: on: true | false, and name: what stays the same about it)
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
 //   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
 const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
-const textOf = (t) => (typeof t === "string" ? iconText(t) : t);
 function lsRow(o) {
-  const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.label}${typeof o.title === "string" ? ": " + o.title : ""}`, disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
+  const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.name || a.label}${typeof o.title === "string" ? ": " + o.title : ""}`, "aria-pressed": a.on === undefined ? null : String(!!a.on), disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
   const row = mkEl("div", { class: clsOf("ls-row", o.run && "can", o.on && "on", o.tone, o.off && "off", o.cls), "data-id": o.id, title: typeof o.off === "string" ? o.off : o.tip });
   if (o.menu) {
     const at = (p) => openMenu(p, o.menu, { owner: row, label: typeof o.title === "string" ? o.title : "Menu", align: "end" });
@@ -35,11 +35,11 @@ function lsRow(o) {
   const tick = o.tick !== undefined && mkEl("input", { type: "checkbox", class: "ls-tick", "aria-label": typeof o.title === "string" ? o.title : null, disabled: !!o.off });
   if (tick) { tick.checked = !!o.tick; tick.onchange = () => o.set(tick.checked, tick); }
   // (the title is the button and covers the whole row, so the row can hold more buttons and still be one for a screen reader)
-  const title = o.run && !tick ? mkEl("button", { type: "button", class: "ls-t ls-main", disabled: !!o.off, "aria-current": o.on ? "true" : null, onclick: (e) => o.run(e) }, textOf(o.title)) : mkEl("span", { class: "ls-t" }, textOf(o.title));
+  const title = o.run && !tick ? mkEl("button", { type: "button", class: "ls-t ls-main", disabled: !!o.off, "aria-current": o.on ? "true" : null, onclick: (e) => o.run(e) }, o.title) : mkEl("span", { class: "ls-t" }, o.title);
   row.append(...some(
     o.grip && mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": `Move ${typeof o.title === "string" ? o.title : "this"}` }),
     tick, (o.pic || o.icon) && mkEl("span", { class: clsOf("ls-pic", !o.pic && "sym") }, o.pic || icon(o.icon)),
-    mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, textOf(o.sub)), some(o.body)),
+    mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, o.sub), some(o.body)),
     (o.value !== undefined && o.value !== "" || o.when) && mkEl("span", { class: "ls-v" }, o.when || String(o.value)),
     acts.length > 0 && mkEl("span", { class: "ls-acts" }, acts),
     o.run && o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" })));
@@ -66,7 +66,7 @@ export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
   const go = () => { x.hidden = !i.value; if (input) input(i.value); };
   i.oninput = go;
   x.onclick = () => { i.value = ""; go(); i.focus(); };
-  i.addEventListener("keydown", (e) => { if (e.key === "Escape" && i.value) { e.preventDefault(); e.stopPropagation(); i.value = ""; go(); } else if (keys) keys(e); });
+  i.addEventListener("keydown", (e) => { if (e.isComposing) return; if (e.key === "Escape" && i.value) { e.preventDefault(); e.stopPropagation(); i.value = ""; go(); } else if (keys) keys(e); });
   const el = mkEl("div", { class: clsOf("fm-box ls-find", cls), role: "search" }, mkEl("span", { class: "fm-in-i" }, icon("search")), i, x);
   el.input = i;
   return el;
@@ -147,7 +147,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
       const yes = on ? on.has(it.value) : it.on;
       out.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
         on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
-        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, textOf(it.label)), it.sub && mkEl("span", { class: "ls-s" }, textOf(it.sub))), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
+        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, it.label), it.sub && mkEl("span", { class: "ls-s" }, it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
     list.replaceChildren(...(out.length ? out : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));

@@ -1,6 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
+import { floatHost } from "../kit/float.js";
 import { closeMenu, menuEl, openMenu } from "../kit/menu.js";
 import { cbLayNorm, prefs } from "../settings/prefs.js";
 import { openUserSettings } from "../settings/page.js";
@@ -388,7 +389,7 @@ function cbDragStart(d) {
   g.style.width = r.width + "px"; g.style.height = r.height + "px";
   d.ghost = g;
   d.mark = mkEl("div", { class: "cb-drop-mark", hidden: true, "aria-hidden": "true" });
-  ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(g, d.mark); // over a dialog: in its top layer
+  floatHost().append(g, d.mark); // over a dialog: in its top layer
   if (d.o.start) d.o.start(d);
   d.el.classList.add("cb-dragging");
   document.documentElement.classList.add("cb-drag-on");

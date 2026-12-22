@@ -187,7 +187,7 @@ function drawTasks(p) {
   if (!p._scan && moreToScan()) out.push(scanMore(() => taskScan(p, 5)));
   return out;
 }
-export const scanMore = (run) => mkEl("div", { class: "srch-more" }, fmBtn({ label: "Look further back", icon: "history", small: true, tip: "Only the newest messages of each channel are checked at first", run })); // (also the calendar)
+export const scanMore = (run) => mkEl("div", { class: "srch-more" }, fmBtn({ label: "Look further back", icon: "history", small: true, tip: "Only the newest messages of each channel are checked at first", fb: false, run })); // (also the calendar)
 function taskItem(x) {
   const { s, m, task: t } = x, c = s.channels.get(x.chId), may = x.key === null ? issueMay(s, m, x.done ? "open" : "done") : clCanPost(s, m);
   return pnItem({ cls: "task-item" + (x.done ? " done" : ""), tick: x.done, fixed: may ? "" : "You can't change this one", text: x.text, note: x.key !== null ? m.cl.t : "", where: s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`,

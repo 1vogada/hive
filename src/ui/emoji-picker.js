@@ -285,21 +285,25 @@ export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom"
   m.onpointerleave = hint;
   search.oninput = render;
   search.onkeydown = (e) => {
-    if (e.key === "Enter") { e.preventDefault(); const b = list.querySelector("button.pk-e"); if (b) choose(b.dataset.e); }
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); const b = list.querySelector("button.pk-e"); if (b) choose(b.dataset.e); }
   };
 
   // before render(): its background filling stops once the picker is gone. Over a dialog (Settings → Quick reactions):
   // inside it, like openMenu, or the modal dialog would cover it
   floatHost().append(m);
-  if (menuAsSheet()) dragDown(m, () => list, closeMenu);
+  if (menuAsSheet()) dragDown(m, closeMenu);
   hint();
   render();
   const vv = window.visualViewport;
   m._place = () => {
-    if (menuAsSheet()) { // along the bottom, above the phone's keyboard while it is open
+    const was = m.classList.contains("pk-sheet");
+    m.classList.toggle("pk-sheet", menuAsSheet());
+    if (was !== menuAsSheet()) setTimeout(() => { if (m.isConnected) m._place(); }, 80); // (the phone was turned: its button gets its new place a moment later)
+    if (menuAsSheet()) {
+      m.style.left = m.style.top = ""; // along the bottom, above the phone's keyboard while it is open
       m.style.bottom = (vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0) + "px";
       m.style.maxHeight = vv ? Math.round(vv.height * 0.8) + "px" : "";
-    } else placeFloat(m, at, { side });
+    } else { m.style.bottom = m.style.maxHeight = ""; placeFloat(m, at && at.isConnected !== false ? at : { x: innerWidth / 2 - 170, y: 8 }, { side }); }
     if (!tones.hidden) placeTones();
   };
   m._place();

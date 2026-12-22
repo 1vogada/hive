@@ -9,8 +9,9 @@ import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor, EVERYONE_RE, loadChannel, mentionsMe } from "./incoming.js";
 import { snippet } from "./files.js";
+import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
-import { fmtWhen } from "./side-panels.js";
+import { dmTitle } from "../dm/names.js";
 
 // ---- 9. inbox: @mentions of you, @everyone/@here and replies to your messages, from everything
 // loaded in this session; opening it also loads the newest ~200 messages of every channel
@@ -43,7 +44,7 @@ export function renderInboxBadge() {
   b.textContent = n > 99 ? "99+" : String(n);
   $("inboxBtn").title = n ? `Inbox: ${n} new mention${n > 1 ? "s" : ""} or repl${n > 1 ? "ies" : "y"}` : "Inbox: mentions and replies";
   const p = panelOf("inbox");
-  if (p) { p.set({ tools: inboxTools(n) }); p.draw(); }
+  if (p) { if (p._new !== n > 0) { p._new = n > 0; p.set({ tools: inboxTools(n) }); } p.draw(); }
 }
 const inboxTools = (n) => [n > 0 && { icon: "checks", label: "Mark all read", run: () => { store.set(INBOX_READ, new Date().toISOString()); renderInboxBadge(); } }];
 export function openInbox() {
@@ -70,7 +71,7 @@ function drawInbox(p) {
   if (!items.length) return p._scanning ? [busy, lsWait(2)] : { icon: "inbox", title: "All quiet", text: "When someone mentions you or answers a message of yours, it shows here." };
   return [busy, ...items.map((x) => {
     const c = x.s.channels.get(x.chId), who = x.m.v ? dispName(x.s, x.m.s, x.m.n) : x.m.n;
-    return pnItem({ pic: memberAvatar(x.m.n, x.m.s, "avatar", x.s), who, where: `${x.s.dm ? "" : x.s.name + " › "}#${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`, text: snippet(x.m, 160), when: fmtWhen(x.m.at),
+    return pnItem({ pic: memberAvatar(x.m.n, x.m.s, "avatar", x.s), who, where: `${x.s.dm ? dmTitle(x.s) : `${x.s.name} › #${c ? c.name : "?"}`}${x.t ? " › " + x.t.name : ""}`, text: snippet(x.m, 160), when: fmtWhen(x.m.at),
       badges: [INBOX_KIND[x.kind] || x.kind], unread: x.m.at > read, run: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) });
   })];
 }
