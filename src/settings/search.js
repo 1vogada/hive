@@ -137,7 +137,7 @@ export const SRV_FIND = [
   ["welcome", "Roles they can pick", "self-assignable roles role picker pick roles"],
   ["panic", "", "panic button raid spam lockdown lock links slowmode stop joins emergency"],
   ["commands", "Commands", "custom commands slash fixed answer wifi rules autoreply new command"],
-  ["badges", "Badges", "badge award emoji mark after name winner"],
+  ["badges", "Badges", "badge award medal emoji mark after behind name winner trophy give take back who has it people new"],
   ["stats", "Statistics", "statistics stats busy hours active channels messages per day insights"],
   ["bans", "", "ban unban banned"],
   ["audit", "", "audit log history who changed"],

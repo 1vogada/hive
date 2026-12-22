@@ -7,17 +7,17 @@ import { fmField, fmLabel, fmPreview } from "../kit/form.js";
 import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { fmtDate, memberAvatar } from "./settings-dialog.js";
+import { fmtDate } from "./settings-dialog.js";
 import { snippet } from "../chat/files.js";
 import { cur } from "../render/render.js";
 import { fillInline } from "../render/markdown.js";
 import { fillText } from "../render/highlight.js";
-import { fmtTime } from "../render/message.js";
 import { loadShortcodes, shortcodesWanted } from "../ui/shortcodes.js";
 import { T } from "../threads/rules.js";
 import { prefs } from "../settings/prefs.js";
 import { cbOut } from "../settings/chatbox.js";
 import { ownDelete, ownHere, ownPage, ownShow, ownState, ownTools } from "./own-list.js";
+import { sampleMsg } from "./sample.js";
 import { cemoMsg, cemoOut } from "./emoji.js";
 import { plCmdReserved } from "../plugins/commands.js";
 
@@ -92,18 +92,18 @@ const SCMD_PAGE = {
 };
 export const srvCommands = (s, el) => ownPage(s, el, SCMD_PAGE);
 export const commandTools = (s) => ownTools(s, SCMD_PAGE);
-// the message a command sends, as it will look: mine, in this device's letters. Drawn light: nothing is loaded for it
-function scmdMsg(s, text) {
-  const words = mkEl("div", { class: "text" }), body = mkEl("div", { class: "body" }, mkEl("div", { class: "meta" }, mkEl("span", { class: "who", text: nameOf(s, s.me) }), mkEl("span", { class: "time", text: fmtTime(new Date()) })), words);
-  if (text) { fillText(words, text, { gt: prefs.chat.gt, md: prefs.chat.md }); cemoMsg(s, body, { t: text }); } else words.append(mkEl("span", { class: "scmd-no", text: "The answer" }));
-  return fmPreview(mkEl("div", { class: "log" }, mkEl("div", { class: "msg first mine" }, mkEl("div", { class: "gutter" }, memberAvatar(nameOf(s, s.me), s.me, "avatar", s)), body)));
-}
+// the message a command sends
+const scmdMsg = (s, answer) => fmPreview(sampleMsg(s, s.me, (text, body) => {
+  if (!answer) { text.append(mkEl("span", { class: "scmd-no", text: "The answer" })); return; }
+  fillText(text, answer, { gt: prefs.chat.gt, md: prefs.chat.md });
+  cemoMsg(s, body, { t: answer });
+}));
 // for someone who may not change it: all of the answer
-const scmdLook = (s, x) => dialogBox({ id: "dlgCommand", title: "/" + x.c, sub: x.d, icon: "terminal", size: "md", body: fmLabel({ label: "What it sends as your message" }, mkEl("div", { class: "scmd-look" }, scmdMsg(s, x.t))), acts: [{ label: "Copy the answer", icon: "copy", keep: true, run: () => { copy(x.t, "Copied"); return "Copied"; } }, { label: "Done", primary: true }] });
+const scmdLook = (s, x) => dialogBox({ id: "dlgCommand", title: "/" + x.c, sub: x.d, icon: "terminal", size: "md", body: fmLabel({ label: "What it sends as your message" }, mkEl("div", { class: "own-look" }, scmdMsg(s, x.t))), acts: [{ label: "Copy the answer", icon: "copy", keep: true, run: () => { copy(x.t, "Copied"); return "Copied"; } }, { label: "Done", primary: true }] });
 // make one, or change old
 function scmdDialog(s, old = null) {
   const out = () => cbOut(prefs.chat.emojiType ? cemoOut(text.value, s) : text.value).trim(); // (:codes: and :) as the message box sends them)
-  const look = mkEl("div", { class: "scmd-look" }), says = mkEl("span", {});
+  const look = mkEl("div", { class: "own-look" }), says = mkEl("span", {});
   const draw = () => {
     if (text.value.includes(":") && shortcodesWanted()) loadShortcodes().then(draw).catch(() => {});
     says.textContent = SCMD_NAME.test(name.value) ? `What /${name.value} sends` : "What it sends";

@@ -119,7 +119,7 @@ export function fmEmoji({ label = "Emoji", value = "", set, none, hold = "smile"
 // ---- allow, deny or neither: a line with three small buttons. base: what "neither" comes to here (true, false, or words);
 // it stands beside the buttons as long as neither is chosen
 const TRI = [[-1, "x", "Deny"], [0, "minus", "Not set here"], [1, "check", "Allow"]];
-export function fmTri(o) {
+function fmTri(o) {
   const n = kitId(), box = mkEl("span", { class: "fm-tri", role: "radiogroup", "aria-label": o.title });
   const say = o.base === undefined ? "" : typeof o.base === "string" ? o.base : o.base ? "allowed" : "not allowed";
   const base = mkEl("span", { class: "fm-v", "aria-hidden": "true" });

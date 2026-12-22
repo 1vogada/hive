@@ -311,7 +311,7 @@ export const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) 
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
 export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
 // how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
-function fmProgress({ label, text = "" } = {}) {
+export function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
   const el = mkEl("div", { class: "fm-progress" }, bar, out);
   el.set = (part, say) => {
@@ -339,7 +339,7 @@ export function fmBtn(o) {
 }
 const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
 // copies value; the button says so. say: a toast as well ("Invite link copied")
-export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
+function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
   let t = 0;
   const b = mkEl("button", { type: "button", class: named("fm-btn", small && "small-btn", primary && "primary") });
   const paint = (done) => b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + (done ? "Copied" : label)] : []));

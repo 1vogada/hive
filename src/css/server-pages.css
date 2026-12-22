@@ -20,12 +20,21 @@ dialog .srv-hero-d { grid-column: 1 / -1; margin: 12px 0 0; font-size: var(--fs-
 .own-wait > :is(.ls-pic, .ls-text) { animation: mn-wait 1.1s ease-in-out infinite alternate; }
 .own-veil { position: absolute; inset: 0; z-index: 5; display: grid; padding: 16px; background: color-mix(in srgb, var(--bg) 92%, transparent); pointer-events: none; } .own-veil > div { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; border: 2px dashed var(--accent); border-radius: var(--r-pop); font-size: var(--fs-sec); font-weight: 600; text-align: center; } .own-veil .ui-ico { font-size: 32px; color: var(--link); }
 
+/* a preview under what it shows: a command's answer, a badge */
+.own-look > .fm-preview { margin: 0; } .fm-card > .own-look { padding: 0 var(--sp-4) var(--sp-4); border: 0; } .fm-preview > .log { flex: none; overflow: hidden; padding: 0; background: none; } .fm-preview > .log > .msg { margin: 0; padding: 0; background: none; }
+
 /* commands (server/commands.js): what one is for beside its name, who made it, and the message it sends in its window */
 .scmd-d { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-help); color: var(--muted); }
 .scmd-one .ls-s { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; } @media (max-width: 680px) { .scmd-one .ls-s { -webkit-line-clamp: 2; } .scmd-cols > * { flex-basis: 100%; } }
 .scmd-by { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } @media (max-width: 680px) { .scmd-one > .ls-v { display: none; } }
-dialog .scmd-in.scmd-in textarea.fm-in.fm-in { min-height: 4lh; } .scmd-look > .fm-preview { margin: 0; }
-.fm-preview > .log { flex: none; overflow: hidden; padding: 0; background: none; } .fm-preview > .log > .msg { margin: 0; padding: 0; background: none; } .scmd-no { color: var(--muted); }
+dialog .scmd-in.scmd-in textarea.fm-in.fm-in { min-height: 4lh; }
+.scmd-no { color: var(--muted); }
+
+/* badges (server/badges.js): a badge's emoji, the faces of who has it, and its own page */
+.bdg-pic { display: grid; place-items: center; font-size: 24px; line-height: 1; } .bdg-pic.big { width: 44px; height: 44px; font-size: 30px; }
+.bdg-faces { display: inline-flex; align-items: center; margin-right: 4px; } .bdg-faces > .avatar { width: 24px; height: 24px; border: 2px solid var(--card, var(--panel)); box-sizing: content-box; font-size: 10px; } .bdg-faces > .avatar + .avatar { margin-left: -9px; } .bdg-n { margin-left: 5px; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
+.fm-preview:has(> .bdg-card) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; } .bdg-card { display: flex; align-items: center; gap: 8px; font-size: var(--fs-cap); color: var(--muted); }
+.bdg-chip { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 3px 10px 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: var(--row-on); font-size: var(--fs-help); font-weight: 500; line-height: 1.4; color: var(--text); overflow-wrap: anywhere; }
 
 /* the welcome screen (server/welcome.js): the server's card as the window's head, what it is about, the rules in letters to be read */
 .dlg-head > .srv-hero { --card: var(--panel); } .dlg-head > .srv-hero .srv-hero-in { padding: 12px 20px 0; } .dlg-head > .srv-hero .srv-hero-top > * { aspect-ratio: 4.4; }
