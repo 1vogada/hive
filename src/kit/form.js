@@ -73,12 +73,18 @@ export function fmRow(o) {
   if (o.sub === undefined) return row;
   return mkEl("div", { class: "fm-item" }, row, nodes(o.sub).length ? mkEl("div", { class: "fm-sub" }, nodes(o.sub)) : null);
 }
-// a control whose set gave back a promise: it waits, and goes back when that failed
+// a control whose set gave back a promise: it waits, and goes back when that failed. Nobody can use it meanwhile, so it
+// loses the focus: it gets it back, or when the page was drawn again in between, the same control on the new one does
 function waits(c, box, r, back) {
   if (!r || typeof r.then !== "function") { if (r === false) back(); return; }
-  const had = c === document.activeElement;
+  const had = c === document.activeElement, page = had && c.closest(".us-content, .dlg-body"), spot = page && focusSpot(page), dlg = page && page.closest("dialog");
   c.disabled = true; box.classList.add("busy");
-  r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => { c.disabled = false; box.classList.remove("busy"); const a = document.activeElement; if (had && (!a || a === document.body)) c.focus({ preventScroll: true }); });
+  r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => {
+    c.disabled = false; box.classList.remove("busy");
+    const a = document.activeElement, now = page && (page.isConnected ? page : dlg.querySelector(".us-content"));
+    if (!had || (a && a !== document.body && a !== dlg)) return;
+    if (c.isConnected) c.focus({ preventScroll: true }); else if (now) focusBack(now, spot);
+  });
 }
 export function fmSwitch(o) {
   const c = mkEl("input", { type: "checkbox", role: "switch", class: "us-switch", id: o.id || kitId(), disabled: !!o.off });
@@ -140,7 +146,7 @@ export function fmGroup(o, ...rows) {
     kids.length > 0 && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
     o.foot && mkEl("p", { class: "fm-foot" }, o.foot));
 }
-function fmMore(o, ...rows) {
+export function fmMore(o, ...rows) {
   const d = mkEl("details", { class: "fm-fold", open: !!o.open, id: o.id }, mkEl("summary", {}, faceOf(o), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, o.label), o.desc && mkEl("span", { class: "fm-d" }, o.desc)), pillOf(o.badge)), mkEl("div", { class: "fm-fold-in" }, nodes(rows)));
   if (o.toggle) d.ontoggle = () => o.toggle(d.open);
   return d;
@@ -291,7 +297,7 @@ function fmPicture({ label, hint, src, make, shape = "round", pick, clear, off, 
 // ---- words and buttons
 const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
-const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
+export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
 // how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
 function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
@@ -321,7 +327,7 @@ export function fmBtn(o) {
 }
 const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
 // copies value; the button says so. say: a toast as well ("Invite link copied")
-function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
+export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
   let t = 0;
   const b = mkEl("button", { type: "button", class: named("fm-btn", small && "small-btn", primary && "primary") });
   const paint = (done) => b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + (done ? "Copied" : label)] : []));

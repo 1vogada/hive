@@ -10,6 +10,7 @@
 .picker .pk-tones { position: absolute; z-index: 3; display: flex; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--menu-shadow); transform-origin: 100% 0; }
 .ctx.picker .pk-tones button.on { background: var(--active); box-shadow: inset 0 0 0 2px var(--accent); }
 .picker .pk-skin[aria-expanded="true"] { background: var(--active); }
+.picker .pk-none { justify-content: flex-start; gap: 8px; margin: 0 8px 6px; padding: 7px 10px; font-size: var(--fs-row); } .picker .pk-none .ui-ico { color: var(--muted); } .pk-sheet .pk-none { min-height: 44px; margin: 0 12px 6px; }
 .picker .pk-tabs { display: flex; padding: 0 6px 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .picker .pk-tab { flex: 1 0 auto; min-width: 30px; height: 30px; font-size: 18px; line-height: 1; opacity: .5; filter: grayscale(.7); }
 .picker .pk-tab.on { opacity: 1; filter: none; background: var(--active); }
