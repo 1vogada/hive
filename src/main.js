@@ -102,6 +102,7 @@ import "./settings/quiet-hours.js";
 import "./dm/friend-online.js";
 import "./features/whats-new-list.js";
 import "./features/whats-new.js";
+import "./settings/keys.js";
 import "./settings/prefs.js";
 import "./settings/look-away.js";
 import "./settings/status.js";

@@ -1,4 +1,4 @@
-import { dec, enc, LONG_MAX, ZIP_OUT_MAX } from "../shared/basics.js";
+import { dec, enc, LONG_MAX, padBytes, padZip, ZIP_OUT_MAX } from "../shared/basics.js";
 import { b64u, hex, unb64u } from "./helpers.js";
 
 // ---------- crypto ----------
@@ -36,10 +36,12 @@ export const hkdfHex = async (raw, info) => hex(await hkdfRaw(raw, info));
 export const aesKey = (raw) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 // zip: [0x00] + deflate-raw(JSON) instead of the JSON (long messages, see rowFor); 0x00 never starts JSON,
 // so unseal tells them apart, and old versions just can't parse it (they skip the row)
-export async function seal(key, aad, obj, zip = false) {
+// pad: hide its size (padBytes)
+export async function seal(key, aad, obj, zip = false, pad = false) {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   let pt = enc.encode(JSON.stringify(obj));
-  if (zip) { const z = await deflateRaw(pt); pt = new Uint8Array(z.length + 1); pt.set(z, 1); }
+  if (zip) { const z = await deflateRaw(pt); if (pad) pt = padZip(z); else { pt = new Uint8Array(z.length + 1); pt.set(z, 1); } }
+  else if (pad) pt = padBytes(pt);
   const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: enc.encode(aad) }, key, pt);
   return { iv: b64u(iv), ct: b64u(new Uint8Array(ct)) };
 }

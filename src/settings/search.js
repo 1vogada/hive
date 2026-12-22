@@ -96,7 +96,7 @@ export const US_FIND = [
   ["notifications", "Notifications per server", "mute server level"],
   ["language", "Language", "english locale"],
   ["language", "Time format", "clock 24-hour 12-hour am pm"],
-  ["keybinds", "", "shortcuts hotkeys keyboard keys"],
+  ["keybinds", "", "shortcuts hotkeys keyboard keys change rebind"],
   ["plugins", "Find plugins in Browse plugins", "store gallery browse install plugins add-ons"],
   ["plugins", "Permission manager", "plugin permissions"],
   ["plugins", "Your plugins", "installed plugins"],

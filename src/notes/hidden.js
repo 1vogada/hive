@@ -5,6 +5,7 @@ import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
+import { keyHit } from "../settings/shortcuts.js";
 import {
   HID_ACC, HID_AWAY, HID_CHK, HID_IDLE, HID_OLD, HID_ROUNDS, hidAad, noteFilesForget, noteOpen, notesOk, notesOn, NV,
 } from "./notes.js";
@@ -175,7 +176,7 @@ export function flashPaint() {
 }
 export function flashAt(x, y) { FP.x = x; FP.y = y; flashPaint(); }
 document.addEventListener("keydown", (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== "." && e.code !== "Period") || !notesOn() || !NV.hid) return;
+  if (e.defaultPrevented || !keyHit(e, "flash") || !notesOn() || !NV.hid) return;
   e.preventDefault();
   flashSet({ on: !flashPrefs().on });
   toast(flashPrefs().on ? "Flashlight on: move the pointer (or hold a finger) over a note to read it" : "Flashlight off");

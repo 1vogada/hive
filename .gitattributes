@@ -1,0 +1,2 @@
+# every feature adds a line or two at the top of this list: keep both sides
+src/features/whats-new-list.js merge=union

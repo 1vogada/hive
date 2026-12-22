@@ -49,6 +49,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Plugins](plugins.md): finding and turning on plugins, their permissions, server plugins (the API: [PLUGINS.md](../PLUGINS.md))
 - [What's new](whats-new.md): the list after an update, and how to add to it
 - [Where settings are](settings.md): the Settings groups and their pages
+- [Changing the shortcuts](shortcuts.md): your own keys for the quick switcher and the rest
 - [Chat box settings](chat-box-settings.md): greentext, preview before sending and the other message box options
 - [The look of menus, dialogs and settings](menu-style.md): the shared buttons, fields, switches, headings and sizes
 - [Grouped menus](menus.md): long right-click menus folded into groups
@@ -57,6 +58,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 
 - [Accounts](accounts.md): your identity, servers and settings on every device, and what the database can see
 - [Security model](security-model.md): what protects what, and the security notes
+- [Hidden message sizes](hidden-sizes.md): why every message looks about as long as the next
 - [Setup](setup.md): your own Hive: Supabase, the setup files in order, and the state of each
 - [Reset](reset.md): starting a whole Hive over
 - [Things Ivo asked for that are easy to forget](ivo-asked.md): how a feature is shipped and checked

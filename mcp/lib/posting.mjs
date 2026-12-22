@@ -54,7 +54,7 @@ async function sendRow(ctx, srv, room, iv, ct, exp, signal, token = null) {
 }
 // one event's {iv, ct}: plain JSON ("plain"), sealed with kx ("x", key events), with a private channel's own
 // key ({c: channel id}, when it has one) or with the current server key version (rowFor / sealRow in app.js).
-// A message or edit too long for one row is compressed (long messages).
+// A message or edit too long for one row is compressed (long messages). A channel's rows are padded (padBytes).
 async function rowFor(srv, room, obj, layer) {
   const make = async (zip) => {
     if (layer === "plain") {
@@ -66,12 +66,12 @@ async function rowFor(srv, room, obj, layer) {
     if (cl) {
       const key = await ckKey(srv, cl.c, cl.kid);
       if (!key) fail("This private channel has its own key, and nobody has shared it with this MCP server (it only gets it while it may see the channel and someone who has the key is online in the app).");
-      const r = await seal(key, room, obj, zip);
+      const r = await seal(key, room, obj, zip, room !== srv.metaRoom);
       return { iv: "c" + cl.v + ":" + r.iv, ct: r.ct };
     }
     const e = curEpoch(srv), key = await epochKey(srv, e);
     if (!key) fail(accessWhy(srv) || "This MCP server doesn't have this server's current key.");
-    const r = await seal(key, room, obj, zip);
+    const r = await seal(key, room, obj, zip, room !== srv.metaRoom);
     return { iv: (e ? "e" + e + ":" : "") + r.iv, ct: r.ct };
   };
   let r = await make(false);
