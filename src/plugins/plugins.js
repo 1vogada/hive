@@ -47,6 +47,7 @@ export const PLUGIN_BUILTIN_REG = {
   "pip-companion": { scopes: ["user"], name: "Mini chat window" }, // (was "PiP companion" until 16 Nov 2026; the id stays so installs keep working)
   pip: { scopes: ["user"], name: "Pip" }, // Ivan's pixel companion (ui:overlay)
   dice: { scopes: ["user", "server"], name: "Dice and word count", cmds: { roll: { a: "[dice]", d: "Roll dice for everyone to see" } }, since: { "ui:command": "1.1.0" } },
+  games: { scopes: ["user", "server"], name: "Games", cmds: { chess: { a: "[white|black|random]", d: "Start a game of chess" }, fourinarow: { a: "", d: "Start a game of four in a row" }, quiz: { a: "", d: "Make a quiz for this channel" } } },
 };
 export const PLUGIN_BUILTIN = Object.keys(PLUGIN_BUILTIN_REG); // (kept in step with PLUGIN_BUILTIN_REG by plRegUse)
 // ids of plugins hosted with Hive that a plugin from a link or a file may never take, also before the plugin list has
@@ -74,6 +75,7 @@ export const PLUGIN_PERMS = {
   "ui:message": { risk: 1, label: "Add entries to the message menu", desc: "When you pick one of its entries on a message, the plugin gets that one message." },
   "ui:note": { risk: 0, label: "Show notes under messages", desc: "Small text under a message, only on this device and only for you, marked with the plugin's name (for example a translation). Never posted or saved on the server; gone when you reload." },
   "ui:command": { risk: 1, label: "Add slash commands", desc: "Its own /commands in the message box. When you send one, the plugin gets what you typed after it and may answer once: a dice roll that Hive makes and posts as you, or a notice only you see." },
+  "game:play": { risk: 1, label: "Start games and play in them", desc: "Posts a game card as you when you start a game, and your moves in the game you have open, only right after you click or type something of the plugin's. It sees that one game: who plays and their moves, no messages." },
   "ui:composer": { risk: 1, label: "Add entries to the message box", desc: "When you pick one of its entries, the plugin sees what you've typed and may put text in the box. You still press Send." },
   "ui:panel": { risk: 0, label: "Show a panel", desc: "A small floating window inside Hive, marked with the plugin's name." },
   "ui:pip": { risk: 0, label: "Show a floating window", desc: "A picture-in-picture window that stays on top of other apps (or a panel inside Hive where the browser can't), marked with the plugin's name." },
@@ -99,6 +101,7 @@ export const PL_PERM_UI = {
   "ui:message": { ico: "more", ask: "add entries to your message menu" },
   "ui:note": { ico: "globe", ask: "show notes under messages" }, // (ui:note)
   "ui:command": { ico: "keyboard", ask: "add slash commands to your message box" },
+  "game:play": { ico: "puzzle", ask: "start games and play moves as you in {here}" }, // (games)
   "ui:composer": { ico: "edit", ask: "add entries to your message box" },
   "ui:panel": { ico: "list", ask: "show a panel" },
   "ui:pip": { ico: "pip", ask: "open a floating window", sens: true },

@@ -25,6 +25,8 @@ There are two kinds (see "User plugins and server plugins"):
     channel, live, in a small window that stays on top of other apps, with a reply box.
   - **Dice and word count** (`dice/`, user or server plugin): `/roll [dice]` (see "Commands" and "Dice
     messages"), "Roll a d20 / 2d6" in the message box's 🧩 menu (puts `/roll d20` in the box), "Count words" on a message.
+  - **Games** (`games/`, user or server plugin, since 22 Dec 2026): `/chess`, `/fourinarow` and `/quiz` (see "Games" below and
+    [docs/games.md](docs/games.md)).
 - From a link or a file (user plugins only): only with **developer mode** on ("Allow plugins from outside
   Hive", off by default, turning it on asks "I understand the risks").
 
@@ -646,6 +648,7 @@ is off here) the Error's `message` is that sentence; otherwise it is the code, a
 | `hive.ui.overlay.draw(ops?, hit?)` (`ui.overlay.draw`, only as the answer to an `overlay.tick`) | ui:overlay | `true` |
 | `hive.ui.overlay.menu(items)` (`ui.overlay.menu`, within 1.5 s of its right-click) / `.set({label?, say?, hide?})` | ui:overlay | `true` |
 | `hive.activity.watch({words?})` (`activity.watch`, once per start) | activity:read | `true` |
+| `hive.call("game.start", {game, title, seats, setup?, token?})`, `hive.call("game.move", {data, status?})`, `hive.call("game.current")`: see "Games" | game:play | `true` (`false`: not sent yet) / `true` / the game or `null` |
 | `hive.storage.get/set/remove(key[, value])`, `hive.storage.keys()` (`storage.*`, keys `[A-Za-z0-9_.:-]{1,64}`, JSON values, 256 KB in all) | storage | value / `true` / keys |
 | `hive.permissions.query(name)` (`permissions.query`) | | `"granted"` / `"prompt"` / `"denied"` |
 | `hive.permissions.request(name, {reason?})` (`permissions.request`, only right after a click in its own things, one at a time, one every 5 s, 10 an hour) | | `"granted"` / `"denied"`; `needs_click`, `busy`, `rate_limited` |
@@ -675,6 +678,7 @@ or the DM's name; `plain`: a not-encrypted Claude channel).
 | `overlay.input` | ui:overlay | `{type, target, x, y, button, buttons, shift, pointer, id?, key?}`: on one of its hit areas |
 | `overlay.menu` | ui:overlay | `{id}`: the person picked one of its menu items |
 | `activity` | activity:read | `{kind, ...}`: see "activity:read" |
+| `game` | game:play | the game it has open, whole, or `null`: opened from its card, or something happened in it |
 | `permissions` | | `{granted: [...]}`: what it holds changed while it runs (an answer to Hive's question, its window opened or closed for "only while open", a change in Settings) |
 
 ### Commands (`ui:command`, API 1, added 9 Nov 2026)
@@ -823,6 +827,26 @@ mod: 3, total: 13}}`, sealed and signed like every message. `t` is the plain-tex
 rolls as dice, each fits the die, the total adds up) and otherwise shows the text. Specs: 1-20 dice of 4, 6, 8, 10,
 12, 20 or 100 sides, a bonus of ±999 at most. A dice message can't be edited. A new one tumbles for about a second
 on each device that sees it arrive (not when loading history), and not at all with reduced motion.
+
+### Games (`game:play`, API 1, added 22 Dec 2026)
+
+A plugin can put a game in the chat and play it with the people there. Hive keeps who takes part and every move, in order,
+signed and encrypted like messages; the plugin has the rules and works out the board from the moves.
+
+- `game.start({game, title, seats, setup, token})` posts Hive's own game card as the person: `game` is a name of 2-16
+  letters and digits (best the /command that starts it: Hive uses it to say which plugin is missing), `title` at most 80 characters,
+  `seats` 1-8 (the starter has the first) or 0 (everyone plays), `setup` at most 6,000 characters of the plugin's own,
+  `token` a command's (then it's posted where the command was typed). Only right after a click or a command, one per 3 s,
+  with the checks of any message.
+- The card's button (Join, Open the game, Watch, Play) gives the person a seat when one is free, opens the plugin's panel
+  and makes that game its open one: `game.current()` and the `game` event have `{id, game, title, setup, seats, players: [{id, name,
+  me}], seat (mine, or -1), starter: {id, me}, canPlay, moves: [{by, name, me, seat, at, data}]}`.
+- `game.move({data, status})` posts a move in the open game (`data` at most 300 characters), only right after a click in
+  the panel. `status` (80 characters) is shown on the card as text.
+- **Check every move yourself**: a changed app can send anything. Skip what the rules don't allow, the same way for
+  everyone, and all apps show the same board. Hive drops moves from people without a seat, and from anyone who may not
+  write there.
+- A plugin sees only the game that is open, never the messages around it.
 
 ### Versions
 
