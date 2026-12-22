@@ -13,7 +13,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsEmpty({icon, title, text, act})           nothing here yet: what belongs here, and how it gets here
 //   lsFind({label, value, input(q)})            a search box      lsBar(...)  a line of them and buttons above a list
 //   lsTabs({tabs: [{id, label, icon, n}], on, set(id), look})   "line" (default) or "seg"
-//   lsLong({items, row(item), empty})           rows made while scrolling, for hundreds of them (members, a log)
+//   lsLong({items, row(item), empty, group})    rows made while scrolling, for hundreds of them (members, a log)
 //   lsStats([{value, label, icon, tone, run}])  a few numbers as tiles
 //   lsWait(n)                                   rows on their way
 //   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
@@ -23,14 +23,15 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end (one that is
 //                                                   on or off: on: true | false, and name: what stays the same about it)
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
+//   menuAt (at, row) => ...: the same, for a menu of its own kind that it opens itself (a person's: kit/menu-parts.js openKind)
 //   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
 const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
 export function lsRow(o) {
   const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.name || a.label}${typeof o.title === "string" ? ": " + o.title : ""}`, "aria-pressed": a.on === undefined ? null : String(!!a.on), disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
   const row = mkEl("div", { class: clsOf("ls-row", o.run && "can", o.on && "on", o.tone, o.off && "off", o.cls), "data-id": o.id, title: typeof o.off === "string" ? o.off : o.tip });
-  if (o.menu) {
-    const at = (p) => openMenu(p, o.menu, { owner: row, label: typeof o.title === "string" ? o.title : "Menu", align: "end" });
+  if (o.menu || o.menuAt) {
+    const at = (p) => (o.menuAt ? o.menuAt(p, row) : openMenu(p, o.menu, { owner: row, label: typeof o.title === "string" ? o.title : "Menu", align: "end" }));
     acts.push(mkEl("button", { type: "button", class: "icon-btn ls-act more", ico: "more", title: "More", "aria-label": `More: ${typeof o.title === "string" ? o.title : ""}`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => { e.stopPropagation(); at(e.currentTarget); } }));
     row.oncontextmenu = (e) => { e.preventDefault(); if (!(menuEl && menuJustOpened())) at({ x: e.clientX, y: e.clientY }); };
   }
@@ -79,14 +80,15 @@ export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
   return el;
 }
 // a list that may be very long: its rows are made while it is scrolled. row(item) → lsRow's words or an element;
-// .items(list): others in it now (a search, a filter)
-function lsLong({ items = [], row, step = 60, empty, label, cls }) {
+// .items(list): others in it now (a search, a filter). group(item) → words: a heading wherever they change (the day in a log)
+function lsLong({ items = [], row, step = 60, empty, label, group, cls }) {
   const box = mkEl("div", { class: clsOf("ls fm-card", cls), role: "group", "aria-label": label }), end = mkEl("div", { class: "ls-end" });
   const el = mkEl("div", { class: "ls-long" });
-  let list = items, n = 0;
-  const more = () => { if (n >= list.length) return; const part = list.slice(n, n + step).map(row).filter(Boolean).map((r) => (r.nodeType ? r : lsRow(r))); n += step; end.before(...part); };
+  let list = items, n = 0, last = null;
+  const made = (x) => { const r = row(x), g = r && group ? group(x) : last, head = g !== last && mkEl("div", { class: "ls-gh", role: "heading", "aria-level": "4" }, g); if (r) last = g; return r ? [head, r.nodeType ? r : lsRow(r)] : []; };
+  const more = () => { if (n >= list.length) return; const part = some(list.slice(n, n + step).map(made)); n += step; end.before(...part); };
   const see = window.IntersectionObserver && new IntersectionObserver((x) => { if (x.some((y) => y.isIntersecting)) { more(); if (n < list.length) { see.unobserve(end); see.observe(end); } } }, { rootMargin: "600px" });
-  el.items = (x) => { list = x; n = 0; box.replaceChildren(end); if (!list.length && empty) { el.replaceChildren(lsEmpty(typeof empty === "function" ? empty() : empty)); return; } el.replaceChildren(box); more(); if (!see) while (n < list.length) more(); };
+  el.items = (x) => { list = x; n = 0; last = null; box.replaceChildren(end); if (!list.length && empty) { el.replaceChildren(lsEmpty(typeof empty === "function" ? empty() : empty)); return; } el.replaceChildren(box); more(); if (!see) while (n < list.length) more(); };
   el.items(list);
   if (see) see.observe(end);
   return el;
