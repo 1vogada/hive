@@ -98,27 +98,30 @@ function pickBox({ id, title, sub, icon: ic = "list", pic, items, many = false, 
 }
 
 // ---- one emoji. none: the words for taking it away; hold: the icon while there is none; size "lg" in a window's head
-function fmEmoji({ label = "Emoji", value = "", set, none, hold = "smile", off, title, cls }) {
+// A standard one: a server's own emoji would be a word everywhere else (own: true offers those too)
+function fmEmoji({ label = "Emoji", value = "", set, none, hold = "smile", off, title, cls, own = false }) {
   const m = memo(value), b = mkEl("button", { type: "button", class: "fm-emoji-b", "aria-haspopup": "dialog", "aria-expanded": "false", disabled: !!off });
   const x = none && mkEl("button", { type: "button", class: "icon-btn fm-emoji-x", ico: "x", title: none, "aria-label": none, onclick: () => { to(""); b.focus(); } });
   const el = mkEl("span", { class: named("fm-emoji", cls) }, b, x, m);
   let v = value || "";
   const paint = () => { b.replaceChildren(); if (v) drawEmoji(b, v); else b.append(icon(hold)); b.classList.toggle("none", !v); b.title = v ? "Change" : "Pick an emoji"; b.setAttribute("aria-label", `${label}: ${v || "none"}`); if (x) x.hidden = !v || !!off; m.value = v; emojify(b); };
   const to = (e) => { const was = v; v = e; paint(); changed(m, v); if (set) tries(el, set(v), () => { v = was; paint(); }); };
-  b.onclick = () => openEmojiPicker(b, { title: title || label, pick: to });
+  b.onclick = () => openEmojiPicker(b, { title: title || label, pick: to, own });
   Object.defineProperty(el, "value", { get: () => v });
   el.put = (e) => { v = e || ""; paint(); };
   paint();
   return el;
 }
 
-// ---- allow, deny or neither: a line with three small buttons. base: what "neither" comes to here (true, false, or words)
+// ---- allow, deny or neither: a line with three small buttons. base: what "neither" comes to here (true, false, or words);
+// it stands beside the buttons as long as neither is chosen
 const TRI = [[-1, "x", "Deny"], [0, "minus", "Not set here"], [1, "check", "Allow"]];
 function fmTri(o) {
   const n = kitId(), box = mkEl("span", { class: "fm-tri", role: "radiogroup", "aria-label": o.title });
   const say = o.base === undefined ? "" : typeof o.base === "string" ? o.base : o.base ? "allowed" : "not allowed";
+  const base = mkEl("span", { class: "fm-v", "aria-hidden": "true" });
   let v = o.value || 0;
-  const paint = () => { for (const l of box.children) l.classList.toggle("on", +l.dataset.v === v); };
+  const paint = () => { for (const l of box.children) l.classList.toggle("on", +l.dataset.v === v); base.textContent = v || !say ? "" : say[0].toUpperCase() + say.slice(1); };
   for (const [x, ic, tip] of TRI) {
     const words = x ? tip : tip + (say ? `: ${say}` : ""), r = mkEl("input", { type: "radio", name: n, value: String(x), "aria-label": words, disabled: !!o.off });
     r.checked = x === v;
@@ -126,7 +129,7 @@ function fmTri(o) {
     box.append(mkEl("label", { class: ["", "no", "", "yes"][x + 2] || null, "data-v": String(x), title: words }, r, icon(ic)));
   }
   paint();
-  const row = fmRow({ ...o, value: undefined, ctl: [o.ctl, box], cls: named("tri", o.cls) });
+  const row = fmRow({ ...o, value: undefined, ctl: [o.ctl, base, box], cls: named("tri", o.cls) });
   row.tri = box;
   return row;
 }

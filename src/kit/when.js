@@ -150,10 +150,19 @@ function fmAmount({ title, desc, label, options, value, own = null, set, say, cl
   const num = own && fmField({ type: "number", aria: `${title || label}: ${own.unit}`, min: own.min, max: own.max, after: own.unit, value: has ? own.start || own.min : Math.round(value / each), input: () => tell(),
     check: (v) => (/^\d+$/.test(v) && +v >= own.min && +v <= own.max ? "" : `Pick ${own.min} to ${own.max} ${own.unit}`) });
   const get = () => (on === "own" ? +num.value * each : on), fine = () => on !== "own" || (/^\d+$/.test(num.value) && +num.value >= own.min && +num.value <= own.max);
-  const tell = () => { if (num) { num.hidden = on !== "own"; if (on === "own") num.err(fine() ? "" : `Pick ${own.min} to ${own.max} ${own.unit}`); } out.textContent = say && fine() ? say(get()) : ""; out.hidden = !out.textContent; if (set && fine()) set(get()); };
-  const el = mkEl("div", { class: "fm-when" + (cls ? " " + cls : "") }, fmPick({ title, desc, label: label || title, look: "chips", value: on, options: [...options.map(([v, l]) => ({ value: v, label: l })), own && { value: "own", label: own.label || "Custom" }].filter(Boolean), set: (v) => { on = v; tell(); if (v === "own") { num.input.focus(); num.input.select(); } } }), num, out);
-  if (num) num.hidden = on !== "own";
-  out.textContent = say && fine() ? say(get()) : ""; out.hidden = !out.textContent;
+  const paint = () => { if (num) num.hidden = on !== "own"; out.textContent = say && fine() ? say(get()) : ""; out.hidden = !out.textContent; };
+  const tell = () => { paint(); if (num && on === "own") num.err(fine() ? "" : `Pick ${own.min} to ${own.max} ${own.unit}`); return set && fine() ? set(get()) : undefined; };
+  // (a choice whose set fails goes back to the one before; a number someone types stays as it is typed)
+  const pick = (v) => {
+    const from = on, back = () => { on = from; paint(); };
+    on = v;
+    const r = tell();
+    if (v === "own") { num.input.focus(); num.input.select(); }
+    if (r === false) back();
+    return r && typeof r.then === "function" ? r.then((x) => { if (x === false) back(); return x; }, (e) => { back(); throw e; }) : r;
+  };
+  const el = mkEl("div", { class: "fm-when" + (cls ? " " + cls : "") }, fmPick({ title, desc, label: label || title, look: "chips", value: on, options: [...options.map(([v, l]) => ({ value: v, label: l })), own && { value: "own", label: own.label || "Custom" }].filter(Boolean), set: pick }), num, out);
+  paint();
   Object.defineProperty(el, "value", { get });
   el.ok = () => (fine() ? true : num.ok());
   return el;
