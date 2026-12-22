@@ -150,6 +150,7 @@ export function peersIn(c) {
     // no longer allowed in here (banned, timed out, the channel taken away): at once, no waiting for them to be back
     if (c.out.has(id) || now - c.gone.get(id) >= GRACE || !callAllowed(c.s, p.uid, c.ch)) { c.peers.delete(id); c.keyed.delete(id); c.gone.delete(id); changed = true; }
   }
+  if (c.peers.size) { c.met ||= now; c.lastMet = now; } // (record.js: how long we talked)
   if (changed) {
     rotateSoon(c);
     const held = c.held; c.held = [];

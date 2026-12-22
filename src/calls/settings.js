@@ -2,9 +2,11 @@ import { toast } from "../core/helpers.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { usBtn, usH, usId, usP, usRow, usSelect, usSwitch } from "../settings/page.js";
 import { callsUrl } from "./core.js";
-import { callPrefs, canCall, saveCallPrefs, setDevice } from "./room.js";
+import { callPrefs, canCall, saveCallPrefs, setDevice, setPtt } from "./room.js";
 
 // ---------- calls: Settings → Voice & Video ----------
+const KEY_NAMES = { Space: "Space", ControlLeft: "Left Ctrl", ControlRight: "Right Ctrl", AltLeft: "Left Alt", AltRight: "Right Alt", ShiftLeft: "Left Shift", ShiftRight: "Right Shift" };
+const keyName = (e) => KEY_NAMES[e.code] || (e.key.length === 1 ? e.key.toUpperCase() : e.key === "Dead" || e.key === "Unidentified" ? e.code : e.key);
 export function usCalls(el) {
   if (!callsUrl()) { el.append(usP("This Hive has no call server, so there are no voice or video calls (docs/calls.md).")); return; }
   if (!canCall()) el.append(usP("This browser can't encrypt calls, so Hive won't start one here. A current Chrome, Edge, Firefox or Safari can."));
@@ -29,8 +31,23 @@ export function usCalls(el) {
     }) }));
   };
   draw();
-  const ns = usId(), ring = usId();
+  const ns = usId(), ring = usId(), ptt = usId();
+  const key = usBtn(callPrefs.pk.name, () => {
+    key.textContent = "Press a key…";
+    const got = (e) => {
+      e.preventDefault(); e.stopImmediatePropagation(); stop();
+      if (e.code && e.code !== "Escape") setPtt({ pk: { code: e.code, name: keyName(e) } });
+      key.textContent = callPrefs.pk.name;
+    };
+    const lost = () => { stop(); key.textContent = callPrefs.pk.name; };
+    const stop = () => { removeEventListener("keydown", got, true); key.removeEventListener("blur", lost); };
+    addEventListener("keydown", got, true); key.addEventListener("blur", lost); key.focus();
+  });
+  const keyRow = usRow({ title: "Push to talk key", desc: "Works while a Hive window is in front. A key that writes something, like a letter, doesn't count while you type.", ctl: key });
+  keyRow.hidden = !callPrefs.ptt;
   el.append(usH("Calls"),
+    usRow({ title: "Push to talk", desc: "Your microphone is only on while you hold a key, or the button in the call.", id: ptt, ctl: usSwitch(ptt, callPrefs.ptt, (on) => { setPtt({ ptt: on }); keyRow.hidden = !on; }) }),
+    keyRow,
     usRow({ title: "Noise suppression", desc: "The browser takes out steady noise, like a fan. From the next time you join.", id: ns, ctl: usSwitch(ns, callPrefs.ns !== false, (on) => saveCallPrefs({ ns: on })) }),
     usRow({ title: "Ring when someone calls", desc: "In direct messages and groups. Never in do not disturb, or for a muted conversation.", id: ring, ctl: usSwitch(ring, callPrefs.ring !== false, (on) => saveCallPrefs({ ring: on })) }),
     usH("Privacy"),

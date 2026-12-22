@@ -39,6 +39,7 @@ import { ehTag } from "../features/edit-history.js";
 import { vofCard } from "../features/view-once-files.js";
 import { renderMsgExtras } from "../chat/extras-wiring.js";
 import { isBlocked } from "../dm/friends.js";
+import { crCard, crOf } from "../calls/record.js";
 import { clearedId } from "../channels/clear.js";
 import { encAtOf } from "../channels/encrypt.js";
 import { cemoMsg } from "../server/emoji.js";
@@ -172,11 +173,12 @@ export function appendMessage(s, box, m, logEl) {
   }
   const pinned = box.pins.has(m.id);
   const dice = diceOf(m); // a /roll result: the card instead of its text (dice)
-  const rpk = !dice && rpOf(m); // a role picker message: its card (role picker)
+  const crec = !dice && crOf(m); // what a DM keeps of a call (calls)
+  const rpk = !dice && !crec && rpOf(m); // a role picker message: its card (role picker)
   let text = null;
   if (m.t || m.edited || pinned) {
     text = document.createElement("div"); text.className = "text";
-    if (dice) text.append(diceCard(m, dice)); else if (rpk) text.append(rpCard(s, m, rpk)); else
+    if (dice) text.append(diceCard(m, dice)); else if (crec) text.append(crCard(s, m, crec)); else if (rpk) text.append(rpCard(s, m, rpk)); else
     fillText(text, m.t, msgFmt(s, box, m)); // greentext, markdown on/off (chat box settings)
     if (!mine && highlightKeywords(text)) row.classList.add("keyword");
     text.dataset.es = msgPack(m);   // the message itself: sender's emoji style
@@ -227,7 +229,7 @@ export function appendMessage(s, box, m, logEl) {
   };
   mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
   mk("↩", "Reply", () => startReply(m));
-  if (mine && m.t && !dice) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
+  if (mine && m.t && !dice && !crec) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
   if (!m.th && !threadOf(s, m.id) && canStartThread(s, s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
   if (!m.th && !m.local && m.vch && issueMode(s, m.vch) && issueMayAny(s, m)) mk("issue", "Issue status", (b) => { const r = b.getBoundingClientRect(); issueMenu(s, m, r.left, r.bottom + 4); }); // (issue mode)
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
