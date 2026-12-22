@@ -135,7 +135,7 @@ export function fmGroup(o, ...rows) {
     kids.length > 0 && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
     o.foot && mkEl("p", { class: "fm-foot" }, o.foot));
 }
-export function fmMore(o, ...rows) {
+function fmMore(o, ...rows) {
   const d = mkEl("details", { class: "fm-fold", open: !!o.open, id: o.id }, mkEl("summary", {}, faceOf(o), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, o.label), o.desc && mkEl("span", { class: "fm-d" }, o.desc)), pillOf(o.badge)), mkEl("div", { class: "fm-fold-in" }, nodes(rows)));
   if (o.toggle) d.ontoggle = () => o.toggle(d.open);
   return d;
@@ -278,19 +278,19 @@ function fmColor(o) {
 // another; clear(): take it away
 // bare: the picture alone, as one button, where it stands in a card of its own (a banner, an icon): a click picks one, or
 // asks "Change" or "Remove" in a small menu when there is one
-export function fmPicture({ label, hint, src, make, on = !!src, shape = "round", pick, clear, bare, off, cls }) {
+function fmPicture({ label, hint, src, make, on = !!src, shape = "round", pick, clear, bare, off, cls }) {
   const now = src ? mkEl("img", { src, alt: "" }) : make ? make() : mkEl("span", { class: "fm-pic-none" }, icon("image")), asks = bare && on && clear;
   const ask = (b) => openMenu(b, [{ label: "Change picture…", icon: "upload", run: () => { pick(b); } }, { label: "Remove it", icon: "trash", danger: true, run: () => { clear(); } }], { label });
   const b = mkEl("button", { type: "button", class: named("fm-pic", shape, bare && "bare", bare && cls), disabled: !!off, title: on ? "Change picture" : "Choose a picture", "aria-label": `${label}: ${on ? "change" : "choose"} picture`, "aria-haspopup": asks ? "menu" : null, onclick: (e) => { if (asks) ask(e.currentTarget); else pick(e.currentTarget); } }, now, mkEl("span", { class: "fm-pic-o" }, icon("edit")));
   if (bare) return b;
   return mkEl("div", { class: named("fm-picture", shape, cls) }, b, mkEl("div", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, label), hint && mkEl("span", { class: "fm-d" }, hint),
-    mkEl("div", { class: "fm-btns" }, fmBtn({ label: on ? "Change…" : "Upload…", icon: "upload", small: true, off, run: () => pick(b) }), on && clear && fmBtn({ label: "Remove", ghost: true, small: true, off, run: () => clear() }))));
+    mkEl("div", { class: "fm-btns" }, fmBtn({ label: on ? "Change…" : "Upload…", icon: "upload", small: true, off, run: () => { pick(b); } }), on && clear && fmBtn({ label: "Remove", ghost: true, small: true, off, run: () => { clear(); } }))));
 }
 
 // ---- words and buttons
-export const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
+const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
-export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
+const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
 // how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
 function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
@@ -329,7 +329,7 @@ function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "cop
   paint(false);
   return b;
 }
-export function fmCopy(o) {
+function fmCopy(o) {
   const code = mkEl("code", { class: named("fm-code", o.cls), tabindex: "0", text: o.value || "…" });
   const line = mkEl("div", { class: "fm-copy" }, code, fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn }));
   return o.label ? mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, o.label), line, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint))) : line;

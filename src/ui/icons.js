@@ -138,6 +138,7 @@ export const ICON_SVG = {
   hand: '<path d="M7 12.5V6.2a1.6 1.6 0 0 1 3.2 0V11M10.2 10.5V4.6a1.6 1.6 0 0 1 3.2 0v5.9M13.4 10.5V5.7a1.6 1.6 0 0 1 3.2 0v6.8M16.6 9.7a1.6 1.6 0 0 1 3.2 0V14a7 7 0 0 1-7 7h-.6a7 7 0 0 1-5.6-2.8l-3.2-4.3a1.6 1.6 0 0 1 2.5-2L7 13.3"/>',
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16v4.5"/>',
+  mobile: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>', // a phone as a device ("phone" is a call)
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
   age: '<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l1.5-1.5v7"/><circle cx="14.5" cy="10.25" r="1.75"/><circle cx="14.5" cy="14" r="2"/>',
   ruler: '<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6.5 8v3M10.5 8v4M14.5 8v3M18.5 8v4"/>',
@@ -176,7 +177,7 @@ export const ICON_EMOJI = {
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
   external: "↗", info: "ℹ️", alert: "❗", warn: "⚠", block: "🚫", at: "@", play: "▶", keyboard: "⌨", tag: "🏷",
-  bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", hand: "✋", "mic-off": "🔇", phone: "📞", "phone-off": "📵", camera: "📹", "camera-off": "🙈", headphones: "🎧", "headphones-off": "🙉", expand: "⛶", moon: "🌙", sun: "☀️", monitor: "🖥", globe: "🌐",
+  bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", hand: "✋", "mic-off": "🔇", phone: "📞", "phone-off": "📵", camera: "📹", "camera-off": "🙈", headphones: "🎧", "headphones-off": "🙉", expand: "⛶", moon: "🌙", sun: "☀️", monitor: "🖥", mobile: "📱", globe: "🌐",
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
   "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋", calendar: "📅", checklist: "☑️",
