@@ -16,6 +16,7 @@ import { protCard, srvInvites } from "../protected/server-settings.js";
 import { srvWelcome } from "./welcome.js";
 import { srvRoles } from "./roles.js";
 import { deleteServerFlow, srvAudit, srvBans, srvMembers, transferFlow } from "./members.js";
+import { fmtEnd } from "./ends.js";
 import { mayPanic, srvPanic } from "./panic.js";
 import { srvBots } from "../bots/settings-page.js";
 import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
@@ -93,8 +94,9 @@ export function memberAvatar(name, uid, cls = "avatar sm", s = SD.s || cur()) {
   if (s && UID_RE.test(uid || "")) paintImg(av, s, avatarRef(s, uid));
   return av;
 }
-export function roleChip(r, onRemove) {
+export function roleChip(r, onRemove, end = 0) {
   const c = mkEl("span", { class: "role-chip" }, mkEl("i", { style: `background:${r.color || "var(--muted)"}` }), r.name);
+  if (end) { c.title = `Until ${fmtEnd(end)}`; c.append(icon("hourglass")); }
   if (onRemove) c.append(mkEl("button", { type: "button", class: "x", title: "Remove role", "aria-label": "Remove " + r.name, ico: "x", onclick: onRemove }));
   return c;
 }

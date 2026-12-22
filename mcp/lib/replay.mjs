@@ -1,12 +1,12 @@
 import { clean, enc, UID_RE } from "../../src/shared/basics.js";
 import { botCfgNorm, botCfgWhy, botGovWhy, propApply, propDoneWhy, propWhy } from "../../src/shared/bots.js";
 import {
-  chanOf, checkNick, checkWelcome, normOrder, normRole, normRoleList, panicApply, panicJoinNo, rpNorm, rpWhy, rsApply,
-  rsWhy, selfable, setChan,
+  chanOf, checkNick, checkWelcome, invExtra, invExtraWhy, invRoleGive, normOrder, normRole, normRoleList, panicApply,
+  panicJoinNo, rpNorm, rpWhy, rsApply, rsWhy, selfable, setChan,
 } from "../../src/shared/gov-rules.js";
 import {
-  AUTH_KINDS, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, GOV_KINDS, helperOnly, LOCKED_KINDS, META_NEED,
-  MOD_KINDS, P, permsIn, SELF_KINDS,
+  AUTH_KINDS, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, endExpired, GOV_KINDS, helperOnly, LOCKED_KINDS,
+  META_NEED, MOD_KINDS, P, permsIn, roleEndsSet, SELF_KINDS,
 } from "../../src/shared/governance.js";
 import { B64K, EK_RE, HEX64, KEY_KINDS, MOD_PERMS, PROT_KINDS, protLayerWhy } from "../../src/shared/keys.js";
 import { ttlOnly } from "../../src/shared/messages.js";
@@ -47,6 +47,7 @@ function rekeyState(g, from, rk) {
   if (r) { g.roster.delete(from); g.roster.set(to, { ...r, uid: to, ek: null }); }
   const roles = g.memberRoles.get(from);
   if (roles) { g.memberRoles.delete(from); g.memberRoles.set(to, roles); }
+  if (g.roleEnds.has(from)) { g.roleEnds.set(to, g.roleEnds.get(from)); g.roleEnds.delete(from); }
   if (g.owner === from) g.owner = to;
   if (g.bans.has(from)) g.bans.set(to, g.bans.get(from));
   if (g.timeouts.has(from)) g.timeouts.set(to, g.timeouts.get(from));
@@ -81,7 +82,7 @@ function protWhy(srv, g, e, actor) {
     const r = g.roster.get(actor);
     return actor === g.owner || ((g.access.get(actor) ?? -1) >= g.epoch && r && !r.left) ? null : "doesn't have the server key";
   }
-  if (k === "invite") return permsIn(g, actor) & P.CREATE_INVITE && HEX64.test(m.id || "") && !g.invites.has(m.id) ? null : "bad invite";
+  if (k === "invite") return permsIn(g, actor) & P.CREATE_INVITE && HEX64.test(m.id || "") && !g.invites.has(m.id) ? invExtraWhy(g, actor, m) : "bad invite";
   if (k === "invite-revoke") { const inv = g.invites.get(m.id); return inv && (inv.by === actor || (permsIn(g, actor) & P.MANAGE_SERVER)) ? null : "can't revoke that invite"; }
   if (k === "join-deny") return permsIn(g, actor) & MOD_PERMS ? null : "missing Kick, Ban or Manage server";
   return "unknown";
@@ -97,8 +98,15 @@ function applyProt(g, e, actor) {
   };
   const kid = HEX64.test(m.kid || "") ? m.kid : null;
   if (m.k === "protect") { g.prot = { pid: m.pid, at: e.id }; g.epoch = m.e; g.epochs = [{ e: m.e, at: e.id, kid }]; noteWraps(); }
-  else if (m.k === "keys") { if (m.rot) { g.epoch = m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; } noteWraps(); }
-  else if (m.k === "invite") g.invites.set(m.id, { by: actor, revoked: false, row: e.id, exp: Number.isFinite(m.exp) ? m.exp : null, max: Number.isInteger(m.max) ? m.max : null, i: typeof m.i === "string" && B64K.test(m.i) ? m.i : null });
+  else if (m.k === "keys") { if (m.rot) { g.epoch = m.e; g.epochs = [...g.epochs, { e: m.e, at: e.id, kid }]; } noteWraps();
+    const a = m.admit;
+    if (a && typeof a === "object" && typeof a.inv === "string" && UID_RE.test(a.u || "")) { // (invites that give a role)
+      const was = g.admits.get(a.inv) || new Set();
+      g.gave = invRoleGive(g, a, was.size, Date.parse(e.at) || 0) ? e.id : 0;
+      g.admits.set(a.inv, new Set([...was, a.u]));
+    }
+  }
+  else if (m.k === "invite") g.invites.set(m.id, { by: actor, revoked: false, row: e.id, exp: Number.isFinite(m.exp) ? m.exp : null, max: Number.isInteger(m.max) ? m.max : null, i: typeof m.i === "string" && B64K.test(m.i) ? m.i : null, ...invExtra(m) });
   else if (m.k === "invite-revoke") g.invites.set(m.id, { ...g.invites.get(m.id), revoked: true });
 }
 
@@ -178,7 +186,7 @@ function applyGov(srv, e, actor) {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: "#" + m.uid.slice(0, 6) };
       const why = { id: e.id, by: actor, reason: clean(m.reason, 200), e: g.epoch };
       g.roster.set(m.uid, { ...old, left: true, kicked: m.k === "kick" ? why : old.kicked || null });
-      if (m.k === "ban") g.bans.set(m.uid, why);
+      if (m.k === "ban") g.bans.set(m.uid, { ...why, ...(m.until ? { until: m.until } : {}) });
       break;
     }
     case "unban": g.bans.delete(m.uid); break;
@@ -188,10 +196,11 @@ function applyGov(srv, e, actor) {
       const want = new Set(m.roles.filter((rid) => typeof rid === "string" && selfable(g, rid)));
       const keep = (g.memberRoles.get(actor) || []).filter((rid) => !g.welcome.roles.includes(rid));
       g.memberRoles.set(actor, normRoleList(g, [...keep, ...want]));
+      roleEndsSet(g, actor);
       break;
     }
     case "role-pick": g.pick = rpNorm(m); if (!g.pickSince && g.pick.length) g.pickSince = e.id; break; // (role picker)
-    case "role-self": rsApply(g, actor, m); break;
+    case "role-self": rsApply(g, actor, m); roleEndsSet(g, actor); break;
     case "channel-perms": {
       const old = chanOf(g, m.id), ow = { r: new Map(old ? old.ow.r : []), m: new Map(old ? old.ow.m : []) }, map = m.t === "r" ? ow.r : ow.m;
       if (m.a || m.d) map.set(m.tid, [m.a, m.d]); else map.delete(m.tid);
@@ -216,10 +225,10 @@ function applyGov(srv, e, actor) {
     case "role-delete":
       g.roles.delete(m.rid);
       g.roleOrder = g.roleOrder.filter((x) => x !== m.rid);
-      for (const [u, l] of g.memberRoles) if (l.includes(m.rid)) g.memberRoles.set(u, l.filter((x) => x !== m.rid));
+      for (const [u, l] of g.memberRoles) if (l.includes(m.rid)) { g.memberRoles.set(u, l.filter((x) => x !== m.rid)); roleEndsSet(g, u); }
       break;
     case "role-order": g.roleOrder = normOrder(g, m.ids); break;
-    case "member-roles": g.memberRoles.set(m.uid, normRoleList(g, m.roles)); break;
+    case "member-roles": g.memberRoles.set(m.uid, normRoleList(g, m.roles)); roleEndsSet(g, m.uid, m.ends); break;
     case "member": case "profile": {
       const old = g.roster.get(actor), back = !old || old.left, has = (x) => Object.prototype.hasOwnProperty.call(m, x);
       g.roster.set(actor, { uid: actor, name: clean(m.name, 30) || clean(m.n, 30) || "someone", left: false, kicked: null,
@@ -292,8 +301,8 @@ async function applyMeta(srv, m, e) {
 }
 // tests (mcp/test.mjs): the settings rules alone, over hand-made entries {id, at, m, ver: {ok, uid}}; channels: ids that
 // exist. Returns the state and each entry's verdict (null: applied, else why it was ignored). Settings kinds only.
-export function govReplay(entries, { channels = [], dm = false } = {}) {
-  const srv = { id: "test", dm, channels: new Map(channels.map((id) => [id, { id, name: id }])), chOrder: [...channels], rooms: new Map(), g: govDefaults(), authHist: [], voLog: [] };
+export function govReplay(entries, { channels = [], dm = false, pid } = {}) {
+  const srv = { id: "test", pid, dm, channels: new Map(channels.map((id) => [id, { id, name: id }])), chOrder: [...channels], rooms: new Map(), g: govDefaults(), authHist: [], voLog: [] };
   const verdicts = [];
   for (const e0 of entries) {
     const e = { ep: 0, srv: null, ...e0 }, g = srv.g, actor = e.ver.ok ? e.ver.uid : null;
@@ -301,6 +310,7 @@ export function govReplay(entries, { channels = [], dm = false } = {}) {
     if (g.createdAt == null) g.createdAt = e.at; // (claim wait: as applyEntry)
     if (e.m.k === "server" && g.creatorBy == null) g.creatorBy = typeof e.m.by === "string" ? e.m.by : "";
     g.now = Date.parse(e.at) || 0;
+    endExpired(g, g.now);
     const why = authorize(srv, e, actor);
     if (!why && GOV_KINDS.has(e.m.k)) applyGov(srv, e, actor);
     if (!why) panicApply(g, e, actor, dm);
@@ -316,6 +326,7 @@ export async function applyEntry(srv, e) {
   if (m.k === "server" && g.creatorBy == null) g.creatorBy = typeof m.by === "string" ? m.by : "";
   const actor = e.ver.ok ? e.ver.uid : null;
   g.now = Date.parse(e.at) || 0; // timeouts are judged by the row's time, so a replay gives the same state
+  endExpired(g, g.now); // bans and roles that ran out before this event
   const why = authorize(srv, e, actor);
   if (why) { g.ignored++; (g.ign ||= new Map()).set(e.id, why); delete g.now; return; }
   const bots0 = g.botSelf.size;
@@ -324,5 +335,5 @@ export async function applyEntry(srv, e) {
   if (KEY_KINDS.has(m.k)) await absorbKeys(srv, e); // the keys it wraps to me count now that it's authorized
   if (m.k === "chan-keys" && e.ep !== "x") await absorbChanKeys(srv, m); // a channel's key: only from an authorized event too (AI modes: an older app's grant to an AI member is refused)
   delete g.now;
-  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0 || panic) srv.authHist.push(authSnap(g, e.id)); // (AI modes: a new AI member)
+  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0 || g.gave === e.id || panic) srv.authHist.push(authSnap(g, e.id)); // (AI modes: a new AI member)
 }

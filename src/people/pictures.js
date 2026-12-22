@@ -151,7 +151,7 @@ export function profileCardEl(s, info) {
     info.cs ? mkEl("div", { class: "pc-cs" }, customLine(info.cs)) : null,
     about && sec("About me", about),
     info.joined ? sec("Member since", mkEl("div", { text: fmtDate(info.joined) })) : null,
-    info.roles && info.roles.length ? sec("Roles", mkEl("div", { class: "chips" }, info.roles.map((r) => roleChip(r)))) : null);
+    info.roles && info.roles.length ? sec("Roles", mkEl("div", { class: "chips" }, info.roles.map((r) => roleChip(r, null, info.ends ? info.ends.get(r.id) : 0)))) : null);
   const card = mkEl("div", { class: "pcard" }, banner, mkEl("div", { class: "pc-head" }, av), body);
   emojify(card);
   return card;

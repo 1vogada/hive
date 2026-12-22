@@ -12,6 +12,7 @@ import {
   fmtDate, memberAvatar, mkEl, openServerSettings, renderServerSettings, roleChip, rosterAll, SD, uidTag,
 } from "./settings-dialog.js";
 import { setMemberRole } from "./roles.js";
+import { fmtEnd, roleEnd, roleForDialog, roleTimeable } from "./ends.js";
 import { modItems, openProfile } from "../people/profile-card.js";
 import { nickItems } from "../people/nicknames.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
@@ -34,7 +35,7 @@ export function srvMembers(s, el) {
         memberAvatar(m.name, m.uid),
         mkEl("div", { class: "who-col" }, mkEl("div", {}, nm, g.secured && m.uid === g.owner && mkEl("span", { class: "crown", title: "Owner", ico: "crown" }), m.uid === s.me && mkEl("span", { class: "muted", text: " (you)" })),
           mkEl("div", { class: "muted small" }, mkEl("span", { class: "uid", text: uidTag(m.uid) }), m.joined ? " · joined " + fmtDate(m.joined) : "", online.has(m.uid) ? " · online" : "")),
-        mkEl("div", { class: "chips" }, rolesOf(g, m.uid).map((rid) => roleChip(g.roles.get(rid)))),
+        mkEl("div", { class: "chips" }, rolesOf(g, m.uid).map((rid) => roleChip(g.roles.get(rid), null, roleEnd(g, m.uid, rid)))),
         mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Member options", "aria-label": "Options for " + m.name,
           onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); memberActions(s, m, r.left, r.bottom + 4); } }));
       table.append(row);
@@ -63,7 +64,7 @@ export function memberActions(s, m, x, y) {
 // (member-roles) through sendGov, says how it went in a toast, and the tick boxes follow what's accepted
 // (also changes made elsewhere: govChanged refreshes an open submenu).
 // Why I can't give or take this role (null: I can). The same rules as checkRoles, from my side.
-function memberRoleWhy(s, uid, rid) {
+export function memberRoleWhy(s, uid, rid) {
   const g = s.g;
   if (!g || !g.secured) return "Roles need a server owner";
   if (!iCan(s, P.MANAGE_ROLES)) return "You need Manage roles to change roles";
@@ -94,7 +95,8 @@ function roleSubItems(s, uid) {
   const has = new Set(g.memberRoles.get(uid) || []);
   const list = g.roleOrder.filter((rid) => g.roles.has(rid)).map((rid) => {
     const r = g.roles.get(rid), k = uid + "|" + rid, busy = rolePending.has(k), why = memberRoleWhy(s, uid, rid);
-    return { label: r.name, dot: r.color || "var(--muted)", check: busy ? rolePending.get(k) : has.has(rid), busy, disabled: !!why, title: why || "", keep: true,
+    const end = roleEnd(g, uid, rid);
+    return { label: r.name + (end ? ` · until ${fmtEnd(end)}` : ""), dot: r.color || "var(--muted)", check: busy ? rolePending.get(k) : has.has(rid), busy, disabled: !!why, title: why || "", keep: true,
       run: () => toggleMemberRole(s, uid, rid, !has.has(rid)) };
   });
   return list.length ? list : [{ title: "No roles yet" }];
@@ -107,6 +109,7 @@ export function memberRoleItems(s, uid, { edit = true } = {}) {
   if (!manage && !(g.memberRoles.get(uid) || []).length) return [];
   return [
     { label: "Roles", icon: "🏷", sub: () => roleSubItems(s, uid) },
+    roleTimeable(s, uid).length > 0 && { label: "Role for a while…", icon: "hourglass", run: () => roleForDialog(s, uid) },
     edit && manage && { label: "Edit roles…", icon: "⚙", run: () => openMemberRoles(s, uid) },
   ];
 }
@@ -166,7 +169,7 @@ export function srvBans(s, el) {
   for (const [uid, b] of [...g.bans].reverse()) {
     list.append(mkEl("div", { class: "mem-row ban-row" }, memberAvatar(b.name || nameOf(s, uid), uid, "avatar sm", s),
       mkEl("div", { class: "who-col" }, mkEl("div", {}, mkEl("span", { class: "nm", text: b.name || nameOf(s, uid) }), " ", mkEl("span", { class: "uid", text: uidTag(uid) })),
-        mkEl("div", { class: "muted small", text: `banned ${fmtDate(b.at)} by ${nameOf(s, b.by)}` + (b.reason ? ` · ${b.reason}` : "") })),
+        mkEl("div", { class: "muted small", text: `banned ${fmtDate(b.at)} by ${nameOf(s, b.by)}` + (b.reason ? ` · ${b.reason}` : "") + (b.until ? ` · ends ${fmtEnd(b.until)}` : "") })),
       mkEl("button", { type: "button", text: "Unban", onclick: async () => {
         if (!(await confirmBox({ title: `Unban ${b.name || nameOf(s, uid)}?`, text: "They can join again with the invite link, and what they send counts again.", ok: "Unban",
           run: () => sendGov(s, { k: "unban", uid }), fb: { busy: "Unbanning…", done: "Unbanned", fail: "Not unbanned" } }))) return;
@@ -174,7 +177,7 @@ export function srvBans(s, el) {
       } })));
   }
   if (!g.bans.size) list.append(mkEl("p", { class: "muted", text: "Nobody is banned." }));
-  el.append(mkEl("p", { class: "muted", text: "Banned people can't rejoin, and everything they send after the ban is hidden on up-to-date Hive apps. Someone who still has the invite link can technically read along: real, cryptographic bans come with protected servers." }), list);
+  el.append(mkEl("p", { class: "muted", text: "Banned people can't rejoin, and everything they send after the ban is hidden on up-to-date Hive apps. A ban with an end stops by itself: then they can join again with an invite. Someone who still has the invite link can technically read along: real, cryptographic bans come with protected servers." }), list);
 }
 
 // --- audit log

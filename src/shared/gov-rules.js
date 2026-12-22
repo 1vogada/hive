@@ -38,6 +38,28 @@ export function rpGroups(g) {
 }
 export const rpGroupOf = (g, rid) => rpGroups(g).find((x) => x.roles.includes(rid)) || null;
 export const rpPickable = (g, rid) => !!rpGroupOf(g, rid) && rpSafe(g, rid);
+// --- invites that give a role (docs/invites.md)
+// {k:"invite", …, role?: rid, label?: text}: whoever is let in with it for the first time (or again, after leaving) gets
+// the role with the "keys" event that lets them in. Every member can read the open invites in the settings log and any
+// member's app lets people in, so only roles that are safe for anyone to have (rpSafe, like self-assignable ones), and
+// only from someone who may give that role.
+export const INV_LABEL = 40;
+export const invRoleable = (g, actor, rid) => g.roles.has(rid) && rid !== "everyone" && rpSafe(g, rid) && !!(permsIn(g, actor) & P.MANAGE_ROLES)
+  && (actor === g.owner || (rolePos(g, rid) < topPos(g, actor) && !(g.roles.get(rid).perms & ~permsIn(g, actor))));
+export function invExtraWhy(g, actor, m) {
+  if (m.label != null && typeof m.label !== "string") return "bad invite label";
+  return m.role == null || (typeof m.role === "string" && invRoleable(g, actor, m.role)) ? null : "can't give that role with an invite";
+}
+export const invExtra = (m) => ({ role: m.role || null, label: clean(m.label, INV_LABEL) });
+// a "keys" event's admit {u, inv} (at: its time): true when u got a role from the invite. used: how many it let in before
+export function invRoleGive(g, a, used, at) {
+  const inv = g.invites.get(a.inv), r = g.roster.get(a.u), had = g.memberRoles.get(a.u) || [];
+  if (!inv || !inv.role || inv.revoked || (inv.exp && at > inv.exp + INV_GRACE) || (inv.max && used >= inv.max)) return false;
+  if ((r && !r.left) || a.u === g.owner || g.bans.has(a.u) || !g.roles.has(inv.role) || !rpSafe(g, inv.role) || had.includes(inv.role)) return false;
+  g.memberRoles.set(a.u, normRoleList(g, [...had, inv.role]));
+  return true;
+}
+export const INV_GRACE = 7 * 864e5; // a request made in time may be answered later, when someone is online
 export function rpWhy(g, actor, m) {
   if (!(permsIn(g, actor) & P.MANAGE_ROLES)) return "missing Manage roles";
   if (!Array.isArray(m.groups) || m.groups.length > RP_GROUPS) return "bad role picker";

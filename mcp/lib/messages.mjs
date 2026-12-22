@@ -44,7 +44,7 @@ export async function decodeRow(srv, ch, row) {
 export async function gateRow(srv, row, p, chId = null) {
   const ver = await verifyRow(srv, row, p);
   if (ver.why && ver.why !== "unsigned") return null; // forged, replayed or stale
-  const a = authAt(srv, Number(row.id)), kind = p.k || "msg";
+  const a = authAt(srv, Number(row.id), Date.parse(row.created_at) || Date.now()), kind = p.k || "msg";
   // a vote in an anonymous poll (an: 1): signed by a one-off key that is nobody's identity, so only the signature counts
   if (kind === "vote" && p.an === 1) return ver.ok ? { ok: true, sec: !!a.secured, anon: true, mm: false, lm: false } : null;
   if (!a.secured) return { ok: ver.ok, sec: false, mm: false, lm: false };
@@ -82,7 +82,7 @@ export function toMsg(srv, ch, ev) {
   const poll = cleanPoll(p.poll);
   if (poll) m.poll = poll;
   const rp = cleanRp(p.rp); // a role picker message (app.js "role picker (UI)"): only from someone with Manage roles at that row
-  if (rp && gate.ok && gate.sec && (permsIn(authAt(srv, Number(ev.id)), String(p.s || ""), null, Date.parse(ev.at) || Date.now()) & P.MANAGE_ROLES)) m.rp = rp;
+  if (rp && gate.ok && gate.sec && (permsIn(authAt(srv, Number(ev.id), Date.parse(ev.at) || Date.now()), String(p.s || ""), null, Date.parse(ev.at) || Date.now()) & P.MANAGE_ROLES)) m.rp = rp;
   const cl = cleanChecklist(p.cl); // a checklist: its items as they are now come from its "check" events (buildChannel)
   if (cl) m.cl = cl;
   if (vof.length) m.vof = vof;

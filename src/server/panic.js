@@ -23,7 +23,7 @@ import { fmtWhen } from "../chat/side-panels.js";
 //   judged by the state as of its row, so what was sent before stays).
 // An older Hive ignores all this until it is reloaded.
 export const mayPanic = (s) => !!s && !s.dm && !!s.g && s.g.secured && iCan(s, P.MANAGE_SERVER);
-export function panicDrop(s, row, uid, chId, p) { return panicLinkNo(authAt(s, Number(row.id)), uid, chId, p); }
+export function panicDrop(s, row, uid, chId, p) { return panicLinkNo(authAt(s, Number(row.id), Date.parse(row.created_at) || Date.now()), uid, chId, p); }
 export function panicCheck(s, chId, payload) {
   if (s && s.g && panicLinkNo(s.g, s.me, chId, payload)) throw quietError("The panic button is on: links and GIFs are off until a moderator lifts it");
 }

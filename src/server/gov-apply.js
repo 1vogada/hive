@@ -1,5 +1,5 @@
 import { clean, UID_RE } from "../shared/basics.js";
-import { aiModeOf, P, permsIn, RID_RE, rolePos, topPos } from "../shared/governance.js";
+import { aiModeOf, P, permsIn, RID_RE, roleEndsSet, roleEndsWhy, rolePos, topPos } from "../shared/governance.js";
 import {
   chanMgrPerms, chanOf, checkOverride, nickScopeWhy, normOrder, normRole, normRoleList, rpNorm, rsApply, selfable,
   setChan, SLOW_STEPS,
@@ -58,12 +58,14 @@ export function checkRoles(g, actor, m) {
   }
   if (m.k === "member-roles") {
     if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || !Array.isArray(m.roles)) return "bad member";
+    const ew = roleEndsWhy(m, g.now ?? Date.now()); // roles that end
+    if (ew) return ew;
     if (owner) return null;
     if (m.uid === g.owner) return "can't change the owner's roles";
     if (m.uid !== actor && topPos(g, m.uid) >= top) return "member isn't below them";
     const before = new Set(g.memberRoles.get(m.uid) || []), after = new Set(normRoleList(g, m.roles));
     for (const rid of new Set([...before, ...after])) {
-      if (before.has(rid) === after.has(rid)) continue;
+      if (before.has(rid) === after.has(rid) && !(m.ends && rid in m.ends)) continue; // (a new end counts like giving it)
       if (!below(rid)) return "role isn't below theirs";
       if (after.has(rid) && (g.roles.get(rid).perms & ~mine)) return "can't grant permissions they don't have";
       if (after.has(rid) && nickScopeWhy(g, actor, g.roles.get(rid), null)) return "can't grant nickname scopes they don't have";
@@ -94,7 +96,7 @@ export function applyGov(s, e, actor) {
       const old = g.roster.get(m.uid) || { uid: m.uid, name: nameOf(s, m.uid), joined: null };
       const why = { id: e.id, at: e.at, by: actor, reason: modReason(m), e: g.epoch }; // e: the key version they had
       g.roster.set(m.uid, { ...old, left: true, kicked: m.k === "kick" ? why : old.kicked || null });
-      if (m.k === "ban") g.bans.set(m.uid, { ...why, name: old.name });
+      if (m.k === "ban") g.bans.set(m.uid, { ...why, name: old.name, ...(m.until ? { until: m.until } : {}) });
       break;
     }
     case "unban": g.bans.delete(m.uid); break;
@@ -105,10 +107,11 @@ export function applyGov(s, e, actor) {
       const want = new Set(m.roles.filter((rid) => typeof rid === "string" && selfable(g, rid)));
       const keep = (g.memberRoles.get(actor) || []).filter((rid) => !g.welcome.roles.includes(rid));
       g.memberRoles.set(actor, normRoleList(g, [...keep, ...want]));
+      roleEndsSet(g, actor);
       break;
     }
     case "role-pick": g.pick = rpNorm(m); if (!g.pickSince && g.pick.length) g.pickSince = e.id; break; // (role picker)
-    case "role-self": rsApply(g, actor, m); break;
+    case "role-self": rsApply(g, actor, m); roleEndsSet(g, actor); break;
     case "channel-perms": {
       const old = chanOf(g, m.id), ow = { r: new Map(old ? old.ow.r : []), m: new Map(old ? old.ow.m : []) }, map = m.t === "r" ? ow.r : ow.m;
       if (m.a || m.d) map.set(m.tid, [m.a, m.d]); else map.delete(m.tid);
@@ -143,10 +146,10 @@ export function applyGov(s, e, actor) {
     case "role-delete":
       g.roles.delete(m.rid);
       g.roleOrder = g.roleOrder.filter((x) => x !== m.rid);
-      for (const [u, l] of g.memberRoles) if (l.includes(m.rid)) g.memberRoles.set(u, l.filter((x) => x !== m.rid));
+      for (const [u, l] of g.memberRoles) if (l.includes(m.rid)) { g.memberRoles.set(u, l.filter((x) => x !== m.rid)); roleEndsSet(g, u); }
       break;
     case "role-order": g.roleOrder = normOrder(g, m.ids); break;
-    case "member-roles": g.memberRoles.set(m.uid, normRoleList(g, m.roles)); break;
+    case "member-roles": g.memberRoles.set(m.uid, normRoleList(g, m.roles)); roleEndsSet(g, m.uid, m.ends); break;
     case "member": case "profile": {
       // (a rejoin after a kick clears the kick: kicked isn't carried over)
       // profile fields (av, bn, ac, about, pr, sav) a row leaves out stay as they were: older clients

@@ -3,8 +3,8 @@ import {
   chanMgrPerms, checkOverride, nickScopeWhy, normOrder, normRole, normRoleList, SLOW_STEPS,
 } from "../../src/shared/gov-rules.js";
 import {
-  aiModeOf, aiNewVer, aiShut, botMarkWhy, isBotIn, LEGACY_AUTH, MOD_NEED, P, P_DEFAULT, permsIn, RID_RE, rolePos,
-  TIMEOUT_MAX, topPos,
+  aiModeOf, aiNewVer, aiShut, authPick, botMarkWhy, isBotIn, MOD_NEED, P, P_DEFAULT, permsIn, RID_RE, roleEndsWhy,
+  rolePos, TIMEOUT_MAX, topPos,
 } from "../../src/shared/governance.js";
 import { ckAllowed, ckCur, ckDue, ckOf, KID_RE } from "../../src/shared/keys.js";
 import { TTL_STEPS } from "../../src/shared/messages.js";
@@ -26,7 +26,7 @@ export const ttlOk = (v) => TTL_STEPS.includes(v);
 export function govDefaults() {
   return {
     seen: 0, secured: false, securedAt: 0, owner: null, deleted: false,
-    roles: new Map([["everyone", { perms: P_DEFAULT }]]), roleOrder: [], memberRoles: new Map(), bans: new Map(), roster: new Map(),
+    roles: new Map([["everyone", { perms: P_DEFAULT }]]), roleOrder: [], memberRoles: new Map(), roleEnds: new Map(), bans: new Map(), admits: new Map(), roster: new Map(),
     welcome: { on: false, roles: [] }, pick: [], pickSince: 0, timeouts: new Map(), chans: new Map(), moved: new Map(),
     prot: null, epoch: 0, epochs: [], access: new Map(), maccess: new Map(), invites: new Map(), ckeys: new Map(), clears: new Map(), ignored: 0,
     botSelf: new Set(), botMark: new Map(), // AI members (AI modes)
@@ -38,15 +38,10 @@ export function govDefaults() {
 }
 // --- permissions (permsIn, chanPerms: src/shared/governance.js)
 // the state as of a row id: the latest permission snapshot before it (srv.g after the last one)
-export function authAt(srv, rowId) {
-  const h = srv.authHist;
-  if (rowId == null || !h.length || rowId > h[h.length - 1].id) return srv.g;
-  let lo = 0, hi = h.length - 1, best = -1;
-  while (lo <= hi) { const mid = (lo + hi) >> 1; if (h[mid].id < rowId) { best = mid; lo = mid + 1; } else hi = mid - 1; }
-  return best < 0 ? LEGACY_AUTH : h[best];
-}
+// at: the row's time (ms), for bans and roles that end; rowId null: now
+export const authAt = (srv, rowId, at = rowId == null ? nowSrv() : null) => authPick(srv.g, srv.authHist, rowId, at);
 export function authSnap(g, id) {
-  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
+  return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), roleEnds: new Map(g.roleEnds), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
     prot: !!g.prot, panic: g.panic, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
 }
 // ---------- AI modes (the rules: src/shared/governance.js) ----------
@@ -90,7 +85,7 @@ export function aiRefuse(srv, ch) {
 }
 
 // may I (this MCP server) do perm in channel ch, now?
-export const iCan = (srv, perm, ch = null) => (permsIn(srv.g, srv.me, ch, nowSrv()) & perm) === perm;
+export const iCan = (srv, perm, ch = null) => (permsIn(authAt(srv, null), srv.me, ch, nowSrv()) & perm) === perm;
 export const catName = (n) => clean(n, 40) || "category";
 export const inRoster = (srv, uid = srv.me) => { const r = srv.g.roster.get(uid); return !!r && !r.left; };
 
@@ -102,6 +97,7 @@ export function checkMod(g, actor, m, at) {
   if (m.uid === actor) return "can't do that to themselves";
   if (m.uid === g.owner) return "can't do that to the owner";
   if (actor !== g.owner && topPos(g, m.uid) >= topPos(g, actor)) return "member isn't below them";
+  if (m.k === "ban" && "until" in m && !(Number.isFinite(m.until) && m.until > at)) return "bad ban end";
   if (m.k === "timeout" && (typeof m.until !== "number" || !(m.until <= at + TIMEOUT_MAX))) return "bad timeout";
   return null;
 }
@@ -150,12 +146,14 @@ export function checkRoles(g, actor, m) {
   }
   if (m.k === "member-roles") {
     if (typeof m.uid !== "string" || !UID_RE.test(m.uid) || !Array.isArray(m.roles)) return "bad member";
+    const ew = roleEndsWhy(m, g.now ?? Date.now()); // roles that end
+    if (ew) return ew;
     if (owner) return null;
     if (m.uid === g.owner) return "can't change the owner's roles";
     if (m.uid !== actor && topPos(g, m.uid) >= top) return "member isn't below them";
     const before = new Set(g.memberRoles.get(m.uid) || []), after = new Set(normRoleList(g, m.roles));
     for (const rid of new Set([...before, ...after])) {
-      if (before.has(rid) === after.has(rid)) continue;
+      if (before.has(rid) === after.has(rid) && !(m.ends && rid in m.ends)) continue; // (a new end counts like giving it)
       if (!below(rid)) return "role isn't below theirs";
       if (after.has(rid) && (g.roles.get(rid).perms & ~mine)) return "can't grant permissions they don't have";
       if (after.has(rid) && nickScopeWhy(g, actor, g.roles.get(rid), null)) return "can't grant nickname scopes they don't have";

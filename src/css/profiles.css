@@ -131,3 +131,8 @@ dialog.welcome-dlg form { display: flex; flex-direction: column; gap: 12px; padd
 .role-chip.pick.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .slow-info .link-btn { font-size: var(--fs-cap); }
 .slow-info .panic-line { color: var(--bad); font-weight: 600; }
+/* a role with an end: an hourglass on its chip */
+.role-chip > .ui-ico { width: 11px; height: 11px; opacity: .7; }
+.role-chip > .ui-ico svg { width: 11px; height: 11px; }
+.end-pick { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.end-pick select, .end-pick input, .role-for-dlg select { width: 100%; box-sizing: border-box; }

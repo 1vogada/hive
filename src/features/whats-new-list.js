@@ -10,6 +10,10 @@
 export const NEWS = [
   { id: "panic", at: "2026-12-22", title: "Panic button", go: ["server", "panic", ""],
     text: "For a raided server: one click and nobody new gets in, everyone is slowed down and links are off, until you lift it. Server settings → Panic button, or the server's menu." },
+  { id: "inviterole", at: "2026-12-22", title: "Invites that give a role",
+    text: "Everyone who joins with the link gets the role you picked. Press Invite at the top of a channel: Gives the role and Label are below Max uses." },
+  { id: "ends", at: "2026-12-22", title: "Bans and roles that end by themselves",
+    text: "Ban someone for a day, or give a role for a week: right-click a person, then Ban… or Roles → Role for a while…" },
   { id: "keys", at: "2026-12-22", title: "Change the shortcuts", go: ["user", "keybinds", ""],
     text: "Pick your own keys for the quick switcher, moving between channels and the rest, or turn one off." },
   { id: "sizes", at: "2026-12-22", title: "Message sizes are hidden",
