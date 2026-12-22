@@ -131,6 +131,13 @@ export function supabaseConn(serverId, me, h, pid = null) {
       if (error) throw error;
       return data.reverse();
     },
+    // the first row of a room at or after a moment (ISO), or null (jump to a date)
+    async idAt(room, iso) {
+      const { data, error } = await sb.from("messages").select("id").eq("room", room).in("server", pid && pid !== serverId ? [serverId, pid] : [serverId])
+        .gte("created_at", iso).order("id", { ascending: true }).limit(1);
+      if (error) throw error;
+      return data.length ? Number(data[0].id) : null;
+    },
     // exp: a disappearing row's expiry (epoch ms) for expires_at (setup-disappearing.sql), see withExpiry
     async send(room, iv, ct, exp = null) {
       return withExpiry(exp, async (x) => {
@@ -261,6 +268,7 @@ export function demoConn(serverId, me, h, pid = null) {
       if (afterId != null) return mine.filter((r) => r.id > afterId).slice(0, PAGE);
       return mine.filter((r) => beforeId == null || r.id < beforeId).slice(-HISTORY);
     },
+    async idAt(room, iso) { const r = load().filter((x) => x.room === room && Date.parse(x.created_at) >= Date.parse(iso)).sort(byId)[0]; return r ? r.id : null; },
     async send(room, iv, ct, exp = null) { return withExpiry(exp, async (x) => demoInsert(serverId, room, iv, ct, true, x)); },
     track(iv, ct) { tracked = { iv, ct }; announce(); emitPresence(); },
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },

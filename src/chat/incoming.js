@@ -305,6 +305,29 @@ export async function loadOlder(s, chId) {
   }
 }
 
+// Everything from row fromId up to what is loaded, and a page before it, in one go (jump to a date). False: that is over
+// BACK_PAGES pages, nothing was loaded (a part of it would leave a hole in the log).
+const BACK_PAGES = 10;
+export async function loadBackTo(s, chId, fromId) {
+  const box = boxFor(s, chId), room = s.channels.get(chId).room, got = [];
+  let after = fromId - 1;
+  for (let i = 0; ; i++) {
+    if (i >= BACK_PAGES) return false;
+    const rows = await s.conn.history(room, { afterId: after });
+    for (const r of rows) { after = Math.max(after, Number(r.id)); if (Number(r.id) < box.firstId) got.push(r); }
+    if (rows.length < PAGE || after >= box.firstId) break;
+  }
+  const before = await s.conn.history(room, { beforeId: fromId });
+  const more = before.length >= HISTORY;
+  await enqueue(s, async () => {
+    box.more = more; // (before the rows: one from before a clear says there is nothing older)
+    box.batch = true;
+    try { for (const r of before.concat(got)) await handleRow(s, r, false); } finally { box.batch = false; }
+  });
+  if (S.current === s.id && s.current === chId) renderLog({ keep: false });
+  return true;
+}
+
 // Every row of a room with an id above afterId, oldest id first, a page at a time, through handleRow.
 // Returns the highest id read. Stops after MAX_PAGES pages (capped: true); the next call goes on from there.
 export async function readForward(s, room, afterId, live) {

@@ -61,6 +61,9 @@ export const ICON_SVG = {
   quote: '<path d="M5.5 5.5v13M10 8.5h9M10 12h9M10 15.5h6"/>',
   timer: '<circle cx="12" cy="13.5" r="7.5"/><path d="M12 13.5v-4M9.5 2.5h5M18 7.5l1.5-1.5"/>',
   alarm: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 2M3.5 6l3-2.5M20.5 6l-3-2.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><path d="M12 6.5V12l3.5 2.5"/>', // a time in a message (times)
+  calendar: '<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 2.5v4.5M16 2.5v4.5"/>', // jump to a date
+  party: '<path d="M8.5 9L3 21l12-5.5z"/><path d="M14 8.5c1-1 1-2.5 0-4M16 11c1.5-1.5 3.5-1.5 5-.5M12.5 11.5L18 6"/><path d="M19 3h.01M21 6.5h.01M17.5 15.5h.01"/>', // message effects
   hourglass: '<path d="M6.5 3.5h11M6.5 20.5h11M8 3.5V6c0 3 4 3.5 4 6s-4 3-4 6v2.5M16 3.5V6c0 3-4 3.5-4 6s4 3 4 6v2.5"/>',
   slow: '<path d="M4.6 18.3a8.5 8.5 0 1 1 14.8 0"/><path d="M12 14l-4.5-3.5"/><circle class="f" cx="12" cy="14" r="1.6"/>',
   broom: '<path d="M12 2.5V10M7.5 10h9l2 10.5h-13zM10 20.5l.5-4.5M14 20.5l-.5-4.5"/>',
@@ -138,7 +141,7 @@ export const ICON_EMOJI = {
   "user-x": "👢", "user-plus": "➕", "user-minus": "➖", plus: "+", minus: "−", more: "⋯", bell: "🔔", "bell-off": "🔕",
   gear: "⚙", download: "⤓", upload: "⤒", menu: "☰", hash: "#", x: "✕", check: "✓", attach: "📎", smile: "😀",
   poll: "📊", eye: "👁", send: "➤", back: "←", next: "→", up: "↑", down: "↓", chevup: "⌃", edit: "✎", lock: "🔒", unlock: "🔓", crown: "👑",
-  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", hourglass: "⏳", slow: "🐢", broom: "🧹",
+  shield: "🛡", reply: "↩", forward: "↪", quote: "»", timer: "⏱", alarm: "⏰", hourglass: "⏳", clock: "🕒", calendar: "📅", party: "🎉", slow: "🐢", broom: "🧹",
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
   external: "↗", info: "ℹ️", alert: "❗", warn: "⚠", block: "🚫", at: "@", play: "▶", keyboard: "⌨", tag: "🏷",

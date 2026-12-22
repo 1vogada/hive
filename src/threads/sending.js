@@ -29,6 +29,7 @@ import { gtMark, sendCheck } from "../settings/chatbox.js";
 import { disappearCmd, outExp, replyExp } from "../features/disappearing.js";
 import { laterBase, laterCheck, laterCmd } from "../features/send-later.js";
 import { vofOut } from "../features/view-once-files.js";
+import { mfxCmd, mfxSet } from "../features/message-effects.js";
 
 // ---- sending
 export async function sendThreadEvent(s, t, payload) {
@@ -67,7 +68,10 @@ export async function submitThread(text) {
   text = lat.text;
   const dis = disappearCmd(text);
   text = dis.text;
+  const mfx = mfxCmd(text, "thread"); // "/effect confetti hi", or the pick for this box (message effects)
+  text = mfx.text;
   const payload = { k: "msg", t: text };
+  if (mfx.ef) payload.ef = mfx.ef;
   if (lat.at) payload.at = lat.at;
   if (dis.sec) payload.exp = laterBase(payload) + dis.sec * 1000;
   if (SILENT_RE.test(text)) { payload.t = text.replace(SILENT_RE, "").trim(); payload.sl = true; }
@@ -80,6 +84,7 @@ export async function submitThread(text) {
   if (payload.at) laterCheck(s, "thread", t.chId, t, payload); // (send later)
   vofOut(s, t.chId, T.attach, payload); // (view-once attachments)
   await sendCheck(s, "thread", { payload, files: T.attach, box: t.box, chId: t.chId, t }); // preview before sending
+  mfxSet("thread", "");
   lastSentThread.set(t.id, Date.now());
   const files = T.attach.splice(0);
   for (const a of files) if (a.url) { URL.revokeObjectURL(a.url); a.url = null; }
