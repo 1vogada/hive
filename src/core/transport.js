@@ -7,7 +7,7 @@ import { renderStatus } from "../render/members.js";
 import { demoDisMissing, EXP_MAX, withExpiry } from "../features/disappearing.js";
 
 // ---------- transport ----------
-// One connection per server. Handlers: row(row), presence([{key,iv,ct}]), typing({iv,ct}), status(s)
+// One connection per server. Handlers: row(row), presence([{key,iv,ct}]), typing({iv,ct}), ack({iv,ct}), call({iv,ct}), status(s)
 // history(room, {afterId}) returns up to PAGE rows with a higher id, oldest id first;
 // history(room, {beforeId}) / history(room) the newest HISTORY rows (below beforeId), oldest id first.
 let sbClient = null;
@@ -100,13 +100,14 @@ export function supabaseConn(serverId, me, h, pid = null) {
   ch.on("presence", { event: "sync" }, () => {
       const list = [];
       for (const [key, metas] of Object.entries(ch.presenceState())) {
-        const m = metas[metas.length - 1];
-        if (m && m.iv && m.ct) list.push({ key, iv: m.iv, ct: m.ct });
+        // one entry per tab: they share the key, and only one of them is in a call. The newest first (its status counts)
+        for (const m of [...metas].reverse()) if (m && m.iv && m.ct) list.push({ key, iv: m.iv, ct: m.ct });
       }
       h.presence(list);
     })
     .on("broadcast", { event: "typing" }, ({ payload }) => h.typing(payload))
     .on("broadcast", { event: "ack" }, ({ payload }) => h.ack && h.ack(payload))
+    .on("broadcast", { event: "call" }, ({ payload }) => h.call && h.call(payload))
     .subscribe((status) => {
       live = status === "SUBSCRIBED";
       h.status(status);
@@ -146,6 +147,8 @@ export function supabaseConn(serverId, me, h, pid = null) {
     // false: the channel isn't joined (the socket is down or rejoining), nothing went out; acks lost like this are
     // sent again when it's back (connStatus → seenReack)
     ack(iv, ct) { if (!live) return false; ch.send({ type: "broadcast", event: "ack", payload: { iv, ct } }).catch(() => {}); return true; },
+    // a call's keys, sealed for the people in it (src/calls/core.js); false like ack
+    call(iv, ct) { if (!live) return false; ch.send({ type: "broadcast", event: "call", payload: { iv, ct } }).catch(() => {}); return true; },
     // big: the "hive-big" bucket (trusted accounts, setup-trusted.sql), the path from bigPath.
     // Always stored as application/octet-stream, whatever the file is (the type argument is ignored): the buckets
     // are public, and a stored text/html or image/svg+xml would be a page anyone could open on the project's address.
@@ -242,6 +245,7 @@ export function demoConn(serverId, me, h, pid = null) {
     else if (m.type === "row") h.row(m.row);
     else if (m.type === "typing") h.typing(m.payload);
     else if (m.type === "ack") { if (h.ack) h.ack(m.payload); }
+    else if (m.type === "call") { if (h.call) h.call(m.payload); }
     else if (m.type === "here") { const fresh = !peers.has(m.key); peers.set(m.key, { iv: m.iv, ct: m.ct, at: Date.now() }); emitPresence(); if (fresh) announce(); }
     else if (m.type === "bye") { peers.delete(m.key); emitPresence(); }
   };
@@ -262,6 +266,7 @@ export function demoConn(serverId, me, h, pid = null) {
     untrack() { if (!tracked) return; tracked = null; bc.postMessage({ type: "bye", key: me }); emitPresence(); },
     typing(iv, ct) { bc.postMessage({ type: "typing", payload: { iv, ct } }); },
     ack(iv, ct) { bc.postMessage({ type: "ack", payload: { iv, ct } }); return true; },
+    call(iv, ct) { bc.postMessage({ type: "call", payload: { iv, ct } }); return true; },
     // small files (profile pictures, server icons) also go to localStorage, so every demo tab and
     // server finds them after a reload; bigger ones only live in the open tabs
     async upload(path, bytes) {

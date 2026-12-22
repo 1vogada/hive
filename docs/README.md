@@ -23,6 +23,10 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Notifications](notifications.md): what the bell gives you, quiet hours, a ping when a friend comes online, the number on the app icon
 - [Photos without their location, and hiding the chat](looking-away-and-photos.md): what is taken out of files you send; blurring the chat while another window is in front
 
+## Calls
+
+- [Voice and video calls](calls.md): voice channels, calls in DMs, camera and screen sharing, what keeps them private, and your own call server
+
 ## AI and bots
 
 - [AI modes](ai-modes.md): who can read a channel: users only, AI and users, or open

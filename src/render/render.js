@@ -23,6 +23,7 @@ import { channelMenu, newChannelMenu } from "../ui/context-menus.js";
 import { channelRowExtras } from "../channels/notify-types.js";
 import { folderEl, railDragEndedAt, railLayout } from "../ui/server-folders.js";
 import { homeRailBtn, homeSide } from "../dm/home.js";
+import { callRows } from "../calls/view.js";
 
 // ---------- rendering ----------
 export const cur = () => S.servers.get(S.current) || null;
@@ -96,7 +97,7 @@ export function renderSide() {
     for (const chId of g.chs) {
       // a collapsed category still shows the open channel and unread ones, like Discord
       if (g.cat && closed.has(g.cat) && chId !== s.current && !s.unread.get(chId)) continue;
-      ul.append(channelRow(s, chId));
+      ul.append(channelRow(s, chId), ...callRows(s, chId)); // under a voice channel: who is in it (calls)
     }
   }
 }

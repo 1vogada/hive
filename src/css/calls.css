@@ -1,0 +1,67 @@
+/* ---------- calls (src/calls/view.js): the panel over the messages, the bar in the channel list, the ringing card ---------- */
+.call-panel { flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px; border-bottom: 1px solid var(--line); background: var(--side); min-height: 0; max-height: 62%; }
+.call-panel[hidden], .call-head[hidden] { display: none; }
+.call-panel.empty .call-tiles { display: none; }
+.call-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; min-height: 0; overflow: auto; padding: 2px; }
+.call-panel.has-video .call-tiles { grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); }
+.call-tile { position: relative; display: grid; place-items: center; min-height: 104px; border-radius: var(--r-lg); background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
+.call-panel.has-video .call-tile { aspect-ratio: 16 / 9; max-height: 44vh; min-height: 0; }
+.call-tile.video { background: #000; cursor: pointer; }
+.call-face { display: grid; place-items: center; width: 100%; height: 100%; min-height: 0; }
+.call-face video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.call-tile.screen .call-face video { object-fit: contain; }
+.call-face video.mirror { transform: scaleX(-1); }
+.call-tile .avatar.lg, .call-ring .avatar.lg { width: 52px; height: 52px; font-size: 19px; border-radius: 50%; }
+.call-tile .avatar.lg { margin-bottom: 18px; }
+.call-name { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); display: flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: var(--r-sm); font-size: var(--fs-cap); font-weight: 600;
+  background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--text); overflow: hidden; white-space: nowrap; }
+.call-name span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.call-tile.linking { opacity: .6; }
+.call-tile.talking { outline: 2px solid var(--ok); outline-offset: -2px; }
+.call-tile.talking.video::after { content: ""; position: absolute; inset: 0; border: 2px solid var(--ok); border-radius: inherit; pointer-events: none; }
+.call-panel.has-big .call-tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.call-panel.has-big .call-tile.big { grid-column: 1 / -1; order: -1; max-height: 48vh; width: 100%; }
+.call-panel:fullscreen { max-height: none; height: 100%; justify-content: center; background: #000; }
+.call-panel:fullscreen .call-tile { max-height: none; }
+.call-panel:fullscreen .call-tiles { flex: 1; align-content: center; }
+.call-panel:fullscreen .call-tile.big { max-height: 78vh; }
+.call-panel:fullscreen .call-note { color: #ddd; }
+.call-ctl { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; }
+.call-note { font-size: var(--fs-help); color: var(--muted); margin-right: 4px; }
+.call-ctl .call-btn { width: 40px; height: 40px; border-radius: 50%; padding: 0; display: grid; place-items: center; background: var(--btn); border: 1px solid var(--btn-line); color: var(--text); font-size: 18px; }
+.call-ctl .call-btn:hover { background: var(--btn-hover); }
+.call-ctl .call-btn.on { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.call-ctl .call-btn.off { color: var(--bad); }
+.call-ctl .call-btn.hang, .call-ring .call-btn.hang { background: var(--bad); border-color: transparent; color: var(--on-bad); }
+.call-join { height: 34px; padding: 0 14px; }
+/* the channel list: who is in a voice channel */
+.channel-list li.call-who { padding: 3px 8px 3px 30px; gap: 7px; font-size: var(--fs-help); font-weight: 400; min-height: 26px; }
+.call-who .avatar.xs { width: 20px; height: 20px; font-size: 9px; border-radius: 50%; flex: none; }
+.call-who.talking .avatar.xs { box-shadow: 0 0 0 2px var(--ok); }
+.call-mark { flex: none; font-size: var(--fs-help); color: var(--muted); }
+.call-mark.off { color: var(--bad); }
+.call-mark.live { color: var(--ok); }
+/* the bar while I'm in a call */
+.call-bar { display: flex; align-items: center; gap: 2px; padding: 6px 8px 6px 10px; border-top: 1px solid var(--line); background: var(--rail); min-width: 0; }
+.call-bar .call-btn { flex: none; padding: 6px; }
+.call-bar .call-btn.off, .call-bar .call-btn.hang { color: var(--bad); }
+.call-go { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.call-state { font-size: var(--fs-help); font-weight: 700; color: var(--muted); }
+.call-state.on { color: var(--ok); }
+.call-where { max-width: 100%; font-size: var(--fs-cap); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.call-go:hover .call-where { text-decoration: underline; }
+#callStrip { display: none; }
+@media (max-width: 680px) {
+  #callStrip:not(.here) { display: flex; border-top: 0; border-bottom: 1px solid var(--line); }
+  .call-panel { padding: 8px; max-height: 70%; }
+  .call-tiles { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+  .call-tile { min-height: 88px; }
+  .call-note { width: 100%; text-align: center; margin: 0; }
+}
+/* ringing */
+.call-ring { position: fixed; z-index: 90; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: calc(100vw - 24px); padding: 12px 14px;
+  background: var(--panel); border: 1px solid var(--btn-line); border-radius: var(--r-lg); box-shadow: var(--menu-shadow); }
+.call-ring-text { display: flex; flex-direction: column; min-width: 0; font-size: var(--fs-row); }
+.call-ring-text span { font-size: var(--fs-help); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+.call-ring .call-btn { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 18px; border: 1px solid transparent; }
+.call-ring .call-btn.answer { background: var(--ok); color: var(--on-ok); }

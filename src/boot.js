@@ -58,6 +58,7 @@ import { DM, friendsList } from "./dm/friends.js";
 import { dmList } from "./dm/names.js";
 import { groupCreateFlow } from "./dm/groups.js";
 import { dmMenu, homeMenu, openHome, socialBoot, socialLoad } from "./dm/home.js";
+import { wireCalls } from "./calls/view.js";
 import {
   bootDone, firstVisit, renderGuestBar, SETUP, SETUP_DONE, SETUP_STEP, setupInvite, setupOpen, setupWizard, THEN_KEY,
 } from "./account/setup.js";
@@ -186,6 +187,7 @@ export async function main() {
   wireSideLayout();
   wireThreads();
   wireReceipts();
+  wireCalls();
   wireProfiles();
   $("toggleMembers").onclick = () => {
     if (matchMedia("(max-width: 1000px)").matches) app.classList.toggle("show-members");

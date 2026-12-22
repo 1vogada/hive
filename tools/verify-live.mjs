@@ -27,6 +27,9 @@ const want = {
   "sw.js": () => text("sw.js"),
   "manifest.json": () => text("manifest.json"),
   "plugins/sandbox.txt": () => text("plugins/sandbox.txt"),
+  "calls/e2ee.js": () => text("calls/e2ee.js"),
+  "calls/livekit-client.js": () => text("calls/livekit-client.js"),
+  "calls/livekit-e2ee.js": () => text("calls/livekit-e2ee.js"),
 };
 const sha = (x) => createHash("sha256").update(x).digest("hex");
 

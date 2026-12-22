@@ -46,6 +46,7 @@ import { pvMenuItem } from "../settings/chatbox.js";
 import { ehMenuItem } from "../features/edit-history.js";
 import { socialMemberItems } from "../dm/friend-actions.js";
 import { homeContextAt } from "../dm/home.js";
+import { callsUrl } from "../calls/core.js";
 import { clearChannelFlow, mayClear } from "../channels/clear.js";
 import { allowPlain, encryptChannelFlow, mayEncrypt } from "../channels/encrypt.js";
 import { pluginChanItems } from "../plugins/surfaces.js";
@@ -109,6 +110,7 @@ export function categoryMenu(s, catId, x, y) {
     mc && s.g.secured && { label: "New announcement channel here", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     mc && s.g.secured && { label: "New forum channel here", icon: "💬", run: () => addChannelFlow(s, false, catId, false, "forum") },
     mc && s.g.secured && { label: "New media channel here", icon: "🖼", run: () => addChannelFlow(s, false, catId, false, "media") },
+    callsUrl() && s.g && s.g.secured && { label: "New voice channel", icon: "🔊", run: () => addChannelFlow(s, false, catId, false, "voice") }, // (calls)
     mc && "-",
     mc && i > 0 && { label: "Move category up", icon: "↑", run: () => moveCategory(s, catId, -1) },
     mc && i < s.catOrder.length - 1 && { label: "Move category down", icon: "↓", run: () => moveCategory(s, catId, 1) },
@@ -125,6 +127,7 @@ export function newChannelMenu(s, x, y, catId = null) {
     s.g && s.g.secured && { label: "New announcement channel", icon: "📢", run: () => addChannelFlow(s, false, catId, true) },
     s.g && s.g.secured && { label: "New forum channel", icon: "💬", run: () => addChannelFlow(s, false, catId, false, "forum") },
     s.g && s.g.secured && { label: "New media channel", icon: "🖼", run: () => addChannelFlow(s, false, catId, false, "media") },
+    callsUrl() && s.g && s.g.secured && { label: "New voice channel", icon: "🔊", run: () => addChannelFlow(s, false, catId, false, "voice") }, // (calls)
     !catId && { label: "New category", icon: "▤", run: () => addCategoryFlow(s) },
   ]);
 }

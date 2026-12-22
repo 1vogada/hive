@@ -13,11 +13,11 @@ WeakRef WeakSet`;
 const BROWSER = `AbortController AbortSignal addEventListener atob Audio AudioContext Blob BroadcastChannel btoa
 cancelAnimationFrame cancelIdleCallback clearInterval clearTimeout CompressionStream console createImageBitmap
 crypto CSS CustomEvent DecompressionStream devicePixelRatio dispatchEvent document DOMException DOMParser Element
-Event fetch File FileReader FormData getComputedStyle Headers history HTMLDialogElement HTMLElement HTMLInputElement
+Event fetch File FileReader FormData getComputedStyle Headers history HTMLDialogElement HTMLElement HTMLInputElement HTMLMediaElement
 HTMLTextAreaElement Image indexedDB innerHeight innerWidth IntersectionObserver isSecureContext KeyboardEvent
-localStorage location matchMedia MediaRecorder MessageChannel MouseEvent MutationObserver navigator Node NodeFilter
+localStorage location matchMedia MediaRecorder MediaStream MessageChannel MouseEvent MutationObserver navigator Node NodeFilter
 Notification OffscreenCanvas performance PointerEvent queueMicrotask removeEventListener Request
-requestAnimationFrame requestIdleCallback ResizeObserver Response self sessionStorage setInterval setTimeout
+requestAnimationFrame requestIdleCallback ResizeObserver Response RTCRtpSender self sessionStorage setInterval setTimeout
 structuredClone TextDecoder TextEncoder URL URLSearchParams visualViewport WebSocket window Worker`;
 
 // theme.js runs first (a classic script in index.html's head) and leaves its functions on window.HiveTheme
