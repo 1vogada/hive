@@ -238,7 +238,7 @@ function cbSlotKeys(e, k, b) {
   cbMoveSlot(k, b, how);
 }
 function cbOpenSettings() {
-  openUserSettings("chatbox", "Buttons: the bar and the drawer");
+  openUserSettings("chatbox", "Message box buttons");
   setTimeout(() => { const el = $("dlgUser") && $("dlgUser").querySelector(".cb-lay"); if (el) el.scrollIntoView({ block: "center" }); }, 60);
 }
 // a slot button, once: dragging, its menu, its keys

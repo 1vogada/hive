@@ -3,20 +3,24 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
-import { fillText } from "../render/highlight.js";
+import { fmBtn, fmGroup, fmKeys, fmLive, fmPick, fmRow, fmSelect, fmSwitch, fmTicks } from "../kit/form.js";
+import { lsEmpty, lsFind } from "../kit/list.js";
+import { serverPic } from "../render/render.js";
 import { prefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
-import { usH, usHr, usId, usP, usRadios, usRow, usSelect, usSwitch } from "./page.js";
+import { MOD_KEY } from "./shortcuts.js";
+import { usGo } from "./page.js";
 import { pvOn, setChat, setPv } from "./chatbox.js";
 import {
   CB_SLOTS, CB_SW, CBD, cbDragWire, cbLay, cbLayMove, cbName, cbSlotEls, cbSlotItems,
 } from "../composer/drawer.js";
 import { mdPreview, togglePreview } from "../chat/extras.js";
-import { dmList, dmTitle } from "../dm/names.js";
+import { dmList, dmTitle, groupAvatarEl, peerAvatarEl } from "../dm/names.js";
 
-// ---- Settings → Chat box: the same layout as two rows of tiles, In the bar / In the drawer
+// ---- the message box's buttons (composer/drawer.js), as a picture of the box: the drawer open above it, the bar in it. The
+// tiles are dragged like the real buttons, or moved with a click (a menu) and Ctrl+Shift+arrows
 export const CB_ED = { draw: null, wrap: null, focus: "" }; // the editor on screen; applyChat redraws it (a switch, a synced change)
-function cbLayEditor() {
+function cbLayEditor(reset) {
   const wrap = mkEl("div", { class: "cb-lay" });
   let lists = { bar: [], dr: [] };
   const els = () => cbSlotEls("main");
@@ -30,133 +34,121 @@ function cbLayEditor() {
   };
   const menu = (t) => {
     const id = t.dataset.slot, side = lists.bar.includes(id) ? "bar" : "dr", l = lists[side];
-    openMenu(t, cbSlotItems({ side, i: l.indexOf(id), n: l.length, move: (h) => how(id, h) }), { kind: "slot", owner: t, head: { title: cbName(id, els().get(id)), sub: side === "dr" ? "In the drawer (the ^ button)" : "In the bar", icon: (CB_SLOTS[id] && CB_SLOTS[id][3]) || "grip" } });
+    openMenu(t, [...cbSlotItems({ side, i: l.indexOf(id), n: l.length, move: (h) => how(id, h) }),
+      ...(CB_SW[id] ? ["-", { label: "Hide this button", hint: "It comes back under Buttons to show", icon: "eye-off", run: () => { setChat(CB_SW[id], false); showing(); } }] : [])],
+    { kind: "slot", owner: t, head: { title: cbName(id, els().get(id)), sub: side === "dr" ? "In the drawer (the ^ button)" : "In the bar", icon: (CB_SLOTS[id] && CB_SLOTS[id][3]) || "grip" } });
   };
   const ctx = {
     zones: () => [...wrap.querySelectorAll(".cb-lay-list")].map((z) => ({ side: z.dataset.side, el: z, items: [...z.querySelectorAll(".cb-tile")] })),
     drop: (id, side, before) => move(id, side, before),
     menu,
   };
+  // the arrow keys go from tile to tile: along the row, or to the nearest one above or below
+  const walk = (e, t) => {
+    const all = [...wrap.querySelectorAll(".cb-tile")], i = all.indexOf(t), by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (by) return all[(i + by + all.length) % all.length];
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return null;
+    const r = t.getBoundingClientRect(), down = e.key === "ArrowDown";
+    return all.map((x) => [x, x.getBoundingClientRect()]).filter(([, q]) => (down ? q.top >= r.bottom - 2 : q.bottom <= r.top + 2))
+      .sort(([, a], [, b]) => (down ? a.top - b.top : b.bottom - a.bottom) || Math.abs(a.left + a.width / 2 - r.left - r.width / 2) - Math.abs(b.left + b.width / 2 - r.left - r.width / 2)).map(([x]) => x)[0];
+  };
   const draw = () => {
     const a = document.activeElement, keep = CB_ED.focus || (a && wrap.contains(a) && a.dataset.slot) || "";
     CB_ED.focus = "";
-    const m = els(), l = cbLay();
-    const off = Object.keys(CB_SW).filter((id) => !prefs.chat[CB_SW[id]]);
-    // what can show in the main box: built-in slots not switched off (the 🧩 only while a plugin has entries), plugins' pins
+    const c = prefs.chat, m = els(), l = cbLay(), off = Object.keys(CB_SW).filter((id) => !c[CB_SW[id]]);
+    // what can show in the main box: built-in slots not switched off (the plugins' button only while a plugin has entries), plugins' pins
     const avail = new Set([...Object.keys(CB_SLOTS).filter((id) => !off.includes(id) && (id !== "plugins" || (m.get(id) && !m.get(id).hidden))),
       ...[...m.keys()].filter((id) => id.startsWith("pl:") && !m.get(id).hidden)]);
     lists = { bar: l.bar.filter((id) => avail.has(id)), dr: l.dr.filter((id) => avail.has(id)) };
     for (const id of avail) if (!lists.bar.includes(id) && !lists.dr.includes(id)) lists.dr.push(id);
     const tile = (id, side, i, n) => {
-      const b = m.get(id), name = cbName(id, b);
-      const ico = CB_SLOTS[id] ? CB_SLOTS[id][3] : (b && b.dataset.ico) || "puzzle";
-      const t = mkEl("button", { type: "button", class: "cb-tile", "data-slot": id, title: name + ": drag it, or click for Move options",
-        "aria-label": `${name}, ${side === "bar" ? "in the bar" : "in the drawer"}, ${i + 1} of ${n}. Opens Move options; Ctrl+Shift+arrows move it` },
-      ico ? mkEl("span", { class: "cb-tile-ico", "aria-hidden": "true" }, icon(ico)) : mkEl("span", { class: "cb-tile-ico cb-tile-gif", "aria-hidden": "true", text: "GIF" }),
-      mkEl("span", { class: "cb-tile-name", text: name }));
+      const b = m.get(id), name = cbName(id, b), ico = CB_SLOTS[id] ? CB_SLOTS[id][3] : (b && b.dataset.ico) || "puzzle";
+      const t = mkEl("button", { type: "button", class: "cb-tile", "data-slot": id, title: name + ": drag it, or click to move it",
+        "aria-label": `${name}, ${side === "bar" ? "in the bar" : "in the drawer"}, ${i + 1} of ${n}. Enter opens its menu, Ctrl+Shift+arrows move it` },
+      mkEl("span", { class: "cb-tile-ico" + (ico ? "" : " cb-tile-gif"), "aria-hidden": "true" }, ico ? icon(ico) : "GIF"), mkEl("span", { class: "cb-tile-name", text: (CB_SLOTS[id] || [])[4] || name }));
       t.onclick = () => menu(t);
       t.addEventListener("contextmenu", (e) => { e.preventDefault(); if (!(CBD.arm && CBD.arm.touch)) menu(t); });
       t.addEventListener("keydown", (e) => {
-        if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey) return;
-        const h = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "dr", ArrowDown: "bar" }[e.key];
-        if (h) { e.preventDefault(); e.stopPropagation(); how(id, h); }
+        if (e.altKey || e.metaKey) return;
+        const h = e.ctrlKey && e.shiftKey && { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "dr", ArrowDown: "bar" }[e.key], to = !e.ctrlKey && !e.shiftKey && walk(e, t);
+        if (!h && !to) return;
+        e.preventDefault(); e.stopPropagation();
+        if (h) how(id, h); else to.focus();
       });
       cbDragWire(t, ctx);
       return t;
     };
-    const zone = (side, label, hint) => mkEl("div", { class: "cb-lay-zone" },
-      mkEl("div", { class: "cb-lay-label", text: label }),
-      mkEl("div", { class: "cb-lay-list", "data-side": side, role: "group", "aria-label": label },
-        lists[side].length ? lists[side].map((id, i) => tile(id, side, i, lists[side].length)) : mkEl("span", { class: "cb-lay-empty", text: hint })));
-    const reset = mkEl("button", { type: "button", class: "cb-lay-reset", ico: "undo", text: "Reset to default", disabled: !prefs.chat.cbLay,
-      onclick: () => { setChat("cbLay", ""); toast("Message box buttons are back to the default"); } });
-    wrap.replaceChildren(...[
-      zone("bar", "In the bar", "Nothing: every button is in the drawer."),
-      zone("dr", "In the drawer (the ^ button)", "Empty: drag buttons here to tuck them away."),
-      off.length ? usP("Switched off below, so in neither place: " + off.map((id) => CB_SLOTS[id][2]).join(", ") + ".", "us-desc cb-lay-off") : null,
-      mkEl("div", { class: "cb-lay-btns" }, reset)].filter(Boolean));
+    const n = lists.dr.length, cols = n <= 6 || n === 9 ? 3 : 4; // (as many in a row as in the real one: cbFit)
+    const zone = (side, label, hint) => mkEl("div", { class: "cb-lay-list " + side + (lists[side].length ? "" : " none"), "data-side": side, role: "group", "aria-label": label, style: side === "dr" ? { "--cols": String(cols) } : null },
+      lists[side].length ? lists[side].map((id, i) => tile(id, side, i, lists[side].length)) : mkEl("span", { class: "cb-lay-empty", text: hint }));
+    const still = (ico, cls = "") => mkEl("span", { class: "cb-lay-i " + cls, "aria-hidden": "true" }, icon(ico));
+    wrap.replaceChildren(mkEl("div", { class: "cb-lay-chat", "aria-hidden": "true" }, [[52, 84], [38, 60, 46]].map((w) => mkEl("span", {}, mkEl("i"), mkEl("span", {}, w.map((x) => mkEl("b", { style: { width: x + "%" } })))))),
+      zone("dr", "In the drawer (the ^ button)", "Empty: drag a button up here to tuck it away."),
+      mkEl("div", { class: "cb-lay-box" }, c.bAttach && still("attach"), mkEl("span", { class: "cb-lay-ph", text: "Message #hive-talk", "aria-hidden": "true" }), still("chevup", "chev"), zone("bar", "In the bar", "Drag a button here"), c.bSend && still("send", "go")));
+    reset.disabled = !c.cbLay;
     if (keep) { const f = wrap.querySelector(`.cb-tile[data-slot="${CSS.escape(keep)}"]`); if (f) f.focus({ preventScroll: true }); }
   };
+  let showing = () => {}; // draws the ticks under it again
+  wrap.ticks = (f) => { showing = f; };
   CB_ED.draw = draw; CB_ED.wrap = wrap;
   draw();
   return wrap;
 }
+function buttonsCard() {
+  const reset = fmBtn({ label: "Reset", icon: "undo", small: true, tip: "Every button back where Hive puts it", run: () => { setChat("cbLay", ""); toast("Message box buttons are back to the default"); } }), lay = cbLayEditor(reset);
+  return fmGroup({ title: "Message box buttons", act: reset, desc: "Drag a button into the box or up into the drawer, or click it.",
+    more: "The ^ button opens the drawer: a small panel of icons above the box, like the hidden icons next to the Windows clock. A dot on ^ means that something in there is on, like a timer. What doesn't fit in a narrow window goes into the drawer by itself. You can drag the buttons in the message box itself too, and threads use the same layout. With the keyboard: Ctrl + Shift + arrow keys move a button, on a touch screen hold it first." },
+  lay,
+  fmLive((again) => { lay.ticks(again); return fmRow({ title: "Buttons to show", stack: true, more: "Pasting and dropping files, /poll and /checklist work without their buttons too. On a touch screen the send button always shows.",
+    ctl: fmTicks({ look: "chips", label: "Buttons to show", options: [["bAttach", "Add files"], ["bGif", "GIF"], ["bEmoji", "Emoji"], ["bPoll", "Poll"], ["bCheck", "Checklist"], ["bFmt", "Formatting preview"], ["bSend", "Send"]],
+      on: ["bAttach", "bGif", "bEmoji", "bPoll", "bCheck", "bFmt", "bSend"].filter((k) => prefs.chat[k]), set: (k, on) => { setChat(k, on); } }) }); }),
+  boxHeight());
+}
+function boxHeight() {
+  const now = prefs.chat.maxH, list = [["120", "Small, about 5 lines"], ["180", "Normal, about 8 lines"], ["280", "Tall, about 12 lines"], ["420", "Very tall, about 18 lines"]];
+  return fmSelect({ title: "Box height before it scrolls", desc: "How tall the box grows while you write a lot.", value: String(now), options: list.some(([v]) => v === String(now)) ? list : [...list, [String(now), now + " px"]], set: (v) => { setChat("maxH", Number(v)); } });
+}
+
+// ---- where I confirm each message first (prefs.chat.pv): the servers and conversations as switches, those that are on on top
+function previewCard() {
+  let q = "", all = false;
+  const list = [...railOrder().map((id) => S.servers.get(id)).filter(Boolean), ...dmList()].sort((a, b) => pvOn(b) - pvOn(a)), nameOf = (s) => (s.dm ? dmTitle(s) : s.name);
+  const box = mkEl("div", { class: "fm-card pv-list" });
+  const row = (s) => fmSwitch({ pic: s.dm ? (s.dm.kind === "dm" ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s)) : serverPic(s, "avatar sm"), title: mkEl("span", {}, nameOf(s)), on: pvOn(s), set: (on) => { setPv(s, on, true); } });
+  const draw = () => {
+    const w = q.trim().toLowerCase(), hits = list.filter((s) => nameOf(s).toLowerCase().includes(w)), few = w || all || hits.length <= 9 ? hits : hits.slice(0, Math.max(7, hits.filter(pvOn).length));
+    box.replaceChildren(...few.map(row), ...(few.length < hits.length ? [fmRow({ title: `Show all ${hits.length}`, icon: "down", go: () => { all = true; draw(); box.children[few.length].querySelector("input").focus(); } })] : []));
+    if (!hits.length) box.append(list.length ? lsEmpty({ small: true, icon: "search", title: "Nothing found", text: "Try another name." }) : lsEmpty({ small: true, icon: "chat", title: "No servers yet", text: "Join one or make your own, then it is here." }));
+  };
+  draw();
+  return fmGroup({ title: "Preview before sending", bare: true, desc: "Where you switch it on, you see each message exactly as it will look and confirm it before it goes out.",
+    more: "With its formatting, greentext, mentions, emoji, attachments, the reply, a disappearing timer, /silent or /important. It is also in a server's menu, and \"Preview on\" in the message box shows when it is on." },
+  list.length > 9 && lsFind({ label: "Search servers and conversations", input: (v) => { q = v; draw(); } }), box);
+}
 
 // ---- Settings → Chat box
 export function usChatbox(el) {
-  const c = prefs.chat;
-  const sw = (key, title, desc, redraw = false, after = null) => {
-    const id = usId();
-    return usRow({ title, desc, id, ctl: usSwitch(id, c[key], (on) => { setChat(key, on, redraw); if (after) after(on); }) });
-  };
-  // sending
-  el.append(usRadios("Sending", [
-    ["send", "Enter sends", "Shift+Enter makes a new line."],
-    ["ctrl", "Ctrl+Enter sends", "Enter makes a new line (⌘+Enter on a Mac)."],
-  ], c.enter, (v) => setChat("enter", v)));
-  const lid = usId();
-  el.append(usRow({ title: "Ask before sending long messages", id: lid, desc: "Shows the message and asks first when it's longer than this, in every server.",
-    ctl: usSelect(lid, [["0", "Never"], ["500", "Over 500 characters"], ["1000", "Over 1,000 characters"], ["1500", "Over 1,500 characters"]], String(c.long), (v) => setChat("long", Number(v))) }),
-  sw("typing", "Send a typing indicator", "Others see \"… is typing\" while you write. Off: you type unseen."));
-
-  // preview before sending
-  el.append(usHr(), usH("Preview before sending"),
-    usP("Per server, conversation or group: before each message goes out you see it exactly as it will look (formatting, greentext, mentions, emoji, attachments, the reply, a disappearing timer, /silent or /important) and confirm it. Handy where you don't want to annoy someone or give the wrong idea. Also in the server's menu, and a \"🔎 Preview on\" chip in the message box shows when it's on."));
-  const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);
-  const dms = dmList();
-  if (!servers.length && !dms.length) el.append(usP("You're not in any servers yet.", "us-desc us-empty"));
-  for (const s of [...servers, ...dms]) {
-    const id = usId();
-    el.append(usRow({ title: s.dm ? (s.dm.kind === "dm" ? "💬 " : "👥 ") + dmTitle(s) : s.name, id, cls: "us-row-tight", ctl: usSwitch(id, pvOn(s), (on) => setPv(s, on)) }));
-  }
-
-  // (settings regroup) Greentext moved to Messages (usGreentext)
-  // helpers
-  el.append(usHr(), usH("While you type"), usP("Suggestions and helpers in the message box."),
-    sw("mention", "@mention suggestions", "A list of names when you type @."),
-    sw("emojiSug", ":emoji: suggestions", "A list of emoji when you type :name."),
-    sw("emojiType", "Turn :name: into emoji", "Typing or sending :fire: makes it 🔥."),
-    sw("emoticons", "Turn :) into emoji", "Text faces become emoji when you send: :) 🙂  :D 😄  ;) 😉  :P 😛  :( 🙁  <3 ❤️. Not in `code`."),
-    sw("slash", "Slash command hints", "The list of commands when you type /. The commands work either way."),
-    sw("spell", "Spellcheck", "Your browser underlines spelling mistakes."),
-    sw("drafts", "Keep drafts per channel", "Unsent text stays in each channel and thread until you come back (in this browser). Off: the box empties when you switch, and saved drafts are deleted.", false,
-      (on) => { if (!on) for (const key of store.keys("hive-draft-")) store.del(key); }),
-    (() => { const id = usId(); return usRow({ title: "Formatting preview under the box", id, desc: "The same as the formatting preview button: shows how your formatting will look while you type.",
-      ctl: usSwitch(id, mdPreview.on, (on) => { if (mdPreview.on !== on) togglePreview(); }) }); })());
-
-  // buttons and size
-  el.append(usHr(), usH("Message box"), usP("Which buttons the box shows, where, and how tall it grows."),
-    mkEl("div", { class: "us-row-title cb-lay-title", text: "Buttons: the bar and the drawer" }), // (composer drawer)
-    usP("The buttons right of the text sit in the bar or in the drawer, the ^ button that opens a small panel of icons (like the hidden icons next to the Windows clock). Drag them between the two and to reorder, here or in the message box itself, or click one for Move options. A dot on ^ means something in there is on, like a ⏱ timer. When the window is narrow, what doesn't fit in the bar goes into the drawer by itself. The thread panel uses the same layout."),
-    cbLayEditor(),
-    sw("bAttach", "Add files button", "Pasting and dropping files works either way."),
-    sw("bGif", "GIF button", ""),
-    sw("bEmoji", "Emoji button", ""),
-    sw("bPoll", "Poll button", "/poll works either way."),
-    sw("bCheck", "Checklist button", "/checklist works either way."),
-    sw("bFmt", "Formatting preview button", ""),
-    sw("bSend", "Send button", "On touch screens it always shows."));
-  const hid = usId();
+  const sw = (key, title, desc, more = "", o = {}) => fmSwitch({ title, desc, more, on: prefs.chat[key], set: (on) => { setChat(key, on); if (o.after) o.after(on); } });
   el.append(
-    usRow({ title: "Box height before it scrolls", id: hid, desc: "How tall the box grows for long messages. Its text size is in Accessibility → Text size.",
-      ctl: usSelect(hid, [["120", "Small (about 5 lines)"], ["180", "Normal (about 8 lines)"], ["280", "Tall (about 12 lines)"], ["420", "Very tall (about 18 lines)"]].concat([120, 180, 280, 420].includes(c.maxH) ? [] : [[String(c.maxH), c.maxH + " px"]]), String(c.maxH), (v) => setChat("maxH", Number(v))) }));
-  // (settings regroup) "Messages, for you" moved to Messages, "Text size in the box" to Accessibility
-  el.append(usHr(), usP("How messages look (formatting, big emoji, embeds, file previews, greentext) is in Messages. These settings sync with your Hive account. An older Hive version that saves your settings keeps them as they were here.", "us-desc us-note"));
-}
-// Greentext: the samples, my > lines, other people's (Settings → Messages; was in Chat box). sw: usMessages' switch row
-export function usGreentext(el, sw) {
-  const c = prefs.chat;
-  const sample = (gt) => {
-    const t = mkEl("div", { class: "text" });
-    fillText(t, gt ? ">be me\n>open Hive\n>>1 (a post link)\nnormal text" : "> a quote\nnormal text", { gt });
-    return mkEl("div", { class: "us-card cb-sample" }, mkEl("div", { class: "cb-sample-label", text: gt ? "Greentext" : "Quote" }), t);
-  };
-  el.append(usHr(), usH("Greentext (4chan style)"), usP("Lines that start with >: a quote, or green text that keeps the >."),
-    mkEl("div", { class: "cb-samples" }, sample(false), sample(true)),
-    sw("gt", "My > lines are greentext", "Lines you start with > go out green, with the > kept, instead of as a quote. It travels with the message, so everyone with a current Hive sees it the way you meant (older Hive versions show quotes). >>12345 links to message 12345: right-click a message → Quote as >>…", true),
-    usRadios("Other people's > lines", [
-      ["sender", "As the sender meant", "Greentext from people who write greentext, quotes from everyone else."],
-      ["quote", "Always as quotes", ""],
-      ["green", "Always as greentext", ""],
-    ], c.gtView, (v) => setChat("gtView", v, true)));
+    fmPick({ title: "Sending", look: "pics", size: [300, 62], value: prefs.chat.enter, set: (v) => { setChat("enter", v); }, options: [
+      { value: "send", label: "Enter sends", desc: "Shift + Enter makes a new line", pic: mkEl("span", { class: "cb-keys" }, fmKeys(["Enter"])) },
+      { value: "ctrl", label: `${MOD_KEY} + Enter sends`, desc: "Enter makes a new line", pic: mkEl("span", { class: "cb-keys" }, fmKeys([MOD_KEY, "Enter"])) }] }),
+    fmGroup({},
+      fmSelect({ title: "Ask before sending long messages", desc: "You see the message once more first, in every server.", value: String(prefs.chat.long), options: [["0", "Never"], ["500", "Over 500 characters"], ["1000", "Over 1,000 characters"], ["1500", "Over 1,500 characters"]], set: (v) => { setChat("long", Number(v)); } }),
+      sw("typing", "Send a typing indicator", "Others see “… is typing” while you write.", "Off: you type unseen. You still see when others type.")),
+    buttonsCard(),
+    fmGroup({ title: "While you type" },
+      sw("mention", "@mention suggestions", "A list of names when you type @."),
+      sw("emojiSug", ":emoji: suggestions", "A list of emoji when you type :name."),
+      sw("slash", "Slash command hints", "The list of commands when you type /.", "The commands work either way."),
+      sw("emojiType", "Turn :name: into emoji", "Typing or sending :fire: makes it 🔥."),
+      sw("emoticons", "Turn :) into emoji", "Text faces become emoji when you send.", ":) 🙂  :D 😄  ;) 😉  :P 😛  :( 🙁  <3 ❤️. Not in `code`."),
+      fmSwitch({ title: "Formatting preview under the box", desc: "How your **bold** and lists will look, while you type.", on: mdPreview.on, set: (on) => { if (mdPreview.on !== on) togglePreview(); } }),
+      sw("spell", "Spellcheck", "Your browser underlines spelling mistakes."),
+      sw("drafts", "Keep drafts per channel", "Text you haven't sent waits in its channel or thread, in this browser.", "Off: the box empties when you switch, and saved drafts are deleted.",
+        { after: (on) => { if (!on) for (const key of store.keys("hive-draft-")) store.del(key); } })),
+    previewCard(),
+    fmGroup({ foot: "What is on this page follows your account to your other devices." },
+      fmRow({ title: "How messages look", icon: "chat", desc: "Layout, bubbles, formatting, greentext and quick reactions", go: () => usGo("messages") }),
+      fmRow({ title: "Text size in the message box", icon: "access", desc: "With the size of messages, in Accessibility", go: () => usGo("accessibility", "Text size in the message box") })));
 }
