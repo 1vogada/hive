@@ -14,6 +14,7 @@ import { endPick } from "../server/ends.js";
 import { warnItems } from "../server/warnings.js";
 import { aiBotTip, aiMemberItems, isBotUid } from "../server/ai-modes.js";
 import { avatarRef, memberByName, srvName } from "./profiles.js";
+import { pnoteBox } from "./private-notes.js";
 import { myNick, myNickItems, nickItems, nickOf } from "./nicknames.js";
 import { profileCardEl } from "./pictures.js";
 import { editProfileDialog } from "./edit-profile.js";
@@ -44,13 +45,14 @@ export function openProfile(s, uid, name, anchor) {
   const pres = s.members.find((x) => x.s === uid);
   const mod = profileModItems(s, uid, shown);
   const info = {
-    uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null,
+    uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null, tz: r ? r.tz : null, bd: r ? r.bd : null,
     cs: pres ? pres.cs : uid === s.me ? prefs.custom : null, st: pres ? pres.st : "offline",
     roles: g.secured ? rolesOf(g, uid).map((rid) => g.roles.get(rid)) : [], ends: g.roleEnds.get(uid), joined: r && r.joined, owner: g.secured && uid === g.owner, you: uid === s.me,
     bot: isBotUid(s, uid) ? aiBotTip(s, uid) : null, // the BOT tag next to the name (AI modes)
   };
   const card = profileCardEl(s, info);
   const body = card.querySelector(".pc-body");
+  if (uid !== s.me) body.append(pnoteBox(uid)); // (private notes)
   body.append(
     mkEl("details", { class: "pc-sec pc-safety" }, mkEl("summary", { text: "Safety number" }),
       mkEl("div", { class: "safety", text: safetyNumber(uid) }),

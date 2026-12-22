@@ -43,6 +43,7 @@ export async function exportChannelFlow(s, chId) {
           id: m.id, at: m.at, from: m.n, uid: m.v ? m.s : null, text: m.t || "", edited: !!m.edited, ...(m.re ? { replyTo: m.re } : {}),
           ...(m.files && m.files.length ? { files: m.files.map((f) => ({ name: f.name, type: f.type, size: f.size })) } : {}),
           ...(m.fw ? { forwardedFrom: { channel: m.fw.dm ? "a direct message" : "#" + m.fw.ch, from: m.fw.n, at: m.fw.at } } : {}),
+          ...(m.evt ? { event: { title: m.evt.t, at: new Date(m.evt.at).toISOString(), ...(m.evt.end ? { end: new Date(m.evt.end).toISOString() } : {}), ...(m.evt.w ? { where: m.evt.w } : {}), ...(m.evt.d ? { description: m.evt.d } : {}) } } : {}),
           ...(m.poll ? { poll: { question: m.poll.q, answers: m.poll.a, ...(m.poll.anon ? { anonymous: true } : {}) } } : {}),
           ...(m.cl ? { checklist: { title: m.cl.t, items: clState(m, m.cl, (box.checks && box.checks.get(m.id)) || []).map((x) => ({ text: x.t, done: x.done, ...(x.by ? { by: x.by.n, at: x.by.at } : {}) })) } } : {}),
         })) };

@@ -9,6 +9,7 @@ import { mkEl } from "../server/settings-dialog.js";
 import {
   ABOUT_MAX, normAbout, normColor, normImg, normProf, PROFILE_KEY, profileLocal, PRONOUNS_MAX, rosterOf,
 } from "./profiles.js";
+import { normBd, normTz, timeRows } from "./local-time.js";
 import { mayNick, NICK_MAX, nickOf, nickWhyMe } from "./nicknames.js";
 import { cropImage, pickImage, profileCardEl, uploadImage } from "./pictures.js";
 import { cur } from "../render/render.js";
@@ -22,14 +23,15 @@ import { railOrder } from "../ui/server-folders.js";
 // --- Edit profile: name, pronouns, about me, picture, banner or accent color, with a live preview.
 // Saving posts a profile event to every server you're in (rosterSync).
 // The form itself is profileEditor, shared by this dialog and Settings → Profile (inline).
-export function editProfileDialog() {
+export function editProfileDialog(here = null) { // here: a server, to open at its "only in this server" part
   closeMenu();
   const dlg = cfDialog("dlgProfileEdit");
   dlg.classList.add("pe-dlg");
-  const ed = profileEditor({ onCancel: () => dlg.close(), onSaved: () => dlg.close() });
+  const ed = profileEditor({ ...(here && here.g ? { srv: here } : {}), onCancel: () => dlg.close(), onSaved: () => dlg.close() });
   dlg.append(mkEl("h3", { text: "Edit profile" }), mkEl("p", { class: "muted", text: "Everyone in your servers sees this (encrypted like your messages)." }), ed.el);
   dlg.showModal();
-  ed.focus();
+  const part = here && here.g && dlg.querySelector(".pe-server");
+  if (part) { part.scrollIntoView({ block: "center" }); const f = part.querySelector("input:not([disabled]), button"); if (f) f.focus({ preventScroll: true }); } else ed.focus();
 }
 // opts: srv (the server for the "only in this server" part; default the open one), pickServer (a
 // drop-down to switch that server, for the settings page), onSaved, onCancel, cancelText.
@@ -39,17 +41,17 @@ export function profileEditor({ srv, pickServer = false, onSaved = null, onCance
   // ...but right after I saved, the server's copy lags until my profile event comes back: use what I just saved
   const s0 = srv !== undefined ? srv : cur(), r0 = s0 && rosterOf(s0, s0.me);
   const p = justSavedProfile && Date.now() - justSavedProfile.at < 5 * 60e3 ? profileLocal() : r0 && !r0.left ? normProf(r0, {}) : profileLocal();
-  const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac };
+  const d = { name: S.name, pr: p.pr, about: p.about, av: p.av, bn: p.bn, ac: p.ac, tz: p.tz, bd: p.bd };
   const preview = mkEl("div", { class: "pe-preview" });
   // (save bar) what was there when the form opened; the server part again when the settings page switches server
-  const PK = ["name", "pr", "about", "av", "bn", "ac", "nick", "sav"], base = {};
+  const PK = ["name", "pr", "about", "av", "bn", "ac", "tz", "bd", "nick", "sav"], base = {};
   const rebase = (keys) => { for (const k of keys) base[k] = canon(d[k] == null ? null : d[k]); };
   let bar = null;
   const draw = () => {
     const sv = d.srv || s0;
     if (bar) bar.saveCheck();
     preview.textContent = "";
-    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
+    preview.append(mkEl("div", { class: "pe-label", text: "Preview" }), profileCardEl(sv, { uid: sv ? sv.me : ID.uid, name: d.name || "you", nick: d.nick && d.nick !== d.name ? d.nick : "", pr: d.pr, about: d.about, tz: d.tz, bd: d.bd, av: d.sav || d.av, bn: d.bn, ac: d.ac, cs: prefs.custom, you: true, st: myStatus() }));
   };
   const name = mkEl("input", { value: d.name, maxLength: 30, placeholder: "Your name", "aria-label": "Display name", oninput: () => { d.name = clean(name.value, 30); draw(); } });
   const pr = mkEl("input", { value: d.pr, maxLength: PRONOUNS_MAX, placeholder: "they/them", "aria-label": "Pronouns", oninput: () => { d.pr = clean(pr.value, PRONOUNS_MAX); draw(); } });
@@ -87,6 +89,7 @@ export function profileEditor({ srv, pickServer = false, onSaved = null, onCance
     imgRow("Banner", "bn", { w: 600, h: 240, title: "Crop your banner" }),
     mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Banner color (without a banner image)" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " Default"))),
     mkEl("label", { class: "srv-field" }, mkEl("span", {}, "About me ", count), about),
+    ...timeRows(d, draw),
     pickRow,
     extrasBox,
     err,
@@ -139,7 +142,7 @@ export async function saveProfile(d) {
     return uploadImage(s, new Uint8Array(await d[key + "Blob"].arrayBuffer()), true);
   };
   const av = await up("av"), bn = await up("bn");
-  store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac) }));
+  store.set(PROFILE_KEY, JSON.stringify({ about: normAbout(d.about), pr: clean(d.pr, PRONOUNS_MAX), av, bn, ac: normColor(d.ac), tz: normTz(d.tz), bd: normBd(d.bd) }));
   justSavedProfile = { at: Date.now() };
   await saveProfileExtras(d);
   if (d.name && d.name !== S.name) setName(d.name); // re-syncs every server too

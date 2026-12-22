@@ -3,6 +3,7 @@ import { setChan } from "../shared/gov-rules.js";
 import { KEY_KINDS } from "../shared/keys.js";
 import { DEMO } from "../core/constants.js";
 import { channelSlug, clearHash, copy, inviteUrl, rand, store, toast } from "../core/helpers.js";
+import { fbText } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID, signEvent } from "../core/identity.js";
 import { demoConn, supabaseConn } from "../core/transport.js";
@@ -15,11 +16,13 @@ import { postRow, PROT, protInit, sendSealed, serverRpc } from "../protected/key
 import { postKeyRows } from "../protected/wraps.js";
 import { createInvite } from "../protected/invites.js";
 import { canSee } from "../channels/private.js";
+import { copyLayout } from "./copy-layout.js";
 import { readMeta } from "./settings-logs.js";
 import { onPresence, onTyping, trackMe } from "../chat/live.js";
 import { renderAll, renderRail } from "../render/render.js";
 import { closedKey } from "../render/sidebar.js";
 import { openServer } from "../ui/navigation.js";
+import { confirmBox } from "../ui/dialogs.js";
 import { setChannelMode } from "../channels/notify-types.js";
 import { rememberKey, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
@@ -91,7 +94,7 @@ export function enqueue(s, fn) {
 
 // prot: a protected server (setup-servers.sql): registered first, its rows only go through the gate
 // from the very first one, and invites instead of the secret link
-export async function createServer(name, prot = false) {
+export async function createServer(name, prot = false, from = null) { // from: a server whose layout it starts with (copy-layout.js)
   const secret = rand(32);
   let keys = null, id = null;
   if (prot) {
@@ -112,13 +115,18 @@ export async function createServer(name, prot = false) {
     if (prot) await postKeyRows(s, 0, [{ u: s.me, ek: ID.ek, x: { e: 0, m: keys.m[0], o: keys.o } }], { k: "protect", pid: s.pid });
   } finally { if (id) { PROT.creating.delete(id); if (s) s.preProt = false; } }
   await sendMeta(s, { k: "server", name });
-  await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
+  let part = ""; // said at the end when the copy isn't whole
+  if (from) {
+    try { const n = await copyLayout(from, s); if (n) part = `${n} setting${n === 1 ? "" : "s"} of ${from.name} couldn't be copied`; }
+    catch (e) { console.error(e); part = `Only a part of ${from.name}'s layout was copied: ${fbText(e, "try again later")}`; }
+  } else await sendMeta(s, { k: "channel", id: rand(12), name: "general" });
   await rosterSync(s);
   await openServer(s.id);
   if (prot) {
     try { copy(await createInvite(s, 604800, 0), "Server made. An invite link (7 days) is copied: send it to your friends"); }
     catch (e) { console.error(e); toast("Server made. Make an invite in Server settings → Invites"); }
   } else copy(inviteUrl(s.secret), "Server made. Invite link copied, send it to your friends");
+  if (part) await confirmBox({ title: "Server made", text: part + ".", ok: "OK" });
 }
 
 export function leaveServer(s) {

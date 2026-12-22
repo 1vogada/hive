@@ -121,9 +121,9 @@ export function renderPoll(s, box, m, poll, body, text, log) {
 }
 // the poll's row drawn again (only it, when that is enough), or its thread's panel
 function pollRedraw(s, m) { if (m.th) scheduleThreadRender(); else if (!patchMessage(s, m.vch, m, "vote")) scheduleRender(); }
-async function castVote(s, m, answers) {
-  try { await (m.poll && m.poll.anon ? sendAnonVote(s, m, answers) : sendFor(s, m, { k: "vote", ref: m.id, answers })); }
-  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); }
+export async function castVote(s, m, answers) { // true when it was sent
+  try { await (m.poll && m.poll.anon ? sendAnonVote(s, m, answers) : sendFor(s, m, { k: "vote", ref: m.id, answers })); return true; }
+  catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Vote not counted")); return false; }
 }
 // what an anonymous poll hides and what it doesn't: on the card, its badge's hover and in the poll dialog
 const POLL_ANON_LINE = "Names aren't shown or stored with the votes. Not hidden: when a vote comes in. One vote per person is up to each app.";

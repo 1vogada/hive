@@ -31,8 +31,8 @@ export const mfEl = (tag, props = {}, ...kids) => {
 };
 // the two composers: the channel's and the thread panel's
 export const CMP = {
-  main: { ta: "text", form: "composer", pop: "slashPop", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", cl: "checklistBtn" },
-  thread: { ta: "tText", form: "tComposer", pop: "tSlashPop", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn", cl: "tChecklistBtn" },
+  main: { ta: "text", form: "composer", pop: "slashPop", prev: "mdPreview", btn: "previewBtn", poll: "pollBtn", evt: "eventBtn", cl: "checklistBtn" },
+  thread: { ta: "tText", form: "tComposer", pop: "tSlashPop", prev: "tMdPreview", btn: "tPreviewBtn", poll: "tPollBtn", evt: "tEventBtn", cl: "tChecklistBtn" },
 };
 export const composeOf = (k) => (k === "thread" ? T.compose : S.compose);
 export const editingIn = (k) => { const c = composeOf(k); return !!(c && c.mode === "edit"); };

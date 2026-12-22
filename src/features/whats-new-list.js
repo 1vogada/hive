@@ -8,6 +8,20 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "stats", at: "2026-12-22", title: "Server statistics",
+    text: "See the busy hours and the most active channels of a server: Server settings → Statistics. Your own app counts, nobody else sees it.", go: ["server", "stats"] },
+  { id: "events", at: "2026-12-22", title: "Events and a calendar",
+    text: "Type /event to plan something: people say if they're coming and get a reminder. The calendar button at the top right shows events, your tasks and birthdays." },
+  { id: "pnotes", at: "2026-12-22", title: "A private note about someone",
+    text: "Click a person's name: under Note you can write something only you will ever see, on all your devices." },
+  { id: "localtime", at: "2026-12-22", title: "Local time and birthday",
+    text: "Show what time it is where you are and your birthday on your profile card. Both are off until you fill them in.", go: ["user", "profile", "Local time"] },
+  { id: "srvavatar", at: "2026-12-22", title: "A different picture per server",
+    text: "Click a server's name, then Your nickname and picture here…, and pick the picture only that server sees." },
+  { id: "template", at: "2026-12-22", title: "Copy a server's layout",
+    text: "Make a new server with the same channels and roles as one you're in: click the server's name, then New server like this one…" },
+  { id: "autoreply", at: "2026-12-22", title: "Your own commands",
+    text: "Make /wifi or /rules with a fixed answer for your server: Server settings → Commands. Anyone in the server can then type it.", go: ["server", "commands"] },
   { id: "inviterole", at: "2026-12-22", title: "Invites that give a role",
     text: "Everyone who joins with the link gets the role you picked. Press Invite at the top of a channel: Gives the role and Label are below Max uses." },
   { id: "ends", at: "2026-12-22", title: "Bans and roles that end by themselves",

@@ -10,6 +10,7 @@ import {
 } from "./vault.js";
 import { gifFavs } from "../features/gifs.js";
 import { addServer } from "../server/lifecycle.js";
+import { pnoteSync } from "../people/private-notes.js";
 import { myNickSync } from "../people/nicknames.js";
 import { readSync } from "../chat/read-markers.js";
 import { renderRail } from "../render/render.js";
@@ -127,6 +128,7 @@ export async function signOut() {
   await serverSync.flush();
   await readSync.flush();
   await myNickSync.flush();
+  await pnoteSync.flush();
   account.clear(); // keeps this device's identity and servers
   toast("Signed out");
   try { await accountRpc("hive_logout", { p_token: t }); } catch (e) { console.error(e); }

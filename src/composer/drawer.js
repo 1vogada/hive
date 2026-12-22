@@ -32,6 +32,7 @@ export const CB_SLOTS = { // slot id → [main box button id, thread box button 
   gif: ["gifBtn", "tGifBtn", "GIF", ""],
   emoji: ["emojiBtn", "tEmojiBtn", "Emoji", "smile"],
   poll: ["pollBtn", "tPollBtn", "Poll", "poll"],
+  event: ["eventBtn", "tEventBtn", "Event", "calendar"],
   check: ["checklistBtn", "tChecklistBtn", "Checklist", "checklist"],
   dis: ["disappearBtn", "tDisappearBtn", "Disappearing message", "timer"],
   later: ["laterBtn", "tLaterBtn", "Send later", "alarm"],
@@ -41,7 +42,7 @@ export const CB_SLOTS = { // slot id → [main box button id, thread box button 
   plugins: ["plComposerBtn", "", "Plugins", "puzzle"],
 };
 export const CB_SW = { gif: "bGif", emoji: "bEmoji", poll: "bPoll", check: "bCheck", fmt: "bFmt" }; // the Chat box switch that turns a slot off
-export const CB_LAY_DEF = { bar: ["voice", "gif", "emoji"], dr: ["poll", "check", "time", "effect", "dis", "later", "fmt", "plugins"] };
+export const CB_LAY_DEF = { bar: ["voice", "gif", "emoji"], dr: ["poll", "event", "check", "time", "effect", "dis", "later", "fmt", "plugins"] };
 const CB_TA_MIN = { main: 240, thread: 170 };
 export const CB_FIT = { main: { w: -1, due: false, ui: null, drag: null }, thread: { w: -1, due: false, ui: null, drag: null } };
 const cbLayStr = (l) => l.bar.join(",") + "|" + l.dr.join(",");
