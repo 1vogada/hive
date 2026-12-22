@@ -46,6 +46,7 @@ import "./channels/forums.js";
 import "./channels/options.js";
 import "./server/roles.js";
 import "./server/members.js";
+import "./server/ends.js";
 import "./server/member-list.js";
 import "./people/profile-card.js";
 import "./server/warnings.js";

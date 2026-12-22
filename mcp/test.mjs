@@ -709,6 +709,62 @@ const appCl = SHARED; // cleanChecklist, clText, clNowText, clEvent, clState, CL
       && appCl.clNowText(appCl.cleanChecklist(closed), st) === "☑️ Trip\n☐ a\n☐ b\n✅ d\n✅ e");
 }
 
+// ---------- 1g1. bans and roles with an end (module replay; the rules: src/shared/governance.js) ----------
+section("1g1. bans and roles with an end (module replay)");
+{
+  const u = (c) => (c + "End").padEnd(21, "0") + c, O = u("O"), M = u("M"), B = u("B"), T = Date.parse("2026-12-22T00:00:00Z"), H = 36e5;
+  const ev = (id, h, m, uid) => ({ id, at: new Date(T + h * H).toISOString(), m, ver: { ok: true, uid } });
+  const { P, permsIn, authPick } = SHARED, RM = "roleMod0000000", RL = "roleLow0000000";
+  const base = [ev(1, 0, { k: "genesis", name: "x" }, O), ev(2, 0, { k: "member", name: "M" }, M), ev(3, 0, { k: "member", name: "B" }, B),
+    ev(4, 0, { k: "role", rid: RM, name: "Mod", perms: P.MANAGE_ROLES | P.BAN | P.SEND }, O), ev(5, 0, { k: "role", rid: RL, name: "Low", perms: P.SEND }, O)];
+  const run = (...l) => mine.govReplay([...base, ...l]);
+  let r = run(ev(6, 1, { k: "ban", uid: B, until: T + 3 * H }, O), ev(7, 2, { k: "member", name: "B" }, B), ev(8, 4, { k: "member", name: "B" }, B));
+  check("a ban with an end: refused before it, back in after it", r.verdicts[6] === "banned" && r.verdicts[7] === null && !r.srv.g.bans.size && !r.srv.g.roster.get(B).left, r.verdicts);
+  check("a ban's end must be a time after the ban", [T, "soon", null, NaN].every((until) => run(ev(6, 1, { k: "ban", uid: B, until }, O)).verdicts[5] === "bad ban end"));
+  r = run(ev(6, 1, { k: "member-roles", uid: M, roles: [RM], ends: { [RM]: T + 3 * H } }, O), ev(7, 2, { k: "member-roles", uid: B, roles: [RL] }, M), ev(8, 3, { k: "member-roles", uid: B, roles: [] }, M));
+  check("a role with an end: its rights count until then, not from then on", r.verdicts[6] === null && r.verdicts[7] === "missing Manage roles" && !(r.srv.g.memberRoles.get(M) || []).length && !r.srv.g.roleEnds.size, r.verdicts);
+  r = run(ev(6, 1, { k: "member-roles", uid: M, roles: [RM], ends: { [RM]: T + 9 * H } }, O), ev(7, 2, { k: "member-roles", uid: M, roles: [RM], ends: { [RM]: 0 } }, M));
+  check("nobody extends their own top role", r.verdicts[6] === "role isn't below theirs", r.verdicts);
+  r = run(ev(6, 1, { k: "member-roles", uid: M, roles: [RL], ends: { [RL]: T + 9 * H } }, O), ev(7, 2, { k: "member-roles", uid: M, roles: [RL, RM] }, O));
+  const kept = r.srv.g.roleEnds.get(M)?.get(RL) === T + 9 * H;
+  r = run(ev(6, 1, { k: "member-roles", uid: M, roles: [RL], ends: { [RL]: T + 9 * H } }, O), ev(7, 2, { k: "member-roles", uid: M, roles: [] }, O), ev(8, 3, { k: "member-roles", uid: M, roles: [RL] }, O));
+  check("an end stays when another role changes (an older app sends none), and goes with its role", kept && !r.srv.g.roleEnds.size);
+  check("bad ends are refused, the owner's too", [{ [RL]: T }, { [RM]: T + 9 * H }, [], "x", { [RL]: "x" }].every((ends) => run(ev(6, 1, { k: "member-roles", uid: M, roles: [RL], ends }, O)).verdicts[5] === "bad role end"));
+  // messages: judged by their own time, also when the state has already let the end go
+  const g = { secured: true, owner: O, roles: new Map([["everyone", { perms: P.SEND }]]), roleOrder: [], memberRoles: new Map(), roleEnds: new Map(), bans: new Map([[B, { until: 100 }]]), moved: new Map(), timeouts: new Map() };
+  const h = [{ ...g, id: 5 }], may = (rid, at) => !!permsIn(authPick(g, h, rid, at), B, null, at);
+  const before = [may(6, 50), may(6, 99), may(6, 100), may(6, 200), may(6, 60)].join();
+  SHARED.endExpired(g, 150);
+  check("rows: banned until the end and not after, the same before and after the state dropped the ban", before === "false,false,true,true,false" && [may(6, 50), may(6, 99), may(6, 100), may(6, 200), may(6, 60)].join() === before, before);
+}
+
+// ---------- 1g1b. invites that give a role (module replay; the rules: src/shared/gov-rules.js) ----------
+section("1g1b. invites that give a role (module replay)");
+{
+  const u = (c) => (c + "Inv").padEnd(21, "0") + c, O = u("O"), M = u("M"), B = u("B"), C = u("C"), T = Date.parse("2026-12-22T00:00:00Z"), H = 36e5;
+  const { P } = SHARED, RM = "roleMod0000000", RL = "roleLow0000000", RH = "roleHigh000000", I = "a".repeat(64), K = "A".repeat(43);
+  const ev = (id, h, m, uid) => ({ id, at: new Date(T + h * H).toISOString(), m, srv: "pidInv", ep: ["protect", "keys"].includes(m.k) ? "x" : 1, ver: { ok: true, uid } });
+  const base = [ev(1, 0, { k: "genesis", name: "x" }, O), ev(2, 0, { k: "member", name: "M" }, M),
+    ev(3, 0, { k: "role", rid: RH, name: "High", perms: P.SEND }, O), ev(4, 0, { k: "role", rid: RM, name: "Mod", perms: P.MANAGE_ROLES | P.CREATE_INVITE | P.SEND }, O), ev(5, 0, { k: "role", rid: RL, name: "Low", perms: P.SEND }, O),
+    ev(6, 0, { k: "roles-order", order: [RL, RM, RH] }, O), ev(7, 0, { k: "member-roles", uid: M, roles: [RM] }, O)];
+  const prot = ev(8, 0, { k: "protect", pid: "pidInv", e: 1, w: [{ u: O }, { u: M }], epk: "x" }, O);
+  const run = (...l) => mine.govReplay([...base, prot, ...l], { pid: "pidInv" });
+  const inv = (id, h, by, x = {}) => ev(id, h, { k: "invite", id: I, i: K, g: K, exp: null, max: null, ...x }, by);
+  const admit = (id, h, who, by = O, x = {}) => ev(id, h, { k: "keys", e: 1, epk: "x", w: [{ u: who }], admit: { u: who, inv: I }, ...x }, by);
+  const has = (r, who) => (r.srv.g.memberRoles.get(who) || []).join();
+  let r = run(inv(9, 1, M, { role: RL, label: "  School " }), admit(10, 2, B));
+  check("an invite with a role: whoever is let in with it gets the role; the label is kept", r.verdicts.every((x) => x === null) && has(r, B) === RL && r.srv.g.invites.get(I).label === "School", r.verdicts);
+  check("not a moderator role, everyone, an unknown one or one that isn't below theirs", [[O, RM], [O, "everyone"], [O, "nope"], [M, RH], [O, 5]].every(([by, role]) => run(inv(9, 1, by, { role })).verdicts[8] === "can't give that role with an invite"));
+  check("a bad label is refused, an invite without a role gives none", run(inv(9, 1, O, { label: 5 })).verdicts[8] === "bad invite label" && has(run(inv(9, 1, O), admit(10, 2, B)), B) === "");
+  check("someone already in the server gets nothing, nor does anyone past the use limit", has(run(inv(9, 1, O, { role: RL }), admit(10, 2, M)), M) === RM
+    && (r = run(inv(9, 1, O, { role: RL, max: 1 }), admit(10, 2, B), admit(11, 3, C)), has(r, B) === RL && has(r, C) === ""));
+  check("a revoked or long expired invite, or a role that got moderator rights since, gives nothing",
+    has(run(inv(9, 1, O, { role: RL }), ev(10, 1, { k: "invite-revoke", id: I }, O), admit(11, 2, B)), B) === ""
+    && has(run(inv(9, 1, O, { role: RL, exp: T + 2 * H }), admit(10, 24 * 10, B)), B) === ""
+    && has(run(inv(9, 1, O, { role: RL, exp: T + 2 * H }), admit(10, 24, B)), B) === RL
+    && has(run(inv(9, 1, O, { role: RL }), ev(10, 1, { k: "role", rid: RL, name: "Low", perms: P.SEND | P.BAN }, O), admit(11, 2, B)), B) === "");
+}
+
 // ---------- 1g2. claiming a legacy server: the creator at once, anyone else after the 14-day wait (module replay) ----------
 section("1g2. claim wait: the creator at once, others after 14 days, older claims kept (module replay)");
 {
