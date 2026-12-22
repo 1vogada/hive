@@ -148,9 +148,9 @@ export async function encryptChannelFlow(s, chId) {
     text: `From now on everything new in #${c.name} (messages, files, reactions, threads) is end-to-end encrypted, like any other channel: the app's public key can't read it anymore. This can't be undone.`,
     ok: "Encrypt channel",
     extra: () => {
-      pick = mkEl("fieldset", { class: "ai-pick" }, mkEl("legend", { text: "Who can read it" }),
+      pick = mkEl("fieldset", { class: "ai-pick" }, mkEl("legend", { text: "Who can read it" }), mkEl("div", { class: "inv-appr" },
         radio("members", "🤖 AI + users (recommended)", "Claude and this server's other AI members keep reading and posting here, encrypted. Everyone sees that AI can read it."),
-        radio("none", "🛡 User only", "No AI can read it anymore, Claude included."));
+        radio("none", "🛡 User only", "No AI can read it anymore, Claude included.")));
       del = mkEl("input", { type: "checkbox", checked: !delWhy, disabled: !!delWhy });
       const exp = mkEl("button", { type: "button", class: "linkish", text: "Export the messages first…", onclick: () => { $("dlgConfirmCancel").click(); exportChannelFlow(s, chId); } });
       return mkEl("div", { class: "enc-extra" }, pick,

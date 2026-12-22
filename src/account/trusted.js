@@ -40,7 +40,7 @@ export function trustDialog() {
   q.setAttribute("autocapitalize", "none");
   const list = mkEl("div", { class: "trust-list", role: "list" });
   const err = mkEl("p", { class: "acc-err", role: "alert", hidden: true });
-  const close = mkEl("button", { type: "button", class: "ghost", text: "Close", onclick: () => dlg.close() });
+  const close = mkEl("button", { type: "button", class: "primary", text: "Done", onclick: () => dlg.close() });
   dlg.append(mkEl("h3", { text: "Trusted accounts" }),
     mkEl("p", { class: "muted", text: `Trusted accounts get bigger limits: files up to ${fmtSize(BIG_FILE)}, more notes, saved settings and username lookups. Only give it to people you know won't abuse it. Managers are always trusted.` }),
     q, list, err, mkEl("div", { class: "row end" }, close));

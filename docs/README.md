@@ -38,6 +38,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Plugins](plugins.md): finding and turning on plugins, their permissions, server plugins (the API: [PLUGINS.md](../PLUGINS.md))
 - [Where settings are](settings.md): the Settings groups and their pages
 - [Chat box settings](chat-box-settings.md): greentext, preview before sending and the other message box options
+- [The look of menus, dialogs and settings](menu-style.md): the shared buttons, fields, switches, headings and sizes
 - [Grouped menus](menus.md): long right-click menus folded into groups
 
 ## Accounts, security and running a Hive

@@ -43,7 +43,7 @@ export function appearanceDialog() {
     s.onchange = () => onchange(s.value);
     return s;
   };
-  const check = (on, onchange) => { const c = elt("input", { type: "checkbox", checked: on }); c.onchange = () => onchange(c.checked); return c; };
+  const check = (on, onchange) => { const c = elt("input", { type: "checkbox", className: "us-switch", role: "switch", checked: on }); c.onchange = () => onchange(c.checked); return c; };
   const range = (min, max, value, onchange) => {
     const out = elt("output", { className: "cf-out", textContent: value + "px" });
     const r = elt("input", { type: "range", min, max, step: 1, value, className: "cf-range" });

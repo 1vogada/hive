@@ -7,7 +7,7 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { authAt, iCan } from "../server/governance.js";
 import { createInvite } from "../protected/invites.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl, srvSwitch } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
 import { dispName } from "../people/profiles.js";
@@ -313,8 +313,7 @@ export function issueJump(s, chId, id) {
 export function chOverviewIssues(s, c, iss, tri) {
   if (s.dm || isPostChan(s, c.id)) return null;
   return mkEl("div", { class: "iss-settings" },
-    mkEl("label", { class: "check" }, iss, mkEl("span", {}, mkEl("b", { ico: "issue", text: "Issue mode" }), mkEl("br"),
-      mkEl("small", { class: "muted", text: "Every new message (not replies) becomes an issue: Open, In progress, Done or Won't fix. The author and people with Manage messages change its status; finished ones can be archived with /archive done." }))),
+    srvSwitch(iss, "◉ Issue mode", "Every new message (not replies) becomes an issue: Open, In progress, Done or Won't fix. The author and people with Manage messages change its status; finished ones can be archived with /archive done."),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Who can change an issue's status" }), tri));
 }
 if (DEMO) window.hiveIssues = { ISS, issueOf, issueMode, issueMay, issueSet, issueArchive, issueArchiveDone, issueCounts, openIssueArchive, sendEvent, boxFor, createInvite, cur }; // test handle

@@ -8,7 +8,7 @@ import { canon } from "../core/identity.js";
 import { iCan, isOwner, PERM_INFO } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError, rpDraft, rpEditorSection, rpEditSave, rpSummary } from "./role-picker.js";
-import { mkEl, renderServerSettings, rosterAll, SD, srvCard, uidTag } from "./settings-dialog.js";
+import { mkEl, renderServerSettings, rosterAll, SD, srvCard, srvSwitch, uidTag } from "./settings-dialog.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 
 // --- roles
@@ -63,15 +63,15 @@ function roleEditor(s) {
     box.append(
       mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), nm),
       mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Color" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " No color"))),
-      mkEl("label", { class: "check" }, hoist, mkEl("span", { text: "Show members with this role separately in the member list" })),
-      mkEl("label", { class: "check" }, ment, mkEl("span", { text: "Let anyone @mention this role" })));
+      srvSwitch(hoist, "Show members with this role separately in the member list"),
+      srvSwitch(ment, "Let anyone @mention this role"));
   }
   const perms = mkEl("div", { class: "perm-list" });
   const nickBox = nickScopeEditor(s, d, editable); // the two "Manage nicknames" drop-downs, under that permission
   for (const [key, label, hint] of PERM_INFO) {
     const bit = P[key];
     const grantable = editable && (owner || (mine & bit) || (d.perms & bit));
-    const cb = mkEl("input", { type: "checkbox", "aria-label": label, checked: !!(d.perms & bit), disabled: !grantable, onchange: () => { d.perms = cb.checked ? d.perms | bit : d.perms & ~bit; nickBox.sync(); } });
+    const cb = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", "aria-label": label, checked: !!(d.perms & bit), disabled: !grantable, onchange: () => { d.perms = cb.checked ? d.perms | bit : d.perms & ~bit; nickBox.sync(); } });
     perms.append(mkEl("label", { class: "perm" + (key === "ADMIN" ? " admin" : "") }, mkEl("span", {}, mkEl("b", { text: label }), mkEl("small", { class: "muted", text: hint })), cb));
     if (key === "MANAGE_NICKNAMES") perms.append(nickBox.el);
   }

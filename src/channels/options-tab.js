@@ -9,7 +9,7 @@ import { oneEmoji } from "../ui/emoji-packs.js";
 import { iconGlyph, iconName } from "../ui/icons.js";
 import { iCan } from "../server/governance.js";
 import { fmtSlow } from "../server/legacy-claim.js";
-import { mkEl, srvCard } from "../server/settings-dialog.js";
+import { mkEl, srvCard, srvSwitch } from "../server/settings-dialog.js";
 import { CH_TABS, CS, renderChannelSettings } from "./settings.js";
 import { CH_TYPES } from "./forums.js";
 import { ARCH_STEPS, archLabel } from "./options.js";
@@ -96,7 +96,7 @@ function chOptionCards2(s, c, cs, manage, field, sel, cards) {
   field("guide", cs.guide || "", () => guide.value.replace(/\r/g, "").trim());
   cards.push(srvCard("⚙ Channel options",
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Icon (an emoji instead of #)" }), icon),
-    mkEl("label", { class: "check" }, nsfw, mkEl("span", {}, mkEl("b", { itext: "🔞 Age-restricted channel" }), mkEl("br"), mkEl("small", { class: "muted", text: "Everyone clicks through a warning the first time they open it." }))),
+    srvSwitch(nsfw, "🔞 Age-restricted channel", "Everyone clicks through a warning the first time they open it."),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Archive threads after no messages for" }), arch),
     mkEl("p", { class: "muted small", text: "Archived threads are closed (Manage threads or whoever started one can reopen it) and listed at the bottom." }),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Default notifications" }), notif),

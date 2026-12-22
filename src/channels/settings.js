@@ -10,7 +10,7 @@ import { iCan, isOwner } from "../server/governance.js";
 import { OW_INFO } from "../server/gov-apply.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
-import { memberAvatar, mkEl, rosterAll, srvCard, stickyWatch, uidTag } from "../server/settings-dialog.js";
+import { memberAvatar, mkEl, rosterAll, srvCard, srvSwitch, stickyWatch, uidTag } from "../server/settings-dialog.js";
 import { CH_TYPES } from "./forums.js";
 import { dispName } from "../people/profiles.js";
 import { phoneLayout } from "../render/panes.js";
@@ -123,8 +123,7 @@ function chOverview(s, el, c) {
 }
 function chOverviewType(s, c, ann) {
   if (c.plain) return null;
-  return mkEl("label", { class: "check" }, ann, mkEl("span", {}, mkEl("b", { itext: "📢 Announcement channel" }), mkEl("br"),
-    mkEl("small", { class: "muted", text: "Only people with Manage server or Manage channels (or a channel override that allows Send messages) can post. Everyone can still read and react." })));
+  return srvSwitch(ann, "📢 Announcement channel", "Only people with Manage server or Manage channels (or a channel override that allows Send messages) can post. Everyone can still read and react.");
 }
 function chPermsTab(s, el, c) {
   const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() };

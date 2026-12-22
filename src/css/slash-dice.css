@@ -6,8 +6,8 @@
 .slash-u { color: var(--muted); }
 .slash-u.cur { color: var(--accent); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
 .slash-u.bad { color: var(--bad); }
-.slash-d { padding: 0 10px 4px; font-size: 12px; color: var(--muted); }
-.slash-err, .slash-note { display: flex; gap: 6px; align-items: flex-start; padding: 2px 10px 4px; font-size: 13px; line-height: 1.35; }
+.slash-d { padding: 0 10px 4px; font-size: var(--fs-cap); color: var(--muted); }
+.slash-err, .slash-note { display: flex; gap: 6px; align-items: flex-start; padding: 2px 10px 4px; font-size: var(--fs-help); line-height: 1.35; }
 .slash-err { color: var(--bad); }
 .slash-note { color: var(--warn); }
 .slash-err .ui-ico, .slash-note .ui-ico { margin-top: 1px; }
@@ -16,14 +16,14 @@
 .slash-pop button.slash-off .slash-cmd { opacity: .6; }
 .slash-miss { flex-wrap: wrap; align-items: center; border-top: 1px solid var(--line); margin-top: 4px; padding-top: 6px; }
 .slash-miss .slash-why { flex: 1 1 200px; min-width: 0; }
-.slash-pop .slash-miss button.slash-fix { display: inline-flex; flex: none; width: auto; padding: 3px 10px; font-size: 12px; font-weight: 600; border-radius: 6px; background: var(--accent-soft); color: var(--link); }
+.slash-pop .slash-miss button.slash-fix { display: inline-flex; flex: none; width: auto; padding: 3px 10px; font-size: var(--fs-cap); font-weight: 600; border-radius: var(--r-sm); background: var(--accent-soft); color: var(--link); }
 .slash-pop .slash-miss button.slash-fix:hover { background: var(--accent); color: #fff; }
 .spl-new { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; margin: 4px 0; }
 
 /* ---------- dice (/roll): the card, the tumble when it arrives ---------- */
 .dice-card { display: inline-flex; flex-direction: column; gap: 4px; max-width: 100%; padding: 8px 12px 10px; margin: 2px 0;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); --dice-ms: 800ms; }
-.dice-spec { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; font-weight: 600; color: var(--muted); }
+  border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); --dice-ms: 800ms; }
+.dice-spec { display: inline-flex; align-items: center; gap: 2px; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
 .dice-spec .ui-ico { color: var(--accent); }
 .dice-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .die { position: relative; width: 36px; height: 36px; flex: none; display: inline-grid; place-items: center; }
@@ -31,10 +31,10 @@
 .die-win { position: relative; width: 28px; height: 20px; overflow: hidden; }
 .die-strip { display: flex; flex-direction: column; }
 .die-face { height: 20px; flex: none; display: grid; place-items: center; }
-.die-num { font-weight: 700; font-size: 14px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
+.die-num { font-weight: 700; font-size: var(--fs-row); line-height: 1; font-variant-numeric: tabular-nums; color: var(--text); }
 .d4 .die-win { margin-top: 10px; }
-.d4 .die-num, .d8 .die-num, .d10 .die-num { font-size: 13px; }
-.d100 .die-num { font-size: 12px; }
+.d4 .die-num, .d8 .die-num, .d10 .die-num { font-size: var(--fs-help); }
+.d100 .die-num { font-size: var(--fs-cap); }
 .d6 .die-win, .d6 .die-face, .die-pips { width: 34px; height: 34px; }
 .die-pips { fill: var(--text); }
 .dice-mod, .dice-eq { color: var(--muted); font-weight: 600; }

@@ -222,7 +222,7 @@ function baItem(s, p, now) {
 export function srvApprovals(s, el) {
   const g = s.g, now = baNow(), audit = iCan(s, P.VIEW_AUDIT_LOG);
   const direct = aiBots(s).filter((r) => { const c = botCfgOf(s, r.uid); return c && c.on && c.direct; });
-  el.append(srvCard("Bot approvals",
+  el.append(srvCard(null,
     mkEl("p", { class: "muted", text: "Bots can't change this server by themselves. When a bot (like Claude's MCP server) wants to create or change channels, categories or roles, give or take roles, time out, kick or ban someone, change a nickname or the server's settings, or make an invite, its request waits here. Approving does it as you: your app posts each step, signed by you, with your permissions." }),
     mkEl("p", { class: "muted small", text: "Who may approve: whoever has the permission every step needs (Manage channels, Manage roles, Kick / Ban / Timeout members, Manage nicknames, Manage server, Create invite). Requests expire after 7 days. A request that would give the bot itself more rights can't be approved. What bots may ask for at all: Server settings → Bots → Management (risky)." }),
     direct.length > 0 && mkEl("p", { class: "pl-warn", itext: `⚠ "Apply without approval" is on for ${direct.map((r) => dispName(s, r.uid, r.name)).join(", ")}: its changes happen at once (only with its own roles' permissions) and only show in the history below.` })));

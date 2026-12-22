@@ -112,7 +112,7 @@ html.fx-glow-heads :is(.chan-head h1, .server-title > span:first-child, .log .in
 html.fx-hover :is(button, .rail-btn, .channel-list li:not(.cat), .member-list li):is(:hover, :focus-visible),
 html.fx-hover .input-box:focus-within { box-shadow: 0 0 calc(var(--fx-glow-r, 8px) + 4px) var(--fx-halo); }
 /* the accent gradient: buttons, the open server, the jump button, tags */
-html.fx-ac :is(button.primary, .rail-btn.active, .rail-btn.add:hover, .jump, .tag, .us-seg input:checked + label) { background-image: var(--fx-ac); }
+html.fx-ac :is(button.primary:not(.danger-fill), .rail-btn.active, .rail-btn.add:hover, .jump, .tag, .us-seg input:checked + label) { background-image: var(--fx-ac); }
 /* gradient text: headings (flowing) and names without a role colour (still) */
 html.fx-txt :is(.chan-head h1, .server-title > span:first-child, .log .intro h2, .who:not([style*="color"]), .me-name) {
   background-image: var(--fx-txt); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
@@ -457,9 +457,9 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-tsw.fx-cards .us-tsw-side::before { margin-top: 9px; background: var(--fx-card-a); border-color: var(--fx-card-line-a); }
 /* side panels as floating cards (fx-scard / fxm-scard): the swatch's sidebar, and a member panel on its right, float with a
    small margin and rounded corners (round 2) */
-.us-tsw.fx-scard .us-tsw-side { margin: 4px 0 4px 4px; border: 1px solid var(--fx-scard-line); border-radius: 5px; background: var(--fx-scard-bg); }
-.us-tsw.fxm-scard::after { content: ""; width: 14%; margin: 4px 4px 4px 0; border: 1px solid var(--fxm-scard-line); border-radius: 5px; background: var(--fxm-scard-bg); }
-.us-tcard .us-fx-badge { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); pointer-events: none; white-space: nowrap; }
+.us-tsw.fx-scard .us-tsw-side { margin: 4px 0 4px 4px; border: 1px solid var(--fx-scard-line); border-radius: var(--r-sm); background: var(--fx-scard-bg); }
+.us-tsw.fxm-scard::after { content: ""; width: 14%; margin: 4px 4px 4px 0; border: 1px solid var(--fxm-scard-line); border-radius: var(--r-sm); background: var(--fxm-scard-bg); }
+.us-tcard .us-fx-badge { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: var(--r-md); background: var(--panel); color: var(--text); border: 1px solid var(--line); pointer-events: none; white-space: nowrap; }
 /* the theme editor's Effects block (usFxBlock) and gradient editor (usGradEd). The parts' group look is above
    (.us-ted-part); here: tick-box groups as aligned columns (toggles.md: checkboxes line up on their leading edge),
    footnotes, the folded sections' title rows */
@@ -470,11 +470,11 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-dlg .us-fx-check .us-ted-why { margin-top: 1px; }
 .us-dlg .us-fx-note { margin: 0; font-size: var(--fs-cap); line-height: 1.45; color: var(--muted); max-width: 68ch; }
 .us-grad { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
-.us-grad-pv { height: 40px; border-radius: 8px; border: 1px solid var(--line); }
+.us-grad-pv { height: 40px; border-radius: var(--r-md); border: 1px solid var(--line); }
 .us-grad-stops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .us-grad-stop { display: inline-flex; align-items: center; }
-.us-grad-stop .us-grad-del { padding: 2px 5px; font-size: 12px; }
-.us-dlg button.us-grad-add { padding: 4px 10px; font-size: 13px; }
+.us-grad-stop .us-grad-del { padding: 2px 5px; font-size: var(--fs-cap); }
+.us-dlg button.us-grad-add { padding: 4px 10px; font-size: var(--fs-help); }
 /* the newer effects in the previews (still patterns; text and message text as on the page) */
 .us-mini, .us-tsw, .us-sky-tile { --fx-sky-pv: initial; --fx-sky2: initial; --fx-tl: initial; }
 .us-mini.fx-sky-x::after { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
@@ -502,25 +502,25 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-tsw.fx-mt .l2 { background: var(--fx-mt); }
 /* the gradient editor: a bar with a handle per colour, the colours (grip, picker, position), tools, presets */
 .us-grad-bar { position: relative; height: 30px; margin: 0 9px 16px; }
-.us-grad-bar .us-grad-pv { height: 100%; border-radius: 6px; }
+.us-grad-bar .us-grad-pv { height: 100%; border-radius: var(--r-sm); }
 .us-grad-hs { position: absolute; inset: 0; pointer-events: none; }
 .us-dlg button.us-grad-h { position: absolute; top: calc(100% - 4px); width: 18px; height: 18px; margin: 0 0 0 -9px; padding: 0; border-radius: 50%; pointer-events: auto; cursor: ew-resize; touch-action: none;
   background: var(--c); border: 2px solid var(--text); box-shadow: 0 0 0 2px var(--bg); }
 .us-dlg button.us-grad-h::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 2px; height: 28px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--bg); pointer-events: none; }
 .us-dlg button.us-grad-h:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.us-grad-stop { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.us-grad-stop { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
 .us-grad-stop.sel { border-color: var(--muted); }
 .us-grad-stop.drop { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.us-dlg button.us-grad-grip { padding: 2px 3px; font-size: 14px; cursor: grab; color: var(--muted); }
+.us-dlg button.us-grad-grip { padding: 2px 3px; font-size: var(--fs-row); cursor: grab; color: var(--muted); }
 .us-grad-at { display: inline-flex; align-items: center; }
-.us-dlg input.us-grad-pos { width: 48px; margin: 0 0 0 2px; padding: 4px 4px; font-size: 12px; text-align: right; background: var(--panel); }
-.us-grad-pct { font-size: 12px; color: var(--muted); margin-left: 1px; }
+.us-dlg input.us-grad-pos { width: 48px; margin: 0 0 0 2px; padding: 4px 4px; font-size: var(--fs-cap); text-align: right; background: var(--panel); }
+.us-grad-pct { font-size: var(--fs-cap); color: var(--muted); margin-left: 1px; }
 .us-grad-tools { display: flex; flex-wrap: wrap; gap: 6px; }
-.us-dlg button.us-grad-btn { padding: 4px 10px; font-size: 13px; }
+.us-dlg button.us-grad-btn { padding: 4px 10px; font-size: var(--fs-help); }
 .us-grad-pre { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.us-grad-pre-l { font-size: 13px; font-weight: 600; }
+.us-grad-pre-l { font-size: var(--fs-help); font-weight: 600; }
 .us-grad-presets { display: flex; flex-wrap: wrap; gap: 6px; }
-.us-dlg button.us-grad-chip { width: 36px; height: 22px; padding: 0; border-radius: 6px; border: 1px solid var(--line); }
+.us-dlg button.us-grad-chip { width: 36px; height: 22px; padding: 0; border-radius: var(--r-sm); border: 1px solid var(--line); }
 .us-dlg button.us-grad-chip:hover { box-shadow: 0 0 0 2px var(--muted); }
 /* folding sections (usFxSec): a row with the title on the left, what is set in it and a chevron on the right */
 .us-fx-sec { padding: 0; }
@@ -538,7 +538,7 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 @media (forced-colors: active) { .us-fx-sec > summary::after, .us-ted-rd > summary::after { border-color: CanvasText; } }
 /* backdrop pattern tiles */
 .us-sky-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
-.us-sky-card { position: relative; border: 2px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel); min-width: 0; }
+.us-sky-card { position: relative; border: 2px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--panel); min-width: 0; }
 .us-sky-card:hover { border-color: var(--muted); }
 .us-sky-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .us-sky-card:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -556,7 +556,7 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 }
 .us-ted-grid { grid-template-columns: minmax(0, var(--ted-l, 1fr)) 12px minmax(0, var(--ted-r, 1.25fr)); gap: 0 4px; }
 .us-ted-main { min-width: 0; }
-.us-ted-div { position: relative; cursor: col-resize; touch-action: none; border-radius: 6px; }
+.us-ted-div { position: relative; cursor: col-resize; touch-action: none; border-radius: var(--r-sm); }
 .us-ted-div::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 1px; background: var(--line); }
 .us-ted-div:hover::before, .us-ted-div.on::before, .us-ted-div:focus-visible::before { background: var(--accent); }
 .us-ted-div:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
@@ -610,5 +610,5 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 @media (max-width: 480px) {
   .us-ted-bar { gap: 4px 8px; padding: 8px 12px; }
   .us-ted-bar .us-btns { gap: 6px; }
-  .us-dlg .us-ted-bar .us-btns button { padding: 6px 10px; font-size: 13px; }
+  .us-dlg .us-ted-bar .us-btns button { padding: 6px 10px; font-size: var(--fs-help); }
 }

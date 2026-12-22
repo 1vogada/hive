@@ -127,7 +127,7 @@ function mediaTile(s, t, box) {
 // New post: title, text, tags, files (media: at least one picture or video). The first message, then the thread on it.
 function newPostDialog(s, c) {
   const type = chanType(s, c.id), tags = tagsOf(s, c.id), pick = new Set();
-  const dlg = mkEl("dialog", { class: "srv-dlg post-dlg", "aria-label": "New post" });
+  const dlg = mkEl("dialog", { class: "post-dlg", "aria-label": "New post" });
   const title = mkEl("input", { maxLength: THREAD_NAME_MAX, placeholder: "Title", "aria-label": "Title" });
   const text = mkEl("textarea", { maxLength: myMaxLen(s, c.id), rows: 5, placeholder: type === "media" ? "Say something about it (optional)" : "What's it about?", "aria-label": "Text" });
   const file = mkEl("input", { type: "file", multiple: true, accept: type === "media" ? "image/*,video/*" : "", "aria-label": "Files" });

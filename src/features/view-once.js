@@ -10,7 +10,7 @@ import { S } from "../core/state.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { gated, withWrite } from "../protected/keys.js";
-import { mkEl, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { mkEl, renderServerSettings, SD, srvCard, srvSwitch } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { isBotUid } from "../server/ai-modes.js";
 import { cur } from "../render/render.js";
@@ -281,7 +281,7 @@ setInterval(() => { const now = nowSrv(); for (const el of document.querySelecto
 export function srvViewOnce(s, el) {
   const vo = s.vo, manage = canManageServer(s, s.me), cfg = vo || VO_DEF;
   const opts = (list, v) => list.map((x) => mkEl("option", { value: String(x), text: fmtTtl(x), selected: x === v }));
-  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: !!vo, disabled: !manage, "aria-label": "View-once mode" }); // (settings regroup) a switch: it applies at once
+  const tog = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", checked: !!vo, disabled: !manage }); // (settings regroup) a switch: it applies at once
   const grace = mkEl("select", { disabled: !manage, "aria-label": "Disappear after seen" }, opts(VO_GRACE, cfg.grace));
   const max = mkEl("select", { disabled: !manage, "aria-label": "At the latest after" }, opts([...(DEMO ? [VO_MAX_DEMO] : []), ...VO_MAX], cfg.max));
   // a toggle and two menus: the outcome as a toast; a refused change goes back to what it is
@@ -294,7 +294,7 @@ export function srvViewOnce(s, el) {
   grace.onchange = max.onchange = () => { if (s.vo) send(true); };
   const p = (text) => mkEl("p", { class: "muted", text });
   el.append(srvCard("Disappear after seen",
-    mkEl("label", { class: "check vo-toggle" }, tog, mkEl("span", { text: vo ? "On: new messages disappear once they've been seen" : "Off" })),
+    srvSwitch(tog, "View-once mode", vo ? "On: new messages disappear once they've been seen." : "Off: messages stay."),
     mkEl("div", { class: "inv-opts" },
       mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Disappear after seen" }), grace),
       mkEl("label", { class: "srv-field" }, mkEl("span", { text: "At the latest after" }), max)),

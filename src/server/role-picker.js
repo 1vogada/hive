@@ -7,7 +7,7 @@ import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { iCan, isOwner, PERM_INFO } from "./governance.js";
-import { mkEl } from "./settings-dialog.js";
+import { mkEl, srvSwitch } from "./settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { cur } from "../render/render.js";
 import { sendEvent } from "../chat/actions.js";
@@ -224,7 +224,7 @@ export function rpEditorSection(s, d, editable) {
   const on = mkEl("input", { type: "checkbox", checked: (pk.on || legacy) && !unsafe, disabled: !editable || !!unsafe || legacy,
     onchange: () => { pk.on = on.checked; grp.disabled = mode.disabled = off(); } });
   return mkEl("div", { class: "rp-edit" }, mkEl("h4", { itext: "🏷 Self-assignable" }),
-    mkEl("label", { class: "check" }, on, mkEl("span", { text: "Members can pick this role themselves" })),
+    srvSwitch(on, "Members can pick this role themselves"),
     unsafe ? mkEl("p", { class: "small warn-text", text: unsafe + (pk.on ? " Saving takes it out of the role picker." : "") }) : null,
     legacy ? mkEl("p", { class: "muted small", text: "Picked on the welcome screen's older list (Server settings → Welcome)." }) : null,
     mkEl("div", { class: "rp-edit-row" }, mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Group (optional)" }), grp, dl), mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Members in this group" }), mode)),

@@ -193,7 +193,7 @@ export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Sea
 }
 // scroll to the heading / setting called title inside root and flash it; the focus goes to its switch, menu or button
 // (never into a text box, which would open a phone's keyboard), else to the heading. false: not on the page
-const FLASH_SEL = ".us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-card > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
+const FLASH_SEL = ".us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-sec > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
 // title: "Dim|Background" tries Dim, then its section (a row that only shows sometimes)
 export function setFlash(root, title) {
   const all = [...root.querySelectorAll(FLASH_SEL)].filter((n) => n.getClientRects().length);
@@ -204,7 +204,7 @@ export function setFlash(root, title) {
     if (hit) break;
   }
   if (!hit) return false;
-  const box = hit.matches("h2.us-h, h3.us-h, button") ? hit : hit.closest(".us-row, fieldset, .us-form, .srv-field, label.check, .srv-card, .us-card") || hit;
+  const box = hit.matches("h2.us-h, h3.us-h, button") ? hit : hit.closest(".us-row, fieldset, .us-form, .srv-field, label.check, .srv-sec, .srv-card, .us-card") || hit;
   box.scrollIntoView({ block: "center" });
   box.classList.remove("set-flash");
   void box.offsetWidth; // restart the flash on a second jump

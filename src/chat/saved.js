@@ -130,7 +130,7 @@ function remChoices() {
 }
 export function remindDialog(s, m) {
   const old = remOf(s.id, m.id);
-  const dlg = mkEl("dialog", { class: "srv-dlg rem-dlg", "aria-label": "Remind me" });
+  const dlg = mkEl("dialog", { class: "rem-dlg", "aria-label": "Remind me" });
   const close = () => { dlg.close(); dlg.remove(); };
   const pad = (n) => String(n).padStart(2, "0");
   const toLocal = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
