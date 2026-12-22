@@ -172,7 +172,7 @@ async function warnFlow(s, uid, name) {
   if (res !== null && msg) toast("⚠ " + msg);
 }
 // the list: a panel next to the messages, newest first, numbered like /unwarn takes them (oldest = 1)
-function openWarnings(s, uid) {
+export function openWarnings(s, uid) {
   if (S.current !== s.id) { openServer(s.id).then(() => openWarnings(s, uid)); return; }
   const o = () => { // (what it says about uid now)
     const n = warnsOf(s, uid).length, self = uid === s.me, may = mayWarn(s, uid), name = nameOf(s, uid);

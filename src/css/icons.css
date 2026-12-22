@@ -45,8 +45,7 @@ html:not(.emoji-icons) .thread-pane .input-box.important::after { content: "impo
 .inv-appr > label.off { opacity: .55; }
 .ai-now { padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); }
 .ai-now-open { color: var(--warn); }
-.member-list li .bot-tag, .pc-name .bot-tag { vertical-align: middle; margin-left: 4px; }
-.pc-name .bot-tag { font-size: 11px; }
+.member-list li .bot-tag { vertical-align: middle; margin-left: 4px; }
 .ai-note-dlg { max-width: 460px; }
 .ai-note-dlg h3 .ui-ico { color: var(--accent); }
 .inv-appr > label.check > span { flex: 1; min-width: 0; }

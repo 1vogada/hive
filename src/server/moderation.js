@@ -1,6 +1,5 @@
 import { clean } from "../shared/basics.js";
-import { P, TIMEOUT_MAX, topPos } from "../shared/governance.js";
-import { $ } from "../core/constants.js";
+import { P, permsIn, TIMEOUT_MAX, topPos, WARN_PERMS } from "../shared/governance.js";
 import { isTouch, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
@@ -17,6 +16,7 @@ import { rotateKey } from "../protected/wraps.js";
 import { banInvNote, banRevokeInvites } from "../protected/invites.js";
 import { fmtDate, memberAvatar, renderServerSettings, SD, uidTag } from "./settings-dialog.js";
 import { END_STEPS } from "./ends.js";
+import { closeProfile } from "../people/profile-card.js";
 import { srvName } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { personItems } from "../ui/choosers.js";
@@ -35,8 +35,13 @@ const MOD_ASK = {
   ban: { title: "Ban", icon: "hammer", fb: { busy: "Banning…", done: "Banned", fail: "Not banned" }, ready: ["Spam", "Insults", "Harassment", "Scam"],
     sub: "They leave the server and can't come back while the ban lasts." },
 };
+// until when someone is timed out (0: they aren't), for moderators and for themselves
+export function timedOut(s, uid) {
+  const g = s.g, to = g && g.secured && g.timeouts.get(uid);
+  return to && to.until > Date.now() && (uid === s.me || !!(permsIn(g, s.me, null, Date.now()) & WARN_PERMS)) ? to.until : 0;
+}
 // may I do this to them (the same rules as checkMod)
-function mayMod(s, uid, perm) {
+export function mayMod(s, uid, perm) {
   const g = s.g;
   return !!g && g.secured && uid !== s.me && uid !== g.owner && iCan(s, perm) && (isOwner(s) || topPos(g, uid) < topPos(g, s.me));
 }
@@ -58,9 +63,8 @@ const banPoints = (s) => fmPoints([
     : { icon: "warn", tone: "warn", title: "They may still be able to read along", text: "This server isn't protected: whoever kept its invite link can read it with a tool of their own. A protected server changes its key." },
 ]);
 // kind: "timeout" | "untimeout" (at once) | "kick" | "ban"
-async function modFlow(s, uid, name, kind) {
-  const pc = $("dlgProfile");
-  if (pc && pc.open) pc.close();
+export async function modFlow(s, uid, name, kind) {
+  if (kind !== "untimeout") closeProfile();
   if (kind === "untimeout") await withFeedback(null, () => sendGov(s, { k: "timeout", uid, until: 0 }), { done: `${name}'s timeout is lifted`, fail: "Timeout not lifted" });
   else {
     const m = MOD_ASK[kind], prot = !!s.g.prot, ends = (ms) => `Ends ${whenText(ms)}`;
@@ -98,7 +102,7 @@ async function banWhom(s) {
     empty: { icon: "users", title: "Nobody you can ban", text: "Only people below your own top role." } });
   if (uid) modFlow(s, uid, srvName(s, uid), "ban");
 }
-async function unbanFlow(s, uid, name) {
+export async function unbanFlow(s, uid, name) {
   if (await confirmBox({ title: `Let ${name} back in?`, text: "They can join again with an invite, and what they send counts again.", ok: "Lift the ban", icon: "undo",
     run: () => sendGov(s, { k: "unban", uid }), fb: { busy: "Lifting…", done: "Lifted", fail: "Still banned" } })) renderServerSettings();
 }

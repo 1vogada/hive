@@ -1,6 +1,7 @@
 import { UID_RE } from "../shared/basics.js";
 import { store } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
+import { fmField } from "../kit/form.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { accOwnsDevice, idVault } from "../account/vault.js";
 import { nowMs } from "../dm/friends.js";
@@ -63,10 +64,9 @@ export const pnoteSync = {
 // the profile card's box: saved while typing, and when it closes
 export function pnoteBox(uid) {
   let t = 0;
-  const box = mkEl("textarea", { class: "pc-note", rows: 2, maxLength: PNOTE_MAX, placeholder: "Write something to remember", "aria-label": "Note, only you see it" });
-  const save = () => { clearTimeout(t); pnoteSet(uid, box.value); };
-  box.value = pnote(uid);
-  box.oninput = () => { clearTimeout(t); t = setTimeout(save, 500); };
-  box.onblur = save;
-  return mkEl("section", { class: "pc-sec" }, mkEl("h4", { text: "Note (only you see it)" }), box);
+  const say = mkEl("span", { text: "Only you see it. Saved as you type." });
+  const save = () => { clearTimeout(t); if (pnoteSet(uid, el.value)) say.textContent = "Saved. Only you see it."; };
+  const el = fmField({ label: "Your note", rows: 1, max: PNOTE_MAX, value: pnote(uid), placeholder: "Something to remember about them", hint: say, input: () => { say.textContent = "Only you see it."; clearTimeout(t); t = setTimeout(save, 500); } });
+  el.input.onblur = save;
+  return el;
 }

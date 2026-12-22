@@ -1,6 +1,5 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
-import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
@@ -21,9 +20,10 @@ import {
   fmtDate, memberAvatar, openServerSettings, renderServerSettings, roleChip, rosterAll, SD, uidTag,
 } from "./settings-dialog.js";
 import { peopleN, setMemberRole } from "./roles.js";
+import { timedOut } from "./moderation.js";
 import { fmtEnd, roleEnd, roleForDialog, roleTimeable } from "./ends.js";
 import { badgeMarks } from "./badges.js";
-import { openProfile } from "../people/profile-card.js";
+import { closeProfile, openProfile } from "../people/profile-card.js";
 import { warnCount } from "./warnings.js";
 import { aiMemberTag, isBotUid } from "./ai-modes.js";
 import { srvName } from "../people/profiles.js";
@@ -41,27 +41,27 @@ let memSort = "name", memOnly = "", memSeen = { s: null, n: 0 };
 export const memberTools = (s) => (iCan(s, P.CREATE_INVITE) && !locked(s) ? [fmBtn({ label: "Invite people", icon: "user-plus", primary: true, run: () => openInviteDialog(s) })] : []);
 // who the filter shows: {value: [label, icon, (m) => is it one of them]}; only what there is here, then the roles
 function memFilters(s, all) {
-  const g = s.g, on = new Set(s.members.map((m) => m.s)), now = Date.now();
+  const g = s.g, on = new Set(s.members.map((m) => m.s));
   const list = [
-    ["on", "Online now", "st-online", (m) => on.has(m.uid)], ["out", "Timed out", "timer", (m) => g.secured && (g.timeouts.get(m.uid) || { until: 0 }).until > now], ["warned", "Warned", "warn", (m) => warnCount(s, m.uid) > 0],
+    ["on", "Online now", "st-online", (m) => on.has(m.uid)], ["out", "Timed out", "timer", (m) => timedOut(s, m.uid) > 0], ["warned", "Warned", "warn", (m) => warnCount(s, m.uid) > 0],
     ["bot", "Bots", "bot", (m) => isBotUid(s, m.uid)], ["none", "Without a role", "tag", (m) => g.secured && g.roleOrder.length > 0 && !rolesOf(g, m.uid).length]].filter((x) => all.some(x[3])).map(([value, label, icon, fits]) => ({ value, label, icon, fits }));
   if (g.secured) for (const x of roleItems(s)) list.push({ ...x, group: "Has the role", fits: (m) => (g.memberRoles.get(m.uid) || []).includes(x.value) });
   return list;
 }
 function memRow(s, m, on) {
-  const g = s.g, uid = m.uid, name = srvName(s, uid, m.name), roles = g.secured ? rolesOf(g, uid) : [], to = g.secured && g.timeouts.get(uid), n = warnCount(s, uid), nm = mkEl("span", { text: name });
+  const g = s.g, uid = m.uid, name = srvName(s, uid, m.name), roles = g.secured ? rolesOf(g, uid) : [], until = timedOut(s, uid), n = warnCount(s, uid), nm = mkEl("span", { text: name });
   paintName(nm, s, uid);
   const pic = memberAvatar(name, uid, "avatar", s), marks = badgeMarks(s, uid);
   if (on) { pic.dataset.st = on.st || (on.idle ? "idle" : "online"); pic.title = STATUSES[pic.dataset.st] || "Online"; }
   return lsRow({
     id: uid, title: uid === s.me ? mkEl("span", {}, nm, mkEl("span", { class: "mem-you", text: " (you)" })) : nm, pic, run: () => openProfile(s, uid, m.name, pic), menuAt: (at, row) => memberActions(s, m, at, row),
-    badges: [marks, g.secured && uid === g.owner && mkEl("span", { class: "fm-pill" }, icon("crown"), "Owner"), aiMemberTag(s, uid), to && to.until > Date.now() && { text: `Timed out until ${whenText(to.until)}`, tone: "warn" }, n > 0 && { text: n === 1 ? "1 warning" : `${n} warnings`, tone: "warn" }].filter(Boolean),
+    badges: [marks, g.secured && uid === g.owner && mkEl("span", { class: "fm-pill" }, icon("crown"), "Owner"), aiMemberTag(s, uid), until > 0 && { text: `Timed out until ${whenText(until)}`, tone: "warn" }, n > 0 && { text: n === 1 ? "1 warning" : `${n} warnings`, tone: "warn" }].filter(Boolean),
     sub: [name !== m.name && m.name, uidTag(uid), m.joined && `joined ${fmtDate(m.joined)}`].filter(Boolean).join(" · "),
     when: roles.length ? mkEl("span", { class: "mem-roles" }, roles.slice(0, 2).map((rid) => roleChip(g.roles.get(rid), null, roleEnd(g, uid, rid))), roles.length > 2 && mkEl("span", { class: "fm-pill", title: roles.slice(2).map((rid) => g.roles.get(rid).name).join(", "), text: "+" + (roles.length - 2) })) : null,
   });
 }
 export function srvMembers(s, el) {
-  const g = s.g, all = rosterAll(s), on = new Map(s.members.map((m) => [m.s, m])), named = new Map(all.map((m) => [m.uid, srvName(s, m.uid, m.name)]));
+  const g = s.g, all = rosterAll(s).filter((m) => !g.bans.has(m.uid)), on = new Map(s.members.map((m) => [m.s, m])), named = new Map(all.map((m) => [m.uid, srvName(s, m.uid, m.name)]));
   if (memSeen.s !== s) { memSeen = { s, n: 0 }; memOnly = ""; }
   const filters = memFilters(s, all), at = (m) => (m.joined ? Date.parse(m.joined) : 0), rank = (m) => (g.secured ? (m.uid === g.owner ? Infinity : topPos(g, m.uid)) : 0), by = (a, b) => named.get(a.uid).localeCompare(named.get(b.uid));
   if (memOnly && !filters.some((x) => x.value === memOnly)) memOnly = "";
@@ -123,18 +123,20 @@ function roleSubItems(s, uid) {
   });
   return list.length ? list : [{ note: "This server has no roles yet" }];
 }
+// the same as a menu of its own (the + on the profile card)
+export const rolesMenu = (s, uid, at) => openMenu(at, () => [...roleSubItems(s, uid), ...(roleTimeable(s, uid).length ? ["-", { label: "Give a role for a while…", icon: "hourglass", run: () => roleForDialog(s, uid) }] : [])],
+  { label: "Roles", kind: "roles", search: s.g.roleOrder.length > 9 && "Search roles" });
 menuAdd("member", "edit", [
   { id: "roles", name: "Roles", icon: "tag", at: 30, make: ({ s, uid, signed, table }) => {
     const g = s.g, n = signed && g && g.secured ? (g.memberRoles.get(uid) || []).filter((r) => g.roles.has(r)).length : 0;
     return signed && g && g.secured && g.roleOrder.length > 0 && (iCan(s, P.MANAGE_ROLES) || n > 0) && { value: n ? String(n) : "", search: g.roleOrder.length > 9 && "Search roles", sub: () => [...roleSubItems(s, uid), "-",
-      roleTimeable(s, uid).length > 0 && { label: "Give a role for a while", icon: "hourglass", run: () => roleForDialog(s, uid) },
+      roleTimeable(s, uid).length > 0 && { label: "Give a role for a while…", icon: "hourglass", run: () => roleForDialog(s, uid) },
       iCan(s, P.MANAGE_ROLES) && !table && { label: "Open in Server settings", icon: "gear", hint: "Their roles under Members", run: () => openMemberRoles(s, uid) }] };
   } },
 ]);
 // Open in Server settings: Members, only that person, with their menu and its Roles open
 function openMemberRoles(s, uid) {
-  const pc = $("dlgProfile");
-  if (pc && pc.open) pc.close();
+  closeProfile();
   openServerSettings(s, "members");
   SD.memberQ = uidTag(uid); memOnly = "";
   renderServerSettings();

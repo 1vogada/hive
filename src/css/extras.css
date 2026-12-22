@@ -187,7 +187,6 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .ns-more { flex-wrap: wrap; align-items: center; }
 .ns-more[hidden] { display: none; }
 .bdg-marks { display: inline-flex; gap: 2px; flex: none; font-size: .85em; line-height: 1; align-items: center; }
-.pc-badges { margin-top: 8px; }
 .bdg-new { align-items: center; }
 .bdg-new input { flex: 1; min-width: 0; }
 .bdg-pick { font-size: 22px; line-height: 1; padding: 6px 10px; }

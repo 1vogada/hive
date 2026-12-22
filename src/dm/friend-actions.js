@@ -5,14 +5,11 @@ import { b64u, hex, rand, store, unb64u } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { canon, ECDSA_SIG, ID, importPk } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
-import { nameOf } from "../server/rekey.js";
 import { protAvailable, sleep } from "../protected/keys.js";
 import { quietError } from "../server/role-picker.js";
-import { rosterOf } from "../people/profiles.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { ensureName } from "../chat/flows.js";
 import { prefs } from "../settings/prefs.js";
@@ -127,18 +124,6 @@ menuAdd(["member", "friend", "dm"], "danger", [
   { id: "friend-drop", name: "Remove friend", short: "Unfriend", icon: "user-minus", at: 10, make: (c) => friendSt(c) === "friend" && { danger: true, run: () => friendDrop(c.uid, "remove") } },
   { id: "block", name: "Block", icon: "block", at: 20, make: (c) => { const st = friendSt(c); return st && (st === "blocked" ? { label: "Unblock", icon: "undo", run: () => socialDo(null, () => friendUnblock(c.uid)) } : { danger: true, run: () => friendBlock(c.uid, c.name, c.shown) }); } },
 ]);
-// the profile card's friend button
-export function friendCardBtn(s, uid, close) {
-  const r = peerOf(uid), st = r ? r.st : "none";
-  if (!DM.social || uid === s.me) return null;
-  const btn = (text, fn, o) => mkEl("button", { type: "button", text, onclick: (e) => socialDo(e.currentTarget, fn, o) });
-  if (r && r.blk) return btn("Unblock", () => friendUnblock(uid), { busy: "Unblocking…", done: "Unblocked" });
-  if (st === "friend") return mkEl("button", { type: "button", class: "ghost", itext: "✓ Friends", disabled: true, title: "You're friends" });
-  if (st === "out") return mkEl("button", { type: "button", text: "Request sent", disabled: true });
-  if (st === "in") return btn("Accept friend", () => friendAccept(uid), { busy: "Accepting…", done: "Friends", fail: "Not accepted" });
-  const ro = rosterOf(s, uid);
-  return btn("Add friend", () => friendAdd(uid, ro && ro.ek, (ro && ro.name) || nameOf(s, uid), "server"), { done: "Request sent", fail: "Not sent" });
-}
 
 // --- the username directory (setup-friends.sql)
 const dirMissing = (e) => !!e && (["PGRST202", "42883", "42P01"].includes(e.code) || /could not find the function|hive_dir_/i.test(e.message || ""));
