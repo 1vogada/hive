@@ -123,6 +123,10 @@ section("1. crypto vs app.js");
   check("app encryptFile -> module decryptFile", new TextDecoder().decode(await mine.decryptFile(m.key, path, ef.iv, ef.data)) === "file body");
   const files = [{ p: path, iv: ef.iv, name: "  a  b.txt ", type: "Text/Plain", size: 9 }, { p: "bad/path", iv: "x" }, { p: path, name: "noiv" }];
   check("cleanFiles same as app", JSON.stringify(mine.cleanFiles(files, false, a.id)) === JSON.stringify(app.cleanFiles(files, false, a.id)));
+  // video messages: a valid vmsg {d, th} on a film stays; a bad length or type drops it, a bad picture only the picture
+  const vm = (vmsg, type = "video/mp4") => ({ p: path, iv: ef.iv, name: "video-message.mp4", type, size: 9, vmsg });
+  const mOut = app.cleanFiles([vm({ d: 4.56, th: "/9j/AAAA", x: 1 }), vm({ d: 4, th: "<svg>" }), vm({ d: 400 }), vm({ d: 4 }, "image/png"), vm("4")], false, a.id).map((f) => f.vmsg);
+  check("cleanFiles keeps a valid vmsg field, drops bad ones", JSON.stringify(mOut) === JSON.stringify([{ d: 4.6, th: "/9j/AAAA" }, { d: 4 }, null, null, null]), mOut);
   // voice messages: a valid voice {d, w} on an audio file stays (d to 0.1 s); anything off is dropped and it is a plain audio file
   const vw = Array.from({ length: 64 }, (_, i) => i * 4), vf = (voice, type = "audio/webm") => ({ p: path, iv: ef.iv, name: "voice-message.webm", type, size: 9, voice });
   const vOut = app.cleanFiles([vf({ d: 12.34, w: vw, x: 1 }), vf({ d: 3, w: vw }, "image/png"), vf({ d: 400, w: vw }), vf({ d: 3, w: [1, 256] }), vf({ d: 3, w: [1.5] }), vf({ d: "3", w: vw }), vf({ d: 3, w: [] }), vf([3, vw])], false, a.id);
