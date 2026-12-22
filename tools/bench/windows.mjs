@@ -1,7 +1,8 @@
 // tools/bench/windows.mjs: every window of Hive and how to open it, for menus.mjs `boxes` (and for whoever wants pictures of
 // them all). A new window gets a line here. The code runs inside the app with these at hand: s the open server, c its open
-// channel's id, chan that channel, me, m the last message, bob someone else.
-export const NEEDS = `const s = cur(), c = s.current, chan = s.channels.get(c), me = s.me, m = boxFor(s, c).rows.filter((x) => x.t && x.kind !== "poll").slice(-1)[0], bob = ([...s.g.roster.values()].find((r) => r.uid !== me) || { uid: "b0b".padEnd(64, "0") }).uid;`;
+// channel's id, chan that channel, me, m the last message, bob someone else, BK what is in a small backup.
+export const NEEDS = `const s = cur(), c = s.current, chan = s.channels.get(c), me = s.me, m = boxFor(s, c).rows.filter((x) => x.t && x.kind !== "poll").slice(-1)[0], bob = ([...s.g.roster.values()].find((r) => r.uid !== me) || { uid: "b0b".padEnd(64, "0") }).uid,
+  BK = { v: 1, at: Date.now() - 3e8, name: "Erin", keys: {}, chats: [{ where: "Home", ch: "general", m: [{ at: Date.now() - 4e8, n: "Bob", t: "Hello" }] }] };`;
 // what some of them need to be there first: roles (one group to pick from), a badge, a role that ends, a call-less channel
 export const SETUP = `(async () => {
   const s = cur(), rids = [rand(9), rand(9), rand(9)];
@@ -27,7 +28,10 @@ export const WINDOWS = {
   "command": "scmdDialog(s)", "badge": "badgeEdit(s)", "delete server": "deleteServerFlow(s)",
   // the account
   "sign in": "accountDialog('signin')", "sign up": "accountDialog('signup')", "recovery code": "accountDialog('recover')", "change password": "accountDialog('change')", "setup": "setupWizard({ again: true })",
-  "trust this device": "trustDialog()", "backup": "backupFlow()", "backup made": "exportedBox(12345, { chats: [{ m: [1, 2] }], bad: ['Home › #general'] })", "sign out": "usLogout()",
+  "trust this device": "trustDialog()", "sign out": "usLogout()", "sign out a device": "outFlow({ id: 'x', name: 'Chrome on Windows', at: 1, seen: Date.now() })",
+  "sign out other devices": "DEV.list = ['This one', 'Chrome on Windows', 'Safari on iPhone'].map((name, i) => ({ id: 'd' + i, name, me: !i, at: 1, seen: 1 })); outAllFlow()", "delete account": "deleteAccountFlow()", "clear local data": "clearLocalFlow()",
+  "backup": "backupFlow()", "backup made": "exportedBox(12345, { chats: [{ m: [1, 2] }], bad: ['Home › #general'] })", "a backup's contents": "backupInside(BK)", "restore a backup": "backupRestore(BK)", "read a backup": "backupRead(BK)",
+  "cut a picture": "(async () => { const cv = document.createElement('canvas'); cv.width = 900; cv.height = 600; cv.getContext('2d').fillRect(0, 0, 900, 600); cropImage(await new Promise((r) => cv.toBlob(r)), { w: 256, h: 256, round: true, title: 'Your profile picture' }); })()",
   // plugins
   "plugin gallery": "plGallery()", "plugin permissions": "plPermManager({})", "server plugins": "splDialog(s)",
 };
