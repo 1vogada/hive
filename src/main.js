@@ -108,6 +108,7 @@ import "./settings/search.js";
 import "./settings/tab-account.js";
 import "./settings/tab-appearance.js";
 import "./settings/tab-messages.js";
+import "./settings/editor-parts.js";
 import "./settings/effects-editor.js";
 import "./settings/message-style.js";
 import "./ui/channel-cards.js";

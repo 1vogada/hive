@@ -182,7 +182,7 @@ export function usAppearance(el) {
   if (prefs.bg.k === "img" && prefs.bg.img) HiveTheme.loadImg(prefs.bg.img).then(() => { if (pv.isConnected) redraw(); });
   el.append(pv);
   const wallBox = mkEl("div", { class: "us-wall" });
-  const ed = mkEl("div", { class: "us-card us-ted", hidden: true });
+  const ed = mkEl("div", { class: "us-ted", hidden: true });
   const pick = (id) => { setTheme(id); redraw(); usWallBlock(wallBox, redraw); };
 
   // theme cards: a radio group (arrow keys move between them)
@@ -198,7 +198,7 @@ export function usAppearance(el) {
       mkEl("label", { for: rid, title: fx ? title + (HiveTheme.fxCardsOnly(fx) ? " (lists as cards)" : " (with effects)") : title }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(fx), extra));
   };
   for (const k of HiveTheme.PRESET_ORDER) {
-    if (k === "system") card(k, "Match my system", "Light or dark, following your device", mkEl("span", { class: "us-tsw-split" }, usPresetSwatch("light"), usPresetSwatch("dark")));
+    if (k === "system") card(k, "My system", "Match my system: light or dark, following your device", mkEl("span", { class: "us-tsw-split" }, usPresetSwatch("light"), usPresetSwatch("dark")));
     else { const p = HiveTheme.PRESETS[k], fx = HiveTheme.presetFx(k); card(k, p.name, p.desc || p.name, usPresetSwatch(k), null, fx); }
   }
   for (const th of prefs.themes) {
@@ -232,7 +232,7 @@ export function usAppearance(el) {
     toast(`Theme "${themeName("c:" + id)}" added`);
     usRenderSection({ keepScroll: true });
   } },
-    mkEl("label", { class: "us-row-title", for: iid, text: "Add a theme someone shared" }),
+    mkEl("label", { class: "us-h", for: iid, text: "Add a theme someone shared" }),
     usP("Paste a theme code. Make your own with New theme, then Copy code to share it."),
     mkEl("div", { class: "us-cs-row" }, code, mkEl("button", { type: "submit", text: "Add" })), err));
 
@@ -295,14 +295,14 @@ export function usAccessibility(el) {
     usRow({ title: "Text size in the message box", id: bid, desc: "What you type. \"Like messages\" follows Message text size.",
       ctl: usSelect(bid, [["0", "Like messages"], ...[13, 14, 15, 16, 18, 20, 22].map((n) => [String(n), n + " px"])], String(c.font), (v) => setChat("font", Number(v))) }));
   // contrast: the two high-contrast themes, one click away (setTheme, like the theme cards)
-  const hc = mkEl("div", { class: "us-btns" });
+  const hc = mkEl("div", { class: "us-btns us-hc" });
   for (const id of ["contrast", "fxvolt"]) {
     if (!HiveTheme.known(id, prefs.themes)) continue;
     const on = S.theme === id;
     hc.append(usBtn((on ? "✓ " : "") + themeName(id), () => { setTheme(id); usRenderSection({ keepScroll: true }); toast("Theme: " + themeName(id)); }, on ? "primary" : ""));
   }
   el.append(usHr(), usH("Contrast"), usP("Strong contrast between text and background."),
-    usRow({ title: "High contrast themes", desc: "White on black with a bright accent. Electric Drone adds ✨ effects (Theme effects above can calm or turn them off). Pick any other theme again in Appearance." }), hc,
+    usRow({ title: "High contrast themes", desc: "White on black with a bright accent. Electric Drone adds ✨ effects (Theme effects above can calm or turn them off). Pick any other theme again in Appearance.", ctl: hc }),
     usP("With Windows high contrast (forced colours) on, Hive uses your system colours and switches theme effects and motion off by itself. A busy background picture can be dimmed and blurred in Appearance → Background.", "us-desc us-note"));
   el.append(usHr(), usH("Keyboard"), usP("Everything in Hive works with the keyboard. Ctrl+/ shows the shortcuts anywhere; Ctrl+K jumps to a channel or person."),
     mkEl("div", { class: "us-btns" }, usBtn("Keybinds", () => usGo("keybinds"))));

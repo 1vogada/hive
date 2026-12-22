@@ -11,7 +11,7 @@ dialog p.muted { line-height: 1.45; }
 dialog p { margin: 0 0 14px; font-size: var(--fs-row); overflow-wrap: anywhere; }
 /* one text field, drop-down and text box: a clear edge (3:1 in every theme) on the page's own colour */
 dialog input:not([type="checkbox"]) { width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 7px 10px; background: var(--field); margin-bottom: 14px; }
-dialog :is(select, textarea) { border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 7px 10px; background: var(--field); color: var(--text); font: inherit; }
+dialog :is(select, textarea) { border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 7px 10px; background-color: var(--field); color: var(--text); font: inherit; }
 dialog :is(input, select, textarea) { font-size: var(--fs-row); }
 dialog :is(input, select, textarea):hover:not(:disabled, [type="range"]) { border-color: var(--text); }
 dialog :is(input:not([type="checkbox"], [type="radio"]), select, textarea):disabled { opacity: .55; cursor: not-allowed; }
@@ -30,7 +30,7 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .srv-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .srv-sec > h3 { margin: 0; }
 .srv-content input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), .srv-content textarea, .srv-content select {
-  width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 7px 10px; background: var(--field); color: var(--text); margin: 0;
+  width: 100%; border: 1px solid var(--ctl-line); border-radius: var(--r-md); padding: 7px 10px; background-color: var(--field); color: var(--text); margin: 0;
 }
 .srv-content .row select { width: auto; flex: 1; min-width: 0; }
 .srv-content textarea { resize: vertical; }

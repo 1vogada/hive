@@ -5,9 +5,10 @@ import { mkEl } from "../server/settings-dialog.js";
 import { applyTheme, themeName } from "./sound-theme.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { prefs, PREFS_KEY, savePrefs } from "./prefs.js";
-import { usBtn, usId, usP, usPill, usRange, usRenderSection, usRow, usSelect, usSwitch } from "./page.js";
+import { usBtn, usId, usPill, usRenderSection, usRow, usSelect } from "./page.js";
 import { deleteCustomTheme, saveCustomTheme, usMini } from "./tab-appearance.js";
-import { tedLay, tedLaySave, tedSums, usFxBlock, usFxSec, usGradEd, usTedHead, usTedOff } from "./effects-editor.js";
+import { tedColor, tedHead, tedNote, tedOff, tedRange, tedRow, tedSelect, tedSwitch } from "./editor-parts.js";
+import { tedLay, tedLaySave, tedSums, usFxBlock, usFxSec, usGradEd } from "./effects-editor.js";
 
 // --- message style, for me: bubbles whatever the theme says (or never), mine on the right or not, and the theme's
 // message font, size and colours used or not (prefs.chat.bub / bubR / msTxt, synced). Self-contained builders (they
@@ -52,39 +53,22 @@ export function usMsTextRow(redraw) {
 function usMsBlock(st, draw) {
   const wrap = mkEl("div", { class: "us-fx us-ms us-ted-part" });
   const ms = st.ms, b = ms.bub, x = ms.txt, cd = ms.card;
-  const keep = () => ms.keep || (ms.keep = {});
+  let autos = []; // the automatic colours' redraws: they follow the theme's colours (st.onColours)
+  st.onColours = () => autos.forEach((f) => f());
   const render = () => {
+    autos = [];
     const keepK = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.dataset.k || "" : "";
     wrap.textContent = "";
-    const k = (el, key) => { el.dataset.k = key; return el; };
-    const row = (title, ctl, id) => mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: title }), ctl);
-    const range = (title, key, obj, prop, min, max, unit, redraw = false) => {
-      const id = usId();
-      return row(title, k(usRange(id, min, max, obj[prop], unit, (v) => { obj[prop] = v; draw(); }, redraw ? () => render() : null), key), id);
-    };
-    const select = (title, key, opts, value, set) => { const id = usId(); return row(title, k(usSelect(id, opts, value, (v) => { set(v); render(); draw(); }), key), id); };
-    // off: why this one can't be used now (redesign: dimmed with the reason instead of left out)
-    const check = (label, on, set, key, off = "") => {
-      const id = usId(), c = mkEl("input", { type: "checkbox", id, disabled: !!off });
-      c.checked = !!on; c.dataset.k = key;
-      c.onchange = () => { set(c.checked); render(); draw(); };
-      return mkEl("label", { class: "check us-fx-check", for: id, title: off || null }, c, mkEl("span", { text: label }, off && mkEl("small", { class: "us-ted-why", text: off })));
-    };
-    const checks = (...kids) => mkEl("div", { class: "us-fx-checks" }, ...kids);
-    const checksL = (label, ...kids) => { const c = checks(...kids); c.setAttribute("role", "group"); c.setAttribute("aria-label", label); c.prepend(mkEl("span", { class: "us-fx-checks-l", "aria-hidden": "true", text: label })); return c; };
-    // a colour that can follow the theme ("" in obj[prop]); the picker keeps its own colour meanwhile (ms.keep)
-    const autoColor = (label, autoLabel, obj, prop, fallback, key, kk = prop) => { // kk: its name in ms.keep
-      const id = usId(), aid = usId();
-      const pick = mkEl("input", { type: "color", id, class: "us-color", value: obj[prop] || keep()[kk] || fallback });
-      pick.disabled = !obj[prop]; pick.dataset.k = key;
-      pick.oninput = () => { obj[prop] = pick.value; draw(); };
-      const auto = mkEl("input", { type: "checkbox", id: aid }); auto.checked = !obj[prop]; auto.dataset.k = key + "-a";
-      auto.onchange = () => {
-        if (auto.checked) { keep()[kk] = pick.value; obj[prop] = ""; } else { obj[prop] = keep()[kk] || pick.value; delete keep()[kk]; }
-        pick.disabled = auto.checked; draw();
-      };
-      return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }), pick,
-        mkEl("label", { class: "check us-ted-auto", for: aid }, auto, mkEl("span", { text: autoLabel })));
+    const range = (title, key, obj, prop, min, max, unit, desc = "") => tedRange(title, min, max, obj[prop], unit, (v) => { obj[prop] = v; draw(); }, { key, desc });
+    const select = (title, key, opts, value, set, desc = "") => tedSelect(title, opts, value, (v) => { set(v); render(); draw(); }, { key, desc });
+    // off: why this one can't be used now (dimmed with the reason instead of left out)
+    const flag = (title, key, obj, prop, desc = "", off = "") => tedSwitch(title, obj[prop], (on) => { obj[prop] = on; render(); draw(); }, { key, desc, off });
+    const master = (title, key, obj) => tedSwitch(title, obj.on, (on) => { obj.on = on; render(); draw(); }, { key, cls: "us-ted-master" });
+    // a colour that can follow the theme ("" in obj[prop])
+    const color = (title, auto, obj, prop, shown, key) => {
+      const row = tedColor(title, obj[prop], (v) => { obj[prop] = v; draw(); }, { auto, shown: () => shown(HiveTheme.derive(st.c, null, st.scroll)), key });
+      autos.push(row.sync);
+      return row;
     };
     // a bubble's fill: from the theme, a colour or a gradient (both kept while the other kind is picked)
     const t = HiveTheme.derive(st.c, null, st.scroll);
@@ -94,66 +78,56 @@ function usMsBlock(st, draw) {
         if (v === "solid" && !f.c) f.c = start;
         if (v === "grad" && !f.g) f.g = { stops: [start, HiveTheme.mix(start, st.c.accent, 0.45)], deg: 136, type: "linear", anim: "none", speed: 4, vis: 40, pos: null };
       })];
-      if (f.k === "solid") {
-        const id = usId(), pick = mkEl("input", { type: "color", id, class: "us-color", value: f.c });
-        pick.dataset.k = key + "-c";
-        pick.oninput = () => { f.c = pick.value; draw(); };
-        kids.push(row("Colour", pick, id));
-      }
+      if (f.k === "solid") kids.push(tedColor("Colour", f.c, (v) => { f.c = v; draw(); }, { key: key + "-c" }));
       if (f.k === "grad") kids.push(usGradEd(f.g, title, draw, false, true));
-      return mkEl("div", { class: "us-ms-fill" }, ...kids);
+      return kids;
     };
-    const sid = usId();
-    wrap.append(usTedHead("Messages", "Bubbles, message cards and the look of message text in this theme. People can still choose their own in Settings → Messages."));
+    wrap.append(tedHead("Messages", "Bubbles, message cards and the look of message text in this theme. People can still choose their own in Settings → Messages."));
     // bubbles
-    const bubKids = [mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: sid, text: "Show messages in bubbles" }),
-      k(usSwitch(sid, b.on, (on) => { b.on = on; render(); draw(); }), "bub-on"))];
-    if (b.on && cd.on) bubKids.push(usP("Message cards are on (below): they replace the bubbles. People who pick bubbles \"Always\" for themselves get these bubbles instead.", "us-desc us-fx-note"));
+    const bubKids = [master("Show messages in bubbles", "bub-on", b)];
+    if (b.on && cd.on) bubKids.push(tedNote("Message cards are on (below): they replace the bubbles. People who pick bubbles \"Always\" for themselves get these bubbles instead."));
     if (!b.on) {
-      if (JSON.stringify({ ...b, on: false }) !== JSON.stringify({ ...HiveTheme.MS_BUB, on: false })) bubKids.push(usP("Your bubble settings are kept: turn this on again to get them back.", "us-desc us-fx-note"));
+      if (JSON.stringify({ ...b, on: false }) !== JSON.stringify({ ...HiveTheme.MS_BUB, on: false })) bubKids.push(tedNote("Your bubble settings are kept: turn this on again to get them back."));
     } else {
       const panelish = HiveTheme.contrast(t.panel, t.bg) >= 1.08 ? t.panel : HiveTheme.mix(t.bg, t.text, 0.08);
       bubKids.push(
-        checksL("Layout", check("My messages on the right", b.mineR, (on) => { b.mineR = on; }, "bub-r"),
-          check("My name on my bubbles", b.myName, (on) => { b.myName = on; }, "bub-name", !b.mineR && "Only with my messages on the right"),
-          check("Stack a run of messages (tighter corners)", b.group, (on) => { b.group = on; }, "bub-grp"),
-          check("A small tail on the first bubble", b.tail, (on) => { b.tail = on; }, "bub-tail")),
-        fillEd(b.mine, "My bubbles", "bub-m", HiveTheme.mix(panelish, st.c.accent, 0.3)),
-        fillEd(b.other, "Others' bubbles", "bub-o", panelish),
+        flag("My messages on the right", "bub-r", b, "mineR"),
+        flag("My name on my bubbles", "bub-name", b, "myName", "", !b.mineR && "Only with my messages on the right."),
+        flag("Stack a run of messages", "bub-grp", b, "group", "Tighter corners between them."),
+        flag("Small tail on the first bubble", "bub-tail", b, "tail"),
+        ...fillEd(b.mine, "My bubbles", "bub-m", HiveTheme.mix(panelish, st.c.accent, 0.3)),
+        ...fillEd(b.other, "Others' bubbles", "bub-o", panelish),
         range("Opacity", "bub-op", b, "op", 20, 100, "%"),
-        range("Glass blur", "bub-blur", b, "blur", 0, 20, "px"),
+        range("Glass blur", "bub-blur", b, "blur", 0, 20, "px", "Costs more on slow devices."),
         range("Corners", "bub-rad", b, "rad", 0, 24, "px"),
         range("Padding", "bub-pad", b, "pad", 4, 16, "px"),
         range("Widest bubble", "bub-w", b, "maxW", 40, 100, "%"),
-        checks(check("Thin border", b.line, (on) => { b.line = on; }, "bub-line")));
-      bubKids.push(b.line ? autoColor("Border colour", "The theme's line colour", b, "lineC", t.line, "bub-lc") : usTedOff(autoColor("Border colour", "The theme's line colour", b, "lineC", t.line, "bub-lc"), "Turn on Thin border first."));
-      bubKids.push(
-        select("Name", "bub-meta", [["in", "Inside the bubble, at the top"], ["out", "Above the bubble"]], b.meta, (v) => { b.meta = v; }),
-        select("Time", "bub-time", [["top", "Next to the name"], ["end", "Small, at the end of every bubble"]], b.time, (v) => { b.time = v; }),
-        usP("Replies, reactions, attachments, polls, threads and the rest sit inside the bubble. Text, links, times and gradient text in a bubble are moved until they are 4.5:1 on it. Gradients in bubbles stand still. With compact mode (Appearance) bubbles get small and keep the name on the text's line; glass blur costs more on slow devices.", "us-desc us-fx-note"));
+        flag("Thin border", "bub-line", b, "line"),
+        tedOff(color("Border colour", "The theme's line colour", b, "lineC", (now) => now.line, "bub-lc"), !b.line && "Turn on Thin border first."),
+        select("Name", "bub-meta", [["in", "Inside the bubble"], ["out", "Above the bubble"]], b.meta, (v) => { b.meta = v; }),
+        select("Time", "bub-time", [["top", "Next to the name"], ["end", "At the end, small"]], b.time, (v) => { b.time = v; }),
+        tedNote("Text in a bubble is kept readable, and gradients in bubbles stand still. Compact mode makes bubbles small."));
     }
     wrap.append(usFxSec("bub", "Bubbles", ...bubKids));
     // message cards (msgcards): each group of messages (or each message) on a rounded card, frosted where it shows
-    const cid = usId();
-    const cardKids = [mkEl("div", { class: "us-ted-row us-ted-master" }, mkEl("label", { class: "us-row-title", for: cid, text: "Show messages as cards" }),
-      k(usSwitch(cid, cd.on, (on) => { cd.on = on; render(); draw(); }), "mc-on"))];
+    const cardKids = [master("Show messages as cards", "mc-on", cd)];
     if (!cd.on) {
-      if (JSON.stringify({ ...cd, on: false }) !== JSON.stringify(HiveTheme.MS_CARD)) cardKids.push(usP("Your card settings are kept: turn this on again to get them back.", "us-desc us-fx-note"));
+      if (JSON.stringify({ ...cd, on: false }) !== JSON.stringify(HiveTheme.MS_CARD)) cardKids.push(tedNote("Your card settings are kept: turn this on again to get them back."));
     } else {
-      const panelish = HiveTheme.contrast(t.panel, t.bg) >= 1.08 ? t.panel : HiveTheme.mix(t.bg, t.text, t.dark ? 0.1 : 0.07);
+      const cardPanel = (now) => (HiveTheme.contrast(now.panel, now.bg) >= 1.08 ? now.panel : HiveTheme.mix(now.bg, now.text, now.dark ? 0.1 : 0.07));
       cardKids.push(
-        select("Cards", "mc-run", [["run", "One per group of messages (picture and name inside)"], ["one", "One per message"]], cd.run ? "run" : "one", (v) => { cd.run = v === "run"; }),
-        autoColor("Card colour", "The theme's panels", cd, "c", panelish, "mc-c", "cardC"),
-        range("Fill", "mc-op", cd, "op", 30, 100, "%"),
+        select("Cards", "mc-run", [["run", "One per group"], ["one", "One per message"]], cd.run ? "run" : "one", (v) => { cd.run = v === "run"; }),
+        color("Card colour", "The theme's panels", cd, "c", cardPanel, "mc-c"),
+        range("Fill", "mc-op", cd, "op", 30, 100, "%", "Gets thicker by itself where text would be hard to read."),
         range("Accent on my cards", "mc-mine", cd, "mineT", 0, 40, "%"),
-        range("Frosted blur", "mc-blur", cd, "blur", 0, 24, "px"),
+        range("Frosted blur", "mc-blur", cd, "blur", 0, 24, "px", "Shows over a pattern or your own background."),
         range("Corners", "mc-rad", cd, "rad", 0, 24, "px"),
         range("Padding", "mc-pad", cd, "pad", 4, 20, "px"),
         range("Gap between cards", "mc-gap", cd, "gap", 0, 16, "px"),
-        checks(check("Rim (a thin edge, lighter on top)", cd.rim, (on) => { cd.rim = on; }, "mc-rim"),
-          check("Soft shadow under each card", cd.shade, (on) => { cd.shade = on; }, "mc-shade"),
-          check("Lift a little on hover", cd.lift, (on) => { cd.lift = on; }, "mc-lift", cd.run && "Only with one card per message")),
-        usP("Cards replace bubbles while they are on. The blur only shows where something sharp is behind the chat (a pattern in Effects, or someone's own background) and only on the newest messages; under 100 % fill. With Lighter effects, reduced transparency or more contrast the cards stay without blur. The fill gets thicker on its own where the text would be hard to read over the background, and text, times and links are kept at 4.5:1 on the cards.", "us-desc us-fx-note"));
+        flag("Rim", "mc-rim", cd, "rim", "A thin edge, lighter on top."),
+        flag("Soft shadow", "mc-shade", cd, "shade"),
+        flag("Lift a little on hover", "mc-lift", cd, "lift", "", cd.run && "Only with one card per message."),
+        tedNote("Cards replace bubbles while they are on. With Lighter effects, reduced transparency or more contrast they have no blur."));
     }
     wrap.append(usFxSec("mcard", "Message cards", ...cardKids));
     // the text
@@ -163,16 +137,16 @@ function usMsBlock(st, draw) {
     if (x.wt === 400) wtOpts.push(["400", "Regular (400)"]);
     wrap.append(usFxSec("mtx", "Message text style",
       select("Font", "mtx-font", HiveTheme.MS_FONT_KEYS.map((f) => [f, HiveTheme.MS_FONTS[f][0]]), x.font, (v) => { x.font = v; }),
-      range("Size", "mtx-size", x, "size", 80, 140, "%"),
+      range("Size", "mtx-size", x, "size", 80, 140, "%", "Of the message text size in Accessibility."),
       select("Weight", "mtx-wt", wtOpts, String(x.wt), (v) => { x.wt = +v; }),
       select("Line height", "mtx-lh", lhOpts, String(x.lh), (v) => { x.lh = +v; }),
-      range("Letter spacing (1/100 em)", "mtx-ls", x, "ls", -3, 12, ""),
-      select("Shadow", "mtx-sh", [["none", "None"], ["soft", "Soft shadow"], ["outline", "Outline"]], x.shadow, (v) => { x.shadow = v; }),
-      checksL("Style", check("Italic", x.it, (on) => { x.it = on; }, "mtx-it"), check("Uppercase", x.up, (on) => { x.up = on; }, "mtx-up")),
-      autoColor("My message text", "The theme's text colour", x, "mineC", st.c.text, "mtx-mc"),
-      autoColor("Others' message text", "The theme's text colour", x, "otherC", st.c.text, "mtx-oc"),
-      autoColor("Links", "The theme's link colour", x, "link", t.link, "mtx-ln"),
-      usP("Fonts are the ones already on the device (nothing is downloaded), so they can look a little different elsewhere. The size is a share of Appearance → Chat font size. Every colour is moved toward a readable one until it is 4.5:1 against what is behind it. Code blocks keep their own font. The message text gradient and its glow are under Effects → Message text.", "us-desc us-fx-note")));
+      range("Letter spacing", "mtx-ls", x, "ls", -3, 12, ""),
+      select("Shadow", "mtx-sh", [["none", "None"], ["soft", "Soft"], ["outline", "Outline"]], x.shadow, (v) => { x.shadow = v; }),
+      flag("Italic", "mtx-it", x, "it"), flag("Uppercase", "mtx-up", x, "up"),
+      color("My message text", "The theme's text colour", x, "mineC", (now) => now.text, "mtx-mc"),
+      color("Others' message text", "The theme's text colour", x, "otherC", (now) => now.text, "mtx-oc"),
+      color("Links", "The theme's link colour", x, "link", (now) => now.link, "mtx-ln"),
+      tedNote("Fonts are the ones already on each device, so they can look a little different elsewhere. Colours are kept readable. The text gradient and glow are under Effects, Message text.")));
     const f = keepK && wrap.querySelector(`[data-k="${keepK}"]`);
     if (f) (f.matches("input, select, button") ? f : f.querySelector("input, select") || f).focus();
   };
@@ -247,7 +221,7 @@ function usTedPreview(pv, grid, checks) {
   // the readability list rides along under the preview (docked, sticky and floating); it can be folded away
   const rd = checks && mkEl("details", { class: "us-ted-rd" }, mkEl("summary", {}, mkEl("span", { class: "us-fx-t", text: "Readability" }), mkEl("span", { class: "us-fx-sum" })), checks);
   if (rd) {
-    rd.open = lay.open.rd !== false;
+    rd.open = lay.open.rd ?? wide(); // (one column: folded, the preview stays over the settings there)
     rd.ontoggle = () => tedLaySave({ open: { ...tedLay().open, rd: rd.open } });
   }
   wrap.append(head, pv, ...(rd ? [rd] : []), grip);
@@ -309,13 +283,13 @@ export function usThemeEditor(box, th) {
   const pv = mkEl("div", { class: "us-ted-pv" });
   const report = mkEl("div", { class: "us-ted-checks" });
   const rows = mkEl("div", { class: "us-ted-cols" });
-  const colours = mkEl("div", { class: "us-ted-part us-ted-colours" }); // (redesign) the base colours, the optional ones, Scrollbars
-  const autoRows = []; // optional colours: while "automatic", their picker shows what's used instead
+  const colours = mkEl("div", { class: "us-ted-part us-ted-colours" }); // the base colours, the optional ones, Scrollbars
+  const autoRows = []; // optional colours: while automatic, their picker shows what's used
   // unsaved changes: what Save would store, against what was stored
   const snap = () => { const f = HiveTheme.normFx(st.fx); return JSON.stringify([HiveTheme.cleanName(st.name), HiveTheme.normColors(st.c), HiveTheme.normScroll(st.scroll), f, HiveTheme.normKeep(st.keep, f), HiveTheme.normMs(st.ms)]); };
   let saved = th.id ? snap() : "";
-  const hint = mkEl("span", { class: "us-ted-dirty", role: "status" });
-  const bar = mkEl("div", { class: "us-ted-bar" });
+  const hint = mkEl("span", { class: "save-note", role: "status" });
+  const bar = mkEl("div", { class: "row end save-bar us-ted-bar" });
   const markDirty = () => {
     const dirty = snap() !== saved;
     bar.classList.toggle("dirty", dirty);
@@ -328,7 +302,7 @@ export function usThemeEditor(box, th) {
   const draw = () => {
     const t = HiveTheme.derive(st.c, null, st.scroll), fx = HiveTheme.normFx(st.fx);
     pv.textContent = ""; pv.append(usMini(t, null, fx, HiveTheme.normMs(st.ms))); // the theme's own look (no personal override)
-    for (const r of autoRows) if (!st.c[r.k]) r.set(r.shown(t));
+    for (const r of autoRows) r.sync();
     tedSums(rows, st); // (redesign) what each folded section holds
     report.textContent = "";
     const list = HiveTheme.checks(t, fx, st.ms);
@@ -344,65 +318,40 @@ export function usThemeEditor(box, th) {
     if (rsum) { rsum.textContent = low.length ? `${low.length} to check` : `All ${list.length} pass`; rsum.classList.toggle("bad", !!hard.length); rsum.classList.toggle("warn", !hard.length && !!low.length); }
     markDirty();
   };
-  // one colour: the picker plus its #hex, kept in step
-  // auto: [tick box text, (tokens) => the colour used while it's ticked] for an optional colour
+  // auto: [what an optional colour follows, (tokens) => that colour]
   const colorRow = (k, label, auto) => {
-    const id = usId();
-    const pick = mkEl("input", { type: "color", id, class: "us-color", value: st.c[k] || "#000000" });
-    const hex = mkEl("input", { class: "us-hex", maxLength: 7, value: st.c[k] || "", autocomplete: "off", spellcheck: false, "aria-label": label + " as a hex code" });
-    const set = (v) => { pick.value = v; hex.value = v; hex.classList.remove("bad"); };
-    const after = () => { draw(); if (st.onDraw) st.onDraw(); };
-    pick.oninput = () => { st.c[k] = pick.value; hex.value = pick.value; hex.classList.remove("bad"); after(); };
-    hex.oninput = () => {
-      const v = hex.value.trim().toLowerCase(), m = /^#?([0-9a-f]{6})$/.exec(v);
-      hex.classList.toggle("bad", !m);
-      if (m) { st.c[k] = "#" + m[1]; pick.value = st.c[k]; after(); }
-    };
-    const kids = [mkEl("label", { class: "us-row-title", for: id, text: label }), mkEl("div", { class: "us-ted-ctl" }, pick, hex)];
-    if (auto) {
-      const aid = usId();
-      const a = mkEl("input", { type: "checkbox", id: aid });
-      a.checked = !st.c[k];
-      const sync = () => { pick.disabled = hex.disabled = a.checked; };
-      a.onchange = () => { st.c[k] = a.checked ? "" : pick.value; sync(); after(); };
-      sync();
-      kids.push(mkEl("label", { class: "check us-ted-auto", for: aid }, a, mkEl("span", { text: auto[0] })));
-      autoRows.push({ k, set, shown: auto[1] });
-    }
-    return mkEl("div", { class: "us-ted-row" }, ...kids);
+    const row = tedColor(label, st.c[k], (v) => { st.c[k] = v; draw(); st.onDraw(); st.onColours(); }, auto ? { auto: auto[0], shown: () => auto[1](HiveTheme.derive(st.c, null, st.scroll)) } : {});
+    if (auto) autoRows.push(row);
+    return row;
   };
-  colours.append(usTedHead("Colours", "Muted text, lines, hover, the red and green and the scrollbars are worked out from these, so they stay readable."),
+  colours.append(tedHead("Colours", "Everything else is worked out from these, so it stays readable."),
     colorRow("bg", "Background"), colorRow("panel", "Panels"), colorRow("text", "Text"), colorRow("accent", "Accent"),
-    colorRow("on", "Text on the accent", ["Pick automatically", (t) => t.onAccent]),
-    colorRow("box", "Message box", ["Same as panels", (t) => t.box]),
+    colorRow("on", "Text on the accent", ["Picked automatically", (t) => t.onAccent]),
+    colorRow("box", "Message box", ["Same as the panels", (t) => t.box]),
     colorRow("boxLine", "Message box border", ["Same as the accent", (t) => t.boxFocus]));
   // Scrollbars: the thumb's colour, then width, shape and when it shows (theme.js normScroll)
-  const sbOpt = (k, label, opts) => {
-    const id = usId();
-    return mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: id, text: label }),
-      usSelect(id, opts, st.scroll[k], (v) => { st.scroll[k] = v; draw(); }));
-  };
-  colours.append(usFxSec("sb", "Scrollbars", // (redesign) folded like the effects' sections, with what is set in its title row
-    colorRow("sb", "Thumb", ["Automatic (from the text and background)", (t) => t.scrollThumb]),
+  const sbOpt = (k, label, opts) => tedSelect(label, opts, st.scroll[k], (v) => { st.scroll[k] = v; draw(); });
+  colours.append(usFxSec("sb", "Scrollbars", // folded like the effects' sections, with what is set in its title row
+    colorRow("sb", "Colour", ["From the text and background", (t) => t.scrollThumb]),
     sbOpt("size", "Width", [["thin", "Thin"], ["normal", "Normal"]]),
-    sbOpt("shape", "Style", [["round", "Rounded"], ["square", "Square"]]),
-    sbOpt("show", "Show", [["always", "Always"], ["scrolling", "Only while scrolling or pointed at"]])));
-  const nameRow = mkEl("div", { class: "us-ted-part us-ted-name" }, mkEl("div", { class: "us-ted-row" }, mkEl("label", { class: "us-row-title", for: nid, text: "Name" }), nameIn));
+    sbOpt("shape", "Ends", [["round", "Rounded"], ["square", "Square"]]),
+    sbOpt("show", "Show", [["always", "Always"], ["scrolling", "While scrolling"]])));
+  const nameRow = mkEl("div", { class: "us-ted-part us-ted-name" }, tedRow("Name", nameIn, { id: nid }));
   rows.append(nameRow, colours);
   rows.append(usFxBlock(st, () => draw()));
   rows.append(usMsBlock(st, () => draw())); // bubbles and message text (message style)
   const close = () => { box.hidden = true; box.textContent = ""; };
   // Save and the rest stay in view at the bottom while the editor scrolls (us-ted-bar)
-  const btns = mkEl("div", { class: "us-btns" },
-    usBtn(th.id ? "Save and use" : "Create and use", () => {
+  const save = usBtn(th.id ? "Save and use" : "Create and use", () => {
       const id = saveCustomTheme({ id: th.id, name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, keep: st.keep, ms: st.ms });
       if (!id) return toast(`You have ${HiveTheme.MAX_THEMES} themes: delete one first`);
       // the page redraws right away, so the outcome is a toast: kept only if the browser really stored it
       if (store.get(PREFS_KEY) !== JSON.stringify(prefs)) return toast("Not saved: this browser's storage is full. It's in use until you reload");
       toast(`Theme "${themeName("c:" + id)}" saved` + (account.token ? " (syncs to your account)" : ""));
       usRenderSection({ keepScroll: true });
-    }, "primary"),
-    usBtn("Cancel", close, "ghost"),
+    }, "primary");
+  // the same order as every other save bar: the state on the left, the button that saves last
+  const btns = [
     usBtn("Copy code", () => copy(HiveTheme.encode({ name: st.name, c: st.c, scroll: st.scroll, fx: st.fx, ms: st.ms }),
       HiveTheme.msOn(HiveTheme.normMs(st.ms)) ? `Theme code copied, with its ${HiveTheme.normFx(st.fx) ? "effects and " : ""}message style (an older Hive can't add it: it needs this version)`
         : !HiveTheme.normFx(st.fx) ? "Theme code copied: paste it to a friend"
@@ -413,14 +362,15 @@ export function usThemeEditor(box, th) {
       deleteCustomTheme(th.id);
       toast("Theme deleted");
       usRenderSection({ keepScroll: true });
-    }, "us-danger"));
-  bar.append(hint, btns);
+    }, "us-danger"),
+    usBtn("Cancel", close, "ghost"), save].filter(Boolean);
+  bar.append(hint, ...btns);
   const left = mkEl("div", { class: "us-ted-main" }, rows);
   const side = mkEl("div", { class: "us-ted-side" });
   const grid = mkEl("div", { class: "us-ted-grid" });
   side.append(usTedPreview(pv, grid, report));
   grid.append(left, usTedDivider(grid), side);
-  box.append(mkEl("h3", { class: "us-h", text: th.id ? "Edit theme" : "New theme" }), grid, bar);
+  box.append(mkEl("h3", { class: "us-h us-ted-title", text: th.id ? "Edit theme" : "New theme" }), grid, bar);
   draw();
   nameIn.focus({ preventScroll: true }); // first: a focus() stops a smooth scroll that is under way
   box.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });

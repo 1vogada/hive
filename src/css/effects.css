@@ -422,12 +422,6 @@ html:not(.fx-lite) .us-mini.fx-scard.fx-detail .us-mini-side { -webkit-backdrop-
 html.fx-lite .us-mini.fx-scard.fx-detail .us-mini-side { background-image: linear-gradient(color-mix(in srgb, var(--side) 50%, transparent), color-mix(in srgb, var(--side) 50%, transparent)); }
 .us-mini.us-mini.fx-clear .us-mini-side { background: var(--fx-clear-bg, transparent); }
 html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filter: none; backdrop-filter: none; }
-/* the theme editor's Channel list: each switch's options in a part of their own, a little indented (app.js usFxBlock) */
-.us-fx-sec .us-fx-sec { margin-inline-start: 12px; }
-/* option groups inside an option group are narrow: a slider goes under its label, full width, instead of over it */
-.us-fx-sec .us-fx-sec .us-ted-row:has(> .us-range-wrap) { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
-.us-fx-sec .us-fx-sec .us-ted-row:has(> .us-range-wrap) > .us-range-wrap { grid-column: 1; grid-row: 2; justify-self: stretch; width: 100%; }
-.us-fx-sec .us-fx-sec .us-ted-row:has(> .us-range-wrap) > .us-range-wrap .us-range { flex: 1; min-width: 0; width: auto; }
 .us-mini.fx-move.fx-rail-move .us-mini-rail { animation: hfx-flow-y var(--fx-rail-dur) steps(240) infinite; }
 .us-mini.us-mini.fx-glow-names .who { text-shadow: 0 0 var(--fx-glow-r) var(--fx-glow); }
 .us-mini.us-mini.fx-glow-text .text { text-shadow: 0 0 var(--fx-glow-rt) var(--fx-glow-t); }
@@ -460,21 +454,6 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-tsw.fx-scard .us-tsw-side { margin: 4px 0 4px 4px; border: 1px solid var(--fx-scard-line); border-radius: var(--r-sm); background: var(--fx-scard-bg); }
 .us-tsw.fxm-scard::after { content: ""; width: 14%; margin: 4px 4px 4px 0; border: 1px solid var(--fxm-scard-line); border-radius: var(--r-sm); background: var(--fxm-scard-bg); }
 .us-tcard .us-fx-badge { position: absolute; top: 5px; right: 5px; z-index: 1; font-size: 10px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: var(--r-md); background: var(--panel); color: var(--text); border: 1px solid var(--line); pointer-events: none; white-space: nowrap; }
-/* the theme editor's Effects block (usFxBlock) and gradient editor (usGradEd). The parts' group look is above
-   (.us-ted-part); here: tick-box groups as aligned columns (toggles.md: checkboxes line up on their leading edge),
-   footnotes, the folded sections' title rows */
-.us-fx-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 6px var(--sp-4); }
-.us-fx-checks-l { grid-column: 1 / -1; font-size: var(--fs-cap); font-weight: 600; color: var(--muted); margin-bottom: -2px; }
-.us-dlg .us-fx-check { margin: 0; font-size: var(--fs-row); align-items: flex-start; gap: 8px; line-height: 1.35; }
-.us-dlg .us-fx-check input[type="checkbox"] { margin: 1px 0 0; }
-.us-dlg .us-fx-check .us-ted-why { margin-top: 1px; }
-.us-dlg .us-fx-note { margin: 0; font-size: var(--fs-cap); line-height: 1.45; color: var(--muted); max-width: 68ch; }
-.us-grad { display: flex; flex-direction: column; gap: var(--sp-2); padding: var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
-.us-grad-pv { height: 40px; border-radius: var(--r-md); border: 1px solid var(--line); }
-.us-grad-stops { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.us-grad-stop { display: inline-flex; align-items: center; }
-.us-grad-stop .us-grad-del { padding: 2px 5px; font-size: var(--fs-cap); }
-.us-dlg button.us-grad-add { padding: 4px 10px; font-size: var(--fs-help); }
 /* the newer effects in the previews (still patterns; text and message text as on the page) */
 .us-mini, .us-tsw, .us-sky-tile { --fx-sky-pv: initial; --fx-sky2: initial; --fx-tl: initial; }
 .us-mini.fx-sky-x::after { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
@@ -500,27 +479,28 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-tsw.fx-sky-x { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
 .us-tsw.fx-sky-x.fx-bgg { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil), var(--fx-bg); }
 .us-tsw.fx-mt .l2 { background: var(--fx-mt); }
-/* the gradient editor: a bar with a handle per colour, the colours (grip, picker, position), tools, presets */
-.us-grad-bar { position: relative; height: 30px; margin: 0 9px 16px; }
-.us-grad-bar .us-grad-pv { height: 100%; border-radius: var(--r-sm); }
+/* the gradient editor (usGradEd), flat in its section: a bar with a handle per colour, the colours (grip, picker,
+   position), the buttons, then rows like any other */
+.us-grad-main { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); }
+.us-grad-bar { position: relative; height: 32px; margin: 0 9px 14px; }
+.us-grad-pv { height: 100%; border-radius: var(--r-sm); }
 .us-grad-hs { position: absolute; inset: 0; pointer-events: none; }
-.us-dlg button.us-grad-h { position: absolute; top: calc(100% - 4px); width: 18px; height: 18px; margin: 0 0 0 -9px; padding: 0; border-radius: 50%; pointer-events: auto; cursor: ew-resize; touch-action: none;
-  background: var(--c); border: 2px solid var(--text); box-shadow: 0 0 0 2px var(--bg); }
-.us-dlg button.us-grad-h::before { content: ""; position: absolute; left: 50%; bottom: 100%; width: 2px; height: 28px; margin-left: -1px; background: var(--text); box-shadow: 0 0 0 1px var(--bg); pointer-events: none; }
+.us-dlg button.us-grad-h { position: absolute; top: calc(100% - 9px); width: 18px; height: 18px; margin: 0 0 0 -9px; padding: 0; border-radius: 50%; pointer-events: auto; cursor: ew-resize; touch-action: none;
+  background: var(--c); border: 2px solid var(--text); box-shadow: 0 0 0 2px var(--panel); }
 .us-dlg button.us-grad-h:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.us-grad-stop { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 0; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); }
-.us-grad-stop.sel { border-color: var(--muted); }
-.us-grad-stop.drop { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.us-dlg button.us-grad-grip { padding: 2px 3px; font-size: var(--fs-row); cursor: grab; color: var(--muted); }
-.us-grad-at { display: inline-flex; align-items: center; }
-.us-dlg input.us-grad-pos { width: 48px; margin: 0 0 0 2px; padding: 4px 4px; font-size: var(--fs-cap); text-align: right; background: var(--panel); }
-.us-grad-pct { font-size: var(--fs-cap); color: var(--muted); margin-left: 1px; }
-.us-grad-tools { display: flex; flex-wrap: wrap; gap: 6px; }
-.us-dlg button.us-grad-btn { padding: 4px 10px; font-size: var(--fs-help); }
-.us-grad-pre { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.us-grad-pre-l { font-size: var(--fs-help); font-weight: 600; }
-.us-grad-presets { display: flex; flex-wrap: wrap; gap: 6px; }
-.us-dlg button.us-grad-chip { width: 36px; height: 22px; padding: 0; border-radius: var(--r-sm); border: 1px solid var(--line); }
+.us-grad-stops { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); }
+.us-grad-stop { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--r-md); }
+.us-grad-stop.drop { box-shadow: 0 0 0 2px var(--accent); }
+.us-dlg button.us-grad-grip { padding: 4px 2px; font-size: var(--fs-row); cursor: grab; color: var(--muted); }
+.us-dlg button.us-grad-del { padding: 4px; }
+.us-grad-at { position: relative; display: inline-flex; align-items: center; }
+.us-dlg input.us-grad-pos { width: 60px; min-height: var(--ctl-h); margin: 0; padding: 4px 22px 4px 8px; font-size: var(--fs-help); text-align: right; appearance: textfield; -moz-appearance: textfield; }
+.us-dlg input.us-grad-pos::-webkit-inner-spin-button { display: none; }
+.us-grad-pct { position: absolute; right: 8px; font-size: var(--fs-cap); color: var(--muted); pointer-events: none; }
+.us-dlg .us-grad-tools { margin: 0; }
+.us-dlg .us-grad-tools > button.us-grad-btn { min-height: var(--ctl-h); padding: 4px 12px; font-size: var(--fs-help); }
+.us-grad-presets { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: var(--ctl-w); }
+.us-dlg button.us-grad-chip { height: 22px; padding: 0; border-radius: var(--r-sm); border: 1px solid var(--line); }
 .us-dlg button.us-grad-chip:hover { box-shadow: 0 0 0 2px var(--muted); }
 /* folding sections (usFxSec): a row with the title on the left, what is set in it and a chevron on the right */
 .us-fx-sec { padding: 0; }
@@ -533,11 +513,17 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-fx-sec[open] > summary::after, .us-ted-rd[open] > summary::after { transform: rotate(-135deg); margin-bottom: -3px; }
 .us-fx-sec > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .us-fx-sec[open] > summary { border-end-start-radius: 0; border-end-end-radius: 0; }
-.us-fx-sec[open] { display: flex; flex-direction: column; gap: var(--sp-2); padding: 0 var(--sp-4) var(--sp-4); }
-.us-fx-sec[open] > summary { margin: 0 calc(-1 * var(--sp-4)); }
+/* what is in a section: rows with a hairline between them, edge to edge, like every settings page */
+.us-fx-sec > :not(summary), .us-grad > * + *, .us-ted-group > .us-ted-row + .us-ted-row { border-top: 1px solid var(--line); }
+.us-ted-group { padding-top: var(--sp-3); }
+.us-ted-cap { display: block; padding: 0 var(--sp-4); font-size: var(--fs-cap); font-weight: 600; color: var(--muted); }
+.us-dlg .us-fx-note { margin: 0; padding: var(--sp-3) var(--sp-4); font-size: var(--fs-cap); line-height: 1.45; }
+/* the options of one switch (Channel list, Member list): one step in, so it is clear what they belong to */
+.us-fx-sec .us-fx-sec { padding-inline-start: var(--sp-4); }
+.us-fx-sec .us-fx-sec > summary .us-fx-t { font-weight: 500; }
 @media (forced-colors: active) { .us-fx-sec > summary::after, .us-ted-rd > summary::after { border-color: CanvasText; } }
 /* backdrop pattern tiles */
-.us-sky-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.us-sky-grid { padding: var(--sp-3) var(--sp-4); display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
 .us-sky-card { position: relative; border: 2px solid var(--line); border-radius: var(--r-md); overflow: hidden; background: var(--panel); min-width: 0; }
 .us-sky-card:hover { border-color: var(--muted); }
 .us-sky-card.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
@@ -545,7 +531,7 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-sky-card label { display: flex; flex-direction: column; cursor: pointer; min-width: 0; }
 .us-sky-tile { display: block; height: 60px; background: var(--bg); }
 .us-sky-tile.fx-bgl { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
-.us-sky-name { padding: 3px 6px; font-size: 11px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.us-sky-name { padding: 3px 6px; font-size: var(--fs-cap); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* the editor's layout: settings | divider | preview; the preview panel (resize, float); the save bar. While the
    editor is open, Appearance may use more of a wide screen than the other settings pages. */
 .us-col:has(.us-ted:not([hidden])) { flex-basis: 1180px; }
@@ -557,18 +543,19 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-ted-grid { grid-template-columns: minmax(0, var(--ted-l, 1fr)) 12px minmax(0, var(--ted-r, 1.25fr)); gap: 0 4px; }
 .us-ted-main { min-width: 0; }
 .us-ted-div { position: relative; cursor: col-resize; touch-action: none; border-radius: var(--r-sm); }
-.us-ted-div::before { content: ""; position: absolute; top: 0; bottom: 0; left: 5px; width: 2px; border-radius: 1px; background: var(--line); }
+/* a short grip that stays in view while the settings scroll */
+.us-ted-div::before { content: ""; position: sticky; display: block; top: 45vh; margin: 100px 0 0 4px; width: 4px; height: 44px; border-radius: 2px; background: var(--track); }
 .us-ted-div:hover::before, .us-ted-div.on::before, .us-ted-div:focus-visible::before { background: var(--accent); }
 .us-ted-div:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .us-ted-pvw { position: relative; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--panel); padding: 0 var(--sp-3) var(--sp-4); margin: 0 0 12px; }
 .us-ted-pv .us-mini { height: var(--ted-pv-h, 210px); }
 /* its title bar: the name (a drag handle while it floats), the size buttons as one segmented pair, Float / Dock */
 .us-ted-pvh { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) 0; }
-.us-ted-pvt { flex: 1; min-width: 0; font-size: var(--fs-row); font-weight: 600; color: var(--text); padding: 2px 4px; border-radius: 4px; }
+.us-ted-pvt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); font-weight: 600; color: var(--text); padding: 2px 0; border-radius: 4px; }
 .us-ted-pvt:focus-visible { outline: 2px solid var(--accent); }
 .us-ted-pvw.float .us-ted-pvt { cursor: move; touch-action: none; user-select: none; }
 .us-ted-pvz { display: inline-flex; }
-.us-dlg button.us-ted-pvb { min-height: 28px; padding: 2px 10px; font-size: var(--fs-help); min-width: 30px; border-color: var(--ctl-line); }
+.us-dlg button.us-ted-pvb { min-height: 28px; padding: 2px 10px; font-size: var(--fs-help); min-width: 30px; }
 .us-ted-pvz button.us-ted-pvb:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
 .us-ted-pvz button.us-ted-pvb:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; margin-left: -1px; }
 .us-dlg button.us-ted-pvb[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
@@ -581,7 +568,7 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 .us-ted-grid.pv-float > .us-ted-div { display: none; }
 /* the readability list inside the preview window: it moves, floats and sticks with the preview */
 .us-ted-rd { margin-top: var(--sp-2); }
-.us-ted-rd > summary { padding: var(--sp-2) 2px; min-height: 0; }
+.us-ted-rd > summary { padding: var(--sp-2) 0; min-height: 0; }
 .us-ted-rd > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .us-ted-rd .us-fx-sum.warn { color: var(--text); }
 .us-ted-rd .us-fx-sum.bad { color: var(--bad); font-weight: 600; }
@@ -599,16 +586,5 @@ html .us-mini.us-mini.fx-scard.fx-scard-nb .us-mini-side { -webkit-backdrop-filt
 }
 @media (max-width: 680px) { .us-ted-side { top: 57px; } } /* under the page's own sticky title bar */
 @media (max-height: 560px) { .us-ted-side { position: static; } }
-/* the editor's save bar: the same look as every other save bar (.save-bar): the state on the left, Save first */
-.us-ted-bar { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
-  margin: 6px -16px -16px; padding: 12px 16px; background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 12px 12px; box-shadow: 0 -10px 18px -12px rgba(0,0,0,.45); }
-.us-ted-bar .us-btns { margin: 0; }
-.us-ted-dirty { font-size: var(--fs-help); color: var(--muted); }
-.us-ted-bar.dirty { border-top-color: var(--accent); }
-.us-ted-bar.dirty .us-ted-dirty { color: var(--text); font-weight: 600; }
-.us-ted-bar.dirty .us-ted-dirty::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
-@media (max-width: 480px) {
-  .us-ted-bar { gap: 4px 8px; padding: 8px 12px; }
-  .us-ted-bar .us-btns { gap: 6px; }
-  .us-dlg .us-ted-bar .us-btns button { padding: 6px 10px; font-size: var(--fs-help); }
-}
+/* the editor's save bar is the app's own (.save-bar, dialogs.css) */
+@media (max-width: 480px) { .us-ted-bar .save-note { flex: 1 0 100%; } }
