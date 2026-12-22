@@ -185,6 +185,7 @@ import "./plugins/source.js";
 import "./plugins/pictures.js";
 import "./plugins/runtime.js";
 import "./plugins/rpc.js";
+import "./plugins/games.js";
 import "./plugins/methods.js";
 import "./plugins/commands.js";
 import "./plugins/surfaces.js";

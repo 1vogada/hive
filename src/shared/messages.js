@@ -56,6 +56,15 @@ export function cleanEvent(x) {
 }
 export const evtOver = (e) => e.end || e.at + 36e5; // when it is over: an hour after it starts when nobody said
 
+// --- games (src/plugins/games.js, docs/games.md): a message that is a game of a plugin
+export const GAME_TITLE = 80, GAME_SETUP = 6000, GAME_MOVE = 300, GAME_STATUS = 80, GAME_SEATS = 8;
+// {p: plugin id, g: the game's name, t: title, n: seats (0: everyone), d: setup (the plugin's own text)}, or null when bad
+export function cleanGame(x) {
+  if (!x || typeof x !== "object" || typeof x.p !== "string" || !/^[a-z0-9-]{2,40}$/.test(x.p) || typeof x.g !== "string" || !/^[a-z][a-z0-9]{1,15}$/.test(x.g)) return null;
+  const t = clean(x.t, GAME_TITLE), d = typeof x.d === "string" ? x.d : "";
+  return t && Number.isInteger(x.n) && x.n >= 0 && x.n <= GAME_SEATS && d.length <= GAME_SETUP ? { p: x.p, g: x.g, t, n: x.n, d } : null;
+}
+
 // --- tasks (src/features/tasks.js): who a checklist item or an issue is for, and its day
 // "as" of a "check" or "issue" row: {u: uid | null, d: "YYYY-MM-DD" | null} (both null: nobody's any more), or null when bad.
 // d is a day, not a moment, so it is the same day in every time zone
