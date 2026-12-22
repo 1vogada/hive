@@ -19,16 +19,15 @@ import { pnoteBox } from "./private-notes.js";
 import { myNick, myNickItems, nickItems, nickOf } from "./nicknames.js";
 import { profileCardEl } from "./pictures.js";
 import { editProfileDialog } from "./edit-profile.js";
-import { cur } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { chanAccItems } from "../render/members.js";
 import { ask } from "../ui/dialogs.js";
 import { closeMenu, openMenu } from "../ui/menus.js";
 import { insertMention } from "../chat/actions.js";
-import { T } from "../threads/rules.js";
 import { prefs } from "../settings/prefs.js";
 import { dmOpenFrom } from "../dm/direct.js";
 import { friendCardBtn } from "../dm/friend-actions.js";
+import { rowMsg } from "../features/split.js";
 
 // --- the profile card: click a name or picture anywhere. A <dialog> (Esc and a click outside close
 // it), next to what was clicked on wide screens, a bottom sheet on phones.
@@ -83,10 +82,10 @@ export function openProfile(s, uid, name, anchor) {
   if (first) first.focus({ preventScroll: true });
 }
 export function wireProfiles() {
-  for (const id of ["log", "threadLog"]) $(id).addEventListener("click", (e) => {
+  for (const id of ["log", "threadLog", "splitLog"]) $(id).addEventListener("click", (e) => {
     const at = e.target.closest && e.target.closest(".text .at");
     if (!at) return;
-    const s = id === "threadLog" ? T.s : cur(), uid = memberByName(s, at.textContent.slice(1));
+    const s = rowMsg(at).s, uid = memberByName(s, at.textContent.slice(1));
     if (uid) { e.stopPropagation(); openProfile(s, uid, at.textContent.slice(1), at); }
   });
 }

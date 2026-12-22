@@ -47,6 +47,7 @@ import { cemoTok } from "../server/emoji.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
 import { issueChanged, issueModeAt, issueRow } from "../features/issues.js";
 import { taskRow } from "../features/tasks.js";
+import { splitSees } from "../features/split.js";
 
 // ---------- incoming rows ----------
 export function boxFor(s, chId) {
@@ -202,14 +203,14 @@ export async function handleRowInner(s, row, live) {
       s.typing.delete(msg.s);
       renderTyping();
       if (!viewing && readSeen(chId, msg.at)) { /* read on another device already (read markers on the account) */ }
-      else if (!viewing || away()) {
+      else if (!(viewing || splitSees(s, chId)) || away()) {
         s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
         unreadDrawn(s, chId); // the server's button and the channel's row, not the whole rail and list
         updateTitle();
         if (mentionsMe(msg.t, msg.ev, s) || keywordHit(msg.t)) countMention(s, chId); // for the quick switcher's @ marker
         // /silent or a silent channel: never; /important or an important channel: always; else unless muted
         if (shouldNotify(s, chId, msg)) alertFor(s, chId, msg);
-      } else if (viewing) markSeen(s, chId);
+      } else markSeen(s, chId);
       if (viewing && !box.batch) bumpJump();
     }
     return;

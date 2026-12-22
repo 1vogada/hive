@@ -135,7 +135,7 @@ const POLL_ANON_INFO = "Each vote is signed with a one-off key made for this pol
 async function sendAnonVote(s, m, answers) {
   const t = m.th ? s.thr && s.thr.byId.get(m.th) : null;
   if (m.th && !t) throw new Error("no thread");
-  const chId = t ? t.chId : s.current, c = s.channels.get(chId);
+  const chId = t ? t.chId : m.vch || s.current, c = s.channels.get(chId);
   if (!c) throw new Error("no channel");
   const room = t ? t.room : c.room;
   await ckBeforeSend(s, chId); // private channel: a new key first when one is due

@@ -8,6 +8,8 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "split", at: "2026-12-22", title: "Two chats side by side",
+    text: "Keep one chat open while you write in another: the button with two halves at the top of a chat, or right-click a channel or DM. On a computer." },
   { id: "namestyle", at: "2026-12-22", title: "Name styles",
     text: "Give your name its own color, a gradient, a glow or a shimmer: Edit profile → Name style. Not your thing? Settings → Messages → Name styles turns them off for you.", go: ["user", "messages", "Name styles"] },
   { id: "badges", at: "2026-12-22", title: "Badges",

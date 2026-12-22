@@ -53,6 +53,7 @@ import {
 import { boardHold, issueBoardOn } from "../features/issue-board.js";
 import { taskChip, taskDialog } from "../features/tasks.js";
 import { diceCard, diceOf } from "../features/dice.js";
+import { inSplit } from "../features/split.js";
 
 // prefs.clock: "auto" (the browser's own format), "24" or "12". The same as d.toLocaleTimeString([], options), but
 // with one formatter per format, made once: making one is slow and a chat draws a few times per row, by the hundred
@@ -93,7 +94,7 @@ function isBot(s, m) {
   const r = m.v && s.g && s.g.roster ? s.g.roster.get(m.s) : null;
   if ((r && r.bot) || (m.v && isBotIn(s.g, m.s))) return true;
   // old unsigned bot posts in plaintext Claude channels
-  const c = s.channels.get(s.current);
+  const c = s.channels.get(m.vch || s.current);
   return !!(c && c.plain) && !m.v && (m.s === "claude" || m.s.startsWith("claude-"));
 }
 
@@ -168,7 +169,7 @@ export function appendMessage(s, box, m, logEl) {
     const meta = document.createElement("div"); meta.className = "meta";
     const who = document.createElement("span"); who.className = "who"; who.textContent = m.v || m.local ? dispName(s, m.s, m.n) : m.n;
     if ((m.v || m.local) && myNick(m.s)) who.title = srvName(s, m.s, m.n) + " (your nickname for them: only you see it)";
-    who.onclick = (e) => { if (m.v && UID_RE.test(m.s)) openProfile(s, m.s, m.n, who); else insertMention(m.n, !!m.th); e.stopPropagation(); };
+    who.onclick = (e) => { if (m.v && UID_RE.test(m.s)) openProfile(s, m.s, m.n, who); else insertMention(m.n, inSplit(s, m) ? "split" : !!m.th); e.stopPropagation(); };
     meta.append(who);
     decorateAuthor(s, m, who, meta);
     if (isBot(s, m)) { const tg = document.createElement("span"); tg.className = "tag"; tg.textContent = "BOT"; meta.append(tg); }
@@ -239,7 +240,7 @@ export function appendMessage(s, box, m, logEl) {
   mk("😀", "React", (b) => { const r = b.getBoundingClientRect(); emojiMenu(s, m, r.left, r.bottom + 4); });
   mk("↩", "Reply", () => startReply(m));
   if (mine && m.t && !dice && !crec) mk("✎", "Edit", () => startEdit(m)); // (a dice roll can't be edited)
-  if (!m.th && !threadOf(s, m.id) && canStartThread(s, s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
+  if (!m.th && !threadOf(s, m.id) && canStartThread(s, m.vch || s.current, s.me)) mk("🧵", "Start thread", () => startThreadFlow(s, m));
   if (!m.th && !m.local && m.vch && issueMode(s, m.vch) && issueMayAny(s, m)) mk("issue", "Issue status", (b) => { const r = b.getBoundingClientRect(); issueMenu(s, m, r.left, r.bottom + 4); }); // (issue mode)
   mk("⋯", "More", (b) => { const r = b.getBoundingClientRect(); messageMenu(s, m, r.left, r.bottom + 4); });
 

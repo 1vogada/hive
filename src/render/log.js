@@ -23,6 +23,7 @@ import { encBanner } from "../channels/encrypt.js";
 import { pluginsView } from "../plugins/rpc.js";
 import { issueHead } from "../features/issues.js";
 import { boardHold, issueBoardOn, renderIssueBoard } from "../features/issue-board.js";
+import { splitDirty, splitHead } from "../features/split.js";
 
 export function renderHead() {
   const s = cur();
@@ -50,6 +51,7 @@ export function renderHead() {
   renderGovHead(s, c);
   homeHead(s, c); // Home: the friends page, a DM's name (friends and direct messages)
   callHead(s, c); // the call panel, a DM's call buttons (calls)
+  splitHead(); // (two chats side by side)
   updateTitle();
   pluginsView(); // (plugins)
 }
@@ -57,7 +59,7 @@ export function renderHead() {
 export let renderTimer = 0;
 export function scheduleRender() {
   clearTimeout(renderTimer);
-  renderTimer = setTimeout(() => { renderTimer = 0; renderLog({ keep: true }); }, 16); // (0 again: patchMessage knows none is waiting)
+  renderTimer = setTimeout(() => { renderTimer = 0; renderLog({ keep: true }); splitDirty(); }, 16); // (0 again: patchMessage knows none is waiting)
 }
 
 export function renderLog({ keep = false } = {}) {

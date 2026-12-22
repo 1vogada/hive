@@ -206,6 +206,7 @@ import "./composer/image-editor.js";
 import "./features/times.js";
 import "./chat/jump-date.js";
 import "./chat/swipe-reply.js";
+import "./features/split.js";
 import "./ui/install-app.js";
 import { main } from "./boot.js";
 import "./ui/motion.js";

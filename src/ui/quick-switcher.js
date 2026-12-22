@@ -25,7 +25,7 @@ function quickItems() {
     out.push({ kind: "server", key: "s:" + id, name: s.name, sub: "server", icon: initials(s.name), unread: unreadOf(s), ment: chs.reduce((n, c) => n + mentionsOf(s, c), 0), go: () => openServer(s.id) });
     for (const chId of chs) {
       const c = s.channels.get(chId);
-      out.push({ kind: "channel", key: "c:" + chId, name: c.name, sub: s.name, icon: chanIcon(s, c), unread: s.unread.get(chId) || 0, ment: mentionsOf(s, chId), here: S.current === s.id && s.current === chId, go: () => openServer(s.id, chId) });
+      out.push({ kind: "channel", key: "c:" + chId, name: c.name, sub: s.name, icon: chanIcon(s, c), unread: s.unread.get(chId) || 0, ment: mentionsOf(s, chId), here: S.current === s.id && s.current === chId, at: { s, ch: chId }, go: () => openServer(s.id, chId) });
       for (const t of threadsIn(s, chId)) {
         out.push({ kind: "thread", key: "t:" + t.id, name: t.name, sub: `#${c.name} · ${s.name}${t.closed ? " · closed" : ""}`, icon: "🧵", unread: t.unread || 0, ment: 0, go: () => openThread(s, t.id) });
       }
@@ -48,13 +48,13 @@ function fuzzyScore(q, text) {
   }
   return score - t.length * 0.5;
 }
-export function quickResults(query) {
+export function quickResults(query, keep = null) {
   let q = query.trim().toLowerCase(), only = null;
   if (q.startsWith("#")) { only = "channel"; q = q.slice(1).trim(); }
   else if (q.startsWith("*")) { only = "server"; q = q.slice(1).trim(); }
   else if (q.startsWith("~")) { only = "thread"; q = q.slice(1).trim(); }
   else if (q.startsWith("@")) { only = "dm"; q = q.slice(1).trim(); }
-  let items = quickItems().filter((it) => !only || it.kind === only);
+  let items = quickItems().filter((it) => (!only || it.kind === only) && (!keep || keep(it)));
   if (!q) {
     // nothing typed: mentions, then unread, then the current server's channels, then everything else
     const rank = (it) => (it.ment ? 0 : it.unread && it.kind !== "server" ? 1 : it.kind === "channel" && S.current && it.sub === (cur() || {}).name ? 2 : 3);
@@ -63,7 +63,8 @@ export function quickResults(query) {
   return items.map((it) => ({ it, sc: Math.max(fuzzyScore(q, it.name), fuzzyScore(q, it.name + " " + it.sub) - 200) + (it.unread ? 5 : 0) }))
     .filter((x) => x.sc >= 0).sort((a, b) => b.sc - a.sc).slice(0, 60).map((x) => x.it);
 }
-export function quickSwitcher() {
+// o: another use of the same list (two chats side by side): {hint, only: item → bool, go: item → void}
+export function quickSwitcher(o = null) {
   closeMenu();
   const dlg = cfDialog("dlgQuick");
   dlg.classList.add("qs-dlg");
@@ -71,11 +72,11 @@ export function quickSwitcher() {
   input.setAttribute("aria-label", "Quick switcher");
   const list = elt("ul", { className: "qs-list" });
   list.setAttribute("role", "listbox");
-  const hint = elt("div", { className: "qs-hint", textContent: "↑↓ to choose · Enter to go · Esc to close · # channels · * servers · ~ threads · @ direct messages" });
+  const hint = elt("div", { className: "qs-hint", textContent: (o && o.hint) || "↑↓ to choose · Enter to go · Esc to close · # channels · * servers · ~ threads · @ direct messages" });
   let results = [], sel = 0;
-  const go = (it) => { if (!it) return; dlg.close(); it.go(); $("app").classList.remove("show-side"); };
+  const go = (it) => { if (!it) return; dlg.close(); if (o) o.go(it); else it.go(); $("app").classList.remove("show-side"); };
   const draw = () => {
-    results = quickResults(input.value);
+    results = quickResults(input.value, o && o.only);
     sel = Math.min(sel, Math.max(0, results.length - 1));
     list.textContent = "";
     if (!results.length) list.append(elt("li", { className: "qs-empty", textContent: "Nothing found" }));

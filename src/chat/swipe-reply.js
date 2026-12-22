@@ -1,10 +1,8 @@
 import { $ } from "../core/constants.js";
 import { icon } from "../ui/icons.js";
-import { boxFor } from "./incoming.js";
-import { cur } from "../render/render.js";
 import { startReply } from "./actions.js";
-import { threadMsg } from "../threads/rules.js";
 import { prefs } from "../settings/prefs.js";
+import { rowMsg } from "../features/split.js";
 
 // ---------- swipe to reply ----------
 // On a touch screen: drag a message to the left and let go once the arrow lights up, like ↩ Reply. Only sideways moves
@@ -14,9 +12,7 @@ const SWIPE_GO = 56, SWIPE_MAX = 84;
 const SWIPE_NOT = "input, textarea, video, audio, .voice-wave, .actions, .pl-ov-hit, .msg.pending, .msg.failed, .blocked-msg";
 // the message a row in a log is about
 function msgOfRow(row) {
-  if (row.closest("#threadLog")) return threadMsg(row.dataset.id) || null;
-  const s = cur();
-  return row.closest("#log") && s && s.current ? boxFor(s, s.current).byId.get(row.dataset.id) || null : null;
+  return row.closest("#log, #threadLog, #splitLog") ? rowMsg(row).m : null;
 }
 function slidesItself(el, row) {
   for (; el && el !== row; el = el.parentElement) if (el.scrollWidth > el.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
@@ -41,7 +37,7 @@ export function wireSwipeReply() {
     if (!prefs.chat.swipe || e.touches.length !== 1 || !e.target.closest) return;
     const row = e.target.closest(".log .msg[data-id]");
     if (!row || e.target.closest(SWIPE_NOT) || slidesItself(e.target, row)) return;
-    const form = $(row.closest("#threadLog") ? "tComposer" : "composer");
+    const form = $(row.closest("#threadLog") ? "tComposer" : row.closest("#splitLog") ? "splitForm" : "composer");
     if (form.hidden || form.querySelector("textarea").disabled) return; // nowhere to write the reply
     sw = { row, x: e.touches[0].clientX, y: e.touches[0].clientY, on: false, hit: false, ico: null };
   }, { passive: true });

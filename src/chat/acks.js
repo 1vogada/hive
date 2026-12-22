@@ -13,6 +13,7 @@ import { ackQ, deliveryOf, lastMine, readSent, receipts, receiptsMode, refreshDe
 import { obFlush } from "./outbox.js";
 import { seenAck, seenCovers, seenNote, seenReack, seenTime } from "./seen-heads.js";
 import { voEver, voSeenBy, voSeenQueue } from "../features/view-once.js";
+import { splitView } from "../features/split.js";
 
 // ---- acks
 // Debug log for receipts and seen heads, on a real device: localStorage["hive-debug-receipts"] = "1" in the console
@@ -140,13 +141,13 @@ export const RX = { dwell: new Map(), dwellT: 0, soonT: 0, told: 0 }; // dwell: 
 export function scanReads() {
   if (document.hidden) { RX.dwell.clear(); return; }
   const focused = document.hasFocus(), now = Date.now();
-  const s = cur();
-  if (!s) return;
-  const rm = receiptsMode(s) === "read", vo = focused && voEver(s); // vo: messages sent while the mode was on may be here
-  if (!rm && !vo) { RX.dwell.clear(); return; }
+  const s = cur(), sv = splitView(); // sv: the chat beside
+  if (!s && !sv) return;
   const still = new Map(), got = [];
   let wait = Infinity;
-  const scan = (log, box, chId, t) => {
+  const scan = (s, log, box, chId, t) => {
+    const rm = receiptsMode(s) === "read", vo = focused && voEver(s); // vo: messages sent while the mode was on may be here
+    if (!rm && !vo) return;
     const r = log.getBoundingClientRect();
     if (log.hidden || !r.height) return;
     for (const el of log.querySelectorAll(".msg")) {
@@ -168,13 +169,14 @@ export function scanReads() {
     }
   };
   const t = curThread();
-  const paneOpen = t && T.s === s && !$("threadPane").hidden;
-  if (s.current && !(paneOpen && phoneLayout())) scan($("log"), boxFor(s, s.current), s.current, null); // on a phone the panel covers the chat
-  if (paneOpen) scan($("threadLog"), t.box, t.chId, t);
+  const paneOpen = s && t && T.s === s && !$("threadPane").hidden;
+  if (s && s.current && !(paneOpen && phoneLayout())) scan(s, $("log"), boxFor(s, s.current), s.current, null); // on a phone the panel covers the chat
+  if (sv) scan(sv.s, sv.log, sv.box, sv.chId, null);
+  if (paneOpen) scan(s, $("threadLog"), t.box, t.chId, t);
   RX.dwell = still; // only what stayed on screen keeps its time
   if (wait < Infinity) { clearTimeout(RX.dwellT); RX.dwellT = setTimeout(scanReads, wait + 30); }
-  if (got.length) rxLog(s, "read", got, focused ? "(focused)" : "(visible, not focused, on screen " + READ_DWELL / 1000 + " s)");
-  else if (still.size && !RX.told) rxLog(s, "on screen, not focused: counts as read after", READ_DWELL, "ms", [...still.keys()]);
+  if (got.length) rxLog(s || sv.s, "read", got, focused ? "(focused)" : "(visible, not focused, on screen " + READ_DWELL / 1000 + " s)");
+  else if (still.size && !RX.told) rxLog(s || sv.s, "on screen, not focused: counts as read after", READ_DWELL, "ms", [...still.keys()]);
   RX.told = still.size;
   if (readSent.size > 10000) readSent.clear();
 }

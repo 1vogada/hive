@@ -32,6 +32,7 @@ import { ehSet } from "../features/edit-history.js";
 import { vofMove } from "../features/view-once-files.js";
 import { plActErr } from "../plugins/activity.js";
 import { issueMode } from "../features/issues.js";
+import { inSplit, logFor, splitAdopted, splitChat, splitView } from "../features/split.js";
 
 // ---------- delivery status: sending → sent → delivered (→ read) ----------
 // A message I send shows up at once, greyed out ("sending"). Its payload carries a random client nonce
@@ -114,7 +115,7 @@ export function srvReceipts(s, el) {
 export function sendOptimistic(s, where, payload, attach = []) {
   const t = where.t || null;
   // the composer's ⏱ (one message), then the channel's timer: shown on the "sending" copy too
-  const k = t ? "thread" : "main";
+  const k = t ? "thread" : where.split ? "split" : "main"; // (split: the chat beside has no ⏱ button)
   if (payload.exp == null && DIS.next[k]) payload.exp = laterBase(payload) + DIS.next[k] * 1000;
   if (DIS.next[k]) { DIS.next[k] = 0; disDraw(k); }
   outExp(s, t ? t.chId : where.chId, t, payload);
@@ -180,6 +181,7 @@ export function drawLocal(s, m, fresh) {
   } else if (S.current === s.id && m.send && s.current === m.send.where.chId) {
     if (fresh) renderMessage(s, s.current, m); else scheduleRender();
   }
+  if (!m.th && m.send) splitChat(s, m.send.where.chId, fresh); // (two chats side by side)
 }
 function retryLocal(s, m) {
   if (!m.local || m.state !== "failed") return;
@@ -213,15 +215,17 @@ export function adoptLocal(s, box, msg, cn) {
   box.byId.set(m.id, m);
   const fx = box.pendingFx.get(m.id);
   if (fx) { box.pendingFx.delete(m.id); for (const f of fx) applyFx(m, f); }
-  const log = m.th ? $("threadLog") : $("log");
+  const beside = inSplit(s, m), log = logFor(s, m); // beside: in the second pane
   const el = log.querySelector(`.msg[data-id="${CSS.escape(oldId)}"]`);
   if (!el) return true;
   if (hadFiles || fx || m.cl || box.rows[box.rows.length - 1] !== m || (!m.th && issueMode(s, m.vch))) { // (issue mode: the pill, the counts; a checklist: its buttons)
     if (m.th) scheduleThreadRender();
+    else if (beside) splitAdopted(m, true);
     else if (box.rows[box.rows.length - 1] !== m || !patchMessage(s, m.vch, m, "adopt", oldId)) scheduleRender(); // still the last one: only its row
     return true;
   }
   // text only and still the last one: same element, no redraw
+  if (beside) splitAdopted(m);
   el.dataset.id = m.id;
   el.classList.remove("pending", "failed");
   for (const x of el.querySelectorAll(".local-status, .local-files")) x.remove();
@@ -300,7 +304,8 @@ export function markDelivery(s, box, log, only) {
   body.append(d);
 }
 export function refreshDelivery() {
-  const s = cur();
+  const sv = splitView(), s = cur(); // (sv: the chat beside)
+  if (sv) { seenDraw(sv.s, sv.box, sv.log, true); markDelivery(sv.s, sv.box, sv.log); }
   if (!s) return;
   if (s.current) { const box = boxFor(s, s.current); seenDraw(s, box, $("log"), true); markDelivery(s, box, $("log")); }
   const t = curThread();

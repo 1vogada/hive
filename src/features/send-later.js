@@ -34,6 +34,7 @@ import { inboxSoon } from "../chat/inbox.js";
 import { dmTitle } from "../dm/names.js";
 import { clearedId } from "../channels/clear.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
+import { splitChat, splitSees } from "./split.js";
 
 // ---------- send later (scheduled messages) ----------
 // A message is sealed and posted right away with one more signed field, at: when it is delivered (epoch ms, the
@@ -239,11 +240,12 @@ function laterLand(s, box, chId, t, m) {
   if (!t) {
     const viewing = S.current === s.id && s.current === chId;
     if (viewing) renderMessage(s, chId, m);
+    splitChat(s, chId); // (two chats side by side)
     if (see) pluginMsgLive(s, chId, m); // (plugins)
     if (mine || !see) return;
     queueAck(s, m.id, "delivered");
     if (!viewing && readSeen(chId, m.at)) { /* read on another device already */ }
-    else if (!viewing || away()) {
+    else if (!(viewing || splitSees(s, chId)) || away()) {
       s.unread.set(chId, (s.unread.get(chId) || 0) + 1);
       unreadDrawn(s, chId);
       updateTitle();

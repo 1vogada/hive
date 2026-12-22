@@ -191,7 +191,7 @@ export function wireShortcuts() {
     const c = keyCombo(e), act = c && KEY_ACTS.find((a) => keyOf(a[0]) === c);
     if (!act) return;
     const run = {
-      quick: () => { if (!open) return quickSwitcher; return open.id === "dlgQuick" ? () => open.close() : null; },
+      quick: () => { if (!open) return () => quickSwitcher(); return open.id === "dlgQuick" ? () => open.close() : null; },
       list: () => { if (!open) return shortcutSheet; return open.id === "dlgUser" ? () => usGo("keybinds") : null; }, // the list is a section there
       settings: () => { if (!open) return () => openUserSettings(); return open.id === "dlgUser" ? closeUserSettings : null; },
       side: () => !open && toggleSide,

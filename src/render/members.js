@@ -21,6 +21,7 @@ import { confirmBox } from "../ui/dialogs.js";
 import { renderMyStatus } from "../settings/status.js";
 import { pluginsView } from "../plugins/rpc.js";
 import { plActTyping } from "../plugins/activity.js";
+import { splitTyping } from "../features/split.js";
 
 export function renderMembers() {
   pluginsView("members"); // (plugins)
@@ -188,6 +189,7 @@ if (DEMO) window.hiveChanAcc = { chanAccOf, chanAccSees, chanAccItems, chanAccFl
 export function renderTyping() {
   const s = cur();
   const el = $("typing");
+  splitTyping(); // (two chats side by side)
   if (!s || !s.current) { el.textContent = ""; plActTyping(0); return; } // (plugins)
   const names = [...s.typing.values()].filter((t) => t.c === s.current).map((t) => t.n);
   plActTyping(names.length); // (plugins)

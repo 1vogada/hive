@@ -45,7 +45,7 @@ export async function sendThreadEvent(s, t, payload) {
 }
 // an event about message m goes where m lives: its thread's room, or the open channel's
 export function sendFor(s, m, payload) {
-  if (!m.th) return sendEvent(s, s.current, payload);
+  if (!m.th) return sendEvent(s, m.vch || s.current, payload);
   const t = s.thr && s.thr.byId.get(m.th);
   return t ? sendThreadEvent(s, t, payload) : Promise.reject(new Error("no thread"));
 }
@@ -117,7 +117,7 @@ function defaultThreadName(m) {
 }
 export async function startThreadFlow(s, m) {
   if (threadOf(s, m.id)) return openThread(s, threadOf(s, m.id).id);
-  const chId = s.current;
+  const chId = m.vch || s.current;
   if (!chId || !canStartThread(s, chId, s.me)) return;
   if (!(await ensureName())) return;
   const def = defaultThreadName(m);

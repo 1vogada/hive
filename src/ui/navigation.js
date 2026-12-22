@@ -15,6 +15,7 @@ import { curThread, T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { restoreDraft, stashDraft } from "../composer/drafts.js";
 import { openHome } from "../dm/home.js";
+import { splitMain } from "../features/split.js";
 
 // ---------- navigation ----------
 export function pickChannel(s) {
@@ -49,6 +50,7 @@ export async function openChannel(s, chId) {
   if (s.current !== chId) setCompose(null);
   s.current = chId;
   navNote(); // (before the first await: a click during loading is its own step)
+  splitMain(s, chId); // (two chats side by side)
   restoreDraft("main"); // this channel's unsent text and reply
   store.set("hive-chan-" + s.id, chId);
   s.unread.delete(chId);
