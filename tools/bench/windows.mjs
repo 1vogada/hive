@@ -29,7 +29,7 @@ export const WINDOWS = {
   // the account
   "sign in": "accountDialog('signin')", "sign up": "accountDialog('signup')", "recovery code": "accountDialog('recover')", "change password": "accountDialog('change')", "setup": "setupWizard({ again: true })",
   "trust this device": "trustDialog()", "sign out": "usLogout()", "sign out a device": "outFlow({ id: 'x', name: 'Chrome on Windows', at: 1, seen: Date.now() })",
-  "sign out other devices": "DEV.list = ['This one', 'Chrome on Windows', 'Safari on iPhone'].map((name, i) => ({ id: 'd' + i, name, me: !i, at: 1, seen: 1 })); outAllFlow()", "delete account": "deleteAccountFlow()", "clear local data": "clearLocalFlow()",
+  "sign out other devices": "(DEV.list = ['This one', 'Chrome on Windows', 'Safari on iPhone'].map((name, i) => ({ id: 'd' + i, name, me: !i, at: 1, seen: 1 })), outAllFlow())", "delete account": "deleteAccountFlow()", "clear local data": "clearLocalFlow()",
   "backup": "backupFlow()", "backup made": "exportedBox(12345, { chats: [{ m: [1, 2] }], bad: ['Home › #general'] })", "a backup's contents": "backupInside(BK)", "restore a backup": "backupRestore(BK)", "read a backup": "backupRead(BK)",
   "cut a picture": "(async () => { const cv = document.createElement('canvas'); cv.width = 900; cv.height = 600; cv.getContext('2d').fillRect(0, 0, 900, 600); cropImage(await new Promise((r) => cv.toBlob(r)), { w: 256, h: 256, round: true, title: 'Your profile picture' }); })()",
   // plugins
