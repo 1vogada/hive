@@ -149,7 +149,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
   if (find) for (const [k, v] of [["role", "combobox"], ["aria-expanded", "true"], ["aria-controls", lid], ["aria-autocomplete", "list"]]) find.input.setAttribute(k, v);
   else list.onkeydown = keys;
   function draw(stay = false) {
-    const was = stay ? at : -1, top = list.scrollTop, w = q.trim().toLowerCase();
+    const was = stay ? at : -1, top = list.scrollTop, w = q.trim().toLowerCase().replace(/^[#@](?=.)/, ""); // ("#gen": as it is written elsewhere)
     let all = (typeof items === "function" ? items(q) : items).filter(Boolean);
     if (w && typeof items !== "function") all = all.map((it) => [it, Math.max(fuzzy(w, it.label), it.words ? fuzzy(w, it.words) - 200 : -1, it.sub && typeof it.sub === "string" ? fuzzy(w, it.sub) - 400 : -1)]).filter((x) => x[1] >= 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
     else if (rank && !w) all = rank(all);
@@ -161,7 +161,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
       const yes = on ? on.has(it.value) : it.on;
       out.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
         on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
-        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, it.label), it.sub && mkEl("span", { class: "ls-s" }, it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
+        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, it.label), (it.sub || (w && it.group)) && mkEl("span", { class: "ls-s" }, it.sub || it.group)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
     list.replaceChildren(...(out.length ? out : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));
