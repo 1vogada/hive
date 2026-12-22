@@ -49,3 +49,18 @@ dialog .bk-msg p { margin: 1px 0 0; white-space: pre-wrap; overflow-wrap: anywhe
 @media (max-width: 680px) { .bk-cols { grid-template-columns: minmax(0, 1fr); } .bk-side { border-right: 0; } .bk-read:not(.bk-open) .bk-main, .bk-read.bk-open .bk-side { display: none; } .bk-back { display: grid; } }
 @media (hover: none) { .banner.asks button { min-height: 38px; } .crop-bar > .icon-btn { width: 44px; height: 44px; } }
 @media (max-width: 480px) { .crop-smalls { display: none; } }
+
+/* a custom status (settings/status.js): how it looks in the member list, the line itself, ready-made ones, until when */
+.cs-form { display: flex; flex-direction: column; gap: 14px; min-width: 0; } .fm-card > .cs-form { padding: var(--sp-4); }
+.cs-see { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 14px; border-radius: var(--r-md); background: var(--side); } .cs-see .av-wrap { flex: none; } .cs-see .avatar { width: 34px; height: 34px; }
+.cs-see > .mtext { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; } .cs-see-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); font-weight: 600; } .cs-see-l:empty { display: none; }
+.cs-form > .fm-when > .fm-pick > legend.fm-h { margin-bottom: 6px; font-size: var(--fs-help); font-weight: 600; } .st-pick .fm-ico { width: 26px; margin: -2px 0 -4px -6px; font-size: 26px; }
+.cs-line { display: flex; align-items: flex-start; gap: 8px; } .cs-line > .fm-field { flex: 1 1 0; }
+
+/* Notifications & Sounds (settings/tab-notifications.js): the day as a line with the quiet hours on it; what a place does */
+.qh-day { position: relative; height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--text) 10%, transparent); } .qh-day > i { position: absolute; inset-block: 0; border-radius: 999px; background: var(--accent); } .qh-day > b { position: absolute; top: -4px; width: 2px; height: 18px; margin-left: -1px; border-radius: 2px; background: var(--text); }
+.qh-h { display: flex; justify-content: space-between; margin: 5px 0 8px; font-size: var(--fs-cap); color: var(--muted); font-variant-numeric: tabular-nums; } .qh > .fm-say { margin: 0; }
+.ls-row.lv-in { padding-left: 34px; } :is(dialog, .home-page) button.lv-b { display: flex; align-items: center; gap: 7px; min-width: 166px; } .lv-b > span:not(.ui-ico) { flex: 1 1 0; text-align: left; white-space: nowrap; } .lv-b > .ui-ico:last-child { color: var(--muted); } .lv-b.quiet { color: var(--muted); }
+
+/* the clock's three styles, each as it writes 14:05 (settings/tab-more.js) */
+.clk-c > .clk { order: -1; font-size: 26px; font-weight: 700; letter-spacing: -.5px; font-variant-numeric: tabular-nums; line-height: 1.2; }

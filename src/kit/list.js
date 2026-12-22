@@ -81,7 +81,7 @@ export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
 }
 // a list that may be very long: its rows are made while it is scrolled. row(item) → lsRow's words or an element;
 // .items(list): others in it now (a search, a filter). group(item) → words: a heading wherever they change (the day in a log)
-function lsLong({ items = [], row, step = 60, empty, label, group, cls }) {
+export function lsLong({ items = [], row, step = 60, empty, label, group, cls }) {
   const box = mkEl("div", { class: clsOf("ls fm-card", cls), role: "group", "aria-label": label }), end = mkEl("div", { class: "ls-end" });
   const el = mkEl("div", { class: "ls-long" });
   let list = items, n = 0, last = null;

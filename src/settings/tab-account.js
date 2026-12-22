@@ -9,15 +9,15 @@ import { account } from "../account/accounts.js";
 import { ACCF, trustDialog } from "../account/trusted.js";
 import { idVault } from "../account/vault.js";
 import { accountDialog, signOut } from "../account/server-list.js";
-import { memberAvatar, safetyNumber } from "../server/settings-dialog.js";
-import { avatarRef, profileLocal } from "../people/profiles.js";
+import { safetyNumber } from "../server/settings-dialog.js";
+import { profileLocal } from "../people/profiles.js";
 import { paintNs } from "../people/name-style.js";
 import { paintImg } from "../people/pictures.js";
 import { profileEditor } from "../people/edit-profile.js";
 import { cur } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { prefs, STATUSES } from "./prefs.js";
-import { customLine, myStatus } from "./status.js";
+import { prefs } from "./prefs.js";
+import { customLine, meWithDot } from "./status.js";
 import { closeUserSettings, usGo, usRefresh, usRenderSection } from "./page.js";
 import { wipeDevice } from "./tab-data.js";
 import { guestKeep, guestLeave, setupWizard } from "../account/setup.js";
@@ -47,14 +47,13 @@ export async function usLogout() {
 
 // me as others see me
 function meCard() {
-  const p = profileLocal(), s = cur() || [...S.servers.values()][0] || null, st = myStatus();
-  const banner = mkEl("div", { class: "me-card-b" }), av = memberAvatar(S.name || "?", ID.uid, "avatar", null), name = mkEl("span", { class: "me-card-n", text: S.name || "No name yet" });
+  const p = profileLocal(), s = cur() || [...S.servers.values()][0] || null;
+  const banner = mkEl("div", { class: "me-card-b" }), name = mkEl("span", { class: "me-card-n", text: S.name || "No name yet" });
   banner.style.background = p.ac || colorFor(ID.uid || S.name || "?");
   paintImg(banner, s, p.bn);
-  paintImg(av, s, (s && avatarRef(s, s.me)) || p.av);
   paintNs(name, p.ns);
   return mkEl("section", { class: "me-card", "aria-label": "You" }, banner,
-    mkEl("div", { class: "me-card-in" }, mkEl("span", { class: "av-wrap" }, av, mkEl("span", { class: "st-dot " + (st === "invisible" ? "offline" : st), title: STATUSES[st] })),
+    mkEl("div", { class: "me-card-in" }, meWithDot(),
       mkEl("div", { class: "me-card-t" }, name,
         mkEl("span", { class: "me-card-s", text: account.token ? "@" + account.user + (GUEST ? ", in a guest tab" : "") : GUEST ? "Guest, only in this tab" : "Not signed in, only in this browser" }),
         prefs.custom && customLine(prefs.custom)),

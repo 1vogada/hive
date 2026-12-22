@@ -19,6 +19,7 @@ import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
 import { pushOff } from "../chat/push.js";
 import { fmtSize, snippet } from "../chat/files.js";
+import { fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { loadThread, threadsIn, trackThreadIds } from "../threads/rules.js";
 import { usRefresh } from "../settings/page.js";
@@ -292,7 +293,7 @@ function backupRead(o) {
     const out = [], low = t.toLowerCase();
     for (let i = 0; ;) { const j = low.indexOf(q, i); if (j < 0) { out.push(t.slice(i)); return out; } out.push(t.slice(i, j), mkEl("mark", {}, t.slice(j, j + q.length))); i = j + q.length; }
   };
-  const line = (m) => mkEl("div", { class: "bk-msg" }, mkEl("div", { class: "bk-msg-h" }, m.n && mkEl("b", {}, str(m.n, 100)), mkEl("time", {}, new Date(m.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))),
+  const line = (m) => mkEl("div", { class: "bk-msg" }, mkEl("div", { class: "bk-msg-h" }, m.n && mkEl("b", {}, str(m.n, 100)), mkEl("time", {}, fmtTime(new Date(m.at)))),
     m.t && mkEl("p", {}, words(str(m.t, 1e5))), (Array.isArray(m.f) ? m.f : []).map((f) => mkEl("p", { class: "bk-file" }, icon("file"), " ", str(f, 200))));
   const page = () => {
     const l = hits(on), to = from;

@@ -26,7 +26,7 @@ export function whenText(ms) {
   const d = new Date(ms), n = daysTo(d);
   return `${n === 0 ? "today" : n === 1 ? "tomorrow" : n === -1 ? "yesterday" : n > 1 && n < 7 ? d.toLocaleDateString([], { weekday: "long" }) : shortDay(d)} at ${fmtTime(d)}`;
 }
-const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+export const capital = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 export function fmtIn(ms) {
   const sec = Math.max(0, Math.round(ms / 1000));
   if (sec < 60) return sec + " s";
@@ -104,7 +104,7 @@ function fmDate(o) {
   const f = fmField({ ...o, type: "date", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "calendar", label: "Pick a day", run: (b) => openPop(b, (lv) => calMonth({ value: f.value, min: o.min, max: o.max, pick: (d) => { lv.close(); f.put(d); } }), { label: "Pick a day", align: "end", cls: "mn-cal", focus: () => document.querySelector(".mn-cal .cal-day[tabindex='0']") }) } });
   return f;
 }
-function fmTime(o) {
+export function fmTime(o) {
   const f = fmField({ ...o, type: "time", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "clock", label: "Pick a time", run: (b) => openMenu(b, () => Array.from({ length: 48 }, (_, i) => {
     const d = new Date(2024, 0, 1, Math.floor(i / 2), (i % 2) * 30), v = clockValue(d);
     return { label: fmtTime(d), picked: v === f.value, run: () => f.put(v) };
@@ -121,7 +121,7 @@ function fmTime(o) {
 //   now      the clock it is counted on (the database's, for what every app has to agree on): value is on that clock too
 //   say(ms)  the line under it ("Ends tomorrow at 9:00")     look   "chips", or "rows" with the moment on each
 // → element with .value (ms, 0 for none) and .ok(): is it a moment that can be used? (it says why not)
-function fmWhen({ title, desc, label, options = [], none, own = "Pick a day and time", value = 0, min = 6e4, max = 0, now = Date.now, say = (ms) => capital(whenText(ms)), soon = "Pick a time in the future", late = "That is too far ahead", start = -1, set, look = "chips", cls }) {
+export function fmWhen({ title, desc, label, options = [], none, own = "Pick a day and time", value = 0, min = 6e4, max = 0, now = Date.now, say = (ms) => capital(whenText(ms)), soon = "Pick a time in the future", late = "That is too far ahead", start = -1, set, look = "chips", cls }) {
   const off = () => now() - Date.now(), hour = (ms) => { const d = new Date(ms); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); return d; };
   const opts = options.filter(Boolean).map((x, i) => (Array.isArray(x) ? { value: "o" + i, label: x[1], at: () => now() + x[0] } : { ...x, value: "o" + i }));
   let on = value ? "own" : opts[start] ? opts[start].value : none ? "none" : opts.length ? opts[0].value : "own";

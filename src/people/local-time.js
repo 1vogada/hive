@@ -1,6 +1,7 @@
 import { mkEl } from "../kit/el.js";
 import { fmDrop, fmLabel, fmLive } from "../kit/form.js";
 import { fmChoose } from "../kit/choose.js";
+import { prefs } from "../settings/prefs.js";
 
 // ---------- local time and birthday on the profile card ----------
 // Two profile fields, only there when someone fills them in (Edit profile → "Local time and birthday"):
@@ -22,11 +23,12 @@ function tzOffset(z, ms) {
   const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: z, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" }).formatToParts(ms).map((x) => [x.type, x.value]));
   return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ms / 60000) * 60000) / 60000);
 }
+// the time it is in z, written as my own clock is set (Settings → Language & Time)
+const zoneTime = (z, ms, more) => new Date(ms).toLocaleTimeString([], { timeZone: z, hour: prefs.clock === "12" ? "numeric" : "2-digit", minute: "2-digit", ...(prefs.clock === "auto" ? {} : { hour12: prefs.clock === "12" }), ...more });
 // "Tue 21:05 · 2 hours ahead of you"
 export function tzText(z, ms = Date.now()) {
   const d = tzOffset(z, ms) + new Date(ms).getTimezoneOffset(), a = Math.abs(d), h = Math.floor(a / 60), m = a % 60;
-  const time = new Date(ms).toLocaleTimeString([], { timeZone: z, weekday: "short", hour: "2-digit", minute: "2-digit" });
-  return time + " · " + (!a ? "same time as you" : [h && `${h} hour${h === 1 ? "" : "s"}`, m && `${m} min`].filter(Boolean).join(" ") + (d > 0 ? " ahead of you" : " behind you"));
+  return zoneTime(z, ms, { weekday: "short" }) + " · " + (!a ? "same time as you" : [h && `${h} hour${h === 1 ? "" : "s"}`, m && `${m} min`].filter(Boolean).join(" ") + (d > 0 ? " ahead of you" : " behind you"));
 }
 const bdMonth = (i) => new Date(2024, i, 1).toLocaleDateString([], { month: "long" });
 export function bdText(b, z = null, ms = Date.now()) {
@@ -40,7 +42,7 @@ let tzMade = { at: 0, list: [] };
 function tzItems(own) {
   const mine = normTz(Intl.DateTimeFormat().resolvedOptions().timeZone), all = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];
   if (Date.now() - tzMade.at > 60000) {
-    const item = (z) => { const p = z.replace(/_/g, " ").split("/"), city = p.pop(); return { value: z, label: city, words: z.replace(/[_/]/g, " "), sub: [p.join(", "), new Date().toLocaleTimeString([], { timeZone: z, hour: "2-digit", minute: "2-digit" })].filter(Boolean).join(" · ") }; };
+    const item = (z) => { const p = z.replace(/_/g, " ").split("/"), city = p.pop(); return { value: z, label: city, words: z.replace(/[_/]/g, " "), sub: [p.join(", "), zoneTime(z, Date.now())].filter(Boolean).join(" · ") }; };
     tzMade = { at: Date.now(), list: [...new Set([mine, ...all].filter(Boolean))].map((z) => ({ ...item(z), group: z === mine ? "This device" : "All time zones" })) };
   }
   return own && !tzMade.list.some((x) => x.value === own) ? [{ value: own, label: own.replace(/_/g, " ") }, ...tzMade.list] : tzMade.list;

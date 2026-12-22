@@ -105,6 +105,8 @@ export function uploadSound(after) {
   };
   inp.click();
 }
+// my own sound goes, and the first one plays again if it was in use
+export function dropSound() { if (soundPref.name === "custom") store.set("hive-sound-name", "chime"); store.del("hive-sound-custom"); customBuf = null; }
 // browsers only allow sound after the first click, so set it up then
 export function unlockAudio() {
   try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === "suspended") audio.resume(); } catch {}

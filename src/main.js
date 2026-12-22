@@ -153,6 +153,7 @@ import "./settings/editor-parts.js";
 import "./settings/effects-editor.js";
 import "./settings/message-style.js";
 import "./ui/channel-cards.js";
+import "./settings/tab-notifications.js";
 import "./settings/tab-more.js";
 import "./settings/chatbox.js";
 import "./composer/drawer.js";

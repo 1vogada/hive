@@ -5,6 +5,7 @@ import { b64u, GUEST, hex, store, toast, unb64u } from "../core/helpers.js";
 import { ID } from "../core/identity.js";
 import { getSb, netFetch } from "../core/transport.js";
 import { S } from "../core/state.js";
+import { fmSwitch } from "../kit/form.js";
 import { can, rolesOf } from "../server/governance.js";
 import { curEpoch, gated, locked, sleep, writeToken } from "../protected/keys.js";
 import { rosterAll } from "../server/settings-dialog.js";
@@ -15,7 +16,6 @@ import { channelMode } from "../channels/notify-types.js";
 import { threadsIn } from "../threads/rules.js";
 import { prefs } from "../settings/prefs.js";
 import { notifLevel } from "../settings/notify-levels.js";
-import { usId, usRenderSection, usRow, usSwitch } from "../settings/page.js";
 import { dmShown } from "../dm/names.js";
 import { isInstalledApp } from "../ui/install-app.js";
 
@@ -177,16 +177,14 @@ export function pushStart() {
 }
 
 // --- the row in Settings → Notifications & Sounds
-export function usPush(el) {
-  const id = usId(), on = !!pushMine(), ios = /iPhone|iPad/.test(navigator.userAgent);
+export function pushRow() {
+  const ios = /iPhone|iPad/.test(navigator.userAgent);
   const why = GUEST ? "Not in a guest tab." : !pushCan() ? (ios && !isInstalledApp() ? "On an iPhone or iPad, add Hive to your home screen first (Share → Add to Home Screen) and turn it on in there." : "This browser can't do it.") : "";
-  const sw = usSwitch(id, on, async (v) => {
-    sw.disabled = true;
-    try { if (v) await pushOn(); else await pushOff(); toast(v ? "You get notifications here when Hive is closed" : "No more notifications here when Hive is closed"); }
-    catch (e) { toast("Not turned on: " + e.message); }
-    usRenderSection({ keepScroll: true });
-  });
-  if (why) sw.disabled = true;
-  el.append(usRow({ title: "Notifications when Hive is closed", id, ctl: sw,
-    desc: why || "On this device, also with Hive closed. They only say \"New message\": who wrote and what stays private until you open Hive. Your notification levels, quiet hours and Do not disturb count here too." }));
+  return fmSwitch({ title: "Notifications when Hive is closed", icon: "mobile", desc: "They only say \"New message\": who wrote and what stays private until you open Hive.",
+    more: "For this device. Your levels, quiet hours and Do not disturb count here too. Only messages from the Hive app ring: not bots, Claude, words that alert you, scheduled messages or calls. The maker of your browser sees that this device got an empty push from Hive, and when, but never who wrote or where.",
+    off: why, on: !!pushMine(), set: async (v) => {
+      try { if (v) await pushOn(); else await pushOff(); } catch (e) { toast("Not turned on: " + e.message); return false; }
+      toast(v ? "You get notifications here when Hive is closed" : "No more notifications here when Hive is closed");
+      return true;
+    } });
 }

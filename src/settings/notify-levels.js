@@ -1,5 +1,9 @@
-import { store, toast } from "../core/helpers.js";
+import { store } from "../core/helpers.js";
+import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmBtn } from "../kit/form.js";
 import { muted } from "../features/gifs.js";
 import { chanDefaultLevel } from "../channels/options.js";
 import { cur, renderRail, renderSide } from "../render/render.js";
@@ -11,8 +15,8 @@ import { openUserSettings } from "./page.js";
 // ---------- notification levels: All messages / Only @mentions / Nothing ----------
 // Server default + per-channel override. A mute flag (hive-mute-s-/c-, also what older versions
 // wrote) means Nothing; choosing Nothing sets it, anything else clears it.
-export function serverLevel(sid) { return muted.server(sid) ? "none" : prefs.notif.s[sid] === "mentions" ? "mentions" : "all"; }
-function channelOverride(chId) {
+function serverLevel(sid) { return muted.server(sid) ? "none" : prefs.notif.s[sid] === "mentions" ? "mentions" : "all"; }
+export function channelOverride(chId) {
   if (muted.channel(chId)) return "none";
   const l = prefs.notif.c[chId];
   return l === "all" || l === "mentions" ? l : null; // a stored "none" without the flag was unmuted elsewhere
@@ -54,6 +58,14 @@ export function levelItems(c) {
     ...Object.keys(LEVELS).map((k) => ({ label: LEVELS[k], hint: LEVEL_HINT[k], icon: LEVEL_ICON[k], picked: x.own === k, keep: true, run: () => pick(k) })),
     "-", { label: "Mute for", icon: "timer", right: mutedUntil(x) ? untilWords(mutedUntil(x)) : "", seg: MUTE_FOR, pick: (v) => setLevel(x.kind, x.id, "none", v) },
     "-", { label: "Notification settings", icon: "gear", run: () => openUserSettings("notifications") }];
+}
+// a button that says what a place does now and opens its choices (Settings → Notifications & Sounds, every server and chat)
+export function levelButton(c, name) {
+  const b = fmBtn({ small: true, cls: "lv-b", run: () => { openMenu(b, () => { paint(); return levelItems(c).slice(0, -2); }, { align: "end", label: name, onclose: paint }); } });
+  const paint = () => { const l = levelOf(c), t = mutedUntil(l), words = t ? "Muted " + untilWords(t) : LEVELS[l.now]; b.replaceChildren(icon(LEVEL_ICON[l.now]), mkEl("span", { text: words }), icon("chevdown")); b.setAttribute("aria-label", `${name}: ${words}`); b.classList.toggle("quiet", l.now === "none"); };
+  b.setAttribute("aria-haspopup", "menu");
+  paint();
+  return b;
 }
 // Mute turned off by hand: what it was before, else as the server says, unless that is silent too
 const unmuted = (c, l) => (prefs.notif.u[l.kind + "-" + l.id] || [])[1] || (l.kind === "c" && (chanDefaultLevel(c.s, l.id) || serverLevel(c.s.id)) !== "none" ? null : "all");
@@ -114,10 +126,9 @@ export function highlightKeywords(el) {
   }
   return hit;
 }
-// text: words or phrases, one per line (or comma separated); saves prefs and redraws the highlights
-export function setKeywords(text) {
-  prefs.keywords = normPrefs({ keywords: String(text).split(/\n|,/) }).keywords;
+// list: words or phrases; saves them and redraws the highlights
+export function setKeywords(list) {
+  prefs.keywords = normPrefs({ keywords: list }).keywords;
   savePrefs();
   renderLog({ keep: true });
-  toast(prefs.keywords.length ? `${prefs.keywords.length} keyword alert${prefs.keywords.length > 1 ? "s" : ""} saved` : "Notification settings saved");
 }
