@@ -36,8 +36,8 @@ import { issueMay, issueMode, issueOf } from "./issues.js";
 // "My tasks" (the header's button, /tasks) lists the ones for me out of every server, DM and group, from the loaded
 // messages: opening it loads every channel's newest page, "Look further back" older ones. Its badge counts the ones
 // due today or late.
-const dayStr = (add = 0) => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); d.setDate(d.getDate() + add); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-function taskDay(d) {
+export const dayStr = (add = 0) => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); d.setDate(d.getDate() + add); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+export function taskDay(d) {
   if (d === dayStr()) return "Today";
   if (d === dayStr(1)) return "Tomorrow";
   if (d === dayStr(-1)) return "Yesterday";
@@ -101,7 +101,7 @@ function boxTasks(s, chId, box, t, out) {
     if (i && i.task && i.task.u === s.me) out.push({ s, chId, t, m, key: null, text: snippet(m, 160), task: i.task, done: i.arch || i.st === "done" || i.st === "wontfix" });
   }
 }
-function myTasks() {
+export function myTasks() {
   const out = [];
   for (const s of S.servers.values()) {
     for (const [chId, box] of s.msgs) if (s.channels.has(chId) && canSee(s, chId)) boxTasks(s, chId, box, null, out);
@@ -136,20 +136,22 @@ export function taskRow(s, chId, t, box, row, p, live) {
   const secret = x.m.exp || x.m.vo; // a disappearing message's text never goes to the OS
   try { const n = new Notification(`${from} gave you a task${due}`, { body: secret ? "In a disappearing message" : x.text, tag: "hive-task-" + x.m.id, silent: true, icon: "icon-192.png" }); n.onclick = () => { jump(); n.close(); }; } catch {}
 }
-const taskJump = (x) => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null);
+export const taskJump = (x) => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null);
 export function openTasks() {
   const p = openPanel("tasks", "My tasks", $("tasksBtn"));
   if (!p) return;
   drawTasks(p);
   taskScan(p);
 }
-// loads every channel's newest page; back: also older pages, a few per channel. A page that has "given to me" but not
-// the message it is about gets older ones until that message is here
-async function taskScan(p, back = 0) {
+const taskLost = (s, box) => [box.checks, box.ist].some((map) => map && [...map].some(([ref, l]) => !box.byId.has(ref) && l.some((e) => e.as && e.as.u === s.me)));
+const taskScan = (p, back = 0) => boxScan(p, back, taskLost, () => drawTasks(p), renderTasks);
+// for a panel over every channel (also the calendar, events.js): loads each channel's newest page; back: also older pages, a
+// few per channel. lost(s, box, ch): this channel has something about a message that isn't here yet, so it gets older
+// pages until it is
+export async function boxScan(p, back, lost, draw, done) {
   if (p._scan) return;
   p._scan = true;
-  drawTasks(p);
-  const lost = (s, box) => [box.checks, box.ist].some((map) => map && [...map].some(([ref, l]) => !box.byId.has(ref) && l.some((e) => e.as && e.as.u === s.me)));
+  draw();
   await Promise.all([...S.servers.values()].map(async (s) => {
     for (const ch of s.chOrder.slice()) {
       if (!p.isConnected) return;
@@ -157,13 +159,14 @@ async function taskScan(p, back = 0) {
       const box = boxFor(s, ch);
       try {
         if (!box.loaded) await loadChannel(s, ch);
-        for (let i = 0; box.more && p.isConnected && i < 20 && (i < back || lost(s, box)); i++) { const was = box.firstId; await loadOlder(s, ch); if (box.firstId === was) break; }
+        for (let i = 0; box.more && p.isConnected && i < 20 && (i < back || lost(s, box, ch)); i++) { const was = box.firstId; await loadOlder(s, ch); if (box.firstId === was) break; }
       } catch (e) { console.error(e); }
     }
   }));
   p._scan = false;
-  renderTasks();
+  done();
 }
+export const moreToScan = () => [...S.servers.values()].some((s) => s.chOrder.some((ch) => canSee(s, ch) && boxFor(s, ch).more));
 function drawTasks(p) {
   const body = p._body, all = myTasks(), open = all.filter((x) => !x.done), done = all.filter((x) => x.done), top = body.scrollTop;
   body.textContent = "";
@@ -174,7 +177,7 @@ function drawTasks(p) {
     body.append(mkEl("button", { type: "button", class: "link-btn task-more", text: p._done ? "Hide done" : `Show done (${done.length})`, onclick: () => { p._done = !p._done; drawTasks(p); } }));
     if (p._done) body.append(...done.slice(0, 100).map(taskItem));
   }
-  if (!p._scan && [...S.servers.values()].some((s) => s.chOrder.some((ch) => canSee(s, ch) && boxFor(s, ch).more))) {
+  if (!p._scan && moreToScan()) {
     body.append(mkEl("button", { type: "button", class: "link-btn task-more", text: "Look further back", title: "Only the newest messages of each channel are checked at first", onclick: () => taskScan(p, 5) }));
   }
   body.scrollTop = top;

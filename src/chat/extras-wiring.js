@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { cleanRp } from "../shared/gov-rules.js";
-import { cleanChecklist, cleanPoll, clEvent, clState, clText } from "../shared/messages.js";
+import { cleanChecklist, cleanEvent, cleanPoll, clEvent, clState, clText } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { copy } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -28,6 +28,7 @@ import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
 import { cleanCr } from "../calls/record.js";
 import { openTasks } from "../features/tasks.js";
+import { evtArrived, openCalendar, renderEvent } from "../features/events.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
 import { wireTableMaths } from "../features/table-maths.js";
 import { wireTimes } from "../features/times.js";
@@ -38,6 +39,8 @@ import { wireSwipeReply } from "./swipe-reply.js";
 export function msgExtras(s, msg, p, live) {
   const poll = cleanPoll(p.poll);
   if (poll) msg.poll = poll;
+  const evt = poll && cleanEvent(p.evt); // something planned: its poll asks who comes (events)
+  if (evt) { msg.evt = evt; evtArrived(s, msg); }
   const cl = cleanChecklist(p.cl); // a checklist (checklists)
   if (cl) msg.cl = cl;
   const fw = cleanFw(p.fw);
@@ -55,7 +58,9 @@ export function msgExtras(s, msg, p, live) {
 export function renderMsgExtras(s, box, m, body, text, log) {
   if (m.fw) renderFwHead(s, m, body, text);
   const poll = m.poll || (m.local && m.send && cleanPoll(m.send.payload.poll));
-  if (poll) renderPoll(s, box, m, poll, body, text, log);
+  const evt = poll && (m.evt || (m.local && m.send && cleanEvent(m.send.payload.evt)));
+  if (evt) renderEvent(s, box, m, evt, body, text);
+  else if (poll) renderPoll(s, box, m, poll, body, text, log);
   const cl = !poll && (m.cl || (m.local && m.send && cleanChecklist(m.send.payload.cl)));
   if (cl) renderChecklist(s, box, m, cl, body, text);
   mfxDraw(m, body); // (message effects)
@@ -85,6 +90,7 @@ export function wireMsgExtras() {
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;
   $("tasksBtn").onclick = openTasks;
+  $("calBtn").onclick = openCalendar;
   // message links: jump inside the app instead of navigating
   document.addEventListener("click", (e) => {
     const a = e.target.closest && e.target.closest("a[href]");

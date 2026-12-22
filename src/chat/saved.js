@@ -60,7 +60,7 @@ export const savedMsgs = {
   },
 };
 export function savedChanged() { const p = $("mfPanel"); if (p && p.dataset.kind === "saved") drawSaved(p); }
-export async function toggleSaved(s, m) {
+export async function toggleSaved(s, m, say = true) { // say: false: nothing on screen (an event's own reminder)
   if (!savedMsgs.src) await savedMsgs.load();
   const i = savedMsgs.items.findIndex((x) => x.sv === s.id && x.id === m.id);
   if (i >= 0) { savedMsgs.items.splice(i, 1); toast("Removed from saved"); }
@@ -71,7 +71,7 @@ export async function toggleSaved(s, m) {
     savedMsgs.items.unshift({ sv: s.id, ch: w.ch, id: m.id, th: w.th || undefined, at: m.at, ts: Date.now(), ...(m.exp ? { x: m.exp } : {}), ...sealed });
     if (m.exp) expTrack(m.exp);
     if (savedMsgs.items.length > SAVED_MAX) savedMsgs.items.length = SAVED_MAX;
-    toast(account.token ? "Saved. Find it under Saved messages" : "Saved in this browser. Sign in to keep saved messages on all your devices");
+    if (say) toast(account.token ? "Saved. Find it under Saved messages" : "Saved in this browser. Sign in to keep saved messages on all your devices");
   }
   savedMsgs.save();
   savedChanged();
@@ -153,14 +153,19 @@ export function remindDialog(s, m) {
   document.body.append(dlg);
   dlg.showModal();
 }
-async function remindAt(s, m, ms) {
+export async function remindAt(s, m, ms, say = true) {
   if (!savedMsgs.src) await savedMsgs.load();
-  if (!savedMsgs.has(s.id, m.id)) await toggleSaved(s, m);
+  if (!savedMsgs.has(s.id, m.id)) await toggleSaved(s, m, say);
   const x = savedMsgs.items.find((y) => y.sv === s.id && y.id === m.id);
   if (!x) return toast("Couldn't set the reminder");
   x.rem = Math.round(ms); delete x.remFired;
   savedMsgs.save(); savedChanged(); remSoon();
-  toast("I'll remind you " + (new Date(ms).toDateString() === new Date().toDateString() ? "at " : "") + fmtRem(ms));
+  if (say) toast("I'll remind you " + (new Date(ms).toDateString() === new Date().toDateString() ? "at " : "") + fmtRem(ms));
+}
+// an event's reminder goes with "coming" (events.js): the saved entry too, when it was made for it (rem still set)
+export function remDrop(sv, id) {
+  const i = savedMsgs.items.findIndex((x) => x.sv === sv && x.id === id && remOn(x));
+  if (i >= 0) { savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); }
 }
 function remClear(x) { delete x.rem; delete x.remFired; savedMsgs.save(); savedChanged(); toast("Reminder removed"); }
 let remTimer = 0;
@@ -174,7 +179,8 @@ async function remTick() {
     const due = savedMsgs.items.filter((x) => remOn(x) && x.rem <= Date.now());
     for (const x of due) {
       x.remFired = true;
-      const s = S.servers.get(x.sv);
+      const s = S.servers.get(x.sv), was = s && s.msgs.get(x.ch) && s.msgs.get(x.ch).byId.get(x.id);
+      if (was && was.deleted) continue; // (an event that was called off, say)
       let d = null;
       if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
       const who = d ? clean(d.n, 30) : "", text = d ? clean(d.t, 160) : "a saved message";

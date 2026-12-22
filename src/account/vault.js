@@ -8,6 +8,7 @@ import { serverSync } from "./server-list.js";
 import { gifFavs } from "../features/gifs.js";
 import { rosterSync } from "../server/rekey.js";
 import { protRescan } from "../protected/wraps.js";
+import { pnotesForget, pnoteSync } from "../people/private-notes.js";
 import { myNickSync } from "../people/nicknames.js";
 import { readSync } from "../chat/read-markers.js";
 import { settingsSync } from "../settings/sync.js";
@@ -177,7 +178,7 @@ export async function identitySync() {
     S.order.length = 0;
     dmkForget();
     DM.social = normSocial(null); // a sync still waiting has nothing of theirs to merge
-    takeoverWipe();
+    takeoverWipe(); pnotesForget();
   }
   store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub, ...ecdh, acct: account.user }));
   await serverSync.sync({ join: false, device: !other }).catch((e) => console.error(e)); // the account's servers: joined after the reload
@@ -197,6 +198,7 @@ export async function afterSignIn() {
       await serverSync.sync();
       readSync.sync(); // read markers (in the background)
       myNickSync.sync(); // private nicknames (in the background)
+      pnoteSync.sync(); // private notes
       if (DM.ready) { await socialSync.sync(); dmkSync(); dirPublish().catch((e) => console.error(e)); } // friends and DMs, the username directory
     } catch (e) { console.error(e); toast("Couldn't sync your identity and servers: " + e.message); }
   })();

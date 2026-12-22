@@ -4,6 +4,7 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { closeGifs, openGifs } from "../features/gifs.js";
 import { rpGroupWhy, rpPre, slashRolePicker } from "../server/role-picker.js";
+import { scmdSlash } from "../server/commands.js";
 import {
   slashUnwarn, slashWarn, slashWarnings, warnMayHere, warnMemberWhy, warnOpts, warnSrv,
 } from "../server/warnings.js";
@@ -24,6 +25,7 @@ import {
   ISS_WORDS, issueSlashOk, issueTarget, openIssueArchive, slashArchive, slashIssue,
 } from "../features/issues.js";
 import { openTasks } from "../features/tasks.js";
+import { openCalendar, openEventDialog } from "../features/events.js";
 import { mathsDialog, tableDialog } from "../features/table-maths.js";
 import { timeCmd } from "../features/times.js";
 
@@ -56,6 +58,8 @@ const issPre = (k) => { const s = cur(); return !s || issueTarget(s, s.current) 
 const REST = (n, req = true) => [{ n, rest: true, req }];
 export const SLASH = [
   { c: "poll", a: "[question]", d: "Create a poll", args: REST("question", false), run: (k, arg) => openPollDialog(k, arg) },
+  { c: "event", a: "[title]", d: "Plan something with a time: people say if they're coming", args: REST("title", false), run: (k, arg) => openEventDialog(k, arg) },
+  { c: "calendar", a: "", d: "Show the calendar: events, your tasks, birthdays", run: () => openCalendar() },
   { c: "tasks", a: "", d: "Show the tasks people gave you", run: () => openTasks() },
   { c: "checklist", a: "[title]", d: "Create a checklist everyone here can tick", args: REST("title", false), run: (k, arg) => openChecklistDialog(k, arg) },
   { c: "table", a: "[columns x rows]", d: "Add a table", args: REST("size", false), run: (k, arg) => tableDialog(k, arg) }, // (tables and maths)
@@ -105,8 +109,9 @@ function perLine(x, f) { return x.split("\n").map((l) => (l.trim() ? f(l.trim())
 // every command that works in box k right now: Hive's, then the plugins' (a plugin can't take a built-in name)
 export function slashAll(k) {
   const own = SLASH.filter((x) => !x.only || x.only(k));
-  const pl = typeof plSlash === "function" ? plSlash(k).filter((x) => !SLASH.some((y) => y.c === x.c)) : [];
-  const bots = typeof botSlash === "function" ? botSlash(k).filter((x) => !SLASH.some((y) => y.c === x.c) && !pl.some((y) => y.c === x.c)) : []; // a bot's commands (bot settings)
+  own.push(...scmdSlash(k).filter((x) => !SLASH.some((y) => y.c === x.c))); // the server's own (custom commands)
+  const pl = typeof plSlash === "function" ? plSlash(k).filter((x) => !own.concat(SLASH).some((y) => y.c === x.c)) : [];
+  const bots = typeof botSlash === "function" ? botSlash(k).filter((x) => !own.concat(SLASH).some((y) => y.c === x.c) && !pl.some((y) => y.c === x.c)) : []; // a bot's commands (bot settings)
   return own.concat(pl, bots);
 }
 const slashFind = (name, k) => slashAll(k).find((x) => x.c === name.toLowerCase()) || null;

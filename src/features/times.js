@@ -21,7 +21,7 @@ const TIME_MAX = 253402300799; // the year 9999
 const TIME_STYLES = ["F", "f", "D", "d", "t", "R"];
 const REL = [["year", 31557600e3], ["month", 2629800e3], ["week", 604800e3], ["day", 86400e3], ["hour", 3600e3], ["minute", 60e3]];
 let relFmt = null;
-function timeRel(ms) {
+export function timeRel(ms) {
   relFmt ||= new Intl.RelativeTimeFormat("en");
   const d = ms - Date.now(), a = Math.abs(d);
   for (const [u, n] of REL) if (a >= n * (u === "minute" ? 1 : 1.5)) return relFmt.format(Math.round(d / n), u);
