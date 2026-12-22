@@ -210,6 +210,9 @@ begin
                      order by x.last_at limit 500 for update skip locked)
     returning s.id, s.endpoint;
 end $$;
+-- the public half of the signing key, null until the Edge Function has run once: whether pushes work here at all
+create or replace function public.hive_push_info() returns text
+language sql stable security definer set search_path = '' as $$ select pub from hive_private.hive_push_key $$;
 -- a push address that is gone (the browser was removed, or notifications turned off there)
 create or replace function public.hive_push_drop(p_ids text[]) returns void
 language sql volatile security definer set search_path = '' as $$
@@ -231,11 +234,12 @@ revoke all on function
   public.hive__check_sealed(jsonb, int), public.hive_device_put(text, jsonb), public.hive_devices(text),
   public.hive_device_out(text, uuid, jsonb), public.hive_device_why(text), public.hive_delete_account(text, text),
   public.hive_push_set(text, text, text[]), public.hive_push_take(text[], text, text), public.hive_push_drop(text[]),
-  public.hive_push_keys(text, jsonb)
+  public.hive_push_keys(text, jsonb), public.hive_push_info()
 from public, anon, authenticated;
 grant execute on function
   public.hive_device_put(text, jsonb), public.hive_devices(text), public.hive_device_out(text, uuid, jsonb),
-  public.hive_device_why(text), public.hive_delete_account(text, text), public.hive_push_set(text, text, text[])
+  public.hive_device_why(text), public.hive_delete_account(text, text), public.hive_push_set(text, text, text[]),
+  public.hive_push_info()
 to anon;
 grant execute on function
   public.hive_push_take(text[], text, text), public.hive_push_drop(text[]), public.hive_push_keys(text, jsonb)
@@ -243,7 +247,7 @@ to service_role;
 
 notify pgrst, 'reload schema';
 
--- check: should say 6
-select count(*) as should_be_6 from pg_catalog.pg_proc p
+-- check: should say 7
+select count(*) as should_be_7 from pg_catalog.pg_proc p
  where p.pronamespace = 'public'::regnamespace and pg_catalog.has_function_privilege('anon', p.oid, 'execute')
-   and p.proname in ('hive_device_put', 'hive_devices', 'hive_device_out', 'hive_device_why', 'hive_delete_account', 'hive_push_set');
+   and p.proname in ('hive_device_put', 'hive_devices', 'hive_device_out', 'hive_device_why', 'hive_delete_account', 'hive_push_set', 'hive_push_info');

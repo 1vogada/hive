@@ -19,6 +19,7 @@ const SUITES = [
   ["keys: changing the shortcuts", ["tools/keys.test.mjs"]],
   ["strip: the smaller files the deploy serves", ["tools/strip.test.mjs"]],
   ["calls: the ticket service and the worker's rules", ["tools/calls-server/test.mjs"]],
+  ["push: the Edge Function that wakes closed Hives", ["tools/push.test.mjs"]],
   ["mcp: the MCP server vs app.js", ["mcp/test.mjs", "--offline"]],
   ["demo-users", ["tools/demo-users.test.mjs"]],
   ["jira-bot", ["tools/jira-bot.test.mjs"]],

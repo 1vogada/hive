@@ -310,6 +310,7 @@ begin
   if n <> 0 then raise exception 'not again within 30 seconds: got %', n; end if;
   perform public.hive_push_set(repeat('1', 64));
   if (select count(*) from hive_private.hive_push_subs) <> 2 then raise exception 'turning it off'; end if;
+  if public.hive_push_info() is not null then raise exception 'a key before the function ran'; end if;
   if public.hive_push_keys('p1', '{"d":1}') ->> 'pub' <> 'p1' or public.hive_push_keys('p2', '{"d":2}') ->> 'pub' <> 'p1' then raise exception 'the key must stay'; end if;
   if has_function_privilege('anon', 'public.hive_push_take(text[], text, text)', 'execute') or has_function_privilege('anon', 'public.hive_push_keys(text, jsonb)', 'execute')
      or has_function_privilege('anon', 'public.hive_push_drop(text[])', 'execute') then raise exception 'anon can call the push functions'; end if;

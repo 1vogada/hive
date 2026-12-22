@@ -13,6 +13,7 @@ import { quietError } from "../server/role-picker.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
+import { pushOff } from "../chat/push.js";
 import { fmtSize, snippet } from "../chat/files.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { loadThread, threadsIn, trackThreadIds } from "../threads/rules.js";
@@ -266,6 +267,7 @@ async function backupRestore(o) {
   if (!(await confirmBox({ title: "Restore this backup?", ok: "Restore", danger: has,
     text: (has ? "The Hive on this device now is replaced: " + (account.token && idVault.key ? "you're signed out, and signing in again brings that one back. " : "it's gone unless you back it up first. ") : "")
       + "The page reloads afterwards. If you have a Hive account, sign in again then." }))) return;
+  await pushOff();
   if (account.token) await signOut();
   for (const k of usLocalKeys()) if (!/^hive-(reset-|demo|kdf2)/.test(k)) store.del(k); // (which resets this browser knows of stays: an older backup isn't from before the last one)
   try { if (window.indexedDB && !DEMO_USER) indexedDB.deleteDatabase("hive-meta"); } catch {}

@@ -91,6 +91,7 @@ export const US_FIND = [
   ["chatbox", "Buttons: the bar and the drawer", "buttons drawer toolbar gif poll checklist attach send button layout"],
   ["chatbox", "Box height before it scrolls", "height size message box"],
   ["notifications", "Popups for new messages", "desktop notifications popups browser push"],
+  ["notifications", "Notifications when Hive is closed", "push phone background closed app web push mobile notification"],
   ["notifications", "Sounds", "sound ding ping audio mute volume notification sound"],
   ["notifications", "Default for servers you join", "default level all mentions nothing"],
   ["notifications", "Let /important through Do not disturb", "dnd important"],

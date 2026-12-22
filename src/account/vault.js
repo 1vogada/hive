@@ -10,6 +10,7 @@ import { rosterSync } from "../server/rekey.js";
 import { protRescan } from "../protected/wraps.js";
 import { pnotesForget, pnoteSync } from "../people/private-notes.js";
 import { myNickSync } from "../people/nicknames.js";
+import { pushOff } from "../chat/push.js";
 import { readSync } from "../chat/read-markers.js";
 import { settingsSync } from "../settings/sync.js";
 import { DM, normSocial, socialSync } from "../dm/friends.js";
@@ -178,6 +179,7 @@ export async function identitySync() {
     S.order.length = 0;
     dmkForget();
     DM.social = normSocial(null); // a sync still waiting has nothing of theirs to merge
+    await pushOff();
     takeoverWipe(); pnotesForget();
   }
   store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub, ...ecdh, acct: account.user }));

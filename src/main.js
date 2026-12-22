@@ -69,6 +69,7 @@ import "./chat/incoming.js";
 import "./server/settings-logs.js";
 import "./chat/live.js";
 import "./chat/notifications.js";
+import "./chat/push.js";
 import "./chat/files.js";
 import "./composer/strip-meta.js";
 import "./composer/attachments.js";

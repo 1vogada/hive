@@ -8,6 +8,8 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "push", at: "2026-12-22", title: "Notifications when Hive is closed",
+    text: "Your phone or computer tells you about new messages without Hive open. It only says \"New message\": who and what stays private. Turn it on for each device.", go: ["user", "notifications", "Notifications when Hive is closed"] },
   { id: "whiteboard", at: "2026-12-22", title: "Whiteboard",
     text: "Draw together live, then post it as a picture: the ^ button in the message box, then the board, or type /whiteboard." },
   { id: "backup", at: "2026-12-22", title: "Encrypted backup",

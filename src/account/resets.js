@@ -37,7 +37,7 @@ export const RESET = { info: null, known: null, tried: 0, checking: null, stoppe
 // appearance, the default notification level, keywords, status, clock, GIF panel and pane sizes,
 // the display name and the profile's text. A NEW key that belongs to an account or a server goes here.
 const RESET_WIPE = {
-  account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved", "hive-settings-of", "hive-devices", "hive-exports"] },
+  account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved", "hive-settings-of", "hive-devices", "hive-exports", "hive-push"] },
   identity: { keys: ["hive-identity", "hive-identity-prev", "hive-ecdh-prev"] },
   servers: {
     keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved", "hive-vo-note", "hive-outbox", "hive-split", "hive-events",
