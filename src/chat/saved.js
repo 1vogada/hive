@@ -6,11 +6,14 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmQuote } from "../kit/form.js";
 import { lsWait } from "../kit/list.js";
-import { whenText } from "../kit/when.js";
+import { fmWhen, whenText } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { memberAvatar } from "../server/settings-dialog.js";
+import { dispName } from "../people/profiles.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
 import { fmtWhen } from "../render/message.js";
@@ -101,12 +104,15 @@ async function drawSaved(p) {
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
     out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
       badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + whenText(x.rem))] : [],
-      run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [remove] }));
+      run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [{ icon: "alarm", label: remOn(x) ? "Change the reminder" : "Remind me", run: () => remindDialog(s, m && !m.deleted ? m : { id: x.id, n: who, t: clean(d.t, 200), at: x.at }) }, remove] }));
   }
   if (gen !== p._gen || !p.isConnected) return;
   p._rows = !savedMsgs.src ? null : out.length ? out : { icon: "bookmark", title: "Nothing saved yet", text: "Right-click a message and pick Save message, or Remind me to get it back at a time you choose." };
   p.draw();
 }
+
+// a message as a quote, on top of the windows that are about one (remind me, forward, a new time for a message)
+const msgQuote = (s, m) => { const who = m.v ? dispName(s, m.s, m.n) : m.n || "Someone"; return fmQuote({ pic: memberAvatar(who, m.s || "", "avatar", s), who, when: fmtWhen(m.at), text: snippet(m, 240) }); };
 
 // ---- reminders: "Remind me…" saves the message (see saved messages) with rem: when (ms). Every open
 // Hive checks them; a due one pops up (notification + toast) once, remFired syncs with the saved list.
@@ -115,46 +121,31 @@ const REM_MAX_AHEAD = 366 * 864e5;
 const remOk = (v) => Number.isFinite(v) && v > 0 && v < Date.now() + REM_MAX_AHEAD * 2;
 const remOn = (x) => remOk(x.rem) && !x.remFired;
 export const remOf = (sv, id) => { const x = savedMsgs.items.find((y) => y.sv === sv && y.id === id); return x && remOn(x) ? x : null; };
+// the quick ones: [label, () => ms]
 function remChoices() {
-  const at9 = (days) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(9, 0, 0, 0); return d.getTime(); };
-  const mon = (() => { const d = new Date(); const add = ((8 - d.getDay()) % 7) || 7; return at9(add); })();
-  return [["In 20 minutes", Date.now() + 20 * 6e4], ["In 1 hour", Date.now() + 36e5], ["In 3 hours", Date.now() + 3 * 36e5],
-    ["Tomorrow at 9:00", at9(1)], ["Next Monday at 9:00", mon]];
+  const at9 = (days) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(9, 0, 0, 0); return d.getTime(); }, monday = (8 - new Date().getDay()) % 7 || 7;
+  return [["In 20 minutes", () => Date.now() + 20 * 6e4], ["In 1 hour", () => Date.now() + 36e5], ["In 3 hours", () => Date.now() + 3 * 36e5], ["Tomorrow morning", () => at9(1)], monday > 1 && ["Monday morning", () => at9(monday)]].filter(Boolean);
 }
 // ---- in a message's menu (a view-once message isn't saved: a copy would outlive it; taking it out still works)
 menuAdd("message", "org", { id: "save", name: "Save message", short: "Save", icon: "bookmark", at: 30, make: ({ s, m }) => { const has = savedMsgs.has(s.id, m.id); return (!m.vo || has) && { label: has ? "Remove from saved" : "Save message", run: () => toggleSaved(s, m) }; } });
 menuAdd("message", "notify", { id: "remind", name: "Remind me", icon: "alarm", at: 20, make: ({ s, m }) => {
   const x = remOf(s.id, m.id);
   return !m.vo && { label: x ? "Reminder" : "Remind me", value: x ? whenText(x.rem) : "", sub: () => [
-    ...remChoices().map(([label, ms]) => ({ label, icon: "alarm", run: () => remindAt(s, m, ms) })),
-    { label: "Pick a time", icon: "calendar", run: () => remindDialog(s, m) },
+    ...remChoices().map(([label, at]) => ({ label, value: whenText(at()), icon: "alarm", run: () => remindAt(s, m, at()) })),
+    { label: "Pick a time…", icon: "calendar", run: () => remindDialog(s, m) },
     x && "-", x && { label: "Remove reminder", icon: "x", run: () => remClear(x) },
   ] };
 } });
+// m: the message, or what its saved entry knows about it ({id, n, t, at})
 function remindDialog(s, m) {
-  const old = remOf(s.id, m.id);
-  const dlg = mkEl("dialog", { class: "rem-dlg", "aria-label": "Remind me" });
-  const close = () => { dlg.close(); dlg.remove(); };
-  const pad = (n) => String(n).padStart(2, "0");
-  const toLocal = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
-  const when = mkEl("input", { type: "datetime-local", value: toLocal(old ? old.rem : Date.now() + 36e5), min: toLocal(Date.now()), "aria-label": "Date and time" });
-  const err = mkEl("p", { class: "warn-note", hidden: true });
-  const set = async (ms) => {
-    if (!Number.isFinite(ms) || ms < Date.now() + 30e3) { err.hidden = false; err.textContent = "Pick a time in the future."; return; }
-    if (ms > Date.now() + REM_MAX_AHEAD) { err.hidden = false; err.textContent = "A year ahead at most."; return; }
-    close();
-    await remindAt(s, m, ms);
-  };
-  const quick = mkEl("div", { class: "rem-quick" }, remChoices().map(([label, ms]) => mkEl("button", { type: "button", text: label, onclick: () => set(ms) })));
-  dlg.append(mkEl("h3", { text: old ? "Change the reminder" : "Remind me about this message" }),
-    mkEl("p", { class: "muted", text: `${m.n}: ${snippet(m, 90)}` }), quick,
-    mkEl("label", { class: "rem-custom" }, mkEl("span", { text: "Or at" }), when, mkEl("button", { type: "button", class: "primary", text: "Set", onclick: () => set(new Date(when.value).getTime()) })), err,
-    mkEl("p", { class: "muted small", text: "It pops up in Hive when the time comes, on whichever device has Hive open. The message is kept in Saved messages." }),
-    mkEl("div", { class: "row end" }, old && mkEl("button", { type: "button", class: "ghost danger", text: "Remove reminder", onclick: () => { close(); remClear(old); } }),
-      mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: close })));
-  dlg.oncancel = (e) => { e.preventDefault(); close(); };
-  document.body.append(dlg);
-  dlg.showModal();
+  const old = remOf(s.id, m.id), hour = new Date(Date.now() + 2 * 36e5);
+  hour.setMinutes(0, 0, 0);
+  // (the quick ones are in the message's menu too: it starts on a time of your own)
+  const when = fmWhen({ title: "When", look: "rows", options: remChoices().map(([label, at]) => ({ label, at })), value: old ? old.rem : hour.getTime(), min: 30e3, max: REM_MAX_AHEAD, late: "A year ahead at most" });
+  dialogBox({ id: "dlgRemind", title: old ? "Change the reminder" : "Remind me", sub: "It pops up on whichever device has Hive open then.", icon: "alarm", size: "md",
+    body: [msgQuote(s, m), when, mkEl("span", { class: "fm-hint" }, "The message is kept in Saved messages, with its reminder.")],
+    acts: [old && { label: "Remove reminder", danger: true, left: true, run: () => remClear(old) }, { label: "Cancel", close: true },
+      { label: old ? "Save" : "Remind me", primary: true, run: () => when.ok() && remindAt(s, m, when.value).then(() => true) }] });
 }
 export async function remindAt(s, m, ms, say = true) {
   if (!savedMsgs.src) await savedMsgs.load();

@@ -1,6 +1,19 @@
 # Small message tools
 
-Times, jumping to a date, message effects and swipe to reply. None of them needs anything in the database.
+Reminders, checklists, times, jumping to a date, message effects and swipe to reply. None of them needs anything in the database.
+
+## Remind me about a message
+
+- Right-click a message (or long-press it) → **Remind me** → in 20 minutes, 1 hour, 3 hours, tomorrow morning, Monday morning, or **Pick a time…** (up to a year ahead).
+- It pops up on whichever device has Hive open at that time, with a notification when you allowed those. Nothing wakes a closed Hive.
+- The message goes into Saved messages (the bookmark at the top right) with the time on it; the alarm button there changes the reminder, and also adds one to a message you saved before. **Remove reminder** is in the same window and in the message's menu.
+- Not for view-once messages: a copy would outlive them. Code: `src/chat/saved.js`.
+
+## Checklists
+
+- In the message box: **^ → the checklist button**, or `/checklist Before the release`. A title and 1 to 30 items: Enter goes to the next one, a list pasted from somewhere else becomes one item per line (its bullets, numbers and boxes are taken off), the dots at the end of a line move it. **Post checklist**.
+- Everyone who can post there can tick and untick items. **Everyone here can add items** (on by default) decides whether they can add some too: **+ Add items** under the list. You, and people with Manage messages in a server with an owner, can always add and remove items.
+- An item can be given to someone, with a day: [Tasks](tasks.md). Code: `src/features/checklists.js`.
 
 ## Times in everyone's own time zone
 
