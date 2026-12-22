@@ -25,9 +25,11 @@ const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const toHex = (c) => "#" + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
 const mix = (a, b, t) => { const x = rgb(a), y = rgb(b); return toHex(x.map((v, i) => v + (y[i] - v) * t)); }; // t: share of b
 const rgba = (h, a) => `rgba(${rgb(h).join(",")},${a})`;
+// each channel value's linear light, worked out once: an effect theme's colours ask for thousands of contrasts
+const LIN = Float64Array.from({ length: 256 }, (_, i) => { const v = i / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
 function lum(h) {
-  const [r, g, b] = rgb(h).map((v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const n = parseInt(h.slice(1, 7), 16);
+  return 0.2126 * LIN[n >> 16] + 0.7152 * LIN[(n >> 8) & 255] + 0.0722 * LIN[n & 255];
 }
 function contrast(a, b) { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); }
 // c, moved toward `to` just far enough to reach `min` against every colour in `on`

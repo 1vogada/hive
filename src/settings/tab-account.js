@@ -12,7 +12,7 @@ import { soundPref, SOUNDS } from "./sound-theme.js";
 import { cur } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { RECEIPTS, receiptsMode } from "../chat/delivery.js";
-import { prefs } from "./prefs.js";
+import { isKey, prefs } from "./prefs.js";
 import { setStatus } from "./status.js";
 import { railOrder } from "../ui/server-folders.js";
 import { applySynced, settingsSync } from "./sync.js";
@@ -163,7 +163,7 @@ async function usImport(f) {
   try { if (f.size < 300000) v = JSON.parse(await f.text()); } catch {}
   if (!v || typeof v !== "object" || v.v !== 1 || (v.kind && v.kind !== "hive-settings")) return toast("That isn't a Hive settings file");
   applySynced(v); // the same path as settings loaded from the account
-  if (SOUNDS[v.soundName] && v.soundName !== "custom") store.set("hive-sound-name", v.soundName);
+  if (isKey(SOUNDS, v.soundName) && v.soundName !== "custom") store.set("hive-sound-name", v.soundName);
   if (typeof v.soundVol === "number" && v.soundVol >= 0 && v.soundVol <= 1) store.set("hive-sound-vol", String(v.soundVol));
   settingsSync.touch(); // and on to the account, when signed in
   toast("Settings imported");

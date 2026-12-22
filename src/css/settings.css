@@ -3,7 +3,9 @@ dialog.us-dlg { background: var(--bg); }
 .us-wrap { display: grid; grid-template-columns: minmax(232px, 1fr) minmax(0, 2.4fr); height: 100%; }
 .us-nav { background: var(--side); display: flex; justify-content: flex-end; overflow-y: auto; min-height: 0; }
 .us-nav-in { width: 218px; padding: 60px 8px 20px 16px; display: flex; flex-direction: column; gap: 2px; }
-.us-nav-head { display: none; }
+.us-nav-head { display: block; }
+.us-nav-head h2 { margin: 0; padding: 0 10px 10px; font-size: var(--fs-row); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.us-nav-head .us-close { display: none; }
 .us-nav-title { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 6px 10px 4px; }
 .us-nav-title ~ .us-nav-title { margin-top: var(--sp-4); }
 .us-tab { text-align: left; border: 0; background: transparent; padding: 7px 10px; border-radius: var(--r-sm); color: var(--text); font-size: var(--fs-body); }
@@ -307,7 +309,8 @@ button.us-tnew:hover { color: var(--text); }
   .us-nav { justify-content: stretch; background: var(--bg); }
   .us-nav-in { width: 100%; padding: 4px 12px 24px; }
   .us-nav-head { display: flex; align-items: center; justify-content: space-between; padding: 8px 0 8px 10px; position: sticky; top: 0; background: var(--bg); z-index: 1; }
-  .us-nav-head h2 { margin: 0; font-size: 20px; }
+  .us-nav-head h2 { min-width: 0; padding: 0; font-size: 20px; }
+  .us-nav-head .us-close { display: flex; }
   .us-nav-head .us-esc { display: none; }
   .us-tab { padding: 11px 10px; font-size: 16px; }
   .us-tools { display: none; }
@@ -321,8 +324,8 @@ button.us-tnew:hover { color: var(--text); }
 
 /* settings search and grouped settings navs (settings regroup): a search box at the top of the User, Server and
    Channel settings navs; while it has text its matches replace the pages. setFlash briefly marks where a match is. */
-.us-tabs, .srv-tabs { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.us-tabs[hidden], .srv-tabs[hidden], .set-hits[hidden] { display: none; }
+.us-tabs { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.us-tabs[hidden], .set-hits[hidden] { display: none; }
 .set-search { display: flex; flex-direction: column; gap: 4px; margin: 0 0 10px; min-width: 0; }
 dialog .set-search input.set-q { width: 100%; margin: 0; padding: 7px 10px; font-size: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); }
 dialog .set-search input.set-q:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -334,20 +337,11 @@ dialog .set-search input.set-q:focus-visible { outline: 2px solid var(--accent);
 .set-hit-p { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .set-none { font-size: 13px; color: var(--muted); padding: 4px 10px; margin: 0; }
 .set-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
-.srv-nav-grp { font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 14px 10px 4px; }
-.srv-nav-grp:first-child { padding-top: 0; }
 .us-lead { margin: -12px 0 20px !important; }
 .set-flash { background: var(--accent-soft); box-shadow: 0 0 0 2px var(--accent); border-radius: 8px; transition: background .8s, box-shadow .8s; }
 @media (forced-colors: active) { .set-flash { outline: 3px solid Highlight; } }
 /* Windows high contrast drops box shadows: the open settings page keeps a visible mark */
-@media (forced-colors: active) { .us-tab.on, .srv-nav button.on { outline: 2px solid Highlight; outline-offset: -2px; } }
+@media (forced-colors: active) { .us-tab.on { outline: 2px solid Highlight; outline-offset: -2px; } }
 @media (max-width: 680px) {
-  .srv-nav .set-search { flex: 1 0 100%; margin: 0 0 4px; }
-  .srv-nav:has(.srv-tabs[hidden]) { flex-direction: column; align-items: stretch; max-height: 60dvh; overflow-y: auto; }
-  .srv-nav { flex-wrap: wrap; }
-  .srv-tabs { flex-direction: row; flex-wrap: nowrap; overflow-x: auto; width: 100%; }
-  .srv-tabs > button { flex: none; }
-  .srv-nav .srv-tabs > button.on { box-shadow: inset 0 -2px 0 var(--accent); } /* tabs side by side: the mark goes under the open one */
-  .srv-nav-grp { display: none; }
-  .us-lead { margin: 0 0 16px !important; }
+    .us-lead { margin: 0 0 16px !important; }
 }

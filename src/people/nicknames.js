@@ -32,8 +32,6 @@ import { homeSoon } from "../dm/home.js";
 // travels too. Pulled after a sign-in, at start and every 5 minutes; pushed 2 s after a change here.
 const MYNICK_KEY = "hive-nicks", MYNICK_ACC = "nicks", MYNICK_CAP = 3000;
 let myNicks = null; // {uid: {n, at}}, read from the store on first use
-// another account's nicknames leave this device (identitySync, when someone else signs in here)
-export function myNicksDrop() { store.del(MYNICK_KEY); myNicks = null; }
 function normMyNicks(o) {
   const src = o && typeof o === "object" && o.n && typeof o.n === "object" ? o.n : {}, out = {};
   for (const [uid, e] of Object.entries(src).slice(0, MYNICK_CAP * 2)) {

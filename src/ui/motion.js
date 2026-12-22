@@ -363,7 +363,7 @@ export const motion = (() => {
   // section from the list slides it in from the right and going back slides the list in from the left
   const shown = (el) => !!el && el.getClientRects().length > 0;
   function sections(d, t) {
-    const nav = d.querySelector("nav"), pane = d.querySelector(".us-scroll, .srv-content, [role=tabpanel]");
+    const nav = d.querySelector("nav"), pane = d.querySelector(".us-scroll, [role=tabpanel]");
     if (!nav || !pane) return;
     const on = nav.querySelector(".on, [aria-current=page], [role=tab][aria-selected=true]");
     const st = { label: on ? on.textContent : "", nav: shown(nav), pane: shown(pane) };

@@ -38,10 +38,19 @@ import { applyChat } from "./chatbox.js";
 // Signed out, localStorage is all there is. Signing in loads the account's settings over the local
 // ones (or uploads the local ones when the account has none yet). Changes save 1.5 s later.
 const SETTINGS_KEY = "settings";
+const SETTINGS_OF = "hive-settings-of"; // the account whose settings this browser holds (kept after a sign-out)
+const freshSettings = () => ({ v: 1, theme: "system", emoji: "native", emojiMine: false, sound: true, prefs: normPrefs({}) });
+// the settings here are another account's (until load() has put this account's in their place): nothing is saved meanwhile
+function othersSettings() {
+  const whose = store.get(SETTINGS_OF) || (store.json("hive-identity", null) || {}).acct;
+  return typeof whose === "string" && !!whose && whose.toLowerCase() !== String(account.user).toLowerCase();
+}
+// everything applySynced can change, to see whether it did
+const settingsNow = () => JSON.stringify([S.theme, S.emoji, S.emojiMine, S.sound, prefs]);
 export const settingsSync = {
   timer: 0, dirty: false, gen: 0, quiet: 0, loading: null, saving: Promise.resolve(),
   touch() {
-    if (this.quiet || !account.token) return;
+    if (this.quiet || !account.token || othersSettings()) return;
     this.dirty = true;
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.flush(), 1500);
@@ -79,6 +88,10 @@ export const settingsSync = {
         await this.saving;
         const v = await accountRpc("hive_get", { p_token: token, p_key: SETTINGS_KEY });
         if (g !== this.gen || this.dirty) return;
+        // another account's settings are still on this device (they signed out, someone else signed in): they stay theirs.
+        // This account's come in over a clean slate, never mixed with the ones here and never saved into it
+        if (othersSettings()) applySynced(freshSettings());
+        store.set(SETTINGS_OF, account.user);
         if (v && typeof v === "object" && v.v === 1) applySynced(v);
         else { this.dirty = true; await this.flush(); } // nothing saved yet: this device's settings become the account's
       } catch (e) { console.error(e); }
@@ -110,6 +123,7 @@ function collectMutes() {
   for (const k of flags) prefs.notif[k[0]][k.slice(2)] = "none";
 }
 export function applySynced(v) {
+  const was = settingsNow();
   settingsSync.quiet++;
   try {
     // settings saved by an older Hive (an open tab, another device) have no themes/bg at all: keep
@@ -160,6 +174,7 @@ export function applySynced(v) {
       for (const kind of ["s", "c"]) for (const [id, l] of Object.entries(prefs.notif[kind])) if (l === "none") store.set(`hive-mute-${kind}-${id}`, "1");
     }
   } finally { settingsSync.quiet--; }
+  if (settingsNow() === was) return; // every start while signed in: the account says what this device already shows
   applyTheme();
   applyLook();
   applyChat(false); // (chat box settings)

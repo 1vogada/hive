@@ -6,7 +6,6 @@ import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { emojify } from "../ui/emoji-packs.js";
 import { icon, iconText } from "../ui/icons.js";
 import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
@@ -23,10 +22,12 @@ import { avatarRef } from "../people/profiles.js";
 import { paintImg, uploadImage } from "../people/pictures.js";
 import { imgPicker } from "../people/edit-profile.js";
 import { cur } from "../render/render.js";
+import { phoneLayout } from "../render/panes.js";
 import { openServer } from "../ui/navigation.js";
 import { closeMenu } from "../ui/menus.js";
 import { srvReceipts } from "../chat/delivery.js";
-import { setSearchBox, srvFindEntries } from "../settings/search.js";
+import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "../settings/frame.js";
+import { srvFindEntries } from "../settings/search.js";
 import { srvViewOnce } from "../features/view-once.js";
 import { srvEditHist } from "../features/edit-history.js";
 import { pageBase } from "../chat/message-links.js";
@@ -36,7 +37,7 @@ import { srvPlugins } from "../plugins/server-plugins.js";
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
 // only need an entry here and a render function.
-export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, q: "" };
+export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, q: "", inSection: true };
 // (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
 // openServerSettings(s, "<id>") from elsewhere still lands on its tab
 export const SRV_TABS = [
@@ -101,67 +102,42 @@ export function rosterAll(s) { // everyone known: the roster plus whoever is onl
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export function openServerSettings(s, tab = "overview") {
+// tab: open that page; without it the first one (on a phone: the list of pages)
+export function openServerSettings(s, tab = "") {
   if (!s || !s.g) return;
   closeMenu();
-  let dlg = $("dlgServer");
-  if (!dlg) {
-    dlg = mkEl("dialog", { id: "dlgServer", class: "srv-dlg", "aria-label": "Server settings" });
-    dlg.addEventListener("close", () => { SD.s = null; });
-    dlg.addEventListener("focusout", () => setTimeout(() => { if (SD.dirty && !dlg.contains(document.activeElement)) refreshServerSettings(); }, 0));
-    document.body.append(dlg);
-  }
+  const dlg = settingsDialog("dlgServer", "Server settings", (d) => {
+    d.addEventListener("close", () => { SD.s = null; });
+    d.addEventListener("focusout", () => setTimeout(() => { if (SD.dirty && !typingIn(d)) refreshServerSettings(); }, 0));
+  });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
-  Object.assign(SD, { s, tab, role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, pic: null });
-  renderServerSettings();
+  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, pic: null, inSection: !!tab || !phoneLayout() });
+  renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
+  frameFocus(dlg);
 }
 export function closeServerSettings() { const d = $("dlgServer"); SD.s = null; if (d && d.open) d.close(); }
 // redraw on news, but not under someone's fingers: a focused text box waits until it loses focus
 export function refreshServerSettings() {
   const d = $("dlgServer");
   if (!d || !SD.s) return;
-  const a = document.activeElement;
-  if (a && d.contains(a) && (a.matches("input:not([type=checkbox]):not([type=color]), textarea, select"))) { SD.dirty = true; return; }
+  if (typingIn(d)) { SD.dirty = true; return; }
   renderServerSettings();
 }
-export function renderServerSettings() {
+export function renderServerSettings({ nav = false } = {}) {
   const d = $("dlgServer"), s = SD.s;
   if (!d || !s) return;
   SD.dirty = false;
   const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
   if (!tabs.some((t) => t.id === SD.tab)) SD.tab = "overview";
-  const tab = tabs.find((t) => t.id === SD.tab);
-  const keep = d.querySelector(".srv-content");
-  const scroll = keep ? keep.scrollTop : 0;
-  d.textContent = "";
-  const nav = mkEl("nav", { class: "srv-nav", "aria-label": "Server settings sections" },
-    mkEl("div", { class: "srv-nav-title", text: s.name }),
-    ...setNavTabs(tabs, SD.tab, (t) => { SD.tab = t.id; renderServerSettings(); }, (t) => { const n = t.badge ? t.badge(s) : 0; return n > 0 && mkEl("span", { class: "ba-badge", text: n > 9 ? "9+" : String(n), title: n + " waiting for you" }); },
-      { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; } }));
-  const body = mkEl("section", { class: "srv-body" },
-    mkEl("header", {}, mkEl("h2", { text: tab.label }), mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", ico: "x", onclick: closeServerSettings })),
-  );
-  const content = mkEl("div", { class: "srv-content" });
-  tab.render(s, content);
-  body.append(content);
-  d.append(mkEl("div", { class: "srv-wrap" }, nav, body));
-  emojify(d);
-  content.scrollTop = scroll;
-  stickyWatch(content);
-}
-// (settings regroup) a settings dialog's nav: the search box, then the tabs under their group headings; while the box
-// has text its matches replace the tabs. extra(t): a node after a tab's label (a badge)
-export function setNavTabs(tabs, on, go, extra, search) {
-  const box = mkEl("div", { class: "srv-tabs" });
-  let grp = null;
-  for (const t of tabs) {
-    if (t.grp && t.grp !== grp) { grp = t.grp; box.append(mkEl("div", { class: "srv-nav-grp", text: grp })); }
-    box.append(mkEl("button", { type: "button", class: t.id === on ? "on" : "", "aria-current": t.id === on ? "page" : null, text: t.label, onclick: () => go(t) }, extra(t)));
-  }
-  const sb = setSearchBox({ q: search.q, entries: search.entries, label: "Search these settings", onQuery: (q) => { search.onQuery(q); box.hidden = !!q.trim(); } });
-  sb.draw();
-  return [sb.el, box];
+  drawFrame(d, {
+    key: s.id, title: s.name, label: "Server settings sections", cls: "srv-content", emoji: true, keepScroll: true, nav,
+    tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0 })), on: SD.tab, inSection: SD.inSection,
+    go: (id) => { SD.tab = id; SD.inSection = true; renderServerSettings(); }, back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
+    render: (el) => tabs.find((t) => t.id === SD.tab).render(s, el),
+    search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; }, label: "Search these settings" },
+  });
+  stickyWatch(d.querySelector(".us-scroll"));
 }
 // a sticky Save bar only casts its "more below" shadow while there really is more to scroll to
 // (save bars, .save-bar, do this themselves: saveBarFloat.) Once a frame at most; the watch ends with the page.

@@ -33,8 +33,6 @@ export function noteLeft(id) {
   gone[id] = Date.now();
   store.set(SERVERS_GONE, JSON.stringify(Object.fromEntries(Object.entries(gone).sort((a, b) => b[1] - a[1]).slice(0, 500))));
 }
-// another account's server list leaves this device (identitySync, when someone else signs in here)
-export function serverListDrop() { S.order.length = 0; store.set("hive-servers", "[]"); store.del(SERVERS_GONE); }
 export const serverSync = {
   timer: 0, gen: 0, busy: Promise.resolve(),
   touch() {

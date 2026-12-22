@@ -82,12 +82,18 @@ const usMiniSeen = window.IntersectionObserver ? new IntersectionObserver((es) =
   for (const e of es) { e.target.classList.toggle("fx-off", !e.isIntersecting); if (!e.target.isConnected) usMiniSeen.unobserve(e.target); }
 }) : null;
 // a theme card's swatch: background, a panel, two lines of text, the accent (and its effects, still)
-export function usThemeSwatch(t, fx = null) {
+function usThemeSwatch(t, fx = null) {
   const sw = mkEl("span", { class: "us-tsw", "aria-hidden": "true" }, mkEl("span", { class: "us-tsw-side" }),
     mkEl("span", { class: "us-tsw-body" }, mkEl("i", { class: "l1" }), mkEl("i", { class: "l2" }), mkEl("i", { class: "acc" })));
   HiveTheme.setVars(sw, t);
   HiveTheme.setFx(sw, fx, t, false);
   return sw;
+}
+// a preset's swatch never changes, and working out an effect theme's colours is most of what this page costs: made once
+const usPresetSw = new Map();
+export function usPresetSwatch(k) {
+  if (!usPresetSw.has(k)) usPresetSw.set(k, usThemeSwatch(HiveTheme.presetTokens(k), HiveTheme.presetFx(k)));
+  return usPresetSw.get(k).cloneNode(true);
 }
 // the "✨ effects" badge on the card of a theme with effects; "cards" for one whose effects are only the lists as solid
 // cards (the card themes, litecards: theme.js fxCardsOnly)
@@ -192,8 +198,8 @@ export function usAppearance(el) {
       mkEl("label", { for: rid, title: fx ? title + (HiveTheme.fxCardsOnly(fx) ? " (lists as cards)" : " (with effects)") : title }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(fx), extra));
   };
   for (const k of HiveTheme.PRESET_ORDER) {
-    if (k === "system") card(k, "Match my system", "Light or dark, following your device", mkEl("span", { class: "us-tsw-split" }, usThemeSwatch(HiveTheme.presetTokens("light")), usThemeSwatch(HiveTheme.presetTokens("dark"))));
-    else { const p = HiveTheme.PRESETS[k], fx = HiveTheme.presetFx(k); card(k, p.name, p.desc || p.name, usThemeSwatch(HiveTheme.presetTokens(k), fx), null, fx); }
+    if (k === "system") card(k, "Match my system", "Light or dark, following your device", mkEl("span", { class: "us-tsw-split" }, usPresetSwatch("light"), usPresetSwatch("dark")));
+    else { const p = HiveTheme.PRESETS[k], fx = HiveTheme.presetFx(k); card(k, p.name, p.desc || p.name, usPresetSwatch(k), null, fx); }
   }
   for (const th of prefs.themes) {
     const tfx = HiveTheme.themeFx(th);

@@ -15,7 +15,7 @@ import { confirmBox } from "../ui/dialogs.js";
 import { createFlow, joinSecret, setName } from "../chat/flows.js";
 import { prefs } from "../settings/prefs.js";
 import { settingsSync } from "../settings/sync.js";
-import { FX_LITE_DESC, usFxBadge, usThemeSwatch } from "../settings/tab-appearance.js";
+import { FX_LITE_DESC, usFxBadge, usPresetSwatch } from "../settings/tab-appearance.js";
 
 // ---------- guest mode and the setup wizard ----------
 // Guest mode (storage: GUEST_PRE near the top). Entering it marks this tab and reloads, so S, the
@@ -269,8 +269,8 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
         const r = mkEl("input", { type: "radio", name: "setupTheme", value: k, id: "setupTheme-" + k, class: "us-tcard-in" });
         r.checked = k === curT;
         r.onchange = () => { if (!r.checked) return; setTheme(k); for (const c of grid.querySelectorAll(".us-tcard")) c.classList.toggle("on", c.contains(r)); };
-        const sw = k === "system" ? mkEl("span", { class: "us-tsw-split" }, usThemeSwatch(HiveTheme.presetTokens("light")), usThemeSwatch(HiveTheme.presetTokens("dark")))
-          : usThemeSwatch(HiveTheme.presetTokens(k), HiveTheme.presetFx(k));
+        const sw = k === "system" ? mkEl("span", { class: "us-tsw-split" }, usPresetSwatch("light"), usPresetSwatch("dark"))
+          : usPresetSwatch(k);
         const label = k === "system" ? "Same as my device" : HiveTheme.PRESETS[k].name;
         grid.append(mkEl("div", { class: "us-tcard" + (k === curT ? " on" : "") }, r, mkEl("label", { for: "setupTheme-" + k, title: label }, sw, mkEl("span", { class: "us-tcard-name", text: label })), usFxBadge(k !== "system" && HiveTheme.presetFx(k))));
       }

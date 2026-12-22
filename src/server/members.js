@@ -133,7 +133,7 @@ function openMemberRoles(s, uid) {
 export async function transferFlow(s) {
   const people = rosterAll(s).filter((m) => m.uid !== s.me);
   if (!people.length) return toast("Nobody else has joined with this version of Hive yet");
-  const r = document.querySelector(".srv-content").getBoundingClientRect();
+  const r = document.querySelector("#dlgServer .us-scroll").getBoundingClientRect();
   openMenu(r.left + 16, r.top + 16, [{ title: "Transfer ownership to" }, ...people.map((m) => ({ label: `${m.name} ${uidTag(m.uid)}`, icon: "👑", run: () => transferTo(s, m.uid) }))]);
 }
 async function transferTo(s, uid) {
