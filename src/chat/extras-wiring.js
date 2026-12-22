@@ -24,6 +24,7 @@ import { closePanel } from "./side-panels.js";
 import { openSaved, remindDialog, remOf, savedMsgs, toggleSaved } from "./saved.js";
 import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
+import { openTasks } from "../features/tasks.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
 
 // ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, checklist, forwarded-from, dice, role picker)
@@ -70,6 +71,7 @@ export function wireMsgExtras() {
   wireLater(); // ⏰ Send later in both composers (send later)
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;
+  $("tasksBtn").onclick = openTasks;
   // message links: jump inside the app instead of navigating
   document.addEventListener("click", (e) => {
     const a = e.target.closest && e.target.closest("a[href]");

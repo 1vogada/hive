@@ -179,6 +179,7 @@ import "./features/file-previews.js";
 import "./plugins/ai-provider.js";
 import "./features/issues.js";
 import "./features/issue-board.js";
+import "./features/tasks.js";
 import "./features/dice.js";
 import "./account/resets.js";
 import "./ui/install-app.js";
