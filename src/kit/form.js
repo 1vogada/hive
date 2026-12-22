@@ -135,7 +135,7 @@ export function fmGroup(o, ...rows) {
     kids.length > 0 && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
     o.foot && mkEl("p", { class: "fm-foot" }, o.foot));
 }
-function fmMore(o, ...rows) {
+export function fmMore(o, ...rows) {
   const d = mkEl("details", { class: "fm-fold", open: !!o.open, id: o.id }, mkEl("summary", {}, faceOf(o), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, o.label), o.desc && mkEl("span", { class: "fm-d" }, o.desc)), pillOf(o.badge)), mkEl("div", { class: "fm-fold-in" }, nodes(rows)));
   if (o.toggle) d.ontoggle = () => o.toggle(d.open);
   return d;
@@ -337,7 +337,7 @@ export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic
   paint(false);
   return b;
 }
-function fmCopy(o) {
+export function fmCopy(o) {
   const code = mkEl("code", { class: named("fm-code", o.cls), tabindex: "0", text: o.value || "…" });
   const line = mkEl("div", { class: "fm-copy" }, code, fmCopyBtn({ value: o.value, say: o.say, label: o.btn === undefined ? "Copy" : o.btn }));
   return o.label ? mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, o.label), line, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint))) : line;
