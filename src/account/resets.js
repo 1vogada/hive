@@ -10,6 +10,7 @@ import { PROFILE_KEY } from "../people/profiles.js";
 import { applyTheme } from "../settings/sound-theme.js";
 import { prefs, PREFS_KEY } from "../settings/prefs.js";
 import { SETUP_DONE, SETUP_STEP } from "./setup.js";
+import { wbWipe } from "../features/whiteboard.js";
 
 // ---------- Hive resets ----------
 // Whoever runs the database can start the whole Hive over (reset-everything.sql): every account,
@@ -36,7 +37,7 @@ export const RESET = { info: null, known: null, tried: 0, checking: null, stoppe
 // appearance, the default notification level, keywords, status, clock, GIF panel and pane sizes,
 // the display name and the profile's text. A NEW key that belongs to an account or a server goes here.
 const RESET_WIPE = {
-  account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved", "hive-settings-of", "hive-devices", "hive-exports"] },
+  account: { keys: ["hive-session", "hive-session-user", "hive-vault-key", "hive-saved", "hive-settings-of", "hive-devices", "hive-exports", "hive-push"] },
   identity: { keys: ["hive-identity", "hive-identity-prev", "hive-ecdh-prev"] },
   servers: {
     keys: ["hive-servers", "hive-servers-gone", "hive-last", "hive-joins", "hive-inbox-read", "hive-saved", "hive-vo-note", "hive-outbox", "hive-split", "hive-events",
@@ -113,6 +114,7 @@ function resetWipe(scope) {
   for (const k of store.keys("hive-")) if (keys.has(k) || pre.some((p) => k.startsWith(p))) store.del(k);
   if (groups.includes("servers")) {
     try { if (window.indexedDB) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (mcacheGet)
+  wbWipe();
     // server and channel ids in the settings (notification levels, folders), and the profile's
     // pictures (files in a server's folder of the bucket, which the reset empties)
     // (the stored ones, edited as they are: another tab may have changed them since this one loaded prefs)
@@ -139,6 +141,7 @@ export function takeoverWipe() {
   const parts = [RESET_WIPE.servers, RESET_WIPE.plugins], keys = new Set([...TAKEOVER, ...parts.flatMap((g) => g.keys)]), pre = parts.flatMap((g) => g.prefixes);
   for (const k of store.keys("hive-")) if (!KEEP_MUTES.test(k) && (keys.has(k) || pre.some((p) => k.startsWith(p)))) store.del(k);
   try { if (window.indexedDB) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (mcacheGet)
+  wbWipe();
   try { window.HiveTheme.dropAllImgs().catch(() => {}); } catch {} // their own background pictures (IndexedDB "hive-walls")
 }
 const KEEP_MUTES = /^hive-mute-/; // the mute flags are the new account's by now: they follow its settings

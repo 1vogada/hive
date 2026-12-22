@@ -22,6 +22,7 @@ import { boxFor, IMPORTANT_RE, SILENT_RE } from "./chat/incoming.js";
 import { catchUp } from "./server/settings-logs.js";
 import { BACK, catchUpDue, sendTyping, setLastTyping, trackMe } from "./chat/live.js";
 import { askNotify, away, updateTitle } from "./chat/notifications.js";
+import { pushStart } from "./chat/push.js";
 import { closeViewer } from "./chat/files.js";
 import { addFiles, clearAttach } from "./composer/attachments.js";
 import { jumpState, markSeen, pinsMenu, readSync, searchFlow } from "./chat/read-markers.js";
@@ -230,7 +231,7 @@ export async function main() {
       const s = cur();
       if (!s || !s.current) return;
       const rows = boxFor(s, s.current).rows;
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local && !rows[i].dice && !rows[i].game) { e.preventDefault(); startEdit(rows[i]); break; }
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === s.me && !rows[i].deleted && !rows[i].local && !rows[i].dice && !rows[i].game && !rows[i].wb) { e.preventDefault(); startEdit(rows[i]); break; }
     }
   });
   let sending = false;
@@ -338,7 +339,7 @@ export async function main() {
   if (askBoot) inviteAsk(bootLink).catch((e) => console.error(e));
   navStart(); // back/forward from here on (this first place fixes up the current history entry)
   if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
-  accountAfterServers().then(() => { devicesStart(); exportsStart(); }); // identity and server list from my account (may switch identity and reload)
+  accountAfterServers().then(() => { devicesStart(); exportsStart(); pushStart(); }); // identity and server list from my account (may switch identity and reload)
   bootDone();
   newsBoot(brandNew); // (what's new)
   if (then === "kept") toast(account.user ? "This browser now uses your account " + account.user : "Your guest is now this browser's own");

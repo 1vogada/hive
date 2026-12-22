@@ -28,6 +28,7 @@ import { openTasks } from "../features/tasks.js";
 import { openCalendar, openEventDialog } from "../features/events.js";
 import { mathsDialog, tableDialog } from "../features/table-maths.js";
 import { timeCmd } from "../features/times.js";
+import { wbStart } from "../features/whiteboard.js";
 
 // ---- 7. slash commands: "/" at the start opens a list; Tab/Enter picks, the command runs on send.
 // After the name, its arguments, Minecraft style: the usage line with the argument being typed highlighted, the values
@@ -64,6 +65,7 @@ export const SLASH = [
   { c: "checklist", a: "[title]", d: "Create a checklist everyone here can tick", args: REST("title", false), run: (k, arg) => openChecklistDialog(k, arg) },
   { c: "table", a: "[columns x rows]", d: "Add a table", args: REST("size", false), run: (k, arg) => tableDialog(k, arg) }, // (tables and maths)
   { c: "maths", a: "[formula]", d: "Add a formula", args: REST("formula", false), run: (k, arg) => mathsDialog(k, arg) },
+  { c: "whiteboard", a: "", d: "Start a whiteboard to draw on together", run: (k) => wbStart(k) },
   { c: "gif", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
   { c: "giphy", a: "<search>", d: "Search for a GIF", args: REST("search", false), run: (k, arg) => openGifSearch(k, arg) },
   { c: "me", a: "<action>", d: "Say what you're doing, in italics", args: REST("action"), tf: (x) => perLine(x, (l) => "*" + l.replace(/\*/g, "") + "*") },

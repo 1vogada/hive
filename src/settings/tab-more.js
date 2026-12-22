@@ -6,6 +6,7 @@ import { S } from "../core/state.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { ALERT_COOLDOWN, askNotify, updateTitle } from "../chat/notifications.js";
+import { usPush } from "../chat/push.js";
 import { previewSound, setSoundName, setSoundOn, setSoundVol, soundPref, SOUNDS, uploadSound } from "./sound-theme.js";
 import { fmtTime } from "../render/message.js";
 import { quietEnd } from "./quiet-hours.js";
@@ -31,6 +32,7 @@ export function usNotifications(el) {
       desc: p === "granted" ? "You get a popup for new messages while Hive isn't in front."
         : p === "denied" ? "Your browser blocks them for this site. Allow notifications in the site settings (the icon left of the address), then reload."
           : p === "unsupported" ? "This browser can't show notifications." : "Get a popup for new messages while Hive isn't in front. Your browser will ask first." }));
+  usPush(el);
   usSounds(el); // (settings regroup) Sounds was its own page
   const lid = usId(), did = usId();
   el.append(usHr(), usH("When you're notified"), usP("Which messages notify you, also on Do not disturb."),
