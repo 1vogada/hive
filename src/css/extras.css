@@ -88,18 +88,12 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .task-chip.late .task-day { color: var(--bad); }
 .task-chip.done { opacity: .6; }
 .meta .task-chip { align-self: center; }
-.task-dlg select, .task-dlg input[type="date"] { width: 100%; box-sizing: border-box; }
-.task-dlg .task-text { overflow-wrap: anywhere; }
-.task-dlg .acc-field { margin-bottom: 10px; }
-.task-quick { display: flex; flex-wrap: wrap; gap: 6px; margin: -2px 0 8px; }
-.task-quick button { padding: 3px 9px; min-height: 0; font-size: var(--fs-help); }
+.task-pick { display: flex; gap: 8px; } dialog .task-pick > button.fm-choose { flex: 1; width: 0; min-height: 38px; }
 .task-item.done .pn-text { color: var(--muted); text-decoration: line-through; }
 .task-of { display: block; font-size: var(--fs-cap); color: var(--muted); }
 .task-more { align-self: center; margin: 4px 0; }
 .cl-empty { font-size: var(--fs-help); color: var(--muted); }
 .checklist .poll-foot .link-btn { font-size: var(--fs-cap); }
-.cl-dlg .cl-hint { font-size: var(--fs-cap); margin: 4px 0 8px; }
-.cl-dlg .cl-add-ta { width: 100%; box-sizing: border-box; resize: vertical; margin-bottom: 8px; }
 .mf-select { width: 100%; }
 
 /* YouTube and videos */

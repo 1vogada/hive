@@ -1,9 +1,13 @@
 import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { CL_ADD, CL_ITEM, CL_MAX, CL_TITLE, clEvent, clState, clText, govFx, mayDelete } from "../shared/messages.js";
-import { toast } from "../core/helpers.js";
-import { fbText, saveBar } from "../ui/save-bar.js";
+import { isTouch, toast } from "../core/helpers.js";
+import { fbText } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { fmField, fmGroup, fmQuote, fmSwitch } from "../kit/form.js";
+import { lsLines } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { iCan } from "../server/governance.js";
 import { composerBlock } from "../server/legacy-claim.js";
 import { memberAvatar } from "../server/settings-dialog.js";
@@ -134,103 +138,45 @@ async function clSend(s, m, ev, btn) {
   catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not saved")); }
   finally { if (btn && btn.isConnected) btn.disabled = false; }
 }
-// the items of a list being written: a textarea or several lines pasted into one item become one item per line
-const clLines = (text) => String(text || "").split(/\r?\n/).map((x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM)).filter(Boolean);
+// ---- writing one. A pasted list becomes one item per line, without its bullets, numbers and boxes
+const clLine = (x) => clean(x.replace(/^\s*(?:(?:[-*•]|\[[ xX]?\]|☐|☑️?|✅|\d+[.)])\s+)+/, ""), CL_ITEM);
+const clBox = () => mkEl("span", { class: "cl-check" });
 export function openChecklistDialog(k, title) {
-  const thread = k === "thread";
-  const s = thread ? T.s : cur();
-  const t = thread ? curThread() : null;
+  const thread = k === "thread", s = thread ? T.s : cur(), t = thread ? curThread() : null;
   if (!s || (thread ? !t : !s.current)) return;
   if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
-  const dlg = mfEl("dialog", { className: "mf-dlg poll-dlg cl-dlg" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  dlg.oncancel = (e) => { e.preventDefault(); close(); };
-  const form = mfEl("form", { noValidate: true });
-  const tIn = mfEl("input", { placeholder: "What is the list for?", maxLength: CL_TITLE, value: title || "", autocomplete: "off" });
-  const items = mfEl("div", { className: "poll-answers" });
-  const addBtn = mfEl("button", { type: "button", className: "link-btn", textContent: "+ Add an item" });
-  const err = mfEl("p", { className: "acc-err", hidden: true });
-  const sync = () => {
-    addBtn.hidden = items.children.length >= CL_MAX;
-    for (const b of items.querySelectorAll(".icon-btn")) b.disabled = items.children.length <= 1;
-  };
-  const row = (v = "", after = null) => {
-    const inp = mfEl("input", { placeholder: "Item", maxLength: CL_ITEM, value: v, autocomplete: "off" });
-    const x = mfEl("button", { type: "button", className: "icon-btn", title: "Remove this item" }, icon("x"));
-    x.onclick = () => { if (items.children.length > 1) { x.parentElement.remove(); sync(); } };
-    // Enter on the last item adds the next one; pasting several lines makes one item of each
-    inp.onkeydown = (e) => { if (e.key === "Enter" && inp.value.trim() && inp.parentElement === items.lastElementChild && items.children.length < CL_MAX) { e.preventDefault(); addBtn.click(); } };
-    inp.onpaste = (e) => {
-      const lines = clLines(e.clipboardData && e.clipboardData.getData("text"));
-      if (lines.length < 2) return;
-      e.preventDefault();
-      inp.value = lines[0];
-      let at = inp.parentElement;
-      for (const l of lines.slice(1)) { if (items.children.length >= CL_MAX) break; at = row(l, at).parentElement; }
-      sync();
-    };
-    const r = mfEl("div", { className: "poll-answer" }, inp, x);
-    if (after) after.after(r); else items.append(r);
-    return inp;
-  };
-  addBtn.onclick = () => { row().focus(); sync(); };
-  row(); row(); sync();
-  const open = mfEl("input", { type: "checkbox", checked: true });
-  const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
-  cancel.onclick = close;
-  form.append(
-    mfEl("h3", { textContent: "Create a checklist" }),
-    mfEl("label", { className: "acc-field" }, mfEl("span", { textContent: "Title" }), tIn),
-    mfEl("div", { className: "acc-field" }, mfEl("span", { textContent: `Items (1 to ${CL_MAX})` }), items, addBtn),
-    mfEl("label", { className: "check" }, open, mfEl("span", { textContent: "Anyone who can post here can add items" })),
-    mfEl("p", { className: "muted cl-hint", textContent: "Everyone who can post here can tick and untick items. You and people with Manage messages can always add and remove items." }),
-    err,
-    saveBar(mfEl("button", { className: "primary", type: "submit", textContent: "Post checklist" }), { before: cancel, track: false }),
-  );
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const ttl = clean(tIn.value, CL_TITLE);
-    const list = [...items.querySelectorAll("input")].map((i) => clean(i.value, CL_ITEM)).filter(Boolean).slice(0, CL_MAX);
-    const say = (msg) => { err.textContent = msg; err.hidden = false; };
-    if (!ttl) return say("Give the checklist a title.");
-    if (!list.length) return say("Write at least one item.");
-    if (!(await ensureName())) return;
-    const cl = { t: ttl, i: list, open: open.checked };
-    close();
-    const t2 = thread ? curThread() : null;
-    if (thread ? t2 !== t : (cur() !== s || !s.current)) return toast("The channel changed, checklist not sent");
-    sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: clText(cl), cl });
-  };
-  dlg.append(form);
-  document.body.append(dlg);
-  dlg.showModal();
-  (tIn.value ? items.querySelector("input") : tIn).focus();
+  let open = true;
+  const two = !!(s.dm && s.dm.kind === "dm");
+  const name = fmField({ label: "Title", placeholder: "What is the list for?", value: clean(title || "", CL_TITLE), max: CL_TITLE });
+  const items = lsLines({ label: "Items", values: ["", "", ""], max: CL_MAX, letters: CL_ITEM, placeholder: "Item", add: "Add an item", fix: clLine, each: clBox, hint: (n) => (n ? `${n} of ${CL_MAX}` : `Up to ${CL_MAX}`) });
+  dialogBox({ id: "dlgChecklist", title: "New checklist", icon: "checklist", size: "md", guard: true, focus: () => (name.value && !isTouch ? items.querySelector("input") : null),
+    body: [name, items, fmGroup({}, fmSwitch({ title: two ? "Both of you can add items" : "Everyone here can add items", desc: `${two ? "Both of you" : "Everyone who can post here"} can tick and untick them either way.`, on: open, set: (on) => { open = on; },
+      more: s.g && s.g.secured ? "You and people with Manage messages can always add and remove items." : "You can always add and remove items." }))],
+    acts: [{ label: "Cancel", close: true }, { label: "Post checklist", primary: true, run: async () => {
+      const cl = { t: clean(name.value, CL_TITLE), i: items.values().map((x) => clean(x, CL_ITEM)).filter(Boolean).slice(0, CL_MAX), open };
+      if (!cl.t) { name.err("Give the checklist a title"); name.input.focus(); return false; }
+      if (!cl.i.length) { items.err("Write at least one item"); items.focus(); return false; }
+      if (!(await ensureName())) return false;
+      if (thread ? curThread() !== t : (cur() !== s || !s.current)) { toast("The channel changed, checklist not sent"); return true; }
+      sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: clText(cl), cl });
+      return true;
+    } }] });
 }
-// "+ Add items": one per line, up to room more (the list's room left), in rows of CL_ADD
+// "+ Add items": up to room more (the list's room left), sent in rows of CL_ADD
 function openChecklistAdd(s, m, room) {
-  const dlg = mfEl("dialog", { className: "mf-dlg cl-dlg" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  dlg.oncancel = (e) => { e.preventDefault(); close(); };
-  const form = mfEl("form", { noValidate: true });
-  const ta = mfEl("textarea", { rows: 4, placeholder: "One item per line", className: "cl-add-ta" });
-  const err = mfEl("p", { className: "acc-err", hidden: true });
-  const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
-  cancel.onclick = close;
-  ta.onkeydown = (e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } };
-  form.append(mfEl("h3", { textContent: "Add items" }), mfEl("p", { className: "muted", textContent: `To "${m.cl.t}". One item per line, ${room} more at most.` }),
-    ta, err, mfEl("div", { className: "row end" }, cancel, mfEl("button", { className: "primary", type: "submit", textContent: "Add" })));
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const lines = clLines(ta.value);
-    const say = (msg) => { err.textContent = msg; err.hidden = false; };
-    if (!lines.length) return say("Write an item.");
-    if (lines.length > room) return say(`The list has room for ${room} more item${room === 1 ? "" : "s"}.`);
-    close();
-    try { for (let i = 0; i < lines.length; i += CL_ADD) await sendFor(s, m, { k: "check", ref: m.id, add: lines.slice(i, i + CL_ADD) }); }
-    catch (e2) { if (!e2.quiet) console.error(e2); toast(fbText(e2, "Items not added")); }
-  };
-  dlg.append(form);
-  document.body.append(dlg);
-  dlg.showModal();
-  ta.focus();
+  const make = (values) => lsLines({ label: "New items", values, max: room, letters: CL_ITEM, placeholder: "Item", add: "Add another", fix: clLine, each: clBox, hint: (n) => (room > n ? `Room for ${room - n} more` : "Then the list is full") });
+  let list = make(room > 1 ? ["", ""] : []);
+  dialogBox({ id: "dlgChecklistAdd", title: "Add items", icon: "checklist", size: "md", guard: true, focus: () => list.querySelector("input"),
+    body: [fmQuote({ icon: "checklist", text: m.cl.t }), list],
+    acts: [{ label: "Cancel", close: true }, { label: "Add items", primary: true, fb: { busy: "Adding…", done: "Added", fail: "Items not added" }, run: (w) => {
+      const l = list.values().map((x) => clean(x, CL_ITEM)).filter(Boolean), free = CL_MAX - clItemsOf(s, m).length; // (someone else may have added some meanwhile)
+      if (!l.length) { list.err("Write an item"); list.focus(); return false; }
+      if (l.length > free) { list.err(free > 0 ? `Only ${free} more fit now` : "The list is full now"); return false; }
+      return (async () => {
+        for (let i = 0; i < l.length; i += CL_ADD) {
+          try { await sendFor(s, m, { k: "check", ref: m.id, add: l.slice(i, i + CL_ADD) }); }
+          catch (e) { if (i) { list = make(l.slice(i)); w.set({ body: [fmQuote({ icon: "checklist", text: m.cl.t }), list] }); } throw e; } // what is on the list already isn't offered again
+        }
+      })();
+    } }] });
 }
