@@ -1,9 +1,13 @@
 import { enc, MAX_FILE } from "../shared/basics.js";
-import { hex, rand, store, toast } from "../core/helpers.js";
+import { hex, rand, store } from "../core/helpers.js";
 import { mkEl } from "../kit/el.js";
+import { fmMore, fmNote, fmPoints } from "../kit/form.js";
+import { lsFind, lsList, lsRow, lsWait } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { account, accountRpc } from "./accounts.js";
-import { fmtDate } from "../server/settings-dialog.js";
+import { fmtDate, memberAvatar } from "../server/settings-dialog.js";
 import { fmtSize } from "../chat/files.js";
+import { confirmBox } from "../ui/dialogs.js";
 
 // ---- trusted accounts and Hive managers (setup-trusted.sql)
 // A Hive manager (made only in the Supabase SQL editor) can mark accounts as trusted: Settings menu > Trusted accounts.
@@ -32,52 +36,50 @@ export async function bigPath(folder, n = 12) {
   if (!r || !/^[0-9a-f]{32}$/.test(r.ticket || "")) throw new Error("Big file uploads aren't set up yet: run setup-trusted.sql in Supabase");
   return `${folder}/${r.ticket}-${rand(n)}`;
 }
-// Settings menu > Trusted accounts (managers only): find an account by the start of its username, turn trusted on or off.
-// The empty search lists every trusted account and manager.
+// Your menu → Account → Trusted accounts (managers only): find an account by the start of its username, give it trust or
+// take it away. The empty search lists every trusted account and manager.
 export function trustDialog() {
-  const dlg = mkEl("dialog", { class: "acc-dlg trust-dlg" });
-  document.body.append(dlg);
-  const q = mkEl("input", { type: "search", placeholder: "Username, or empty for every trusted account", maxlength: 24, spellcheck: false, "aria-label": "Find an account" });
-  q.setAttribute("autocapitalize", "none");
-  const list = mkEl("div", { class: "trust-list", role: "list" });
-  const err = mkEl("p", { class: "acc-err", role: "alert", hidden: true });
-  const close = mkEl("button", { type: "button", class: "primary", text: "Done", onclick: () => dlg.close() });
-  dlg.append(mkEl("h3", { text: "Trusted accounts" }),
-    mkEl("p", { class: "muted", text: `Trusted accounts get bigger limits: files up to ${fmtSize(BIG_FILE)}, more notes, saved settings and username lookups. Only give it to people you know won't abuse it. Managers are always trusted.` }),
-    q, list, err, mkEl("div", { class: "row end" }, close));
-  dlg.onclose = () => dlg.remove();
-  const say = (m) => { err.textContent = m || ""; err.hidden = !m; };
-  let gen = 0;
-  const load = async () => {
-    const g = ++gen;
-    try {
-      const rows = await accountRpc("hive_mgr_users", { p_token: account.token, p_query: q.value.trim().toLowerCase() });
-      if (g !== gen) return;
-      say("");
-      list.textContent = "";
-      if (!rows || !rows.length) { list.append(mkEl("p", { class: "muted", text: q.value.trim() ? "No account starts with that." : "No trusted accounts yet." })); return; }
-      for (const u of rows) list.append(row(u));
-    } catch (e) { if (g === gen) say(e.message); }
-  };
+  const box = mkEl("div", { class: "trust-found" }, lsWait(3)), MANY = 200; // (hive_mgr_users gives 200 at most)
+  let gen = 0, tm = 0;
   const row = (u) => {
-    const sub = u.manager ? "Hive manager" : u.trusted ? `Trusted${u.by ? " by " + u.by : ""}${u.at ? " · " + fmtDate(u.at) : ""}` : "Normal limits";
-    const who = mkEl("div", { class: "trust-who" }, mkEl("b", { text: u.username }), mkEl("span", { class: "muted", text: sub }));
-    if (u.manager) return mkEl("div", { class: "trust-row", role: "listitem" }, who); // managers are set in the SQL editor only
-    const b = mkEl("button", { type: "button", class: u.trusted ? "ghost" : "primary", text: u.trusted ? "Remove trust" : "Trust" });
-    b.onclick = async () => {
-      b.disabled = true;
-      try {
-        const r = await accountRpc("hive_mgr_set_trusted", { p_token: account.token, p_username: u.username, p_on: !u.trusted });
-        toast(r.trusted ? `${r.username} is trusted now` : `${r.username} has normal limits again`);
-        await load();
-      } catch (e) { say(e.message); b.disabled = false; }
-    };
-    return mkEl("div", { class: "trust-row", role: "listitem" }, who, b);
+    const el = lsRow({ id: u.username, title: u.username, pic: memberAvatar(u.username, u.username, "avatar sm"),
+      badges: [u.manager ? { text: "Hive manager" } : u.trusted && { text: "Trusted", tone: "ok" }],
+      sub: u.manager ? "Always trusted" : u.trusted ? `${u.by ? "By " + u.by : "Trusted"}${u.at ? " · " + fmtDate(u.at) : ""}` : "Normal limits",
+      // the row stays where it is afterwards, so a wrong click can be put right
+      acts: [!u.manager && (u.trusted ? { words: true, label: "Take away…", run: () => takeAway(u, el) } : { words: true, label: "Trust", icon: "check", run: () => give(u, true, el), fb: { busy: "Saving…", done: "Trusted" } })] });
+    return el;
   };
-  let tm = 0;
-  q.oninput = () => { clearTimeout(tm); tm = setTimeout(load, 250); };
-  dlg.showModal();
-  q.focus();
+  const give = async (u, on, el) => {
+    const r = await accountRpc("hive_mgr_set_trusted", { p_token: account.token, p_username: u.username, p_on: on });
+    // (after its button has said that it worked)
+    setTimeout(() => {
+      const to = row({ ...u, trusted: r.trusted, by: r.trusted ? account.user : null, at: r.trusted ? new Date().toISOString() : null }), had = el.contains(document.activeElement);
+      el.replaceWith(to);
+      if (had) to.querySelector("button").focus();
+    }, on ? 900 : 0);
+  };
+  const takeAway = (u, el) => confirmBox({ title: `Take trust away from ${u.username}?`, text: `${u.username} goes back to the normal limits: files up to ${fmtSize(MAX_FILE)}, and fewer notes, saved settings and username lookups.`, ok: "Take away", icon: "shield", run: () => give(u, false, el), fb: { busy: "Saving…", done: "Taken away" } });
+  const load = async () => {
+    const g = ++gen, q = find.input.value.trim().toLowerCase();
+    try {
+      const rows = (await accountRpc("hive_mgr_users", { p_token: account.token, p_query: q })) || [];
+      if (g !== gen) return;
+      box.replaceChildren(...[lsList({ label: q ? "Accounts found" : "Trusted accounts", rows: rows.map(row), empty: q ? { icon: "search", title: `No account starts with “${q}”`, text: "It is the username they sign in with, not the name people see in chats." } : { icon: "shield", title: "No trusted accounts yet", text: "Find somebody by their username to trust them." } }),
+        rows.length >= MANY && fmNote({ icon: "search", text: `These are the first ${MANY}. Type more of the name to find the others.` })].filter(Boolean));
+    } catch (e) {
+      if (g !== gen) return;
+      console.error(e);
+      box.replaceChildren(fmNote({ tone: "bad", icon: "alert", title: "The accounts couldn't be loaded", text: e.message, act: { label: "Try again", icon: "refresh", run: load } }));
+    }
+  };
+  const find = lsFind({ label: "Start of a username", input: () => { clearTimeout(tm); tm = setTimeout(load, 250); } });
+  find.input.maxLength = 24; find.input.setAttribute("autocapitalize", "none");
+  dialogBox({ id: "dlgTrust", size: "md", title: "Trusted accounts", sub: "Bigger limits, for people you know won't abuse them.", icon: "shield", body: [find, box,
+    fmMore({ label: "What trusted accounts get", icon: "info" }, fmPoints([
+      { icon: "file", title: `Files up to ${fmtSize(BIG_FILE)}`, text: `Everyone else: ${fmtSize(MAX_FILE)}.` },
+      { icon: "edit", title: "More notes to self and saved settings" },
+      { icon: "search", title: "More username lookups", text: "For finding friends by their username." },
+      { icon: "crown", title: "Hive managers always have it", text: "Managers are made in the database, not here." }]))] });
   load();
 }
 // Demo stand-in for setup-accounts.sql + setup-accounts-v2.sql with the same functions, messages

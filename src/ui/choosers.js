@@ -38,4 +38,4 @@ function placeItems({ only = null } = {}) {
   }
   return out;
 }
-const srvItems = (list = railOrder().map((id) => S.servers.get(id)).filter(Boolean)) => list.map((s) => ({ value: s.id, label: s.name, pic: () => serverPic(s, "avatar sm") }));
+export const srvItems = (list = railOrder().map((id) => S.servers.get(id)).filter(Boolean)) => list.map((s) => ({ value: s.id, label: s.name, pic: () => serverPic(s, "avatar sm") }));

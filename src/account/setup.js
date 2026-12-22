@@ -149,6 +149,12 @@ export function firstVisit() {
 }
 export const setupOpen = () => !!(SETUP.dlg && SETUP.dlg.open);
 export function setupInvite(text) { SETUP.invite = text; if (setupOpen() && SETUP.redraw) SETUP.redraw(); }
+// one question of the full window: a sign (an icon in a cell of the honeycomb, or an element), the question, a line about it
+// and what is under it. The heading can get the cursor, for a step without a box to fill in (also: account/resets.js)
+export function setupPage({ id = "setupTitle", icon, mark, title, lead }, ...body) {
+  return mkEl("section", { class: "setup-step", "aria-labelledby": id }, mkEl("div", { class: "setup-top" }, mark || (icon && mkEl("span", { class: "setup-hex", "aria-hidden": "true", ico: icon })),
+    mkEl("h2", { id, tabindex: "-1", text: title }), lead && mkEl("p", { class: "setup-lead", text: lead })), body);
+}
 const SETUP_LOOKS = ["system", "light", "dark", "midnight", "forest", "blossom"]; // the first ones on show; the rest are a click away
 // again: from Settings (an existing person); step: "how" | "name" | "look" | "notify" | "start"
 // signin: open Sign in straight away (they left guest mode to sign in)
@@ -292,9 +298,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
   };
   const look = () => {
     focus = null;
-    const p = { how: HOW, name: NAME, look: LOOK, notify: NOTIFY, start: START }[at](), id = "setupTitle";
-    const h = mkEl("h2", { id, tabindex: "-1", text: p.title });
-    const body = mkEl("section", { class: "setup-step", "aria-labelledby": id }, mkEl("div", { class: "setup-top" }, p.mark || (p.icon && mkEl("span", { class: "setup-hex", "aria-hidden": "true", ico: p.icon })), h, p.lead && mkEl("p", { class: "setup-lead", text: p.lead })), p.body || []);
+    const p = { how: HOW, name: NAME, look: LOOK, notify: NOTIFY, start: START }[at](), body = setupPage(p, p.body || []), h = body.querySelector("h2");
     // ↑ ↓ move between the choices of a list, from the question too; Enter on a question without choices goes on
     body.onkeydown = (e) => {
       const rows = [...body.querySelectorAll(".ls-main")], a = document.activeElement, j = rows.indexOf(a), down = e.key === "ArrowDown";

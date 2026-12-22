@@ -26,8 +26,6 @@
 }
 .rail-btn.install-btn { color: var(--link); font-size: 22px; font-weight: 400; }
 .rail-btn.install-btn:hover { background: var(--accent); color: var(--on-accent); }
-.install-steps { margin: 0 0 14px; padding-left: 20px; font-size: 14px; }
-.install-steps li + li { margin-top: 4px; }
 
 /* channel sidebar */
 .side { background: var(--side); display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; }
