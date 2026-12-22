@@ -3,7 +3,7 @@ import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { copy, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
-import { iCan, isOwner, roleColor, rolesOf } from "./governance.js";
+import { iCan, isOwner, rolesOf } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { saveKeys, serverRpc } from "../protected/keys.js";
 import { protTransfer } from "../protected/deletes.js";
@@ -13,7 +13,9 @@ import {
 } from "./settings-dialog.js";
 import { setMemberRole } from "./roles.js";
 import { fmtEnd, roleEnd, roleForDialog, roleTimeable } from "./ends.js";
+import { badgeItems } from "./badges.js";
 import { modItems, openProfile } from "../people/profile-card.js";
+import { paintName } from "../people/name-style.js";
 import { nickItems } from "../people/nicknames.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { menuEl, openMenu, refreshSubMenu } from "../ui/menus.js";
@@ -30,7 +32,7 @@ export function srvMembers(s, el) {
     const all = rosterAll(s).filter((m) => !needle || m.name.toLowerCase().includes(needle) || m.uid.toLowerCase().startsWith(needle.replace(/^#/, "")));
     for (const m of all) {
       const nm = mkEl("span", { class: "nm", text: m.name });
-      if (roleColor(g, m.uid)) nm.style.color = roleColor(g, m.uid);
+      paintName(nm, s, m.uid);
       const row = mkEl("div", { class: "mem-row" + (online.has(m.uid) ? " online" : "") },
         memberAvatar(m.name, m.uid),
         mkEl("div", { class: "who-col" }, mkEl("div", {}, nm, g.secured && m.uid === g.owner && mkEl("span", { class: "crown", title: "Owner", ico: "crown" }), m.uid === s.me && mkEl("span", { class: "muted", text: " (you)" })),
@@ -53,6 +55,7 @@ export function memberActions(s, m, x, y) {
     { label: "View profile", icon: "👤", run: () => openProfile(s, m.uid, m.name) },
     ...nickItems(s, m.uid), // Change nickname… / Reset nickname
     ...memberRoleItems(s, m.uid, { edit: false }), // Roles ▸ (a tick box per role)
+    ...badgeItems(s, m.uid),
     "-",
     { label: "Copy user id", icon: "⧉", run: () => copy(m.uid, "User id copied") },
     ...modItems(s, m.uid, m.name),

@@ -9,6 +9,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Your profile](profile.md): a picture per server, local time and birthday, private notes about people
 - [Events and calendar](events.md): plan something with a time, see who's coming, reminders, a month view
 - [Server statistics](statistics.md): busy hours and active channels, counted in your own app
+- [Badges and name styles](badges.md): small marks a server gives to people, and colors for your own name
 - [Custom commands](commands.md): a server's own /commands with a fixed answer
 - [Invites that give a role](invites.md): a role and a label on an invite link
 - [Friends and direct messages](friends-and-dms.md): Home, friends, DMs and group DMs, blocking
