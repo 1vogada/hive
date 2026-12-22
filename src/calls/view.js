@@ -17,9 +17,10 @@ import { dmShown, dmTitle } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
 import { CALL, callAllowed, callPeople, callsUrl, roomOf } from "./core.js";
 import {
-  callCheck, callPrefs, canShare, cbrSdp, joinCall, leaveCall, moveCall, setCam, setDeaf, setMuted, setScreen,
-  setVolume, speakingNow, volumeOf,
+  callCheck, callPrefs, canShare, cbrSdp, joinCall, leaveCall, moveCall, pttWire, setCam, setDeaf, setMuted, setPtt,
+  setScreen, setTalk, setVolume, speakingNow, volumeOf,
 } from "./room.js";
+import { canPop, popDraw, popOpen, popTalking, popToggle, popWire } from "./popout.js";
 
 // ---------- calls: what you see ----------
 // The panel above the messages of a voice channel (and of a DM or group while there is a call in it): who is in the call,
@@ -29,14 +30,14 @@ import {
 const RING_MS = 45000;
 const V = { big: null, tick: 0, slow: 0, rung: new Set(), ring: null };
 
-const where = (s, ch) => (s.dm ? dmTitle(s) : "#" + ((s.channels.get(ch) || {}).name || "?"));
-const btn = (ico, title, run, cls = "", on = null) => mkEl("button", { type: "button", class: "icon-btn call-btn" + (cls ? " " + cls : ""), title, "aria-label": title, ico, onclick: (e) => { e.stopPropagation(); run(e); }, ...(on === null ? {} : { "aria-pressed": String(!!on) }) });
+export const callWhere = (s, ch) => (s.dm ? dmTitle(s) : "#" + ((s.channels.get(ch) || {}).name || "?"));
+export const btn = (ico, title, run, cls = "", on = null) => mkEl("button", { type: "button", class: "icon-btn call-btn" + (cls ? " " + cls : ""), title, "aria-label": title, ico, onclick: (e) => { e.stopPropagation(); run(e); }, ...(on === null ? {} : { "aria-pressed": String(!!on) }) });
 
 // something about a server's calls changed (someone came or went, muted, a camera): draw what shows it
 export function callsDrawn(s) {
   if (S.current === s.id && !s.dm) renderSide();
   else if (s.dm) homeSoon();
-  callPanel(); callBar(); callHeadBtns(cur(), curChannel()); ringCheck(s);
+  callPanel(); callBar(); popDraw(); callHeadBtns(cur(), curChannel()); ringCheck(s);
 }
 
 // --- the channel list: who is in a voice channel, under its row
@@ -49,7 +50,7 @@ export function callRows(s, chId) {
     return li;
   });
 }
-const marks = (p) => [p.sc && mkEl("span", { class: "call-mark live", ico: "monitor", title: "Sharing their screen" }), p.v && mkEl("span", { class: "call-mark", ico: "camera", title: "Camera on" }),
+export const marks = (p) => [p.sc && mkEl("span", { class: "call-mark live", ico: "monitor", title: "Sharing their screen" }), p.v && mkEl("span", { class: "call-mark", ico: "camera", title: "Camera on" }),
   p.df ? mkEl("span", { class: "call-mark off", ico: "headphones-off", title: "Deafened" }) : p.mu && mkEl("span", { class: "call-mark off", ico: "mic-off", title: "Muted" })].filter(Boolean);
 function personMenu(p, x, y) {
   if (!CALL.me || p.id === CALL.me.id) return;
@@ -112,7 +113,7 @@ function callPanel() {
   el.classList.toggle("has-big", !!V.big);
   el.classList.toggle("empty", !want.length);
   const wait = !!CALL.wait && inHere(s, c.id) && !mine;
-  const sig = JSON.stringify([s.id, c.id, wait, mine && [mine.state, mine.muted, mine.deaf, mine.cam, mine.screen, mine.peers.size], people.length, callAllowed(s, s.me, c.id), callAloneText(s, mine)]);
+  const sig = JSON.stringify([s.id, c.id, wait, mine && [mine.state, mine.muted, mine.deaf, mine.cam, mine.screen, mine.peers.size, mine.tracks.size > 0, talkSig(), popOpen()], people.length, callAllowed(s, s.me, c.id), callAloneText(s, mine)]);
   if (ctl.dataset.sig === sig && ctl.childNodes.length) return; // (focus stays on the button just pressed)
   const focus = ctl.contains(document.activeElement) ? document.activeElement.dataset.b : "";
   ctl.dataset.sig = sig;
@@ -143,15 +144,30 @@ function lobby(s, c, people) {
     may && mkEl("button", { type: "button", class: "primary call-join", ico: "phone", text: s.dm ? "Join the call" : "Join voice", onclick: () => joinCall(s, c.id) }),
     may && mkEl("button", { type: "button", class: "call-join", ico: "camera", text: "Join with video", onclick: () => joinCall(s, c.id, { cam: true }) })].filter(Boolean);
 }
+// push to talk: hold it, for people without the key at hand (phones, the floating window)
+const talkSig = () => (callPrefs.ptt ? callPrefs.pk.name : "");
+function talkBtn(c) {
+  if (!callPrefs.ptt || c.muted || !c.mic) return null;
+  const b = mkEl("button", { type: "button", class: "call-talk", ico: "mic", title: "Your microphone is only on while you hold this, or the key " + callPrefs.pk.name, text: "Hold to talk (" + callPrefs.pk.name + ")" });
+  b.onpointerdown = (e) => { if (e.button) return; e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} setTalk(true); };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => setTalk(false);
+  b.oncontextmenu = (e) => e.preventDefault(); // (a long press on phones)
+  b.onkeydown = (e) => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); setTalk(true); } };
+  b.onkeyup = (e) => { if (e.key === " " || e.key === "Enter") setTalk(false); };
+  return b;
+}
+export const popControls = (c) => [talkBtn(c), ...controls(c, false, true)].filter(Boolean);
 const hang = () => btn("phone-off", "Leave the call", () => leaveCall(), "hang");
-function controls(c, all) {
+function controls(c, all, cam = all) {
   const b = (id, x) => { x.dataset.b = id; return x; };
   return [
+    all && talkBtn(c),
     b("mic", btn(c.muted ? "mic-off" : "mic", c.muted ? "Unmute" : "Mute", () => setMuted(!c.muted), c.muted ? "off" : "", c.muted)),
     b("deaf", btn(c.deaf ? "headphones-off" : "headphones", c.deaf ? "Undeafen" : "Deafen: hear nobody, and mute yourself", () => setDeaf(!c.deaf), c.deaf ? "off" : "", c.deaf)),
-    all && b("cam", btn(c.cam ? "camera" : "camera-off", c.cam ? "Turn the camera off" : "Turn the camera on", () => setCam(!c.cam), c.cam ? "on" : "", c.cam)),
+    cam && b("cam", btn(c.cam ? "camera" : "camera-off", c.cam ? "Turn the camera off" : "Turn the camera on", () => setCam(!c.cam), c.cam ? "on" : "", c.cam)),
     all && canShare() && b("scr", btn("monitor", c.screen ? "Stop sharing your screen" : "Share your screen", () => setScreen(!c.screen), c.screen ? "on" : "", c.screen)),
     all && document.fullscreenEnabled && c.tracks.size > 0 && b("full", btn("expand", "Full screen", () => { const p = $("callPanel"); if (document.fullscreenElement) document.exitFullscreen(); else p.requestFullscreen().catch(() => toast("Full screen didn't open")); })),
+    all && canPop() && b("pop", btn("pip", popOpen() ? "Close the floating window" : "Pop out: a small window that stays on top", popToggle, popOpen() ? "on" : "", popOpen())),
     all && b("set", btn("gear", "Voice & Video settings", () => { if (document.fullscreenElement) document.exitFullscreen(); openUserSettings("calls"); })),
     b("hang", hang()),
   ].filter(Boolean);
@@ -159,7 +175,7 @@ function controls(c, all) {
 
 // --- the bar over my name in the channel list, and on phones a strip at the top of the page
 function callBar() {
-  const c = CALL.me || CALL.wait;
+  const c = CALL.me || CALL.wait, where = callWhere;
   for (const [id, before] of [["callBar", document.querySelector("#side > .me")], ["callStrip", $("demo")]]) {
     let el = $(id);
     if (!c) { if (el) el.remove(); continue; }
@@ -227,6 +243,7 @@ export function callTick() {
     if (key !== was) {
       was = key;
       for (const x of document.querySelectorAll(".call-tile[data-id], .call-who[data-call]")) x.classList.toggle("talking", on.has(x.dataset.id || x.dataset.call));
+      popTalking(on);
     }
     if (Date.now() - V.slow > 2000) { V.slow = Date.now(); callCheck().catch((e) => console.error(e)); }
   }, 125);
@@ -234,7 +251,9 @@ export function callTick() {
 // the head of a channel was drawn (renderHead): its panel, its buttons
 export function callHead(s, c) { callHeadBtns(s, c); callPanel(); const st = $("callStrip"); if (st) st.classList.toggle("here", !!(s && c && inHere(s, c.id))); }
 export function wireCalls() {
+  pttWire(document);
+  popWire(callPanel);
   addEventListener("pagehide", () => { if (CALL.me) leaveCall(); });
   document.addEventListener("fullscreenchange", () => callPanel());
 }
-if (DEMO) window.hiveCalls = { CALL, V, joinCall: (...a) => joinCall(...a), leaveCall: (...a) => leaveCall(...a), callPeople, roomOf, setMuted: (...a) => setMuted(...a), setDeaf: (...a) => setDeaf(...a), setCam: (...a) => setCam(...a), setScreen: (...a) => setScreen(...a), cbrSdp: (x) => cbrSdp(x), moveCall: (...a) => moveCall(...a) }; // for tools/bench/calls.mjs
+if (DEMO) window.hiveCalls = { CALL, V, joinCall: (...a) => joinCall(...a), leaveCall: (...a) => leaveCall(...a), callPeople, roomOf, setMuted: (...a) => setMuted(...a), setDeaf: (...a) => setDeaf(...a), setCam: (...a) => setCam(...a), setScreen: (...a) => setScreen(...a), cbrSdp: (x) => cbrSdp(x), setPtt: (x) => setPtt(x), callPrefs, moveCall: (...a) => moveCall(...a) }; // for tools/bench/calls.mjs

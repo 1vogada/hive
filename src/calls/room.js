@@ -1,8 +1,11 @@
 import { dec } from "../shared/basics.js";
 import { store, toast, unb64u } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { CALL, callAllowed, callsUrl, callTrack, KEY_RING, newCall, peersIn, roomOf, wantKeys } from "./core.js";
+import {
+  CALL, callAllowed, callPeople, callsUrl, callTrack, KEY_RING, newCall, peersIn, roomOf, wantKeys,
+} from "./core.js";
 import { callsDrawn, callTick } from "./view.js";
+import { crSend } from "./record.js";
 
 // ---------- calls: the connection to the call server ----------
 // LiveKit's own client (calls/livekit-client.js, on Hive's origin, loaded at the first call) does the WebRTC work. What
@@ -54,8 +57,39 @@ function privatePC() {
 
 // --- this device's choices (Settings → Voice & Video), in this browser only
 // mic, cam, out: device ids ("" the system's default); ns: noise suppression; ring: calls ring; vol: {uid: 0..100}
-export const callPrefs = { mic: "", cam: "", out: "", ns: true, ring: true, vol: {}, ...store.json("hive-calls", {}) };
+// ptt: push to talk, with the key pk {code, name}
+export const callPrefs = { mic: "", cam: "", out: "", ns: true, ptt: false, pk: { code: "Backquote", name: "`" }, ring: true, vol: {}, ...store.json("hive-calls", {}) };
 export function saveCallPrefs(patch) { Object.assign(callPrefs, patch); store.set("hive-calls", JSON.stringify(callPrefs)); }
+
+// --- push to talk: the microphone's track is switched off here except while the key (or the button in the call) is
+// held. The others get silence, at the same constant size as speech, and the call server isn't told: from outside it
+// doesn't show who talks when, like it would with a mute per press
+let talkOff = 0;
+function gate(c) { if (c && c.mic && !c.muted) c.mic.mediaStreamTrack.enabled = !callPrefs.ptt || !!c.talk; }
+export function setTalk(on) {
+  const c = CALL.me;
+  clearTimeout(talkOff);
+  if (!c) return;
+  const go = () => { if (CALL.me !== c) return; c.talk = on; gate(c); document.querySelectorAll(".call-talk").forEach((b) => b.classList.toggle("on", on)); pttShow(on); };
+  if (on) go(); else talkOff = setTimeout(go, 200); // (the end of the last word)
+}
+let pttShow = () => {}; // popout.js's buttons are in another document
+export const pttShown = (fn) => { pttShow = fn; };
+export function setPtt(patch) { saveCallPrefs(patch); const c = CALL.me; if (c) { c.talk = false; gate(c); callsDrawn(c.s); } }
+// in a text box only keys that write nothing count, so typing doesn't talk (and the talk key doesn't type elsewhere)
+const PTT_ANYWHERE = /^(F\d+|Control(Left|Right)|Alt(Left|Right)|Shift(Left|Right)|CapsLock|Insert|Pause|ScrollLock)$/;
+export function pttWire(doc) {
+  const writing = (e) => !PTT_ANYWHERE.test(e.code) && !!(e.target && e.target.closest && e.target.closest("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select, [contenteditable]"));
+  let held = false;
+  doc.addEventListener("keydown", (e) => {
+    if (!CALL.me || !callPrefs.ptt || e.code !== callPrefs.pk.code || (writing(e) && !held)) return;
+    if (!PTT_ANYWHERE.test(e.code)) e.preventDefault();
+    if (!held) { held = true; setTalk(true); }
+  });
+  const up = () => { if (held) { held = false; setTalk(false); } };
+  doc.addEventListener("keyup", (e) => { if (e.code === callPrefs.pk.code) up(); });
+  doc.defaultView.addEventListener("blur", up); // (the key's release would go to another window)
+}
 const micOpts = () => ({ ...(callPrefs.mic ? { deviceId: callPrefs.mic } : {}), echoCancellation: true, autoGainControl: true, noiseSuppression: callPrefs.ns !== false });
 const camOpts = () => ({ ...(callPrefs.cam ? { deviceId: callPrefs.cam } : {}), resolution: { width: 1280, height: 720, frameRate: 30 } });
 export const canCall = () => isSecureContext && !!window.RTCPeerConnection && !!window.Worker && !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)
@@ -101,7 +135,7 @@ export async function joinCall(s, ch, keep = {}) {
     if (off()) return drop();
     c = await newCall(s, ch, room, id);
     if (off()) return drop();
-    Object.assign(c, { muted: !!keep.muted || !mic, deaf: !!keep.deaf, mic, noMic: !mic, tracks: new Map(), levels: new Map(), state: "connecting", tries: keep.tries || 0, alone: true, last: 0 });
+    Object.assign(c, { muted: !!keep.muted || !mic, deaf: !!keep.deaf, mic, noMic: !mic, talk: false, started: keep.move ? !!keep.started : !!s.dm && !callPeople(s, ch).length, since: keep.since || Date.now(), met: keep.met || 0, lastMet: keep.lastMet || 0, tracks: new Map(), levels: new Map(), state: "connecting", tries: keep.tries || 0, alone: true, last: 0 });
     c.lk = openRoom(LK, c);
     CALL.me = c; CALL.wait = null;
     await c.setKey(c.id, crypto.getRandomValues(new Uint8Array(32)), 0); // (nobody has this one: what I'd send before my first real key is noise to everyone)
@@ -112,7 +146,8 @@ export async function joinCall(s, ch, keep = {}) {
     if (CALL.me !== c) return;
     if (!c.lk.isE2EEEnabled) throw new Error("The call couldn't be encrypted, so it was stopped");
     c.state = "on"; setTimeout(() => { c.tries = 0; }, 30000);
-    if (mic) { await c.lk.localParticipant.publishTrack(mic, { source: LK.Track.Source.Microphone }); if (c.muted) await mic.mute(); hear(c, c.id, mic.mediaStreamTrack); }
+    gate(c);
+    if (mic) { await c.lk.localParticipant.publishTrack(mic, { source: LK.Track.Source.Microphone }); if (c.muted) await mic.mute(); gate(c); hear(c, c.id, mic.mediaStreamTrack); }
     if (keep.cam) await setCam(true);
     callsDrawn(s);
     callTick();
@@ -136,6 +171,7 @@ export async function leaveCall({ keepMic = false, stay = false } = {}) {
   for (const x of [c.camT, c.scrT, c.scrA]) if (x) x.stop();
   if (c.mic && !keepMic) c.mic.stop();
   c.K = null; c.epriv = null;
+  if (!stay) crSend(c); // what the DM keeps of it (record.js)
   callTrack(c.s); // out of presence first: the others change their keys
   try { await c.lk.disconnect(!keepMic); } catch {}
   c.worker.terminate();
@@ -149,7 +185,7 @@ export async function moveCall(c, why = "") {
   const { s, ch } = c;
   if (c.tries > 6) { await leaveCall(); return toast("The call ended: no connection to the call server"); }
   if (c.screen) toast("Screen sharing stopped, start it again");
-  await joinCall(s, ch, { move: true, muted: c.muted, deaf: c.deaf, cam: c.cam, mic: c.mic, noMic: c.noMic, tries: c.tries + (why === "lost" ? 1 : 0) });
+  await joinCall(s, ch, { move: true, muted: c.muted, deaf: c.deaf, cam: c.cam, mic: c.mic, noMic: c.noMic, started: c.started, since: c.since, met: c.met, lastMet: c.lastMet, tries: c.tries + (why === "lost" ? 1 : 0) });
 }
 function moveAgain(s, ch, keep) {
   const t = joining;
@@ -219,12 +255,14 @@ export async function setMuted(on) {
     try { c.mic = await lib().createLocalAudioTrack(micOpts()); c.noMic = false; }
     catch { return toast("Hive may not use your microphone. Allow it in the browser's address bar."); }
     if (CALL.me !== c) return c.mic.stop();
+    gate(c);
     await c.lk.localParticipant.publishTrack(c.mic, { source: lib().Track.Source.Microphone });
     hear(c, c.id, c.mic.mediaStreamTrack);
   }
   c.muted = on;
   if (!on && c.deaf) { c.deaf = false; deafNow(c); }
   if (c.mic) await (on ? c.mic.mute() : c.mic.unmute());
+  gate(c);
   callTrack(c.s); callsDrawn(c.s);
 }
 function deafNow(c) { for (const x of c.tracks.values()) if (x.t.kind === "audio") x.el.muted = c.deaf; }
@@ -291,7 +329,7 @@ export async function setDevice(kind, id) {
   const c = CALL.me;
   if (!c) return;
   try {
-    if (kind === "mic" && c.mic) { await c.mic.restartTrack(micOpts()); if (c.muted) await c.mic.mute(); hear(c, c.id, c.mic.mediaStreamTrack); }
+    if (kind === "mic" && c.mic) { await c.mic.restartTrack(micOpts()); if (c.muted) await c.mic.mute(); gate(c); hear(c, c.id, c.mic.mediaStreamTrack); }
     if (kind === "cam" && c.camT) await c.camT.restartTrack(camOpts());
     if (kind === "out") await c.lk.switchActiveDevice("audiooutput", id || "default");
   } catch (e) { console.error(e); toast("Couldn't switch to that device"); }

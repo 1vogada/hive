@@ -65,3 +65,18 @@
 .call-ring-text span { font-size: var(--fs-help); color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
 .call-ring .call-btn { flex: none; width: 40px; height: 40px; padding: 0; border-radius: 50%; display: grid; place-items: center; font-size: 18px; border: 1px solid transparent; }
 .call-ring .call-btn.answer { background: var(--ok); color: var(--on-ok); }
+.call-talk { height: 40px; padding: 0 16px; border-radius: 20px; background: var(--btn); border: 1px solid var(--btn-line); color: var(--text); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.call-talk.on { background: var(--ok); border-color: transparent; color: var(--on-ok); }
+/* a call in a DM's history */
+.call-rec { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.call-rec.missed { color: var(--bad); }
+.call-back { color: var(--text); height: 26px; padding: 0 10px; font-size: var(--fs-help); }
+/* the floating window (src/calls/popout.js) */
+.call-pop { display: flex; flex-direction: column; gap: 8px; height: 100vh; margin: 0; padding: 8px; box-sizing: border-box; background: var(--side); color: var(--text); overflow: hidden; }
+.call-pop-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.call-pop .call-tiles { flex: 1; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); grid-auto-rows: minmax(76px, 1fr); }
+.call-pop .call-tile { min-height: 0; }
+.call-pop .call-tile.screen { grid-column: 1 / -1; grid-row: span 2; }
+.call-pop .call-ctl { flex-wrap: nowrap; }
+.call-pop .call-ctl .call-btn { width: 34px; height: 34px; }
+.call-pop .call-talk { height: 34px; padding: 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
