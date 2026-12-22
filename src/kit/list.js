@@ -19,7 +19,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
 //   lsSort(box, {done(ids)})                    rows that can be dragged into another order (a row with id and grip: true)
 //   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
-// A row: {title, pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
+// A row: {title (words, or an element with them), pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
 //   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end (one that is
 //                                                   on or off: on: true | false, and name: what stays the same about it)
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
@@ -28,19 +28,20 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
 function lsRow(o) {
-  const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.name || a.label}${typeof o.title === "string" ? ": " + o.title : ""}`, "aria-pressed": a.on === undefined ? null : String(!!a.on), disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
+  const name = typeof o.title === "string" ? o.title : (o.title && o.title.textContent) || "";
+  const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.name || a.label}${name && ": " + name}`, "aria-pressed": a.on === undefined ? null : String(!!a.on), disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
   const row = mkEl("div", { class: clsOf("ls-row", o.run && "can", o.on && "on", o.tone, o.off && "off", o.cls), "data-id": o.id, title: typeof o.off === "string" ? o.off : o.tip });
   if (o.menu || o.menuAt) {
-    const at = (p) => (o.menuAt ? o.menuAt(p, row) : openMenu(p, o.menu, { owner: row, label: typeof o.title === "string" ? o.title : "Menu", align: "end" }));
-    acts.push(mkEl("button", { type: "button", class: "icon-btn ls-act more", ico: "more", title: "More", "aria-label": `More: ${typeof o.title === "string" ? o.title : ""}`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => { e.stopPropagation(); at(e.currentTarget); } }));
+    const at = (p) => (o.menuAt ? o.menuAt(p, row) : openMenu(p, o.menu, { owner: row, label: name || "Menu", align: "end" }));
+    acts.push(mkEl("button", { type: "button", class: "icon-btn ls-act more", ico: "more", title: "More", "aria-label": `More: ${name}`, "aria-haspopup": "menu", "aria-expanded": "false", onclick: (e) => { e.stopPropagation(); at(e.currentTarget); } }));
     row.oncontextmenu = (e) => { e.preventDefault(); if (!(menuEl && menuJustOpened())) at({ x: e.clientX, y: e.clientY }); };
   }
-  const tick = o.tick !== undefined && mkEl("input", { type: "checkbox", class: "ls-tick", "aria-label": typeof o.title === "string" ? o.title : null, disabled: !!o.off });
+  const tick = o.tick !== undefined && mkEl("input", { type: "checkbox", class: "ls-tick", "aria-label": name || null, disabled: !!o.off });
   if (tick) { tick.checked = !!o.tick; tick.onchange = () => o.set(tick.checked, tick); }
   // (the title is the button and covers the whole row, so the row can hold more buttons and still be one for a screen reader)
   const title = o.run && !tick ? mkEl("button", { type: "button", class: "ls-t ls-main", disabled: !!o.off, "aria-current": o.on ? "true" : null, onclick: (e) => o.run(e) }, o.title) : mkEl("span", { class: "ls-t" }, o.title);
   row.append(...some(
-    o.grip && mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": `Move ${typeof o.title === "string" ? o.title : "this"}` }),
+    o.grip && mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": `Move ${name || "this"}` }),
     tick, (o.pic || o.icon) && mkEl("span", { class: clsOf("ls-pic", !o.pic && "sym") }, o.pic || icon(o.icon)),
     mkEl("div", { class: "ls-text" }, mkEl("div", { class: "ls-th" }, title, some(o.badges || []).map((b) => (b.nodeType ? b : typeof b === "string" ? fmPill(b) : fmPill(b.text, b.tone)))), o.sub && mkEl("div", { class: "ls-s" }, o.sub), some(o.body)),
     (o.value !== undefined && o.value !== "" || o.when) && mkEl("span", { class: "ls-v" }, o.when || String(o.value)),
@@ -81,22 +82,26 @@ export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
 }
 // a list that may be very long: its rows are made while it is scrolled. row(item) → lsRow's words or an element;
 // .items(list): others in it now (a search, a filter). group(item) → words: a heading wherever they change (the day in a log)
-export function lsLong({ items = [], row, step = 60, empty, label, group, cls }) {
+// seen: an object the page keeps ({}): drawn again, the list has as many rows as it had, so the page stays scrolled where it was
+export function lsLong({ items = [], row, step = 60, empty, label, group, cls, seen = {} }) {
   const box = mkEl("div", { class: clsOf("ls fm-card", cls), role: "group", "aria-label": label }), end = mkEl("div", { class: "ls-end" });
   const el = mkEl("div", { class: "ls-long" });
   let list = items, n = 0, last = null;
   const made = (x) => { const r = row(x), g = r && group ? group(x) : last, head = g !== last && mkEl("div", { class: "ls-gh", role: "heading", "aria-level": "4" }, g); if (r) last = g; return r ? [head, r.nodeType ? r : lsRow(r)] : []; };
-  const more = () => { if (n >= list.length) return; const part = some(list.slice(n, n + step).map(made)); n += step; end.before(...part); };
+  const more = () => { if (n >= list.length) return; const part = some(list.slice(n, n + step).map(made)); n += step; seen.n = n; end.before(...part); };
   const see = window.IntersectionObserver && new IntersectionObserver((x) => { if (x.some((y) => y.isIntersecting)) { more(); if (n < list.length) { see.unobserve(end); see.observe(end); } } }, { rootMargin: "600px" });
   el.items = (x) => { list = x; n = 0; last = null; box.replaceChildren(end); if (!list.length && empty) { el.replaceChildren(lsEmpty(typeof empty === "function" ? empty() : empty)); return; } el.replaceChildren(box); more(); if (!see) while (n < list.length) more(); };
+  const had = seen.n || 0;
   el.items(list);
+  while (n < had && n < list.length) more();
   if (see) see.observe(end);
   return el;
 }
 const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
 function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
-  const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; } };
+  const sight = (b) => { if (el.scrollWidth > el.clientWidth) el.scrollLeft += b.getBoundingClientRect().left - el.getBoundingClientRect().left - (el.clientWidth - b.offsetWidth) / 2; }; // (more tabs than fit: the open one is in sight)
+  const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; if (yes) requestAnimationFrame(() => sight(b)); } };
   for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: "ls-n", text: t.n > 99 ? "99+" : String(t.n) })));
   el.onkeydown = (e) => {
     const all = [...el.children], i = all.indexOf(document.activeElement), d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
