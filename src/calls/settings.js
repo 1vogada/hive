@@ -3,6 +3,7 @@ import { mkEl } from "../server/settings-dialog.js";
 import { usBtn, usH, usId, usP, usRow, usSelect, usSwitch } from "../settings/page.js";
 import { callsUrl } from "./core.js";
 import { callPrefs, canCall, saveCallPrefs, setDevice, setPtt } from "./room.js";
+import { sbStop } from "./board.js";
 
 // ---------- calls: Settings → Voice & Video ----------
 const KEY_NAMES = { Space: "Space", ControlLeft: "Left Ctrl", ControlRight: "Right Ctrl", AltLeft: "Left Alt", AltRight: "Right Alt", ShiftLeft: "Left Shift", ShiftRight: "Right Shift" };
@@ -45,11 +46,15 @@ export function usCalls(el) {
   });
   const keyRow = usRow({ title: "Push to talk key", desc: "Works while a Hive window is in front. A key that writes something, like a letter, doesn't count while you type.", ctl: key });
   keyRow.hidden = !callPrefs.ptt;
+  const sb = usId(), sbv = usId(), volRow = usRow({ title: "Soundboard volume", desc: "On top of a person's own volume in the call.", id: sbv, ctl: usSelect(sbv, [100, 80, 60, 40, 20].map((n) => [String(n), n + "%"]), String(callPrefs.sbVol || 60), (x) => saveCallPrefs({ sbVol: Number(x) })) });
+  volRow.hidden = callPrefs.sb === false;
   el.append(usH("Calls"),
     usRow({ title: "Push to talk", desc: "Your microphone is only on while you hold a key, or the button in the call.", id: ptt, ctl: usSwitch(ptt, callPrefs.ptt, (on) => { setPtt({ ptt: on }); keyRow.hidden = !on; }) }),
     keyRow,
     usRow({ title: "Noise suppression", desc: "The browser takes out steady noise, like a fan. From the next time you join.", id: ns, ctl: usSwitch(ns, callPrefs.ns !== false, (on) => saveCallPrefs({ ns: on })) }),
     usRow({ title: "Ring when someone calls", desc: "In direct messages and groups. Never in do not disturb, or for a muted conversation.", id: ring, ctl: usSwitch(ring, callPrefs.ring !== false, (on) => saveCallPrefs({ ring: on })) }),
+    usRow({ title: "Soundboard", desc: "Hear the sounds people play in a call. Turned off, only you don't hear them.", id: sb, ctl: usSwitch(sb, callPrefs.sb !== false, (on) => { saveCallPrefs({ sb: on }); if (!on) sbStop(); volRow.hidden = !on; }) }),
+    volRow,
     usH("Privacy"),
     usP("Every call is end-to-end encrypted, always. The keys are made on your devices for that one call and never go to the call server. The server passes sound and video on without being able to hear or see them. It does see your internet address, when you're in a call and how much data that is."));
 }

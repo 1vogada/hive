@@ -23,7 +23,7 @@ import { label, resolve } from "./servers.mjs";
 // and this bot's own roles allow it, and botDirectNo agrees) are the acts posted directly, signed by this MCP server.
 // Before anything is written: an owned server, the ability ("Management (risky)" on the Bots page), the shape of every
 // act (propActWhy), and the targets (channel, category, role, member, invite) exist.
-const PERM_NAME = { ADMIN: "Administrator", MANAGE_SERVER: "Manage server", MANAGE_ROLES: "Manage roles", MANAGE_CHANNELS: "Manage channels", MANAGE_EMOJI: "Manage emoji",
+const PERM_NAME = { ADMIN: "Administrator", MANAGE_SERVER: "Manage server", MANAGE_ROLES: "Manage roles", MANAGE_CHANNELS: "Manage channels", MANAGE_EMOJI: "Manage emoji and sounds",
   MANAGE_PLUGINS: "Manage plugins", MANAGE_MESSAGES: "Manage messages", MANAGE_THREADS: "Manage threads", MENTION_EVERYONE: "Mention @everyone", VIEW_AUDIT_LOG: "View audit log",
   CREATE_INVITE: "Create invite", VIEW_CHANNEL: "View channels", SEND: "Send messages", REACT: "Add reactions", ATTACH: "Attach files", LONG_MESSAGES: "Send long messages",
   KICK: "Kick members", BAN: "Ban members", TIMEOUT: "Timeout members", CHANGE_NICKNAME: "Change nickname", MANAGE_NICKNAMES: "Manage nicknames" };

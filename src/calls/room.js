@@ -4,6 +4,7 @@ import { S } from "../core/state.js";
 import {
   CALL, callAllowed, callPeople, callsUrl, callTrack, KEY_RING, newCall, peersIn, roomOf, wantKeys,
 } from "./core.js";
+import { sbStop } from "./board.js";
 import { callsDrawn, callTick } from "./view.js";
 import { crSend } from "./record.js";
 
@@ -57,8 +58,9 @@ function privatePC() {
 
 // --- this device's choices (Settings → Voice & Video), in this browser only
 // mic, cam, out: device ids ("" the system's default); ns: noise suppression; ring: calls ring; vol: {uid: 0..100}
+// sb: hear the soundboard; sbVol: how loud, 0..100
 // ptt: push to talk, with the key pk {code, name}
-export const callPrefs = { mic: "", cam: "", out: "", ns: true, ptt: false, pk: { code: "Backquote", name: "`" }, ring: true, vol: {}, ...store.json("hive-calls", {}) };
+export const callPrefs = { mic: "", cam: "", out: "", ns: true, ptt: false, pk: { code: "Backquote", name: "`" }, ring: true, sb: true, sbVol: 60, vol: {}, ...store.json("hive-calls", {}) };
 export function saveCallPrefs(patch) { Object.assign(callPrefs, patch); store.set("hive-calls", JSON.stringify(callPrefs)); }
 
 // --- push to talk: the microphone's track is switched off here except while the key (or the button in the call) is
@@ -166,6 +168,7 @@ export async function leaveCall({ keepMic = false, stay = false } = {}) {
   if (w) callsDrawn(w.s);
   if (!c) return;
   clearTimeout(c.timer);
+  sbStop();
   for (const l of c.levels.values()) l.stop();
   for (const t of c.tracks.values()) t.el.remove();
   for (const x of [c.camT, c.scrT, c.scrA]) if (x) x.stop();
@@ -265,7 +268,7 @@ export async function setMuted(on) {
   gate(c);
   callTrack(c.s); callsDrawn(c.s);
 }
-function deafNow(c) { for (const x of c.tracks.values()) if (x.t.kind === "audio") x.el.muted = c.deaf; }
+function deafNow(c) { if (c.deaf) sbStop(); for (const x of c.tracks.values()) if (x.t.kind === "audio") x.el.muted = c.deaf; }
 export async function setDeaf(on) {
   const c = CALL.me;
   if (!c) return;
@@ -326,6 +329,7 @@ export async function setScreen(on) {
 // another microphone, camera or speaker, also in the middle of a call. kind: "mic" | "cam" | "out"
 export async function setDevice(kind, id) {
   saveCallPrefs({ [kind]: id });
+  if (kind === "out") earsOut();
   const c = CALL.me;
   if (!c) return;
   try {
@@ -345,12 +349,19 @@ function applyVolumes(c) {
   for (const x of c.tracks.values()) if (x.t.kind === "audio") { const p = c.peers.get(x.id); x.el.volume = p ? volumeOf(p.uid) / 100 : 1; }
 }
 
+// the page's one AudioContext for calls: measures who speaks, plays the soundboard (on the speakers picked for calls)
+export function callEars() {
+  if (!ears) { ears = new AudioContext(); earsOut(); }
+  return ears;
+}
+function earsOut() { if (ears && ears.setSinkId) ears.setSinkId(callPrefs.out || "").catch((e) => console.warn("[calls] speakers", e)); }
+
 // --- who is speaking: measured here, from the sound I hear (the server isn't told)
 function hear(c, id, track) {
   unhear(c, id);
   if (!track) return;
   try {
-    ears ||= new AudioContext();
+    callEars();
     if (ears.state === "suspended") ears.resume().catch(() => {});
     const src = ears.createMediaStreamSource(new MediaStream([track])), an = ears.createAnalyser();
     an.fftSize = 512;
