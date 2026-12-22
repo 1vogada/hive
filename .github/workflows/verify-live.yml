@@ -1,0 +1,24 @@
+# Every day: is the code on https://hive.kiripad.dev still exactly what this repo builds?
+# Hive's encryption happens in that code, so whoever could change it (a stolen GitHub or Cloudflare login, a changed
+# DNS record) could read everything typed into it. When a file differs this run fails and GitHub emails the owner.
+# It needs no secret and can change nothing. The same check from any computer: node tools/verify-live.mjs
+name: Check the live site
+
+on:
+  schedule:
+    - cron: "41 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node tools/verify-live.mjs

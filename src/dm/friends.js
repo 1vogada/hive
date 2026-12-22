@@ -7,7 +7,7 @@ import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { cur } from "../render/render.js";
 import { scheduleRender } from "../render/log.js";
-import { dmEnsure, dmUnload, tokOk } from "./direct.js";
+import { dmEnsure, dmUnload, isDmSecret, tokOk } from "./direct.js";
 import { groupEnsure } from "./groups.js";
 import { homeSoon } from "./home.js";
 import { RESET } from "../account/resets.js";
@@ -164,8 +164,10 @@ async function socialApply1() {
   }
   for (const [id, g] of Object.entries(DM.social.g)) {
     const s = S.servers.get(id);
-    if (groupOn(g) && !s) jobs.push(groupEnsure(id, g));
-    else if (!groupOn(g) && s && s.dm) dmUnload(s);
+    if (groupOn(g) && !s) {
+      if (await isDmSecret(g.sec)) { g.gone = Math.max(nowMs(), g.at); socialSave(); } // not a group: our 1-on-1 DM's key
+      else jobs.push(groupEnsure(id, g));
+    } else if (!groupOn(g) && s && s.dm && s.dm.kind === "group") dmUnload(s);
   }
   const res = await Promise.allSettled(jobs);
   for (const x of res) if (x.status === "rejected") console.error(x.reason);

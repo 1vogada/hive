@@ -17,7 +17,7 @@ import {
   DM, dmOpen, friendsList, groupOn, INBOX_CUR, INBOX_TTL, nowMs, peerOf, socialApply, socialSave,
 } from "./friends.js";
 import {
-  blockedBy, blockTell, dmBlockEpoch, dmBlockRedraw, dmDbBlock, dmOpenWith, dmSecretFor, dmServerOf, tokOk,
+  blockedBy, blockTell, dmBlockEpoch, dmBlockRedraw, dmDbBlock, dmOpenWith, dmSecretFor, dmServerOf, isDmSecret, tokOk,
 } from "./direct.js";
 import { peerName } from "./names.js";
 import { groupEnsure } from "./groups.js";
@@ -171,7 +171,9 @@ async function socialEvent(from, p, live) {
       // only from a friend or someone I already talk to: a group invite joins at once and posts my name, picture and keys
       // there, and "shares a server" from a group a stranger pulled me into would open my DM and friend-request settings
       if (!secretFrom(p.sec) || !(r.st === "friend" || dmOpen(r))) break;
-      const id = (await deriveServer(p.sec)).id, g = DM.social.g[id];
+      const id = (await deriveServer(p.sec)).id, g = DM.social.g[id], open = S.servers.get(id);
+      // a "group" with the key of a 1-on-1 DM, or of a server I'm in, is no group: opened as one, they would own our DM
+      if ((open && !(open.dm && open.dm.kind === "group")) || await isDmSecret(p.sec)) { console.warn("a group invite with the key of a conversation or server I already have: ignored"); break; }
       if (g && g.at >= at) break;
       DM.social.g[id] = { sec: p.sec, n: clean(p.gn, 60), at, gone: g ? g.gone : 0 };
       if (groupOn(DM.social.g[id]) && !S.servers.has(id)) groupEnsure(id, DM.social.g[id], true).catch((e) => console.error(e));

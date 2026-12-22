@@ -218,6 +218,12 @@ export function check({ fix = false } = {}) {
     if (type !== "module") say("src/package.json", 0, 'has to say "type": "module" (Node loads src/shared/ for the MCP server, as ES modules)');
   }
 
+  // the page may only reach the Supabase project in config.js (index.html's CSP): with *.supabase.co, code that got
+  // into the page could send what it reads to a project of its own
+  const proj = /supabaseUrl:\s*"https:\/\/([^"/]+)"/.exec(read("config.js")), conn = /connect-src ([^;"]*)/.exec(read("index.html"));
+  const sb = conn ? conn[1].split(/\s+/).filter((x) => /supabase|\*/.test(x)).sort().join(" ") : "";
+  if (proj && sb !== `https://${proj[1]} wss://${proj[1]}`) say("index.html", 0, `connect-src has to allow exactly https://${proj[1]} and wss://${proj[1]} (config.js), not "${sb}"`);
+
   // every file in src/ is part of the build
   for (const f of listFiles("src", ".js")) if (!pos.has(f)) say(f, 0, "src/main.js doesn't import it, so it isn't in app.js (add an import line where it should run)");
   let css = [];

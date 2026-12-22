@@ -6,7 +6,7 @@ import { idVault } from "../account/vault.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import {
-  HID_AAD, HID_ACC, HID_AWAY, HID_CHK, HID_IDLE, HID_OLD, HID_ROUNDS, noteFilesForget, noteOpen, notesOk, notesOn, NV,
+  HID_ACC, HID_AWAY, HID_CHK, HID_IDLE, HID_OLD, HID_ROUNDS, hidAad, noteFilesForget, noteOpen, notesOk, notesOn, NV,
 } from "./notes.js";
 import { notesDraw, notesTray } from "./view.js";
 
@@ -28,7 +28,7 @@ async function hidMake(pw) {
   return { key, rec: { v: 1, salt: b64u(salt), it: HID_ROUNDS, chk: await seal(key, HID_CHK, { ok: 1 }) } };
 }
 const hidSaveRec = async (rec) => accountRpc("hive_set", { p_token: account.token, p_key: HID_ACC, p_value: await idVault.seal(HID_ACC, rec) });
-const HID_PW_MIN = 6;
+const HID_PW_MIN = 8; // (for a new one; it was 6 until 22 Dec 2026)
 // a second password field for "type it again", in ask()'s dialog
 function hidAgainField() {
   const f = mkEl("input", { type: "password", autocomplete: "off", placeholder: "Type it again", "aria-label": "Type the password again" });
@@ -79,7 +79,7 @@ async function hidFinish(rec) {
   const key = NV.hk;
   if (!key || !NV.hko || NV.st !== "ok") return;
   for (const r of [...NV.rows.values()].filter((x) => x.h && x.old && x.t != null)) {
-    const b = await seal(key, HID_AAD, r.f && r.f.length ? { v: 1, t: r.t, f: r.f } : { v: 1, t: r.t });
+    const b = await seal(key, hidAad(r.id), r.f && r.f.length ? { v: 1, t: r.t, f: r.f } : { v: 1, t: r.t });
     await accountRpc("hive_note_put", { p_token: account.token, p_id: r.id, p_body: b });
     r.b = b; r.old = false;
   }

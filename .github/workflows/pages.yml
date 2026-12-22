@@ -17,10 +17,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# The build only reads: the right to publish (pages, id-token) is the deploy job's alone, which runs no code of the
+# repo. Actions are pinned to the exact commit, not to a tag someone could move to other code.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -31,11 +31,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           path: hive
-      - uses: actions/checkout@v4
+          persist-credentials: false # (no token left on disk for the build scripts)
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          persist-credentials: false
           repository: 1vogada/hive-plugins
           token: ${{ secrets.HIVE_PLUGINS_TOKEN }}
           path: plugins-src
@@ -70,16 +72,20 @@ jobs:
           svgs=$(find . -type f -iname '*.svg' -exec grep -liE '<script|javascript:|[[:space:]]on[a-z]+[[:space:]]*=|foreignobject|href[[:space:]]*=|<!entity|xml-stylesheet|<iframe|<embed|<object' {} + || true)
           if [ -n "$svgs" ]; then echo "::error::SVG files that could run script or load something:"; echo "$svgs"; exit 1; fi
           echo "ok: index.html is the only page"
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3
         with:
           path: _site
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4

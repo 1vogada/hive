@@ -17,6 +17,7 @@ import { openServer } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { nameFromAccount } from "../chat/flows.js";
 import { settingsSync } from "../settings/sync.js";
+import { usLogout } from "../settings/tab-account.js";
 import { guestKeep, guestLeave } from "./setup.js";
 import { resetRecheck } from "./resets.js";
 
@@ -140,7 +141,7 @@ export function accountMenuItems() {
     ...(idVault.key ? [] : [{ label: "Sync identity and servers…", icon: "🔐", run: () => accountDialog("signin", { reason: "Enter your password once on this device to keep your identity and server list in sync." }) }]),
     { label: "Change password", icon: "🔑", run: () => accountDialog("change") },
     ...(ACCF.manager ? [{ label: "Trusted accounts", icon: "🛡", run: trustDialog }] : ACCF.trusted ? [{ title: "Trusted account: bigger limits" }] : []),
-    { label: "Sign out", icon: "⎋", run: signOut },
+    { label: "Sign out", icon: "⎋", run: usLogout },
   ];
 }
 // v1 account -> v2, right after a v1 sign-in or recovery with the real password: a new recovery
@@ -153,6 +154,23 @@ async function upgradeAccount(token, user, password) {
     await accountRpc("hive_upgrade_kdf", { p_token: token, p_old_password: password, p_auth: pk.auth, p_rc_auth: rk.auth, p_vault: await wrapVault(raw, pk.vault, rk.vault) });
     return { code, raw };
   } catch (e) { console.error(e); return null; }
+}
+// A new password that is too easy to guess: why, else "". It never leaves this device, but whoever got hold of the
+// database could try passwords against an account on their own computers, as many as they like, and the right one opens
+// the vault (identity, server keys, notes): only a password nobody would think of holds then.
+const PW_MIN = 10;
+const PW_COMMON = new Set(("password passwort parola qwerty qwertyuiop qwertz azerty asdfghjkl zxcvbnm letmein iloveyou welcome admin administrator "
+  + "football baseball basketball monkey dragon sunshine princess superman batman pokemon minecraft trustno changeme whatever computer internet "
+  + "login master secret hello hive hivechat discord abc abcdef abcdefg abcdefgh abcdefghij").split(" "));
+function pwWeak(user, pw) {
+  const p = String(pw).toLowerCase(), u = String(user || "").toLowerCase();
+  if ([...p].length < PW_MIN) return `The password needs at least ${PW_MIN} characters. A few random words work well.`;
+  if (new Set(p).size < 5) return "That password repeats the same few characters. A few random words work well.";
+  const word = (x) => x.replace(/^[^a-z]+|[^a-z]+$/g, "");
+  const plain = (x) => x.replace(/0/g, "o").replace(/[1!]/g, "i").replace(/3/g, "e").replace(/[4@]/g, "a").replace(/[5$]/g, "s"); // p@ssw0rd
+  if (/^\d+$/.test(p)) return "That password is only numbers. A few random words work well.";
+  if ([word(p), word(plain(p)), plain(p.replace(/[^a-z]+$/, ""))].some((w) => PW_COMMON.has(w) || (u && w === word(u))) || (u && p.replace(u, "").length < 4)) return "That password is easy to guess. A few random words work well.";
+  return "";
 }
 // Sign in / create account / recovery code / change password, all in one dialog.
 // Resolves true once signed in (after the recovery code has been saved, for new codes).
@@ -258,7 +276,8 @@ export function accountDialog(mode = "signin", { reason = "" } = {}) {
         if (m === "change" && !pw.input.value) return say("Enter your current password.");
         if (m === "recover" && normCode(code.input.value).length !== 16) return say("The recovery code has 16 letters and numbers, like ABCD-EFGH-JKLM-NPQR.");
         if (m !== "signin") {
-          if ([...pwNew.input.value].length < 8) return say("The password needs at least 8 characters.");
+          const weak = pwWeak(u, pwNew.input.value);
+          if (weak) return say(weak);
           if (pwNew.input.value !== pw2.input.value) return say("The two passwords don't match.");
         }
         ok.disabled = true; ok.classList.add("busy"); wait.hidden = false;
