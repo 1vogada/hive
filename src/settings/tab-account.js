@@ -27,8 +27,14 @@ import { installApp, isInstalledApp } from "../ui/install-app.js";
 // mode/opts: accountDialog's; the page redraws once the dialog is done (signed in or not)
 function usAccountDialog(mode, opts) { return accountDialog(mode, opts).then(() => usRefresh({ nav: true })); }
 export async function usLogout() {
-  if (!(await confirmBox({ title: "Log out?", text: "Your identity, servers and settings stay on this device. Sign in again to keep them in sync.", ok: "Log out" }))) return;
+  // signing out alone leaves the identity and the server keys here: whoever opens Hive next reads everything. The box is
+  // only offered when it's all in the account too (and not in a guest tab, which forgets itself).
+  const all = account.token && idVault.key && !GUEST ? mkEl("input", { type: "checkbox", id: "logoutAll" }) : null;
+  if (!(await confirmBox({ title: "Log out?", ok: "Log out",
+    text: "Your identity, servers and settings stay on this device, so anyone who uses it can still open Hive and read your messages.",
+    extra: all && (() => mkEl("label", { class: "check", for: "logoutAll" }, all, mkEl("span", { text: "Remove everything from this device too. Do this on a computer other people use. Signing in again brings it back, except unsent drafts, plugins and AI keys." }))) }))) return;
   await signOut();
+  if (all && all.checked) return wipeDevice();
   usRefresh({ nav: true });
 }
 function usMeCard(extra) {
@@ -122,9 +128,14 @@ async function usClearLocal() {
   if (!ok) return;
   if (account.token) { try { await signOut(); } catch (e) { console.error(e); } }
   if (GUEST) return guestWipe(); // a guest's data is all in this tab: same as leaving guest mode
+  await wipeDevice();
+}
+// everything Hive keeps here for this person, then a fresh start
+async function wipeDevice() {
   await HiveTheme.dropAllImgs(); // background images (IndexedDB)
   try { if (window.indexedDB && !DEMO_USER) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (sealed, but they show which servers this device was in)
   for (const k of usLocalKeys()) store.del(k);
+  store.frozen = true; // nothing this tab still has in memory is written back before it's gone
   try { sessionStorage.clear(); } catch {}
   location.reload();
 }

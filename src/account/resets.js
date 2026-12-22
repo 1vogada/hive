@@ -134,11 +134,12 @@ function resetWipe(scope) {
 // into the new account), keys this device used before theirs, their plugins, AI key, name and profile. It is all in
 // their own account, apart from unsent drafts, plugins and the AI key. (Their settings: settingsSync.load.)
 const TAKEOVER = ["hive-identity-prev", "hive-ecdh-prev", "hive-ai", "hive-ai-moved", "hive-name", PROFILE_KEY, "hive-nicks",
-  "hive-emoji-recent", "hive-react-counts"];
+  "hive-emoji-recent", "hive-react-counts", "hive-klipy-id", "hive-sound-custom", "hive-sound-name", "hive-sound-vol", "hive-notes-flash"]; // (not hive-kdf2: the new account is in it by now, the guard against sending its password the old way)
 export function takeoverWipe() {
   const parts = [RESET_WIPE.servers, RESET_WIPE.plugins], keys = new Set([...TAKEOVER, ...parts.flatMap((g) => g.keys)]), pre = parts.flatMap((g) => g.prefixes);
   for (const k of store.keys("hive-")) if (!KEEP_MUTES.test(k) && (keys.has(k) || pre.some((p) => k.startsWith(p)))) store.del(k);
   try { if (window.indexedDB) indexedDB.deleteDatabase("hive-meta"); } catch {} // the kept settings logs (mcacheGet)
+  try { window.HiveTheme.dropAllImgs().catch(() => {}); } catch {} // their own background pictures (IndexedDB "hive-walls")
 }
 const KEEP_MUTES = /^hive-mute-/; // the mute flags are the new account's by now: they follow its settings
 // main(), before anything looks at the saved servers or decides on a first visit. Resolves with the

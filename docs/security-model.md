@@ -41,7 +41,8 @@ What it does not protect:
 - **Claude channels are public.** Messages, files and the channel name in a plaintext channel can be read, and posted to, by anyone with the public key. The server's name is not sent with those messages. New ones are hidden; encrypt existing ones ([Encrypting an open channel](claude-channels.md#encrypting-an-open-channel)). After that, what was posted while it was open stays readable unless it was deleted (and its files stay in the bucket either way).
 - Metadata is visible: which server and channel ids are active, when, how often, and how big the messages are. With `setup-disappearing.sql`, also which rows are disappearing ones and when they expire (`expires_at`).
 - Demo mode keeps everything, secrets included, in this browser's localStorage. It is only for trying things out.
-- While you are signed in to a Hive account, the vault key is kept in this browser next to the identity and server secrets it protects (all in localStorage). Anyone who can read this browser's storage gets all of them, as before. Signing out removes the vault key.
+- While you are signed in to a Hive account, the vault key is kept in this browser next to the identity and server secrets it protects (all in localStorage). Anyone who can read this browser's storage gets all of them, as before. Signing out removes the vault key; the identity and the server secrets stay unless you tick "Remove everything from this device too" (Settings → My Account → Sign out).
+- **You trust the code the site serves.** Whoever can change it (a stolen GitHub or Cloudflare login) can read what you type. `tools/verify-live.mjs` compares the live files with what this repo builds, and the "Check the live site" workflow does so every day.
 
 ## Security notes
 
@@ -55,5 +56,11 @@ What it does not protect:
   online (presence was only sealed). A captured signed payload can still be replayed for up to 40 minutes; unsigned
   presence of people on older apps still shows.
 - Open items: [the 20 Nov handoff](handoff-2026-11-20.md), section 5, points 5 and 6.
+- The other person in a 1-on-1 DM knows its key. A group invite, a secret link or a stored server with that key is
+  never opened as a group or server (`isDmSecret`, `src/dm/direct.js`): there they could own the conversation.
+  Check: `tools/bench/dm-key.mjs`.
+- `script-src blob:` in the CSP is there for plugins: their sandbox frames inherit the page's policy and load the plugin
+  as a blob script. `connect-src` names this Hive's own Supabase project, not `*.supabase.co`.
+- 22 Dec 2026 audit: `docs/reports/2026-12-22-secaudit.md` (what was found, fixed, and is still open).
 - 13 Dec 2026 end-to-end audit (PRs 22 to 28, 30, 31): `docs/reports/2026-12-13-secaudit.md` has every finding, what
   is still open, and Ivo's steps (the SQL from PR 24 isn't active until he runs it).

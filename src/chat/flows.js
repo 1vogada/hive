@@ -22,6 +22,7 @@ import { ask, confirmBox } from "../ui/dialogs.js";
 import { MODE_INFO } from "../channels/notify-types.js";
 import { prefs } from "../settings/prefs.js";
 import { setLevel } from "../settings/notify-levels.js";
+import { isDmSecret } from "../dm/direct.js";
 import { allowPlain } from "../channels/encrypt.js";
 
 // ---------- flows ----------
@@ -78,6 +79,7 @@ export async function joinFlow() {
 }
 // granted: the secret came from someone letting me in through an invite (not from an old link)
 export async function joinSecret(secret, granted = false) {
+  if (await isDmSecret(secret)) { clearHash(); return toast("That link is for one of your direct messages, not a server"); } // (direct.js, dmSecrets)
   if (!(await ensureName())) return;
   joiningNow.add(secret);
   try {

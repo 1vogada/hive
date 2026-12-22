@@ -5,7 +5,7 @@ import { deriveServer, hkdfHex, hkdfRaw, sha256hex } from "../core/crypto.js";
 import { ECDH, ID } from "../core/identity.js";
 import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
-import { addServer, applyMeta, sendMeta } from "../server/lifecycle.js";
+import { addServer, applyMeta, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { nameOf } from "../server/rekey.js";
 import { protAvailable, serverRpc } from "../protected/keys.js";
 import { inRoster } from "../protected/wraps.js";
@@ -43,6 +43,32 @@ export async function dmSecretFor(r, mine = null) {
   const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: pub }, priv, 256));
   const [a, b] = [ID.uid, r.uid].sort();
   return b64u(await hkdfRaw(shared, "hive/dm/v1|" + a + "|" + b));
+}
+// The keys of all my 1-on-1 DMs, the ones not opened yet too. The other person knows our DM's key, so they could send it
+// to me as a "group" (gdm) or as a server's secret link: opened as one of those, our DM would have an owner (them), who
+// may delete my messages, ban me or let others write in it. So a secret from outside is looked up here first.
+const secCanon = (sec) => b64u(unb64u(sec)); // (a base64url secret can be spelled in several ways)
+const secCache = new Map(); // "<my key>|<uid>|<their key>" → the DM's secret, for people I have no DM with yet
+async function dmSecrets() {
+  const out = new Set();
+  for (const r of Object.values(DM.social ? DM.social.p : {})) {
+    if (r.sec) { out.add(secCanon(r.sec)); continue; }
+    if (!r.ek || !ID.ek) continue;
+    const k = ID.ek + "|" + r.uid + "|" + r.ek;
+    if (!secCache.has(k)) { try { secCache.set(k, await dmSecretFor(r)); } catch { continue; } } // (a key that doesn't import: no DM either)
+    out.add(secCache.get(k));
+  }
+  return out;
+}
+export async function isDmSecret(sec) { return (await dmSecrets()).has(secCanon(sec)); }
+// our DM was open as a group or a server (an older Hive let that in): out with it, dmEnsure opens it as what it is
+function dmDisplace(s) {
+  if (s.dm) {
+    const g = DM.social.g[s.id];
+    if (g) { g.gone = Math.max(nowMs(), g.at); socialSave(); }
+    dmUnload(s);
+  } else leaveServer(s);
+  store.del("hive-keys-" + s.id); // whatever "server keys" they handed out for it
 }
 const dmChanId = async (sec) => b64u(await hkdfRaw(unb64u(sec), "hive/dm/channel/v1")).slice(0, 16);
 // the DM's write gate: a protected server at version 0 whose tokens both people derive from the secret
@@ -177,6 +203,7 @@ export function dmEnsure(r) {
     if (!r.sec) { r.sec = await dmSecretFor(r); socialSave(); }
     const d = await deriveServer(r.sec);
     let s = S.servers.get(d.id);
+    if (s && !(s.dm && s.dm.kind === "dm")) { dmDisplace(s); s = null; }
     if (!s) {
       const gate = await dmRegister(d, r.sec);
       s = await addServer(r.sec, r.n || "Direct message", Date.now(), { dm: { kind: "dm", uid: r.uid, ch: await dmChanId(r.sec), gate } });

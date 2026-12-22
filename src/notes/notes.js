@@ -22,10 +22,12 @@ import { notesDraw } from "./view.js";
 // on, no policies, no grants): only hive_notes_list / hive_note_put / hive_note_del / hive_notes_count, which take my
 // session token and only ever see that account's rows. So nobody else (other people, the Hive's admins, someone with
 // the database) can read them, and they follow me to every device signed in to the account.
-//   Normal notes: sealed with the account's vault key (AAD NOTE_AAD). {v: 1, t: text}.
+//   Normal notes: sealed with the account's vault key (AAD noteAad(id)). {v: 1, t: text}.
+//   The AAD holds the note's id, so the database can't show one note's text in another note's place. Notes from before
+//   22 Dec 2026 have the AAD without it (NOTE_AAD, HID_AAD): they still open, and get the new one when they're edited.
 //   Hidden notes (tier 2): not shown, or even hinted at, until unlocked with their own password: type /unlock in Notes
 //     to self (the first time it sets the password). Key = PBKDF2-SHA256(password, random 16-byte salt, 600 000
-//     rounds) → AES-GCM (AAD HID_AAD), kept in memory only, never stored or sent. In the database a hidden note's row
+//     rounds) → AES-GCM (AAD hidAad(id)), kept in memory only, never stored or sent. In the database a hidden note's row
 //     looks like a normal one ({iv, ct}), but the database can tell that hidden notes are set up (the account has the
 //     "hidden" key), and a password change or reset touches all of them at once, which shows which rows they are.
 //     Nobody can read them. The account keeps {v: 1, salt, it, chk} under key "hidden", sealed with the vault key;
@@ -36,6 +38,8 @@ import { notesDraw } from "./view.js";
 //     open (the hidden ones). Locks again (key and decrypted text forgotten) after HID_IDLE without use, HID_AWAY in
 //     another tab or window, when you leave Notes to self, type /lock, sign out, or close the tab.
 export const NOTE_MAX = 4000, NOTE_AAD = "hive/note/v1", HID_AAD = "hive/note-hidden/v1", HID_CHK = "hive/hidden-check/v1", HID_OLD = "hive/hidden-old/v1";
+const noteAad = (id) => "hive/note/v2|" + id;
+export const hidAad = (id) => "hive/note-hidden/v2|" + id;
 export const HID_ACC = "hidden", HID_ROUNDS = 600000, HID_IDLE = 5 * 60e3, HID_AWAY = 60e3, NOTES_PAGE = 500;
 export const NV = {
   rows: new Map(), // id → {id, at, up (ms), b: {iv, ct} as stored, t: text (null: doesn't open, e.g. a hidden note while locked), h: hidden, wait: being saved}
@@ -59,9 +63,11 @@ export async function noteOpen(r) {
   r.f = [];
   if (!r.b || typeof r.b !== "object") { r.t = null; return; }
   const got = (o, h, old = false) => { r.t = typeof o.t === "string" ? o.t : ""; r.f = noteFilesOk(o.f); r.h = h; r.old = old; };
-  try { return got(await unseal(idVault.key, NOTE_AAD, r.b.iv, r.b.ct), false); } catch {}
-  if (NV.hk) try { return got(await unseal(NV.hk, HID_AAD, r.b.iv, r.b.ct), true); } catch {}
-  if (NV.hko) try { return got(await unseal(NV.hko, HID_AAD, r.b.iv, r.b.ct), true, true); } catch {} // (still under the old password)
+  for (const aad of [noteAad(r.id), NOTE_AAD]) try { return got(await unseal(idVault.key, aad, r.b.iv, r.b.ct), false); } catch {}
+  for (const aad of [hidAad(r.id), HID_AAD]) {
+    if (NV.hk) try { return got(await unseal(NV.hk, aad, r.b.iv, r.b.ct), true); } catch {}
+    if (NV.hko) try { return got(await unseal(NV.hko, aad, r.b.iv, r.b.ct), true, true); } catch {} // (still under the old password)
+  }
   r.t = null; r.h = false; r.old = false;
 }
 // ---- files in notes: each one encrypted here with its own random AES-GCM key (AAD "note-file:" + path) and uploaded to
@@ -160,14 +166,14 @@ export async function notesLoad(force = false) {
   })();
   return NV.busy;
 }
-async function noteSeal(text, hidden, f = []) {
+async function noteSeal(id, text, hidden, f = []) {
   const o = f.length ? { v: 1, t: text, f } : { v: 1, t: text };
-  return hidden ? seal(NV.hk, HID_AAD, o) : seal(idVault.key, NOTE_AAD, o);
+  return hidden ? seal(NV.hk, hidAad(id), o) : seal(idVault.key, noteAad(id), o);
 }
 async function noteSave(r, text) {
   const hidden = r.h;
   if (hidden && !NV.hk) throw new Error("Hidden notes are locked.");
-  const b = await noteSeal(text, hidden, r.f || []);
+  const b = await noteSeal(r.id, text, hidden, r.f || []);
   r.wait = true; r.t = text; r.b = b; notesDraw();
   try {
     const res = await accountRpc("hive_note_put", { p_token: account.token, p_id: r.id, p_body: b });
