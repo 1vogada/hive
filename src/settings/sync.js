@@ -11,11 +11,14 @@ import { accountDialog, serverSync } from "../account/server-list.js";
 import { createServer, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
 import { CH_TABS, CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
+import { updateTitle } from "../chat/notifications.js";
 import { applyTheme, settingsMenu } from "./sound-theme.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { joinSecret } from "../chat/flows.js";
+import { newsBar } from "../features/whats-new.js";
 import { applyIcons, normPrefs, prefs, PREFS_KEY, savePrefs } from "./prefs.js";
+import { lookAway, wireLookAway } from "./look-away.js";
 import {
   activity, bumpActivity, myStatus, refreshStatus, renderMyStatus, setCustom, setStatus, statusMenu,
 } from "./status.js";
@@ -179,13 +182,16 @@ export function applySynced(v) {
   applyLook();
   applyChat(false); // (chat box settings)
   applyIcons(); // (UI icons)
+  lookAway();
+  newsBar();
+  updateTitle(); // (the app icon's number)
   refreshStatus(true);
   renderRail();
   if (cur()) { renderSide(); renderLog({ keep: true }); }
   usRefresh();
 }
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
-const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr"];
+const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr", "badge", "blur", "quiet", "fon", "news"];
 
 // called once from main(): the status menu and activity, shortcuts, Escape in dialogs, the look, dragging in the
 // server rail, and saving these settings
@@ -206,6 +212,7 @@ export function wireComfort() {
   wireShortcuts();
   wireDialogEsc(); // Escape closes only the top dialog
   applyLook();
+  wireLookAway();
   wireRailDrag();
   addEventListener("pagehide", () => settingsSync.flush());
   document.addEventListener("visibilitychange", () => { if (document.hidden) settingsSync.flush(); });

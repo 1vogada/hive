@@ -7,8 +7,10 @@ import { S } from "../core/state.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { editProfileDialog } from "../people/edit-profile.js";
 import { trackMe } from "../chat/live.js";
+import { fmtTime } from "../render/message.js";
 import { renderMe } from "../render/members.js";
 import { openMenu } from "../ui/menus.js";
+import { quietEnd } from "./quiet-hours.js";
 import { cfDialog, elt, normCustom, prefs, savePrefs, STATUSES } from "./prefs.js";
 
 // ---------- your status: online / idle / do not disturb / invisible ----------
@@ -16,9 +18,13 @@ import { cfDialog, elt, normCustom, prefs, savePrefs, STATUSES } from "./prefs.j
 // Sent in the encrypted presence payload: {n, s, idle, st, cs: {t, e, until}}. idle stays for older
 // clients; invisible means not tracking presence at all (you can still read and send).
 const IDLE_MS = 10 * 60 * 1000;
-export const activity = { last: Date.now(), auto: false };
-export function myStatus() { return prefs.status !== "online" ? prefs.status : activity.auto ? "idle" : "online"; }
-export const inDnd = () => myStatus() === "dnd";
+export const activity = { last: Date.now(), auto: false, quiet: false };
+export function myStatus() {
+  if (prefs.status === "invisible" || prefs.status === "dnd") return prefs.status;
+  if (quietEnd(prefs.quiet)) return "dnd"; // (quiet hours)
+  return prefs.status !== "online" ? prefs.status : activity.auto ? "idle" : "online";
+}
+export const inDnd = () => prefs.status === "dnd" || !!quietEnd(prefs.quiet); // (Invisible doesn't turn quiet hours off)
 export function presenceExtra() {
   const st = myStatus();
   const out = { idle: st === "idle", st };
@@ -29,8 +35,9 @@ function retrackAll() { for (const s of S.servers.values()) trackMe(s).catch((e)
 // rechecks auto-idle and the custom status expiry; republishes presence when something changed
 export function refreshStatus(force) {
   const auto = Date.now() - activity.last >= IDLE_MS;
-  let changed = auto !== activity.auto;
-  activity.auto = auto;
+  const quiet = !!quietEnd(prefs.quiet);
+  let changed = auto !== activity.auto || quiet !== activity.quiet;
+  activity.auto = auto; activity.quiet = quiet;
   if (prefs.custom && prefs.custom.until && prefs.custom.until <= Date.now()) { prefs.custom = null; savePrefs(); changed = true; }
   if (changed || force) { retrackAll(); renderMe(); }
   else for (const s of S.servers.values()) if (s.ready && s.trackedAt && Date.now() - s.trackedAt >= PRES_RESIGN) trackMe(s).catch((e) => console.error(e)); // (bot presence) a fresh signature
@@ -42,16 +49,21 @@ export function bumpActivity() {
 export function setStatus(st) {
   if (!STATUSES[st]) return;
   prefs.status = st;
+  // picking Online or Idle during quiet hours ends them for this time (quiet hours)
+  const quiet = quietEnd(prefs.quiet);
+  if (quiet && (st === "online" || st === "idle")) prefs.quiet.skip = quiet;
   savePrefs();
   refreshStatus(true);
   toast(st === "dnd" ? "Do not disturb: no notification popups or sounds" : st === "invisible" ? "Invisible: you show as offline, but can still read and send" : "Status: " + STATUSES[st]);
 }
+// " · quiet hours until 08:00" while they run (quiet hours)
+function quietNote() { const end = quietEnd(prefs.quiet); return end ? " · quiet hours until " + fmtTime(new Date(end)) : ""; }
 export function statusMenu(x, y) {
   const it = (k, icon, hint) => ({ label: (prefs.status === k ? "✓ " : "   ") + STATUSES[k] + (hint ? " · " + hint : ""), icon, run: () => setStatus(k) });
   openMenu(x, y, [
     { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     "-",
-    { title: "Status" },
+    { title: "Status" + quietNote() },
     it("online", "st-online", "idle when away 10 min"), it("idle", "st-idle"), it("dnd", "st-dnd", "no popups or sounds"), it("invisible", "st-off", "appear offline"),
     "-",
     { label: prefs.custom ? "Edit custom status" : "Set a custom status", icon: "💬", run: customStatusDialog },
@@ -62,7 +74,7 @@ export function statusMenu(x, y) {
 export function renderMyStatus() {
   const av = $("meAvatar"), st = myStatus();
   av.dataset.st = st;
-  av.title = "Status: " + STATUSES[st] + " (click to change)";
+  av.title = "Status: " + STATUSES[st] + quietNote() + " (click to change)";
   av.setAttribute("aria-label", av.title);
   const el = $("meCustom");
   if (!el) return;

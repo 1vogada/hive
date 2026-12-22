@@ -9,6 +9,7 @@ import { askNotify } from "../chat/notifications.js";
 import { renderLog } from "../render/log.js";
 import { openMenu } from "../ui/menus.js";
 import { editName } from "../chat/flows.js";
+import { openNews } from "../features/whats-new.js";
 import { prefs, STATUSES } from "./prefs.js";
 import { myStatus, statusMenu } from "./status.js";
 import { notifDialog } from "./notify-levels.js";
@@ -170,6 +171,7 @@ function comfortMenuItems() {
     { label: "Appearance…", icon: "🎨", run: appearanceDialog },
     { label: "Quick switcher (Ctrl+K)", icon: "🔎", run: quickSwitcher },
     { label: "Keyboard shortcuts (Ctrl+/)", icon: "⌨", run: shortcutSheet },
+    { label: "What's new", icon: "✨", run: openNews },
   ];
 }
 export function settingsMenu(x, y) {

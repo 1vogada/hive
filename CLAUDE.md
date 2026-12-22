@@ -21,7 +21,8 @@ SECURITY.md).
 - `docs/`: one page per feature (index: `docs/README.md`), `docs/ivo-asked.md` (things Ivo asked for that are easy
   to forget), the reports of past work (`docs/reports/`). `README.md` is the front page: how it works, the features
   in short, the files. A new feature gets its page in docs/ and a line in the index; `node tools/check-links.mjs` (in
-  tools/test.mjs) checks every relative link and #anchor.
+  tools/test.mjs) checks every relative link and #anchor. It also gets an entry at the top of
+  `src/features/whats-new-list.js` (the app's What's new list).
 
 ## Run and test
 
