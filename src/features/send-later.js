@@ -112,7 +112,7 @@ function laterDay(tok, now) { // a day word or date → a local midnight Date, o
   return null;
 }
 // the start of text → {at (database clock), used: characters taken} or null. Local times are this device's.
-function laterParse(text) {
+export function laterParse(text) {
   const toks = String(text || "").match(/^\s*(\S+)(\s+(\S+))?/);
   if (!toks) return null;
   const a = toks[1], b = toks[3], now = new Date(), off = CLOCK.off;

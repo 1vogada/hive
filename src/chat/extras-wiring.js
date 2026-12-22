@@ -13,6 +13,7 @@ import { prefs } from "../settings/prefs.js";
 import { wireDisappear } from "../features/disappearing.js";
 import { wireLater } from "../features/send-later.js";
 import { updatePreview } from "./extras.js";
+import { mfxArrived, mfxDraw, wireMfx } from "../features/message-effects.js";
 import { slashCommand } from "../composer/slash.js";
 import { stashDraft, wrapComposer } from "../composer/drafts.js";
 import { jumpToLink, jumpToMessage, msgLinkUrl, parseMsgLink, whereOf } from "./message-links.js";
@@ -25,6 +26,9 @@ import { openSaved, remindDialog, remOf, savedMsgs, toggleSaved } from "./saved.
 import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
+import { wireTimes } from "../features/times.js";
+import { wireJumpDate } from "./jump-date.js";
+import { wireSwipeReply } from "./swipe-reply.js";
 
 // ---- handleRow / handleThreadRow hook: extra fields of a msg (poll, checklist, forwarded-from, dice, role picker)
 export function msgExtras(s, msg, p, live) {
@@ -38,6 +42,7 @@ export function msgExtras(s, msg, p, live) {
   const rp = cleanRp(p.rp); // a role picker message: only from someone with Manage roles at that row (role picker)
   if (rp && msg.v && msg.sec && can(s, msg.s, P.MANAGE_ROLES)) msg.rp = rp;
   if (dice) { msg.dice = dice; diceArrived(msg, live); }
+  mfxArrived(msg, p, live); // (message effects)
   inboxSoon(); // debounced badge recount (history loads count too: older than "read" just isn't new)
 }
 // ---- appendMessage hook: forwarded header, poll or checklist card, video embeds
@@ -47,6 +52,7 @@ export function renderMsgExtras(s, box, m, body, text, log) {
   if (poll) renderPoll(s, box, m, poll, body, text, log);
   const cl = !poll && (m.cl || (m.local && m.send && cleanChecklist(m.send.payload.cl)));
   if (cl) renderChecklist(s, box, m, cl, body, text);
+  mfxDraw(m, body); // (message effects)
   if (m.t && prefs.chat.embeds) { try { renderEmbeds(m, body); } catch (e) { console.warn("embeds:", e); } } // one odd link must never blank the channel
 }
 // ---- messageMenu hook: copy message link, forward, save, remind me
@@ -68,6 +74,7 @@ export function wireMsgExtras() {
   wrapComposer("thread");
   wireDisappear(); // ⏱ in both composers
   wireLater(); // ⏰ Send later in both composers (send later)
+  wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;
   // message links: jump inside the app instead of navigating

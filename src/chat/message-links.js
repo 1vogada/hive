@@ -89,11 +89,12 @@ export async function jumpToMessage(svId, ch, id, th) {
   setTimeout(() => flashTo(id, $("log")), 60);
 }
 // like jumpTo, but scrolls at once: a link can point thousands of messages up
-function flashTo(id, log) {
+export function flashTo(id, log, block = "center") {
   const el = log.querySelector(`.msg[data-id="${CSS.escape(id)}"]`);
   if (!el) return toast("That message isn't loaded");
   pinDrop(log); // (as jumpTo)
-  el.scrollIntoView({ block: "center" });
+  el.scrollIntoView({ block });
+  if (block === "start") log.scrollTop -= 60; // (jump to a date) its day line and a bit of what came before
   el.classList.remove("flash"); void el.offsetWidth; el.classList.add("flash");
   jumpState();
 }
