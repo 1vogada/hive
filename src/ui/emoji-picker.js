@@ -2,6 +2,7 @@ import { FALLBACK_EMOJI, QUICK } from "../core/constants.js";
 import { isTouch, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojiGlyph, normEmoji, oneEmoji } from "./emoji-packs.js";
+import { icon } from "./icons.js";
 import { dragDown, floatHost, placeFloat } from "../kit/float.js";
 import { setEmojiDraw } from "../kit/menu-rows.js";
 import { closeMenu, menuAsSheet, popOpened } from "../kit/menu.js";
@@ -111,8 +112,8 @@ function rememberEmoji(e) { store.set("hive-emoji-recent", JSON.stringify([e, ..
 // Opens the picker as the current menu (so outside clicks / Escape close it): at a click or next to its button, like
 // openMenu; on a phone along the bottom, over the keyboard. keep: stay open after a pick. The picker itself is drawn in
 // the viewer's emoji style. own: false leaves out the open server's own emoji (where only a standard one can be kept: a
-// channel's icon, a tag).
-export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom", own = true }) {
+// channel's icon, a tag). none: {label, run}: a line under the search box that takes away the one there is now.
+export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom", own = true, none = null }) {
   closeMenu();
   let tone = Math.min(5, Math.max(0, parseInt(store.get("hive-skin"), 10) || 0));
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
@@ -136,6 +137,7 @@ export function openEmojiPicker(at, { title, pick, keep = false, side = "bottom"
   const foot = el("div", "pk-foot");
   top.append(search, skinBtn);
   m.append(top, tabs, list, foot, tones);
+  if (none) { const b = el("button", "pk-none"); b.type = "button"; b.append(icon("x"), none.label); b.onclick = () => { closeMenu(); none.run(); }; top.after(b); }
 
   const drawSkinBtn = () => { skinBtn.textContent = ""; skinBtn.append(glyph(hand(tone))); skinBtn.title = "Skin tone: " + SKIN_NAMES[tone]; skinBtn.setAttribute("aria-label", skinBtn.title); };
   drawSkinBtn();

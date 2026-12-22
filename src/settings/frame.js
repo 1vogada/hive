@@ -3,6 +3,7 @@ import { saveHolds, unsaved } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { menuEl } from "../kit/menu.js";
 import { focusBack, focusSpot } from "../kit/form.js";
 import { phoneLayout } from "../render/panes.js";
 import { setSearchBox } from "./search.js";
@@ -142,11 +143,14 @@ export function frameFocus(dlg) {
 }
 // phones: into the page or back to the nav, nothing drawn again
 export function frameSection(dlg, inSection) { const f = FRAMES.get(dlg); if (f) f.wrap.classList.toggle("in-section", inSection); }
-// something changed elsewhere: draw() draws the page again. Not under someone's fingers (a text box with the focus) and not
-// over what they haven't saved: then it waits until they are done
+// something changed elsewhere: draw() draws the page again. Not under someone's fingers (a text box with the focus, a list to
+// pick from that is open) and not over what they haven't saved: then it waits until they are done
 export function frameNews(dlg, draw) {
   if (!dlg || !dlg.open) return;
-  if (typingIn(dlg) || unsaved(dlg)) dlg._news = draw; else draw();
+  if (!menuEl && !typingIn(dlg) && !unsaved(dlg)) { draw(); return; }
+  dlg._news = draw;
+  clearTimeout(dlg._newsT);
+  if (menuEl) dlg._newsT = setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news); }, 300); // (a menu that closes tells nobody)
 }
 function typingIn(dlg) {
   const a = document.activeElement;

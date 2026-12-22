@@ -21,6 +21,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 // Each has .value, and .put(v) to change it without calling set. A set that fails or says false puts it back.
 // a hidden field with what is chosen: so a window or the save bar sees that something changed (kit/form.js fieldState)
 const memo = (v) => mkEl("input", { type: "hidden", value: String(v) });
+// (told after set: a page that keeps what was changed in a draft of its own looks there)
 const changed = (m, v) => { m.value = String(v); m.dispatchEvent(new Event("change", { bubbles: true })); };
 function tries(el, r, back) {
   if (r === false) return back();
@@ -34,7 +35,7 @@ function tries(el, r, back) {
 //   none    the words for "nothing" ("Nobody", "No role"): value ""       empty   lsEmpty's words when there is nothing to pick
 //   hold    what it says while nothing is chosen yet ("Pick a channel")   label   its name for a screen reader (a row gives its own)
 //   many    several: value is a list; each shows as a chip with a ✕. max: at most that many; add: the words of the button
-function fmChoose(o) {
+export function fmChoose(o) {
   const list = () => (typeof o.items === "function" ? o.items() : o.items).filter(Boolean);
   const many = !!o.many, m = memo("");
   let v = many ? [...(o.value || [])] : o.value === undefined || o.value === null ? "" : o.value, name = o.label || "";
@@ -57,8 +58,9 @@ function fmChoose(o) {
   };
   const change = (to) => {
     const was = v;
-    v = to; paint(); changed(m, m.value);
-    if (o.set) tries(el, o.set(many ? [...v] : v), () => { v = was; paint(); });
+    v = to; paint();
+    if (o.set) tries(el, o.set(many ? [...v] : v), () => { v = was; paint(); changed(m, m.value); });
+    changed(m, m.value);
   };
   const open = (b) => {
     const all = list(), on = many ? new Set(v) : null;
@@ -84,7 +86,7 @@ function fmChoose(o) {
 // a window to pick from a list. One: gives its value the moment it is clicked; many: a list, with a button (ok). null on Cancel
 //   items, empty, max as above     on   what is ticked to begin with     search  the words in the search box
 //   run(value)   work while the window stays open (as in ui/dialogs.js ask)     extra   something under the list
-function pickBox({ id, title, sub, icon: ic = "list", pic, items, many = false, on = [], max = 0, ok = "Done", search = "Search", empty, run = null, fb, extra, size = "sm", need = true }) {
+export function pickBox({ id, title, sub, icon: ic = "list", pic, items, many = false, on = [], max = 0, ok = "Done", search = "Search", empty, run = null, fb, extra, size = "sm", need = true }) {
   const set = new Set(on), words = () => (max ? `${set.size} of ${max} chosen` : set.size ? `${set.size} chosen` : "");
   const count = mkEl("span", { class: "fm-say dlg-l", role: "status" }, many ? words() : ""), list = (typeof items === "function" ? items() : items).filter(Boolean);
   const p = lsPick({ on: many ? set : null, search: list.length > 7 || !many ? search : false, label: title, empty, items: list, pick: (it) => {
@@ -97,16 +99,17 @@ function pickBox({ id, title, sub, icon: ic = "list", pic, items, many = false, 
   return w.done.then((v) => (v === null || v === false ? null : many ? [...set] : v));
 }
 
-// ---- one emoji. none: the words for taking it away; hold: the icon while there is none; size "lg" in a window's head
+// ---- one emoji. none: the words for taking it away (in its picker, and as a small ✕ beside it when it isn't in a line with
+// a text box); hold: the icon while there is none; size "lg" in a window's head
 // A standard one: a server's own emoji would be a word everywhere else (own: true offers those too)
-function fmEmoji({ label = "Emoji", value = "", set, none, hold = "smile", off, title, cls, own = false }) {
+export function fmEmoji({ label = "Emoji", value = "", set, none, hold = "smile", off, title, cls, own = false }) {
   const m = memo(value), b = mkEl("button", { type: "button", class: "fm-emoji-b", "aria-haspopup": "dialog", "aria-expanded": "false", disabled: !!off });
   const x = none && mkEl("button", { type: "button", class: "icon-btn fm-emoji-x", ico: "x", title: none, "aria-label": none, onclick: () => { to(""); b.focus(); } });
   const el = mkEl("span", { class: named("fm-emoji", cls) }, b, x, m);
   let v = value || "";
   const paint = () => { b.replaceChildren(); if (v) drawEmoji(b, v); else b.append(icon(hold)); b.classList.toggle("none", !v); b.title = v ? "Change" : "Pick an emoji"; b.setAttribute("aria-label", `${label}: ${v || "none"}`); if (x) x.hidden = !v || !!off; m.value = v; emojify(b); };
-  const to = (e) => { const was = v; v = e; paint(); changed(m, v); if (set) tries(el, set(v), () => { v = was; paint(); }); };
-  b.onclick = () => openEmojiPicker(b, { title: title || label, pick: to, own });
+  const to = (e) => { const was = v; v = e; paint(); if (set) tries(el, set(v), () => { v = was; paint(); changed(m, v); }); changed(m, v); };
+  b.onclick = () => openEmojiPicker(b, { title: title || label, pick: to, own, none: none && v ? { label: none, run: () => to("") } : null });
   Object.defineProperty(el, "value", { get: () => v });
   el.put = (e) => { v = e || ""; paint(); };
   paint();
@@ -116,7 +119,7 @@ function fmEmoji({ label = "Emoji", value = "", set, none, hold = "smile", off, 
 // ---- allow, deny or neither: a line with three small buttons. base: what "neither" comes to here (true, false, or words);
 // it stands beside the buttons as long as neither is chosen
 const TRI = [[-1, "x", "Deny"], [0, "minus", "Not set here"], [1, "check", "Allow"]];
-function fmTri(o) {
+export function fmTri(o) {
   const n = kitId(), box = mkEl("span", { class: "fm-tri", role: "radiogroup", "aria-label": o.title });
   const say = o.base === undefined ? "" : typeof o.base === "string" ? o.base : o.base ? "allowed" : "not allowed";
   const base = mkEl("span", { class: "fm-v", "aria-hidden": "true" });
@@ -147,7 +150,7 @@ function fmWords({ label, hint, values = [], max = 50, letters = 60, hold = "Typ
     note.textContent = v.length >= max ? `That's all ${max}. Take one out first` : typeof hint === "string" ? hint : "";
     i.hidden = v.length >= max; emojify(box);
   };
-  const to = (list) => { const was = v; v = list; paint(); changed(m, m.value); if (set) tries(box, set([...v]), () => { v = was; paint(); }); };
+  const to = (list) => { const was = v; v = list; paint(); if (set) tries(box, set([...v]), () => { v = was; paint(); changed(m, m.value); }); changed(m, m.value); };
   const add = (text) => { const got = text.split(/[\n,;]+/).map(fix).filter(Boolean), next = [...v]; for (const w of got) if (next.length < max && !next.some((x) => x.toLowerCase() === w.toLowerCase())) next.push(w); i.value = ""; if (next.length !== v.length) to(next); };
   i.onkeydown = (e) => {
     if (e.isComposing) return;

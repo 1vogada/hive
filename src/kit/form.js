@@ -74,12 +74,18 @@ export function fmRow(o) {
   if (o.sub === undefined) return row;
   return mkEl("div", { class: "fm-item" }, row, nodes(o.sub).length ? mkEl("div", { class: "fm-sub" }, nodes(o.sub)) : null);
 }
-// a control whose set gave back a promise: it waits, and goes back when that failed
+// a control whose set gave back a promise: it waits, and goes back when that failed. Nobody can use it meanwhile, so it
+// loses the focus: it gets it back, or when the page was drawn again in between, the same control on the new one does
 function waits(c, box, r, back) {
   if (!r || typeof r.then !== "function") { if (r === false) back(); return; }
-  const had = c === document.activeElement;
+  const had = c === document.activeElement, page = had && c.closest(".us-content, .dlg-body"), spot = page && focusSpot(page), dlg = page && page.closest("dialog");
   c.disabled = true; box.classList.add("busy");
-  r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => { c.disabled = false; box.classList.remove("busy"); const a = document.activeElement; if (had && (!a || a === document.body)) c.focus({ preventScroll: true }); });
+  r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => {
+    c.disabled = false; box.classList.remove("busy");
+    const a = document.activeElement, now = page && (page.isConnected ? page : dlg.querySelector(".us-content"));
+    if (!had || (a && a !== document.body && a !== dlg)) return;
+    if (c.isConnected) c.focus({ preventScroll: true }); else if (now) focusBack(now, spot);
+  });
 }
 export function fmSwitch(o) {
   const c = mkEl("input", { type: "checkbox", role: "switch", class: "us-switch", id: o.id || kitId(), disabled: !!o.off });
@@ -333,7 +339,7 @@ export function fmBtn(o) {
 }
 const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
 // copies value; the button says so. say: a toast as well ("Invite link copied")
-function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
+export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
   let t = 0;
   const b = mkEl("button", { type: "button", class: named("fm-btn", small && "small-btn", primary && "primary") });
   const paint = (done) => b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + (done ? "Copied" : label)] : []));
