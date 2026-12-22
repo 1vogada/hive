@@ -8,6 +8,16 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "calls", at: "2026-12-22", title: "Voice and video calls",
+    text: "Call someone with the phone or camera button at the top of a DM or group, or make a voice channel: right-click the server, then New voice channel. Share your screen too. Always end-to-end encrypted." },
+  { id: "calls-ptt", at: "2026-12-22", title: "Push to talk", go: ["user", "calls", "Push to talk"],
+    text: "Your microphone is only on while you hold a key you pick, or the button in the call." },
+  { id: "calls-pop", at: "2026-12-22", title: "Pop a call out",
+    text: "The small-window button in a call opens a window that stays on top of everything. On a computer, in Chrome, Edge or Brave." },
+  { id: "calls-sounds", at: "2026-12-22", title: "Soundboard",
+    text: "The note button in a call plays a sound for everyone in it. A server can add its own: Server settings, then Sounds." },
+  { id: "calls-stage", at: "2026-12-22", title: "Stage channels",
+    text: "A voice channel where a few people speak and up to 100 listen. Listeners raise a hand to be let up. Make one like a voice channel: New stage channel." },
   { id: "backup", at: "2026-12-22", title: "Encrypted backup",
     text: "Your keys and all your chats in one locked file, and back again. Making one shows a warning on all your devices, because whoever opens that file is you.", go: ["user", "data", "Encrypted backup"] },
   { id: "split", at: "2026-12-22", title: "Two chats side by side",
