@@ -1,4 +1,4 @@
-/* ===== message style: bubbles and message text (theme.js "message style"; app.js appendMessage, usMsBlock) =====
+/* ===== message style: bubbles and message text (theme.js "message style"; app.js appendMessage, tedMessages) =====
    Classes and custom properties on <html> (the page) or on .us-mini (a preview), built in theme.js from
    validated numbers and colours: mb (bubbles), mb-r (mine on the right), mb-grp (runs stack with tighter
    corners), mb-tail, mb-line, mb-blur, mb-mout (name above the bubble), mb-tend (time at the end of every
@@ -129,7 +129,7 @@ html.ms-ts .log:not(.us-preview) > .msg .text :is(pre, code, .spoiler), html .us
   html.mb .log > .msg > .body, html .us-mini.mb .log > .msg > .body { border: 1px solid CanvasText; backdrop-filter: none; }
   html.mb .log > .msg > .body::before, html .us-mini.mb .log > .msg > .body::before { display: none; }
 }
-/* ===== message cards (theme.js MS_CARD / msStyle "mc"; app.js usMsBlock, usMsBubbleRows) =====
+/* ===== message cards (theme.js MS_CARD / msStyle "mc"; settings/message-style.js tedMessages, msMineRows) =====
    Classes and custom properties on <html> (the page) or on .us-mini (a preview), from theme.js: mc (cards; they replace
    the bubbles), mc-run (one card per run of messages from one person), mc-rim, mc-shade, mc-lift, mc-blur; --mc-r, --mc-px,
    --mc-py, --mc-gap, --mc-blur, --mc-line, --mc-hi, --mc-shc, and per side (mine -m, others -o) the fill --mb-bg and the
