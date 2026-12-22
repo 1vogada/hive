@@ -8,6 +8,8 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "dm-turns", at: "2026-12-22", title: "DM keys that keep changing",
+    text: "A direct message gets a new key every day you both use it, so a stolen key can't open your old messages. It starts by itself once both of you have opened this Hive. The conversation's menu says when the key last changed." },
   { id: "quiet", at: "2026-12-22", title: "Quiet hours", go: ["user", "notifications", "Quiet hours"],
     text: "Do not disturb turns on by itself every day between two times you pick." },
   { id: "friend-online", at: "2026-12-22", title: "Friend is online alert", go: ["user", "notifications", "When a friend comes online"],
