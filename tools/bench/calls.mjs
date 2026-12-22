@@ -22,6 +22,7 @@ let bad = 0;
 const errors = [];
 const watchdog = setTimeout(() => { console.log("took too long, stopped"); lk.kill(); process.exit(1); }, 110000);
 process.on("exit", () => lk.kill());
+for (const x of ["SIGTERM", "SIGINT"]) process.on(x, () => process.exit(1));
 process.on("unhandledRejection", (e) => { console.log("FAIL", String((e && e.message) || e).slice(0, 400), errors.slice(0, 8)); lk.kill(); process.exit(1); });
 process.on("uncaughtException", (e) => { console.log("FAIL", String((e && e.stack) || e).slice(0, 600)); lk.kill(); process.exit(1); });
 const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ": " + JSON.stringify(got)}`); };
@@ -94,6 +95,7 @@ const inCall = (n) => until(P[n], () => hiveCalls.CALL.me && hiveCalls.CALL.me.s
 // everyone has everyone's key, and hears a sound that isn't silence (Chromium's fake microphone beeps once a second)
 const hears = (page, k) => until(page, (k) => { const c = hiveCalls.CALL.me; if (!c || c.peers.size !== k || c.keyed.size !== k) return false; window.heard ||= new Set(); for (const [id, l] of c.levels) { l.an.getByteTimeDomainData(l.buf); if (id !== c.id && l.buf.some((v) => Math.abs(v - 128) > 4)) window.heard.add(id); } return [...c.peers.keys()].every((id) => window.heard.has(id)); }, k);
 const st = (page) => page.evaluate(() => { const c = hiveCalls.CALL.me; if (!c) return { gone: true, toasts: window.toasts }; return { state: c.state, peers: c.peers.size, keyed: c.keyed.size, n: c.n, tracks: [...c.tracks.keys()].length, heard: [...(window.heard || [])].length, remote: c.lk.remoteParticipants.size, toasts: window.toasts }; });
+await alice.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close())); // ("Copy this", the invite: no clipboard here)
 if (ONLY !== "dm") {
 await join(alice); check("alice joins", await inCall("alice"), errors);
 if (bad) process.exit((lk.kill(), 1));
@@ -171,6 +173,33 @@ check("the others see alice is muted", await until(carol, () => !!document.query
 await shot(carol, "3-voice");
 await alice.evaluate(() => hiveCalls.setMuted(false));
 
+// --- push to talk: silence unless the key is held, and the server isn't told
+await alice.evaluate(() => { hiveCalls.setPtt({ ptt: true }); });
+const beeps = (page, from, ms = 2600) => page.evaluate(async ([uid, ms]) => { const c = hiveCalls.CALL.me, id = [...c.peers.values()].find((p) => p.uid === uid).id, l = c.levels.get(id); let max = 0; await new Promise((r) => setTimeout(r, 600)); for (let t = 0; t < ms; t += 40) { l.an.getByteTimeDomainData(l.buf); max = Math.max(max, ...l.buf.map((v) => Math.abs(v - 128))); await new Promise((r) => setTimeout(r, 40)); } return max; }, [from, ms]);
+const aliceId = await alice.evaluate(() => hiveGov.ID.uid);
+const off = await beeps(bob, aliceId);
+await alice.evaluate(() => document.activeElement && document.activeElement.blur());
+await alice.keyboard.down("Backquote"); const held = await beeps(bob, aliceId); await shot(alice, "7-push-to-talk"); await alice.keyboard.up("Backquote");
+check("push to talk: silent, heard while the key is held", off <= 2 && held > 4, [off, held]);
+await alice.click("#text"); await alice.waitForTimeout(300); await alice.keyboard.press("Backquote");
+check("and typing the key in the message box writes it", await alice.evaluate(() => document.getElementById("text").value === "`" && !hiveCalls.CALL.me.talk), await alice.evaluate(() => document.getElementById("text").value));
+await alice.fill("#text", "");
+await alice.evaluate(() => { hiveCalls.setPtt({ ptt: false }); });
+
+// --- the floating window
+if (await alice.evaluate(() => !!window.documentPictureInPicture)) {
+  await alice.evaluate(() => hiveCalls.setCam(true)); await bob.evaluate(() => hiveCalls.setCam(true));
+  await sees(alice, "cam");
+  await alice.click('#callPanel [data-b="pop"]');
+  check("popped out: people, a playing video, buttons", await until(alice, () => { const w = documentPictureInPicture.window, d = w && w.document; return d && d.querySelectorAll(".call-tile").length === 3 && d.querySelectorAll("[data-b]").length >= 4 && [...d.querySelectorAll("video")].some((v) => v.videoWidth > 100 && v.currentTime > 0.3); }), await alice.evaluate(() => { const w = window.documentPictureInPicture.window; return w ? w.document.body.innerHTML.slice(0, 600) : "no window"; }));
+  const pp = ctx.pages().find((p) => ![alice, bob, carol].includes(p)); if (pp) { // (Playwright's request routes break this window's own stylesheet link, so the test puts the styles in)
+    await alice.evaluate(async () => { const d = documentPictureInPicture.window.document, x = d.createElement("style"); x.textContent = await (await fetch("style.css")).text(); d.head.append(x); });
+    await pp.waitForTimeout(300); await shot(pp, "8-popout");
+  }
+  await alice.evaluate(() => documentPictureInPicture.window && documentPictureInPicture.window.close());
+  await alice.evaluate(() => hiveCalls.setCam(false)); await bob.evaluate(() => hiveCalls.setCam(false));
+} else console.log("--   no floating windows in this browser");
+
 // --- leaving, and being removed
 const room1 = await alice.evaluate(() => hiveCalls.CALL.me.room), k1 = await alice.evaluate(() => hiveCalls.CALL.me.n);
 await carol.evaluate(() => hiveCalls.leaveCall());
@@ -192,7 +221,6 @@ for (const n of ["alice", "bob"]) { uid[n] = await P[n].evaluate(() => hiveDm.ID
 await bob.evaluate(([u, k]) => hiveDm.dmOpenWith(u, { ek: k, n: "Alice" }), [uid.alice, ek.alice]);
 await alice.evaluate(([u, k]) => hiveDm.dmOpenWith(u, { ek: k, n: "Bob" }), [uid.bob, ek.bob]);
 check("a DM has call buttons", await until(alice, () => { const x = document.getElementById("callHead"); return x && !x.hidden; }), "");
-await alice.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close())); // ("Copy this", the invite: no clipboard here)
 await alice.click('#callHead [aria-label="Call"]');
 check("bob's Hive rings", await until(bob, () => !!document.getElementById("callRing"), null, 15000), await st(alice));
 await shot(bob, "4-ringing");
@@ -201,6 +229,12 @@ check("they talk", await inCall("bob") && await hears(alice, 1) && await hears(b
 await shot(bob, "5-dm-call");
 await alice.setViewportSize({ width: 390, height: 780 }); await alice.waitForTimeout(300); await shot(alice, "6-phone");
 await alice.evaluate(() => hiveCalls.leaveCall()); await bob.evaluate(() => hiveCalls.leaveCall());
+check("the DM keeps a line about the call, one", await until(bob, () => document.querySelectorAll("#log .call-rec").length === 1 && /^Call, /.test(document.querySelector("#log .call-rec").textContent)), await bob.evaluate(() => document.getElementById("log").innerText.slice(-300)));
+await alice.setViewportSize({ width: 1280, height: 800 });
+await alice.evaluate(() => { const s = hiveGov.S.servers.get(hiveGov.S.current); return hiveCalls.joinCall(s, s.current); }); await inCall("alice"); await alice.waitForTimeout(3500);
+await alice.evaluate(() => hiveCalls.leaveCall());
+check("a missed call says so, with a button to call back", await until(bob, () => !!document.querySelector("#log .call-rec.missed .call-back")), await bob.evaluate(() => document.getElementById("log").innerText.slice(-300)));
+await bob.waitForTimeout(400); await shot(bob, "9-missed");
 check("hung up: nothing left on the page", await until(bob, () => !document.querySelector("#callBar, #callStrip, #callRing, #callAudio audio")), "");
 }
 
