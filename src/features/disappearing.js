@@ -321,7 +321,7 @@ export function renderTtlHead(s, c) {
   let el = $("chanTtl");
   if (!el) {
     el = mkEl("span", { id: "chanTtl", class: "chan-mode chan-ttl", hidden: true, role: "button", tabindex: "0" });
-    el.onclick = () => { const sv = cur(), ch = curChannel(); if (sv && ch) openChannelSettings(sv, ch.id); };
+    el.onclick = () => { const sv = cur(), ch = curChannel(); if (sv && ch) openChannelSettings(sv, ch.id, "options"); }; // (a chat without that page: its first one)
     el.onkeydown = (e) => { if (e.key === "Enter") el.onclick(); };
     $("chanMode").after(el);
   }

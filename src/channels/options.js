@@ -1,10 +1,9 @@
 import { clean } from "../shared/basics.js";
-import { P, rolePos, topPos } from "../shared/governance.js";
+import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { ckCur } from "../shared/keys.js";
 import { $ } from "../core/constants.js";
 import { channelSlug, rand, store, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
@@ -16,13 +15,13 @@ import { lsStats } from "../kit/list.js";
 import { closePanel, panelOf, sidePanel } from "../kit/panel.js";
 import { muted } from "../features/gifs.js";
 import { catOf, sideGroups } from "../server/lifecycle.js";
-import { iCan, isOwner } from "../server/governance.js";
+import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
 import { openInviteDialog } from "../protected/invite-dialog.js";
 import { quietError } from "../server/role-picker.js";
-import { rosterAll, srvCard } from "../server/settings-dialog.js";
-import { openChannelSettings, renderChannelSettings } from "./settings.js";
+import { rosterAll } from "../server/settings-dialog.js";
+import { openChannelSettings } from "./settings.js";
 import { canSee, chanPrivate } from "./private.js";
 import { CH_TYPES, isVoiceChan } from "./forums.js";
 import { aiInfoLines } from "../server/ai-modes.js";
@@ -136,10 +135,10 @@ function drawChanInfo() {
 }
 // Clone channel (Manage channels): a new channel with the same type, category, settings and
 // permission overrides; no messages, threads, pins or keys. Overrides first (roles and members, then
-// @everyone), so whoever clones a private channel keeps seeing the clone.
+// @everyone), so whoever clones a private channel keeps seeing the clone. → its id ("": not made)
 export async function cloneChannelFlow(s, chId) {
   const c = s.channels.get(chId);
-  if (!c || !iCan(s, P.MANAGE_CHANNELS, chId)) return;
+  if (!c || !iCan(s, P.MANAGE_CHANNELS, chId)) return "";
   const id = rand(12), x = chanOf(s.g, chId) || { ow: { r: new Map(), m: new Map() } };
   let skipped = 0;
   // the dialog stays open (busy) until the clone is made with everything it may have; a refused
@@ -167,29 +166,10 @@ export async function cloneChannelFlow(s, chId) {
       delete patch.plain; delete patch.aiAt; delete patch.aiBy; // (AI modes: not settings; ai and aiHelper are copied)
       if (Object.keys(patch).length) await soft(sendGov(s, { k: "channel-settings", id, ...patch }));
     }, fb: { busy: "Cloning…", done: "Cloned", fail: "Not cloned" } });
-  if (name === null || !s.channels.has(id)) return;
+  if (name === null || !s.channels.has(id)) return "";
   toast(skipped ? `#${channelSlug(name)} made, but some settings weren't allowed` : `#${channelSlug(name)} made`);
   if (S.current === s.id) openChannel(s, id);
-}
-// Access tab: "posting requires a role", a shortcut for two overrides (@everyone: no Send messages;
-// that role: Send messages)
-export function postRoleCard(s, c) {
-  const g = s.g, manage = iCan(s, P.MANAGE_CHANNELS, c.id), owner = isOwner(s), top = topPos(g, s.me), SEND = P.SEND;
-  const ow = (chanOf(g, c.id) || { ow: { r: new Map() } }).ow, ev = ow.r.get("everyone") || [0, 0];
-  const locked0 = !!(ev[1] & SEND), allowed = g.roleOrder.filter((rid) => ((ow.r.get(rid) || [0, 0])[0] & SEND));
-  const pick = mkEl("select", { disabled: !manage, "aria-label": "Role that can post" }, g.roleOrder.filter((rid) => owner || rolePos(g, rid) < top).map((rid) => mkEl("option", { value: rid, text: g.roles.get(rid).name })));
-  const set = async (rid, btn) => {
-    const ok = await withFeedback(btn, async () => {
-      if (rid) { const o = ow.r.get(rid) || [0, 0]; await sendGov(s, { k: "channel-perms", id: c.id, t: "r", tid: rid, a: o[0] | SEND, d: o[1] & ~SEND }); }
-      await sendGov(s, { k: "channel-perms", id: c.id, t: "r", tid: "everyone", a: ev[0] & ~SEND, d: rid ? ev[1] | SEND : ev[1] & ~SEND });
-    }, { done: "Saved", fail: "Not saved" });
-    if (ok) toast(rid ? `Only ${g.roles.get(rid).name} (and whoever else is allowed) can post now` : "Everyone can post again");
-    renderChannelSettings();
-  };
-  return srvCard("✍ Who can post",
-    mkEl("p", { class: "muted small", text: locked0 ? `Posting needs a role here${allowed.length ? ": " + allowed.map((r) => g.roles.get(r).name).join(", ") : ""}.` : "Everyone who can see the channel can post (unless their roles say otherwise)." }),
-    g.roleOrder.length ? mkEl("div", { class: "row" }, pick, mkEl("button", { type: "button", disabled: !manage, text: "Posting requires this role", "data-fb": "ch-postrole:" + c.id, onclick: (e) => set(pick.value, e.currentTarget) })) : mkEl("p", { class: "muted small", text: "Make a role first (Server settings → Roles)." }),
-    locked0 && mkEl("div", { class: "row" }, mkEl("button", { type: "button", class: "ghost", disabled: !manage, text: "Let everyone post again", "data-fb": "ch-postall:" + c.id, onclick: (e) => set(null, e.currentTarget) })));
+  return id;
 }
 // channel invites (protected servers): an invite whose link opens that channel after joining (the invite
 // dialog, with that channel picked)

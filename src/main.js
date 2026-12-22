@@ -49,6 +49,7 @@ import "./server/welcome.js";
 import "./server/role-picker.js";
 import "./server/settings-dialog.js";
 import "./channels/settings.js";
+import "./channels/permissions.js";
 import "./channels/private.js";
 import "./channels/slowmode.js";
 import "./channels/keys.js";

@@ -1,5 +1,6 @@
 /* ---------- channel features: private channels, forum and media channels, channel options ---------- */
 .channel-list li .ch-lock { font-size: 10px; opacity: .7; margin-left: -2px; flex: none; }
+.ch-says { white-space: pre-wrap; } /* (a description or guidelines in Channel settings, for someone who can only read them) */
 .warn-note { color: var(--warn); font-size: var(--fs-row); margin: 0; }
 .ck-note { display: flex; flex-direction: column; gap: 6px; }
 .perm > span.role-line { flex-direction: row; align-items: center; gap: 6px; }

@@ -15,7 +15,7 @@ import { lsEmpty } from "../kit/list.js";
 import { closePanel, panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { authAt, iCan } from "../server/governance.js";
 import { createInvite } from "../protected/invites.js";
-import { memberAvatar, srvSwitch } from "../server/settings-dialog.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { isPostChan } from "../channels/forums.js";
 import { nsfwBlocked } from "../channels/options.js";
 import { dispName } from "../people/profiles.js";
@@ -312,12 +312,5 @@ export function issueJump(s, chId, id) {
   ISS.filter.delete(issKey(s, chId));
   if (S.current === s.id && s.current === chId) renderLog({ keep: true });
   jumpToMessage(s.id, chId, id);
-}
-// Channel settings → Overview: the switch and who may triage
-export function chOverviewIssues(s, c, iss, tri) {
-  if (s.dm || isPostChan(s, c.id)) return null;
-  return mkEl("div", { class: "iss-settings" },
-    srvSwitch(iss, "◉ Issue mode", "Every new message (not replies) becomes an issue: Open, In progress, Done or Won't fix. The author and people with Manage messages change its status; finished ones can be archived with /archive done."),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Who can change an issue's status" }), tri));
 }
 if (DEMO) window.hiveIssues = { ISS, issueOf, issueMode, issueMay, issueSet, issueArchive, issueArchiveDone, issueCounts, openIssueArchive, sendEvent, boxFor, createInvite, cur }; // test handle

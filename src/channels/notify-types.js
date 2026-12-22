@@ -27,9 +27,9 @@ import { issueHead } from "../features/issues.js";
 //   important: every message notifies, even when the server or channel is muted (as if every message
 //              were /important); a /silent message in it still stays silent
 export const MODE_INFO = {
-  normal: { icon: "", label: "Normal", choice: "Normal (mute works as usual)", hint: "" },
-  silent: { icon: "bell-off", label: "Silent", choice: "Silent: never notifies", hint: "Silent channel: messages never notify or play a sound" },
-  important: { icon: "alert", label: "Important", choice: "Important: always notifies, even if muted", hint: "Important channel: every message notifies, even if muted" },
+  normal: { icon: "", label: "Normal", choice: "Normal (mute works as usual)", hint: "", line: "Everyone's own settings count." },
+  silent: { icon: "bell-off", label: "Silent", choice: "Silent: never notifies", hint: "Silent channel: messages never notify or play a sound", line: "Nothing here notifies anyone or makes a sound. Unread counts still show." },
+  important: { icon: "alert", label: "Important", choice: "Important: always notifies, even if muted", hint: "Important channel: every message notifies, even if muted", line: "Every message notifies everyone, also people who muted it. Do not disturb still holds it back." },
 };
 Object.setPrototypeOf(MODE_INFO, null); // lookups with names from rows ("constructor", "__proto__") find nothing
 // Who may change a channel's notification type: Manage channels.

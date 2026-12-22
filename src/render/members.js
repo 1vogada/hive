@@ -11,7 +11,7 @@ import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
+import { openChannelSettings } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { memberGroups, memberRow } from "../server/member-list.js";
 import { avatarRef, dispName, profileLocal } from "../people/profiles.js";
@@ -135,8 +135,7 @@ function chanAccLink(s, x) {
   return () => {
     const pc = $("dlgProfile");
     if (pc && pc.open) pc.close();
-    openChannelSettings(s, x.c.id, x.link);
-    if (x.link === "perms") { CS.target = { t: "m", tid: x.uid }; CS.draft = null; renderChannelSettings(); } // their override, open
+    openChannelSettings(s, x.c.id, x.link, x.link === "perms" ? "m:" + x.uid : ""); // (what is set for them, open)
   };
 }
 // in a member's menu. One that can't be done here says why, and opens the settings where it can
