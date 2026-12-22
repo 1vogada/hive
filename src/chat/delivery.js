@@ -24,7 +24,7 @@ import { sendEvent } from "./actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
-import { obBehind, obDone, obNetErr, obNow, obPark, obSeen } from "./outbox.js";
+import { obBehind, obBrake, obDone, obNetErr, obNow, obPark, obSeen } from "./outbox.js";
 import { seenCovers, seenDraw } from "./seen-heads.js";
 import { usId } from "../settings/page.js";
 import { DIS, disDraw, expTrack, outExp } from "../features/disappearing.js";
@@ -165,7 +165,7 @@ export async function deliverLocal(s, m) {
     pushPing(s, where.t ? where.t.chId : where.chId, where.t || null, payload);
   } catch (e) {
     if (!m.local) return; // the row got in after all
-    if (obNetErr(e)) return obPark(s, m); // goes out by itself later
+    if (obNetErr(e) || (m.obGo && obBrake(e))) return obPark(s, m); // goes out by itself later
     if (!e || !e.quiet) console.error(e);
     m.state = "failed";
     plActErr(); // (plugins)

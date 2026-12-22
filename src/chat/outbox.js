@@ -20,6 +20,7 @@ import { expTrack, nowSrv } from "../features/disappearing.js";
 //   its row carries the same nonce `cn` and turns the waiting copy into the real message (adoptLocal), so nothing is
 //   sent twice. Two tabs never send the same one at once (a Web Lock per message).
 // - It is signed and sealed when it goes out, so with the key of that moment. A disappearing message's time starts then.
+// - Too many at once for the database (obBrake): the rest keeps waiting and goes on by itself.
 // - Anything else than no connection (no permission, too long, ...) is "Couldn't send" with Retry, as always.
 // Slowmode is kept: the next one waits for it. Scheduled messages (/later) don't wait here, they say that they failed.
 const OUTBOX_KEY = "hive-outbox"; // [{sv, me, ch, th, at, left, p}] (in the wipe lists of account/resets.js)
@@ -31,6 +32,9 @@ export function obNetErr(e) {
   const m = String((e && (e.message || e.error)) || e || "");
   return /failed to fetch|fetch failed|networkerror|network ?error|network request|network connection|load failed|reach the server|timed? ?out|offline|err_internet|HTTP 5\d\d/i.test(m);
 }
+// the database's brake (setup-hardening-2.sql: 15 messages in 10 seconds, 60 a minute from one network): a pile of waiting
+// ones goes on after a break
+export const obBrake = (e) => !!e && (e.hint === "hive-rate" || /too many messages/i.test(String(e.message || "")));
 const obBox = (s, m) => (m.send.where.t ? m.send.where.t.box : boxFor(s, m.send.where.chId));
 const obChan = (m) => (m.send.where.t ? m.send.where.t.chId : m.send.where.chId);
 const obWaiting = (box) => (box.local ? [...box.local.values()].filter((m) => m.state === "queued") : []);

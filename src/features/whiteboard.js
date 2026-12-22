@@ -277,7 +277,10 @@ function wbOpen(s, chId, t, wb) {
   const redo = () => { const o = b.undone.pop(), l = b.undone.slice(); if (o) { put({ g: o.g, c: o.c, w: o.w, p: o.p, ...(o.t ? { t: o.t } : {}) }); b.undone = l; bar(); } };
   const at = (e) => { const r = cv.getBoundingClientRect(); return [Math.round((e.clientX - r.left) / scale), Math.round((e.clientY - r.top) / scale)].map((n) => Math.max(-400, Math.min(2000, n))); };
   // the points of my stroke so far, to the others (every WB_TICK ms)
-  const part = () => { if (!drag || drag.o.p.length <= sentN || (drag.o.g !== "pen" && drag.o.g !== "rub") || !b.here.size) return; const { i, g, c, w, p } = drag.o; say({ e: "part", i, g, c, w, p: p.slice(sentN) }); sentN = p.length; };
+  // (the free Supabase plan takes 100 realtime messages a second for the whole Hive, and one to n people counts as n + 1:
+  // the more people here, the further apart, so all of them drawing at once stays under 60)
+  let sentAt = 0;
+  const part = () => { if (!drag || drag.o.p.length <= sentN || (drag.o.g !== "pen" && drag.o.g !== "rub") || !b.here.size || Date.now() - sentAt < Math.min(2000, (b.here.size + 1) ** 2 / 60 * 1000)) return; const { i, g, c, w, p } = drag.o; sentAt = Date.now(); say({ e: "part", i, g, c, w, p: p.slice(sentN) }); sentN = p.length; };
   const finish = () => { const o = drag.o; drag = null; const { i, g, c, w, p } = o; put({ i, g, c, w, p }); };
   const begin = (p) => { drag = { id: drag ? drag.id : 0, o: { i: rand(6), g: wbTool, c: wbCol, w: wbSize, p: wbTool === "pen" || wbTool === "rub" ? p : [...p, ...p] } }; sentN = 0; };
   stage.onpointerdown = (e) => {

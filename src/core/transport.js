@@ -1,6 +1,7 @@
 import { BUCKET } from "../shared/basics.js";
 import { cfg, DEMO, HISTORY, PAGE } from "./constants.js";
 import { b64u, store, toast, unb64u } from "./helpers.js";
+import { presencePace } from "./pace.js";
 import { BIG_BUCKET } from "../account/trusted.js";
 import { demoDb, demoServerRpc } from "../protected/deletes.js";
 import { renderStatus } from "../render/members.js";
@@ -93,6 +94,7 @@ const ROW_COLS = "id,server,room,iv,ct,created_at";
 export function supabaseConn(serverId, me, h, pid = null) {
   const sb = getSb();
   let tracked = null, live = false;
+  const pace = presencePace((st) => { if (live) (st ? ch.track(st) : ch.untrack()).catch(() => {}); }); // (too many at once and the channel is closed)
   const ch = sb.channel("hive:" + serverId.slice(0, 24), { config: { presence: { key: me }, broadcast: { self: false } } });
   ch.on("postgres_changes", { event: "INSERT", schema: "public", table: "messages", filter: "server=eq." + serverId },
       (p) => h.row(p.new));
@@ -111,7 +113,7 @@ export function supabaseConn(serverId, me, h, pid = null) {
     .subscribe((status) => {
       live = status === "SUBSCRIBED";
       h.status(status);
-      if (live && tracked) ch.track(tracked).catch(() => {});
+      if (live) { pace.fresh(); if (tracked) pace.set(tracked); }
     });
 
   return {
@@ -148,8 +150,9 @@ export function supabaseConn(serverId, me, h, pid = null) {
         return data;
       });
     },
-    track(iv, ct) { tracked = { iv, ct }; if (live) ch.track(tracked).catch(() => {}); },
-    untrack() { const was = tracked; tracked = null; if (was && live) ch.untrack().catch(() => {}); },
+    // now: joining or leaving a call, ahead of the pace
+    track(iv, ct, now = false) { tracked = { iv, ct }; if (live) pace.set(tracked, now); },
+    untrack(now = false) { const was = tracked; tracked = null; if (was && live) pace.set(null, now); },
     typing(iv, ct) { if (live) ch.send({ type: "broadcast", event: "typing", payload: { iv, ct } }).catch(() => {}); },
     // false: the channel isn't joined (the socket is down or rejoining), nothing went out; acks lost like this are
     // sent again when it's back (connStatus → seenReack)
@@ -179,7 +182,7 @@ export function supabaseConn(serverId, me, h, pid = null) {
       if (!r.ok) throw new Error("HTTP " + r.status);
       return new Uint8Array(await r.arrayBuffer());
     },
-    close() { sb.removeChannel(ch); },
+    close() { pace.stop(); sb.removeChannel(ch); },
   };
 }
 

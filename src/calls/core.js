@@ -253,4 +253,4 @@ export function wantKeys(c, force = null) {
   if (from.length) sayCall(c, { k: "want", from: from.slice(0, 50) }, 0).catch((e) => console.error(e));
 }
 // my call state (muted, camera…) changed, or I left: the others see it through presence
-export const callTrack = (s) => trackMe(s).catch((e) => console.error(e));
+export const callTrack = (s, now = false) => trackMe(s, now).catch((e) => console.error(e));

@@ -9,6 +9,8 @@ under each one.
 - **Files wait only while the tab is open** (they are too big to keep). Hive says so under the message, and the browser asks
   before you leave.
 - What you write after it in the same channel or thread waits behind it. Slowmode is respected.
+- The database takes 15 messages in 10 seconds and 60 a minute from one network. With more than that waiting, the rest
+  stays "waiting" and goes on by itself.
 - A disappearing message's time starts when it goes out.
 - Nothing goes out twice: Hive first reads what it missed, and a message whose answer got lost is recognised by its nonce.
 - Only a missing connection makes a message wait. Anything else (no permission, too long) is "Couldn't send" with Retry.

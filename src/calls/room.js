@@ -145,7 +145,7 @@ export async function joinCall(s, ch, keep = {}) {
     CALL.me = c; CALL.wait = null;
     await c.setKey(c.id, crypto.getRandomValues(new Uint8Array(32)), 0); // (nobody has this one: what I'd send before my first real key is noise to everyone)
     peersIn(c); // whoever is there already
-    await callTrack(s); // now the others know me, and send me their keys
+    await callTrack(s, true); // now the others know me, and send me their keys
     await c.lk.setE2EEEnabled(true);
     await c.lk.connect(callsUrl().replace(/^http/, "ws"), token, { autoSubscribe: true, rtcConfig: { iceServers: [] }, maxRetries: 2 });
     if (CALL.me !== c) return;
@@ -178,7 +178,7 @@ export async function leaveCall({ keepMic = false, stay = false } = {}) {
   if (c.mic && !keepMic) c.mic.stop();
   c.K = null; c.epriv = null;
   if (!stay) crSend(c); // what the DM keeps of it (record.js)
-  callTrack(c.s); // out of presence first: the others change their keys
+  callTrack(c.s, true); // out of presence first: the others change their keys
   try { await c.lk.disconnect(!keepMic); } catch {}
   c.worker.terminate();
   callsDrawn(c.s);
