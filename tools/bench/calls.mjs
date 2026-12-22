@@ -186,6 +186,36 @@ check("and typing the key in the message box writes it", await alice.evaluate(()
 await alice.fill("#text", "");
 await alice.evaluate(() => { hiveCalls.setPtt({ ptt: false }); });
 
+// --- the soundboard: everyone plays their own copy, nothing of it goes to the call server
+const wire0 = wire.length;
+await bob.evaluate(() => { window.played = 0; const o = AudioScheduledSourceNode.prototype.start; AudioScheduledSourceNode.prototype.start = function (...a) { window.played++; return o.apply(this, a); }; const b = AudioBufferSourceNode.prototype.start; AudioBufferSourceNode.prototype.start = function (...a) { window.played++; window.lastBuf = this.buffer && this.buffer.duration; return b.apply(this, a); }; });
+await alice.click('#callPanel [data-b="snd"]');
+await alice.click('#callPanel [data-snd="b:horn"]');
+check("alice plays a sound: bob hears it and sees who", await until(bob, () => window.played > 0 && /Air horn/.test((document.querySelector("#callPanel .call-sb") || {}).textContent || "")), await bob.evaluate(() => window.played));
+await alice.evaluate(async (id) => { // a two-second mp3-like file: here a WAV with a tone
+  const s = hiveGov.S.servers.get(id), n = 44100 * 2, v = new DataView(new ArrayBuffer(44 + n * 2)), w = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  w(0, "RIFF"); v.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, 44100, true); v.setUint32(28, 88200, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); w(36, "data"); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) v.setInt16(44 + i * 2, Math.sin(i / 20) * 9000, true);
+  hiveGov.openServerSettings(s, "sounds");
+  const inp = document.querySelector('dialog[open] input[aria-label="Sound file"]'), dt = new DataTransfer();
+  dt.items.add(new File([v.buffer], "Our_song.wav", { type: "audio/wav" })); inp.files = dt.files; inp.onchange();
+}, mk.id);
+check("a sound of the server's own reaches everyone", await until(bob, (id) => hiveSounds.sndList(hiveGov.S.servers.get(id)).some((x) => x.name === "Our song"), mk.id), await alice.evaluate(() => [window.toasts, (document.querySelector("dialog[open]") || {}).innerText]));
+await shot(alice, "10-sounds");
+await alice.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close()));
+await alice.waitForTimeout(1000); // (one sound per person in 0.9 s)
+await alice.click('#callPanel .call-snd:not([data-snd^="b:"]):not(.add)');
+check("and plays, as long as it was", await until(bob, () => Math.abs((window.lastBuf || 0) - 2) < 0.05), await bob.evaluate(() => [window.lastBuf, window.played, hiveSounds.SBS.live.size, (document.querySelector("#callPanel .call-sb") || {}).textContent]));
+await shot(alice, "11-board");
+await bob.evaluate(() => { hiveCalls.callPrefs.sb = false; window.played = 0; }); await alice.waitForTimeout(1000); await alice.click('#callPanel [data-snd="b:drum"]'); await alice.waitForTimeout(700);
+check("turned off: bob hears none", await bob.evaluate(() => window.played) === 0, "");
+check("a member without the permission can't add one", await bob.evaluate(async (id) => { const s = hiveGov.S.servers.get(id), n = hiveSounds.sndList(s).length; try { await hiveGov.sendMeta(s, { k: "sound", id: "sneaky00001", name: "x", f: hiveSounds.sndList(s)[0].f }); } catch {} await new Promise((r) => setTimeout(r, 500)); return hiveSounds.sndList(s).length === n; }, mk.id), "");
+check("the call server got nothing for it", wire.length === wire0, wire.slice(wire0));
+const drawn = await alice.evaluate(async () => { const out = {}; for (const [k, x] of Object.entries(hiveSounds.SB_OWN)) { const o = new OfflineAudioContext(1, 48000 * 3, 48000), len = x.draw(o, o.destination, 0), d = (await o.startRendering()).getChannelData(0); let max = 0, last = 0; d.forEach((v, i) => { max = Math.max(max, Math.abs(v)); if (Math.abs(v) > 0.01) last = i / 48000; }); out[k] = [+max.toFixed(2), +last.toFixed(2), len]; } return out; });
+check("Hive's own sounds: loud enough, not too loud, as long as they say", Object.values(drawn).every(([max, last, len]) => max > 0.1 && max <= 1 && last > 0.3 && last <= len), drawn);
+if (process.env.LOG) console.log("    ", JSON.stringify(drawn));
+await alice.click('#callPanel [data-b="snd"]');
+
 // --- the floating window
 if (await alice.evaluate(() => !!window.documentPictureInPicture)) {
   await alice.evaluate(() => hiveCalls.setCam(true)); await bob.evaluate(() => hiveCalls.setCam(true));

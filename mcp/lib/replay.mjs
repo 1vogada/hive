@@ -124,7 +124,7 @@ export function authorize(srv, e, actor) {
   if (k === "rekey") return rekeyWhy(g, e, actor);
   if (k === "nick") return checkNick(g, actor, m);
   if (k === "channel-clear") return clearWhy(srv, g, m, actor);
-  if (k === "emoji" || k === "emoji-delete") return !actor ? "unsigned" : permsIn(g, actor) & P.MANAGE_EMOJI ? null : "missing Manage emoji";
+  if (k === "emoji" || k === "emoji-delete" || k === "sound" || k === "sound-delete") return !actor ? "unsigned" : permsIn(g, actor) & P.MANAGE_EMOJI ? null : "missing Manage emoji and sounds";
   if (k === "server-plugin") { // app.js splWhy
     if (!actor) return "unsigned";
     if (srv.dm) return "not in direct messages";

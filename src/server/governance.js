@@ -27,6 +27,7 @@ import { dmKeyApply, dmKeyWhy } from "../dm/turns.js";
 import { clearWhy } from "../channels/clear.js";
 import { encWhy } from "../channels/encrypt.js";
 import { cemoWhy } from "./emoji.js";
+import { sndWhy } from "./sounds.js";
 import { splWhy } from "../plugins/server-plugins.js";
 
 // ---------- server governance: owner, roles, permissions, audit log ----------
@@ -84,7 +85,7 @@ export const PERM_INFO = [ // [bit, name, what it allows]; the settings dialog l
   ["MANAGE_SERVER", "Manage server", "Rename the server, change its description and settings."],
   ["MANAGE_ROLES", "Manage roles", "Create, edit, order and hand out roles below their own top role."],
   ["MANAGE_CHANNELS", "Manage channels", "Create, rename, move and delete channels and categories."],
-  ["MANAGE_EMOJI", "Manage emoji", "Upload, rename and delete the server's custom emoji."],
+  ["MANAGE_EMOJI", "Manage emoji and sounds", "Add, rename and delete the server's custom emoji and its soundboard sounds."],
   ["MANAGE_PLUGINS", "Manage plugins", "Turn plugins on and off for everyone in the server, and choose what they may do. Each member can still turn one off for themselves."],
   ["MANAGE_MESSAGES", "Manage messages", "Delete other people's messages, pin messages."],
   ["MANAGE_THREADS", "Manage threads", "Rename, close and reopen anyone's threads, post in closed ones."],
@@ -279,6 +280,7 @@ export function authorize(s, e, actor) {
   if (k === "nick") return checkNick(g, actor, m);
   if (k === "channel-clear") return clearWhy(s, g, m, actor); // also in a server nobody owns (clearing a channel)
   if (k === "emoji" || k === "emoji-delete") return cemoWhy(s, g, m, actor); // also in a server nobody owns (custom server emoji)
+  if (k === "sound" || k === "sound-delete") return sndWhy(s, g, m, actor); // the same (the soundboard)
   if (k === "server-plugin") return splWhy(s, g, m, actor); // owned servers only (plugins, "server plugins")
   if (!g.secured) {
     // claiming: the creator at once, anyone else only CLAIM_WAIT after the server's first event (the same rule as

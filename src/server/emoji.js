@@ -60,7 +60,7 @@ function cemoName(raw) {
 export function cemoWhy(s, g, m, actor) {
   if (!actor) return "unsigned";
   if (s.dm) return "not in direct messages";
-  if (!(permsIn(g, actor) & P.MANAGE_EMOJI)) return "missing Manage emoji";
+  if (!(permsIn(g, actor) & P.MANAGE_EMOJI)) return "missing Manage emoji and sounds";
   if (typeof m.id !== "string" || !CEMO_ID.test(m.id)) return "bad emoji id";
   const map = cemoMap(g), old = map.get(m.id);
   if (m.k === "emoji-delete") return old ? null : "no such emoji";
@@ -260,7 +260,7 @@ export function srvEmoji(s, el) {
   el.append(
     srvCard("Custom emoji",
       mkEl("p", { class: "muted", text: `Up to ${CEMO_MAX} pictures everyone here can use as :name: in messages and reactions, and pick from the emoji picker. Stored encrypted with the server's key, like the server icon.` }),
-      may ? mkEl("div", { class: "cemo-up" }, nameIn, up, file) : mkEl("p", { class: "muted", text: "You need Manage emoji to add, rename or delete them." }),
+      may ? mkEl("div", { class: "cemo-up" }, nameIn, up, file) : mkEl("p", { class: "muted", text: "You need Manage emoji and sounds to add, rename or delete them." }),
       may ? mkEl("p", { class: "muted small", text: "PNG, JPEG, GIF or WebP. Cropped to a 128 px square; a GIF under 190 KB stays as it is (animated). Names: a-z, 0-9 and _." }) : null),
     srvCard(`Emoji — ${list.length} of ${CEMO_MAX}`, rows));
 }

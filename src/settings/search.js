@@ -115,6 +115,7 @@ export const SRV_FIND = [
   ["invites", "Create an invite", "invite link qr expire"],
   ["invites", "Join requests", "join approval approve manual automatic let in"],
   ["emoji", "Custom emoji", "emoji upload server emoji"],
+  ["sounds", "Soundboard", "sound sounds soundboard upload call voice"],
   ["welcome", "Welcome screen", "rules welcome new members onboarding"],
   ["welcome", "Self-assignable roles", "role picker pick roles"],
   ["panic", "", "panic button raid spam lockdown lock links slowmode stop joins emergency"],
