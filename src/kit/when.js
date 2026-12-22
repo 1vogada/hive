@@ -115,15 +115,16 @@ function fmTime(o) {
 // ---- a moment: a few to click, and a day and a time of your own
 //   options  [[ms, "1 hour"], ...]: that long from now; or {label, at: () => ms, icon}: "Tomorrow at 9:00"
 //   none     the words for no end ("For good"): value 0      own   the words for your own day and time, false: only the choices
-//   value    the moment it is set to now (0: none, or the first choice)
+//   value    the moment it is set to now (0: none, or the first choice)     start  the number of the choice it begins on when
+//            there is no value yet, for one that isn't the first and with "none" there too
 //   min, max how far from now it may be (ms); soon, late: what it says when it isn't
 //   now      the clock it is counted on (the database's, for what every app has to agree on): value is on that clock too
 //   say(ms)  the line under it ("Ends tomorrow at 9:00")     look   "chips", or "rows" with the moment on each
 // → element with .value (ms, 0 for none) and .ok(): is it a moment that can be used? (it says why not)
-function fmWhen({ title, desc, label, options = [], none, own = "Pick a day and time", value = 0, min = 6e4, max = 0, now = Date.now, say = (ms) => capital(whenText(ms)), soon = "Pick a time in the future", late = "That is too far ahead", set, look = "chips", cls }) {
+function fmWhen({ title, desc, label, options = [], none, own = "Pick a day and time", value = 0, min = 6e4, max = 0, now = Date.now, say = (ms) => capital(whenText(ms)), soon = "Pick a time in the future", late = "That is too far ahead", start = -1, set, look = "chips", cls }) {
   const off = () => now() - Date.now(), hour = (ms) => { const d = new Date(ms); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); return d; };
   const opts = options.filter(Boolean).map((x, i) => (Array.isArray(x) ? { value: "o" + i, label: x[1], at: () => now() + x[0] } : { ...x, value: "o" + i }));
-  let on = value ? "own" : none ? "none" : opts.length ? opts[0].value : "own";
+  let on = value ? "own" : opts[start] ? opts[start].value : none ? "none" : opts.length ? opts[0].value : "own";
   const d0 = value ? new Date(value - off()) : hour(Date.now() + Math.max(min, Math.min(36e5, max || 36e5)));
   const day = fmDate({ label: "Day", value: dayValue(d0), min: dayValue(new Date(Date.now() + min)), max: max ? dayValue(new Date(Date.now() + max)) : null, input: () => tell() });
   const time = fmTime({ label: "Time", value: clockValue(d0), input: () => tell() });

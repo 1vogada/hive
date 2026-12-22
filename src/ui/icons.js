@@ -139,6 +139,7 @@ export const ICON_SVG = {
   expand: '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
   monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8.5 20.5h7M12 16v4.5"/>',
   install: '<path d="M13 4H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-1M8.5 20.5h7M12 16v4.5M17.5 3v7M14.5 7.2l3 3 3-3"/>',
+  mobile: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>', // a phone as a device ("phone" is a call)
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"/>',
   age: '<rect x="3" y="4.5" width="18" height="15" rx="3"/><path d="M7.5 10l1.5-1.5v7"/><circle cx="14.5" cy="10.25" r="1.75"/><circle cx="14.5" cy="14" r="2"/>',
   ruler: '<rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6.5 8v3M10.5 8v4M14.5 8v3M18.5 8v4"/>',
@@ -177,7 +178,7 @@ export const ICON_EMOJI = {
   megaphone: "📢", image: "🖼", file: "📄", rules: "📜", archive: "🗄", folder: "🗂", "folder-out": "⇱", trash: "🗑",
   key: "🔑", logout: "⎋", copy: "⧉", hammer: "🔨", palette: "🎨", qr: "▦", list: "▤", refresh: "↻", undo: "↺",
   external: "↗", info: "ℹ️", alert: "❗", warn: "⚠", block: "🚫", at: "@", play: "▶", keyboard: "⌨", tag: "🏷",
-  bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", hand: "✋", "mic-off": "🔇", phone: "📞", "phone-off": "📵", camera: "📹", "camera-off": "🙈", headphones: "🎧", "headphones-off": "🙉", expand: "⛶", moon: "🌙", sun: "☀️", install: "📲", monitor: "🖥", globe: "🌐",
+  bot: "🤖", volume: "🔊", "volume-off": "🔈", music: "♪", mic: "🎤", hand: "✋", "mic-off": "🔇", phone: "📞", "phone-off": "📵", camera: "📹", "camera-off": "🙈", headphones: "🎧", "headphones-off": "🙉", expand: "⛶", moon: "🌙", sun: "☀️", install: "📲", monitor: "🖥", mobile: "📱", globe: "🌐",
   age: "🔞", ruler: "📏", star: "☆", "star-fill": "★", dot: "●", "st-online": "🟢", "st-idle": "🌙", "st-dnd": "⛔",
   "st-off": "⚪", sparkle: "✨", stop: "■", issue: "◉", "file-text": "📄", "file-audio": "🎵", "file-pdf": "📕",
   "iss-open": "🟢", "iss-doing": "🟡", "iss-done": "🟣", "iss-wontfix": "⚪", puzzle: "🧩", pip: "🗗", dice: "🎲", board: "📋", calendar: "📅", checklist: "☑️",
