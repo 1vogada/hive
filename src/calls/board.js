@@ -96,7 +96,7 @@ const sbVol = () => (Number.isFinite(callPrefs.sbVol) ? Math.min(100, Math.max(0
 // --- for the whole call
 function sbSend(x) {
   const c = CALL.me, now = Date.now();
-  if (!c || c.state !== "on" || now - SBS.last < SB_GAP || !sbOf(c.s, x)) return;
+  if (!c || c.state !== "on" || !c.speaks || now - SBS.last < SB_GAP || !sbOf(c.s, x)) return;
   SBS.last = now;
   sayCall(c, { k: "sb", x }, 0).catch((e) => console.error(e));
   sbMark(c.id, sbOf(c.s, x));

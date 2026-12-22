@@ -10,6 +10,9 @@ call can't be encrypted, it doesn't start. Calls need a call server ([your own](
   owner, for people with Manage channels.
 - **Join:** open the voice channel → Join voice. Who is in it shows under its name in the channel list, with small signs
   for muted, camera and screen. The channel has a normal text chat too, below the call.
+- **Stage channel:** New stage channel, in the same menus. A few people speak, everyone else listens, up to 100 in all.
+  Whoever has Manage channels is a host and always speaks. Listeners press the hand button; a host then clicks Let them
+  speak, or right-clicks anyone there to let them up or send them back. Speakers stay on the list for next time.
 - **Call someone:** open the DM or group DM → the phone or camera button at the top. The others' Hives ring for 45
   seconds if Hive is open there. Nothing rings when Hive is closed.
 - **In a call:** mute, deafen, camera, share screen, full screen, settings, hang up. Mute, deafen and hang up are also at
@@ -26,11 +29,11 @@ call can't be encrypted, it doesn't start. Calls need a call server ([your own](
 - **Someone is too loud or quiet:** right-click them in the call.
 - **Microphone, camera, speakers, noise suppression, the ring, the soundboard (off, or how loud):** Settings → Voice & Video.
 
-One call at a time: joining another one leaves the first. Up to 25 people in a call.
+One call at a time: joining another one leaves the first. Up to 25 people in a call, 100 in a stage channel.
 
 ## Who can join
 
-Whoever can see the channel and post in it. Someone who is kicked, banned, timed out or loses the channel is out of the
+Whoever can see the channel and post in it (to listen in a stage channel, seeing it is enough). Someone who is kicked, banned, timed out or loses the channel is out of the
 call at once, and the others make new keys. AI members and bots are never in a call, also not in a
 channel they can read: no app gives them a key.
 
@@ -51,6 +54,8 @@ People set to Invisible show in the call they are in: the others have to know wh
 - **Push to talk stays on your device:** while you don't hold the key your app sends silence of the same size as speech,
   so not even the call server can tell when you press it.
 - **The others don't learn your address.** Browsers only connect to the call server, never to each other.
+- **In a stage channel nobody depends on a listener's app behaving.** It never opens the microphone, and if a changed one
+  sends sound anyway, nobody accepts its key, so it stays noise. Who may speak is in the server's signed settings log.
 - **The soundboard sends no sound.** The others' apps get a short signed and encrypted note, "play this one", over Hive's
   own channel, and each plays its own copy. The call server has no part in it. A server's own sounds are stored encrypted
   like its icon, as plain samples made in the uploader's browser, so nobody has to open a file made by a stranger.

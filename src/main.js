@@ -170,6 +170,7 @@ import "./dm/home.js";
 import "./calls/core.js";
 import "./calls/room.js";
 import "./calls/board.js";
+import "./calls/stage.js";
 import "./calls/view.js";
 import "./calls/record.js";
 import "./calls/popout.js";
