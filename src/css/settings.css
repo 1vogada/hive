@@ -349,3 +349,8 @@ dialog .set-search input.set-q:focus-visible { outline: 2px solid var(--accent);
 dialog input.us-time { width: auto; min-width: 110px; margin: 0; }
 .us-row.us-off { opacity: .6; }
 .us-ver .us-news { align-self: flex-start; padding: 0; font-size: var(--fs-cap); }
+
+/* Keybinds: a shortcut is a button that waits for the new keys (settings/shortcuts.js) */
+.us-key-ctl { display: flex; align-items: center; gap: 8px; }
+button.us-key { min-width: 132px; }
+button.us-key.on { border-color: var(--accent); color: var(--muted); }

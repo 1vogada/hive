@@ -8,6 +8,10 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "keys", at: "2026-12-22", title: "Change the shortcuts", go: ["user", "keybinds", ""],
+    text: "Pick your own keys for the quick switcher, moving between channels and the rest, or turn one off." },
+  { id: "sizes", at: "2026-12-22", title: "Message sizes are hidden",
+    text: "The database can no longer tell a one-word answer from a paragraph. This happens by itself in encrypted channels and DMs." },
   { id: "edit-picture", at: "2026-12-22", title: "Edit a picture before sending",
     text: "Add a picture, then click it above the message box: crop, draw, arrows, text, blur or cover something." },
   { id: "outbox", at: "2026-12-22", title: "Sends when you're back online",
