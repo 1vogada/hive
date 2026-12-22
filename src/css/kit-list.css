@@ -49,5 +49,5 @@ mark.ls-hit { padding: 0; background: none; color: var(--link); font-weight: 700
 .ls-line-n { flex: none; min-width: 22px; display: grid; place-items: center; color: var(--muted); font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
 .ls-line.lift { position: relative; z-index: 2; background: var(--panel); box-shadow: 0 6px 18px rgba(0,0,0,.28); }
 .ls-lines-b { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-@media (hover: none) { .ls-o { min-height: 50px; } :is(dialog, .home-page, .mf-panel) .ls-act { width: 42px; height: 42px; } .ls-grip { width: 36px; height: 44px; } .ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { width: 36px; } :is(dialog, .home-page, .mf-panel) .ls-tab { min-height: 42px; } }
+@media (hover: none) { .ls-o { min-height: 50px; } :is(dialog, .home-page, .mf-panel) .ls-act { width: 42px; height: 42px; } .ls-grip { width: 36px; height: 44px; } .ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { width: 36px; } :is(dialog, .home-page, .mf-panel) .ls-tab { min-height: 42px; } :is(dialog, .home-page, .mf-panel) .ls-tabs.seg > .ls-tab { min-height: 38px; } }
 @media (forced-colors: active) { .ls-o.at, .ls-row.on, .ls-tab.on { outline: 2px solid Highlight; outline-offset: -2px; } }
