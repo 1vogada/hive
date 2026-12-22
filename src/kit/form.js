@@ -299,7 +299,7 @@ function fmProgress({ label, text = "" } = {}) {
   return el;
 }
 // a message, a task...: what the window it is in is about. A long text is cut after a few lines
-const fmQuote = (o) => mkEl("blockquote", { class: named("fm-quote", o.cls) }, o.pic ? mkEl("span", { class: "fm-quote-i pic" }, o.pic) : o.icon && mkEl("span", { class: "fm-quote-i" }, icon(o.icon)),
+export const fmQuote = (o) => mkEl("blockquote", { class: named("fm-quote", o.cls) }, o.pic ? mkEl("span", { class: "fm-quote-i pic" }, o.pic) : o.icon && mkEl("span", { class: "fm-quote-i" }, icon(o.icon)),
   mkEl("div", { class: "fm-text" }, (o.who || o.when) && mkEl("div", { class: "fm-quote-h" }, o.who && mkEl("b", {}, o.who), o.when && mkEl("span", {}, o.when)), mkEl("p", {}, o.text)));
 const NOTE_ICON = { warn: "warn", bad: "alert", ok: "check", "": "info" };
 export function fmNote(o) {

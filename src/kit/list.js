@@ -25,7 +25,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   on     it is the chosen one              tick  true | false: a tick box in front, set(on) when it changes
 const clsOf = (...a) => a.filter(Boolean).join(" ");
 const some = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
-function lsRow(o) {
+export function lsRow(o) {
   const acts = some(o.acts || []).map((a) => (a.nodeType ? a : a.words ? fmBtn({ small: true, ...a }) : mkEl("button", { type: "button", class: clsOf("icon-btn ls-act", a.danger && "danger"), ico: a.icon, title: (typeof a.off === "string" && a.off) || a.label, "aria-label": `${a.name || a.label}${typeof o.title === "string" ? ": " + o.title : ""}`, "aria-pressed": a.on === undefined ? null : String(!!a.on), disabled: !!a.off, onclick: (e) => { e.stopPropagation(); a.run(e); } })));
   const row = mkEl("div", { class: clsOf("ls-row", o.run && "can", o.on && "on", o.tone, o.off && "off", o.cls), "data-id": o.id, title: typeof o.off === "string" ? o.off : o.tip });
   if (o.menu) {
@@ -86,7 +86,7 @@ function lsLong({ items = [], row, step = 60, empty, label, cls }) {
   return el;
 }
 const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
-function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
+export function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
   const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; } };
   for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: "ls-n", text: t.n > 99 ? "99+" : String(t.n) })));
@@ -229,16 +229,19 @@ function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
 
 // ---- short texts in a list, a box each: Enter goes to the next one (or adds it), ⌫ in an empty one takes it away, and
 // several lines pasted into one become several. {label, values, min, max, letters, placeholder, add: the button's words,
-// each(i): something in front of a box (a colour, a number), fix(line): what a pasted line becomes (its bullet taken off)}
-// → .values() (the ones with something in them), .focus()
+// each(i): something in front of a box (a colour, a number), fix(line): what a pasted line becomes (its bullet taken off),
+// hint: a line under them, or (n) => one for n filled in}
+// → .values() (the ones with something in them), .focus(), .err(text): what is wrong, in place of the hint until it changes
 export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, fix = (x) => x.trim(), input }) {
-  const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input");
+  const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input"), under = mkEl("span", { class: "fm-hint" });
   const plus = fmBtn({ label: add, icon: "plus", ghost: true, small: true, run: () => { line("").focus(); tidy(); } });
+  const say = (why) => { under.classList.toggle("bad", !!why); under.setAttribute("role", why ? "alert" : "none"); under.replaceChildren(...(why ? [icon("alert"), " ", why] : [(typeof hint === "function" ? hint(el.values().length) : hint) || ""])); };
+  const changed = () => { say(""); if (input) input(el.values()); };
   const tidy = () => {
     const all = rows();
     all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${label} ${i + 1}`); r.querySelector(".ls-line-x").disabled = all.length <= min; if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
     plus.hidden = all.length >= max;
-    if (input) input(el.values());
+    changed();
   };
   const drop = (r) => { const all = rows(), i = all.indexOf(r); if (all.length <= min) return; r.remove(); tidy(); inOf(rows()[Math.max(0, i - 1)]).focus(); };
   const line = (v, after = null) => {
@@ -247,7 +250,7 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
     const r = mkEl("div", { class: "ls-line" }, each && mkEl("span", { class: "ls-line-n" }), mkEl("div", { class: "fm-box" }, i,
       mkEl("button", { type: "button", class: "icon-btn fm-in-b ls-line-x", ico: "x", tabindex: "-1", title: "Take it out", "aria-label": "Take it out", onclick: () => drop(r) })),
       mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", tabindex: "-1", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": "Move it" }));
-    i.oninput = () => { if (input) input(el.values()); };
+    i.oninput = changed;
     i.onkeydown = (e) => {
       const all = rows(), at = all.indexOf(r);
       if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing) {
@@ -258,16 +261,21 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
       const l = (e.clipboardData ? e.clipboardData.getData("text/plain") : "").split(/\r?\n/).map(fix).filter(Boolean);
       if (l.length < 2) return;
       e.preventDefault();
-      let at = r;
+      let at = r, left = 0; // (the empty boxes under it are filled first; what finds no room is said)
       i.value = (i.value + l[0]).slice(0, letters);
-      for (const x of l.slice(1)) { if (rows().length >= max) break; const n = line(x.slice(0, letters), at); at = n.closest(".ls-line"); }
+      for (const x of l.slice(1)) {
+        const v = x.slice(0, letters), next = at.nextElementSibling;
+        if (next && !inOf(next).value) { inOf(next).value = v; at = next; } else if (rows().length < max) at = line(v, at).closest(".ls-line"); else left++;
+      }
       tidy(); inOf(at).focus();
+      if (left) say(`${left} more didn't fit`);
     };
     if (after) after.after(r); else box.append(r);
     return i;
   };
-  const el = mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, label), box, mkEl("div", { class: "ls-lines-b" }, plus, hint && mkEl("span", { class: "fm-hint" }, hint)));
+  const el = mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, label), box, mkEl("div", { class: "ls-lines-b" }, plus, under));
   el.values = () => rows().map((r) => inOf(r).value.trim()).filter(Boolean);
+  el.err = (text) => { say(text || ""); return !text; };
   el.focus = () => { const l = rows().map(inOf); (l.find((x) => !x.value) || l[0]).focus(); };
   for (const v of values.length ? values : [""]) line(v);
   while (rows().length < min) line("");

@@ -120,7 +120,7 @@ export function fmTime(o) {
 //   now      the clock it is counted on (the database's, for what every app has to agree on): value is on that clock too
 //   say(ms)  the line under it ("Ends tomorrow at 9:00")     look   "chips", or "rows" with the moment on each
 // → element with .value (ms, 0 for none) and .ok(): is it a moment that can be used? (it says why not)
-function fmWhen({ title, desc, label, options = [], none, own = "Pick a day and time", value = 0, min = 6e4, max = 0, now = Date.now, say = (ms) => capital(whenText(ms)), soon = "Pick a time in the future", late = "That is too far ahead", set, look = "chips", cls }) {
+export function fmWhen({ title, desc, label, options = [], none, own = "Pick a day and time", value = 0, min = 6e4, max = 0, now = Date.now, say = (ms) => capital(whenText(ms)), soon = "Pick a time in the future", late = "That is too far ahead", set, look = "chips", cls }) {
   const off = () => now() - Date.now(), hour = (ms) => { const d = new Date(ms); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); return d; };
   const opts = options.filter(Boolean).map((x, i) => (Array.isArray(x) ? { value: "o" + i, label: x[1], at: () => now() + x[0] } : { ...x, value: "o" + i }));
   let on = value ? "own" : none ? "none" : opts.length ? opts[0].value : "own";
@@ -134,7 +134,7 @@ function fmWhen({ title, desc, label, options = [], none, own = "Pick a day and 
   const tell = () => { box.hidden = on !== "own"; show(on === "own"); if (set && !why()) set(get()); };
   const at = (x) => (look === "rows" ? { ...x, extra: mkEl("span", { class: "fm-v", text: capital(whenText(x.at() - off())) }) } : x);
   const el = mkEl("div", { class: "fm-when" + (cls ? " " + cls : "") },
-    (opts.length > 0 || none) && fmPick({ title, desc, label: label || title, look, value: on, options: [none && { value: "none", label: none }, ...opts.map(at), own && { value: "own", label: own, icon: look === "rows" ? "calendar" : null }].filter(Boolean), set: (v) => { on = v; tell(); if (v === "own" && !isTouch) day.input.focus(); } }), box, out);
+    (opts.length > 0 || none) && fmPick({ title, desc, label: label || title, look, value: on, options: [none && { value: "none", label: none }, ...opts.map(at), own && { value: "own", label: own, icon: look === "rows" && opts.some((x) => x.icon) ? "calendar" : null }].filter(Boolean), set: (v) => { on = v; tell(); if (v === "own" && !isTouch) day.input.focus(); } }), box, out);
   box.hidden = on !== "own";
   Object.defineProperty(el, "value", { get });
   el.ok = () => { const w = why(); show(true); if (w) (on === "own" ? day.input : out).focus(); return !w; };
