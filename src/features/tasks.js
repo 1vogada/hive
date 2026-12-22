@@ -1,0 +1,199 @@
+import { UID_RE } from "../shared/basics.js";
+import { P, permsIn } from "../shared/governance.js";
+import { clState } from "../shared/messages.js";
+import { $, DEMO } from "../core/constants.js";
+import { toast } from "../core/helpers.js";
+import { withFeedback } from "../ui/feedback.js";
+import { saveBar } from "../ui/save-bar.js";
+import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
+import { mkEl, rosterAll } from "../server/settings-dialog.js";
+import { canSee } from "../channels/private.js";
+import { dispName } from "../people/profiles.js";
+import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
+import { away } from "../chat/notifications.js";
+import { snippet } from "../chat/files.js";
+import { ding } from "../settings/sound-theme.js";
+import { sendEvent } from "../chat/actions.js";
+import { sendFor } from "../threads/sending.js";
+import { inDnd } from "../settings/status.js";
+import { notifLevel } from "../settings/notify-levels.js";
+import { jumpToMessage } from "../chat/message-links.js";
+import { clCanPost } from "./checklists.js";
+import { openPanel, panelItem } from "../chat/side-panels.js";
+import { isBlocked } from "../dm/friends.js";
+import { dmTitle } from "../dm/names.js";
+import { issueMay, issueMode, issueOf } from "./issues.js";
+
+// ---------- tasks: a checklist item or an issue given to someone, with a day ----------
+// A field on the events that were there already, so an app from before this ignores it:
+//   {k:"check", ref, i: item key, as: {u, d}}   a checklist item. Who may: anyone who may post there (as for ticking)
+//   {k:"issue", ref, as: {u, d}}                an issue. Who may: its author, Manage messages, or everyone
+//                                               with open triage. The person it is for may set its status
+// u: the uid it is for, d: its day "YYYY-MM-DD" (cleanTask, src/shared/messages.js); null = none, both null = not a
+// task any more. Signed only, the latest valid one per item (row-id order) wins. Kept and judged where the ticks and
+// the statuses are: clState (x.task), issueOf (i.task).
+// "My tasks" (the header's button, /tasks) lists the ones for me out of every server, DM and group, from the loaded
+// messages: opening it loads every channel's newest page, "Look further back" older ones. Its badge counts the ones
+// due today or late.
+const dayStr = (add = 0) => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); d.setDate(d.getDate() + add); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+function taskDay(d) {
+  if (d === dayStr()) return "Today";
+  if (d === dayStr(1)) return "Tomorrow";
+  if (d === dayStr(-1)) return "Yesterday";
+  const [y, m, n] = d.split("-").map(Number);
+  return new Date(y, m - 1, n).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(y === new Date().getFullYear() ? {} : { year: "numeric" }) });
+}
+const taskWho = (s, u) => { const r = s.g && s.g.roster.get(u); return u === s.me ? "You" : dispName(s, u, r ? r.name : "someone who left"); };
+const taskLate = (t, done) => !done && !!t.d && t.d < dayStr();
+// the person and the day on a checklist item, an issue or a board card; edit: what a click does (null: may not change it)
+export function taskChip(s, t, done, edit) {
+  const kids = [t.u ? mkEl("span", { class: "task-who", text: taskWho(s, t.u) }) : null, t.d ? mkEl("span", { class: "task-day" }, icon("calendar"), taskDay(t.d)) : null];
+  const cls = "task-chip" + (t.u === s.me ? " me" : "") + (taskLate(t, done) ? " late" : "") + (done ? " done" : "");
+  const title = (t.u ? "For " + (t.u === s.me ? "you" : taskWho(s, t.u)) : "Due") + (t.d ? (t.u ? ", due " : " ") + taskDay(t.d) + (taskLate(t, done) ? " (late)" : "") : "") + ` · set by ${dispName(s, t.s, t.n)}`;
+  if (!edit) return mkEl("span", { class: cls, title }, ...kids);
+  return mkEl("button", { type: "button", class: cls, title: title + " · click to change", onclick: (e) => { e.stopPropagation(); edit(); } }, ...kids);
+}
+const taskSend = (s, m, ev) => (m.th ? sendFor(s, m, ev) : sendEvent(s, m.vch, ev));
+// give it to someone: key is a checklist item's (null: the message is an issue)
+export function taskDialog(s, { m, key, text, task }) {
+  const dlg = mkEl("dialog", { class: "mf-dlg task-dlg", "aria-label": "Give to someone" });
+  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+  dlg.oncancel = (e) => { e.preventDefault(); close(); };
+  const now = task || { u: null, d: null }, sees = (u) => !s.g.secured || !!(permsIn(s.g, u, m.vch) & P.VIEW_CHANNEL);
+  const people = rosterAll(s).filter((r) => UID_RE.test(r.uid) && r.uid !== s.me && (r.uid === now.u || (!s.g.bans.has(r.uid) && sees(r.uid)))).map((r) => [r.uid, dispName(s, r.uid, r.name)]);
+  if (now.u && now.u !== s.me && !people.some(([u]) => u === now.u)) people.push([now.u, taskWho(s, now.u)]);
+  const who = mkEl("select", { "aria-label": "Person" }, [["", "Nobody"], [s.me, "Me"], ...people].map(([v, l]) => mkEl("option", { value: v, text: l, selected: v === (now.u || "") })));
+  const day = mkEl("input", { type: "date", value: now.d || "", min: "2000-01-01", max: "2099-12-31", "aria-label": "Day" });
+  const quick = mkEl("div", { class: "task-quick" }, [["Today", dayStr()], ["Tomorrow", dayStr(1)], ["In a week", dayStr(7)], ["No day", ""]]
+    .map(([l, v]) => mkEl("button", { type: "button", text: l, onclick: () => { day.value = v; } })));
+  const cancel = mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: close });
+  const form = mkEl("form", { novalidate: true, onsubmit: async (e) => {
+    e.preventDefault();
+    if (day.validity.badInput) return toast("That day isn't complete");
+    const as = { u: who.value || null, d: day.value || null };
+    close();
+    if (as.u === (now.u || null) && as.d === (now.d || null)) return;
+    await withFeedback(null, () => taskSend(s, m, key === null ? { k: "issue", ref: m.id, as } : { k: "check", ref: m.id, i: key, as }),
+      { done: as.u ? `Given to ${as.u === s.me ? "you" : taskWho(s, as.u)}` : as.d ? "Day set" : "No longer a task", fail: "Not saved" });
+  } },
+    mkEl("h3", { text: "Give to someone" }), mkEl("p", { class: "muted task-text", text }),
+    mkEl("label", { class: "acc-field" }, mkEl("span", { text: "Person" }), who),
+    mkEl("label", { class: "acc-field" }, mkEl("span", { text: "Due" }), day), quick,
+    mkEl("p", { class: "muted cl-hint", text: "They get a notification if Hive is open, and find it under My tasks." }),
+    saveBar(mkEl("button", { type: "submit", class: "primary", text: "Save" }), { before: cancel, track: false }));
+  dlg.append(form);
+  document.body.append(dlg);
+  dlg.showModal();
+  who.focus();
+}
+
+// ---- my tasks
+// one box's tasks for me: [{s, chId, t, m, key, text, task, done}]
+function boxTasks(s, chId, box, t, out) {
+  for (const ref of box.checks ? box.checks.keys() : []) {
+    const m = box.byId.get(ref);
+    if (!m || m.deleted || !m.cl) continue;
+    for (const x of clState(m, m.cl, box.checks.get(ref))) if (x.task && x.task.u === s.me) out.push({ s, chId, t, m, key: x.key, text: x.t, task: x.task, done: x.done });
+  }
+  if (!t && issueMode(s, chId)) for (const ref of box.ist ? box.ist.keys() : []) {
+    const m = box.byId.get(ref), i = m && issueOf(s, box, m);
+    if (i && i.task && i.task.u === s.me) out.push({ s, chId, t, m, key: null, text: snippet(m, 160), task: i.task, done: i.arch || i.st === "done" || i.st === "wontfix" });
+  }
+}
+function myTasks() {
+  const out = [];
+  for (const s of S.servers.values()) {
+    for (const [chId, box] of s.msgs) if (s.channels.has(chId) && canSee(s, chId)) boxTasks(s, chId, box, null, out);
+    if (s.thr) for (const t of s.thr.byId.values()) if (!t.stub && !t.lost && !t.gone && s.channels.has(t.chId) && canSee(s, t.chId)) boxTasks(s, t.chId, t.box, t, out);
+  }
+  return out.sort((a, b) => a.done - b.done || (a.task.d || "9999").localeCompare(b.task.d || "9999") || b.task.rid - a.task.rid);
+}
+let taskTimer = 0;
+const taskSoon = () => { clearTimeout(taskTimer); taskTimer = setTimeout(renderTasks, 500); };
+function renderTasks() {
+  const today = dayStr(), open = myTasks().filter((x) => !x.done), n = open.filter((x) => x.task.d && x.task.d <= today).length, b = $("tasksBadge");
+  b.hidden = !n;
+  b.textContent = n > 99 ? "99+" : String(n);
+  $("tasksBtn").title = "My tasks" + (n ? `: ${n} due today or late` : "");
+  const p = $("mfPanel");
+  if (p && p.dataset.kind === "tasks") drawTasks(p);
+}
+setInterval(() => { if (!document.hidden) renderTasks(); }, 10 * 60e3); // a new day makes a task late
+// handleRow / handleThreadRow hook: a "check" or "issue" row that was kept. Live, and it gives me something: tell me
+export function taskRow(s, chId, t, box, row, p, live) {
+  taskSoon();
+  if (!live || !p.as || p.as.u !== s.me || p.s === s.me || !canSee(s, chId) || isBlocked(p.s) || inDnd()) return;
+  const l = [];
+  boxTasks(s, chId, box, t, l);
+  const x = l.find((y) => y.task.rid === Number(row.id));
+  if (!x || x.done) return;
+  const from = dispName(s, x.task.s, x.task.n), due = x.task.d ? ` (due ${taskDay(x.task.d)})` : "", jump = () => { window.focus(); taskJump(x); };
+  toast(`${from} gave you a task: ${x.text}${due}`, { action: "Show", run: jump, ms: 10000 });
+  if (!away() || notifLevel(s, chId) === "none") return;
+  ding();
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const secret = x.m.exp || x.m.vo; // a disappearing message's text never goes to the OS
+  try { const n = new Notification(`${from} gave you a task${due}`, { body: secret ? "In a disappearing message" : x.text, tag: "hive-task-" + x.m.id, silent: true, icon: "icon-192.png" }); n.onclick = () => { jump(); n.close(); }; } catch {}
+}
+const taskJump = (x) => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null);
+export function openTasks() {
+  const p = openPanel("tasks", "My tasks", $("tasksBtn"));
+  if (!p) return;
+  drawTasks(p);
+  taskScan(p);
+}
+// loads every channel's newest page; back: also older pages, a few per channel. A page that has "given to me" but not
+// the message it is about gets older ones until that message is here
+async function taskScan(p, back = 0) {
+  if (p._scan) return;
+  p._scan = true;
+  drawTasks(p);
+  const lost = (s, box) => [box.checks, box.ist].some((map) => map && [...map].some(([ref, l]) => !box.byId.has(ref) && l.some((e) => e.as && e.as.u === s.me)));
+  await Promise.all([...S.servers.values()].map(async (s) => {
+    for (const ch of s.chOrder.slice()) {
+      if (!p.isConnected) return;
+      if (!s.channels.has(ch) || !canSee(s, ch)) continue;
+      const box = boxFor(s, ch);
+      try {
+        if (!box.loaded) await loadChannel(s, ch);
+        for (let i = 0; box.more && p.isConnected && i < 20 && (i < back || lost(s, box)); i++) { const was = box.firstId; await loadOlder(s, ch); if (box.firstId === was) break; }
+      } catch (e) { console.error(e); }
+    }
+  }));
+  p._scan = false;
+  renderTasks();
+}
+function drawTasks(p) {
+  const body = p._body, all = myTasks(), open = all.filter((x) => !x.done), done = all.filter((x) => x.done), top = body.scrollTop;
+  body.textContent = "";
+  if (p._scan) body.append(mkEl("p", { class: "mf-note", text: "Checking all your channels…" }));
+  if (!open.length && !p._scan) body.append(mkEl("p", { class: "mf-empty", text: done.length ? "All done." : "Nothing for you yet. Point at a checklist item and click the person icon to give it to someone. Issues have it in their status menu." }));
+  body.append(...open.map(taskItem));
+  if (done.length) {
+    body.append(mkEl("button", { type: "button", class: "link-btn task-more", text: p._done ? "Hide done" : `Show done (${done.length})`, onclick: () => { p._done = !p._done; drawTasks(p); } }));
+    if (p._done) body.append(...done.slice(0, 100).map(taskItem));
+  }
+  if (!p._scan && [...S.servers.values()].some((s) => s.chOrder.some((ch) => canSee(s, ch) && boxFor(s, ch).more))) {
+    body.append(mkEl("button", { type: "button", class: "link-btn task-more", text: "Look further back", title: "Only the newest messages of each channel are checked at first", onclick: () => taskScan(p, 5) }));
+  }
+  body.scrollTop = top;
+}
+function taskItem(x) {
+  const { s, m, task: t } = x, c = s.channels.get(x.chId);
+  const it = panelItem({ where: s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`, when: t.d ? taskDay(t.d) : "", text: x.text, onJump: () => taskJump(x) });
+  it.classList.add("task-item");
+  if (x.done) it.classList.add("done");
+  if (taskLate(t, x.done)) it.classList.add("late");
+  if (x.key !== null) it.querySelector(".mf-text").append(mkEl("span", { class: "task-of", text: m.cl.t }));
+  const may = x.key === null ? issueMay(s, m, x.done ? "open" : "done") : clCanPost(s, m);
+  const b = mkEl("button", { type: "button", class: "cl-check", role: "checkbox", "aria-checked": String(x.done), "aria-label": x.text, title: !may ? "You can't change this one" : x.done ? "Not done after all" : "Done", disabled: !may,
+    onclick: async (e) => {
+      e.stopPropagation();
+      await withFeedback(null, () => taskSend(s, m, x.key === null ? { k: "issue", ref: m.id, st: x.done ? "open" : "done" } : { k: "check", ref: m.id, i: x.key, on: !x.done }), { done: x.done ? "Open again" : "Done", fail: "Not saved" });
+    } }, icon("check"));
+  b.addEventListener("keydown", (e) => e.stopPropagation()); // Enter on the box ticks, it doesn't jump
+  it.prepend(b);
+  return it;
+}
+if (DEMO) window.hiveTasks = { myTasks, taskDialog, openTasks }; // test handle

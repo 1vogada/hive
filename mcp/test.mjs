@@ -677,6 +677,13 @@ const appCl = SHARED; // cleanChecklist, clText, clNowText, clEvent, clState, CL
   const sb = appCl.clState(msg, appCl.cleanChecklist(big), bigEvs(appCl));
   check(`checklists (app.js rules): at most ${appCl.CL_MAX} items; adds past that are dropped, room made by a removal is used by later adds`,
     sb.length === 30 && sb.at(-2).t === "n0.4" && sb.at(-1).t === "after rm" && !sb.some((x) => x.t === "i0"), sb.map((x) => x.t));
+  { // tasks: an item given to someone, with a day
+    const U = "u".repeat(22), as = (x, rid, f = signed(B)) => appCl.clEvent({ ref: "10", s: B, n: "Bob", i: "1", as: x }, rid, "", f);
+    const task = (...e) => { const x = appCl.clState(msg, appCl.cleanChecklist(closed), e.filter(Boolean).reverse())[1].task; return x && [x.u, x.d, x.rid].join(); };
+    check("tasks (app.js rules): the latest signed one wins, both null clears it, a removed item has none; bad people, days and unsigned rows never count",
+      task(as({ u: U, d: "2026-12-24" }, 11), as({ u: null, d: "2026-12-25" }, 12)) === ",2026-12-25,12" && task(as({ u: U, d: null }, 11), as({ u: null, d: null }, 12)) === null
+        && [{ u: "x", d: null }, { u: U, d: "2026-13-40" }, { u: U, d: "24-12-2026" }, { u: 5 }, [], "x"].every((x) => as(x, 11) === null) && as({ u: U, d: null }, 11, { v: false, sec: false }) === null);
+  }
   check("checklists: the plain-text fallback (older apps), cut to 2,000 characters; the as-it-is-now text",
     appCl.clText({ t: "Trip", i: ["a", "b"] }) === "☑️ Trip\n☐ a\n☐ b" && appCl.clText({ t: "T", i: Array.from({ length: 30 }, () => "y".repeat(100)) }).length === 2000
       && appCl.clNowText(appCl.cleanChecklist(closed), st) === "☑️ Trip\n☐ a\n☐ b\n✅ d\n✅ e");
@@ -2131,6 +2138,20 @@ section("2c. protected servers: invite join, keys, rotation, kick, knock, privat
     check("unarchive: {un: true}, back in the list", !r.isError && (await openP(db.inserts.at(-1))).un === true && (await pm.call("hive_issues", { channel: "improvements" })).data?.issues?.some((x) => x.id === String(i5.id)), r.text);
     r = await pm.call("hive_issue_archive", { channel: "improvements", message_ids: ["999999"] });
     check("hive_issue_archive: unknown ids refused", r.isError === true, r.text);
+    // tasks: an issue given to Carol: her status counts from then on, whatever it is; giving takes Manage messages or the author
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), st: "doing" }); // not hers yet: ignored
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), as: { u: carol.uid, d: null } }); // she can't give herself one: ignored
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), st: "doing" });
+    r = await pm.call("hive_issues", { channel: "improvements" });
+    const i5was = r.data?.issues?.find((x) => x.id === String(i5.id));
+    await say(ivo, room[IMPR], { k: "issue", ref: String(i5.id), as: { u: carol.uid, d: "2026-12-24" } });
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), st: "doing" });
+    r = await pm.call("hive_issues", { channel: "improvements" });
+    const i5now = r.data?.issues?.find((x) => x.id === String(i5.id));
+    check("tasks: who an issue is given to may set its status, from then on; hive_issues says who and when", i5was?.status === "done" && !i5was.due && i5now?.status === "doing" && i5now.assigned_to_id === carol.uid && i5now.due === "2026-12-24", [i5was, i5now]);
+    await say(ivo, room[IMPR], { k: "issue", ref: String(i5.id), as: { u: null, d: null } });
+    await say(carol, room[IMPR], { k: "issue", ref: String(i5.id), st: "wontfix" }); // not hers any more: ignored
+    await say(ivo, room[IMPR], { k: "issue", ref: String(i5.id), st: "done" });
     // triage "everyone": every member may set any status (as of the event's row)
     await gov(ivo, { k: "channel-settings", id: IMPR, issueTriage: "everyone" });
     await say(carol, room[IMPR], { k: "issue", ref: String(i3.id), st: "wontfix" });

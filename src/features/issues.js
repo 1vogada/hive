@@ -1,5 +1,7 @@
+import { clean } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
+import { cleanTask } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
@@ -23,6 +25,7 @@ import { mfEl } from "../chat/extras.js";
 import { jumpToMessage } from "../chat/message-links.js";
 import { closePanel, fmtWhen, openPanel, panelItem } from "../chat/side-panels.js";
 import { issueBoardOn, issueViewToggle } from "./issue-board.js";
+import { taskDialog } from "./tasks.js";
 
 // ---------- issue mode ----------
 // A channel can track its messages as issues (an #improvements channel: every idea or bug is one).
@@ -32,11 +35,13 @@ import { issueBoardOn, issueViewToggle } from "./issue-board.js";
 //   {k:"issue", ref: "<message row id>", st: "open"|"doing"|"done"|"wontfix"|null}   signed, in the channel's room,
 //                       with the message's exp (outExp: ref). null = not an issue. The latest valid one per ref
 //                       (row-id order) wins.
+//   {k:"issue", ref, as: {u, d}}   who the issue is for and its day (src/features/tasks.js); who may: the author, Manage
+//                       messages, every member with issueTriage "everyone"
 //   {k:"issue-archive", ids: ["<row id>", ... ≤ 200], un?: true}   signed, in the channel's room; exp = the latest
 //                       expiry of the messages it names when all of them disappear (else none). un: unarchive.
 // A top-level message (not a reply, not in a thread) posted while the channel was in issue mode (as of its row:
 // authAt) is "open" by itself, no event needed. Who may set a status (judged at the event's row): the message's
-// signed author (open / done / wontfix on their own), anyone with Manage messages in the channel (anyone signed in
+// signed author (open / done / wontfix on their own), the person it was given to then (any status), anyone with Manage messages in the channel (anyone signed in
 // a server nobody owns), and every member when issueTriage was "everyone" then. Archive / unarchive: Manage messages,
 // or the author for their own. Unsigned, forged or unauthorized events never count, the same in every app, on a
 // reload and for a late joiner.
@@ -79,7 +84,10 @@ export function issueRow(s, box, chId, row, p, gate) {
     map.set(ref, l);
     kept = true;
   };
-  if (p.k === "issue") {
+  if (p.k === "issue" && p.as) { // (tasks)
+    const as = cleanTask(p.as);
+    if (as) add(box.ist ||= new Map(), String(p.ref ?? ""), { ...e, n: clean(p.n, 30) || "someone", at: row.created_at, as });
+  } else if (p.k === "issue") {
     if (!(p.st === null || (typeof p.st === "string" && Object.prototype.hasOwnProperty.call(ISS_ST, p.st)))) return false;
     add(box.iss ||= new Map(), String(p.ref ?? ""), { ...e, st: p.st });
   } else {
@@ -88,21 +96,27 @@ export function issueRow(s, box, chId, row, p, gate) {
   }
   return kept;
 }
-// a message's issue state: {st, arch} or null (not an issue)
+// a message's issue state: {st, arch, task} or null (not an issue)
 export function issueOf(s, box, m) {
   if (!m || !box || m.th || m.local || m.deleted) return null;
   const own = (e) => !!m.v && e.s === m.s;
-  let st = m.iss0 ? "open" : null, arch = false;
-  for (const e of (box.iss && box.iss.get(m.id)) || []) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st))) st = e.st;
+  let st = m.iss0 ? "open" : null, arch = false, task = null;
+  const tasks = ((box.ist && box.ist.get(m.id)) || []).filter((e) => e.mm || e.tri || own(e)); // (tasks)
+  const given = (e) => { let u = null; for (const t of tasks) if (t.rid < e.rid) u = t.as.u; return u === e.s; }; // it was theirs then
+  for (const e of (box.iss && box.iss.get(m.id)) || []) if (e.mm || e.tri || (own(e) && ISS_SELF.has(e.st)) || (e.st && given(e))) st = e.st;
   for (const e of (box.isa && box.isa.get(m.id)) || []) if (e.mm || own(e)) arch = !e.un;
-  return st ? { st, arch } : null;
+  const last = tasks[tasks.length - 1];
+  if (last && (last.as.u || last.as.d)) task = { ...last.as, s: last.s, n: last.n, at: last.at, rid: last.rid };
+  return st ? { st, arch, task } : null;
 }
 // what I may do now (the UI; every app checks again on arrival)
 export function issueMay(s, m, st) {
-  if (!s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, m.vch)) return true;
-  if ((chanOf(s.g, m.vch) || {}).issueTriage === "everyone") return true;
-  return !!m.v && m.s === s.me && ISS_SELF.has(st);
+  if (issueTriage(s, m) || (!!m.v && m.s === s.me && ISS_SELF.has(st))) return true;
+  const i = st ? issueOf(s, boxFor(s, m.vch), m) : null;
+  return !!(i && i.task && i.task.u === s.me);
 }
+const issueTriage = (s, m) => !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, m.vch) || (chanOf(s.g, m.vch) || {}).issueTriage === "everyone";
+export const issueMayGive = (s, m) => issueTriage(s, m) || (!!m.v && m.s === s.me); // (tasks)
 export const issueMayArchive = (s, m) => !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, m.vch) || (!!m.v && m.s === s.me);
 export const issueMayAny = (s, m) => ISS_ORDER.some((k) => issueMay(s, m, k)) || issueMayArchive(s, m);
 // appendMessage's part: archived issues leave the log (unless jumped to), and the filter
@@ -130,13 +144,16 @@ function issueItems(s, m) {
   const i = issueOf(s, boxFor(s, m.vch), m), now = i ? i.st : null, out = [];
   for (const k of ISS_ORDER) if (k !== now && issueMay(s, m, k)) out.push({ label: !now && k === "open" ? "Mark as issue (Open)" : ISS_ST[k].label, icon: ISS_ST[k].icon, run: () => issueSet(s, m, k) });
   if (now && issueMay(s, m, null)) out.push({ label: "Not an issue", icon: "✕", run: () => issueSet(s, m, null) });
+  if (now && issueMayGive(s, m)) out.push(issueGive(s, m, i));
   if (now && issueMayArchive(s, m)) out.push("-", { label: i.arch ? "Unarchive" : "Archive", icon: "🗄", run: () => issueArchiveOne(s, m, i.arch) });
   return out;
 }
+// the menu item that gives an issue to someone (tasks)
+export const issueGive = (s, m, i) => ({ label: i.task ? "Change person or day…" : "Give to someone…", icon: "user-plus", run: () => taskDialog(s, { m, key: null, text: snippet(m, 100), task: i.task }) });
 export function issueMenu(s, m, x, y, owner) {
   ISS.last = { sv: s.id, ch: m.vch, id: m.id, at: Date.now() };
   const items = issueItems(s, m);
-  if (!items.length) return toast("Only the person who posted it, or someone with Manage messages, can change this issue");
+  if (!items.length) return toast("Only the person who posted it, the person it was given to, or someone with Manage messages, can change this issue");
   openMenu(x, y, [{ title: "Issue status" }, ...items], owner);
 }
 // messageMenu's part: Issue status ▸

@@ -1,4 +1,4 @@
-import { clean, LONG_MAX, MAX_LEN } from "./basics.js";
+import { clean, LONG_MAX, MAX_LEN, UID_RE } from "./basics.js";
 
 // ---------- shared rules: messages ----------
 // (src/shared/: the app and the MCP server both run this, see src/README.md)
@@ -45,6 +45,17 @@ export function cleanPoll(p) {
   return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null, ...(p.anon === true ? { anon: true } : {}) };
 }
 
+// --- tasks (src/features/tasks.js): who a checklist item or an issue is for, and its day
+// "as" of a "check" or "issue" row: {u: uid | null, d: "YYYY-MM-DD" | null} (both null: nobody's any more), or null when bad.
+// d is a day, not a moment, so it is the same day in every time zone
+export function cleanTask(x) {
+  if (!x || typeof x !== "object" || Array.isArray(x)) return null;
+  const u = x.u ?? null, d = x.d ?? null;
+  if (u !== null && !(typeof u === "string" && UID_RE.test(u))) return null;
+  if (d !== null && !(typeof d === "string" && /^20\d\d-\d\d-\d\d$/.test(d) && !isNaN(Date.parse(d + "T00:00:00Z")))) return null;
+  return { u, d };
+}
+
 // --- checklists (src/features/checklists.js)
 export const CL_MAX = 30, CL_ITEM = 100, CL_TITLE = 200, CL_ADD = 10;
 export const CL_KEY = /^(\d{1,2}|\d{1,18}\.\d{1,2})$/;
@@ -59,13 +70,18 @@ export const clText = (cl) => ("☑️ " + cl.t + "\n" + cl.i.map((x) => "☐ " 
 // the list as it is now, as text (forwarding, the MCP's text)
 export const clNowText = (cl, items) => "☑️ " + cl.t + "\n" + items.map((x) => (x.done ? "✅ " : "☐ ") + x.t).join("\n");
 // one "check" row (p: its payload; rid, at: its row id and created_at; f: govFx's {v, sec, mm, lme}) -> what of it
-// counts, or null: {ref, rid, at, s, n, v, sec, mm, lme, op: "tick" | "add" | "rm", key + on | add | rm}
+// counts, or null: {ref, rid, at, s, n, v, sec, mm, lme, op: "tick" | "task" | "add" | "rm",
+// key + on | key + as | add | rm}
 export function clEvent(p, rid, at, f) {
   const ref = String(p.ref ?? ""), id = Number(rid);
   if (!/^\d{1,18}$/.test(ref) || !Number.isFinite(id) || Number(ref) >= id) return null; // only about an earlier row
   const e = { ref, rid: id, at: String(at || ""), s: String(p.s || ""), n: clean(p.n, 30) || "someone", v: !!f.v, sec: !!f.sec, mm: !!f.mm, lme: f.lme || null };
   if (!e.s) return null;
   if (typeof p.i === "string" && CL_KEY.test(p.i) && typeof p.on === "boolean") return { ...e, op: "tick", key: p.i, on: p.on };
+  if (typeof p.i === "string" && CL_KEY.test(p.i) && p.as) { // (tasks) signed only
+    const as = f.v ? cleanTask(p.as) : null;
+    return as ? { ...e, op: "task", key: p.i, as } : null;
+  }
   if (Array.isArray(p.add)) {
     const add = p.add.slice(0, CL_ADD).filter((y) => typeof y === "string").map((y) => clean(y, CL_ITEM)).filter(Boolean);
     return add.length ? { ...e, op: "add", add } : null;
@@ -77,20 +93,24 @@ export function clEvent(p, rid, at, f) {
   return null;
 }
 // msg: the checklist's message (govMsg's v, s, ls), cl: its cleanChecklist, evs: its clEvents in any order ->
-// [{key, t, done, by: {s, n, at} (who ticked it) | null, add: {s, n, at} (who added it later) | null}]
+// [{key, t, done, by: {s, n, at} (who ticked it) | null, add: {s, n, at} (who added it later) | null,
+//   task: {u, d, s, n, at, rid} (who it is for, its day, and who said so) | null}]
 export function clState(msg, cl, evs) {
-  const items = cl.i.map((t, j) => ({ key: String(j), t, done: false, by: null, add: null }));
+  const items = cl.i.map((t, j) => ({ key: String(j), t, done: false, by: null, add: null, task: null }));
   const byKey = new Map(items.map((x) => [x.key, x])), gone = new Set();
   let live = items.length;
   for (const e of [...evs].sort((a, b) => a.rid - b.rid)) {
     if (e.op === "tick") {
       const x = byKey.get(e.key);
       if (x && !gone.has(x.key)) { x.done = e.on; x.by = e.on ? { s: e.s, n: e.n, at: e.at } : null; }
+    } else if (e.op === "task") {
+      const x = byKey.get(e.key);
+      if (x && !gone.has(x.key)) x.task = e.as.u || e.as.d ? { ...e.as, s: e.s, n: e.n, at: e.at, rid: e.rid } : null;
     } else if (e.op === "add") {
       if (!cl.open && !mayDelete(msg, e)) continue; // mayDelete: the author (mayEdit), or Manage messages
       e.add.forEach((t, j) => {
         if (live >= CL_MAX) return;
-        const x = { key: e.rid + "." + j, t, done: false, by: null, add: { s: e.s, n: e.n, at: e.at } };
+        const x = { key: e.rid + "." + j, t, done: false, by: null, add: { s: e.s, n: e.n, at: e.at }, task: null };
         items.push(x); byKey.set(x.key, x); live++;
       });
     } else if (e.op === "rm" && mayDelete(msg, e)) {

@@ -17,6 +17,7 @@ import { sendFor } from "../threads/sending.js";
 import { sendOptimistic } from "../chat/delivery.js";
 import { seenFmt } from "../chat/seen-heads.js";
 import { mfEl } from "../chat/extras.js";
+import { taskChip, taskDialog } from "./tasks.js";
 
 // ---- 5b. checklists (Telegram-style): {k:"msg", t: clText(cl), cl:{t: title, i: [1-30 item texts], open: true|false}}
 // t is the plain-text fallback ("☑️ title" and a "☐ item" line per item) that older apps and the MCP's older versions
@@ -29,6 +30,8 @@ import { mfEl } from "../chat/extras.js";
 //                                                  messages, or (cl.open, "Anyone here can add items") anyone who
 //                                                  may post there
 //   {k:"check", ref, rm: [item keys]}              items removed: the author or Manage messages (mayDelete's rule)
+//   {k:"check", ref, i: item key, as: {u, d}}      who the item is for and its day (src/features/tasks.js). Anyone who may
+//                                                  post there; the latest row per item wins
 // Item keys: "0".."n-1" for the message's own items, "<row id of the add>.<j>" for added ones, so nobody can pick a
 // key that lands on someone else's item. At most CL_MAX items are on the list at once; adds past that are ignored.
 // Older apps ignore "check" rows (an unknown kind), so they keep showing the items as posted, unticked.
@@ -59,7 +62,7 @@ function clMe(s, chId) {
   return { s: s.me, v: true, sec, mm: sec && iCan(s, P.MANAGE_MESSAGES, chId), lme: s.lme || null };
 }
 // may I post there now (the composer's rules: timeouts, rules to accept, a closed thread, a DM block…)
-function clCanPost(s, m) {
+export function clCanPost(s, m) {
   if (m.local) return false;
   const { t, chId } = clWhere(s, m), c = s.channels.get(chId);
   if (!c || composerBlock(s, c)) return false;
@@ -97,6 +100,13 @@ export function renderChecklist(s, box, m, cl, body, text) {
       const nm = dispName(s, x.by.s, x.by.n);
       row.append(mfEl("span", { className: "cl-by", title: "Ticked by " + nm + " · " + seenFmt(x.by.at) },
         memberAvatar(nm, x.by.s, "avatar cl-av", s), mfEl("span", { className: "cl-by-name", textContent: nm })));
+    }
+    if (x.task) row.append(taskChip(s, x.task, x.done, post && !m.local ? () => taskDialog(s, { m, key: x.key, text: x.t, task: x.task }) : null));
+    else if (post && !m.local && !x.done) {
+      const give = mfEl("button", { type: "button", className: "icon-btn cl-rm cl-give", title: "Give it to someone, or set a day" }, icon("user-plus"));
+      give.setAttribute("aria-label", "Give to someone: " + x.t);
+      give.onclick = (e) => { e.stopPropagation(); taskDialog(s, { m, key: x.key, text: x.t, task: null }); };
+      row.append(give);
     }
     if (mayRm) {
       const rm = mfEl("button", { type: "button", className: "icon-btn cl-rm", title: "Remove this item" }, icon("x"));

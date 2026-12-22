@@ -1,7 +1,7 @@
 import { P } from "../../../src/shared/governance.js";
 import { botRefuse } from "../bots.mjs";
 import { fail } from "../core.mjs";
-import { archiveWhy, issueOn, issueWhy } from "../features.mjs";
+import { archiveWhy, issueOn, issueWhy, taskView } from "../features.mjs";
 import { buildChannel, fetchMessage, loadHistory, snippet } from "../messages.mjs";
 import { insert, mayWrite, needPerm } from "../posting.mjs";
 import { label, resolve } from "../servers.mjs";
@@ -41,7 +41,7 @@ export const ISSUE_TOOLS = [
         if (st && !arch) counts[st] = (counts[st] || 0) + 1;
         if (arch && !a.include_archived) continue;
         if (want === "none" ? st != null : want ? st !== want : st == null) continue;
-        rows.push({ id: m.id, author: m.n, time: m.at, text: snippet(m, 300), status: st, ...(x.by ? { status_by: x.by, status_at: x.at } : {}), ...(arch ? { archived: true } : {}) });
+        rows.push({ id: m.id, author: m.n, time: m.at, text: snippet(m, 300), status: st, ...(x.by ? { status_by: x.by, status_at: x.at } : {}), ...(arch ? { archived: true } : {}), ...taskView(srv, x.task) });
       }
       return { server: label(srv), channel: "#" + ch.name, issue_mode: issueOn(srv, ch), counts, issues: rows.reverse().slice(0, limit), ...issueNote(srv, ch) };
     },
@@ -62,7 +62,11 @@ export const ISSUE_TOOLS = [
       const m = await fetchMessage(ctx, srv, ch, a.message_id, signal);
       await mayWrite(ctx, srv, signal);
       needPerm(srv, ch, P.VIEW_CHANNEL, "set issue statuses");
-      const why = issueWhy(srv, ch, m, st);
+      let why = issueWhy(srv, ch, m, st);
+      if (why) { // or it was given to this MCP server (tasks): that is in the events about it
+        const h = await loadHistory(ctx, srv, ch, { need: 3000, maxRows: 5000, signal }), now = buildChannel(srv, ch, h.events).msgs.find((x) => x.id === m.id);
+        if (now) why = issueWhy(srv, ch, now, st);
+      }
       if (why) fail(why + " Every app would ignore it.");
       await insert(ctx, srv, ch, { k: "issue", ref: m.id, st, ...sameExp(m) }, signal);
       return { ok: true, message_id: m.id, status: st, ...issueNote(srv, ch) };
