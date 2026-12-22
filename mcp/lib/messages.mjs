@@ -3,8 +3,8 @@ import { botWhy } from "../../src/shared/bots.js";
 import { chanOf, cleanRp } from "../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
 import {
-  anyFiles, cleanChecklist, cleanEvent, cleanPoll, clEvent, clNowText, clState, expField, govFx, mayDelete, mayEdit,
-  rowPlain, textLimit,
+  anyFiles, cleanChecklist, cleanEvent, cleanGame, cleanPoll, clEvent, clNowText, clState, expField, govFx, mayDelete,
+  mayEdit, rowPlain, textLimit,
 } from "../../src/shared/messages.js";
 import { fail, log, oneEmoji } from "./core.mjs";
 import { plainUnzip } from "./crypto.mjs";
@@ -53,7 +53,7 @@ export async function gateRow(srv, row, p, chId = null) {
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null;
   const need = kind === "msg" ? P.SEND | (anyFiles(p) ? P.ATTACH : 0) // (view-once attachments: vf counts too)
-    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" || kind === "check" ? P.SEND : 0; // check: checklists
+    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" || kind === "check" || kind === "game" ? P.SEND : 0; // check: checklists, game: moves
   if ((perms & need) !== need) return null;
   // a bot's settings (bot settings): what they don't allow is ignored; its messages are folded in the apps, left out here
   if (botWhy(a, ver.uid, kind, chId, { thread: !!chId && srv.rooms.get(row.room) !== chId, files: kind === "msg" && anyFiles(p) })) return null;
@@ -81,6 +81,8 @@ export function toMsg(srv, ch, ev) {
   if (dice) m.dice = dice; // a /roll result
   const poll = cleanPoll(p.poll);
   if (poll) m.poll = poll;
+  const game = cleanGame(p.game); // a plugin's game (docs/games.md): the board is only in the app
+  if (game) m.game = game;
   const evt = poll && cleanEvent(p.evt); // something planned (docs/events.md): its poll says who comes
   if (evt) m.evt = evt;
   const rp = cleanRp(p.rp); // a role picker message (app.js "role picker (UI)"): only from someone with Manage roles at that row
@@ -281,6 +283,7 @@ export function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (pins && pins.has(m.id)) o.pinned = true;
   if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text is its plain-text version)
   if (m.evt) o.event = { title: m.evt.t, starts_at: new Date(m.evt.at).toISOString(), ...(m.evt.end ? { ends_at: new Date(m.evt.end).toISOString() } : {}), ...(m.evt.w ? { where: m.evt.w } : {}), ...(m.evt.d ? { description: m.evt.d } : {}) };
+  if (m.game) o.game = { name: m.game.g, title: m.game.t, plugin: m.game.p };
   if (m.poll && m.pollRes) o.poll = pollOut(m.poll, m.pollRes); // a poll: answers with counts (and who, unless it's anonymous)
   if (m.rp) { // a role picker message: the groups as they are now, as text too (in the app: a card with a button per role)
     o.role_picker = rpView(srv, m.rp);

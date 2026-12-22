@@ -92,7 +92,8 @@
     ["presence.online", {}, "presence:read"], ["notify", { title: "x" }, "notifications"], ["ui.pip.open", {}, "ui:pip"], ["ui.panel.open", {}, "ui:panel"],
     ["storage.set", { key: "k", value: 1 }, "storage"], ["ui.addAction", { id: "a", where: "message", label: "x" }, "ui:message"],
     ["composer.insert", { text: "x" }, "ui:composer"],
-    ["commands.register", { name: "evilcmd" }, "ui:command"], ["commands.reply", { token: "x", dice: "d6" }, "ui:command"], ["commands.unregister", { name: "roll" }, "ui:command"],
+    ["commands.register", { name: "evilcmd" }, "ui:command"], ["commands.reply", { token: "x", dice: "d6" }, "ui:command"],
+    ["game.current", {}, "game:play"], ["game.start", { game: "chess", title: "x", seats: 2 }, "game:play"], ["game.move", { data: "e2e4" }, "game:play"], ["commands.unregister", { name: "roll" }, "ui:command"],
     // (10 Nov 2026) the person's AI key, the bar, the channel menu, jumping, mark as read
     ["ai.status", {}, "ai:generate"], ["ai.generate", { prompt: "leak" }, "ai:generate"], ["ai.stop", {}, "ai:generate"], ["ai.settings", {}, "ai:generate"],
     ["ui.banner.show", { text: "x" }, "ui:banner"], ["ui.banner.hide", {}, "ui:banner"], ["ui.addAction", { id: "c", where: "channel", label: "x" }, "ui:banner"],

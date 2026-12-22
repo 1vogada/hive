@@ -33,7 +33,7 @@ export async function gateEvent(s, row, p, chId = null) {
   const perms = permsIn(a, ver.uid, chId, Date.parse(row.created_at) || Date.now());
   if (chId && !(perms & P.VIEW_CHANNEL)) return null; // can't see the channel: nothing they send there counts
   const need = kind === "msg" ? P.SEND | (anyFiles(p) ? P.ATTACH : 0) // (view-once attachments: vf counts too)
-    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" || kind === "check" ? P.SEND : 0; // check: checklists
+    : kind === "react" || kind === "vote" ? P.REACT : kind === "pin" ? P.MANAGE_MESSAGES : kind === "thread" || kind === "check" || kind === "game" ? P.SEND : 0; // check: checklists, game: moves
   if ((perms & need) !== need) return null;
   // a bot's settings (bot settings): what they don't allow is ignored; a message is kept but folded (gate.bot = why)
   const bot = botWhy(a, ver.uid, kind, chId, { thread: !!chId && s.rooms.get(row.room) !== chId, files: kind === "msg" && anyFiles(p) });

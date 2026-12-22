@@ -35,6 +35,7 @@ import { dmGovChanged } from "../dm/groups.js";
 import { clearPurge } from "../channels/clear.js";
 import { encPurge } from "../channels/encrypt.js";
 import { cemoDesc } from "./emoji.js";
+import { sndDesc } from "./sounds.js";
 import { splDesc } from "../plugins/server-plugins.js";
 
 // --- rekey: the same person under a new key (see the comment at the top of this section)
@@ -139,6 +140,7 @@ export function describeMeta(s, m) {
   const cat = (id) => (s.cats.get(id) ? s.cats.get(id).name : "a category");
   const role = (rid) => (g.roles.get(rid) ? g.roles.get(rid).name : "a role");
   if (m.k === "emoji" || m.k === "emoji-delete") return cemoDesc(s, m); // (custom server emoji)
+  if (m.k === "sound" || m.k === "sound-delete") return sndDesc(s, m); // (the soundboard)
   if (m.k === "server-plugin") return splDesc(s, m); // (plugins)
   if (m.k === "bot-config") return botCfgDesc(s, m); // (bot settings)
   if (m.k === "bot-proposal" || m.k === "bot-proposal-done") return baDesc(s, m); // (bot approvals)

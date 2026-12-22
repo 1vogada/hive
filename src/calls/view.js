@@ -20,6 +20,7 @@ import {
   callCheck, callPrefs, canShare, cbrSdp, joinCall, leaveCall, moveCall, pttWire, setCam, setDeaf, setMuted, setPtt,
   setScreen, setTalk, setVolume, speakingNow, volumeOf,
 } from "./room.js";
+import { sbDraw, sbOpen, sbToggle } from "./board.js";
 import { canPop, popDraw, popOpen, popTalking, popToggle, popWire } from "./popout.js";
 
 // ---------- calls: what you see ----------
@@ -83,7 +84,7 @@ function callPanel() {
     document.querySelector("#main > .log-wrap").before(el);
   }
   el.hidden = !show;
-  if (!show) { el.querySelector(".call-tiles").textContent = ""; return; }
+  if (!show) { el.querySelector(".call-tiles").textContent = ""; sbDraw(el, null); return; }
   const mine = CALL.me && inHere(s, c.id) ? CALL.me : null;
   const tiles = el.querySelector(".call-tiles"), ctl = el.querySelector(".call-ctl");
   // tiles are kept while their person and kind stay, so a playing video isn't torn out of the page on every change
@@ -112,8 +113,9 @@ function callPanel() {
   el.classList.toggle("has-video", !!tiles.querySelector("video"));
   el.classList.toggle("has-big", !!V.big);
   el.classList.toggle("empty", !want.length);
+  sbDraw(el, mine);
   const wait = !!CALL.wait && inHere(s, c.id) && !mine;
-  const sig = JSON.stringify([s.id, c.id, wait, mine && [mine.state, mine.muted, mine.deaf, mine.cam, mine.screen, mine.peers.size, mine.tracks.size > 0, talkSig(), popOpen()], people.length, callAllowed(s, s.me, c.id), callAloneText(s, mine)]);
+  const sig = JSON.stringify([s.id, c.id, wait, mine && [mine.state, mine.muted, mine.deaf, mine.cam, mine.screen, mine.peers.size, mine.tracks.size > 0, talkSig(), popOpen(), sbOpen()], people.length, callAllowed(s, s.me, c.id), callAloneText(s, mine)]);
   if (ctl.dataset.sig === sig && ctl.childNodes.length) return; // (focus stays on the button just pressed)
   const focus = ctl.contains(document.activeElement) ? document.activeElement.dataset.b : "";
   ctl.dataset.sig = sig;
@@ -166,6 +168,7 @@ function controls(c, all, cam = all) {
     b("deaf", btn(c.deaf ? "headphones-off" : "headphones", c.deaf ? "Undeafen" : "Deafen: hear nobody, and mute yourself", () => setDeaf(!c.deaf), c.deaf ? "off" : "", c.deaf)),
     cam && b("cam", btn(c.cam ? "camera" : "camera-off", c.cam ? "Turn the camera off" : "Turn the camera on", () => setCam(!c.cam), c.cam ? "on" : "", c.cam)),
     all && canShare() && b("scr", btn("monitor", c.screen ? "Stop sharing your screen" : "Share your screen", () => setScreen(!c.screen), c.screen ? "on" : "", c.screen)),
+    all && b("snd", btn("music", sbOpen() ? "Close the soundboard" : "Soundboard: play a sound for everyone here", () => sbToggle(callPanel), sbOpen() ? "on" : "", sbOpen())),
     all && document.fullscreenEnabled && c.tracks.size > 0 && b("full", btn("expand", "Full screen", () => { const p = $("callPanel"); if (document.fullscreenElement) document.exitFullscreen(); else p.requestFullscreen().catch(() => toast("Full screen didn't open")); })),
     all && canPop() && b("pop", btn("pip", popOpen() ? "Close the floating window" : "Pop out: a small window that stays on top", popToggle, popOpen() ? "on" : "", popOpen())),
     all && b("set", btn("gear", "Voice & Video settings", () => { if (document.fullscreenElement) document.exitFullscreen(); openUserSettings("calls"); })),

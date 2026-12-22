@@ -10,7 +10,7 @@ NaN Number Object parseFloat parseInt Promise Proxy RangeError ReferenceError Re
 String Symbol SyntaxError TypeError Uint16Array Uint32Array Uint8Array Uint8ClampedArray undefined URIError WeakMap
 WeakRef WeakSet`;
 
-const BROWSER = `AbortController AbortSignal addEventListener atob Audio AudioContext Blob BroadcastChannel btoa
+const BROWSER = `AbortController AbortSignal addEventListener atob Audio AudioBuffer AudioContext OfflineAudioContext Blob BroadcastChannel btoa
 cancelAnimationFrame cancelIdleCallback clearInterval clearTimeout CompressionStream console createImageBitmap
 crypto CSS CustomEvent DecompressionStream devicePixelRatio dispatchEvent document DOMException DOMParser Element
 Event fetch File FileReader FormData getComputedStyle Headers history HTMLDialogElement HTMLElement HTMLInputElement HTMLMediaElement

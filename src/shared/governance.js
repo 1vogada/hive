@@ -10,7 +10,7 @@ export const P = {
   MANAGE_NICKNAMES: 1 << 10, MANAGE_THREADS: 1 << 11, SEND: 1 << 12, REACT: 1 << 13, ATTACH: 1 << 14, TIMEOUT: 1 << 15,
   VIEW_CHANNEL: 1 << 16, // see channels (private channels: see "channel features"); on for @everyone by default
   LONG_MESSAGES: 1 << 17, // messages up to LONG_MAX instead of MAX_LEN (see long messages)
-  MANAGE_EMOJI: 1 << 18, // the server's custom emoji (see custom server emoji)
+  MANAGE_EMOJI: 1 << 18, // the server's custom emoji (see custom server emoji) and soundboard sounds
   MANAGE_PLUGINS: 1 << 19, // turn the server's plugins on and off, and what they may do (see plugins, "server plugins")
   CHANGE_NICKNAME: 1 << 20, // set and reset your own nickname; on for @everyone by default (see nicknames, checkNick)
 };
@@ -28,7 +28,7 @@ export const MOD_KINDS = new Set(["kick", "ban", "unban", "timeout", "warn", "un
 export const CHAN_KINDS = new Set(["channel-settings", "channel-perms"]);
 export const LOCKED_KINDS = new Set(["owner", "delete-server", "role", "role-delete", "role-order", "member-roles", ...MOD_KINDS, ...CHAN_KINDS,
   "protect", "keys", "invite", "invite-revoke", "join-deny", "chan-keys", "bot-mark", "channel-encrypt", "bot-config", "role-pick", "role-self", "bot-proposal", "bot-proposal-done"]); // need an owner first (bot approvals: bot-proposal(-done); role picker: role-pick, role-self; (protected servers: PROT_KINDS, chan-keys; AI modes: bot-mark; encrypting an open channel: channel-encrypt; bot settings: bot-config)
-export const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
+export const GOV_KINDS = new Set(["genesis", "claim", "server-profile", "nick", "rekey", "channel-clear", "emoji", "emoji-delete", "sound", "sound-delete", "server-plugin", ...SELF_KINDS, ...LOCKED_KINDS]); // applyGov; the rest applyMeta
 export const AUTH_KINDS = new Set(["genesis", "claim", "owner", "role", "role-delete", "role-order", "member-roles", "rekey", "ban", "unban", "timeout", "self-roles", "role-self", "channel", ...CHAN_KINDS, "protect", "bot-mark", "channel-encrypt", "bot-config"]); // change who may do what (role-self: role picker; protect, bot-mark: AI modes; channel-encrypt: a channel's mode; bot-config: what a bot may do)
 export const CLAIM_CHECKED = Date.parse("2026-12-14T00:00:00Z"); // claims from then on must respect CLAIM_WAIT (authorize); set just after this rule went live, so no claim every app accepted before goes back
 export const CLAIM_WAIT = 14 * 86400e3; // others than the creator may claim a legacy server after this long

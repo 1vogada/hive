@@ -244,3 +244,8 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .bdg-new input { flex: 1; min-width: 0; }
 .bdg-pick { font-size: 22px; line-height: 1; padding: 6px 10px; }
 .bdg-people { max-height: 45vh; overflow: auto; display: grid; gap: 4px; margin: 8px 0; }
+
+/* ---------- a plugin's game (plugins/games.js) ---------- */
+.game-card { width: 340px; max-width: 100%; box-sizing: border-box; }
+.game-st { font-weight: 600; overflow-wrap: anywhere; }
+.game-foot { display: flex; align-items: center; gap: 8px; }

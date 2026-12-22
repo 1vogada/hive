@@ -1,6 +1,6 @@
 import { P } from "../shared/governance.js";
 import { cleanRp } from "../shared/gov-rules.js";
-import { cleanChecklist, cleanEvent, cleanPoll, clEvent, clState, clText } from "../shared/messages.js";
+import { cleanChecklist, cleanEvent, cleanGame, cleanPoll, clEvent, clState, clText } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
 import { copy } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -27,6 +27,7 @@ import { openSaved, remindDialog, remOf, savedMsgs, toggleSaved } from "./saved.
 import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
 import { cleanCr } from "../calls/record.js";
+import { renderGame } from "../plugins/games.js";
 import { openTasks } from "../features/tasks.js";
 import { evtArrived, openCalendar, renderEvent } from "../features/events.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
@@ -43,6 +44,8 @@ export function msgExtras(s, msg, p, live) {
   if (evt) { msg.evt = evt; evtArrived(s, msg); }
   const cl = cleanChecklist(p.cl); // a checklist (checklists)
   if (cl) msg.cl = cl;
+  const game = cleanGame(p.game); // a plugin's game (games)
+  if (game) msg.game = game;
   const fw = cleanFw(p.fw);
   if (fw) msg.fw = fw;
   const dice = cleanDice(p.dice); // a /roll result (dice)
@@ -63,6 +66,8 @@ export function renderMsgExtras(s, box, m, body, text, log) {
   else if (poll) renderPoll(s, box, m, poll, body, text, log);
   const cl = !poll && (m.cl || (m.local && m.send && cleanChecklist(m.send.payload.cl)));
   if (cl) renderChecklist(s, box, m, cl, body, text);
+  const game = !poll && !cl && (m.game || (m.local && m.send && cleanGame(m.send.payload.game)));
+  if (game) renderGame(s, box, m, game, body, text); // (games)
   mfxDraw(m, body); // (message effects)
   if (m.t && prefs.chat.embeds) { try { renderEmbeds(m, body); } catch (e) { console.warn("embeds:", e); } } // one odd link must never blank the channel
 }

@@ -36,7 +36,9 @@ import { srvFindEntries } from "../settings/search.js";
 import { srvViewOnce } from "../features/view-once.js";
 import { srvEditHist } from "../features/edit-history.js";
 import { pageBase } from "../chat/message-links.js";
+import { callsUrl } from "../calls/core.js";
 import { srvEmoji } from "./emoji.js";
+import { srvSounds } from "./sounds.js";
 import { srvPlugins } from "../plugins/server-plugins.js";
 import { srvStats } from "../features/stats.js";
 
@@ -49,6 +51,7 @@ export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser
 export const SRV_TABS = [
   { id: "overview", label: "Overview", render: srvOverview, grp: "Server" },
   { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
+  { id: "sounds", label: "Sounds", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
   { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
   { id: "commands", label: "Commands", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
   { id: "badges", label: "Badges", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)

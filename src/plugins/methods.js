@@ -24,6 +24,7 @@ import { AI_MAX_IN, PL, plErr, plGranted, plLine, plText, PLUGIN_MAX_DATA, PLUGI
 import { PL_MAGIC } from "./pictures.js";
 import { plPost, plStop } from "./runtime.js";
 import { plChanInfo, plCurrent, plEvery, plMsg, plOnline, plVisible } from "./rpc.js";
+import { gameData, gameMove, gameStart } from "./games.js";
 import { PL_CMD_MAX, PL_CMD_MS, plAskSend, plCmdArgs, plCmdReserved, plSlashChanged } from "./commands.js";
 import { plBannersDraw, plCloseSurface, plComposerBtn, plComposerWin, plOpenPanel, plOpenPip } from "./surfaces.js";
 import { OV, plOvDraw, plOvHits, plOvMenu, plOvOpen, plOvPaint, plOvSetOff } from "./overlay.js";
@@ -290,6 +291,16 @@ export const PLUGIN_RPC = {
       sendOptimistic(s, t ? { t } : { chId }, payload);
       return { spec: roll.spec, rolls: roll.rolls, mod: roll.mod, total: roll.total };
     },
+  },
+  // games in a channel (game:play, 22 Dec 2026): the game it has open, see games.js
+  "game.current": { perm: "game:play", use: false, run(r) { return gameData(r); } },
+  "game.start": {
+    perm: "game:play", args: { game: "str:16", title: "str:80", seats: "int:0:8", setup: "str?:6000", token: "str?:32" },
+    run(r, fr, a) { if (!plGesture(r, fr)) throw plErr("needs_click"); return gameStart(r, a); },
+  },
+  "game.move": {
+    perm: "game:play", args: { data: "str:300", status: "str?:80" },
+    run(r, fr, a) { if (!a.data) throw plErr("empty"); if (!plGesture(r, fr)) throw plErr("needs_click"); return gameMove(r, a); },
   },
   // ui:overlay (16 Nov 2026): drawn on top of the chat by Hive, from the plugin's frames (see "ui:overlay" below)
   "ui.overlay.open": { perm: "ui:overlay", surface: ["background"], run(r, fr) { return plOvOpen(r, fr); } },

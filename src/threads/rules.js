@@ -38,6 +38,7 @@ import { msgExtras } from "../chat/extras-wiring.js";
 import { clearedId, threadCleared } from "../channels/clear.js";
 import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";
+import { onGame } from "../plugins/games.js";
 import { taskRow } from "../features/tasks.js";
 
 // ---------- threads ----------
@@ -213,6 +214,7 @@ async function handleThreadRow(s, t, row, live) {
 
   if (kind === "vote") { if (gate.ok && !gate.anon) fxNote(box, p.s, id, p.n); if (onVote(box, row, p, gate) && draw) scheduleThreadRender(); return; } // poll votes
   if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate)) { if (draw) scheduleThreadRender(); taskRow(s, t.chId, t, box, row, p, live); } return; } // checklist ticks and items
+  if (kind === "game") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onGame(s, t.chId, t, box, row, p, gate, live) && draw) scheduleThreadRender(); return; } // moves in a plugin's game
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, t); return; } // view-once: signed only
 
   if (kind === "edit" && gate.ok && panicDrop(s, row, String(p.s || ""), t.chId, p)) return; // (the panic button: no link edited in)

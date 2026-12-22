@@ -46,6 +46,7 @@ import { clearedId } from "../channels/clear.js";
 import { encHold } from "../channels/encrypt.js";
 import { cemoTok } from "../server/emoji.js";
 import { pluginMsgLive } from "../plugins/rpc.js";
+import { onGame } from "../plugins/games.js";
 import { issueChanged, issueModeAt, issueRow } from "../features/issues.js";
 import { taskRow } from "../features/tasks.js";
 
@@ -225,6 +226,8 @@ export async function handleRowInner(s, row, live) {
   // nothing when that message isn't loaded here)
   if (kind === "vote") { if (gate.ok && !gate.anon) fxNote(box, p.s, id, p.n); if (onVote(box, row, p, gate) && viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); return; }
   if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate)) { if (viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); taskRow(s, chId, null, box, row, p, live); } return; }
+
+  if (kind === "game") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onGame(s, chId, null, box, row, p, gate, live) && viewing && !box.batch) refDrawn(s, chId, box, p.ref, kind); return; } // moves in a plugin's game
 
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, null); return; } // view-once: signed only
 

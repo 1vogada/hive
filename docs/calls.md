@@ -18,10 +18,13 @@ call can't be encrypted, it doesn't start. Calls need a call server ([your own](
   Hive window is in front; a letter key doesn't count while you type. In the call there is also a button to hold.
 - **Pop out:** the small-window button in the call opens a window that stays on top of everything, with the people, videos
   and main buttons. Only there in Chrome, Edge and other Chromium browsers on a computer. It never opens by itself.
+- **Soundboard:** the note button in the call → click a sound, and everyone in the call hears it, with your name on it.
+  Hive has eight of its own. A server can add up to 24 more: Server settings → Sounds, for people with Manage emoji and
+  sounds; any sound file, of a longer one the first 10 seconds. In DMs there are only Hive's own.
 - **Missed calls:** a DM or group keeps a line per call: how long it was, or "Missed call" with a Call back button. It
   arrives like a message, so also when Hive was closed.
 - **Someone is too loud or quiet:** right-click them in the call.
-- **Microphone, camera, speakers, noise suppression, the ring:** Settings → Voice & Video.
+- **Microphone, camera, speakers, noise suppression, the ring, the soundboard (off, or how loud):** Settings → Voice & Video.
 
 One call at a time: joining another one leaves the first. Up to 25 people in a call.
 
@@ -48,6 +51,9 @@ People set to Invisible show in the call they are in: the others have to know wh
 - **Push to talk stays on your device:** while you don't hold the key your app sends silence of the same size as speech,
   so not even the call server can tell when you press it.
 - **The others don't learn your address.** Browsers only connect to the call server, never to each other.
+- **The soundboard sends no sound.** The others' apps get a short signed and encrypted note, "play this one", over Hive's
+  own channel, and each plays its own copy. The call server has no part in it. A server's own sounds are stored encrypted
+  like its icon, as plain samples made in the uploader's browser, so nobody has to open a file made by a stranger.
 - **Nothing is written down.** The call server keeps no logs and records nothing.
 
 What stays visible to the call server and the company it runs at: the internet addresses of the people in a call, when

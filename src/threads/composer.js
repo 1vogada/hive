@@ -102,7 +102,7 @@ export function wireThreads() {
       const t = curThread();
       if (!t) return;
       const rows = t.box.rows;
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === T.s.me && !rows[i].deleted && !rows[i].local && rows[i].t && !rows[i].dice) { e.preventDefault(); threadStartEdit(rows[i]); break; }
+      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].s === T.s.me && !rows[i].deleted && !rows[i].local && rows[i].t && !rows[i].dice && !rows[i].game) { e.preventDefault(); threadStartEdit(rows[i]); break; }
     }
   });
   let sending = false;

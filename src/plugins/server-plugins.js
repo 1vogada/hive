@@ -15,7 +15,7 @@ import {
   PLUGIN_SRV,
 } from "./plugins.js";
 import { plFp } from "./manifests.js";
-import { hasOwn, plSource } from "./source.js";
+import { hasOwn, plRefreshRegistry, plSource } from "./source.js";
 import { plIconEl, plLoadBuiltin, plName, plRegEntry, plSandbox } from "./pictures.js";
 import { plLaunch, plPermText, plSalt, plStop } from "./runtime.js";
 import { PL_USER_ONLY } from "./overlay.js";
@@ -209,6 +209,13 @@ export function splSoon() {
   }, 30);
 }
 // start the open server's plugins, stop everything else's (and what changed: it starts again with the new set)
+// on in this server, but not on this device's plugin list: the list may be older than the plugin, so get it once
+const splAsked = new Set();
+function splUnknown(id) {
+  if (splAsked.has(id)) return;
+  splAsked.add(id);
+  plRefreshRegistry().then(() => { if (plServerable(id)) splSoon(); }, () => {});
+}
 export function splSync() {
   if (!PL.ready) return;
   const s = cur(), here = s && !S.home && !s.dm && s.g ? s : null;
@@ -219,7 +226,8 @@ export function splSync() {
   }
   if (!here) return;
   for (const e of splList(here)) {
-    if (!plServerable(e.id) || splMine(here.id, e.id).off) continue;
+    if (!plServerable(e.id)) { splUnknown(e.id); continue; }
+    if (splMine(here.id, e.id).off) continue;
     const key = splKey(here.id, e.id);
     if (PL.run.has(key) || PL.stopped.has(key)) continue;
     if (!PL.sandbox) { if (!PL.sandboxErr) plSandbox().then(splSoon, () => {}); continue; }

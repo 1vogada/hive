@@ -8,6 +8,7 @@ import { canon, CLOCK, ECDH, ECDSA_SIG, importPk, signEvent } from "../core/iden
 import { curEpoch, gated, locked, sealLive, unsealLive } from "../protected/keys.js";
 import { chanLayer, ckKey } from "../channels/keys.js";
 import { trackMe } from "../chat/live.js";
+import { sbIn } from "./board.js";
 import { callsDrawn } from "./view.js";
 
 // ---------- calls: who is in one, and their keys ----------
@@ -185,7 +186,7 @@ async function sendKeys(c, to) {
 }
 // signed by me, sealed like the channel. The realtime channel is down for a moment: once more a little later (and whoever
 // misses a key asks for it, wantKeys)
-async function sayCall(c, body, again = 5) {
+export async function sayCall(c, body, again = 5) {
   const s = c.s, x = await sealCall(s, c.ch, "callmsg:" + s.id, await signEvent(s, "call", { ...body, ch: c.ch, id: c.id }));
   if (CALL.me !== c || !x) return;
   if (s.conn.call(x.iv, x.ct) === false && again > 0) setTimeout(() => { if (CALL.me === c && (body.k !== "keys" || body.n === c.n)) sayCall(c, body, again - 1).catch((e) => console.error(e)); }, 1500);
@@ -215,6 +216,7 @@ async function keysIn(c, m) {
     c.told.set(p.id, Date.now());
     return sendKeys(c, [p]);
   }
+  if (m.k === "sb") return sbIn(c, p, m); // (the soundboard: board.js)
   if (m.k !== "keys" || !Number.isInteger(m.n) || m.n < 1 || m.n < (c.keyed.get(p.id) || 0)) return; // (an older key again: a copy)
   const x = m.w && typeof m.w === "object" && Object.hasOwn(m.w, c.id) ? m.w[c.id] : null;
   if (!x || typeof x.iv !== "string" || typeof x.ct !== "string") return;
