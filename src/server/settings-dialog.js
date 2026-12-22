@@ -16,7 +16,7 @@ import { srvOverview } from "./overview.js";
 import { srvRoles } from "./roles.js";
 import { srvAudit, srvBans, srvMembers } from "./members.js";
 import { fmtEnd } from "./ends.js";
-import { srvCommands } from "./commands.js";
+import { commandTools, srvCommands } from "./commands.js";
 import { srvBadges } from "./badges.js";
 import { mayPanic, srvPanic } from "./panic.js";
 import { srvBots } from "../bots/settings-page.js";
@@ -53,7 +53,7 @@ export const SRV_TABS = [
   { id: "emoji", label: "Emoji", icon: "smile", lead: "Pictures of your own, for messages and reactions.", render: (s, el) => srvEmoji(s, el), tools: (s) => emojiTools(s), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
   { id: "sounds", label: "Sounds", icon: "music", lead: "Short sounds people can play in a call.", render: (s, el) => srvSounds(s, el), tools: (s) => soundTools(s), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
   { id: "welcome", label: "Welcome", icon: "hand", lead: "What new people see first: the rules, and roles to pick.", render: srvWelcome, tools: (s) => welcomeTools(s), show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
-  { id: "commands", label: "Commands", icon: "terminal", lead: "Answers of your own, such as /wifi or /rules. Anyone here can use them.", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
+  { id: "commands", label: "Commands", icon: "terminal", lead: "Answers of your own, such as /wifi or /rules. Anyone here can use them.", render: (s, el) => srvCommands(s, el), tools: (s) => commandTools(s), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
   { id: "badges", label: "Badges", icon: "medal", lead: "Small marks after someone's name, such as a trophy for a winner. They give no rights.", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
   { id: "stats", label: "Statistics", icon: "poll", lead: "Counted on your device, from the messages you can read. Nobody else gets these numbers.", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
   { id: "roles", label: "Roles", icon: "tag", lead: "What people may do here, and the colors of their names.", render: srvRoles, grp: "People" },

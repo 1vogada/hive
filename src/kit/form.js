@@ -341,7 +341,7 @@ export function fmCopy(o) {
 }
 export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
 // a sample of what a setting does, in a frame of its own
-const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
+export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
 
 // ---- drawn again: the control that has the focus in what is about to be replaced, and the same one afterwards (the nth of
 // its kind, if it still says the same: ids are new on every draw)

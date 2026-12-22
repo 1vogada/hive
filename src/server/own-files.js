@@ -3,29 +3,35 @@ import { copy, isTouch, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
-import { fmBtn, fmField, fmGroup } from "../kit/form.js";
-import { lsFind, lsList, lsRow } from "../kit/list.js";
+import { fmField } from "../kit/form.js";
+import { lsRow } from "../kit/list.js";
 import { nameOf } from "./rekey.js";
 import { fmtDate, refreshServerSettings, renderServerSettings, SD } from "./settings-dialog.js";
-import { confirmBox } from "../ui/dialogs.js";
+import { ownDelete, ownHere, ownPage, ownRow, ownShow, ownState } from "./own-list.js";
 
-// ---------- the pages Emoji and Sounds ----------
-// Server settings → Emoji and → Sounds are the same page: one list of small files that everyone here can use, each with a
-// name of its own. People with Manage emoji and sounds add them (several at once: the button, dropped anywhere on the page,
-// or pasted), rename them in their place in the list, and delete them. A kind (emoji.js, sounds.js) says what they are:
-//   {id: its page, many: "emoji", icon, max, accept, box: the file box's name, add: "Add emoji", about: behind the "?",
-//    none: what the empty page says, none2: the same to who may not add, hint: how to drop them, drop: what dropping does
-//    list(s), may(s), title(x), face(s, x), look(file): whether the browser can show it while it is on its way
-//    make(s, file, only) → {id, note} once it is in, null when someone changed their mind; throws why not. only: just this one
-//    fix(text) → the name as it is kept     why(s, name, x) → why x can't be called that, ""     around: ":" before and after it
-//    send(s, x, name), remove(s, x), gone(x): what deleting it does, copy: its name is worth copying
-//    more(s, x): more entries for its ⋯ menu}
+// ---------- Emoji and Sounds: files in a list of their own ----------
+// Server settings → Emoji and → Sounds are lists (own-list.js) of small files everyone here can use, each with a name of its
+// own. People with Manage emoji and sounds add them (several at once: the button, dropped anywhere on the page, or pasted),
+// rename them in their place in the list, and delete them. fileKind(k) makes a kind of such files; it says as well:
+//   accept, box: the file box's name, drop: what dropping does, copy: its name is worth copying
+//   face(s, x)     its picture, or a button to hear it     look(file): whether the browser can show it while it is on its way
+//   make(s, file, only) → {id, note} once it is in, null when someone changed their mind; throws why not. only: just this one
+//   fix(text) → the name as it is kept     why(s, name, x) → why x can't be called that, ""     around: ":" before and after it
+//   send(s, x, name)     more(s, x): more entries for its ⋯ menu
 const OWN = { now: null, jobs: new Map(), queue: Promise.resolve() }; // now: the kind whose page was drawn last; jobs: server/kind -> files on their way in, or why not
 const ownJobs = (s, k) => { const key = s.id + "/" + k.id; if (!OWN.jobs.has(key)) OWN.jobs.set(key, { list: [] }); return OWN.jobs.get(key); };
-// what someone is doing on the page; gone when they leave it. edit: {id, text, why, busy}, the name being changed; fresh: what they just added
-const ownState = (s, k) => (SD.own && SD.own.s === s && SD.own.k === k ? SD.own : (SD.own = { s, k, q: "", edit: null, fresh: new Set() }));
-const ownHere = (s, k) => SD.s === s && SD.tab === k.id;
-const ownFull = (s, k) => (k.list(s).length >= k.max ? `All ${k.max} places are taken. Delete one to add another` : "");
+export const fileKind = (k) => Object.assign(k, {
+  foot: "To add, rename or delete them you need Manage emoji and sounds.", run: () => { const f = $("dlgServer").querySelector(".own-file"); if (f) f.click(); },
+  hint: isTouch ? "" : k.hint, words: (s, x) => [k.title(x), x.by && nameOf(s, x.by)].join(" "), top: (s) => ownJobRows(ownJobs(s, k)), row: (s, x) => ownFileRow(s, k, x),
+});
+export function filesPage(s, el, k) {
+  const st = ownState(s, k), may = k.may(s), file = may && mkEl("input", { type: "file", accept: k.accept, multiple: true, hidden: true, class: "own-file", "aria-label": k.box });
+  OWN.now = k;
+  if (may) ownDrops();
+  if (st.edit && !k.list(s).some((x) => x.id === st.edit.id)) st.edit = null; // (someone deleted it)
+  ownPage(s, el, k);
+  if (file) { file.onchange = () => { const f = [...file.files]; file.value = ""; ownAdd(s, k, f); }; el.append(file); }
+}
 
 // ---- adding: one after the other, each with a row of its own until it is in; what didn't work keeps its row and says why
 function ownAdd(s, k, files) {
@@ -50,7 +56,6 @@ function ownAdd(s, k, files) {
   draw();
   for (const j of jobs) OWN.queue = OWN.queue.then(() => one(j));
 }
-const ownPick = () => { const f = $("dlgServer").querySelector(".own-file"); if (f) f.click(); };
 // their rows; what failed for the same reason shares one
 function ownJobRows(box) {
   const bad = new Map(), going = box.list.filter((j) => j.st !== "bad");
@@ -74,7 +79,6 @@ function ownDrops() {
 }
 
 // ---- a name: its row becomes a text box; Enter keeps it, Esc leaves it as it was
-const ownRow = (id) => $("dlgServer").querySelector(`.own [data-id="${CSS.escape(id)}"]`);
 function ownRename(s, k, id) {
   ownState(s, k).edit = { id, text: null, why: "", busy: false };
   renderServerSettings();
@@ -82,11 +86,8 @@ function ownRename(s, k, id) {
   if (i) { i.focus(); i.select(); i.scrollIntoView({ block: "nearest" }); }
 }
 function ownRenamed(s, k, id) {
-  if (!ownHere(s, k)) return;
-  ownState(s, k).edit = null;
-  renderServerSettings();
-  const b = ownRow(id) && ownRow(id).querySelector(".ls-main");
-  if (b) b.focus({ preventScroll: true });
+  if (ownHere(s, k)) ownState(s, k).edit = null;
+  ownShow(s, k, id);
 }
 function ownEdit(s, k, st, x) {
   const ed = st.edit;
@@ -109,38 +110,10 @@ function ownEdit(s, k, st, x) {
   };
   return row;
 }
-async function ownDelete(s, k, x) {
-  const at = [...$("dlgServer").querySelectorAll(".own .ls-row")].indexOf(ownRow(x.id));
-  if (!(await confirmBox({ title: `Delete ${k.title(x)}?`, text: k.gone(x), ok: "Delete", run: () => k.remove(s, x), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } })) || !ownHere(s, k)) return;
-  renderServerSettings();
-  const rows = $("dlgServer").querySelectorAll(".own .ls-row"), next = rows[Math.min(at, rows.length - 1)]; // (the keyboard goes on where it was)
-  const b = (next && next.querySelector("button")) || $("dlgServer").querySelector(".us-head-b button");
-  if (b) b.focus({ preventScroll: true });
-}
-
-// ---- the page, and the button beside its title
-export const ownTools = (s, k) => (k.may(s) ? [fmBtn({ label: k.add, icon: "plus", primary: true, off: ownFull(s, k), run: ownPick })] : null);
-export function ownPage(s, el, k) {
-  const st = ownState(s, k), may = k.may(s), all = k.list(s), jobs = ownJobs(s, k), box = mkEl("div", { class: "own" });
-  OWN.now = k;
-  if (may) ownDrops();
-  if (st.edit && !all.some((x) => x.id === st.edit.id)) st.edit = null; // (someone deleted it)
-  const row = (x) => {
-    if (may && st.edit && st.edit.id === x.id) return ownEdit(s, k, st, x);
-    const name = k.copy && { label: `Copy ${k.title(x)}`, icon: "copy", run: () => copy(k.title(x), "Copied") };
-    return lsRow({ id: x.id, pic: k.face(s, x), title: k.title(x), sub: [x.by ? nameOf(s, x.by) : "Someone", fmtDate(x.at)].filter(Boolean).join(" · "), badges: [st.fresh.has(x.id) && { text: "New", tone: "ok" }],
-      run: may ? () => ownRename(s, k, x.id) : null, tip: may ? "Rename" : "", acts: [!may && name],
-      menu: may ? () => [{ label: "Rename", icon: "edit", run: () => ownRename(s, k, x.id) }, ...(k.more ? k.more(s, x) : []), name, "-", { label: "Delete…", icon: "trash", danger: true, run: () => ownDelete(s, k, x) }].filter(Boolean) : null });
-  };
-  const draw = () => {
-    const q = st.q.trim().toLowerCase(), hit = all.filter((x) => !q || x.name.toLowerCase().includes(q) || (x.by && nameOf(s, x.by).toLowerCase().includes(q)));
-    const rows = [...(q ? [] : ownJobRows(jobs)), ...hit.filter((x) => st.fresh.has(x.id)).map(row), ...hit.filter((x) => !st.fresh.has(x.id)).map(row)];
-    box.replaceChildren(lsList({ label: k.many, rows, empty: q ? { icon: "search", title: "Nothing found", text: "Try another word.", small: true }
-      : { icon: k.icon, title: `No ${k.many} yet`, text: may ? k.none : k.none2, act: may && { label: k.add, icon: "plus", primary: true, run: ownPick } } }));
-  };
-  draw();
-  const file = may && mkEl("input", { type: "file", accept: k.accept, multiple: true, hidden: true, class: "own-file", "aria-label": k.box });
-  if (file) file.onchange = () => { const f = [...file.files]; file.value = ""; ownAdd(s, k, f); };
-  el.append(fmGroup({ title: `${all.length} of ${k.max} ${k.many}`, more: k.about, bare: true, desc: !may ? "" : ownFull(s, k) ? ownFull(s, k) + "." : all.length && !isTouch ? k.hint : "", foot: may ? "" : "To add, rename or delete them you need Manage emoji and sounds." },
-    all.length > 9 && lsFind({ label: `Search ${k.many}`, value: st.q, input: (v) => { st.q = v; draw(); } }), box), ...(file ? [file] : []));
+// one of them: a click renames it; without the right to, its name can still be copied
+function ownFileRow(s, k, x) {
+  const st = ownState(s, k), may = k.may(s), name = k.copy && { label: `Copy ${k.title(x)}`, icon: "copy", run: () => copy(k.title(x), "Copied") };
+  if (may && st.edit && st.edit.id === x.id) return ownEdit(s, k, st, x);
+  return { pic: k.face(s, x), sub: [x.by ? nameOf(s, x.by) : "Someone", fmtDate(x.at)].filter(Boolean).join(" · "), run: may ? () => ownRename(s, k, x.id) : null, tip: may ? "Rename" : "", acts: [!may && name],
+    menu: may ? () => [{ label: "Rename", icon: "edit", run: () => ownRename(s, k, x.id) }, ...(k.more ? k.more(s, x) : []), name, "-", { label: "Delete…", icon: "trash", danger: true, run: () => ownDelete(s, k, x) }].filter(Boolean) : null };
 }

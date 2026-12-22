@@ -9,7 +9,8 @@ import { normImg } from "../people/profiles.js";
 import { uploadImage } from "../people/pictures.js";
 import { decryptFile } from "../chat/files.js";
 import { sbHear } from "../calls/board.js";
-import { ownPage, ownTools } from "./own-files.js";
+import { ownTools } from "./own-list.js";
+import { fileKind, filesPage } from "./own-files.js";
 
 // ---------- a server's own sounds (the soundboard in its calls) ----------
 // Server settings → Sounds adds, renames and deletes them, up to SND_MAX. Like the custom emoji (emoji.js) the list lives
@@ -91,8 +92,8 @@ function sndSamples(data) {
   return buf;
 }
 
-// --- Server settings → Sounds (the page itself: own-files.js)
-const SND_PAGE = {
+// --- Server settings → Sounds (the page itself: own-list.js, own-files.js)
+const SND_PAGE = fileKind({
   id: "sounds", many: "sounds", icon: "music", max: SND_MAX, accept: "audio/*", box: "Sound file", add: "Add sounds",
   hint: "Drop sound files anywhere on this page to add them.", drop: "Drop them here to add them",
   none: "Add short sounds of your own. Everyone here can play them in this server's voice channels.", none2: "This server has no sounds of its own to play in its voice channels. Hive's own are always there.",
@@ -106,6 +107,6 @@ const SND_PAGE = {
   },
   fix: sndName, why: (s, name) => (name ? "" : "Give it a name"), send: (s, x, name) => sendGov(s, { k: "sound", id: x.id, name }), remove: (s, x) => sendGov(s, { k: "sound-delete", id: x.id }),
   gone: () => "Nobody can play it anymore.",
-};
-export const srvSounds = (s, el) => ownPage(s, el, SND_PAGE);
+});
+export const srvSounds = (s, el) => filesPage(s, el, SND_PAGE);
 export const soundTools = (s) => ownTools(s, SND_PAGE);

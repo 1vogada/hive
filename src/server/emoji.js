@@ -14,7 +14,8 @@ import { cropImage, imgKey, imgReady, imgUrl, pickImage, uploadImage } from "../
 import { cur } from "../render/render.js";
 import { emojiSug, inCode } from "../ui/shortcodes.js";
 import { prefs } from "../settings/prefs.js";
-import { ownPage, ownTools } from "./own-files.js";
+import { ownTools } from "./own-list.js";
+import { fileKind, filesPage } from "./own-files.js";
 
 // ---------- custom server emoji ----------
 // A server's own emoji, Discord style: Server settings → Emoji uploads, renames and deletes them (up to CEMO_MAX).
@@ -197,7 +198,7 @@ export function cemoOut(text) {
   }
   return text;
 }
-// --- Server settings → Emoji (the page itself: own-files.js)
+// --- Server settings → Emoji (the page itself: own-list.js, own-files.js)
 // the name as someone may type it: ":Party Parrot:" → party_parrot
 const cemoFix = (text) => text.trim().toLowerCase().replace(/^:+|:+$/g, "").replace(/[\s-]+/g, "_");
 const cemoNameWhy = (s, name, x = null) => (!CEMO_NAME.test(name) ? "2 to 32 letters, digits or _" : cemoList(s).some((o) => o !== x && o.name === name) ? `There's already an emoji called :${name}:` : "");
@@ -227,7 +228,7 @@ async function cemoBytes(f, only) {
   return blob && new Uint8Array(await blob.arrayBuffer());
 }
 const cemoStill = (f) => (f.type === "image/gif" && f.size > CEMO_GIF_MAX ? "That GIF is over 190 KB, so it doesn't move any more" : "");
-const CEMO_PAGE = {
+const CEMO_PAGE = fileKind({
   id: "emoji", many: "emoji", icon: "smile", max: CEMO_MAX, accept: [...CEMO_TYPES].join(","), box: "Emoji picture", add: "Add emoji", around: ":", copy: true,
   hint: "Drop pictures anywhere on this page to add them, or paste one.", drop: "Drop them here to make emoji of them",
   none: "Add pictures of your own. Everyone here can use them as :name: in messages and reactions.", none2: "This server has no pictures of its own to use as :name: in messages and reactions.",
@@ -241,9 +242,9 @@ const CEMO_PAGE = {
     return { id, note: cemoStill(f) };
   },
   fix: cemoFix, why: cemoNameWhy, send: (s, x, name) => sendGov(s, { k: "emoji", id: x.id, name }), remove: (s, x) => sendGov(s, { k: "emoji-delete", id: x.id }),
-  gone: (x) => `Messages and reactions that use it show :${x.name}: as text from then on.`,
+  gone: (s, x) => `Messages and reactions that use it show :${x.name}: as text from then on.`,
   more: (s, x) => [{ label: "Change the picture…", icon: "image", hint: "Also where it was used", run: () => cemoSwap(s, x) }],
-};
+});
 // another picture for the same emoji: everywhere it was used shows the new one
 async function cemoSwap(s, x) {
   const f = await pickImage();
@@ -256,6 +257,6 @@ async function cemoSwap(s, x) {
   } catch (e) { if (!e || !e.quiet) console.error(e); toast(fbText(e, "Not changed")); }
   refreshServerSettings();
 }
-export const srvEmoji = (s, el) => ownPage(s, el, CEMO_PAGE);
+export const srvEmoji = (s, el) => filesPage(s, el, CEMO_PAGE);
 export const emojiTools = (s) => ownTools(s, CEMO_PAGE);
 if (DEMO) window.hiveEmoji = { cemoList, cemoFind, cemoWhy, cemoOut, cemoToken, sendGov, P }; // test handle
