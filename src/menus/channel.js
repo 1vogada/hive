@@ -44,10 +44,11 @@ async function inChannel({ s, chId }, run) {
   const c = curChannel();
   if (S.current === s.id && c && c.id === chId) run();
 }
+export const channelCtx = (s, chId) => { const c = s.channels.get(chId); return c && { s, chId, c, x: chanOf(s.g, chId) || {}, mc: iCan(s, P.MANAGE_CHANNELS) }; };
 export function channelMenu(s, chId, at) {
   if (s.dm) return dmMenu(s, at); // (a conversation's one channel is nobody's to rename or delete)
-  const c = s.channels.get(chId);
-  return c && openKind("channel", at, { s, chId, c, x: chanOf(s.g, chId) || {}, mc: iCan(s, P.MANAGE_CHANNELS) });
+  const x = channelCtx(s, chId);
+  return x && openKind("channel", at, x);
 }
 menuKind("channel", { at: 30, name: "Channel", icon: "hash", where: "Right-click a channel, or its ⚙", quick: ["read", "mute", "copy", "settings"], open: ["notify"], head: (c) => chanHead(c.s, c.c), owner: (c) => chanRow(c.chId) });
 menuAdd("channel", "main", [

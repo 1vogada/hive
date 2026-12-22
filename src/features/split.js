@@ -77,7 +77,7 @@ export function rowMsg(row) {
 }
 
 // ---- open, close, swap
-function openSplit(s, chId) {
+export function openSplit(s, chId) {
   if (!canSee(s, chId)) return toast("You don't have access to that channel");
   if (isPostChan(s, chId)) return toast("Post channels only open in the main chat");
   if (!splitRoom()) return toast(phoneLayout() ? "This needs a wider screen" : "Not enough room beside this chat. Make the window wider, or hide the member list or the channels");
@@ -163,7 +163,7 @@ function splitMenu() {
   ], { kind: "split", label: "Two chats side by side", align: "end", head: { title: "Two chats side by side", sub: other ? "Beside: " + splitName(other, SP.chId) : "Read and write in both", icon: "split" } });
 }
 function splitPick() {
-  quickSwitcher({ hint: "Pick the chat to open beside this one · ↑↓ to choose · Enter to open · Esc to close", only: (it) => (it.kind === "channel" || it.kind === "dm") && !!it.at, go: (it) => openSplit(it.at.s, it.at.ch) });
+  quickSwitcher({ title: "Open a chat beside this one", only: (it) => (it.kind === "channel" || it.kind === "dm") && !!it.at, go: (it) => openSplit(it.at.s, it.at.ch) });
 }
 menuAdd(["channel", "dm"], "main", { id: "split", name: "Open beside this chat", short: "Beside", icon: "split", at: 22, make: ({ s, chId, ch }) => { const id = chId || ch; return !phoneLayout() && !!id && !isPostChan(s, id) && !splitIs(s, id) && { run: () => openSplit(s, id) }; } });
 const splitName = (s, chId) => { const c = s.channels.get(chId); return s.dm ? dmTitle(s) : chanIcon(s, c) + (c ? c.name : ""); };

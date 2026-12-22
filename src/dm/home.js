@@ -341,16 +341,17 @@ function homeAdd(body) {
     mkEl("p", { class: "muted small", text: `Who can add you: ${FR_FROM[prefs.frFrom]}. Who can message you: ${DM_FROM[prefs.dmFrom]}. ` }, mkEl("button", { type: "button", class: "link-btn", text: "Change", onclick: () => openUserSettings("privacy") }))));
   setTimeout(() => { if (DM.tab === "add" && !isTouch) input.focus(); }, 0);
 }
-// the quick switcher's DMs (and Friends)
+// the quick switcher's Friends, conversations, and friends without one yet
 export function dmQuickItems() {
   if (!DM.social) return [];
-  const out = [{ kind: "dm", key: "home", name: "Friends", sub: "Home", icon: "👥", unread: pendingIn().length, ment: 0, here: S.home && !S.current, go: openHome }];
+  const out = [{ kind: "dm", key: "home", name: "Friends", sub: "Your friends and their requests", icon: "users", unread: pendingIn().length, ment: 0, here: S.home && !S.current && DM.view !== "notes", go: () => { DM.view = "friends"; openHome(); } }];
   const seen = new Set();
   for (const s of dmList()) {
-    if (s.dm.uid) seen.add(s.dm.uid);
-    out.push({ kind: "dm", key: "d:" + s.id, name: dmTitle(s), sub: s.dm.kind === "dm" ? "Direct message" : "Group DM", icon: s.dm.kind === "dm" ? "@" : "👥", unread: unreadOf(s), ment: 0, here: S.current === s.id, at: { s, ch: dmChan(s) }, go: () => openServer(s.id) });
+    const one = s.dm.kind === "dm";
+    if (one) seen.add(s.dm.uid);
+    out.push({ kind: "dm", key: "d:" + s.id, uid: one ? s.dm.uid : "", name: dmTitle(s), sub: one ? "Direct message" : "Group", pic: () => (one ? peerAvatarEl(s.dm.uid) : groupAvatarEl(s)), unread: unreadOf(s), ment: 0, here: S.current === s.id, at: { s, ch: dmChan(s) }, go: () => openServer(s.id) });
   }
-  for (const r of friendsList()) if (!seen.has(r.uid)) out.push({ kind: "dm", key: "f:" + r.uid, name: peerName(r.uid), sub: "Friend", icon: "@", unread: 0, ment: 0, go: () => dmOpenWith(r.uid) });
+  for (const r of friendsList()) if (!seen.has(r.uid)) out.push({ kind: "dm", key: "f:" + r.uid, uid: r.uid, name: peerName(r.uid), sub: "Friend", pic: () => peerAvatarEl(r.uid), unread: 0, ment: 0, go: () => dmOpenWith(r.uid) });
   return out;
 }
 
