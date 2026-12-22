@@ -3,7 +3,7 @@
 /* the small Hive on top of Appearance, Accessibility and Messages stays in view while the page scrolls under it */
 .us-preview-wrap { position: sticky; top: 0; z-index: 3; margin: calc(-1 * var(--sp-3)) 0 var(--sp-4); padding: var(--sp-3) 0; background: linear-gradient(var(--bg) calc(100% - 12px), transparent); }
 .us-preview-wrap > .us-mini { height: 208px; } .us-preview-wrap .us-mini-head { padding-block: 5px; } .us-preview-wrap .us-mini-cmp { margin: 0 8px 8px; padding-block: 5px; }
-@media (max-width: 680px) { .us-preview-wrap { top: calc(57px + env(safe-area-inset-top)); margin: -14px -16px 6px; padding: 12px 16px; } .us-preview-wrap > .us-mini { height: 168px; } }
+@media (max-width: 680px) { .us-preview-wrap { top: calc(57px + env(safe-area-inset-top)); margin: -14px 0 6px; padding: 12px 0; } .us-preview-wrap > .us-mini { height: 168px; } }
 @media (max-height: 560px) { .us-preview-wrap { position: static; } }
 
 /* (as in a chat: the newest message is above the message box, what doesn't fit goes out at the top) */
@@ -11,7 +11,7 @@
 
 /* Appearance: what a row of icons or emoji looks like, a theme from a code, the buttons under the backgrounds */
 .ap-tile { display: block; }
-.ap-row { display: flex; align-items: center; justify-content: center; gap: 10px; height: 100%; color: var(--text); font-size: 18px; } .ap-row.emo { gap: 6px; font-size: 21px; line-height: 1; } .ap-row.emo img { width: 22px; height: 22px; margin: 0; } @media (max-width: 680px) { .ap-row > :nth-child(n + 6) { display: none; } }
+.ap-row { display: flex; align-items: center; justify-content: center; gap: 10px; height: 100%; color: var(--text); font-size: 18px; } .ap-row.emo { gap: 6px; font-size: 21px; line-height: 1; } .ap-row.emo img { width: 22px; height: 22px; margin: 0; } @media (max-width: 680px) { .ap-row:not(.emo) > :nth-child(n + 5) { display: none; } }
 .ap-add { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; } .ap-add > .fm-hint { flex: 1 1 240px; margin: 0; }
 .ap-code { display: flex; flex-direction: column; gap: 10px; } .ap-code[hidden] { display: none; } .ap-code > .us-mini { height: 210px; }
 
@@ -40,7 +40,7 @@
   .te-side { order: -1; position: sticky; top: 0; z-index: 3; padding-bottom: 6px; background: linear-gradient(var(--bg) calc(100% - 10px), transparent); } .te-mini > .us-mini { height: min(var(--te-h, 210px), 22vh); }
   .te-pvh { display: none; } .te-pv { padding-top: var(--sp-3); } .te-pv .fm-fold-in { max-height: 22vh; }
 }
-@media (max-width: 680px) { .te-side { top: calc(57px + env(safe-area-inset-top)); margin: -14px -16px 0; padding: 12px 16px 8px; } .us-dlg button.te-tool { width: 44px; border: 0; background: none; } }
+@media (max-width: 680px) { .te-side { top: calc(57px + env(safe-area-inset-top)); margin: -14px 0 0; padding: 12px 0 8px; } .us-dlg button.te-tool { width: 44px; border: 0; background: none; } }
 @media (max-height: 560px) { .te-side { position: static; } }
 
 /* a gradient (settings/effects-editor.js tedGrad): a bar with a handle for each colour, the colours, ready-made ones */
@@ -55,7 +55,7 @@
 .tg-sky { display: block; background: var(--bg); } .tg-sky.fx-bgl { background: var(--fx-sky-pv, var(--fx-sky2, none)), var(--fx-veil); }
 .fm-fold-in > div:has(> .fm-pick) > .fm-pick { margin: 0; }
 .ted-note { color: var(--muted); } .fm-fold-in > .ted-note.ted-note { font-size: var(--fs-help); }
-@media (hover: none) { .us-dlg button.tg-grip { width: 32px; height: 40px; } .us-dlg button.tg-x { width: 36px; height: 40px; } .us-dlg button.tg-preset { height: 36px; } .us-dlg .tg-at .fm-box .fm-in.fm-in { min-height: 38px; } .tg-at { width: 72px; } }
+@media (hover: none) { .us-dlg button.tg-h { top: calc(100% - 11px); width: 26px; height: 26px; margin-left: -13px; } .tg-bar { margin: 0 13px 20px; } .us-dlg button.tg-grip { width: 32px; height: 40px; } .us-dlg button.tg-x { width: 36px; height: 40px; } .us-dlg button.tg-preset { height: 36px; } .us-dlg .tg-at .fm-box .fm-in.fm-in { min-height: 38px; } .tg-at { width: 72px; } }
 
 /* Messages: the two layouts as pictures, a quote and greentext, the six quick reactions (settings/tab-messages.js) */
 .us-preview-wrap:has(.jumbo) > .us-mini { height: 228px; } .us-preview .jumbo { padding-top: 3px; }
@@ -67,11 +67,12 @@
 .us-dlg button.qr-t { border-color: var(--ctl-line); background: var(--field); cursor: grab; } .us-dlg button.qr-t:hover { border-color: var(--text); } .us-dlg button.qr-t.drop { border-color: var(--accent); }
 
 /* Chat box: which keys send */
+.pv-list .st-dot { display: none; } /* (who it is, not whether they are there) */
 .cb-keys { display: grid; place-items: center; } .cb-keys kbd { min-width: 34px; padding: 5px 12px; font-size: var(--fs-help); }
 
 /* Keybinds and the shortcut sheet (settings/shortcuts.js) */
 .kb-list { margin-top: var(--sp-5); }
 .us-dlg button.kb-key { min-width: 112px; min-height: 36px; padding: 4px 10px; display: inline-flex; align-items: center; justify-content: center; font-size: var(--fs-help); color: var(--muted); } .us-dlg button.kb-key.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); background: var(--accent-soft); color: var(--text); }
-.us-dlg button.kb-act { width: 30px; height: 30px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: var(--fs-body); } @media (hover: hover) { .kb-row:not(:hover, :focus-within) .kb-act { opacity: 0; } }
+.us-dlg button.kb-act { width: 30px; height: 30px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: var(--fs-body); } @media (hover: hover) { .kb-row:not(:hover, :focus-within) .kb-act { opacity: 0; } } @media (hover: none) { .us-dlg button.kb-act { width: 40px; height: 40px; } }
 .us-dlg .kb-say { color: var(--link); }
 .kb-sheet { columns: 2 300px; column-gap: var(--sp-5); } .kb-sheet > .fm-group { break-inside: avoid; margin: 0 0 var(--sp-5); } .kb-sheet .fm-row { min-height: 42px; padding-block: 7px; }

@@ -46,12 +46,7 @@ dialog.qs-dlg .qs-input { margin-bottom: 8px; font-size: var(--fs-sec); padding:
 .qs-ment { flex: none; }
 .qs-empty { padding: 14px 10px; color: var(--muted); text-align: center; }
 .qs-hint { font-size: var(--fs-cap); color: var(--muted); padding: 8px 4px 0; }
-table.keys { width: 100%; border-collapse: collapse; font-size: var(--fs-row); margin: 4px 0 14px; }
-table.keys td { padding: 6px 4px; border-bottom: 1px solid var(--line); vertical-align: top; }
-table.keys td.k { white-space: nowrap; padding-right: 14px; color: var(--muted); }
 kbd { display: inline-block; min-width: 20px; padding: 1px 6px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: var(--r-sm); background: var(--bg); color: var(--text); font: 600 12px/1.5 ui-monospace, Consolas, monospace; text-align: center; }
-dialog#dlgKeys { width: min(520px, calc(100vw - 24px)); }
-table.keys .k-note { font-size: var(--fs-cap); }
 
 /* ===== comfort: appearance ===== */
 .log { font-size: var(--chat-font, 15px); }

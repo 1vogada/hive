@@ -25,9 +25,9 @@ function usPreview(rich = false) {
   const other = S.emoji === "twitter" ? "apple" : "twitter"; // someone with another emoji style
   const t0 = new Date(Date.now() - 4 * 6e4);
   const msgs = [
-    { n: "Maya", id: "maya", at: t0, t: rich ? "The **new frames** came in" : "Has anyone checked the hives today? 🐝", es: other, ns: rich && { a: "#e0559a", b: "#7b6cf0", fx: "" } },
+    { n: "Maya", id: "maya", at: t0, t: rich ? "The **new frames** came in" : "Who checked the hives today? 🐝", es: other, ns: rich && { a: "#e0559a", b: "#7b6cf0", fx: "" } },
     { n: "Maya", id: "maya", at: new Date(t0.getTime() + 3e4), t: rich ? "🎉" : "The new frames came in 🎉", es: other, cont: true, big: rich && prefs.chat.jumbo },
-    { n: S.name || "You", id: S.name || "you", at: new Date(), t: "On my way, bringing the smoker 🍯🔥", mine: true },
+    { n: S.name || "You", id: S.name || "you", at: new Date(), t: "On my way with the smoker 🍯🔥", mine: true },
   ];
   for (const m of msgs) {
     const gutter = mkEl("div", { class: "gutter" });
@@ -185,7 +185,7 @@ function apPaste(e) {
 
 // --- the themes
 const noTheme = "Your own themes show here. Start one from the theme you use now, or add one a friend shared.";
-const SHOWS = { all: ["All", () => true], light: ["Light", (x) => !x.dark], dark: ["Dark", (x) => x.dark], cards: ["With cards", (x) => x.fx && HiveTheme.fxCardsOnly(x.fx)], effects: ["With effects", (x) => x.fx && !HiveTheme.fxCardsOnly(x.fx)], mine: ["Mine", (x) => x.own] };
+const SHOWS = { all: ["All", () => true], light: ["Light", (x) => !x.dark], dark: ["Dark", (x) => x.dark], cards: ["Cards", (x) => x.fx && HiveTheme.fxCardsOnly(x.fx)], effects: ["Effects", (x) => x.fx && !HiveTheme.fxCardsOnly(x.fx)], mine: ["Mine", (x) => x.own] };
 let showing = "all"; // the ones to see, while Hive is open
 // every theme as a card: {id, name, tip, pic, dark, fx, own}. Yours come first
 function apThemes() {
