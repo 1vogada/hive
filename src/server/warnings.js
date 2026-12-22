@@ -52,6 +52,8 @@ export function warnApply(s, e, actor) {
   warnRedraw(s);
 }
 const warnsOf = (s, uid) => (s && s.g && s.g.warns.get(uid)) || [];
+// how many warnings of theirs I may see (mine always, others' as a moderator)
+export const warnCount = (s, uid) => (s && s.g && s.g.secured && !s.dm && (uid === s.me || !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) ? warnsOf(s, uid).length : 0);
 // the server a message box is in (the thread panel's own one)
 export const warnSrv = (k = "main") => (k === "thread" ? T.s : cur()) || null;
 // may I warn anyone at all here (the command list shows /warn and /unwarn)

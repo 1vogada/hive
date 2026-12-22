@@ -134,7 +134,7 @@ export function fmGroup(o, ...rows) {
     kids.length > 0 && mkEl("div", { class: named("fm-card", o.bare && "bare") }, kids),
     o.foot && mkEl("p", { class: "fm-foot" }, o.foot));
 }
-function fmMore(o, ...rows) {
+export function fmMore(o, ...rows) {
   const d = mkEl("details", { class: "fm-fold", open: !!o.open, id: o.id }, mkEl("summary", {}, faceOf(o), mkEl("span", { class: "fm-text" }, mkEl("span", { class: "fm-t" }, o.label), o.desc && mkEl("span", { class: "fm-d" }, o.desc)), pillOf(o.badge)), mkEl("div", { class: "fm-fold-in" }, nodes(rows)));
   if (o.toggle) d.ontoggle = () => o.toggle(d.open);
   return d;
@@ -161,7 +161,7 @@ export function fmPick({ title, desc, more, options, value, set, look = "rows", 
   fs.append(box);
   return fs;
 }
-function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
+export function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
   const has = (v) => (on instanceof Set ? on.has(v) : [].concat(on || []).includes(v)), did = desc && kitId();
   const fs = mkEl("fieldset", { class: named("fm-pick ticks", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off }, title && mkEl("legend", { class: "fm-h" }, title), desc && mkEl("p", { class: "fm-gd", id: did }, desc));
   const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts" });
@@ -262,7 +262,7 @@ export function fmLabel(o, ...ctl) {
 export const fmCols = (...f) => mkEl("div", { class: "fm-cols" }, nodes(f)); // fields side by side while there is room
 
 // ---- a colour. palette: ["#hex", ...] or [["#hex", "Red"], ...] (its name, as a tooltip and for a screen reader); value null: none (def says what that means: "Same as the theme")
-function fmColor(o) {
+export function fmColor(o) {
   const id = o.id || kitId(), pal = o.palette || [];
   let v = o.value || "";
   const well = mkEl("input", { type: "color", id, class: "fm-well", disabled: !!o.off, title: "Your own colour", "aria-label": `${o.title}: your own colour` });
@@ -287,9 +287,9 @@ function fmPicture({ label, hint, src, make, shape = "round", pick, clear, off, 
 }
 
 // ---- words and buttons
-const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
+export const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
-const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
+export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
 // how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
 function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
@@ -335,7 +335,7 @@ function fmCopy(o) {
 }
 export const fmFacts = (list) => mkEl("dl", { class: "fm-facts" }, list.filter(Boolean).map((f) => mkEl("div", {}, mkEl("dt", {}, f.icon && icon(f.icon), f.label), mkEl("dd", { class: f.mono ? "mono" : "" }, f.value, f.copy && fmCopyBtn({ value: f.copy === true ? f.value : f.copy, label: "", small: true })))));
 // a sample of what a setting does, in a frame of its own
-const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
+export const fmPreview = (...kids) => { const p = mkEl("div", { class: "fm-preview", inert: true }, nodes(kids)); emojify(p); return p; };
 
 // ---- drawn again: the control that has the focus in what is about to be replaced, and the same one afterwards (the nth of
 // its kind, if it still says the same: ids are new on every draw)

@@ -1,164 +1,147 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
-import { nickScope } from "../shared/gov-rules.js";
-import { $ } from "../core/constants.js";
-import { colorFor, rand } from "../core/helpers.js";
-import { fbReset, withFeedback } from "../ui/feedback.js";
-import { saveBar, saveHolds, sendGov } from "../ui/save-bar.js";
-import { canon } from "../core/identity.js";
+import { nickScopeWhy } from "../shared/gov-rules.js";
+import { copy, rand } from "../core/helpers.js";
+import { withFeedback } from "../ui/feedback.js";
+import { sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
+import { fmBtn, fmColor, fmField, fmGroup, fmPick } from "../kit/form.js";
+import { lsEmpty, lsRow, lsSort } from "../kit/list.js";
+import { pickBox } from "../kit/choose.js";
+import { fmWhen } from "../kit/when.js";
+import { dialogBox } from "../kit/dialog.js";
 import { iCan, isOwner, PERM_INFO } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { quietError, rpDraft, rpEditorSection, rpEditSave, rpSummary } from "./role-picker.js";
-import { renderServerSettings, rosterAll, SD, srvCard, srvSwitch, uidTag } from "./settings-dialog.js";
-import { ask, confirmBox } from "../ui/dialogs.js";
+import { rpLive, rpSummary } from "./role-picker.js";
+import { renderServerSettings, rosterAll, SD, srvGo } from "./settings-dialog.js";
+import { rolePage, roleTabGo } from "./role-page.js";
+import { memberRoleWhy } from "./members.js";
+import { END_STEPS } from "./ends.js";
+import { confirmBox } from "../ui/dialogs.js";
+import { personItems } from "../ui/choosers.js";
+import { nowSrv } from "../features/disappearing.js";
 
-// --- roles
-function canEditRole(s, rid) {
+// ---------- roles: the list (Server settings → Roles) ----------
+// In rank order, the highest first: dragged (or moved with the arrow keys) to change it, a click opens a role on a page of
+// its own (role-page.js). Under it the groups people pick from themselves (role-picker.js).
+export const ROLE_COLORS = [["#e5484d", "Red"], ["#d9691f", "Orange"], ["#b7860b", "Gold"], ["#3f9650", "Green"], ["#13928a", "Teal"], ["#3b82e0", "Blue"], ["#7a74e8", "Indigo"], ["#a865d6", "Purple"], ["#dc5593", "Pink"], ["#a4745a", "Brown"], ["#7f8893", "Grey"]]; // (each at least 3:1 on the light and on the dark theme)
+const ROLE_MAX = 250; // (gov-apply.js checkRoles)
+export const peopleN = (n) => (n === 1 ? "1 person" : `${n} people`);
+export const roleHolders = (s, rid) => rosterAll(s).filter((m) => (s.g.memberRoles.get(m.uid) || []).includes(rid));
+// a role as a picture: its colour
+export const rolePic = (r) => mkEl("span", { class: "role-pic", style: r.color ? `--c:${r.color}` : null });
+export function canEditRole(s, rid) {
   const g = s.g;
   if (!g.secured || !iCan(s, P.MANAGE_ROLES)) return false;
   return isOwner(s) || rolePos(g, rid) < topPos(g, s.me);
 }
-export function srvRoles(s, el) {
+// why I can't change this role ("" when I can)
+export const roleLockWhy = (s, rid) => (canEditRole(s, rid) ? "" : iCan(s, P.MANAGE_ROLES) ? "It isn't below your own top role, so you can't change it" : "You need Manage roles to change roles");
+// why I can't make a role like r (null: a new, empty one)
+function roleMakeWhy(s, r = null) {
+  const g = s.g;
+  if (!iCan(s, P.MANAGE_ROLES)) return "You need Manage roles to make roles";
+  if (g.roleOrder.length >= ROLE_MAX) return `A server can have ${ROLE_MAX} roles`;
+  if (isOwner(s)) return "";
+  if (topPos(g, s.me) < 1) return "You need a role of your own to make roles";
+  return !r ? "" : r.perms & ~permsIn(g, s.me) ? "It has permissions you don't have" : nickScopeWhy(g, s.me, r, null) ? "It may change nicknames that you may not" : "";
+}
+
+// beside the page's title
+export const roleTools = (s) => (s.g.secured && iCan(s, P.MANAGE_ROLES) ? [fmBtn({ label: "New role", icon: "plus", primary: true, off: roleMakeWhy(s), run: () => { createRoleFlow(s); } })] : []);
+
+let roleMoved = null; // {s, ids, t}: an order someone just made. It is sent once it stays like that for a moment (the arrow keys go past every place on the way)
+function roleOrderSoon(s, ids) {
+  if (roleMoved) clearTimeout(roleMoved.t);
+  const m = roleMoved = { s, ids, t: 0 };
+  m.t = setTimeout(async () => {
+    const now = s.g.roleOrder, to = [...ids.filter((x) => now.includes(x)), ...now.filter((x) => !ids.includes(x))]; // (made or deleted elsewhere meanwhile)
+    if (to.join() !== now.join()) await withFeedback(null, () => sendGov(s, { k: "role-order", ids: to }), { done: "Role order saved", fail: "Order not saved" });
+    if (roleMoved !== m) return;
+    roleMoved = null;
+    if (SD.s === s && SD.tab === "roles" && !SD.sub) renderServerSettings();
+  }, 700);
+}
+// what a role allows beyond what everyone may do, in a few words
+function roleGist(g, r) {
+  if (r.perms & P.ADMIN) return "can do everything";
+  const l = PERM_INFO.filter(([k]) => P[k] & r.perms & ~g.roles.get("everyone").perms).map(([, n]) => n);
+  return l.slice(0, 2).join(", ") + (l.length > 2 ? ` and ${l.length - 2} more` : "");
+}
+export function srvRoles(s, el, sub) {
   const g = s.g;
   if (!g.secured) {
-    el.append(srvCard("Roles", mkEl("p", { text: "Roles need an owner. Claim the server first (in Overview); until then anyone can change anything anyway." })));
+    el.append(lsEmpty({ icon: "tag", title: "Roles need an owner", text: "Until someone claims this server, anyone in it can change anything.", act: { label: "Open Overview", icon: "home", run: () => srvGo("overview") } }));
     return;
   }
-  const manage = iCan(s, P.MANAGE_ROLES);
-  if (!SD.role || !g.roles.has(SD.role)) { SD.role = g.roleOrder[0] || "everyone"; SD.draft = null; }
-  const list = mkEl("ul", { class: "role-list" });
-  const count = (rid) => rid === "everyone" ? rosterAll(s).length : rosterAll(s).filter((m) => (g.memberRoles.get(m.uid) || []).includes(rid)).length;
-  for (const rid of [...g.roleOrder, "everyone"]) {
-    const r = g.roles.get(rid);
-    const movable = rid !== "everyone" && canEditRole(s, rid);
-    const li = mkEl("li", { class: (rid === SD.role ? "on" : "") + (movable ? " movable" : ""), "data-rid": rid, draggable: movable ? "true" : null, tabindex: 0,
-      onclick: () => { if (SD.role !== rid && !saveHolds($("dlgServer"))) { SD.role = rid; SD.draft = null; renderServerSettings(); } },
-      onkeydown: (e) => { if (e.key === "Enter") li.click(); } },
-    movable && mkEl("span", { class: "grip-dots", text: "⋮⋮", title: "Drag to reorder" }),
-    mkEl("i", { class: "dot", style: `background:${r.color || "var(--muted)"}` }), mkEl("span", { class: "nm", text: r.name }), mkEl("span", { class: "n", text: String(count(rid)) }));
-    list.append(li);
-  }
-  wireRoleDrag(s, list);
-  const left = mkEl("div", { class: "role-col" },
-    manage && mkEl("button", { type: "button", class: "primary", text: "+ Create role", onclick: () => createRoleFlow(s) }),
-    list,
-    mkEl("p", { class: "muted small", text: "Higher roles outrank lower ones. You can only edit, hand out and move roles below your own top role." }),
-    rpSummary(s)); // (role picker)
-  el.append(mkEl("div", { class: "roles-grid" }, left, roleEditor(s)));
-}
-function roleEditor(s) {
-  const g = s.g, rid = SD.role, r = g.roles.get(rid);
-  const editable = canEditRole(s, rid), mine = permsIn(g, s.me), owner = isOwner(s);
-  if (!SD.draft || SD.draft.id !== rid) SD.draft = { ...r };
-  const d = SD.draft, every = rid === "everyone";
-  const box = mkEl("div", { class: "role-edit" });
-  box.append(mkEl("h3", { text: every ? "@everyone" : "Edit role" }));
-  if (every) box.append(mkEl("p", { class: "muted", text: "What everybody in the server may do, whatever their roles." }));
-  if (!editable) box.append(mkEl("p", { class: "muted", text: every || iCan(s, P.MANAGE_ROLES) ? "You can't change this role: it isn't below your top role, or you lack Manage roles." : "You need Manage roles to change roles." }));
-  if (!every) {
-    const nm = mkEl("input", { value: d.name, maxLength: 40, disabled: !editable, "aria-label": "Role name", oninput: () => { d.name = nm.value; } });
-    const col = mkEl("input", { type: "color", value: d.color || "#99aab5", disabled: !editable || !d.color, "aria-label": "Role color", oninput: () => { d.color = col.value; } });
-    const noCol = mkEl("input", { type: "checkbox", checked: !d.color, disabled: !editable, onchange: () => { d.color = noCol.checked ? null : col.value; col.disabled = noCol.checked; } });
-    const hoist = mkEl("input", { type: "checkbox", checked: d.hoist, disabled: !editable, onchange: () => { d.hoist = hoist.checked; } });
-    const ment = mkEl("input", { type: "checkbox", checked: d.mentionable, disabled: !editable, onchange: () => { d.mentionable = ment.checked; } });
-    box.append(
-      mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Name" }), nm),
-      mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Color" }), mkEl("div", { class: "row" }, col, mkEl("label", { class: "check" }, noCol, " No color"))),
-      srvSwitch(hoist, "Show members with this role separately in the member list"),
-      srvSwitch(ment, "Let anyone @mention this role"));
-  }
-  const perms = mkEl("div", { class: "perm-list" });
-  const nickBox = nickScopeEditor(s, d, editable); // the two "Manage nicknames" drop-downs, under that permission
-  for (const [key, label, hint] of PERM_INFO) {
-    const bit = P[key];
-    const grantable = editable && (owner || (mine & bit) || (d.perms & bit));
-    const cb = mkEl("input", { type: "checkbox", class: "us-switch", role: "switch", "aria-label": label, checked: !!(d.perms & bit), disabled: !grantable, onchange: () => { d.perms = cb.checked ? d.perms | bit : d.perms & ~bit; nickBox.sync(); } });
-    perms.append(mkEl("label", { class: "perm" + (key === "ADMIN" ? " admin" : "") }, mkEl("span", {}, mkEl("b", { text: label }), mkEl("small", { class: "muted", text: hint })), cb));
-    if (key === "MANAGE_NICKNAMES") perms.append(nickBox.el);
-  }
-  box.append(mkEl("h4", { text: "Permissions" }), perms);
-  if (!every && !s.dm) box.append(rpEditorSection(s, d, editable)); // (role picker)
-  if (!every) {
-    const holders = rosterAll(s).filter((m) => (g.memberRoles.get(m.uid) || []).includes(rid));
-    const canGive = editable && (owner || !(r.perms & ~mine));
-    const ml = mkEl("div", { class: "role-members" });
-    for (const m of holders) {
-      const can = canGive && (owner || m.uid === s.me || topPos(g, m.uid) < topPos(g, s.me)) && m.uid !== g.owner;
-      ml.append(mkEl("span", { class: "role-chip" }, mkEl("i", { style: `background:${colorFor(m.uid)}` }), m.name, mkEl("small", { class: "uid", text: uidTag(m.uid) }),
-        can && mkEl("button", { type: "button", class: "x", ico: "x", title: "Take the role away", onclick: () => setMemberRole(s, m.uid, rid, false) })));
-    }
-    if (!holders.length) ml.append(mkEl("span", { class: "muted", text: "Nobody has this role yet." }));
-    box.append(mkEl("h4", { text: `Members (${holders.length})` }), ml);
-    if (canGive) {
-      const others = rosterAll(s).filter((m) => !(g.memberRoles.get(m.uid) || []).includes(rid) && (owner || m.uid === s.me || topPos(g, m.uid) < topPos(g, s.me)) && (owner || m.uid !== g.owner));
-      if (others.length) {
-        const sel = mkEl("select", { "aria-label": "Add a member" }, mkEl("option", { value: "", text: "Add a member…" }), others.map((m) => mkEl("option", { value: m.uid, text: `${m.name} ${uidTag(m.uid)}` })));
-        sel.onchange = () => { if (sel.value) setMemberRole(s, sel.value, rid, true); };
-        box.append(sel);
-      }
-    }
-  }
-  // the action bar goes last: sticky at the bottom of the page while scrolling (style.css .srv-content .sticky),
-  // below everything once scrolled to the end
-  if (editable) {
-    // (save bar) unsaved: the draft differs from the role (or its role picker settings from the server's)
-    const same = (a, b) => canon(a == null ? null : a) === canon(b == null ? null : b);
-    const changed = () => !(same(d.name, r.name) && same(d.color, r.color) && d.perms === r.perms && !!d.hoist === !!r.hoist && !!d.mentionable === !!r.mentionable
-      && !!d.nickSame === !!r.nickSame && !!d.nickHigher === !!r.nickHigher && (!d.pk || same(d.pk, rpDraft(g, rid))));
-    box.append(saveBar(mkEl("button", { type: "button", class: "primary", text: "Save changes", "data-fb": "role-save:" + rid, onclick: (e) => saveRole(s, e.currentTarget) }), {
-      before: !every && mkEl("button", { type: "button", class: "ghost danger-text", text: "Delete role", onclick: () => deleteRoleFlow(s, rid) }),
-      dirty: changed, discard: () => { SD.draft = null; fbReset("role-save:" + rid); renderServerSettings(); } }));
-  }
-  return box;
-}
-// Manage nicknames' reach (d.nickSame / d.nickHigher on the role draft): only shown while the draft has Manage
-// nicknames or Administrator. A scope I don't have myself (nickScope) can't be turned on, only off.
-function nickScopeEditor(s, d, editable) {
-  const g = s.g, sc = nickScope(g, s.me), el = mkEl("div", { class: "perm-sub", "data-nick-scope": "" });
-  const row = (key, label, mineOk) => {
-    const sel = mkEl("select", { "aria-label": label, "data-nick-scope": key, disabled: !editable || (!mineOk && !d[key]),
-      title: !mineOk && editable ? "You can only give this if one of your own roles can do it" : "",
-      onchange: () => { d[key] = sel.value === "1"; } },
-      mkEl("option", { value: "0", text: "Can't change" }), mkEl("option", { value: "1", text: "Can change", disabled: !mineOk && !d[key] }));
-    sel.value = d[key] ? "1" : "0";
-    return mkEl("label", { class: "srv-field perm-scope" }, mkEl("span", { text: label }), sel);
+  if (sub) { rolePage(s, el, sub); return; }
+  const all = rosterAll(s), count = new Map([["everyone", all.length]]), owner = isOwner(s), manage = iCan(s, P.MANAGE_ROLES);
+  for (const m of all) for (const rid of g.memberRoles.get(m.uid) || []) count.set(rid, (count.get(rid) || 0) + 1);
+  const order = (roleMoved && roleMoved.s === s ? roleMoved.ids : g.roleOrder).filter((rid) => g.roles.has(rid)), picks = new Set(rpLive(g).flatMap((x) => x.roles));
+  const row = (rid) => {
+    const r = g.roles.get(rid), every = rid === "everyone", may = canEditRole(s, rid), why = roleLockWhy(s, rid), n = count.get(rid) || 0, gist = every ? "what everybody may do, whatever their roles" : roleGist(g, r);
+    const x = lsRow({
+      id: rid, title: every ? "Everyone" : r.name, ...(every ? { icon: "users" } : { pic: rolePic(r) }), grip: may && !every, go: true, run: () => srvGo("roles", rid),
+      sub: [every || n ? peopleN(n) : "Nobody yet", gist && mkEl("span", { class: "role-gist", text: " · " + gist })],
+      badges: every ? [] : [!!(r.perms & P.ADMIN) && { text: "Administrator", tone: "warn" }, r.hoist && mkEl("span", { class: "fm-pill role-gist", text: "Shown separately" }), picks.has(rid) && "People pick it"],
+      acts: manage && !may ? [mkEl("span", { class: "role-lock", role: "img", ico: "lock", title: why, "aria-label": why })] : [], menu: every || !manage ? null : () => roleMenu(s, rid),
+    });
+    x.querySelector(".ls-main").dataset.sub = rid; // (settings/frame.js: the focus comes back here)
+    return x;
   };
-  el.append(mkEl("small", { class: "muted", text: "Members below this role: Can change. Never the owner's nickname." }),
-    row("nickSame", "Members with the same top role", sc.same), row("nickHigher", "Members with a higher role", sc.higher));
-  const sync = () => { el.hidden = !(d.perms & (P.MANAGE_NICKNAMES | P.ADMIN)); };
-  sync();
-  return { el, sync };
+  const list = mkEl("div", { class: "ls fm-card", role: "group", "aria-label": "Roles, the highest first" }, order.map(row), row("everyone"));
+  // (only what may be moved takes part: what stands above it and Everyone stay where they are)
+  const free = order.filter((rid) => canEditRole(s, rid));
+  lsSort(list, { row: ":scope > .ls-row:has(> .ls-grip)", done: (ids) => roleOrderSoon(s, [...order.filter((rid) => !free.includes(rid)), ...ids]) });
+  el.append(fmGroup({ bare: true, desc: "A role outranks the ones below it. " + (owner ? "Drag one to move it." : manage ? "You can change, give and move the ones below your own top role." : "Changing them needs Manage roles.") }, list), ...[rpSummary(s)].filter(Boolean)); // (role picker)
 }
+// a role's ⋯, in the list and on its page
+export function roleMenu(s, rid) {
+  const r = s.g.roles.get(rid), may = canEditRole(s, rid);
+  return r ? [
+    may && { label: "Give it to…", icon: "user-plus", off: roleGiveWhy(s, rid), run: () => giveRole(s, rid) },
+    iCan(s, P.MANAGE_ROLES) && { label: "Duplicate", icon: "copy", off: roleMakeWhy(s, r), run: () => copyRole(s, rid) },
+    { label: "Copy id", icon: "key", run: () => copy(rid, "Role id copied") },
+    may && "-", may && { label: "Delete…", icon: "trash", danger: true, run: () => deleteRoleFlow(s, rid) },
+  ].filter(Boolean) : [];
+}
+
+// ---- making one: a name, a colour, and what it may do to begin with
+const ROLE_KITS = [
+  ["", "Nothing extra", "A name and a colour. What it may do can be changed any time.", "tag"],
+  ["mod", "Moderator", "Deletes messages, times people out, kicks and bans them, and sees who did what.", "shield"],
+  ["admin", "Administrator", "Everything, in every channel. Only for people you would trust with the whole server.", "crown"],
+];
+const KIT_PERMS = { "": 0, mod: P.MANAGE_MESSAGES | P.MANAGE_THREADS | P.TIMEOUT | P.KICK | P.BAN | P.MANAGE_NICKNAMES | P.VIEW_AUDIT_LOG, admin: P.ADMIN };
 async function createRoleFlow(s) {
-  const rid = rand(9);
-  const n = await ask({ title: "Create role", placeholder: "Role name", value: "new role", ok: "Create", max: 40,
-    run: async (v) => {
-      if (!clean(v, 40)) throw quietError("give it a name");
-      await sendGov(s, { k: "role", rid, name: clean(v, 40), color: null, perms: 0, pv: 1, pn: 1, hoist: false, mentionable: false });
-    }, fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
-  if (n === null) return;
-  if (s.g.roles.has(rid)) { SD.role = rid; SD.draft = null; }
-  renderServerSettings();
+  const rid = rand(9), mine = permsIn(s.g, s.me);
+  let color = null, kit = "";
+  const name = fmField({ label: "Name", placeholder: "Helper, Artist, Blue team…", max: 40, check: (v) => (clean(v, 40) ? "" : "Give it a name") });
+  const w = dialogBox({
+    id: "dlgNewRole", title: "New role", icon: "tag", size: "md", body: [name, fmGroup({}, fmColor({ title: "Colour", desc: "For the names of people who have it.", palette: ROLE_COLORS, def: "No colour", set: (v) => { color = v; } })),
+      fmPick({ title: "What it may do", value: kit, set: (v) => { kit = v; }, options: ROLE_KITS.map(([value, label, desc, icon]) => ({ value, label, desc, icon, off: isOwner(s) || !(KIT_PERMS[value] & ~mine) ? "" : "You can't give what you don't have yourself" })) })],
+    acts: [{ label: "Cancel", close: true }, { label: "Create role", primary: true, fb: { busy: "Creating…", done: "Created", fail: "Not created" }, run: async () => {
+      if (!name.ok()) return false;
+      await sendGov(s, { k: "role", rid, name: clean(name.value, 40), color, perms: KIT_PERMS[kit], pv: 1, pn: 1, hoist: false, mentionable: false });
+      return true;
+    } }],
+  });
+  if (await w.done && s.g.roles.has(rid) && SD.s === s) { roleTabGo("people"); srvGo("roles", rid); } // (how it looks and what it may do is said: who gets it is next)
 }
-// Save changes: "✓ Saved" only once the replay accepted it; refused (hierarchy, a permission I don't
-// have): the reason next to the button, and the draft stays
-async function saveRole(s, btn) {
-  const d = SD.draft;
-  if (!d) return;
-  const nk = { pn: 1, nickSame: !!d.nickSame, nickHigher: !!d.nickHigher }; // pn: 1 = this app knows Change nickname and the nickname scopes (normRole)
-  const ev = d.id === "everyone" ? { k: "role", rid: "everyone", perms: d.perms, pv: 1, ...nk }
-    : { k: "role", rid: d.id, name: clean(d.name, 40) || "new role", color: d.color, perms: d.perms, pv: 1, ...nk, hoist: !!d.hoist, mentionable: !!d.mentionable };
-  if (await withFeedback(btn, async () => { await sendGov(s, ev); await rpEditSave(s, d); }, { done: "Saved", fail: "Not saved" }) && SD.draft === d) { SD.draft = null; renderServerSettings(); } // (role picker: rpEditSave)
+async function copyRole(s, rid) {
+  const r = s.g.roles.get(rid), id = rand(9), name = clean(r.name, 35) + " copy";
+  const ok = await withFeedback(null, () => sendGov(s, { k: "role", rid: id, name, color: r.color, perms: r.perms, pv: 1, pn: 1, nickSame: !!r.nickSame, nickHigher: !!r.nickHigher, hoist: !!r.hoist, mentionable: !!r.mentionable }),
+    { done: `${name} is the lowest role now`, fail: "Not duplicated" });
+  if (ok && SD.s === s) { roleTabGo("look"); srvGo("roles", id); }
 }
-async function deleteRoleFlow(s, rid) {
-  const r = s.g.roles.get(rid);
-  if (!r || !(await confirmBox({ title: `Delete the role ${r.name}?`, text: "Everyone who has it loses it.", ok: "Delete",
+export async function deleteRoleFlow(s, rid) {
+  const r = s.g.roles.get(rid), n = r ? roleHolders(s, rid).length : 0;
+  if (!r || !(await confirmBox({ title: `Delete the role ${r.name}?`, text: n ? `${peopleN(n)} ${n === 1 ? "loses" : "lose"} it, and what it lets them do. This can't be undone.` : "Nobody has it. This can't be undone.", ok: "Delete role",
     run: () => sendGov(s, { k: "role-delete", rid }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } }))) return;
-  SD.role = null; SD.draft = null;
-  renderServerSettings();
+  if (SD.s === s) { SD.draft = null; srvGo("roles"); }
 }
-// from a menu or the role editor's member list: the outcome as a toast
+
+// ---- giving and taking: from a menu or the role's page, at once; the outcome as a toast
 export async function setMemberRole(s, uid, rid, on) {
   const now = s.g.memberRoles.get(uid) || [];
   const roles = on ? [...new Set([...now, rid])] : now.filter((x) => x !== rid);
@@ -167,31 +150,24 @@ export async function setMemberRole(s, uid, rid, on) {
     { done: on ? `${who} has ${rn} now` : `${rn} taken away from ${who}`, fail: on ? `${rn} not given` : `${rn} not taken away` });
   if (SD.s === s) renderServerSettings();
 }
-function wireRoleDrag(s, list) {
-  let dragRid = null;
-  list.addEventListener("dragstart", (e) => { const li = e.target.closest("li[data-rid]"); if (!li) return; dragRid = li.dataset.rid; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", dragRid); } catch {} li.classList.add("dragging"); });
-  list.addEventListener("dragend", () => { dragRid = null; list.querySelectorAll(".drop-above, .drop-below, .dragging").forEach((x) => x.classList.remove("drop-above", "drop-below", "dragging")); });
-  const target = (e) => {
-    const li = e.target.closest("li[data-rid]");
-    if (!li || !dragRid || li.dataset.rid === dragRid || li.dataset.rid === "everyone") return null;
-    const r = li.getBoundingClientRect();
-    return { li, after: e.clientY > r.top + r.height / 2 };
-  };
-  list.addEventListener("dragover", (e) => {
-    const t = target(e);
-    list.querySelectorAll(".drop-above, .drop-below").forEach((x) => x.classList.remove("drop-above", "drop-below"));
-    if (!t) return;
-    e.preventDefault();
-    t.li.classList.add(t.after ? "drop-below" : "drop-above");
+// why I can't give this role to anyone ("" when I can)
+export function roleGiveWhy(s, rid) {
+  const g = s.g, r = g.roles.get(rid);
+  return roleLockWhy(s, rid) || (isOwner(s) ? "" : r.perms & ~permsIn(g, s.me) ? "It has permissions you don't have, so you can't give it" : nickScopeWhy(g, s.me, r, null) ? "It may change nicknames that you may not, so you can't give it" : "");
+}
+export async function giveRole(s, rid) {
+  const g = s.g, r = g.roles.get(rid), has = (uid) => (g.memberRoles.get(uid) || []).includes(rid);
+  const items = personItems(s, { only: (m) => !has(m.uid) && !memberRoleWhy(s, m.uid, rid) });
+  const when = fmWhen({ title: "For how long", none: "For good", options: END_STEPS, now: nowSrv });
+  const got = await pickBox({
+    id: "dlgGiveRole", title: `Give ${r.name} to`, icon: "tag", items, many: true, ok: "Give role", search: "Search members", extra: items.length ? when : null,
+    empty: { icon: "users", title: "Nobody left to give it to", text: "Everyone you may give roles to has it already." },
+    run: async (uids) => {
+      if (!when.ok()) return false;
+      const end = when.value;
+      for (const uid of uids) if (!has(uid)) await sendGov(s, { k: "member-roles", uid, roles: [...(g.memberRoles.get(uid) || []), rid], ...(end ? { ends: { [rid]: end } } : {}) }); // (one after the other: what went through stays when a later one fails)
+      return true;
+    }, fb: { busy: "Giving…", done: "Given", fail: "Not given to all of them" },
   });
-  list.addEventListener("drop", async (e) => {
-    const t = target(e);
-    if (!t) return;
-    e.preventDefault();
-    const ids = s.g.roleOrder.filter((x) => x !== dragRid);
-    const at = ids.indexOf(t.li.dataset.rid) + (t.after ? 1 : 0);
-    ids.splice(at, 0, dragRid);
-    await withFeedback(null, () => sendGov(s, { k: "role-order", ids }), { done: "Role order saved", fail: "Order not saved" });
-    renderServerSettings();
-  });
+  if (got && SD.s === s) renderServerSettings();
 }

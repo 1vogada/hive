@@ -1,18 +1,10 @@
-import { clean, UID_RE } from "../shared/basics.js";
-import { P, topPos } from "../shared/governance.js";
+import { UID_RE } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
-import { sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import { closeMenu } from "../kit/menu.js";
-import { menuAdd } from "../kit/menu-parts.js";
-import { iCan, isOwner, rolesOf } from "../server/governance.js";
+import { rolesOf } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { rotateKey } from "../protected/wraps.js";
-import { banInvNote, banRevokeInvites } from "../protected/invites.js";
-import { renderServerSettings, safetyNumber, SD } from "../server/settings-dialog.js";
-import { endPick } from "../server/ends.js";
+import { safetyNumber } from "../server/settings-dialog.js";
 import { badgesOf } from "../server/badges.js";
 import { aiBotTip, isBotUid } from "../server/ai-modes.js";
 import { avatarRef, memberByName } from "./profiles.js";
@@ -21,7 +13,6 @@ import { myNick, nickOf } from "./nicknames.js";
 import { profileCardEl } from "./pictures.js";
 import { editProfileDialog } from "./edit-profile.js";
 import { phoneLayout } from "../render/panes.js";
-import { ask } from "../ui/dialogs.js";
 import { memberMenu } from "../menus/member.js";
 import { insertMention } from "../chat/actions.js";
 import { prefs } from "../settings/prefs.js";
@@ -87,56 +78,4 @@ export function wireProfiles() {
     const s = rowMsg(at).s, uid = memberByName(s, at.textContent.slice(1));
     if (uid) { e.stopPropagation(); openProfile(s, uid, at.textContent.slice(1), at); }
   });
-}
-// timeout / kick / ban for a member, when I may (the same rules as checkMod)
-function mayMod(s, uid, perm) {
-  const g = s.g;
-  return !!g && g.secured && uid !== s.me && uid !== g.owner && iCan(s, perm) && (isOwner(s) || topPos(g, uid) < topPos(g, s.me));
-}
-menuAdd("member", "mod", [
-  { id: "timeout", name: "Timeout", icon: "timer", at: 50, make: ({ s, uid, shown, signed }) => {
-    if (!signed || !mayMod(s, uid, P.TIMEOUT)) return null;
-    const to = s.g.timeouts.get(uid);
-    return to && to.until > Date.now() ? { label: "Remove timeout", run: () => modFlow(s, uid, shown, "untimeout") } : { danger: true, run: () => modFlow(s, uid, shown, "timeout") };
-  } },
-  { id: "kick", name: "Kick", icon: "user-x", at: 60, make: ({ s, uid, shown, signed }) => signed && mayMod(s, uid, P.KICK) && { danger: true, run: () => modFlow(s, uid, shown, "kick") } },
-  { id: "ban", name: "Ban", icon: "hammer", at: 70, make: ({ s, uid, shown, signed }) => signed && mayMod(s, uid, P.BAN) && { danger: true, run: () => modFlow(s, uid, shown, "ban") } },
-]);
-const TIMEOUTS = [["60s", "60 seconds", 6e4], ["5m", "5 minutes", 3e5], ["10m", "10 minutes", 6e5], ["1h", "1 hour", 36e5], ["1d", "1 day", 864e5], ["1w", "1 week", 6048e5]];
-async function modFlow(s, uid, name, kind) {
-  const pc = $("dlgProfile");
-  if (pc && pc.open) pc.close();
-  const did = kind === "untimeout" ? `${name}'s timeout is lifted` : kind === "timeout" ? `${name} is timed out` : kind === "kick" ? `${name} was kicked` : `${name} was banned`;
-  if (kind === "untimeout") await withFeedback(null, () => sendGov(s, { k: "timeout", uid, until: 0 }), { done: did, fail: "Timeout not lifted" });
-  else {
-    const end = kind === "ban" ? endPick("Forever") : null;
-    const res = await ask({
-      title: kind === "timeout" ? `Timeout ${name}` : kind === "kick" ? `Kick ${name}` : `Ban ${name}`,
-      hint: kind === "timeout" ? "They can still read, but can't send, react or start threads until it runs out."
-        : kind === "kick" ? "They leave the server. They can come back with the invite link."
-        : "They leave the server, can't come back while the ban lasts, and whatever they send is hidden. Their earlier messages stay. After a ban with an end they need an invite to come back."
-          + (s.g.prot && [...s.g.invites.values()].some((i) => i && !i.revoked) ? " Open invites are revoked too: they could read the links, so they could come back as someone new." : ""),
-      placeholder: "Reason (optional, shows in the audit log)", ok: kind === "timeout" ? "Timeout" : kind === "kick" ? "Kick" : "Ban", max: 200,
-      select: kind === "timeout" ? { label: "Duration", value: "10m", options: TIMEOUTS.map(([v, l]) => [v, l]) } : null,
-      extra: end && end.el,
-      run: (res) => {
-        const reason = clean(typeof res === "string" ? res : res.value, 200);
-        const ev = { k: kind, uid };
-        if (reason) ev.reason = reason;
-        if (end) { const t = end.get(); if (t) ev.until = t; }
-        if (kind === "timeout") ev.until = Date.now() + (TIMEOUTS.find((t) => t[0] === res.choice) || TIMEOUTS[2])[2];
-        return sendGov(s, ev);
-      },
-      fb: kind === "timeout" ? { busy: "Timing out…", done: "Timed out", fail: "Not timed out" } : kind === "kick" ? { busy: "Kicking…", done: "Kicked", fail: "Not kicked" } : { busy: "Banning…", done: "Banned", fail: "Not banned" },
-    });
-    if (res === null) return;
-    toast(did);
-    // protected: a new server key for everyone else, and the database stops taking their posts
-    if (s.g.prot && (kind === "kick" || kind === "ban")) {
-      const inv = kind === "ban" ? banInvNote(await banRevokeInvites(s)) : "";
-      try { await rotateKey(s); toast(`${name} was ${kind === "kick" ? "kicked" : "banned"}. The server key changed: they can't read or post anything new.` + inv); }
-      catch (e) { console.error(e); toast(`${name} is out, but the server key didn't change: ${e.message} (Server settings → Overview → Reset server key).` + inv); }
-    }
-  }
-  if (SD.s === s) renderServerSettings();
 }

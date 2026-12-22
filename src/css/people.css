@@ -1,0 +1,33 @@
+/* ===== Server settings → Roles, Members, Bans, Audit log (server/roles.js, role-page.js, members.js) and the profile card (people/profile-card.js): only what no part of the kit has ===== */
+
+/* a role's colour, where a person has a picture */
+.role-pic { --c: var(--muted); display: grid; place-items: center; border-radius: 10px; background: color-mix(in srgb, var(--c) 16%, transparent); }
+.role-pic::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--c); }
+.us-head-p { flex: none; } .us-head-p > * { width: 40px; height: 40px; } .us-head-p > .role-pic { border-radius: var(--r-lg); }
+.role-lock { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); font-size: 16px; }
+
+/* one role: its parts under the tabs, and how a name looks in its colour */
+@container (max-width: 520px) { .role-gist { display: none; } } /* (the page of the role says it) */
+.us-content > .role-tabs { margin-bottom: var(--sp-5); } @media (max-width: 680px) { .role-tabs.ls-tabs > .ls-tab.ls-tab { padding-inline: 8px; } }
+.role-part > :is(.ls-find, .ls-bar) { margin-bottom: var(--sp-4); }
+.role-part > .fm-fold { margin-bottom: var(--sp-8); } .role-part > .fm-fold .fm-group { margin-bottom: var(--sp-5); } .role-part > .fm-fold .fm-group:last-child { margin-bottom: 0; }
+.role-try { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+.role-msg { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg); color: var(--text); font-size: var(--fs-row); }
+.role-msg > div:last-child { min-width: 0; } .role-msg b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } dialog .role-msg p { margin: 0; color: var(--text); }
+.role-n { flex: 1 1 auto; color: var(--muted); font-size: var(--fs-help); }
+
+/* people in a list: the status on their picture, their first roles at the end (under the name where there is no room) */
+.ls-pic > .avatar[data-st]::after { content: ""; position: absolute; right: -1px; bottom: -1px; width: 9px; height: 9px; border: 2.5px solid var(--card, var(--panel)); border-radius: 50%; background: var(--ok); }
+.ls-pic > .avatar[data-st="idle"]::after { background: var(--warn); } .ls-pic > .avatar[data-st="dnd"]::after { background: var(--bad); } .ls-pic > .avatar:is([data-st="invisible"], [data-st="offline"])::after { background: var(--muted); }
+.mem-you { font-weight: 400; color: var(--muted); }
+.mem-roles { display: flex; align-items: center; justify-content: flex-end; gap: 4px; min-width: 0; } .mem-roles > .role-chip { flex: 0 1 auto; min-width: 0; max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container (max-width: 560px) { .mem-list > .ls-row { flex-wrap: wrap; } .mem-list > .ls-row > .ls-v { order: 1; flex: 1 1 100%; max-width: none; margin-top: -4px; padding-left: 48px; } .mem-roles { justify-content: flex-start; } }
+.ban-why { color: var(--text); }
+@container (max-width: 480px) { .ban-row.ls-row { flex-wrap: wrap; } .ban-row > .ls-text { flex-basis: calc(100% - 60px); } .ban-row > .ls-acts { flex: 1 1 100%; margin: -2px 0 2px; padding-left: 44px; } }
+
+/* the audit log: who, with what kind of change it was on their picture, and one sentence. Long ones are folded */
+.aud.open { align-items: flex-start; } .aud .ls-t { font-weight: 400; } .aud b { font-weight: 650; } .aud > .ls-v { font-size: var(--fs-cap); }
+.aud > .ls-pic { width: 42px; height: 40px; margin-right: -4px; } .aud > .ls-pic > .aud-pic { position: relative; display: block; width: 42px; height: 40px; }
+.aud-k { --c: var(--muted); position: absolute; right: 0; bottom: 0; display: grid; place-items: center; width: 20px; height: 20px; border: 2px solid var(--card, var(--panel)); border-radius: 50%; background: color-mix(in srgb, var(--c) 24%, var(--panel)); color: var(--c); font-size: var(--fs-cap); }
+.aud-k.ok { --c: var(--ok); } .aud-k.bad { --c: var(--bad); } .aud-k.warn { --c: var(--warn); }
+.aud.long:not(.open) .ls-t > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

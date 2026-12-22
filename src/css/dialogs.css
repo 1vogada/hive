@@ -26,7 +26,7 @@ dialog button:disabled:not(.busy, .fb-busy, .fb-done, .us-tab) { opacity: .5; cu
 /* server settings (full screen), roles, members, audit log, profile */
 dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; background: var(--bg); }
 /* (the frame around them, nav and page: settings.css, settings/frame.js) */
-.srv-content { gap: var(--sp-5); }
+.srv-content { gap: var(--sp-5); } .srv-content:not(:has(> :is(.srv-card, .srv-sec, .row:not(.save-bar)))) { gap: 0; } /* (a page made of the kit's parts: they keep their own distance, as in User settings) */
 .srv-sec { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
 .srv-sec > h3 { margin: 0; }
 .srv-content input:not([type="checkbox"], [type="radio"], [type="color"], [type="range"]), .srv-content textarea, .srv-content select {
