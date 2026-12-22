@@ -13,6 +13,7 @@ import { fillText } from "../render/highlight.js";
 import { fmtDay, fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { menuShift, openMenu } from "../ui/menus.js";
+import { keyHint } from "../settings/shortcuts.js";
 import { DM } from "../dm/friends.js";
 import {
   NOTE_FILES, NOTE_MAX, noteDelete, noteEdit, noteFileEl, noteList, notesLoad, notesOn, notesSend, NV,
@@ -162,7 +163,7 @@ function notesTabs(tabs) {
   const size = mkEl("input", { type: "range", class: "flash-size", min: FLASH_MIN, max: FLASH_MAX, step: 10, value: fp.r, title: "Flashlight size", "aria-label": "Flashlight size", hidden: !fp.on });
   size.oninput = () => { store.set(FLASH_KEY, JSON.stringify({ ...flashPrefs(), r: Number(size.value) })); flashPaint(); };
   tabs.children[2].after(mkEl("button", { type: "button", class: "icon-btn flash-btn" + (fp.on ? " on" : ""), ico: "eye", text: "Flashlight", "aria-pressed": String(fp.on),
-    title: fp.on ? "Flashlight on: only what's under the pointer (or your finger) shows. Click to turn it off (Ctrl+.)" : "Flashlight off. Click to show only what's under the pointer (Ctrl+.)",
+    title: fp.on ? "Flashlight on: only what's under the pointer (or your finger) shows. Click to turn it off" + keyHint("flash") : "Flashlight off. Click to show only what's under the pointer" + keyHint("flash"),
     onclick: () => flashSet({ on: !flashPrefs().on }) }), size);
 }
 // draws Notes to self into #homePage when it's open (keeps the draft and the scroll position); toBottom: scroll down

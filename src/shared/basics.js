@@ -8,6 +8,29 @@ export const dec = new TextDecoder();
 export const MAX_LEN = 2000;
 export const LONG_MAX = 10000;     // with Send long messages, and in DMs (see long messages)
 export const CT_MAX = 12000;       // the database's limit on a row's ct (setup.sql); longer rows are compressed first
+// Message sizes: everything in a sealed channel (messages, edits, reactions, votes) is padded before it is
+// sealed, up to the next of these sizes in bytes, so the database can't tell a "yes" from a paragraph. Spaces around JSON
+// mean nothing, so every Hive reads a padded row, older ones too. The last step is the most that fits in CT_MAX.
+export const PAD_STEPS = [1024, 2048, 4096, 8984];
+export const padTo = (n) => PAD_STEPS.find((x) => x >= n) || n;
+export function padBytes(json) { // JSON bytes, spaces after them
+  const n = padTo(json.length);
+  if (n === json.length) return json;
+  const out = new Uint8Array(n).fill(32);
+  out.set(json);
+  return out;
+}
+// the same for a compressed row, [0x00] + deflate-raw: nothing may come after deflated data, so the spaces go in front,
+// in a stored block (5 bytes: not the last one, its length, the length's complement)
+export function padZip(z) {
+  const n = padTo(z.length + 6), fill = n - z.length - 6;
+  if (n > PAD_STEPS.at(-1)) { const out = new Uint8Array(z.length + 1); out.set(z, 1); return out; }
+  const out = new Uint8Array(n);
+  out.set([0, 0, fill & 255, fill >> 8, ~fill & 255, (~fill >> 8) & 255]);
+  out.fill(32, 6, 6 + fill);
+  out.set(z, 6 + fill);
+  return out;
+}
 export const PLAIN_IV = "plaintext";
 export const MAX_FILE = 10 * 1024 * 1024;
 export const MAX_FILES = 10;
