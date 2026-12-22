@@ -17,6 +17,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsWait(n)                                   rows on their way
 //   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
 //   lsSort(box, {done(ids)})                    rows that can be dragged into another order (a row with id and grip: true)
+//   lsSlots(box, {done(from, to)})              small tiles in a line, or several lines, in an order of your own
 //   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
 // A row: {title, pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
 //   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end (one that is
@@ -86,7 +87,7 @@ function lsLong({ items = [], row, step = 60, empty, label, cls }) {
   return el;
 }
 const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));
-function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
+export function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   const el = mkEl("div", { class: clsOf("ls-tabs", look, cls), role: "tablist", "aria-label": label });
   const paint = (id) => { for (const b of el.children) { const yes = b.dataset.id === id; b.classList.toggle("on", yes); b.setAttribute("aria-selected", String(yes)); b.tabIndex = yes ? 0 : -1; } };
   for (const t of tabs) el.append(mkEl("button", { type: "button", role: "tab", class: "ls-tab", "data-id": t.id, onclick: () => { paint(t.id); set(t.id); } }, t.icon && icon(t.icon), mkEl("span", {}, t.label), t.n > 0 && mkEl("span", { class: "ls-n", text: t.n > 99 ? "99+" : String(t.n) })));
@@ -224,6 +225,45 @@ function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
     const all = rows(), el = all.find((r) => r.contains(g)), i = all.indexOf(el);
     if (!all[i + by]) return;
     place(el, all, i + by); g.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); tell();
+  });
+}
+
+// ---- tiles in a line, or in several, in an order of your own (six emoji, the colours of a gradient): drag one onto the place
+// it should have (a finger too), or press Alt and an arrow key on it; the arrow keys alone go from one to the next.
+// done(from, to) moves it and draws them again. item: what a tile is; grip: only that part of it takes hold, and the arrow
+// keys on it move it without Alt
+export function lsSlots(box, { done, item = ":scope > *", grip = "" }) {
+  let d = null, ended = 0;
+  const all = () => [...box.querySelectorAll(item)], at = (el) => all().findIndex((x) => x.contains(el)), hold = (x) => (grip ? x.querySelector(grip) : x);
+  const move = (from, to) => { done(from, to); const x = all()[to]; if (x) hold(x).focus({ preventScroll: true }); };
+  const stop = () => { if (!d) return; d.el.classList.remove("lift"); box.classList.remove("sorting"); for (const x of all()) x.classList.remove("drop"); d = null; };
+  box.classList.add("ls-slots");
+  box.addEventListener("pointerdown", (e) => {
+    const i = e.button || (grip && !e.target.closest(grip)) ? -1 : at(e.target);
+    if (i >= 0) d = { i, el: all()[i], x: e.clientX, y: e.clientY, id: e.pointerId, to: -1, on: false };
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!d || e.pointerId !== d.id) return;
+    if (!d.on) {
+      if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+      d.on = true; try { box.setPointerCapture(e.pointerId); } catch {}
+      d.el.classList.add("lift"); box.classList.add("sorting");
+    }
+    const under = document.elementFromPoint(e.clientX, e.clientY), to = under ? at(under) : -1;
+    d.to = to === d.i ? -1 : to;
+    all().forEach((x, i) => x.classList.toggle("drop", i === d.to));
+  });
+  box.addEventListener("pointerup", (e) => { if (!d || e.pointerId !== d.id) return; const { i, to, on } = d; stop(); if (on) { ended = Date.now(); if (to >= 0) move(i, to); } });
+  box.addEventListener("pointercancel", stop);
+  box.addEventListener("click", (e) => { if (Date.now() - ended < 400) { e.preventDefault(); e.stopPropagation(); } }, true); // (the click at the end of a drag isn't one)
+  box.addEventListener("dragstart", (e) => e.preventDefault()); // (a picture in a tile: not the browser's own drag)
+  box.addEventListener("keydown", (e) => {
+    const t = grip ? e.target.closest(grip) : e.target, i = t ? at(t) : -1, n = all().length;
+    const to = { ArrowLeft: i - 1, ArrowUp: i - 1, ArrowRight: i + 1, ArrowDown: i + 1, Home: 0, End: n - 1 }[e.key];
+    if (i < 0 || to === undefined || e.ctrlKey || e.metaKey) return;
+    e.preventDefault(); e.stopPropagation();
+    if (to < 0 || to >= n) return;
+    if (!grip && !e.altKey) hold(all()[to]).focus(); else if (to !== i) move(i, to);
   });
 }
 

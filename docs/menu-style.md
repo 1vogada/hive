@@ -99,7 +99,8 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 
 - `lsRow` / `lsList` for rows: a picture or an icon, a title, a quieter line, badges, a value, small buttons, a ⋯ menu.
   `run` makes the whole row a button. `lsPick` is a searchable list to pick from (one, or several with `on`), with arrow
-  keys. `lsSort` lets rows be dragged, also with the keyboard. `lsLines` is a list of short texts to type.
+  keys. `lsSort` lets rows be dragged, also with the keyboard, `lsSlots` does the same for small tiles (six emoji, the
+  colours of a gradient). `lsLines` is a list of short texts to type.
 - `sidePanel` with `pnItem` for messages, tasks, events: who, where, when, the text, badges, and small buttons that show
   up with the mouse. `draw` is called again with `p.draw()`; it keeps the scroll place and the focus.
 - On its way: `lsWait()`. Never an empty box.

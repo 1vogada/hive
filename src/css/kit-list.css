@@ -13,6 +13,9 @@
 dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; accent-color: var(--accent); }
 .ls-grip { flex: none; width: 24px; height: 36px; margin: 0 -4px 0 -8px; padding: 0; display: grid; place-items: center; cursor: grab; touch-action: none; } .sorting .ls-grip { cursor: grabbing; } .sorting .ls-row { transition: translate .14s var(--m-ease, ease-out); } .sorting .ls-row.lift { transition: none; z-index: 2; background: var(--panel); box-shadow: 0 6px 18px rgba(0,0,0,.28); border-radius: var(--r-md); }
 
+/* tiles in an order of your own (lsSlots) */
+.ls-slots { display: flex; flex-wrap: wrap; gap: 6px; } .ls-slots > * { touch-action: pan-y; user-select: none; -webkit-user-select: none; } .ls-slots.sorting, .ls-slots.sorting * { cursor: grabbing; } .ls-slots .lift { opacity: .45; } .ls-slots .drop { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+
 /* nothing here yet; on its way */
 .ls-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 30px 20px; text-align: center; } .ls-empty-i { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: 16px; background: var(--row-on); color: var(--muted); font-size: 24px; }
 .ls-empty b { font-size: var(--fs-body); font-weight: 650; } :is(dialog, .home-page, .mf-panel) .ls-empty p { max-width: 340px; margin: 0; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); } .ls-empty .fm-btns { justify-content: center; margin-top: 12px; } .ls-empty.small { padding: 18px 12px; } .ls-empty.small .ls-empty-i { width: 40px; height: 40px; margin-bottom: 4px; border-radius: var(--r-lg); font-size: 18px; }
