@@ -18,6 +18,6 @@ Not touched: PDFs, office files, ZIPs and other files. Photos sent before 22 Dec
 
 ## Hide the chat when you look away
 
-Settings → Privacy & Safety → **Hide the chat when I look away** (off until you turn it on): messages, names and what you
-are typing are blurred while another window is in front, also in the picture a window switcher shows. Notification popups
+Settings → Privacy & Safety → What others can see → **Hide the chat when I look away** (off until you turn it on): messages,
+names and what you are typing are blurred while another window is in front, also in the picture a window switcher shows. Notification popups
 still show their text. Code: `src/settings/look-away.js`, the styles in `src/css/comfort.css`.

@@ -6,7 +6,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 
 - [Protected servers](protected-servers.md): a server key that changes when someone is kicked or banned, invites with limits, a database that refuses posts without the key
 - [Copy a server's layout](copy-layout.md): a new server with the same channels and roles
-- [Your profile](profile.md): a picture per server, local time and birthday, private notes about people
+- [Your profile](profile.md): pictures, a nickname and a picture per server, local time and birthday, custom status, private notes about people
 - [Events and calendar](events.md): plan something with a time, see who's coming, reminders, a month view
 - [Server statistics](statistics.md): busy hours and active channels, counted in your own app
 - [Badges and name styles](badges.md): small marks a server gives to people, and colors for your own name
@@ -42,7 +42,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Small message tools](message-tools.md): times in everyone's own time zone, jump to a date, message effects, swipe to reply
 - [File previews](file-previews.md): text, CSV, audio, video and PDF files shown under their message
 - [Notes to self](notes-to-self.md): a chat with yourself that only you can read
-- [Notifications](notifications.md): what the bell gives you, quiet hours, a ping when a friend comes online, the number on the app icon
+- [Notifications](notifications.md): popups, levels, muting for a while, words that alert you, quiet hours, a ping when a friend comes online, the number on the app icon
 - [Notifications when Hive is closed](push.md): what they say, who learns what, and how to set them up
 - [Photos without their location, and hiding the chat](looking-away-and-photos.md): what is taken out of files you send; blurring the chat while another window is in front
 

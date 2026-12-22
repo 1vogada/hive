@@ -8,10 +8,10 @@ Accounts are optional; chatting needs no account. A Hive account keeps, for ever
 
 How to use it:
 
-- Settings ⚙ > "Sign in or create account". An account is a username and a password, no email.
+- Settings → My Account → **Create an account** or **Sign in**. An account is a username and a password, no email. The same page says what an account does for you, and later whether your identity and servers sync on this device.
 - When you create the account you get a recovery code (like `ABCD-EFGH-JKLM-NPQR`). It is the only way back in if you forget the password: "Forgot password? Use your recovery code" sets a new password and gives you a new code (the old one stops working). Nobody can reset it for you.
 - 10 wrong passwords or codes in a row lock the account for 15 minutes.
-- Changing the password signs out your other devices. Signing out keeps this device's identity and servers, unless you tick "Remove everything from this device too" (for a computer other people use; signing in again brings them back).
+- Changing the password (Settings → My Account → Password → **Change…**) signs out your other devices. **Sign out of this device**, at the end of the same page, keeps this device's identity and servers, unless you tick "Remove everything from this device too" (for a computer other people use; signing in again brings them back).
 - A new password needs at least 10 characters and can't be a common one, only numbers, or your username (`pwWeak`, `src/account/server-list.js`). Older, shorter ones keep working; change yours if it's short. Check: `tools/bench/signout.mjs`.
 - Signing in on a device that already had its own identity switches it to the account's identity (the page reloads). In each server where only the old identity was a member, the device posts a "rekey" signed by the old key and agreed to by the new one, and the roles move over. Where both identities are members already, the old one keeps its roles and the account's identity keeps its own (ask an admin to give them again if needed).
 - Signing in with **another** person's account on a device an account already used clears what the first person left there: friends, DMs and groups, drafts, settings, their AI key, installed plugins, name and profile. None of it goes into the new account; the first person's own account keeps its copy (drafts, plugins and the AI key live on the device only, so those are gone). Check: `tools/bench/takeover.mjs`.
