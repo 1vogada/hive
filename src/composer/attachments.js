@@ -9,6 +9,7 @@ import { stripMeta } from "./strip-meta.js";
 import { curChannel } from "../render/render.js";
 import { curThread, T } from "../threads/rules.js";
 import { vofTray } from "../features/view-once-files.js";
+import { canEditImage, openImageEditor } from "./image-editor.js";
 
 // ---------- composer attachments ----------
 async function shrinkImage(file) {
@@ -75,7 +76,14 @@ export function renderTray(tray = $("tray"), list = S.attach) {
   tray.hidden = !list.length;
   list.forEach((a, i) => {
     const item = document.createElement("div"); item.className = "tray-item";
-    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; item.append(img); }
+    if (a.url) { const img = document.createElement("img"); img.src = a.url; img.alt = a.name; item.append(img);
+      if (canEditImage(a)) { // (edit a picture before sending)
+        const b = document.createElement("button"); b.type = "button"; b.className = "tray-edit"; b.append(icon("edit")); b.title = "Edit: crop, draw, blur"; b.setAttribute("aria-label", "Edit " + a.name);
+        img.classList.add("can-edit"); img.title = "Edit: crop, draw, blur";
+        img.onclick = b.onclick = () => openImageEditor(a, tray, list);
+        item.append(b);
+      }
+    }
     else { const ico = document.createElement("div"); ico.className = "tray-ico"; ico.append(icon("file")); item.append(ico); }
     const nm = document.createElement("div"); nm.className = "tray-name"; nm.textContent = a.name; nm.title = `${a.name} · ${fmtSize(a.size)}`;
     const x = document.createElement("button"); x.className = "tray-x"; x.append(icon("x")); x.title = "Remove"; x.setAttribute("aria-label", "Remove " + a.name);

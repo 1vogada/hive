@@ -5,7 +5,7 @@ import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { PACK_KEYS } from "../ui/emoji-packs.js";
-import { setIconText } from "../ui/icons.js";
+import { icon, setIconText } from "../ui/icons.js";
 import { can } from "../server/governance.js";
 import { mkEl, openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
@@ -20,6 +20,7 @@ import { sendEvent } from "./actions.js";
 import { curThread, T } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { renderThreadMessage, scheduleThreadRender } from "../threads/panel.js";
+import { obBehind, obDone, obNetErr, obNow, obPark, obSeen } from "./outbox.js";
 import { seenCovers, seenDraw } from "./seen-heads.js";
 import { usId } from "../settings/page.js";
 import { DIS, disDraw, expTrack, outExp } from "../features/disappearing.js";
@@ -34,7 +35,8 @@ import { issueMode } from "../features/issues.js";
 // A message I send shows up at once, greyed out ("sending"). Its payload carries a random client nonce
 // `cn` (inside the encrypted payload); when the row comes back (insert response or realtime echo,
 // whichever comes first) that local copy turns into the real message in place. If the insert fails it
-// turns red with Retry (same payload, same nonce) and Delete (drops it locally).
+// turns red with Retry (same payload, same nonce) and Delete (drops it locally). Without a connection it waits instead and goes out by
+// itself (outbox.js).
 // Acks go over the realtime channel like typing, sealed with the server key (aad "ack:" + server id):
 //   {k:"delivered", s, n, ids: [message ids]}   sent by every client for new messages from others
 //   {k:"read", s, n, ids, ts}                    only when the server's receipts setting is "read":
@@ -107,15 +109,22 @@ export function srvReceipts(s, el) {
 // where: {chId} for a channel or {t: thread}; attach: files from the composer (uploaded here)
 export function sendOptimistic(s, where, payload, attach = []) {
   const t = where.t || null;
-  const box = t ? t.box : boxFor(s, where.chId);
   // the composer's ⏱ (one message), then the channel's timer: shown on the "sending" copy too
   const k = t ? "thread" : "main";
   if (payload.exp == null && DIS.next[k]) payload.exp = laterBase(payload) + DIS.next[k] * 1000;
   if (DIS.next[k]) { DIS.next[k] = 0; disDraw(k); }
   outExp(s, t ? t.chId : where.chId, t, payload);
   if (payload.at) return laterSend(s, where, payload, attach); // send later: no "sending" copy in the log, it goes to Scheduled
-  const cn = rand(9);
-  payload.cn = cn;
+  payload.cn = rand(9);
+  const m = localMsg(s, where, payload, attach);
+  expTrack(m.exp);
+  drawLocal(s, m, true);
+  return deliverLocal(s, m);
+}
+// the copy of a message in the log while it isn't on the server yet
+export function localMsg(s, where, payload, attach) {
+  const t = where.t || null, cn = payload.cn;
+  const box = t ? t.box : boxFor(s, where.chId);
   const m = {
     id: "local:" + cn, local: true, cn, state: "sending", error: "", at: new Date().toISOString(),
     s: s.me, n: S.name || "someone", t: payload.t || "", files: [], re: payload.re || null,
@@ -124,16 +133,15 @@ export function sendOptimistic(s, where, payload, attach = []) {
     exp: payload.exp || 0, rex: payload.rex || 0,
     upNames: attach.map((a) => a.name), send: { where, payload, attach },
   };
-  expTrack(m.exp);
   if (!box.local) box.local = new Map();
   box.local.set(cn, m);
   box.rows.push(m); // at the bottom, whatever the clocks say; it's re-sorted when the real row arrives
   box.byId.set(m.id, m);
-  drawLocal(s, m, true);
-  return deliverLocal(s, m);
+  return m;
 }
-async function deliverLocal(s, m) {
-  const { where, payload, attach } = m.send;
+export async function deliverLocal(s, m) {
+  const { where, payload, attach } = m.send, cn = m.cn;
+  if (obBehind(s, m)) return obPark(s, m); // after the ones that are waiting for the internet (outbox.js)
   try {
     if (DEMO && store.get("hive-demo-fail-once")) { store.del("hive-demo-fail-once"); throw new Error("Simulated failure (hive-demo-fail-once)"); }
     if (attach.length && !payload.f && !payload.vf) {
@@ -145,9 +153,11 @@ async function deliverLocal(s, m) {
       }
     }
     if (where.t) await sendThreadEvent(s, where.t, payload); else await sendEvent(s, where.chId, payload);
+    obDone(cn);
   } catch (e) {
-    if (!e || !e.quiet) console.error(e);
     if (!m.local) return; // the row got in after all
+    if (obNetErr(e)) return obPark(s, m); // goes out by itself later
+    if (!e || !e.quiet) console.error(e);
     m.state = "failed";
     plActErr(); // (plugins)
     m.error = String(e && (e.message || e.error) || e || "error").slice(0, 300);
@@ -159,7 +169,7 @@ function localBox(s, m) {
   if (m.th) { const t = s.thr && s.thr.byId.get(m.th); return t ? t.box : null; }
   return m.send ? boxFor(s, m.send.where.chId) : null;
 }
-function drawLocal(s, m, fresh) {
+export function drawLocal(s, m, fresh) {
   if (m.th) {
     const t = curThread();
     if (t && t.id === m.th && T.s === s) { if (fresh) renderThreadMessage(s, t, m); else scheduleThreadRender(); }
@@ -176,6 +186,7 @@ function retryLocal(s, m) {
 export function dropLocal(s, m) {
   const box = localBox(s, m);
   if (!box || !m.local) return;
+  obDone(m.cn);
   if (box.local) box.local.delete(m.cn);
   const i = box.rows.indexOf(m);
   if (i >= 0) box.rows.splice(i, 1);
@@ -185,7 +196,9 @@ export function dropLocal(s, m) {
 // handleRow's hook: the row is my message that is already showing locally → swap it in place
 export function adoptLocal(s, box, msg, cn) {
   const m = typeof cn === "string" && box.local ? box.local.get(cn) : null;
+  if (msg.s === s.me) obSeen(box, cn);
   if (!m || msg.s !== s.me) return false;
+  obDone(cn);
   box.local.delete(cn);
   const oldId = m.id, hadFiles = m.upNames.length > 0 || msg.files.length > 0;
   box.byId.delete(oldId);
@@ -221,22 +234,25 @@ export function localDecorate(s, m, row, body, acts) {
   acts.hidden = true;
   if (m.upNames && m.upNames.length) {
     const u = document.createElement("div"); u.className = "local-files";
-    setIconText(u, (m.state === "failed" ? "📎 " : "⏫ Uploading… ") + m.upNames.join(", "));
+    setIconText(u, (m.state === "sending" ? "⏫ Uploading… " : "📎 ") + m.upNames.join(", "));
     body.append(u);
   }
-  if (m.state !== "failed") return;
-  const st = document.createElement("div"); st.className = "local-status";
-  const why = document.createElement("span"); why.textContent = "Couldn't send"; why.title = m.error || "";
+  if (m.state === "sending") return;
+  const wait = m.state === "queued";
+  const st = document.createElement("div"); st.className = "local-status" + (wait ? " wait" : "");
+  const why = document.createElement("span"); why.textContent = wait ? "Waiting for the internet, then it sends itself" + (m.obFiles ? ". Keep this tab open, its files aren't saved" : "") : "Couldn't send"; why.title = m.error || "";
+  if (wait) st.append(icon("hourglass"));
   const btn = (label, fn) => { const b = document.createElement("button"); b.type = "button"; b.className = "link-btn"; b.textContent = label; b.onclick = (e) => { e.stopPropagation(); fn(); }; return b; };
-  st.append(why, " · ", btn("Retry", () => retryLocal(s, m)), " · ", btn("Delete", () => dropLocal(s, m)));
+  st.append(why, " · ", btn(wait ? "Try now" : "Retry", () => (wait ? obNow(s, m) : retryLocal(s, m))), " · ", btn("Delete", () => dropLocal(s, m)));
   body.append(st);
 }
 export function localMenu(s, m, x, y) {
   openMenu(x, y, [
-    { title: m.state === "failed" ? "Couldn't send" : "Sending…" },
+    { title: m.state === "failed" ? "Couldn't send" : m.state === "queued" ? "Waiting for the internet" : "Sending…" },
+    m.state === "queued" && { label: "Try now", icon: "↻", run: () => obNow(s, m) },
     m.state === "failed" && { label: "Retry", icon: "↻", run: () => retryLocal(s, m) },
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
-    m.state === "failed" && { label: "Delete", icon: "🗑", danger: true, run: () => dropLocal(s, m) },
+    m.state !== "sending" && { label: "Delete", icon: "🗑", danger: true, run: () => dropLocal(s, m) },
   ]);
 }
 

@@ -10,6 +10,7 @@ import { phoneLayout } from "../render/panes.js";
 import { renderStatus } from "../render/members.js";
 import { catchUpThreads, curThread, T } from "../threads/rules.js";
 import { ackQ, deliveryOf, lastMine, readSent, receipts, receiptsMode, refreshDelivery } from "./delivery.js";
+import { obFlush } from "./outbox.js";
 import { seenAck, seenCovers, seenNote, seenReack, seenTime } from "./seen-heads.js";
 import { voEver, voSeenBy, voSeenQueue } from "../features/view-once.js";
 
@@ -30,7 +31,7 @@ function rxLog(s, ...a) {
 export function connStatus(s, st) {
   s.status = st;
   rxLog(s, "socket", st);
-  if (st === "SUBSCRIBED") { s.subAt = Date.now(); catchUp(s); catchUpThreads(s); if (s.ready) { askAcks(s); seenReack(s, 1000, 300); } }
+  if (st === "SUBSCRIBED") { s.subAt = Date.now(); obFlush(s); catchUp(s); catchUpThreads(s); if (s.ready) { askAcks(s); seenReack(s, 1000, 300); } }
   renderStatus();
 }
 // at: when I read it (a read ack carries the times in `ts`, next to `ids`; seen heads show them).
