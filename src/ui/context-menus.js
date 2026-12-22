@@ -51,6 +51,7 @@ import { clearChannelFlow, mayClear } from "../channels/clear.js";
 import { allowPlain, encryptChannelFlow, mayEncrypt } from "../channels/encrypt.js";
 import { pluginChanItems } from "../plugins/surfaces.js";
 import { splDialog, splList } from "../plugins/server-plugins.js";
+import { canJumpDate, jumpDateDialog } from "../chat/jump-date.js";
 
 // a channel's menu: right-click in the channel list, or its row's ⚙ (Channel options)
 export function channelMenu(s, chId, x, y) {
@@ -65,6 +66,7 @@ export function channelMenu(s, chId, x, y) {
     levelMenuItem("c", s, chId, x, y),
     canManageChannel(s, s.me) && { label: `Notification type: ${MODE_INFO[channelMode(s, chId)].label}…`, icon: MODE_INFO[channelMode(s, chId)].icon || "🔔", run: () => channelModeMenu(s, chId, x, y) },
     { label: "Copy channel name", icon: "⧉", run: () => copy("#" + c.name, "Copied") },
+    canJumpDate(s, chId) && { label: "Jump to a date…", icon: "calendar", run: async () => { if (S.current !== s.id || s.current !== chId) await openServer(s.id, chId); if (S.current === s.id && s.current === chId) jumpDateDialog(); } },
     !isPostChan(s, chId) && { label: "Export messages…", icon: "⬇", run: () => exportChannelFlow(s, chId) },
     c.plain && { label: "How Claude reads this", icon: "🤖", run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") },
     mayEncrypt(s, chId) && { label: "Encrypt channel…", icon: "lock", run: () => encryptChannelFlow(s, chId) }, // (encrypting an open channel)

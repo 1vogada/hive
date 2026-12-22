@@ -11,6 +11,7 @@ import { isVideo, videoFile } from "../features/embeds.js";
 import { voiceFile, voiceKeep } from "../features/voice.js";
 import { cemoPlain } from "../server/emoji.js";
 import { filePreview } from "../features/file-previews.js";
+import { timePlain } from "../features/times.js";
 import { motion } from "../ui/motion.js";
 
 // ---------- files ----------
@@ -22,7 +23,7 @@ export const fmtSize = (n) => n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toF
 
 export function snippet(m, max) {
   let t = (m.t || "").replace(/\s+/g, " ").trim();
-  t = cemoPlain(t); // <:name:id> → :name: (custom server emoji)
+  t = timePlain(cemoPlain(t)); // <:name:id> → :name: (custom server emoji), <t:…> → the time
   if (!t && m.files && m.files.length === 1 && m.files[0].voice) t = "🎤 Voice message"; // (voice messages)
   if (!t && m.vf && m.vf.length && !(m.files && m.files.length)) t = vofSnippet(m); // "📷 Photo · view once" (view-once attachments)
   if (!t && m.files && m.files.length) t = m.files.length === 1 ? (isImage(m.files[0]) ? "📷 Image" : "📎 " + m.files[0].name) : `📎 ${m.files.length} files`;
