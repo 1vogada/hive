@@ -16,6 +16,7 @@ import { createFlow, joinSecret, setName } from "../chat/flows.js";
 import { prefs } from "../settings/prefs.js";
 import { settingsSync } from "../settings/sync.js";
 import { FX_LITE_DESC, usFxBadge, usPresetSwatch } from "../settings/tab-appearance.js";
+import { backupPick } from "./backup.js";
 
 // ---------- guest mode and the setup wizard ----------
 // Guest mode (storage: GUEST_PRE near the top). Entering it marks this tab and reloads, so S, the
@@ -218,6 +219,7 @@ export function setupWizard({ again = false, step = "how", signin = false, signu
         list.append(choice("Create an account", "Your identity, servers and settings sync across your devices. Just a username and a password.", signUp, "Recommended"),
           choice("Sign in", "You already have a Hive account.", signIn),
           choice(first ? "Use on this device only" : "Keep using this device only", "No account. Everything stays in this browser, the way Hive always worked.", () => { chose("device"); go("name"); }),
+          choice("Restore from a backup", "A .hivebackup file you made in Hive before.", backupPick),
           choice("Continue as guest", "Only this tab: it's all gone when you close it. Links opened in another tab start their own setup.", async () => {
             // back on step 1 of a first visit: the boot already made an identity here. Nothing uses it
             // yet, so it goes, and this browser stays a first visit (as if Guest was picked at once).

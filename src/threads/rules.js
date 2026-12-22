@@ -335,7 +335,7 @@ export async function loadOlderThread(s, t) {
   if (curThread() === t) { renderThread({ keep: true }); log.scrollTop = log.scrollHeight - fromBottom; }
 }
 // Thread history paging by row id, like channels (catch-up after, "load older" before).
-function trackThreadIds(box, rows) {
+export function trackThreadIds(box, rows) {
   for (const r of rows) {
     const id = Number(r.id);
     if (box.tFirstId == null || id < box.tFirstId) box.tFirstId = id;
