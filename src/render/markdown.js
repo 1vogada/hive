@@ -1,12 +1,14 @@
 import { inviteCard } from "../server/settings-dialog.js";
 import { atShown } from "../people/nicknames.js";
+import { texInline } from "./tex.js";
+import { tableAt } from "./tables.js";
 import { GT_LINK, gtLink } from "../settings/chatbox.js";
 import { msgChip } from "../chat/message-links.js";
 import { timeEl } from "../features/times.js";
 
 // --- tiny safe formatter: **bold** *italic* ~~strike~~ ||spoiler|| `code` ```blocks``` > quotes, links, @mentions,
 // [masked links](https://…); line blocks (fillLines): # / ## / ### headers, -# subtext, - * 1. lists
-const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})|(\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s<>"'()]{1,2000})\))|(<t:-?\d{1,12}(?::[tTdDfFR])?>)/g;
+const INLINE_RE = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(~~[^~\n]+~~)|(\|\|[^|\n]+\|\|)|(\*[^*\s][^*\n]*\*)|(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)\]])|(@[^\s@]{1,30})|(\[([^\[\]\n]{1,200})\]\((https?:\/\/[^\s<>"'()]{1,2000})\))|(<t:-?\d{1,12}(?::[tTdDfFR])?>)|(\$\$[^$]{1,1500}\$\$|(?<![\w$\\])\$(?![\s$])[^$\n]{0,299}[^$\s\\]\$(?![\w$]))/g;
 export function fillInline(el, text) {
   let i = 0;
   for (const m of text.matchAll(INLINE_RE)) {
@@ -28,6 +30,7 @@ export function fillInline(el, text) {
     }
     else if (m[7]) { node = document.createElement("span"); node.className = "at"; node.textContent = atShown(tok); if (node.textContent !== tok) node.title = tok; }
     else if (m[11]) node = timeEl(tok) || tok; // a time, on my own clock (times in everyone's own time zone)
+    else if (m[12]) node = texInline(tok) || tok; // maths
     else node = maskedLink(m[9], m[10]) || tok;
     el.append(node);
     i = m.index + tok.length;
@@ -66,7 +69,9 @@ export function fillLines(el, text, o = {}) {
   let buf = "", list = null; // list: {el, ordered} while consecutive list lines come in
   const flush = () => { if (buf) { fillInline(el, buf); buf = ""; } };
   const block = (tag, cls, content) => { flush(); list = null; const d = document.createElement(tag); d.className = cls; fillInline(d, content); el.append(d); return d; };
-  lines.forEach((line, i) => {
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i], tb = line.includes("|") ? tableAt(lines, i) : null;
+    if (tb) { flush(); list = null; el.append(tb.el); i += tb.n - 1; continue; } // a table
     let m;
     if (o.gt && line[0] === ">") {
       const ql = line.match(GT_LINK);
@@ -90,7 +95,7 @@ export function fillLines(el, text, o = {}) {
       fillInline(li, ordered ? m[3] : m[2]);
       list.el.append(li);
     } else { list = null; buf += line + (i < lines.length - 1 ? "\n" : ""); }
-  });
+  }
   flush();
 }
 // markdown off: the text as typed; links (and Hive message links / invites), @mentions and times still work

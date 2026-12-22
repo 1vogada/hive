@@ -62,6 +62,7 @@ async function reuploadFiles(src, files, dst, dstChan) {
       if (big) meta.b = 1;
       if (f.w) { meta.w = f.w; meta.h = f.h; }
       if (f.voice) meta.voice = f.voice; // (voice messages)
+      if (f.vmsg) meta.vmsg = f.vmsg; // (video messages)
       if (dstChan.plain) await dst.conn.upload(path, bytes, f.type, big);
       else { const { iv, data } = await encryptFile(dst, path, bytes, dstChan.id); meta.iv = iv; await dst.conn.upload(path, data, "application/octet-stream", big); }
       out.push(meta);
