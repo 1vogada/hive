@@ -8,6 +8,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Friends and direct messages](friends-and-dms.md): Home, friends, DMs and group DMs, blocking
 - [Role picker](role-picker.md): members give themselves roles
 - [Nicknames](nicknames.md): a name for one server, and who may set it
+- [Panic button](panic-button.md): one click against a raid: no new members, slowmode on, links off
 - [Warnings](warnings.md): /warn, !warn and the warnings list
 - [Trusted accounts and Hive managers](trusted-accounts.md): lifting upload and notes limits for people you trust
 - [Issue mode](issue-mode.md): a channel that tracks its messages as issues

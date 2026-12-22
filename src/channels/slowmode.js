@@ -1,5 +1,5 @@
 import { P, permsIn } from "../shared/governance.js";
-import { chanOf } from "../shared/gov-rules.js";
+import { chanOf, PANIC_SLOW, panicFree } from "../shared/gov-rules.js";
 import { CLOCK } from "../core/identity.js";
 import { authAt } from "../server/governance.js";
 
@@ -11,12 +11,19 @@ export function slowExemptAt(a, uid, chId) {
   const c = chanOf(a, chId), sx = c && c.sx;
   return !!(sx && sx.length && (a.memberRoles.get(uid) || []).some((r) => sx.includes(r)));
 }
+// the seconds between two of uid's messages there, 0: no slowmode for them. thread: the channel's thread slowmode. The
+// panic button is a slowmode everywhere, and an exempt role doesn't help against that one
+export function slowFor(a, uid, chId, thread) {
+  if (!a || !a.secured) return 0;
+  const c = chanOf(a, chId), sl = (c && (thread ? c.tslow : c.slow)) || 0;
+  return Math.max(sl && !slowExemptAt(a, uid, chId) ? sl : 0, a.panic && !panicFree(a, uid, chId) ? PANIC_SLOW : 0);
+}
 const SLOW_GRACE = 2000; // ms: clocks and the trip to the database
 // a message (row) that came sooner after the same sender's previous one in this box than the slowmode
 // as of that row allows (row times): every app drops it. thread: the channel's thread slowmode
 export function slowDrop(s, box, row, uid, chId, thread) {
-  const a = authAt(s, Number(row.id)), c = chanOf(a, chId), sl = c ? (thread ? c.tslow : c.slow) || 0 : 0;
-  if (!sl || !uid || !a.secured || slowExemptAt(a, uid, chId)) return false;
+  const sl = uid ? slowFor(authAt(s, Number(row.id)), uid, chId, thread) : 0;
+  if (!sl) return false;
   const at = Date.parse(row.created_at);
   for (let i = box.rows.length - 1; i >= 0; i--) {
     const m = box.rows[i];
@@ -30,10 +37,10 @@ export function slowDrop(s, box, row, uid, chId, thread) {
 // the thread composer's wait (like slowLeft)
 export const lastSentThread = new Map(); // thread id -> when I last sent there (this tab)
 export function threadSlowLeft(s, t) {
-  const c = chanOf(s.g, t.chId);
-  if (!c || !c.tslow || slowExemptAt(s.g, s.me, t.chId)) return 0;
+  const sl = slowFor(s.g, s.me, t.chId, true);
+  if (!sl) return 0;
   let last = lastSentThread.get(t.id) || 0;
   const r = t.box.rows;
   for (let i = r.length - 1; i >= 0; i--) if (r[i].s === s.me) { last = Math.max(last, r[i].local ? Date.parse(r[i].at) : Date.parse(r[i].at) - CLOCK.off); break; }
-  return Math.max(0, last + c.tslow * 1000 - Date.now());
+  return Math.max(0, last + sl * 1000 - Date.now());
 }

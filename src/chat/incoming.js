@@ -16,6 +16,7 @@ import { lobbyRow } from "../protected/invite-dialog.js";
 import { canSee } from "../channels/private.js";
 import { slowDrop } from "../channels/slowmode.js";
 import { absorbChanKeys, ckHold, walkChanPrev } from "../channels/keys.js";
+import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { nickOf } from "../people/nicknames.js";
 import { alertFor, away, updateTitle } from "./notifications.js";
@@ -184,7 +185,7 @@ export async function handleRowInner(s, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // a bot's message its settings don't allow: folded (bot settings)
-    if (gate.ok && gate.sec && slowDrop(s, box, row, msg.s, chId, false)) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, chId, false) || panicDrop(s, row, msg.s, chId, p))) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, chId, null, msg, row, p)) return; // send later: not due yet, hidden until its time (or placed at it)
     if (live) pluginMsgLive(s, chId, msg); // (plugins)
@@ -238,6 +239,7 @@ export async function handleRowInner(s, row, live) {
     return;
   }
 
+  if (kind === "edit" && gate.ok && panicDrop(s, row, String(p.s || ""), chId, p)) return; // (the panic button: no link edited in)
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,

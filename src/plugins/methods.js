@@ -1,4 +1,5 @@
 import { LONG_MAX } from "../shared/basics.js";
+import { panicLinkNo } from "../shared/gov-rules.js";
 import { $, DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
@@ -109,6 +110,7 @@ export const PLUGIN_RPC = {
         // still there, still allowed (the dialog may have been open a while)
         if (!S.servers.has(s.id) || !s.channels.has(c.id) || composerBlock(s, c) || !plGranted(r, "messages:send")) throw plErr("cant_send");
         if (slowLeft(s, c.id)) throw plErr("slowmode");
+        if (panicLinkNo(s.g, s.me, c.id, { t: text })) throw plErr("cant_send"); // (the panic button)
         const payload = { k: "msg", t: text };
         if (re) { payload.re = re; replyExp(boxFor(s, c.id), payload); }
         r.sent.push(Date.now());

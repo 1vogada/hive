@@ -190,6 +190,7 @@ export function joinWhy(s, r) {
   if (inv.exp && Date.parse(r.at) > inv.exp) return "the invite had expired";
   if (inv.max && admitted && admitted.size >= inv.max && !admitted.has(r.uid)) return "the invite was used up";
   if (g.bans.has(r.uid)) return "banned";
+  if (g.panic) return "the panic button is on";
   if (g.moved.has(r.uid)) return "an old key of someone";
   return null;
 }

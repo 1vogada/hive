@@ -16,6 +16,7 @@ import { protCard, srvInvites } from "../protected/server-settings.js";
 import { srvWelcome } from "./welcome.js";
 import { srvRoles } from "./roles.js";
 import { deleteServerFlow, srvAudit, srvBans, srvMembers, transferFlow } from "./members.js";
+import { mayPanic, srvPanic } from "./panic.js";
 import { srvBots } from "../bots/settings-page.js";
 import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
@@ -48,6 +49,7 @@ export const SRV_TABS = [
   { id: "roles", label: "Roles", render: srvRoles, grp: "People" },
   { id: "members", label: "Members", render: srvMembers, grp: "People" },
   { id: "invites", label: "Invites", render: srvInvites, grp: "People" },
+  { id: "panic", label: "Panic button", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
   { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
   { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
   { id: "receipts", label: "Read receipts", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too

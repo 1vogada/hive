@@ -149,6 +149,7 @@ export function describeMeta(s, m) {
     case "server-setting":
       if (m.key === "viewonce" && (m.value === "on" || m.value === "off")) { const v = voNorm(m); return m.value === "on" ? `turned on view-once mode (gone ${fmtTtl(v.grace)} after everyone saw it, at the latest after ${fmtTtl(v.max)})` : "turned off view-once mode"; }
       if (m.key === "edithist" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "turned on edit history (members can see earlier versions of messages edited from now on)" : "turned off edit history (earlier versions are hidden again)";
+      if (m.key === "panic" && (m.value === "on" || m.value === "off")) return m.value === "on" ? "pressed the panic button" : "lifted the panic button";
       return `set ${clean(m.key, 30)} to ${clean(String(m.value), 30)}`;
     case "channel": return `created ${m.plain ? "the not-encrypted channel" : "channel"} #${channelSlug(m.name)}`;
     case "rename-channel": return `renamed ${ch(m.id)} to #${channelSlug(m.name)}`;

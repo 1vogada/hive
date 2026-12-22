@@ -5,6 +5,7 @@ import { S } from "../core/state.js";
 import { emojify, PACK_KEYS } from "../ui/emoji-packs.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { chanIcon } from "../channels/settings.js";
+import { panicCheck } from "../server/panic.js";
 import { fmtSize } from "../chat/files.js";
 import { clearAttach } from "../composer/attachments.js";
 import { insertAtCaret, mention } from "../composer/mentions.js";
@@ -129,6 +130,7 @@ export function cbChips() {
 // throws cbErr() when it isn't sent (Edit: the text stays; Discard: the box was emptied).
 // o: {payload, files: composer attachments, box, chId, t: thread, edit: the message being edited, gif}
 export async function sendCheck(s, k, o) {
+  panicCheck(s, o.chId, o.payload);
   const len = (o.payload.t || "").length;
   const long = !o.gif && prefs.chat.long > 0 && len > prefs.chat.long;
   if (!pvOn(s) && !long) return;

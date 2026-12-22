@@ -11,7 +11,8 @@ import { inRoster } from "../protected/wraps.js";
 import { needsWelcome, openWelcome } from "./welcome.js";
 import { fmtLeft, rpOfferStep } from "./role-picker.js";
 import { mkEl } from "./settings-dialog.js";
-import { slowExemptAt } from "../channels/slowmode.js";
+import { slowExemptAt, slowFor } from "../channels/slowmode.js";
+import { panicLine } from "./panic.js";
 import { cur, curChannel } from "../render/render.js";
 import { renderHead } from "../render/log.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -75,12 +76,12 @@ export const fmtSlow = (sec) => (sec >= 3600 ? sec / 3600 + "h" : sec >= 60 ? se
 const slowExempt = (s, chId) => slowExemptAt(s.g, s.me, chId); // (exempt roles too: channel features)
 export const lastSent = new Map(); // channel id -> when I last sent there (this tab)
 export function slowLeft(s, chId) {
-  const c = chanOf(s.g, chId);
-  if (!c || !c.slow || slowExempt(s, chId)) return 0;
+  const sl = slowFor(s.g, s.me, chId, false);
+  if (!sl) return 0;
   let last = lastSent.get(chId) || 0;
   const box = s.msgs.get(chId);
   if (box) for (let i = box.rows.length - 1; i >= 0; i--) { const m = box.rows[i]; if (m.s === s.me) { last = Math.max(last, m.local ? Date.parse(m.at) : Date.parse(m.at) - CLOCK.off); break; } }
-  return Math.max(0, last + c.slow * 1000 - Date.now());
+  return Math.max(0, last + sl * 1000 - Date.now());
 }
 export function composerExtras(s, c) {
   voiceSync("main"); // the 🎤 button (voice messages)
@@ -96,6 +97,19 @@ export function composerExtras(s, c) {
     return;
   }
   rpOfferStep(s, c); // newcomers: Pick your roles, once (role picker)
+  if (c && s && s.g && s.g.panic) { // (the panic button)
+    const line = panicLine(s), txt = line.querySelector("span.panic-left");
+    el.hidden = false; el.textContent = ""; el.append(line);
+    const draw = () => {
+      if (cur() !== s || !curChannel() || curChannel().id !== c.id || !line.isConnected) { clearInterval(composerExtras.timer); return; }
+      const left = slowLeft(s, c.id);
+      txt.textContent = left > 0 ? ` You can send again in ${fmtLeft(left)}.` : "";
+      if (!left) clearInterval(composerExtras.timer);
+    };
+    draw();
+    if (slowLeft(s, c.id)) composerExtras.timer = setInterval(draw, 1000);
+    return;
+  }
   const ch = c && s && s.g ? chanOf(s.g, c.id) : null;
   if (!ch || !ch.slow || !s.g.secured) { el.hidden = true; return; }
   const draw = () => {

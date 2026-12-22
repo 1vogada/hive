@@ -32,6 +32,7 @@ export function govDefaults() {
     botSelf: new Set(), botMark: new Map(), // AI members (AI modes)
     plugins: new Map(), // server plugins (app.js "server plugins"): id -> {on, perms, req}; listed, never run here
     botCfg: new Map(), // bot settings (app.js "bot settings"): bot uid -> {on, abl, cmd, ch, rate, word, direct, by, at, id}
+    panic: null, // the panic button (src/server/panic.js)
     props: new Map(), // bots' proposals (app.js "bot approvals"): row id -> {id, by, at, acts, why, done}
   };
 }
@@ -46,7 +47,7 @@ export function authAt(srv, rowId) {
 }
 export function authSnap(g, id) {
   return { id, secured: g.secured, owner: g.owner, roles: new Map(g.roles), roleOrder: g.roleOrder.slice(), memberRoles: new Map(g.memberRoles), bans: new Map(g.bans), timeouts: new Map(g.timeouts), chans: new Map(g.chans), moved: new Map(g.moved),
-    prot: !!g.prot, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
+    prot: !!g.prot, panic: g.panic, botSelf: new Set(g.botSelf), botMark: new Map(g.botMark), botCfg: new Map(g.botCfg) }; // (AI modes; bot settings)
 }
 // ---------- AI modes (the rules: src/shared/governance.js) ----------
 // A channel's mode: "none" (user only: no AI member may read it; a protected server's encrypted channel without

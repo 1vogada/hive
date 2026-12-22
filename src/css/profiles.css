@@ -130,3 +130,4 @@ dialog.welcome-dlg form { display: flex; flex-direction: column; gap: 12px; padd
 .role-chip.pick { cursor: pointer; padding: 4px 10px; font-size: var(--fs-help); color: var(--text); }
 .role-chip.pick.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
 .slow-info .link-btn { font-size: var(--fs-cap); }
+.slow-info .panic-line { color: var(--bad); font-weight: 600; }
