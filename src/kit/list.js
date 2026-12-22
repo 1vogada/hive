@@ -106,7 +106,7 @@ export const lsWait = (n = 3) => mkEl("div", { class: "ls-wait", role: "status",
 
 // how well text matches what was typed (q in lower case): higher is better, -1 not at all. A piece of it first (at the
 // start of a word best), else its letters in order
-function fuzzy(q, text) {
+export function fuzzy(q, text) {
   const t = text.toLowerCase();
   const i = t.indexOf(q);
   if (i >= 0) return 1000 - i * 5 - (t.length - q.length) + (i === 0 || /[\s\-_.]/.test(t[i - 1]) ? 300 : 0);
@@ -120,11 +120,12 @@ function fuzzy(q, text) {
   }
   return score - t.length * 0.5;
 }
-// text with what was typed (q in lower case) marked in it: a piece of it, else its letters in order (the way fuzzy finds it)
-function hitText(text, q) {
+// text with what was typed (q in lower case) marked in it: a piece of it, else (whole: not) its letters in order, the way
+// fuzzy finds it
+function hitText(text, q, whole = false) {
   const t = text.toLowerCase(), i = t.length === text.length ? t.indexOf(q) : -1, m = (x) => mkEl("mark", { class: "ls-hit", text: x });
   if (i >= 0) return [text.slice(0, i), m(text.slice(i, i + q.length)), text.slice(i + q.length)].filter((x) => x !== "");
-  if (t.length !== text.length || fuzzy(q, text) < 0) return [text];
+  if (whole || t.length !== text.length || fuzzy(q, text) < 0) return [text];
   const out = [];
   let from = 0;
   for (const ch of q) { const j = t.indexOf(ch, from); if (j > from) out.push(text.slice(from, j)); out.push(m(text.slice(j, j + ch.length))); from = j + ch.length; }
@@ -132,7 +133,8 @@ function hitText(text, q) {
   return out;
 }
 // ---- a list to pick from. The search box keeps the focus; ↑ ↓ move, Enter picks.
-//   items    [{value, label, sub, words, pic: () => element | icon, group, note, badge, off}] or (q) => those
+//   items    [{value, label, sub, words, pic: () => element | icon, group, note, badge, off}] or (q) => those (whole: true:
+//            this one wasn't found by single letters, so none are marked in it)
 //   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back)
 //   search   the box's words (false: no box)   empty: lsEmpty's words when nothing matches   max  rows drawn at once
 //   grouped  the groups' names stay while something is typed (items is a function that gives a group's together)
@@ -175,7 +177,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
       const yes = on ? on.has(it.value) : it.on;
       out.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
         on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
-        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit) : it.label), it.sub && mkEl("span", { class: "ls-s" }, it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
+        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit, it.whole) : it.label), it.sub && mkEl("span", { class: "ls-s" }, hit && typeof it.sub === "string" && fuzzy(hit, typeof it.label === "string" ? it.label : "") < 0 ? hitText(it.sub, hit, true) : it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
     list.replaceChildren(...(out.length ? out : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));
