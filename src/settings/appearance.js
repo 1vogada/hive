@@ -1,4 +1,5 @@
 import { DEMO } from "../core/constants.js";
+import { rangeFill } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { EMOJI_PACKS } from "../ui/emoji-packs.js";
 import { memberActions } from "../server/members.js";
@@ -47,7 +48,8 @@ export function appearanceDialog() {
   const range = (min, max, value, onchange) => {
     const out = elt("output", { className: "cf-out", textContent: value + "px" });
     const r = elt("input", { type: "range", min, max, step: 1, value, className: "cf-range" });
-    r.oninput = () => { out.textContent = r.value + "px"; onchange(+r.value); };
+    r.oninput = () => { out.textContent = r.value + "px"; rangeFill(r); onchange(+r.value); };
+    rangeFill(r);
     return [r, out];
   };
   const look = setLook;

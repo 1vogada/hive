@@ -2,6 +2,7 @@
 
 Reports from Claude agents, newest first; each one is committed with its work.
 
+- 2026-12-22 [theme-editor](2026-12-22-theme-editor.md): the theme editor (every section, opened) and the Appearance page in the shared style: switches instead of tick boxes, one drop-down and one slider in one column, flat rows, Reset for automatic colours (`src/settings/editor-parts.js`). done, merged into main.
 - 2026-12-22 [menu-style](2026-12-22-menu-style.md): one style for every menu, dialog and settings page in all 23 themes: same buttons, fields, switches, choices, headings, corners and text sizes (docs/menu-style.md; check.mjs keeps the sizes). done, merged into main.
 - 2026-12-22 [settings-frame](2026-12-22-settings-frame.md): User, Server and Channel settings share one frame (`src/settings/frame.js`); a second account signing in on a device no longer gets the first person's friends, DMs, settings or AI key; synced settings that change nothing no longer redraw the app (235-490 ms → 20-34 ms on a phone-speed CPU). done, merged into main.
 - 2026-12-13 [redraws](2026-12-13-redraws.md): small changes draw only what they change: poll votes, checklist ticks, pins, deletes, disappearing and view-once messages, new threads and my own replies redraw their rows instead of the whole message list (110 ms → 7 to 10 ms on a phone-speed CPU); an unread count draws one rail button and one channel row; a presence ping that changes nothing draws nothing; same DOM as a full redraw (dom.mjs, 75 comparisons, normal and 4x slower CPU). done, merged into main.

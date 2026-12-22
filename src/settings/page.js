@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { copy, store } from "../core/helpers.js";
+import { copy, rangeFill, store } from "../core/helpers.js";
 import { account } from "../account/accounts.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { phoneLayout } from "../render/panes.js";
@@ -150,8 +150,9 @@ export function usRange(id, min, max, value, unit, oninput, onchange) {
   const r = mkEl("input", { type: "range", id, min, max, step: 1, class: "us-range" });
   r.value = value;
   r.setAttribute("aria-valuetext", value + unit);
-  r.oninput = () => { out.textContent = r.value + unit; r.setAttribute("aria-valuetext", r.value + unit); if (oninput) oninput(+r.value); };
+  r.oninput = () => { out.textContent = r.value + unit; r.setAttribute("aria-valuetext", r.value + unit); rangeFill(r); if (oninput) oninput(+r.value); };
   if (onchange) r.onchange = () => onchange(+r.value);
+  rangeFill(r);
   return mkEl("div", { class: "us-range-wrap" }, r, out);
 }
 export function usSelect(id, opts, value, onchange) {
