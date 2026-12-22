@@ -16,6 +16,7 @@ import { chanIcon, openChannelSettings } from "../channels/settings.js";
 import { isPostChan } from "../channels/forums.js";
 import { channelInvite, cloneChannelFlow, openChanInfo } from "../channels/options.js";
 import { memberRoleItems } from "../server/members.js";
+import { badgeItems } from "../server/badges.js";
 import { modItems, openProfile } from "../people/profile-card.js";
 import { panicMenuItem } from "../server/panic.js";
 import { aiMemberItems } from "../server/ai-modes.js";
@@ -175,6 +176,7 @@ export function memberMenu(s, member, x, y) {
     member.s === s.me && { label: "Edit profile…", icon: "👤", run: editProfileDialog },
     ...socialMemberItems(s, member.s, member.n), // Message, Add friend, Block (friends and direct messages)
     ...memberRoleItems(s, member.s), // Roles ▸ and Edit roles…
+    ...badgeItems(s, member.s), // Badges…
     ...aiMemberItems(s, member.s), // Mark as AI member (AI modes)
     ...chanAccItems(s, member.s), // Add to / Remove from #channel
     ...(UID_RE.test(member.s) ? modItems(s, member.s, member.n) : []),

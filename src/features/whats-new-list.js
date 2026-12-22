@@ -10,6 +10,10 @@
 export const NEWS = [
   { id: "panic", at: "2026-12-22", title: "Panic button", go: ["server", "panic", ""],
     text: "For a raided server: one click and nobody new gets in, everyone is slowed down and links are off, until you lift it. Server settings → Panic button, or the server's menu." },
+  { id: "namestyle", at: "2026-12-22", title: "Name styles",
+    text: "Give your name its own color, a gradient, a glow or a shimmer: Edit profile → Name style. Not your thing? Settings → Messages → Name styles turns them off for you.", go: ["user", "messages", "Name styles"] },
+  { id: "badges", at: "2026-12-22", title: "Badges",
+    text: "Servers can give people badges, such as 🏆 for a winner. They show after the name. Make and give them in Server settings → Badges.", go: ["server", "badges"] },
   { id: "stats", at: "2026-12-22", title: "Server statistics",
     text: "See the busy hours and the most active channels of a server: Server settings → Statistics. Your own app counts, nobody else sees it.", go: ["server", "stats"] },
   { id: "events", at: "2026-12-22", title: "Events and a calendar",

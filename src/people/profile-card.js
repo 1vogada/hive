@@ -11,6 +11,7 @@ import { banInvNote, banRevokeInvites } from "../protected/invites.js";
 import { mkEl, renderServerSettings, safetyNumber, SD } from "../server/settings-dialog.js";
 import { memberRoleItems } from "../server/members.js";
 import { endPick } from "../server/ends.js";
+import { badgeItems, badgesOf } from "../server/badges.js";
 import { warnItems } from "../server/warnings.js";
 import { aiBotTip, aiMemberItems, isBotUid } from "../server/ai-modes.js";
 import { avatarRef, memberByName, srvName } from "./profiles.js";
@@ -45,7 +46,7 @@ export function openProfile(s, uid, name, anchor) {
   const pres = s.members.find((x) => x.s === uid);
   const mod = profileModItems(s, uid, shown);
   const info = {
-    uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null, tz: r ? r.tz : null, bd: r ? r.bd : null,
+    uid, name: n, nick: nick && nick !== n ? nick : "", pr: r ? r.pr : "", about: r ? r.about : "", av: avatarRef(s, uid), bn: r ? r.bn : null, ac: r ? r.ac : null, tz: r ? r.tz : null, bd: r ? r.bd : null, ns: r ? r.ns : null, badges: badgesOf(s, uid),
     cs: pres ? pres.cs : uid === s.me ? prefs.custom : null, st: pres ? pres.st : "offline",
     roles: g.secured ? rolesOf(g, uid).map((rid) => g.roles.get(rid)) : [], ends: g.roleEnds.get(uid), joined: r && r.joined, owner: g.secured && uid === g.owner, you: uid === s.me,
     bot: isBotUid(s, uid) ? aiBotTip(s, uid) : null, // the BOT tag next to the name (AI modes)
@@ -95,6 +96,7 @@ function profileModItems(s, uid, shown) {
     ...nickItems(s, uid), // Change nickname… / Reset nickname
     ...myNickItems(uid, srvName(s, uid)), // a private nickname (only I see it)
     ...memberRoleItems(s, uid), // Roles ▸ and Edit roles…
+    ...badgeItems(s, uid), // Badges…
     { label: "Copy user id", icon: "⧉", run: () => copy(uid, "User id copied") },
     ...aiMemberItems(s, uid), // Mark as bot / Remove bot tag (AI modes)
     ...chanAccItems(s, uid), // Add to / Remove from #channel

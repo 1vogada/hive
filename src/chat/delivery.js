@@ -10,6 +10,7 @@ import { can } from "../server/governance.js";
 import { mkEl, openServerSettings, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
+import { badgeApply } from "../server/badges.js";
 import { panicCheck } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
 import { applyFx, boxFor, insertSorted } from "./incoming.js";
@@ -67,6 +68,7 @@ export function applyServerSetting(s, key, value, m = null) {
   if (key === "viewonce" && (value === "on" || value === "off")) voSet(s, value, m || {});
   if (key === "edithist" && (value === "on" || value === "off")) ehSet(s, value); // (edit history)
   if (key === "cmd") scmdApply(s, value); // (custom commands)
+  if (key === "badge" || key === "badge-give") badgeApply(s, key, value); // (badges)
 }
 // view-once mode forces "read" for the whole server, whatever the receipts setting says
 export const receiptsMode = (s) => (s.vo || s.receipts === "read" ? "read" : "delivered");
