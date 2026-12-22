@@ -120,12 +120,26 @@ function fuzzy(q, text) {
   }
   return score - t.length * 0.5;
 }
+// text with what was typed (q in lower case) marked in it: a piece of it, else its letters in order (the way fuzzy finds it)
+function hitText(text, q) {
+  const t = text.toLowerCase(), i = t.length === text.length ? t.indexOf(q) : -1, m = (x) => mkEl("mark", { class: "ls-hit", text: x });
+  if (i >= 0) return [text.slice(0, i), m(text.slice(i, i + q.length)), text.slice(i + q.length)].filter((x) => x !== "");
+  if (t.length !== text.length || fuzzy(q, text) < 0) return [text];
+  const out = [];
+  let from = 0;
+  for (const ch of q) { const j = t.indexOf(ch, from); if (j > from) out.push(text.slice(from, j)); out.push(m(text.slice(j, j + ch.length))); from = j + ch.length; }
+  if (from < text.length) out.push(text.slice(from));
+  return out;
+}
 // ---- a list to pick from. The search box keeps the focus; ↑ ↓ move, Enter picks.
 //   items    [{value, label, sub, words, pic: () => element | icon, group, note, badge, off}] or (q) => those
 //   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back)
 //   search   the box's words (false: no box)   empty: lsEmpty's words when nothing matches   max  rows drawn at once
+//   grouped  the groups' names stay while something is typed (items is a function that gives a group's together)
+//   word(q)  what of the typed text is looked for, and marked in the rows (a sign in front of it taken off)
+//   tab      Tab and Shift+Tab move too (a window that is nothing but this list)
 //   on the element: .input, .draw() after items changed, .focus()
-export function lsPick({ items, pick, on = null, search = "Search", empty = null, max = 150, label = "Pick one", cls, rank = null }) {
+export function lsPick({ items, pick, on = null, search = "Search", empty = null, max = 150, label = "Pick one", cls, rank = null, grouped = false, word = null, tab = false }) {
   const lid = kitId(), list = mkEl("div", { class: "ls-opts", id: lid, role: "listbox", "aria-label": label, "aria-multiselectable": on ? "true" : null, tabindex: search === false ? "0" : null });
   let shown = [], at = -1, q = "";
   const mark = (i, scroll = true) => {
@@ -141,7 +155,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
   const choose = (it, e) => { if (!it || it.off) return; pick(it, e); if (on) draw(true); };
   const keys = (e) => {
     const n = shown.length;
-    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) mark((at + (e.key === "ArrowDown" ? 1 : -1) + n) % n); }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp" || (tab && n && e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey)) { e.preventDefault(); if (n) mark((at + (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey) ? 1 : -1) + n) % n); }
     else if (e.key === "PageDown" || e.key === "PageUp") { e.preventDefault(); if (n) mark(Math.max(0, Math.min(n - 1, at + (e.key === "PageDown" ? 8 : -8)))); }
     else if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); choose(shown[at], e); }
   };
@@ -149,7 +163,7 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
   if (find) for (const [k, v] of [["role", "combobox"], ["aria-expanded", "true"], ["aria-controls", lid], ["aria-autocomplete", "list"]]) find.input.setAttribute(k, v);
   else list.onkeydown = keys;
   function draw(stay = false) {
-    const was = stay ? at : -1, top = list.scrollTop, w = q.trim().toLowerCase();
+    const was = stay ? at : -1, top = list.scrollTop, w = q.trim().toLowerCase(), hit = word ? word(q).trim().toLowerCase() : w;
     let all = (typeof items === "function" ? items(q) : items).filter(Boolean);
     if (w && typeof items !== "function") all = all.map((it) => [it, Math.max(fuzzy(w, it.label), it.words ? fuzzy(w, it.words) - 200 : -1, it.sub && typeof it.sub === "string" ? fuzzy(w, it.sub) - 400 : -1)]).filter((x) => x[1] >= 0).sort((a, b) => b[1] - a[1]).map((x) => x[0]);
     else if (rank && !w) all = rank(all);
@@ -157,11 +171,11 @@ export function lsPick({ items, pick, on = null, search = "Search", empty = null
     const out = [];
     let grp = null;
     shown.forEach((it, i) => {
-      if (!w && it.group && it.group !== grp) { grp = it.group; out.push(mkEl("div", { class: "ls-og", role: "presentation", text: grp })); }
+      if ((!w || grouped) && it.group && it.group !== grp) { grp = it.group; out.push(mkEl("div", { class: "ls-og", role: "presentation", text: grp })); }
       const yes = on ? on.has(it.value) : it.on;
       out.push(mkEl("div", { class: clsOf("ls-o", yes && "on", it.off && "off"), id: `${lid}-${i}`, role: "option", "aria-selected": String(!!yes), "aria-disabled": it.off ? "true" : null, title: typeof it.off === "string" ? it.off : null, onclick: (e) => choose(it, e), onpointermove: (e) => { if ((e.movementX || e.movementY) && at !== i) mark(i, false); } },
         on && mkEl("span", { class: "ls-box" }, yes && icon("check")), it.pic ? mkEl("span", { class: "ls-pic" }, it.pic()) : it.icon && mkEl("span", { class: "ls-pic sym" }, icon(it.icon)),
-        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, it.label), it.sub && mkEl("span", { class: "ls-s" }, it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
+        mkEl("span", { class: "ls-text" }, mkEl("span", { class: "ls-t" }, hit && typeof it.label === "string" ? hitText(it.label, hit) : it.label), it.sub && mkEl("span", { class: "ls-s" }, it.sub)), it.note && mkEl("span", { class: "ls-v" }, it.note), it.badge > 0 && mkEl("span", { class: "ls-n hot", text: it.badge > 99 ? "99+" : String(it.badge) }), !on && yes && icon("check")));
     });
     if (all.length > max) out.push(mkEl("p", { class: "ls-more", text: `${all.length - max} more. Type to find them.` }));
     list.replaceChildren(...(out.length ? out : [lsEmpty({ small: true, ...(w || !empty ? { icon: "search", title: "Nothing found", text: "Try another word." } : empty) })]));

@@ -33,6 +33,7 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 .dlg-body > .ls-pick:last-child { margin-inline: -8px; } .dlg-body > .ls-pick:last-child > .ls-find { margin-inline: 8px; }
 .ls-og { padding: 10px 8px 4px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-o { display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 5px 10px 5px 8px; border-radius: var(--r-md); cursor: pointer; } .ls-o.at { background: var(--row-on); } .ls-o.on:not(.at) { background: color-mix(in srgb, var(--accent) 10%, transparent); } .ls-o.off { opacity: .5; cursor: not-allowed; }
 .ls-o .ls-pic, .ls-o .ls-pic > *, .ls-o .ls-pic .avatar { width: 30px; height: 30px; } .ls-o .ls-pic.sym { border-radius: 9px; font-size: 16px; } .ls-o .ls-t { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; } .ls-o .ls-s { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-cap); } .ls-o > .ui-ico { color: var(--link); }
+mark.ls-hit { padding: 0; background: none; color: var(--link); font-weight: 700; }
 .ls-box { flex: none; display: grid; place-items: center; width: 18px; height: 18px; border: 1.75px solid var(--ctl-line); border-radius: 5px; font-size: var(--fs-cap); } .ls-o.on > .ls-box { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 :is(dialog, .home-page, .mf-panel) .ls-more { margin: 6px 8px; font-size: var(--fs-cap); color: var(--muted); }
 /* short texts, a box each (lsLines) */
