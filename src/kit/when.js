@@ -6,7 +6,7 @@ import { fmtTime } from "../render/message.js";
 
 // ---------- days, times and "for how long" ----------
 // One way to ask for a moment and one way to say it, everywhere: an event, a reminder, a ban that ends, a message for later.
-//   fmDate({label, value: "2026-12-24", min, max, input, set})   a day: typed, or clicked in a month
+//   fmDate({label, value: "2026-12-24", min, max, marks, input, set})   a day: typed, or clicked in a month (marks: calMonth's)
 //   fmTime({label, value: "20:00", input, set})                  a time: typed, or picked from a list
 //   fmWhen({title, options, none, value, min, max, set})         "1 hour", "tomorrow at 9:00", or a day and a time of your own
 //   fmAmount({title, options, value, own, set})                  a length or a number: a few to click, or your own
@@ -100,11 +100,11 @@ export function calMonth(o) {
 // ---- a day, a time. Typed as the browser does it; the button in the box opens Hive's own month or list. A phone keeps its
 // own wheel, and Firefox its own calendar (it can't be switched off there)
 const ownPicker = () => !isTouch && !("MozAppearance" in document.documentElement.style);
-function fmDate(o) {
-  const f = fmField({ ...o, type: "date", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "calendar", label: "Pick a day", run: (b) => openPop(b, (lv) => calMonth({ value: f.value, min: o.min, max: o.max, pick: (d) => { lv.close(); f.put(d); } }), { label: "Pick a day", align: "end", cls: "mn-cal", focus: () => document.querySelector(".mn-cal .cal-day[tabindex='0']") }) } });
+export function fmDate(o) {
+  const f = fmField({ ...o, type: "date", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "calendar", label: "Pick a day", run: (b) => openPop(b, (lv) => calMonth({ value: f.value, min: o.min, max: o.max, marks: o.marks, pick: (d) => { lv.close(); f.put(d); } }), { label: "Pick a day", align: "end", cls: "mn-cal", focus: () => document.querySelector(".mn-cal .cal-day[tabindex='0']") }) } });
   return f;
 }
-function fmTime(o) {
+export function fmTime(o) {
   const f = fmField({ ...o, type: "time", cls: "fm-date" + (o.cls ? " " + o.cls : ""), tool: ownPicker() && { icon: "clock", label: "Pick a time", run: (b) => openMenu(b, () => Array.from({ length: 48 }, (_, i) => {
     const d = new Date(2024, 0, 1, Math.floor(i / 2), (i % 2) * 30), v = clockValue(d);
     return { label: fmtTime(d), picked: v === f.value, run: () => f.put(v) };

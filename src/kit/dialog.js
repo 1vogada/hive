@@ -27,7 +27,9 @@ import { motion } from "../ui/motion.js";
 //                    keep    it stays open after run
 //   tools          small buttons beside ✕: [{icon, label, run}]
 //   back           () => ...: an arrow left of the title (a window with steps); step: [2, 5] shows how far it is
-//   guard          someone writes a lot in it: Esc, a click beside it or a drag down asks once more before that is lost
+//   guard          someone writes a lot in it: Esc, a click beside it or a drag down asks once more before that is lost.
+//                  () => words, for what isn't typed (a drawing, a recording): what would be lost ("" when nothing would);
+//                  then ✕ and Cancel ask once more too
 //   at             an element or {x, y}: a card next to it (side, align as in placeFloat) with the page still in view
 //   top            true: high up in the window instead of the middle (a search)
 //   focus          an element, "ok" (the main button) or "none"; else the first text box (on a phone only a question's)
@@ -63,9 +65,11 @@ export function dialogBox(o) {
   w.clean = () => { was = fieldState(body); }; // (what is in it now counts as not typed)
   w.say = (text, tone = "bad") => { say.textContent = text || ""; say.hidden = !text; say.dataset.tone = tone; if (text) foot.prepend(say); foot.hidden = !foot.childElementCount; marks(); };
   // someone wants out without a button. ask: only once more when something was typed
+  const own = () => typeof o.guard === "function";
   const leave = (ask) => {
     if (o.shut === false) return motion.nudge(el);
-    if (ask && w.dirty() && Date.now() - held > 6000) { held = Date.now(); w.say("What you typed isn't saved. Do it again to throw it away.", "warn"); return motion.nudge(el); }
+    const lost = own() ? o.guard() : ask && w.dirty() ? "What you typed isn't saved." : "";
+    if (lost && Date.now() - held > 6000) { held = Date.now(); w.say(lost + " Do it again to throw it away.", "warn"); return motion.nudge(el); }
     return w.close();
   };
   const marks = () => { moreMarks(body); };
@@ -78,7 +82,7 @@ export function dialogBox(o) {
       o.back && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-back", ico: "back", title: "Back", "aria-label": "Back", onclick: () => o.back(w) }),
       pic,
       mkEl("div", { class: "dlg-t" }, mkEl("h3", { id: name + "Title" }, o.title), o.sub && mkEl(o.sub.nodeType ? "div" : "p", { class: "dlg-sub", id: name + "Text" }, o.sub)),
-      (tools.length || o.shut) && mkEl("div", { class: "dlg-tools" }, tools, o.shut && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-x", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: () => w.close() })),
+      (tools.length || o.shut) && mkEl("div", { class: "dlg-tools" }, tools, o.shut && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-x", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: () => (own() ? leave(true) : w.close()) })),
       o.step && mkEl("div", { class: "dlg-steps", role: "img", "aria-label": `Step ${o.step[0]} of ${o.step[1]}` }, Array.from({ length: o.step[1] }, (_, i) => mkEl("i", { class: i < o.step[0] ? "on" : "" }))),
     ].filter(Boolean));
     head.style.setProperty("--tools", tools.length + (o.shut ? 1 : 0));
@@ -87,7 +91,7 @@ export function dialogBox(o) {
   };
   const press = async (a, b) => {
     if (work || b.disabled || b.getAttribute("aria-busy") === "true") return;
-    if (!a.run) { w.close(a.close ? null : a.value === undefined ? true : a.value); return; }
+    if (!a.run) { if (a.close && own()) leave(true); else w.close(a.close ? null : a.value === undefined ? true : a.value); return; }
     w.say("");
     const out = (v) => { if (!a.keep && v !== false) w.close(v === undefined ? true : v); };
     let r;

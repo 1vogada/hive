@@ -229,8 +229,9 @@ function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
 
 // ---- short texts in a list, a box each: Enter goes to the next one (or adds it), ⌫ in an empty one takes it away, and
 // several lines pasted into one become several. {label, values, min, max, letters, placeholder, add: the button's words,
-// each(i): something in front of a box (a colour, a number)} → .values() (the ones with something in them), .focus()
-export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, input }) {
+// each(i): something in front of a box (a colour, a number), fix(line): what a pasted line becomes (its bullet taken off)}
+// → .values() (the ones with something in them), .focus()
+export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, fix = (x) => x.trim(), input }) {
   const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input");
   const plus = fmBtn({ label: add, icon: "plus", ghost: true, small: true, run: () => { line("").focus(); tidy(); } });
   const tidy = () => {
@@ -254,7 +255,7 @@ export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, 
       } else if (e.key === "Backspace" && !i.value && all.length > min) { e.preventDefault(); drop(r); }
     };
     i.onpaste = (e) => {
-      const l = (e.clipboardData ? e.clipboardData.getData("text/plain") : "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+      const l = (e.clipboardData ? e.clipboardData.getData("text/plain") : "").split(/\r?\n/).map(fix).filter(Boolean);
       if (l.length < 2) return;
       e.preventDefault();
       let at = r;
