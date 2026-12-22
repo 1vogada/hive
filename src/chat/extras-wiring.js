@@ -30,6 +30,7 @@ import { cleanCr } from "../calls/record.js";
 import { openTasks } from "../features/tasks.js";
 import { evtArrived, openCalendar, renderEvent } from "../features/events.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
+import { wireTableMaths } from "../features/table-maths.js";
 import { wireTimes } from "../features/times.js";
 import { wireJumpDate } from "./jump-date.js";
 import { wireSwipeReply } from "./swipe-reply.js";
@@ -85,7 +86,7 @@ export function wireMsgExtras() {
   wireDisappear(); // ⏱ in both composers
   wireLater(); // ⏰ Send later in both composers (send later)
   wireOutbox();
-  wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
+  wireTableMaths(); wireTimes(); wireMfx(); wireJumpDate(); wireSwipeReply(); // 🕒 and 🎉 in both composers, the day lines, touch
   $("savedBtn").onclick = openSaved;
   $("inboxBtn").onclick = openInbox;
   $("tasksBtn").onclick = openTasks;

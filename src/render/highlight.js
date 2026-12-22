@@ -1,3 +1,4 @@
+import { texNode } from "./tex.js";
 import { fillLines, fillPlain } from "./markdown.js";
 
 // --- syntax highlighting for ``` blocks (```rust, ```js, ```py …) and code file previews. A small tokenizer per
@@ -197,7 +198,7 @@ export function fillText(el, text, o = {}) {
   if (o.md === false) return fillPlain(el, text);
   const parts = text.split(/```/);
   parts.forEach((part, idx) => {
-    if (idx % 2 === 1 && idx < parts.length - 1) el.append(codeBlock(part)); // highlighted, with a Copy button
+    if (idx % 2 === 1 && idx < parts.length - 1) el.append(/^(math|tex)\n/.test(part) ? texNode(part.replace(/^\w+\n/, ""), true) : codeBlock(part)); // ```math: a formula; else highlighted, with a Copy button
     else {
       fillLines(el, idx % 2 === 1 ? "```" + part : part, o);
     }

@@ -1,0 +1,42 @@
+/* video messages (src/features/video-message.js) */
+.vm-dlg { width: min(560px, calc(100vw - 24px)); }
+.vm-show { position: relative; display: grid; place-items: center; min-height: 220px; margin: var(--sp-3) 0; border-radius: var(--r-md); overflow: hidden; background: #111; }
+.vm-show .muted { color: #ddd; }
+.vm-video { display: block; width: 100%; max-height: min(60vh, 480px); object-fit: contain; }
+.vm-video.mirror { transform: scaleX(-1); }
+.vm-rec { position: absolute; top: 10px; left: 10px; display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
+.vm-line { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.25); }
+.vm-line i { display: block; height: 100%; width: 0; background: var(--bad); }
+.vm-bar { flex-wrap: wrap; }
+.vm { position: relative; width: 260px; max-width: 100%; aspect-ratio: 4 / 3; border-radius: 16px; overflow: hidden; background: #111; }
+.vm video { width: 100%; height: 100%; display: block; object-fit: contain; }
+.vm-play { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: #222; display: grid; place-items: center; overflow: hidden; }
+.vm-play:hover { background: #2a2a2a; }
+.vm-play img { position: absolute; inset: -12px; width: calc(100% + 24px); height: calc(100% + 24px); object-fit: cover; filter: blur(9px); }
+.vm-go { position: relative; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.6); color: #fff; }
+.vm-play:hover .vm-go { background: var(--accent); color: var(--on-accent); }
+.vm-play.busy .vm-go { opacity: .6; animation: voice-blink 1s ease-in-out infinite; }
+.vm-len { position: absolute; right: 10px; bottom: 8px; padding: 1px 7px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: var(--fs-cap); font-variant-numeric: tabular-nums; }
+.vm-err { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; color: #ddd; font-size: var(--fs-help); text-align: center; }
+
+/* tables and maths in messages (src/render/tables.js, tex.js), and the windows that write them */
+.md-table { overflow-x: auto; max-width: 100%; margin: 4px 0; outline-offset: 2px; }
+.md-table table { border-collapse: collapse; font-size: .95em; }
+.md-table :is(th, td) { border: 1px solid var(--line); padding: 4px 10px; text-align: left; vertical-align: top; min-width: 24px; max-width: 420px; }
+.md-table th { background: var(--code); font-weight: 650; }
+.tex { max-width: 100%; }
+.tex math { font-size: 1.1em; }
+.tex-block { overflow-x: auto; overflow-y: hidden; margin: 4px 0; padding: 4px 0; }
+.tex-block math { display: block math; width: max-content; font-size: 1.25em; }
+.tex-bad { color: var(--bad); font-family: monospace; font-size: .85em; }
+.tex-box { border: 1px solid currentColor; padding: .2em .4em; }
+.tex-table mtd { padding: .25em .4em; }
+.tex-table.al mtd { padding: .25em .1em; }
+.tb-dlg { width: min(680px, calc(100vw - 24px)); }
+.tb-grid { display: grid; grid-template-columns: repeat(var(--cols), minmax(90px, 1fr)); gap: 4px; max-height: 46vh; overflow: auto; margin: var(--sp-3) 0; padding: 3px; }
+dialog .tb-grid input { margin: 0; min-width: 0; width: 100%; box-sizing: border-box; height: 34px; padding: 0 8px; }
+.tb-grid .tb-head { font-weight: 650; }
+.tx-bits { display: flex; flex-wrap: wrap; gap: 4px; margin: var(--sp-3) 0; }
+.tx-bits button { min-width: 34px; height: 32px; padding: 0 8px; }
+dialog .tx-in { width: 100%; box-sizing: border-box; font-family: monospace; resize: vertical; }
+.tx-show { min-height: 64px; margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--r-md); overflow: auto; }

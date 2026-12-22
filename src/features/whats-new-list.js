@@ -10,6 +10,10 @@
 export const NEWS = [
   { id: "panic", at: "2026-12-22", title: "Panic button", go: ["server", "panic", ""],
     text: "For a raided server: one click and nobody new gets in, everyone is slowed down and links are off, until you lift it. Server settings → Panic button, or the server's menu." },
+  { id: "video-msg", at: "2026-12-22", title: "Video messages",
+    text: "Record a clip of up to a minute and send it like a voice message: the ^ button in the message box, then the camera." },
+  { id: "tables-maths", at: "2026-12-22", title: "Tables and formulas",
+    text: "Both are drawn properly in messages. The ^ button in the message box, then Σ, helps you write one." },
   { id: "namestyle", at: "2026-12-22", title: "Name styles",
     text: "Give your name its own color, a gradient, a glow or a shimmer: Edit profile → Name style. Not your thing? Settings → Messages → Name styles turns them off for you.", go: ["user", "messages", "Name styles"] },
   { id: "badges", at: "2026-12-22", title: "Badges",
