@@ -162,6 +162,8 @@ import "./dm/home.js";
 import "./calls/core.js";
 import "./calls/room.js";
 import "./calls/view.js";
+import "./calls/record.js";
+import "./calls/popout.js";
 import "./calls/settings.js";
 import "./account/setup.js";
 import "./channels/clear.js";

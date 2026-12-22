@@ -23,6 +23,7 @@ import { prefs, savePrefs } from "../settings/prefs.js";
 import { gtQuote } from "../settings/chatbox.js";
 import { ehOpen, ehVersions } from "../features/edit-history.js";
 import { msgMenuExtras } from "../chat/extras-wiring.js";
+import { crOf } from "../calls/record.js";
 import { pluginMsgItems } from "../plugins/activity.js";
 import { issueMsgMenu } from "../features/issues.js";
 import { diceOf } from "../features/dice.js";
@@ -160,7 +161,7 @@ export function messageMenu(s, m, x, y) {
     { label: "Reply", icon: "↩", run: () => startReply(m) },
     thread && { label: `Open thread: ${thread.name}`, icon: "🧵", run: () => openThread(s, thread.id) },
     !m.th && !thread && canStartThread(s, s.current, s.me) && { label: "Start thread", icon: "🧵", run: () => startThreadFlow(s, m) },
-    mine && m.t && !diceOf(m) && !rpOf(m) && { label: "Edit message", icon: "✎", run: () => startEdit(m) }, // (dice)
+    mine && m.t && !diceOf(m) && !crOf(m) && !rpOf(m) && { label: "Edit message", icon: "✎", run: () => startEdit(m) }, // (dice)
     m.edited && ehVersions(s, m).length > 0 && { label: "Edit history", icon: "edit", run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) },
     m.t && { label: "Copy text", icon: "⧉", run: () => copy(m.t, "Message copied") },
     prefs.chat.gt && { label: "Quote as >>" + m.id, icon: "»", run: () => gtQuote(m) }, // greentext post link (chat box settings)

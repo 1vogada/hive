@@ -26,6 +26,7 @@ import { closePanel } from "./side-panels.js";
 import { openSaved, remindDialog, remOf, savedMsgs, toggleSaved } from "./saved.js";
 import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
+import { cleanCr } from "../calls/record.js";
 import { openTasks } from "../features/tasks.js";
 import { cleanDice, diceArrived } from "../features/dice.js";
 import { wireTableMaths } from "../features/table-maths.js";
@@ -45,6 +46,8 @@ export function msgExtras(s, msg, p, live) {
   const rp = cleanRp(p.rp); // a role picker message: only from someone with Manage roles at that row (role picker)
   if (rp && msg.v && msg.sec && can(s, msg.s, P.MANAGE_ROLES)) msg.rp = rp;
   if (dice) { msg.dice = dice; diceArrived(msg, live); }
+  const cr = s.dm && cleanCr(p.cr); // a call that was, or was missed (calls)
+  if (cr) msg.cr = cr;
   mfxArrived(msg, p, live); // (message effects)
   inboxSoon(); // debounced badge recount (history loads count too: older than "read" just isn't new)
 }

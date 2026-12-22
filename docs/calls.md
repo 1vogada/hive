@@ -14,6 +14,12 @@ call can't be encrypted, it doesn't start. Calls need a call server ([your own](
   seconds if Hive is open there. Nothing rings when Hive is closed.
 - **In a call:** mute, deafen, camera, share screen, full screen, settings, hang up. Mute, deafen and hang up are also at
   the bottom left (at the top on a phone) while you look at other channels.
+- **Push to talk:** Settings → Voice & Video → Push to talk (off by default), and pick the key there. The key works while a
+  Hive window is in front; a letter key doesn't count while you type. In the call there is also a button to hold.
+- **Pop out:** the small-window button in the call opens a window that stays on top of everything, with the people, videos
+  and main buttons. Only there in Chrome, Edge and other Chromium browsers on a computer. It never opens by itself.
+- **Missed calls:** a DM or group keeps a line per call: how long it was, or "Missed call" with a Call back button. It
+  arrives like a message, so also when Hive was closed.
 - **Someone is too loud or quiet:** right-click them in the call.
 - **Microphone, camera, speakers, noise suppression, the ring:** Settings → Voice & Video.
 
@@ -39,6 +45,8 @@ People set to Invisible show in the call they are in: the others have to know wh
   sound that wasn't sealed with a person's key is thrown away.
 - **Sound is sent at a constant size,** without the loudness value browsers normally attach, so the traffic doesn't show
   who is talking or hint at the words.
+- **Push to talk stays on your device:** while you don't hold the key your app sends silence of the same size as speech,
+  so not even the call server can tell when you press it.
 - **The others don't learn your address.** Browsers only connect to the call server, never to each other.
 - **Nothing is written down.** The call server keeps no logs and records nothing.
 
@@ -59,5 +67,5 @@ server or channel. Everyone in a call can record it on their own computer, like 
 ## The code
 
 `src/calls/core.js` (who is in a call, the room's number, the keys), `room.js` (the connection), `view.js` (what you see),
-`settings.js`; `calls/` (LiveKit's library and Hive's worker, loaded when someone joins); `tools/calls-server/` (the
+`popout.js` (the floating window), `record.js` (the line a DM keeps), `settings.js`; `calls/` (LiveKit's library and Hive's worker, loaded when someone joins); `tools/calls-server/` (the
 server). Tests: `node tools/calls-server/test.mjs`, and `tools/bench/calls.mjs` (three people in real calls).
