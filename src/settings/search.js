@@ -243,14 +243,14 @@ export function chFindEntries(s, c, prefix = "") {
 function setOpenSrv(s, tab, title) {
   closeUserSettings();
   const d = $("dlgServer");
-  if (d && d.open && SD.s === s) { SD.tab = tab; renderServerSettings(); } else openServerSettings(s, tab);
+  if (d && d.open && SD.s === s) { SD.tab = tab; SD.inSection = true; renderServerSettings(); } else openServerSettings(s, tab);
   const body = $("dlgServer") && $("dlgServer").querySelector(".srv-content");
   if (body && title) setFlash(body, title);
 }
 function setOpenCh(s, chId, tab, title) {
   closeUserSettings();
   const d = $("dlgChannel");
-  if (d && d.open && CS.s === s && CS.chId === chId) { CS.tab = tab; renderChannelSettings(); } else openChannelSettings(s, chId, tab);
+  if (d && d.open && CS.s === s && CS.chId === chId) { CS.tab = tab; CS.inSection = true; renderChannelSettings(); } else openChannelSettings(s, chId, tab);
   const body = $("dlgChannel") && $("dlgChannel").querySelector(".srv-content");
   if (body && title) setFlash(body, title);
 }

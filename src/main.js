@@ -102,6 +102,7 @@ import "./ui/quick-switcher.js";
 import "./settings/shortcuts.js";
 import "./settings/appearance.js";
 import "./settings/sync.js";
+import "./settings/frame.js";
 import "./settings/page.js";
 import "./settings/search.js";
 import "./settings/tab-account.js";

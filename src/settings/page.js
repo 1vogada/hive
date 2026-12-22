@@ -4,7 +4,8 @@ import { account } from "../account/accounts.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { phoneLayout } from "../render/panes.js";
 import { closeMenu } from "../ui/menus.js";
-import { setFlash, setSearchBox, usFindEntries } from "./search.js";
+import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "./frame.js";
+import { setFlash, usFindEntries } from "./search.js";
 import { usAccount, usData, usLogout, usPrivacy, usProfile } from "./tab-account.js";
 import { usAccessibility, usAppearance } from "./tab-appearance.js";
 import { usMessages } from "./tab-messages.js";
@@ -55,19 +56,15 @@ export const usIsOpen = () => { const d = $("dlgUser"); return !!(d && d.open); 
 // section list). anchor: a heading or row title in it to scroll to and flash (setFlash)
 export function openUserSettings(tab, anchor = "") {
   closeMenu();
-  let dlg = $("dlgUser");
-  if (!dlg) {
-    dlg = mkEl("dialog", { id: "dlgUser", class: "srv-dlg us-dlg", "aria-label": "User settings" });
-    document.body.append(dlg);
-  }
+  const dlg = settingsDialog("dlgUser", "User settings");
   const [t, a] = usResolve(typeof tab === "string" ? tab : "");
   if (t) US.tab = t;
   if (!usTabOf(US.tab)) US.tab = "account";
   US.inSection = !!t || !phoneLayout();
   if (!dlg.open) US.q = ""; // a fresh search each time the page opens
-  renderUserSettings();
+  usRenderSection({ nav: true });
   if (!dlg.open) dlg.showModal();
-  usFocus();
+  frameFocus($("dlgUser"));
   if (t && (anchor || a)) usJump(anchor || a);
 }
 export function closeUserSettings() { const d = $("dlgUser"); if (d && d.open) d.close(); }
@@ -77,7 +74,7 @@ export function usGo(id, anchor = "") {
   US.tab = t; US.inSection = true;
   store.set(US_TAB_KEY, t);
   usRenderSection();
-  if (phoneLayout()) usFocus();
+  if (phoneLayout()) frameFocus($("dlgUser"));
   if (anchor || a) usJump(anchor || a);
 }
 // scroll to a heading / setting in the open section and flash it; the focus goes to its control (or the heading)
@@ -86,89 +83,30 @@ export function usJump(title) {
   const body = d && d.querySelector(".us-body");
   if (body) setFlash(body, title);
 }
-// focus: the open section's back button on a phone, else its nav entry
-function usFocus() {
-  const d = $("dlgUser");
-  if (!d) return;
-  const el = phoneLayout() && US.inSection ? d.querySelector(".us-back") : US.q.trim() ? d.querySelector(".set-q") : d.querySelector(`.us-tab[data-tab="${US.tab}"]`);
-  if (el) el.focus();
-}
 // redraw after a change made elsewhere (sign in, synced settings...), but not under someone's
 // fingers (a focused text box) and not over a half-edited profile
 export function usRefresh({ nav = false } = {}) {
   const d = $("dlgUser");
-  if (!d || !d.open) return;
-  const a = document.activeElement;
-  if (a && d.contains(a) && a.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]), textarea, select")) return;
+  if (!d || !d.open || typingIn(d)) return;
   if (US.tab === "profile" && !nav) return;
-  if (nav) { const t = a && d.contains(a) && a.dataset ? a.dataset.tab : null; renderUserSettings(); if (t) { const b = d.querySelector(`.us-tab[data-tab="${t}"]`); if (b) b.focus(); } }
-  else usRenderSection({ keepScroll: true });
+  usRenderSection({ keepScroll: true });
 }
-function usCloseBtn() {
-  return mkEl("button", { type: "button", class: "icon-btn us-close", title: "Close (Esc)", "aria-label": "Close settings", onclick: closeUserSettings },
-    mkEl("span", { class: "us-x", ico: "x" }), mkEl("span", { class: "us-esc", text: "ESC" }));
-}
-function renderUserSettings() {
+// the tabs as the frame wants them: each with its group
+const usNavTabs = () => { let grp = ""; return US_TABS.flatMap((t) => { if (t.group) { grp = t.group; return []; } return [{ ...t, grp }]; }); };
+export function usRenderSection({ keepScroll = false, nav = false } = {}) {
   const d = $("dlgUser");
   if (!d) return;
-  d.textContent = "";
-  // (settings search) the box at the top; while it has text, the matches replace the section list
-  const tabsBox = mkEl("div", { class: "us-tabs" });
-  const search = setSearchBox({ q: US.q, entries: usFindEntries, onQuery: (q) => { US.q = q; tabsBox.hidden = !!q.trim(); } });
-  const navIn = mkEl("div", { class: "us-nav-in" },
-    mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: "Settings" }), usCloseBtn()), search.el, tabsBox);
-  for (const t of US_TABS) {
-    if (t.group) tabsBox.append(mkEl("div", { class: "us-nav-title", text: t.group }));
-    else tabsBox.append(mkEl("button", { type: "button", class: "us-tab", "data-tab": t.id, text: t.label, onclick: () => usGo(t.id) }));
-  }
-  tabsBox.append(mkEl("div", { class: "us-nav-sep", role: "separator" }));
-  if (account.token) tabsBox.append(mkEl("button", { type: "button", class: "us-tab us-logout", text: "Log out", onclick: usLogout }));
-  const ver = mkEl("div", { class: "us-ver" });
-  usVersion(ver);
-  tabsBox.append(ver);
-  search.draw();
-  const nav = mkEl("nav", { class: "us-nav", "aria-label": "Settings sections" }, navIn);
-  // ↑ ↓ Home End move between the entries (not inside the search box, which has its own)
-  nav.onkeydown = (e) => {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (e.target.closest(".set-search")) return;
-    const list = [...nav.querySelectorAll(".us-tab")];
-    const i = list.indexOf(document.activeElement);
-    if (i < 0 && e.key !== "Home" && e.key !== "End") return;
-    e.preventDefault();
-    const j = e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : (i + (e.key === "ArrowDown" ? 1 : -1) + list.length) % list.length;
-    list[j].focus();
-  };
-  const body = mkEl("section", { class: "us-body", "aria-labelledby": "usTitle" });
-  d.append(mkEl("div", { class: "us-wrap" }, nav, body));
-  usRenderSection();
-}
-export function usRenderSection({ keepScroll = false } = {}) {
-  const d = $("dlgUser");
-  if (!d || !d.querySelector(".us-body")) return;
   const t = usTabOf(US.tab) || usTabOf("account");
-  for (const b of d.querySelectorAll(".us-tab[data-tab]")) {
-    const on = b.dataset.tab === t.id;
-    b.classList.toggle("on", on);
-    if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
-  }
-  d.querySelector(".us-wrap").classList.toggle("in-section", US.inSection);
-  const body = d.querySelector(".us-body");
-  const old = body.querySelector(".us-scroll");
-  const scroll = keepScroll && old ? old.scrollTop : 0;
-  body.textContent = "";
-  const back = mkEl("button", { type: "button", class: "icon-btn us-back", title: "Back", "aria-label": "Back to all settings", ico: "back", onclick: () => {
-    US.inSection = false; usRenderSection();
-    const b = US.q.trim() ? d.querySelector(".set-q") : d.querySelector(`.us-tab[data-tab="${US.tab}"]`); if (b) b.focus();
-  } });
-  const content = mkEl("div", { class: "us-content" });
-  t.render(content);
-  const scroller = mkEl("div", { class: "us-scroll" },
-    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, mkEl("h2", { id: "usTitle", text: t.label })),
-      t.lead ? mkEl("p", { class: "us-desc us-lead", text: t.lead }) : null, content),
-    mkEl("div", { class: "us-tools" }, usCloseBtn()));
-  body.append(scroller);
-  scroller.scrollTop = scroll;
+  drawFrame(d, {
+    key: "user", title: "Settings", label: "Settings sections", tabs: usNavTabs(), on: t.id, inSection: US.inSection, keepScroll, nav,
+    go: (id) => usGo(id), back: () => { US.inSection = false; frameSection(d, false); }, close: closeUserSettings, render: (el) => t.render(el),
+    search: { q: US.q, entries: usFindEntries, onQuery: (q) => { US.q = q; } },
+    foot: { key: !!account.token, make: () => {
+      const ver = mkEl("div", { class: "us-ver" });
+      usVersion(ver);
+      return [...(account.token ? [mkEl("button", { type: "button", class: "us-tab us-logout", text: "Log out", onclick: usLogout })] : []), ver];
+    } },
+  });
 }
 
 // --- building blocks: a section heading, a divider, a setting row, switches, radios, sliders

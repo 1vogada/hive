@@ -67,8 +67,6 @@ function readSet(chId, at, sync = true) {
   if (sync) readSync.touch();
   return true;
 }
-// another account's read markers leave this device (identitySync, when someone else signs in here)
-export function readDropAll() { for (const k of store.keys(READ_PRE)) store.del(k); }
 // this device's markers, newest first, at most READ_MAX
 function readLocal() {
   const out = [];

@@ -4,15 +4,16 @@ import { seal, unseal } from "../core/crypto.js";
 import { adoptEcdh, ECDH, ECDSA, loadIdentity, uidOf } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { account, accountRpc } from "./accounts.js";
-import { serverListDrop, serverSync } from "./server-list.js";
+import { serverSync } from "./server-list.js";
 import { gifFavs } from "../features/gifs.js";
 import { rosterSync } from "../server/rekey.js";
 import { protRescan } from "../protected/wraps.js";
-import { myNicksDrop, myNickSync } from "../people/nicknames.js";
-import { readDropAll, readSync } from "../chat/read-markers.js";
+import { myNickSync } from "../people/nicknames.js";
+import { readSync } from "../chat/read-markers.js";
 import { settingsSync } from "../settings/sync.js";
-import { DM, socialSync } from "../dm/friends.js";
+import { DM, normSocial, socialSync } from "../dm/friends.js";
 import { dirPublish } from "../dm/friend-actions.js";
+import { takeoverWipe } from "./resets.js";
 
 // ---------- Your identity on every device: account keys and the vault ----------
 // accountKeys(secret, salt): master = PBKDF2-SHA256(secret, salt, 600 000 rounds), then
@@ -165,14 +166,22 @@ export async function identitySync() {
   // the account's ECDH pair comes along when it has one; otherwise the next start makes one, and the
   // sync after it puts it in the account
   const ecdh = acc.epriv && acc.epub ? { epriv: acc.epriv, epub: acc.epub } : {};
+  // that other account's servers (with their invite secrets), friends, groups, nicknames, keys and the rest of what is
+  // theirs go with their identity: never into this account, and never joined under its identity after the reload.
+  // (Only another ACCOUNT's: a device identity that was nobody's merges into the account, as above.)
+  // Theirs is gone before the new identity is in: a tab closed in between leaves nothing to mix up.
+  if (other) {
+    await settingsSync.load();
+    if (token !== account.token) return false;
+    S.order.length = 0;
+    DM.social = normSocial(null); // a sync still waiting has nothing of theirs to merge
+    takeoverWipe();
+  }
   store.set("hive-identity", JSON.stringify({ v: 1, at: Date.now(), priv: acc.priv, pub: acc.pub, ...ecdh, acct: account.user }));
-  // that other account's servers (with their invite secrets), leaves, read markers and private nicknames are in their
-  // account, and they go with their identity: never into this account, and never joined under its identity after the
-  // reload. (Only another ACCOUNT's: a device identity that was nobody's merges into the account, as above.)
-  if (other) { serverListDrop(); readDropAll(); myNicksDrop(); }
   await serverSync.sync({ join: false, device: !other }).catch((e) => console.error(e)); // the account's servers: joined after the reload
   await Promise.allSettled([gifFavs.flush(), settingsSync.flush()]);
   try { sessionStorage.setItem("hive-switched", "1"); } catch {}
+  if (other) store.frozen = true; // nothing of theirs this tab still has in memory (a draft, their friends) is written back
   location.reload();
   return true;
 }

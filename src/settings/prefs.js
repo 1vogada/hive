@@ -36,6 +36,8 @@ import { normMenus } from "../ui/grouped-menus.js";
 export const PREFS_KEY = "hive-prefs";
 export const STATUSES = { online: "Online", idle: "Idle", dnd: "Do not disturb", invisible: "Invisible" };
 export const LEVELS = { all: "All messages", mentions: "Only @mentions", none: "Nothing" };
+// is v one of o's own keys? (settings come from a file or the account too: "constructor" is a key of every object)
+export const isKey = (o, v) => typeof v === "string" && Object.prototype.hasOwnProperty.call(o, v);
 const clampNum = (v, lo, hi, d) => { const n = Number(v); return v != null && v !== "" && Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
 export function normCustom(c) {
   if (!c || typeof c !== "object") return null;
@@ -74,15 +76,15 @@ export function normPrefs(o) {
   o = o && typeof o === "object" ? o : {};
   const levels = (m) => {
     const r = {};
-    if (m && typeof m === "object") for (const [k, v] of Object.entries(m)) if (LEVELS[v] && k.length < 100 && k !== "__proto__") r[k] = v;
+    if (m && typeof m === "object") for (const [k, v] of Object.entries(m)) if (isKey(LEVELS, v) && k.length < 100 && k !== "__proto__") r[k] = v;
     return r;
   };
   const look = o.look && typeof o.look === "object" ? o.look : {};
   return {
-    status: STATUSES[o.status] ? o.status : "online",
+    status: isKey(STATUSES, o.status) ? o.status : "online",
     dndImportant: o.dndImportant === true,
     custom: normCustom(o.custom),
-    notif: { s: levels(o.notif && o.notif.s), c: levels(o.notif && o.notif.c), d: o.notif && LEVELS[o.notif.d] ? o.notif.d : "all" },
+    notif: { s: levels(o.notif && o.notif.s), c: levels(o.notif && o.notif.c), d: o.notif && isKey(LEVELS, o.notif.d) ? o.notif.d : "all" },
     keywords: Array.isArray(o.keywords) ? [...new Set(o.keywords.map((k) => clean(k, 60)).filter(Boolean))].slice(0, 50) : [],
     look: {
       compact: look.compact === true, font: clampNum(look.font, 12, 20, 15), spacing: clampNum(look.spacing, 0, 24, 10),

@@ -13,4 +13,4 @@ where that setting is now.
 
 Server settings: Server (Overview, Emoji, Welcome), People (Roles, Members, Invites), Moderation (Bans, Audit log),
 Privacy (Read receipts, View-once mode, Edit history), Bots & plugins (Plugins, Bots, Bot approvals). Channel settings:
-Channel (Overview, Type & options), Who can see and post (Access, Permissions), AI. Each has a search box at the top.
+Channel (Overview, Type & options), Who can see and post (Access, Permissions), AI. Each has a search box at the top. All three are drawn by `src/settings/frame.js`, so they look and behave the same.

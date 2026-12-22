@@ -13,6 +13,7 @@ How to use it:
 - 10 wrong passwords or codes in a row lock the account for 15 minutes.
 - Changing the password signs out your other devices. Signing out keeps this device's identity and servers.
 - Signing in on a device that already had its own identity switches it to the account's identity (the page reloads). In each server where only the old identity was a member, the device posts a "rekey" signed by the old key and agreed to by the new one, and the roles move over. Where both identities are members already, the old one keeps its roles and the account's identity keeps its own (ask an admin to give them again if needed).
+- Signing in with **another** person's account on a device an account already used clears what the first person left there: friends, DMs and groups, drafts, settings, their AI key, installed plugins, name and profile. None of it goes into the new account; the first person's own account keeps its copy (drafts, plugins and the AI key live on the device only, so those are gone). Check: `tools/bench/takeover.mjs`.
 - Accounts made before `setup-accounts-v2.sql` move to the new sign-in the next time they sign in, and get a new recovery code then (shown once).
 
 Setup: run `setup-accounts.sql` and then `setup-accounts-v2.sql` in the SQL Editor (after `setup.sql`). They add tables plus functions the page calls with the anon key. The tables themselves can't be read or written with that key. Each account can store up to 20 keys of 256 KB each. Favorites use one key (`gif_favs`); when they would go over 256 KB the oldest are dropped.

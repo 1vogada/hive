@@ -5,23 +5,24 @@ import { $ } from "../core/constants.js";
 import { channelSlug } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
-import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { OW_INFO } from "../server/gov-apply.js";
 import { nameOf } from "../server/rekey.js";
 import { fmtSlow } from "../server/legacy-claim.js";
-import { memberAvatar, mkEl, rosterAll, setNavTabs, srvCard, stickyWatch, uidTag } from "../server/settings-dialog.js";
+import { memberAvatar, mkEl, rosterAll, srvCard, stickyWatch, uidTag } from "../server/settings-dialog.js";
 import { CH_TYPES } from "./forums.js";
 import { dispName } from "../people/profiles.js";
+import { phoneLayout } from "../render/panes.js";
 import { closeMenu } from "../ui/menus.js";
+import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "../settings/frame.js";
 import { chFindEntries } from "../settings/search.js";
 import { DIS, fmtTtl, ttlMenuSteps } from "../features/disappearing.js";
 import { clearChannelFlow, mayClear } from "./clear.js";
 import { chOverviewIssues } from "../features/issues.js";
 
 // ---------- channel settings: overview (name, topic, slowmode, type) and permissions ----------
-export const CS = { s: null, chId: null, tab: "overview", target: null, draft: null, q: "" };
+export const CS = { s: null, chId: null, tab: "overview", target: null, draft: null, q: "", inSection: true };
 // (settings regroup) grp: the nav's groups; Access, Options and AI are pushed further down (their sections), and the
 // nav sorts by CH_ORDER so they land in their group. Ids unchanged (chanAccLink's "perms" / "access" / "ai" links)
 const CH_ORDER = ["overview", "options", "access", "perms", "ai"];
@@ -29,22 +30,19 @@ export const CH_TABS = [
   { id: "overview", label: "Overview", render: chOverview, grp: "Channel" },
   { id: "perms", label: "Permissions", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" },
 ];
-export function openChannelSettings(s, chId, tab = "overview") {
+// tab: open that page; without it the first one (on a phone: the list of pages)
+export function openChannelSettings(s, chId, tab = "") {
   if (!s || !s.g || !s.channels.has(chId)) return;
   closeMenu();
-  let dlg = $("dlgChannel");
-  if (!dlg) {
-    dlg = mkEl("dialog", { id: "dlgChannel", class: "srv-dlg", "aria-label": "Channel settings" });
-    dlg.addEventListener("close", () => { CS.s = null; });
-    document.body.append(dlg);
-  }
+  const dlg = settingsDialog("dlgChannel", "Channel settings", (d) => d.addEventListener("close", () => { CS.s = null; }));
   if (!dlg.open || CS.s !== s || CS.chId !== chId) CS.q = ""; // the search box starts empty
-  Object.assign(CS, { s, chId, tab, target: null, draft: null, ov: null, acc: null, opt: null });
-  renderChannelSettings();
+  Object.assign(CS, { s, chId, tab: tab || "overview", target: null, draft: null, ov: null, acc: null, opt: null, inSection: !!tab || !phoneLayout() });
+  renderChannelSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
+  frameFocus(dlg);
 }
 function closeChannelSettings() { const d = $("dlgChannel"); CS.s = null; if (d && d.open) d.close(); }
-export function renderChannelSettings() {
+export function renderChannelSettings({ nav = false } = {}) {
   const d = $("dlgChannel"), s = CS.s;
   if (!d || !s) return;
   const c = s.channels.get(CS.chId);
@@ -52,25 +50,18 @@ export function renderChannelSettings() {
   const ord = (t) => (CH_ORDER.includes(t.id) ? CH_ORDER.indexOf(t.id) : CH_ORDER.length); // a tab added later goes last
   const tabs = CH_TABS.filter((t) => !t.show || t.show(s)).map((t, i) => [t, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map((x) => x[0]);
   if (!tabs.some((t) => t.id === CS.tab)) CS.tab = "overview";
-  const tab = tabs.find((t) => t.id === CS.tab);
-  const keep = d.querySelector(".srv-content"), scroll = keep ? keep.scrollTop : 0;
-  d.textContent = "";
-  const nav = mkEl("nav", { class: "srv-nav", "aria-label": "Channel settings sections" }, mkEl("div", { class: "srv-nav-title", text: chanIcon(s, c) + " " + c.name }),
-    ...setNavTabs(tabs, CS.tab, (t) => { CS.tab = t.id; renderChannelSettings(); }, () => null,
-      { q: CS.q, entries: () => chFindEntries(s, c), onQuery: (q) => { CS.q = q; } }));
-  const content = mkEl("div", { class: "srv-content" });
-  tab.render(s, content, c);
-  d.append(mkEl("div", { class: "srv-wrap" }, nav, mkEl("section", { class: "srv-body" },
-    mkEl("header", {}, mkEl("h2", { text: tab.label }), mkEl("button", { type: "button", class: "icon-btn", title: "Close (Esc)", "aria-label": "Close", ico: "x", onclick: closeChannelSettings })), content)));
-  emojify(d);
-  content.scrollTop = scroll;
-  stickyWatch(content);
+  drawFrame(d, {
+    key: s.id + ":" + c.id, title: chanIcon(s, c) + " " + c.name, label: "Channel settings sections", cls: "srv-content", emoji: true, keepScroll: true, nav,
+    tabs, on: CS.tab, inSection: CS.inSection,
+    go: (id) => { CS.tab = id; CS.inSection = true; renderChannelSettings(); }, back: () => { CS.inSection = false; frameSection(d, false); }, close: closeChannelSettings,
+    render: (el) => tabs.find((t) => t.id === CS.tab).render(s, el, c),
+    search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; }, label: "Search these settings" },
+  });
+  stickyWatch(d.querySelector(".us-scroll"));
 }
 export function refreshChannelSettings() {
   const d = $("dlgChannel");
-  if (!d || !CS.s || !d.open) return;
-  const a = document.activeElement;
-  if (a && d.contains(a) && a.matches("input:not([type=checkbox]), textarea, select")) return;
+  if (!d || !CS.s || !d.open || typingIn(d)) return;
   renderChannelSettings();
 }
 // (channel features: an icon emoji of its own, forum 💬 and media 🖼 channels)
