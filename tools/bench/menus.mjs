@@ -46,7 +46,7 @@ const menu = (p) => p.evaluate(() => {
 });
 
 // what was drawn by hand before there was src/kit/ (docs/menu-style.md): none of it should come back
-const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted, .save-bar.sticky";
+const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted, .save-bar.sticky:not(.us-content .save-bar)"; // (a settings page saves with the save bar, a window with its buttons)
 // what is wrong with the window on top: wider than its box, a control without a name; on a phone: too small for a finger
 const faults = (p, phone) => p.evaluate(async ([phone, OLD]) => {
   const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; }, name = (x) => `${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 2).join(".")}`;
