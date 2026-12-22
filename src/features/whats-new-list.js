@@ -1,0 +1,21 @@
+// ---------- What's new: the list ----------
+// One entry per new thing people can use, NEWEST FIRST. Add yours at the top in the same pull request as the feature.
+//   id     short and never used before (it marks the entry as seen on people's accounts)
+//   at     the day it goes live, "YYYY-MM-DD"
+//   title  what it's called, like in the app
+//   text   one or two plain sentences: what it does for you and where it is
+//   go     (optional) where "Show me" leads: ["user", page id, heading or row title] in User settings (US_TABS),
+//          ["server", page id, title] in the open server's settings (SRV_TABS)
+// Entries older than a few months can go; ids stay retired.
+export const NEWS = [
+  { id: "quiet", at: "2026-12-22", title: "Quiet hours", go: ["user", "notifications", "Quiet hours"],
+    text: "Do not disturb turns on by itself every day between two times you pick." },
+  { id: "friend-online", at: "2026-12-22", title: "Friend is online alert", go: ["user", "notifications", "When a friend comes online"],
+    text: "Get a ping when a friend comes online: all of them, or only the ones you pick." },
+  { id: "look-away", at: "2026-12-22", title: "Hide the chat when you look away", go: ["user", "privacy", "Hide the chat when I look away"],
+    text: "Messages blur while Hive isn't the window in front. Off until you turn it on." },
+  { id: "badge", at: "2026-12-22", title: "Unread number on the app icon", go: ["user", "notifications", "Number on the app icon"],
+    text: "The installed app shows how many mentions and direct messages are waiting." },
+  { id: "no-location", at: "2026-12-22", title: "No location in your photos",
+    text: "Photos and videos you send no longer carry the place they were taken. This happens by itself." },
+];

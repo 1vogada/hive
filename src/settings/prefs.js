@@ -7,6 +7,9 @@ import { setEmojiStyle, setTheme } from "./sound-theme.js";
 import { cur } from "../render/render.js";
 import { renderHead } from "../render/log.js";
 import { normMenus } from "../ui/grouped-menus.js";
+import { normQuiet } from "./quiet-hours.js";
+import { normFon } from "../dm/friend-online.js";
+import { normNews } from "../features/whats-new.js";
 
 // =====================================================================
 // Comfort: your status, custom status, notification levels, keyword alerts, quick switcher,
@@ -28,6 +31,11 @@ import { normMenus } from "../ui/grouped-menus.js";
 //   bg: {k, c, g, img, dim, blur, op, all}  the background; an image itself stays in this browser
 //   dmFrom: "servers" | "friends" | "none"   who can start a DM with me (friends and direct messages)
 //   frFrom: "everyone" | "fof" | "servers" | "none"   who can send me friend requests
+//   badge: bool                  the number on the installed app's icon (chat/notifications.js)
+//   blur: bool                   blur the chat while the window isn't in front (look-away.js)
+//   quiet: {on, from, to, skip}  quiet hours (quiet-hours.js)
+//   fon: {on, all, f: [uid]}     a ping when a friend comes online (dm/friend-online.js)
+//   news: [id]                   What's new entries seen (features/whats-new.js)
 //   chat: {...CHAT_DEF}          the message box (Settings → Chat box, see "chat box settings")
 //   menus: {grouped: bool, open: {kind: {group: bool}}}  right-click menus in sections (see "grouped menus")
 //   qr: {mode: "hive" | "used" | "mine", picks: [6 emoji]}  the message menu's quick reactions (see "quick reactions")
@@ -101,6 +109,11 @@ export function normPrefs(o) {
     menus: normMenus(o.menus), // (grouped menus)
     fx: HiveTheme.FX_MODES.includes(o.fx) ? o.fx : "full", // theme effects: full | calm (no motion) | off (effect themes)
     qr: normQr(o.qr), // (quick reactions)
+    badge: o.badge !== false, // (the app icon's number)
+    blur: o.blur === true, // (hide the chat when you look away)
+    quiet: normQuiet(o.quiet), // (quiet hours)
+    fon: normFon(o.fon), // (friend is online)
+    news: normNews(o.news), // (what's new)
   };
 }
 // prefs.chat. gt: my ">" lines go out as greentext (the flag travels with the message); gtView: how I see

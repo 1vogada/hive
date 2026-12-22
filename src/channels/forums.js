@@ -19,7 +19,7 @@ import { archLabel, chanGuideEl, threadArchived } from "./options.js";
 import { dispName } from "../people/profiles.js";
 import { loadOlder } from "../chat/incoming.js";
 import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
-import { uploadAttachments } from "../composer/attachments.js";
+import { cleanedFile, uploadAttachments } from "../composer/attachments.js";
 import { renderLog } from "../render/log.js";
 import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "../chat/actions.js";
@@ -154,7 +154,9 @@ function newPostDialog(s, c) {
     const ok = await withFeedback(go, async () => {
       lastSent.set(c.id, Date.now());
       const list = [];
-      for (const f of files.slice(0, MAX_FILES)) {
+      for (const orig of files.slice(0, MAX_FILES)) {
+        const f = await cleanedFile(orig); // no location in photos
+        if (!f) throw quietError(`${orig.name || "a picture"} looks damaged, so its location can't be taken out`);
         const a = { file: f, name: clean(f.name, 120) || "file", type: f.type || "application/octet-stream", size: f.size, w: 0, h: 0 };
         if (IMG_TYPES.has(a.type)) { try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {} }
         list.push(a);

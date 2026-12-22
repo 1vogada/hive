@@ -6,6 +6,7 @@ import { sealLive, unsealLive } from "../protected/keys.js";
 import { cur } from "../render/render.js";
 import { renderMembers, renderTyping } from "../render/members.js";
 import { seenReack } from "./seen-heads.js";
+import { friendPresence } from "../dm/friend-online.js";
 import { prefs } from "../settings/prefs.js";
 import { myStatus, presenceExtra, presenceOf } from "../settings/status.js";
 import { homeSoon } from "../dm/home.js";
@@ -78,6 +79,7 @@ export async function onPresence(s, list) {
   const key = JSON.stringify(out), same = key === s.presKey && !timeoutEnded(s);
   s.presKey = key;
   if (S.current === s.id && !same) renderMembers();
+  friendPresence(s); // (friend is online)
   if (s.dm) homeSoon(); // friends' online dots
 }
 // a timeout that ended after the member list was last drawn for this server (memberRow shows a timer while it lasts)
