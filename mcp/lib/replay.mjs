@@ -300,7 +300,7 @@ async function applyMeta(srv, m, e) {
 }
 // tests (mcp/test.mjs): the settings rules alone, over hand-made entries {id, at, m, ver: {ok, uid}}; channels: ids that
 // exist. Returns the state and each entry's verdict (null: applied, else why it was ignored). Settings kinds only.
-export function govReplay(entries, { channels = [], dm = false, pid = null } = {}) {
+export function govReplay(entries, { channels = [], dm = false, pid } = {}) {
   const srv = { id: "test", pid, dm, channels: new Map(channels.map((id) => [id, { id, name: id }])), chOrder: [...channels], rooms: new Map(), g: govDefaults(), authHist: [], voLog: [] };
   const verdicts = [];
   for (const e0 of entries) {
