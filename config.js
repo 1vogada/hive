@@ -7,7 +7,7 @@ window.CHAT_CONFIG = {
 
   // Voice and video calls: the address of your own call server (tools/calls-server/README.md). Empty: no calls.
   // The same address has to be in index.html's Content-Security-Policy (connect-src, https:// and wss://).
-  callsUrl: "",
+  callsUrl: "https://calls.kiripad.dev",
 
   // Optional: GIF search. Both keys are free and are meant to sit in a web page.
   // KLIPY: make a developer account on klipy.com > create an app > copy its API (app) key.

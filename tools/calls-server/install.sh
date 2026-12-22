@@ -21,7 +21,8 @@ die() { printf 'install.sh: %s\n' "$*" >&2; exit 1; }
 [[ $DOMAIN =~ ^[a-z0-9.-]+\.[a-z]{2,}$ ]] || die "usage: ./install.sh calls.example.com https://hive.example.com [IPv4]"
 [[ $ORIGINS =~ ^https://[a-z0-9.,:/-]+$ ]] || die "the second word is the address Hive is opened at, https://… (several: with commas)"
 [[ -f $HERE/token.mjs ]] || die "token.mjs has to be next to this script"
-. /etc/os-release; [[ ${ID:-} = debian && ${VERSION_ID:-0} -ge 12 ]] || die "made for Debian 12 or 13"
+# (in a subshell: that file sets VERSION too)
+( . /etc/os-release; [[ ${ID:-} = debian && ${VERSION_ID:-0} -ge 12 ]] ) || die "made for Debian 12 or 13"
 [[ -s /root/.ssh/authorized_keys ]] || die "no SSH key for root yet: this turns password login off, so you would lock yourself out"
 [[ -n $IP ]] || IP=$(ip -4 route get 1.1.1.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
 [[ $IP =~ ^[0-9.]+$ ]] || die "couldn't find this server's IPv4 address, give it as the third word"
@@ -169,6 +170,8 @@ RestrictAddressFamilies=AF_INET AF_INET6
 IPAddressDeny=any
 IPAddressAllow=localhost
 MemoryMax=256M
+# (Node asks for memory protection keys when it starts, and is killed without these calls)
+SystemCallFilter=@pkey
 $BOX
 [Install]
 WantedBy=multi-user.target
