@@ -198,6 +198,7 @@ import "./calls/settings.js";
 import "./account/setup.js";
 import "./channels/clear.js";
 import "./channels/encrypt.js";
+import "./server/own-files.js";
 import "./server/emoji.js";
 import "./server/sounds.js";
 import "./plugins/plugins.js";

@@ -1,18 +1,15 @@
 import { clean } from "../shared/basics.js";
 import { P, permsIn } from "../shared/governance.js";
 import { rand, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { mkEl } from "../kit/el.js";
 import { iCan } from "./governance.js";
-import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
-import { fmtDate, renderServerSettings, srvCard } from "./settings-dialog.js";
 import { normImg } from "../people/profiles.js";
 import { uploadImage } from "../people/pictures.js";
 import { decryptFile } from "../chat/files.js";
-import { confirmBox } from "../ui/dialogs.js";
 import { sbHear } from "../calls/board.js";
+import { ownPage, ownTools } from "./own-files.js";
 
 // ---------- a server's own sounds (the soundboard in its calls) ----------
 // Server settings → Sounds adds, renames and deletes them, up to SND_MAX. Like the custom emoji (emoji.js) the list lives
@@ -94,49 +91,21 @@ function sndSamples(data) {
   return buf;
 }
 
-// --- Server settings → Sounds
-export function srvSounds(s, el) {
-  const list = sndList(s), may = maySound(s);
-  const nameIn = mkEl("input", { maxLength: 32, placeholder: "name (optional: else from the file name)", "aria-label": "Name for the new sound", autocomplete: "off" });
-  const file = mkEl("input", { type: "file", accept: "audio/*", hidden: true, "aria-label": "Sound file" });
-  const up = mkEl("button", { type: "button", class: "primary", text: "Add a sound", "data-fb": "snd-upload", disabled: list.length >= SND_MAX, onclick: () => file.click() });
-  file.onchange = async () => {
-    const f = file.files[0];
-    file.value = "";
-    if (!f) return;
-    const name = sndName(nameIn.value) || sndName(f.name.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/_+/g, " ")) || "Sound";
-    const ok = await withFeedback(up, async () => {
-      const { bytes, cut } = await sndMake(f), ref = await uploadImage(s, bytes, false);
-      await sendGov(s, { k: "sound", id: rand(9), name, f: ref });
-      return cut ? `Added its first ${SND_SECS} seconds` : "Added";
-    }, { busy: "Adding…", fail: "Not added" });
-    if (ok) renderServerSettings();
-  };
-  const rows = mkEl("div", { class: "cemo-list" });
-  for (const x of list) {
-    const nm = mkEl("input", { value: x.name, maxLength: 32, "aria-label": `Name of ${x.name}`, autocomplete: "off" });
-    const save = mkEl("button", { type: "button", text: "Rename", "data-fb": "snd-ren-" + x.id, onclick: () => withFeedback(save, async () => {
-      const n = sndName(nm.value);
-      if (!n) throw quietError("Give it a name");
-      if (n === x.name) return "No change";
-      await sendGov(s, { k: "sound", id: x.id, name: n });
-      return "Renamed";
-    }, { busy: "Saving…", fail: "Not renamed" }) });
-    nm.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); save.click(); } };
-    const del = mkEl("button", { type: "button", class: "ghost danger", text: "Delete", onclick: async () => {
-      if (await confirmBox({ title: `Delete "${x.name}"?`, text: "Nobody can play it anymore.", ok: "Delete",
-        run: () => sendGov(s, { k: "sound-delete", id: x.id }), fb: { busy: "Deleting…", done: "Deleted", fail: "Not deleted" } })) renderServerSettings();
-    } });
-    rows.append(mkEl("div", { class: "cemo-row", "data-id": x.id },
-      mkEl("button", { type: "button", class: "icon-btn", ico: "play", title: "Hear it (only you)", "aria-label": `Hear ${x.name}, only you`, onclick: () => sbHear(s, x.id).catch(() => toast("That sound didn't load")) }),
-      mkEl("div", { class: "cemo-name" }, may ? nm : mkEl("b", { text: x.name }), mkEl("small", { class: "muted", text: `by ${x.by ? nameOf(s, x.by) : "someone"}${x.at ? " · " + fmtDate(x.at) : ""}` })),
-      may ? mkEl("div", { class: "cemo-acts" }, save, del) : null));
-  }
-  if (!list.length) rows.append(mkEl("p", { class: "muted", text: "No sounds yet." }));
-  el.append(
-    srvCard("Soundboard",
-      mkEl("p", { class: "muted", text: `Up to ${SND_MAX} sounds everyone here can play in this server's voice channels, next to Hive's own. Stored encrypted with the server's key.` }),
-      may ? mkEl("div", { class: "cemo-up" }, nameIn, up, file) : mkEl("p", { class: "muted", text: "You need Manage emoji and sounds to add, rename or delete them." }),
-      may ? mkEl("p", { class: "muted small", text: `Any sound file your browser can play. Of a longer one, the first ${SND_SECS} seconds.` }) : null),
-    srvCard(`Sounds — ${list.length} of ${SND_MAX}`, rows));
-}
+// --- Server settings → Sounds (the page itself: own-files.js)
+const SND_PAGE = {
+  id: "sounds", many: "sounds", icon: "music", max: SND_MAX, accept: "audio/*", box: "Sound file", add: "Add sounds",
+  hint: "Drop sound files anywhere on this page to add them.", drop: "Drop them here to add them",
+  none: "Add short sounds of your own. Everyone here can play them in this server's voice channels.", none2: "This server has no sounds of its own to play in its voice channels. Hive's own are always there.",
+  about: `Everyone here can play them in this server's voice channels, next to Hive's own. They are stored encrypted with the server's key. Any sound file your browser can play works; of a longer one, the first ${SND_SECS} seconds are kept.`,
+  list: sndList, may: maySound, title: (x) => x.name,
+  face: (s, x) => mkEl("button", { type: "button", class: "icon-btn own-play", ico: "play", title: "Hear it (only you)", "aria-label": `Hear ${x.name}, only you`, onclick: (e) => { e.stopPropagation(); sbHear(s, x.id).catch(() => toast("That sound didn't load")); } }),
+  make: async (s, f) => {
+    const { bytes, cut } = await sndMake(f), id = rand(9), ref = await uploadImage(s, bytes, false);
+    await sendGov(s, { k: "sound", id, name: sndName(f.name.replace(/\.[A-Za-z0-9]{2,5}$/, "").replace(/_+/g, " ")) || "Sound", f: ref });
+    return { id, note: cut ? `Only its first ${SND_SECS} seconds were kept` : "" };
+  },
+  fix: sndName, why: (s, name) => (name ? "" : "Give it a name"), send: (s, x, name) => sendGov(s, { k: "sound", id: x.id, name }), remove: (s, x) => sendGov(s, { k: "sound-delete", id: x.id }),
+  gone: () => "Nobody can play it anymore.",
+};
+export const srvSounds = (s, el) => ownPage(s, el, SND_PAGE);
+export const soundTools = (s) => ownTools(s, SND_PAGE);

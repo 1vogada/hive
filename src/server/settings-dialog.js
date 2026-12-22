@@ -34,8 +34,8 @@ import { srvViewOnce } from "../features/view-once.js";
 import { srvEditHist } from "../features/edit-history.js";
 import { pageBase } from "../chat/message-links.js";
 import { callsUrl } from "../calls/core.js";
-import { srvEmoji } from "./emoji.js";
-import { srvSounds } from "./sounds.js";
+import { emojiTools, srvEmoji } from "./emoji.js";
+import { soundTools, srvSounds } from "./sounds.js";
 import { srvPlugins } from "../plugins/server-plugins.js";
 import { srvStats } from "../features/stats.js";
 
@@ -50,8 +50,8 @@ export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser
 // srvGo("roles", rid) opens it, and render gets its id. Null when there is no such thing any more.
 export const SRV_TABS = [
   { id: "overview", label: "Overview", icon: "home", lead: "What this server is called, how it looks, and who owns it.", render: srvOverview, grp: "Server" },
-  { id: "emoji", label: "Emoji", icon: "smile", lead: "Pictures of your own, for messages and reactions.", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
-  { id: "sounds", label: "Sounds", icon: "music", lead: "Short sounds people can play in a call.", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
+  { id: "emoji", label: "Emoji", icon: "smile", lead: "Pictures of your own, for messages and reactions.", render: (s, el) => srvEmoji(s, el), tools: (s) => emojiTools(s), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
+  { id: "sounds", label: "Sounds", icon: "music", lead: "Short sounds people can play in a call.", render: (s, el) => srvSounds(s, el), tools: (s) => soundTools(s), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
   { id: "welcome", label: "Welcome", icon: "hand", lead: "What new people see first: the rules, and roles to pick.", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
   { id: "commands", label: "Commands", icon: "terminal", lead: "Answers of your own, such as /wifi or /rules. Anyone here can use them.", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
   { id: "badges", label: "Badges", icon: "medal", lead: "Small marks after someone's name, such as a trophy for a winner. They give no rights.", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
@@ -107,14 +107,14 @@ export function openServerSettings(s, tab = "", sub = "") {
     d.addEventListener("close", () => { SD.s = null; });
   });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
-  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, sub, inSection: !!tab || !phoneLayout() });
+  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, own: null, sub, inSection: !!tab || !phoneLayout() });
   renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
 }
 // another page of the open Server settings, or a page inside one
 export function srvGo(id, sub = "") {
-  Object.assign(SD, { tab: id, sub, inSection: true });
+  Object.assign(SD, { tab: id, sub, inSection: true, own: null });
   renderServerSettings();
   if (phoneLayout()) frameFocus($("dlgServer"));
 }

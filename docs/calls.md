@@ -22,8 +22,9 @@ call can't be encrypted, it doesn't start. Calls need a call server ([your own](
 - **Pop out:** the small-window button in the call opens a window that stays on top of everything, with the people, videos
   and main buttons. Only there in Chrome, Edge and other Chromium browsers on a computer. It never opens by itself.
 - **Soundboard:** the note button in the call → click a sound, and everyone in the call hears it, with your name on it.
-  Hive has eight of its own. A server can add up to 24 more: Server settings → Sounds, for people with Manage emoji and
-  sounds; any sound file, of a longer one the first 10 seconds. In DMs there are only Hive's own.
+  Hive has eight of its own. A server can add up to 24 more: Server settings → Sounds → **Add sounds** (several files at
+  once, or drop them anywhere on that page), for people with Manage emoji and sounds; any sound file, of a longer one the
+  first 10 seconds. Click one there to rename it; ▶ plays it for you alone. In DMs there are only Hive's own.
 - **Missed calls:** a DM or group keeps a line per call: how long it was, or "Missed call" with a Call back button. It
   arrives like a message, so also when Hive was closed.
 - **Someone is too loud or quiet:** right-click them in the call.
