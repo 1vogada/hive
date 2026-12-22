@@ -12,7 +12,7 @@
 :is(dialog, .home-page, .mf-panel) .ls-act { width: 32px; height: 32px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 16px; } .ls-act.danger:hover:not(:disabled) { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); } .ls-act:disabled { opacity: .35; }
 dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; accent-color: var(--accent); }
 .ls-grip { flex: none; width: 24px; height: 36px; margin: 0 -4px 0 -8px; padding: 0; display: grid; place-items: center; cursor: grab; touch-action: none; } .sorting .ls-grip { cursor: grabbing; } .sorting .ls-row { transition: translate .14s var(--m-ease, ease-out); } .sorting .ls-row.lift { transition: none; z-index: 2; background: var(--panel); box-shadow: 0 6px 18px rgba(0,0,0,.28); border-radius: var(--r-md); }
-.ls-gh { padding: 12px var(--sp-4) 6px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-gh + .ls-row { border-top: 0; }
+.ls-gh { padding: 12px var(--sp-4) 6px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-gh + .ls-row { border-top: 0; } .ls > .ls-end { border-top: 0; } /* (where more rows come in: no line after the last one) */
 
 /* nothing here yet; on its way */
 .ls-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 30px 20px; text-align: center; } .ls-empty-i { display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: 8px; border-radius: 16px; background: var(--row-on); color: var(--muted); font-size: 24px; }
