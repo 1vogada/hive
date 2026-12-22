@@ -12,6 +12,7 @@
 :is(dialog, .home-page, .mf-panel) .ls-act { width: 32px; height: 32px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 16px; } .ls-act.danger:hover:not(:disabled) { color: var(--bad); background: color-mix(in srgb, var(--bad) 12%, transparent); } .ls-act:disabled { opacity: .35; }
 dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; accent-color: var(--accent); }
 .ls-grip { flex: none; width: 24px; height: 36px; margin: 0 -4px 0 -8px; padding: 0; display: grid; place-items: center; cursor: grab; touch-action: none; } .sorting .ls-grip { cursor: grabbing; } .sorting .ls-row { transition: translate .14s var(--m-ease, ease-out); } .sorting .ls-row.lift { transition: none; z-index: 2; background: var(--panel); box-shadow: 0 6px 18px rgba(0,0,0,.28); border-radius: var(--r-md); }
+.ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { content: ""; flex: none; width: 24px; margin: 0 -4px 0 -8px; } /* (one that can't be moved lines up with the others) */
 .ls-gh { padding: 12px var(--sp-4) 6px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .ls-gh + .ls-row { border-top: 0; }
 
 /* nothing here yet; on its way */
@@ -21,6 +22,8 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 
 /* above a list: a search box, a filter, a button; tabs; numbers */
 .ls-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .ls-bar > .ls-find { flex: 1 1 180px; } .fm-group > .ls-bar { margin-bottom: 10px; }
+.ls-bar > :is(select.fm-select, button.fm-choose.fm-choose) { flex: 0 1 160px; width: auto; min-width: 0; min-height: 36px; } /* (what to show, in which order) */
+@media (max-width: 680px) { .ls-bar:has(> :is(.fm-select, .fm-choose)) > .ls-find { flex-basis: 100%; } .ls-bar > :is(select.fm-select, button.fm-choose.fm-choose) { flex: 1 1 0; } }
 .ls-find { min-height: 36px; border-color: transparent; background: color-mix(in srgb, var(--text) 7%, transparent); }
 .ls-tabs { display: flex; min-width: 0; overflow-x: auto; scrollbar-width: none; } .ls-tabs.line { gap: 2px; border-bottom: 1px solid var(--line); }
 :is(dialog, .home-page, .mf-panel) .ls-tab { flex: none; display: flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 12px; border: 0; background: none; color: var(--muted); font-size: var(--fs-row); font-weight: 500; white-space: nowrap; }
@@ -42,5 +45,5 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 .ls-line-n { flex: none; min-width: 22px; display: grid; place-items: center; color: var(--muted); font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
 .ls-line.lift { position: relative; z-index: 2; background: var(--panel); box-shadow: 0 6px 18px rgba(0,0,0,.28); }
 .ls-lines-b { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-@media (hover: none) { .ls-o { min-height: 50px; } :is(dialog, .home-page, .mf-panel) .ls-act { width: 42px; height: 42px; } .ls-grip { width: 36px; height: 44px; } :is(dialog, .home-page, .mf-panel) .ls-tab { min-height: 42px; } }
+@media (hover: none) { .ls-o { min-height: 50px; } :is(dialog, .home-page, .mf-panel) .ls-act { width: 42px; height: 42px; } .ls-grip { width: 36px; height: 44px; } .ls:has(> .ls-row > .ls-grip) > .ls-row:not(:has(> .ls-grip))::before { width: 36px; } :is(dialog, .home-page, .mf-panel) .ls-tab { min-height: 42px; } }
 @media (forced-colors: active) { .ls-o.at, .ls-row.on, .ls-tab.on { outline: 2px solid Highlight; outline-offset: -2px; } }
