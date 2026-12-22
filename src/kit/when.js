@@ -19,7 +19,7 @@ export const dayStr = (add = 0) => { const d = new Date(); d.setDate(d.getDate()
 const dayDate = (v) => { const [y, m, n] = String(v).split("-").map(Number), d = new Date(2000, 0, 1); d.setFullYear(y, m - 1, n); return d; }; // (years before 100 too)
 const clockValue = (d) => two(d.getHours()) + ":" + two(d.getMinutes());
 const daysTo = (d) => Math.round((dayDate(dayValue(d)) - dayDate(dayStr())) / 864e5);
-const shortDay = (d) => d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+export const shortDay = (d) => d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
 export function dayText(v) { const d = dayDate(v), n = daysTo(d); return n === 0 ? "Today" : n === 1 ? "Tomorrow" : n === -1 ? "Yesterday" : shortDay(d); }
 // "today at 20:00", "tomorrow at 9:00", "Thursday at 20:00" (this week), "Thu, 24 Dec at 20:00"
 export function whenText(ms) {

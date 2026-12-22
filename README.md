@@ -41,7 +41,7 @@ A small chat app with servers and channels that runs as a static page (GitHub Pa
 - A setup wizard on the first visit (account, sign in, this device only or guest; name; theme; join or create), guest tabs that keep nothing after the tab closes, and invite QR codes
 - Forward a message to up to five channels, DMs and group DMs at once, with words of your own. Messages from people you blocked fold into one "N blocked messages · Show" line
 - Remind me on a message (quick times or a date; kept with your saved messages, pops up while Hive is open): [docs/message-tools.md](docs/message-tools.md)
-- Export a channel's messages (channel menu → Export messages…) as .txt or .json, decrypted in your browser; view-once and disappearing messages and threads are left out
+- Export a channel's messages (channel menu → Export messages) as .txt or .json, everything or the last 7 days, 30 days or year, decrypted in your browser; view-once and disappearing messages and threads are left out
 - Voice messages (🎤 in the message box, up to 5 minutes, sent as an attachment like any file, never autoplay)
 - Custom server emoji (Server settings → Emoji, up to 50, **Manage emoji and sounds** permission), used as `:name:` in messages and reactions
 - AI modes per channel: **User only** (no AI can read it, enforced with its own key), **AI + users** (AI members such as Claude read along, with a clear warning) or **Open** (not encrypted: no longer offered, and an existing one can be encrypted); BOT tags and "Mark as bot". See [AI modes](docs/ai-modes.md)

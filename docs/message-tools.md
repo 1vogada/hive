@@ -1,6 +1,6 @@
 # Small message tools
 
-Forwarding, reminders, checklists, times, jumping to a date, message effects and swipe to reply. None of them needs anything in the database.
+Forwarding, reminders, checklists, times, jumping to a date, exporting, message effects and swipe to reply. None of them needs anything in the database.
 
 ## Forward a message
 
@@ -38,6 +38,13 @@ Forwarding, reminders, checklists, times, jumping to a date, message effects and
 - The channel scrolls to the first message of that day. When nobody wrote that day, to the next message after it, and it says so.
 - Everything between that day and what is loaded is read in one go, so there is no gap; the window stays open with a bar until it is there. Over about 10,000 messages back it asks for a later day first. Forums, post channels and the issue board don't have it.
 - Code: `src/chat/jump-date.js`, `loadBackTo` in `src/chat/incoming.js`, `idAt` in `src/core/transport.js`.
+
+## Export messages
+
+- Right-click a channel or a DM → **Export messages**. As **Text (.txt)**, easy to read, or **Data (.json)**, for programs; everything, or the last 7 days, 30 days or year.
+- Hive reads the history down to there (the bar says how far it is; closing the window stops it) and saves the file on your device, **decrypted**: anyone who gets the file can read it.
+- Not in it: threads, and deleted, view-once or disappearing messages. Attachments are only named. A very long channel gives its newest messages, and says so.
+- Code: `src/chat/export.js`.
 
 ## Message effects
 
