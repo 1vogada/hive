@@ -1,17 +1,16 @@
-import { store } from "../core/helpers.js";
+import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { fmBtn, fmBtns, fmField, fmGroup, fmLive, fmNote, fmPick, fmRow } from "../kit/form.js";
+import { lsSlots } from "../kit/list.js";
 import { prefs } from "./prefs.js";
-import { usBtn, usId } from "./page.js";
-import {
-  tedColor, tedGroup, tedHead, tedNote, tedOff, tedRange, tedRow, tedSelect, tedSwitch,
-} from "./editor-parts.js";
+import { tedColor, tedNote, tedRange, tedSeg, tedSelect, tedSwitch, tedTicks } from "./editor-parts.js";
 
-// --- effect themes: the Effects part of the custom theme editor (theme.js "effects" for the format)
-// why nothing moves although Effects is "full" ("" when things do move)
+// ---------- the theme editor's Effects: glow, gradients, a backdrop, motion, lists as cards (theme.js "effects" for the format) ----------
+// why nothing moves although Theme effects is on Full ("" when things do move)
 export function usFxStill() {
   if (prefs.fx !== "full") return "";
-  if (prefs.look.motion === "reduce") return " Nothing moves right now: Animations (above) is set to Reduce motion.";
-  if (prefs.look.motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches) return " Nothing moves right now: your device asks for reduced motion (Animations, above, can allow it).";
+  if (prefs.look.motion === "reduce") return "Nothing moves right now: Animations is on Reduce motion.";
+  if (prefs.look.motion === "system" && matchMedia("(prefers-reduced-motion: reduce)").matches) return "Nothing moves right now: your device asks for reduced motion. Animations can allow it here.";
   return "";
 }
 // effects to start from, in a theme's own colours
@@ -21,370 +20,199 @@ function usFxStarter(c) {
     bg: { stops: stops.slice(), deg: 135, type: "linear", anim: "drift", speed: 4, vis: 35 },
     ac: { stops: stops.slice(), deg: 90, type: "linear", anim: "drift", speed: 5 },
     use: { app: true, panels: false, rail: false, accent: true, text: true, box: true }, glass: 0, sky: "none", shimmer: true, pulse: false, hover: true, speed: 5,
-    ta: "none", tai: 8 }; // (normFx's own defaults: the Text animation section showed an empty choice and "undefined s" before)
+    ta: "none", tai: 8 }; // (normFx's own defaults: the Text animation part showed an empty choice and "undefined s" before)
 }
 // a gradient for message text to start from: the text colour toward the accent and back
 const usMtStarter = (c) => ({ stops: [c.text, HiveTheme.mix(c.text, c.accent, 0.7), c.text], deg: 90, type: "linear", anim: "drift", speed: 3, vis: 40 });
 
-// The theme editor's layout on this device (not synced: a big screen and a laptop want different ones):
-// split = the settings column's share of the width, h = the preview's height, float = the preview as a
-// window over the editor at x, y with width w, open = which Effects sections are open.
-const TED_LAY = "hive-ted-layout";
-export function tedLay() {
-  const o = store.json(TED_LAY, {}) || {}, num = (v, lo, hi, d) => (Number.isFinite(+v) && v !== null && v !== "" ? Math.min(hi, Math.max(lo, +v)) : d);
-  // (redesign) split 0.55: the settings get a little more room than the preview at first
-  return { split: num(o.split, 0.25, 0.75, 0.55), h: Math.round(num(o.h, 160, 640, 210)), float: o.float === true,
-    x: Math.round(num(o.x, -1, 4000, -1)), y: Math.round(num(o.y, -1, 4000, -1)), w: Math.round(num(o.w, 280, 1400, 460)), // x, y -1: not placed yet
-    open: o.open && typeof o.open === "object" ? Object.fromEntries(Object.entries(o.open).filter(([k, v]) => /^[a-z]{1,12}$/.test(k) && typeof v === "boolean")) : {} };
-}
-export const tedLaySave = (patch) => store.set(TED_LAY, JSON.stringify({ ...tedLay(), ...patch }));
-// a part of the theme editor you can fold away; remembers whether it was open. (redesign) Folded unless you opened
-// it (layout.md progressive disclosure: the editor opens as a short list you can scan), and its title row says what
-// is set in it right now (tedSums fills the .us-fx-sum after every change), so a folded section still tells you.
-export function usFxSec(key, title, ...kids) {
-  const open = tedLay().open[key] === true;
-  const d = mkEl("details", { class: "us-fx-sec", open },
-    mkEl("summary", { class: "us-fx-h" }, mkEl("span", { class: "us-fx-t", text: title }), mkEl("span", { class: "us-fx-sum", "data-sum": key })), ...kids);
-  d.dataset.k = "sec-" + key;
-  d.ontoggle = () => { if ((tedLay().open[key] === true) !== d.open) tedLaySave({ open: { ...tedLay().open, [key]: d.open } }); };
-  return d;
-}
-// what each folded section of the theme editor holds, in a few words (st: the editor's state, theme.js formats)
-function tedSum(key, st) {
-  const fx = st.fx, ms = st.ms, on = (n, all) => (n ? `${n} of ${all} on` : "Off");
-  const grad = (g) => !g ? "Off" : `${{ linear: "Linear", radial: "Radial", conic: "Conic" }[g.type] || "Linear"}, ${g.stops.length} colours` + (g.anim && g.anim !== "none" ? `, ${g.anim === "rotate" ? "rotating" : "drifting"}` : "");
-  switch (key) {
-    case "sb": { const s = st.scroll; return [s.size === "normal" ? "Normal" : "Thin", s.shape === "square" ? "square" : "rounded", s.show === "scrolling" ? "while scrolling" : "always shown"].join(", "); }
-    case "bub": return !ms || !ms.bub.on ? "Off" : ms.card && ms.card.on ? "On, but cards replace them" : ms.bub.mineR ? "On, mine on the right" : "On";
-    case "mcard": { const c = ms && ms.card; return !c || !c.on ? "Off" : (c.run ? "One per group" : "One per message") + (c.blur && c.op < 100 ? ", frosted" : ""); }
-    case "mtx": {
-      if (!ms) return "Hive's usual text";
-      const x = ms.txt, d = HiveTheme.MS_TXT;
-      const n = ["font", "size", "wt", "lh", "ls", "shadow", "it", "up", "mineC", "otherC", "link"].filter((k) => x[k] !== d[k]).length;
-      return n ? (x.font && HiveTheme.MS_FONTS[x.font] ? HiveTheme.MS_FONTS[x.font][0] + (n > 1 ? `, ${n - 1} more` : "") : `${n} changed`) : "Hive's usual text";
-    }
-  }
-  if (!fx) return "";
-  switch (key) {
-    case "glow": { const g = fx.glow, parts = ["names", "text", "chans", "heads"].filter((k) => g[k]).length; return !g.s || !parts ? "Off" : `Strength ${g.s}, on ${parts} of 4`; }
-    case "bg": return grad(fx.bg);
-    case "sky": return fx.sky === "none" || !HiveTheme.SKY[fx.sky] ? "None" : HiveTheme.SKY[fx.sky].name;
-    case "ac": return grad(fx.ac);
-    case "mt": return fx.mt ? "Gradient" + (fx.glow.text ? " and glow" : "") : fx.glow.text ? "Glow" : "Off";
-    case "ta": return !fx.ta || fx.ta === "none" ? "None" : `${{ shine: "Shine", spot: "Spotlight", glint: "Glint" }[fx.ta] || fx.ta}, every ${fx.tai} s`;
-    case "motion": return on(["shimmer", "pulse", "hover", "pop", "popMsg"].filter((k) => fx[k]).length, 5);
-    case "side": { const l = [fx.cards && "Cards", fx.sideClear && "see-through", fx.sideCard && "glass card"].filter(Boolean); return l.length ? l.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Off"; }
-    case "mem": { const l = [fx.memCards && "Cards", fx.memClear && "see-through", fx.memCard && "glass card"].filter(Boolean); return l.length ? l.join(", ").replace(/^./, (c) => c.toUpperCase()) : "Off"; }
-  }
-  return "";
-}
-export function tedSums(root, st) {
-  for (const el of root.querySelectorAll(".us-fx-sum[data-sum]")) { const t = tedSum(el.dataset.sum, st); if (el.textContent !== t) el.textContent = t; }
-}
+// what a folded part holds, in a few words (st: the editor's draft)
+const LOOKS = { linear: "Linear", radial: "Radial", conic: "Conic" };
+const gradSum = (g) => (!g ? "Off" : `${LOOKS[g.type] || "Linear"}, ${g.stops.length} colours` + (g.anim && g.anim !== "none" ? `, ${g.anim === "rotate" ? "rotating" : "drifting"}` : ""));
+const listSum = (...l) => l.filter(Boolean).join(", ").replace(/^./, (c) => c.toUpperCase()) || "Off";
+export const FX_SUMS = {
+  glow: (fx) => { const g = fx.glow, on = ["names", "text", "chans", "heads"].filter((k) => g[k]).length; return !g.s || !on ? "Off" : `Strength ${g.s}, on ${on} of 4`; },
+  bg: (fx) => gradSum(fx.bg), ac: (fx) => gradSum(fx.ac),
+  sky: (fx) => (fx.sky === "none" || !HiveTheme.SKY[fx.sky] ? "None" : HiveTheme.SKY[fx.sky].name),
+  mt: (fx) => listSum(fx.mt && "gradient", fx.glow.text && "glow"),
+  ta: (fx) => (!fx.ta || fx.ta === "none" ? "None" : `${{ shine: "Shine", spot: "Spotlight", glint: "Sparkle" }[fx.ta] || fx.ta}, every ${fx.tai} s`),
+  motion: (fx) => { const n = ["shimmer", "pulse", "hover", "pop", "popMsg"].filter((k) => fx[k]).length; return n ? `${n} of 5 on` : "Off"; },
+  side: (fx) => listSum(fx.cards && "cards", fx.sideClear && "see-through", fx.sideCard && "glass card"),
+  mem: (fx) => listSum(fx.memCards && "cards", fx.memClear && "see-through", fx.memCard && "glass card"),
+};
 
-// A gradient (theme.js normGrad): 2-10 colours, each at a position on the bar (drag its handle, arrow keys,
-// or the % field); reorder by dragging the swatches (or the grip and arrow keys); add a colour between
-// two; reverse; even spacing; presets; type, angle, animation, speed (and how much shows through, for a
-// backdrop). g is edited in place; change() after every change. still: a gradient that never moves (message
-// bubbles): no animation and speed.
-export function usGradEd(g, label, change, withVis, still = false) {
-  const MAX = HiveTheme.MAX_STOPS;
-  const box = mkEl("div", { class: "us-grad", role: "group", "aria-label": label });
-  const posOf = () => (Array.isArray(g.pos) && g.pos.length === g.stops.length ? g.pos.slice() : HiveTheme.evenPos(g.stops.length));
+// A gradient (theme.js normGrad), as rows: 2 to 10 colours, each at a place on the bar (drag its handle, the arrow keys, or
+// type the %); another order by dragging the colours; a new colour between two; reverse; even spacing; presets; type,
+// angle, animation, speed and, for a backdrop (vis), how much of it shows. g is edited in place, change() after every
+// change. still: it never moves (message bubbles), so no animation and speed.
+export function tedGrad(g, label, change, { vis = false, still = false } = {}) {
+  const MAX = HiveTheme.MAX_STOPS, posOf = () => (Array.isArray(g.pos) && g.pos.length === g.stops.length ? g.pos.slice() : HiveTheme.evenPos(g.stops.length));
+  const line = (stops, pos) => `linear-gradient(90deg, ${stops.map((s, i) => (pos ? `${s} ${pos[i]}%` : s)).join(", ")})`;
   let sel = -1; // the colour picked last: a new one goes after it
-  const strip = mkEl("div", { class: "us-grad-pv", "aria-hidden": "true" });
-  const handles = mkEl("div", { class: "us-grad-hs" });
-  const bar = mkEl("div", { class: "us-grad-bar" }, strip, handles);
-  const stopsEl = mkEl("div", { class: "us-grad-stops" });
-  const tools = mkEl("div", { class: "us-btns us-grad-tools" });
-  const paint = () => {
-    const p = posOf();
-    strip.style.background = `linear-gradient(90deg, ${g.stops.map((s, i) => `${s} ${p[i]}%`).join(", ")})`;
-    handles.querySelectorAll(".us-grad-h").forEach((h, i) => {
-      h.style.left = p[i] + "%"; h.style.setProperty("--c", g.stops[i]);
-      h.setAttribute("aria-valuenow", p[i]); h.setAttribute("aria-valuetext", p[i] + "%");
-    });
-    stopsEl.querySelectorAll(".us-grad-pos").forEach((f, i) => { if (document.activeElement !== f) f.value = p[i]; });
-    const even = tools.querySelector(".us-grad-even");
-    if (even) even.disabled = !g.pos;
-  };
-  const changed = () => { paint(); change(); };
-  // a colour's position, kept between its neighbours (colours never pass each other on the bar)
-  const setPos = (i, v) => {
-    const p = posOf();
-    p[i] = Math.round(Math.max(i ? p[i - 1] : 0, Math.min(i < p.length - 1 ? p[i + 1] : 100, v)));
-    g.pos = p;
-    changed();
-  };
-  // colour a goes to place b; the positions stay where they are
-  const move = (a, b) => {
-    if (b < 0 || b >= g.stops.length || a === b) return false;
-    const [c] = g.stops.splice(a, 1);
-    g.stops.splice(b, 0, c);
-    sel = b; draw(); change();
-    return true;
-  };
-  const add = () => {
+  const strip = mkEl("div", { class: "tg-strip", "aria-hidden": "true" }), handles = mkEl("div", { class: "tg-handles" });
+  const stops = mkEl("div", { class: "tg-stops", role: "group", "aria-label": `${label}: colours` });
+  const add = fmBtn({ label: "Add colour", icon: "plus", small: true, tip: `A colour after the one picked last (up to ${MAX})`, run: () => {
     const n = g.stops.length, p = posOf();
     let i = sel >= 0 && sel < n - 1 ? sel : sel === n - 1 ? n - 2 : -1;
     if (i < 0) { i = 0; for (let j = 1; j < n - 1; j++) if (p[j + 1] - p[j] > p[i + 1] - p[i]) i = j; } // the widest gap
     g.stops.splice(i + 1, 0, HiveTheme.mix(g.stops[i], g.stops[i + 1], 0.5));
     if (g.pos) { p.splice(i + 1, 0, Math.round((p[i] + p[i + 1]) / 2)); g.pos = p; }
-    sel = i + 1; draw(); change();
-    const f = stopsEl.querySelectorAll("input[type=color]")[sel];
-    if (f) f.focus();
+    sel = i + 1; redraw();
+    stops.querySelectorAll(".fm-well")[sel].focus();
+  } });
+  const turn = fmBtn({ label: "Reverse", icon: "swap", small: true, run: () => { const q = posOf(); g.stops.reverse(); if (g.pos) g.pos = q.map((x) => 100 - x).reverse(); sel = -1; redraw(); } });
+  const even = fmBtn({ label: "Even spacing", icon: "ruler", small: true, run: () => { g.pos = null; paint(); change(); } });
+  const paint = () => {
+    const p = posOf();
+    strip.style.background = line(g.stops, p);
+    [...handles.children].forEach((h, i) => { h.style.left = p[i] + "%"; h.style.setProperty("--c", g.stops[i]); h.setAttribute("aria-valuenow", p[i]); h.setAttribute("aria-valuetext", p[i] + "%"); });
+    stops.querySelectorAll(".tg-at").forEach((f, i) => { if (document.activeElement !== f.input) f.value = String(p[i]); });
+    even.disabled = !g.pos;
   };
-  let dragFrom = -1;
-  const draw = () => {
-    handles.textContent = ""; stopsEl.textContent = ""; tools.textContent = "";
-    const p = posOf(), n = g.stops.length;
-    g.stops.forEach((s, i) => {
-      const h = mkEl("button", { type: "button", class: "us-grad-h", role: "slider", "aria-label": `${label}: position of colour ${i + 1}`, "aria-valuemin": "0", "aria-valuemax": "100" });
-      h.onpointerdown = (e) => {
-        if (e.button) return;
-        e.preventDefault(); h.focus(); sel = i;
-        try { h.setPointerCapture(e.pointerId); } catch {}
-        const r = bar.getBoundingClientRect();
-        h.onpointermove = (ev) => setPos(i, ((ev.clientX - r.left) / r.width) * 100);
-        h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; };
-      };
-      h.onkeydown = (e) => {
-        const step = e.shiftKey ? 10 : 1, at = posOf()[i];
-        const to = { ArrowLeft: at - step, ArrowDown: at - step, ArrowRight: at + step, ArrowUp: at + step, Home: 0, End: 100, PageDown: at - 10, PageUp: at + 10 }[e.key];
-        if (to === undefined) return;
-        e.preventDefault(); setPos(i, to);
-      };
-      h.onfocus = () => { sel = i; };
-      handles.append(h);
-      const pick = mkEl("input", { type: "color", class: "us-color", value: s, "aria-label": `${label}: colour ${i + 1} of ${n}` });
-      pick.oninput = () => { g.stops[i] = pick.value; changed(); };
-      pick.onfocus = () => { sel = i; };
-      const pos = mkEl("input", { type: "number", class: "us-grad-pos", min: "0", max: "100", step: "1", value: String(p[i]), "aria-label": `${label}: position of colour ${i + 1}, in %` });
-      pos.onchange = () => { if (pos.value !== "" && Number.isFinite(+pos.value)) setPos(i, +pos.value); pos.value = posOf()[i]; };
-      pos.onfocus = () => { sel = i; };
-      const grip = mkEl("button", { type: "button", class: "icon-btn us-grad-grip", text: "⠿", draggable: "true", title: "Drag to move this colour (or use the arrow keys)", "aria-label": `Move colour ${i + 1} (left and right arrow keys)` });
-      grip.onkeydown = (e) => {
-        const d = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
-        if (!d) return;
-        e.preventDefault();
-        if (move(i, i + d)) stopsEl.querySelectorAll(".us-grad-grip")[i + d].focus();
-      };
-      grip.ondragstart = (e) => { dragFrom = i; e.dataTransfer.effectAllowed = "move"; try { e.dataTransfer.setData("text/plain", String(i)); } catch {} };
-      grip.ondragend = () => { dragFrom = -1; stopsEl.querySelectorAll(".us-grad-stop").forEach((x) => x.classList.remove("drop")); };
-      const kids = [grip, pick, mkEl("span", { class: "us-grad-at" }, pos, mkEl("span", { class: "us-grad-pct", text: "%", "aria-hidden": "true" }))];
-      if (n > 2) kids.push(mkEl("button", { type: "button", class: "icon-btn us-grad-del", title: "Remove this colour", "aria-label": `Remove colour ${i + 1}`, ico: "x",
-        onclick: () => { const q = posOf(); g.stops.splice(i, 1); q.splice(i, 1); g.pos = g.pos ? q : null; sel = -1; draw(); change(); } }));
-      const sw = mkEl("span", { class: "us-grad-stop" + (i === sel ? " sel" : "") }, ...kids);
-      sw.ondragover = (e) => { if (dragFrom < 0) return; e.preventDefault(); sw.classList.add("drop"); };
-      sw.ondragleave = () => sw.classList.remove("drop");
-      sw.ondrop = (e) => { e.preventDefault(); const from = dragFrom; dragFrom = -1; move(from, i); };
-      stopsEl.append(sw);
-    });
-    if (n < MAX) tools.append(mkEl("button", { type: "button", class: "us-grad-btn", text: "Add colour", title: `Add a colour after the one picked last (up to ${MAX})`, onclick: add }));
-    tools.append(
-      mkEl("button", { type: "button", class: "us-grad-btn", text: "Reverse", title: "Reverse the order of the colours", onclick: () => {
-        const q = posOf(); g.stops.reverse(); if (g.pos) g.pos = q.map((x) => 100 - x).reverse(); sel = -1; draw(); change();
-      } }),
-      mkEl("button", { type: "button", class: "us-grad-btn us-grad-even", text: "Even spacing", title: "Space the colours evenly", disabled: !g.pos, onclick: () => { g.pos = null; changed(); } }));
-    paint();
+  // a colour's place, kept between its neighbours' (colours never pass each other on the bar)
+  const setPos = (i, v) => {
+    const p = posOf();
+    p[i] = Math.round(Math.max(i ? p[i - 1] : 0, Math.min(i < p.length - 1 ? p[i + 1] : 100, v)));
+    g.pos = p; paint(); change();
   };
-  // presets fill the colours (and positions)
-  const presets = mkEl("div", { class: "us-grad-presets", role: "group", "aria-label": label + ": start from a preset" });
-  for (const [k, pr] of Object.entries(HiveTheme.FX_GRADS)) {
-    const b = mkEl("button", { type: "button", class: "us-grad-chip", title: pr.name, "aria-label": "Preset: " + pr.name });
-    b.dataset.k = k;
-    b.style.background = `linear-gradient(90deg, ${pr.stops.map((s, i) => (pr.pos ? `${s} ${pr.pos[i]}%` : s)).join(", ")})`;
-    b.onclick = () => { g.stops = pr.stops.slice(); g.pos = pr.pos ? pr.pos.slice() : null; sel = -1; draw(); change(); };
-    presets.append(b);
-  }
+  const handle = (s, i) => {
+    const h = mkEl("button", { type: "button", class: "tg-h", role: "slider", "aria-label": `${label}: place of colour ${i + 1}`, "aria-valuemin": "0", "aria-valuemax": "100", onfocus: () => { sel = i; } });
+    h.onpointerdown = (e) => {
+      if (e.button) return;
+      e.preventDefault(); h.focus();
+      try { h.setPointerCapture(e.pointerId); } catch {}
+      const r = handles.getBoundingClientRect();
+      h.onpointermove = (ev) => setPos(i, ((ev.clientX - r.left) / r.width) * 100);
+      h.onpointerup = h.onpointercancel = () => { h.onpointermove = null; };
+    };
+    h.onkeydown = (e) => {
+      const step = e.shiftKey ? 10 : 1, at = posOf()[i];
+      const to = { ArrowLeft: at - step, ArrowDown: at - step, ArrowRight: at + step, ArrowUp: at + step, Home: 0, End: 100, PageDown: at - 10, PageUp: at + 10 }[e.key];
+      if (to === undefined || e.ctrlKey || e.metaKey) return;
+      e.preventDefault(); setPos(i, to);
+    };
+    return h;
+  };
+  const stop = (s, i, all) => {
+    const well = mkEl("input", { type: "color", class: "fm-well", value: s, "aria-label": `${label}: colour ${i + 1} of ${all.length}`, title: "Change this colour", onfocus: () => { sel = i; } });
+    well.oninput = () => { g.stops[i] = well.value; paint(); change(); };
+    const at = fmField({ type: "number", plain: true, after: "%", min: 0, max: 100, value: posOf()[i], aria: `${label}: place of colour ${i + 1}, in %`, cls: "tg-at", set: (v) => { if (v !== "" && Number.isFinite(+v)) setPos(i, +v); at.value = String(posOf()[i]); } });
+    at.input.onfocus = () => { sel = i; };
+    return mkEl("span", { class: "tg-stop" },
+      mkEl("button", { type: "button", class: "icon-btn tg-grip", title: "Drag to move this colour (or use the arrow keys)", "aria-label": `Move colour ${i + 1} (arrow keys)` }, icon("grip")), well, at,
+      all.length > 2 && mkEl("button", { type: "button", class: "icon-btn tg-x", ico: "x", title: "Take this colour out", "aria-label": `Take colour ${i + 1} out`, onclick: () => { const q = posOf(); g.stops.splice(i, 1); q.splice(i, 1); g.pos = g.pos ? q : null; sel = -1; redraw(); const w = stops.querySelectorAll(".fm-well"); w[Math.min(i, w.length - 1)].focus({ preventScroll: true }); } }));
+  };
+  const draw = () => { handles.replaceChildren(...g.stops.map(handle)); stops.replaceChildren(...g.stops.map(stop)); add.hidden = g.stops.length >= MAX; paint(); };
+  const redraw = () => { draw(); change(); };
+  // colour a goes to place b, the places on the bar stay where they are
+  lsSlots(stops, { grip: ".tg-grip", done: (a, b) => { const [c] = g.stops.splice(a, 1); g.stops.splice(b, 0, c); sel = b; redraw(); } });
   draw();
-  // a radial gradient has no angle: the row stays where it is, dimmed with the reason, instead of vanishing
-  const dirRow = tedRange("Angle", 0, 358, g.deg, "°", (v) => { g.deg = v; change(); });
-  const setDir = () => { dirRow.querySelector(".us-row-title").textContent = g.type === "conic" ? "Start angle" : "Angle"; tedOff(dirRow, g.type === "radial" && "A radial gradient spreads from the middle."); };
-  setDir();
-  box.append(mkEl("div", { class: "us-grad-main" }, bar, stopsEl, tools), tedRow("Presets", presets, { cls: "us-grad-pre" }),
-    tedSelect("Type", [["linear", "Linear"], ["radial", "Radial"], ["conic", "Conic"]], g.type, (v) => { g.type = v; setDir(); change(); }),
-    dirRow,
-    ...(still ? [] : [tedSelect("Animation", [["none", "None"], ["drift", "Drift"], ["rotate", "Rotate"]], g.anim, (v) => { g.anim = v; change(); }),
-      tedRange("Speed", 1, 10, g.speed, "", (v) => { g.speed = v; change(); })]));
-  if (withVis) box.append(tedRange("Strength", 5, 100, g.vis, "%", (v) => { g.vis = v; change(); }, { desc: "Shows less than this where text would be hard to read." }));
-  return box;
+  const presets = mkEl("div", { class: "tg-presets", role: "group", "aria-label": `${label}: ready-made colours` }, Object.entries(HiveTheme.FX_GRADS).map(([k, x]) => {
+    const b = mkEl("button", { type: "button", class: "tg-preset", title: x.name, "aria-label": "Colours: " + x.name, "data-k": k, onclick: () => { g.stops = x.stops.slice(); g.pos = x.pos ? x.pos.slice() : null; sel = -1; redraw(); } });
+    b.style.background = line(x.stops, x.pos);
+    return b;
+  }));
+  let turned = null; // draws the angle's row again: a radial gradient has none, so it says why
+  const angle = fmLive((again) => { turned = again; return tedRange(g.type === "conic" ? "Start angle" : "Angle", 0, 358, g.deg, "°", (v) => { g.deg = v; change(); }, { off: g.type === "radial" && "A radial gradient spreads from the middle." }); });
+  return [mkEl("div", { class: "tg", role: "group", "aria-label": label }, mkEl("div", { class: "tg-bar" }, strip, handles), stops, fmBtns(add, turn, even)),
+    fmRow({ title: "Start from", cls: "wide", ctl: presets }),
+    tedSeg("Type", [["linear", "Linear"], ["radial", "Radial"], ["conic", "Conic"]], g.type, (v) => { g.type = v; turned(); change(); }), angle,
+    ...(still ? [] : [tedSeg("Movement", [["none", "None"], ["drift", "Drift"], ["rotate", "Rotate"]], g.anim, (v) => { g.anim = v; change(); }),
+      tedRange("Speed", 1, 10, g.speed, "", (v) => { g.speed = v; change(); })]),
+    vis && tedRange("Strength", 5, 100, g.vis, "%", (v) => { g.vis = v; change(); }, { desc: "Less where text would be hard to read." })].filter(Boolean);
 }
 
-// The Effects block: st.fx is edited in place (null = no effects); st.keep holds what a switch turned off
-// (theme.js normKeep), so turning it on again brings back exactly what was there. draw() redraws the preview.
-export function usFxBlock(st, draw) {
-  const wrap = mkEl("div", { class: "us-fx us-ted-part" });
-  const keep = () => st.keep || (st.keep = {});
-  const clone = (x) => JSON.parse(JSON.stringify(x));
-  let tiles = []; // the pattern tiles' redraws (the theme's colours or the pattern's options changed) and the automatic colours'
-  const paintTiles = () => tiles.forEach((f) => f());
-  st.onDraw = paintTiles;
-  const render = () => {
-    // a switch that redraws the block keeps the focus (found again by its data-k)
-    const keepK = document.activeElement && wrap.contains(document.activeElement) ? document.activeElement.dataset.k || "" : "";
-    const refocus = () => { const k = keepK && wrap.querySelector(`[data-k="${keepK}"]`); if (k) k.focus(); };
-    wrap.textContent = "";
-    tiles = [];
-    wrap.append(tedHead("Effects", "Glow, gradients, a backdrop and motion. Themes with them carry the ✨ mark."),
-      tedSwitch("Glow, gradients and motion", !!st.fx, (on) => {
-        if (on) { st.fx = keep().fx ? clone(keep().fx) : usFxStarter(st.c); delete keep().fx; }
-        else { keep().fx = st.fx; st.fx = null; }
-        render(); draw();
-      }, { key: "on", cls: "us-ted-master" }));
-    if (prefs.fx !== "full") wrap.append(tedNote(prefs.fx === "off" ? "Theme effects are Off (Appearance, above): this theme shows its plain colours until you turn them on. The preview shows them anyway." : "Theme effects are Calm (Appearance, above): colours and glow, but nothing moves."));
-    else if (usFxStill()) wrap.append(tedNote(usFxStill().trim()));
-    const fx = st.fx;
-    if (!fx) {
-      if (keep().fx) wrap.append(tedNote("Your effects are kept: turn this on again to get them back."));
-      return refocus();
-    }
-    if (!fx.pat) fx.pat = { ...HiveTheme.PAT_DEFAULT };
-    const flag = (o, k, title, more = {}, after = null) => tedSwitch(title, o[k], (on) => { o[k] = on; if (after) after(on); draw(); }, more);
-    const range = (title, o, k, min, max, unit, more = {}) => tedRange(title, min, max, o[k], unit, (v) => { o[k] = v; draw(); }, more);
-    const color = (title, auto, o, k, shown) => {
-      const row = tedColor(title, o[k], (v) => { o[k] = v; draw(); paintTiles(); }, { auto, shown });
-      tiles.push(row.sync);
-      return row;
-    };
-    // a gradient that can be switched off (bg, ac, mt): off keeps it in keep[k], on brings it back
-    const gradSwitch = (k, title, starter, onFresh) => tedSwitch(title, !!fx[k], (on) => {
-      if (on) { if (keep()[k]) { fx[k] = clone(keep()[k]); delete keep()[k]; } else { fx[k] = starter(); onFresh(); } }
-      else { keep()[k] = fx[k]; fx[k] = null; }
-      render(); draw();
-    }, { key: k, cls: "us-ted-master" });
-    // glow
-    wrap.append(usFxSec("glow", "Glow",
-      color("Colour", "Same as the accent", fx.glow, "c", () => st.c.accent),
-      range("Strength", fx.glow, "s", 0, 100, ""),
-      tedGroup("Glow on", flag(fx.glow, "names", "Names"), flag(fx.glow, "text", "Message text", { key: "gtext" }, () => render()),
-        flag(fx.glow, "chans", "Channel names"), flag(fx.glow, "heads", "Headings"))));
-    // the backdrop gradient
-    const bgKids = [gradSwitch("bg", "Use a background gradient", () => ({ ...usFxStarter(st.c).bg }), () => { fx.use.app = true; })];
-    if (fx.bg) {
-      bgKids.push(usGradEd(fx.bg, "Background gradient", draw, true),
-        tedGroup("Show it", flag(fx.use, "app", "Behind the app"), flag(fx.use, "panels", "See-through panels"), flag(fx.use, "rail", "On the server rail")),
-        range("Glass blur", fx, "glass", 0, 24, "px", { desc: "Behind see-through panels." }));
-    }
-    wrap.append(usFxSec("bg", "Background gradient", ...bgKids));
-    // the backdrop pattern: small tiles to pick from, then its options
-    const grid = mkEl("div", { class: "us-sky-grid", role: "radiogroup", "aria-label": "Backdrop pattern" });
-    const gname = usId();
-    for (const k of HiveTheme.SKIES) {
-      const id = usId(), info = HiveTheme.SKY[k];
-      const r = mkEl("input", { type: "radio", name: gname, id, value: k, class: "us-tcard-in" });
-      r.checked = fx.sky === k;
-      r.dataset.k = "sky-" + k;
-      r.onchange = () => { if (!r.checked) return; fx.sky = k; render(); draw(); };
-      const tile = mkEl("span", { class: "us-sky-tile", "aria-hidden": "true" });
+// The Effects tab. ed.st.fx is edited in place (null: no effects); ed.st.keep holds what a switch turned off (theme.js
+// normKeep), so turning it on again brings back exactly what was there. ed: see theme-editor.js
+export function tedEffects(ed) {
+  const { st } = ed, keep = () => st.keep || (st.keep = {}), clone = (x) => JSON.parse(JSON.stringify(x));
+  const master = fmGroup({}, tedSwitch("Glow, gradients and motion", !!st.fx, (on) => {
+    if (on) { st.fx = keep().fx ? clone(keep().fx) : usFxStarter(st.c); delete keep().fx; } else { keep().fx = st.fx; st.fx = null; }
+    ed.again(); ed.changed();
+  }, { desc: st.fx ? "Turned off, everything below is kept for when you turn it on again." : keep().fx ? "Your effects are kept: turn this on to get them back." : "A backdrop, glowing names, moving colours, lists as cards." }));
+  const still = prefs.fx === "off" ? "Theme effects are off for you (Accessibility), so this theme shows its plain colours. The preview shows them anyway." : prefs.fx === "calm" ? "Theme effects are on Calm for you (Accessibility): colours and glow, but nothing moves." : usFxStill();
+  const fx = st.fx;
+  if (!fx) return [master];
+  if (!fx.pat) fx.pat = { ...HiveTheme.PAT_DEFAULT };
+  const flag = (o, k, title, more = {}, after = null) => tedSwitch(title, o[k], (on) => { o[k] = on; if (after) after(on); ed.changed(); }, more);
+  const range = (title, o, k, min, max, unit, more = {}, after = null) => tedRange(title, min, max, o[k], unit, (v) => { o[k] = v; if (after) after(); ed.changed(); }, more);
+  const ticks = (title, o, list, after = null) => tedTicks(title, list, (k) => o[k], (k, on) => { o[k] = on; if (after) after(k); ed.changed(); });
+  const color = (title, auto, o, k, shown, after = null) => ed.follow(tedColor(title, o[k], (v) => { o[k] = v; if (after) after(); ed.changed(); }, { auto, shown }));
+  // a gradient that can be switched off (bg, ac, mt): off keeps it in keep[k], on brings it back
+  const gradSwitch = (k, title, starter, fresh = null) => tedSwitch(title, !!fx[k], (on) => {
+    if (on) { if (keep()[k]) { fx[k] = clone(keep()[k]); delete keep()[k]; } else { fx[k] = starter(); if (fresh) fresh(); } } else { keep()[k] = fx[k]; fx[k] = null; }
+    ed.redo(k); ed.changed();
+  });
+
+  const glow = () => [color("Colour", "Same as the accent", fx.glow, "c", () => st.c.accent), range("Strength", fx.glow, "s", 0, 100, ""),
+    ticks("Glow on", fx.glow, [["names", "Names"], ["text", "Message text"], ["chans", "Channel names"], ["heads", "Headings"]], (k) => { if (k === "text") ed.redo("mt"); })];
+  const bg = () => [gradSwitch("bg", "Use a background gradient", () => ({ ...usFxStarter(st.c).bg }), () => { fx.use.app = true; }),
+    ...(fx.bg ? [...tedGrad(fx.bg, "Background gradient", ed.changed, { vis: true }),
+      ticks("Show it", fx.use, [["app", "Behind the app"], ["panels", "See-through panels"], ["rail", "On the server rail"]]),
+      range("Glass blur", fx, "glass", 0, 24, "px", { desc: "Behind see-through panels." })] : [])];
+  // the backdrop pattern: small tiles in the theme's own colours to pick from, then its options
+  const sky = () => {
+    const p = fx.pat, info = HiveTheme.SKY[fx.sky], tiles = HiveTheme.SKIES.map((k) => {
+      const pic = mkEl("span", { class: "tg-sky" });
       const paint = () => {
-        const tt = HiveTheme.derive(st.c, null, st.scroll);
-        HiveTheme.setVars(tile, tt);
-        // smaller and stronger than on the page, so a 54 px tile shows what the pattern is (in its colour)
-        HiveTheme.setFx(tile, k === "none" ? null : HiveTheme.normFx({ sky: k, pat: { ...fx.pat, size: Math.min(fx.pat.size, 45), dens: 200, op: 200 } }), tt, false);
+        const t = HiveTheme.derive(st.c, null, st.scroll);
+        HiveTheme.setVars(pic, t);
+        // smaller and stronger than on the page, so a small tile shows what the pattern is (in its colour)
+        HiveTheme.setFx(pic, k === "none" ? null : HiveTheme.normFx({ sky: k, pat: { ...fx.pat, size: Math.min(fx.pat.size, 45), dens: 200, op: 200 } }), t, false);
       };
-      paint(); tiles.push(paint);
-      grid.append(mkEl("div", { class: "us-sky-card" + (fx.sky === k ? " on" : "") }, r,
-        mkEl("label", { for: id, title: info ? info.name : "None" }, tile, mkEl("span", { class: "us-sky-name", text: info ? info.name : "None" }))));
-    }
-    const skyKids = [grid];
-    if (fx.sky !== "none") {
-      const p = fx.pat, info = HiveTheme.SKY[fx.sky], done = () => paintTiles();
-      const moving = p.mot ? p.mot === "move" : info.move;
-      skyKids.push(color("Pattern colour", "From the theme", p, "c", () => HiveTheme.derive(st.c, null, st.scroll).accent),
-        range("Size", p, "size", 50, 200, "%", { done }),
-        tedOff(range("Density", p, "dens", 50, 200, "%", { done }), !info.dens && `${info.name} has a fixed density.`),
-        range("Strength", p, "op", 10, 200, "%", { done, desc: "Shows less than this where text would be hard to read." }),
-        tedSelect("Motion", [["still", "Still"], ["move", fx.sky === "stars" ? "Twinkling" : "Slow drift"]], moving ? "move" : "still", (v) => { p.mot = v; draw(); }));
-    }
-    wrap.append(usFxSec("sky", "Backdrop pattern", ...skyKids));
-    // the accent gradient
-    const acKids = [gradSwitch("ac", "Use an accent gradient", () => ({ ...usFxStarter(st.c).ac }), () => { fx.use.accent = fx.use.text = true; })];
-    if (fx.ac) {
-      acKids.push(usGradEd(fx.ac, "Accent gradient", draw, false),
-        tedGroup("Use it for", flag(fx.use, "accent", "Buttons and highlights"), flag(fx.use, "text", "Names and headings"), flag(fx.use, "box", "Message box border")),
-        tedNote("Colours that would be hard to read are moved toward the text colour."));
-    }
-    wrap.append(usFxSec("ac", "Accent gradient", ...acKids));
-    // the message text itself
-    const mtKids = [gradSwitch("mt", "Message text in its own gradient", () => usMtStarter(st.c), () => {})];
-    if (fx.mt) mtKids.push(usGradEd(fx.mt, "Message text gradient", draw, false));
-    mtKids.push(flag(fx.glow, "text", "Glow on message text", { key: "mtglow" }, (on) => { if (on && !fx.glow.s) fx.glow.s = 35; render(); }),
-      tedNote("Colours stay readable. Code, spoilers, links, mentions and emoji keep their own look, and in long chats only the newest messages move."));
-    wrap.append(usFxSec("mt", "Message text", ...mtKids));
-    // text animation
-    wrap.append(usFxSec("ta", "Text animation",
-      tedSelect("Animation", [["none", "None"], ["shine", "Shine and sparkle"], ["spot", "Spotlight"], ["glint", "Sparkle"]], fx.ta, (v) => { fx.ta = v; render(); draw(); },
-        { key: "ta", desc: "On names, headings, channel names and gradient message text." }),
-      tedOff(range("Every", fx, "tai", 4, 20, "s"), fx.ta === "none" && "Pick an animation first."),
-      tedNote("Nothing moves with Theme effects on Calm or Off, or with reduced motion.")));
-    // motion and pop
-    wrap.append(usFxSec("motion", "Motion and pop",
-      flag(fx, "shimmer", "Shimmer on the open channel"), flag(fx, "pulse", "Pulsing online dots"), flag(fx, "hover", "Glow on hover and focus"),
-      flag(fx, "pop", "Pop", { desc: "The letters you type light up." }), flag(fx, "popMsg", "New messages glow once"),
-      range("Animation speed", fx, "speed", 1, 10, "")));
-    // the channel list (fx.cards, sideClear, sideCard; theme.js sideStyle, app.js cardEnd / tilt) and the member list
-    // (fx.memCards, memClear, memCard; memberfx), one builder for both. Search: US_FIND "Channel cards…", "Member cards…"
-    // the channel cards' direction (fx.cardsL): kept in keep.cardsL while the cards are off, so it comes back with them;
-    // the member cards' is in their fine-tuning (fx.ml.right: they slide left unless it is set)
-    // their fine-tuning (fx.cl / fx.ml, theme.js CL / ML): each switch's options show only while it is on, in a part of
-    // their own you can fold; values are kept while a switch is off (theme.js normFx keeps them; only those that show go
-    // in a code)
-    const listSec = (L) => {
-      const o = fx[L.o] && typeof fx[L.o] === "object" ? fx[L.o] : (fx[L.o] = {});
-      const ov = (k) => (k in o && o[k] != null ? o[k] : L.def[k]);
-      const dirOpts = [["left", "Left"], ["right", "Right"]], dirRow = (value, set) => tedSelect("Cards slide to the", dirOpts, value, (v) => { set(v); draw(); }, { key: L.pre + "dir" });
-      const dir = () => {
-        if (L.mem) return dirRow(o.right ? "right" : "left", (v) => { if (v === "right") o.right = 1; else delete o.right; });
-        return dirRow((fx.cards ? fx.cardsL : fx.cardsL || keep().cardsL) ? "left" : "right", (v) => {
-          if (v === "left") { fx.cardsL = true; if (!fx.cards) keep().cardsL = true; } else { delete fx.cardsL; delete keep().cardsL; }
-        });
-      };
-      const oRange = (title, k, min, max, unit, more = {}, shown = ov(k)) => tedRange(title, min, max, shown, unit, (v) => { o[k] = v; draw(); }, { key: L.pre + k, ...more });
-      const kids = [flag(fx, L.cards, L.cardsLabel, { key: L.cards, desc: L.cardsDesc, cls: "us-ted-master" }, (on) => {
-        if (!L.mem) { if (on) { if (keep().cardsL) fx.cardsL = true; delete keep().cardsL; } else if (fx.cardsL) keep().cardsL = true; }
-        render();
-      })];
-      if (fx[L.cards]) {
-        const chips = tedSwitch("Chips fly off at the knock", !o.noChip, (on) => { if (on) delete o.noChip; else o.noChip = 1; render(); draw(); }, { key: L.pre + "chips" });
-        kids.push(usFxSec(L.subs[0], "Card options",
-          dir(),
-          oRange("Slide distance", "slide", 0, 24, "px", { desc: "0: the cards don't move." }),
-          oRange("Slide speed", "slideS", 1, 10, ""),
-          oRange("Knock strength", "knock", 0, 200, "%"),
-          chips,
-          ...(o.noChip ? [] : [oRange("Number of chips", "chipN", 25, 250, "%"), oRange("Chip size", "chipS", 50, 250, "%")]),
-          oRange("Corners", "cRad", 0, 20, "px"),
-          oRange("Room inside", "cPad", 2, 14, "px"),
-          oRange(L.mem ? "Space between people" : "Space between cards", "cGap", 0, 16, "px"),
-          oRange("Accent tint", "cTint", 0, 200, "%", { desc: `Never so strong that ${L.names} get hard to read.` })));
-      }
-      kids.push(flag(fx, L.clear, L.clearLabel, { key: L.clear, desc: L.clearDesc, cls: "us-ted-master" }, () => render()));
-      if (fx[L.clear]) kids.push(usFxSec(L.subs[1], "See-through options",
-        oRange("Amount", "clear", 0, 100, "%", { desc: fx[L.card] ? "100%: fully clear. Also sets the glass card." : "100%: fully clear." })));
-      kids.push(flag(fx, L.card, "Floating glass card", { key: L.card, desc: "Rounded corners, and it leans a little toward the mouse.", cls: "us-ted-master" }, () => render()));
-      if (fx[L.card]) kids.push(usFxSec(L.subs[2], "Glass card options",
-        oRange("Tilt", "tilt", 0, 200, "%", { desc: "0: it doesn't lean." }),
-        oRange("Glass blur", "gBlur", 0, 40, "px", { desc: "Shows over a pattern or a sharp gradient edge." }, ov("gBlur") == null ? fx.glass || 12 : ov("gBlur")),
-        ...(fx[L.clear] ? [] : [oRange("Glass opacity", "gFill", 0, 100, "%")]),
-        oRange("Accent tint", "gTint", 0, 50, "%"),
-        oRange("Corners", "gRad", 0, 28, "px"),
-        oRange("Margin around it", "gGap", 0, 24, "px"),
-        oRange("Rim highlight", "gRim", 0, 200, "%")));
-      if (fx[L.cards] || fx[L.clear] || fx[L.card]) kids.push(tedRow(`Reset the ${L.noun}`, usBtn("Reset", () => { fx[L.o] = {}; render(); draw(); }), { desc: "Every option above back to how it started." }));
-      kids.push(tedNote(L.help));
-      wrap.append(usFxSec(L.sec, L.title, ...kids));
-    };
-    listSec({ sec: "side", title: "Channel list", noun: "channel list", names: "channel names", cards: "cards", clear: "sideClear", card: "sideCard", o: "cl", def: HiveTheme.CL_DEF,
-      subs: ["sidecards", "sideclear", "sideglass"], pre: "cl-", cardsLabel: "Channel cards", cardsDesc: "Each channel is a small card that slides, knocks and sheds chips when you point at it.",
-      clearLabel: "See-through channel list", clearDesc: "The backdrop shows behind it.",
-      help: "Nothing moves with Theme effects on Calm or Off, with reduced motion or on touch screens. Lighter effects drops the chips and the blur. Narrow windows keep the plain list." });
-    listSec({ mem: true, sec: "mem", title: "Member list", noun: "member list", names: "names", cards: "memCards", clear: "memClear", card: "memCard", o: "ml", def: HiveTheme.ML_DEF,
-      subs: ["memcards", "memclear", "memglass"], pre: "ml-", cardsLabel: "Member cards", cardsDesc: "Each person is a small card that slides, knocks and sheds chips when you point at it.",
-      clearLabel: "See-through member list", clearDesc: "The backdrop shows behind it. Wide windows only.",
-      help: "Nothing moves with Theme effects on Calm or Off, with reduced motion or on touch screens. Lighter effects drops the chips and the blur." });
-    refocus();
+      paint();
+      return { value: k, label: k === "none" ? "None" : HiveTheme.SKY[k].name, pic, paint };
+    });
+    const paint = () => tiles.forEach((x) => x.paint());
+    const pick = ed.follow(mkEl("div", {}, fmPick({ look: "pics", size: [92, 56], label: "Backdrop pattern", options: tiles, value: fx.sky, set: (k) => { fx.sky = k; ed.redo("sky"); ed.changed(); } })), paint);
+    if (!info) return [pick];
+    return [pick, color("Pattern colour", "From the theme", p, "c", () => HiveTheme.derive(st.c, null, st.scroll).accent, paint),
+      range("Size", p, "size", 50, 200, "%", { def: 100 }, paint),
+      range("Density", p, "dens", 50, 200, "%", { def: 100, off: !info.dens && `${info.name} has a fixed density.` }, paint),
+      range("Strength", p, "op", 10, 200, "%", { def: 100, desc: "Less where text would be hard to read." }, paint),
+      tedSeg("Movement", [["still", "Still"], ["move", fx.sky === "stars" ? "Twinkling" : "Slow drift"]], (p.mot ? p.mot === "move" : info.move) ? "move" : "still", (v) => { p.mot = v; ed.changed(); })];
   };
-  render();
-  return wrap;
+  const ac = () => [gradSwitch("ac", "Use an accent gradient", () => ({ ...usFxStarter(st.c).ac }), () => { fx.use.accent = fx.use.text = true; }),
+    ...(fx.ac ? [...tedGrad(fx.ac, "Accent gradient", ed.changed), ticks("Use it for", fx.use, [["accent", "Buttons and highlights"], ["text", "Names and headings"], ["box", "Message box border"]]),
+      tedNote("Colours that would be hard to read are moved toward the text colour.")] : [])];
+  const mt = () => [gradSwitch("mt", "A gradient of its own", () => usMtStarter(st.c)), ...(fx.mt ? tedGrad(fx.mt, "Message text gradient", ed.changed) : []),
+    flag(fx.glow, "text", "Glow", {}, (on) => { if (on && !fx.glow.s) fx.glow.s = 35; ed.redo("glow"); }),
+    tedNote("It stays readable. Code, spoilers, links, mentions and emoji keep their own look, and in a long chat only the newest messages move.")];
+  const ta = () => [tedSelect("Animation", [["none", "None"], ["shine", "Shine and sparkle"], ["spot", "Spotlight"], ["glint", "Sparkle"]], fx.ta, (v) => { fx.ta = v; ed.redo("ta"); ed.changed(); }, { desc: "On names, headings, channel names and gradient message text." }),
+    range("Every", fx, "tai", 4, 20, "s", { off: fx.ta === "none" && "Pick an animation first." })];
+  const motion = () => [flag(fx, "shimmer", "Shimmer on the open channel"), flag(fx, "pulse", "Pulsing online dots"), flag(fx, "hover", "Glow on hover and focus"),
+    flag(fx, "pop", "Pop", { desc: "The letters you type light up." }), flag(fx, "popMsg", "New messages glow once"), range("Animation speed", fx, "speed", 1, 10, "")];
+  // the channel list (fx.cards, sideClear, sideCard) and the member list (fx.memCards, memClear, memCard): the same three
+  // switches, each with fine-tuning of its own (fx.cl / fx.ml, theme.js CL / ML) that shows while it is on. Its values are kept
+  // while a switch is off (theme.js normFx keeps them; only those that show go in a code). The channel cards' direction is
+  // fx.cardsL, kept in keep.cardsL while the cards are off; the member cards' is fx.ml.right (they slide left unless it is set)
+  const list = (L) => {
+    const o = fx[L.o] && typeof fx[L.o] === "object" ? fx[L.o] : (fx[L.o] = {}), again = () => ed.redo(L.sec);
+    const ov = (k) => (k in o && o[k] != null ? o[k] : L.def[k]);
+    const r = (title, k, min, max, unit, more = {}, shown = ov(k)) => tedRange(title, min, max, shown, unit, (v) => { o[k] = v; ed.changed(); }, { def: L.def[k] == null ? undefined : L.def[k], ...more });
+    const toLeft = L.mem ? !o.right : !!(fx.cards ? fx.cardsL : fx.cardsL || keep().cardsL);
+    const dir = tedSeg("Cards slide to the", [["left", "Left"], ["right", "Right"]], toLeft ? "left" : "right", (v) => {
+      if (L.mem) { if (v === "right") o.right = 1; else delete o.right; } else if (v === "left") { fx.cardsL = true; if (!fx.cards) keep().cardsL = true; } else { delete fx.cardsL; delete keep().cardsL; }
+      ed.changed();
+    });
+    const cards = () => [dir, r("Slide distance", "slide", 0, 24, "px", { desc: "0: the cards don't move." }), r("Slide speed", "slideS", 1, 10, ""), r("Knock strength", "knock", 0, 200, "%"),
+      tedSwitch("Chips fly off at the knock", !o.noChip, (on) => { if (on) delete o.noChip; else o.noChip = 1; ed.redo(L.sec + "cards"); ed.changed(); }, { sub: o.noChip ? [] : [r("Number of chips", "chipN", 25, 250, "%"), r("Chip size", "chipS", 50, 250, "%")] }),
+      r("Corners", "cRad", 0, 20, "px"), r("Room inside", "cPad", 2, 14, "px"), r(L.mem ? "Space between people" : "Space between cards", "cGap", 0, 16, "px"),
+      r("Accent tint", "cTint", 0, 200, "%", { desc: `Never so strong that ${L.names} get hard to read.` })];
+    const glass = () => [r("Tilt", "tilt", 0, 200, "%", { desc: "0: it doesn't lean." }), r("Glass blur", "gBlur", 0, 40, "px", { desc: "Shows over a pattern or a sharp gradient edge." }, ov("gBlur") == null ? fx.glass || 12 : ov("gBlur")),
+      !fx[L.clear] && r("Glass opacity", "gFill", 0, 100, "%"), r("Accent tint", "gTint", 0, 50, "%"), r("Corners", "gRad", 0, 28, "px"), r("Margin around it", "gGap", 0, 24, "px"), r("Rim highlight", "gRim", 0, 200, "%")];
+    return [
+      flag(fx, L.cards, L.mem ? "Member cards" : "Channel cards", { desc: `Each ${L.mem ? "person" : "channel"} is a small card that slides, knocks and sheds chips when you point at it.`, sub: fx[L.cards] ? [ed.sec(L.sec + "cards", "Card options", cards)] : [] }, (on) => {
+        if (!L.mem) { if (on) { if (keep().cardsL) fx.cardsL = true; delete keep().cardsL; } else if (fx.cardsL) keep().cardsL = true; }
+        again();
+      }),
+      flag(fx, L.clear, `See-through ${L.noun}`, { desc: "The backdrop shows behind it." + (L.mem ? " Wide windows only." : ""), sub: fx[L.clear] ? [r("Amount", "clear", 0, 100, "%", { desc: fx[L.card] ? "100%: fully clear. Also sets the glass card." : "100%: fully clear." })] : [] }, again),
+      flag(fx, L.card, "Floating glass card", { desc: "Rounded corners, and it leans a little toward the mouse.", sub: fx[L.card] ? [ed.sec(L.sec + "glass", "Glass card options", glass)] : [] }, again),
+      Object.keys(HiveTheme.normCl(o, L.mem ? HiveTheme.ML : HiveTheme.CL) || {}).length > 0 && fmRow({ title: `Reset the ${L.noun}`, desc: "Every option above back to how it started.", ctl: fmBtn({ label: "Reset", small: true, run: () => { fx[L.o] = {}; again(); ed.changed(); } }) }),
+      tedNote(`Nothing moves with Theme effects on Calm or Off, with reduced motion or on a touch screen. Lighter effects leaves out the chips and the blur.${L.mem ? "" : " A narrow window keeps the plain list."}`)];
+  };
+  const L1 = { sec: "side", noun: "channel list", names: "channel names", cards: "cards", clear: "sideClear", card: "sideCard", o: "cl", def: HiveTheme.CL_DEF };
+  const L2 = { mem: true, sec: "mem", noun: "member list", names: "names", cards: "memCards", clear: "memClear", card: "memCard", o: "ml", def: HiveTheme.ML_DEF };
+  return [master, still && fmNote({ text: still }),
+    fmGroup({ title: "Colours in motion" }, ed.sec("glow", "Glow", glow), ed.sec("bg", "Background gradient", bg), ed.sec("sky", "Backdrop pattern", sky), ed.sec("ac", "Accent gradient", ac), ed.sec("mt", "Message text", mt), ed.sec("ta", "Text animation", ta), ed.sec("motion", "Motion and pop", motion)),
+    fmGroup({ title: "Lists" }, ed.sec("side", "Channel list", () => list(L1)), ed.sec("mem", "Member list", () => list(L2)))];
 }

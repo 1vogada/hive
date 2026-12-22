@@ -1,9 +1,5 @@
 import { $ } from "../core/constants.js";
-import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
-import { prefs } from "../settings/prefs.js";
-import { usBtn, usH, usId, usP, usRange, usRow, usSwitch } from "../settings/page.js";
-import { setWall, usAddWall, usPasteWall } from "../settings/tab-appearance.js";
 import { nowSrv } from "../features/disappearing.js";
 
 // ---- the channel list as cards that knock and shed chips (fx.cards), and as a glass card that leans toward the mouse
@@ -143,94 +139,4 @@ export function fxPopNew(s, m, row) {
   if (now - t0 > 1800) return;
   row.classList.add("fx-new");
   row.style.setProperty("--fx-new-d", t0 - now + "ms");
-}
-
-// Background: none, a colour, a gradient or one of your pictures (this device only), with dim,
-// blur and (whole app) panel opacity. redraw: the preview at the top of Appearance.
-export function usWallBlock(box, redraw) {
-  box.textContent = "";
-  const w = prefs.bg, t = HiveTheme.resolve(S.theme, prefs.themes).t;
-  const again = () => { redraw(); usWallBlock(box, redraw); };
-  // redraws the block, keeping the focus on the same control (values are fixed keys or [a-z0-9] ids)
-  const change = (patch) => {
-    const a = document.activeElement;
-    const sel = a && box.contains(a) ? (a.type === "radio" ? `input[type=radio][value="${a.value}"]` : a.classList.contains("us-switch") ? "input.us-switch" : a.type === "color" ? "input[type=color]" : "") : "";
-    setWall(patch); again();
-    const f = sel && box.querySelector(sel);
-    if (f) f.focus({ preventScroll: true });
-  };
-  box.append(usH("Background"), usP("Behind your messages. A layer of the theme's background colour goes over it, so text stays readable."));
-  const kind = mkEl("div", { class: "us-seg", role: "radiogroup", "aria-label": "Background" });
-  const gname = usId();
-  for (const [k, label] of [["none", "None"], ["solid", "Colour"], ["grad", "Gradient"], ["img", "Picture"]]) {
-    const id = usId();
-    const r = mkEl("input", { type: "radio", name: gname, id, value: k });
-    r.checked = w.k === k;
-    r.onchange = () => {
-      if (!r.checked) return;
-      if (k !== "img" || prefs.bg.img) return change({ k });
-      HiveTheme.listImgs().then((l) => change({ k, img: l.length ? l[l.length - 1].id : "" })); // the newest picture
-    };
-    kind.append(r, mkEl("label", { for: id, text: label }));
-  }
-  box.append(kind);
-  if (w.k === "solid") {
-    const id = usId();
-    const c = mkEl("input", { type: "color", id, class: "us-color", value: w.c });
-    c.oninput = () => { setWall({ c: c.value }, false); redraw(); };
-    c.onchange = () => change({ c: c.value });
-    box.append(usRow({ title: "Colour", id, ctl: c }));
-  }
-  if (w.k === "grad") {
-    const g = mkEl("div", { class: "us-wgrid", role: "radiogroup", "aria-label": "Gradient" });
-    const gn = usId();
-    for (const [k, v] of Object.entries(HiveTheme.GRADS)) {
-      const id = usId();
-      const r = mkEl("input", { type: "radio", name: gn, id, value: k, class: "us-tcard-in" });
-      r.checked = w.g === k;
-      r.onchange = () => { if (r.checked) change({ g: k }); };
-      const sw = mkEl("span", { class: "us-wsw", "aria-hidden": "true" });
-      sw.style.background = HiveTheme.gradCss(k);
-      g.append(mkEl("div", { class: "us-wcard" + (w.g === k ? " on" : "") }, r, mkEl("label", { for: id }, sw, mkEl("span", { text: v.name }))));
-    }
-    box.append(g);
-  }
-  if (w.k === "img") {
-    const g = mkEl("div", { class: "us-wgrid", role: "radiogroup", "aria-label": "Your pictures" });
-    const file = mkEl("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif,image/avif", hidden: true,
-      onchange: () => { const f = file.files && file.files[0]; file.value = ""; if (f) usAddWall(f); } });
-    box.append(g, mkEl("div", { class: "us-btns" }, usBtn("Add a picture…", () => file.click()), usBtn("Paste", usPasteWall), file),
-      usP(HiveTheme.guest ? "Pictures stay in this tab only: they're gone when you close or reload it." : `Pictures stay on this device: never uploaded, never synced. Your other devices show no background for them. Up to ${HiveTheme.MAX_IMGS}; you can also paste one with Ctrl+V.`));
-    HiveTheme.listImgs().then((list) => {
-      if (!g.isConnected) return;
-      if (!list.length) { g.append(usP("No pictures yet.", "us-desc us-empty")); return; }
-      const gn = usId();
-      for (const im of list) {
-        const id = usId();
-        const r = mkEl("input", { type: "radio", name: gn, id, value: im.id, class: "us-tcard-in" });
-        r.checked = w.img === im.id;
-        r.onchange = () => { if (r.checked) change({ img: im.id }); };
-        const sw = mkEl("span", { class: "us-wsw", "aria-hidden": "true" });
-        sw.style.background = `url("${im.url}") center / cover`; // an object URL from theme.js
-        const del = mkEl("button", { type: "button", class: "us-wdel", title: "Remove this picture", "aria-label": "Remove this picture", ico: "x", onclick: async () => {
-          await HiveTheme.delImg(im.id).catch(() => {});
-          if (prefs.bg.img === im.id) setWall({ img: "" });
-          again();
-        } });
-        g.append(mkEl("div", { class: "us-wcard" + (w.img === im.id ? " on" : "") }, r, mkEl("label", { for: id }, sw, mkEl("span", { text: im.w && im.h ? `${im.w}×${im.h}` : "Picture" })), del));
-      }
-    });
-  }
-  if (w.k === "none") return;
-  const floor = HiveTheme.dimFloor(HiveTheme.wallSamples(w), t);
-  const aid = usId(), did = usId(), bid = usId(), oid = usId();
-  box.append(
-    usRow({ title: "Behind the whole app", id: aid, desc: "Off: only behind the chat. On: the channel list and member list let it show through too.",
-      ctl: usSwitch(aid, w.all, (on) => change({ all: on })) }),
-    usRow({ title: "Dim", id: did, desc: floor ? `At least ${floor}% with this theme and background, so text stays readable.` : "How much of the theme's background colour goes over it.",
-      ctl: usRange(did, floor, 95, Math.max(w.dim, floor), "%", (v) => { setWall({ dim: v }, false); redraw(); }, (v) => setWall({ dim: v })) }),
-    usRow({ title: "Blur", id: bid, desc: "Softens a busy picture behind the text.",
-      ctl: usRange(bid, 0, 24, w.blur, "px", (v) => { setWall({ blur: v }, false); redraw(); }, (v) => setWall({ blur: v })) }));
-  if (w.all) box.append(usRow({ title: "Panel opacity", id: oid, desc: "100%: the channel and member lists stay solid.",
-    ctl: usRange(oid, 60, 100, w.op, "%", (v) => { setWall({ op: v }, false); redraw(); }, (v) => setWall({ op: v })) }));
 }
