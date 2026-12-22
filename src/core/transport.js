@@ -179,8 +179,8 @@ export function supabaseConn(serverId, me, h, pid = null) {
 // Demo: same interface, but over BroadcastChannel + localStorage (tabs of one browser only).
 // The demo "table": rows per server id ("hive-demo-rows-<id>"), ids from one counter for all servers
 // (like the database's identity column), so rows under a server's two ids sort into one log.
-// localStorage "hive-demo-offline" = "1": this person has no internet (outbox.js)
-export function demoNet() { if (store.get("hive-demo-offline")) throw new TypeError("Failed to fetch"); }
+// localStorage "hive-offline-demo" = "1": this person has no internet (outbox.js)
+export function demoNet() { if (store.get("hive-offline-demo")) throw new TypeError("Failed to fetch"); }
 export function demoRows(serverId) {
   const rowsKey = "hive-demo-rows-" + serverId, seqKey = "hive-demo-seq-" + serverId;
   const all = store.json(rowsKey, []);

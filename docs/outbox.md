@@ -15,4 +15,4 @@ under each one.
   Scheduled messages (/later), edits and reactions don't wait: they tell you that they didn't go through.
 
 Code: `src/chat/outbox.js`, called from `deliverLocal` in `src/chat/delivery.js`. In demo mode localStorage
-`hive-as-<name>:hive-demo-offline` = "1" plays a lost connection.
+`hive-as-<name>:hive-offline-demo` = "1" plays a lost connection.
