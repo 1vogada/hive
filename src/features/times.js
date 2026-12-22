@@ -2,6 +2,7 @@ import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
 import { mkEl } from "../kit/el.js";
+import { dayValue } from "../kit/when.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { fmtTime } from "../render/message.js";
 import { cfDialog } from "../settings/prefs.js";
@@ -63,7 +64,6 @@ export function timeCmd(arg) {
 }
 // the 🕒 button: pick a moment and how it is written, it goes into the box where the caret is
 const pad2 = (n) => String(n).padStart(2, "0");
-export const dayValue = (d) => `${String(d.getFullYear()).padStart(4, "0")}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`; // an <input type=date>'s value
 function timeDialog(k) {
   const ta = $(CMP[k].ta), dlg = cfDialog("dlgTime"), d0 = new Date(Date.now() + 3600e3);
   const day = mkEl("input", { type: "date", value: dayValue(d0), required: true, "aria-label": "Date" });

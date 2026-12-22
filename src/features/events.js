@@ -7,6 +7,7 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { lsEmpty, lsWait } from "../kit/list.js";
+import { calMonth, dayStr, dayText, dayValue } from "../kit/when.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
@@ -21,8 +22,8 @@ import { castVote, pollTally } from "./polls.js";
 import { remDrop, remindAt, remOf } from "../chat/saved.js";
 import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
-import { boxScan, dayStr, moreToScan, myTasks, openTasks, scanMore, taskDay, taskJump } from "./tasks.js";
-import { dayValue, timeRel } from "./times.js";
+import { boxScan, moreToScan, myTasks, openTasks, scanMore, taskJump } from "./tasks.js";
+import { timeRel } from "./times.js";
 
 // ---------- events and the calendar ----------
 // Something planned: a message with a time, where people say if they're coming.
@@ -142,7 +143,7 @@ function calBirthdays() {
 const evtRedraw = () => { const p = panelOf("cal"); if (p) { clearTimeout(p._soon); p._soon = setTimeout(() => { if (p.isConnected) p.draw(); }, 300); } };
 setInterval(evtRedraw, 60e3); // new messages, answers and the time passing
 export function openCalendar() {
-  const now = new Date(), at = { y: now.getFullYear(), m: now.getMonth(), day: "" }; // the month it shows, the day picked in it
+  const at = { day: "", cal: null }; // the day picked in the month on top
   const p = sidePanel("cal", { title: "Calendar", sub: "Events, your tasks and birthdays", icon: "calendar", btn: $("calBtn"), draw: (q) => drawCal(q, at),
     tools: [canPlan() && { icon: "plus", label: "Plan an event in this channel", run: () => openEventDialog("") }, { icon: "checklist", label: "My tasks", run: () => openTasks() }] });
   if (p) calScan(p);
@@ -152,7 +153,9 @@ const calScan = (p, back = 0) => boxScan(p, back, (s, box, ch) => evtIndex().som
 function drawCal(p, at) {
   const evs = calEvents(), tasks = myTasks().filter((x) => x.task.d && !x.done), bds = calBirthdays(), out = [];
   const onDay = (d) => ({ ev: evs.filter((x) => x.day === d), tk: tasks.filter((x) => x.task.d === d), bd: bds.get(d.slice(5)) || [] });
-  p.set({ top: calMonth(p, at, onDay) });
+  at.marks = (d) => { const x = onDay(d); return { dots: [x.ev.length && "ev", x.tk.length && "tk", x.bd.length && "bd"].filter(Boolean), say: [x.ev.length && `${x.ev.length} event${x.ev.length === 1 ? "" : "s"}`, x.tk.length && `${x.tk.length} task${x.tk.length === 1 ? "" : "s"}`, x.bd.length && "birthday"].filter(Boolean).join(", ") }; };
+  if (at.cal && at.cal.isConnected) at.cal.draw();
+  else p.set({ top: (at.cal = calMonth({ value: at.day, again: true, marks: (d) => at.marks(d), pick: (d) => { at.day = d; p.draw(); }, shows: () => { if (at.day) { at.day = ""; at.cal.put(""); p.draw(); } } })) });
   // the picked day, or what's coming: events not over, my tasks, birthdays in the next 30 days
   let list = [];
   const bdItem = (d, names) => ({ day: d, at: 0, bd: names });
@@ -165,39 +168,13 @@ function drawCal(p, at) {
   if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
   let last = "";
   for (const x of list.slice(0, 200)) {
-    if (x.day !== last) out.push(pnHead(taskDay(last = x.day)));
+    if (x.day !== last) out.push(pnHead(dayText(last = x.day)));
     out.push(x.bd ? pnItem({ icon: "party", text: x.bd.length > 4 ? x.bd.slice(0, 4).join(", ") + ` and ${x.bd.length - 4} more` : x.bd.join(", "), note: x.bd.length > 1 ? "Birthdays" : "Birthday" })
       : x.task ? pnItem({ icon: "check", text: x.task.text, note: "Your task", run: () => taskJump(x.task) }) : calItem(x));
   }
   if (!list.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "calendar", title: at.day ? "Nothing on this day" : "Nothing planned", text: "Type /event in a channel, or press + up here, to plan something." }));
   if (!p._scan && !at.day && moreToScan()) out.push(scanMore(() => calScan(p, 5)));
   return out;
-}
-// the month as a grid (weeks start on Monday): ← → ↑ ↓ move from day to day, also into the next month
-function calMonth(p, at, onDay) {
-  const today = dayStr(), first = new Date(at.y, at.m, 1), off = (first.getDay() + 6) % 7, grid = mkEl("div", { class: "cal-grid", role: "group", "aria-label": "Days" });
-  const go = (n) => { const d = new Date(at.y, at.m + n, 1); at.y = d.getFullYear(); at.m = d.getMonth(); at.day = ""; p.draw(); };
-  const nav = (n, ico, label) => mkEl("button", { type: "button", class: "icon-btn cal-nav", ico, title: label, "aria-label": label, onclick: () => go(n) });
-  for (let i = 0; i < 7; i++) grid.append(mkEl("span", { class: "cal-wd", text: new Date(2024, 0, 1 + i).toLocaleDateString([], { weekday: "narrow" }) }));
-  const stop = at.day || (today.startsWith(dayValue(first).slice(0, 7)) ? today : dayValue(first)); // the one day Tab goes to
-  for (let i = 0, n = Math.ceil((off + new Date(at.y, at.m + 1, 0).getDate()) / 7) * 7; i < n; i++) {
-    const d = new Date(at.y, at.m, 1 - off + i), v = dayValue(d), x = onDay(v), what = [x.ev.length && `${x.ev.length} event${x.ev.length === 1 ? "" : "s"}`, x.tk.length && `${x.tk.length} task${x.tk.length === 1 ? "" : "s"}`, x.bd.length && "birthday"].filter(Boolean).join(", ");
-    grid.append(mkEl("button", { type: "button", class: "cal-day" + (d.getMonth() === at.m ? "" : " out") + (v === today ? " today" : "") + (v === at.day ? " on" : ""), "aria-pressed": String(v === at.day), title: what, "data-day": v, tabindex: v === stop ? "0" : "-1",
-      "aria-label": d.toLocaleDateString([], { day: "numeric", month: "long" }) + (what ? ": " + what : ""), onclick: () => { at.day = at.day === v ? "" : v; p.draw(); } },
-      String(d.getDate()), mkEl("span", { class: "cal-dots" }, x.ev.length ? mkEl("i", { class: "ev" }) : null, x.tk.length ? mkEl("i", { class: "tk" }) : null, x.bd.length ? mkEl("i", { class: "bd" }) : null)));
-  }
-  grid.onkeydown = (e) => {
-    const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key], b = e.target.closest(".cal-day");
-    if (!by || !b) return;
-    e.preventDefault();
-    const d = new Date(b.dataset.day + "T12:00"); d.setDate(d.getDate() + by);
-    if (d.getMonth() !== at.m) { at.y = d.getFullYear(); at.m = d.getMonth(); at.day = ""; p.draw(); }
-    const to = p.querySelector(`.cal-day[data-day="${dayValue(d)}"]`);
-    if (to) to.focus();
-  };
-  const here = at.y === new Date().getFullYear() && at.m === new Date().getMonth();
-  return [mkEl("div", { class: "cal-head" }, nav(-1, "back", "Month before"), mkEl("b", { "aria-live": "polite" }, first.toLocaleDateString([], { month: "long", year: "numeric" })),
-    !here && mkEl("button", { type: "button", class: "link-btn", onclick: () => { const n = new Date(); at.y = n.getFullYear(); at.m = n.getMonth(); at.day = ""; p.draw(); } }, "Today"), nav(1, "next", "Next month")), grid];
 }
 function calItem(x) {
   const c = x.s.channels.get(x.chId);

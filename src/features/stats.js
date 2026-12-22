@@ -1,6 +1,7 @@
 import { HISTORY } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
+import { dayValue } from "../kit/when.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
@@ -8,7 +9,6 @@ import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
 import { scheduleRender } from "../render/log.js";
 import { clearedId } from "../channels/clear.js";
-import { dayValue } from "./times.js";
 
 // ---------- server statistics ----------
 // Server settings → Statistics: how many messages, on which days and hours, in which channels. Counted here, in this app,

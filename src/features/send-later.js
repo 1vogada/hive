@@ -6,6 +6,7 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
+import { fmtIn, whenText } from "../kit/when.js";
 import { realDelete } from "../protected/deletes.js";
 import { quietError } from "../server/role-picker.js";
 import { canSee } from "../channels/private.js";
@@ -27,7 +28,7 @@ import { queueAck } from "../chat/acks.js";
 import { cfDialog } from "../settings/prefs.js";
 import { countMention, keywordHit } from "../settings/notify-levels.js";
 import { cbAnchor } from "../composer/drawer.js";
-import { DIS, fmtIn, goneSet, nowSrv, outExp } from "./disappearing.js";
+import { DIS, goneSet, nowSrv, outExp } from "./disappearing.js";
 import { voArrived } from "./view-once.js";
 import { CMP } from "../chat/extras.js";
 import { inboxSoon } from "../chat/inbox.js";
@@ -73,13 +74,7 @@ export function laterOf(row, p) {
 export const laterBase = (body) => (body && body.at > nowSrv() ? body.at : nowSrv());
 // local time of a database-clock moment
 const laterLocal = (at) => new Date(at - CLOCK.off);
-function laterFmt(at) {
-  const d = laterLocal(at), now = new Date(), day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const dd = Math.round((day(d) - day(now)) / 86400e3);
-  const when = dd === 0 ? "today" : dd === 1 ? "tomorrow" : dd > 1 && dd < 7 ? d.toLocaleDateString([], { weekday: "long" })
-    : d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}) });
-  return when + " " + fmtTime(d);
-}
+const laterFmt = (at) => whenText(laterLocal(at).getTime());
 const laterTz = () => {
   const off = -new Date().getTimezoneOffset(), a = Math.abs(off);
   let zone = "";

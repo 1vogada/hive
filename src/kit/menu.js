@@ -17,6 +17,7 @@ import { motion } from "../ui/motion.js";
 //          side, align, gap   where it goes (placeFloat); wide: more room for long lines
 //          search  true or a placeholder: a box on top that narrows the list
 //          onclose()   it closed, whatever way
+// openPop(at, make, o) is the same for anything that isn't a list of entries
 // On a phone the same menu is a sheet at the bottom of the screen: bigger rows, a submenu slides over it with a way
 // back, and it closes with a drag down, a tap beside it or the back gesture. Nothing to do for that where it is opened.
 // Keys: ↑ ↓ (and ← → in a row of tiles or emoji), Home, End, letters jump to an entry, → or Enter opens a submenu,
@@ -85,7 +86,7 @@ export function openMenu(at, items, o = {}) {
     levels = [lv];
     opened(sheet, at, o);
     backTo = back;
-    lv.el.focus({ preventScroll: true });
+    if (o.pop) land(lv); else lv.el.focus({ preventScroll: true });
   } else {
     floatHost().append(lv.el);
     lv.at = at;
@@ -95,11 +96,18 @@ export function openMenu(at, items, o = {}) {
     backTo = back;
     land(lv, keys);
   }
-  fade(lv);
+  showPicked(lv); fade(lv);
   return lv;
 }
+// a long list opens where its chosen entry is (a time, a language)
+const showPicked = (lv) => { const on = lv.list.scrollHeight > lv.list.clientHeight + 4 && lv.list.querySelector(".mn-i.on"); if (on) lv.list.scrollTop = on.offsetTop - lv.list.offsetTop - lv.list.clientHeight / 2 + on.offsetHeight / 2; };
+// anything else that floats by a button and closes like a menu (a sheet on a phone): a month to pick a day from, a list
+// with a search box. make(lv) gives back the element; lv.close() closes it; focus: () => where the focus goes (else its
+// first text box). The keys are its own: only Esc closes it.
+export const openPop = (at, make, o = {}) => openMenu(at, [{ el: make }], { ...o, pop: true });
 // where the focus starts: the search box, the first entry when the keyboard opened it, else the menu itself (nothing marked)
 function land(lv, keys) {
+  if (lv.o.pop) { const f = (lv.o.focus && lv.o.focus()) || (!isTouch && lv.list.querySelector("input:not(:disabled), textarea")); return (f || lv.el).focus({ preventScroll: true }); }
   if (lv.find && !isTouch) return lv.find.focus({ preventScroll: true });
   const first = keys && stops(lv.list)[0];
   if (first) mark(lv, first); else lv.el.focus({ preventScroll: true });
@@ -109,7 +117,7 @@ function land(lv, keys) {
 // ---- one list: the menu itself or a submenu
 function level(items, o, up, row) {
   const head = () => (typeof o.head === "function" ? o.head() : o.head) || null, h0 = head();
-  const el = mkEl("div", { class: "mn ctx" + (up ? " ctx-sub" : "") + (o.wide ? " wide" : ""), role: "menu", tabindex: "-1", "aria-label": o.label || (h0 && h0.title) || "Menu" });
+  const el = mkEl("div", { class: "mn ctx" + (up ? " ctx-sub" : "") + (o.wide ? " wide" : "") + (o.pop ? " mn-pop" : "") + (o.cls ? " " + o.cls : ""), role: o.pop ? "dialog" : "menu", tabindex: "-1", "aria-label": o.label || (h0 && h0.title) || "Menu" });
   if (o.kind) el.dataset.kind = o.kind;
   const lv = { el, items, o, up, row, at: null, data: [], q: "", hot: null, find: null, list: mkEl("div", { class: "mn-list" }), depth: up ? up.depth + 1 : 0 };
   lv.close = (shift = false) => { menuShift = shift; closeMenu(); };
@@ -213,7 +221,7 @@ function openSub(up, b, it, focus) {
   } else floatHost().append(lv.el);
   levels.push(lv);
   b.setAttribute("aria-expanded", "true");
-  place(lv);
+  place(lv); showPicked(lv);
   if (sheet) lv.el.focus({ preventScroll: true }); else if (focus) land(lv, true);
 }
 function place(lv) {
@@ -280,6 +288,7 @@ function menuKey(e, lv) {
   if (e.defaultPrevented) return;
   e.stopPropagation(); // the menu's keys are its own, not the page's shortcuts
   if (e.isComposing || e.keyCode === 229) return; // (the key belongs to what is being written)
+  if (lv.o.pop) { if (e.key === "Escape") { e.preventDefault(); closeMenu(); } return; }
   if (e.key === "Enter" && e.repeat) return e.preventDefault(); // (still held from opening it)
   const a = document.activeElement, here = stops(lv.el).includes(a) && a !== lv.find ? a : null, typing = a === lv.find;
   const k = e.key === "Tab" ? (e.shiftKey ? "ArrowUp" : "ArrowDown") : e.key;

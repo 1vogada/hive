@@ -13,6 +13,7 @@ import { iconGlyph, setIcon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmtIn } from "../kit/when.js";
 import { authAt, iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
 import { openServerSettings } from "../server/settings-dialog.js";
@@ -67,16 +68,6 @@ export function fmtTtl(sec) {
     if (sec >= n && sec % n === 0 && !(n === 604800 && sec === 604800)) { const k = sec / n; return k + " " + w + (k === 1 ? "" : "s"); }
   }
   return Math.round(sec) + " seconds";
-}
-export function fmtIn(ms) {
-  const sec = Math.max(0, Math.round(ms / 1000));
-  if (sec < 60) return sec + " s";
-  const min = Math.ceil(sec / 60);
-  if (min < 60) return min + " min";
-  const h = Math.floor(min / 60), mm = min % 60;
-  if (h < 24) return h + " h" + (mm ? " " + mm + " min" : "");
-  const d = Math.floor(h / 24), hh = h % 24;
-  return d + (d === 1 ? " day" : " days") + (hh ? " " + hh + " h" : "");
 }
 function fmtLeftShort(ms) {
   const sec = Math.max(0, Math.ceil(ms / 1000));

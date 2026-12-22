@@ -10,6 +10,7 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { fmBtn } from "../kit/form.js";
 import { lsEmpty, lsWait } from "../kit/list.js";
+import { dayStr, dayText } from "../kit/when.js";
 import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
 import { rosterAll } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
@@ -40,21 +41,13 @@ import { openCalendar } from "./events.js";
 // "My tasks" (the header's button, /tasks) lists the ones for me out of every server, DM and group, from the loaded
 // messages: opening it loads every channel's newest page, "Look further back" older ones. Its badge counts the ones
 // due today or late.
-export const dayStr = (add = 0) => { const d = new Date(), p = (n) => String(n).padStart(2, "0"); d.setDate(d.getDate() + add); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
-export function taskDay(d) {
-  if (d === dayStr()) return "Today";
-  if (d === dayStr(1)) return "Tomorrow";
-  if (d === dayStr(-1)) return "Yesterday";
-  const [y, m, n] = d.split("-").map(Number);
-  return new Date(y, m - 1, n).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", ...(y === new Date().getFullYear() ? {} : { year: "numeric" }) });
-}
 const taskWho = (s, u) => { const r = s.g && s.g.roster.get(u); return u === s.me ? "You" : dispName(s, u, r ? r.name : "someone who left"); };
 const taskLate = (t, done) => !done && !!t.d && t.d < dayStr();
 // the person and the day on a checklist item, an issue or a board card; edit: what a click does (null: may not change it)
 export function taskChip(s, t, done, edit) {
-  const kids = [t.u ? mkEl("span", { class: "task-who", text: taskWho(s, t.u) }) : null, t.d ? mkEl("span", { class: "task-day" }, icon("calendar"), taskDay(t.d)) : null];
+  const kids = [t.u ? mkEl("span", { class: "task-who", text: taskWho(s, t.u) }) : null, t.d ? mkEl("span", { class: "task-day" }, icon("calendar"), dayText(t.d)) : null];
   const cls = "task-chip" + (t.u === s.me ? " me" : "") + (taskLate(t, done) ? " late" : "") + (done ? " done" : "");
-  const title = (t.u ? "For " + (t.u === s.me ? "you" : taskWho(s, t.u)) : "Due") + (t.d ? (t.u ? ", due " : " ") + taskDay(t.d) + (taskLate(t, done) ? " (late)" : "") : "") + ` · set by ${dispName(s, t.s, t.n)}`;
+  const title = (t.u ? "For " + (t.u === s.me ? "you" : taskWho(s, t.u)) : "Due") + (t.d ? (t.u ? ", due " : " ") + dayText(t.d) + (taskLate(t, done) ? " (late)" : "") : "") + ` · set by ${dispName(s, t.s, t.n)}`;
   if (!edit) return mkEl("span", { class: cls, title }, ...kids);
   return mkEl("button", { type: "button", class: cls, title: title + " · click to change", onclick: (e) => { e.stopPropagation(); edit(); } }, ...kids);
 }
@@ -132,7 +125,7 @@ export function taskRow(s, chId, t, box, row, p, live) {
   boxTasks(s, chId, box, t, l);
   const x = l.find((y) => y.task.rid === Number(row.id));
   if (!x || x.done) return;
-  const from = dispName(s, x.task.s, x.task.n), due = x.task.d ? ` (due ${taskDay(x.task.d)})` : "", jump = () => { window.focus(); taskJump(x); };
+  const from = dispName(s, x.task.s, x.task.n), due = x.task.d ? ` (due ${dayText(x.task.d)})` : "", jump = () => { window.focus(); taskJump(x); };
   toast(`${from} gave you a task: ${x.text}${due}`, { action: "Show", run: jump, ms: 10000 });
   if (!away() || notifLevel(s, chId) === "none") return;
   ding();
@@ -191,7 +184,7 @@ export const scanMore = (run) => mkEl("div", { class: "srch-more" }, fmBtn({ lab
 function taskItem(x) {
   const { s, m, task: t } = x, c = s.channels.get(x.chId), may = x.key === null ? issueMay(s, m, x.done ? "open" : "done") : clCanPost(s, m);
   return pnItem({ cls: "task-item" + (x.done ? " done" : ""), tick: x.done, fixed: may ? "" : "You can't change this one", text: x.text, note: x.key !== null ? m.cl.t : "", where: s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`,
-    when: t.d ? taskDay(t.d) : "", late: taskLate(t, x.done), run: () => taskJump(x),
+    when: t.d ? dayText(t.d) : "", late: taskLate(t, x.done), run: () => taskJump(x),
     set: async (on, box) => { if (!(await withFeedback(null, () => taskSend(s, m, x.key === null ? { k: "issue", ref: m.id, st: x.done ? "open" : "done" } : { k: "check", ref: m.id, i: x.key, on: !x.done }), { done: x.done ? "Open again" : "Done", fail: "Not saved" }))) box.checked = !on; } });
 }
 if (DEMO) window.hiveTasks = { myTasks, taskDialog, openTasks }; // test handle

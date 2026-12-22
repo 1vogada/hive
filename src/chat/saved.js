@@ -7,6 +7,7 @@ import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
 import { lsWait } from "../kit/list.js";
+import { whenText } from "../kit/when.js";
 import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { memberAvatar } from "../server/settings-dialog.js";
@@ -99,7 +100,7 @@ async function drawSaved(p) {
     if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: fmtWhen(x.at), off: true, acts: [remove] })); continue; }
     const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
     out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
-      badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + fmtRem(x.rem))] : [],
+      badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + whenText(x.rem))] : [],
       run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [remove] }));
   }
   if (gen !== p._gen || !p.isConnected) return;
@@ -114,13 +115,6 @@ const REM_MAX_AHEAD = 366 * 864e5;
 const remOk = (v) => Number.isFinite(v) && v > 0 && v < Date.now() + REM_MAX_AHEAD * 2;
 const remOn = (x) => remOk(x.rem) && !x.remFired;
 export const remOf = (sv, id) => { const x = savedMsgs.items.find((y) => y.sv === sv && y.id === id); return x && remOn(x) ? x : null; };
-function fmtRem(ms) {
-  const d = new Date(ms), now = new Date(), tm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (d.toDateString() === now.toDateString()) return tm;
-  const tmr = new Date(now); tmr.setDate(now.getDate() + 1);
-  if (d.toDateString() === tmr.toDateString()) return "tomorrow " + tm;
-  return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }) + " " + tm;
-}
 function remChoices() {
   const at9 = (days) => { const d = new Date(); d.setDate(d.getDate() + days); d.setHours(9, 0, 0, 0); return d.getTime(); };
   const mon = (() => { const d = new Date(); const add = ((8 - d.getDay()) % 7) || 7; return at9(add); })();
@@ -131,7 +125,7 @@ function remChoices() {
 menuAdd("message", "org", { id: "save", name: "Save message", short: "Save", icon: "bookmark", at: 30, make: ({ s, m }) => { const has = savedMsgs.has(s.id, m.id); return (!m.vo || has) && { label: has ? "Remove from saved" : "Save message", run: () => toggleSaved(s, m) }; } });
 menuAdd("message", "notify", { id: "remind", name: "Remind me", icon: "alarm", at: 20, make: ({ s, m }) => {
   const x = remOf(s.id, m.id);
-  return !m.vo && { label: x ? "Reminder" : "Remind me", value: x ? fmtRem(x.rem) : "", sub: () => [
+  return !m.vo && { label: x ? "Reminder" : "Remind me", value: x ? whenText(x.rem) : "", sub: () => [
     ...remChoices().map(([label, ms]) => ({ label, icon: "alarm", run: () => remindAt(s, m, ms) })),
     { label: "Pick a time", icon: "calendar", run: () => remindDialog(s, m) },
     x && "-", x && { label: "Remove reminder", icon: "x", run: () => remClear(x) },
@@ -169,7 +163,7 @@ export async function remindAt(s, m, ms, say = true) {
   if (!x) return toast("Couldn't set the reminder");
   x.rem = Math.round(ms); delete x.remFired;
   savedMsgs.save(); savedChanged(); remSoon();
-  if (say) toast("I'll remind you " + (new Date(ms).toDateString() === new Date().toDateString() ? "at " : "") + fmtRem(ms));
+  if (say) toast("I'll remind you " + whenText(ms));
 }
 // an event's reminder goes with "coming" (events.js): the saved entry too, when it was made for it (rem still set)
 export function remDrop(sv, id) {

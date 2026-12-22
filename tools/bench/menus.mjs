@@ -5,18 +5,21 @@
 //   windows   questions and forms: a double click or tap, a held Enter, a password never in clear, pressed twice, closed
 //             while it works, typed text kept (Esc, news from others), a sheet's list and grips don't drag it away
 //   mine      Settings → Menus: hide, quick buttons, order by keyboard and by dragging, grouped and smaller menus, reset
+//   boxes     every window (tools/bench/windows.mjs) on a computer and a phone: a title, an icon and a ✕, nothing wider than
+//             its box, every control has a name, big enough for a finger, and Esc closes it
 //   pages     every page of User, Server and Channel settings on a computer and a phone: nothing breaks, nothing is
 //             wider than its box, every control has a name, and what the settings search promises is really there
 //
 //   NODE_PATH=<node_modules with playwright> node tools/bench/menus.mjs <hive url> [part,part]
 //   Demo mode only, about a minute. Exit code 1 if something fails.
 import { launch, context, open, settle, realErrors } from "./env.mjs";
+import { NEEDS, SETUP, WINDOWS } from "./windows.mjs";
 
-const URL_ = process.argv[2], ONLY = (process.argv[3] || "").split(",").filter(Boolean);
-if (!URL_) { console.error("usage: node tools/bench/menus.mjs <hive url> [keys,touch,windows,mine,pages]"); process.exit(2); }
+const URL_ = process.argv[2], ONLY = (process.argv[3] || "").split(",").filter(Boolean), NAMED = new RegExp(process.argv[4] || "", "i");
+if (!URL_) { console.error("usage: node tools/bench/menus.mjs <hive url> [keys,touch,windows,mine,boxes,pages] [only: a pattern for the names of boxes or pages]"); process.exit(2); }
 let bad = 0;
 const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok || got === undefined ? "" : ": " + JSON.stringify(got)}`); };
-const browser = await launch();
+const browser = await launch(), PHONE = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
 
 // a small server of my own with a few messages in it
 async function start(part, o = {}) {
@@ -41,6 +44,22 @@ const menu = (p) => p.evaluate(() => {
   const all = [...document.querySelectorAll(".mn.ctx, dialog.mn-sheet[open] .mn:not([hidden])")].filter((x) => !x.closest("[inert]")), a = document.activeElement, kind = document.querySelector(".ctx[data-kind]:not([inert])");
   return { n: all.length, at: a && a.closest(".mn") ? (a.querySelector(".mn-t, .mn-tt") || a).textContent.trim() || a.getAttribute("aria-label") : a ? a.id || a.tagName : "", kind: kind ? kind.dataset.kind : "", labels: all.length ? [...all[all.length - 1].querySelectorAll(".mn-i .mn-t, .mn-tile .mn-tt")].map((x) => x.textContent) : [] };
 });
+
+// what was drawn by hand before there was src/kit/ (docs/menu-style.md): none of it should come back
+const OLD = ".us-row, .us-h, .us-desc:not(.us-lead), .us-hr, .us-radios, .us-range, .us-select, .us-copy, .srv-card, .srv-sec, .srv-row, .srv-note, .acc-field, .acc-err, .mf-row, .mf-dlg, .cf-dlg, p.muted, .save-bar.sticky";
+// what is wrong with the window on top: wider than its box, a control without a name; on a phone: too small for a finger
+const faults = (p, phone) => p.evaluate(async ([phone, OLD]) => {
+  const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; }, name = (x) => `${x.tagName.toLowerCase()}.${String(x.className).split(" ").slice(0, 2).join(".")}`;
+  if (!d) return ["nothing open"];
+  await Promise.all(d.getAnimations().map((a) => a.finished.catch(() => {}))); // (it has come in)
+  const box = d.getBoundingClientRect();
+  if (box.left < -1 || box.top < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1) out.push(`off the screen: ${[box.left, box.top, box.right, box.bottom].map(Math.round)}`);
+  for (const x of d.querySelectorAll("*")) { const c = getComputedStyle(x); if (x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 30 && !/hidden|clip|auto|scroll/.test(c.overflowX) && c.display !== "inline" && !x.closest("svg, code, textarea, input, select, .msg, table") && seen(x)) out.push(`wide: ${name(x)} ${x.scrollWidth}>${x.clientWidth}`); }
+  for (const x of d.querySelectorAll("button, input:not([type=hidden]), select, textarea")) if (seen(x) && !(x.getAttribute("aria-label") || x.getAttribute("aria-labelledby") || x.title || x.textContent.trim() || (x.labels && x.labels.length) || x.placeholder)) out.push(`no name: ${name(x)}`);
+  if (phone) for (const x of d.querySelectorAll("button, select, input:not([type=hidden], [type=checkbox], [type=radio], [type=range], [type=color])")) { const r = x.getBoundingClientRect(); if (seen(x) && !x.closest("p, .msg, .mn-emojis, table") && !x.matches(".fm-q") && r.height < 31.5) out.push(`small for a finger: ${name(x)} ${Math.round(r.width)}x${Math.round(r.height)} "${(x.getAttribute("aria-label") || x.textContent).trim().slice(0, 20)}"`); }
+  const old = [...new Set([...d.querySelectorAll(OLD)].filter(seen).map((x) => "." + [...x.classList].join(".")))];
+  return [...new Set(out)].slice(0, 5).concat(old.length ? `old parts: ${old.slice(0, 5).join(" ")}` : []);
+}, [phone, OLD]);
 
 const parts = {
   async keys() {
@@ -109,7 +128,7 @@ const parts = {
   },
 
   async touch() {
-    const { p, done } = await start("touch", { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } });
+    const { p, done } = await start("touch", { view: PHONE });
     const msg = await p.locator("#log .msg").last().boundingBox(), x = msg.x + 120, y = msg.y + msg.height / 2;
     const cdp = await p.context().newCDPSession(p);
     const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
@@ -181,7 +200,7 @@ const parts = {
       check("a closed side panel gives the focus back", (await p.evaluate(() => document.activeElement.id)) === "inboxBtn", await p.evaluate(() => document.activeElement.id || document.activeElement.tagName));
       await done();
     }
-    const { p, done, e } = await start("windows, phone", { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } });
+    const { p, done, e } = await start("windows, phone", { view: PHONE });
     const cdp = await p.context().newCDPSession(p), touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
     const drag = async (x, y, dy) => { await touch("touchStart", [[x, y]]); for (let i = 1; i <= 12; i++) { await touch("touchMove", [[x, y + dy * i / 12]]); await p.waitForTimeout(16); } await touch("touchEnd", []); await p.waitForTimeout(500); };
     // a double tap on Delete: the red button comes up under the finger
@@ -249,23 +268,47 @@ const parts = {
     await done();
   },
 
+  async boxes() {
+    await Promise.all([["computer", false], ["phone", true]].map(async ([w, phone]) => {
+      const { p, done, e, errors } = await start("boxes, " + w, phone ? { view: PHONE } : {});
+      await e(SETUP);
+      const wrong = [], all = Object.entries(WINDOWS).filter(([name]) => NAMED.test(name));
+      for (const [name, code] of all) {
+        const n = errors.length;
+        // (a window that waits for its answer doesn't come back: only its first moment counts)
+        const threw = await p.evaluate(([needs, code]) => Promise.race([Promise.resolve(__e(`(async () => { ${needs} await (${code}); })()`)).then(() => "", (x) => String((x && x.message) || x)), new Promise((r) => setTimeout(() => r(""), 350))]), [NEEDS, code]);
+        await p.waitForTimeout(150);
+        const r = threw ? ["threw: " + threw] : await faults(p, phone);
+        if (!threw && r[0] !== "nothing open") {
+          const kit = await p.evaluate(() => { const d = [...document.querySelectorAll("dialog[open]")].pop(); return d.matches(".dlg") ? [!(d.querySelector(".dlg-head h3") || {}).textContent && "no title", !d.querySelector(".dlg-x") && "no ✕", !d.querySelector(".dlg-ico, .dlg-pic") && "no icon"].filter(Boolean) : ["not made with dialogBox"]; });
+          r.push(...kit);
+          await p.keyboard.press("Escape"); await p.waitForTimeout(60);
+          if (await p.locator("dialog[open]").count()) { await p.keyboard.press("Escape"); await p.waitForTimeout(60); }
+          if (await p.locator("dialog[open]").count()) r.push("Esc doesn't close it");
+        }
+        await p.evaluate(() => { for (const d of [...document.querySelectorAll("dialog[open]")].reverse()) d.close(); });
+        r.push(...realErrors(errors.slice(n)));
+        if (r.length) wrong.push([name, ...r]);
+      }
+      for (const x of wrong) console.log(`     ${w}: ${JSON.stringify(x)}`);
+      check(`${w}: ${all.length} windows, each with a title, an icon, a ✕, names, room, and closed by Esc`, wrong.length === 0, wrong.length + " are not");
+      await done();
+    }));
+  },
+
   async pages() {
-    for (const [w, phone] of [["computer", false], ["phone", true]]) {
-      const { p, done, e } = await start("pages, " + w, phone ? { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } } : {});
+    await Promise.all([["computer", false], ["phone", true]].map(async ([w, phone]) => {
+      const { p, done, e } = await start("pages, " + w, phone ? { view: PHONE } : {});
       const list = await e(`[...US_TABS.filter((t) => t.id).map((t) => ["user", t.id]), ...SRV_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["server", t.id]), ...CH_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["channel", t.id])]`);
       const wrong = [];
-      for (const [who, id] of list) {
+      for (const [who, id] of list.filter((x) => NAMED.test(x.join("/")))) {
         await e(who === "user" ? `openUserSettings("${id}")` : who === "server" ? `openServerSettings(cur(), "${id}")` : `openChannelSettings(cur(), cur().current, "${id}")`);
         await p.waitForTimeout(120);
-        const r = await p.evaluate(() => {
-          const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; };
-          for (const x of d.querySelectorAll("*")) { const c = getComputedStyle(x); if (x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 30 && !/hidden|clip|auto|scroll/.test(c.overflowX) && c.display !== "inline" && !x.closest("svg, code, textarea, input, select, .msg, table") && seen(x)) out.push(`wide ${x.tagName}.${String(x.className).slice(0, 30)} ${x.scrollWidth}>${x.clientWidth}`); }
-          for (const x of d.querySelectorAll("button, input:not([type=hidden]), select, textarea")) if (seen(x) && !(x.getAttribute("aria-label") || x.getAttribute("aria-labelledby") || x.title || x.textContent.trim() || (x.labels && x.labels.length) || x.placeholder)) out.push(`no name ${x.tagName}.${String(x.className).slice(0, 40)}`);
-          return out.slice(0, 4);
-        });
+        const r = await faults(p, phone);
         if (r.length) wrong.push([who + "/" + id, ...r]);
       }
-      check(`${w}: ${list.length} settings pages, nothing too wide or without a name`, wrong.length === 0, wrong.slice(0, 12));
+      for (const x of wrong) console.log(`     ${w}: ${JSON.stringify(x)}`);
+      check(`${w}: ${list.length} settings pages, nothing too wide or without a name`, wrong.length === 0, wrong.length + " have something");
       if (!phone) {
         // every promise of the settings search: the heading or row it names is on that page
         const gone = [];
@@ -276,7 +319,7 @@ const parts = {
         check("the settings search only promises what is there", gone.length === 0, gone);
       }
       await done();
-    }
+    }));
   },
 };
 for (const [name, run] of Object.entries(parts)) if (!ONLY.length || ONLY.includes(name)) { try { await run(); } catch (err) { check(name, false, String(err && err.message).split("\n").slice(0, 3).join(" ")); } }

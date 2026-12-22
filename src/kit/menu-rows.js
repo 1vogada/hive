@@ -127,6 +127,7 @@ function swatchRow(it, lv) {
 // how an emoji is drawn is not the kit's business (a server's own ones are pictures): ui/emoji-picker.js says it, setEmojiDraw
 let emojiDraw = (b, e) => { b.textContent = e; };
 export function setEmojiDraw(fn) { emojiDraw = fn; }
+export const drawEmoji = (b, e) => emojiDraw(b, e);
 function emojiRow(it, lv) {
   return mkEl("div", { class: "emojis" + (it.grid ? " grid" : ""), role: "group", "aria-label": it.label || "Emoji" }, ...it.emojis.map((e) => {
     const b = mkEl("button", { type: "button", tabindex: "-1", role: "menuitem", class: "mn-e" });

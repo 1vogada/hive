@@ -2,6 +2,7 @@ import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
+import { dayValue } from "../kit/when.js";
 import { closePanel } from "../kit/panel.js";
 import { isPostChan } from "../channels/forums.js";
 import { boxFor, loadBackTo, loadChannel } from "./incoming.js";
@@ -10,7 +11,6 @@ import { fmtDay } from "../render/message.js";
 import { cfDialog } from "../settings/prefs.js";
 import { flashTo } from "./message-links.js";
 import { issueBoardOn } from "../features/issue-board.js";
-import { dayValue } from "../features/times.js";
 
 // ---------- jump to a date ----------
 // A click on a day line in the log, "Jump to a date…" in a channel's menu or in the search panel: pick a day, and the

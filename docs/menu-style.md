@@ -12,10 +12,13 @@ to be styled again. The comment at the top of each file lists every option; this
 | A question ("Delete it?"), one text to type | `confirmBox({...})`, `ask({...})` | `ui/dialogs.js` |
 | Any other window | `dialogBox({title, icon, body, acts})` | `kit/dialog.js` |
 | Something to fill in or to set | `fmGroup`, `fmSwitch`, `fmSelect`, `fmField`, `fmPick`... | `kit/form.js` |
-| People, servers, files, things to pick from | `lsList`, `lsPick`, `lsFind`, `lsTabs`, `lsEmpty`... | `kit/list.js` |
+| One or several out of a longer list (a person, a role, a channel) | `fmChoose({items: personItems(s)})`, in a window of its own: `pickBox({...})` | `kit/choose.js`, the items: `ui/choosers.js` |
+| An emoji, allow or deny, a list of short words | `fmEmoji`, `fmTri`, `fmWords` | `kit/choose.js` |
+| A day, a time, "in 1 hour", "for 7 days" | `fmDate`, `fmTime`, `fmWhen`, `fmAmount`, `calMonth` | `kit/when.js` |
+| Rows of people, servers, files, things with a ⋯ | `lsList`, `lsRow`, `lsFind`, `lsTabs`, `lsEmpty`... | `kit/list.js` |
 | A list beside the chat | `sidePanel(kind, {title, icon, btn, draw})` | `kit/panel.js` |
 | A page in User, Server or Channel settings | an entry in `US_TABS`, `SRV_TABS`, `CH_TABS` + the form parts | `settings/frame.js` |
-| Something else that floats by a button | `placeFloat(el, button)` | `kit/float.js` |
+| Something else that floats by a button | `openPop(button, () => element, {label})` | `kit/menu.js` |
 
 Never build one of these by hand, and never a second version of a part: when something is missing, add it to the part, so
 everyone gets it. Styles are in `src/css/kit-*.css`; a feature's own stylesheet only has what no part has (the grid of a
@@ -54,7 +57,10 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - Cancel on the left, the main button last. The main button says what it does ("Post event", never "OK" or "Submit").
   Red only for what takes something away.
 - `guard: true` where someone writes more than a line: Esc asks once more.
+- A window that shows something in the middle of its work gets `fmProgress`, not a line of text that changes.
 - Several steps are one window: `w.set({ title, body, acts, back, step: [2, 3], dir: 1 })`.
+- Nothing to save in it: no buttons at the bottom, ✕ is the way out. Only when someone has to have read it: one primary
+  button that says so ("I understand").
 - Sizes: `sm` a question, `md` a form, `lg` a list with a lot in it, `xl` and `full` an editor.
 - A window about something you clicked can sit next to it: `at`.
 
@@ -65,6 +71,10 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - On or off: `fmSwitch`. One of a few: `fmPick` (as cards with a picture or icon when there are up to four, as rows when
   each needs a line of explanation, `seg` for two or three short words), or `fmSelect` for more. Any of a few: `fmTicks`.
   A number with a feel to it: `fmSlider`, with `def` for the way back.
+- One of more than six, or of things that come and go (people, roles, channels, places): `fmChoose`. It looks like a
+  drop-down and opens a list with pictures and a search box. Never a plain `<select>` of names.
+- For how long, until when: `fmWhen` (a moment: "1 hour", "Tomorrow morning", a day and a time of your own) or `fmAmount`
+  (a length or a number). A moment is written with `whenText(ms)` and a day with `dayText("2026-12-24")`, everywhere.
 - What only matters while a switch is on is its `sub`, one step in, and only there while it is on.
 - `off: "why"` greys a row out and says why. Hide a row only when it could never apply to this person.
 - Switches, choices and sliders work at once. Text and pictures are saved together: `saveBar(button, {discard})` comes up
@@ -72,6 +82,10 @@ const w = dialogBox({ id: "dlgEvent", title: "Plan an event", icon: "calendar", 
 - The page's name, icon and lead line are in its `US_TABS` / `SRV_TABS` / `CH_TABS` entry; the page itself doesn't repeat
   them. `tools: () => [fmBtn(...)]` are buttons beside the title ("New role"). `sub(id)` is a page inside the page (one
   role, one menu) with its own title and a way back.
+- What a feature does, when that needs explaining once: `fmPoints` (three or four short points with an icon each) behind
+  `fmMore`, or under the switch that turns it on. Not a paragraph.
+- A page that is one list (roles, bans, bots, badges): the list first, "New ..." as a tool in the header, and each thing
+  on a page of its own (`sub`) or in a window. No card that only says what the page is for: that is the lead line.
 - A part that changes with a switch is `fmLive((again) => fmGroup(...))`: call `again()`; the focus stays.
 - Nothing here yet: `lsEmpty` with an icon, what belongs here, and a button that makes the first one.
 - Every setting needs an entry in the settings search (`src/settings/search.js`), by its exact title.
@@ -137,11 +151,14 @@ Every section is built from the same rows, `src/settings/editor-parts.js`: `tedS
 ## Checking it
 
 `tools/bench/menus.mjs` opens every menu, window and settings page in a real browser and uses them with a mouse, the
-keyboard and a finger: nothing too wide, every control has a name, the settings search only promises what is there. Run
+keyboard and a finger: nothing too wide, every control has a name, big enough for a finger, the settings search only
+promises what is there. A new window gets a line in `tools/bench/windows.mjs`; settings pages are found by themselves. Run
 its parts side by side:
 
 ```sh
-for p in keys touch mine pages; do node tools/bench/menus.mjs http://127.0.0.1:8788/ $p & done; wait
+for p in keys touch windows mine boxes pages; do node tools/bench/menus.mjs http://127.0.0.1:8788/ $p & done; wait
+node tools/bench/menus.mjs http://127.0.0.1:8788/ boxes 'poll|event'      # only the windows with these names
+node tools/bench/menus.mjs http://127.0.0.1:8788/ pages 'server/roles'    # only these pages
 ```
 
 Then look at it: a computer and a phone (390 px), a light and a dark theme, with nothing in it and with a lot in it.

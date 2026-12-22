@@ -379,7 +379,7 @@ button.us-key { min-width: 132px; }
 button.us-key.on { border-color: var(--accent); color: var(--muted); }
 
 /* Settings → Menus: one menu's entries, and what it looks like beside them (settings/tab-menus.js) */
-.mnu { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 28px; align-items: start; }
+.mnu { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 28px; align-items: start; }
 .mnu-rows { min-width: 0; } .mnu .ls-row.gone :is(.ls-pic, .ls-text) { opacity: .45; } .mnu .ls-row.gone .ls-t { text-decoration: line-through; }
 .mnu-side { position: sticky; top: 24px; }
 .ctx.mnu-pv { position: static; min-width: 0; max-width: none; max-height: calc(100dvh - 120px); box-shadow: none; margin-top: 8px; pointer-events: none; }

@@ -12,6 +12,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsEmpty({icon, title, text, act})           nothing here yet: what belongs here, and how it gets here
 //   lsFind({label, value, input(q)})            a search box      lsBar(...)  a line of them and buttons above a list
 //   lsTabs({tabs: [{id, label, icon, n}], on, set(id), look})   "line" (default) or "seg"
+//   lsLong({items, row(item), empty})           rows made while scrolling, for hundreds of them (members, a log)
 //   lsStats([{value, label, icon, tone, run}])  a few numbers as tiles
 //   lsWait(n)                                   rows on their way
 //   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
@@ -69,6 +70,19 @@ export function lsFind({ label = "Search", value = "", input, cls, id, keys }) {
   i.addEventListener("keydown", (e) => { if (e.isComposing) return; if (e.key === "Escape" && i.value) { e.preventDefault(); e.stopPropagation(); i.value = ""; go(); } else if (keys) keys(e); });
   const el = mkEl("div", { class: clsOf("fm-box ls-find", cls), role: "search" }, mkEl("span", { class: "fm-in-i" }, icon("search")), i, x);
   el.input = i;
+  return el;
+}
+// a list that may be very long: its rows are made while it is scrolled. row(item) → lsRow's words or an element;
+// .items(list): others in it now (a search, a filter)
+function lsLong({ items = [], row, step = 60, empty, label, cls }) {
+  const box = mkEl("div", { class: clsOf("ls fm-card", cls), role: "group", "aria-label": label }), end = mkEl("div", { class: "ls-end" });
+  const el = mkEl("div", { class: "ls-long" });
+  let list = items, n = 0;
+  const more = () => { if (n >= list.length) return; const part = list.slice(n, n + step).map(row).filter(Boolean).map((r) => (r.nodeType ? r : lsRow(r))); n += step; end.before(...part); };
+  const see = window.IntersectionObserver && new IntersectionObserver((x) => { if (x.some((y) => y.isIntersecting)) { more(); if (n < list.length) { see.unobserve(end); see.observe(end); } } }, { rootMargin: "600px" });
+  el.items = (x) => { list = x; n = 0; box.replaceChildren(end); if (!list.length && empty) { el.replaceChildren(lsEmpty(typeof empty === "function" ? empty() : empty)); return; } el.replaceChildren(box); more(); if (!see) while (n < list.length) more(); };
+  el.items(list);
+  if (see) see.observe(end);
   return el;
 }
 const lsBar = (...x) => mkEl("div", { class: "ls-bar" }, some(x));

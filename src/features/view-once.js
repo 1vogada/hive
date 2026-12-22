@@ -9,6 +9,7 @@ import { dbRpc } from "../core/transport.js";
 import { S } from "../core/state.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { fmtIn } from "../kit/when.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { gated, withWrite } from "../protected/keys.js";
@@ -23,7 +24,7 @@ import { curThread } from "../threads/rules.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { canManageServer, refreshDelivery } from "../chat/delivery.js";
-import { expTrack, fmtIn, fmtTtl, goneSet, hiveSweep, nowSrv } from "./disappearing.js";
+import { expTrack, fmtTtl, goneSet, hiveSweep, nowSrv } from "./disappearing.js";
 import { vofLine } from "./view-once-files.js";
 
 // ---------- view-once mode ("disappear after seen") ----------

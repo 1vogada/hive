@@ -1,0 +1,163 @@
+import { isTouch, toast } from "../core/helpers.js";
+import { fbText } from "../ui/save-bar.js";
+import { emojify } from "../ui/emoji-packs.js";
+import { icon } from "../ui/icons.js";
+import { mkEl } from "./el.js";
+import { drawEmoji } from "./menu-rows.js";
+import { openPop } from "./menu.js";
+import { fmRow, kitId, named } from "./form.js";
+import { lsPick } from "./list.js";
+import { dialogBox } from "./dialog.js";
+import { openEmojiPicker } from "../ui/emoji-picker.js";
+
+// ---------- choosing ----------
+//   fmChoose({items, value, set(v), none, many})   people, roles, channels, places: looks like a drop-down, opens a list
+//                       with a search box and pictures (ui/choosers.js makes the items)
+//   pickBox({title, sub, icon, items, many, ok})    the same list in a window of its own → what was picked
+//   fmEmoji({label, value, set(e), none})          one emoji, as a button
+//   fmTri({...row, value, set(v), base})           allow (1), deny (-1), or neither (0): a permission in one place
+//   fmWords({label, values, set(list), max})       short words someone types, each as a chip (alert words, tags)
+// Like every control: in a row (fmRow({title, ctl: fmChoose(...)})) or under its name (fmLabel({label}, fmChoose(...))).
+// Each has .value, and .put(v) to change it without calling set. A set that fails or says false puts it back.
+// a hidden field with what is chosen: so a window or the save bar sees that something changed (kit/form.js fieldState)
+const memo = (v) => mkEl("input", { type: "hidden", value: String(v) });
+const changed = (m, v) => { m.value = String(v); m.dispatchEvent(new Event("change", { bubbles: true })); };
+function tries(el, r, back) {
+  if (r === false) return back();
+  if (!r || typeof r.then !== "function") return null;
+  el.classList.add("busy");
+  return r.then((v) => { if (v === false) back(); }, (e) => { console.error(e); back(); toast(fbText(e)); }).finally(() => el.classList.remove("busy"));
+}
+
+// ---- one, or several, of a longer list
+//   items   lsPick's [{value, label, sub, pic, icon, color, group, words, off}], or () => those: asked each time it opens
+//   none    the words for "nothing" ("Nobody", "No role"): value ""       empty   lsEmpty's words when there is nothing to pick
+//   hold    what it says while nothing is chosen yet ("Pick a channel")   label   its name for a screen reader (a row gives its own)
+//   many    several: value is a list; each shows as a chip with a ✕. max: at most that many; add: the words of the button
+function fmChoose(o) {
+  const list = () => (typeof o.items === "function" ? o.items() : o.items).filter(Boolean);
+  const many = !!o.many, m = memo("");
+  let v = many ? [...(o.value || [])] : o.value === undefined || o.value === null ? "" : o.value, name = o.label || "";
+  const find = (x, all = list()) => all.find((it) => it.value === x);
+  const face = (it) => (it.pic ? mkEl("span", { class: "fm-ch-pic" }, it.pic()) : it.color ? mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` }) : it.icon ? icon(it.icon) : null);
+  const el = mkEl(many ? "div" : "button", { class: named("fm-choose", many && "many", o.cls), id: o.id || kitId(), ...(many ? { role: "group" } : { type: "button", "aria-haspopup": "dialog", "aria-expanded": "false", disabled: !!o.off }), title: typeof o.off === "string" ? o.off : null });
+  const paint = () => {
+    const all = list();
+    m.value = many ? v.join("\u0002") : v;
+    if (!many) {
+      const it = v === "" ? null : find(v, all);
+      el.replaceChildren(...[it && face(it), mkEl("span", { class: "fm-ch-t" + (it || (v === "" && o.none) ? "" : " none") }, it ? it.label : v === "" ? o.none || o.hold || "Pick one" : o.gone || "Not there any more"), m].filter(Boolean));
+      el.setAttribute("aria-label", named(name && name + ":", it ? it.label : o.none || o.hold || "nothing chosen"));
+    } else {
+      el.setAttribute("aria-label", name || "Chosen");
+      el.replaceChildren(...v.map((x) => { const it = find(x, all) || { label: o.gone || "Not there any more", icon: "x" }; return mkEl("span", { class: "fm-chip" }, face(it), mkEl("span", { class: "fm-ch-t" }, it.label), !o.off && mkEl("button", { type: "button", class: "icon-btn fm-chip-x", ico: "x", title: "Take out", "aria-label": `Take out ${it.label}`, onclick: (e) => { e.stopPropagation(); change(v.filter((y) => y !== x)); const next = el.querySelector(".fm-chip-x, .fm-chip-add"); if (next) next.focus(); } })); }),
+        ...(o.off || (o.max && v.length >= o.max) ? [] : [mkEl("button", { type: "button", class: "fm-chip fm-chip-add", ico: "plus", "aria-haspopup": "dialog", "aria-expanded": "false", onclick: (e) => open(e.currentTarget) }, o.add || "Add")]), m);
+    }
+    emojify(el);
+  };
+  const change = (to) => {
+    const was = v;
+    v = to; paint(); changed(m, m.value);
+    if (o.set) tries(el, o.set(many ? [...v] : v), () => { v = was; paint(); });
+  };
+  const open = (b) => {
+    const all = list(), on = many ? new Set(v) : null;
+    openPop(many ? el : b, (lv) => {
+      const p = lsPick({ on, search: o.search === undefined ? (all.length > 7 ? "Search" : false) : o.search, label: name || "Pick one", empty: o.empty, items: [!many && o.none && { value: "", label: o.none, icon: "minus", on: v === "" }, ...all.map((it) => ({ ...it, pic: it.pic || (it.color ? () => mkEl("i", { class: "fm-ch-dot", style: `background:${it.color}` }) : undefined), on: !many && it.value === v }))].filter(Boolean),
+        pick: (it) => {
+          if (!many) { lv.close(); if (it.value !== v) change(it.value); return; }
+          if (on.has(it.value)) on.delete(it.value); else if (o.max && on.size >= o.max) { toast(`At most ${o.max}`); return; } else on.add(it.value);
+          change([...v.filter((x) => on.has(x)), ...[...on].filter((x) => !v.includes(x))]);
+        } });
+      p.style.setProperty("--w", el.offsetWidth + "px");
+      return p;
+    }, { label: name || "Pick one", cls: "mn-pick", focus: () => { const p = document.querySelector(".mn-pick .ls-pick"); return p && (!isTouch || !p.querySelector("input")) ? p.input : null; } });
+  };
+  if (!many) el.onclick = () => open(el); else el.addEventListener("click", (e) => { if (e.target === el) { const b = el.querySelector(".fm-chip-add"); if (b) b.click(); } });
+  el.named = (x) => { if (!o.label) { name = x; paint(); } }; // (its row or its label says what it is called)
+  Object.defineProperty(el, "value", { get: () => (many ? [...v] : v) });
+  el.put = (x) => { v = many ? [...x] : x; paint(); };
+  paint();
+  return el;
+}
+
+// a window to pick from a list. One: gives its value the moment it is clicked; many: a list, with a button (ok). null on Cancel
+//   items, empty, max as above     on   what is ticked to begin with     search  the words in the search box
+//   run(value)   work while the window stays open (as in ui/dialogs.js ask)     extra   something under the list
+function pickBox({ id, title, sub, icon: ic = "list", pic, items, many = false, on = [], max = 0, ok = "Done", search = "Search", empty, run = null, fb, extra, size = "sm", need = true }) {
+  const set = new Set(on), words = () => (max ? `${set.size} of ${max} chosen` : set.size ? `${set.size} chosen` : "");
+  const count = mkEl("span", { class: "fm-say dlg-l", role: "status" }, many ? words() : ""), list = (typeof items === "function" ? items() : items).filter(Boolean);
+  const p = lsPick({ on: many ? set : null, search: list.length > 7 || !many ? search : false, label: title, empty, items: list, pick: (it) => {
+    if (!many) { if (run) { const r = run(it.value); if (r && r.then) { p.classList.add("busy"); r.then((x) => { if (x !== false) w.close(it.value); }, (e) => { console.error(e); w.say(fbText(e, "")); }).finally(() => p.classList.remove("busy")); return; } if (r === false) return; } w.close(it.value); return; }
+    if (set.has(it.value)) set.delete(it.value); else if (max && set.size >= max) { toast(`At most ${max}`); return; } else set.add(it.value);
+    count.textContent = words(); w.ready(!need || set.size > 0, "Pick at least one");
+  } });
+  const w = dialogBox({ id, title, sub, icon: ic, pic, size, cls: "dlg-pick", body: [p, extra], focus: isTouch ? "none" : p.input,
+    acts: many ? [count, { label: "Cancel", close: true }, { label: ok, primary: true, fb, off: need && !set.size ? "Pick at least one" : "", run: () => (run ? run([...set]) : true) }] : [] });
+  return w.done.then((v) => (v === null || v === false ? null : many ? [...set] : v));
+}
+
+// ---- one emoji. none: the words for taking it away; hold: the icon while there is none; size "lg" in a window's head
+function fmEmoji({ label = "Emoji", value = "", set, none, hold = "smile", off, title, cls }) {
+  const m = memo(value), b = mkEl("button", { type: "button", class: "fm-emoji-b", "aria-haspopup": "dialog", "aria-expanded": "false", disabled: !!off });
+  const x = none && mkEl("button", { type: "button", class: "icon-btn fm-emoji-x", ico: "x", title: none, "aria-label": none, onclick: () => { to(""); b.focus(); } });
+  const el = mkEl("span", { class: named("fm-emoji", cls) }, b, x, m);
+  let v = value || "";
+  const paint = () => { b.replaceChildren(); if (v) drawEmoji(b, v); else b.append(icon(hold)); b.classList.toggle("none", !v); b.title = v ? "Change" : "Pick an emoji"; b.setAttribute("aria-label", `${label}: ${v || "none"}`); if (x) x.hidden = !v || !!off; m.value = v; emojify(b); };
+  const to = (e) => { const was = v; v = e; paint(); changed(m, v); if (set) tries(el, set(v), () => { v = was; paint(); }); };
+  b.onclick = () => openEmojiPicker(b, { title: title || label, pick: to });
+  Object.defineProperty(el, "value", { get: () => v });
+  el.put = (e) => { v = e || ""; paint(); };
+  paint();
+  return el;
+}
+
+// ---- allow, deny or neither: a line with three small buttons. base: what "neither" comes to here (true, false, or words)
+const TRI = [[-1, "x", "Deny"], [0, "minus", "Not set here"], [1, "check", "Allow"]];
+function fmTri(o) {
+  const n = kitId(), box = mkEl("span", { class: "fm-tri", role: "radiogroup", "aria-label": o.title });
+  const say = o.base === undefined ? "" : typeof o.base === "string" ? o.base : o.base ? "allowed" : "not allowed";
+  let v = o.value || 0;
+  const paint = () => { for (const l of box.children) l.classList.toggle("on", +l.dataset.v === v); };
+  for (const [x, ic, tip] of TRI) {
+    const words = x ? tip : tip + (say ? `: ${say}` : ""), r = mkEl("input", { type: "radio", name: n, value: String(x), "aria-label": words, disabled: !!o.off });
+    r.checked = x === v;
+    r.onchange = () => { const was = v; v = x; paint(); if (o.set) tries(box, o.set(v), () => { v = was; for (const q of box.querySelectorAll("input")) q.checked = +q.value === v; paint(); }); };
+    box.append(mkEl("label", { class: ["", "no", "", "yes"][x + 2] || null, "data-v": String(x), title: words }, r, icon(ic)));
+  }
+  paint();
+  const row = fmRow({ ...o, value: undefined, ctl: [o.ctl, box], cls: named("tri", o.cls) });
+  row.tri = box;
+  return row;
+}
+
+// ---- short words, each as a chip: typed and Enter (or a comma, or several lines pasted); ⌫ in the empty box takes the
+// last one out. fix(word) → the word as it is kept, "" when it can't be one
+function fmWords({ label, hint, values = [], max = 50, letters = 60, hold = "Type a word", set, fix = (w) => w.trim(), off }) {
+  const id = kitId(), hid = kitId(), m = memo(""), i = mkEl("input", { type: "text", id, class: "fm-in", maxLength: letters, placeholder: hold, autocomplete: "off", autocapitalize: "none", spellcheck: "false", enterkeyhint: "enter", disabled: !!off, "aria-describedby": hid });
+  const box = mkEl("div", { class: "fm-box fm-words" }), note = mkEl("span", { class: "fm-hint", id: hid });
+  let v = [...values];
+  const paint = () => {
+    m.value = v.join("\u0002");
+    for (const c of [...box.querySelectorAll(".fm-chip")]) c.remove();
+    i.before(...v.map((w) => mkEl("span", { class: "fm-chip" }, mkEl("span", { class: "fm-ch-t" }, w), !off && mkEl("button", { type: "button", class: "icon-btn fm-chip-x", ico: "x", title: "Take out", "aria-label": `Take out ${w}`, onclick: () => { to(v.filter((x) => x !== w)); i.focus(); } }))));
+    note.textContent = v.length >= max ? `That's all ${max}. Take one out first` : typeof hint === "string" ? hint : "";
+    i.hidden = v.length >= max; emojify(box);
+  };
+  const to = (list) => { const was = v; v = list; paint(); changed(m, m.value); if (set) tries(box, set([...v]), () => { v = was; paint(); }); };
+  const add = (text) => { const got = text.split(/[\n,;]+/).map(fix).filter(Boolean), next = [...v]; for (const w of got) if (next.length < max && !next.some((x) => x.toLowerCase() === w.toLowerCase())) next.push(w); i.value = ""; if (next.length !== v.length) to(next); };
+  i.onkeydown = (e) => {
+    if (e.isComposing) return;
+    if ((e.key === "Enter" || e.key === ",") && (i.value.trim() || e.key === ",")) { e.preventDefault(); e.stopPropagation(); add(i.value); }
+    else if (e.key === "Backspace" && !i.value && v.length) { e.preventDefault(); to(v.slice(0, -1)); }
+  };
+  i.onpaste = (e) => { const t = (e.clipboardData && e.clipboardData.getData("text")) || ""; if (!/[\n,;]/.test(t)) return; e.preventDefault(); add(i.value + t); };
+  i.onblur = () => { if (i.value.trim()) add(i.value); };
+  box.onpointerdown = (e) => { if (e.target === box) { e.preventDefault(); i.focus(); } };
+  box.append(i, m); paint();
+  const el = mkEl("div", { class: "fm-field" }, label && mkEl("label", { class: "fm-lab", for: id }, label), box, mkEl("div", { class: "fm-under" }, note));
+  el.input = i;
+  Object.defineProperty(el, "value", { get: () => [...v] });
+  el.put = (list) => { v = [...list]; paint(); };
+  return el;
+}

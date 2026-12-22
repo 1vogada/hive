@@ -13,6 +13,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmSwitch({...row, on, set(on)})                        on or off; the whole row can be clicked
 //   fmSelect({...row, options, value, set(v)})             a drop-down: [[value, label]] or {group, options}
 //   fmSlider({...row, min, max, step, value, unit | show(v), live(v), set(v), def})   def: a small ↺ puts it back
+//                                                          stops: [[value, "5 minutes"], ...] in place of min, max, step
 //   fmPick({title, desc, options, value, set(v), look})    one of a few: "rows" (default), "cards", "seg"
 //   fmTicks({title, desc, options, on, set(v, on), look})  any of a few: "rows" or "chips"
 //   fmField({label, value, ...})                           text, a number, a date, a password, several lines
@@ -20,10 +21,13 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmPicture({label, hint, src, shape, pick, clear})      a picture with its preview
 //   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
 //   fmFacts([{label, value, copy, mono}])                  things to read, not to change
+//   fmPoints([{icon, title, text, tone}])                  what something does, point by point (instead of a paragraph)
+//   fmProgress({label})                                    how far it is: .set(part, text)
 //   fmCopy({value, label, say, mono})                      something to copy
 //   fmBtn({label, icon, run, primary, danger, ghost, fb})  a button that shows how its work goes; fmBtns(...) a line of them
 //   fmMore({label}, ...rows)                               what few people need: folded away
 //   fmLive((again) => element)                             a part that draws itself again: call again() after a change
+//   kit/choose.js: fmChoose (people, roles, channels...), fmEmoji, fmTri (allow or deny), fmWords    kit/when.js: fmWhen, fmDate, fmTime, fmAmount
 // A row: {title, desc, icon | pic, badge, more, id, off, tone, cls, ...}
 //   desc   one line under the title. more: a longer explanation behind a small "?" (never a wall of text on the page)
 //   ctl    its control, or several     value  what it is set to now     go  () => ...: the whole row opens something
@@ -32,7 +36,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 // set may give back a promise: the control waits for it, and goes back to what it was when it fails (or says false).
 let kitN = 0;
 export const kitId = () => "k" + ++kitN;
-const named = (...a) => a.filter(Boolean).join(" ");
+export const named = (...a) => a.filter(Boolean).join(" ");
 const nodes = (...x) => x.flat(3).filter((n) => n != null && n !== false && n !== "");
 // the text fields, ticks and choices in root as one string: has anything been changed? (windows, the save bar)
 export const fieldState = (root, not = null) => [...root.querySelectorAll("input, select, textarea")]
@@ -58,11 +62,12 @@ export function fmRow(o) {
     mkEl("div", { class: "fm-th" }, mkEl(label ? "label" : "span", { class: "fm-t", id: tid, for: label ? o.id : null }, typeof o.title === "string" ? iconText(o.title) : o.title), pillOf(o.badge), q),
     desc && mkEl("p", { class: "fm-d", id: did }, desc), help);
   const right = nodes(o.value !== undefined && o.value !== "" && mkEl("span", { class: "fm-v" }, String(o.value)), ctl, o.go && mkEl("span", { class: "fm-go", "aria-hidden": "true" }));
-  const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, for: o.sw || null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
+  const row = mkEl(o.go ? "button" : o.sw ? "label" : "div", { class: named("fm-row", ctl.some((x) => x.matches && x.matches(".fm-choose")) && "wide", o.go && "go", o.sw && "sw", o.off && "off", o.tone, o.stack && "stack", o.cls), type: o.go ? "button" : null, for: o.sw || null, disabled: !!(o.go && o.off), onclick: o.go ? (e) => o.go(e) : null },
     faceOf(o), text, right.length > 0 && mkEl("div", { class: "fm-ctl" }, right));
   // the control says what it is and what it does (the row's own words)
   const c = row.querySelector(".fm-ctl :is(input, select, textarea)");
-  if (c) { if (!label && !c.getAttribute("aria-label")) c.setAttribute("aria-labelledby", tid); if (desc) c.setAttribute("aria-describedby", did); }
+  if (c && c.type !== "hidden") { if (!label && !c.getAttribute("aria-label")) c.setAttribute("aria-labelledby", tid); if (desc) c.setAttribute("aria-describedby", did); }
+  if (typeof o.title === "string") for (const x of ctl) if (x.named) x.named(o.title);
   if (o.sub === undefined) return row;
   return mkEl("div", { class: "fm-item" }, row, nodes(o.sub).length ? mkEl("div", { class: "fm-sub" }, nodes(o.sub)) : null);
 }
@@ -95,6 +100,7 @@ export function fmSelect(o) {
   return fmRow({ ...o, id: s.id, value: undefined, ctl: [s, o.ctl], cls: named("wide", o.cls) });
 }
 export function fmSlider(o) {
+  if (o.stops) return stopSlider(o);
   const say = o.show || ((v) => v + (o.unit || "")), id = o.id || kitId();
   const r = mkEl("input", { type: "range", id, min: String(o.min), max: String(o.max), step: String(o.step || 1), class: "fm-range", disabled: !!o.off });
   const out = mkEl("output", { class: "fm-out", for: id });
@@ -106,6 +112,15 @@ export function fmSlider(o) {
   if (back) back.onclick = () => { r.value = String(o.def); r.oninput(); r.onchange(); r.focus(); };
   paint();
   return fmRow({ ...o, value: undefined, id, ctl: mkEl("div", { class: "fm-slide" }, back, r, out), cls: named("wide", o.cls) });
+}
+
+// stops: [[value, "10 seconds"], ...]: a slider that jumps from one to the next, for amounts that don't grow evenly (a slow
+// mode, how long until it is gone). A value that isn't one of them gets its place in between: value, set and live speak in values
+function stopSlider(o) {
+  const st = o.stops.some(([v]) => v === o.value) || o.value === undefined || o.value === null ? o.stops : [...o.stops, [o.value, o.show ? o.show(o.value) : String(o.value) + (o.unit || "")]].sort((a, b) => a[0] - b[0]);
+  const at = (v) => Math.max(0, st.findIndex(([x]) => x === v)), of = (i) => st[i][0];
+  return fmSlider({ ...o, stops: null, min: 0, max: st.length - 1, step: 1, value: at(o.value), def: o.def === undefined ? undefined : at(o.def), show: (i) => st[i][1],
+    live: o.live && ((i) => o.live(of(i))), set: o.set && ((i) => o.set(of(i))), cls: named("stops", o.cls) });
 }
 
 // ---- a card of lines
@@ -175,6 +190,7 @@ export function fmTick(o) {
 //   rows    several lines (it grows with what is in it, up to max rows)
 //   hint    a line under it     optional  says so beside the label     placeholder, max (letters: a counter near the end)
 //   icon, before, after   an icon or a few letters inside the box ("#", "@", "px"); emoji: a button that adds one
+//   tool    {icon, label, run(button, el)}: another small button in the box
 //   input(v), set(v)   while typing; when done     check(v)  → why it isn't right ("" when it is), shown under it
 //   label: null and aria: the box alone, for a window that asks one thing
 export function fmField(o) {
@@ -200,6 +216,7 @@ export function fmField(o) {
     b.onclick = () => openEmojiPicker(b, { title: "Emoji", pick: (e) => { const a = i.selectionStart === null ? i.value.length : i.selectionStart, z = i.selectionEnd === null ? a : i.selectionEnd; i.setRangeText(typeof e === "string" ? e : String(e), a, z, "end"); i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); } });
     tail.push(b);
   }
+  if (o.tool) tail.push(mkEl("button", { type: "button", class: "icon-btn fm-in-b", ico: o.tool.icon, title: o.tool.label, "aria-label": o.tool.label, "aria-haspopup": "dialog", disabled: !!o.off, onclick: (e) => o.tool.run(e.currentTarget, el) }));
   const box = mkEl("div", { class: named("fm-box", rows && "tall", o.mono && "mono") }, o.icon && mkEl("span", { class: "fm-in-i" }, icon(o.icon)), o.before && mkEl("span", { class: "fm-in-t" }, o.before), i, o.after && mkEl("span", { class: "fm-in-t" }, o.after), tail);
   box.onpointerdown = (e) => { if (e.target === box || e.target.closest(".fm-in-i, .fm-in-t")) { e.preventDefault(); i.focus(); } };
   const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), box, under);
@@ -212,6 +229,7 @@ export function fmField(o) {
   };
   el.input = i;
   Object.defineProperty(el, "value", { get: () => i.value, set: (v) => { i.value = v; paint(); } });
+  el.put = (v) => { i.value = v; for (const t of ["input", "change"]) i.dispatchEvent(new Event(t, { bubbles: true })); }; // (as if it was typed)
   // why it isn't right, in place of the hint, until it is typed in again; "" takes it away. Gives back whether it is fine
   el.err = (text) => {
     bad = text || "";
@@ -233,9 +251,10 @@ export function fmField(o) {
 export function fmLabel(o, ...ctl) {
   const c = nodes(ctl), id = kitId(), one = c.length === 1 && c[0].matches && c[0].matches("select, input, textarea") ? c[0] : null;
   if (one && !one.id) one.id = kitId();
+  for (const x of c) if (x.named) x.named(o.label);
   return mkEl("div", { class: named("fm-field", o.cls), role: one ? null : "group", "aria-labelledby": one ? null : id }, mkEl(one ? "label" : "span", { class: "fm-lab", id, for: one ? one.id : null }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), c, o.hint && mkEl("div", { class: "fm-under" }, mkEl("span", { class: "fm-hint" }, o.hint)));
 }
-const fmCols = (...f) => mkEl("div", { class: "fm-cols" }, nodes(f)); // fields side by side while there is room
+export const fmCols = (...f) => mkEl("div", { class: "fm-cols" }, nodes(f)); // fields side by side while there is room
 
 // ---- a colour. palette: ["#hex", ...]; value null: none (def says what that means: "Same as the theme")
 function fmColor(o) {
@@ -264,6 +283,20 @@ function fmPicture({ label, hint, src, make, shape = "round", pick, clear, off, 
 
 // ---- words and buttons
 const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
+// what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
+const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
+// how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
+function fmProgress({ label, text = "" } = {}) {
+  const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
+  const el = mkEl("div", { class: "fm-progress" }, bar, out);
+  el.set = (part, say) => {
+    bar.classList.toggle("wait", part === null);
+    if (part === null) { bar.removeAttribute("aria-valuenow"); fill.style.width = ""; } else { const n = Math.round(Math.max(0, Math.min(1, part)) * 100); bar.setAttribute("aria-valuenow", String(n)); fill.style.width = n + "%"; }
+    if (say !== undefined) out.textContent = say;
+  };
+  el.set(null);
+  return el;
+}
 const NOTE_ICON = { warn: "warn", bad: "alert", ok: "check", "": "info" };
 export function fmNote(o) {
   if (typeof o === "string") o = { text: o };

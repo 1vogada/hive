@@ -148,7 +148,7 @@ export function dialogBox(o) {
 
   const land = () => {
     const f = typeof o.focus === "function" ? o.focus(w) : o.focus;
-    const text = body.querySelector("input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=hidden], :disabled), textarea:not(:disabled)");
+    const text = [...body.querySelectorAll("input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=hidden], :disabled), textarea:not(:disabled)")].find((x) => x.offsetParent !== null);
     const to = f && f.nodeType ? f : f === "ok" ? main() : f === "none" ? null : text && (!phone || o.size === "sm") ? text : null;
     (to || el).focus({ preventScroll: true });
     if (to && to.select && to === text && to.value) to.select();

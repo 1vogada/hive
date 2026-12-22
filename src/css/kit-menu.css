@@ -12,7 +12,7 @@
 .mn-list.up { mask-image: linear-gradient(transparent, #000 26px); }
 .mn-list.up.down { mask-image: linear-gradient(transparent, #000 26px, #000 calc(100% - 26px), transparent); }
 .mn-g.line { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
-.mn-g.bare + .mn-g:not(.line), .mn-g:not(.line) + .mn-g.bare { margin-top: 6px; }
+.mn-g.bare + .mn-g:not(.line), .mn-g:not(.line) + .mn-g.bare { margin-top: 6px; } .mn-g.bare > .mn-gb > * + * { margin-top: 6px; }
 .mn-title { display: flex; align-items: baseline; gap: 12px; padding: 6px 10px 4px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); }
 .mn-title .mn-v { font-weight: 500; }
 

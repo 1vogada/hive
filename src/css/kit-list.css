@@ -37,7 +37,7 @@ dialog input.ls-tick[type="checkbox"] { width: 17px; height: 17px; flex: none; a
 :is(dialog, .home-page, .mf-panel) .ls-more { margin: 6px 8px; font-size: var(--fs-cap); color: var(--muted); }
 /* short texts, a box each (lsLines) */
 .ls-lines { display: flex; flex-direction: column; gap: 6px; }
-.ls-line { display: flex; align-items: center; gap: 4px; border-radius: var(--r-md); } .ls-line > .fm-box { flex: 1; min-width: 0; }
+.ls-line { display: flex; align-items: center; gap: 4px; border-radius: var(--r-md); } .ls-line > .fm-box { flex: 1; min-width: 0; } .ls-line > .ls-grip { margin: 0; }
 .ls-line-n { flex: none; min-width: 22px; display: grid; place-items: center; color: var(--muted); font-size: var(--fs-help); font-variant-numeric: tabular-nums; }
 .ls-line.lift { position: relative; z-index: 2; background: var(--panel); box-shadow: 0 6px 18px rgba(0,0,0,.28); }
 .ls-lines-b { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
