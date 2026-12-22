@@ -141,17 +141,18 @@ The parts do this by themselves; a hand-built control has to do all of it, which
 
 ## The theme editor
 
-Every section is built from the same rows, `src/settings/editor-parts.js`: `tedSwitch`, `tedSelect`, `tedRange`,
-`tedColor`, and `tedGroup` for a few rows that need a common name. Never build a control there by hand.
+A page inside Appearance (`src/settings/theme-editor.js`), with the preview beside the settings and three tabs. Its rows are
+the same as everywhere: `src/settings/editor-parts.js` only gives the parts of `form.js` shorter names (`tedSwitch`,
+`tedSelect`, `tedSeg`, `tedRange`, `tedColor`, `tedTicks`), and `tedSec` is `fmMore`, a fold that remembers if it is open.
+Never build a control there by hand.
 
-- A row is the name with a short line under it on the left and one control on the right. Rows run edge to edge with a
-  hairline between them; there is no box inside a section.
-- On or off is always a switch, never a tick box.
+- A fold says what is set in it beside its name ("Radial, 3 colours, drifting"), so nobody has to open it to know.
 - A colour that can follow the theme says what it follows under its name ("Same as the accent"). Picking a colour makes
-  it your own and shows Reset, which puts it back.
-- A setting that waits for another one is dimmed with the reason, not hidden.
+  it your own and shows ↺, which puts it back.
+- A setting that waits for another one is dimmed with the reason, not hidden. The options of one switch (a channel list as
+  cards) sit one step in, under it, and only while it is on.
 - What a setting does goes in the line under its name; at most one short note at the end of a section.
-- The options of one switch (Card options, Glass card options) sit one step in, under it.
+- Nothing in Hive changes until it is saved (`saveBar`); Undo and Redo take back one step at a time.
 
 ## Checking it
 
