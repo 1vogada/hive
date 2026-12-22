@@ -8,6 +8,14 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "effects", at: "2026-12-22", title: "Message effects", go: ["user", "messages", "Message effects"],
+    text: "Send a message with confetti, fireworks, hearts, balloons, snow or a shake: the ^ button in the message box, then 🎉." },
+  { id: "times", at: "2026-12-22", title: "Times in everyone's own time zone",
+    text: "Write a time once and everyone reads it on their own clock: the ^ button in the message box, then 🕒, or type /time." },
+  { id: "jump-date", at: "2026-12-22", title: "Jump to a date",
+    text: "Click a day line in the chat, or right-click a channel, and pick the day to scroll to." },
+  { id: "swipe-reply", at: "2026-12-22", title: "Swipe to reply", go: ["user", "messages", "Swipe to reply"],
+    text: "On a phone, drag a message to the left to answer it." },
   { id: "quiet", at: "2026-12-22", title: "Quiet hours", go: ["user", "notifications", "Quiet hours"],
     text: "Do not disturb turns on by itself every day between two times you pick." },
   { id: "friend-online", at: "2026-12-22", title: "Friend is online alert", go: ["user", "notifications", "When a friend comes online"],
