@@ -3,8 +3,8 @@ import { botWhy } from "../../src/shared/bots.js";
 import { chanOf, cleanRp } from "../../src/shared/gov-rules.js";
 import { isBotIn, P, permsIn } from "../../src/shared/governance.js";
 import {
-  anyFiles, cleanChecklist, cleanPoll, clEvent, clNowText, clState, expField, govFx, mayDelete, mayEdit, rowPlain,
-  textLimit,
+  anyFiles, cleanChecklist, cleanEvent, cleanPoll, clEvent, clNowText, clState, expField, govFx, mayDelete, mayEdit,
+  rowPlain, textLimit,
 } from "../../src/shared/messages.js";
 import { fail, log, oneEmoji } from "./core.mjs";
 import { plainUnzip } from "./crypto.mjs";
@@ -81,6 +81,8 @@ export function toMsg(srv, ch, ev) {
   if (dice) m.dice = dice; // a /roll result
   const poll = cleanPoll(p.poll);
   if (poll) m.poll = poll;
+  const evt = poll && cleanEvent(p.evt); // something planned (docs/events.md): its poll says who comes
+  if (evt) m.evt = evt;
   const rp = cleanRp(p.rp); // a role picker message (app.js "role picker (UI)"): only from someone with Manage roles at that row
   if (rp && gate.ok && gate.sec && (permsIn(authAt(srv, Number(ev.id), Date.parse(ev.at) || Date.now()), String(p.s || ""), null, Date.parse(ev.at) || Date.now()) & P.MANAGE_ROLES)) m.rp = rp;
   const cl = cleanChecklist(p.cl); // a checklist: its items as they are now come from its "check" events (buildChannel)
@@ -278,6 +280,7 @@ export function fmtMsg(srv, m, { byId, pins, channel } = {}) {
   if (m.files.length) o.attachments = m.files.map((f, i) => ({ index: i, name: f.name, type: f.type, size: f.size, ...(f.w ? { width: f.w, height: f.h } : {}) }));
   if (pins && pins.has(m.id)) o.pinned = true;
   if (m.dice) o.dice = m.dice; // a /roll result: {spec, sides, rolls, mod, total} (the text is its plain-text version)
+  if (m.evt) o.event = { title: m.evt.t, starts_at: new Date(m.evt.at).toISOString(), ...(m.evt.end ? { ends_at: new Date(m.evt.end).toISOString() } : {}), ...(m.evt.w ? { where: m.evt.w } : {}), ...(m.evt.d ? { description: m.evt.d } : {}) };
   if (m.poll && m.pollRes) o.poll = pollOut(m.poll, m.pollRes); // a poll: answers with counts (and who, unless it's anonymous)
   if (m.rp) { // a role picker message: the groups as they are now, as text too (in the app: a card with a button per role)
     o.role_picker = rpView(srv, m.rp);

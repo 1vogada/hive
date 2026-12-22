@@ -12,6 +12,7 @@ import { inviteFrom } from "../protected/invites.js";
 import { joinInvite } from "../protected/joins.js";
 import { quietError } from "../server/role-picker.js";
 import { CH_TYPES } from "../channels/forums.js";
+import { copyable } from "../server/copy-layout.js";
 import { aiPicker } from "../server/ai-modes.js";
 import { trackMe } from "./live.js";
 import { cur } from "../render/render.js";
@@ -53,19 +54,22 @@ export async function editName() {
   if (n && clean(n, 30)) setName(clean(n, 30));
 }
 
-export async function createFlow() {
+// like: a server to start from (the server menu's "New server like this one…")
+export async function createFlow(like = null) {
   if (!(await ensureName())) return;
   // always protected when this Hive's database has setup-servers.sql. The choice is hidden: only
   // localStorage["hive-allow-unprotected"] = "1" (set by hand in the browser console) shows the tick box
   const prot = await protAvailable();
   const choose = prot && localStorage.getItem("hive-allow-unprotected") === "1";
-  const r = await ask({ title: "Name your server", value: `${S.name}'s server`, ok: "Create",
+  const from = copyable(), pre = from.includes(like) ? like : null; // (also a button's click event)
+  const r = await ask({ title: "Name your server", value: pre ? clean(pre.name + " 2", 60) : `${S.name}'s server`,
+    select: from.length ? { label: "Channels and roles", value: pre ? pre.id : "", options: [["", "Start empty"], ...from.map((s) => [s.id, "Same as " + s.name])] } : null, ok: "Create",
     hint: prot ? "" : "Protected servers (invites that expire, real kicks and bans) need setup-servers.sql in the database first.",
     check: choose ? "Protected (recommended): invites that expire or can be revoked, real kicks and bans" : null, checked: true });
   if (r === null) return;
   const n = typeof r === "string" ? r : r.value;
   if (!n || !clean(n, 60)) return;
-  try { await createServer(clean(n, 60), prot && (!choose || (typeof r === "object" && r.checked))); }
+  try { await createServer(clean(n, 60), prot && (!choose || (typeof r === "object" && r.checked)), (typeof r === "object" && r.choice && S.servers.get(r.choice)) || null); }
   catch (e) { console.error(e); toast(e.code === "setup" ? e.message : fbText(e, "Server not created")); }
 }
 export async function joinFlow() {

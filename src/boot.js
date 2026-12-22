@@ -16,6 +16,7 @@ import { copyInvite, showInviteQr } from "./protected/invites.js";
 import { openInviteDialog } from "./protected/invite-dialog.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
 import { wireProfiles } from "./people/profile-card.js";
+import { pnoteSync } from "./people/private-notes.js";
 import { myNickSync } from "./people/nicknames.js";
 import { boxFor, IMPORTANT_RE, SILENT_RE } from "./chat/incoming.js";
 import { catchUp } from "./server/settings-logs.js";
@@ -290,11 +291,11 @@ export async function main() {
   });
 
   account.booted = accountBoot(); // checks the saved sign-in and loads GIF favorites, in the background
-  account.booted.then(() => myNickSync.sync()); // private nicknames from my other devices
+  account.booted.then(() => { myNickSync.sync(); pnoteSync.sync(); }); // private nicknames and notes from my other devices
   // the account's read markers right after that, while the servers load (socialBoot waits for them, and reports a failure)
   const readFirst = account.booted.then(() => readSync.pull());
   readFirst.catch(() => {});
-  setInterval(() => { if (!document.hidden) myNickSync.sync(); }, 5 * 60000);
+  setInterval(() => { if (!document.hidden) { myNickSync.sync(); pnoteSync.sync(); } }, 5 * 60000);
   if (GUEST) account.booted.then(renderGuestBar); // "saved to your account" needs the vault key, restored just now
 
   // load saved servers

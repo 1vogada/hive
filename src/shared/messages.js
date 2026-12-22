@@ -45,6 +45,17 @@ export function cleanPoll(p) {
   return { q: clean(p.q, 300) || "Poll", a, multi: p.multi === true, end: Number.isFinite(p.end) && p.end > 0 ? p.end : null, ...(p.anon === true ? { anon: true } : {}) };
 }
 
+// --- events (src/features/events.js): something planned, on a message whose poll asks who comes
+export const EVT_TITLE = 100, EVT_DESC = 500, EVT_PLACE = 100, EVT_ANSWERS = ["Coming", "Maybe", "Can't come"];
+export const EVT_AHEAD = 5 * 366 * 864e5, EVT_LONG = 60 * 864e5;
+// {t: title, at: ms, end: ms | null, w: where, d: description}, or null when bad
+export function cleanEvent(x) {
+  if (!x || typeof x !== "object" || !Number.isInteger(x.at) || x.at < 1e12 || x.at > Date.now() + EVT_AHEAD) return null;
+  const t = clean(x.t, EVT_TITLE), end = Number.isInteger(x.end) && x.end > x.at && x.end - x.at <= EVT_LONG ? x.end : null;
+  return t ? { t, at: x.at, end, w: clean(x.w, EVT_PLACE), d: String(typeof x.d === "string" ? x.d : "").replace(/\r/g, "").trim().slice(0, EVT_DESC) } : null;
+}
+export const evtOver = (e) => e.end || e.at + 36e5; // when it is over: an hour after it starts when nobody said
+
 // --- tasks (src/features/tasks.js): who a checklist item or an issue is for, and its day
 // "as" of a "check" or "issue" row: {u: uid | null, d: "YYYY-MM-DD" | null} (both null: nobody's any more), or null when bad.
 // d is a day, not a moment, so it is the same day in every time zone

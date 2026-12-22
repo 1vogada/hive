@@ -4,6 +4,7 @@ import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { fmtDate, mkEl, roleChip, uidTag } from "../server/settings-dialog.js";
+import { bdText, tzText } from "./local-time.js";
 import { decryptFile, encryptFile } from "../chat/files.js";
 import { cfDialog } from "../settings/prefs.js";
 import { customLine } from "../settings/status.js";
@@ -150,6 +151,8 @@ export function profileCardEl(s, info) {
         info.owner ? mkEl("span", {}, " · ", icon("crown"), " owner") : null, info.you ? mkEl("span", { class: "muted", text: " · you" }) : null)),
     info.cs ? mkEl("div", { class: "pc-cs" }, customLine(info.cs)) : null,
     about && sec("About me", about),
+    info.tz ? sec("Local time", mkEl("div", { text: tzText(info.tz) })) : null, // (local time and birthday)
+    info.bd ? sec("Birthday", mkEl("div", { text: bdText(info.bd, info.tz) })) : null,
     info.joined ? sec("Member since", mkEl("div", { text: fmtDate(info.joined) })) : null,
     info.roles && info.roles.length ? sec("Roles", mkEl("div", { class: "chips" }, info.roles.map((r) => roleChip(r, null, info.ends ? info.ends.get(r.id) : 0)))) : null);
   const card = mkEl("div", { class: "pcard" }, banner, mkEl("div", { class: "pc-head" }, av), body);

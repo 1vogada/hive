@@ -149,12 +149,14 @@ export function serverMenuAt(s, x, y) {
     levelMenuItem("s", s, s.id, x, y),
     pvMenuItem(s), // preview before sending (chat box settings)
     folderMenuItem(s, x, y),
+    s.g && { label: "Your nickname and picture here…", icon: "👤", run: () => editProfileDialog(s) },
     s.g && s.g.secured && needsWelcome(s) && { label: "Read the rules…", icon: "📜", run: () => openWelcome(s) },
     !needsWelcome(s) && rpOffered(s) && { label: "Pick your roles…", icon: "tag", run: () => openRolePicker(s) }, // (role picker)
     canManageServer(s, s.me) && { label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) },
     s.vo && { label: "View-once mode is on", icon: "👁", run: () => openServerSettings(s, "viewonce") },
     ehMenuItem(s), // (edit history)
     iCan(s, P.MANAGE_SERVER) && { label: "Rename server", icon: "✎", run: () => renameServer(s) },
+    s.g && s.g.secured && { label: "New server like this one…", icon: "⧉", run: () => createFlow(s) }, // (copy a server's layout)
     "-",
     { label: "Leave server", icon: "⎋", danger: true, run: () => leaveFlow(s) },
   ], null, "server");

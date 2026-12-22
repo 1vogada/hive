@@ -17,6 +17,7 @@ import { srvWelcome } from "./welcome.js";
 import { srvRoles } from "./roles.js";
 import { deleteServerFlow, srvAudit, srvBans, srvMembers, transferFlow } from "./members.js";
 import { fmtEnd } from "./ends.js";
+import { srvCommands } from "./commands.js";
 import { srvBots } from "../bots/settings-page.js";
 import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
@@ -35,6 +36,7 @@ import { srvEditHist } from "../features/edit-history.js";
 import { pageBase } from "../chat/message-links.js";
 import { srvEmoji } from "./emoji.js";
 import { srvPlugins } from "../plugins/server-plugins.js";
+import { srvStats } from "../features/stats.js";
 
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
@@ -46,6 +48,8 @@ export const SRV_TABS = [
   { id: "overview", label: "Overview", render: srvOverview, grp: "Server" },
   { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
   { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
+  { id: "commands", label: "Commands", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
+  { id: "stats", label: "Statistics", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
   { id: "roles", label: "Roles", render: srvRoles, grp: "People" },
   { id: "members", label: "Members", render: srvMembers, grp: "People" },
   { id: "invites", label: "Invites", render: srvInvites, grp: "People" },

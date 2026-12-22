@@ -705,6 +705,17 @@ const appCl = SHARED; // cleanChecklist, clText, clNowText, clEvent, clState, CL
       && appCl.clNowText(appCl.cleanChecklist(closed), st) === "☑️ Trip\n☐ a\n☐ b\n✅ d\n✅ e");
 }
 
+// ---------- 1g0. events (the rules: src/shared/messages.js) ----------
+section("1g0. events: what counts as one");
+{
+  const { cleanEvent, evtOver } = SHARED, at = Date.now() + 864e5;
+  const e = cleanEvent({ t: " Game  night ", at, end: at + 36e5, w: "here", d: "a\r\nb", x: 1 });
+  check("an event keeps its title, times, place and description, and nothing else", JSON.stringify(e) === JSON.stringify({ t: "Game night", at, end: at + 36e5, w: "here", d: "a\nb" }) && evtOver(e) === at + 36e5);
+  check("no title, a bad or far-off time: not an event; a bad end is left out, and it's over after an hour",
+    [{ t: "", at }, { t: "x", at: "5" }, { t: "x", at: 9e15 }, { t: "x", at: 5 }, null, "x"].every((x) => cleanEvent(x) === null)
+    && [at, at - 1, at + 1e11, "x"].every((end) => cleanEvent({ t: "x", at, end }).end === null) && evtOver(cleanEvent({ t: "x", at })) === at + 36e5);
+}
+
 // ---------- 1g1. bans and roles with an end (module replay; the rules: src/shared/governance.js) ----------
 section("1g1. bans and roles with an end (module replay)");
 {
