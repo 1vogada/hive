@@ -3,8 +3,8 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { lsEmpty, lsFind } from "../kit/list.js";
-import { openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
-import { CH_TABS, CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
+import { openServerSettings, SD, SRV_TABS, srvGo } from "../server/settings-dialog.js";
+import { CH_TABS, chGo, CS, openChannelSettings } from "../channels/settings.js";
 import { cur, curChannel } from "../render/render.js";
 import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";
 
@@ -263,14 +263,14 @@ export function chFindEntries(s, c, prefix = "") {
 export function setOpenSrv(s, tab, title) {
   closeUserSettings();
   const d = $("dlgServer");
-  if (d && d.open && SD.s === s) { SD.tab = tab; SD.inSection = true; renderServerSettings(); } else openServerSettings(s, tab);
+  if (d && d.open && SD.s === s) srvGo(tab); else openServerSettings(s, tab);
   const body = $("dlgServer") && $("dlgServer").querySelector(".srv-content");
   if (body && title) setFlash(body, title);
 }
 function setOpenCh(s, chId, tab, title) {
   closeUserSettings();
   const d = $("dlgChannel");
-  if (d && d.open && CS.s === s && CS.chId === chId) { CS.tab = tab; CS.inSection = true; renderChannelSettings(); } else openChannelSettings(s, chId, tab);
+  if (d && d.open && CS.s === s && CS.chId === chId) chGo(tab); else openChannelSettings(s, chId, tab);
   const body = $("dlgChannel") && $("dlgChannel").querySelector(".srv-content");
   if (body && title) setFlash(body, title);
 }

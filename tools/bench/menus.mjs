@@ -312,6 +312,7 @@ const parts = {
       if (!phone) {
         // every promise of the settings search: the heading or row it names is on that page
         const gone = [];
+        await e(`openUserSettings("account")`);
         for (const [i, x] of (await e(`usFindEntries().map((x) => [x.label, x.path])`)).entries()) {
           await e(`usFindEntries()[${i}].run()`); await p.waitForTimeout(25);
           if (x[1] && !/^(User settings|App settings|Plugins & AI)$/.test(x[1]) && !(await e(`!!document.querySelector("#dlgUser .set-flash")`))) gone.push(x.join(" @ "));

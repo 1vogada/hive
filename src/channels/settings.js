@@ -23,24 +23,31 @@ import { clearChannelFlow, mayClear } from "./clear.js";
 import { chOverviewIssues } from "../features/issues.js";
 
 // ---------- channel settings: overview (name, topic, slowmode, type) and permissions ----------
-export const CS = { s: null, chId: null, tab: "overview", target: null, draft: null, q: "", inSection: true };
+export const CS = { s: null, chId: null, tab: "overview", target: null, draft: null, q: "", inSection: true, sub: "" };
 // (settings regroup) grp: the nav's groups; Access, Options and AI are pushed further down (their sections), and the
 // nav sorts by CH_ORDER so they land in their group. Ids unchanged (chanAccLink's "perms" / "access" / "ai" links)
 const CH_ORDER = ["overview", "options", "access", "perms", "ai"];
+// (a page: as in server/settings-dialog.js SRV_TABS, with the channel after the server: render(s, el, c, sub), tools(s, c), sub(s, id, c))
 export const CH_TABS = [
-  { id: "overview", label: "Overview", icon: "hash", render: chOverview, grp: "Channel" },
-  { id: "perms", label: "Permissions", icon: "shield", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" },
+  { id: "overview", label: "Overview", icon: "hash", lead: "What this channel is called and what it is for.", render: chOverview, grp: "Channel" },
+  { id: "perms", label: "Permissions", icon: "shield", lead: "What people may do in this channel, where that isn't the same as in the rest of the server.", render: (s, el, c) => chPermsTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" },
 ];
-// tab: open that page; without it the first one (on a phone: the list of pages)
-export function openChannelSettings(s, chId, tab = "") {
+// tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it
+export function openChannelSettings(s, chId, tab = "", sub = "") {
   if (!s || !s.g || !s.channels.has(chId)) return;
   closeMenu();
   const dlg = settingsDialog("dlgChannel", "Channel settings", (d) => d.addEventListener("close", () => { CS.s = null; }));
   if (!dlg.open || CS.s !== s || CS.chId !== chId) CS.q = ""; // the search box starts empty
-  Object.assign(CS, { s, chId, tab: tab || "overview", target: null, draft: null, ov: null, acc: null, opt: null, inSection: !!tab || !phoneLayout() });
+  Object.assign(CS, { s, chId, tab: tab || "overview", target: null, draft: null, ov: null, acc: null, opt: null, sub, inSection: !!tab || !phoneLayout() });
   renderChannelSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
+}
+// another page of the open Channel settings, or a page inside one
+export function chGo(id, sub = "") {
+  Object.assign(CS, { tab: id, sub, inSection: true });
+  renderChannelSettings();
+  if (phoneLayout()) frameFocus($("dlgChannel"));
 }
 function closeChannelSettings() { const d = $("dlgChannel"); CS.s = null; if (d && d.open) d.close(); }
 export function renderChannelSettings({ nav = false } = {}) {
@@ -50,13 +57,15 @@ export function renderChannelSettings({ nav = false } = {}) {
   if (!c) return closeChannelSettings();
   const ord = (t) => (CH_ORDER.includes(t.id) ? CH_ORDER.indexOf(t.id) : CH_ORDER.length); // a tab added later goes last
   const tabs = CH_TABS.filter((t) => !t.show || t.show(s)).map((t, i) => [t, i]).sort((a, b) => ord(a[0]) - ord(b[0]) || a[1] - b[1]).map((x) => x[0]);
-  if (!tabs.some((t) => t.id === CS.tab)) CS.tab = "overview";
+  if (!tabs.some((t) => t.id === CS.tab)) Object.assign(CS, { tab: "overview", sub: "" });
+  const on = tabs.find((t) => t.id === CS.tab);
+  if (CS.sub && !(on.sub && on.sub(s, CS.sub, c))) CS.sub = "";
   drawFrame(d, {
     key: s.id + ":" + c.id, title: "Channel settings", label: "Channel settings sections",
     card: { key: c.name + "|" + chanIcon(s, c), pic: () => mkEl("span", { class: "us-who-sym" }, chanIconEl(s, c)), title: c.name, sub: s.name }, cls: "srv-content", emoji: true, keepScroll: true, nav,
-    tabs, on: CS.tab, inSection: CS.inSection,
-    go: (id) => { CS.tab = id; CS.inSection = true; renderChannelSettings(); if (phoneLayout()) frameFocus(d); }, back: () => { CS.inSection = false; frameSection(d, false); }, close: closeChannelSettings,
-    render: (el) => tabs.find((t) => t.id === CS.tab).render(s, el, c),
+    tabs: tabs.map((t) => ({ ...t, tools: t.tools && (() => t.tools(s, c)), sub: t.sub && ((id) => t.sub(s, id, c)) })), on: CS.tab, sub: CS.sub, up: () => chGo(CS.tab), inSection: CS.inSection,
+    go: (id) => chGo(id), back: () => { CS.inSection = false; frameSection(d, false); }, close: closeChannelSettings,
+    render: (el) => on.render(s, el, c, CS.sub),
     search: { q: CS.q, entries: () => (s.channels.has(c.id) ? chFindEntries(s, s.channels.get(c.id)) : []), onQuery: (q) => { CS.q = q; }, label: "Search these settings" },
   });
   stickyWatch(d.querySelector(".us-scroll"));

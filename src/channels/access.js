@@ -27,7 +27,7 @@ import { sendThreadEvent } from "../threads/sending.js";
 import { openThread } from "../threads/panel.js";
 
 // --- Channel settings → Access: who can see the channel (and, in a protected server, its key)
-CH_TABS.push({ id: "access", label: "Access", icon: "lock", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" });
+CH_TABS.push({ id: "access", label: "Access", icon: "lock", lead: "Who can open this channel. For everyone else it isn't there.", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" });
 function chAccessTab(s, el, c) {
   const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() }, V = P.VIEW_CHANNEL;
   const manage = iCan(s, P.MANAGE_CHANNELS, c.id), owner = isOwner(s), top = topPos(g, s.me);

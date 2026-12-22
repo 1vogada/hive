@@ -46,29 +46,32 @@ import { srvStats } from "../features/stats.js";
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
 // only need an entry here and a render function.
-export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", q: "", inSection: true };
+export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", q: "", inSection: true, sub: "" };
 // (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
 // openServerSettings(s, "<id>") from elsewhere still lands on its tab
+// A page: {id, label, icon, lead: the line under its title, render(s, el, sub), show(s), badge(s), grp}. tools(s) → buttons
+// beside the title ("New role"); sub(s, id) → {label, lead, icon, tools} for a page inside the page (one role, one bot):
+// srvGo("roles", rid) opens it, and render gets its id. Null when there is no such thing any more.
 export const SRV_TABS = [
-  { id: "overview", label: "Overview", icon: "home", render: srvOverview, grp: "Server" },
-  { id: "emoji", label: "Emoji", icon: "smile", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
-  { id: "sounds", label: "Sounds", icon: "music", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
-  { id: "welcome", label: "Welcome", icon: "hand", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
-  { id: "commands", label: "Commands", icon: "terminal", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
-  { id: "badges", label: "Badges", icon: "medal", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
-  { id: "stats", label: "Statistics", icon: "poll", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
-  { id: "roles", label: "Roles", icon: "tag", render: srvRoles, grp: "People" },
-  { id: "members", label: "Members", icon: "users", render: srvMembers, grp: "People" },
-  { id: "invites", label: "Invites", icon: "link", render: srvInvites, grp: "People" },
-  { id: "panic", label: "Panic button", icon: "alert", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
-  { id: "bans", label: "Bans", icon: "hammer", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
-  { id: "audit", label: "Audit log", icon: "history", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
-  { id: "receipts", label: "Read receipts", icon: "checks", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
-  { id: "viewonce", label: "View-once mode", icon: "hourglass", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
-  { id: "edithist", label: "Edit history", icon: "edit", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
-  { id: "plugins", label: "Plugins", icon: "puzzle", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
-  { id: "bots", label: "Bots", icon: "bot", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
-  { id: "approvals", label: "Bot approvals", icon: "shield", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
+  { id: "overview", label: "Overview", icon: "home", lead: "What this server is called, how it looks, and who owns it.", render: srvOverview, grp: "Server" },
+  { id: "emoji", label: "Emoji", icon: "smile", lead: "Pictures of your own, for messages and reactions.", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
+  { id: "sounds", label: "Sounds", icon: "music", lead: "Short sounds people can play in a call.", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
+  { id: "welcome", label: "Welcome", icon: "hand", lead: "What new people see first: the rules, and roles to pick.", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
+  { id: "commands", label: "Commands", icon: "terminal", lead: "Answers of your own, such as /wifi or /rules. Anyone here can use them.", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
+  { id: "badges", label: "Badges", icon: "medal", lead: "Small marks after someone's name, such as a trophy for a winner. They give no rights.", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
+  { id: "stats", label: "Statistics", icon: "poll", lead: "Counted on your device, from the messages you can read. Nobody else gets these numbers.", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
+  { id: "roles", label: "Roles", icon: "tag", lead: "What people may do here, and the colors of their names.", render: srvRoles, grp: "People" },
+  { id: "members", label: "Members", icon: "users", lead: "Everyone who joined this server.", render: srvMembers, grp: "People" },
+  { id: "invites", label: "Invites", icon: "link", lead: "The links that let people in.", render: srvInvites, grp: "People" },
+  { id: "panic", label: "Panic button", icon: "alert", lead: "For when the server is raided or spammed. It holds until someone lifts it.", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
+  { id: "bans", label: "Bans", icon: "hammer", lead: "People who can't come back.", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
+  { id: "audit", label: "Audit log", icon: "history", lead: "Who changed what in this server.", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
+  { id: "receipts", label: "Read receipts", icon: "checks", lead: "What the sender of a message sees about who got it.", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
+  { id: "viewonce", label: "View-once mode", icon: "hourglass", lead: "Messages that go away once everyone has seen them.", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
+  { id: "edithist", label: "Edit history", icon: "edit", lead: "Whether people can see what a message said before it was edited.", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
+  { id: "plugins", label: "Plugins", icon: "puzzle", lead: "More features for everyone in this server, each walled off in a sandbox.", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
+  { id: "bots", label: "Bots", icon: "bot", lead: "Members that are programs, and what each of them may do here.", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
+  { id: "approvals", label: "Bot approvals", icon: "shield", lead: "What a bot asks to change waits here until someone says yes.", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
 ];
 export const uidTag = (uid) => (uid ? "#" + uid.slice(0, 6) : "");
 export const fmtDate = (at) => (at ? new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "");
@@ -100,18 +103,24 @@ export function rosterAll(s) { // everyone known: the roster plus whoever is onl
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// tab: open that page; without it the first one (on a phone: the list of pages)
-export function openServerSettings(s, tab = "") {
+// tab: open that page; without it the first one (on a phone: the list of pages). sub: a page inside it
+export function openServerSettings(s, tab = "", sub = "") {
   if (!s || !s.g) return;
   closeMenu();
   const dlg = settingsDialog("dlgServer", "Server settings", (d) => {
     d.addEventListener("close", () => { SD.s = null; });
   });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
-  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, inSection: !!tab || !phoneLayout() });
+  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, sub, inSection: !!tab || !phoneLayout() });
   renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
+}
+// another page of the open Server settings, or a page inside one
+export function srvGo(id, sub = "") {
+  Object.assign(SD, { tab: id, sub, inSection: true });
+  renderServerSettings();
+  if (phoneLayout()) frameFocus($("dlgServer"));
 }
 export function closeServerSettings() { const d = $("dlgServer"); SD.s = null; if (d && d.open) d.close(); }
 export function refreshServerSettings() { if (SD.s) frameNews($("dlgServer"), renderServerSettings); } // (on news)
@@ -119,13 +128,15 @@ export function renderServerSettings({ nav = false } = {}) {
   const d = $("dlgServer"), s = SD.s;
   if (!d || !s) return;
   const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
-  if (!tabs.some((t) => t.id === SD.tab)) SD.tab = "overview";
+  if (!tabs.some((t) => t.id === SD.tab)) Object.assign(SD, { tab: "overview", sub: "" });
+  const on = tabs.find((t) => t.id === SD.tab);
+  if (SD.sub && !(on.sub && on.sub(s, SD.sub))) SD.sub = ""; // (that role is gone)
   drawFrame(d, {
     key: s.id, title: "Server settings", label: "Server settings sections",
     card: { key: s.name + "|" + canon(s.g.profile.icon || null) + s.g.roster.size, pic: () => serverPic(s), title: s.name, sub: `${[...s.g.roster.values()].filter((r) => !r.left).length} members`, }, cls: "srv-content", emoji: true, keepScroll: true, nav,
-    tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0 })), on: SD.tab, inSection: SD.inSection,
-    go: (id) => { SD.tab = id; SD.inSection = true; renderServerSettings(); if (phoneLayout()) frameFocus(d); }, back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
-    render: (el) => tabs.find((t) => t.id === SD.tab).render(s, el),
+    tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0, tools: t.tools && (() => t.tools(s)), sub: t.sub && ((id) => t.sub(s, id)) })), on: SD.tab, sub: SD.sub, up: () => srvGo(SD.tab), inSection: SD.inSection,
+    go: (id) => srvGo(id), back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
+    render: (el) => on.render(s, el, SD.sub),
     search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; }, label: "Search these settings" },
   });
   stickyWatch(d.querySelector(".us-scroll"));
