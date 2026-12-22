@@ -227,8 +227,11 @@ function preview() {
     if (on) { name.tabIndex = 0; name.title = "Drag to move the preview (or use the arrow keys)"; } else { name.removeAttribute("tabindex"); name.title = ""; }
     pop.title = on ? "Put the preview back beside the settings" : "Float the preview over the settings"; pop.setAttribute("aria-label", pop.title); pop.setAttribute("aria-pressed", String(on));
     if (!on) { el.style.left = el.style.top = el.style.width = ""; return; }
+    // the first time it goes where the settings leave room, over none of their controls when it fits there
+    const first = lay.x < 0 || lay.y < 0;
+    if (first && grid) lay.w = Math.round(Math.min(460, Math.max(300, innerWidth - grid.querySelector(".te-main").getBoundingClientRect().right - 40)));
     const w = Math.min(lay.w, innerWidth - 16);
-    if (lay.x < 0 || lay.y < 0) { lay.x = innerWidth - w - 24; lay.y = 72; }
+    if (first) { lay.x = innerWidth - w - 24; lay.y = 96; }
     lay.x = Math.round(Math.min(Math.max(8, lay.x), innerWidth - w - 8)); lay.y = Math.round(Math.min(Math.max(8, lay.y), innerHeight - 80));
     el.style.left = lay.x + "px"; el.style.top = lay.y + "px"; el.style.width = w + "px";
   };
