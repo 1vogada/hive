@@ -22,7 +22,7 @@ import { openEmojiPicker } from "../ui/emoji-picker.js";
 //   fmNote({text, title, icon, tone, act})                 a sentence that stands out: tone "warn" | "bad" | "ok"
 //   fmFacts([{label, value, copy, mono}])                  things to read, not to change
 //   fmPoints([{icon, title, text, tone}])                  what something does, point by point (instead of a paragraph)
-//   fmProgress({label})                                    how far it is: .set(part, text)
+//   fmProgress({label})                                    how far it is: .set(part, text, tone)
 //   fmCopy({value, label, say, mono})                      something to copy
 //   fmBtn({label, icon, run, primary, danger, ghost, fb})  a button that shows how its work goes; fmBtns(...) a line of them
 //   fmMore({label}, ...rows)                               what few people need: folded away
@@ -186,7 +186,7 @@ export function fmTick(o) {
 }
 
 // ---- text. fmField({label, value, type, ...}) → an element with .input, .value and .err(text)
-//   type    "text" | "password" (with an eye) | "search" | "number" (min, max, step) | "date" | "time" | "datetime-local" | "url"
+//   type    "text" | "password" (with an eye; it says when Caps Lock is on) | "search" | "number" (min, max, step) | "date" | "time" | "datetime-local" | "url"
 //   rows    several lines (it grows with what is in it, up to max rows)
 //   hint    a line under it     optional  says so beside the label     placeholder, max (letters: a counter near the end)
 //   icon, before, after   an icon or a few letters inside the box ("#", "@", "px"); emoji: a button that adds one
@@ -220,7 +220,8 @@ export function fmField(o) {
   const box = mkEl("div", { class: named("fm-box", rows && "tall", o.mono && "mono") }, o.icon && mkEl("span", { class: "fm-in-i" }, icon(o.icon)), o.before && mkEl("span", { class: "fm-in-t" }, o.before), i, o.after && mkEl("span", { class: "fm-in-t" }, o.after), tail);
   box.onpointerdown = (e) => { if (e.target === box || e.target.closest(".fm-in-i, .fm-in-t")) { e.preventDefault(); i.focus(); } };
   const el = mkEl("div", { class: named("fm-field", o.cls) }, o.label && mkEl("label", { class: "fm-lab", for: id }, o.label, o.optional && mkEl("span", { class: "fm-opt-l", text: "optional" })), box, under);
-  let bad = "";
+  let bad = "", caps = false;
+  const said = () => hint.replaceChildren(...(bad ? [icon("alert"), " ", bad] : caps ? [icon("up"), " Caps Lock is on"] : nodes(o.hint)));
   const paint = () => {
     const left = limit - i.value.length;
     count.textContent = limit && (o.count || left <= Math.max(10, limit * 0.2)) ? `${i.value.length}/${limit}` : "";
@@ -233,7 +234,7 @@ export function fmField(o) {
   // why it isn't right, in place of the hint, until it is typed in again; "" takes it away. Gives back whether it is fine
   el.err = (text) => {
     bad = text || "";
-    hint.replaceChildren(...(bad ? [icon("alert"), " ", bad] : nodes(o.hint)));
+    said();
     el.classList.toggle("bad", !!bad);
     if (bad) i.setAttribute("aria-invalid", "true"); else i.removeAttribute("aria-invalid");
     hint.setAttribute("role", bad ? "alert" : "none");
@@ -244,6 +245,11 @@ export function fmField(o) {
   i.setAttribute("aria-describedby", hid);
   i.addEventListener("input", () => { if (bad) el.err(""); else paint(); if (o.input) o.input(i.value, el); });
   if (o.set) i.addEventListener("change", () => o.set(i.value, el));
+  if (pw) {
+    const lock = (on) => { if (on !== caps) { caps = on; said(); paint(); } };
+    for (const t of ["keydown", "keyup"]) i.addEventListener(t, (e) => { if (e.getModifierState) lock(e.getModifierState("CapsLock")); });
+    i.addEventListener("blur", () => lock(false));
+  }
   paint();
   return el;
 }
@@ -284,13 +290,14 @@ function fmPicture({ label, hint, src, make, shape = "round", pick, clear, off, 
 // ---- words and buttons
 const fmText = (text, cls = "") => mkEl("p", { class: named("fm-p", cls) }, text);
 // what something does, point by point, each with its icon: instead of a paragraph. [{icon, title, text, tone}]
-const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
-// how far something is: .set(part, text), part 0 to 1, or null while nobody knows how much there is
-function fmProgress({ label, text = "" } = {}) {
+export const fmPoints = (list) => mkEl("ul", { class: "fm-points" }, list.filter(Boolean).map((x) => mkEl("li", {}, mkEl("span", { class: named("fm-point-i", x.tone) }, icon(x.icon)), mkEl("div", { class: "fm-text" }, x.title && mkEl("b", {}, x.title), x.text && mkEl("span", {}, x.text)))));
+// how far something is: .set(part, text, tone), part 0 to 1, or null while nobody knows how much there is; tone "bad" |
+// "warn" | "ok": the bar's colour (how full, how strong)
+export function fmProgress({ label, text = "" } = {}) {
   const fill = mkEl("i", {}), bar = mkEl("div", { class: "fm-bar", role: "progressbar", "aria-label": label, "aria-valuemin": "0", "aria-valuemax": "100" }, fill), out = mkEl("span", { class: "fm-hint", role: "status" }, text);
   const el = mkEl("div", { class: "fm-progress" }, bar, out);
-  el.set = (part, say) => {
-    bar.classList.toggle("wait", part === null);
+  el.set = (part, say, tone = "") => {
+    bar.className = named("fm-bar", tone, part === null && "wait");
     if (part === null) { bar.removeAttribute("aria-valuenow"); fill.style.width = ""; } else { const n = Math.round(Math.max(0, Math.min(1, part)) * 100); bar.setAttribute("aria-valuenow", String(n)); fill.style.width = n + "%"; }
     if (say !== undefined) out.textContent = say;
   };
@@ -312,9 +319,9 @@ export function fmBtn(o) {
   };
   return b;
 }
-const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
+export const fmBtns = (...b) => mkEl("div", { class: "fm-btns" }, nodes(b));
 // copies value; the button says so. say: a toast as well ("Invite link copied")
-function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
+export function fmCopyBtn({ value, label = "Copy", say, small, primary, icon: ic = "copy" }) {
   let t = 0;
   const b = mkEl("button", { type: "button", class: named("fm-btn", small && "small-btn", primary && "primary") });
   const paint = (done) => b.replaceChildren(icon(done ? "check" : ic), ...(label ? [" " + (done ? "Copied" : label)] : []));
