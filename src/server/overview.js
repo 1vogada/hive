@@ -50,12 +50,13 @@ async function ovSave(s, d) {
   if (Object.keys(ev).length) await sendGov(s, { k: "server-profile", ...ev });
 }
 
-const ovPeople = (s) => {
+export const srvPeople = (s, made = true) => {
   const n = rosterAll(s).length, on = s.members.filter((m) => m.st !== "invisible").length;
-  return [n === 1 ? "1 member" : `${n} members`, on > 1 && `${on} online`, s.g.createdAt && `made on ${fmtDate(s.g.createdAt)}`].filter(Boolean).join(" · ");
+  return [n === 1 ? "1 member" : `${n} members`, on > 1 && `${on} online`, made && s.g.createdAt && `made on ${fmtDate(s.g.createdAt)}`].filter(Boolean).join(" · ");
 };
-// the card. edit: its pictures can be clicked; changed(): one was. → .say() after something was typed
-function ovCard(s, d, edit, changed) {
+// the card. d, edit: Overview's: what was changed, and its pictures can be clicked; changed(): one was. over: a line above the
+// name, for the welcome screen, where the description comes further down. → .say() after something was typed
+export function srvHero(s, { d = {}, edit = false, changed, over = "" } = {}) {
   const name = mkEl("b", { class: "srv-hero-n" }), about = mkEl("p", { class: "srv-hero-d" }), top = mkEl("div", { class: "srv-hero-top" }), face = mkEl("div", { class: "srv-hero-i" });
   const picture = (k, label) => {
     const now = ovPic(s, d, k), icons = k === "icon";
@@ -69,7 +70,7 @@ function ovCard(s, d, edit, changed) {
     d[k] = URL.createObjectURL(blob); d[k + "Blob"] = blob;
     draw(k); changed();
   };
-  const hero = mkEl("div", { class: "srv-hero" }, top, mkEl("div", { class: "srv-hero-in" }, face, mkEl("div", { class: "srv-hero-t" }, name, mkEl("span", {}, ovPeople(s))), about));
+  const hero = mkEl("div", { class: "srv-hero" }, top, mkEl("div", { class: "srv-hero-in" }, face, mkEl("div", { class: "srv-hero-t" }, over && mkEl("span", {}, over), name, mkEl("span", {}, srvPeople(s, !over))), !over && about));
   hero.say = () => {
     name.textContent = clean(d.name === undefined ? s.name : d.name, OV_NAME) || s.name;
     about.textContent = (d.desc === undefined ? s.g.profile.desc || "" : d.desc).trim();
@@ -86,7 +87,7 @@ export function srvOverview(s, el) {
   const g = s.g, edit = iCan(s, P.MANAGE_SERVER), d = ovDraft(s);
   let bar = null;
   const changed = () => { if (bar) bar.saveCheck(); };
-  const card = ovCard(s, d, edit, changed);
+  const card = srvHero(s, { d, edit, changed });
   if (!edit) el.append(fmGroup({}, card));
   else {
     const name = fmField({ label: "Name", value: d.name === undefined ? s.name : d.name, max: OV_NAME, count: true, check: (v) => (clean(v, OV_NAME) ? "" : "A server needs a name"), input: (v) => { d.name = v; card.say(); } });

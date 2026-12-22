@@ -162,7 +162,7 @@ export function fmPick({ title, desc, more, options, value, set, look = "rows", 
   fs.append(box);
   return fs;
 }
-function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
+export function fmTicks({ title, desc, options, on, set, look = "rows", cls, id, label, off }) {
   const has = (v) => (on instanceof Set ? on.has(v) : [].concat(on || []).includes(v)), did = desc && kitId();
   const fs = mkEl("fieldset", { class: named("fm-pick ticks", look, cls), id, "aria-describedby": did, "aria-label": title ? null : label, disabled: !!off }, title && mkEl("legend", { class: "fm-h" }, title), desc && mkEl("p", { class: "fm-gd", id: did }, desc));
   const box = mkEl("div", { class: look === "rows" ? "fm-card fm-opts" : "fm-opts" });

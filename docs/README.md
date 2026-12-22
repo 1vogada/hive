@@ -6,6 +6,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 
 - [Protected servers](protected-servers.md): a server key that changes when someone is kicked or banned, invites with limits, a database that refuses posts without the key
 - [Copy a server's layout](copy-layout.md): a new server with the same channels and roles
+- [Welcome screen and rules](welcome-screen.md): what new people see first, and what they agree to before they can write
 - [Your profile](profile.md): a picture per server, local time and birthday, private notes about people
 - [Events and calendar](events.md): plan something with a time, see who's coming, reminders, a month view
 - [Server statistics](statistics.md): busy hours and active channels, counted in your own app
