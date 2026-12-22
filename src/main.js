@@ -209,6 +209,7 @@ import "./features/stats.js";
 import "./features/dice.js";
 import "./account/resets.js";
 import "./account/devices.js";
+import "./account/backup.js";
 import "./composer/extra-buttons.js";
 import "./composer/image-editor.js";
 import "./features/video-message.js";

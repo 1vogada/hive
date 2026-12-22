@@ -67,6 +67,7 @@ import { plActDraft, plActErr, plActSent } from "./plugins/activity.js";
 import { pluginsInit } from "./plugins/gallery.js";
 import { resetBoot, resetRecheck } from "./account/resets.js";
 import { devicesStart } from "./account/devices.js";
+import { exportsStart } from "./account/backup.js";
 import { splitBoot, splitSeen, wireSplit } from "./features/split.js";
 import { wireInstall } from "./ui/install-app.js";
 
@@ -337,7 +338,7 @@ export async function main() {
   if (askBoot) inviteAsk(bootLink).catch((e) => console.error(e));
   navStart(); // back/forward from here on (this first place fixes up the current history entry)
   if (hashMsg) { clearHash(); jumpToLink(hashMsg); }
-  accountAfterServers().then(devicesStart); // identity and server list from my account (may switch identity and reload)
+  accountAfterServers().then(() => { devicesStart(); exportsStart(); }); // identity and server list from my account (may switch identity and reload)
   bootDone();
   newsBoot(brandNew); // (what's new)
   if (then === "kept") toast(account.user ? "This browser now uses your account " + account.user : "Your guest is now this browser's own");

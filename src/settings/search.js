@@ -37,6 +37,8 @@ export const US_FIND = [
   ["privacy", "Channels that aren't encrypted", "plain unencrypted open lock claude"],
   ["data", "This device", "storage identity servers"],
   ["data", "Install Hive as an app", "install pwa app shortcut"],
+  ["data", "Encrypted backup", "backup export save keys chats messages restore import file archive download"],
+  ["data", "Open a backup|Encrypted backup", "restore backup import keys read old chats"],
   ["data", "Export and import settings", "backup export import json file"],
   ["data", "Clear local data", "reset wipe delete everything clear storage danger"],
   ["appearance", "Theme", "dark mode light mode colours colors theme night"],

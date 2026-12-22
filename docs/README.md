@@ -25,6 +25,7 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Clearing a channel](clearing-a-channel.md): every message of a channel removed at once
 
 - [Your devices](devices.md): where you're signed in, signing a device out or erasing it, the new sign-in warning
+- [Encrypted backup](backup.md): keys and chats in one locked file, restoring it, and the warning that it was exported
 - [Deleting your account](delete-account.md): what goes and what stays
 
 ## Messages

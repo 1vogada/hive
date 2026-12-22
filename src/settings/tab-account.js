@@ -23,6 +23,7 @@ import {
 import { usSocialPrivacy } from "../dm/home.js";
 import { guestKeep, guestLeave, guestWipe, setupWizard } from "../account/setup.js";
 import { usDeleteAccount, usDevices } from "../account/devices.js";
+import { usBackup } from "../account/backup.js";
 import { installApp, isInstalledApp } from "../ui/install-app.js";
 
 // --- My Account
@@ -123,7 +124,7 @@ export function usPrivacy(el) {
   // (settings regroup) Danger zone → Clear local data moved to Devices & Data
 }
 // all of this person's hive-* keys (store keys; the demo's shared "database" excluded)
-function usLocalKeys() { return store.keys("hive-"); }
+export function usLocalKeys() { return store.keys("hive-"); }
 async function usClearLocal() {
   const synced = !!(account.token && idVault.key);
   const ok = await confirmBox({
@@ -157,6 +158,8 @@ export function usData(el) {
     usRow({ title: "Storage used", desc: "What Hive keeps in this browser for you (messages are not stored here, they're read from the database).", ctl: mkEl("span", { class: "us-value", text: (bytes * 2 / 1024).toFixed(bytes > 5000 ? 0 : 1) + " KB" }) }));
   if (!isInstalledApp()) el.append(usRow({ title: "Install Hive as an app", desc: "Its own window and icon, and notifications on more phones. Also the button at the bottom of the server list.", ctl: usBtn("Install…", installApp, "primary") }));
   const file = mkEl("input", { type: "file", accept: "application/json,.json", hidden: true, onchange: () => { const f = file.files && file.files[0]; file.value = ""; if (f) usImport(f); } });
+  el.append(usHr());
+  usBackup(el);
   el.append(usHr(), usH("Export and import settings"),
     usP("A JSON file with your settings: theme, emoji, sounds, status, notification levels, keywords, appearance and folders. No keys, no invite links."),
     mkEl("div", { class: "us-btns" }, usBtn("Export settings", usExport), usBtn("Import settings…", () => file.click()), file));

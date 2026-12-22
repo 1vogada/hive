@@ -8,6 +8,8 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "backup", at: "2026-12-22", title: "Encrypted backup",
+    text: "Your keys and all your chats in one locked file, and back again. Making one shows a warning on all your devices, because whoever opens that file is you.", go: ["user", "data", "Encrypted backup"] },
   { id: "split", at: "2026-12-22", title: "Two chats side by side",
     text: "Keep one chat open while you write in another: the button with two halves at the top of a chat, or right-click a channel or DM. On a computer." },
   { id: "devices", at: "2026-12-22", title: "Where you're signed in",
