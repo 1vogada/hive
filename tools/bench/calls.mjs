@@ -1,0 +1,212 @@
+// tools/bench/calls.mjs: real calls between three demo tabs over a real LiveKit server on this machine, with Chromium's
+// fake microphone and camera (nothing is recorded, nothing is played: --mute-audio). Checks that people hear and see
+// each other, that the call server only ever gets ciphertext and room numbers, that keys change when someone comes or
+// goes, that a removed member stays out, and the DM ringing.
+//
+//   LIVEKIT=<livekit-server binary> NODE_PATH=<node_modules with playwright> node tools/bench/calls.mjs <hive url> [screenshot folder]
+//   Demo mode only, about a minute. Exit code 1 if something fails. Building the server: tools/calls-server/README.md.
+import { spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { createServer, request } from "node:http";
+import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
+import { connect } from "node:net";
+import { gunzipSync } from "node:zlib";
+import { server as tokenServer } from "../calls-server/token.mjs";
+import { open, realErrors, settle } from "./env.mjs";
+const { chromium } = createRequire(import.meta.url)("playwright");
+
+const URL_ = process.argv[2], SHOTS = process.argv[3], ONLY = process.env.ONLY; // ONLY=voice or ONLY=dm: just that part
+if (!URL_ || !process.env.LIVEKIT) { console.error("usage: LIVEKIT=<binary> node tools/bench/calls.mjs <hive url> [screenshot folder]"); process.exit(2); }
+let bad = 0;
+const errors = [];
+const watchdog = setTimeout(() => { console.log("took too long, stopped"); lk.kill(); process.exit(1); }, 110000);
+process.on("exit", () => lk.kill());
+process.on("unhandledRejection", (e) => { console.log("FAIL", String((e && e.message) || e).slice(0, 400), errors.slice(0, 8)); lk.kill(); process.exit(1); });
+process.on("uncaughtException", (e) => { console.log("FAIL", String((e && e.stack) || e).slice(0, 600)); lk.kill(); process.exit(1); });
+const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok ? "" : ": " + JSON.stringify(got)}`); };
+
+// --- the call server: LiveKit + the ticket service behind one address, like Caddy does it
+const key = "test", secret = randomBytes(32).toString("hex");
+const conf = `port: 7880\nbind_addresses: ["127.0.0.1"]\nlogging: {level: error}\nrtc: {tcp_port: 7881, udp_port: 7882, node_ip: 127.0.0.1, use_external_ip: false, enable_loopback_candidate: true}\nroom: {max_participants: 25, empty_timeout: 20, departure_timeout: 5}\nkeys: {${key}: ${secret}}`;
+const lk = spawn(process.env.LIVEKIT, ["--config-body", conf], { stdio: ["ignore", "inherit", "inherit"] });
+const wire = []; // every request the call server gets: what it is told
+const tickets = tokenServer({ key, secret, origins: [new URL(URL_).origin] }).listen(7890, "127.0.0.1");
+const front = createServer((req, res) => {
+  const to = req.url === "/token" ? 7890 : 7880;
+  if (to === 7890) { let b = ""; req.on("data", (d) => { b += d; }); req.on("end", () => wire.push(b)); } else wire.push(req.url);
+  req.pipe(request({ port: to, path: req.url, method: req.method, headers: { ...req.headers, "x-forwarded-for": "10.0.0.1" } }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }).on("error", () => { res.writeHead(502); res.end(); }));
+}).on("upgrade", (req, sock, head) => {
+  wire.push(req.url);
+  const up = connect(7880, "127.0.0.1", () => { up.write(`${req.method} ${req.url} HTTP/1.1\r\n` + Object.entries(req.headers).map(([k, v]) => `${k}: ${v}`).join("\r\n") + "\r\n\r\n"); up.write(head); up.pipe(sock).pipe(up); });
+  up.on("error", () => sock.destroy()); sock.on("error", () => up.destroy());
+}).listen(7900, "127.0.0.1");
+const CALLS = "http://localhost:7900";
+
+// --- three people in one browser
+const browser = await chromium.launch({ args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--mute-audio", "--disable-features=LocalNetworkAccessChecks", "--auto-select-desktop-capture-source=Entire screen", "--autoplay-policy=no-user-gesture-required"] });
+const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, permissions: ["microphone", "camera"], deviceScaleFactor: SHOTS ? 2 : 1 });
+const SB = process.env.HIVE_SB && readFileSync(process.env.HIVE_SB);
+await ctx.route(/cdn\.jsdelivr\.net/, (r) => (SB && /supabase/.test(r.request().url()) ? r.fulfill({ status: 200, contentType: "text/javascript", body: SB }) : r.abort()));
+// the page's own policy stays on, with this test's call server in it
+await ctx.route((u) => u.pathname === "/", async (r) => {
+  const res = await r.fetch();
+  r.fulfill({ response: res, body: (await res.text()).replace(/\s+integrity="[^"]*"/g, "").replace("connect-src 'self'", `connect-src 'self' ${CALLS} ${CALLS.replace("http", "ws")}`) });
+});
+await ctx.addInitScript((calls) => {
+  try { for (const u of ["alice", "bob", "carol"]) localStorage.setItem("hive-as-" + u + ":hive-setup-done", "1"); localStorage.setItem("hive-demo-calls", calls); } catch {} // (a sandboxed frame has none)
+  addEventListener("DOMContentLoaded", () => { const el = document.getElementById("toast"); if (el) new MutationObserver(() => { if (el.textContent) (window.toasts ||= []).push(el.textContent); }).observe(el, { childList: true, subtree: true, characterData: true }); });
+  // keeps every connection a call makes, to read its numbers
+  const Base = window.RTCPeerConnection; window.pcs = [];
+  window.RTCPeerConnection = class extends Base { constructor(...a) { super(...a); window.pcs.push(this); } };
+}, CALLS);
+ctx.on("page", (p) => {
+  p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  p.on("console", (m) => { if (process.env.LOG && /\[calls\]/.test(m.text())) console.log("   ", m.text()); if (m.type() === "error" && !/ERR_FAILED/.test(m.text())) errors.push("console: " + m.text().slice(0, 300)); });
+});
+const P = {};
+for (const n of ["alice", "bob", "carol"]) { P[n] = (await open(ctx, URL_, n)).page; await settle(P[n]); }
+const { alice, bob, carol } = P;
+const until = async (page, fn, arg, ms = 12000) => { try { await page.waitForFunction(fn, arg, { timeout: ms, polling: 100 }); return true; } catch { return false; } };
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
+
+const mk = await alice.evaluate(async () => {
+  hiveGov.setName("Alice");
+  await hiveGov.createServer("Friends", true);
+  const s = [...hiveGov.S.servers.values()].pop(), id = "voicechan001";
+  await hiveGov.sendMeta(s, { k: "channel", id, name: "lounge", type: "voice" });
+  await hiveGov.openServer(s.id, id);
+  return { id: s.id, ch: id };
+});
+const invite = () => alice.evaluate(async (id) => (await hiveProt.createInvite(hiveGov.S.servers.get(id), 3600, 5)), mk.id);
+for (const n of ["bob", "carol"]) {
+  const inv = await invite();
+  await P[n].evaluate(async ([n, inv]) => { hiveGov.setName(n[0].toUpperCase() + n.slice(1)); await hiveProt.joinInvite(/#i\.([\w-]{43})/.exec(inv)[1]); }, [n, inv]).catch((e) => console.log("join", n, e.message));
+  check(`${n} is in the server`, await until(P[n], (id) => { const s = hiveGov.S.servers.get(id); return s && s.g.prot && !hiveProt.locked(s) && s.g.roster.has(hiveGov.ID.uid); }, mk.id, 15000), inv);
+  await P[n].evaluate(([id, ch]) => hiveGov.openServer(id, ch), [mk.id, mk.ch]);
+}
+check("the voice channel shows a join button", await until(bob, () => /Join voice/.test((document.getElementById("callPanel") || {}).textContent || "")), "");
+await shot(bob, "1-lobby");
+
+// --- voice
+const join = (page, opts = {}) => page.evaluate(([id, ch, o]) => hiveCalls.joinCall(hiveGov.S.servers.get(id), ch, o), [mk.id, mk.ch, opts]);
+const inCall = (n) => until(P[n], () => hiveCalls.CALL.me && hiveCalls.CALL.me.state === "on");
+// everyone has everyone's key, and hears a sound that isn't silence (Chromium's fake microphone beeps once a second)
+const hears = (page, k) => until(page, (k) => { const c = hiveCalls.CALL.me; if (!c || c.peers.size !== k || c.keyed.size !== k) return false; window.heard ||= new Set(); for (const [id, l] of c.levels) { l.an.getByteTimeDomainData(l.buf); if (id !== c.id && l.buf.some((v) => Math.abs(v - 128) > 4)) window.heard.add(id); } return [...c.peers.keys()].every((id) => window.heard.has(id)); }, k);
+const st = (page) => page.evaluate(() => { const c = hiveCalls.CALL.me; if (!c) return { gone: true, toasts: window.toasts }; return { state: c.state, peers: c.peers.size, keyed: c.keyed.size, n: c.n, tracks: [...c.tracks.keys()].length, heard: [...(window.heard || [])].length, remote: c.lk.remoteParticipants.size, toasts: window.toasts }; });
+if (ONLY !== "dm") {
+await join(alice); check("alice joins", await inCall("alice"), errors);
+if (bad) process.exit((lk.kill(), 1));
+await join(bob); check("bob joins", await inCall("bob"), errors);
+if (bad) { console.log(errors.slice(-5)); lk.kill(); process.exit(1); }
+check("alice hears bob", await hears(alice, 1), await st(alice)); check("bob hears alice", await hears(bob, 1), await st(bob));
+const n1 = await alice.evaluate(() => hiveCalls.CALL.me.n);
+await join(carol); check("carol joins", await inCall("carol"), errors);
+for (const n of ["alice", "bob", "carol"]) check(`${n} hears both others`, await hears(P[n], 2), await st(P[n]));
+const n2 = await alice.evaluate(() => hiveCalls.CALL.me.n);
+check("a new key when someone joins", n2 > n1, [n1, n2]);
+check("the channel list shows who is in it", await alice.evaluate(() => document.querySelectorAll("#channelList .call-who").length) === 3, "");
+
+// --- what goes over the wire: constant size, no loudness, and nothing readable
+const size = (page) => page.evaluate(async () => {
+  const pc = window.pcs.filter((p) => p.connectionState === "connected").pop(), out = [];
+  let last = null;
+  for (let i = 0; i < 25; i++) {
+    for (const x of (await pc.getStats()).values()) if (x.type === "outbound-rtp" && x.kind === "audio") { if (last && x.packetsSent > last.packetsSent) out.push((x.bytesSent - last.bytesSent) / (x.packetsSent - last.packetsSent)); last = x; }
+    await new Promise((r) => setTimeout(r, 120));
+  }
+  return { min: Math.min(...out), max: Math.max(...out), n: out.length, level: pc.getSenders().some((s) => s.track && s.track.kind === "audio" && s.getParameters().headerExtensions.some((h) => /audio-level/.test(h.uri))), sdp: /cbr=1/.test(pc.currentRemoteDescription.sdp), stun: pc.getConfiguration().iceServers.length };
+});
+const z = await size(alice);
+check("sound goes out at a constant size", z.n > 10 && z.max - z.min < 1, z);
+check("no loudness in the packets, no outside server", !z.level && z.stun === 0, z);
+// what LiveKit's library packs into its request (zipped and base64), opened, and the ticket
+const told = wire.map((u) => {
+  const q = u.startsWith("{") ? new URLSearchParams() : new URL(u, CALLS).searchParams, jr = q.get("join_request"), raw = jr && Buffer.from(jr, "base64");
+  const at = raw ? raw.indexOf(Buffer.from([0x1f, 0x8b])) : -1;
+  return u.replace(/=.*/, "") + (u.startsWith("{") ? u : "") + (q.get("access_token") ? Buffer.from(q.get("access_token").split(".")[1], "base64") : "") + (at >= 0 ? gunzipSync(raw.subarray(at)).toString("latin1") : raw ? raw.toString("latin1") : "");
+}).join("\n");
+if (process.env.LOG) console.log(told.slice(0, 1500).replace(/[^\x20-\x7e\n]/g, "."));
+check("the call server was told no name and no id", !/alice|bob|carol|lounge|friends/i.test(told) && !told.includes(mk.id) && !told.includes(mk.ch) && !told.includes(await alice.evaluate(() => hiveGov.ID.uid)), told.match(/.{30}(alice|bob|carol|lounge|friends).{30}/i));
+
+// --- a lying call server: says alice's sound isn't encrypted. The worker must not believe it
+const lie = await bob.evaluate(async () => {
+  const c = hiveCalls.CALL.me, x = [...c.tracks.values()].find((t) => t.kind === "audio"), id = x.t.mediaStreamID;
+  c.worker.postMessage({ kind: "enable", data: { enabled: false, participantIdentity: c.id, local: true } });
+  c.worker.postMessage({ kind: "setEncrypted", data: { participantIdentity: x.id, trackId: id, encrypted: false } });
+  await new Promise((r) => setTimeout(r, 300));
+  window.heard = new Set();
+  return true;
+});
+check("still encrypted after a \"not encrypted\" from the server", lie && await hears(bob, 2) && await (async () => { await alice.evaluate(() => { window.heard = new Set(); }); return hears(alice, 2); })(), await st(alice));
+
+// --- without the key it is noise: bob's app forgets carol's key
+const deafTo = await bob.evaluate(async () => {
+  const c = hiveCalls.CALL.me, id = [...c.peers.keys()][1];
+  c.asked.set = () => c.asked; c.asked.get = () => Infinity; // (a key that doesn't fit makes Hive ask for the right one: not yet)
+  for (let i = 0; i < 16; i++) await c.setKey(id, crypto.getRandomValues(new Uint8Array(32)), i);
+  await new Promise((r) => setTimeout(r, 700));
+  const loud = [];
+  const l = c.levels.get(id);
+  for (let i = 0; i < 30; i++) { l.an.getByteTimeDomainData(l.buf); loud.push(Math.max(...l.buf.map((v) => Math.abs(v - 128)))); await new Promise((r) => setTimeout(r, 60)); }
+  return loud;
+});
+check("with a wrong key there is no sound at all", deafTo.every((v) => v <= 4), deafTo);
+await bob.evaluate(() => { const a = hiveCalls.CALL.me.asked; delete a.get; delete a.set; window.heard = new Set(); });
+check("and Hive asks for the right one by itself", await hears(bob, 2), await st(bob));
+
+// --- video and screen
+await alice.evaluate(() => hiveCalls.setCam(true));
+const sees = (page, kind) => until(page, (kind) => [...hiveCalls.CALL.me.tracks.values()].some((x) => x.kind === kind && x.id !== hiveCalls.CALL.me.id && x.el.isConnected && x.el.videoWidth > 100 && x.el.currentTime > 0.5), kind, 15000);
+check("carol sees alice's camera", await sees(carol, "cam"), await st(carol));
+await alice.evaluate(() => hiveCalls.setScreen(true));
+check("carol sees alice's screen", await sees(carol, "screen"), [await st(carol), await st(alice)]);
+await shot(carol, "2-video");
+await alice.evaluate(async () => { await hiveCalls.setCam(false); await hiveCalls.setScreen(false); });
+check("camera off: the video goes", await until(carol, () => !document.querySelector("#callPanel video")), "");
+
+// --- mute
+await alice.evaluate(() => hiveCalls.setMuted(true));
+check("the others see alice is muted", await until(carol, () => !!document.querySelector('#callPanel .call-mark.off')), "");
+await shot(carol, "3-voice");
+await alice.evaluate(() => hiveCalls.setMuted(false));
+
+// --- leaving, and being removed
+const room1 = await alice.evaluate(() => hiveCalls.CALL.me.room), k1 = await alice.evaluate(() => hiveCalls.CALL.me.n);
+await carol.evaluate(() => hiveCalls.leaveCall());
+check("carol leaves: a new key", await until(alice, (n) => hiveCalls.CALL.me.peers.size === 1 && hiveCalls.CALL.me.n > n, k1), await st(alice));
+await join(carol); await inCall("carol"); await hears(carol, 2);
+await alice.evaluate(async ([id, uid]) => { const s = hiveGov.S.servers.get(id); await hiveGov.sendMeta(s, { k: "kick", uid }); }, [mk.id, await carol.evaluate(() => hiveGov.ID.uid)]);
+check("kicked: carol's call ends", await until(carol, () => !hiveCalls.CALL.me, null, 15000), await st(carol));
+await alice.evaluate((id) => hiveProt.rotateKey(hiveGov.S.servers.get(id)).catch(() => {}), mk.id);
+check("the others move to a new room", await until(alice, (r) => hiveCalls.CALL.me && hiveCalls.CALL.me.room !== r && hiveCalls.CALL.me.state === "on", room1, 15000), await st(alice));
+await bob.evaluate(() => { window.heard = new Set(); });
+check("and hear each other there", await until(bob, (r) => hiveCalls.CALL.me && hiveCalls.CALL.me.room !== r, room1, 15000) && await hears(bob, 1), await st(bob));
+await alice.evaluate(() => hiveCalls.leaveCall()); await bob.evaluate(() => hiveCalls.leaveCall());
+
+}
+// --- a DM rings
+if (ONLY !== "voice") {
+const uid = {}, ek = {};
+for (const n of ["alice", "bob"]) { uid[n] = await P[n].evaluate(() => hiveDm.ID.uid); ek[n] = await P[n].evaluate(() => hiveDm.ID.ek); }
+await bob.evaluate(([u, k]) => hiveDm.dmOpenWith(u, { ek: k, n: "Alice" }), [uid.alice, ek.alice]);
+await alice.evaluate(([u, k]) => hiveDm.dmOpenWith(u, { ek: k, n: "Bob" }), [uid.bob, ek.bob]);
+check("a DM has call buttons", await until(alice, () => { const x = document.getElementById("callHead"); return x && !x.hidden; }), "");
+await alice.evaluate(() => document.querySelectorAll("dialog[open]").forEach((d) => d.close())); // ("Copy this", the invite: no clipboard here)
+await alice.click('#callHead [aria-label="Call"]');
+check("bob's Hive rings", await until(bob, () => !!document.getElementById("callRing"), null, 15000), await st(alice));
+await shot(bob, "4-ringing");
+await bob.click('#callRing [aria-label="Answer"]');
+check("they talk", await inCall("bob") && await hears(alice, 1) && await hears(bob, 1), [await st(alice), await st(bob)]);
+await shot(bob, "5-dm-call");
+await alice.setViewportSize({ width: 390, height: 780 }); await alice.waitForTimeout(300); await shot(alice, "6-phone");
+await alice.evaluate(() => hiveCalls.leaveCall()); await bob.evaluate(() => hiveCalls.leaveCall());
+check("hung up: nothing left on the page", await until(bob, () => !document.querySelector("#callBar, #callStrip, #callRing, #callAudio audio")), "");
+}
+
+clearTimeout(watchdog);
+await browser.close(); front.close(); front.closeAllConnections(); tickets.close(); lk.kill();
+const errs = realErrors(errors);
+if (errs.length) { bad++; console.log("page errors:", errs.slice(0, 10)); }
+console.log(bad ? `${bad} failed` : "all good");
+process.exit(bad ? 1 : 0);

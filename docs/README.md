@@ -22,6 +22,10 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Notes to self](notes-to-self.md): a chat with yourself that only you can read
 - [Notifications](notifications.md): what the bell gives you, and its limits
 
+## Calls
+
+- [Voice and video calls](calls.md): voice channels, calls in DMs, camera and screen sharing, what keeps them private, and your own call server
+
 ## AI and bots
 
 - [AI modes](ai-modes.md): who can read a channel: users only, AI and users, or open

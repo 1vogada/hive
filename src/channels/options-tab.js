@@ -70,9 +70,9 @@ function chOptionCards(s, c, cs, manage, field, sel, cards) {
   };
   for (const x of cs.tags || []) tagRow(x);
   field("tags", cs.tags || [], () => [...rows.querySelectorAll(".tag-row")].map((r) => ({ id: r.dataset.id, n: clean(r.querySelector(".tag-name").value, 24), e: oneEmoji(r.querySelector(".tag-emoji").value.trim()) || null })).filter((x) => x.n).slice(0, 20));
-  cards.push(srvCard("💬 Type: text, forum or media",
+  cards.push(srvCard("💬 Type: text, forum, media or voice",
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Channel type" }), type),
-    mkEl("p", { class: "muted small", text: "Forum: every post is a thread with a title and tags, shown as a list. Media: every post needs a picture or video, shown as a gallery. Messages already here stay; older Hives show a normal channel." }),
+    mkEl("p", { class: "muted small", text: "Forum: every post is a thread with a title and tags, shown as a list. Media: every post needs a picture or video, shown as a gallery. Voice: people join it to talk. Messages already here stay; older Hives show a normal channel." }),
     mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Posts sorted by (default)" }), fsort),
     mkEl("h4", { text: "Tags for posts" }), rows,
     manage && mkEl("button", { type: "button", text: "+ Add tag", onclick: () => { if (rows.children.length < 20) tagRow(); } })));

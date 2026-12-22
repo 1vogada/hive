@@ -25,6 +25,12 @@ Private channels:
 - **Protected server: really private.** A channel that some member can't see gets its own key (with versions, like the server key), wrapped only to the members who can see it: not to moderators, unless they are allowed in (the owner and Administrators see every channel). When someone loses access (role taken away, override changed, minimum role, kicked, banned, left) the next app online that can see the channel makes a new version, and an app that is about to post there makes it first. People let in later get the current key, and older ones through a chain, so they can read the history.
 - What the database can't do for private channels: everyone in the server has the server's write token, so anyone in the server can still add rows to a private channel's room (every app drops them: they can't see the channel, so they have no permission there, and they don't have its key), and everyone in the server sees how many rows it gets, when and how big. Messages posted before the channel got its first key stay sealed with the server key. What someone already read, they keep.
 
+Voice and video calls ([more](calls.md#what-keeps-a-call-private)):
+
+- **The call server only passes on what it can't open.** Every frame of sound and video is sealed in the browser (AES-256-GCM) with a key its sender made. The keys go to the others in the call through the server's encrypted, signed Hive messages, wrapped for each one, never to the call server. There is no unencrypted mode to fall back to.
+- **Everyone gets a new key when someone joins or leaves,** and the private halves live in the tabs' memory only: nobody can open a recorded call later, not even with every key Hive keeps.
+- **What the call server and its host still see:** the address of everyone in a call, a random number for the call and for each person in it, when they were there, how much data each sends, and whether it is sound, camera or screen. It writes none of it down.
+
 What this version protects (every server):
 
 - Message text, user names, server and channel names, presence, typing and files in encrypted channels. Supabase (and anyone holding the public key) only sees random-looking ids, ciphertext, sizes and times.
@@ -46,6 +52,9 @@ What it does not protect:
 
 ## Security notes
 
+- Calls: `calls/e2ee.js` holds LiveKit's worker to "everything is encrypted", whatever the call server says about a
+  track. `connect-src` names the one call server in `config.js`; `tools/check.mjs` keeps the two equal. Checks:
+  `tools/calls-server/test.mjs`, and `tools/bench/calls.mjs` with real calls.
 - The crypto holds: without the invite secret the stored rows are opaque (HKDF-SHA-256 ids and keys, AES-GCM-256
   with random nonces, AAD = room id). See [Security model](#security-model) above.
 - Anyone with the publishable key reads every row's metadata: timing, counts per room, exact ciphertext lengths,
