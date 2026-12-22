@@ -78,7 +78,7 @@ export function applyServerSetting(s, key, value, m = null) {
 export const receiptsMode = (s) => (s.vo || s.receipts === "read" ? "read" : "delivered");
 // in the menu of a server and a direct message
 const RC_HINT = { delivered: "✓✓ when it reached someone", read: "Also who has seen it" };
-menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Message receipts", icon: "checks", at: 60, make: ({ s }) => canManageServer(s, s.me) && { value: RECEIPTS[receiptsMode(s)], sub: () => [
+menuAdd(["server", "dm"], "edit", { id: "receipts", name: "Message receipts", short: "Receipts", icon: "checks", at: 60, make: ({ s }) => canManageServer(s, s.me) && { value: RECEIPTS[receiptsMode(s)], sub: () => [
   ...Object.keys(RECEIPTS).map((k) => ({ label: RECEIPTS[k], hint: RC_HINT[k], picked: receiptsMode(s) === k, off: s.vo && k !== "read" ? "Locked while view-once mode is on: everyone's reads are shown" : "",
     run: () => (k === receiptsMode(s) ? null : withFeedback(null, () => sendGov(s, { k: "server-setting", key: "receipts", value: k }), { done: "Message receipts: " + RECEIPTS[k], fail: "Setting not changed" })) })),
   s.vo && { note: "View-once mode is on, so every member's Hive says what it has seen.", icon: "eye" },

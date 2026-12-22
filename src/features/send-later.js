@@ -453,12 +453,12 @@ export function wireLater() {
   for (const k of ["main", "thread"]) {
     if (laterBtn(k)) continue;
     const b = mkEl("button", { type: "button", id: k === "thread" ? "tLaterBtn" : "laterBtn", class: "icon-btn later-btn", "aria-label": "Send later", "aria-pressed": "false" },
-      mkEl("span", { class: "later-ico", "aria-hidden": "true", text: "⏰" }), mkEl("span", { class: "later-at" }));
+      mkEl("span", { class: "later-ico", ico: "alarm" }), mkEl("span", { class: "later-at" }));
     b.onclick = () => laterMenu(k, b);
     $(CMP[k].btn).before(b);
     // a line above the box (not in it: the box has no room to spare)
     const chip = mkEl("div", { id: k === "thread" ? "tLaterChip" : "laterChip", class: "later-bar", hidden: true },
-      mkEl("button", { type: "button", class: "link-btn", onclick: () => laterList(k) }, mkEl("span", { "aria-hidden": "true", text: "⏰ " }), mkEl("span", { class: "later-chip-txt" })));
+      mkEl("button", { type: "button", class: "link-btn", onclick: () => laterList(k) }, mkEl("span", { ico: "alarm" }), " ", mkEl("span", { class: "later-chip-txt" })));
     $(CMP[k].form).before(chip);
     $(CMP[k].ta).addEventListener("input", () => laterDraw(k));
     laterDraw(k);

@@ -1,9 +1,12 @@
 import { clean } from "../shared/basics.js";
 import { POLL_GRACE, POLL_MAX } from "../shared/messages.js";
 import { toast } from "../core/helpers.js";
-import { fbText, saveBar } from "../ui/save-bar.js";
+import { fbText } from "../ui/save-bar.js";
 import { anonVoteKey, signEvent } from "../core/identity.js";
 import { icon } from "../ui/icons.js";
+import { fmField, fmGroup, fmPick, fmSwitch } from "../kit/form.js";
+import { lsLines } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
@@ -151,64 +154,24 @@ export function openPollDialog(k, question) {
   const t = thread ? curThread() : null;
   if (!s || (thread ? !t : !s.current)) return;
   if (thread && !canPostInThread(s, t, s.me)) return toast("This thread is closed");
-  const dlg = mfEl("dialog", { className: "mf-dlg poll-dlg" });
-  const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
-  dlg.oncancel = (e) => { e.preventDefault(); close(); };
-  const form = mfEl("form", { noValidate: true });
-  const qIn = mfEl("input", { placeholder: "Ask a question", maxLength: 300, value: question || "", autocomplete: "off" });
-  const answers = mfEl("div", { className: "poll-answers" });
-  const addBtn = mfEl("button", { type: "button", className: "link-btn", textContent: "+ Add an answer" });
-  const err = mfEl("p", { className: "acc-err", hidden: true });
-  const row = (v = "") => {
-    const inp = mfEl("input", { placeholder: "Answer", maxLength: 100, value: v, autocomplete: "off" });
-    const x = mfEl("button", { type: "button", className: "icon-btn", title: "Remove this answer" }, icon("x"));
-    x.onclick = () => { if (answers.children.length > 2) { x.parentElement.remove(); sync(); } };
-    inp.onkeydown = (e) => { if (e.key === "Enter" && inp.value.trim() && inp.parentElement === answers.lastElementChild && answers.children.length < POLL_MAX) { e.preventDefault(); addBtn.click(); } };
-    answers.append(mfEl("div", { className: "poll-answer" }, inp, x));
-    return inp;
-  };
-  const sync = () => {
-    addBtn.hidden = answers.children.length >= POLL_MAX;
-    for (const b of answers.querySelectorAll(".icon-btn")) b.disabled = answers.children.length <= 2;
-  };
-  addBtn.onclick = () => { row().focus(); sync(); };
-  row(); row(); sync();
-  const dur = mfEl("select", { className: "mf-select" });
-  for (const [v, label] of [[0, "Never ends"], [1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "24 hours"], [72, "3 days"], [168, "1 week"]]) dur.append(mfEl("option", { value: String(v), textContent: label }));
-  dur.value = "24";
-  const multi = mfEl("input", { type: "checkbox" });
-  const anon = mfEl("input", { type: "checkbox", className: "poll-anon-box" }); // off by default; not in a 1:1 DM (the other one would know)
-  const cancel = mfEl("button", { type: "button", className: "ghost", textContent: "Cancel" });
-  cancel.onclick = close;
-  form.append(
-    mfEl("h3", { textContent: "Create a poll" }),
-    mfEl("label", { className: "acc-field" }, mfEl("span", { textContent: "Question" }), qIn),
-    mfEl("div", { className: "acc-field" }, mfEl("span", { textContent: "Answers (2 to 10)" }), answers, addBtn),
-    mfEl("label", { className: "acc-field poll-dur" }, mfEl("span", { textContent: "Ends after" }), dur),
-    mfEl("label", { className: "check" }, multi, mfEl("span", { textContent: "Allow more than one answer" })),
-    s.dm && s.dm.kind === "dm" ? null : mfEl("label", { className: "check", title: POLL_ANON_INFO }, anon, mfEl("span", {}, mfEl("b", { textContent: "Anonymous poll" }), mfEl("br"),
-      mfEl("small", { className: "muted", textContent: POLL_ANON_LINE + " Can't be changed after posting." }))),
-    err,
-    saveBar(mfEl("button", { className: "primary", type: "submit", textContent: "Post poll" }), { before: cancel, track: false }),
-  );
-  form.onsubmit = async (e) => {
-    e.preventDefault();
-    const q = clean(qIn.value, 300);
-    const a = [...answers.querySelectorAll("input")].map((i) => clean(i.value, 100)).filter(Boolean);
-    const say = (msg) => { err.textContent = msg; err.hidden = false; };
-    if (!q) return say("Write a question.");
-    if (a.length < 2) return say("A poll needs at least two answers.");
-    if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) return say("Two answers are the same.");
-    if (!(await ensureName())) return;
-    const hours = Number(dur.value);
-    const poll = { q, a, multi: multi.checked, end: hours ? Date.now() + hours * 3600e3 : null, ...(anon.checked ? { anon: true } : {}) };
-    close();
-    const t2 = thread ? curThread() : null;
-    if (thread ? t2 !== t : (cur() !== s || !s.current)) return toast("The channel changed, poll not sent");
-    sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: "📊 " + q, poll });
-  };
-  dlg.append(form);
-  document.body.append(dlg);
-  dlg.showModal();
-  (qIn.value ? answers.querySelector("input") : qIn).focus();
+  const q = fmField({ label: "Question", placeholder: "Ask a question", value: question || "", max: 300, rows: 1 });
+  const answers = lsLines({ label: "Answers", min: 2, max: POLL_MAX, letters: 100, placeholder: "Answer", add: "Add an answer", hint: `2 to ${POLL_MAX}` });
+  const opt = { hours: 24, multi: false, anon: false };
+  dialogBox({ id: "dlgPoll", title: "New poll", icon: "poll", size: "md", guard: true, focus: () => (question ? answers.querySelector("input") : q.input),
+    body: [q, answers,
+      fmPick({ title: "Ends after", look: "chips", value: opt.hours, set: (v) => { opt.hours = v; }, options: [[1, "1 hour"], [4, "4 hours"], [8, "8 hours"], [24, "1 day"], [72, "3 days"], [168, "1 week"], [0, "Never"]] }),
+      fmGroup({}, fmSwitch({ title: "More than one answer", desc: "People can tick as many as they like.", set: (on) => { opt.multi = on; } }),
+        // (off by default; not in a direct message: the other one would know)
+        !(s.dm && s.dm.kind === "dm") && fmSwitch({ title: "Anonymous poll", desc: POLL_ANON_LINE + " Can't be changed after posting.", more: POLL_ANON_INFO, set: (on) => { opt.anon = on; } }))],
+    acts: [{ label: "Cancel", close: true }, { label: "Post poll", primary: true, run: async (w) => {
+      const ask = clean(q.value, 300), a = answers.values().map((x) => clean(x, 100)).filter(Boolean);
+      if (!ask) { q.err("Write a question"); q.input.focus(); return false; }
+      if (a.length < 2) { w.say("A poll needs at least two answers."); answers.focus(); return false; }
+      if (new Set(a.map((x) => x.toLowerCase())).size !== a.length) { w.say("Two answers are the same."); return false; }
+      if (!(await ensureName())) return false;
+      const poll = { q: ask, a, multi: opt.multi, end: opt.hours ? Date.now() + opt.hours * 3600e3 : null, ...(opt.anon ? { anon: true } : {}) };
+      if (thread ? curThread() !== t : cur() !== s || !s.current) { toast("The channel changed, poll not sent"); return true; }
+      sendOptimistic(s, thread ? { t } : { chId: s.current }, { k: "msg", t: "📊 " + ask, poll });
+      return true;
+    } }] });
 }

@@ -116,14 +116,14 @@ export function friendSt(c) {
   const r = peerOf(c.uid);
   return !r ? "none" : r.blk ? "blocked" : r.st;
 }
-menuAdd(["member", "friend", "dm"], "main", { id: "friend", name: "Add friend", icon: "user-plus", at: 60, make: (c) => ({
+menuAdd(["member", "friend", "dm"], "main", { id: "friend", name: "Add friend", short: "Friend", icon: "user-plus", at: 60, make: (c) => ({
   none: [{ run: () => socialDo(null, () => friendAdd(c.uid, c.ek, c.name, "server"), { done: "Friend request sent", fail: "Request not sent" }) }],
   out: [{ label: "Cancel friend request", icon: "user-x", run: () => socialDo(null, () => friendDrop(c.uid, "cancel"), { fail: "Not cancelled" }) }],
   in: [{ label: "Accept friend request", icon: "check", run: () => socialDo(null, () => friendAccept(c.uid), { fail: "Not accepted" }) },
     { id: "friend-no", label: "Ignore friend request", icon: "x", run: () => socialDo(null, () => friendDrop(c.uid, "decline")) }],
 }[friendSt(c)]) });
 menuAdd(["member", "friend", "dm"], "danger", [
-  { id: "friend-drop", name: "Remove friend", icon: "user-minus", at: 10, make: (c) => friendSt(c) === "friend" && { danger: true, run: () => friendDrop(c.uid, "remove") } },
+  { id: "friend-drop", name: "Remove friend", short: "Unfriend", icon: "user-minus", at: 10, make: (c) => friendSt(c) === "friend" && { danger: true, run: () => friendDrop(c.uid, "remove") } },
   { id: "block", name: "Block", icon: "block", at: 20, make: (c) => { const st = friendSt(c); return st && (st === "blocked" ? { label: "Unblock", icon: "undo", run: () => socialDo(null, () => friendUnblock(c.uid)) } : { danger: true, run: () => friendBlock(c.uid, c.name) }); } },
 ]);
 // the profile card's friend button

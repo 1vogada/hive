@@ -109,7 +109,7 @@ export function ehHead(s, c) {
   el.hidden = !(s && c && s.eh);
   el.title = el.hidden ? "" : "Edit history is visible in this server: members can see what edited messages said before (edits made since it was turned on). Click for the setting.";
 }
-menuAdd("server", "edit", { id: "edithist", name: "Edit history", icon: "history", at: 65, make: ({ s }) => s.eh && { hint: "Everyone can see earlier versions", value: "Visible", run: () => openServerSettings(s, "edithist") } });
+menuAdd("server", "edit", { id: "edithist", name: "Edit history", short: "History", icon: "history", at: 65, make: ({ s }) => s.eh && { hint: "Everyone can see earlier versions", value: "Visible", run: () => openServerSettings(s, "edithist") } });
 // the composers' edit bars say so too (and the preview before saving an edit, sendCheckDialog)
 export const EH_EDIT_NOTE = "the old text stays visible (edit history is on)";
 

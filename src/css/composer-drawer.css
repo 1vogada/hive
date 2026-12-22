@@ -6,20 +6,25 @@
 .cb-chev.on::after { content: ""; position: absolute; top: 8px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--link); box-shadow: 0 0 0 2px var(--box, var(--panel)); }
 .cb-chev.open::after { box-shadow: 0 0 0 2px var(--panel); }
 .cb-drawer {
-  position: absolute; z-index: 45; padding: 4px; min-width: 44px; max-width: calc(100vw - 16px);
-  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--menu-shadow);
+  position: absolute; z-index: 45; padding: 8px; min-width: 60px; max-width: calc(100vw - 8px);
+  background: var(--panel); color: var(--text); border: 1px solid var(--btn-line); border-radius: var(--r-pop); box-shadow: var(--menu-shadow);
   transform-origin: 50% 100%;
 }
-.cb-dr-grid, .cb-dr-spill { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(36px, auto)); gap: 2px; justify-content: start; }
+.cb-dr-grid, .cb-dr-spill { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 82px)); gap: 6px; justify-content: center; }
 .cb-dr-spill:empty, .cb-dr-grid:empty { display: none; }
-.cb-dr-spill:not(:empty) + .cb-dr-grid:not(:empty) { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
-.cb-drawer .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 36px; min-width: 36px; padding: 0 6px;
-  border-radius: var(--r-md); color: var(--muted); font-size: var(--fs-sec); }
-.cb-drawer .icon-btn:hover, .cb-drawer .icon-btn:focus-visible { background: var(--hover); color: var(--text); }
+.cb-dr-spill:not(:empty) + .cb-dr-grid:not(:empty) { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+/* a button in here is a tile: its icon, and its name under it */
+.cb-drawer .icon-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 0; height: 64px; padding: 8px 4px 6px;
+  border-radius: 10px; background: var(--tile); color: var(--text); font-size: 20px; }
+.cb-drawer .icon-btn::after { content: attr(data-short); max-width: 100%; font-size: 11px; font-weight: 500; line-height: 1.2; letter-spacing: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cb-drawer .icon-btn.gif-btn { font-size: 13.5px !important; }
+.cb-drawer .icon-btn:hover, .cb-drawer .icon-btn:focus-visible { background: var(--row-press); color: var(--text); }
+.cb-drawer .icon-btn:is(:hover, :focus-visible)::after { color: var(--text); }
 .cb-drawer .icon-btn.on, .cb-drawer .icon-btn[aria-pressed="true"] { color: var(--link); background: var(--accent-soft); }
-.cb-drawer .later-btn .later-at { display: inline; } /* in the drawer there is room for the time */
+.cb-drawer .later-btn { position: relative; }
+.cb-drawer .later-btn .later-at { display: block; position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 10px; } /* in the drawer there is room for the time */
 .cb-drawer .later-btn .later-at:empty { display: none; }
-.cb-dr-empty { margin: 4px 6px; max-width: 170px; font-size: var(--fs-cap); line-height: 1.35; color: var(--muted); }
+.cb-dr-empty { margin: 4px 6px; max-width: 220px; font-size: var(--fs-cap); line-height: 1.35; color: var(--muted); }
 .cb-slot { touch-action: none; -webkit-touch-callout: none; user-select: none; }
 html.m-ready .cb-drawer:not([hidden]) { transition: opacity var(--m-in) var(--m-ease), scale var(--m-in) var(--m-ease); }
 @starting-style { html.m-ready .cb-drawer:not([hidden]) { opacity: 0; scale: .94; } }

@@ -142,7 +142,7 @@ export function plComposerMenu(at) {
   if (items.length) openMenu(at, items, { kind: "plugin", label: "Plugins", side: "top" });
 }
 // a message's menu: the plugins' entries. The label says whose it is (a plugin could name its entry "Delete message")
-menuAdd("message", "plugin", { id: "plugins", name: "Plugin entries", icon: "puzzle", at: 10, make: ({ s, m }) => pluginMsgItems(s, m).map(({ name, from, tip, disabled, ...it }) => ({ ...it, label: name, hint: from, icon: it.icon || "puzzle", off: disabled ? tip : "" })) });
+menuAdd("message", "plugin", { id: "plugins", name: "Plugin entries", short: "Plugins", icon: "puzzle", at: 10, make: ({ s, m }) => pluginMsgItems(s, m).map(({ name, from, tip, disabled, ...it }) => ({ ...it, label: name, hint: from, icon: it.icon || "puzzle", off: disabled ? tip : "" })) });
 export function pluginMsgItems(s, m) {
   if (!PL.run.size || !plVisible(s, m) || m.local) return [];
   const out = [];

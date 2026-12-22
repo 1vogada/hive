@@ -134,7 +134,7 @@ function clearUpto(s, chId) {
   return top;
 }
 // right-click / settings / "/clear": the confirm dialog, then clearChannel
-menuAdd("channel", "danger", { id: "clear", name: "Clear channel", icon: "broom", at: 80, make: ({ s, chId }) => mayClear(s, chId) && { danger: true, hint: "Deletes its messages for everyone", run: () => clearChannelFlow(s, chId) } });
+menuAdd("channel", "danger", { id: "clear", name: "Clear channel", short: "Clear", icon: "broom", at: 80, make: ({ s, chId }) => mayClear(s, chId) && { danger: true, hint: "Deletes its messages for everyone", run: () => clearChannelFlow(s, chId) } });
 export async function clearChannelFlow(s, chId) {
   closeMenu();
   const c = s && s.channels.get(chId);

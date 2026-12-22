@@ -27,21 +27,21 @@ import { CMP } from "../chat/extras.js";
 // Customising, here and in Settings → Chat box (cbLayEditor): drag (mouse: 6 px; touch: hold 350 ms) with a drop
 // line; right-click, Shift+F10 or the menu key (touch: hold and let go) → Move to the bar / the drawer, left, right;
 // Ctrl+Shift+arrows do the same (← → move, ↑ into the drawer, ↓ into the bar). In the open drawer arrows move the focus.
-export const CB_SLOTS = { // slot id → [main box button id, thread box button id, name, icon ("": its own text)]
-  voice: ["voiceBtn", "tVoiceBtn", "Voice message", "mic"],
+export const CB_SLOTS = { // slot id → [main box button id, thread box button id, name, icon ("": its own text), its name under the icon in the drawer]
+  voice: ["voiceBtn", "tVoiceBtn", "Voice message", "mic", "Voice"],
   gif: ["gifBtn", "tGifBtn", "GIF", ""],
   emoji: ["emojiBtn", "tEmojiBtn", "Emoji", "smile"],
   poll: ["pollBtn", "tPollBtn", "Poll", "poll"],
   event: ["eventBtn", "tEventBtn", "Event", "calendar"],
   check: ["checklistBtn", "tChecklistBtn", "Checklist", "checklist"],
-  dis: ["disappearBtn", "tDisappearBtn", "Disappearing message", "timer"],
+  dis: ["disappearBtn", "tDisappearBtn", "Disappearing message", "timer", "Disappearing"],
   later: ["laterBtn", "tLaterBtn", "Send later", "alarm"],
-  vid: ["vmsgBtn", "tVmsgBtn", "Video message", "camera"],
-  sheet: ["sheetBtn", "tSheetBtn", "Table or formula", "sigma"],
+  vid: ["vmsgBtn", "tVmsgBtn", "Video message", "camera", "Video"],
+  sheet: ["sheetBtn", "tSheetBtn", "Table or formula", "sigma", "Table"],
   board: ["wbBtn", "tWbBtn", "Whiteboard", "easel"],
   time: ["timeBtn", "tTimeBtn", "Time", "clock"],
-  effect: ["effectBtn", "tEffectBtn", "Message effect", "party"],
-  fmt: ["previewBtn", "tPreviewBtn", "Formatting preview", "eye"],
+  effect: ["effectBtn", "tEffectBtn", "Message effect", "party", "Effect"],
+  fmt: ["previewBtn", "tPreviewBtn", "Formatting preview", "eye", "Preview"],
   plugins: ["plComposerBtn", "", "Plugins", "puzzle"],
 };
 export const CB_SW = { gif: "bGif", emoji: "bEmoji", poll: "bPoll", check: "bCheck", fmt: "bFmt" }; // the Chat box switch that turns a slot off
@@ -100,7 +100,7 @@ export function cbFit(k) {
   const st = CB_FIT[k], ui = st.ui, ta = $(CMP[k].ta), box = ta && ta.closest(".input-box");
   if (!box || !ui) return;
   const els = cbSlotEls(k), l = cbLay(), had = document.activeElement; // moving a button loses its focus: given back below
-  for (const b of els.values()) cbWireSlot(k, b);
+  for (const [id, b] of els) { cbWireSlot(k, b); b.dataset.short = (CB_SLOTS[id] || [])[4] || cbName(id, b); }
   const bar = l.bar.filter((id) => els.has(id)), dr = l.dr.filter((id) => els.has(id));
   for (const id of els.keys()) if (!bar.includes(id) && !dr.includes(id)) dr.push(id); // a plugin slot not placed yet: the drawer's end
   const barEls = bar.map((id) => els.get(id));
@@ -129,7 +129,7 @@ export function cbFit(k) {
   ui.chev.classList.toggle("on", on.length > 0);
   ui.chev.title = (inDr.length ? "More: " + names(inDr) : "More buttons (empty: drag buttons here to tuck them away)") + (on.length ? ". On now: " + names(on) : "");
   ui.chev.setAttribute("aria-label", "More message box buttons" + (on.length ? `, ${on.length} on: ${names(on)}` : ""));
-  ui.dr.style.setProperty("--cols", String(Math.max(1, inDr.length <= 4 ? inDr.length : inDr.length <= 6 ? 3 : 4)));
+  ui.dr.style.setProperty("--cols", String(Math.max(1, inDr.length <= 4 ? inDr.length : inDr.length <= 6 || inDr.length === 9 ? 3 : 4)));
   ui.empty.hidden = inDr.length > 0;
   if (!any && !ui.dr.hidden) cbDrawerShow(k, false);
   if (!ui.dr.hidden) cbDrawerPlace(k);

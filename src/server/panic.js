@@ -52,7 +52,7 @@ async function panicOff(s, btn = null) {
     }, fb });
   protSoon(s, 0);
 }
-menuAdd("server", "danger", { id: "panic", name: "Panic button", icon: "shield", at: 50, make: ({ s }) => mayPanic(s) && (s.g.panic
+menuAdd("server", "danger", { id: "panic", name: "Panic button", short: "Panic", icon: "shield", at: 50, make: ({ s }) => mayPanic(s) && (s.g.panic
   ? { label: "Lift the panic button", run: () => panicOff(s) }
   : { danger: true, hint: "No new members or links, slow messages", run: () => panicOn(s) }) });
 // the line above the message box while it's on; the span is for the countdown

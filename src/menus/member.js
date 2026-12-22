@@ -34,15 +34,15 @@ export function personHead(c) {
 }
 export const memberMenu = (s, who, at, o = {}) => openKind("member", at, { ...personCtx(s, who.s, who.n, o.into), table: o.table, caller: o.caller }, o);
 
-menuKind("member", { name: "Person", where: "Right-click a name or a picture", quick: ["profile", "message", "mention"], open: ["main"], head: personHead });
+menuKind("member", { at: 20, name: "Person", icon: "user", where: "Right-click a name or a picture", quick: ["profile", "message", "mention"], open: ["main"], head: personHead });
 menuAdd("member", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: (c) => c.signed && { run: () => openProfile(c.s, c.uid, c.name) } },
   { id: "message", name: "Message", icon: "chat", at: 20, make: (c) => c.signed && !c.me && DM.social && { run: () => dmOpenFrom(c.s, c.uid) } },
   { id: "mention", name: "Mention", icon: "at", at: 30, make: (c) => !c.me && !c.table && { run: () => insertMention(c.said, c.into) } }, // (the name others see)
-  { id: "profile-edit", name: "Edit profile", icon: "edit", at: 40, make: (c) => c.me && { run: () => editProfileDialog() } },
+  { id: "profile-edit", name: "Edit profile", short: "Edit", icon: "edit", at: 40, make: (c) => c.me && { run: () => editProfileDialog() } },
 ]);
 menuAdd("member", "share", [
   { id: "copy-name", name: "Copy name", icon: "copy", at: 10, make: (c) => ({ run: () => copy(c.shown, "Copied") }) },
-  { id: "copy-id", name: "Copy user id", icon: "key", at: 20, make: (c) => c.signed && { value: uidTag(c.uid), run: () => copy(c.uid, "User id copied") } },
+  { id: "copy-id", name: "Copy user id", short: "Copy id", icon: "key", at: 20, make: (c) => c.signed && { value: uidTag(c.uid), run: () => copy(c.uid, "User id copied") } },
 ]);
-menuAdd("member", "danger", { id: "owner", name: "Make them the owner", icon: "crown", at: 95, make: (c) => c.table && isOwner(c.s) && !c.me && { label: "Transfer ownership", danger: true, run: () => transferTo(c.s, c.uid) } });
+menuAdd("member", "danger", { id: "owner", name: "Make them the owner", short: "Owner", icon: "crown", at: 95, make: (c) => c.table && isOwner(c.s) && !c.me && { label: "Transfer ownership", danger: true, run: () => transferTo(c.s, c.uid) } });

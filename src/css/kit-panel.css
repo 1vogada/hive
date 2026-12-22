@@ -1,0 +1,52 @@
+/* ===== side panels (kit/panel.js): a list over the top right of the chat; on a phone it covers the chat ===== */
+.mf-panel {
+  --card: var(--tile); position: absolute; top: 8px; right: 8px; z-index: 30; width: min(432px, calc(100% - 16px)); max-height: calc(100% - 16px); display: flex; flex-direction: column; overflow: hidden;
+  background: var(--panel); border: 1px solid var(--btn-line); border-radius: var(--r-pop); box-shadow: var(--menu-shadow);
+}
+.pn-head { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 8px 10px 14px; }
+.pn-ico.dlg-ico { width: 32px; height: 32px; margin-right: 8px; border-radius: 10px; font-size: 16px; }
+.pn-t { flex: 1; min-width: 0; }
+.pn-t :is(h3, p) { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-t h3 { font-size: var(--fs-body); font-weight: 650; line-height: 1.3; } .pn-t p { font-size: var(--fs-cap); color: var(--muted); }
+.mf-panel .pn-tool { flex: none; width: 34px; height: 34px; padding: 0; display: grid; place-items: center; font-size: 16px; }
+.pn-top { flex: none; display: flex; flex-direction: column; gap: 8px; padding: 0 12px 10px; }
+.pn-top[hidden] { display: none; }
+.pn-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 8px 10px; border-top: 1px solid var(--line); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.pn-body > * { flex-shrink: 0; }
+.pn-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 12px 8px 4px; font-size: var(--fs-cap); font-weight: 650; color: var(--muted); } .pn-h:first-child { padding-top: 4px; }
+.pn-note { font-weight: 500; font-size: var(--fs-cap); color: var(--muted); }
+.mf-panel p.pn-say { margin: 4px 8px 8px; font-size: var(--fs-help); line-height: 1.45; color: var(--muted); }
+
+.pn-item { position: relative; display: flex; align-items: flex-start; gap: 11px; min-width: 0; padding: 9px 8px; border-radius: 10px; }
+.pn-item.can:hover, .pn-item.can:has(.pn-go:focus-visible) { background: var(--row-on); }
+.pn-item.unread { background: var(--accent-soft); }
+.pn-item.unread::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.pn-item.off { opacity: .6; }
+.pn-pic { flex: none; display: grid; margin-top: 1px; } .pn-pic > *, .pn-pic .avatar { width: 32px; height: 32px; }
+.pn-pic.sym { width: 32px; height: 32px; place-items: center; border-radius: 10px; background: var(--tile); color: var(--muted); font-size: 16px; }
+.pn-pic.sym > * { width: auto; height: auto; }
+.pn-main { flex: 1; min-width: 0; }
+.pn-line { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: var(--fs-cap); color: var(--muted); }
+.pn-line b { flex: 0 1 auto; min-width: 0; font-size: var(--fs-row); font-weight: 650; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-where { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pn-when { flex: none; margin-left: auto; font-variant-numeric: tabular-nums; }
+.pn-text { font-size: var(--fs-row); line-height: 1.42; color: var(--text); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.pn-item button.pn-go { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-row); line-height: 1.42; text-align: left; cursor: pointer; }
+.pn-item button.pn-go::after { content: ""; position: absolute; inset: 0; border-radius: 10px; } .pn-item button.pn-go:focus-visible { outline: none; } .pn-item button.pn-go:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; }
+.pn-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 5px; }
+/* its buttons come up over the time when the mouse or the keyboard is there; always there for a finger */
+.pn-acts { position: absolute; top: 5px; right: 5px; z-index: 1; display: flex; gap: 2px; padding: 2px; border-radius: var(--r-md); background: var(--panel); box-shadow: 0 0 0 1px var(--line); opacity: 0; }
+.pn-item:is(:hover, :focus-within) > .pn-acts { opacity: 1; }
+.mf-panel .pn-act { width: 28px; height: 28px; min-height: 0; padding: 0; display: grid; place-items: center; font-size: 15.5px; } .pn-act.danger:hover { color: var(--bad); }
+@media (hover: none) {
+  .pn-item { padding-block: 11px; } .pn-item:has(> .pn-acts) .pn-line { padding-right: 46px; }
+  .pn-acts { opacity: 1; background: none; box-shadow: none; top: 3px; } .mf-panel :is(.pn-act, .pn-tool) { width: 42px; height: 42px; }
+}
+@media (max-width: 680px) { .mf-panel { inset: 0; width: 100%; max-height: none; border: 0; border-radius: 0; box-shadow: none; } }
+
+/* search (chat/search.js): what narrows it down */
+.srch-tips { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px; } .srch-tips::-webkit-scrollbar { display: none; }
+.mf-panel .srch-tip { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 28px; padding: 3px 10px; border: 1px solid var(--btn-line); border-radius: 999px; background: none; color: var(--muted); font-size: var(--fs-cap); font-weight: 500; white-space: nowrap; }
+.mf-panel .srch-tip:hover { color: var(--text); border-color: var(--muted); } .srch-tip .ui-ico { font-size: 13.5px; }
+.srch-more { display: flex; justify-content: center; padding: 8px 0 4px; }
+@media (hover: none) { .mf-panel .srch-tip { min-height: 36px; padding-inline: 13px; font-size: var(--fs-help); } }

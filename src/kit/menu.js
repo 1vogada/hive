@@ -71,7 +71,10 @@ export function openMenu(at, items, o = {}) {
     sheet.oncancel = (e) => { e.preventDefault(); if (levels.length > 1) closeFrom(levels.length - 1); else closeMenu(); };
     sheet.onclose = () => { if (sheet && !sheet.open) closeMenu(); };
     // a tap beside it (one that began there: the finger of the long press that opened it may still be down)
-    let beside = false;
+    let beside = false, touched = false;
+    // (that finger lifting is no click on what came up under it)
+    sheet.addEventListener("pointerdown", () => { touched = true; }, true);
+    sheet.addEventListener("click", (e) => { if (!touched && e.detail) { e.preventDefault(); e.stopPropagation(); } }, true);
     const off = (e) => { const r = sheet.getBoundingClientRect(); return e.target === sheet && (e.clientY < r.top || e.clientX < r.left || e.clientX > r.right); };
     sheet.onpointerdown = (e) => { beside = off(e); };
     sheet.onclick = (e) => { if (beside && off(e)) closeMenu(); beside = false; };

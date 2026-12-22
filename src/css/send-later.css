@@ -1,7 +1,6 @@
 /* ---------- send later (scheduled messages) ---------- */
 .later-btn { display: inline-flex; align-items: center; gap: 2px; }
-.later-btn .later-ico { font-size: var(--fs-body); line-height: 1; filter: grayscale(1); opacity: .85; }
-.later-btn.on .later-ico, .later-btn:hover .later-ico { filter: none; opacity: 1; }
+.later-btn .later-ico { display: grid; }
 .later-btn .later-at { font-size: 11px; font-weight: 600; }
 .later-btn .later-at:empty { display: none; }
 .later-btn.on { color: var(--link); background: var(--accent-soft); }

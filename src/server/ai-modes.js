@@ -143,7 +143,7 @@ export function aiMemberTag(s, uid) { return isBotUid(s, uid) ? mkEl("span", { c
 // In a member's menu: Mark as bot / Remove bot tag. A bot that says it's one itself
 // (roster bot: true) stays one: an admin can add a mark on top (it then stays a bot whatever its roster says
 // later), and "Remove bot tag" only takes that mark away
-menuAdd("member", "edit", { id: "bot", name: "Mark as bot", icon: "bot", at: 60, make: ({ s, uid, signed, shown }) => {
+menuAdd("member", "edit", { id: "bot", name: "Mark as bot", short: "Bot", icon: "bot", at: 60, make: ({ s, uid, signed, shown }) => {
   const g = s.g;
   if (!g || !g.secured || s.dm || !signed) return null;
   const on = g.botMark.has(uid), self = g.botSelf.has(uid);

@@ -129,7 +129,7 @@ function encPlainFiles(s, chId) {
   return out;
 }
 // Channel settings → AI, the banner, the channel menu: the dialog
-menuAdd("channel", "edit", { id: "encrypt", name: "Encrypt channel", icon: "lock", at: 80, make: ({ s, chId }) => mayEncrypt(s, chId) && { hint: "Only its members can read it from then on", run: () => encryptChannelFlow(s, chId) } });
+menuAdd("channel", "edit", { id: "encrypt", name: "Encrypt channel", short: "Encrypt", icon: "lock", at: 80, make: ({ s, chId }) => mayEncrypt(s, chId) && { hint: "Only its members can read it from then on", run: () => encryptChannelFlow(s, chId) } });
 async function encryptChannelFlow(s, chId) {
   closeMenu();
   const c = s && s.channels.get(chId);

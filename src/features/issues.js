@@ -10,6 +10,7 @@ import { emojify } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu } from "../kit/menu.js";
 import { menuAdd } from "../kit/menu-parts.js";
+import { closePanel } from "../kit/panel.js";
 import { authAt, iCan } from "../server/governance.js";
 import { createInvite } from "../protected/invites.js";
 import { srvSwitch } from "../server/settings-dialog.js";
@@ -25,7 +26,7 @@ import { sendEvent, setCompose } from "../chat/actions.js";
 import { nowSrv } from "./disappearing.js";
 import { mfEl } from "../chat/extras.js";
 import { jumpToMessage } from "../chat/message-links.js";
-import { closePanel, fmtWhen, openPanel, panelItem } from "../chat/side-panels.js";
+import { fmtWhen, openPanel, panelItem } from "../chat/side-panels.js";
 import { issueBoardOn, issueViewToggle } from "./issue-board.js";
 import { taskDialog } from "./tasks.js";
 
@@ -158,7 +159,7 @@ export function issueMenu(s, m, at) {
   return openMenu(at, () => issueItems(s, m), { kind: "issue", label: "Issue status", head: { title: "Issue status", sub: snippet(m, 60), icon: "issue" } });
 }
 // in a message's menu: Issue status ▸
-menuAdd("message", "org", { id: "issue", name: "Issue status", icon: "issue", at: 20, make: ({ s, m }) => {
+menuAdd("message", "org", { id: "issue", name: "Issue status", short: "Issue", icon: "issue", at: 20, make: ({ s, m }) => {
   if (m.th || !m.vch || !issueMode(s, m.vch) || !issueMayAny(s, m)) return null;
   const now = issueNow(s, m);
   return { label: now ? "Issue status" : "Mark as an issue", value: now, sub: () => { ISS.last = { sv: s.id, ch: m.vch, id: m.id, at: Date.now() }; return issueItems(s, m); } };

@@ -4,6 +4,7 @@ import { cleanChecklist, cleanEvent, cleanGame, cleanPoll, clEvent, clState, clT
 import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { menuEl } from "../kit/menu.js";
+import { closePanel } from "../kit/panel.js";
 import { account } from "../account/accounts.js";
 import { can } from "../server/governance.js";
 import { boxFor } from "./incoming.js";
@@ -21,7 +22,6 @@ import { cleanFw, renderFwHead } from "./forwarding.js";
 import { pollTally, renderPoll } from "../features/polls.js";
 import { renderChecklist } from "../features/checklists.js";
 import { renderEmbeds } from "../features/embeds.js";
-import { closePanel } from "./side-panels.js";
 import { openSaved, savedMsgs } from "./saved.js";
 import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";

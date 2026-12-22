@@ -4,7 +4,6 @@ import { S } from "../core/state.js";
 import { EMOJI_PACKS, emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
-import { resetMenuSections, setMenusGrouped } from "../kit/menu-parts.js";
 import { applyTheme, msPers, setEmojiMine, setEmojiStyle, setTheme, themeName } from "./sound-theme.js";
 import { fmtShort, fmtTime } from "../render/message.js";
 import { prefs, savePrefs, setIconMode } from "./prefs.js";
@@ -239,12 +238,6 @@ export function usAppearance(el) {
   el.append(usHr(), wallBox);
   usWallBlock(wallBox, redraw);
   // (settings regroup) Message display moved: Compact mode and spacing → Messages; Chat font size and Animations → Accessibility
-  // right-click menus in sections (grouped menus)
-  const gid = usId();
-  el.append(usHr(), usH("Menus"), usP("How right-click menus are laid out."),
-    usRow({ title: "Group long menus", id: gid, desc: "Long right-click menus (channel, category, message, member, server, DM, friend, plugin) get sections you open and close: Actions, Notifications, Organise, Edit & settings, Copy & share, Plugins, and Danger zone last. Each kind of menu remembers which sections you left open. Short menus stay as they are.",
-      ctl: usSwitch(gid, prefs.menus.grouped, (on) => { setMenusGrouped(on); usRenderSection({ keepScroll: true }); }) }));
-  if (prefs.menus.grouped && Object.keys(prefs.menus.open).length) el.append(mkEl("div", { class: "us-btns" }, usBtn("Reset open sections", () => { resetMenuSections(); usRenderSection({ keepScroll: true }); toast("Menus open their usual sections again"); })));
   el.append(usHr(), usH("Icons and emoji"), usP("The icons on Hive's buttons and how emoji are drawn."));
   // UI icons: Hive's own, or the emoji Hive had before (in the emoji style below)
   const icoRow = (mode) => mkEl("span", { class: "us-ico-row", "aria-hidden": "true" }, ["thread", "search", "pin", "bell", "gear", "attach", "smile", "lock"].map((n) => icon(n, { mode })));
@@ -255,7 +248,7 @@ export function usAppearance(el) {
   const eid = usId();
   el.append(usRow({ title: "Use my emoji style for everyone's messages", id: eid, desc: "Off: each message shows emoji in the style its sender picked (like Maya's in the preview).",
     ctl: usSwitch(eid, S.emojiMine, (on) => { setEmojiMine(on); redraw(); }) }));
-  el.append(usHr(), usP("Compact mode and the space between messages are in Messages; text size, animations and theme effects in Accessibility.", "us-desc us-note"));
+  el.append(usHr(), usP("Compact mode and the space between messages are in Messages; text size, animations and theme effects in Accessibility; right-click menus in Menus.", "us-desc us-note"));
 }
 // the mini Hive at the top of Appearance, Accessibility and Messages: {el, redraw}
 export function usPreviewBox() {

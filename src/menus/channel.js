@@ -47,31 +47,31 @@ export function channelMenu(s, chId, at) {
   const c = s.channels.get(chId);
   return c && openKind("channel", at, { s, chId, c, x: chanOf(s.g, chId) || {}, mc: iCan(s, P.MANAGE_CHANNELS) });
 }
-menuKind("channel", { name: "Channel", where: "Right-click a channel, or its ⚙", quick: ["read", "mute", "copy", "settings"], open: ["notify"], head: (c) => chanHead(c.s, c.c), owner: (c) => chanRow(c.chId) });
+menuKind("channel", { at: 30, name: "Channel", icon: "hash", where: "Right-click a channel, or its ⚙", quick: ["read", "mute", "copy", "settings"], open: ["notify"], head: (c) => chanHead(c.s, c.c), owner: (c) => chanRow(c.chId) });
 menuAdd("channel", "main", [
-  { id: "join", name: "Join voice", icon: "phone", at: 10, make: ({ s, chId }) => callsUrl() && canCall() && isVoiceChan(s, chId) && { badge: callPeople(s, chId).length, run: () => joinCall(s, chId) } },
-  { id: "search", name: "Search in here", icon: "search", at: 30, make: (x) => !isPostChan(x.s, x.chId) && { run: () => inChannel(x, () => openSearchPanel(`in:#${x.c.name} `)) } },
-  { id: "pins", name: "Pinned messages", icon: "pin", at: 40, make: (x) => { const n = boxFor(x.s, x.chId).pins.size; return n > 0 && { value: String(n), run: () => inChannel(x, pinsMenu) }; } },
-  { id: "date", name: "Jump to a date", icon: "calendar", at: 50, make: (x) => canJumpDate(x.s, x.chId) && { run: () => inChannel(x, () => jumpDateDialog()) } },
-  { id: "info", name: "Channel info", icon: "info", at: 60, make: (x) => ({ run: () => inChannel(x, () => openChanInfo()) }) },
-  { id: "claude", name: "How Claude reads this", icon: "bot", at: 70, make: ({ c }) => c.plain && { run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") } },
+  { id: "join", name: "Join voice", short: "Join", icon: "phone", at: 10, make: ({ s, chId }) => callsUrl() && canCall() && isVoiceChan(s, chId) && { badge: callPeople(s, chId).length, run: () => joinCall(s, chId) } },
+  { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (x) => !isPostChan(x.s, x.chId) && { run: () => inChannel(x, () => openSearchPanel(`in:#${x.c.name} `)) } },
+  { id: "pins", name: "Pinned messages", short: "Pins", icon: "pin", at: 40, make: (x) => { const n = boxFor(x.s, x.chId).pins.size; return n > 0 && { value: String(n), run: () => inChannel(x, pinsMenu) }; } },
+  { id: "date", name: "Jump to a date", short: "Date", icon: "calendar", at: 50, make: (x) => canJumpDate(x.s, x.chId) && { run: () => inChannel(x, () => jumpDateDialog()) } },
+  { id: "info", name: "Channel info", short: "Info", icon: "info", at: 60, make: (x) => ({ run: () => inChannel(x, () => openChanInfo()) }) },
+  { id: "claude", name: "How Claude reads this", short: "Claude", icon: "bot", at: 70, make: ({ c }) => c.plain && { run: () => toast("Tell Claude to read the unencrypted Hive channel. It uses the public key from config.js") } },
 ]);
 menuAdd("channel", "notify", { id: "read", name: "Mark as read", short: "Read", icon: "check", at: 10, make: ({ s, chId }) => s.unread.get(chId) && { value: `${s.unread.get(chId)} new`, run: () => markRead(s, chId) } });
 menuAdd("channel", "org", [
   { id: "move", name: "Move", icon: "swap", at: 10, make: ({ s, chId, mc }) => mc && { sub: () => moveList(s, chId) } },
-  { id: "clone", name: "Make a copy of it", icon: "copy", at: 20, make: ({ s, chId, mc }) => mc && { label: "Clone channel", run: () => cloneChannelFlow(s, chId) } },
+  { id: "clone", name: "Make a copy of it", short: "Clone", icon: "copy", at: 20, make: ({ s, chId, mc }) => mc && { label: "Clone channel", run: () => cloneChannelFlow(s, chId) } },
 ]);
 menuAdd("channel", "edit", [
   { id: "settings", name: "Channel settings", short: "Settings", icon: "gear", at: 10, make: ({ s, chId }) => ({ run: () => openChannelSettings(s, chId) }) },
-  { id: "rename", name: "Rename channel", icon: "edit", at: 20, make: ({ s, chId, mc }) => mc && { run: () => renameChannel(s, chId) } },
-  { id: "topic", name: "Change topic", icon: "text", at: 30, make: ({ s, chId, c, mc }) => mc && { label: c.topic ? "Change topic" : "Set a topic", run: () => setTopic(s, chId) } },
+  { id: "rename", name: "Rename channel", short: "Rename", icon: "edit", at: 20, make: ({ s, chId, mc }) => mc && { run: () => renameChannel(s, chId) } },
+  { id: "topic", name: "Change topic", short: "Topic", icon: "text", at: 30, make: ({ s, chId, c, mc }) => mc && { label: c.topic ? "Change topic" : "Set a topic", run: () => setTopic(s, chId) } },
 ]);
 menuAdd("channel", "share", [
   { id: "copy", name: "Copy name", short: "Copy", icon: "copy", at: 10, make: ({ c }) => ({ run: () => copy("#" + c.name, "Copied") }) },
-  { id: "invite", name: "Invite to this channel", icon: "user-plus", at: 20, make: ({ s, chId }) => s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { run: () => channelInvite(s, chId) } },
-  { id: "export", name: "Export messages", icon: "download", at: 30, make: ({ s, chId }) => !isPostChan(s, chId) && { run: () => exportChannelFlow(s, chId) } },
+  { id: "invite", name: "Invite to this channel", short: "Invite", icon: "user-plus", at: 20, make: ({ s, chId }) => s.g && s.g.prot && !locked(s) && (!s.g.secured || iCan(s, P.CREATE_INVITE)) && { run: () => channelInvite(s, chId) } },
+  { id: "export", name: "Export messages", short: "Export", icon: "download", at: 30, make: ({ s, chId }) => !isPostChan(s, chId) && { run: () => exportChannelFlow(s, chId) } },
 ]);
-menuAdd("channel", "danger", { id: "delete", name: "Delete channel", icon: "trash", at: 90, make: ({ s, chId, mc }) => mc && { danger: true, run: () => deleteChannel(s, chId) } });
+menuAdd("channel", "danger", { id: "delete", name: "Delete channel", short: "Delete", icon: "trash", at: 90, make: ({ s, chId, mc }) => mc && { danger: true, run: () => deleteChannel(s, chId) } });
 // Move ▸: a step up or down, or into a category
 function moveList(s, chId) {
   const steps = channelSteps(s, chId), now = catOf(s, chId), into = (id) => () => placeChannel(s, chId, { cat: id, end: true });
@@ -90,20 +90,20 @@ export function categoryMenu(s, catId, at) {
   const c = s.cats.get(catId), g = sideGroups(s, true).find((x) => x.cat === catId);
   return c && openKind("category", at, { s, catId, c, chs: g ? g.chs : [], mc: iCan(s, P.MANAGE_CHANNELS) });
 }
-menuKind("category", { name: "Category", where: "Right-click a category in the channel list", open: ["org"], owner: (x) => chanRow(x.catId, "cat"),
+menuKind("category", { at: 40, name: "Category", icon: "folder", where: "Right-click a category in the channel list", open: ["org"], owner: (x) => chanRow(x.catId, "cat"),
   head: ({ c, chs }) => ({ title: c.name, sub: `${chs.length} channel${chs.length === 1 ? "" : "s"}`, icon: "folder" }) });
 menuAdd("category", "main", [
-  { id: "fold", name: "Collapse category", icon: "chevup", at: 10, make: ({ s, catId }) => { const shut = closedCats(s).has(catId); return { label: shut ? "Expand category" : "Collapse category", icon: shut ? "chevdown" : "chevup", run: () => toggleCat(s, catId) }; } },
-  { id: "fold-all", name: "Collapse all categories", icon: "list", at: 20, make: ({ s }) => { const all = s.catOrder.every((id) => closedCats(s).has(id)); return s.catOrder.length > 1 && { label: all ? "Expand all categories" : "Collapse all categories", run: () => closeCats(s, !all) }; } },
+  { id: "fold", name: "Collapse category", short: "Collapse", icon: "chevup", at: 10, make: ({ s, catId }) => { const shut = closedCats(s).has(catId); return { label: shut ? "Expand category" : "Collapse category", icon: shut ? "chevdown" : "chevup", run: () => toggleCat(s, catId) }; } },
+  { id: "fold-all", name: "Collapse all categories", short: "All", icon: "list", at: 20, make: ({ s }) => { const all = s.catOrder.every((id) => closedCats(s).has(id)); return s.catOrder.length > 1 && { label: all ? "Expand all categories" : "Collapse all categories", run: () => closeCats(s, !all) }; } },
 ]);
-menuAdd("category", "notify", { id: "read", name: "Mark as read", icon: "check", at: 10, make: ({ s, chs }) => { const l = chs.filter((id) => s.unread.get(id)); return l.length > 0 && { value: `${l.length} channel${l.length === 1 ? "" : "s"}`, run: () => l.forEach((id) => markRead(s, id)) }; } });
+menuAdd("category", "notify", { id: "read", name: "Mark as read", short: "Read", icon: "check", at: 10, make: ({ s, chs }) => { const l = chs.filter((id) => s.unread.get(id)); return l.length > 0 && { value: `${l.length} channel${l.length === 1 ? "" : "s"}`, run: () => l.forEach((id) => markRead(s, id)) }; } });
 menuAdd("category", "org", [
-  { id: "new", name: "New channel here", icon: "plus", at: 10, make: ({ s, catId, mc }) => mc && { sub: () => newKinds(s, catId) } },
+  { id: "new", name: "New channel here", short: "New", icon: "plus", at: 10, make: ({ s, catId, mc }) => mc && { sub: () => newKinds(s, catId) } },
   { id: "up", name: "Move up", icon: "up", at: 20, make: ({ s, catId, mc }) => mc && s.catOrder.indexOf(catId) > 0 && { run: () => moveCategory(s, catId, -1) } },
   { id: "down", name: "Move down", icon: "down", at: 21, make: ({ s, catId, mc }) => mc && s.catOrder.indexOf(catId) < s.catOrder.length - 1 && { run: () => moveCategory(s, catId, 1) } },
 ]);
-menuAdd("category", "edit", { id: "rename", name: "Rename category", icon: "edit", at: 10, make: ({ s, catId, mc }) => mc && { run: () => renameCategory(s, catId) } });
-menuAdd("category", "danger", { id: "delete", name: "Delete category", icon: "trash", at: 90, make: ({ s, catId, mc }) => mc && { danger: true, hint: "Its channels stay", run: () => deleteCategory(s, catId) } });
+menuAdd("category", "edit", { id: "rename", name: "Rename category", short: "Rename", icon: "edit", at: 10, make: ({ s, catId, mc }) => mc && { run: () => renameCategory(s, catId) } });
+menuAdd("category", "danger", { id: "delete", name: "Delete category", short: "Delete", icon: "trash", at: 90, make: ({ s, catId, mc }) => mc && { danger: true, hint: "Its channels stay", run: () => deleteCategory(s, catId) } });
 
 // ---- a new channel: the + in the channel list, a right-click on its empty part, New channel ▸
 const VOICE_HINT = { voice: "Talk, with camera and screen sharing", stage: "A few speak, the rest listen" };

@@ -51,7 +51,7 @@ export function messageMenu(s, m, at, target = null) {
 }
 export function emojiMenu(s, m, at) { openEmojiPicker(at, { title: "React", pick: (e) => react(s, m, e) }); }
 menuKind("message", {
-  name: "Message", where: "Right-click a message, or its ⋯", wide: false,
+  at: 10, name: "Message", icon: "chat", where: "Right-click a message, or its ⋯", wide: false,
   quick: ["reply", "edit", "thread", "forward", "copy"], open: ["main", "edit", "share"],
   owner: (c) => c.row,
   // on a phone the sheet covers the message: say which one it is
@@ -69,40 +69,40 @@ menuAdd("message", "main", [
   { id: "reply", name: "Reply", icon: "reply", at: 10, make: ({ m }) => ({ run: () => startReply(m) }) },
   { id: "thread", name: "Start a thread", short: "Thread", icon: "thread", at: 20, make: ({ s, m, thread, ch }) => (thread ? { label: "Open thread", value: thread.name, run: () => openThread(s, thread.id) }
     : !m.th && canStartThread(s, ch, s.me) && { run: () => startThreadFlow(s, m) }) },
-  { id: "quote", name: "Quote the marked words", icon: "quote", at: 30, make: (c) => c.sel && { hint: c.sel.length > 60 ? c.sel.slice(0, 60) + "…" : c.sel, run: () => quoteIn(c, c.sel) } },
-  { id: "gt", name: "Quote as >>number", icon: "quote", at: 40, make: ({ m }) => prefs.chat.gt && { label: "Quote as >>" + m.id, run: () => gtQuote(m) } }, // greentext post link (chat box settings)
-  { id: "person", name: "The person who wrote it", icon: "user", at: 50, make: (c) => {
+  { id: "quote", name: "Quote the marked words", short: "Quote", icon: "quote", at: 30, make: (c) => c.sel && { hint: c.sel.length > 60 ? c.sel.slice(0, 60) + "…" : c.sel, run: () => quoteIn(c, c.sel) } },
+  { id: "gt", name: "Quote as >>number", short: ">>No.", icon: "quote", at: 40, make: ({ m }) => prefs.chat.gt && { label: "Quote as >>" + m.id, run: () => gtQuote(m) } }, // greentext post link (chat box settings)
+  { id: "person", name: "The person who wrote it", short: "Person", icon: "user", at: 50, make: (c) => {
     if (!c.m.v) return null;
     const p = personCtx(c.s, c.m.s, c.m.n, inSplit(c.s, c.m) ? "split" : !!c.m.th);
     return { label: p.me ? "You" : p.shown, pic: () => memberAvatar(c.m.n, c.m.s, "avatar", c.s), subHead: personHead(p), sub: () => menuFor("member", p, { plain: true }) };
   } },
-  { id: "reacts", name: "Who reacted", icon: "smile", at: 60, make: ({ s, m }) => m.reacts && m.reacts.size > 0 && { label: "Reactions", value: String([...m.reacts.values()].reduce((n, who) => n + who.size, 0)), sub: () => reactsList(s, m) } },
+  { id: "reacts", name: "Who reacted", short: "Reactions", icon: "smile", at: 60, make: ({ s, m }) => m.reacts && m.reacts.size > 0 && { label: "Reactions", value: String([...m.reacts.values()].reduce((n, who) => n + who.size, 0)), sub: () => reactsList(s, m) } },
 ]);
-menuAdd("message", "notify", { id: "unread", name: "Mark unread from here", icon: "unread", at: 10, make: ({ s, m }) => !m.th && { run: () => markUnreadFrom(s, m) } });
+menuAdd("message", "notify", { id: "unread", name: "Mark unread from here", short: "Unread", icon: "unread", at: 10, make: ({ s, m }) => !m.th && { run: () => markUnreadFrom(s, m) } });
 menuAdd("message", "org", [
-  { id: "pin", name: "Pin message", icon: "pin", at: 10, make: ({ s, m, mod, ch }) => !m.th && (mod || !s.g.secured) && { label: boxFor(s, ch).pins.has(m.id) ? "Unpin message" : "Pin message", run: () => togglePin(s, m) } },
+  { id: "pin", name: "Pin message", short: "Pin", icon: "pin", at: 10, make: ({ s, m, mod, ch }) => !m.th && (mod || !s.g.secured) && { label: boxFor(s, ch).pins.has(m.id) ? "Unpin message" : "Pin message", run: () => togglePin(s, m) } },
   // GIF favorites: the GIF that was right-clicked, else every GIF in the message
-  { id: "gif", name: "Add GIF to favorites", icon: "star", at: 40, make: ({ m, gif, row }) => {
+  { id: "gif", name: "Add GIF to favorites", short: "Save GIF", icon: "star", at: 40, make: ({ m, gif, row }) => {
     const all = gifUrlsIn(m.t), list = gif && all.includes(gif) ? [gif] : all;
     return list.map((u, i) => ({ label: (gifFavs.has(u) ? "Remove GIF from favorites" : "Add GIF to favorites") + (list.length > 1 ? ` (${i + 1})` : ""), icon: gifFavs.has(u) ? "star-fill" : "star", run: () => gifFav(u, row) }));
   } },
 ]);
 menuAdd("message", "edit", [
   { id: "edit", name: "Edit message", short: "Edit", icon: "edit", at: 10, make: (c) => c.mine && quotable(c) && { run: () => startEdit(c.m) } },
-  { id: "history", name: "Edit history", icon: "history", at: 20, make: ({ s, m }) => m.edited && ehVersions(s, m).length > 0 && { value: String(ehVersions(s, m).length), run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) } },
+  { id: "history", name: "Edit history", short: "History", icon: "history", at: 20, make: ({ s, m }) => m.edited && ehVersions(s, m).length > 0 && { value: String(ehVersions(s, m).length), run: () => ehOpen(s, m, m.th ? (curThread() || {}).box : null) } },
 ]);
 menuAdd("message", "share", [
   { id: "copy", name: "Copy text", short: "Copy", icon: "copy", at: 10, make: ({ m, sel }) => (sel ? { label: "Copy the marked words", run: () => copy(sel, "Copied") } : m.t && { run: () => copy(m.t, "Message copied") }) },
   { id: "link-copy", name: "Copy link", icon: "link", at: 30, make: ({ link }) => link && { hint: shortUrl(link), run: () => copy(link, "Link copied") } },
   { id: "link-open", name: "Open link", icon: "external", at: 31, make: ({ link }) => link && { run: () => window.open(link, "_blank", "noopener,noreferrer") } },
-  { id: "image", name: "Copy picture", icon: "image", at: 40, make: ({ s, m, file }) => { const f = pictureOf(m, file); return f && !m.vo && { run: () => copyImage(s, f) }; } },
-  { id: "save-file", name: "Save files", icon: "download", at: 50, make: ({ s, m, file }) => {
+  { id: "image", name: "Copy picture", short: "Picture", icon: "image", at: 40, make: ({ s, m, file }) => { const f = pictureOf(m, file); return f && !m.vo && { run: () => copyImage(s, f) }; } },
+  { id: "save-file", name: "Save files", short: "Files", icon: "download", at: 50, make: ({ s, m, file }) => {
     const l = m.files || [];
     if (file || l.length === 1) return l.length && { label: "Save " + (file || l[0]).name, run: () => downloadFile(s, file || l[0]) };
     return l.length > 1 && { label: "Save files", value: String(l.length), sub: () => [{ label: "Save all", icon: "download", run: () => l.forEach((f) => downloadFile(s, f)) }, "-", ...l.map((f) => ({ label: f.name, icon: isImage(f) ? "image" : "file", run: () => downloadFile(s, f) }))] };
   } },
 ]);
-menuAdd("message", "danger", { id: "delete", name: "Delete message", icon: "trash", at: 90, make: ({ s, m, mine, mod }) => (mine || mod) && { danger: true, tip: "Shift+click: delete without asking", run: () => deleteMessage(s, m, menuShift) } });
+menuAdd("message", "danger", { id: "delete", name: "Delete message", short: "Delete", icon: "trash", at: 90, make: ({ s, m, mine, mod }) => (mine || mod) && { danger: true, tip: "Shift+click: delete without asking", run: () => deleteMessage(s, m, menuShift) } });
 
 const pictureOf = (m, file) => (file ? isImage(file) && file : (m.files || []).length === 1 && isImage(m.files[0]) && m.files[0]) || null;
 function shortUrl(u) { try { const x = new URL(u), t = x.host + (x.pathname === "/" ? "" : x.pathname); return t.length > 48 ? t.slice(0, 48) + "…" : t; } catch { return ""; } }

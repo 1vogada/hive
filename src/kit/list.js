@@ -16,6 +16,7 @@ import { fmBtn, fmPill, kitId } from "./form.js";
 //   lsWait(n)                                   rows on their way
 //   lsPick({items, pick, ...})                  a list to pick from: a search box, arrow keys, one or several
 //   lsSort(box, {done(ids)})                    rows that can be dragged into another order (a row with id and grip: true)
+//   lsLines({label, values, min, max, ...})     a list of short texts someone types: poll answers, things to tick off
 // A row: {title, pic | icon, sub, badges, value, when, run, acts, menu, on, tone, off, id, grip}
 //   run    a click on it (all of it)          acts  [{icon, label, run, danger, off}] small buttons at its right end
 //   menu   () => items: a ⋯ button and a right-click with those (kit/menu-rows.js)
@@ -46,7 +47,7 @@ function lsRow(o) {
   emojify(row);
   return row;
 }
-function lsList(o) {
+export function lsList(o) {
   if (Array.isArray(o)) o = { rows: o };
   const rows = some(o.rows).map((r) => (r.nodeType ? r : lsRow(r)));
   if (!rows.length && o.empty) return lsEmpty(o.empty);
@@ -87,7 +88,7 @@ function lsTabs({ tabs, on, set, look = "line", label = "Show", cls }) {
   return el;
 }
 const lsStats = (list) => mkEl("div", { class: "ls-stats" }, some(list).map((s) => mkEl(s.run ? "button" : "div", { type: s.run ? "button" : null, class: clsOf("ls-stat", s.tone), onclick: s.run, title: s.tip }, s.icon && icon(s.icon), mkEl("b", {}, String(s.value)), mkEl("span", {}, s.label))));
-const lsWait = (n = 3) => mkEl("div", { class: "ls-wait", role: "status", "aria-label": "Loading" }, Array.from({ length: n }, (_, i) => mkEl("div", {}, mkEl("i", { class: "p" }), mkEl("i", { style: `width:${[62, 48, 70, 55][i % 4]}%` }))));
+export const lsWait = (n = 3) => mkEl("div", { class: "ls-wait", role: "status", "aria-label": "Loading" }, Array.from({ length: n }, (_, i) => mkEl("div", {}, mkEl("i", { class: "p" }), mkEl("i", { style: `width:${[62, 48, 70, 55][i % 4]}%` }))));
 
 // how well text matches what was typed (q in lower case): higher is better, -1 not at all. A piece of it first (at the
 // start of a word best), else its letters in order
@@ -110,7 +111,7 @@ function fuzzy(q, text) {
 //   pick(item, e)   one was picked         on: a Set of values: several can be ticked (pick again takes it back)
 //   search   the box's words (false: no box)   empty: lsEmpty's words when nothing matches   max  rows drawn at once
 //   on the element: .input, .draw() after items changed, .focus()
-function lsPick({ items, pick, on = null, search = "Search", empty = null, max = 150, label = "Pick one", cls, rank = null }) {
+export function lsPick({ items, pick, on = null, search = "Search", empty = null, max = 150, label = "Pick one", cls, rank = null }) {
   const lid = kitId(), list = mkEl("div", { class: "ls-opts", id: lid, role: "listbox", "aria-label": label, "aria-multiselectable": on ? "true" : null, tabindex: search === false ? "0" : null });
   let shown = [], at = -1, q = "";
   const mark = (i, scroll = true) => {
@@ -186,7 +187,7 @@ function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
     if (keep && to !== from) { place(el, all, to); tell(); }
   };
   box.addEventListener("pointerdown", (e) => {
-    const g = e.target.closest(grip), el = g && g.closest(".ls-row"), all = rows(), from = all.indexOf(el);
+    const g = e.target.closest(grip), all = rows(), el = g && all.find((r) => r.contains(g)), from = all.indexOf(el);
     if (!g || e.button || from < 0 || all.length < 2) return;
     e.preventDefault(); g.focus({ preventScroll: true });
     let sc = box; while (sc && !(sc.scrollHeight > sc.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
@@ -206,8 +207,56 @@ function lsSort(box, { done, row = ":scope > .ls-row", grip = ".ls-grip" }) {
     if (e.key === "Escape" && d) { e.preventDefault(); e.stopPropagation(); end(false); return; }
     if (!g || !by || e.altKey || e.ctrlKey || e.metaKey) return;
     e.preventDefault(); e.stopPropagation();
-    const all = rows(), el = g.closest(".ls-row"), i = all.indexOf(el);
+    const all = rows(), el = all.find((r) => r.contains(g)), i = all.indexOf(el);
     if (!all[i + by]) return;
     place(el, all, i + by); g.focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" }); tell();
   });
+}
+
+// ---- short texts in a list, a box each: Enter goes to the next one (or adds it), ⌫ in an empty one takes it away, and
+// several lines pasted into one become several. {label, values, min, max, letters, placeholder, add: the button's words,
+// each(i): something in front of a box (a colour, a number)} → .values() (the ones with something in them), .focus()
+export function lsLines({ label, values = [], min = 1, max = 20, letters = 100, placeholder = "", add = "Add another", hint, each, input }) {
+  const box = mkEl("div", { class: "ls-lines", role: "group", "aria-label": label }), rows = () => [...box.children], inOf = (r) => r.querySelector("input");
+  const plus = fmBtn({ label: add, icon: "plus", ghost: true, small: true, run: () => { line("").focus(); tidy(); } });
+  const tidy = () => {
+    const all = rows();
+    all.forEach((r, i) => { inOf(r).setAttribute("aria-label", `${label} ${i + 1}`); r.querySelector(".ls-line-x").disabled = all.length <= min; if (each) r.querySelector(".ls-line-n").replaceChildren(each(i)); });
+    plus.hidden = all.length >= max;
+    if (input) input(el.values());
+  };
+  const drop = (r) => { const all = rows(), i = all.indexOf(r); if (all.length <= min) return; r.remove(); tidy(); inOf(rows()[Math.max(0, i - 1)]).focus(); };
+  const line = (v, after = null) => {
+    const i = mkEl("input", { type: "text", class: "fm-in", maxlength: String(letters), placeholder, autocomplete: "off", enterkeyhint: "next" });
+    i.value = v;
+    const r = mkEl("div", { class: "ls-line" }, each && mkEl("span", { class: "ls-line-n" }), mkEl("div", { class: "fm-box" }, i,
+      mkEl("button", { type: "button", class: "icon-btn fm-in-b ls-line-x", ico: "x", tabindex: "-1", title: "Take it out", "aria-label": "Take it out", onclick: () => drop(r) })),
+      mkEl("button", { type: "button", class: "icon-btn ls-grip", ico: "grip", tabindex: "-1", title: "Drag to move (or focus it and use ↑ ↓)", "aria-label": "Move it" }));
+    i.oninput = () => { if (input) input(el.values()); };
+    i.onkeydown = (e) => {
+      const all = rows(), at = all.indexOf(r);
+      if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing) {
+        if (all[at + 1]) { e.preventDefault(); inOf(all[at + 1]).focus(); } else if (i.value.trim() && all.length < max) { e.preventDefault(); line("").focus(); tidy(); }
+      } else if (e.key === "Backspace" && !i.value && all.length > min) { e.preventDefault(); drop(r); }
+    };
+    i.onpaste = (e) => {
+      const l = (e.clipboardData ? e.clipboardData.getData("text/plain") : "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+      if (l.length < 2) return;
+      e.preventDefault();
+      let at = r;
+      i.value = (i.value + l[0]).slice(0, letters);
+      for (const x of l.slice(1)) { if (rows().length >= max) break; const n = line(x.slice(0, letters), at); at = n.closest(".ls-line"); }
+      tidy(); inOf(at).focus();
+    };
+    if (after) after.after(r); else box.append(r);
+    return i;
+  };
+  const el = mkEl("div", { class: "fm-field" }, mkEl("span", { class: "fm-lab" }, label), box, mkEl("div", { class: "ls-lines-b" }, plus, hint && mkEl("span", { class: "fm-hint" }, hint)));
+  el.values = () => rows().map((r) => inOf(r).value.trim()).filter(Boolean);
+  el.focus = () => { const l = rows().map(inOf); (l.find((x) => !x.value) || l[0]).focus(); };
+  for (const v of values.length ? values : [""]) line(v);
+  while (rows().length < min) line("");
+  tidy();
+  lsSort(box, { done: tidy, row: ":scope > .ls-line" });
+  return el;
 }

@@ -4,6 +4,7 @@ import { muted } from "../features/gifs.js";
 import { chanDefaultLevel } from "../channels/options.js";
 import { cur, renderRail, renderSide } from "../render/render.js";
 import { renderLog } from "../render/log.js";
+import { fmtTime } from "../render/message.js";
 import { elt, LEVELS, normPrefs, prefs, savePrefs } from "./prefs.js";
 import { openUserSettings } from "./page.js";
 
@@ -17,15 +18,27 @@ function channelOverride(chId) {
   return l === "all" || l === "mentions" ? l : null; // a stored "none" without the flag was unmuted elsewhere
 }
 export function notifLevel(s, chId) { return channelOverride(chId) || chanDefaultLevel(s, chId) || serverLevel(s.id); } // (the channel's default level: channel features)
-// level null (channels only): follow the server's default
-export function setLevel(kind, id, level) {
-  const map = kind === "s" ? prefs.notif.s : prefs.notif.c;
+// level null (channels only): follow the server's default. mins: only for that long, then it is what it was before
+export function setLevel(kind, id, level, mins = 0) {
+  const map = kind === "s" ? prefs.notif.s : prefs.notif.c, key = kind + "-" + id;
+  if (mins) prefs.notif.u[key] = [Date.now() + mins * 60e3, (prefs.notif.u[key] || [])[1] || (kind === "s" ? serverLevel(id) : channelOverride(id)) || ""];
+  else delete prefs.notif.u[key];
   if (!level || (kind === "s" && level === "all")) delete map[id]; else map[id] = level;
   const k = `hive-mute-${kind}-${id}`;
   if (level === "none") store.set(k, "1"); else store.del(k);
   savePrefs();
   renderRail(); if (cur()) renderSide();
 }
+// muted for a while: when that ends (0: until it is turned off by hand), and what puts it back then (every 30 seconds)
+const mutedUntil = (l) => (l.now === "none" && (prefs.notif.u[l.kind + "-" + l.id] || [])[0]) || 0;
+export function muteTick() {
+  for (const [key, [until, after]] of Object.entries(prefs.notif.u)) {
+    const kind = key[0], id = key.slice(2), off = kind === "s" ? muted.server(id) : muted.channel(id);
+    if (!off) { delete prefs.notif.u[key]; savePrefs(); } else if (until <= Date.now()) setLevel(kind, id, after && after !== "none" ? after : kind === "s" ? "all" : null);
+  }
+}
+const MUTE_FOR = [[15, "15 min"], [60, "1 hour"], [480, "8 hours"], [1440, "1 day"]];
+const untilWords = (t) => { const d = new Date(t); return "until " + (d.toDateString() === new Date().toDateString() ? "" : d.toLocaleDateString([], { weekday: "short" }) + " ") + fmtTime(d); };
 // the level a server I join starts at (servers I already have keep theirs)
 export function setDefaultLevel(level) { if (!LEVELS[level]) return; prefs.notif.d = level; savePrefs(); }
 export function setClock(v) { prefs.clock = v === "24" || v === "12" ? v : "auto"; savePrefs(); renderLog({ keep: true }); }
@@ -34,13 +47,14 @@ const LEVEL_HINT = { all: "Every new message", mentions: "Only when someone ment
 // in the menu of a channel, a server and a direct message (which is a server with one channel)
 const levelOf = ({ s, chId }) => (chId ? { kind: "c", id: chId, own: channelOverride(chId), now: notifLevel(s, chId) } : { kind: "s", id: s.id, own: serverLevel(s.id), now: serverLevel(s.id) });
 menuAdd(["channel", "server", "dm"], "notify", [
-  { id: "mute", name: "Mute", icon: "bell-off", at: 20, make: (c) => { const l = levelOf(c); return { on: l.now === "none", set: (on) => setLevel(l.kind, l.id, on ? "none" : l.kind === "c" && serverLevel(c.s.id) !== "none" ? null : "all") }; } },
+  { id: "mute", name: "Mute", icon: "bell-off", at: 20, make: (c) => { const l = levelOf(c), t = mutedUntil(l); return { on: l.now === "none", hint: t ? "Muted " + untilWords(t) : "", set: (on) => setLevel(l.kind, l.id, on ? "none" : l.kind === "c" && serverLevel(c.s.id) !== "none" ? null : "all") }; } },
   { id: "notify", name: "Notify me", icon: "bell", at: 30, make: (c) => {
     const l = levelOf(c), pick = (v) => setLevel(l.kind, l.id, v);
     return { icon: LEVEL_ICON[l.now], value: LEVELS[l.now], sub: () => {
       const x = levelOf(c), def = l.kind === "c" && (chanDefaultLevel(c.s, l.id) || serverLevel(c.s.id));
       return [def && { label: "As the server says", hint: LEVELS[def], icon: "undo", picked: !x.own, keep: true, run: () => pick(null) },
         ...Object.keys(LEVELS).map((k) => ({ label: LEVELS[k], hint: LEVEL_HINT[k], icon: LEVEL_ICON[k], picked: x.own === k, keep: true, run: () => pick(k) })),
+        "-", { label: "Mute for", icon: "timer", right: mutedUntil(x) ? untilWords(mutedUntil(x)) : "", seg: MUTE_FOR, pick: (v) => setLevel(l.kind, l.id, "none", v) },
         "-", { label: "Notification settings", icon: "gear", run: () => openUserSettings("notifications") }];
     } };
   } },

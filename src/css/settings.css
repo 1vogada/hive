@@ -36,6 +36,7 @@ button.us-who:hover { border-color: var(--muted); }
 dialog .us-head .us-lead { margin: 2px 0 0; font-size: var(--fs-help); }
 .us-head-b { flex: none; display: flex; flex-wrap: wrap; gap: 8px; }
 .us-back { display: none; font-size: 20px; }
+.us-back.on { display: inline-grid; place-items: center; width: 36px; height: 36px; padding: 0; margin-right: -6px; }
 .us-close { display: flex; flex-direction: column; align-items: center; gap: 5px; background: none; border: 0; padding: 0; color: var(--muted); }
 .us-close:hover { background: none; color: var(--text); }
 .us-close .us-x { width: 36px; height: 36px; border-radius: 50%; border: 1.75px solid currentColor; display: grid; place-items: center; font-size: var(--fs-body); }
@@ -346,7 +347,7 @@ button.us-tnew:hover { color: var(--text); }
   .us-head > .us-head-i { display: none; }
   .us-head h2 { font-size: 18px; } .us-head :is(h2, .us-lead) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   dialog .us-head .us-lead { margin: 0; font-size: var(--fs-cap); }
-  .us-back { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; }
+  .us-back, .us-back.on { display: inline-grid; place-items: center; width: 44px; height: 44px; margin: 0; padding: 0; }
   .us-copy { flex-wrap: wrap; }
 }
 
@@ -376,3 +377,10 @@ dialog input.us-time { width: auto; min-width: 110px; margin: 0; }
 .us-key-ctl { display: flex; align-items: center; gap: 8px; }
 button.us-key { min-width: 132px; }
 button.us-key.on { border-color: var(--accent); color: var(--muted); }
+
+/* Settings → Menus: one menu's entries, and what it looks like beside them (settings/tab-menus.js) */
+.mnu { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: 28px; align-items: start; }
+.mnu-rows { min-width: 0; } .mnu .ls-row.gone :is(.ls-pic, .ls-text) { opacity: .45; } .mnu .ls-row.gone .ls-t { text-decoration: line-through; }
+.mnu-side { position: sticky; top: 24px; }
+.ctx.mnu-pv { position: static; min-width: 0; max-width: none; max-height: calc(100dvh - 120px); box-shadow: none; margin-top: 8px; pointer-events: none; }
+@media (max-width: 1100px) { .mnu { grid-template-columns: minmax(0, 1fr); } .mnu-side { display: none; } }

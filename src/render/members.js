@@ -140,7 +140,7 @@ function chanAccLink(s, x) {
   };
 }
 // in a member's menu. One that can't be done here says why, and opens the settings where it can
-menuAdd("member", "edit", { id: "chan-access", name: "Add to or remove from this channel", icon: "user-plus", at: 50, make: ({ s, uid }) => {
+menuAdd("member", "edit", { id: "chan-access", name: "Add to or remove from this channel", short: "Access", icon: "user-plus", at: 50, make: ({ s, uid }) => {
   const x = chanAccOf(s, uid);
   if (!x || (x.why && !x.link)) return null; // the owner / Administrators: only the hover button says why
   return { label: x.label, icon: x.add ? "user-plus" : "user-minus", ...(x.why ? { hint: x.why, run: chanAccLink(s, x) } : { run: () => chanAccFlow(s, uid) }) };

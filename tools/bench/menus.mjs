@@ -1,0 +1,209 @@
+// tools/bench/menus.mjs: the menus, windows and settings pages, used like a person does (docs/menu-style.md).
+//   keys      right-click and button menus with the mouse and the keyboard: arrows, letters, submenus, Esc, focus going
+//             back; switches; a mouse crossing other entries on its way to a submenu
+//   touch     a phone: a long press, the sheet, a submenu over it and back, dragging it down, a tap beside it
+//   mine      Settings → Menus: hide, quick buttons, order by keyboard and by dragging, grouped and smaller menus, reset
+//   pages     every page of User, Server and Channel settings on a computer and a phone: nothing breaks, nothing is
+//             wider than its box, every control has a name, and what the settings search promises is really there
+//
+//   NODE_PATH=<node_modules with playwright> node tools/bench/menus.mjs <hive url> [part,part]
+//   Demo mode only, about a minute. Exit code 1 if something fails.
+import { launch, context, open, settle, realErrors } from "./env.mjs";
+
+const URL_ = process.argv[2], ONLY = (process.argv[3] || "").split(",").filter(Boolean);
+if (!URL_) { console.error("usage: node tools/bench/menus.mjs <hive url> [keys,touch,mine,pages]"); process.exit(2); }
+let bad = 0;
+const check = (name, ok, got) => { if (!ok) bad++; console.log(`${ok ? "ok  " : "FAIL"} ${name}${ok || got === undefined ? "" : ": " + JSON.stringify(got)}`); };
+const browser = await launch();
+
+// a small server of my own with a few messages in it
+async function start(part, o = {}) {
+  const errors = [], ctx = await context(browser, { errors, users: ["erin"], ...o });
+  // the app's own functions, by name (the files are one script: tools/build.mjs)
+  await ctx.route(/\/app\.js(\?.*)?$/, async (r) => { const res = await r.fetch(), t = await res.text(), i = t.lastIndexOf("main();"); r.fulfill({ response: res, body: t.slice(0, i) + "window.__e = (c) => eval(c);\n" + t.slice(i) }); });
+  const p = (await open(ctx, URL_, "erin")).page;
+  await settle(p);
+  await p.evaluate(async () => {
+    hiveGov.setName("Erin");
+    await hiveGov.createServer("Home");
+    for (const d of document.querySelectorAll("dialog[open]")) d.close();
+  });
+  await p.waitForFunction(() => __e("cur() && cur().current"), null, { timeout: 20000 });
+  for (const t of ["first message", "second message", "third one"]) { await p.locator("#text").fill(t); await p.keyboard.press("Enter"); await p.waitForTimeout(150); }
+  await settle(p);
+  const done = async () => { const e = realErrors(errors); check(`${part}: no page errors`, e.length === 0, e.slice(0, 5)); await ctx.close(); };
+  return { p, ctx, done, errors, e: (code) => p.evaluate((c) => __e(c), code) };
+}
+// what is open: how many levels, the entry that is marked
+const menu = (p) => p.evaluate(() => {
+  const all = [...document.querySelectorAll(".mn.ctx, dialog.mn-sheet[open] .mn:not([hidden])")].filter((x) => !x.closest("[inert]")), a = document.activeElement, kind = document.querySelector(".ctx[data-kind]:not([inert])");
+  return { n: all.length, at: a && a.closest(".mn") ? (a.querySelector(".mn-t, .mn-tt") || a).textContent.trim() || a.getAttribute("aria-label") : a ? a.id || a.tagName : "", kind: kind ? kind.dataset.kind : "", labels: all.length ? [...all[all.length - 1].querySelectorAll(".mn-i .mn-t, .mn-tile .mn-tt")].map((x) => x.textContent) : [] };
+});
+
+const parts = {
+  async keys() {
+    const { p, done, e } = await start("keys");
+    const chan = p.locator("#channelList li").filter({ hasText: "general" }).first();
+    await chan.click({ button: "right" });
+    let m = await menu(p);
+    check("a right-click on a channel opens its menu", m.n === 1 && m.kind === "channel" && m.labels.length > 6, m);
+    await p.keyboard.press("ArrowDown"); m = await menu(p);
+    const first = m.at;
+    await p.keyboard.press("End"); m = await menu(p);
+    check("End goes to the last entry", m.at === "Delete channel", m.at);
+    await p.keyboard.press("ArrowDown"); m = await menu(p);
+    check("↓ on the last one goes round to the top", m.at === first || m.at === "Customise this menu", m.at);
+    await p.keyboard.press("n"); m = await menu(p);
+    check("a letter jumps to an entry", m.at === "Notify me", m.at);
+    await p.keyboard.press("ArrowRight"); m = await menu(p);
+    check("→ opens the submenu on its first entry", m.n === 2 && m.at === "As the server says", m);
+    await p.keyboard.press("ArrowDown"); await p.keyboard.press("ArrowDown"); await p.keyboard.press("Enter"); m = await menu(p);
+    check("a choice in it stays open", m.n === 2 && (await e("notifLevel(cur(), cur().current)")) === "mentions", m);
+    await p.keyboard.press("ArrowLeft"); m = await menu(p);
+    check("← goes back to the menu", m.n === 1 && m.at === "Notify me", m);
+    await p.keyboard.press("Escape"); m = await menu(p);
+    check("Esc closes it", m.n === 0, m);
+
+    // the keyboard's own way in, and the focus back where it was
+    const tab = p.locator("#serverMenu");
+    await tab.focus(); await p.keyboard.press("Enter"); m = await menu(p);
+    check("Enter on a menu button opens it on its first entry", m.n === 1 && m.kind === "server" && m.at !== "", m);
+    await p.keyboard.press("Escape");
+    check("... and Esc gives the focus back to the button", (await menu(p)).at === "serverMenu", (await menu(p)).at);
+    await tab.click(); const once = (await menu(p)).n; await tab.click();
+    check("a second click on the button closes it", once === 1 && (await menu(p)).n === 0, once);
+
+    // the mouse: over an entry with a submenu, then across others on the way to it
+    await chan.click({ button: "right" });
+    const row = p.locator('.mn.ctx:not([inert]) .mn-i[data-id="notify"]');
+    await row.hover(); await p.waitForTimeout(400); m = await menu(p);
+    check("resting on an entry opens its submenu", m.n === 2, m.n);
+    const sub = await p.locator(".ctx-sub:not([inert])").boundingBox(), r = await row.boundingBox();
+    await p.mouse.move(r.x + r.width - 30, r.y + r.height + 14, { steps: 4 });
+    await p.mouse.move(sub.x + 30, sub.y + 60, { steps: 6 }); await p.waitForTimeout(350);
+    check("the way there may cross another entry", (await menu(p)).n === 2, (await menu(p)).n);
+    await p.mouse.click(700, 60); m = await menu(p);
+    check("a click beside it closes all of it", m.n === 0, m.n);
+    // a switch stays open
+    await chan.click({ button: "right" });
+    await p.locator('.mn.ctx:not([inert]) [data-id="mute"]').click();
+    check("a switch in a menu leaves it open", (await menu(p)).n === 1 && (await e("notifLevel(cur(), cur().current)")) === "none", await menu(p));
+    await p.locator('.mn.ctx:not([inert]) [data-id="mute"]').click(); await p.keyboard.press("Escape");
+    // muted for a while
+    await e(`setLevel("c", cur().current, "none", 60)`);
+    check("muted for an hour", await e(`notifLevel(cur(), cur().current) === "none" && prefs.notif.u["c-" + cur().current][0] > Date.now() + 59 * 60e3`));
+    await e(`(prefs.notif.u["c-" + cur().current][0] = Date.now() - 1, muteTick())`);
+    check("... and back after it", (await e("notifLevel(cur(), cur().current)")) === "all" && await e(`!prefs.notif.u["c-" + cur().current]`), await e("notifLevel(cur(), cur().current)"));
+    // the message menu: Shift+F10 on a message, and its quick row
+    await p.locator("#log .msg").last().click({ button: "right" }); m = await menu(p);
+    check("a message has a menu", m.kind === "message" && m.labels.includes("Delete message"), m);
+    await p.keyboard.press("ArrowDown"); await p.keyboard.press("ArrowDown"); m = await menu(p);
+    const tile = m.at;
+    await p.keyboard.press("ArrowRight"); m = await menu(p);
+    check("← → move along the quick row", tile !== m.at && m.n === 1, [tile, m.at]);
+    await p.keyboard.press("Escape");
+    await done();
+  },
+
+  async touch() {
+    const { p, done } = await start("touch", { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } });
+    const msg = await p.locator("#log .msg").last().boundingBox(), x = msg.x + 120, y = msg.y + msg.height / 2;
+    const cdp = await p.context().newCDPSession(p);
+    const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y]) => ({ x, y })) });
+    await touch("touchStart", [[x, y]]); await p.waitForTimeout(700); await touch("touchEnd", []); await p.waitForTimeout(300);
+    let m = await menu(p);
+    const sheet = p.locator("dialog.mn-sheet[open]");
+    check("a long press opens the message's sheet", m.n === 1 && (await sheet.count()) === 1 && (await sheet.getAttribute("data-kind")) === "message", m);
+    const b = await sheet.boundingBox();
+    check("it sits along the bottom, as wide as the screen", Math.round(b.x) === 0 && Math.round(b.width) === 390 && Math.abs(b.y + b.height - 844) < 2, b);
+    await sheet.locator('[data-id="remind"]').tap(); await p.waitForTimeout(350); m = await menu(p);
+    check("a submenu goes over it, with a way back", m.n === 1 && (await sheet.locator('.mn:not([hidden]) [aria-label^="Back"]').count()) === 1, m);
+    await sheet.locator('.mn:not([hidden]) [aria-label^="Back"]').tap(); await p.waitForTimeout(350);
+    check("... and back", (await sheet.locator('.mn:not([hidden]) [data-id="remind"]').count()) === 1);
+    const s2 = await sheet.boundingBox();
+    await touch("touchStart", [[195, s2.y + 10]]);
+    for (let i = 1; i <= 8; i++) { await touch("touchMove", [[195, s2.y + 10 + i * 40]]); await p.waitForTimeout(16); }
+    await touch("touchEnd", []); await p.waitForTimeout(500);
+    check("a drag down closes it", (await sheet.count()) === 0);
+    await p.locator("#log .msg").last().scrollIntoViewIfNeeded();
+    await touch("touchStart", [[x, y]]); await p.waitForTimeout(700); await touch("touchEnd", []); await p.waitForTimeout(300);
+    await p.touchscreen.tap(195, 60); await p.waitForTimeout(400);
+    check("a tap beside it closes it", (await sheet.count()) === 0);
+    await done();
+  },
+
+  async mine() {
+    const { p, done, e } = await start("mine");
+    const openIt = async () => { await p.locator("#log .msg").last().click({ button: "right" }); const m = await menu(p); await p.keyboard.press("Escape"); await p.keyboard.press("Escape"); return m.labels; };
+    const before = await openIt();
+    await p.locator("#log .msg").last().click({ button: "right" });
+    await p.locator(".mn.ctx:not([inert]) .mn-tune").click();
+    const dlg = p.locator("#dlgUser[open]");
+    check("Customise this menu opens its page", (await dlg.locator(".us-head h2").textContent()) === "Message menu", await dlg.locator(".us-head h2").textContent());
+    await dlg.locator('.ls-row[data-id="save"] [aria-label^="Hide it"]').click();
+    await dlg.locator('.ls-row[data-id="pin"] [aria-label^="Take it out of the quick buttons"], .ls-row[data-id="reply"] [aria-label^="Take it out of the quick buttons"]').first().click();
+    await dlg.locator('.ls-row[data-id="pin"] [aria-label^="Make it a quick button"]').click();
+    const quick = await e(`menuQuick("message")`);
+    check("a quick button out and another in", !quick.includes("reply") && quick.includes("pin"), quick);
+    // the order: by keyboard, then by dragging
+    const list = p.locator('.mnu-rows .fm-group', { has: p.locator(".fm-h", { hasText: "Copy & share" }) }).locator(".ls-row");
+    const ids = () => list.evaluateAll((l) => l.map((x) => x.dataset.id));
+    const was = await ids();
+    await list.nth(0).locator(".ls-grip").focus(); await p.keyboard.press("ArrowDown");
+    const moved = await ids();
+    check("↓ on a grip moves the row", moved[0] === was[1] && moved[1] === was[0], [was, moved]);
+    const from = await list.nth(2).locator(".ls-grip").boundingBox(), to = await list.nth(0).boundingBox();
+    await p.mouse.move(from.x + 8, from.y + 8); await p.mouse.down(); await p.mouse.move(from.x + 8, to.y + 4, { steps: 8 }); await p.mouse.up();
+    const dragged = await ids();
+    check("dragging it moves it too", dragged[0] === moved[2], [moved, dragged]);
+    await p.keyboard.press("Escape");
+    const after = await openIt();
+    check("the menu follows: hidden, in the row, in order", before.includes("Save message") && !after.includes("Save message") && after.indexOf("Pin") >= 0 && after.indexOf("Pin") < 5 && !before.slice(0, 5).includes("Pin"), after);
+    await e(`openUserSettings("menus")`);
+    check("the list says which menus you changed", (await dlg.locator('[data-sub="message"] .fm-pill').textContent()) === "Changed");
+    await dlg.locator(".fm-row", { hasText: "Group long menus" }).click(); await dlg.locator(".fm-row", { hasText: "Smaller menus" }).click();
+    await dlg.locator('[data-sub="message"]').click();
+    await dlg.getByRole("button", { name: "Reset this menu" }).click();
+    check("Reset puts it back", (await e(`menuChanged("message")`)) === false);
+    await p.keyboard.press("Escape");
+    await p.locator("#log .msg").last().click({ button: "right" });
+    const folds = await p.locator(".mn.ctx:not([inert]) .mn-fold").count(), h = await p.locator(".mn.ctx:not([inert]) .mn-i").first().evaluate((x) => x.offsetHeight);
+    check("grouped and smaller menus", folds > 1 && h < 32, [folds, h]);
+    await p.keyboard.press("Escape");
+    await done();
+  },
+
+  async pages() {
+    for (const [w, phone] of [["computer", false], ["phone", true]]) {
+      const { p, done, e } = await start("pages, " + w, phone ? { view: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true } } : {});
+      const list = await e(`[...US_TABS.filter((t) => t.id).map((t) => ["user", t.id]), ...SRV_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["server", t.id]), ...CH_TABS.filter((t) => !t.show || t.show(cur())).map((t) => ["channel", t.id])]`);
+      const wrong = [];
+      for (const [who, id] of list) {
+        await e(who === "user" ? `openUserSettings("${id}")` : who === "server" ? `openServerSettings(cur(), "${id}")` : `openChannelSettings(cur(), cur().current, "${id}")`);
+        await p.waitForTimeout(120);
+        const r = await p.evaluate(() => {
+          const d = [...document.querySelectorAll("dialog[open]")].pop(), out = [], seen = (x) => { const c = x.getBoundingClientRect(); return c.width > 0 && c.height > 0; };
+          for (const x of d.querySelectorAll("*")) { const c = getComputedStyle(x); if (x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 30 && !/hidden|clip|auto|scroll/.test(c.overflowX) && c.display !== "inline" && !x.closest("svg, code, textarea, input, select, .msg, table") && seen(x)) out.push(`wide ${x.tagName}.${String(x.className).slice(0, 30)} ${x.scrollWidth}>${x.clientWidth}`); }
+          for (const x of d.querySelectorAll("button, input:not([type=hidden]), select, textarea")) if (seen(x) && !(x.getAttribute("aria-label") || x.getAttribute("aria-labelledby") || x.title || x.textContent.trim() || (x.labels && x.labels.length) || x.placeholder)) out.push(`no name ${x.tagName}.${String(x.className).slice(0, 40)}`);
+          return out.slice(0, 4);
+        });
+        if (r.length) wrong.push([who + "/" + id, ...r]);
+      }
+      check(`${w}: ${list.length} settings pages, nothing too wide or without a name`, wrong.length === 0, wrong.slice(0, 12));
+      if (!phone) {
+        // every promise of the settings search: the heading or row it names is on that page
+        const gone = [];
+        for (const [i, x] of (await e(`usFindEntries().map((x) => [x.label, x.path])`)).entries()) {
+          await e(`usFindEntries()[${i}].run()`); await p.waitForTimeout(25);
+          if (x[1] && !/^(User settings|App settings|Plugins & AI)$/.test(x[1]) && !(await e(`!!document.querySelector("#dlgUser .set-flash")`))) gone.push(x.join(" @ "));
+        }
+        check("the settings search only promises what is there", gone.length === 0, gone);
+      }
+      await done();
+    }
+  },
+};
+for (const [name, run] of Object.entries(parts)) if (!ONLY.length || ONLY.includes(name)) { try { await run(); } catch (err) { check(name, false, String(err && err.message).split("\n").slice(0, 3).join(" ")); } }
+await browser.close();
+console.log(bad ? `\n${bad} failed` : "\nall ok");
+process.exit(bad ? 1 : 0);

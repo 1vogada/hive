@@ -9,6 +9,7 @@ export function applyLook() {
   root.style.setProperty("--chat-font", L.font + "px");
   root.style.setProperty("--group-gap", L.spacing + "px");
   root.classList.toggle("compact", L.compact);
+  root.classList.toggle("small-menus", prefs.menus.small);
   root.classList.toggle("reduce-motion", L.motion === "reduce");
   root.classList.toggle("full-motion", L.motion === "full");
   HiveTheme.setFxMode(prefs.fx, L.motion); // effect themes move only when animations are allowed

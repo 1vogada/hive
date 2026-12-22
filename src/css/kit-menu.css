@@ -130,6 +130,19 @@ button.mn-hd-main { cursor: pointer; }
 .mn .mn-find input.mn-q { width: 100%; height: 34px; margin: 0; padding: 0 10px 0 32px; border: 1px solid transparent; border-radius: var(--r-md); background: var(--tile); color: var(--text); font: inherit; font-size: var(--fs-row); }
 .mn .mn-find input.mn-q:focus { border-color: var(--accent); outline: none; }
 
+/* the way to the menu's own settings: quiet until it is looked for */
+.mn .mn-tune { color: var(--muted); }
+.mn .mn-i.mn-tune { min-height: 30px; font-size: var(--fs-help); }
+.mn-head .mn-hd-b.mn-tune { opacity: .6; } .mn-head .mn-hd-b.mn-tune:is(:hover, :focus) { opacity: 1; }
+/* Settings → Menus → Smaller menus (a mouse only) */
+@media (hover: hover) {
+  .small-menus .mn :is(.mn-i, .mn-fold) { min-height: 28px; padding-block: 3px; }
+  .small-menus .mn .mn-tile { min-height: 44px; padding-block: 5px 4px; }
+  .small-menus .mn-g.line { margin-top: 4px; padding-top: 4px; }
+  .small-menus .mn .mn-e { min-height: 34px; }
+  .small-menus .mn-list { padding: 4px; }
+}
+
 /* a finger needs more room than a mouse */
 @media (hover: none) {
   .mn :is(.mn-i, .mn-fold) { min-height: 44px; }
@@ -138,7 +151,7 @@ button.mn-hd-main { cursor: pointer; }
 }
 /* a phone: a sheet at the bottom, each part a card of its own */
 dialog.mn-sheet {
-  inset: auto 0 0; z-index: 100; width: 100%; min-width: 0; max-width: 100%; max-height: min(86dvh, calc(100dvh - 48px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
+  inset: auto 0 var(--kb, 0px); z-index: 100; width: 100%; min-width: 0; max-width: 100%; max-height: min(86dvh, calc(var(--vh, 100dvh) - 48px)); margin: 0; padding: 0 0 env(safe-area-inset-bottom);
   border: 0; border-top: 1px solid var(--btn-line); border-radius: 20px 20px 0 0; overflow: hidden;
 }
 dialog.mn-sheet:not([open]) { display: none; }

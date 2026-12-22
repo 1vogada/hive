@@ -399,7 +399,7 @@ function splMemberCard(s, e, redraw) {
       mkEl("button", { type: "button", text: "Permissions", "aria-label": `Permissions of ${man.name} in ${s.name}`, onclick: () => plPermManager({ key }) }),
       PL.stopped.get(key) && mkEl("button", { type: "button", text: "Start again", onclick: () => { PL.stopped.delete(key); splSync(); redraw(); } })));
 }
-menuAdd("server", "main", { id: "plugins", name: "Plugins in this server", icon: "puzzle", at: 60, make: ({ s }) => { const n = splList(s).length; return n > 0 && { value: String(n), run: () => splDialog(s) }; } });
+menuAdd("server", "main", { id: "plugins", name: "Plugins in this server", short: "Plugins", icon: "puzzle", at: 60, make: ({ s }) => { const n = splList(s).length; return n > 0 && { value: String(n), run: () => splDialog(s) }; } });
 // Server menu → Plugins in this server
 export function splDialog(s) {
   const old = document.querySelector("dialog.spl-dlg");

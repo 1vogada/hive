@@ -190,5 +190,5 @@ export function menuHead(h, lv) {
     h.pic ? mkEl("span", { class: "mn-hd-pic" }, h.pic()) : h.icon && mkEl("span", { class: "mn-hd-pic sym", style: h.color ? `--c:${h.color}` : null }, icon(h.icon)),
     mkEl("span", { class: "mn-hd-text" }, mkEl("span", { class: "mn-hd-t", text: h.title }), h.sub && mkEl("span", { class: "mn-hd-s", text: h.sub })));
   return mkEl("div", { class: "mn-head" }, main,
-    ...(h.side || []).filter(Boolean).map((x) => wireItem(mkEl("button", { type: "button", tabindex: "-1", role: "menuitem", class: "icon-btn mn-hd-b", ico: x.icon, "aria-label": x.label, title: x.label }), { ...x, tip: x.label }, lv)));
+    ...(h.side || []).filter(Boolean).map((x) => wireItem(mkEl("button", { type: "button", tabindex: "-1", role: "menuitem", class: cls("icon-btn mn-hd-b", x.cls), ico: x.icon, "aria-label": x.label, title: x.label }), { ...x, tip: x.label }, lv)));
 }

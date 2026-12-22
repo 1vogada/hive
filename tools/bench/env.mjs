@@ -21,10 +21,11 @@ export const VIEW = { width: 1280, height: 800 };
 export function launch() { return chromium.launch({ args: ["--js-flags=--expose-gc"] }); }
 
 // a browser context with the routes above. state: a storageState file (seed.mjs) or null. users: demo names whose
-// setup wizard is skipped. errors: every page error, console error and failed request goes in (aborted requests to
-// the blocked hosts are listed as "blocked:" so a report can leave them out)
-export async function context(browser, { state = null, users = ["alice", "bob"], errors = [] } = {}) {
-  const ctx = await browser.newContext({ viewport: VIEW, ...(state ? { storageState: state } : {}) });
+// setup wizard is skipped. view: more for newContext (a phone's size, touch). errors: every page error, console error
+// and failed request goes in (aborted requests to the blocked hosts are listed as "blocked:" so a report can leave
+// them out)
+export async function context(browser, { state = null, users = ["alice", "bob"], errors = [], view = null } = {}) {
+  const ctx = await browser.newContext({ viewport: VIEW, ...(view || {}), ...(state ? { storageState: state } : {}) });
   if (SB) {
     await ctx.route(/cdn\.jsdelivr\.net\/npm\/@supabase/, (r) => r.fulfill({ status: 200, contentType: "text/javascript", body: SB }));
     await ctx.route(/\/index\.html$|\/(\?.*)?$/, async (r) => {

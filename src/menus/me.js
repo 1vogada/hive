@@ -1,13 +1,11 @@
 import { $ } from "../core/constants.js";
-import { copy, store } from "../core/helpers.js";
-import { ID } from "../core/identity.js";
+import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { EMOJI_PACKS } from "../ui/emoji-packs.js";
 import { mkEl } from "../kit/el.js";
 import { menuAdd, menuKind, openKind } from "../kit/menu-parts.js";
 import { account } from "../account/accounts.js";
 import { accountMenuItems } from "../account/server-list.js";
-import { uidTag } from "../server/settings-dialog.js";
 import { editProfileDialog } from "../people/edit-profile.js";
 import { askNotify } from "../chat/notifications.js";
 import {
@@ -31,7 +29,7 @@ const meMenu = (at) => openKind("me", at, {}, { side: "top" });
 export const mePic = (cls = "avatar") => paintMe(mkEl("span", { class: cls }));
 export const customText = () => (prefs.custom ? [prefs.custom.e, prefs.custom.t].filter(Boolean).join(" ") : "");
 menuKind("me", {
-  name: "You", where: "Click your picture at the bottom left", quick: ["settings", "find", "keys", "news"], open: ["main", "edit"],
+  at: 90, name: "You", title: "Your own menu", titles: { danger: "Account" }, icon: "smile", where: "Click your picture at the bottom left", quick: ["settings", "find", "keys", "news"], open: ["main", "edit"],
   head: () => ({ title: S.name || "You", sub: customText() || (account.token ? "@" + account.user : "Not signed in"), pic: () => mePic(), tip: "Edit profile", run: () => editProfileDialog(),
     side: [{ label: "Edit profile", icon: "edit", run: () => editProfileDialog() }] }),
 });
@@ -39,11 +37,11 @@ const ST_ICON = { online: "st-online", idle: "st-idle", dnd: "st-dnd", invisible
 const ST_HINT = { online: "Idle when you're away for 10 minutes", idle: "", dnd: "No pop-ups and no sounds", invisible: "You look offline" };
 menuAdd("me", "main", [
   { id: "status", name: "Status", icon: "st-online", at: 10, make: () => [{ title: "Status", right: quietNote().replace(/^ · /, "") }, ...Object.keys(STATUSES).map((k) => ({ label: STATUSES[k], icon: ST_ICON[k], hint: ST_HINT[k], picked: prefs.status === k, cls: "st-" + k, run: () => setStatus(k) }))] },
-  { id: "custom", name: "Custom status", icon: "smile", at: 20, make: () => ({ value: customText(), label: prefs.custom ? "Custom status" : "Set a custom status", run: () => customStatusDialog(),
+  { id: "custom", name: "Custom status", short: "Status", icon: "smile", at: 20, make: () => ({ value: customText(), label: prefs.custom ? "Custom status" : "Set a custom status", run: () => customStatusDialog(),
     act: prefs.custom && { label: "Clear custom status", icon: "x", keep: true, run: () => setCustom(null) } }) },
 ]);
 menuAdd("me", "notify", [
-  { id: "notif", name: "Notifications", icon: "bell", at: 10, make: () => {
+  { id: "notif", name: "Notifications", short: "Alerts", icon: "bell", at: 10, make: () => {
     const p = "Notification" in window ? Notification.permission : "none";
     return { value: p === "granted" ? "On" : p === "denied" ? "Blocked" : p === "none" ? "Not possible here" : "Off", icon: p === "granted" ? "bell" : "bell-off", run: () => (p === "granted" ? openUserSettings("notifications") : askNotify()) };
   } },
@@ -52,15 +50,15 @@ menuAdd("me", "notify", [
 menuAdd("me", "edit", [
   { id: "theme", name: "Theme", icon: "palette", at: 10, make: () => ({ value: S.theme === "system" ? "System" : themeName(S.theme), search: "Search themes", sub: themeList }) },
   { id: "size", name: "Text size", icon: "text", at: 20, make: () => ({ range: { min: 12, max: 20, value: prefs.look.font, def: 15, unit: " px", input: (v) => setLook("font", v) } }) },
-  { id: "emoji", name: "Emoji style", icon: "smile", at: 30, make: () => ({ value: ((EMOJI_PACKS[S.emoji] || {}).label || "").replace(/ \(.*/, ""), sub: () => Object.entries(EMOJI_PACKS).map(([k, p]) => ({ label: p.label, picked: S.emoji === k, keep: true, run: () => setEmojiStyle(k) })) }) },
+  { id: "emoji", name: "Emoji style", short: "Emoji", icon: "smile", at: 30, make: () => ({ value: ((EMOJI_PACKS[S.emoji] || {}).label || "").replace(/ \(.*/, ""), sub: () => Object.entries(EMOJI_PACKS).map(([k, p]) => ({ label: p.label, picked: S.emoji === k, keep: true, run: () => setEmojiStyle(k) })) }) },
   { id: "settings", name: "All settings", short: "Settings", icon: "gear", at: 40, make: () => ({ kbd: keyText("settings"), run: () => openUserSettings() }) },
   { id: "find", name: "Quick switcher", short: "Find", icon: "search", at: 50, make: () => ({ kbd: keyText("quick"), run: () => quickSwitcher() }) },
   { id: "keys", name: "Keyboard shortcuts", short: "Shortcuts", icon: "keyboard", at: 60, make: () => ({ kbd: keyText("list"), run: () => shortcutSheet() }) },
   { id: "news", name: "What's new", short: "New", icon: "sparkle", at: 70, make: () => ({ run: () => openNews() }) },
-  { id: "app", name: "Install as an app", icon: "download", at: 80, make: () => !isInstalledApp() && { run: () => installApp() } },
+  { id: "app", name: "Install as an app", short: "Install", icon: "download", at: 80, make: () => !isInstalledApp() && { run: () => installApp() } },
 ]);
-menuAdd("me", "danger", { id: "account", name: "Account", icon: "user", at: 10, make: () => ({ value: account.token ? account.user : "Not signed in",
-  sub: () => [...accountMenuItems(), ID.uid && "-", ID.uid && { label: "Copy my user id", icon: "key", value: uidTag(ID.uid), run: () => copy(ID.uid, "User id copied") }] }) });
+menuAdd("me", "danger", { id: "account", name: "Account", icon: "user", calm: true, at: 10, make: () => ({ value: account.token ? account.user : "Not signed in",
+  sub: accountMenuItems }) });
 
 const soundName = (k) => SOUNDS[k].label.replace("…", "");
 function soundList() {

@@ -40,7 +40,7 @@ function setFonPick(uid, on) {
   savePrefs();
 }
 // in the menus about a friend
-menuAdd(["member", "friend", "dm"], "notify", { id: "online", name: "Tell me when they're online", icon: "bell", at: 60, make: (c) => {
+menuAdd(["member", "friend", "dm"], "notify", { id: "online", name: "Tell me when they're online", short: "Online", icon: "bell", at: 60, make: (c) => {
   if (friendSt(c) !== "friend") return null;
   if (prefs.fon.on && prefs.fon.all) return { label: "Online alerts", value: "All friends", run: () => openUserSettings("notifications", "When a friend comes online") };
   return { on: fonFor(c.uid), set: (on) => {

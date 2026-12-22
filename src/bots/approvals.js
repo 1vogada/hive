@@ -53,7 +53,7 @@ function baDecideWhy(s, p) {
   const need = propNeed(p.acts), have = permsIn(s.g, s.me, null, Date.now());
   return (have & need) === need ? null : `You need ${permNamesOf(need & ~have).join(" and ")} to approve or reject this.`;
 }
-menuAdd("server", "main", { id: "approvals", name: "Bot approvals", icon: "bot", at: 30, make: ({ s }) => baCount(s) > 0 && { hint: "A bot asks to do something", badge: baCount(s), run: () => openServerSettings(s, "approvals") } });
+menuAdd("server", "main", { id: "approvals", name: "Bot approvals", short: "Bots", icon: "bot", at: 30, make: ({ s }) => baCount(s) > 0 && { hint: "A bot asks to do something", badge: baCount(s), run: () => openServerSettings(s, "approvals") } });
 export const baCount = (s) => (s && !s.dm && s.g && s.g.secured ? baPending(s).filter((p) => !baDecideWhy(s, p)).length : 0);
 export const baShow = (s) => !s.dm && s.g.secured && (iCan(s, P.VIEW_AUDIT_LOG) || (permsIn(s.g, s.me, null, Date.now()) & BA_ANY) !== 0 || baPending(s).length > 0);
 // one step in plain words: {text, danger}. made: names of channels / roles / categories earlier steps create

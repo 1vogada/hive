@@ -108,7 +108,7 @@ export function setPv(s, on) {
   toast(`${s.dm ? dmTitle(s) : s.name}: ${on ? "you'll see each message and confirm it before it's sent" : "messages are sent right away"}`);
 }
 // in the menu of a server and a direct message, and a click on the "Preview on" chip
-menuAdd(["server", "dm"], "edit", { id: "preview", name: "Preview before sending", icon: "eye", at: 50, make: ({ s }) => ({ hint: "You see each message before it goes out", on: pvOn(s), set: (on) => setPv(s, on) }) });
+menuAdd(["server", "dm"], "edit", { id: "preview", name: "Preview before sending", short: "Preview", icon: "eye", at: 50, make: ({ s }) => ({ hint: "You see each message before it goes out", on: pvOn(s), set: (on) => setPv(s, on) }) });
 function pvMenu(s, at) {
   openMenu(at, () => [
     { label: "Preview before sending", icon: "eye", on: pvOn(s), set: (on) => setPv(s, on) },

@@ -3,17 +3,19 @@ import { $ } from "../core/constants.js";
 import { store } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { S } from "../core/state.js";
+import { pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { boxFor } from "./incoming.js";
 import { alertTag, updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
 import { jumpTo, pinWaits } from "../render/message.js";
 import { sendEvent } from "./actions.js";
-import { fmtWhen, openPanel, panelEmpty, panelItem } from "./side-panels.js";
+import { fmtWhen } from "./side-panels.js";
 import { openSearchPanel } from "./search.js";
 import { homeSoon } from "../dm/home.js";
 
@@ -25,20 +27,18 @@ export async function togglePin(s, m) {
     if (boxFor(s, chId).pins.has(m.id) !== on) throw quietError("you need Manage messages here");
   }, { done: on ? "Pinned" : "Unpinned", fail: on ? "Not pinned" : "Not unpinned" });
 }
-// 📌 in the channel header: its pinned messages, newest pin first; ✕ unpins one (who may)
+// 📌 in the channel header: its pinned messages, newest pin first; who may can unpin one
 export function pinsMenu() {
   const s = cur(), c = curChannel();
   if (!s || !c) return;
-  const p = openPanel("pins", "Pinned messages", $("pinsBtn"));
-  if (!p) return;
   const box = boxFor(s, s.current), may = !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, s.current);
-  const draw = () => {
+  sidePanel("pins", { title: "Pinned messages", sub: "#" + c.name, icon: "pin", btn: $("pinsBtn"), draw: (p) => {
     // the pinned message itself when it's loaded: the pin row's own copy (pn, pt) is only the pinner's word for it
     const pins = [...box.pins.values()].map((x) => { const m = box.byId.get(x.id); return m && !m.deleted ? { ...x, n: m.n, t: snippet(m, 300), when: m.at, m } : x; }).sort((a, b) => (a.at < b.at ? 1 : -1));
-    p._body.replaceChildren(...pins.map((x) => panelItem({ who: x.n, text: x.t, when: fmtWhen(x.when || x.at), onJump: () => jumpTo(x.id), xTitle: "Unpin", onRemove: may && x.m ? async () => { await togglePin(s, x.m); if (p.isConnected) draw(); } : null })));
-    if (!pins.length) p._body.append(panelEmpty("pin", "Nothing pinned yet", may ? "Right-click a message (or hold it on a phone) and pick Pin message." : "Moderators can pin messages here."));
-  };
-  draw();
+    if (!pins.length) return { icon: "pin", title: "Nothing pinned yet", text: may ? "Right-click a message (or hold it on a phone) and pick Pin message." : "Moderators can pin messages here." };
+    return pins.map((x) => pnItem({ pic: memberAvatar(x.n, x.m ? x.m.s : "", "avatar", s), who: x.n, text: x.t, when: fmtWhen(x.when || x.at), run: () => jumpTo(x.id),
+      acts: may && x.m ? [{ icon: "x", label: "Unpin", run: async () => { await togglePin(s, x.m); if (p.isConnected) p.draw(); } }] : [] }));
+  } });
 }
 
 export function markSeen(s, chId) {

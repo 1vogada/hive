@@ -188,7 +188,7 @@ export function plComposerWin(r, fr) {
   return null;
 }
 // a channel's menu: the plugins' entries (ui:banner); picking one opens that channel first
-menuAdd("channel", "plugin", { id: "plugins", name: "Plugin entries", icon: "puzzle", at: 10, make: ({ s, chId }) => pluginChanItems(s, chId) });
+menuAdd("channel", "plugin", { id: "plugins", name: "Plugin entries", short: "Plugins", icon: "puzzle", at: 10, make: ({ s, chId }) => pluginChanItems(s, chId) });
 function pluginChanItems(s, chId) {
   if (!PL.run.size) return [];
   const out = [];

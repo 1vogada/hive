@@ -393,7 +393,7 @@ function disMenu(k, b) {
 }
 // the timer of a whole channel or direct message, in its menu
 const mayTtl = ({ s, ch, chId }) => { const id = ch || chId; return !!id && (s.dm && s.dm.kind === "dm" ? true : iCan(s, P.MANAGE_CHANNELS, id)); };
-menuAdd(["channel", "dm"], "edit", { id: "ttl", name: "Disappearing messages", icon: "timer", at: 70, make: (c) => {
+menuAdd(["channel", "dm"], "edit", { id: "ttl", name: "Disappearing messages", short: "Timer", icon: "timer", at: 70, make: (c) => {
   const id = c.ch || c.chId, now = chanTtl(c.s, id);
   return mayTtl(c) && { value: now ? fmtTtl(now) : "Off", sub: () => [
     ...ttlMenuSteps(now).map((v) => ({ label: v ? "After " + fmtTtl(v) : "Off", picked: now === v,

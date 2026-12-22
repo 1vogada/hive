@@ -56,7 +56,7 @@ export function shouldNotify(s, chId, msg, { participant = true } = {}) {
   const level = notifLevel(s, chId);
   return level === "all" || (level === "mentions" && ping);
 }
-menuAdd("channel", "edit", { id: "type", name: "Notification type", icon: "megaphone", at: 50, make: ({ s, chId }) => canManageChannel(s, s.me) && { hint: "For everyone in it", value: MODE_INFO[channelMode(s, chId)].label,
+menuAdd("channel", "edit", { id: "type", name: "Notification type", short: "Type", icon: "megaphone", at: 50, make: ({ s, chId }) => canManageChannel(s, s.me) && { hint: "For everyone in it", value: MODE_INFO[channelMode(s, chId)].label,
   sub: () => CH_MODES.map((k) => ({ label: MODE_INFO[k].label, hint: MODE_INFO[k].choice.replace(/^\w+:? ?/, "").replace(/^\((.*)\)$/, "$1").replace(/^./, (x) => x.toUpperCase()), icon: MODE_INFO[k].icon || "bell", picked: channelMode(s, chId) === k, run: () => setChannelModeFlow(s, chId, k) })) } });
 function setChannelModeFlow(s, chId, mode) {
   const c = s.channels.get(chId);

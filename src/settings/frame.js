@@ -2,8 +2,10 @@ import { $ } from "../core/constants.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
+import { focusBack, focusSpot } from "../kit/form.js";
 import { phoneLayout } from "../render/panes.js";
 import { setSearchBox } from "./search.js";
+import { motion } from "../ui/motion.js";
 
 // ---------- the settings frame ----------
 // The one full-screen frame of User, Server and Channel settings: a nav with a search box and grouped pages on the left,
@@ -16,8 +18,10 @@ import { setSearchBox } from "./search.js";
 //   key:      whose settings these are (a server's id...): another one's nav is never kept
 //   title:    the nav's title; label: what the nav is called for a screen reader
 //   card:     {key, pic: () => element, title, sub, run, tip}: who or what they are about, on top (key: drawn again when it changes)
-//   tabs:     [{id, label, icon, grp, lead, badge, tools}] in order; a new grp starts a group; badge: a count next to the
-//             label; lead: the line under the page's title; tools: () => buttons beside it (kit/form.js fmBtn)
+//   tabs:     [{id, label, icon, grp, lead, badge, tools, sub}] in order; a new grp starts a group; badge: a count next to
+//             the label; lead: the line under the page's title; tools: () => buttons beside it (kit/form.js fmBtn)
+//             sub(id) → {label, lead, icon, tools} for a page inside the page (one menu, one role...): it gets a way back
+//   sub, up():  which of those is open ("": none), and out of it again
 //   on:       the open tab's id; inSection: phones: the page is open (else the nav)
 //   render:   (content) => draws the page
 //   go(id), back(), close(): a tab picked, the back button, ✕
@@ -67,20 +71,6 @@ function frameNav(o) {
   };
   return nav;
 }
-// the focused control of a page that is about to be drawn again, and the same one afterwards: the nth of its kind, if it
-// still says the same (ids are new on every draw)
-const FRAME_CTL = "button, input, select, textarea, summary, a[href]";
-const ctlSays = (el) => el.tagName + "|" + (el.type || "") + "|" + (el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].textContent) || el.textContent);
-function focusSpot(content) {
-  const a = document.activeElement;
-  if (!content || !a || !content.contains(a) || !a.matches(FRAME_CTL)) return null;
-  return { i: [...content.querySelectorAll(FRAME_CTL)].indexOf(a), says: ctlSays(a) };
-}
-function focusBack(content, spot) {
-  const list = content.querySelectorAll(FRAME_CTL), at = list[spot.i];
-  const el = at && ctlSays(at) === spot.says ? at : [...list].find((x) => ctlSays(x) === spot.says);
-  if (el && !el.disabled) el.focus({ preventScroll: true });
-}
 export function drawFrame(dlg, o) {
   const tab = o.tabs.find((t) => t.id === o.on);
   const sig = JSON.stringify([o.key, o.title, o.foot && o.foot.key, o.card && o.card.key, o.tabs.map((t) => [t.id, t.label, t.grp, t.badge])]);
@@ -98,25 +88,35 @@ export function drawFrame(dlg, o) {
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   f.wrap.classList.toggle("in-section", o.inSection);
-  // the page
-  const old = f.body.querySelector(".us-scroll"), again = !!old && o.keepScroll && f.on === tab.id && f.key === o.key;
+  // the page, or one inside it
+  const inner = (o.sub && tab.sub && tab.sub(o.sub)) || null, show = { ...tab, tools: null, ...(inner || { tools: tab.tools }) }, at = tab.id + (inner ? "/" + o.sub : "");
+  const old = f.body.querySelector(".us-scroll"), again = !!old && o.keepScroll && f.on === at && f.key === o.key;
   const top = again ? old.scrollTop : 0, spot = again ? focusSpot(old.querySelector(".us-content")) : null;
-  f.on = tab.id; f.key = o.key;
-  const back = mkEl("button", { type: "button", class: "icon-btn us-back", title: "Back", "aria-label": "Back to all settings", ico: "back", onclick: () => {
+  const from = f.on;
+  f.on = at; f.key = o.key;
+  const back = mkEl("button", { type: "button", class: "icon-btn us-back" + (inner ? " on" : ""), title: "Back", "aria-label": inner ? "Back to " + tab.label : "Back to all settings", ico: "back", onclick: () => {
+    if (inner) return o.up();
     o.back();
     const b = f.nav.querySelector(f.nav.querySelector(".us-tabs").hidden ? ".set-q" : ".us-tab.on"); if (b) b.focus();
+    return null;
   } });
   const content = mkEl("div", { class: "us-content" + (o.cls ? " " + o.cls : "") });
   o.render(content);
-  const tools = tab.tools ? tab.tools() : null;
+  const tools = show.tools ? show.tools() : null;
   const scroller = mkEl("div", { class: "us-scroll" },
-    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, tab.icon && mkEl("span", { class: "dlg-ico us-head-i" }, icon(tab.icon)),
-      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: tab.label }), tab.lead && mkEl("p", { class: "us-desc us-lead", text: tab.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)), content),
+    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, show.icon && mkEl("span", { class: "dlg-ico us-head-i" }, icon(show.icon)),
+      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: show.label }), show.lead && mkEl("p", { class: "us-desc us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)), content),
     mkEl("div", { class: "us-tools" }, frameClose(o.close)));
   if (o.emoji) emojify(content);
   f.body.replaceChildren(scroller);
   if (top) scroller.scrollTop = top; // (even writing 0 makes the browser lay the page out right here)
   if (spot) focusBack(content, spot);
+  // into a page inside the page or out of it: it comes from that side, and the focus goes along
+  else if (!again && from && from !== at && from.split("/")[0] === tab.id) {
+    motion.in(content, inner ? "from-right" : "from-left");
+    const b = inner ? back : content.querySelector(`[data-sub="${CSS.escape(from.slice(tab.id.length + 1))}"]`);
+    if (b) b.focus({ preventScroll: true });
+  }
 }
 // where the focus goes when the frame opens: a phone's back button, the search box while it has text, else the open tab
 export function frameFocus(dlg) {

@@ -21,7 +21,8 @@ import { motion } from "../ui/motion.js";
 //                    {label, primary: true, run}     the main one: Enter presses it too (Ctrl+Enter from a text box)
 //                    danger  red    left  at the left end    icon    off  why it can't be pressed yet    id    tip
 //                    run(w)  may give back a promise: the button says it is busy, then "✓ Saved" (fb: {busy, done, fail}),
-//                            then the window closes with what it gave back. It failed: the reason shows beside the
+//                            then the window closes with what it gave back (a text: that is what the button says
+//                            instead of done). It failed: the reason shows beside the
 //                            buttons and everything typed is still there. false: the window stays open.
 //                    keep    it stays open after run
 //   tools          small buttons beside ✕: [{icon, label, run}]
@@ -80,6 +81,7 @@ export function dialogBox(o) {
       (tools.length || o.shut) && mkEl("div", { class: "dlg-tools" }, tools, o.shut && mkEl("button", { type: "button", class: "icon-btn dlg-tool dlg-x", ico: "x", title: "Close (Esc)", "aria-label": "Close", onclick: () => w.close() })),
       o.step && mkEl("div", { class: "dlg-steps", role: "img", "aria-label": `Step ${o.step[0]} of ${o.step[1]}` }, Array.from({ length: o.step[1] }, (_, i) => mkEl("i", { class: i < o.step[0] ? "on" : "" }))),
     ].filter(Boolean));
+    head.style.setProperty("--tools", tools.length + (o.shut ? 1 : 0));
     if (o.sub) el.setAttribute("aria-describedby", name + "Text"); else el.removeAttribute("aria-describedby");
     emojify(head);
   };
@@ -92,7 +94,9 @@ export function dialogBox(o) {
     try { r = a.run(w, b); } catch (e) { console.error(e); w.say(fbText(e, (a.fb || {}).fail || "")); return; }
     if (!r || typeof r.then !== "function") { out(r); return; }
     let v;
-    if (await withFeedback(b, async () => { v = await r; return v === false ? false : (a.fb || {}).done || "Done"; }, a.fb)) setTimeout(() => out(v), a.keep ? 0 : 600);
+    const t = performance.now();
+    // (what took a moment says that it worked before the window goes; what was done at once just closes it)
+    if (await withFeedback(b, async () => { v = await r; return v === false ? false : typeof v === "string" ? v : (a.fb || {}).done || "Done"; }, a.fb)) setTimeout(() => out(v), a.keep || performance.now() - t < 250 ? 0 : 600);
   };
   const drawActs = () => {
     const all = partsOf(o.acts).map((a) => {

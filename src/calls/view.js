@@ -59,7 +59,7 @@ export const marks = (p) => [p.sc && mkEl("span", { class: "call-mark live", ico
   p.df ? mkEl("span", { class: "call-mark off", ico: "headphones-off", title: "Deafened" }) : p.mu && mkEl("span", { class: "call-mark off", ico: "mic-off", title: "Muted" })].filter(Boolean);
 // someone in a call: their normal menu, and on top how loud they are for me and (on a stage) who may speak
 const personMenu = (s, p, at) => memberMenu(s, { s: p.uid, n: p.n }, at, { caller: p });
-menuAdd("member", "main", { id: "volume", name: "Volume in a call", icon: "volume", at: 5, make: ({ caller, uid }) => caller && CALL.me && caller.id !== CALL.me.id
+menuAdd("member", "main", { id: "volume", name: "Volume in a call", short: "Volume", icon: "volume", at: 5, make: ({ caller, uid }) => caller && CALL.me && caller.id !== CALL.me.id
   && { label: "Volume, only for you", range: { min: 0, max: 100, step: 5, value: volumeOf(uid), def: 100, fmt: (v) => (v ? v + "%" : "Muted"), input: (v) => setVolume(uid, v) } } });
 
 // --- a DM's header: call, video call

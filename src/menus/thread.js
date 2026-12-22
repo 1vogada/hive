@@ -16,12 +16,12 @@ export const threadSub = (s, t) => {
 };
 export const threadIcon = (s, t) => (t.closed ? "lock" : threadArchived(s, t) ? "archive" : "thread");
 export const threadMenu = (s, t, at) => (t && !t.stub && !t.lost && !t.gone ? openKind("thread", at, { s, t }) : null);
-menuKind("thread", { name: "Thread", where: "Right-click a thread or a post", quick: [], open: ["main", "edit"], head: ({ s, t }) => ({ title: t.name, sub: threadSub(s, t), icon: threadIcon(s, t) }) });
-menuAdd("thread", "main", { id: "open", name: "Open thread", icon: "thread", at: 10, make: ({ s, t }) => (curThread() === t ? { label: "Close the panel", icon: "x", run: () => closeThread() } : { run: () => openThread(s, t.id) }) });
+menuKind("thread", { at: 50, name: "Thread", icon: "thread", where: "Right-click a thread or a post", quick: [], open: ["main", "edit"], head: ({ s, t }) => ({ title: t.name, sub: threadSub(s, t), icon: threadIcon(s, t) }) });
+menuAdd("thread", "main", { id: "open", name: "Open thread", short: "Open", icon: "thread", at: 10, make: ({ s, t }) => (curThread() === t ? { label: "Close the panel", icon: "x", run: () => closeThread() } : { run: () => openThread(s, t.id) }) });
 menuAdd("thread", "edit", [
   { id: "rename", name: "Rename", icon: "edit", at: 10, make: ({ s, t }) => canRenameThread(s, t, s.me) && { run: () => renameThreadFlow(s, t) } },
   { id: "tags", name: "Tags", icon: "tag", at: 20, make: ({ s, t }) => taggable(s, t) && { value: String((t.tags || []).length || ""), sub: () => postTagsList(s, t) } },
-  { id: "close", name: "Close thread", icon: "lock", at: 30, make: ({ s, t }) => { const shut = t.closed || threadArchived(s, t); return canCloseThread(s, t, s.me) && { label: shut ? "Reopen thread" : "Close thread", icon: shut ? "unlock" : "lock", hint: shut ? "" : "People can still read it", run: () => setThreadClosed(s, t, !shut) }; } },
+  { id: "close", name: "Close thread", short: "Close", icon: "lock", at: 30, make: ({ s, t }) => { const shut = t.closed || threadArchived(s, t); return canCloseThread(s, t, s.me) && { label: shut ? "Reopen thread" : "Close thread", icon: shut ? "unlock" : "lock", hint: shut ? "" : "People can still read it", run: () => setThreadClosed(s, t, !shut) }; } },
 ]);
 menuAdd("thread", "share", [
   { id: "link", name: "Copy link", icon: "link", at: 10, make: ({ s, t }) => t.ref && { run: () => copy(msgLinkUrl(s.id, t.chId, t.ref), "Link copied. It only works for people in this server") } },

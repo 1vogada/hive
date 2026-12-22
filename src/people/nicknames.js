@@ -95,7 +95,7 @@ async function myNickFlow(uid, name) {
     run: async (n) => { myNickSet(uid, n); }, fb: { done: "Saved", fail: "Not saved" } });
 }
 // in the menus about someone else
-menuAdd(["member", "friend", "dm"], "edit", { id: "my-nick", name: "Private nickname", icon: "tag", at: 20, make: (c) => {
+menuAdd(["member", "friend", "dm"], "edit", { id: "my-nick", name: "Private nickname", short: "My name", icon: "tag", at: 20, make: (c) => {
   if (!c.signed || c.me) return null;
   const now = myNick(c.uid);
   return [{ label: now ? "Private nickname" : "Add a private nickname", value: now, tip: "A name only you see", run: () => myNickFlow(c.uid, c.said) },
@@ -151,7 +151,7 @@ async function nickReset(s, uid) {
 }
 // In a member's menu. Shown: my own always (greyed with the reason when my roles don't allow it), someone else's when I
 // have Manage nicknames (greyed when their role is out of my reach), else left out. Reset only while there is one.
-menuAdd("member", "edit", { id: "nick", name: "Nickname in this server", icon: "edit", at: 10, make: ({ s, uid, me, signed }) => {
+menuAdd("member", "edit", { id: "nick", name: "Nickname in this server", short: "Nickname", icon: "edit", at: 10, make: ({ s, uid, me, signed }) => {
   if (!s.g || !signed) return null;
   const why = nickWhyMe(s, uid);
   if (why && !me && !(s.g.secured && iCan(s, P.MANAGE_NICKNAMES))) return null;

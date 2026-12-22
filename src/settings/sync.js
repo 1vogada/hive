@@ -20,7 +20,7 @@ import { newsBar } from "../features/whats-new.js";
 import { applyIcons, normPrefs, prefs, PREFS_KEY, savePrefs } from "./prefs.js";
 import { lookAway, wireLookAway } from "./look-away.js";
 import { activity, bumpActivity, myStatus, refreshStatus, renderMyStatus, setCustom, setStatus } from "./status.js";
-import { keywordHit, mentionsOf, notifLevel, setLevel } from "./notify-levels.js";
+import { keywordHit, mentionsOf, muteTick, notifLevel, setLevel } from "./notify-levels.js";
 import { dropServer, railLayout, wireRailDrag } from "../ui/server-folders.js";
 import { quickResults } from "../ui/quick-switcher.js";
 import { wireDialogEsc, wireShortcuts } from "./shortcuts.js";
@@ -199,7 +199,7 @@ export function wireComfort() {
   document.addEventListener("pointermove", () => { const n = Date.now(); if (n - lastMove > 5000) { lastMove = n; bumpActivity(); } }, { passive: true });
   window.addEventListener("focus", bumpActivity);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) bumpActivity(); });
-  setInterval(() => refreshStatus(), 30000);
+  setInterval(() => { refreshStatus(); muteTick(); }, 30000);
   renderMyStatus();
   wireShortcuts();
   wireDialogEsc(); // Escape closes only the top dialog
@@ -211,6 +211,7 @@ export function wireComfort() {
   // older mute flags become levels, quietly (not a change to upload over the account's settings)
   settingsSync.quiet++;
   try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
+  muteTick();
   if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn, openUserSettings, closeUserSettings, US });
   // (settings regroup) test handle: the pages, the search index and the jumps
   if (DEMO) window.hiveSettings = { US, US_TABS, US_ALIAS, US_FIND, SRV_TABS, SRV_FIND, CH_TABS, CH_FIND, SD, CS, prefs, usGo, usJump, setFlash, setFind, setNorm,

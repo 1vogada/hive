@@ -46,22 +46,22 @@ const inCall = (s, ch) => !!CALL.me && CALL.me.s === s && CALL.me.ch === ch;
 const mayRing = (s, ch) => !!s && !!s.dm && !!ch && !!callsUrl() && canCall() && callAllowed(s, s.me, ch) && dmShown(s) && !inCall(s, ch);
 const open = async ({ s, ch }, run) => { if (cur() !== s || s.current !== ch) await openServer(s.id, ch); if (cur() === s) run(); };
 
-menuKind("dm", { name: "Direct message", where: "Right-click a conversation, or its ⋯", quick: ["read", "call", "mute", "profile"], open: ["main"],
+menuKind("dm", { at: 70, name: "Direct message", icon: "send", where: "Right-click a conversation, or its ⋯", quick: ["read", "call", "mute", "profile"], open: ["main"],
   head: ({ s, one, uid }) => ({ title: dmTitle(s), sub: one ? ST_LABEL[peerStatus(uid)] : `${groupMembers(s).length} members`, pic: () => (one ? peerAvatarEl(uid, "avatar") : groupAvatarEl(s, "avatar")) }),
   owner: ({ s }) => document.querySelector(`#channelList [data-dm="${CSS.escape(s.id)}"]`) });
-menuKind("friend", { name: "Friend", where: "Right-click someone in your friends list, or their ⋯", quick: ["message", "call", "profile"], open: ["main"],
+menuKind("friend", { at: 80, name: "Friend", icon: "users", where: "Right-click someone in your friends list, or their ⋯", quick: ["message", "call", "profile"], open: ["main"],
   head: ({ uid, shown }) => ({ title: shown, sub: [ST_LABEL[peerStatus(uid)], uidTag(uid)].join(" · "), pic: () => peerAvatarEl(uid, "avatar") }) });
 
 menuAdd("dm", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: ({ s, one, uid, shown }) => one && { run: () => openProfile(s, uid, shown) } },
   { id: "call", name: "Call", icon: "phone", at: 20, make: ({ s, ch }) => mayRing(s, ch) && { run: () => joinCall(s, ch) } },
-  { id: "video", name: "Video call", icon: "camera", at: 21, make: ({ s, ch }) => mayRing(s, ch) && { run: () => joinCall(s, ch, { cam: true }) } },
+  { id: "video", name: "Video call", short: "Video", icon: "camera", at: 21, make: ({ s, ch }) => mayRing(s, ch) && { run: () => joinCall(s, ch, { cam: true }) } },
   { id: "people", name: "Members", icon: "users", at: 25, make: ({ s, one }) => !one && { value: String(groupMembers(s).length), search: groupMembers(s).length > 9 && "Search members",
     sub: () => groupMembers(s).map((r) => ({ label: r.uid === s.me ? r.name + " (you)" : peerName(r.uid), pic: () => memberAvatar(r.name, r.uid, "avatar", s), badge: r.uid === s.g.owner ? "owner" : "", run: () => openProfile(s, r.uid, r.name) })) } },
-  { id: "add", name: "Add people", icon: "user-plus", at: 26, make: ({ s, one }) => !one && isOwner(s) && { run: () => groupAddFlow(s) } },
-  { id: "search", name: "Search in here", icon: "search", at: 30, make: (c) => c.ch && { run: () => open(c, () => openSearchPanel("")) } },
-  { id: "pins", name: "Pinned messages", icon: "pin", at: 40, make: (c) => { const n = c.ch ? boxFor(c.s, c.ch).pins.size : 0; return n > 0 && { value: String(n), run: () => open(c, pinsMenu) }; } },
-  { id: "date", name: "Jump to a date", icon: "calendar", at: 50, make: (c) => c.ch && canJumpDate(c.s, c.ch) && { run: () => open(c, () => jumpDateDialog()) } },
+  { id: "add", name: "Add people", short: "Add", icon: "user-plus", at: 26, make: ({ s, one }) => !one && isOwner(s) && { run: () => groupAddFlow(s) } },
+  { id: "search", name: "Search in here", short: "Search", icon: "search", at: 30, make: (c) => c.ch && { run: () => open(c, () => openSearchPanel("")) } },
+  { id: "pins", name: "Pinned messages", short: "Pins", icon: "pin", at: 40, make: (c) => { const n = c.ch ? boxFor(c.s, c.ch).pins.size : 0; return n > 0 && { value: String(n), run: () => open(c, pinsMenu) }; } },
+  { id: "date", name: "Jump to a date", short: "Date", icon: "calendar", at: 50, make: (c) => c.ch && canJumpDate(c.s, c.ch) && { run: () => open(c, () => jumpDateDialog()) } },
 ]);
 menuAdd("friend", "main", [
   { id: "profile", name: "View profile", short: "Profile", icon: "user", at: 10, make: ({ s, uid, shown }) => s && { run: () => openProfile(s, uid, shown) } },
@@ -69,28 +69,28 @@ menuAdd("friend", "main", [
   { id: "call", name: "Call", icon: "phone", at: 30, make: ({ uid }) => { const r = peerOf(uid), s = dmServerOf(uid), ch = dmChan(s); return r && !r.blk && r.st === "friend" && mayRing(s, ch) && { run: () => joinCall(s, ch) }; } },
 ]);
 menuAdd("dm", "notify", { id: "read", name: "Mark as read", short: "Read", icon: "check", at: 10, make: ({ s }) => unreadOf(s) > 0 && { value: `${unreadOf(s)} new`, run: () => dmMarkRead(s) } });
-menuAdd("dm", "org", { id: "close", name: "Close conversation", icon: "x", at: 90, make: ({ s, one }) => one && { hint: "Until there is a new message", run: () => dmClose(s) } });
+menuAdd("dm", "org", { id: "close", name: "Close conversation", short: "Close", icon: "x", at: 90, make: ({ s, one }) => one && { hint: "Until there is a new message", run: () => dmClose(s) } });
 menuAdd("dm", "edit", [
-  { id: "rename", name: "Rename group", icon: "edit", at: 10, make: ({ s, one }) => !one && isOwner(s) && { run: () => groupRename(s) } },
+  { id: "rename", name: "Rename group", short: "Rename", icon: "edit", at: 10, make: ({ s, one }) => !one && isOwner(s) && { run: () => groupRename(s) } },
   // the AI helper here (AI modes)
   { id: "ai", name: "AI helper", icon: "sparkle", at: 70, make: (c) => mayRun(c) && { hint: "Drafts with your own AI key, recent messages can go along", on: (chanOf(c.s.g, c.ch) || {}).aiHelper === true,
     set: (on) => withFeedback(null, () => sendGov(c.s, { k: "channel-settings", id: c.ch, aiHelper: on }), { done: on ? "AI helper allowed here" : "AI helper off here", fail: "Not changed" }) } },
-  { id: "viewonce", name: "View-once mode", icon: "eye", at: 80, make: ({ s }) => canManageServer(s, s.me) && { hint: "Messages disappear once they're seen", on: !!s.vo, set: (on) => dmViewOnce(s, on) } },
+  { id: "viewonce", name: "View-once mode", short: "View once", icon: "eye", at: 80, make: ({ s }) => canManageServer(s, s.me) && { hint: "Messages disappear once they're seen", on: !!s.vo, set: (on) => dmViewOnce(s, on) } },
   // the key between two people changes by itself (dm/turns.js): when it last did, or what it is waiting for
-  { id: "keys", name: "Message keys", icon: "key", at: 90, make: ({ s, one }) => {
+  { id: "keys", name: "Message keys", short: "Keys", icon: "key", at: 90, make: ({ s, one }) => {
     if (!one) return null;
     const k = dmkState(s);
     return { value: k.on ? "Changed " + fmtDate(k.at) : "First key", run: () => toast(k.on ? "This conversation gets a new key every day you both use it. A stolen key can't open what was sent under the others." : "Both of you need to open the newest Hive once. Until then this conversation keeps its first key.", { ms: 9000 }) };
   } },
 ]);
-menuAdd("dm", "share", { id: "export", name: "Export messages", icon: "download", at: 30, make: ({ s, ch }) => ch && { run: () => exportChannelFlow(s, ch) } });
-menuAdd(["dm", "friend"], "share", { id: "copy-id", name: "Copy user id", icon: "key", at: 20, make: ({ uid }) => uid && { value: uidTag(uid), run: () => copy(uid, "User id copied") } });
+menuAdd("dm", "share", { id: "export", name: "Export messages", short: "Export", icon: "download", at: 30, make: ({ s, ch }) => ch && { run: () => exportChannelFlow(s, ch) } });
+menuAdd(["dm", "friend"], "share", { id: "copy-id", name: "Copy user id", short: "Copy id", icon: "key", at: 20, make: ({ uid }) => uid && { value: uidTag(uid), run: () => copy(uid, "User id copied") } });
 menuAdd("dm", "danger", [
-  { id: "remove", name: "Remove someone", icon: "user-x", at: 80, make: ({ s, one }) => {
+  { id: "remove", name: "Remove someone", short: "Remove", icon: "user-x", at: 80, make: ({ s, one }) => {
     const others = one || !isOwner(s) ? [] : groupMembers(s).filter((r) => r.uid !== s.me);
     return others.length > 0 && { danger: true, sub: () => others.map((r) => ({ label: peerName(r.uid), pic: () => memberAvatar(r.name, r.uid, "avatar", s), run: () => groupRemove(s, r.uid) })) };
   } },
-  { id: "leave", name: "Leave group", icon: "logout", at: 90, make: ({ s, one }) => !one && { danger: true, run: () => groupLeave(s) } },
+  { id: "leave", name: "Leave group", short: "Leave", icon: "logout", at: 90, make: ({ s, one }) => !one && { danger: true, run: () => groupLeave(s) } },
 ]);
 export function dmViewOnce(s, on) {
   return withFeedback(null, () => sendGov(s, on ? { k: "server-setting", key: "viewonce", value: "on", grace: VO_DEF.grace, max: VO_DEF.max } : { k: "server-setting", key: "viewonce", value: "off" }),

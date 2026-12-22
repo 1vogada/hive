@@ -1,12 +1,12 @@
 import { clean } from "../shared/basics.js";
-import { rand, store, toast } from "../core/helpers.js";
-import { withFeedback } from "../ui/feedback.js";
+import { isTouch, rand, store, toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
 import { deriveServer, sha256hex } from "../core/crypto.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { emojify } from "../ui/emoji-packs.js";
-import { mkEl } from "../kit/el.js";
+import { fmField } from "../kit/form.js";
+import { lsPick } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { addServer, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { isOwner } from "../server/governance.js";
 import { joiningNow, nameOf, rosterSync } from "../server/rekey.js";
@@ -19,7 +19,6 @@ import { renderLog } from "../render/log.js";
 import { openServer } from "../ui/navigation.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { ensureName } from "../chat/flows.js";
-import { cfDialog } from "../settings/prefs.js";
 import { DM, DM_GROUP_MAX, friendsList, nowMs, peerOf, socialSave } from "./friends.js";
 import { dmChan, dmLoad } from "./direct.js";
 import { groupMembers, peerAvatarEl, peerName } from "./names.js";
@@ -92,7 +91,7 @@ export async function groupAddFlow(s) {
   const inside = new Set(groupMembers(s).map((r) => r.uid));
   const room = DM_GROUP_MAX - inside.size;
   if (room <= 0) return toast(`A group has at most ${DM_GROUP_MAX} people`);
-  await pickFriendsDialog({ title: `Add people to ${s.name}`, ok: "Add", max: room, exclude: inside, fb: { busy: "Adding…", done: "Added", fail: "Not added" }, run: async (res) => {
+  await pickFriendsDialog({ title: `Add people to ${s.name}`, icon: "user-plus", ok: "Add", max: room, exclude: inside, fb: { busy: "Adding…", done: "Added", fail: "Not added" }, run: async (res) => {
     for (const uid of res.uids) { const r = peerOf(uid); if (r && r.ek) await groupInvite(s, r); }
     return res.uids.length === 1 ? `${peerName(res.uids[0])} was added` : `${res.uids.length} people were added`;
   } });
@@ -145,38 +144,25 @@ function groupLeftWithKey(s) {
   return [...g.roster.values()].some((r) => r.left && !r.kicked && r.uid !== s.me && !g.moved.has(r.uid) && (g.access.get(r.uid) ?? -1) >= g.epoch);
 }
 // pick friends (at most max, not the excluded); run(res) does the work with the OK button's feedback
-function pickFriendsDialog({ title, ok, max, exclude = new Set(), name = false, run, fb = {} }) {
-  return new Promise((done) => {
-    const dlg = cfDialog("dlgPickFriends");
-    dlg.classList.add("pf-dlg");
-    const list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => peerName(a.uid).localeCompare(peerName(b.uid)));
-    const chosen = new Set();
-    const nameIn = name ? mkEl("input", { class: "pf-name", placeholder: "Group name (optional)", maxlength: "60", "aria-label": "Group name" }) : null;
-    const okBtn = mkEl("button", { type: "button", class: "primary", text: ok, disabled: true });
-    const count = mkEl("span", { class: "muted pf-count", text: `0 / ${max}` });
-    const ul = mkEl("ul", { class: "pf-list" });
-    for (const r of list) {
-      const cb = mkEl("input", { type: "checkbox" });
-      cb.onchange = () => {
-        if (cb.checked && chosen.size >= max) { cb.checked = false; return toast(`At most ${max}`); }
-        if (cb.checked) chosen.add(r.uid); else chosen.delete(r.uid);
-        okBtn.disabled = !chosen.size; count.textContent = `${chosen.size} / ${max}`;
-      };
-      ul.append(mkEl("li", {}, mkEl("label", { class: "pf-row" }, cb, peerAvatarEl(r.uid), mkEl("span", { class: "pf-n", text: peerName(r.uid) }))));
-    }
-    let res = null;
-    okBtn.onclick = async () => {
-      const want = { uids: [...chosen], name: nameIn ? clean(nameIn.value, 60) : "" };
-      if (await withFeedback(okBtn, () => run(want), fb)) { res = want; setTimeout(() => { if (dlg.open) dlg.close(); }, 600); }
-    };
-    dlg.onclose = () => done(res);
-    dlg.append(mkEl("h3", { text: title }), nameIn,
-      list.length ? ul : mkEl("p", { class: "muted", text: "No friends to pick yet. Add friends first (Home → Friends → Add friend)." }),
-      mkEl("div", { class: "row end" }, count, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: () => dlg.close() }), okBtn));
-    dlg.showModal();
-    emojify(dlg);
-  });
+// friends to add to a group, or to start one with. run({uids, name}) does it; what it gives back is on the button
+function pickFriendsDialog({ title, sub, icon, ok, max, exclude = new Set(), name = false, run, fb = {} }) {
+  const on = new Set(), list = friendsList().filter((r) => !exclude.has(r.uid)).sort((a, b) => peerName(a.uid).localeCompare(peerName(b.uid)));
+  const nameIn = name && fmField({ label: "Group name", optional: true, max: 60, placeholder: "Everyone sees it" });
+  const pick = lsPick({ on, search: "Find a friend", label: "Friends", empty: { icon: "users", title: "No friends to pick yet", text: "Add some first: Home → Friends → Add friend." },
+    items: list.map((r) => ({ value: r.uid, label: peerName(r.uid), pic: () => peerAvatarEl(r.uid) })),
+    pick: (it) => {
+      if (on.has(it.value)) on.delete(it.value); else if (on.size >= max) return toast(`At most ${max}`); else on.add(it.value);
+      w.set({ sub: count() });
+      return w.ready(on.size > 0, "Pick someone first");
+    } });
+  const count = () => (on.size ? `${on.size} of up to ${max} picked` : sub || `Up to ${max} people`);
+  const w = dialogBox({ id: "dlgPickFriends", title, sub: count(), icon, size: "md", body: [nameIn, pick], focus: () => (isTouch ? null : pick.input),
+    acts: [{ label: "Cancel", close: true }, { label: ok, primary: true, off: "Pick someone first", fb, run: async () => {
+      const want = { uids: [...on], name: nameIn ? clean(nameIn.value, 60) : "" };
+      return (await run(want)) || want;
+    } }] });
+  return w.done;
 }
 export async function groupCreateFlow() {
-  await pickFriendsDialog({ title: "New group DM", ok: "Create group", max: DM_GROUP_MAX - 1, name: true, run: (res) => groupCreate(res.uids, res.name), fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
+  await pickFriendsDialog({ title: "New group", icon: "users", ok: "Create group", max: DM_GROUP_MAX - 1, name: true, run: (res) => groupCreate(res.uids, res.name), fb: { busy: "Creating…", done: "Created", fail: "Not created" } });
 }

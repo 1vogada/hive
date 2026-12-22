@@ -311,5 +311,5 @@ export function srvViewOnce(s, el) {
     p("Turning it off only changes new messages: what was sent while it was on still disappears after it's seen, and nothing that disappeared comes back."),
     p("In the database a disappeared message is deleted soon after (with setup-viewonce.sql and setup-disappearing.sql run), or at the latest at its fallback time.")));
 }
-menuAdd("server", "edit", { id: "viewonce", name: "View-once mode", icon: "eye", at: 64, make: ({ s }) => s.vo && { value: "On", run: () => openServerSettings(s, "viewonce") } });
+menuAdd("server", "edit", { id: "viewonce", name: "View-once mode", short: "View once", icon: "eye", at: 64, make: ({ s }) => s.vo && { value: "On", run: () => openServerSettings(s, "viewonce") } });
 if (DEMO) window.hiveVo = { VO, voAt, voNeed, voState, voCheck, voRecheck, voEver, voFlush, voSeenFlush, VO_GRACE, VO_MAX };

@@ -165,7 +165,7 @@ function splitMenu() {
 function splitPick() {
   quickSwitcher({ hint: "Pick the chat to open beside this one · ↑↓ to choose · Enter to open · Esc to close", only: (it) => (it.kind === "channel" || it.kind === "dm") && !!it.at, go: (it) => openSplit(it.at.s, it.at.ch) });
 }
-menuAdd(["channel", "dm"], "main", { id: "split", name: "Open beside this chat", icon: "split", at: 22, make: ({ s, chId, ch }) => { const id = chId || ch; return !phoneLayout() && !!id && !isPostChan(s, id) && !splitIs(s, id) && { run: () => openSplit(s, id) }; } });
+menuAdd(["channel", "dm"], "main", { id: "split", name: "Open beside this chat", short: "Beside", icon: "split", at: 22, make: ({ s, chId, ch }) => { const id = chId || ch; return !phoneLayout() && !!id && !isPostChan(s, id) && !splitIs(s, id) && { run: () => openSplit(s, id) }; } });
 const splitName = (s, chId) => { const c = s.channels.get(chId); return s.dm ? dmTitle(s) : chanIcon(s, c) + (c ? c.name : ""); };
 
 // ---- drawing

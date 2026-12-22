@@ -36,7 +36,7 @@ export async function stageCheck(c) {
 }
 const stageLet = (s, ch, uid, on) => withFeedback(null, () => sendGov(s, { k: "channel-settings", id: ch, spk: { uid, on } }), { done: on ? "They can speak now" : "Moved to the audience", fail: "Not changed" });
 // a host's line in the menu of someone in the call
-menuAdd("member", "main", { id: "speak", name: "Let them speak (stage)", icon: "mic", at: 6, make: ({ caller }) => {
+menuAdd("member", "main", { id: "speak", name: "Let them speak (stage)", short: "Speak", icon: "mic", at: 6, make: ({ caller }) => {
   const c = CALL.me;
   if (!caller || !c || !isStageChan(c.s, c.ch) || !callHost(c.s, c.s.me, c.ch) || callHost(c.s, caller.uid, c.ch)) return null;
   const on = callSpeaks(c.s, caller.uid, c.ch);

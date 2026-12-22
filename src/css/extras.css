@@ -59,12 +59,6 @@
 .poll-foot .link-btn { font-size: var(--fs-cap); }
 .poll-anon { font-size: var(--fs-cap); color: var(--muted); line-height: 1.35; padding-top: 6px; border-top: 1px dashed var(--line); }
 .poll.anon .poll-tag { color: var(--accent); }
-.poll-dlg .check small { font-size: var(--fs-cap); line-height: 1.35; }
-.poll-dlg .poll-answer { display: flex; gap: 4px; align-items: center; }
-.poll-dlg .poll-answer input { margin-bottom: 6px !important; }
-.poll-dlg .poll-answer .icon-btn { margin-bottom: 6px; }
-.poll-dlg .poll-answer .icon-btn:disabled { opacity: .3; cursor: default; }
-.poll-dlg .acc-field { margin-bottom: 10px; }
 /* checklists (app.js "checklists"): the card in a message, its dialogs */
 .checklist { max-width: min(100%, 440px); margin: 4px 0 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); display: flex; flex-direction: column; gap: 6px; }
 .cl-title { font-weight: 700; font-size: 16px; overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -133,32 +127,10 @@ button.task-chip:hover { color: var(--text); border-color: var(--muted); }
 .inbox-btn { position: relative; }
 .mf-badge { position: absolute; right: 0; top: 2px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--r-md); background: var(--badge); color: var(--on-bad); font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
 
-/* side panels: saved, inbox, search */
-.mf-panel {
-  position: absolute; top: 8px; right: 8px; z-index: 30; width: min(420px, calc(100% - 16px)); max-height: calc(100% - 16px);
-  display: flex; flex-direction: column; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--menu-shadow);
-}
-.mf-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 14px; border-bottom: 1px solid var(--line); }
-.mf-head .link-btn { font-size: var(--fs-cap); }
-.mf-body { overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+/* what a panel holds that isn't a list row (features that build their own: tasks, the calendar, warnings) */
 .mf-note, .mf-empty { margin: 4px 6px; font-size: var(--fs-help); color: var(--muted); }
 .mf-empty { text-align: center; padding: 16px 0; }
 .warn-acts { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; padding: 8px 0 4px; } /* warnings panel: Warn… / Remove all */
-.mf-item { position: relative; padding: 7px 30px 7px 10px; border-radius: var(--r-md); border: 1px solid transparent; min-width: 0; }
-.mf-item.link { cursor: pointer; }
-.mf-item.link:hover, .mf-item.link:focus-visible { background: var(--hover); border-color: var(--line); outline: none; }
-.mf-item.unread { background: var(--accent-soft); }
-.mf-where { display: flex; gap: 6px; align-items: baseline; font-size: 11px; color: var(--muted); min-width: 0; }
-.mf-where > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-weight: 600; }
-.mf-when { flex: none; }
-.mf-tag { flex: none; font-size: 10px; font-weight: 700; padding: 0 5px; border-radius: 4px; background: var(--accent); color: var(--on-accent); }
-.mf-text { font-size: var(--fs-row); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.mf-x { position: absolute; right: 2px; top: 4px; padding: 2px 6px; font-size: var(--fs-cap); }
-.mf-search { width: 100%; border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 10px; background: var(--bg); }
-.mf-help { display: flex; flex-wrap: wrap; gap: 4px; margin: 2px 0 4px; }
-.mf-chip { padding: 1px 7px; font-size: 11px; border-radius: 999px; color: var(--muted); }
-.mf-chip:hover { color: var(--text); }
-.mf-results { display: flex; flex-direction: column; gap: 2px; }
 
 /* forward: channel picker */
 .pick-dlg .pick-list { max-height: min(50vh, 420px); overflow-y: auto; margin: 0 0 12px; display: flex; flex-direction: column; }

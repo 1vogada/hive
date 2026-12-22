@@ -2,6 +2,10 @@
 
 Click the bell to allow notifications. You get one for new messages while the tab is in the background or you're in another channel. The tab has to stay open (any tab, minimized is fine). Push while the browser is fully closed would need a push server, which this doesn't have.
 
+**Mute for a while**: right-click a channel, a server or a direct message → **Notify me** → **Mute for** 15 minutes, 1 hour,
+8 hours or 1 day. After that it notifies you the way it did before. The Mute entry says until when. (`prefs.notif.u`,
+`muteTick` in `src/settings/notify-levels.js`; it syncs with your account like the levels.)
+
 Settings → Notifications & Sounds has the rest:
 
 - **Number on the app icon** (on): the installed app shows how many @mentions, keyword alerts and unread direct messages

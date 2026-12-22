@@ -105,4 +105,4 @@ export function msgLinkFromHash() {
   const m = location.hash.match(MSG_HASH);
   return m ? { sv: m[1], ch: m[2], id: m[3], th: m[4] || null } : null;
 }
-menuAdd("message", "share", { id: "msg-link", name: "Copy message link", icon: "link", at: 20, make: ({ s, m }) => ({ run: () => { const w = whereOf(s, m); copy(msgLinkUrl(s.id, w.ch, m.id, w.th), "Message link copied. It only works for people in this server"); } }) });
+menuAdd("message", "share", { id: "msg-link", name: "Copy message link", short: "Link", icon: "link", at: 20, make: ({ s, m }) => ({ run: () => { const w = whereOf(s, m); copy(msgLinkUrl(s.id, w.ch, m.id, w.th), "Message link copied. It only works for people in this server"); } }) });
