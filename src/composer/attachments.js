@@ -44,24 +44,30 @@ export async function cleanedFile(file) {
   } catch { return null; }
 }
 
+// a file as something to send: a huge picture smaller, without its location, with its measures and an address to show it by
+// → {file, name, type, size, url, w, h}, or {why}: why it can't be added
+export async function attachOf(original) {
+  let f = original;
+  try { f = await shrinkImage(original); } catch {}
+  if (f.size <= maxFile()) f = await cleanedFile(f);
+  if (!f) return { why: `${original.name || "That picture"} looks damaged, so its location can't be taken out. Not added` };
+  if (f.size > maxFile()) return { why: `${original.name || "That file"} is over ${fmtSize(maxFile())}` };
+  if (!f.size) return { why: `${original.name || "That file"} is empty` };
+  const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
+  if (IMG_TYPES.has(a.type)) {
+    a.url = URL.createObjectURL(f);
+    try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
+  }
+  return a;
+}
 // toThread: add them to the open thread's composer instead of the channel's
 export async function addFiles(list, toThread = false) {
   if (toThread === "split" ? !SP.sid : toThread ? !curThread() : !curChannel()) return;
   const into = toThread === "split" ? SP.attach : toThread ? T.attach : S.attach; // ("split": the chat beside)
   for (const original of list) {
     if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
-    let f = original;
-    try { f = await shrinkImage(original); } catch {}
-    if (f.size <= maxFile()) f = await cleanedFile(f);
-    if (!f) { toast(`${original.name || "That picture"} looks damaged, so its location can't be taken out. Not added`); continue; }
-    if (f.size > maxFile()) { toast(`${original.name || "That file"} is over ${fmtSize(maxFile())}`); continue; }
-    if (!f.size) continue;
-    const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
-    if (IMG_TYPES.has(a.type)) {
-      a.url = URL.createObjectURL(f);
-      try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {}
-    }
-    into.push(a);
+    const a = await attachOf(original);
+    if (a.why) toast(a.why); else into.push(a);
   }
   if (toThread === "split") { if (into === SP.attach) renderTray($("splitTray"), SP.attach); $("splitText").focus(); return; }
   if (toThread) { renderTray($("tTray"), T.attach); $("tText").focus(); return; }

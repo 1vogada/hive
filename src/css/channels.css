@@ -32,10 +32,14 @@ button.post-tag { cursor: pointer; }
 .media-cap { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; text-align: left; padding: 6px 8px; background: linear-gradient(transparent, rgba(0,0,0,.75)); color: #fff; font-size: var(--fs-cap); }
 .media-cap b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .media-tile.unread { outline: 2px solid var(--accent); }
-.post-dlg { width: min(560px, calc(100vw - 32px)); }
-.post-form { display: flex; flex-direction: column; gap: 10px; padding: 16px; }
-.post-form h3 { margin: 0; }
-.post-form textarea { width: 100%; resize: vertical; }
+/* a new post (a window): its files, the guidelines, how it will look */
+.np-part, .np-files { display: flex; flex-direction: column; gap: 8px; } .np-files:empty { display: none; }
+.np-files .ls-pic > :is(img, video) { object-fit: cover; border-radius: var(--r-md); background: var(--tile); }
+.np-files .ls-t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.np-guide { font-size: var(--fs-row); line-height: 1.5; overflow-wrap: anywhere; } .np-guide > :first-child { margin-top: 0; } .np-guide > :last-child { margin-bottom: 0; }
+.dlg .np-text .fm-box.tall textarea.fm-in.fm-in { min-height: 5em; } .dlg .np-text.long .fm-box.tall textarea.fm-in.fm-in { min-height: 11em; } /* (room to write from the start) */
+.np-look { display: flex; flex-direction: column; gap: 8px; min-width: 0; } .dlg .np-look > h4 { margin: 0; font-size: var(--fs-sec); font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; } .dlg .np-look > h4.none { color: var(--muted); font-weight: 400; }
+.np-look > .log { height: auto; padding: 0; overflow: visible; } .np-look > .log > .msg { padding-left: 0; padding-right: 0; } .np-look .files > .img { cursor: default; }
 .forum-op { margin-top: 8px; border-top: 1px solid var(--line); }
 .tag-rows { display: flex; flex-direction: column; gap: 6px; }
 .tag-row { display: flex; gap: 6px; align-items: center; }

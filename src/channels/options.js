@@ -69,11 +69,13 @@ export function chanDefaultLevel(s, chId) {
   const n = s && s.g ? (chanOf(s.g, chId) || {}).notif : null;
   return n && !muted.server(s.id) ? n : null;
 }
+const guideKey = (chId) => "hive-guide-closed-" + chId, guideSig = (t) => String(t.length) + t.slice(0, 40);
+export const guideRead = (chId, t) => store.get(guideKey(chId)) === guideSig(t); // this person folded these away: they know them
 // the guidelines, pinned above the channel's messages (folded away per channel until they change)
-export function chanGuideEl(s, c, banner = false) {
+function chanGuideEl(s, c, banner = false) {
   const t = s && s.g ? (chanOf(s.g, c.id) || {}).guide : "";
   if (!t) return null;
-  const k = "hive-guide-closed-" + c.id, sig = String(t.length) + t.slice(0, 40);
+  const k = guideKey(c.id), sig = guideSig(t);
   const d = mkEl("details", { class: "chan-guide" + (banner ? " banner" : "") }, mkEl("summary", { itext: "📜 Channel guidelines" }));
   const body = mkEl("div", { class: "guide-body" });
   fillText(body, t);

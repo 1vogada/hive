@@ -2,32 +2,44 @@ import { clean, MAX_FILES } from "../shared/basics.js";
 import { P } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { $ } from "../core/constants.js";
-import { rand } from "../core/helpers.js";
+import { isTouch, rand, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
+import { fbText } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { emojify, oneEmoji } from "../ui/emoji-packs.js";
 import { icon, setIconText } from "../ui/icons.js";
 import { mkEl } from "../kit/el.js";
 import { openMenu, redrawMenu } from "../kit/menu.js";
+import { fmField, fmFiles, fmMore, fmNote, fmPreview, fmTicks } from "../kit/form.js";
+import { lsList, lsWait } from "../kit/list.js";
+import { dialogBox } from "../kit/dialog.js";
 import { maxFile } from "../account/trusted.js";
 import { iCan } from "../server/governance.js";
-import { myMaxLen } from "../server/row-gate.js";
+import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { chanIcon } from "./settings.js";
 import { ckBeforeSend } from "./keys.js";
-import { archLabel, chanGuideEl, threadArchived } from "./options.js";
+import { archLabel, guideRead, threadArchived } from "./options.js";
 import { dispName } from "../people/profiles.js";
 import { loadOlder } from "../chat/incoming.js";
 import { fileUrl, fmtSize, IMG_TYPES, isImage, snippet } from "../chat/files.js";
-import { cleanedFile, uploadAttachments } from "../composer/attachments.js";
+import { attachOf, uploadAttachments } from "../composer/attachments.js";
 import { renderLog } from "../render/log.js";
+import { fillText } from "../render/highlight.js";
+import { fmtTime } from "../render/message.js";
+import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import {
   canCloseThread, canRenameThread, curThread, fmtAgo, loadThread, THREAD_NAME_MAX, threadCount, threadLastAt, threadsIn,
 } from "../threads/rules.js";
 import { openThread, renderThread } from "../threads/panel.js";
+import { prefs } from "../settings/prefs.js";
+import { draftCtx, stashDraft } from "../composer/drafts.js";
 import { isVideo, VIDEO_TYPES } from "../features/embeds.js";
+import { cemoMsg } from "../server/emoji.js";
+import { canEditImage, openImageEditor } from "../composer/image-editor.js";
 
 // --- forum and media channels
 // channel-settings {type: "text"|"forum"|"media"|"voice"|"stage", tags: [{id, n, e}], fsort: "latest"|"created"} (and
@@ -76,7 +88,7 @@ export function renderPosts(s, c, log, box, top) {
   const type = chanType(s, c.id), cs = chanOf(s.g, c.id) || {}, tags = cs.tags || [];
   const v = PV.get(s.id + c.id) || { sort: cs.fsort || "latest", tag: null };
   PV.set(s.id + c.id, v);
-  const may = !s.g.secured || iCan(s, P.SEND, c.id);
+  const may = !s.g.secured || iCan(s, P.SEND, c.id), no = composerBlock(s, c) || (type === "media" && !npMayAttach(s, c) ? "You can't attach files here, and a media post needs one" : "");
   const head = mkEl("div", { class: "intro post-intro" },
     mkEl("h2", { text: `${chanIcon(s, c)} ${c.name}` }),
     mkEl("p", { class: "muted", text: c.topic || CH_TYPES[type].hint }));
@@ -84,7 +96,7 @@ export function renderPosts(s, c, log, box, top) {
     mkEl("option", { value: "latest", text: "Latest activity" }), mkEl("option", { value: "created", text: "Newest posts" }));
   sort.value = v.sort;
   const bar = mkEl("div", { class: "post-bar" },
-    mkEl("button", { type: "button", class: "primary", text: type === "media" ? "+ New media post" : "+ New post", disabled: !may || !!composerBlock(s, c), title: composerBlock(s, c) || "", onclick: () => newPostDialog(s, c) }),
+    mkEl("button", { type: "button", id: "newPost", class: "primary", ico: npAny(npDraft(s, c)) ? "edit" : "plus", text: npAny(npDraft(s, c)) ? "Finish your post" : type === "media" ? "New media post" : "New post", disabled: !may || !!no, title: no, onclick: () => newPostDialog(s, c) }),
     sort);
   const chips = mkEl("div", { class: "post-filter" });
   if (tags.length) {
@@ -128,69 +140,153 @@ function mediaTile(s, t, box) {
   tile.append(mkEl("div", { class: "media-cap" }, mkEl("b", { text: t.name }), mkEl("small", { text: `${threadCount(t)} · ${fmtAgo(threadLastAt(t))}` })));
   return tile;
 }
-// New post: title, text, tags, files (media: at least one picture or video). The first message, then the thread on it.
+// ---- a new post: title, text, tags, files (media: at least one picture or video). The first message, then the thread on it.
+// Nothing written gets lost: the words are the channel's own unsent text (composer/drafts.js, in the message box that is
+// hidden here; the title is its first line), so they outlive a reload. Its tags and files last as long as this tab.
+const NP_KEPT = new Map(); // server + channel → {title, text, tags: Set, files: [attachments]}
+const npBox = (s, c) => (draftCtx.main === s.id + "-" + c.id ? $("text") : null);
+const npAny = (d) => !!(d && (d.title.trim() || d.text.trim() || d.files.length));
+function npDraft(s, c) {
+  const kept = NP_KEPT.get(s.id + c.id);
+  if (kept) return kept;
+  const box = npBox(s, c), t = box ? box.value : "", cut = t.indexOf("\n"), first = cut < 0 ? t : t.slice(0, cut), fits = first.length <= THREAD_NAME_MAX;
+  return { title: fits ? first : "", text: fits ? (cut < 0 ? "" : t.slice(cut + 1)) : t, tags: new Set(), files: [] };
+}
+function npKeep(s, c, d) {
+  const box = npBox(s, c), any = npAny(d);
+  if (any) NP_KEPT.set(s.id + c.id, d); else NP_KEPT.delete(s.id + c.id);
+  if (!box) return;
+  box.value = any && prefs.chat.drafts ? d.title + "\n" + d.text : "";
+  stashDraft("main");
+}
+const npFree = (a) => { for (const u of [a.url, a.see]) if (u) URL.revokeObjectURL(u); };
+function npForget(s, c, d) {
+  for (const a of d.files) npFree(a);
+  Object.assign(d, { title: "", text: "", tags: new Set(), files: [] });
+  npKeep(s, c, d);
+}
+const npSeen = (a) => IMG_TYPES.has(a.type) || VIDEO_TYPES.has(a.type); // what a media channel shows
+const npThumb = (a) => (a.url ? mkEl("img", { src: a.url, alt: "" }) : a.see ? mkEl("video", { src: a.see, preload: "metadata", muted: true }) : null);
+// why I can't post here now, or ""
+const npWhy = (s, c) => { const no = composerBlock(s, c), wait = no ? 0 : slowLeft(s, c.id); return no ? no.replace(/^[^\p{L}]+/u, "") : wait ? `Slow mode: you can post again in ${fmtLeft(wait)}` : ""; };
+const npMayAttach = (s, c) => !s.g.secured || iCan(s, P.ATTACH, c.id);
+
+async function npSend(s, c, { name, body, tags, files }) {
+  const id = rand(12);
+  await ckBeforeSend(s, c.id);
+  const f = files.length ? await uploadAttachments(s, c, files) : [];
+  lastSent.set(c.id, Date.now()); // (slow mode: a post whose files didn't go up doesn't count)
+  const row = await sendEvent(s, c.id, { k: "msg", t: body || (f.length ? "" : name), ...(f.length ? { f } : {}) });
+  await sendEvent(s, c.id, { k: "thread", id, ref: String(row.id), name, ...(tags.length ? { tags } : {}) });
+  if (!(s.thr && s.thr.byId.get(id))) throw quietError("you can't start posts here");
+  return id;
+}
+// how it will look when someone opens it, in this device's own message style. Nothing is loaded for it: the files are here
+function npLook(s, c, { name, body, tags, files }) {
+  const words = mkEl("div", { class: "text" }), t = body || (files.length ? "" : name), pics = files.filter((a) => a.url), rest = files.filter((a) => !a.url);
+  const msg = mkEl("div", { class: "body" }, mkEl("div", { class: "meta" }, mkEl("span", { class: "who", text: dispName(s, s.me) }), mkEl("span", { class: "time", text: fmtTime(new Date()) })), t ? words : null,
+    files.length ? mkEl("div", { class: "files" },
+      pics.map((a) => { const k = a.w ? Math.min(1, 400 / a.w, 300 / a.h) : 1; return mkEl("span", { class: "img ready", style: a.w ? `width:${Math.max(40, Math.round(a.w * k))}px;aspect-ratio:${a.w} / ${a.h}` : null }, npThumb(a)); }),
+      rest.map((a) => mkEl("span", { class: "file" }, mkEl("span", { class: "file-ico" }, icon(a.see ? "play" : "file")), mkEl("span", { class: "file-txt" }, mkEl("b", { text: a.name }), mkEl("small", { text: fmtSize(a.size) }))))) : null);
+  if (t) { fillText(words, t, { gt: prefs.chat.gt, md: prefs.chat.md }); cemoMsg(s, msg, { t }); }
+  return fmPreview(mkEl("div", { class: "np-look" }, mkEl("h4", { class: name ? "" : "none", text: name || "No title yet" }), postTagChips(s, { chId: c.id, tags }),
+    mkEl("div", { class: "log" }, mkEl("div", { class: "msg first mine" }, mkEl("div", { class: "gutter" }, memberAvatar(dispName(s, s.me), s.me, "avatar", s)), msg))));
+}
+
 function newPostDialog(s, c) {
-  const type = chanType(s, c.id), tags = tagsOf(s, c.id), pick = new Set();
-  const dlg = mkEl("dialog", { class: "post-dlg", "aria-label": "New post" });
-  const title = mkEl("input", { maxLength: THREAD_NAME_MAX, placeholder: "Title", "aria-label": "Title" });
-  const text = mkEl("textarea", { maxLength: myMaxLen(s, c.id), rows: 5, placeholder: type === "media" ? "Say something about it (optional)" : "What's it about?", "aria-label": "Text" });
-  const file = mkEl("input", { type: "file", multiple: true, accept: type === "media" ? "image/*,video/*" : "", "aria-label": "Files" });
-  const chips = mkEl("div", { class: "post-filter" }, tags.map((x) => {
-    const b = mkEl("button", { type: "button", class: "post-tag", text: (x.e ? x.e + " " : "") + x.n, "aria-pressed": "false",
-      onclick: () => { if (pick.has(x.id)) pick.delete(x.id); else if (pick.size < 5) pick.add(x.id); b.classList.toggle("on", pick.has(x.id)); b.setAttribute("aria-pressed", String(pick.has(x.id))); } });
-    return b;
-  }));
-  const err = mkEl("p", { class: "warn-note", hidden: true });
-  const go = mkEl("button", { type: "button", class: "primary", text: "Post", "data-fb": "post-new:" + rand(6) });
-  const close = () => { dlg.close(); dlg.remove(); };
-  go.onclick = async () => {
-    const name = clean(title.value, THREAD_NAME_MAX), body = text.value.trim().slice(0, myMaxLen(s, c.id)), files = [...file.files];
-    const fail = (t) => { err.hidden = false; err.textContent = t; };
-    if (!name) return fail("Give the post a title.");
-    if (type === "media" && !files.some((f) => IMG_TYPES.has(f.type) || VIDEO_TYPES.has(f.type))) return fail("A media post needs a picture or video.");
-    if (files.some((f) => f.size > maxFile())) return fail(`Files can be ${fmtSize(maxFile())} at most.`);
-    if (files.length && s.g.secured && !iCan(s, P.ATTACH, c.id)) return fail("You can't attach files in this channel.");
-    const wait = slowLeft(s, c.id);
-    if (wait) return fail(`Slowmode: you can post again in ${fmtLeft(wait)}.`);
-    err.hidden = true;
-    const id = rand(12);
-    // busy on the button; "✓ Posted" only once the post's thread is there, else why not next to it
-    const ok = await withFeedback(go, async () => {
-      lastSent.set(c.id, Date.now());
-      const list = [];
-      for (const orig of files.slice(0, MAX_FILES)) {
-        const f = await cleanedFile(orig); // no location in photos
-        if (!f) throw quietError(`${orig.name || "a picture"} looks damaged, so its location can't be taken out`);
-        const a = { file: f, name: clean(f.name, 120) || "file", type: f.type || "application/octet-stream", size: f.size, w: 0, h: 0 };
-        if (IMG_TYPES.has(a.type)) { try { const bmp = await createImageBitmap(f); a.w = bmp.width; a.h = bmp.height; bmp.close(); } catch {} }
-        list.push(a);
-      }
-      await ckBeforeSend(s, c.id);
-      const f = list.length ? await uploadAttachments(s, c, list) : [];
-      const row = await sendEvent(s, c.id, { k: "msg", t: body || (f.length ? "" : name), ...(f.length ? { f } : {}) });
-      await sendEvent(s, c.id, { k: "thread", id, ref: String(row.id), name, ...(pick.size ? { tags: [...pick] } : {}) });
-      if (!(s.thr && s.thr.byId.get(id))) throw quietError("you can't start posts here");
-    }, { busy: "Posting…", done: "Posted", fail: "Not posted" });
-    if (!ok) return;
-    setTimeout(() => {
-      close();
-      if (s.thr && s.thr.byId.get(id) && !s.thr.byId.get(id).stub) openThread(s, id);
-    }, 600);
+  const media = chanType(s, c.id) === "media", all = tagsOf(s, c.id), max = myMaxLen(s, c.id), mayAttach = npMayAttach(s, c), guide = (chanOf(s.g, c.id) || {}).guide || "";
+  const d = npDraft(s, c), had = npAny(d);
+  let look = false, gone = false, saveT = 0, adding = Promise.resolve(), coming = 0, sending = null;
+  const keep = () => { clearTimeout(saveT); npKeep(s, c, d); }, typed = () => { clearTimeout(saveT); saveT = setTimeout(keep, 300); };
+  const now = () => ({ name: clean(d.title, THREAD_NAME_MAX), body: d.text.trim(), tags: all.filter((x) => d.tags.has(x.id)).map((x) => x.id), files: d.files });
+
+  const title = fmField({ label: "Title", value: d.title, max: THREAD_NAME_MAX, placeholder: media ? "What is it?" : "What is it about?", enter: "next", input: (v) => { d.title = v; typed(); } });
+  title.input.onkeydown = (e) => { if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && !e.isComposing) { e.preventDefault(); text.input.focus(); } }; // (a title alone isn't sent by a slip)
+  const text = fmField({ label: "Text", cls: media ? "np-text" : "np-text long", optional: media, value: d.text, rows: media ? 3 : 7, max, over: true, emoji: true, placeholder: media ? "Say something about it" : "", check: (v) => (v.trim().length > max ? tooLongText(s, max) : ""), input: (v) => { d.text = v; typed(); } });
+  const tagPick = all.length > 0 && fmTicks({ title: all.length > 5 ? "Tags, up to 5" : "Tags", look: "chips", on: d.tags, options: all.map((x) => ({ value: x.id, label: (x.e ? x.e + " " : "") + x.n })),
+    set: (id, on) => { if (on && d.tags.size >= 5) { w.say("A post can have 5 tags. Take one away first.", "note"); return false; } if (on) d.tags.add(id); else d.tags.delete(id); w.say(""); keep(); } });
+
+  // ---- its files: dropped, pasted or chosen; the first picture is what a media channel shows
+  const list = mkEl("div", { class: "np-files" });
+  const focusRow = (no, what) => { const b = list.querySelector(`[data-id="${CSS.escape(no)}"] ${what}`); if (b) b.focus({ preventScroll: true }); };
+  const drawFiles = () => {
+    const cover = media ? d.files.find(npSeen) : null, many = d.files.length > 1;
+    list.replaceChildren(...[(d.files.length > 0 || coming > 0) && lsList({ label: "Files", sort: many && ((ids) => { const g = document.activeElement.closest("[data-id]"); d.files.sort((x, y) => ids.indexOf(x.no) - ids.indexOf(y.no)); keep(); drawFiles(); if (g) focusRow(g.dataset.id, ".ls-grip"); }),
+      rows: [...d.files.map((a) => ({ id: a.no, grip: many, pic: npThumb(a), icon: "file", title: a.name, sub: [fmtSize(a.size), a.w ? `${a.w} × ${a.h}` : ""].filter(Boolean).join(" · "), badges: [a === cover && many && "Cover"],
+        acts: [canEditImage(a) && { icon: "edit", label: "Crop, draw or blur", name: "Edit", run: () => edit(a) }, { icon: "x", label: "Take it out", name: "Take out", run: () => { npFree(a); d.files.splice(d.files.indexOf(a), 1); keep(); drawFiles(); (list.querySelector("button") || zone).focus(); } }] })),
+        ...Array.from({ length: coming }, () => lsWait(1))] })].filter(Boolean));
+    zone.hidden = d.files.length + coming >= MAX_FILES;
+    zone.classList.toggle("big", media && !d.files.length && !coming);
   };
-  dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
-  dlg.append(mkEl("div", { class: "post-form" },
-    mkEl("h3", { text: `New post in ${chanIcon(s, c)} ${c.name}` }),
-    chanGuideEl(s, c),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: "Title" }), title),
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: type === "media" ? "Text (optional)" : "Text" }), text),
-    tags.length ? mkEl("div", { class: "srv-field" }, mkEl("span", { text: "Tags (up to 5)" }), chips) : null,
-    mkEl("label", { class: "srv-field" }, mkEl("span", { text: type === "media" ? "Pictures or videos" : "Files (optional)" }), file),
-    err,
-    mkEl("div", { class: "row end" }, mkEl("button", { type: "button", class: "ghost", text: "Cancel", onclick: close }), go)));
-  document.body.append(dlg);
-  emojify(dlg);
-  dlg.showModal();
-  title.focus();
+  const add = (l) => {
+    if (!mayAttach) return w.say("You can't attach files in this channel.");
+    if (look) see(false);
+    w.say("");
+    const free = MAX_FILES - d.files.length - coming, take = l.slice(0, Math.max(0, free)), why = l.length > take.length ? [`A post can have ${MAX_FILES} files`] : [];
+    coming += take.length; drawFiles();
+    adding = adding.then(async () => {
+      for (const f of take) {
+        const a = await attachOf(f);
+        coming--;
+        if (a.why) why.push(a.why); else if (gone && !NP_KEPT.has(s.id + c.id)) npFree(a); else { a.no = rand(6); if (VIDEO_TYPES.has(a.type)) a.see = URL.createObjectURL(a.file); d.files.push(a); }
+      }
+      if (gone) return;
+      keep(); drawFiles();
+      if (why.length) w.say(why.join("\n"));
+    });
+  };
+  // (the message box's picture editor changes the attachment, then draws the tray it was given)
+  const edit = (a) => { const tray = mkEl("div", {}); new MutationObserver((_, me) => { me.disconnect(); drawFiles(); focusRow(a.no, ".ls-act"); }).observe(tray, { childList: true }); openImageEditor(a, tray, d.files); };
+  const zone = fmFiles({ label: media ? "Add pictures or videos" : "Add files", icon: media ? "image" : "attach", many: true, accept: media ? "image/*,video/*" : null, add, hint: `${isTouch ? "" : "You can also drop or paste them. "}${fmtSize(maxFile()).replace(".0 ", " ")} each at most.` });
+
+  const files = mayAttach && mkEl("div", { class: "np-part" }, list, zone);
+  const rules = guide && fmMore({ label: "Guidelines of this channel", icon: "rules", open: !had && !guideRead(c.id, guide) }, mkEl("div", { class: "np-guide" }));
+  if (rules) fillText(rules.querySelector(".np-guide"), guide);
+  const again = had && fmNote({ icon: "history", text: "You started this earlier. It isn't posted yet.", act: { label: "Start over…", run: () => { confirmBox({ title: "Throw this post away?", text: "What you wrote here, its tags and its files are gone then.", ok: "Throw away", icon: "trash", danger: true }).then((yes) => { if (yes) { npForget(s, c, d); w.close("again"); newPostDialog(s, c); } }); } } });
+  const form = media ? [again, rules, files, title, text, tagPick] : [again, rules, title, text, tagPick, files];
+
+  const post = async (name) => {
+    await adding;
+    if (gone) return false; // (closed while its files were still being read)
+    if (media && !d.files.some(npSeen)) { w.say("A media post needs a picture or a video."); zone.focus(); return false; }
+    sending = npSend(s, c, { ...now(), name });
+    try { return await sending; } finally { sending = null; }
+  };
+  const acts = () => [{ label: look ? "Back to writing" : "Preview", icon: look ? "edit" : "eye", id: "npLook", left: true, keep: true, run: () => see(!look) },
+    { label: "Post", primary: true, off: npWhy(s, c), fb: { busy: "Posting…", done: "Posted", fail: "Not posted" }, run: () => {
+      const name = now().name, no = npWhy(s, c);
+      if (!name) { if (look) see(false); title.err("Give the post a title."); title.input.focus(); return false; }
+      if (d.text.trim().length > max && look) see(false);
+      if (!text.ok()) return false;
+      if (no) { w.say(no + "."); return false; }
+      return post(name);
+    } }];
+  const see = (on) => { look = on; w.set({ body: on ? npLook(s, c, now()) : form, acts: acts() }); (w.el.querySelector(on ? "#npLook" : "textarea") || w.el).focus({ preventScroll: true }); };
+  const w = dialogBox({ id: "dlgNewPost", title: media ? "New media post" : "New post", sub: "In " + c.name, icon: media ? "image" : "edit", size: "lg", body: form, acts: acts(), focus: had ? "none" : title.input,
+    guard: () => (prefs.chat.drafts || sending || !npAny(d) ? "" : "What you wrote isn't posted."), // (unsent text is kept: nothing to ask)
+    onclose: (v) => {
+      gone = true; clearInterval(clock); clearTimeout(saveT);
+      if (v === "again") return;
+      const draw = () => renderLog({ keep: true }), forget = () => { npForget(s, c, d); draw(); }, open = (id) => { const t = s.thr && s.thr.byId.get(id); if (t && !t.stub) openThread(s, id); };
+      if (typeof v === "string") { forget(); return open(v); }
+      if (!sending && !prefs.chat.drafts) return forget();
+      npKeep(s, c, d); draw();
+      if (sending) sending.then((id) => { forget(); toast("Posted", { action: "Open", run: () => open(id) }); }, (e) => toast(`Not posted: ${fbText(e)}. What you wrote is still in the window for a new post`)); // (it goes on without the window)
+      else if (npAny(d)) toast("Kept as a draft", { action: "Throw away", run: forget });
+    } });
+  zone.from(w.el);
+  drawFiles();
+  if (had && !isTouch) { const i = d.title.trim() ? text.input : title.input; i.focus({ preventScroll: true }); i.setSelectionRange(i.value.length, i.value.length); }
+  // slow mode, or a timeout, may run out while someone writes: the button counts down and comes back by itself
+  let was = npWhy(s, c);
+  const clock = setInterval(() => {
+    const no = npWhy(s, c), b = w.el.querySelector("#dlgNewPostOk");
+    if (sending || !b || (!no && !was)) return;
+    if (!no) w.say("");
+    w.ready(!no, no); was = no;
+    if (b.getAttribute("aria-busy") !== "true") b.textContent = no && slowLeft(s, c.id) && !composerBlock(s, c) ? `Post in ${fmtLeft(slowLeft(s, c.id))}` : "Post";
+  }, 500);
+  if (was && composerBlock(s, c)) w.say(was + ".", "note");
 }
 // may I change this post's tags (whoever may rename it); its tags as tick boxes, for its menu and the 🏷 on top of it
 export const taggable = (s, t) => isPostChan(s, t.chId) && tagsOf(s, t.chId).length > 0 && canRenameThread(s, t, s.me);
