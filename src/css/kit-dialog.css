@@ -26,6 +26,10 @@ dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24v
 .dlg-head:not(:has(.dlg-sub, .dlg-ico, .dlg-pic)) .dlg-tools { top: 13px; }
 .dlg .dlg-tool { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: var(--r-md); font-size: 16px; }
 .dlg .dlg-back { margin: -4px -6px 0 -8px; }
+/* a head of its own (a banner): edge to edge, the small buttons lie on it */
+.dlg-head.own { display: block; padding: 0; } .dlg-head.own:has(+ .dlg-body.up) { margin-bottom: -1px; padding-bottom: 0; }
+.dlg-head.own > .dlg-tools { top: 10px; right: 10px; gap: 6px; } .dlg-head.own > .dlg-back { position: absolute; z-index: 1; top: 10px; left: 10px; margin: 0; }
+.dlg .dlg-head.own .dlg-tool { width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.5); color: #fff; } .dlg .dlg-head.own .dlg-tool:is(:hover, [aria-expanded="true"]) { background: rgba(0,0,0,.75); }
 .dlg-steps { flex: 1 1 100%; display: flex; gap: 4px; margin: 2px 6px 0 0; }
 .dlg-steps i { flex: 1; height: 3px; border-radius: 999px; background: var(--track); transition: background var(--m-in, .2s); }
 .dlg-steps i.on { background: var(--accent); }
@@ -61,6 +65,8 @@ dialog.dlg-at::backdrop { background: transparent; }
   .dlg-head { gap: 12px; padding: 8px 18px 0; } .dlg-tools { top: -2px; right: 6px; } .dlg .dlg-t h3 { padding-right: calc(var(--tools, 0) * 46px - 12px); }
   .dlg:is(.dlg-xl, .dlg-full) .dlg-head { padding-top: calc(12px + env(safe-area-inset-top)); } .dlg:is(.dlg-xl, .dlg-full) .dlg-tools { top: calc(2px + env(safe-area-inset-top)); }
   .dlg .dlg-tool { width: 44px; height: 44px; font-size: 18px; }
+  .dlg .dlg-head.own { padding: 0; } .dlg .dlg-head.own .dlg-tool { position: relative; width: 36px; height: 36px; } .dlg-head.own .dlg-tool::after { content: ""; position: absolute; inset: -4px; }
+  .dlg:has(.dlg-head.own) > .mn-grab { position: absolute; inset: 0 0 auto; z-index: 2; background: rgba(255,255,255,.75); box-shadow: 0 0 2px rgba(0,0,0,.5); }
   .dlg-body { padding: 14px 18px 4px; }
   .dlg-sm .dlg-head:has(> :is(.dlg-ico, .dlg-pic)) + .dlg-body { padding-left: 18px; }
   .dlg-foot { padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); }
