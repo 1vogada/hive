@@ -13,6 +13,7 @@ import { cur } from "../render/render.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { RECEIPTS, receiptsMode } from "../chat/delivery.js";
 import { isKey, prefs } from "./prefs.js";
+import { setBlur } from "./look-away.js";
 import { setStatus } from "./status.js";
 import { railOrder } from "../ui/server-folders.js";
 import { applySynced, settingsSync } from "./sync.js";
@@ -102,6 +103,10 @@ export function usPrivacy(el) {
   el.append(usRow({ title: "Appear offline (Invisible)", id: inv,
     desc: "You show as offline to everyone, but can still read and send. Same as picking Invisible under Status.",
     ctl: usSwitch(inv, prefs.status === "invisible", (on) => { setStatus(on ? "invisible" : "online"); }) }));
+  const blur = usId();
+  el.append(usRow({ title: "Hide the chat when I look away", id: blur,
+    desc: "Messages, names and what you're typing blur while Hive's window isn't the one in front, and clear up when you click it.",
+    ctl: usSwitch(blur, prefs.blur, setBlur) }));
   el.append(usHr(), usH("Read receipts"),
     usP(`Set per server by people who can manage it (Server settings → Privacy → Read receipts). "${RECEIPTS.delivered}": others only see that a message reached someone. "${RECEIPTS.read}": your app also tells the sender when you've read it. In a server with view-once mode on, your app always tells everyone what you've seen (that's how messages know when to disappear).`));
   const servers = railOrder().map((id) => S.servers.get(id)).filter(Boolean);

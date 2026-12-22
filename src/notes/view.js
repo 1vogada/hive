@@ -8,6 +8,7 @@ import { idVault } from "../account/vault.js";
 import { accountDialog } from "../account/server-list.js";
 import { mkEl } from "../server/settings-dialog.js";
 import { fmtSize } from "../chat/files.js";
+import { cleanedFile } from "../composer/attachments.js";
 import { fillText } from "../render/highlight.js";
 import { fmtDay, fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
@@ -36,16 +37,18 @@ function notesBuild() {
   const pick = mkEl("input", { type: "file", multiple: true, hidden: true });
   const attach = mkEl("button", { type: "button", class: "icon-btn", ico: "attach", title: "Add files (or paste or drop them). They're encrypted like the note", "aria-label": "Add files", onclick: () => pick.click() });
   const tray = mkEl("div", { class: "tray notes-tray", hidden: true });
-  const add = (list) => {
+  const add = (list) => { // true: there were files (they're added once their location is out)
     const files = [...(list || [])].filter((f) => f && f.size != null);
     if (!files.length) return false;
     if (NV.edit) { toast("Finish editing first: files go with a new note"); return true; }
-    for (const f of files) {
+    (async () => { for (const orig of files) {
+      const f = orig.size > maxFile() ? orig : await cleanedFile(orig);
+      if (!f) { toast(`${orig.name || "That picture"} looks damaged, so its location can't be taken out. Not added`); continue; }
       if (f.size > maxFile()) { toast(`${f.name} is too big (${fmtSize(maxFile())} at most)`); continue; }
       if (NV.att.length >= NOTE_FILES) { toast(`At most ${NOTE_FILES} files in one note`); break; }
       NV.att.push(f);
     }
-    notesTray(); ta.focus();
+    notesTray(); ta.focus(); })();
     return true;
   };
   pick.onchange = () => { add(pick.files); pick.value = ""; };

@@ -1,5 +1,5 @@
 import { $ } from "../core/constants.js";
-import { toast } from "../core/helpers.js";
+import { GUEST, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { setIcon } from "../ui/icons.js";
 import { snippet } from "./files.js";
@@ -7,6 +7,8 @@ import { ding } from "../settings/sound-theme.js";
 import { cur } from "../render/render.js";
 import { openServer } from "../ui/navigation.js";
 import { openThread } from "../threads/panel.js";
+import { prefs } from "../settings/prefs.js";
+import { mentionsOf, notifLevel } from "../settings/notify-levels.js";
 import { dmNotifyTitle, dmShown, dmTitle } from "../dm/names.js";
 
 // ---------- notifications ----------
@@ -21,6 +23,25 @@ export function updateTitle() {
   const s = cur();
   const base = s && s.dm ? (s.dm.kind === "dm" ? "@" : "") + dmTitle(s) : s && s.current && s.channels.get(s.current) ? `#${s.channels.get(s.current).name} · ${s.name}` : S.home ? "Friends" : "Hive";
   document.title = (n ? `(${n}) ` : "") + base;
+  appBadge();
+}
+// the number on the installed app's icon (prefs.badge): @mentions and keyword alerts, and unread direct messages that
+// aren't muted. Where the browser and system can show one (Chrome and Edge on a computer, iPhones); nothing elsewhere.
+let badgeShown = -1;
+function badgeCount() {
+  let n = 0;
+  for (const s of S.servers.values()) {
+    if (s.dm && !dmShown(s)) continue;
+    for (const [ch, v] of s.unread) n += s.dm && notifLevel(s, ch) === "all" ? v : mentionsOf(s, ch);
+  }
+  return n;
+}
+function appBadge() {
+  if (!navigator.setAppBadge || GUEST) return;
+  const n = prefs.badge ? badgeCount() : 0;
+  if (n === badgeShown) return;
+  badgeShown = n;
+  (n ? navigator.setAppBadge(n) : navigator.clearAppBadge()).catch(() => {});
 }
 // t: the thread the message is in (null for a channel message)
 // One alert (popup + sound) per channel/thread per 15 s: a burst of messages from someone typing

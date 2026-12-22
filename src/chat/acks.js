@@ -30,7 +30,7 @@ function rxLog(s, ...a) {
 export function connStatus(s, st) {
   s.status = st;
   rxLog(s, "socket", st);
-  if (st === "SUBSCRIBED") { catchUp(s); catchUpThreads(s); if (s.ready) { askAcks(s); seenReack(s, 1000, 300); } }
+  if (st === "SUBSCRIBED") { s.subAt = Date.now(); catchUp(s); catchUpThreads(s); if (s.ready) { askAcks(s); seenReack(s, 1000, 300); } }
   renderStatus();
 }
 // at: when I read it (a read ack carries the times in `ts`, next to `ids`; seen heads show them).

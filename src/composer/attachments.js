@@ -5,6 +5,7 @@ import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
 import { bigPath, maxFile, needsBig } from "../account/trusted.js";
 import { encryptFile, fmtSize, IMG_TYPES } from "../chat/files.js";
+import { stripMeta } from "./strip-meta.js";
 import { curChannel } from "../render/render.js";
 import { curThread, T } from "../threads/rules.js";
 import { vofTray } from "../features/view-once-files.js";
@@ -25,6 +26,22 @@ async function shrinkImage(file) {
   return new File([blob], (file.name || "image").replace(/\.\w+$/, "") + ".webp", { type: "image/webp" });
 }
 
+// a file as it may leave this device: without the place and the camera details a photo or video carries (strip-meta.js).
+// A picture whose parts can't be read is drawn again. null: that didn't work either, so it can't be added
+export async function cleanedFile(file) {
+  let f = null;
+  try { f = await stripMeta(file); } catch (e) { console.warn("strip:", e); }
+  if (f) return f;
+  try {
+    const bmp = await createImageBitmap(file), cv = document.createElement("canvas");
+    cv.width = bmp.width; cv.height = bmp.height;
+    cv.getContext("2d").drawImage(bmp, 0, 0);
+    bmp.close();
+    const type = file.type === "image/png" ? "image/png" : "image/webp", blob = await new Promise((r) => cv.toBlob(r, type, 0.92));
+    return blob && new File([blob], (file.name || "image").replace(/\.\w+$/, "") + (blob.type === "image/png" ? ".png" : ".webp"), { type: blob.type });
+  } catch { return null; }
+}
+
 // toThread: add them to the open thread's composer instead of the channel's
 export async function addFiles(list, toThread = false) {
   if (toThread ? !curThread() : !curChannel()) return;
@@ -33,6 +50,8 @@ export async function addFiles(list, toThread = false) {
     if (into.length >= MAX_FILES) { toast(`Max ${MAX_FILES} files per message`); break; }
     let f = original;
     try { f = await shrinkImage(original); } catch {}
+    if (f.size <= maxFile()) f = await cleanedFile(f);
+    if (!f) { toast(`${original.name || "That picture"} looks damaged, so its location can't be taken out. Not added`); continue; }
     if (f.size > maxFile()) { toast(`${original.name || "That file"} is over ${fmtSize(maxFile())}`); continue; }
     if (!f.size) continue;
     const a = { file: f, name: clean(f.name, 120) || (IMG_TYPES.has(f.type) ? "image.png" : "file"), type: f.type || "application/octet-stream", size: f.size, url: null, w: 0, h: 0 };
