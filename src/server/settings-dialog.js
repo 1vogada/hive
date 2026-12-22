@@ -6,7 +6,9 @@ import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { S } from "../core/state.js";
-import { icon, iconText } from "../ui/icons.js";
+import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu } from "../kit/menu.js";
 import { iCan, isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { claimable, claimFlow, claimOpensAt, isCreator, mayClaim } from "./legacy-claim.js";
@@ -25,12 +27,11 @@ import { baCount, baShow, srvApprovals } from "../bots/approvals.js";
 import { avatarRef } from "../people/profiles.js";
 import { paintImg, uploadImage } from "../people/pictures.js";
 import { imgPicker } from "../people/edit-profile.js";
-import { cur } from "../render/render.js";
+import { cur, serverPic } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { openServer } from "../ui/navigation.js";
-import { closeMenu } from "../ui/menus.js";
 import { srvReceipts } from "../chat/delivery.js";
-import { drawFrame, frameFocus, frameSection, settingsDialog, typingIn } from "../settings/frame.js";
+import { drawFrame, frameFocus, frameNews, frameSection, settingsDialog } from "../settings/frame.js";
 import { usId, usRow } from "../settings/page.js";
 import { srvFindEntries } from "../settings/search.js";
 import { srvViewOnce } from "../features/view-once.js";
@@ -45,47 +46,30 @@ import { srvStats } from "../features/stats.js";
 // ---------- server settings dialog, member list, profiles ----------
 // A full-screen dialog with tabs. Tabs are a list, so later ones (bans, channels, welcome screen)
 // only need an entry here and a render function.
-export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, q: "", inSection: true };
+export const SD = { s: null, tab: "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", q: "", inSection: true };
 // (settings regroup) the nav shows the tabs in groups (grp, in this order); ids are unchanged, so every
 // openServerSettings(s, "<id>") from elsewhere still lands on its tab
 export const SRV_TABS = [
-  { id: "overview", label: "Overview", render: srvOverview, grp: "Server" },
-  { id: "emoji", label: "Emoji", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
-  { id: "sounds", label: "Sounds", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
-  { id: "welcome", label: "Welcome", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
-  { id: "commands", label: "Commands", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
-  { id: "badges", label: "Badges", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
-  { id: "stats", label: "Statistics", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
-  { id: "roles", label: "Roles", render: srvRoles, grp: "People" },
-  { id: "members", label: "Members", render: srvMembers, grp: "People" },
-  { id: "invites", label: "Invites", render: srvInvites, grp: "People" },
-  { id: "panic", label: "Panic button", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
-  { id: "bans", label: "Bans", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
-  { id: "audit", label: "Audit log", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
-  { id: "receipts", label: "Read receipts", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
-  { id: "viewonce", label: "View-once mode", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
-  { id: "edithist", label: "Edit history", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
-  { id: "plugins", label: "Plugins", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
-  { id: "bots", label: "Bots", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
-  { id: "approvals", label: "Bot approvals", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
+  { id: "overview", label: "Overview", icon: "home", render: srvOverview, grp: "Server" },
+  { id: "emoji", label: "Emoji", icon: "smile", render: (s, el) => srvEmoji(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom server emoji)
+  { id: "sounds", label: "Sounds", icon: "music", render: (s, el) => srvSounds(s, el), show: (s) => !s.dm && !!callsUrl(), grp: "Server" }, // (the soundboard)
+  { id: "welcome", label: "Welcome", icon: "hand", render: srvWelcome, show: (s) => s.g.secured && iCan(s, P.MANAGE_SERVER), grp: "Server" },
+  { id: "commands", label: "Commands", icon: "terminal", render: (s, el) => srvCommands(s, el), show: (s) => !s.dm, grp: "Server" }, // (custom commands)
+  { id: "badges", label: "Badges", icon: "medal", render: (s, el) => srvBadges(s, el), show: (s) => !s.dm, grp: "Server" }, // (badges)
+  { id: "stats", label: "Statistics", icon: "poll", render: (s, el) => srvStats(s, el), show: (s) => !s.dm, grp: "Server" }, // (server statistics)
+  { id: "roles", label: "Roles", icon: "tag", render: srvRoles, grp: "People" },
+  { id: "members", label: "Members", icon: "users", render: srvMembers, grp: "People" },
+  { id: "invites", label: "Invites", icon: "link", render: srvInvites, grp: "People" },
+  { id: "panic", label: "Panic button", icon: "alert", render: (s, el) => srvPanic(s, el), show: (s) => mayPanic(s), badge: (s) => (s.g.panic ? 1 : 0), grp: "Moderation" },
+  { id: "bans", label: "Bans", icon: "hammer", render: srvBans, show: (s) => s.g.secured && iCan(s, P.BAN), grp: "Moderation" },
+  { id: "audit", label: "Audit log", icon: "history", render: srvAudit, show: (s) => iCan(s, P.VIEW_AUDIT_LOG), grp: "Moderation" },
+  { id: "receipts", label: "Read receipts", icon: "checks", render: (s, el) => srvReceipts(s, el), grp: "Privacy" }, // the server menu's "Message receipts", as a page too
+  { id: "viewonce", label: "View-once mode", icon: "hourglass", render: (s, el) => srvViewOnce(s, el), grp: "Privacy" }, // everyone sees the rules; Manage server changes them
+  { id: "edithist", label: "Edit history", icon: "edit", render: (s, el) => srvEditHist(s, el), show: (s) => !s.dm, grp: "Privacy" }, // off by default; everyone sees it, Manage server changes it
+  { id: "plugins", label: "Plugins", icon: "puzzle", render: (s, el) => srvPlugins(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // (plugins)
+  { id: "bots", label: "Bots", icon: "bot", render: (s, el) => srvBots(s, el), show: (s) => !s.dm && s.g.secured, grp: "Bots & plugins" }, // everyone sees them; Manage server changes them (bot settings)
+  { id: "approvals", label: "Bot approvals", icon: "shield", render: (s, el) => srvApprovals(s, el), show: (s) => baShow(s), badge: (s) => baCount(s), grp: "Bots & plugins" }, // what bots ask to change (bot approvals)
 ];
-export function mkEl(tag, props = {}, ...kids) {
-  const n = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (v == null || v === false) continue;
-    if (k === "class") n.className = v;
-    else if (k === "text") n.textContent = v;
-    else if (k === "itext") n.append(...iconText(v)); // "🔒 Locked": the glyph becomes a UI icon
-    else if (k === "ico") continue; // a UI icon first (below)
-    else if (k === "style") n.style.cssText = v;
-    else if (k.startsWith("on")) n[k] = v;
-    else if (k in n && typeof v !== "string") n[k] = v;
-    else n.setAttribute(k, v === true ? "" : v);
-  }
-  n.append(...kids.flat().filter((x) => x != null && x !== false));
-  if (props.ico) n.prepend(icon(props.ico), ...(n.textContent ? [" "] : []));
-  return n;
-}
 export const uidTag = (uid) => (uid ? "#" + uid.slice(0, 6) : "");
 export const fmtDate = (at) => (at ? new Date(at).toLocaleDateString([], { day: "numeric", month: "short", year: "numeric" }) : "");
 // a safety number to compare in person: 8 groups of 5 digits from the uid (which is a hash of the key)
@@ -122,32 +106,25 @@ export function openServerSettings(s, tab = "") {
   closeMenu();
   const dlg = settingsDialog("dlgServer", "Server settings", (d) => {
     d.addEventListener("close", () => { SD.s = null; });
-    d.addEventListener("focusout", () => setTimeout(() => { if (SD.dirty && !typingIn(d)) refreshServerSettings(); }, 0));
   });
   if (!dlg.open || SD.s !== s) SD.q = ""; // the search box starts empty
-  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", dirty: false, pic: null, inSection: !!tab || !phoneLayout() });
+  Object.assign(SD, { s, tab: tab || "overview", role: null, draft: null, auditUser: "", auditKind: "", memberQ: "", pic: null, inSection: !!tab || !phoneLayout() });
   renderServerSettings({ nav: !dlg.open });
   if (!dlg.open) dlg.showModal();
   frameFocus(dlg);
 }
 export function closeServerSettings() { const d = $("dlgServer"); SD.s = null; if (d && d.open) d.close(); }
-// redraw on news, but not under someone's fingers: a focused text box waits until it loses focus
-export function refreshServerSettings() {
-  const d = $("dlgServer");
-  if (!d || !SD.s) return;
-  if (typingIn(d)) { SD.dirty = true; return; }
-  renderServerSettings();
-}
+export function refreshServerSettings() { if (SD.s) frameNews($("dlgServer"), renderServerSettings); } // (on news)
 export function renderServerSettings({ nav = false } = {}) {
   const d = $("dlgServer"), s = SD.s;
   if (!d || !s) return;
-  SD.dirty = false;
   const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
   if (!tabs.some((t) => t.id === SD.tab)) SD.tab = "overview";
   drawFrame(d, {
-    key: s.id, title: s.name, label: "Server settings sections", cls: "srv-content", emoji: true, keepScroll: true, nav,
+    key: s.id, title: "Server settings", label: "Server settings sections",
+    card: { key: s.name + "|" + canon(s.g.profile.icon || null) + s.g.roster.size, pic: () => serverPic(s), title: s.name, sub: `${[...s.g.roster.values()].filter((r) => !r.left).length} members`, }, cls: "srv-content", emoji: true, keepScroll: true, nav,
     tabs: tabs.map((t) => ({ ...t, badge: t.badge ? t.badge(s) : 0 })), on: SD.tab, inSection: SD.inSection,
-    go: (id) => { SD.tab = id; SD.inSection = true; renderServerSettings(); }, back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
+    go: (id) => { SD.tab = id; SD.inSection = true; renderServerSettings(); if (phoneLayout()) frameFocus(d); }, back: () => { SD.inSection = false; frameSection(d, false); }, close: closeServerSettings,
     render: (el) => tabs.find((t) => t.id === SD.tab).render(s, el),
     search: { q: SD.q, entries: () => srvFindEntries(s), onQuery: (q) => { SD.q = q; }, label: "Search these settings" },
   });
@@ -242,7 +219,7 @@ function srvOverview(s, el) {
   }
   if (isOwner(s)) {
     own.append(mkEl("div", { class: "row" },
-      mkEl("button", { type: "button", text: "Transfer ownership…", onclick: () => transferFlow(s) }),
+      mkEl("button", { type: "button", text: "Transfer ownership…", onclick: (e) => transferFlow(s, e.currentTarget) }),
       mkEl("button", { type: "button", class: "danger-fill", text: "Delete server…", onclick: () => deleteServerFlow(s) })));
   }
   el.append(srvSection("Ownership", own));

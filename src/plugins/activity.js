@@ -1,7 +1,8 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
+import { openMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { boxFor, mentionsMe } from "../chat/incoming.js";
-import { menuEl, openMenu } from "../ui/menus.js";
 import { whereOf } from "../chat/message-links.js";
 import { PL, plErr, plGranted } from "./plugins.js";
 import { plEmit } from "./runtime.js";
@@ -129,21 +130,19 @@ export function plActWatch(r, words) {
   r.watch = { re: words.length ? new RegExp("(?:^|[^\\p{L}\\p{N}_])(?:" + words.join("|") + ")(?![\\p{L}\\p{N}_])", "iu") : /(?!)/, st: thNew(ta ? ta.value : "") };
   return true;
 }
-export function plComposerMenu(x, y) {
+export function plComposerMenu(at) {
   const items = [];
   for (const r of PL.run.values()) {
     if (!plGranted(r, "ui:composer")) continue;
     const acts = [...r.actions.values()].filter((a) => a.where === "composer" && !a.pin);
     if (!acts.length) continue;
     items.push({ title: r.man.name + (r.sid ? " · server plugin" : "") });
-    for (const a of acts) items.push({ label: a.label, icon: a.icon, run: () => plComposerPick(r, a) });
+    for (const a of acts) items.push({ label: a.label, icon: a.icon || "puzzle", run: () => plComposerPick(r, a) });
   }
-  if (!items.length) return;
-  openMenu(x, y, items, $("plComposerBtn"));
-  const m = menuEl; // above the button
-  if (m) { const h = m.getBoundingClientRect().height; m.style.top = Math.max(8, y - h) + "px"; }
+  if (items.length) openMenu(at, items, { kind: "plugin", label: "Plugins", side: "top" });
 }
-// hook in messageMenu: the plugins' message entries
+// a message's menu: the plugins' entries. The label says whose it is (a plugin could name its entry "Delete message")
+menuAdd("message", "plugin", { id: "plugins", name: "Plugin entries", short: "Plugins", icon: "puzzle", at: 10, make: ({ s, m }) => pluginMsgItems(s, m).map(({ name, from, tip, disabled, ...it }) => ({ ...it, label: name, hint: from, icon: it.icon || "puzzle", off: disabled ? tip : "" })) });
 export function pluginMsgItems(s, m) {
   if (!PL.run.size || !plVisible(s, m) || m.local) return [];
   const out = [];
@@ -152,16 +151,16 @@ export function pluginMsgItems(s, m) {
     if (!plGranted(r, "ui:message")) continue;
     for (const a of r.actions.values()) {
       if (a.where !== "message") continue;
-      const label = `${a.label} · ${r.man.name}${r.sid ? " (server)" : ""}`;
+      const from = r.man.name + (r.sid ? " (server)" : ""), label = `${a.label} · ${from}`;
       if (a.ai) { // (ui:note) an entry that sends the message to the AI: only where this plugin may do that with it
         if (!plGranted(r, "ai:generate")) continue;
         const why = plMsgAiWhy(r, s, m);
-        if (why) { out.push({ label, icon: a.icon, group: "plugin", disabled: true, tip: why, run: () => toast(why, { ms: 7000 }) }); continue; }
+        if (why) { out.push({ label, name: a.label, from, icon: a.icon, disabled: true, tip: why, run: () => toast(why, { ms: 7000 }) }); continue; }
       }
-      out.push({ label, icon: a.icon, group: "plugin", run: () => plMsgPick(r, a, s, m) });
+      out.push({ label, name: a.label, from, icon: a.icon, run: () => plMsgPick(r, a, s, m) });
     }
   }
-  return out.length ? ["-", ...out] : [];
+  return out;
 }
 // why plugin r may not send message m to the AI from its message entry (null: it may). The channel's AI helper switch
 // (threads follow their channel), never user only, and the message API's AI rule (no disappearing or unsent ones).

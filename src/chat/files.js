@@ -98,11 +98,29 @@ export async function downloadFile(s, f) {
   } catch (e) { console.error(e); toast("Couldn't download that file"); }
 }
 
+// the picture itself on the clipboard, as a PNG (what every app takes). Asked for at once, inside the click: browsers
+// only allow it then, so the picture is a promise.
+export async function copyImage(s, f) {
+  if (!window.ClipboardItem || !navigator.clipboard || !navigator.clipboard.write) return toast("This browser can't copy pictures. Save it instead");
+  const png = async () => {
+    const im = new Image();
+    im.src = await fileUrl(s, f);
+    await im.decode();
+    const c = document.createElement("canvas");
+    c.width = im.naturalWidth; c.height = im.naturalHeight;
+    c.getContext("2d").drawImage(im, 0, 0);
+    return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("no picture"))), "image/png"));
+  };
+  try { await navigator.clipboard.write([new ClipboardItem({ "image/png": png() })]); toast("Picture copied"); }
+  catch (e) { console.error(e); toast("Couldn't copy that picture. Save it instead"); }
+}
+
 export function renderFiles(s, m, body) {
   const wrap = document.createElement("div"); wrap.className = "files";
+  const put = (el, f) => { el._file = f; wrap.append(el); }; // (_file: which one a right-click is on, menus/message.js)
   for (const f of m.files) {
-    if (f.voice) { wrap.append(voiceFile(s, f)); continue; } // a player (voice messages)
-    if (f.vmsg) { wrap.append(vmsgFile(s, f)); continue; } // (video messages)
+    if (f.voice) { put(voiceFile(s, f), f); continue; } // a player (voice messages)
+    if (f.vmsg) { put(vmsgFile(s, f), f); continue; } // (video messages)
     if (isImage(f)) {
       const b = document.createElement("button");
       b.className = "img";
@@ -118,11 +136,11 @@ export function renderFiles(s, m, body) {
       fileUrl(s, f).then((u) => { img.src = u; b.classList.add("ready"); })
         .catch(() => { b.classList.add("err"); setIconText(b, "⚠ couldn't load image"); });
       b.onclick = (e) => { e.stopPropagation(); openViewer(s, f); };
-      wrap.append(b);
+      put(b, f);
     } else if (isVideo(f) && prefs.chat.embeds) {
-      wrap.append(videoFile(s, f)); // click to decrypt and play (Video embeds off: a plain file card)
+      put(videoFile(s, f), f); // click to decrypt and play (Video embeds off: a plain file card)
     } else {
-      wrap.append(filePreview(s, f) || fileCard(s, f)); // text, audio, video by name, PDF (file previews)
+      put(filePreview(s, f) || fileCard(s, f), f); // text, audio, video by name, PDF (file previews)
     }
   }
   body.append(wrap);

@@ -84,13 +84,17 @@ dialog.srv-dlg { width: 100vw; height: 100dvh; max-width: none; max-height: none
 .save-note { margin-right: auto; min-width: 0; font-size: var(--fs-help); color: var(--muted); }
 .save-note:empty { display: none; }
 .save-bar.dirty { border-top-color: var(--accent); }
-.save-bar.dirty .save-note { color: var(--text); font-weight: 600; }
+.save-bar.dirty .save-note { color: var(--text); font-weight: 600; } .save-bar.held { border-color: var(--bad); } .save-bar.held .save-note { color: var(--bad); }
 .save-bar.dirty .save-note::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--warn); vertical-align: 1px; }
 button.primary.save-hl:not(:disabled) { box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 1px var(--accent); }
 /* the scroller leaves room for it: a field reached with Tab or the phone keyboard isn't left under the bar */
 .us-scroll, dialog:not(.srv-dlg):has(.save-bar), dialog.welcome-dlg form { scroll-padding-bottom: 72px; }
-/* user settings: the page's own background, a little wider than the form */
-.us-content .save-bar { margin: 12px -12px 0; padding: 10px 12px; }
+/* a settings page: a bar of its own over the page, there only while something isn't saved */
+.us-content .save-bar { bottom: 14px; min-height: 54px; margin: var(--sp-5) 0 0; padding: 9px 9px 9px 16px; border: 1px solid var(--btn-line); border-radius: var(--r-pop); background: var(--panel); box-shadow: var(--menu-shadow); }
+.us-content .save-bar:not(.dirty, .keep, :has(.fb-busy, .fb-done)) { visibility: hidden; opacity: 0; translate: 0 12px; }
+html.m-ready .us-content .save-bar { transition: opacity var(--m-out) var(--m-ease), translate var(--m-out) var(--m-ease), visibility var(--m-out), border-color .15s; }
+html.m-ready .us-content .save-bar.dirty { transition-duration: var(--m-in); }
+.us-content .save-bar.keep:not(.dirty) { box-shadow: none; }
 /* dialogs (not the full-screen settings ones): flush with the dialog's bottom and sides (its padding), on its panel colour */
 dialog:not(.srv-dlg) .save-bar { bottom: -20px; margin: 10px -20px -20px; padding: 12px 20px; background: var(--panel); border-radius: 0 0 var(--r-lg) var(--r-lg); }
 dialog.welcome-dlg .save-bar { bottom: -18px; margin: 0 -18px -18px; padding: 12px 18px; }
@@ -117,6 +121,7 @@ dialog.pe-dlg .save-bar { margin-right: 0; padding-right: 0; border-radius: 0 0 
 .role-chip .x:hover { color: var(--bad); }
 .mem-table { display: flex; flex-direction: column; }
 .mem-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 10px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+.mem-row.focus { background: var(--active); border-radius: var(--r-md); }
 .mem-row .nm { font-weight: 600; }
 .mem-row .avatar { position: relative; }
 .mem-row.online .avatar::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 9px; height: 9px; border-radius: 50%; background: var(--ok); border: 2px solid var(--bg); }
@@ -159,7 +164,6 @@ dialog.pe-dlg .save-bar { margin-right: 0; padding-right: 0; border-radius: 0 0 
 .member-list li .mem-acc[aria-disabled=true] { cursor: not-allowed; }
 .member-list li .mem-acc.off:hover { color: var(--muted); background: var(--hover); }
 @media (hover: none) { .member-list li .mem-acc { opacity: 1; } .member-list li .mem-acc.off { opacity: .5; } }
-.ctx button.dis { opacity: .55; }
 .chan-acc-opts { display: grid; gap: 6px; margin: 4px 0 8px; }
 dialog.profile-dlg { width: min(360px, calc(100vw - 24px)); }
 .profile-top { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }

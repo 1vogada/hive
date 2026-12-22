@@ -71,10 +71,7 @@ export function wireThreads() {
   $("tAttachBtn").onclick = () => $("tFileInput").click();
   $("tFileInput").onchange = () => { addFiles([...$("tFileInput").files], true); $("tFileInput").value = ""; };
   $("tGifBtn").onclick = () => { S.gifThread = true; openGifs(); };
-  $("tEmojiBtn").onclick = () => {
-    const r = cbAnchor($("tEmojiBtn")).getBoundingClientRect(); // (composer drawer)
-    openEmojiPicker(r.left, r.top - 8, { title: "Emoji", keep: true, pick: (e) => insertAtCaret(e, $("tText")) });
-  };
+  $("tEmojiBtn").onclick = () => openEmojiPicker(cbAnchor($("tEmojiBtn")), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e, $("tText")) }); // (cbAnchor: composer drawer)
   // a name clicked in the thread gets mentioned in the thread's composer, not the channel's
   $("threadLog").addEventListener("click", (e) => {
     const w = e.target.closest(".who");

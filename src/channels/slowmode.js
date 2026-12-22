@@ -1,7 +1,11 @@
 import { P, permsIn } from "../shared/governance.js";
-import { chanOf, PANIC_SLOW, panicFree } from "../shared/gov-rules.js";
+import { chanOf, PANIC_SLOW, panicFree, SLOW_STEPS } from "../shared/gov-rules.js";
+import { withFeedback } from "../ui/feedback.js";
+import { sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { authAt } from "../server/governance.js";
+import { fmtSlow } from "../server/legacy-claim.js";
 
 // --- slowmode: who's exempt, threads, and the receivers' side
 // exempt: no owner yet, the owner, Manage messages or Manage channels there, or one of the channel's exempt roles
@@ -44,3 +48,7 @@ export function threadSlowLeft(s, t) {
   for (let i = r.length - 1; i >= 0; i--) if (r[i].s === s.me) { last = Math.max(last, r[i].local ? Date.parse(r[i].at) : Date.parse(r[i].at) - CLOCK.off); break; }
   return Math.max(0, last + sl * 1000 - Date.now());
 }
+// in the channel's menu
+menuAdd("channel", "edit", { id: "slow", name: "Slowmode", icon: "slow", at: 60, make: ({ s, chId, x, mc }) => mc && s.g.secured && { value: x.slow ? fmtSlow(x.slow) : "Off", sub: () => SLOW_STEPS.map((v) => ({
+  label: v ? "One message every " + fmtSlow(v) : "Off", picked: (x.slow || 0) === v,
+  run: () => ((x.slow || 0) === v ? null : withFeedback(null, () => sendGov(s, { k: "channel-settings", id: chId, slow: v }), { done: v ? `Slowmode: one message every ${fmtSlow(v)}` : "Slowmode is off", fail: "Slowmode not changed" })) })) } });

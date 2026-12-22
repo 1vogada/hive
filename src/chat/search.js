@@ -1,15 +1,20 @@
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { fmBtn } from "../kit/form.js";
+import { lsEmpty, lsFind, lsWait } from "../kit/list.js";
+import { pnItem, sidePanel } from "../kit/panel.js";
 import { gifUrlsIn } from "../features/gifs.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
+import { dispName } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "./incoming.js";
 import { isImage, snippet } from "./files.js";
 import { cur } from "../render/render.js";
-import { mfEl } from "./extras.js";
+import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
 import { isVideo, urlsIn, VIDEO_URL, YT_RE } from "../features/embeds.js";
-import { fmtWhen, openPanel, panelItem } from "./side-panels.js";
 import { canJumpDate, jumpDateDialog } from "./jump-date.js";
 
 // ---- 10. search: the whole server (every channel, plus open threads), loaded + fetched history.
@@ -59,74 +64,58 @@ function searchMatch(f, m, chName) {
   const hay = text + " " + name + " " + (m.files || []).map((x) => x.name.toLowerCase()).join(" ") + (m.poll ? " " + m.poll.a.join(" ").toLowerCase() : "");
   return f.words.every((w) => hay.includes(w));
 }
+// a filter chip: what it puts in the box, its words, its icon
+const SEARCH_TIPS = [["from:", "From", "user"], ["in:#", "In a channel", "hash"], ["mentions:", "Mentions", "at"], ["has:image", "Pictures", "image"], ["has:file", "Files", "file"], ["has:link", "Links", "link"], ["has:video", "Videos", "camera"],
+  ["has:gif", "GIFs", ""], ["has:poll", "Polls", "poll"], ["has:checklist", "Checklists", "checklist"], ["before:", "Before", "calendar"], ["after:", "After", "calendar"], ["during:", "On a day", "calendar"]];
 export function openSearchPanel(prefill) {
   const s = cur();
   if (!s) return;
-  const p = openPanel("search", "Search " + s.name, $("searchBtn"));
+  let timer = 0, found = [], state = "", busy = false;
+  const box = lsFind({ label: "Search messages", value: prefill ?? S.lastSearch ?? "", input: () => { clearTimeout(timer); timer = setTimeout(run, 200); }, keys: (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } } }), input = box.input;
+  const tips = mkEl("div", { class: "srch-tips", role: "group", "aria-label": "Filters" }, SEARCH_TIPS.map(([put, label, ico]) => mkEl("button", { type: "button", class: "srch-tip", title: put, onclick: () => {
+    const v = input.value;
+    input.value = v + (v && !/\s$/.test(v) ? " " : "") + (/^(before|after|during):$/.test(put) ? put + new Date().toISOString().slice(0, 10) + " " : put);
+    input.focus(); input.dispatchEvent(new Event("input"));
+  } }, ico && icon(ico), label)));
+  const older = () => s.chOrder.some((ch) => canSee(s, ch) && boxFor(s, ch).more);
+  const p = sidePanel("search", { title: "Search", sub: s.name, icon: "search", btn: $("searchBtn"), top: [box, tips],
+    tools: canJumpDate(s, s.current) ? [{ icon: "calendar", label: "Jump to a date in this channel", run: () => jumpDateDialog() }] : [], // (jump to a date)
+    draw: () => {
+      const more = older() && mkEl("div", { class: "srch-more" }, fmBtn({ label: "Search older messages too", icon: "history", small: true, fb: { busy: "Loading older messages…", done: "Loaded" }, run: async () => {
+        for (const ch of s.chOrder) if (canSee(s, ch) && boxFor(s, ch).more) await loadOlder(s, ch);
+        run();
+      } }));
+      if (!input.value.trim()) return [busy ? lsWait(2) : lsEmpty({ icon: "search", title: `Search ${s.name}`, text: "Words, names and files in every channel you can see. The buttons above narrow it down." }), more];
+      if (!found.length) return [busy ? lsWait(2) : lsEmpty({ icon: "search", title: "Nothing found", text: "Try another word, or fewer filters." }), more];
+      return [mkEl("p", { class: "pn-say" }, state), ...found.slice(0, 100).map((h) => pnItem({ pic: memberAvatar(h.m.n, h.m.s, "avatar", s), who: h.m.v ? dispName(s, h.m.s, h.m.n) : h.m.n, where: "#" + h.c.name + (h.t ? " › " + h.t.name : ""), text: snippet(h.m, 160), when: fmtWhen(h.m.at),
+        run: () => jumpToMessage(s.id, h.ch, h.m.id, h.t ? h.t.id : null) })), more];
+    } });
   if (!p) return;
   p._server = s.id;
-  const input = mfEl("input", { type: "search", className: "mf-search", placeholder: "Search  (from: in:#channel has:image before:2026-01-31 …)", value: prefill ?? S.lastSearch ?? "", autocomplete: "off" });
-  const help = mfEl("div", { className: "mf-help" });
-  for (const tip of ["from:", "in:#", "has:image", "has:file", "has:link", "has:gif", "has:poll", "has:checklist", "has:video", "mentions:", "before:", "after:", "during:"]) {
-    const b = mfEl("button", { type: "button", className: "mf-chip", textContent: tip });
-    b.onclick = () => {
-      const v = input.value;
-      input.value = v + (v && !/\s$/.test(v) ? " " : "") + (/^(before|after|during):$/.test(tip) ? tip + new Date().toISOString().slice(0, 10) + " " : tip);
-      input.focus(); run();
-    };
-    help.append(b);
-  }
-  if (canJumpDate(s, s.current)) { // (jump to a date)
-    const b = mfEl("button", { type: "button", className: "mf-chip", title: "Scroll this channel to a day" }, icon("calendar"), " Jump to a date");
-    b.onclick = () => jumpDateDialog();
-    help.append(b);
-  }
-  const status = mfEl("div", { className: "mf-note" });
-  const results = mfEl("div", { className: "mf-results" });
-  const more = mfEl("button", { type: "button", className: "link-btn", textContent: "Search older messages too" });
-  p._body.append(input, help, status, results, more);
-  let timer = 0;
-  const run = () => {
+  function run() {
     clearTimeout(timer);
-    const q = input.value.trim();
+    const q = input.value.trim(), seen = s.chOrder.filter((ch) => canSee(s, ch)); // channels I can't see aren't searched
     S.lastSearch = q;
-    results.textContent = "";
-    const seen = s.chOrder.filter((ch) => canSee(s, ch)); // channels I can't see aren't searched
-    const pending = seen.some((ch) => !boxFor(s, ch).loaded);
-    more.hidden = !seen.some((ch) => boxFor(s, ch).more);
-    if (!q) { status.textContent = pending ? "Loading channels…" : "Type to search every channel in this server."; return; }
-    const f = parseSearch(q), hits = [];
-    for (const ch of seen) {
-      const c = s.channels.get(ch), box = boxFor(s, ch);
-      for (const m of box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch, c, t: null });
+    busy = seen.some((ch) => !boxFor(s, ch).loaded);
+    found = [];
+    if (q) {
+      const f = parseSearch(q);
+      for (const ch of seen) { const c = s.channels.get(ch); for (const m of boxFor(s, ch).rows) if (searchMatch(f, m, c.name)) found.push({ m, ch, c, t: null }); }
+      if (s.thr) for (const t of s.thr.byId.values()) {
+        const c = s.channels.get(t.chId);
+        if (t.stub || t.lost || t.gone || !c || !canSee(s, t.chId)) continue;
+        for (const m of t.box.rows) if (searchMatch(f, m, c.name)) found.push({ m, ch: t.chId, c, t });
+      }
+      found.sort((a, b) => (a.m.at < b.m.at ? 1 : -1));
     }
-    if (s.thr) for (const t of s.thr.byId.values()) {
-      const c = s.channels.get(t.chId);
-      if (t.stub || t.lost || t.gone || !c || !canSee(s, t.chId)) continue;
-      for (const m of t.box.rows) if (searchMatch(f, m, c.name)) hits.push({ m, ch: t.chId, c, t });
-    }
-    hits.sort((a, b) => (a.m.at < b.m.at ? 1 : -1));
-    status.textContent = `${hits.length} result${hits.length === 1 ? "" : "s"}` + (hits.length > 100 ? " (newest 100 shown)" : "") + (pending ? " · still loading channels…" : "");
-    for (const h of hits.slice(0, 100)) {
-      results.append(panelItem({
-        where: "#" + h.c.name + (h.t ? " › " + h.t.name : ""), who: h.m.n, text: snippet(h.m, 160), when: fmtWhen(h.m.at),
-        onJump: () => jumpToMessage(s.id, h.ch, h.m.id, h.t ? h.t.id : null),
-      }));
-    }
-  };
+    state = `${found.length} result${found.length === 1 ? "" : "s"}` + (found.length > 100 ? ", the newest 100 shown" : "") + (busy ? ". Still loading channels…" : "");
+    if (p.isConnected) p.draw();
+  }
   p._run = run;
-  input.oninput = () => { clearTimeout(timer); timer = setTimeout(run, 200); };
-  input.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); run(); } };
-  more.onclick = async () => {
-    more.disabled = true; more.textContent = "Loading older messages…";
-    for (const ch of s.chOrder) if (canSee(s, ch) && boxFor(s, ch).more) await loadOlder(s, ch);
-    more.disabled = false; more.textContent = "Search older messages too";
-    run();
-  };
   run();
   input.focus();
   (async () => {
     for (const ch of s.chOrder.slice()) if (!boxFor(s, ch).loaded && s.channels.has(ch) && canSee(s, ch)) await loadChannel(s, ch);
-    if ($("mfPanel") === p) run();
+    if (p.isConnected) run();
   })();
 }

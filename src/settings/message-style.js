@@ -1,7 +1,7 @@
 import { copy, store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { account } from "../account/accounts.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { applyTheme, themeName } from "./sound-theme.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { prefs, PREFS_KEY, savePrefs } from "./prefs.js";
@@ -15,7 +15,7 @@ import { tedLay, tedLaySave, tedSums, usFxBlock, usFxSec, usGradEd } from "./eff
 // return their nodes), used by usMessages (Layout) and usAccessibility (Text size); the quick Appearance dialog has the
 // bubbles select too. redraw: the preview at the top of the page. Search: US_FIND "Message bubbles", "My messages on
 // the right", "The theme's message font and colours", "Message cards" (prefs.chat.mcard, msgcards).
-export function setMsPref(key, v) {
+function setMsPref(key, v) {
   prefs.chat[key] = v;
   savePrefs();
   applyTheme(); // CSS only: no redraw of the chat needed

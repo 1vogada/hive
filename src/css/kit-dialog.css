@@ -1,0 +1,72 @@
+/* ===== windows (kit/dialog.js): every question, form, list to pick from and card; a sheet along the bottom on a phone ===== */
+dialog.dlg {
+  --card: var(--tile); width: min(420px, calc(100vw - 32px)); max-height: min(calc(100dvh - 48px), 880px); padding: 0; flex-direction: column; overflow: hidden;
+  border: 1px solid var(--btn-line); border-radius: 16px; background: var(--panel); outline: none;
+}
+dialog.dlg[open] { display: flex; }
+dialog.dlg-md { width: min(520px, calc(100vw - 32px)); }
+dialog.dlg-lg { width: min(680px, calc(100vw - 32px)); }
+dialog.dlg-xl { width: min(980px, calc(100vw - 32px)); height: min(calc(100dvh - 48px), 760px); }
+dialog.dlg-full { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: 0; border-radius: 0; }
+dialog.dlg-top { margin-top: min(12vh, 110px); max-height: min(calc(100dvh - 24vh), 720px); }
+.dlg-form { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.dlg > .mn-grab { display: none; }
+
+/* the top: an icon or a picture, what it is, the way out */
+.dlg-head { flex: none; position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px; padding: 18px 20px 0; border-bottom: 1px solid transparent; }
+.dlg-head:not(:has(.dlg-sub)) { align-items: center; }
+.dlg-ico { --c: var(--link); flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r-lg); background: color-mix(in srgb, var(--c) 15%, transparent); color: var(--c); font-size: 20px; }
+.dlg-ico.danger { --c: var(--bad); } .dlg-ico.warn { --c: var(--warn); } .dlg-ico.ok { --c: var(--ok); }
+.dlg-pic { flex: none; display: grid; }
+.dlg-pic > *, .dlg-pic .avatar { width: 40px; height: 40px; }
+.dlg-t { flex: 1 1 0; min-width: 0; }
+.dlg .dlg-t h3 { margin: 0; padding-right: calc(var(--tools, 0) * 36px - 6px); }
+.dlg .dlg-sub { margin: 3px 0 0; color: var(--muted); font-size: var(--fs-row); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; }
+.dlg-tools { position: absolute; top: 12px; right: 12px; display: flex; gap: 2px; }
+.dlg-head:not(:has(.dlg-sub, .dlg-ico, .dlg-pic)) .dlg-tools { top: 13px; }
+.dlg .dlg-tool { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border-radius: var(--r-md); font-size: 16px; }
+.dlg .dlg-back { margin: -4px -6px 0 -8px; }
+.dlg-steps { flex: 1 1 100%; display: flex; gap: 4px; margin: 2px 6px 0 0; }
+.dlg-steps i { flex: 1; height: 3px; border-radius: 999px; background: var(--track); transition: background var(--m-in, .2s); }
+.dlg-steps i.on { background: var(--accent); }
+
+/* the middle scrolls, the buttons stay: a line shows where there is more */
+.dlg-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 16px; padding: 16px 20px 4px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.dlg-body[hidden] { display: none; }
+.dlg-body > * { flex-shrink: 0; margin: 0; }
+.dlg-body:has(+ .dlg-foot[hidden]) { padding-bottom: 20px; }
+.dlg-head:has(+ .dlg-body.up) { padding-bottom: 14px; margin-bottom: -15px; background: var(--panel); border-bottom-color: var(--line); z-index: 1; }
+.dlg-foot { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; padding: 16px 20px 18px; border-top: 1px solid transparent; }
+.dlg-foot[hidden] { display: none; }
+.dlg-body.down + .dlg-foot { padding-top: 14px; border-top-color: var(--line); }
+dialog.dlg .dlg-foot > button { min-height: 36px; padding: 6px 16px; font-size: var(--fs-row); }
+.dlg-foot > .dlg-l { margin-right: auto; }
+.dlg .dlg-say { flex: 1 1 100%; margin: 0; font-size: var(--fs-help); font-weight: 600; line-height: 1.4; color: var(--bad); }
+.dlg-say[data-tone="warn"] { color: var(--warn); } .dlg-say[data-tone="ok"] { color: var(--ok); } .dlg-say[data-tone="note"] { color: var(--muted); font-weight: 400; }
+/* a question: its words line up with the title, past the icon */
+.dlg-sm .dlg-head:has(> :is(.dlg-ico, .dlg-pic)) + .dlg-body { padding-left: 74px; }
+.dlg-sm .dlg-body { gap: 12px; padding-top: 14px; }
+
+/* a card beside what was clicked: the page stays in view */
+dialog.dlg-at { margin: 0; inset: auto; max-height: calc(100dvh - 16px); box-shadow: var(--menu-shadow); }
+dialog.dlg-at::backdrop { background: transparent; }
+
+@media (max-width: 680px) {
+  dialog.dlg:not(.dlg-xl, .dlg-full) {
+    inset: auto 0 var(--kb, 0px); width: 100%; max-width: 100%; max-height: min(92dvh, calc(var(--vh, 100dvh) - 16px)); margin: 0;
+    border: 0; border-top: 1px solid var(--btn-line); border-radius: 20px 20px 0 0;
+  }
+  dialog.dlg-xl { inset: 0; width: 100%; max-width: 100%; height: 100dvh; max-height: none; margin: 0; border: 0; border-radius: 0; }
+  .dlg:not(.dlg-xl, .dlg-full) > .mn-grab { display: block; }
+  .dlg-head { gap: 12px; padding: 8px 18px 0; } .dlg-tools { top: -2px; right: 6px; } .dlg .dlg-t h3 { padding-right: calc(var(--tools, 0) * 46px - 12px); }
+  .dlg:is(.dlg-xl, .dlg-full) .dlg-head { padding-top: calc(12px + env(safe-area-inset-top)); } .dlg:is(.dlg-xl, .dlg-full) .dlg-tools { top: calc(2px + env(safe-area-inset-top)); }
+  .dlg .dlg-tool { width: 44px; height: 44px; font-size: 18px; }
+  .dlg-body { padding: 14px 18px 4px; }
+  .dlg-sm .dlg-head:has(> :is(.dlg-ico, .dlg-pic)) + .dlg-body { padding-left: 18px; }
+  .dlg-foot { padding: 14px 18px calc(14px + env(safe-area-inset-bottom)); }
+  dialog.dlg .dlg-foot > button { flex: 1 1 0; min-width: min(130px, 100%); min-height: 46px; font-size: 16px; border-radius: var(--r-lg); }
+  .dlg-foot > .dlg-l { margin-right: 0; }
+  dialog.dlg .dlg-foot > button.ghost { background: var(--btn); color: var(--text); }
+}
+/* a phone on its side: the whole height for what is in it */
+@media (max-height: 420px) { dialog.dlg:not(.dlg-at) { max-height: 100dvh; } dialog.dlg:not(.dlg-at, .dlg-xl, .dlg-full) { overflow-y: auto; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) > .dlg-form { flex: none; } .dlg:not(.dlg-at, .dlg-xl, .dlg-full) .dlg-body { overflow: visible; } .dlg-head { padding-top: 10px; } .dlg-body { padding-top: 10px; } .dlg-foot { padding-block: 8px; } }

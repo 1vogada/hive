@@ -3,10 +3,10 @@ import { $, DEMO, QUICK } from "../core/constants.js";
 import { store } from "../core/helpers.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
 import { icon, ICON_EMOJI, ICON_SVG, iconMode, iconName, iconsRefresh, setIconModeNow } from "../ui/icons.js";
+import { normMenus } from "../kit/menu-parts.js";
 import { setEmojiStyle, setTheme } from "./sound-theme.js";
 import { cur } from "../render/render.js";
 import { renderHead } from "../render/log.js";
-import { normMenus } from "../ui/grouped-menus.js";
 import { normQuiet } from "./quiet-hours.js";
 import { normFon } from "../dm/friend-online.js";
 import { normNews } from "../features/whats-new.js";
@@ -22,7 +22,7 @@ import { normKeys } from "./keys.js";
 //   status: "online" | "idle" | "dnd" | "invisible"  (what you picked; "online" goes idle by itself)
 //   dndImportant: bool          /important (and important channels) still notify during DND
 //   custom: {t, e, until} | null custom status text, emoji, and when it clears (ms, 0 = never)
-//   notif: {s: {serverId: level}, c: {channelId: level}, d: level for servers you join}
+//   notif: {s: {serverId: level}, c: {channelId: level}, d: level for servers you join, u: {"c-<id>": [until, level after]}}
 //                               level: "all" | "mentions" | "none"
 //   clock: "auto" | "24" | "12" message times
 //   keywords: [string]          words that notify you like a mention
@@ -39,7 +39,7 @@ import { normKeys } from "./keys.js";
 //   news: [id]                   What's new entries seen (features/whats-new.js)
 //   keys: {action: shortcut}     changed shortcuts, "" for one that is off (settings/keys.js)
 //   chat: {...CHAT_DEF}          the message box (Settings → Chat box, see "chat box settings")
-//   menus: {grouped: bool, open: {kind: {group: bool}}}  right-click menus in sections (see "grouped menus")
+//   menus: {grouped, small, open, kinds}  right-click menus: how they look and what is in them (kit/menu-parts.js)
 //   qr: {mode: "hive" | "used" | "mine", picks: [6 emoji]}  the message menu's quick reactions (see "quick reactions")
 // Theme, emoji style and sound keep their own older keys (hive-theme...). Mute data stays in
 // hive-mute-s-/hive-mute-c- too: "none" and a mute flag are the same thing.
@@ -82,6 +82,12 @@ export function normQr(o) {
   for (let i = 0; i < 6; i++) if (!out[i]) out[i] = QUICK.find((d) => !out.includes(d)); // six defaults: one is always free
   return { mode: QR_MODES.includes(o.mode) ? o.mode : "hive", picks: out };
 }
+// muted for a while: when it ends, and the level it goes back to ("" = as the server says)
+function normMutes(o) {
+  const out = {};
+  if (o && typeof o === "object" && !Array.isArray(o)) for (const [k, v] of Object.entries(o).slice(0, 300)) if (/^[sc]-.{1,98}$/.test(k) && Array.isArray(v) && Number.isFinite(v[0]) && v[0] >= 0) out[k] = [v[0], isKey(LEVELS, v[1]) && v[1] !== "none" ? v[1] : ""];
+  return out;
+}
 export function normPrefs(o) {
   o = o && typeof o === "object" ? o : {};
   const levels = (m) => {
@@ -94,7 +100,7 @@ export function normPrefs(o) {
     status: isKey(STATUSES, o.status) ? o.status : "online",
     dndImportant: o.dndImportant === true,
     custom: normCustom(o.custom),
-    notif: { s: levels(o.notif && o.notif.s), c: levels(o.notif && o.notif.c), d: o.notif && isKey(LEVELS, o.notif.d) ? o.notif.d : "all" },
+    notif: { s: levels(o.notif && o.notif.s), c: levels(o.notif && o.notif.c), d: o.notif && isKey(LEVELS, o.notif.d) ? o.notif.d : "all", u: normMutes(o.notif && o.notif.u) },
     keywords: Array.isArray(o.keywords) ? [...new Set(o.keywords.map((k) => clean(k, 60)).filter(Boolean))].slice(0, 50) : [],
     look: {
       compact: look.compact === true, font: clampNum(look.font, 12, 20, 15), spacing: clampNum(look.spacing, 0, 24, 10),

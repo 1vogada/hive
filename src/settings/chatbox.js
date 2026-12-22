@@ -3,7 +3,9 @@ import { rand, toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify, PACK_KEYS } from "../ui/emoji-packs.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { chanIcon } from "../channels/settings.js";
 import { panicCheck } from "../server/panic.js";
 import { fmtSize } from "../chat/files.js";
@@ -13,7 +15,6 @@ import { cur } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { appendMessage, jumpTo } from "../render/message.js";
 import { renderMembers } from "../render/members.js";
-import { openMenu } from "../ui/menus.js";
 import { emojiSug, inCode, replaceShortcodes } from "../ui/shortcodes.js";
 import { cancelCompose, setCompose } from "../chat/actions.js";
 import { curThread, T } from "../threads/rules.js";
@@ -106,15 +107,13 @@ export function setPv(s, on) {
   usRefresh();
   toast(`${s.dm ? dmTitle(s) : s.name}: ${on ? "you'll see each message and confirm it before it's sent" : "messages are sent right away"}`);
 }
-export function pvMenuItem(s) { return { label: pvOn(s) ? "Preview before sending: on" : "Preview before sending…", icon: "🔎", run: () => pvMenu(s) }; }
-function pvMenu(s, x, y) {
-  const r = x == null ? null : { x, y };
-  const at = r || (() => { const b = $("serverMenu").getBoundingClientRect(); return { x: b.left, y: b.bottom + 4 }; })();
-  openMenu(at.x, at.y, [
-    { title: "Preview before sending" },
-    { label: pvOn(s) ? "Turn off" : `Turn on for ${s.dm ? dmTitle(s) : s.name}`, icon: pvOn(s) ? "✕" : "🔎", run: () => setPv(s, !pvOn(s)) },
-    { label: "Chat box settings…", icon: "⚙", run: () => openUserSettings("chatbox", "Preview before sending") },
-  ]);
+// in the menu of a server and a direct message, and a click on the "Preview on" chip
+menuAdd(["server", "dm"], "edit", { id: "preview", name: "Preview before sending", short: "Preview", icon: "eye", at: 50, make: ({ s }) => ({ hint: "You see each message before it goes out", on: pvOn(s), set: (on) => setPv(s, on) }) });
+function pvMenu(s, at) {
+  openMenu(at, () => [
+    { label: "Preview before sending", icon: "eye", on: pvOn(s), set: (on) => setPv(s, on) },
+    "-", { label: "Chat box settings", icon: "gear", run: () => openUserSettings("chatbox", "Preview before sending") },
+  ], { kind: "preview", side: "top", head: { title: s.dm ? dmTitle(s) : s.name, sub: "You see each message and confirm it", icon: "eye" } });
 }
 // the "Preview on" chips in both composers
 export function cbChips() {
@@ -258,7 +257,7 @@ export function wireChatbox() {
     const ta = $(CMP[k].ta);
     const chip = mkEl("button", { type: "button", id, class: "icon-btn pv-chip", hidden: true, "aria-label": "Preview before sending is on" },
       mkEl("span", { class: "pv-chip-ico", ico: "search" }), mkEl("span", { class: "pv-chip-txt", text: "Preview on" }));
-    chip.onclick = () => { const r = chip.getBoundingClientRect(); pvMenu(k === "thread" ? T.s : cur(), r.left, r.top - 8); };
+    chip.onclick = () => pvMenu(k === "thread" ? T.s : cur(), chip);
     ta.after(chip);
   }
   wireComposerDrawer(); // the ^ drawer: the buttons not in the bar, and what doesn't fit (composer drawer)

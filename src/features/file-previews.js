@@ -1,9 +1,9 @@
 import { DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { setIcon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { fileCap } from "../account/trusted.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { downloadFile, fmtSize } from "../chat/files.js";
 import { fillText, highlightInto } from "../render/highlight.js";
 import { prefs } from "../settings/prefs.js";

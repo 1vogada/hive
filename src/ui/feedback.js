@@ -1,10 +1,12 @@
 import { toast } from "../core/helpers.js";
 import { fbText } from "./save-bar.js";
+import { floatHost } from "../kit/float.js";
 import { motion } from "./motion.js";
 
 // ---------- feedback: busy → done / error on the button that started it ----------
 // withFeedback(btn, fn, {busy, done, fail}) runs fn with the button disabled and saying `busy`. Then:
-//   ok:     "✓ " + done on the button for a moment (fn may return a string to say instead)
+//   ok:     "✓ " + done on the button for a moment (fn may return a string to say instead; false: nothing was
+//           done, the button just comes back)
 //   failed: the button comes back and fail + ": " + why (fbText) shows in red next to it; the inputs stay
 //           as they are. Returns true when it worked.
 // btn null, or a button that is gone or in a closed dialog by the end (a menu, a dialog that closed): a toast.
@@ -14,7 +16,7 @@ const FB = new Map(); // key -> {st: "busy"|"done"|"error", busy, done, msg, at}
 const FB_LABEL = new WeakMap(); // button -> its own label (nodes: emojify may have put images in it)
 const FB_DONE_MS = 1500, FB_ERR_MS = 30000;
 let fbSeq = 0;
-export const nextFbSeq = () => ++fbSeq; // (dialogs: a key of their own; an imported variable can't be assigned to)
+const nextFbSeq = () => ++fbSeq; // (dialogs: a key of their own; an imported variable can't be assigned to)
 const fbVisible = (el) => !!el && el.isConnected && (!el.closest("dialog") || el.closest("dialog").open);
 const fbFind = (key, btn) => (btn && btn.isConnected && btn.dataset.fb === key ? btn : document.querySelector(`[data-fb="${CSS.escape(key)}"]`));
 function fbStatus(btn, make) {
@@ -53,7 +55,7 @@ function fbPaint(btn, key) {
 // dialog that redrew (textContent = "") comes back, so "Saved" doesn't vanish with the old content.
 new MutationObserver((recs) => {
   const t = toast.el;
-  if (t && !t.isConnected && t.classList.contains("show")) ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(t);
+  if (t && !t.isConnected && t.classList.contains("show")) floatHost().append(t);
   if (!FB.size) return;
   for (const r of recs) for (const n of r.addedNodes) {
     if (n.nodeType !== 1) continue;
@@ -64,9 +66,12 @@ export async function withFeedback(btn, fn, o = {}) {
   const key = btn ? btn.dataset.fb || (btn.dataset.fb = "fb" + ++fbSeq) : null;
   if (key && FB.has(key) && FB.get(key).st === "busy") return false;
   const set = (st) => { if (!key) return; if (st) FB.set(key, st); else FB.delete(key); const b = fbFind(key, btn); if (b) fbPaint(b, key); };
+  const had = !!btn && btn === document.activeElement; // (a button that can't be pressed loses the focus)
+  const back = () => { const b = had && fbFind(key, btn), a = document.activeElement; if (b && !b.disabled && (!a || a === document.body)) b.focus({ preventScroll: true }); };
   set({ st: "busy", busy: o.busy || "Saving…" });
   try {
     const r = await fn();
+    if (r === false) { set(null); return false; }
     const done = typeof r === "string" ? r : o.done || "Saved";
     const sb = btn && btn.isConnected && btn.closest(".save-bar"); // (save bar) what's in the fields now is saved
     if (sb && sb.saveClean) sb.saveClean();
@@ -80,7 +85,7 @@ export async function withFeedback(btn, fn, o = {}) {
     const msg = fbText(e, o.fail);
     if (key && fbVisible(fbFind(key, btn))) set({ st: "error", msg, at: Date.now() }); else { set(null); toast(msg); }
     return false;
-  }
+  } finally { back(); }
 }
 // clear a key's done / error (a form that starts over)
 export function fbReset(key) { FB.delete(key); const b = fbFind(key, null); if (b) fbPaint(b, key); }

@@ -1,9 +1,10 @@
 import { isBotIn, P, permsIn } from "../shared/governance.js";
 import { BOT_ABL, BOT_CMD, BOT_RATE, botCfgNorm, botCmdWhy, botObj, botWhy, botWordOf } from "../shared/bots.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { authAt, iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { mkEl, openServerSettings } from "../server/settings-dialog.js";
+import { openServerSettings } from "../server/settings-dialog.js";
 import { aiBots, chanAi } from "../server/ai-modes.js";
 import { dispName, srvName } from "../people/profiles.js";
 import { cur } from "../render/render.js";

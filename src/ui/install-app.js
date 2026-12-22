@@ -1,6 +1,6 @@
 import { $, DEMO } from "../core/constants.js";
 import { S } from "../core/state.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 
 // ---------- install as an app ----------
 // A round button at the bottom of the server rail, always there in a browser tab and gone in the installed app

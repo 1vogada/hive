@@ -37,6 +37,10 @@
   /* a plain button and a field, the same in every menu, dialog and settings page (docs/menu-style.md) */
   --btn: color-mix(in srgb, var(--text) 7%, var(--panel)); --btn-hover: color-mix(in srgb, var(--text) 13%, var(--panel));
   --btn-line: color-mix(in srgb, var(--text) 24%, var(--panel)); --field: var(--bg);
+  /* what floats (menus, cards) and the rows in it: its corners; the row under the mouse or the keyboard, and pressed; a
+     tile's own fill; the chosen part of a segmented control */
+  --r-pop: 14px; --row-on: color-mix(in srgb, var(--text) 8%, transparent); --row-press: color-mix(in srgb, var(--text) 13%, transparent);
+  --tile: color-mix(in srgb, var(--text) 5%, transparent); --seg-on: light-dark(var(--panel), color-mix(in srgb, var(--text) 20%, var(--panel)));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

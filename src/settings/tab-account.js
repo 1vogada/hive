@@ -1,10 +1,11 @@
 import { colorFor, DEMO_USER, GUEST, initials, store, toast } from "../core/helpers.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { account } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
 import { accountDialog, signOut } from "../account/server-list.js";
-import { mkEl, safetyNumber } from "../server/settings-dialog.js";
+import { safetyNumber } from "../server/settings-dialog.js";
 import { avatarRef, profileLocal } from "../people/profiles.js";
 import { paintImg } from "../people/pictures.js";
 import { profileEditor } from "../people/edit-profile.js";

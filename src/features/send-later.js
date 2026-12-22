@@ -4,9 +4,10 @@ import { withFeedback } from "../ui/feedback.js";
 import { CLOCK, TS_SKEW } from "../core/identity.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { realDelete } from "../protected/deletes.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { ckBeforeSend } from "../channels/keys.js";
 import { isPostChan } from "../channels/forums.js";
@@ -17,7 +18,6 @@ import { uploadAttachments } from "../composer/attachments.js";
 import { bumpJump, markSeen, readSeen } from "../chat/read-markers.js";
 import { cur, renderSide, unreadDrawn } from "../render/render.js";
 import { fmtTime, renderMessage } from "../render/message.js";
-import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "../chat/actions.js";
 import { shouldNotify } from "../channels/notify-types.js";
 import { curThread, T } from "../threads/rules.js";
@@ -355,23 +355,20 @@ function laterPicks() {
   if (mon.getTime() !== new Date(y, mo, d + 1).getTime()) out.push([(now.getDay() === 1 ? "Next Monday" : "Monday") + " morning", new Date(mon.getFullYear(), mon.getMonth(), mon.getDate(), 9, 0).getTime() + off]);
   return out;
 }
-function laterPickMenu(x, y, title, pick, extra = []) {
-  openMenu(x, y, [
-    { title },
-    ...laterPicks().map(([label, at]) => ({ label: label + " · " + laterFmt(at), icon: "⏰", run: () => pick(at) })),
-    { label: "Pick a date and time…", icon: "📅", run: async () => { const at = await laterCustom(title); if (at) pick(at); } },
-    ...extra,
-  ]);
-}
+const laterPickItems = (title, pick, now = 0) => [
+  ...laterPicks().map(([label, at]) => ({ label, value: laterFmt(at), icon: "clock", run: () => pick(at) })),
+  { label: "Pick a date and time", icon: "calendar", value: now ? laterFmt(now) : "", run: async () => { const at = await laterCustom(title); if (at) pick(at); } },
+];
+const laterPickMenu = (at, title, pick) => openMenu(at, laterPickItems(title, pick), { kind: "later", label: title, head: { title, icon: "clock" } });
 function laterMenu(k, b) {
-  const r = cbAnchor(b).getBoundingClientRect(), now = LATER.next[k], s = laterSrv(k), n = laterMine(s, k).length; // (composer drawer: from ^ when it's in there)
+  const now = LATER.next[k], s = laterSrv(k), n = laterMine(s, k).length;
   const set = (at) => { LATER.next[k] = at; laterDraw(k); $(CMP[k].ta).focus(); };
-  laterPickMenu(r.left, r.top - 4, "Send the next message later", set, [
-    now && "-",
-    now && { label: "Send right away (not scheduled)", icon: "✕", run: () => set(0) },
-    n && "-",
-    n && { label: `Your scheduled messages here (${n})…`, icon: "🗓", run: () => laterList(k) },
-  ]);
+  openMenu(cbAnchor(b), [ // (composer drawer: from ^ when it's in there)
+    ...laterPickItems("Send the next message later", set, now),
+    now > 0 && { label: "Send right away", icon: "x", hint: "Not scheduled any more", run: () => set(0) },
+    n > 0 && "-",
+    n > 0 && { label: "Your scheduled messages here", icon: "calendar", value: String(n), run: () => laterList(k) },
+  ], { kind: "later", side: "top", head: { title: "Send the next message later", sub: now ? "Set for " + laterFmt(now) : "Hive sends it by itself", icon: "clock" } });
 }
 // a date and time in this device's time zone → database-clock ms, or 0
 function laterCustom(title) {
@@ -419,7 +416,7 @@ function laterList(k) {
     for (const m of ms) {
       const where = m.th && s.thr && s.thr.byId.get(m.th) ? "🧵 " + s.thr.byId.get(m.th).name + " · " : "";
       const edit = mkEl("button", { type: "button", class: "ghost", text: "Edit time" });
-      edit.onclick = () => { const r = edit.getBoundingClientRect(); laterPickMenu(r.left, r.bottom + 4, "Deliver it at", (at) => withFeedback(edit, () => laterRepost(s, m, at), { busy: "Moving…", done: "Moved", fail: "Not moved" }).then(() => setTimeout(draw, 900))); };
+      edit.onclick = () => { laterPickMenu(edit, "Deliver it at", (at) => withFeedback(edit, () => laterRepost(s, m, at), { busy: "Moving…", done: "Moved", fail: "Not moved" }).then(() => setTimeout(draw, 900))); };
       list.append(mkEl("li", { class: "later-item" },
         mkEl("div", { class: "later-time", text: "⏰ " + laterFmt(m.lat), title: "in " + fmtIn(m.lat - nowSrv()) }),
         mkEl("div", { class: "later-text", text: where + snippet(m, 200) }),
@@ -456,12 +453,12 @@ export function wireLater() {
   for (const k of ["main", "thread"]) {
     if (laterBtn(k)) continue;
     const b = mkEl("button", { type: "button", id: k === "thread" ? "tLaterBtn" : "laterBtn", class: "icon-btn later-btn", "aria-label": "Send later", "aria-pressed": "false" },
-      mkEl("span", { class: "later-ico", "aria-hidden": "true", text: "⏰" }), mkEl("span", { class: "later-at" }));
+      mkEl("span", { class: "later-ico", ico: "alarm" }), mkEl("span", { class: "later-at" }));
     b.onclick = () => laterMenu(k, b);
     $(CMP[k].btn).before(b);
     // a line above the box (not in it: the box has no room to spare)
     const chip = mkEl("div", { id: k === "thread" ? "tLaterChip" : "laterChip", class: "later-bar", hidden: true },
-      mkEl("button", { type: "button", class: "link-btn", onclick: () => laterList(k) }, mkEl("span", { "aria-hidden": "true", text: "⏰ " }), mkEl("span", { class: "later-chip-txt" })));
+      mkEl("button", { type: "button", class: "link-btn", onclick: () => laterList(k) }, mkEl("span", { ico: "alarm" }), " ", mkEl("span", { class: "later-chip-txt" })));
     $(CMP[k].form).before(chip);
     $(CMP[k].ta).addEventListener("input", () => laterDraw(k));
     laterDraw(k);

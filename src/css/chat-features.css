@@ -2,7 +2,6 @@
 img.emoji { width: 1.375em; height: 1.375em; vertical-align: -0.3em; object-fit: contain; margin: 0 .05em; }
 .text.jumbo { font-size: 2.4em; line-height: 1.2; }
 .text.jumbo img.emoji { width: 1.25em; height: 1.25em; }
-.ctx .emojis img.emoji { width: 24px; height: 24px; vertical-align: middle; margin: 0; }
 .react img.emoji { width: 18px; height: 18px; vertical-align: -4px; }
 
 /* GIFs */

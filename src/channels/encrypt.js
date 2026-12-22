@@ -7,19 +7,20 @@ import { copy, rand, toast } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { signEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { enqueue } from "../server/lifecycle.js";
 import { iCan } from "../server/governance.js";
 import { sendSealed } from "../protected/keys.js";
 import { holdRow, unlockRows } from "../protected/wraps.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { CS, renderChannelSettings } from "./settings.js";
 import { ckSoon } from "./keys.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
 import { cur, curChannel, renderSide } from "../render/render.js";
 import { renderHead, scheduleRender } from "../render/log.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { closeMenu } from "../ui/menus.js";
 import { exportChannelFlow } from "../chat/export.js";
 import { curThread, threadsIn } from "../threads/rules.js";
 import { renderThreadHead, scheduleThreadRender } from "../threads/panel.js";
@@ -113,7 +114,7 @@ function encWhyNot(s, chId) {
   if (!iCan(s, P.MANAGE_CHANNELS, chId)) return "Someone with Manage channels can encrypt it (Channel settings → AI).";
   return null;
 }
-export const mayEncrypt = (s, chId) => !encWhyNot(s, chId);
+const mayEncrypt = (s, chId) => !encWhyNot(s, chId);
 // every page of the channel's history (so every thread start and every file), as far as it goes
 async function encLoadAll(s, chId) {
   const box = boxFor(s, chId);
@@ -128,7 +129,8 @@ function encPlainFiles(s, chId) {
   return out;
 }
 // Channel settings → AI, the banner, the channel menu: the dialog
-export async function encryptChannelFlow(s, chId) {
+menuAdd("channel", "edit", { id: "encrypt", name: "Encrypt channel", short: "Encrypt", icon: "lock", at: 80, make: ({ s, chId }) => mayEncrypt(s, chId) && { hint: "Only its members can read it from then on", run: () => encryptChannelFlow(s, chId) } });
+async function encryptChannelFlow(s, chId) {
   closeMenu();
   const c = s && s.channels.get(chId);
   const why = encWhyNot(s, chId);

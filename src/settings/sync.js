@@ -1,5 +1,5 @@
 import { permsIn } from "../shared/governance.js";
-import { $, DEMO } from "../core/constants.js";
+import { DEMO } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { fbText } from "../ui/save-bar.js";
 import { ID } from "../core/identity.js";
@@ -12,17 +12,15 @@ import { createServer, leaveServer, sendMeta } from "../server/lifecycle.js";
 import { openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
 import { CH_TABS, CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
 import { updateTitle } from "../chat/notifications.js";
-import { applyTheme, settingsMenu } from "./sound-theme.js";
+import { applyTheme } from "./sound-theme.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
 import { renderLog } from "../render/log.js";
 import { joinSecret } from "../chat/flows.js";
 import { newsBar } from "../features/whats-new.js";
 import { applyIcons, normPrefs, prefs, PREFS_KEY, savePrefs } from "./prefs.js";
 import { lookAway, wireLookAway } from "./look-away.js";
-import {
-  activity, bumpActivity, myStatus, refreshStatus, renderMyStatus, setCustom, setStatus, statusMenu,
-} from "./status.js";
-import { keywordHit, mentionsOf, notifLevel, setLevel } from "./notify-levels.js";
+import { activity, bumpActivity, myStatus, refreshStatus, renderMyStatus, setCustom, setStatus } from "./status.js";
+import { keywordHit, mentionsOf, muteTick, notifLevel, setLevel } from "./notify-levels.js";
 import { dropServer, railLayout, wireRailDrag } from "../ui/server-folders.js";
 import { quickResults } from "../ui/quick-switcher.js";
 import { wireDialogEsc, wireShortcuts } from "./shortcuts.js";
@@ -118,12 +116,15 @@ for (const fn of ["set", "del"]) {
 function muteKeys() { return store.keys("hive-mute-").map((k) => k.slice(10)); }
 // mute flags written by anything else (older code) → level Nothing, and the other way round
 function collectMutes() {
-  const flags = new Set(muteKeys().filter((k) => /^[sc]-/.test(k) && store.get("hive-mute-" + k) === "1"));
+  const flags = new Map(muteKeys().filter((k) => /^[sc]-/.test(k)).map((k) => [k, store.get("hive-mute-" + k)])); // (one that ran out too: muteTick puts back what was before)
   for (const kind of ["s", "c"]) {
     const map = prefs.notif[kind];
     for (const [id, l] of Object.entries(map)) if (l === "none" && !flags.has(kind + "-" + id)) delete map[id];
   }
-  for (const k of flags) prefs.notif[k[0]][k.slice(2)] = "none";
+  for (const [k, v] of flags) {
+    prefs.notif[k[0]][k.slice(2)] = "none";
+    if (v !== "1" && Number(v) && !prefs.notif.u[k]) prefs.notif.u[k] = [Number(v), ""]; // (another tab saved its own settings meanwhile)
+  }
 }
 export function applySynced(v) {
   const was = settingsNow();
@@ -139,6 +140,10 @@ export function applySynced(v) {
     // chat saved by a Hive from before the composer drawer has no cbLay (this one always writes it, "" for the default):
     // keep this device's layout instead of falling back to the default
     if (v.prefs && v.prefs.chat && typeof v.prefs.chat === "object" && !("cbLay" in v.prefs.chat)) v = { ...v, prefs: { ...v.prefs, chat: { ...v.prefs.chat, cbLay: prefs.chat.cbLay } } };
+    // the same for when a mute ends and for what is in the menus
+    const o = v.prefs && typeof v.prefs === "object" ? v.prefs : {};
+    if (o.notif && typeof o.notif === "object" && !("u" in o.notif)) v = { ...v, prefs: { ...v.prefs, notif: { ...o.notif, u: prefs.notif.u } } };
+    if (o.menus && typeof o.menus === "object" && !("kinds" in o.menus)) v = { ...v, prefs: { ...v.prefs, menus: { ...o.menus, kinds: prefs.menus.kinds, small: prefs.menus.small } } };
     // and inside custom themes: an older Hive's normThemes keeps only the colours it knows, no scroll
     // (scrollbars), no fx (effect themes) and no fx2, so a theme saved there without them keeps this device's ones
     if (v.prefs && typeof v.prefs === "object" && Array.isArray(v.prefs.themes)) {
@@ -174,7 +179,7 @@ export function applySynced(v) {
       Object.assign(prefs, normPrefs(v.prefs));
       savePrefs();
       for (const k of muteKeys()) store.del("hive-mute-" + k); // the mute flags follow the synced levels
-      for (const kind of ["s", "c"]) for (const [id, l] of Object.entries(prefs.notif[kind])) if (l === "none") store.set(`hive-mute-${kind}-${id}`, "1");
+      for (const kind of ["s", "c"]) for (const [id, l] of Object.entries(prefs.notif[kind])) if (l === "none") store.set(`hive-mute-${kind}-${id}`, String((prefs.notif.u[kind + "-" + id] || [])[0] || 1));
     }
   } finally { settingsSync.quiet--; }
   if (settingsNow() === was) return; // every start while signed in: the account says what this device already shows
@@ -193,21 +198,17 @@ export function applySynced(v) {
 // prefs keys newer than the first synced settings: missing from what an older Hive saves → this device's stay
 const NEWER_PREFS = ["dmFrom", "frFrom", "chat", "icons", "menus", "fx", "qr", "badge", "blur", "quiet", "fon", "news", "keys"];
 
-// called once from main(): the status menu and activity, shortcuts, Escape in dialogs, the look, dragging in the
+// a mute that ran out: the newest settings from the account first, so ending it never saves old ones over them
+const endMutes = () => { if (Object.values(prefs.notif.u).some(([until]) => until && until <= Date.now())) settingsSync.load().then(muteTick); };
+// called once from main(): activity, shortcuts, Escape in dialogs, the look, dragging in the
 // server rail, and saving these settings
 export function wireComfort() {
-  const av = $("meAvatar");
-  av.tabIndex = 0;
-  av.setAttribute("role", "button");
-  const openStatus = () => { const r = av.getBoundingClientRect(); statusMenu(r.left, r.top - 8); };
-  av.onclick = openStatus;
-  av.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); av.click(); } }; // a click, so a second press closes the menu (wireMenus)
   for (const ev of ["pointerdown", "keydown", "wheel", "touchstart"]) document.addEventListener(ev, bumpActivity, { capture: true, passive: true });
   let lastMove = 0;
   document.addEventListener("pointermove", () => { const n = Date.now(); if (n - lastMove > 5000) { lastMove = n; bumpActivity(); } }, { passive: true });
   window.addEventListener("focus", bumpActivity);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) bumpActivity(); });
-  setInterval(() => refreshStatus(), 30000);
+  setInterval(() => { refreshStatus(); endMutes(); }, 30000);
   renderMyStatus();
   wireShortcuts();
   wireDialogEsc(); // Escape closes only the top dialog
@@ -219,7 +220,8 @@ export function wireComfort() {
   // older mute flags become levels, quietly (not a change to upload over the account's settings)
   settingsSync.quiet++;
   try { collectMutes(); savePrefs(); } finally { settingsSync.quiet--; }
-  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn, openUserSettings, closeUserSettings, US, settingsMenu });
+  endMutes();
+  if (DEMO && window.hiveTest) Object.assign(window.hiveTest, { prefs, activity, myStatus, setStatus, setCustom, refreshStatus, notifLevel, setLevel, keywordHit, mentionsOf, quickResults, dropServer, railLayout, settingsSync, account, accountRpc, idVault, serverSync, identitySync, prevIdentities, pwKeys, rcKeys, ID, accountDialog, createServer, joinSecret, leaveServer, sendMeta, permsIn, openUserSettings, closeUserSettings, US });
   // (settings regroup) test handle: the pages, the search index and the jumps
   if (DEMO) window.hiveSettings = { US, US_TABS, US_ALIAS, US_FIND, SRV_TABS, SRV_FIND, CH_TABS, CH_FIND, SD, CS, prefs, usGo, usJump, setFlash, setFind, setNorm,
     usFindEntries, srvFindEntries, chFindEntries, openUserSettings, closeUserSettings, openServerSettings, openChannelSettings, renderServerSettings, renderChannelSettings, cur, curChannel };

@@ -3,13 +3,15 @@ import { PANIC_SLOW, panicLinkNo } from "../shared/gov-rules.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { authAt, iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { openJoins, protSoon } from "../protected/invite-dialog.js";
 import { quietError } from "./role-picker.js";
-import { mkEl, renderServerSettings, SD, srvCard } from "./settings-dialog.js";
+import { renderServerSettings, SD, srvCard } from "./settings-dialog.js";
+import { fmtWhen } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { fmtWhen } from "../chat/side-panels.js";
 
 // ---------- the panic button ----------
 // For a raid: one click and nobody new gets in, every channel and thread has a slowmode and links are off, until it is
@@ -50,9 +52,9 @@ async function panicOff(s, btn = null) {
     }, fb });
   protSoon(s, 0);
 }
-export const panicMenuItem = (s) => mayPanic(s) && (s.g.panic
-  ? { label: "Lift the panic button", icon: "shield", run: () => panicOff(s) }
-  : { label: "Panic button", icon: "shield", danger: true, tip: "No new members, slowmode on and links off, until you lift it", run: () => panicOn(s) });
+menuAdd("server", "danger", { id: "panic", name: "Panic button", short: "Panic", icon: "shield", at: 50, make: ({ s }) => mayPanic(s) && (s.g.panic
+  ? { label: "Lift the panic button", run: () => panicOff(s) }
+  : { danger: true, hint: "No new members or links, slow messages", run: () => panicOn(s) }) });
 // the line above the message box while it's on; the span is for the countdown
 export function panicLine(s) {
   return mkEl("div", { class: "panic-line" }, icon("shield"),

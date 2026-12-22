@@ -1,18 +1,15 @@
-import { P } from "./shared/governance.js";
 import { $ } from "./core/constants.js";
 import { clearHash, GUEST, store, toast } from "./core/helpers.js";
 import { loadIdentity } from "./core/identity.js";
 import { S } from "./core/state.js";
 import { iconsRefresh } from "./ui/icons.js";
+import { wireMenuEngine } from "./kit/menu.js";
 import { account } from "./account/accounts.js";
 import { accountAfterServers, accountBoot, accountDialog } from "./account/server-list.js";
 import { closeGifs, openGifs, saveServers } from "./features/gifs.js";
 import { addServer } from "./server/lifecycle.js";
-import { iCan } from "./server/governance.js";
 import { myMaxLen, tooLongText } from "./server/row-gate.js";
 import { claimFlow } from "./server/legacy-claim.js";
-import { gated, locked } from "./protected/keys.js";
-import { copyInvite, showInviteQr } from "./protected/invites.js";
 import { openInviteDialog } from "./protected/invite-dialog.js";
 import { inviteAsk, inviteHold, inviteNorm, inviteTake, pendingJoins, startJoin } from "./protected/joins.js";
 import { wireProfiles } from "./people/profile-card.js";
@@ -26,7 +23,7 @@ import { pushStart } from "./chat/push.js";
 import { closeViewer } from "./chat/files.js";
 import { addFiles, clearAttach } from "./composer/attachments.js";
 import { jumpState, markSeen, pinsMenu, readSync, searchFlow } from "./chat/read-markers.js";
-import { applyTheme, settingsMenu, unlockAudio } from "./settings/sound-theme.js";
+import { applyTheme, unlockAudio } from "./settings/sound-theme.js";
 import { acceptMention, insertAtCaret, mention, updateMention } from "./composer/mentions.js";
 import { cur, curChannel, renderAll, unreadDrawn } from "./render/render.js";
 import { wireSideDrag } from "./render/sidebar.js";
@@ -34,12 +31,15 @@ import { applyPaneWidths, toggleSide, updateSideBtn, wireSideLayout } from "./re
 import { renderHead } from "./render/log.js";
 import { renderMe } from "./render/members.js";
 import { navBootPlace, navStart, openServer, wireNav } from "./ui/navigation.js";
-import { openMenu } from "./ui/menus.js";
 import { openEmojiPicker } from "./ui/emoji-picker.js";
 import {
   acceptEmojiSug, closeEmojiSug, emojiSug, loadShortcodes, shortcodes, shortcodesWanted, shortcodeTyped, updateEmojiSug,
 } from "./ui/shortcodes.js";
-import { addMenu, newChannelMenu, serverMenuAt, wireMenus } from "./ui/context-menus.js";
+import { newChannelMenu } from "./menus/channel.js";
+import { addMenu, serverMenuAt } from "./menus/server.js";
+import { dmMenu, homeMenu } from "./menus/dm.js";
+import { wireMe } from "./menus/me.js";
+import { wireContext } from "./menus/context.js";
 import { cancelCompose, deleteMessage, startEdit } from "./chat/actions.js";
 import { createFlow, ensureName, joinFlow } from "./chat/flows.js";
 import { submitComposer } from "./chat/sending.js";
@@ -59,7 +59,7 @@ import { wireMsgExtras } from "./chat/extras-wiring.js";
 import { DM, friendsList } from "./dm/friends.js";
 import { dmList } from "./dm/names.js";
 import { groupCreateFlow } from "./dm/groups.js";
-import { dmMenu, homeMenu, openHome, socialBoot, socialLoad } from "./dm/home.js";
+import { openHome, socialBoot, socialLoad } from "./dm/home.js";
 import { wireCalls } from "./calls/view.js";
 import {
   bootDone, firstVisit, renderGuestBar, SETUP, SETUP_DONE, SETUP_STEP, setupInvite, setupOpen, setupWizard, THEN_KEY,
@@ -115,29 +115,21 @@ export async function main() {
   wireNav(); // back / forward
 
   // wire up UI
-  wireMenus();
+  wireMenuEngine();
+  wireContext();
+  wireMe();
   wireComfort();
-  $("addServer").onclick = () => { const r = $("addServer").getBoundingClientRect(); addMenu(r.right + 8, r.top); };
+  $("addServer").onclick = () => addMenu($("addServer"));
   $("welcomeCreate").onclick = createFlow;
   $("welcomeJoin").onclick = joinFlow;
-  $("serverMenu").onclick = () => { const s = cur(), r = $("serverMenu").getBoundingClientRect(); if (S.home) return homeMenu(r.left + 8, r.bottom); if (!s) return; serverMenuAt(s, r.left + 8, r.bottom); };
-  $("addChannel").onclick = () => { if (S.home) return groupCreateFlow(); const s = cur(); if (!s) return; const r = $("addChannel").getBoundingClientRect(); newChannelMenu(s, r.left, r.bottom + 4); };
-  $("dmMenuBtn").onclick = () => { const s = cur(); if (!s || !s.dm) return; const r = $("dmMenuBtn").getBoundingClientRect(); dmMenu(s, r.left, r.bottom + 4); };
+  $("serverMenu").onclick = () => { const s = cur(); if (S.home) homeMenu($("serverMenu")); else if (s) serverMenuAt(s, $("serverMenu")); };
+  $("addChannel").onclick = () => { if (S.home) return groupCreateFlow(); const s = cur(); if (s) newChannelMenu(s, $("addChannel")); };
+  $("dmMenuBtn").onclick = () => { const s = cur(); if (s && s.dm) dmMenu(s, $("dmMenuBtn")); };
   wireSideDrag();
   $("invite").onclick = () => { const s = cur(); if (s) openInviteDialog(s); }; // the invite dialog
-  // right-click (a long press on phones): the dialog, or the quick ways (a 7-day link copied, or as a QR code)
-  $("invite").oncontextmenu = (e) => {
-    e.preventDefault();
-    const s = cur(); if (!s) return;
-    const r = $("invite").getBoundingClientRect(), may = iCan(s, P.CREATE_INVITE) && !locked(s);
-    openMenu(r.left, r.bottom + 4, [{ label: "Invite people…", icon: "🔗", run: () => openInviteDialog(s) },
-      may && { label: gated(s) ? "Copy a 7-day link" : "Copy invite link", icon: "⧉", run: () => copyInvite(s) },
-      may && { label: "Show QR code", icon: "▦", run: () => showInviteQr(s) }]);
-  };
   $("bell").onclick = askNotify;
-  // ⚙ and your name open Settings; right-click ⚙ for the quick menu (the avatar keeps the status menu)
+  // ⚙ and your name open Settings; your picture opens your menu, and so does a right-click anywhere there (menus/me.js)
   $("editMe").onclick = () => openUserSettings();
-  $("editMe").oncontextmenu = (e) => { e.preventDefault(); const r = $("editMe").getBoundingClientRect(); settingsMenu(r.left, r.top - 8); };
   $("meText").onclick = () => openUserSettings();
   $("meText").tabIndex = 0;
   $("meText").setAttribute("role", "button");
@@ -155,10 +147,7 @@ export async function main() {
   $("gifBtn").onclick = () => { S.gifThread = false; openGifs(); };
   // clicks outside close the GIF panel, but not clicks in a dialog it opened (sign in)
   document.addEventListener("pointerdown", (e) => { const p = $("gifPanel"); if (p && !p.contains(e.target) && e.target !== $("gifBtn") && e.target !== $("tGifBtn") && !(e.target.closest && e.target.closest("dialog"))) closeGifs(); }, true);
-  $("emojiBtn").onclick = () => {
-    const r = cbAnchor($("emojiBtn")).getBoundingClientRect(); // (composer drawer)
-    openEmojiPicker(r.left, r.top - 8, { title: "Emoji", keep: true, pick: (e) => insertAtCaret(e) });
-  };
+  $("emojiBtn").onclick = () => openEmojiPicker(cbAnchor($("emojiBtn")), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e) }); // (cbAnchor: composer drawer)
   applyTheme();
   matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
   document.addEventListener("pointerdown", unlockAudio, { once: true, capture: true });

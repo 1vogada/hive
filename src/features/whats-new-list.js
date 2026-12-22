@@ -8,6 +8,10 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "menus", at: "2026-12-22", title: "New menus everywhere", go: ["user", "menus", ""],
+    text: "Right-click anything (or hold it on a phone): quick buttons on top, switches and sliders inside the menu, and a small Customise button to hide, move or star entries." },
+  { id: "mute-for", at: "2026-12-22", title: "Mute for a while",
+    text: "Right-click a channel, server or DM, then Notify me: mute it for 15 minutes, an hour, 8 hours or a day, and it comes back by itself." },
   { id: "calls", at: "2026-12-22", title: "Voice and video calls",
     text: "Call someone with the phone or camera button at the top of a DM or group, or make a voice channel: right-click the server, then New voice channel. Share your screen too. Always end-to-end encrypted." },
   { id: "calls-ptt", at: "2026-12-22", title: "Push to talk", go: ["user", "calls", "Push to talk"],

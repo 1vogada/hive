@@ -12,6 +12,8 @@ import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
 import { CLOCK } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { catName } from "../server/lifecycle.js";
 import { authorize, iCan, PERM_INFO } from "../server/governance.js";
 import { OW_INFO } from "../server/gov-apply.js";
@@ -20,7 +22,9 @@ import { fmtSlow } from "../server/legacy-claim.js";
 import { rotateKey } from "../protected/wraps.js";
 import { banInvNote, banRevokeInvites, createInvite, revokeInvite } from "../protected/invites.js";
 import { quietError } from "../server/role-picker.js";
-import { fmtDate, memberAvatar, mkEl, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import {
+  fmtDate, memberAvatar, openServerSettings, renderServerSettings, SD, srvCard,
+} from "../server/settings-dialog.js";
 import { ckSoon } from "../channels/keys.js";
 import { aiBots } from "../server/ai-modes.js";
 import { botCfgOf, botCmdMissing, botDefaults, botEvent, botSlash, botSummary } from "./settings.js";
@@ -49,6 +53,7 @@ function baDecideWhy(s, p) {
   const need = propNeed(p.acts), have = permsIn(s.g, s.me, null, Date.now());
   return (have & need) === need ? null : `You need ${permNamesOf(need & ~have).join(" and ")} to approve or reject this.`;
 }
+menuAdd("server", "main", { id: "approvals", name: "Bot approvals", short: "Bots", icon: "bot", at: 30, make: ({ s }) => baCount(s) > 0 && { hint: "A bot asks to do something", badge: baCount(s), run: () => openServerSettings(s, "approvals") } });
 export const baCount = (s) => (s && !s.dm && s.g && s.g.secured ? baPending(s).filter((p) => !baDecideWhy(s, p)).length : 0);
 export const baShow = (s) => !s.dm && s.g.secured && (iCan(s, P.VIEW_AUDIT_LOG) || (permsIn(s.g, s.me, null, Date.now()) & BA_ANY) !== 0 || baPending(s).length > 0);
 // one step in plain words: {text, danger}. made: names of channels / roles / categories earlier steps create

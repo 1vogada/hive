@@ -1,6 +1,9 @@
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
-import { mkEl, openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
+import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { lsEmpty, lsFind } from "../kit/list.js";
+import { openServerSettings, renderServerSettings, SD, SRV_TABS } from "../server/settings-dialog.js";
 import { CH_TABS, CS, openChannelSettings, renderChannelSettings } from "../channels/settings.js";
 import { cur, curChannel } from "../render/render.js";
 import { closeUserSettings, US_TABS, usGo, usId, usTabOf } from "./page.js";
@@ -51,7 +54,9 @@ export const US_FIND = [
   ["appearance", "Background", "wallpaper picture image gradient background colour"],
   ["appearance", "Dim|Background", "background dim darker readability"],
   ["appearance", "Blur|Background", "background blur"],
-  ["appearance", "Group long menus", "right-click menus context menu sections grouped"],
+  ["menus", "Group long menus", "right-click menus context menu sections grouped fold"],
+  ["menus", "Smaller menus", "right-click menus context menu compact dense tight rows"],
+  ["menus", "Your menus", "right-click menus context menu customise customize hide entries order reorder quick buttons row favourite favorite message channel server person"],
   ["appearance", "UI icons", "icons line icons emoji icons buttons"],
   ["appearance", "Emoji style", "emoji apple twitter twemoji native"],
   ["appearance", "Use my emoji style for everyone's messages", "emoji others sender"],
@@ -177,10 +182,9 @@ export function setFind(entries, words) {
 }
 // the search box with its list of matches. onQuery(text) on every change (the nav hides its pages while there is text)
 export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Search settings" }) {
-  const id = usId();
-  const input = mkEl("input", { type: "search", id, class: "set-q", placeholder: label, autocomplete: "off", spellcheck: false, "aria-label": label,
-    "aria-controls": id + "-r", "aria-describedby": id + "-n", enterKeyHint: "go" });
-  input.value = q;
+  const id = usId(), find = lsFind({ label, value: q, id, input: () => draw() }), input = find.input;
+  input.classList.add("set-q");
+  for (const [k, v] of [["aria-controls", id + "-r"], ["aria-describedby", id + "-n"], ["enterkeyhint", "go"]]) input.setAttribute(k, v);
   const list = mkEl("div", { id: id + "-r", class: "set-hits", role: "group", "aria-label": "Matching settings", hidden: true });
   const live = mkEl("p", { id: id + "-n", class: "set-live", "aria-live": "polite" });
   const draw = () => {
@@ -191,27 +195,25 @@ export function setSearchBox({ entries, onQuery = () => {}, q = "", label = "Sea
     if (!words.length) { live.textContent = ""; return; }
     const hits = setFind(entries(), words).slice(0, 40);
     live.textContent = hits.length ? `${hits.length} setting${hits.length === 1 ? "" : "s"} found` : "Nothing found";
-    if (!hits.length) list.append(mkEl("p", { class: "set-none", text: "Nothing found. Try another word, like dark, sound, emoji or invite." }));
-    for (const e of hits) list.append(mkEl("button", { type: "button", class: "set-hit", onclick: () => e.run() },
-      mkEl("span", { class: "set-hit-t", text: e.label }), mkEl("span", { class: "set-hit-p", text: e.path })));
+    if (!hits.length) list.append(lsEmpty({ small: true, icon: "search", title: "Nothing found", text: "Try another word, like dark, sound, emoji or invite." }));
+    for (const e of hits) list.append(mkEl("button", { type: "button", class: "set-hit", onclick: () => e.run() }, e.icon && icon(e.icon),
+      mkEl("span", {}, mkEl("span", { class: "set-hit-t", text: e.label }), mkEl("span", { class: "set-hit-p", text: e.path }))));
   };
-  input.oninput = draw;
-  input.onkeydown = (e) => {
-    if (e.key === "Escape" && input.value) { e.preventDefault(); e.stopPropagation(); input.value = ""; draw(); } // Esc clears first, then closes
-    else if (e.key === "Enter") { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.click(); } }
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.click(); } }
     else if (e.key === "ArrowDown") { const b = list.querySelector(".set-hit"); if (b) { e.preventDefault(); b.focus(); } }
-  };
+  });
   list.onkeydown = (e) => {
     const all = [...list.querySelectorAll(".set-hit")], i = all.indexOf(document.activeElement);
     if (i < 0) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); const j = i + (e.key === "ArrowDown" ? 1 : -1); (j < 0 ? input : all[Math.min(j, all.length - 1)]).focus(); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); input.focus(); }
   };
-  return { el: mkEl("div", { class: "set-search", role: "search" }, input, live, list), input, draw };
+  return { el: mkEl("div", { class: "set-search" }, find, live, list), input, draw };
 }
 // scroll to the heading / setting called title inside root and flash it; the focus goes to its switch, menu or button
 // (never into a text box, which would open a phone's keyboard), else to the heading. false: not on the page
-const FLASH_SEL = ".us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-sec > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
+const FLASH_SEL = ".fm-h, .fm-t, .fm-lab, .us-h, legend, .us-row-title, .cb-lay-title, .us-card b, .us-btns > button, .srv-sec > h3, .srv-content h4, .srv-field > span, .check b, .check > span";
 // title: "Dim|Background" tries Dim, then its section (a row that only shows sometimes)
 export function setFlash(root, title) {
   const all = [...root.querySelectorAll(FLASH_SEL)].filter((n) => n.getClientRects().length);
@@ -222,7 +224,7 @@ export function setFlash(root, title) {
     if (hit) break;
   }
   if (!hit) return false;
-  const box = hit.matches("h2.us-h, h3.us-h, button") ? hit : hit.closest(".us-row, fieldset, .us-form, .srv-field, label.check, .srv-sec, .srv-card, .us-card") || hit;
+  const box = hit.matches("h3.fm-h, h2.us-h, h3.us-h, button") ? hit : hit.closest(".fm-item, .fm-row, .fm-opt, .fm-field, .fm-tick, .fm-picture, .us-row, fieldset, .us-form, .srv-field, label.check, .srv-sec, .srv-card, .us-card") || hit;
   box.scrollIntoView({ block: "center" });
   box.classList.remove("set-flash");
   void box.offsetWidth; // restart the flash on a second jump
@@ -238,10 +240,10 @@ export function srvFindEntries(s, prefix = "") {
   if (!s || !s.g) return [];
   const tabs = SRV_TABS.filter((t) => !t.show || t.show(s));
   const out = [];
-  for (const t of tabs) out.push({ label: t.label, path: prefix + (t.grp || ""), words: "", run: () => setOpenSrv(s, t.id, "") });
+  for (const t of tabs) out.push({ label: t.label, icon: t.icon, path: prefix + (t.grp || ""), words: "", run: () => setOpenSrv(s, t.id, "") });
   for (const [id, title, words] of SRV_FIND) {
     const t = tabs.find((x) => x.id === id);
-    if (t && title && title !== t.label) out.push({ label: title, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenSrv(s, id, title) });
+    if (t && title && title !== t.label) out.push({ label: title, icon: t.icon, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenSrv(s, id, title) });
     else if (t) out[tabs.indexOf(t)].words += " " + words;
   }
   return out;
@@ -250,10 +252,10 @@ export function chFindEntries(s, c, prefix = "") {
   if (!s || !s.g || !c) return [];
   const tabs = CH_TABS.filter((t) => !t.show || t.show(s));
   const out = [];
-  for (const t of tabs) out.push({ label: t.label, path: prefix + (t.grp || ""), words: "", run: () => setOpenCh(s, c.id, t.id, "") });
+  for (const t of tabs) out.push({ label: t.label, icon: t.icon, path: prefix + (t.grp || ""), words: "", run: () => setOpenCh(s, c.id, t.id, "") });
   for (const [id, title, words] of CH_FIND) {
     const t = tabs.find((x) => x.id === id);
-    if (t && title && title !== t.label) out.push({ label: title, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenCh(s, c.id, id, title) });
+    if (t && title && title !== t.label) out.push({ label: title, icon: t.icon, path: prefix + (t.grp ? t.grp + " › " : "") + t.label, words, run: () => setOpenCh(s, c.id, id, title) });
     else if (t) out[tabs.indexOf(t)].words += " " + words;
   }
   return out;
@@ -278,12 +280,12 @@ export function usFindEntries() {
   let grp = "";
   const grpOf = {};
   for (const t of US_TABS) { if (t.group) grp = t.group; else grpOf[t.id] = grp; }
-  for (const t of tabs) out.push({ label: t.label, path: grpOf[t.id], words: t.lead || "", run: () => usGo(t.id) });
+  for (const t of tabs) out.push({ label: t.label, icon: t.icon, path: grpOf[t.id], words: t.lead || "", run: () => usGo(t.id) });
   for (const [id, title, words, label] of US_FIND) {
     const t = usTabOf(id);
     if (!t) continue;
     if (!title) { out[tabs.indexOf(t)].words += " " + words; continue; }
-    out.push({ label: label || title.split("|")[0], path: t.label, words, run: () => usGo(id, title) });
+    out.push({ label: label || title.split("|")[0], icon: t.icon, path: t.label, words, run: () => usGo(id, title) });
   }
   const s = cur();
   if (s && s.g && !s.dm && !S.home) {

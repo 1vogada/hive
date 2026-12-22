@@ -1,24 +1,24 @@
-import { clean, UID_RE } from "../shared/basics.js";
+import { clean } from "../shared/basics.js";
 import { P, permsIn, rolePos, topPos } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
-import { copy, toast } from "../core/helpers.js";
+import { toast } from "../core/helpers.js";
 import { sendGov } from "../ui/save-bar.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu, redrawMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { iCan, isOwner, rolesOf } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { saveKeys, serverRpc } from "../protected/keys.js";
 import { protTransfer } from "../protected/deletes.js";
 import { quietError } from "./role-picker.js";
 import {
-  fmtDate, memberAvatar, mkEl, openServerSettings, renderServerSettings, roleChip, rosterAll, SD, uidTag,
+  fmtDate, memberAvatar, openServerSettings, renderServerSettings, roleChip, rosterAll, SD, uidTag,
 } from "./settings-dialog.js";
 import { setMemberRole } from "./roles.js";
 import { fmtEnd, roleEnd, roleForDialog, roleTimeable } from "./ends.js";
-import { badgeItems } from "./badges.js";
-import { modItems, openProfile } from "../people/profile-card.js";
 import { paintName } from "../people/name-style.js";
-import { nickItems } from "../people/nicknames.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
-import { menuEl, openMenu, refreshSubMenu } from "../ui/menus.js";
+import { memberMenu } from "../menus/member.js";
 
 // --- members
 export function srvMembers(s, el) {
@@ -39,7 +39,7 @@ export function srvMembers(s, el) {
           mkEl("div", { class: "muted small" }, mkEl("span", { class: "uid", text: uidTag(m.uid) }), m.joined ? " · joined " + fmtDate(m.joined) : "", online.has(m.uid) ? " · online" : "")),
         mkEl("div", { class: "chips" }, rolesOf(g, m.uid).map((rid) => roleChip(g.roles.get(rid), null, roleEnd(g, m.uid, rid)))),
         mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Member options", "aria-label": "Options for " + m.name,
-          onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); memberActions(s, m, r.left, r.bottom + 4); } }));
+          onclick: (e) => memberActions(s, m, e.currentTarget) }));
       table.append(row);
     }
     if (!all.length) table.append(mkEl("p", { class: "muted", text: needle ? "Nobody matches." : "Nobody has joined with a new version of Hive yet." }));
@@ -47,25 +47,12 @@ export function srvMembers(s, el) {
   draw();
   el.append(mkEl("p", { class: "muted", text: "Everyone who joined with this version of Hive, online or not. People on older versions only show while they're online." }), q, table);
 }
-// one list of what can be done to a member; kick, ban, timeout and nickname slot in here next
-export function memberActions(s, m, x, y) {
-  const owner = isOwner(s);
-  openMenu(x, y, [
-    { title: m.name },
-    { label: "View profile", icon: "👤", run: () => openProfile(s, m.uid, m.name) },
-    ...nickItems(s, m.uid), // Change nickname… / Reset nickname
-    ...memberRoleItems(s, m.uid, { edit: false }), // Roles ▸ (a tick box per role)
-    ...badgeItems(s, m.uid),
-    "-",
-    { label: "Copy user id", icon: "⧉", run: () => copy(m.uid, "User id copied") },
-    ...modItems(s, m.uid, m.name),
-    owner && m.uid !== s.me && { label: "Transfer ownership to " + m.name, icon: "👑", danger: true, run: () => transferTo(s, m.uid) },
-  ], null, "member");
-}
+// the member's menu, with what only fits here (the owner hands the server over)
+const memberActions = (s, m, at) => memberMenu(s, { s: m.uid, n: m.name }, at, { table: true });
 // --- roles from a member's menu: right-click a member (member list, a name, picture or @mention in a message,
 // the profile card's ⋯) → Roles ▸, a tick box per role. A toggle sends the member's new role list
 // (member-roles) through sendGov, says how it went in a toast, and the tick boxes follow what's accepted
-// (also changes made elsewhere: govChanged refreshes an open submenu).
+// (also changes made elsewhere: govChanged redraws an open menu).
 // Why I can't give or take this role (null: I can). The same rules as checkRoles, from my side.
 export function memberRoleWhy(s, uid, rid) {
   const g = s.g;
@@ -85,13 +72,12 @@ function toggleMemberRole(s, uid, rid, on) {
   const k = uid + "|" + rid;
   if (rolePending.has(k)) return;
   rolePending.set(k, on);
-  refreshSubMenu();
   // setMemberRole sends the full list, so it waits for the toggle before (else that one would be undone)
   const p = (roleQueue.get(uid) || Promise.resolve()).then(() => setMemberRole(s, uid, rid, on)).catch((e) => console.error(e))
-    .finally(() => { rolePending.delete(k); if (roleQueue.get(uid) === p) roleQueue.delete(uid); refreshSubMenu(); });
+    .finally(() => { rolePending.delete(k); if (roleQueue.get(uid) === p) roleQueue.delete(uid); redrawMenu(); });
   roleQueue.set(uid, p);
 }
-// the submenu: one tick box per role (highest first), disabled with the reason as its tooltip
+// the submenu: one tick box per role (highest first), greyed with the reason as its tooltip
 function roleSubItems(s, uid) {
   const g = s.g;
   if (!g || !g.roles) return [];
@@ -99,23 +85,19 @@ function roleSubItems(s, uid) {
   const list = g.roleOrder.filter((rid) => g.roles.has(rid)).map((rid) => {
     const r = g.roles.get(rid), k = uid + "|" + rid, busy = rolePending.has(k), why = memberRoleWhy(s, uid, rid);
     const end = roleEnd(g, uid, rid);
-    return { label: r.name + (end ? ` · until ${fmtEnd(end)}` : ""), dot: r.color || "var(--muted)", check: busy ? rolePending.get(k) : has.has(rid), busy, disabled: !!why, title: why || "", keep: true,
-      run: () => toggleMemberRole(s, uid, rid, !has.has(rid)) };
+    return { id: rid, label: r.name, hint: end ? `until ${fmtEnd(end)}` : "", dot: r.color || "var(--muted)", check: busy ? rolePending.get(k) : has.has(rid), busy, off: why || "", keep: true,
+      run: () => { toggleMemberRole(s, uid, rid, !has.has(rid)); } };
   });
-  return list.length ? list : [{ title: "No roles yet" }];
+  return list.length ? list : [{ note: "This server has no roles yet" }];
 }
-// the items for a member menu: Roles ▸ and Edit roles… (edit: false where the Members tab is already open)
-export function memberRoleItems(s, uid, { edit = true } = {}) {
-  const g = s && s.g;
-  if (!g || !g.secured || !UID_RE.test(uid || "") || !g.roleOrder.length) return [];
-  const manage = iCan(s, P.MANAGE_ROLES);
-  if (!manage && !(g.memberRoles.get(uid) || []).length) return [];
-  return [
-    { label: "Roles", icon: "🏷", sub: () => roleSubItems(s, uid) },
-    roleTimeable(s, uid).length > 0 && { label: "Role for a while…", icon: "hourglass", run: () => roleForDialog(s, uid) },
-    edit && manage && { label: "Edit roles…", icon: "⚙", run: () => openMemberRoles(s, uid) },
-  ];
-}
+menuAdd("member", "edit", [
+  { id: "roles", name: "Roles", icon: "tag", at: 30, make: ({ s, uid, signed, table }) => {
+    const g = s.g, n = signed && g && g.secured ? (g.memberRoles.get(uid) || []).filter((r) => g.roles.has(r)).length : 0;
+    return signed && g && g.secured && g.roleOrder.length > 0 && (iCan(s, P.MANAGE_ROLES) || n > 0) && { value: n ? String(n) : "", search: g.roleOrder.length > 9 && "Search roles", sub: () => [...roleSubItems(s, uid), "-",
+      roleTimeable(s, uid).length > 0 && { label: "Give a role for a while", icon: "hourglass", run: () => roleForDialog(s, uid) },
+      iCan(s, P.MANAGE_ROLES) && !table && { label: "Open in Server settings", icon: "gear", hint: "Their roles under Members", run: () => openMemberRoles(s, uid) }] };
+  } },
+]);
 // Edit roles…: Server settings → Members, filtered to that person, with their menu and its Roles open
 function openMemberRoles(s, uid) {
   const pc = $("dlgProfile");
@@ -128,21 +110,19 @@ function openMemberRoles(s, uid) {
   if (!b) return;
   row.classList.add("focus");
   b.focus({ preventScroll: true });
-  const r = b.getBoundingClientRect(), m = rosterAll(s).find((x) => x.uid === uid);
-  if (!m) return;
-  memberActions(s, m, r.left, r.bottom + 4);
-  const it = menuEl && menuEl.querySelector("button.has-sub");
-  const sec = it && it.closest(".ctx-g[hidden]"); // (grouped menus) its section closed: open it first, without remembering that
-  if (sec && sec.previousElementSibling && sec.previousElementSibling._set) sec.previousElementSibling._set(true, false);
-  if (it) it.click();
+  const m = rosterAll(s).find((x) => x.uid === uid), menu = m && memberActions(s, m, b), it = menu && menu.el.querySelector('[data-id="roles"]');
+  if (!it) return;
+  const part = it.closest(".mn-fold-in[hidden]"); // (menus in sections) its section is closed: open it, without remembering that
+  if (part) part.previousElementSibling._fold(true, false);
+  it.click();
 }
-export async function transferFlow(s) {
+export function transferFlow(s, at) {
   const people = rosterAll(s).filter((m) => m.uid !== s.me);
   if (!people.length) return toast("Nobody else has joined with this version of Hive yet");
-  const r = document.querySelector("#dlgServer .us-scroll").getBoundingClientRect();
-  openMenu(r.left + 16, r.top + 16, [{ title: "Transfer ownership to" }, ...people.map((m) => ({ label: `${m.name} ${uidTag(m.uid)}`, icon: "👑", run: () => transferTo(s, m.uid) }))]);
+  return openMenu(at, people.map((m) => ({ label: m.name, value: uidTag(m.uid), pic: () => memberAvatar(m.name, m.uid, "avatar", s), run: () => transferTo(s, m.uid) })),
+    { kind: "transfer", head: { title: "Transfer ownership to", sub: s.name, icon: "crown" }, search: people.length > 8 && "Search members" });
 }
-async function transferTo(s, uid) {
+export async function transferTo(s, uid) {
   const n = nameOf(s, uid);
   let handed = false; // protected: the owner token went to them already (a retry only resends the owner event)
   if (!(await confirmBox({ title: `Make ${n} the owner?`, text: `${n} (${uidTag(uid)}) gets full control, including deleting the server. You can't take it back yourself.`, ok: "Transfer ownership",

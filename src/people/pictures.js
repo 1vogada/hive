@@ -3,7 +3,8 @@ import { b64u, colorFor, hex, initials, rand, rangeFill, toast, unb64u } from ".
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
-import { fmtDate, mkEl, roleChip, uidTag } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { fmtDate, roleChip, uidTag } from "../server/settings-dialog.js";
 import { badgeChip } from "../server/badges.js";
 import { bdText, tzText } from "./local-time.js";
 import { paintNs } from "./name-style.js";

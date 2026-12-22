@@ -172,7 +172,8 @@
 .new-line { display: flex; align-items: center; gap: 8px; margin: 10px 16px 0; color: var(--bad); font-size: 11px; font-weight: 700; text-transform: uppercase; }
 .new-line::before { content: ""; flex: 1; height: 1px; background: var(--bad); }
 .new-line span { background: var(--bad); color: var(--on-bad); border-radius: 4px; padding: 0 5px; }
-.topic { color: var(--muted); font-size: 13px; margin-left: 8px; padding-left: 10px; border-left: 1px solid var(--line); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.topic:empty { display: none; }
+.topic { color: var(--muted); font-size: 13px; margin-left: 8px; padding-left: 10px; border-left: 1px solid var(--line); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1000 1 0; /* (what is left after the channel's name, which is never cut for it) */ }
 .member-list li.idle .avatar::after { background: var(--warn); }
 .member-list li.idle .name { color: var(--muted); }
 .me-text { cursor: pointer; border-radius: 6px; }

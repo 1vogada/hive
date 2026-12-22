@@ -4,23 +4,23 @@ import { DEMO_USER, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { account, accountRpc } from "./accounts.js";
 import { idVault } from "./vault.js";
 import { accountDialog, pwWeak, signOut } from "./server-list.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
 import { pushOff } from "../chat/push.js";
 import { fmtSize, snippet } from "../chat/files.js";
+import { fmtWhen } from "../render/message.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { loadThread, threadsIn, trackThreadIds } from "../threads/rules.js";
 import { cfDialog } from "../settings/prefs.js";
 import { usBtn, usH, usRow } from "../settings/page.js";
 import { usLocalKeys } from "../settings/tab-account.js";
-import { fmtWhen } from "../chat/side-panels.js";
 import { DM } from "../dm/friends.js";
 import { dmkSync } from "../dm/turns.js";
 import { dmTitle } from "../dm/names.js";
@@ -246,7 +246,7 @@ async function backupOpen(f) {
   const bytes = new Uint8Array(await f.arrayBuffer());
   if (!bkIs(bytes)) return toast("That isn't a Hive backup file");
   let o = null;
-  const r = await ask({ title: "Open a backup", hint: "The password you gave this file when it was made.", ok: "Open", max: 200, password: true,
+  const r = await ask({ title: "Open a backup", hint: "The password you gave this file when it was made.", ok: "Open", max: 200, password: "off",
     run: async (pw) => { o = await bkOpen(bytes, pw); }, fb: { busy: "Opening…", done: "Open", fail: "Not opened" } });
   if (r === null || !o) return;
   const dlg = cfDialog("dlgBackup"), n = o.chats.reduce((k, c) => k + c.m.length, 0);

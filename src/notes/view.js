@@ -2,17 +2,17 @@ import { $, DEMO } from "../core/constants.js";
 import { copy, store, toast } from "../core/helpers.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon, setIcon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { menuShift, openMenu } from "../kit/menu.js";
 import { account } from "../account/accounts.js";
 import { maxFile } from "../account/trusted.js";
 import { idVault } from "../account/vault.js";
 import { accountDialog } from "../account/server-list.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { fmtSize } from "../chat/files.js";
 import { cleanedFile } from "../composer/attachments.js";
 import { fillText } from "../render/highlight.js";
 import { fmtDay, fmtTime } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
-import { menuShift, openMenu } from "../ui/menus.js";
 import { keyHint } from "../settings/shortcuts.js";
 import { DM } from "../dm/friends.js";
 import {
@@ -95,7 +95,7 @@ function notesBuild() {
     const row = e.target.closest(".note[data-id]");
     if (!row || e.target.closest("a")) return;
     e.preventDefault(); e.stopPropagation();
-    noteMenu(row.dataset.id, e.clientX, e.clientY);
+    noteMenu(row.dataset.id, { x: e.clientX, y: e.clientY });
   });
   return el;
 }
@@ -116,19 +116,19 @@ function noteStartEdit(id) {
   NV.edit = id; ta.value = r.t; ta.dispatchEvent(new Event("input")); notesDraw();
   ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
 }
-function noteMenu(id, x, y) {
+function noteMenu(id, at) {
   const r = NV.rows.get(id);
   if (!r || r.t == null) return;
-  openMenu(x, y, [
+  openMenu(at, [
     { label: "Edit", icon: "edit", run: () => noteStartEdit(id) },
-    { label: "Copy text", icon: "copy", run: () => copy(r.t, "Copied") },
+    r.t && { label: "Copy text", icon: "copy", run: () => copy(r.t, "Copied") },
     "-",
-    { label: "Delete", icon: "trash", danger: true, run: () => {
+    { label: "Delete", icon: "trash", danger: true, tip: "Shift+click: delete without asking", run: () => {
       const go = () => noteDelete(id).catch((e) => toast("Not deleted: " + e.message));
       if (menuShift) return go(); // Shift+click: no "are you sure?"
-      confirmBox({ title: "Delete this note?", text: "It's gone for good, on every device.", ok: "Delete" }).then((ok) => ok && go());
+      return confirmBox({ title: "Delete this note?", text: "It's gone for good, on every device.", ok: "Delete", icon: "trash" }).then((ok) => ok && go());
     } },
-  ]);
+  ], { kind: "note", label: "Note", owner: NV.el.querySelector(`.note[data-id="${CSS.escape(id)}"]`) });
 }
 function notesRow(r, prev) {
   const d = new Date(r.at), first = !prev || prev.at < r.at - 7 * 60e3 || fmtDay(new Date(prev.at)) !== fmtDay(d);
@@ -144,7 +144,7 @@ function notesRow(r, prev) {
       r.t ? text : null, files, upping, r.up && r.up - r.at > 2000 ? mkEl("span", { class: "edited", text: "(edited)", title: "Edited " + new Date(r.up).toLocaleString() }) : null),
     mkEl("div", { class: "note-acts" },
       act("edit", "Edit", () => noteStartEdit(r.id)),
-      act("more", "More", (e) => { const b = e.currentTarget.getBoundingClientRect(); noteMenu(r.id, b.left, b.bottom + 4); })));
+      act("more", "More", (e) => noteMenu(r.id, e.currentTarget))));
   return row;
 }
 function notesTabs(tabs) {
@@ -153,10 +153,10 @@ function notesTabs(tabs) {
   if (!NV.hk) return;
   const tab = (h, label, ico) => mkEl("button", { type: "button", class: "home-tab" + (NV.hid === h ? " on" : ""), role: "tab", "aria-selected": String(NV.hid === h), ico, onclick: () => { if (NV.hid !== h) hidShow(h); } }, label);
   tabs.append(tab(false, "Notes", "file-text"), tab(true, "Hidden", "unlock"), mkEl("span", { class: "spacer" }),
-    mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Hidden notes options", "aria-label": "Hidden notes options", onclick: (e) => {
-      const b = e.currentTarget.getBoundingClientRect();
-      openMenu(b.left, b.bottom + 4, [{ title: "Hidden notes" }, { label: "Change password…", icon: "key", run: hidChangePw }, { label: "Delete all hidden notes…", icon: "trash", danger: true, run: hidReset }]);
-    } }),
+    mkEl("button", { type: "button", class: "icon-btn", ico: "more", title: "Hidden notes options", "aria-label": "Hidden notes options", onclick: (e) => openMenu(e.currentTarget, [
+      { label: "Change password", icon: "key", run: hidChangePw }, { label: "Lock them now", icon: "lock", run: () => hidLock("Hidden notes locked") },
+      "-", { label: "Delete all hidden notes", icon: "trash", danger: true, run: hidReset },
+    ], { kind: "notes", align: "end", head: { title: "Hidden notes", sub: "Behind their own password", icon: "unlock" } }) }),
     mkEl("button", { type: "button", class: "icon-btn", ico: "lock", text: "Lock", title: "Lock hidden notes (or type /lock)", onclick: () => hidLock("Hidden notes locked") }));
   if (!NV.hid) return;
   const fp = flashPrefs();

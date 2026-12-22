@@ -2,12 +2,12 @@ import { P } from "../shared/governance.js";
 import { cleanRp } from "../shared/gov-rules.js";
 import { cleanChecklist, cleanEvent, cleanGame, cleanPoll, clEvent, clState, clText } from "../shared/messages.js";
 import { $, DEMO } from "../core/constants.js";
-import { copy } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { menuEl } from "../kit/menu.js";
+import { closePanel } from "../kit/panel.js";
 import { account } from "../account/accounts.js";
 import { can } from "../server/governance.js";
 import { boxFor } from "./incoming.js";
-import { menuEl } from "../ui/menus.js";
 import { sendEvent } from "./actions.js";
 import { wireOutbox } from "./outbox.js";
 import { prefs } from "../settings/prefs.js";
@@ -17,13 +17,12 @@ import { updatePreview } from "./extras.js";
 import { mfxArrived, mfxDraw, wireMfx } from "../features/message-effects.js";
 import { slashCommand } from "../composer/slash.js";
 import { stashDraft, wrapComposer } from "../composer/drafts.js";
-import { jumpToLink, jumpToMessage, msgLinkUrl, parseMsgLink, whereOf } from "./message-links.js";
-import { cleanFw, forwardFlow, renderFwHead } from "./forwarding.js";
+import { jumpToLink, jumpToMessage, msgLinkUrl, parseMsgLink } from "./message-links.js";
+import { cleanFw, renderFwHead } from "./forwarding.js";
 import { pollTally, renderPoll } from "../features/polls.js";
 import { renderChecklist } from "../features/checklists.js";
 import { renderEmbeds } from "../features/embeds.js";
-import { closePanel } from "./side-panels.js";
-import { openSaved, remindDialog, remOf, savedMsgs, toggleSaved } from "./saved.js";
+import { openSaved, savedMsgs } from "./saved.js";
 import { inboxItems, inboxSoon, openInbox, renderInboxBadge } from "./inbox.js";
 import { parseSearch } from "./search.js";
 import { cleanCr } from "../calls/record.js";
@@ -75,19 +74,6 @@ export function renderMsgExtras(s, box, m, body, text, log) {
   if (wb) renderWb(s, m, wb, body, text); // (whiteboard)
   mfxDraw(m, body); // (message effects)
   if (m.t && prefs.chat.embeds) { try { renderEmbeds(m, body); } catch (e) { console.warn("embeds:", e); } } // one odd link must never blank the channel
-}
-// ---- messageMenu hook: copy message link, forward, save, remind me
-export function msgMenuExtras(s, m) {
-  if (m.local || /^local:/.test(m.id)) return [];
-  const w = whereOf(s, m);
-  const isSaved = savedMsgs.has(s.id, m.id);
-  return [
-    { label: "Copy message link", icon: "🔗", run: () => copy(msgLinkUrl(s.id, w.ch, m.id, w.th), "Message link copied. It only works for people in this server") },
-    // view-once messages: no forwarding, no saving (a copy elsewhere would outlive it); removing still works
-    !m.vo && { label: "Forward", icon: "↪", run: () => forwardFlow(s, m) },
-    (!m.vo || isSaved) && { label: isSaved ? "Remove from saved" : "Save message", icon: "🔖", run: () => toggleSaved(s, m) },
-    !m.vo && { label: remOf(s.id, m.id) ? "Change reminder…" : "Remind me…", icon: "⏰", run: () => remindDialog(s, m) },
-  ];
 }
 // ---- wiring (called from main once both composers are set up)
 export function wireMsgExtras() {

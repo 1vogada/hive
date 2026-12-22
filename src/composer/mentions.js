@@ -1,7 +1,8 @@
 import { UID_RE } from "../shared/basics.js";
 import { $ } from "../core/constants.js";
 import { S } from "../core/state.js";
-import { memberAvatar, mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { srvName } from "../people/profiles.js";
 import { myNick } from "../people/nicknames.js";
 import { boxFor } from "../chat/incoming.js";

@@ -1,23 +1,31 @@
 import { $ } from "../core/constants.js";
+import { saveHolds, unsaved } from "../ui/save-bar.js";
 import { emojify } from "../ui/emoji-packs.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { focusBack, focusSpot } from "../kit/form.js";
 import { phoneLayout } from "../render/panes.js";
 import { setSearchBox } from "./search.js";
+import { motion } from "../ui/motion.js";
 
 // ---------- the settings frame ----------
-// The one full-screen frame of User, Server and Channel settings (until 22 Dec 2026 each drew its own): a nav with a
-// search box and grouped tabs on the left, the open page on the right, Esc or ✕ closes. On a phone (≤ 680 px) the nav
-// is the first screen and a page opens over it with a back button.
+// The one full-screen frame of User, Server and Channel settings: a nav with a search box and grouped pages on the left,
+// the open page on the right, Esc or ✕ closes. On a phone (≤ 680 px) the nav is the first screen and a page opens over
+// it with a back button.
 //
 // drawFrame(dlg, o) draws both. The nav is only built again when what it shows changed (its tabs, badges, title), so a
 // redraw of the page keeps the nav's scroll place, the search text and the keyboard focus. The page is always drawn new;
 // when it is the same page again (keepScroll) it stays scrolled where it was and the focus goes back to the same control.
 //   key:      whose settings these are (a server's id...): another one's nav is never kept
 //   title:    the nav's title; label: what the nav is called for a screen reader
-//   tabs:     [{id, label, grp, lead, badge}] in order; a new grp starts a group; badge: a count next to the label
+//   card:     {key, pic: () => element, title, sub, run, tip}: who or what they are about, on top (key: drawn again when it changes)
+//   tabs:     [{id, label, icon, grp, lead, badge, tools, sub}] in order; a new grp starts a group; badge: a count next to
+//             the label; lead: the line under the page's title; tools: () => buttons beside it (kit/form.js fmBtn)
+//             sub(id) → {label, lead, icon, tools} for a page inside the page (one menu, one role...): it gets a way back
+//   sub, up():  which of those is open ("": none), and out of it again
 //   on:       the open tab's id; inSection: phones: the page is open (else the nav)
 //   render:   (content) => draws the page
-//   go(id), back(), close(): a tab picked, the back button, ✕
+//   go(id), back(), close(): a tab picked, the back button, ✕ (each asks once more while the page has unsaved changes)
 //   search:   {q, entries, onQuery, label}: see setSearchBox
 //   foot:     {key, make: () => [elements]} under the tabs, rebuilt when key changes
 //   nav:      true: build the nav again whatever it showed
@@ -27,6 +35,9 @@ export function settingsDialog(id, label, onNew) {
   if (!dlg) {
     dlg = mkEl("dialog", { id, class: "srv-dlg us-dlg", "aria-label": label });
     if (onNew) onNew(dlg);
+    dlg.addEventListener("cancel", (e) => { if (e.target === dlg && saveHolds(dlg)) e.preventDefault(); }); // (Esc)
+    const late = () => setTimeout(() => { if (dlg._news) frameNews(dlg, dlg._news); }, 0);
+    dlg.addEventListener("focusout", late); dlg.addEventListener("saveclean", late);
     document.body.append(dlg);
   }
   return dlg;
@@ -36,20 +47,22 @@ function frameClose(close) {
   return mkEl("button", { type: "button", class: "icon-btn us-close", title: "Close (Esc)", "aria-label": "Close settings", onclick: close },
     mkEl("span", { class: "us-x", ico: "x" }), mkEl("span", { class: "us-esc", text: "ESC" }));
 }
+const frameCard = (c) => mkEl(c.run ? "button" : "div", { type: c.run ? "button" : null, class: "us-who", title: c.tip, onclick: c.run },
+  mkEl("span", { class: "us-who-pic" }, c.pic()), mkEl("span", { class: "us-who-t" }, mkEl("b", {}, c.title), c.sub && mkEl("span", {}, c.sub)), c.run && mkEl("span", { class: "fm-go", "aria-hidden": "true" }));
 function frameNav(o) {
   const tabsBox = mkEl("div", { class: "us-tabs" });
   // while the search box has text, its matches replace the tabs
   const search = setSearchBox({ ...o.search, onQuery: (q) => { o.search.onQuery(q); tabsBox.hidden = !!q.trim(); } });
-  let grp = null;
+  let grp = null, box = null;
   for (const t of o.tabs) {
-    if (t.grp && t.grp !== grp) { grp = t.grp; tabsBox.append(mkEl("div", { class: "us-nav-title", text: grp })); }
-    tabsBox.append(mkEl("button", { type: "button", class: "us-tab", "data-tab": t.id, text: t.label, onclick: () => o.go(t.id) },
+    if (!box || (t.grp || "") !== grp) { grp = t.grp || ""; box = mkEl("div", { class: "us-grp", role: "group", "aria-label": grp || null }); tabsBox.append(...(grp ? [mkEl("div", { class: "us-nav-title", text: grp })] : []), box); }
+    box.append(mkEl("button", { type: "button", class: "us-tab", "data-tab": t.id, onclick: () => o.go(t.id) }, t.icon && icon(t.icon), mkEl("span", { class: "us-tab-l", text: t.label }),
       t.badge > 0 && mkEl("span", { class: "ba-badge", text: t.badge > 9 ? "9+" : String(t.badge), title: t.badge + " waiting for you" })));
   }
   if (o.foot) tabsBox.append(mkEl("div", { class: "us-nav-sep", role: "separator" }), ...o.foot.make());
   search.draw();
   const nav = mkEl("nav", { class: "us-nav", "aria-label": o.label },
-    mkEl("div", { class: "us-nav-in" }, mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: o.title }), frameClose(o.close)), search.el, tabsBox));
+    mkEl("div", { class: "us-nav-in" }, mkEl("div", { class: "us-nav-head" }, mkEl("h2", { text: o.title }), frameClose(o.close)), o.card && frameCard(o.card), search.el, tabsBox));
   // ↑ ↓ Home End move between the entries (not inside the search box, which has its own)
   nav.onkeydown = (e) => {
     if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || e.altKey || e.ctrlKey || e.metaKey) return;
@@ -62,30 +75,26 @@ function frameNav(o) {
   };
   return nav;
 }
-// the focused control of a page that is about to be drawn again, and the same one afterwards: the nth of its kind, if it
-// still says the same (ids are new on every draw)
-const FRAME_CTL = "button, input, select, textarea, summary, a[href]";
-const ctlSays = (el) => el.tagName + "|" + (el.type || "") + "|" + (el.getAttribute("aria-label") || (el.labels && el.labels[0] && el.labels[0].textContent) || el.textContent);
-function focusSpot(content) {
-  const a = document.activeElement;
-  if (!content || !a || !content.contains(a) || !a.matches(FRAME_CTL)) return null;
-  return { i: [...content.querySelectorAll(FRAME_CTL)].indexOf(a), says: ctlSays(a) };
-}
-function focusBack(content, spot) {
-  const list = content.querySelectorAll(FRAME_CTL), at = list[spot.i];
-  const el = at && ctlSays(at) === spot.says ? at : [...list].find((x) => ctlSays(x) === spot.says);
-  if (el && !el.disabled) el.focus({ preventScroll: true });
-}
 export function drawFrame(dlg, o) {
+  dlg._news = null; // (what is drawn now is as new as it gets)
   const tab = o.tabs.find((t) => t.id === o.on);
-  const sig = JSON.stringify([o.key, o.title, o.foot && o.foot.key, o.tabs.map((t) => [t.id, t.label, t.grp, t.badge])]);
+  const sig = JSON.stringify([o.key, o.title, o.foot && o.foot.key, o.card && o.card.key, o.tabs.map((t) => [t.id, t.label, t.grp, t.badge])]);
   let f = FRAMES.get(dlg);
-  if (!f || f.sig !== sig || o.nav || !f.wrap.isConnected) {
-    const nav = frameNav(o), body = mkEl("section", { class: "us-body", "aria-labelledby": dlg.id + "Title" });
+  const same = !!f && f.wrap.isConnected && f.key === o.key;
+  if (!same || f.sig !== sig || o.nav) {
+    const nav = frameNav(o), body = same ? f.body : mkEl("section", { class: "us-body", "aria-labelledby": dlg.id + "Title" });
+    nav.addEventListener("click", (e) => { if (e.target.closest("button") && !e.target.closest(".ls-find") && saveHolds(dlg)) { e.preventDefault(); e.stopPropagation(); } }, true);
     if (o.emoji) emojify(nav);
-    f = { sig, wrap: mkEl("div", { class: "us-wrap" }, nav, body), nav, body, on: "", key: f && f.key };
-    FRAMES.set(dlg, f);
-    dlg.replaceChildren(f.wrap);
+    if (same) { // the page stays, and so do the nav's scroll place and focus
+      const spot = focusSpot(f.nav), y = f.nav.scrollTop;
+      f.nav.replaceWith(nav); nav.scrollTop = y;
+      if (spot) focusBack(nav, spot);
+      Object.assign(f, { sig, nav });
+    } else {
+      f = { sig, wrap: mkEl("div", { class: "us-wrap" }, nav, body), nav, body, on: "", key: f && f.key };
+      FRAMES.set(dlg, f);
+      dlg.replaceChildren(f.wrap);
+    }
   }
   for (const b of f.nav.querySelectorAll(".us-tab[data-tab]")) {
     const on = b.dataset.tab === tab.id;
@@ -93,24 +102,36 @@ export function drawFrame(dlg, o) {
     if (on) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
   }
   f.wrap.classList.toggle("in-section", o.inSection);
-  // the page
-  const old = f.body.querySelector(".us-scroll"), again = !!old && o.keepScroll && f.on === tab.id && f.key === o.key;
+  // the page, or one inside it
+  const inner = (o.sub && tab.sub && tab.sub(o.sub)) || null, show = { ...tab, tools: null, ...(inner || { tools: tab.tools }) }, at = tab.id + (inner ? "/" + o.sub : "");
+  const old = f.body.querySelector(".us-scroll"), again = !!old && o.keepScroll && f.on === at && f.key === o.key;
   const top = again ? old.scrollTop : 0, spot = again ? focusSpot(old.querySelector(".us-content")) : null;
-  f.on = tab.id; f.key = o.key;
-  const back = mkEl("button", { type: "button", class: "icon-btn us-back", title: "Back", "aria-label": "Back to all settings", ico: "back", onclick: () => {
+  const from = f.on;
+  f.on = at; f.key = o.key;
+  const back = mkEl("button", { type: "button", class: "icon-btn us-back" + (inner ? " on" : ""), title: "Back", "aria-label": inner ? "Back to " + tab.label : "Back to all settings", ico: "back", onclick: () => {
+    if (saveHolds(dlg)) return null;
+    if (inner) return o.up();
     o.back();
     const b = f.nav.querySelector(f.nav.querySelector(".us-tabs").hidden ? ".set-q" : ".us-tab.on"); if (b) b.focus();
+    return null;
   } });
   const content = mkEl("div", { class: "us-content" + (o.cls ? " " + o.cls : "") });
   o.render(content);
+  const tools = show.tools ? show.tools() : null;
   const scroller = mkEl("div", { class: "us-scroll" },
-    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, mkEl("h2", { id: dlg.id + "Title", text: tab.label })),
-      tab.lead && mkEl("p", { class: "us-desc us-lead", text: tab.lead }), content),
-    mkEl("div", { class: "us-tools" }, frameClose(o.close)));
+    mkEl("div", { class: "us-col" }, mkEl("header", { class: "us-head" }, back, show.icon && mkEl("span", { class: "dlg-ico us-head-i" }, icon(show.icon)),
+      mkEl("div", { class: "us-head-t" }, mkEl("h2", { id: dlg.id + "Title", text: show.label }), show.lead && mkEl("p", { class: "us-desc us-lead", text: show.lead })), tools && mkEl("div", { class: "us-head-b" }, tools)), content),
+    mkEl("div", { class: "us-tools" }, frameClose(() => { if (!saveHolds(dlg)) o.close(); })));
   if (o.emoji) emojify(content);
   f.body.replaceChildren(scroller);
   if (top) scroller.scrollTop = top; // (even writing 0 makes the browser lay the page out right here)
   if (spot) focusBack(content, spot);
+  // into a page inside the page or out of it: it comes from that side, and the focus goes along
+  else if (!again && from && from !== at && from.split("/")[0] === tab.id) {
+    motion.in(content, inner ? "from-right" : "from-left");
+    const b = inner ? back : content.querySelector(`[data-sub="${CSS.escape(from.slice(tab.id.length + 1))}"]`);
+    if (b) b.focus({ preventScroll: true });
+  }
 }
 // where the focus goes when the frame opens: a phone's back button, the search box while it has text, else the open tab
 export function frameFocus(dlg) {
@@ -121,8 +142,13 @@ export function frameFocus(dlg) {
 }
 // phones: into the page or back to the nav, nothing drawn again
 export function frameSection(dlg, inSection) { const f = FRAMES.get(dlg); if (f) f.wrap.classList.toggle("in-section", inSection); }
-// a text box someone is typing in: news from elsewhere waits instead of redrawing under their fingers
-export function typingIn(dlg) {
+// something changed elsewhere: draw() draws the page again. Not under someone's fingers (a text box with the focus) and not
+// over what they haven't saved: then it waits until they are done
+export function frameNews(dlg, draw) {
+  if (!dlg || !dlg.open) return;
+  if (typingIn(dlg) || unsaved(dlg)) dlg._news = draw; else draw();
+}
+function typingIn(dlg) {
   const a = document.activeElement;
   return !!a && dlg.contains(a) && !a.closest(".us-nav") && a.matches("input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea, select");
 }

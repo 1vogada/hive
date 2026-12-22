@@ -1,12 +1,17 @@
 import { $ } from "../core/constants.js";
 import { store } from "../core/helpers.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { lsWait } from "../kit/list.js";
+import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
+import { dispName } from "../people/profiles.js";
 import { boxFor, EVERYONE_RE, loadChannel, mentionsMe } from "./incoming.js";
 import { snippet } from "./files.js";
-import { mfEl } from "./extras.js";
+import { fmtWhen } from "../render/message.js";
 import { jumpToMessage } from "./message-links.js";
-import { fmtWhen, openPanel, panelItem } from "./side-panels.js";
+import { dmTitle } from "../dm/names.js";
 
 // ---- 9. inbox: @mentions of you, @everyone/@here and replies to your messages, from everything
 // loaded in this session; opening it also loads the newest ~200 messages of every channel
@@ -38,41 +43,35 @@ export function renderInboxBadge() {
   b.hidden = !n;
   b.textContent = n > 99 ? "99+" : String(n);
   $("inboxBtn").title = n ? `Inbox: ${n} new mention${n > 1 ? "s" : ""} or repl${n > 1 ? "ies" : "y"}` : "Inbox: mentions and replies";
-  const p = $("mfPanel");
-  if (p && p.dataset.kind === "inbox") drawInbox(p);
+  const p = panelOf("inbox");
+  if (p) { if (p._new !== n > 0) { p._new = n > 0; p.set({ tools: inboxTools(n) }); } p.draw(); }
 }
+const inboxTools = (n) => [n > 0 && { icon: "checks", label: "Mark all read", run: () => { store.set(INBOX_READ, new Date().toISOString()); renderInboxBadge(); } }];
 export function openInbox() {
-  const p = openPanel("inbox", "Inbox", $("inboxBtn"));
+  const p = sidePanel("inbox", { title: "Inbox", sub: "Mentions of you and replies to you", icon: "inbox", btn: $("inboxBtn"), draw: drawInbox });
   if (!p) return;
-  const mark = mfEl("button", { type: "button", className: "link-btn", textContent: "Mark all read" });
-  mark.onclick = () => { store.set(INBOX_READ, new Date().toISOString()); renderInboxBadge(); };
-  p._head.insertBefore(mark, p._head.lastChild);
-  drawInbox(p);
   scanAllChannels(p);
 }
 async function scanAllChannels(p) {
   p._scanning = true;
-  drawInbox(p);
+  renderInboxBadge();
   await Promise.all([...S.servers.values()].map(async (s) => {
     for (const ch of s.chOrder.slice()) {
-      if (!$("mfPanel")) return;
+      if (!p.isConnected) return;
       if (!boxFor(s, ch).loaded && s.channels.has(ch) && canSee(s, ch)) { await loadChannel(s, ch); inboxSoon(); }
     }
   }));
   p._scanning = false;
   renderInboxBadge();
 }
+const INBOX_KIND = { mention: "Mentioned you", reply: "Replied to you" };
 function drawInbox(p) {
-  const body = p._body, read = store.get(INBOX_READ) || "";
-  body.textContent = "";
-  if (p._scanning) body.append(mfEl("p", { className: "mf-note", textContent: "Checking all your channels…" }));
-  const items = inboxItems();
-  if (!items.length && !p._scanning) body.append(mfEl("p", { className: "mf-empty", textContent: "No mentions or replies yet." }));
-  for (const x of items) {
-    const c = x.s.channels.get(x.chId);
-    body.append(panelItem({
-      where: `${x.s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`, who: x.m.n, text: snippet(x.m, 160), when: fmtWhen(x.m.at),
-      tag: x.kind, unread: x.m.at > read, onJump: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null),
-    }));
-  }
+  const read = store.get(INBOX_READ) || "", items = inboxItems();
+  const busy = p._scanning && mkEl("p", { class: "pn-say" }, "Checking all your channels…");
+  if (!items.length) return p._scanning ? [busy, lsWait(2)] : { icon: "inbox", title: "All quiet", text: "When someone mentions you or answers a message of yours, it shows here." };
+  return [busy, ...items.map((x) => {
+    const c = x.s.channels.get(x.chId), who = x.m.v ? dispName(x.s, x.m.s, x.m.n) : x.m.n;
+    return pnItem({ pic: memberAvatar(x.m.n, x.m.s, "avatar", x.s), who, where: `${x.s.dm ? dmTitle(x.s) : `${x.s.name} › #${c ? c.name : "?"}`}${x.t ? " › " + x.t.name : ""}`, text: snippet(x.m, 160), when: fmtWhen(x.m.at),
+      badges: [INBOX_KIND[x.kind] || x.kind], unread: x.m.at > read, run: () => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null) });
+  })];
 }

@@ -1,8 +1,9 @@
 import { HISTORY } from "../core/constants.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { enqueue } from "../server/lifecycle.js";
 import { handleRow } from "../server/governance.js";
-import { mkEl, renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
+import { renderServerSettings, SD, srvCard } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { boxFor, loadChannel } from "../chat/incoming.js";
 import { scheduleRender } from "../render/log.js";

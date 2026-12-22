@@ -1,5 +1,6 @@
 import { UID_RE } from "../shared/basics.js";
 import { toast } from "../core/helpers.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { prefs, savePrefs } from "../settings/prefs.js";
 import {
   openUserSettings, usH, usHr, usId, usP, usRenderSection, usRow, usSelect, usSwitch,
@@ -8,6 +9,7 @@ import { friendsList, peerOf } from "./friends.js";
 import { dmOpenWith } from "./direct.js";
 import { peerName, peerStatus } from "./names.js";
 import { socialNotify } from "./inbox.js";
+import { friendSt } from "./friend-actions.js";
 
 // ---------- a ping when a friend comes online ----------
 // prefs.fon {on, all, f: [uid]}: off by default; for every friend, or the ones picked here or in a friend's menu. It
@@ -37,16 +39,16 @@ function setFonPick(uid, on) {
   prefs.fon.f = on ? [...new Set([...prefs.fon.f, uid])] : prefs.fon.f.filter((u) => u !== uid);
   savePrefs();
 }
-// a friend's menu (friendItems)
-export function fonItem(uid, name) {
-  if (prefs.fon.on && prefs.fon.all) return { label: "Online alerts: on for all friends…", icon: "🔔", run: () => openUserSettings("notifications", "When a friend comes online") };
-  const on = fonFor(uid);
-  return { label: on ? "Stop telling me when they're online" : "Tell me when they're online", icon: on ? "🔕" : "🔔", run: () => {
-    if (!on && !prefs.fon.on) { prefs.fon.on = true; prefs.fon.all = false; } // the first one also turns the alerts on, for the picked friends
-    setFonPick(uid, !on);
-    toast(on ? `No more alerts when ${name} comes online` : `You get an alert when ${name} comes online`);
+// in the menus about a friend
+menuAdd(["member", "friend", "dm"], "notify", { id: "online", name: "Tell me when they're online", short: "Online", icon: "bell", at: 60, make: (c) => {
+  if (friendSt(c) !== "friend") return null;
+  if (prefs.fon.on && prefs.fon.all) return { label: "Online alerts", value: "All friends", run: () => openUserSettings("notifications", "When a friend comes online") };
+  return { on: fonFor(c.uid), set: (on) => {
+    if (on && !prefs.fon.on) { prefs.fon.on = true; prefs.fon.all = false; } // the first one also turns the alerts on, for the picked friends
+    setFonPick(c.uid, on);
+    toast(on ? `You get an alert when ${c.shown} comes online` : `No more alerts when ${c.shown} comes online`);
   } };
-}
+} });
 // Settings → Notifications & Sounds
 export function usFriendOnline(el) {
   const oid = usId(), wid = usId(), f = prefs.fon;

@@ -1,9 +1,9 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { texNode } from "../render/tex.js";
-import { openMenu } from "../ui/menus.js";
 import { cfDialog } from "../settings/prefs.js";
 import { cbAnchor } from "../composer/drawer.js";
 import { CMP } from "../chat/extras.js";
@@ -83,8 +83,7 @@ export function mathsDialog(k, tex = "") {
   ta.focus();
 }
 export function wireTableMaths() {
-  for (const k of ["main", "thread"]) cmpButton(k, { id: "sheetBtn", tid: "tSheetBtn", ico: "sigma", title: "Add a table or a formula (or type /table, /maths)", run: (b) => {
-    const r = cbAnchor(b).getBoundingClientRect();
-    openMenu(r.left, r.top - 4, [{ label: "Table…", icon: "table", run: () => tableDialog(k) }, { label: "Formula…", icon: "sigma", run: () => mathsDialog(k) }]);
-  } });
+  for (const k of ["main", "thread"]) cmpButton(k, { id: "sheetBtn", tid: "tSheetBtn", ico: "sigma", title: "Add a table or a formula (or type /table, /maths)", run: (b) => openMenu(cbAnchor(b), [
+    { label: "Table", icon: "table", hint: "Fill in a grid, or paste one", run: () => tableDialog(k) }, { label: "Formula", icon: "sigma", hint: "Fractions, roots, sums and more", run: () => mathsDialog(k) },
+  ], { kind: "sheet", label: "Table or formula", side: "top" }) });
 }

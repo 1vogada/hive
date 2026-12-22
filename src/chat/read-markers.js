@@ -1,18 +1,22 @@
+import { P } from "../shared/governance.js";
 import { $ } from "../core/constants.js";
 import { store } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { S } from "../core/state.js";
+import { pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { idVault } from "../account/vault.js";
+import { iCan } from "../server/governance.js";
 import { quietError } from "../server/role-picker.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { boxFor } from "./incoming.js";
 import { alertTag, updateTitle } from "./notifications.js";
 import { snippet } from "./files.js";
 import { cur, curChannel, renderRail, renderSide } from "../render/render.js";
-import { jumpTo, pinWaits } from "../render/message.js";
-import { openMenu } from "../ui/menus.js";
+import { fmtWhen, jumpTo, pinWaits } from "../render/message.js";
 import { sendEvent } from "./actions.js";
 import { openSearchPanel } from "./search.js";
+import { dmTitle } from "../dm/names.js";
 import { homeSoon } from "../dm/home.js";
 
 // ---------- pins, read markers, jump, search ----------
@@ -23,17 +27,23 @@ export async function togglePin(s, m) {
     if (boxFor(s, chId).pins.has(m.id) !== on) throw quietError("you need Manage messages here");
   }, { done: on ? "Pinned" : "Unpinned", fail: on ? "Not pinned" : "Not unpinned" });
 }
+// 📌 in the channel header: its pinned messages, newest pin first; who may can unpin one
 export function pinsMenu() {
-  const s = cur(), c = curChannel();
-  if (!s || !c) return;
-  const box = boxFor(s, s.current);
-  // the pinned message itself when it's loaded: the pin row's own copy (pn, pt) is only the pinner's word for it
-  const pins = [...box.pins.values()].map((p) => { const m = box.byId.get(p.id); return m && !m.deleted ? { ...p, n: m.n, t: snippet(m, 300) } : p; })
-    .sort((a, b) => (a.at < b.at ? 1 : -1));
-  const r = $("pinsBtn").getBoundingClientRect();
-  if (!pins.length) return openMenu(r.left, r.bottom + 4, [{ title: "Pinned messages" }, { label: "Nothing pinned yet. Right-click a message → Pin", icon: "📌", run: () => {} }]);
-  openMenu(r.left, r.bottom + 4, [{ title: `Pinned in #${c.name}` }, ...pins.map((p) => ({ label: `${p.n}: ${p.t}`, icon: "📌", run: () => jumpTo(p.id) }))]);
+  const s0 = cur(), c0 = curChannel();
+  if (!s0 || !c0) return;
+  const p = sidePanel("pins", { title: "Pinned messages", sub: pinsOf(s0, c0), icon: "pin", btn: $("pinsBtn"), draw: (p) => { // (of the channel that is open now)
+    const s = cur(), c = curChannel();
+    if (!s || !c) return null;
+    const box = boxFor(s, c.id), may = !s.g || !s.g.secured || iCan(s, P.MANAGE_MESSAGES, c.id);
+    // the pinned message itself when it's loaded: the pin row's own copy (pn, pt) is only the pinner's word for it
+    const pins = [...box.pins.values()].map((x) => { const m = box.byId.get(x.id); return m && !m.deleted ? { ...x, n: m.n, t: snippet(m, 300), when: m.at, m } : x; }).sort((a, b) => (a.at < b.at ? 1 : -1));
+    if (!pins.length) return { icon: "pin", title: "Nothing pinned yet", text: may ? "Right-click a message (or hold it on a phone) and pick Pin message." : "Moderators can pin messages here." };
+    return pins.map((x) => pnItem({ pic: memberAvatar(x.n, x.m ? x.m.s : "", "avatar", s), who: x.n, text: x.t, when: fmtWhen(x.when || x.at), run: () => jumpTo(x.id),
+      acts: may && x.m ? [{ icon: "x", label: "Unpin", run: async () => { await togglePin(s, x.m); if (p.isConnected) p.draw(); } }] : [] }));
+  } });
+  if (p) p._ch = c0.id;
 }
+export const pinsOf = (s, c) => (s.dm ? dmTitle(s) : "#" + c.name);
 
 export function markSeen(s, chId) {
   const box = boxFor(s, chId);

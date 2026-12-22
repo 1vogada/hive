@@ -12,6 +12,7 @@
 //   - top-level names are unique across src/ (app.js puts every module in one scope)
 //   - nothing runs at load time against a const/let/class that app.js only defines further down
 //   - src/main.js imports every module once, src/style.css every stylesheet once
+//   - every UI icon named in the code (icon: "pin", icon("pin")) is one src/ui/icons.js has
 //   - src/shared/ (the rules the MCP server imports too, so Node loads these modules as they are): a module there uses
 //     only the src/shared/ modules before it in src/main.js and globals Node has as well, and exports every top-level
 //     name; src/package.json says "type": "module"
@@ -82,6 +83,25 @@ export function declNames(d) {
   return out;
 }
 export const declKind = (d) => (d.type === "FunctionDeclaration" ? "function" : d.type === "ClassDeclaration" ? "class" : d.kind);
+
+// every node of a syntax tree
+function walk(n, fn) {
+  if (!n || typeof n.type !== "string") return;
+  fn(n);
+  for (const k of Object.keys(n)) if (k !== "loc") { const v = n[k]; if (Array.isArray(v)) v.forEach((x) => walk(x, fn)); else if (v && typeof v === "object") walk(v, fn); }
+}
+// the plain words an expression can be: "pin", on ? "bell" : "bell-off"
+function wordsOf(n) {
+  if (!n) return [];
+  if (n.type === "ConditionalExpression") return [...wordsOf(n.consequent), ...wordsOf(n.alternate)];
+  if (n.type === "LogicalExpression") return [...(n.operator === "&&" ? [] : wordsOf(n.left)), ...wordsOf(n.right)];
+  return n.type === "Literal" && typeof n.value === "string" && /^[a-z][a-z0-9-]*$/.test(n.value) ? [n] : [];
+}
+function iconNames(m) {
+  const out = new Set();
+  for (const st of m ? m.ast.body : []) for (const x of (st.declaration || st).declarations || []) if (x.id.name === "ICON_SVG") for (const p of x.init.properties) out.add(p.key.name || p.key.value);
+  return out;
+}
 
 export function check({ fix = false } = {}) {
   const problems = [];
@@ -210,6 +230,14 @@ export function check({ fix = false } = {}) {
       }
     }
   }
+
+  // a UI icon that doesn't exist would show as its name, in words ("icon" itself: a list of field names)
+  const icons = iconNames(mods.get("src/ui/icons.js"));
+  if (icons.size) for (const m of mods.values()) walk(m.ast, (n) => {
+    const at = n.type === "Property" && !n.computed && ["icon", "ico"].includes(n.key.name || n.key.value) ? n.value
+      : n.type === "CallExpression" && n.callee.name === "icon" ? n.arguments[0] : n.type === "CallExpression" && n.callee.name === "setIcon" ? n.arguments[1] : null;
+    for (const x of wordsOf(at)) if (!icons.has(x.value) && x.value !== "icon") say(m.file, x.loc.start.line, `there is no icon "${x.value}" (src/ui/icons.js)`);
+  });
 
   // Node loads src/shared/ for the MCP server: src/package.json makes src/'s .js files ES modules there
   if (order.some(isShared)) {

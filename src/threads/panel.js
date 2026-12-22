@@ -4,9 +4,11 @@ import { isTouch, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
 import { icon, iconGlyph, setIconText } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { closeGifs } from "../features/gifs.js";
 import { fmtSlow } from "../server/legacy-claim.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { chanIcon } from "../channels/settings.js";
 import { slowExemptAt } from "../channels/slowmode.js";
 import { isPostChan, postTagChips, postThreadHead } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
@@ -18,7 +20,7 @@ import { phoneLayout } from "../render/panes.js";
 import { scheduleRender } from "../render/log.js";
 import { appendMessage, jumpTo } from "../render/message.js";
 import { openChannel, openServer } from "../ui/navigation.js";
-import { openMenu } from "../ui/menus.js";
+import { threadIcon, threadSub } from "../menus/thread.js";
 import {
   canCloseThread, canPostInThread, canRenameThread, curThread, fmtAgo, loadOlderThread, loadThread, T, threadCount,
   threadLastAt, threadsIn, threadUnreadIn,
@@ -95,26 +97,20 @@ export function renderThreadsBtn(s) {
 // the 🧵 button in the channel header: the channel's threads, open ones first, then closed
 export function threadsMenu() {
   const s = cur(), c = curChannel();
-  if (!s || !c) return;
-  const r = $("threadsBtn").getBoundingClientRect();
-  const list = threadsIn(s, c.id);
-  if (!list.length) return openMenu(r.left, r.bottom + 4, [{ title: `Threads in #${c.name}` }, { label: "No threads yet. Hover a message → 🧵 to start one", icon: "🧵", run: () => {} }]);
+  if (!s || !c) return null;
   const recent = (a, b) => (threadLastAt(a) < threadLastAt(b) ? 1 : -1);
   const shut = (t) => t.closed || threadArchived(s, t); // archived ones go with the closed ones (channel features)
-  const open = list.filter((t) => !shut(t)).sort(recent), closed = list.filter(shut).sort(recent);
-  const item = (t) => {
-    if (!t.box.loaded) loadThread(s, t);
-    const n = threadCount(t);
-    const bits = [t.name, t.box.loaded ? `${n}${t.box.more ? "+" : ""} msg` : "", fmtAgo(threadLastAt(t)), t.unread ? `${t.unread} new` : ""];
-    return { label: bits.filter(Boolean).join(" · "), icon: t.closed ? "🔒" : threadArchived(s, t) ? "🗄" : "🧵", run: () => openThread(s, t.id) };
+  const item = (t) => ({ id: t.id, label: t.name, hint: threadSub(s, t), icon: threadIcon(s, t), badge: t.unread, run: () => openThread(s, t.id) });
+  const list = () => threadsIn(s, c.id), empty = [{ note: "No threads yet. Point at a message (or hold it on a phone) and pick Start a thread.", icon: "thread" }];
+  const items = () => {
+    const open = list().filter((t) => !shut(t)).sort(recent), closed = list().filter(shut).sort(recent);
+    return [...open.map(item), closed.length > 0 && { title: "Closed and archived" }, ...closed.map(item)];
   };
-  openMenu(r.left, r.bottom + 4, [
-    { title: `Threads in #${c.name}` },
-    ...open.map(item),
-    closed.length && "-",
-    closed.length && { title: "Closed and archived" },
-    ...closed.map(item),
-  ]);
+  const n = list().length;
+  const menu = openMenu($("threadsBtn"), n ? items : empty, { kind: "threads", label: "Threads", align: "end", wide: true, search: n > 8 && "Search threads", head: { title: "Threads", sub: chanIcon(s, c) + c.name, icon: "thread" } });
+  // (how many messages each one has: known once it's loaded)
+  Promise.allSettled(list().filter((t) => !t.box.loaded).map((t) => loadThread(s, t))).then((r) => { if (r.length) menu.redraw(); });
+  return menu;
 }
 
 let threadRenderTimer = 0;

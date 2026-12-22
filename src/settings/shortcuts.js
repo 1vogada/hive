@@ -1,15 +1,17 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
+import { saveHolds } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { DLG_STACK, topDialog } from "../kit/float.js";
+import { closeMenu, menuEl } from "../kit/menu.js";
 import { sideGroups } from "../server/lifecycle.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { markSeen } from "../chat/read-markers.js";
 import { cur } from "../render/render.js";
 import { sideDrag } from "../render/sidebar.js";
 import { toggleSide, updateSideBtn } from "../render/panes.js";
 import { renderLog } from "../render/log.js";
 import { markRead, openChannel, openServer } from "../ui/navigation.js";
-import { closeMenu, menuEl } from "../ui/menus.js";
 import { KEY_ACTS, keyCombo, keyParts, keyRefused, normKeys } from "./keys.js";
 import { cfDialog, elt, prefs, savePrefs } from "./prefs.js";
 import { railOrder } from "../ui/server-folders.js";
@@ -62,7 +64,9 @@ const keyOf = (id) => prefs.keys[id] ?? KEY_ACTS.find((a) => a[0] === id)[1];
 // is this key press the shortcut for id?
 export function keyHit(e, id) { const k = keyOf(id); return !!k && keyCombo(e) === k; }
 // " (Ctrl+K)" for a menu or a tooltip, "" when it's off
-export function keyHint(id) { const k = keyOf(id); return k ? " (" + keyParts(k, KEY_MAC).join("+") + ")" : ""; }
+export function keyHint(id) { const k = keyText(id); return k ? " (" + k + ")" : ""; }
+// "Ctrl+K" on its own, for the right side of a menu
+export function keyText(id) { const k = keyOf(id); return k ? keyParts(k, KEY_MAC).join("+") : ""; }
 const keyEls = (k) => keyParts(k, KEY_MAC).flatMap((t, i) => (i ? [" + ", elt("kbd", { textContent: t })] : [elt("kbd", { textContent: t })]));
 // what can't be changed: [keys, note, what]
 const KEYS_FIXED = [
@@ -148,18 +152,6 @@ export function shortcutSheet() {
 // so a confirm over Server settings could take both with it. We cancel the key and send the top dialog its cancel
 // event ourselves: its oncancel handlers run as before, and preventDefault there still keeps it open. Things that
 // handle Escape themselves (menus, the emoji picker, popups, the image viewer) preventDefault first or are skipped.
-const DLG_STACK = [];
-function topDialog() {
-  for (let i = DLG_STACK.length - 1; i >= 0; i--) {
-    const d = DLG_STACK[i];
-    let modal = false;
-    try { modal = d.open && d.isConnected && d.matches(":modal"); } catch { modal = d.open && d.isConnected; }
-    if (modal && !d.hasAttribute("data-m-ghost")) return d;
-    DLG_STACK.splice(i, 1);
-  }
-  const a = document.activeElement;
-  return (a && a.closest && a.closest("dialog[open]:not([data-m-ghost])")) || null;
-}
 export function wireDialogEsc() {
   const DP = window.HTMLDialogElement && HTMLDialogElement.prototype;
   if (!DP || !DP.showModal || DP.showModal.escStack) return;
@@ -192,8 +184,8 @@ export function wireShortcuts() {
     if (!act) return;
     const run = {
       quick: () => { if (!open) return () => quickSwitcher(); return open.id === "dlgQuick" ? () => open.close() : null; },
-      list: () => { if (!open) return shortcutSheet; return open.id === "dlgUser" ? () => usGo("keybinds") : null; }, // the list is a section there
-      settings: () => { if (!open) return () => openUserSettings(); return open.id === "dlgUser" ? closeUserSettings : null; },
+      list: () => { if (!open) return shortcutSheet; return open.id === "dlgUser" ? () => { if (!saveHolds(open)) usGo("keybinds"); } : null; }, // the list is a section there
+      settings: () => { if (!open) return () => openUserSettings(); return open.id === "dlgUser" ? () => { if (!saveHolds(open)) closeUserSettings(); } : null; },
       side: () => !open && toggleSide,
       chUp: () => !open && (() => stepChannel(-1)), chDown: () => !open && (() => stepChannel(1)),
       unUp: () => !open && (() => stepUnread(-1)), unDown: () => !open && (() => stepUnread(1)),

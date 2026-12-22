@@ -6,6 +6,7 @@ import { fbText } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { BIG_FILE, bigPath, needsBig } from "../account/trusted.js";
 import { iCan } from "../server/governance.js";
 import { myMaxLen } from "../server/row-gate.js";
@@ -120,7 +121,7 @@ function pickChannelDialog(title, hint) {
     filter.focus();
   });
 }
-export async function forwardFlow(s, m) {
+async function forwardFlow(s, m) {
   if (m.local) return;
   const src = whereOf(s, m), srcChan = s.channels.get(src.ch);
   if (!srcChan) return;
@@ -153,3 +154,5 @@ export async function forwardFlow(s, m) {
     toast(`Forwarded to ${dst.dm ? dmTitle(dst) : (dst !== s ? dst.name + " › " : "") + "#" + dstChan.name}` + (lost ? ` (${lost} attachment${lost > 1 ? "s" : ""} couldn't be copied)` : "") + (cut ? ` (cut to ${lim.toLocaleString("en")} characters)` : ""));
   } catch (e) { if (!e.quiet) console.error(e); toast(fbText(e, "Not forwarded")); }
 }
+// in a message's menu (not a view-once one: a copy elsewhere would outlive it)
+menuAdd("message", "share", { id: "forward", name: "Forward", icon: "forward", at: 25, make: ({ s, m }) => !m.vo && { run: () => forwardFlow(s, m) } });

@@ -5,10 +5,10 @@ import { b64u, copy, inviteUrl, toast, unb64u } from "../core/helpers.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { aesKey, hkdfHex, hkdfRaw, seal, sha256hex } from "../core/crypto.js";
 import { CLOCK } from "../core/identity.js";
+import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
 import { gated, locked, serverRpc, withWrite } from "./keys.js";
 import { tokenHash } from "./wraps.js";
-import { mkEl } from "../server/settings-dialog.js";
 
 // --- invites
 // the invite dialog's choices (setup-servers.sql allows 1 minute to 30 days or never, 1 to 1000 uses or no limit).

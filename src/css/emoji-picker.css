@@ -1,0 +1,35 @@
+/* ===== the emoji picker (ui/emoji-picker.js): for the message box and for reactions. It floats like a menu (.ctx, kit-menu.css) ===== */
+.ctx.picker { width: min(360px, calc(100vw - 16px)); height: min(430px, calc(100dvh - 16px)); padding: 0; display: flex; flex-direction: column; overflow: hidden; }
+.picker button { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--r-sm); background: none; color: inherit; cursor: pointer; }
+.picker button:hover, .picker button:focus-visible { background: var(--row-on); }
+.picker button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.picker .pk-top { display: flex; gap: 6px; align-items: center; padding: 8px 8px 6px; }
+.picker .pk-search { flex: 1; min-width: 0; border: 1px solid var(--ctl-line); background: var(--bg); border-radius: var(--r-md); padding: 6px 10px; font-size: var(--fs-row); }
+.picker .pk-skin, .picker .pk-tones button { width: 32px; height: 32px; flex: none; font-size: 20px; line-height: 1; }
+/* the skin tone pop-up: floats over the picker, anchored to the ✋ button (placed from app.js) */
+.picker .pk-tones { position: absolute; z-index: 3; display: flex; gap: 2px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: var(--menu-shadow); transform-origin: 100% 0; }
+.ctx.picker .pk-tones button.on { background: var(--active); box-shadow: inset 0 0 0 2px var(--accent); }
+.picker .pk-skin[aria-expanded="true"] { background: var(--active); }
+.picker .pk-tabs { display: flex; padding: 0 6px 4px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.picker .pk-tab { flex: 1 0 auto; min-width: 30px; height: 30px; font-size: 18px; line-height: 1; opacity: .5; filter: grayscale(.7); }
+.picker .pk-tab.on { opacity: 1; filter: none; background: var(--active); }
+.picker .pk-body { flex: 1; min-height: 0; overflow-y: auto; position: relative; padding: 0 6px 6px; overscroll-behavior: contain; }
+.picker .pk-h { position: sticky; top: 0; z-index: 1; background: var(--panel); font-size: var(--fs-cap); font-weight: 700; color: var(--muted); padding: 8px 4px 4px; }
+.picker .pk-grid { display: grid; grid-template-columns: repeat(auto-fill, 36px); justify-content: space-between; }
+.picker .pk-e { width: 36px; height: 36px; font-size: 24px; line-height: 1; }
+.picker img.emoji { width: 24px; height: 24px; margin: 0; vertical-align: middle; }
+.picker .pk-tab img.emoji, .picker .pk-skin img.emoji, .picker .pk-tones img.emoji { width: 20px; height: 20px; }
+.picker .pk-foot { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 6px 12px; border-top: 1px solid var(--line); font-size: var(--fs-help); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.picker .pk-foot img.emoji { flex: none; }
+.picker .pk-code { margin-left: auto; font-family: ui-monospace, Consolas, monospace; font-size: var(--fs-cap); }
+.picker .pk-loading { padding: 32px 12px; text-align: center; color: var(--muted); }
+@media (hover: none) { .picker .pk-foot { display: none; } }
+/* on a phone: a sheet along the bottom (ui/emoji-picker.js puts it above the keyboard) */
+.ctx.picker.pk-sheet { inset: auto 0 0; width: 100%; max-width: 100%; height: min(64dvh, 540px); padding-bottom: env(safe-area-inset-bottom); border-width: 1px 0 0; border-radius: 20px 20px 0 0; }
+.pk-sheet .pk-top { padding: 6px 12px 8px; gap: 8px; }
+.pk-sheet .pk-search { height: 44px; padding: 0 14px; font-size: 16px; border-color: transparent; background: var(--tile); }
+.pk-sheet .pk-skin { width: 44px; height: 44px; font-size: 24px; }
+.pk-sheet .pk-tones button { width: 44px; height: 44px; font-size: 26px; }
+.pk-sheet .pk-tabs { padding: 0 8px 6px; } .pk-sheet .pk-tab { min-width: 40px; height: 40px; font-size: 20px; }
+.pk-sheet .pk-body { padding: 0 10px 12px; } .pk-sheet .pk-h { font-size: var(--fs-help); }
+.pk-sheet .pk-grid { grid-template-columns: repeat(auto-fill, 44px); } .pk-sheet .pk-e { width: 44px; height: 44px; font-size: 29px; } .pk-sheet .pk-e img.emoji { width: 29px; height: 29px; }

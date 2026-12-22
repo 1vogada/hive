@@ -6,6 +6,8 @@ import { seal } from "../core/crypto.js";
 import { canon, CLOCK, ID, signEvent } from "../core/identity.js";
 import { demoInsert } from "../core/transport.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { addServer, createServer, enqueue, sendMeta } from "../server/lifecycle.js";
 import { authAt, can, handleRow, iCan } from "../server/governance.js";
 import {
@@ -18,7 +20,7 @@ import {
 import { grantJoin, joinWhy, openInviteDialog, openJoins } from "../protected/invite-dialog.js";
 import { inviteAsk, inviteMine, joinInvite, JOINS, pendingJoins } from "../protected/joins.js";
 import { demoDb, realDelete } from "../protected/deletes.js";
-import { memberAvatar, mkEl, openServerSettings, SD } from "../server/settings-dialog.js";
+import { memberAvatar, openServerSettings, SD } from "../server/settings-dialog.js";
 import { CS, openChannelSettings } from "../channels/settings.js";
 import { openProfile } from "../people/profile-card.js";
 import { dispName, profileLocal } from "../people/profiles.js";
@@ -27,7 +29,6 @@ import { editProfileDialog, saveProfile } from "../people/edit-profile.js";
 import { catchUp, readMeta } from "../server/settings-logs.js";
 import { fmtTime } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
-import { openMenu } from "../ui/menus.js";
 import { sendEvent } from "./actions.js";
 import { joinSecret, setName } from "./flows.js";
 import { canManageChannel, channelMode, shouldNotify } from "../channels/notify-types.js";
@@ -196,18 +197,18 @@ function seenHeads(s, box, id, list) {
     el.append(h);
   }
   if (more) el.append(mkEl("span", { class: "seen-more", text: "+" + more, title: "Seen by " + list.slice(0, more).map(nm).join(", ") }));
-  const open = (ev) => { ev.stopPropagation(); const r = el.getBoundingClientRect(); seenMenu(s, box, id, r.left, r.bottom + 4, el); };
+  const open = (ev) => { ev.stopPropagation(); seenMenu(s, box, id, el); };
   el.onclick = open;
   el.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(ev); } };
   return el;
 }
 // everyone who has seen message id (their head is on it or further down), latest first
-function seenMenu(s, box, id, x, y, anchor) {
+function seenMenu(s, box, id, at) {
   const p = seenPlaces(s, box), i = box.rows.findIndex((r) => r.id === id), all = [];
   if (i >= 0) for (let j = box.rows.length - 1; j >= i; j--) all.push(...(p.rows.get(box.rows[j].id) || []));
   all.sort((a, b) => b.at - a.at);
-  openMenu(x, y, [{ title: all.length === 1 ? "Seen by" : `Seen by ${all.length}` },
-    ...all.map((e) => ({ label: dispName(s, e.uid, e.n) + (e.at ? " · " + seenFmt(e.at) : ""), icon: "👁", run: () => openProfile(s, e.uid, e.n, anchor) }))]);
+  openMenu(at, all.map((e) => ({ label: dispName(s, e.uid, e.n), value: e.at ? seenFmt(e.at) : "", pic: () => memberAvatar(dispName(s, e.uid, e.n), e.uid, "avatar", s), run: () => openProfile(s, e.uid, e.n, at) })),
+    { kind: "seen", align: "end", search: all.length > 12 && "Search people", head: { title: "Seen by", sub: all.length === 1 ? "1 person" : `${all.length} people`, icon: "eye" } });
 }
 // draw the heads in a log (the channel's or the thread panel's), changing only what moved.
 // anim: heads slide from where they were (not with reduced motion); a full redraw passes false

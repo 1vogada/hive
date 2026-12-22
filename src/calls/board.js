@@ -1,6 +1,7 @@
 import { DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { mkEl, openServerSettings } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { openServerSettings } from "../server/settings-dialog.js";
 import { CALL, sayCall } from "./core.js";
 import { callEars, callPrefs, volumeOf } from "./room.js";
 import { maySound, sndBuffer, sndList } from "../server/sounds.js";

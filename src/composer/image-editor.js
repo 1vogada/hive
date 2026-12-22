@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
+import { mkEl } from "../kit/el.js";
 import { maxFile } from "../account/trusted.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { fmtSize } from "../chat/files.js";
 import { renderTray } from "./attachments.js";
 import { confirmBox } from "../ui/dialogs.js";

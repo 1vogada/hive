@@ -1,7 +1,8 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
-import { closeMenu, menuEl, openMenu } from "../ui/menus.js";
+import { mkEl } from "../kit/el.js";
+import { floatHost } from "../kit/float.js";
+import { closeMenu, menuEl, openMenu } from "../kit/menu.js";
 import { cbLayNorm, prefs } from "../settings/prefs.js";
 import { openUserSettings } from "../settings/page.js";
 import { setChat } from "../settings/chatbox.js";
@@ -27,21 +28,21 @@ import { CMP } from "../chat/extras.js";
 // Customising, here and in Settings → Chat box (cbLayEditor): drag (mouse: 6 px; touch: hold 350 ms) with a drop
 // line; right-click, Shift+F10 or the menu key (touch: hold and let go) → Move to the bar / the drawer, left, right;
 // Ctrl+Shift+arrows do the same (← → move, ↑ into the drawer, ↓ into the bar). In the open drawer arrows move the focus.
-export const CB_SLOTS = { // slot id → [main box button id, thread box button id, name, icon ("": its own text)]
-  voice: ["voiceBtn", "tVoiceBtn", "Voice message", "mic"],
+export const CB_SLOTS = { // slot id → [main box button id, thread box button id, name, icon ("": its own text), its name under the icon in the drawer]
+  voice: ["voiceBtn", "tVoiceBtn", "Voice message", "mic", "Voice"],
   gif: ["gifBtn", "tGifBtn", "GIF", ""],
   emoji: ["emojiBtn", "tEmojiBtn", "Emoji", "smile"],
   poll: ["pollBtn", "tPollBtn", "Poll", "poll"],
   event: ["eventBtn", "tEventBtn", "Event", "calendar"],
   check: ["checklistBtn", "tChecklistBtn", "Checklist", "checklist"],
-  dis: ["disappearBtn", "tDisappearBtn", "Disappearing message", "timer"],
+  dis: ["disappearBtn", "tDisappearBtn", "Disappearing message", "timer", "Disappearing"],
   later: ["laterBtn", "tLaterBtn", "Send later", "alarm"],
-  vid: ["vmsgBtn", "tVmsgBtn", "Video message", "camera"],
-  sheet: ["sheetBtn", "tSheetBtn", "Table or formula", "sigma"],
+  vid: ["vmsgBtn", "tVmsgBtn", "Video message", "camera", "Video"],
+  sheet: ["sheetBtn", "tSheetBtn", "Table or formula", "sigma", "Table"],
   board: ["wbBtn", "tWbBtn", "Whiteboard", "easel"],
   time: ["timeBtn", "tTimeBtn", "Time", "clock"],
-  effect: ["effectBtn", "tEffectBtn", "Message effect", "party"],
-  fmt: ["previewBtn", "tPreviewBtn", "Formatting preview", "eye"],
+  effect: ["effectBtn", "tEffectBtn", "Message effect", "party", "Effect"],
+  fmt: ["previewBtn", "tPreviewBtn", "Formatting preview", "eye", "Preview"],
   plugins: ["plComposerBtn", "", "Plugins", "puzzle"],
 };
 export const CB_SW = { gif: "bGif", emoji: "bEmoji", poll: "bPoll", check: "bCheck", fmt: "bFmt" }; // the Chat box switch that turns a slot off
@@ -100,7 +101,7 @@ export function cbFit(k) {
   const st = CB_FIT[k], ui = st.ui, ta = $(CMP[k].ta), box = ta && ta.closest(".input-box");
   if (!box || !ui) return;
   const els = cbSlotEls(k), l = cbLay(), had = document.activeElement; // moving a button loses its focus: given back below
-  for (const b of els.values()) cbWireSlot(k, b);
+  for (const [id, b] of els) { cbWireSlot(k, b); b.dataset.short = (CB_SLOTS[id] || [])[4] || cbName(id, b); }
   const bar = l.bar.filter((id) => els.has(id)), dr = l.dr.filter((id) => els.has(id));
   for (const id of els.keys()) if (!bar.includes(id) && !dr.includes(id)) dr.push(id); // a plugin slot not placed yet: the drawer's end
   const barEls = bar.map((id) => els.get(id));
@@ -129,7 +130,7 @@ export function cbFit(k) {
   ui.chev.classList.toggle("on", on.length > 0);
   ui.chev.title = (inDr.length ? "More: " + names(inDr) : "More buttons (empty: drag buttons here to tuck them away)") + (on.length ? ". On now: " + names(on) : "");
   ui.chev.setAttribute("aria-label", "More message box buttons" + (on.length ? `, ${on.length} on: ${names(on)}` : ""));
-  ui.dr.style.setProperty("--cols", String(Math.max(1, inDr.length <= 4 ? inDr.length : inDr.length <= 6 ? 3 : 4)));
+  ui.dr.style.setProperty("--cols", String(Math.max(1, inDr.length <= 4 ? inDr.length : inDr.length <= 6 || inDr.length === 9 ? 3 : 4)));
   ui.empty.hidden = inDr.length > 0;
   if (!any && !ui.dr.hidden) cbDrawerShow(k, false);
   if (!ui.dr.hidden) cbDrawerPlace(k);
@@ -212,19 +213,21 @@ function cbMoveSlot(k, b, how) {
   if (CB_FIT[k].ui.dr.contains(b)) cbDrawerShow(k, true); else cbDrawerShow(k, false);
   if (cbShown(b)) b.focus({ preventScroll: true });
 }
+// a button's menu, here and in Settings → Chat box (its tile)
+export function cbSlotItems({ side, i, n, move }) {
+  return [
+    side === "dr" ? { label: "Move to the bar", icon: "down", kbd: "Ctrl+Shift+↓", run: () => move("bar") } : { label: "Move to the drawer", icon: "up", kbd: "Ctrl+Shift+↑", run: () => move("dr") },
+    { label: "Move left", icon: "back", kbd: "Ctrl+Shift+←", off: i <= 0 ? "It's the first one already" : "", run: () => move("left") },
+    { label: "Move right", icon: "next", kbd: "Ctrl+Shift+→", off: i < 0 || i >= n - 1 ? "It's the last one already" : "", run: () => move("right") },
+  ];
+}
 function cbSlotMenuAt(k, b, at = null) {
-  const r = b.getBoundingClientRect(), x = at ? at.x : r.left, y = at ? at.y : r.top - 4;
   const id = cbSlotOf(b), side = cbSideOf(k, b), list = cbSideList(k, side), i = list.indexOf(b);
   const spilled = CB_FIT[k].ui.spill.contains(b);
-  openMenu(x, y, [
-    { title: cbName(id, b) + (spilled ? " (in the bar, no room now)" : "") },
-    side === "dr" ? { label: "Move to the bar", icon: "down", tip: "Ctrl+Shift+↓", run: () => cbMoveSlot(k, b, "bar") }
-      : { label: "Move to the drawer", icon: "chevup", tip: "Ctrl+Shift+↑", run: () => cbMoveSlot(k, b, "dr") },
-    { label: "Move left", icon: "back", tip: "Ctrl+Shift+←", disabled: i <= 0, run: i > 0 ? () => cbMoveSlot(k, b, "left") : null },
-    { label: "Move right", icon: "→", tip: "Ctrl+Shift+→", disabled: i < 0 || i >= list.length - 1, run: i >= 0 && i < list.length - 1 ? () => cbMoveSlot(k, b, "right") : null },
-    "-",
-    { label: "Customise the message box…", icon: "gear", run: cbOpenSettings },
-  ], b);
+  openMenu(at || b, [
+    ...cbSlotItems({ side, i, n: list.length, move: (how) => cbMoveSlot(k, b, how) }),
+    "-", { label: "Customise the message box", icon: "sliders", run: cbOpenSettings },
+  ], { kind: "slot", side: "top", owner: b, head: { title: cbName(id, b), sub: spilled ? "In the bar, no room for it now" : side === "dr" ? "In the drawer (the ^ button)" : "In the bar", icon: (CB_SLOTS[id] && CB_SLOTS[id][3]) || b.dataset.ico || "grip" } });
 }
 function cbSlotKeys(e, k, b) {
   if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { e.preventDefault(); e.stopPropagation(); cbSlotMenuAt(k, b); return; }
@@ -293,12 +296,10 @@ export function wireComposerDrawer() {
     });
     chev.addEventListener("contextmenu", (e) => {
       e.preventDefault(); e.stopPropagation();
-      const r = chev.getBoundingClientRect();
-      openMenu(e.clientX || r.left, e.clientY || r.top - 4, [
-        { title: "Message box buttons" },
-        { label: "Customise…", icon: "gear", run: cbOpenSettings },
-        { label: "Reset to default", icon: "undo", disabled: !prefs.chat.cbLay, run: prefs.chat.cbLay ? () => { setChat("cbLay", ""); toast("Message box buttons are back to the default"); } : null },
-      ], chev);
+      openMenu(e.clientX || e.clientY ? { x: e.clientX, y: e.clientY } : chev, [
+        { label: "Customise", icon: "sliders", hint: "Which buttons sit where", run: cbOpenSettings },
+        { label: "Back to the default", icon: "undo", off: prefs.chat.cbLay ? "" : "They are where Hive puts them", run: () => { setChat("cbLay", ""); toast("Message box buttons are back to the default"); } },
+      ], { kind: "slot", side: "top", owner: chev, head: { title: "Message box buttons", icon: "grip" } });
     });
     dr.addEventListener("keydown", (e) => cbDrawerKeys(e, k));
     // a pick closes it (the click that ends a drag never gets here: cbDragWire eats it)
@@ -388,7 +389,7 @@ function cbDragStart(d) {
   g.style.width = r.width + "px"; g.style.height = r.height + "px";
   d.ghost = g;
   d.mark = mkEl("div", { class: "cb-drop-mark", hidden: true, "aria-hidden": "true" });
-  ([...document.querySelectorAll("dialog[open]")].pop() || document.body).append(g, d.mark); // over a dialog: in its top layer
+  floatHost().append(g, d.mark); // over a dialog: in its top layer
   if (d.o.start) d.o.start(d);
   d.el.classList.add("cb-dragging");
   document.documentElement.classList.add("cb-drag-on");

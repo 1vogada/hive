@@ -1,4 +1,4 @@
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 
 // ---------- local time and birthday on the profile card ----------
 // Two profile fields, only there when someone fills them in (Edit profile → "Local time and birthday"):

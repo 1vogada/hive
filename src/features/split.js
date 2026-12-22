@@ -5,11 +5,13 @@ import { store, toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
 import { emojify } from "../ui/emoji-packs.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { iCan } from "../server/governance.js";
 import { myMaxLen, tooLongText } from "../server/row-gate.js";
 import { composerBlock, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft, quietError } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { chanIcon, chanIconEl } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { isPostChan } from "../channels/forums.js";
@@ -25,7 +27,6 @@ import { cur, unreadDrawn } from "../render/render.js";
 import { phoneLayout } from "../render/panes.js";
 import { appendMessage } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
-import { openMenu } from "../ui/menus.js";
 import { openEmojiPicker } from "../ui/emoji-picker.js";
 import { sendEvent } from "../chat/actions.js";
 import { ensureName } from "../chat/flows.js";
@@ -152,20 +153,19 @@ function splitGrip(px, save) {
 
 // ---- the button in the channel header, and the menu entry of a channel or DM
 function splitMenu() {
-  const s = cur(), r = $("splitBtn").getBoundingClientRect(), here = s && s.current && !isPostChan(s, s.current);
-  const nm = here ? splitName(s, s.current) : "";
-  openMenu(r.left, r.bottom + 4, [
-    { title: "Two chats side by side" },
-    here && !splitSame() && { label: `Keep ${nm} open beside`, icon: "pin", run: () => { openSplit(s, s.current); if (splitShown()) toast("Now open another chat, this one stays beside it"); } },
-    { label: "Open another chat beside…", icon: "split", run: splitPick },
-    SP.sid && !splitSame() && { label: "Swap the two", icon: "swap", run: splitSwap },
-    SP.sid && { label: "Close the chat beside", icon: "✕", run: () => closeSplit() },
-  ]);
+  const s = cur(), here = s && s.current && !isPostChan(s, s.current), nm = here ? splitName(s, s.current) : "", open = !!SP.sid, other = splitS();
+  openMenu($("splitBtn"), [
+    here && !splitSame() && { label: `Keep ${nm} open beside`, icon: "pin", hint: "Then open another chat, this one stays", run: () => { openSplit(s, s.current); if (splitShown()) toast("Now open another chat, this one stays beside it"); } },
+    { label: "Open another chat beside", icon: "split", hint: "Pick any channel or conversation", run: splitPick },
+    open && "-",
+    other && !splitSame() && { label: "Swap the two", icon: "swap", run: splitSwap },
+    open && { label: "Close the chat beside", icon: "x", run: () => closeSplit() },
+  ], { kind: "split", label: "Two chats side by side", align: "end", head: { title: "Two chats side by side", sub: other ? "Beside: " + splitName(other, SP.chId) : "Read and write in both", icon: "split" } });
 }
 function splitPick() {
   quickSwitcher({ hint: "Pick the chat to open beside this one · ↑↓ to choose · Enter to open · Esc to close", only: (it) => (it.kind === "channel" || it.kind === "dm") && !!it.at, go: (it) => openSplit(it.at.s, it.at.ch) });
 }
-export const splitItem = (s, chId) => !phoneLayout() && !!chId && !isPostChan(s, chId) && !splitIs(s, chId) && { label: "Open beside this chat", icon: "split", run: () => openSplit(s, chId) };
+menuAdd(["channel", "dm"], "main", { id: "split", name: "Open beside this chat", short: "Beside", icon: "split", at: 22, make: ({ s, chId, ch }) => { const id = chId || ch; return !phoneLayout() && !!id && !isPostChan(s, id) && !splitIs(s, id) && { run: () => openSplit(s, id) }; } });
 const splitName = (s, chId) => { const c = s.channels.get(chId); return s.dm ? dmTitle(s) : chanIcon(s, c) + (c ? c.name : ""); };
 
 // ---- drawing
@@ -355,10 +355,7 @@ export function wireSplit() {
   $("splitBarCancel").onclick = () => { cancelSplitCompose(); ta.focus(); };
   $("splitAttach").onclick = () => $("splitFile").click();
   $("splitFile").onchange = () => { addFiles([...$("splitFile").files], "split"); $("splitFile").value = ""; };
-  $("splitEmoji").onclick = () => {
-    const r = $("splitEmoji").getBoundingClientRect();
-    openEmojiPicker(r.left, r.top - 8, { title: "Emoji", keep: true, pick: (e) => insertAtCaret(e, ta) });
-  };
+  $("splitEmoji").onclick = () => openEmojiPicker($("splitEmoji"), { title: "Emoji", keep: true, side: "top", pick: (e) => insertAtCaret(e, ta) });
   ta.addEventListener("input", () => {
     growTa(ta);
     if (ta.value.trim() && !/^\//.test(ta.value)) { const v = splitView(); if (v) sendTyping(v.s, v.chId); }

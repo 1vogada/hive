@@ -4,8 +4,8 @@ import { nickWhy } from "../shared/gov-rules.js";
 import { store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { refusalText, sendGov } from "../ui/save-bar.js";
-import { ID } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { accOwnsDevice, idVault } from "../account/vault.js";
 import { iCan } from "../server/governance.js";
@@ -94,15 +94,13 @@ async function myNickFlow(uid, name) {
     value: now, placeholder: real, ok: "Save", max: NICK_MAX,
     run: async (n) => { myNickSet(uid, n); }, fb: { done: "Saved", fail: "Not saved" } });
 }
-// "Nickname (only you see it)…" / "Remove your nickname" for someone else's menu
-export function myNickItems(uid, name) {
-  if (!UID_RE.test(uid || "") || uid === ID.uid) return [];
-  const has = !!myNick(uid);
-  return [
-    { label: has ? "Change private nickname…" : "Add private nickname…", icon: "✎", tip: "A name only you see", run: () => myNickFlow(uid, name) },
-    has && { label: "Remove private nickname", icon: "undo", run: () => { myNickSet(uid, ""); toast("Nickname removed"); } },
-  ].filter(Boolean);
-}
+// in the menus about someone else
+menuAdd(["member", "friend", "dm"], "edit", { id: "my-nick", name: "Private nickname", short: "My name", icon: "tag", at: 20, make: (c) => {
+  if (!c.signed || c.me) return null;
+  const now = myNick(c.uid);
+  return [{ label: now ? "Private nickname" : "Add a private nickname", value: now, tip: "A name only you see", run: () => myNickFlow(c.uid, c.said) },
+    now && { id: "my-nick-x", label: "Remove private nickname", icon: "undo", run: () => { myNickSet(c.uid, ""); toast("Nickname removed"); } }];
+} });
 export const myNickSync = {
   timer: 0, busy: Promise.resolve(),
   ok() { return !!account.token && !!idVault.key && accOwnsDevice(); }, // (like readSync: never into another account)
@@ -135,7 +133,7 @@ export const myNickSync = {
 // ---------- server nicknames ----------
 // A member's nickname in one server, the same for everyone there: {k:"nick", uid, nick} in the signed settings log
 // (who may: nickWhy, src/shared/gov-rules.js), kept in g.nicks cut to NICK_MAX (applyGov); null or "" resets it. Set
-// in Edit profile (my own) and from the member menus (nickItems).
+// in Edit profile (my own) and from the member menus.
 export const NICK_MAX = 32;
 export function nickOf(s, uid) { return (s && s.g && s.g.nicks && s.g.nicks.get(uid)) || ""; }
 // the replay's own rule (nickWhy), for me now: null = may, else the refusal
@@ -151,17 +149,13 @@ async function nickReset(s, uid) {
   const self = uid === s.me, who = self ? "Your" : nameOf(s, uid) + "'s";
   await withFeedback(null, () => sendGov(s, { k: "nick", uid, nick: null }), { done: `${who} nickname was reset`, fail: "Nickname not reset" });
 }
-// Change nickname… / Reset nickname for a member menu. Shown: my own always (greyed with the reason when my roles
-// don't allow it), someone else's when I have Manage nicknames (greyed when their role is out of my reach), else
-// left out. Reset only while there is a nickname.
-export function nickItems(s, uid) {
-  if (!s || !s.g || !UID_RE.test(uid || "")) return [];
-  const self = uid === s.me, why = nickWhyMe(s, uid);
-  if (why && !self && !(s.g.secured && iCan(s, P.MANAGE_NICKNAMES))) return [];
-  const tip = why ? refusalText(why).replace(/^./, (c) => c.toUpperCase()) : "";
-  const has = !!nickOf(s, uid);
-  return [
-    { label: self ? "Change my nickname…" : "Change nickname…", icon: "✎", disabled: !!why, tip, run: why ? null : () => nickFlow(s, uid) },
-    has && { label: self ? "Reset my nickname" : "Reset nickname", icon: "undo", disabled: !!why, tip, run: why ? null : () => nickReset(s, uid) },
-  ].filter(Boolean);
-}
+// In a member's menu. Shown: my own always (greyed with the reason when my roles don't allow it), someone else's when I
+// have Manage nicknames (greyed when their role is out of my reach), else left out. Reset only while there is one.
+menuAdd("member", "edit", { id: "nick", name: "Nickname in this server", short: "Nickname", icon: "edit", at: 10, make: ({ s, uid, me, signed }) => {
+  if (!s.g || !signed) return null;
+  const why = nickWhyMe(s, uid);
+  if (why && !me && !(s.g.secured && iCan(s, P.MANAGE_NICKNAMES))) return null;
+  const off = why ? refusalText(why).replace(/^./, (x) => x.toUpperCase()) : "", now = nickOf(s, uid);
+  return [{ label: me ? "Change my nickname" : "Change nickname", value: now, off, run: () => nickFlow(s, uid) },
+    now && { id: "nick-x", label: me ? "Reset my nickname" : "Reset nickname", icon: "undo", off, run: () => nickReset(s, uid) }];
+} });

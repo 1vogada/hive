@@ -1,5 +1,5 @@
+import { mkEl } from "../kit/el.js";
 import { roleColor } from "../server/governance.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { normColor, rosterOf } from "./profiles.js";
 import { prefs } from "../settings/prefs.js";
 

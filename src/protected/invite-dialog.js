@@ -9,6 +9,7 @@ import { saveBar } from "../ui/save-bar.js";
 import { seal, unseal } from "../core/crypto.js";
 import { ID, signEvent, verifyEvent } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { sendMeta, sideGroups } from "../server/lifecycle.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { serverGone } from "../server/rekey.js";
@@ -16,7 +17,7 @@ import { curEpoch, gated, locked, postRow, protAvailable, serverRpc } from "./ke
 import { inRoster, isModIn, keyMembers, makeWraps } from "./wraps.js";
 import { createInvite, INV_DEF, INV_EXP, INV_MAX, invQrNote, invTerms, lobbyKeys, qrDialog } from "./invites.js";
 import { ownerTakeover } from "./deletes.js";
-import { mkEl, refreshServerSettings, SD } from "../server/settings-dialog.js";
+import { refreshServerSettings, SD } from "../server/settings-dialog.js";
 import { chanPrivate } from "../channels/private.js";
 import { readForward } from "../chat/incoming.js";
 import { trackMe } from "../chat/live.js";

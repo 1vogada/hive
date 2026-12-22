@@ -3,9 +3,10 @@ import { BOT_ABL, BOT_RATE_MAX, BOT_WORD_RE, botCfgWhy, botWordOf } from "../sha
 import { store, toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
+import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
-import { fmtDate, memberAvatar, mkEl, renderServerSettings, SD, srvCard, uidTag } from "../server/settings-dialog.js";
+import { fmtDate, memberAvatar, renderServerSettings, SD, srvCard, uidTag } from "../server/settings-dialog.js";
 import { aiBots, chanAi } from "../server/ai-modes.js";
 import {
   BOT_ABL_INFO, BOT_AT, BOT_CMD_INFO, botCfgOf, botClone, botDefaults, botEvent, botSame, botSummary, botWordFor,
@@ -206,7 +207,7 @@ function botCard(s, r, bots) {
     abl, cmds, where,
     log.length > 0 && mkEl("details", { class: "bot-log" }, mkEl("summary", { text: `Changes (${log.length})` }),
       mkEl("ul", { class: "spl-log" }, ...log.map((a) => mkEl("li", { text: `${a.actor ? nameOf(s, a.actor) : a.n} ${a.desc} · ${fmtDate(a.at)}` })))),
-    may && saveBar(save, { before: reset, cls: "bot-foot", dirty: () => (!saved ? "Not saved yet" : !botSame(d, saved) && "Unsaved changes"), // (save bar)
+    may && saveBar(save, { before: reset, cls: "bot-foot", holds: () => BD.drafts.has(key), dirty: () => (!saved ? "Not saved yet" : !botSame(d, saved) && "Unsaved changes"), // (save bar)
       discard: saved && (() => { BD.drafts.delete(key); fbReset(save.dataset.fb); renderServerSettings(); }) }));
   const card = mkEl("div", { class: "srv-card bot-card" + (d.on ? "" : " bot-paused") }, head, preview, body);
   const warn = card.querySelector(".bot-warn");

@@ -407,14 +407,10 @@ export function renderGifs(m, body, textEl) {
   body.append(wrap);
 }
 
+const muteOn = (v) => v === "1" || Number(v) > Date.now(); // a mute flag: "1", or until when (ms)
 export const muted = {
-  server: (id) => store.get("hive-mute-s-" + id) === "1",
-  channel: (id) => store.get("hive-mute-c-" + id) === "1",
-  toggle(kind, id) {
-    const k = `hive-mute-${kind}-${id}`;
-    if (store.get(k) === "1") { store.del(k); return false; }
-    store.set(k, "1"); return true;
-  },
+  server: (id) => muteOn(store.get("hive-mute-s-" + id)),
+  channel: (id) => muteOn(store.get("hive-mute-c-" + id)),
 };
 
 export function saveServers() {

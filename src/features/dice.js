@@ -1,5 +1,5 @@
 import { DEMO } from "../core/constants.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { nowSrv } from "./disappearing.js";
 
 // ---------- dice ----------

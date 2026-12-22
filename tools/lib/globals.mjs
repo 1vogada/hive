@@ -11,9 +11,9 @@ String Symbol SyntaxError TypeError Uint16Array Uint32Array Uint8Array Uint8Clam
 WeakRef WeakSet`;
 
 const BROWSER = `AbortController AbortSignal addEventListener atob Audio AudioBuffer AudioContext OfflineAudioContext Blob BroadcastChannel btoa
-cancelAnimationFrame cancelIdleCallback clearInterval clearTimeout CompressionStream console createImageBitmap
+cancelAnimationFrame cancelIdleCallback clearInterval clearTimeout ClipboardItem CompressionStream console createImageBitmap
 crypto CSS CustomEvent DecompressionStream devicePixelRatio dispatchEvent document DOMException DOMParser Element
-Event fetch File FileReader FormData getComputedStyle Headers history HTMLDialogElement HTMLElement HTMLInputElement HTMLMediaElement
+Event fetch File FileReader FormData getComputedStyle getSelection Headers history HTMLDialogElement HTMLElement HTMLInputElement HTMLMediaElement
 HTMLTextAreaElement Image caches indexedDB innerHeight innerWidth IntersectionObserver isSecureContext KeyboardEvent
 localStorage location matchMedia MediaRecorder MediaStream MessageChannel MouseEvent MutationObserver navigator Node NodeFilter
 Notification OffscreenCanvas performance PointerEvent queueMicrotask removeEventListener Request

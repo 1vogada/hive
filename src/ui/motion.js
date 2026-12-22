@@ -69,11 +69,12 @@ export const motion = (() => {
   }
 
   // --- keyframes: kind "pop" (scale from a point), "reveal" (a circle growing from a point into the box),
-  // "slide" (a few px from an edge), "fade". Reduced motion: opacity only.
+  // "slide" (a few px from an edge), "sheet" (all of it, from the bottom edge), "fade". Reduced motion: opacity only.
   function frames(kind, el, t, o) {
     if (!t.move || kind === "fade") return [{ opacity: 0 }, { opacity: 1 }];
     const x = o.ox || 0, y = o.oy || 0, at = `${x}px ${y}px`;
     if (kind === "pop") return [{ opacity: 0, scale: String(o.s || 0.94), transformOrigin: at }, { opacity: 1, scale: "1", transformOrigin: at }];
+    if (kind === "sheet") return [{ translate: `0px ${o.dy}px` }, { translate: "0px 0px" }];
     if (kind === "slide") return [{ opacity: 0, translate: `${o.dx || 0}px ${o.dy || 0}px` }, { opacity: 1, translate: "0px 0px" }];
     if (kind === "reveal") {
       const w = el.offsetWidth, h = el.offsetHeight;
@@ -143,7 +144,7 @@ export const motion = (() => {
   }
 
   // --- popups added to the page
-  const AUTO = [[".ctx.picker", "reveal", [0, 1]], [".ctx", "pop", [0, 0]], [".gif-panel", "reveal", [1, 1]], [".mf-panel", "reveal", [1, 0]]];
+  const AUTO = [[".ctx.pk-sheet", "sheet", [0, 1]], [".ctx.picker", "reveal", [0, 1]], [".ctx", "pop", [0, 0]], [".gif-panel", "reveal", [1, 1]], [".mf-panel", "reveal", [1, 0]]];
   const EDGE = { "from-bottom": [0, 12], "from-top": [0, -12], "from-left": [-12, 0], "from-right": [12, 0] };
   const POPUPS = ".ctx, .gif-panel, .mf-panel, .viewer, [data-motion]";
   function enter(el, force) {
@@ -167,7 +168,8 @@ export const motion = (() => {
     const r = el.getBoundingClientRect();
     if (!r.width && !r.height) return; // not displayed
     [o.ox, o.oy] = originOf(r, fb);
-    animIn(el, kind, o, kind === "reveal" ? timing().big : 0);
+    if (kind === "sheet") o.dy = r.height;
+    animIn(el, kind, o, kind === "reveal" || kind === "sheet" ? timing().big : 0);
   }
 
   // --- the image viewer: zooms from the clicked thumbnail and back into it
@@ -252,7 +254,7 @@ export const motion = (() => {
       const full = r.width >= W - 2 && r.height >= H - 2;
       let kind = "pop";
       const o = {};
-      if (!full && r.width >= W - 2 && r.bottom >= H - 2) { kind = "slide"; o.dx = 0; o.dy = 12; } // a bottom sheet
+      if (!full && r.width >= W - 2 && r.bottom >= H - 2) { kind = "sheet"; o.dy = r.height; } // a bottom sheet
       else {
         [o.ox, o.oy] = originOf(r);
         const cs = getComputedStyle(dlg);
@@ -261,7 +263,7 @@ export const motion = (() => {
       }
       opened.set(dlg, { kind, o });
       sections(dlg, t); // a settings page: remember its section, so the next switch can animate
-      const dur = full ? t.big : t.in;
+      const dur = full || kind === "sheet" ? t.big : t.in;
       const a = play(dlg, frames(kind, dlg, t, o), dur, t.ease);
       whenDone(a, dur, () => { dlg.removeAttribute("data-m-in"); if (a.playState === "running") a.finish(); });
     }));
@@ -544,8 +546,10 @@ export const motion = (() => {
   const ready = () => root.classList.toggle("m-ready", !document.hidden);
   setTimeout(() => { ready(); document.addEventListener("visibilitychange", ready); }, 600);
 
-  // in: animate el in now (kind: pop | reveal | fade | from-bottom... as data-motion), out: animate out + remove
+  // in: animate el in now (kind: pop | reveal | fade | from-bottom... as data-motion), out: animate out + remove,
+  // nudge: a short shake ("not yet": something typed would be lost)
   return {
+    nudge(el) { const t = timing(); if (el && t.in && t.move) safe(() => el.animate([{ translate: "0px" }, { translate: "-7px" }, { translate: "6px" }, { translate: "-4px" }, { translate: "0px" }], { duration: 260, easing: "ease-out" })); },
     in(el, kind = "pop") { if (el && kind) { el.setAttribute("data-motion", kind); seen.delete(el); safe(() => enter(el)); } },
     out(el) { safe(() => leave(el)); },
   };

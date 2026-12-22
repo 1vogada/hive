@@ -7,15 +7,16 @@ import { saveBar, sendGov } from "../ui/save-bar.js";
 import { canon } from "../core/identity.js";
 import { oneEmoji } from "../ui/emoji-packs.js";
 import { iconGlyph, iconName } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { iCan } from "../server/governance.js";
 import { fmtSlow } from "../server/legacy-claim.js";
-import { mkEl, srvCard, srvSwitch } from "../server/settings-dialog.js";
+import { srvCard, srvSwitch } from "../server/settings-dialog.js";
 import { CH_TABS, CS, renderChannelSettings } from "./settings.js";
 import { CH_TYPES } from "./forums.js";
 import { ARCH_STEPS, archLabel } from "./options.js";
 
 // --- Channel settings → Options: the channel features' channel-settings fields, one Save for all
-CH_TABS.push({ id: "options", label: "Type & options", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured, grp: "Channel" });
+CH_TABS.push({ id: "options", label: "Type & options", icon: "sliders", render: (s, el, c) => chOptionsTab(s, el, c), show: (s) => s.g.secured, grp: "Channel" });
 // what an Options field is when the channel doesn't set it (to compare a kept draft with)
 const OPT_DEF = { tslow: 0, sx: [], type: "text", fsort: "latest", tags: [], icon: null, nsfw: false, arch: 0, notif: null, desc: "", guide: "" };
 function chOptionsTab(s, el, c) {

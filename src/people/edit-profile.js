@@ -4,8 +4,9 @@ import { withFeedback } from "../ui/feedback.js";
 import { refusalText, saveBar, sendGov } from "../ui/save-bar.js";
 import { canon, ID } from "../core/identity.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
+import { closeMenu } from "../kit/menu.js";
 import { rosterSync } from "../server/rekey.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { badgesOf } from "../server/badges.js";
 import {
   ABOUT_MAX, normAbout, normColor, normImg, normProf, PROFILE_KEY, profileLocal, PRONOUNS_MAX, rosterOf,
@@ -16,7 +17,6 @@ import { mayNick, NICK_MAX, nickOf, nickWhyMe } from "./nicknames.js";
 import { cropImage, pickImage, profileCardEl, uploadImage } from "./pictures.js";
 import { cur } from "../render/render.js";
 import { renderMe } from "../render/members.js";
-import { closeMenu } from "../ui/menus.js";
 import { setName } from "../chat/flows.js";
 import { cfDialog, prefs } from "../settings/prefs.js";
 import { myStatus } from "../settings/status.js";

@@ -3,14 +3,18 @@ import { $ } from "../core/constants.js";
 import { store, toast } from "../core/helpers.js";
 import { seal, unseal } from "../core/crypto.js";
 import { S } from "../core/state.js";
+import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
+import { lsWait } from "../kit/list.js";
+import { panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { account, accountRpc } from "../account/accounts.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { snippet } from "./files.js";
 import { ding } from "../settings/sound-theme.js";
+import { fmtWhen } from "../render/message.js";
 import { expTrack, savedExpire } from "../features/disappearing.js";
-import { mfEl } from "./extras.js";
 import { ID_RE, jumpToMessage, whereOf } from "./message-links.js";
-import { fmtWhen, openPanel, panelItem } from "./side-panels.js";
 import { dmTitle } from "../dm/names.js";
 
 // ---- 8. saved messages: per account (hive_set 'saved'), or this browser while signed out.
@@ -59,8 +63,8 @@ export const savedMsgs = {
     }, 300);
   },
 };
-export function savedChanged() { const p = $("mfPanel"); if (p && p.dataset.kind === "saved") drawSaved(p); }
-export async function toggleSaved(s, m, say = true) { // say: false: nothing on screen (an event's own reminder)
+export function savedChanged() { const p = panelOf("saved"); if (p) drawSaved(p); }
+async function toggleSaved(s, m, say = true) { // say: false: nothing on screen (an event's own reminder)
   if (!savedMsgs.src) await savedMsgs.load();
   const i = savedMsgs.items.findIndex((x) => x.sv === s.id && x.id === m.id);
   if (i >= 0) { savedMsgs.items.splice(i, 1); toast("Removed from saved"); }
@@ -77,13 +81,13 @@ export async function toggleSaved(s, m, say = true) { // say: false: nothing on 
   savedChanged();
 }
 export function openSaved() {
-  const p = openPanel("saved", "Saved messages", $("savedBtn"));
+  const p = sidePanel("saved", { title: "Saved messages", icon: "bookmark", btn: $("savedBtn"), sub: account.token ? "Yours, on all your devices" : "In this browser only: sign in to keep them on all your devices", draw: (q) => q._rows || lsWait(3) });
   if (!p) return;
   drawSaved(p);
   savedMsgs.load();
 }
 async function drawSaved(p) {
-  const body = p._body, gen = (p._gen = (p._gen || 0) + 1);
+  const gen = (p._gen = (p._gen || 0) + 1);
   // reminders still to come first (soonest on top), then the rest as saved
   const items = savedMsgs.items.slice().sort((a, b) => (remOn(a) ? a.rem : Infinity) - (remOn(b) ? b.rem : Infinity));
   const out = [];
@@ -91,21 +95,16 @@ async function drawSaved(p) {
     const s = S.servers.get(x.sv);
     let d = null;
     if (s) { try { d = await unseal(s.key, "hive/saved/" + x.sv, x.iv, x.ct); } catch {} }
-    const remove = () => { const i = savedMsgs.items.indexOf(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); };
-    if (!s || !d) { out.push(panelItem({ where: s ? s.name : "A server you're not in (any more)", text: "", when: fmtWhen(x.at), onRemove: remove })); continue; }
-    const c = s.channels.get(x.ch);
-    out.push(panelItem({
-      where: `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}${d.tn ? " › " + clean(d.tn, 100) : ""}`, who: clean(d.n, 30), text: clean(d.t, 200), when: fmtWhen(x.at),
-      tag: remOk(x.rem) ? (x.remFired ? "⏰ done" : "⏰ " + fmtRem(x.rem)) : "",
-      onJump: () => jumpToMessage(x.sv, x.ch, x.id, x.th), onRemove: remove,
-    }));
+    const remove = { icon: "x", label: "Take it out of saved", run: () => { const i = savedMsgs.items.indexOf(x); if (i >= 0) savedMsgs.items.splice(i, 1); savedMsgs.save(); savedChanged(); } };
+    if (!s || !d) { out.push(pnItem({ icon: "bookmark", text: s ? "It can't be opened" : "From a server you're not in (any more)", where: s ? s.name : "", when: fmtWhen(x.at), off: true, acts: [remove] })); continue; }
+    const c = s.channels.get(x.ch), who = clean(d.n, 30), m = s.msgs.has(x.ch) && s.msgs.get(x.ch).byId.get(x.id); // (their picture only while the message itself is here)
+    out.push(pnItem({ pic: memberAvatar(who, m ? m.s : "", "avatar", s), who, where: `${s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : clean(d.cn, 40) || "?"}`}${d.tn ? " › " + clean(d.tn, 100) : ""}`, text: clean(d.t, 200), when: fmtWhen(x.at),
+      badges: remOk(x.rem) ? [mkEl("span", { class: "fm-pill" + (x.remFired ? "" : " accent") }, icon("alarm"), x.remFired ? " Reminded" : " " + fmtRem(x.rem))] : [],
+      run: () => jumpToMessage(x.sv, x.ch, x.id, x.th), acts: [remove] }));
   }
-  if (gen !== p._gen) return;
-  body.textContent = "";
-  const note = !savedMsgs.src ? "Loading…" : !account.token ? "Saved in this browser only. Sign in (Settings → Sign in) to keep them on all your devices." : "";
-  if (note) body.append(mfEl("p", { className: "mf-note", textContent: note }));
-  if (!out.length && savedMsgs.src) body.append(mfEl("p", { className: "mf-empty", textContent: "Nothing saved yet. Right-click a message → Save message." }));
-  body.append(...out);
+  if (gen !== p._gen || !p.isConnected) return;
+  p._rows = !savedMsgs.src ? null : out.length ? out : { icon: "bookmark", title: "Nothing saved yet", text: "Right-click a message and pick Save message, or Remind me to get it back at a time you choose." };
+  p.draw();
 }
 
 // ---- reminders: "Remind me…" saves the message (see saved messages) with rem: when (ms). Every open
@@ -128,7 +127,17 @@ function remChoices() {
   return [["In 20 minutes", Date.now() + 20 * 6e4], ["In 1 hour", Date.now() + 36e5], ["In 3 hours", Date.now() + 3 * 36e5],
     ["Tomorrow at 9:00", at9(1)], ["Next Monday at 9:00", mon]];
 }
-export function remindDialog(s, m) {
+// ---- in a message's menu (a view-once message isn't saved: a copy would outlive it; taking it out still works)
+menuAdd("message", "org", { id: "save", name: "Save message", short: "Save", icon: "bookmark", at: 30, make: ({ s, m }) => { const has = savedMsgs.has(s.id, m.id); return (!m.vo || has) && { label: has ? "Remove from saved" : "Save message", run: () => toggleSaved(s, m) }; } });
+menuAdd("message", "notify", { id: "remind", name: "Remind me", icon: "alarm", at: 20, make: ({ s, m }) => {
+  const x = remOf(s.id, m.id);
+  return !m.vo && { label: x ? "Reminder" : "Remind me", value: x ? fmtRem(x.rem) : "", sub: () => [
+    ...remChoices().map(([label, ms]) => ({ label, icon: "alarm", run: () => remindAt(s, m, ms) })),
+    { label: "Pick a time", icon: "calendar", run: () => remindDialog(s, m) },
+    x && "-", x && { label: "Remove reminder", icon: "x", run: () => remClear(x) },
+  ] };
+} });
+function remindDialog(s, m) {
   const old = remOf(s.id, m.id);
   const dlg = mkEl("dialog", { class: "rem-dlg", "aria-label": "Remind me" });
   const close = () => { dlg.close(); dlg.remove(); };

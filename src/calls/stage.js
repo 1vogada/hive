@@ -2,7 +2,9 @@ import { toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { icon } from "../ui/icons.js";
-import { memberAvatar, mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { isStageChan } from "../channels/forums.js";
 import { dispName } from "../people/profiles.js";
 import { CALL, callHost, callSpeaks, callTrack, KEY_RING, rotateSoon } from "./core.js";
@@ -33,12 +35,13 @@ export async function stageCheck(c) {
   callTrack(c.s); callsDrawn(c.s);
 }
 const stageLet = (s, ch, uid, on) => withFeedback(null, () => sendGov(s, { k: "channel-settings", id: ch, spk: { uid, on } }), { done: on ? "They can speak now" : "Moved to the audience", fail: "Not changed" });
-// a host's lines in the menu of person p
-export function stageMenu(s, ch, p) {
-  if (!isStageChan(s, ch) || !callHost(s, s.me, ch) || callHost(s, p.uid, ch)) return [];
-  const on = callSpeaks(s, p.uid, ch);
-  return [{ label: on ? "Move to the audience" : "Let them speak", icon: "🎤", run: () => stageLet(s, ch, p.uid, !on) }, "-"];
-}
+// a host's line in the menu of someone in the call
+menuAdd("member", "main", { id: "speak", name: "Let them speak (stage)", short: "Speak", icon: "mic", at: 6, make: ({ caller }) => {
+  const c = CALL.me;
+  if (!caller || !c || !isStageChan(c.s, c.ch) || !callHost(c.s, c.s.me, c.ch) || callHost(c.s, caller.uid, c.ch)) return null;
+  const on = callSpeaks(c.s, caller.uid, c.ch);
+  return { label: on ? "Move to the audience" : "Let them speak", icon: on ? "mic-off" : "mic", run: () => stageLet(c.s, c.ch, caller.uid, !on) };
+} });
 
 // --- the audience, under the speakers: raised hands first
 export function stageCrowd(panel, s, ch, people, menu) {
@@ -54,7 +57,7 @@ export function stageCrowd(panel, s, ch, people, menu) {
     const x = mkEl("span", { class: "call-fan" + (p.h ? " hand" : ""), "data-id": p.id, title: p.h ? n + " wants to speak" : n }, memberAvatar(n, p.uid, "avatar xs", s), mkEl("span", { class: "name", text: n }),
       p.h ? icon("hand") : null,
       p.h && host ? mkEl("button", { type: "button", class: "primary", text: "Let them speak", onclick: () => stageLet(s, ch, p.uid, true) }) : null);
-    x.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); menu(p, e.clientX, e.clientY); };
+    x.oncontextmenu = (e) => { e.preventDefault(); e.stopPropagation(); menu(p, { x: e.clientX, y: e.clientY }); };
     return x;
   }), ...(list.length > shown.length ? [mkEl("span", { class: "muted small", text: "and " + (list.length - shown.length) + " more" })] : []));
 }

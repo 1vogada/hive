@@ -1,9 +1,9 @@
 import { MAX_FILE } from "../shared/basics.js";
 import { toast } from "../core/helpers.js";
 import { icon } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
 import { composerExtras, lastSent, slowLeft } from "../server/legacy-claim.js";
 import { fmtLeft } from "../server/role-picker.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { lastSentThread, threadSlowLeft } from "../channels/slowmode.js";
 import { boxFor } from "../chat/incoming.js";
 import { markSeen } from "../chat/read-markers.js";

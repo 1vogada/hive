@@ -5,11 +5,12 @@ import { DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { fbReset, withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
+import { mkEl } from "../kit/el.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { nameOf } from "../server/rekey.js";
 import { openRow } from "../protected/keys.js";
 import { createInvite } from "../protected/invites.js";
-import { mkEl, rosterAll, srvCard, srvSwitch } from "../server/settings-dialog.js";
+import { rosterAll, srvCard, srvSwitch } from "../server/settings-dialog.js";
 import { CH_TABS, CS, renderChannelSettings } from "./settings.js";
 import { canSee, chanPrivate } from "./private.js";
 import { slowExemptAt } from "./slowmode.js";
@@ -18,15 +19,15 @@ import { postRoleCard } from "./options.js";
 import { setMemberRole } from "../server/roles.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor } from "../chat/incoming.js";
+import { fmtWhen } from "../render/message.js";
 import { openChannel } from "../ui/navigation.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { sendEvent } from "../chat/actions.js";
 import { sendThreadEvent } from "../threads/sending.js";
 import { openThread } from "../threads/panel.js";
-import { fmtWhen } from "../chat/side-panels.js";
 
 // --- Channel settings → Access: who can see the channel (and, in a protected server, its key)
-CH_TABS.push({ id: "access", label: "Access", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" });
+CH_TABS.push({ id: "access", label: "Access", icon: "lock", render: (s, el, c) => chAccessTab(s, el, c), show: (s) => s.g.secured, grp: "Who can see and post" });
 function chAccessTab(s, el, c) {
   const g = s.g, cs = chanOf(g, c.id), ow = cs ? cs.ow : { r: new Map(), m: new Map() }, V = P.VIEW_CHANNEL;
   const manage = iCan(s, P.MANAGE_CHANNELS, c.id), owner = isOwner(s), top = topPos(g, s.me);

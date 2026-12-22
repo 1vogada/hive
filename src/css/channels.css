@@ -52,12 +52,13 @@ button.post-tag { cursor: pointer; }
 .chan-guide.banner { margin: 6px 12px 0; max-height: 40vh; overflow: auto; }
 .chan-guide summary { cursor: pointer; font-weight: 600; }
 .chan-guide .guide-body { padding: 6px 0 2px; overflow-wrap: anywhere; }
-.info-name { margin: 0 0 4px; }
-.info-topic { margin: 0 0 8px; color: var(--muted); }
-.info-desc { margin: 0 0 10px; font-size: var(--fs-row); overflow-wrap: anywhere; }
-.info-lines { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; font-size: var(--fs-row); }
-.info-line { display: flex; justify-content: space-between; gap: 12px; }
-.info-line > span:last-child { text-align: right; overflow-wrap: anywhere; }
+/* Channel info (a side panel) */
+.info { display: flex; flex-direction: column; gap: 12px; padding: 8px; }
+.info-about { padding: 10px 12px; border-radius: var(--r-md); background: var(--tile); } .info-about > * + * { margin-top: 6px; }
+.info-topic { margin: 0; font-size: var(--fs-row); font-weight: 550; overflow-wrap: anywhere; }
+.info-desc { font-size: var(--fs-row); line-height: 1.5; overflow-wrap: anywhere; }
+.info .chan-guide { margin: 0; }
+.info .ls-stats { grid-template-columns: repeat(3, 1fr); gap: 8px; } .info .ls-stat { padding: 9px 11px; }
 @media (max-width: 680px) { .chan-guide.banner { margin: 4px 6px 0; } }
 .chan-head .info-link { cursor: pointer; }
 .chan-head h1.info-link:hover, .chan-head .topic.info-link:hover { text-decoration: underline; }

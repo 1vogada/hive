@@ -5,17 +5,19 @@ import { rand, store, toast } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { fbText, sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
+import { menuAdd } from "../kit/menu-parts.js";
+import { closePanel, panelOf, pnItem, sidePanel } from "../kit/panel.js";
 import { isOwner } from "./governance.js";
 import { nameOf } from "./rekey.js";
 import { quietError } from "./role-picker.js";
+import { memberAvatar } from "./settings-dialog.js";
 import { dispName, srvName } from "../people/profiles.js";
 import { away } from "../chat/notifications.js";
 import { cur } from "../render/render.js";
+import { fmtWhen } from "../render/message.js";
 import { openServer } from "../ui/navigation.js";
 import { ask, confirmBox } from "../ui/dialogs.js";
 import { T } from "../threads/rules.js";
-import { mfEl } from "../chat/extras.js";
-import { fmtWhen, openPanel, panelItem } from "../chat/side-panels.js";
 
 // ---------- warnings: /warn, !warn, /warnings, /unwarn ----------
 // Discord-bot style warnings, kept in the server's signed settings log like kicks and timeouts (so every app checks
@@ -150,15 +152,13 @@ async function unwarnSend(s, uid, name, wid) {
   if (why) throw Object.assign(quietError(why), { plain: true });
   await sendGov(s, { k: "unwarn", uid, wid });
 }
-// member menu: Warn… and Warnings (n), for moderators
-export function warnItems(s, uid, name) {
-  if (!s || !s.g || s.dm || !s.g.secured || !UID_RE.test(uid || "")) return [];
-  const n = warnsOf(s, uid).length, mod = !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS);
-  return [
-    mayWarn(s, uid) && { label: `Warn ${name}…`, icon: "⚠", danger: true, run: () => warnFlow(s, uid, name) },
-    (mod || uid === s.me) && n > 0 && { label: `Warnings (${n})`, icon: "📋", run: () => openWarnings(s, uid) },
-  ].filter(Boolean);
-}
+// in a member's menu: Warn, and Warnings with how many
+menuAdd("member", "main", { id: "warnings", name: "Warnings", icon: "list", at: 90, make: ({ s, uid, me, signed }) => {
+  if (!s.g || s.dm || !s.g.secured || !signed) return null;
+  const n = warnsOf(s, uid).length;
+  return n > 0 && (me || !!(permsIn(s.g, s.me, null, Date.now()) & WARN_PERMS)) && { value: String(n), run: () => openWarnings(s, uid) };
+} });
+menuAdd("member", "mod", { id: "warn", name: "Warn", icon: "warn", at: 40, make: ({ s, uid, shown, signed }) => !!s.g && !s.dm && s.g.secured && signed && mayWarn(s, uid) && { danger: true, run: () => warnFlow(s, uid, shown) } });
 async function warnFlow(s, uid, name) {
   const pc = $("dlgProfile");
   if (pc && pc.open) pc.close();
@@ -172,45 +172,30 @@ async function warnFlow(s, uid, name) {
 // the list: a panel next to the messages, newest first, numbered like /unwarn takes them (oldest = 1)
 function openWarnings(s, uid) {
   if (S.current !== s.id) { openServer(s.id).then(() => openWarnings(s, uid)); return; }
-  const self = uid === s.me, title = self ? "Your warnings · " + s.name : `${nameOf(s, uid)}'s warnings`;
-  let p = $("mfPanel");
-  if (p && p.dataset.kind === "warnings") { p._head.querySelector("b").textContent = title; p._sig = ""; } // another member's: the same panel
-  else p = openPanel("warnings", title, null);
+  const o = () => { // (what it says about uid now)
+    const n = warnsOf(s, uid).length, self = uid === s.me, may = mayWarn(s, uid), name = nameOf(s, uid);
+    return { title: self ? "Your warnings" : `${name}'s warnings`, sub: s.name, icon: "warn", tools: may ? [{ icon: "plus", label: `Warn ${name}`, run: () => warnFlow(s, uid, name) }, n > 1 && { icon: "trash", label: "Remove all of them", run: async () => {
+      if (await confirmBox({ title: `Remove all ${n} warnings of ${name}?`, text: "Their record here is empty after that.", ok: "Remove all", danger: true })) withFeedback(null, () => unwarnSend(s, uid, name, "*"), { done: "Warnings removed", fail: "Not removed" });
+    } }] : [] };
+  };
+  let p = panelOf("warnings");
+  if (p && p._uid === uid && p._sv === s.id) return;
+  if (p) closePanel();
+  p = sidePanel("warnings", { ...o(), draw: () => drawWarnings(s, uid) });
   if (!p) return;
-  p.dataset.sv = s.id; p.dataset.uid = uid;
-  drawWarnings(p);
+  p._sv = s.id; p._uid = uid;
+  p._again = () => p.set(o()).draw();
 }
-function drawWarnings(p) {
-  const s = S.servers.get(p.dataset.sv), uid = p.dataset.uid;
-  if (!s || !s.g) return;
-  const l = warnsOf(s, uid), may = mayWarn(s, uid), self = uid === s.me, name = nameOf(s, uid), body = p._body;
-  const sig = l.map((w) => w.wid).join() + "|" + may;
-  if (p._sig === sig) return;
-  p._sig = sig;
-  body.textContent = "";
-  if (!l.length) body.append(mfEl("p", { className: "mf-empty", textContent: self ? "You have no warnings here." : `${name} has no warnings.` }));
-  l.map((w, i) => [w, i]).reverse().forEach(([w, i]) => {
-    const it = panelItem({ where: `#${i + 1}`, who: "by " + nameOf(s, w.by), when: fmtWhen(w.at), text: w.reason || "(no reason given)", tag: "⚠ Warning",
-      onRemove: may ? () => withFeedback(null, () => unwarnSend(s, uid, name, w.wid), { done: "Warning removed", fail: "Not removed" }) : null });
-    body.append(it);
-  });
-  if (may) {
-    const row = mfEl("div", { className: "warn-acts" });
-    const add = mfEl("button", { type: "button", textContent: `Warn ${name}…` });
-    add.onclick = () => warnFlow(s, uid, name);
-    row.append(add);
-    if (l.length > 1) {
-      const all = mfEl("button", { type: "button", className: "danger-fill", textContent: "Remove all" });
-      all.onclick = () => withFeedback(all, () => unwarnSend(s, uid, name, "*"), { busy: "Removing…", done: "Removed", fail: "Not removed" });
-      row.append(all);
-    }
-    body.append(row);
-  }
+function drawWarnings(s, uid) {
+  const l = warnsOf(s, uid), may = mayWarn(s, uid), name = nameOf(s, uid);
+  if (!l.length) return { icon: "shield", title: uid === s.me ? "You have no warnings here" : `${name} has no warnings`, text: may ? "A warning reaches them right away and stays on their record until a moderator removes it." : "" };
+  return l.map((w, i) => pnItem({ pic: memberAvatar(nameOf(s, w.by), w.by, "avatar", s), who: `#${i + 1}`, where: "by " + nameOf(s, w.by), when: fmtWhen(w.at), text: w.reason || "No reason given",
+    acts: may ? [{ icon: "x", label: "Remove this warning", run: () => withFeedback(null, () => unwarnSend(s, uid, name, w.wid), { done: "Warning removed", fail: "Not removed" }) }] : [] })).reverse();
 }
 // the replay changed a list: redraw an open warnings panel
 function warnRedraw(s) {
-  const p = $("mfPanel");
-  if (p && p.dataset.kind === "warnings" && p.dataset.sv === s.id) drawWarnings(p);
+  const p = panelOf("warnings");
+  if (p && p._sv === s.id) p._again();
 }
 // I was warned: tell me once (after the replay settles, so a reload or a burst gives one notice, not one per row)
 const warnTimers = new Map();

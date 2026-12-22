@@ -7,7 +7,11 @@ import { withFeedback } from "../ui/feedback.js";
 import { saveBar } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { icon } from "../ui/icons.js";
-import { mkEl, rosterAll } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { fmBtn } from "../kit/form.js";
+import { lsEmpty, lsWait } from "../kit/list.js";
+import { panelOf, pnHead, pnItem, sidePanel } from "../kit/panel.js";
+import { rosterAll } from "../server/settings-dialog.js";
 import { canSee } from "../channels/private.js";
 import { dispName } from "../people/profiles.js";
 import { boxFor, loadChannel, loadOlder } from "../chat/incoming.js";
@@ -20,10 +24,10 @@ import { inDnd } from "../settings/status.js";
 import { notifLevel } from "../settings/notify-levels.js";
 import { jumpToMessage } from "../chat/message-links.js";
 import { clCanPost } from "./checklists.js";
-import { openPanel, panelItem } from "../chat/side-panels.js";
 import { isBlocked } from "../dm/friends.js";
 import { dmTitle } from "../dm/names.js";
 import { issueMay, issueMode, issueOf } from "./issues.js";
+import { openCalendar } from "./events.js";
 
 // ---------- tasks: a checklist item or an issue given to someone, with a day ----------
 // A field on the events that were there already, so an app from before this ignores it:
@@ -116,8 +120,8 @@ function renderTasks() {
   b.hidden = !n;
   b.textContent = n > 99 ? "99+" : String(n);
   $("tasksBtn").title = "My tasks" + (n ? `: ${n} due today or late` : "");
-  const p = $("mfPanel");
-  if (p && p.dataset.kind === "tasks") drawTasks(p);
+  const p = panelOf("tasks");
+  if (p) p.draw();
 }
 setInterval(() => { if (!document.hidden) renderTasks(); }, 10 * 60e3); // a new day makes a task late
 // handleRow / handleThreadRow hook: a "check" or "issue" row that was kept. Live, and it gives me something: tell me
@@ -138,13 +142,11 @@ export function taskRow(s, chId, t, box, row, p, live) {
 }
 export const taskJump = (x) => jumpToMessage(x.s.id, x.chId, x.m.id, x.t ? x.t.id : null);
 export function openTasks() {
-  const p = openPanel("tasks", "My tasks", $("tasksBtn"));
-  if (!p) return;
-  drawTasks(p);
-  taskScan(p);
+  const p = sidePanel("tasks", { title: "My tasks", sub: "What people gave you, in every server", icon: "checklist", btn: $("tasksBtn"), tools: [{ icon: "calendar", label: "Calendar", run: () => openCalendar() }], draw: drawTasks });
+  if (p) taskScan(p);
 }
 const taskLost = (s, box) => [box.checks, box.ist].some((map) => map && [...map].some(([ref, l]) => !box.byId.has(ref) && l.some((e) => e.as && e.as.u === s.me)));
-const taskScan = (p, back = 0) => boxScan(p, back, taskLost, () => drawTasks(p), renderTasks);
+const taskScan = (p, back = 0) => boxScan(p, back, taskLost, () => p.draw(), renderTasks);
 // for a panel over every channel (also the calendar, events.js): loads each channel's newest page; back: also older pages, a
 // few per channel. lost(s, box, ch): this channel has something about a message that isn't here yet, so it gets older
 // pages until it is
@@ -167,36 +169,29 @@ export async function boxScan(p, back, lost, draw, done) {
   done();
 }
 export const moreToScan = () => [...S.servers.values()].some((s) => s.chOrder.some((ch) => canSee(s, ch) && boxFor(s, ch).more));
+// under each other by day: late, today, tomorrow, the next days, later, and without a day
+const TASK_WHEN = ["Late", "Today", "Tomorrow", "This week", "Later", "No day"];
+const taskWhen = (d) => (!d ? 5 : d < dayStr() ? 0 : d === dayStr() ? 1 : d === dayStr(1) ? 2 : d <= dayStr(7) ? 3 : 4);
 function drawTasks(p) {
-  const body = p._body, all = myTasks(), open = all.filter((x) => !x.done), done = all.filter((x) => x.done), top = body.scrollTop;
-  body.textContent = "";
-  if (p._scan) body.append(mkEl("p", { class: "mf-note", text: "Checking all your channels…" }));
-  if (!open.length && !p._scan) body.append(mkEl("p", { class: "mf-empty", text: done.length ? "All done." : "Nothing for you yet. Point at a checklist item and click the person icon to give it to someone. Issues have it in their status menu." }));
-  body.append(...open.map(taskItem));
+  const all = myTasks(), open = all.filter((x) => !x.done), done = all.filter((x) => x.done), out = [];
+  if (p._scan) out.push(mkEl("p", { class: "pn-say" }, "Checking all your channels…"));
+  if (!open.length) out.push(p._scan ? lsWait(2) : lsEmpty({ icon: "checklist", title: done.length ? "All done" : "Nothing for you yet", text: done.length ? "" : "Point at a checklist item and click the person icon to give it to someone. Issues have it in their status menu." }));
+  TASK_WHEN.forEach((label, i) => {
+    const l = open.filter((x) => taskWhen(x.task.d) === i);
+    if (l.length) out.push(pnHead(label, String(l.length)), ...l.map(taskItem));
+  });
   if (done.length) {
-    body.append(mkEl("button", { type: "button", class: "link-btn task-more", text: p._done ? "Hide done" : `Show done (${done.length})`, onclick: () => { p._done = !p._done; drawTasks(p); } }));
-    if (p._done) body.append(...done.slice(0, 100).map(taskItem));
+    out.push(mkEl("div", { class: "srch-more" }, fmBtn({ label: p._done ? "Hide what is done" : `Show what is done (${done.length})`, ghost: true, small: true, run: () => { p._done = !p._done; p.draw(); } })));
+    if (p._done) out.push(...done.slice(0, 100).map(taskItem));
   }
-  if (!p._scan && moreToScan()) {
-    body.append(mkEl("button", { type: "button", class: "link-btn task-more", text: "Look further back", title: "Only the newest messages of each channel are checked at first", onclick: () => taskScan(p, 5) }));
-  }
-  body.scrollTop = top;
+  if (!p._scan && moreToScan()) out.push(scanMore(() => taskScan(p, 5)));
+  return out;
 }
+export const scanMore = (run) => mkEl("div", { class: "srch-more" }, fmBtn({ label: "Look further back", icon: "history", small: true, tip: "Only the newest messages of each channel are checked at first", fb: false, run })); // (also the calendar)
 function taskItem(x) {
-  const { s, m, task: t } = x, c = s.channels.get(x.chId);
-  const it = panelItem({ where: s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`, when: t.d ? taskDay(t.d) : "", text: x.text, onJump: () => taskJump(x) });
-  it.classList.add("task-item");
-  if (x.done) it.classList.add("done");
-  if (taskLate(t, x.done)) it.classList.add("late");
-  if (x.key !== null) it.querySelector(".mf-text").append(mkEl("span", { class: "task-of", text: m.cl.t }));
-  const may = x.key === null ? issueMay(s, m, x.done ? "open" : "done") : clCanPost(s, m);
-  const b = mkEl("button", { type: "button", class: "cl-check", role: "checkbox", "aria-checked": String(x.done), "aria-label": x.text, title: !may ? "You can't change this one" : x.done ? "Not done after all" : "Done", disabled: !may,
-    onclick: async (e) => {
-      e.stopPropagation();
-      await withFeedback(null, () => taskSend(s, m, x.key === null ? { k: "issue", ref: m.id, st: x.done ? "open" : "done" } : { k: "check", ref: m.id, i: x.key, on: !x.done }), { done: x.done ? "Open again" : "Done", fail: "Not saved" });
-    } }, icon("check"));
-  b.addEventListener("keydown", (e) => e.stopPropagation()); // Enter on the box ticks, it doesn't jump
-  it.prepend(b);
-  return it;
+  const { s, m, task: t } = x, c = s.channels.get(x.chId), may = x.key === null ? issueMay(s, m, x.done ? "open" : "done") : clCanPost(s, m);
+  return pnItem({ cls: "task-item" + (x.done ? " done" : ""), tick: x.done, fixed: may ? "" : "You can't change this one", text: x.text, note: x.key !== null ? m.cl.t : "", where: s.dm ? dmTitle(s) : `${s.name} › #${c ? c.name : "?"}${x.t ? " › " + x.t.name : ""}`,
+    when: t.d ? taskDay(t.d) : "", late: taskLate(t, x.done), run: () => taskJump(x),
+    set: async (on, box) => { if (!(await withFeedback(null, () => taskSend(s, m, x.key === null ? { k: "issue", ref: m.id, st: x.done ? "open" : "done" } : { k: "check", ref: m.id, i: x.key, on: !x.done }), { done: x.done ? "Open again" : "Done", fail: "Not saved" }))) box.checked = !on; } });
 }
 if (DEMO) window.hiveTasks = { myTasks, taskDialog, openTasks }; // test handle

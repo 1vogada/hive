@@ -1,5 +1,5 @@
 import { store } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { prefs } from "./prefs.js";
 import { usBtn, usId } from "./page.js";
 import {

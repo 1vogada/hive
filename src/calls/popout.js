@@ -1,6 +1,7 @@
 import { toast } from "../core/helpers.js";
 import { S } from "../core/state.js";
-import { memberAvatar, mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
+import { memberAvatar } from "../server/settings-dialog.js";
 import { dispName } from "../people/profiles.js";
 import { openServer } from "../ui/navigation.js";
 import { CALL, callPeople, callSpeaks } from "./core.js";

@@ -1,8 +1,8 @@
 import { UID_RE } from "../shared/basics.js";
 import { store } from "../core/helpers.js";
+import { mkEl } from "../kit/el.js";
 import { account, accountRpc } from "../account/accounts.js";
 import { accOwnsDevice, idVault } from "../account/vault.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { nowMs } from "../dm/friends.js";
 
 // ---------- private notes about people (only I see them) ----------

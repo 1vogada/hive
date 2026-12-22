@@ -1,6 +1,6 @@
 import { $ } from "../core/constants.js";
 import { emojify } from "../ui/emoji-packs.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { boxFor } from "../chat/incoming.js";
 import { cur } from "../render/render.js";
 import { T } from "../threads/rules.js";

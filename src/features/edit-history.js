@@ -5,19 +5,21 @@ import { withFeedback } from "../ui/feedback.js";
 import { sendGov } from "../ui/save-bar.js";
 import { S } from "../core/state.js";
 import { emojify, msgPack } from "../ui/emoji-packs.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { nameOf } from "../server/rekey.js";
 import { quietError } from "../server/role-picker.js";
-import { mkEl, openServerSettings, renderServerSettings, SD, srvCard, srvSwitch } from "../server/settings-dialog.js";
+import { openServerSettings, renderServerSettings, SD, srvCard, srvSwitch } from "../server/settings-dialog.js";
 import { boxFor } from "../chat/incoming.js";
 import { cur } from "../render/render.js";
 import { fillText } from "../render/highlight.js";
+import { fmtWhen } from "../render/message.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { curThread } from "../threads/rules.js";
 import { scheduleThreadRender } from "../threads/panel.js";
 import { canManageServer } from "../chat/delivery.js";
 import { cfDialog } from "../settings/prefs.js";
 import { gtOf, msgFmt } from "../settings/chatbox.js";
-import { fmtWhen } from "../chat/side-panels.js";
 
 // ---------- edit history (a server setting, off by default) ----------
 // Ivo doesn't like this one: people edit to fix mistakes or to take back what they regret sharing. So:
@@ -107,7 +109,7 @@ export function ehHead(s, c) {
   el.hidden = !(s && c && s.eh);
   el.title = el.hidden ? "" : "Edit history is visible in this server: members can see what edited messages said before (edits made since it was turned on). Click for the setting.";
 }
-export const ehMenuItem = (s) => s.eh && { label: "Edit history is visible", icon: "edit", run: () => openServerSettings(s, "edithist") };
+menuAdd("server", "edit", { id: "edithist", name: "Edit history", short: "History", icon: "history", at: 65, make: ({ s }) => s.eh && { hint: "Everyone can see earlier versions", value: "Visible", run: () => openServerSettings(s, "edithist") } });
 // the composers' edit bars say so too (and the preview before saving an edit, sendCheckDialog)
 export const EH_EDIT_NOTE = "the old text stays visible (edit history is on)";
 

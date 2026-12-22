@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
-import { openMenu } from "../ui/menus.js";
+import { mkEl } from "../kit/el.js";
+import { openMenu } from "../kit/menu.js";
 import { usIsOpen, usRefresh } from "../settings/page.js";
 import { PL, plErr, plGranted, plLine, plReg, plSave } from "./plugins.js";
 import { plName } from "./pictures.js";
@@ -276,7 +276,7 @@ export function plOvMenu(r, raw) {
   const ov = r.ov;
   if (!ov || !ov.shown || !ov.menuXY || Date.now() - ov.menuAt > 1500) throw plErr("needs_click");
   if (!Array.isArray(raw) || raw.length > OV.items) throw plErr("bad_args");
-  const items = [{ title: r.man.name + " (plugin)" }];
+  const items = [];
   // a pick is a click on the plugin's own thing: for 10 s it may ask for an optional permission (plGesture) or open its window
   const pick = (id) => () => { if (PL.run.get(r.key) === r && r.ov) { r.clickUntil = Date.now() + 10000; plPost(r.ov.fr, { ev: "overlay.menu", d: { id } }); } };
   for (const it of raw) {
@@ -285,11 +285,11 @@ export function plOvMenu(r, raw) {
     if (it.title != null) { const t = plLine(it.title, 60); if (t) items.push({ title: t }); continue; }
     const id = String(it.id || ""), label = plLine(it.label, 60);
     if (!/^[\w.:-]{1,32}$/.test(id) || !label) throw plErr("bad_args");
-    items.push({ label, icon: it.checked === true ? "check" : null, disabled: it.disabled === true, run: it.disabled === true ? null : pick(id) });
+    items.push({ label, ...("checked" in it ? { picked: it.checked === true } : {}), off: it.disabled === true ? "Not possible right now" : "", run: pick(id) });
   }
   ov.menuAt = 0;
   items.push("-", { label: `Hide ${r.man.name}`, icon: "eye", run: () => plOvSetOff(r.key, true) }, { label: "Plugin settings", icon: "gear", run: () => plgOpenUser(r.key, () => {}) });
-  openMenu(ov.menuXY[0], ov.menuXY[1], items, ov.hits.values().next().value || null, "plugin");
+  openMenu({ x: ov.menuXY[0], y: ov.menuXY[1] }, items, { kind: "plugin", owner: ov.hits.values().next().value || null, head: { title: r.man.name, sub: "Plugin", icon: "puzzle" } });
   return true;
 }
 // hide / show a user plugin's layer (Settings → Plugins → "Show on the chat", the 🧩 menu, its own menu's "Hide")

@@ -1,4 +1,3 @@
-import { UID_RE } from "../shared/basics.js";
 import { aiModeOf, aiShut, botMarkWhy, isBotIn, P, permsIn } from "../shared/governance.js";
 import { chanOf } from "../shared/gov-rules.js";
 import { ckAllowed, ckCur, ckDue, ckOf } from "../shared/keys.js";
@@ -7,9 +6,11 @@ import { rand, store } from "../core/helpers.js";
 import { withFeedback } from "../ui/feedback.js";
 import { saveBar, sendGov } from "../ui/save-bar.js";
 import { ICON_EMOJI } from "../ui/icons.js";
+import { mkEl } from "../kit/el.js";
+import { menuAdd } from "../kit/menu-parts.js";
 import { iCan } from "./governance.js";
 import { nameOf } from "./rekey.js";
-import { mkEl, srvCard, srvSwitch } from "./settings-dialog.js";
+import { srvCard, srvSwitch } from "./settings-dialog.js";
 import { CH_TABS, chanIcon, renderChannelSettings } from "../channels/settings.js";
 import { canSee } from "../channels/private.js";
 import { ckRotate, ckSoon, ckTick } from "../channels/keys.js";
@@ -139,17 +140,16 @@ export function aiInfoLines(s, c, line) {
 // the BOT tag: member list and profile card (messages: isBot). Self-declared bots and marked ones alike
 export const isBotUid = (s, uid) => !!(s && s.g && uid) && (isBotIn(s.g, uid) || !!(s.g.roster.get(uid) || {}).bot);
 export function aiMemberTag(s, uid) { return isBotUid(s, uid) ? mkEl("span", { class: "tag bot-tag", text: "BOT", title: aiBotTip(s, uid) }) : null; }
-// right-click a member, or the profile card's ⋯: Mark as bot / Remove bot tag. A bot that says it's one itself
+// In a member's menu: Mark as bot / Remove bot tag. A bot that says it's one itself
 // (roster bot: true) stays one: an admin can add a mark on top (it then stays a bot whatever its roster says
 // later), and "Remove bot tag" only takes that mark away
-export function aiMemberItems(s, uid) {
+menuAdd("member", "edit", { id: "bot", name: "Mark as bot", short: "Bot", icon: "bot", at: 60, make: ({ s, uid, signed, shown }) => {
   const g = s.g;
-  if (!g || !g.secured || s.dm || !UID_RE.test(uid || "")) return [];
-  const marked = g.botMark.has(uid), self = g.botSelf.has(uid), name = dispName(s, uid, nameOf(s, uid));
-  if (!marked && !botMarkWhy(g, s.me, { uid, on: true })) return [{ label: self ? "Mark as bot (it says it's one too)…" : "Mark as bot…", icon: "bot", run: () => aiMarkFlow(s, uid, name, true, self) }];
-  if (marked && !botMarkWhy(g, s.me, { uid, on: false })) return [{ label: self ? "Remove my bot mark (it stays a bot)…" : "Remove bot tag…", icon: "bot", run: () => aiMarkFlow(s, uid, name, false, self) }];
-  return [];
-}
+  if (!g || !g.secured || s.dm || !signed) return null;
+  const on = g.botMark.has(uid), self = g.botSelf.has(uid);
+  if (botMarkWhy(g, s.me, { uid, on: !on })) return null;
+  return { label: on ? (self ? "Remove my bot mark" : "Remove bot tag") : "Mark as bot", hint: self ? (on ? "It stays a bot" : "It says it's one too") : "", run: () => aiMarkFlow(s, uid, shown, !on, self) };
+} });
 async function aiMarkFlow(s, uid, name, on, self = false) {
   const pc = $("dlgProfile");
   if (pc && pc.open) pc.close();
@@ -178,7 +178,7 @@ export function aiPicker(s, { open = true } = {}) {
   return box;
 }
 // Channel settings → AI
-CH_TABS.push({ id: "ai", label: "AI", render: (s, el, c) => chAiTab(s, el, c), show: (s) => !s.dm, grp: "AI" });
+CH_TABS.push({ id: "ai", label: "AI", icon: "bot", render: (s, el, c) => chAiTab(s, el, c), show: (s) => !s.dm, grp: "AI" });
 function chAiTab(s, el, c) {
   const g = s.g, mode = chanAi(s, c.id), x = chanOf(g, c.id) || {};
   const manage = g.secured ? iCan(s, P.MANAGE_CHANNELS, c.id) : true;

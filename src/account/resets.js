@@ -3,9 +3,9 @@ import { $, DEMO } from "../core/constants.js";
 import { DEMO_USER, GUEST, store, userKey } from "../core/helpers.js";
 import { getSb } from "../core/transport.js";
 import { S } from "../core/state.js";
+import { mkEl } from "../kit/el.js";
 import { account } from "./accounts.js";
 import { sleep } from "../protected/keys.js";
-import { mkEl } from "../server/settings-dialog.js";
 import { PROFILE_KEY } from "../people/profiles.js";
 import { applyTheme } from "../settings/sound-theme.js";
 import { prefs, PREFS_KEY } from "../settings/prefs.js";
@@ -118,10 +118,10 @@ function resetWipe(scope) {
     // server and channel ids in the settings (notification levels, folders), and the profile's
     // pictures (files in a server's folder of the bucket, which the reset empties)
     // (the stored ones, edited as they are: another tab may have changed them since this one loaded prefs)
-    prefs.notif.s = {}; prefs.notif.c = {}; prefs.folders = []; prefs.chat.pv = {}; // pv: preview before sending, per server (chat box settings)
+    prefs.notif.s = {}; prefs.notif.c = {}; prefs.notif.u = {}; prefs.folders = []; prefs.chat.pv = {}; // pv: preview before sending, per server (chat box settings)
     const sp = store.json(PREFS_KEY, null);
     if (sp && typeof sp === "object") {
-      if (sp.notif && typeof sp.notif === "object") { sp.notif.s = {}; sp.notif.c = {}; }
+      if (sp.notif && typeof sp.notif === "object") { sp.notif.s = {}; sp.notif.c = {}; sp.notif.u = {}; }
       sp.folders = [];
       if (sp.chat && typeof sp.chat === "object") sp.chat.pv = {};
       store.set(PREFS_KEY, JSON.stringify(sp));

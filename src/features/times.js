@@ -1,7 +1,7 @@
 import { $ } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
 import { CLOCK } from "../core/identity.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { insertAtCaret } from "../composer/mentions.js";
 import { fmtTime } from "../render/message.js";
 import { cfDialog } from "../settings/prefs.js";

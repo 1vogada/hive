@@ -121,9 +121,8 @@ button.iss-pill:hover { border-color: var(--c); background: color-mix(in srgb, v
 .iss-chip:hover { color: var(--text); background: var(--hover); }
 .iss-chip.on { background: var(--accent-soft); border-color: var(--accent); color: var(--text); }
 .iss-chip .n { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--text); opacity: .75; }
-.mf-tag.iss-tag { background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+.fm-pill.iss-tag { background: color-mix(in srgb, var(--c) 16%, transparent); color: var(--c); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
 .iss-arch-btn { margin-left: auto; }
 .iss-arch-btn:hover { text-decoration: underline; }
-.iss-unarch { margin-top: 6px; padding: 3px 10px; font-size: var(--fs-cap); }
 .iss-settings { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
 @media (max-width: 680px) { .iss-bar { padding: 3px 4px; gap: 4px; } .iss-chips { gap: 4px; } .iss-chip { padding: 3px 8px; } }

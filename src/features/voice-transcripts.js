@@ -1,6 +1,6 @@
 import { DEMO } from "../core/constants.js";
 import { toast } from "../core/helpers.js";
-import { mkEl } from "../server/settings-dialog.js";
+import { mkEl } from "../kit/el.js";
 import { confirmBox } from "../ui/dialogs.js";
 import { fileBytes } from "../chat/forwarding.js";
 import { cleanVoice, fmtVoice, VOICE_TX_MAX, vrec } from "./voice.js";

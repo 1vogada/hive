@@ -68,8 +68,8 @@ One page per feature. What Hive is, how it works and what it can do: the [README
 - [Where settings are](settings.md): the Settings groups and their pages
 - [Changing the shortcuts](shortcuts.md): your own keys for the quick switcher and the rest
 - [Chat box settings](chat-box-settings.md): greentext, preview before sending and the other message box options
-- [The look of menus, dialogs and settings](menu-style.md): the shared buttons, fields, switches, headings and sizes
-- [Grouped menus](menus.md): long right-click menus folded into groups
+- [Menus](menus.md): hide and move entries, quick buttons, sections, smaller menus
+- [Building menus, windows, settings and panels](menu-style.md): the parts they are all made of, and how they look
 
 ## Accounts, security and running a Hive
 
