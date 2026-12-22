@@ -246,38 +246,30 @@ textarea:disabled { cursor: not-allowed; }
   .mem-row .chips { grid-column: 2 / 4; grid-row: 2; }
 }
 
-/* account dialog (sign in, create account, recovery code, change password) */
-.acc-dlg p.muted { color: var(--muted); }
+/* the account window (account/server-list.js accountDialog): sign in, create an account, a new password, the recovery code */
+.hive-mark { display: block; width: 40px; height: 40px; }
+dialog.dlg.acc-dlg .dlg-head + .dlg-body { padding-left: 20px; gap: 16px; }
+.acc-tabs.ls-tabs.seg { align-self: stretch; } dialog .acc-tabs.ls-tabs > .ls-tab { flex: 1 1 0; justify-content: center; }
+:is(.acc-pw, .acc-new) { display: flex; flex-direction: column; gap: 8px; } .acc-pw { gap: 2px; }
+dialog button.fm-btn.acc-forgot { align-self: flex-start; margin-left: -12px; } .acc-forgot:hover { color: var(--text); }
+.acc-new .fm-bar { height: 4px; }
+dialog input.acc-who.acc-who { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+.acc-code { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 14px 16px; border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent); border-radius: var(--r-lg); background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.acc-code > code { font: 700 22px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .04em; text-align: center; overflow-wrap: anywhere; user-select: all; }
+.acc-code > .fm-btns { justify-content: center; }
+@media (max-width: 680px) { dialog.dlg.acc-dlg .dlg-head + .dlg-body { padding-left: 18px; } }
+/* a field and an error of windows that aren't made of kit/form.js yet */
 .acc-field { display: block; }
 .acc-field > span { display: block; font-size: var(--fs-help); font-weight: 600; margin: 0 0 4px; }
 .acc-field input { margin-bottom: 12px !important; }
-.acc-pw { position: relative; }
-.acc-dlg .acc-pw input { padding-right: 42px; }
-.acc-eye {
-  position: absolute; top: 1px; right: 1px; bottom: 13px; width: 38px; padding: 0;
-  display: grid; place-items: center; border: 0; border-radius: 0 7px 7px 0; background: none; color: var(--muted);
-}
-.acc-eye:hover, .acc-eye[aria-pressed="true"] { color: var(--text); }
-.acc-eye:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .acc-err { color: var(--bad); font-weight: 600; margin: -2px 0 12px !important; }
-.acc-wait { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: var(--fs-help); margin: -2px 0 12px !important; }
-.acc-wait[hidden] { display: none; }
-.acc-wait::before { content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: acc-spin .8s linear infinite; }
 @keyframes acc-spin { to { transform: rotate(360deg); } }
-.acc-note { font-weight: 600; }
-.acc-links { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 0 0 14px; }
 .link-btn {
   border: 0; background: none; padding: 2px 0; color: var(--link); font: inherit; font-size: var(--fs-help);
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; text-align: left;
 }
 .link-btn:hover { text-decoration-thickness: 2px; }
-.acc-code-row { display: flex; gap: 8px; align-items: stretch; margin: 0 0 14px; }
-.acc-code {
-  flex: 1; min-width: 0; padding: 10px 12px; border: 1px dashed var(--accent); border-radius: var(--r-md); background: var(--accent-soft);
-  font: 700 17px/1.3 ui-monospace, SFMono-Regular, Consolas, monospace; letter-spacing: .06em; text-align: center;
-  overflow-wrap: anywhere; user-select: all;
-}
-.acc-dlg button:disabled:not(.busy) { opacity: .45; cursor: not-allowed; }
+.cf-dlg button:disabled:not(.busy) { opacity: .45; cursor: not-allowed; }
 /* Trusted accounts dialog (Hive managers, trustDialog in app.js) */
 .trust-dlg { width: min(460px, calc(100vw - 32px)); }
 .trust-dlg input[type="search"] { width: 100%; margin-bottom: 10px; }
