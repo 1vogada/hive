@@ -14,7 +14,7 @@ import { muted } from "../features/gifs.js";
 import { createServer, sendMeta } from "../server/lifecycle.js";
 import { iCan, isOwner } from "../server/governance.js";
 import { rotateKey } from "../protected/wraps.js";
-import { memberAvatar, mkEl, renderServerBanner, uidTag } from "../server/settings-dialog.js";
+import { fmtDate, memberAvatar, mkEl, renderServerBanner, uidTag } from "../server/settings-dialog.js";
 import { openProfile } from "../people/profile-card.js";
 import { avatarRef, dispName, rosterOf } from "../people/profiles.js";
 import { myNick, myNickItems, myNickSet, myNickSync } from "../people/nicknames.js";
@@ -47,6 +47,7 @@ import {
 import {
   blockedBy, dmBlockNote, dmChan, dmClose, dmDbBlock, dmOpenFrom, dmOpenWith, dmServerOf, dmTokens,
 } from "./direct.js";
+import { dmkState, dmkSync, dmkTest } from "./turns.js";
 import {
   dmLast, dmList, dmShown, dmTitle, groupAvatarEl, groupMembers, peerAvatarEl, peerName, peerStatus, serverWith,
   ST_LABEL,
@@ -279,6 +280,7 @@ export function dmMenu(s, x, y) {
     items.push({ label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) });
     items.push({ label: s.vo ? "Turn off view-once mode" : "Turn on view-once mode", icon: "👁", run: () => dmViewOnce(s, !s.vo) });
   }
+  if (one) { const k = dmkState(s); items.push({ label: k.on ? "Message keys: changing, last on " + fmtDate(k.at) : "Message keys: change once you both use the newest Hive", icon: "🔑", run: () => toast(k.on ? "This conversation gets a new key every day you both use it. A stolen key can't open what was sent under the others." : "Both of you need to open the newest Hive once. Until then this conversation keeps its first key.", { ms: 9000 }) }); }
   items.push("-", one ? { label: "Close conversation", icon: "✕", run: () => dmClose(s) } : { label: "Leave group", icon: "⎋", danger: true, run: () => groupLeave(s) });
   openMenu(x, y, items.filter(Boolean), null, "dm");
 }
@@ -464,9 +466,9 @@ export async function socialBoot(readFirst) {
 export async function socialLoad() {
   await socialApply();
   inboxStart().catch((e) => console.error(e));
-  setTimeout(() => { socialSync.sync(); dirPublish().catch((e) => console.error(e)); }, 3000);
-  setInterval(() => { if (!document.hidden) socialSync.sync(); }, 5 * 60000);
+  setTimeout(() => { socialSync.sync(); dmkSync(); dirPublish().catch((e) => console.error(e)); }, 3000);
+  setInterval(() => { if (!document.hidden) { socialSync.sync(); dmkSync(); } }, 5 * 60000);
 }
 if (DEMO) window.hiveDm = { DM, S, ID, account, readSync, myNickSync, myNickSet, myNick, blockedBy, dmDbBlock, dmTokens, dmBlockNote, socialApply, friendAdd, friendAccept, friendDrop, friendBlock, friendUnblock, friendByName, dmOpenWith, dmOpenFrom, dmClose, dmList, friendsList,
-  peerStatus, peerName, dmServerOf, dmChan, groupCreate, groupInvite, groupRemove, groupLeave, groupRename, inboxSend, dirPublish, socialSync, peerOf, openHome, homeDraw, quickResults: (q) => quickResults(q),
+  peerStatus, peerName, dmServerOf, dmChan, groupCreate, groupInvite, groupRemove, groupLeave, groupRename, inboxSend, dirPublish, socialSync, peerOf, openHome, homeDraw, dmkTest, dmkState, quickResults: (q) => quickResults(q),
   createServer: (...a) => createServer(...a), openServer: (...a) => openServer(...a), submitComposer: (...a) => submitComposer(...a), boxFor, cur: () => cur(), rotateKey, dmViewOnce, sendMeta };

@@ -10,6 +10,7 @@ import { quietError } from "../server/role-picker.js";
 import { chanLayer, ckKey, ckVerKey } from "../channels/keys.js";
 import { readMeta } from "../server/settings-logs.js";
 import { withExpiry } from "../features/disappearing.js";
+import { dmkKey, dmkLayer, dmkWant } from "../dm/turns.js";
 import { resetRecheck } from "../account/resets.js";
 
 // ---------- protected servers: versioned server keys, a write gate, invites ----------
@@ -163,6 +164,10 @@ export async function sealRow(s, room, obj, layer = null, zip = false) {
     const r = await seal(key, room, obj, zip);
     return { iv: "c" + layer.v + ":" + r.iv, ct: r.ct };
   }
+  if (layer && layer.d) { // a 1-on-1 DM's newest key (dmkLayer)
+    const r = await seal(await dmkKey(s, layer.d, layer.lane), room, obj, zip);
+    return { iv: layer.lane + layer.d + ":" + r.iv, ct: r.ct };
+  }
   const e = layer ?? curEpoch(s);
   const key = await epochKey(s, e);
   if (!key) throw quietError("You don't have this server's current key. Someone in it has to let you in again.");
@@ -187,6 +192,13 @@ export async function unsealLive(s, aad, iv, ct) {
 // {p, L, cv} | {locked: version | "c"} | null (junk). chId: the channel a channel/thread row belongs to
 export async function openRow(s, room, row, chId = null) {
   const l = layerOf(row.iv);
+  if (l.L === "k") return null; // (files only)
+  if (l.L === "d") { // a 1-on-1 DM's changing keys: its messages, never its settings
+    if (!s.dm || s.dm.kind !== "dm" || room === s.metaRoom) return null;
+    const dk = await dmkKey(s, l.kid, l.lane);
+    if (dk === null) { dmkWant(s); return { locked: "d" }; }
+    try { return dk ? { p: await unseal(dk, room, l.iv, row.ct), L: "d", cv: 0 } : null; } catch { return null; }
+  }
   const key = l.L === "c" ? await ckVerKey(s, chId, l.cv) : l.L === "x" ? s.kx : await epochKey(s, l.L);
   if (!key) {
     if (l.L !== "c") for (const k of await candKeys(s, l.L)) { try { return { p: await unseal(k, room, l.iv, row.ct), L: l.L, cv: 0 }; } catch {} } // (candidate keys, first load)
@@ -287,7 +299,7 @@ export async function postRow(s, room, iv, ct, token = null, exp = null) {
 // signing, so ch etc. stay readable). Everything else stays byte for byte what older versions read.
 async function rowFor(s, room, payload, layer) {
   // layer {c: channel id}: that channel's own key when it has one (private channel in a protected server)
-  const sl = layer === "x" ? "x" : layer && layer.c ? chanLayer(s, layer.c) : null;
+  const sl = layer === "x" ? "x" : layer && layer.c ? await dmkLayer(s, Number.isFinite(payload.exp) ? payload.exp : null) || chanLayer(s, layer.c) : null;
   const make = (zip) => layer === "plain" ? plainRow(payload, zip) : sealRow(s, room, payload, sl, zip);
   let r = await make(false);
   const k = payload.k || "msg";

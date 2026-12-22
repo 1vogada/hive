@@ -21,6 +21,7 @@ import { T } from "../threads/rules.js";
 import { closeThread } from "../threads/panel.js";
 import { dropLocal } from "../chat/delivery.js";
 import { DM, dmOpen, DMREG, groupOn, isBlocked, nowMs, peerOf, socialSave } from "./friends.js";
+import { dmkCare } from "./turns.js";
 import { peerName } from "./names.js";
 import { inboxSend } from "./inbox.js";
 import { homeSoon, openHome } from "./home.js";
@@ -214,6 +215,7 @@ export function dmEnsure(r) {
     if (blockedBy(r)) dmBlockEpoch(s, r).catch((e) => console.error(e));
     DM.byUid.set(r.uid, s.id);
     await dmLoad(s);
+    dmkCare(s); // (a DM's changing keys: my first one, or a new one when it's time)
     return s;
   })().finally(() => DM.loading.delete(r.uid));
   DM.loading.set(r.uid, job);
@@ -256,6 +258,7 @@ export function dmRowOk(s, p, live, kind) {
     const r = peerOf(s.dm.uid);
     if (r && !dmOpen(r)) { r.dmo = nowMs(); socialSave(); }
   }
+  if (liveMsg) dmkCare(s);
   if (kind === "msg") homeSoon(); // the list's preview
   return true;
 }

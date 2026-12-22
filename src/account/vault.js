@@ -12,6 +12,7 @@ import { myNickSync } from "../people/nicknames.js";
 import { readSync } from "../chat/read-markers.js";
 import { settingsSync } from "../settings/sync.js";
 import { DM, normSocial, socialSync } from "../dm/friends.js";
+import { dmkForget, dmkSync } from "../dm/turns.js";
 import { dirPublish } from "../dm/friend-actions.js";
 import { takeoverWipe } from "./resets.js";
 
@@ -174,6 +175,7 @@ export async function identitySync() {
     await settingsSync.load();
     if (token !== account.token) return false;
     S.order.length = 0;
+    dmkForget();
     DM.social = normSocial(null); // a sync still waiting has nothing of theirs to merge
     takeoverWipe();
   }
@@ -195,7 +197,7 @@ export async function afterSignIn() {
       await serverSync.sync();
       readSync.sync(); // read markers (in the background)
       myNickSync.sync(); // private nicknames (in the background)
-      if (DM.ready) { await socialSync.sync(); dirPublish().catch((e) => console.error(e)); } // friends and DMs, the username directory
+      if (DM.ready) { await socialSync.sync(); dmkSync(); dirPublish().catch((e) => console.error(e)); } // friends and DMs, the username directory
     } catch (e) { console.error(e); toast("Couldn't sync your identity and servers: " + e.message); }
   })();
   afterSignIn.last = run;
