@@ -11,6 +11,7 @@ import { mkEl, openServerSettings, renderServerSettings, SD, srvCard } from "../
 import { ckBeforeSend } from "../channels/keys.js";
 import { scmdApply } from "../server/commands.js";
 import { badgeApply } from "../server/badges.js";
+import { panicCheck } from "../server/panic.js";
 import { dispName } from "../people/profiles.js";
 import { applyFx, boxFor, insertSorted } from "./incoming.js";
 import { uploadAttachments } from "../composer/attachments.js";
@@ -113,6 +114,7 @@ export function srvReceipts(s, el) {
 // where: {chId} for a channel or {t: thread}; attach: files from the composer (uploaded here)
 export function sendOptimistic(s, where, payload, attach = []) {
   const t = where.t || null;
+  panicCheck(s, t ? t.chId : where.chId, payload);
   // the composer's ⏱ (one message), then the channel's timer: shown on the "sending" copy too
   const k = t ? "thread" : "main";
   if (payload.exp == null && DIS.next[k]) payload.exp = laterBase(payload) + DIS.next[k] * 1000;

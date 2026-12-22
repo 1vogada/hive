@@ -18,6 +18,7 @@ import { channelInvite, cloneChannelFlow, openChanInfo } from "../channels/optio
 import { memberRoleItems } from "../server/members.js";
 import { badgeItems } from "../server/badges.js";
 import { modItems, openProfile } from "../people/profile-card.js";
+import { panicMenuItem } from "../server/panic.js";
 import { aiMemberItems } from "../server/ai-modes.js";
 import { baCount } from "../bots/approvals.js";
 import { dispName, memberByName, srvName } from "../people/profiles.js";
@@ -156,6 +157,7 @@ export function serverMenuAt(s, x, y) {
     canManageServer(s, s.me) && { label: `Message receipts: ${RECEIPTS[receiptsMode(s)]}${s.vo ? " (view-once)" : ""}…`, icon: "✓", run: () => receiptsMenu(s, x, y) },
     s.vo && { label: "View-once mode is on", icon: "👁", run: () => openServerSettings(s, "viewonce") },
     ehMenuItem(s), // (edit history)
+    panicMenuItem(s), // (the panic button)
     iCan(s, P.MANAGE_SERVER) && { label: "Rename server", icon: "✎", run: () => renameServer(s) },
     s.g && s.g.secured && { label: "New server like this one…", icon: "⧉", run: () => createFlow(s) }, // (copy a server's layout)
     "-",

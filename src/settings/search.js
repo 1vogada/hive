@@ -117,6 +117,7 @@ export const SRV_FIND = [
   ["emoji", "Custom emoji", "emoji upload server emoji"],
   ["welcome", "Welcome screen", "rules welcome new members onboarding"],
   ["welcome", "Self-assignable roles", "role picker pick roles"],
+  ["panic", "", "panic button raid spam lockdown lock links slowmode stop joins emergency"],
   ["commands", "Commands", "custom commands slash fixed answer wifi rules autoreply"],
   ["badges", "Badges", "badge award emoji mark after name winner"],
   ["stats", "Statistics", "statistics stats busy hours active channels messages per day insights"],

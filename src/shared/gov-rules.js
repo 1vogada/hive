@@ -215,3 +215,23 @@ export function normOrder(g, ids) {
   return out;
 }
 export const normRoleList = (g, list) => [...new Set((Array.isArray(list) ? list : []).filter((r) => typeof r === "string" && r !== "everyone" && g.roles.has(r)))].slice(0, 50);
+
+// --- the panic button (src/server/panic.js): {k:"server-setting", key:"panic", value:"on"|"off"}, Manage server, owned
+// servers. While it's on (g.panic): nobody new gets in, one message per PANIC_SLOW seconds in every channel and thread,
+// and no links, except from the people who sort it out (panicFree).
+export const PANIC_SLOW = 30;
+// an authorized settings event: the button's new state, true when it changed something
+export function panicApply(g, e, actor, dm) {
+  const m = e.m;
+  if (m.k !== "server-setting" || m.key !== "panic" || !g.secured || dm || (m.value !== "on" && m.value !== "off")) return false;
+  if (!g.panic === (m.value === "off")) return false;
+  g.panic = m.value === "on" ? { id: e.id, at: e.at, by: actor } : null;
+  return true;
+}
+export const panicFree = (a, uid, ch) => uid === a.owner || !!(permsIn(a, uid, ch) & (P.MANAGE_MESSAGES | P.MANAGE_CHANNELS | P.MANAGE_SERVER | P.KICK | P.BAN | P.TIMEOUT));
+// a join while it's on: someone who isn't in the roster (or left) doesn't get in it
+export const panicJoinNo = (g, k, uid) => k === "member" && !!g.panic && (!g.roster.has(uid) || g.roster.get(uid).left);
+// a link anywhere in what an event says (its text, a poll, a forwarded message; a file's name doesn't count)
+export const hasLink = (p) => /https?:\/\/|\bwww\.[a-z0-9-]/i.test(JSON.stringify({ ...p, f: undefined, sig: undefined, pk: undefined }));
+// may uid not say p in this channel, as of state a? (its link)
+export const panicLinkNo = (a, uid, ch, p) => !!a.panic && a.secured && !panicFree(a, uid, ch) && hasLink(p);

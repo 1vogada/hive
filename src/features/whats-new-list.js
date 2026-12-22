@@ -8,6 +8,8 @@
 //          ["server", page id, title] in the open server's settings (SRV_TABS)
 // Entries older than a few months can go; ids stay retired.
 export const NEWS = [
+  { id: "panic", at: "2026-12-22", title: "Panic button", go: ["server", "panic", ""],
+    text: "For a raided server: one click and nobody new gets in, everyone is slowed down and links are off, until you lift it. Server settings → Panic button, or the server's menu." },
   { id: "video-msg", at: "2026-12-22", title: "Video messages",
     text: "Record a clip of up to a minute and send it like a voice message: the ^ button in the message box, then the camera." },
   { id: "tables-maths", at: "2026-12-22", title: "Tables and formulas",

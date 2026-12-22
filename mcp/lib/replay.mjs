@@ -1,8 +1,8 @@
 import { clean, enc, UID_RE } from "../../src/shared/basics.js";
 import { botCfgNorm, botCfgWhy, botGovWhy, propApply, propDoneWhy, propWhy } from "../../src/shared/bots.js";
 import {
-  chanOf, checkNick, checkWelcome, invExtra, invExtraWhy, invRoleGive, normOrder, normRole, normRoleList, rpNorm, rpWhy,
-  rsApply, rsWhy, selfable, setChan,
+  chanOf, checkNick, checkWelcome, invExtra, invExtraWhy, invRoleGive, normOrder, normRole, normRoleList, panicApply,
+  panicJoinNo, rpNorm, rpWhy, rsApply, rsWhy, selfable, setChan,
 } from "../../src/shared/gov-rules.js";
 import {
   AUTH_KINDS, botMarkWhy, CHAN_KINDS, CLAIM_CHECKED, CLAIM_WAIT, endExpired, GOV_KINDS, helperOnly, LOCKED_KINDS,
@@ -154,6 +154,7 @@ export function authorize(srv, e, actor) {
     const r = g.roster.get(actor);
     if (r && r.left && r.kicked && (g.access.get(actor) ?? -1) <= (r.kicked.e ?? -1)) return "kicked, not let in again";
   }
+  if (panicJoinNo(g, k, actor)) return "the panic button is on";
   if (SELF_KINDS.has(k)) return null;
   if (k === "owner") return actor !== g.owner ? "only the owner can transfer" : typeof m.uid === "string" && UID_RE.test(m.uid) && m.uid !== g.owner ? null : "bad user id";
   if (k === "delete-server") return actor === g.owner ? null : "only the owner can delete the server";
@@ -312,6 +313,7 @@ export function govReplay(entries, { channels = [], dm = false, pid } = {}) {
     endExpired(g, g.now);
     const why = authorize(srv, e, actor);
     if (!why && GOV_KINDS.has(e.m.k)) applyGov(srv, e, actor);
+    if (!why) panicApply(g, e, actor, dm);
     delete g.now;
     verdicts.push(why);
   }
@@ -329,8 +331,9 @@ export async function applyEntry(srv, e) {
   if (why) { g.ignored++; (g.ign ||= new Map()).set(e.id, why); delete g.now; return; }
   const bots0 = g.botSelf.size;
   if (GOV_KINDS.has(m.k)) applyGov(srv, e, actor); else await applyMeta(srv, m, e);
+  const panic = panicApply(g, e, actor, !!srv.dm); // (the panic button, src/server/panic.js)
   if (KEY_KINDS.has(m.k)) await absorbKeys(srv, e); // the keys it wraps to me count now that it's authorized
   if (m.k === "chan-keys" && e.ep !== "x") await absorbChanKeys(srv, m); // a channel's key: only from an authorized event too (AI modes: an older app's grant to an AI member is refused)
   delete g.now;
-  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0 || g.gave === e.id) srv.authHist.push(authSnap(g, e.id)); // (AI modes: a new AI member)
+  if (AUTH_KINDS.has(m.k) || g.botSelf.size !== bots0 || g.gave === e.id || panic) srv.authHist.push(authSnap(g, e.id)); // (AI modes: a new AI member)
 }

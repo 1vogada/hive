@@ -53,6 +53,7 @@ import "./server/copy-layout.js";
 import "./server/member-list.js";
 import "./people/profile-card.js";
 import "./server/warnings.js";
+import "./server/panic.js";
 import "./server/ai-modes.js";
 import "./bots/settings.js";
 import "./bots/settings-page.js";

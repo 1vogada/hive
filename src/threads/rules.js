@@ -15,6 +15,7 @@ import { slowDrop } from "../channels/slowmode.js";
 import { ckHold } from "../channels/keys.js";
 import { postTags } from "../channels/forums.js";
 import { threadArchived } from "../channels/options.js";
+import { panicDrop } from "../server/panic.js";
 import { botMsgMark } from "../bots/settings.js";
 import { applyFx, boxFor, insertSorted, mentionsMe, readForward } from "../chat/incoming.js";
 import { alertFor, away } from "../chat/notifications.js";
@@ -186,7 +187,7 @@ async function handleThreadRow(s, t, row, live) {
     expTrack(msg.exp); expTrack(msg.rex);
     govMsg(s, msg, gate);
     botMsgMark(s, box, row, msg, gate); // (bot settings)
-    if (gate.ok && gate.sec && slowDrop(s, box, row, msg.s, t.chId, true)) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the thread slowmode
+    if (gate.ok && gate.sec && (slowDrop(s, box, row, msg.s, t.chId, true) || panicDrop(s, row, msg.s, t.chId, p))) { if (box.local && box.local.has(p.cn)) dropLocal(s, box.local.get(p.cn)); return; } // too soon for the thread slowmode
     msgExtras(s, msg, p, live); // poll, forwarded-from
     if (laterHold(s, box, t.chId, t, msg, row, p)) return; // send later (see the channel's)
     if (msg.s === s.me) joinThread(s, t); // posting makes me a participant
@@ -214,6 +215,7 @@ async function handleThreadRow(s, t, row, live) {
   if (kind === "check") { if (gate.ok) fxNote(box, p.s, id, p.n); if (onCheck(box, row, p, gate)) { if (draw) scheduleThreadRender(); taskRow(s, t.chId, t, box, row, p, live); } return; } // checklist ticks and items
   if (kind === "seen") { if (gate.ok) voSeenRow(s, box, row, p, t); return; } // view-once: signed only
 
+  if (kind === "edit" && gate.ok && panicDrop(s, row, String(p.s || ""), t.chId, p)) return; // (the panic button: no link edited in)
   if (kind === "edit" || kind === "del" || kind === "react") {
     const f = {
       k: kind, s: String(p.s || ""), n: clean(p.n, 30) || "someone", at: row.created_at, rid: id,

@@ -1,6 +1,6 @@
 import { deflateRawSync } from "node:zlib";
 import { CT_MAX, enc, PLAIN_IV } from "../../src/shared/basics.js";
-import { chanOf } from "../../src/shared/gov-rules.js";
+import { chanOf, panicLinkNo } from "../../src/shared/gov-rules.js";
 import { P } from "../../src/shared/governance.js";
 import { isStale, KEY_KINDS } from "../../src/shared/keys.js";
 import { b64u, fail, log, UserError } from "./core.mjs";
@@ -171,6 +171,7 @@ export async function ensureMember(ctx, srv, signal) {
 export async function insert(ctx, srv, ch, payload, signal) {
   await mayWrite(ctx, srv, signal);
   await ensureMember(ctx, srv, signal);
+  if (["msg", "edit"].includes(payload.k || "msg") && panicLinkNo(srv.g, srv.me, ch.id, payload)) fail("The panic button is on in this server: nobody but its moderators can send links until it is lifted.");
   const body = { ...payload, n: ctx.name };
   if ((body.k || "msg") === "msg") body.es = "native";
   // ch only: the server's name must not appear in public plaintext

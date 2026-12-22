@@ -530,6 +530,29 @@ section("1d. role picker: replay rules, module vs app.js");
     && (g0.roles.set("probe001", { perms: rpApp.SELF_SAFE }), rpApp.rpSafe(g0, "probe001") && mine.rpSafe(g0, "probe001")));
 }
 
+// ---------- 1e2. the panic button (src/shared/gov-rules.js, src/server/panic.js) ----------
+section("1e2. panic button");
+{
+  const { P, panicLinkNo, hasLink } = SHARED, T0 = Date.parse("2026-12-22T10:00:00Z");
+  const O = "ownerUid0000000000000A", K = "kickrUid0000000000000A", M = "memberUid000000000000M", N = "memberUid000000000000N";
+  const log = [], ev = (who, m) => log.push({ id: 100 + log.length, at: new Date(T0 + log.length * 1000).toISOString(), m, ver: { ok: true, uid: who } });
+  const press = (who, value) => ev(who, { k: "server-setting", key: "panic", value });
+  const run = () => { const r = mine.govReplay(log, { channels: ["chan0001"] }); return { g: r.g, last: r.verdicts.at(-1) }; };
+  ev(O, { k: "genesis", name: "Raid" }); ev(O, { k: "role", rid: "kickers1", name: "Kickers", perms: P.KICK, pv: 1 });
+  ev(M, { k: "member", name: "Mia" }); ev(K, { k: "member", name: "Kim" }); ev(O, { k: "member-roles", uid: K, roles: ["kickers1"] });
+  press(M, "on"); let r = run();
+  check("panic: a member can't press it", !!r.last && !r.g.panic, r.last);
+  press(O, "on"); r = run();
+  check("panic: the owner can, and it says since when and by whom", !r.last && r.g.panic && r.g.panic.by === O && r.g.panic.id === log.at(-1).id, r.g.panic);
+  const link = { k: "msg", t: "look https://evil.example" };
+  check("panic: no links from a member, but from the owner and a moderator", panicLinkNo(r.g, M, "chan0001", link) && !panicLinkNo(r.g, O, "chan0001", link) && !panicLinkNo(r.g, K, "chan0001", link));
+  check("panic: plain words pass, links in polls count, file names don't", !panicLinkNo(r.g, M, "chan0001", { k: "msg", t: "www is slow, e.g. at 3.14" }) && hasLink({ t: "x", poll: { o: ["www.evil.example"] } }) && !hasLink({ t: "x", f: [{ name: "www.a.txt" }] }));
+  ev(M, { k: "member", name: "Mia" }); check("panic: who is in may say so again", !run().last);
+  ev(N, { k: "member", name: "Ned" }); r = run(); check("panic: nobody new", !!r.last && !r.g.roster.has(N), r.last);
+  press(O, "off"); r = run(); check("panic: lifted", !r.last && !r.g.panic && !panicLinkNo(r.g, M, "chan0001", link));
+  ev(N, { k: "member", name: "Ned" }); r = run(); check("panic: and new people get in again", !r.last && r.g.roster.has(N));
+}
+
 // ---------- 1f. nicknames: who may change or reset whose nickname ----------
 // A scripted settings log through the module's replay (govReplay); at every nick / role / member-roles entry the
 // app's own rules (checkNick, normRole: src/shared/gov-rules.js; checkRoles, sliced out of app.js) judge the same state
